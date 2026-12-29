@@ -1,17 +1,19 @@
 <!--
 FILE: docs/engineering/domains/cloud-and-deployment.md
 PURPOSE: Canonical provisioning, hosting, Azure API/Blob topology, and deploy runbook facts for
-  CapeWise (AGENTS.md §12 detail layer).
+  CapeWise (AGENTS.md → "Canonical detail layers").
 CANONICAL-FOR: server.ts, firebase.json, .firebaserc, firebase-applet-config.json, scripts/**,
   HANDOVER.md, vite.config.ts, .env.example
-LAST-VERIFIED: 2026-10-02
-CHANGE NOTES: - 2026-10-02: promoted from .claude/rules/cloud-and-deployment.md during instruction-system refactor; fact corrections applied
+LAST-VERIFIED: 2026-12-28
+CHANGE NOTES:
+  - 2026-10-02: promoted from .claude/rules/cloud-and-deployment.md during instruction-system refactor; fact corrections applied
+  - 2026-12-28: documented Azure App Service staging slot topology, Standard S1+ SKU prerequisite, federated OIDC GitHub secrets, pre-swap choropleth verification, and slot-swap rollback procedure
 -->
 
 # Cloud and Deployment
 
 Full provisioning detail lives in `HANDOVER.md` at the repo root. Read it before changing
-infrastructure. AGENTS.md §12 carries the summary layer.
+infrastructure. `AGENTS.md` → "Canonical detail layers" carries the summary layer.
 
 ## Topology at a glance
 
@@ -20,9 +22,11 @@ static SPA only; the Express API runs on Azure App Service and the SPA is bridge
 runtime by a browser interceptor.
 
 ```
-browser -> https://capewise-fd-dev.web.app        (static SPA, Firebase Hosting)
-        -> https://capewise-fd-dev-api.azurewebsites.net/api/*   (Express, Azure App Service)
+browser -> https://capewise-fd-dev.web.app                       (static SPA, Firebase Hosting)
+        -> https://capewise-fd-dev-api.azurewebsites.net/api/*   (Express production slot, Azure App Service)
         -> https://capewisefddev.blob.core.windows.net           (uploads, direct-to-blob PUT)
+
+CI/CLI  -> https://capewise-fd-dev-api-staging.azurewebsites.net (Express staging slot, pre-swap gate)
 ```
 
 ## Firebase
@@ -54,6 +58,56 @@ hitting the local Express server.
 
 Dev runs `tsx server.ts`; `npm run build` also bundles the server to `dist/server.cjs`
 (esbuild, CJS, sourcemap).
+
+### Staging slot topology, provisioning, and atomic swap
+
+Production deploys never overwrite the live `capewise-fd-dev-api` worker in place. Both
+`.github/workflows/deploy-production.yml` (`deploy_azure`) and `scripts/deploy-azure.sh`
+deploy `azure-app.zip` to the `staging` deployment slot
+(`https://capewise-fd-dev-api-staging.azurewebsites.net`), run `scripts/smoke-test-deployment.ts`
+with `AZURE_API_HOST` targeting the staging URL (verifying `/api/health`, Places proxy
+guardrails, and HTTP 200 GeoJSON `FeatureCollection` from `GET /api/suburbs/choropleth`), and
+execute `az webapp deployment slot swap` into `production` only after every assertion passes.
+If OneDeploy partially extracts `public/data/suburb-choropleth.geojson` (causing HTTP 503
+`CHOROPLETH_UNAVAILABLE`) or the worker fails to restart, the deploy aborts in `staging`
+before production traffic switches.
+
+**SKU prerequisite & slot provisioning:**
+- Azure App Service deployment slots require a **Standard (`S1`) or higher** App Service Plan
+  SKU (slots are not supported on `F1` or `B1`). Verify the current plan tier before
+  provisioning or deploying to slots.
+- Provision the `staging` slot with configuration parity copied from production:
+  ```bash
+  az webapp deployment slot create \
+    --resource-group capewise-storage-rg \
+    --name capewise-fd-dev-api \
+    --slot staging \
+    --configuration-source capewise-fd-dev-api
+  ```
+- Mark slot-specific settings (such as environment tags or slot-specific telemetry overrides)
+  as deployment slot settings (`az webapp config appsettings set --slot-settings ...`) so they
+  stay sticky to their slot during swaps while shared runtime settings stay in parity.
+
+**Required GitHub Actions secrets (`production` environment):**
+- `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` — federated OIDC credentials
+  for `azure/login` (job-level `permissions: { contents: read, id-token: write }` on
+  `deploy_azure` only; workflow-level permissions remain `contents: read`). Federated OIDC
+  authenticates both `azure/webapps-deploy` (`slot-name: staging`) and
+  `az webapp deployment slot swap`.
+- `FIREBASE_SERVICE_ACCOUNT` — Firebase Hosting deployment service account JSON.
+
+**Slot-swap rollback procedure (no rebuild required):**
+Because Azure swaps the warm previous production revision into the `staging` slot, roll back
+a bad API release immediately by reversing the swap without rebuilding `azure-app.zip`:
+```bash
+az webapp deployment slot swap \
+  --resource-group capewise-storage-rg \
+  --name capewise-fd-dev-api \
+  --slot staging \
+  --target-slot production
+```
+Then re-run `npm run smoke` (`npx tsx scripts/smoke-test-deployment.ts`) to confirm production
+`/api/health` and `/api/suburbs/choropleth` are green.
 
 ## Server environment contracts
 

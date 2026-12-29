@@ -2,27 +2,29 @@
  * ============================================================
  * FILE: scripts/smoke-test-deployment.ts
  * PURPOSE:
- *   Production deployment smoke test and health verification suite
- *   for CapeWise. Validates live Firebase Hosting and Azure App Service
- *   endpoints following CI/CD or manual release.
+ *   Production and staging-slot deployment smoke test and health
+ *   verification suite for CapeWise. Validates live Firebase Hosting
+ *   and Azure App Service endpoints following CI/CD or manual release.
  *
  * RESPONSIBILITIES:
  *   - Probe Azure App Service health endpoint with retry & backoff for cold-starts
  *   - Probe Firebase Hosting production URL for valid SPA document delivery
  *   - Probe live Places API proxy on Azure with fixture mode to test full pipeline
  *   - Verify spatial safety guards (Null-Island and invalid radius rejection) on live API
+ *   - Probe GET /api/suburbs/choropleth for HTTP 200 application/json GeoJSON FeatureCollection
  *   - Output structured pass/fail metrics and exit with non-zero code on failure
  *
  * ARCHITECTURE ROLE:
- *   Post-deployment verification gate in CI/CD pipeline and operator CLI tool.
+ *   Pre-swap staging verification gate and post-deployment verification gate
+ *   in CI/CD pipeline and operator CLI tool.
  *   Run via `npx tsx scripts/smoke-test-deployment.ts`.
  *
  * KEY ELEMENTS:
- *   - probeEndpointWithRetry: Handles HTTP requests with exponential backoff
+ *   - probeWithRetry: Handles HTTP requests with exponential backoff
  *   - runSmokeTests: Main orchestrator executing all probes in sequence
  *
  * DEPENDENCIES:
- *   - Global fetch (Node 18+)
+ *   - Global fetch (Node 18+), node:url
  *
  * DATA FLOW:
  *   Input: Target URLs via env vars or default production endpoints
@@ -30,6 +32,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-13: Initial implementation for production deployment pipeline.
+ *   - 2026-12-28: Added GET /api/suburbs/choropleth HTTP 200 GeoJSON FeatureCollection
+ *     probe, preserved last HTTP status/content-type on retry exhaustion, and exported
+ *     runSmokeTests for deterministic unit testing.
  *
  * AI AGENT NOTES:
  *   - Default API host is https://capewise-fd-dev-api.azurewebsites.net
@@ -38,39 +43,47 @@
  * ============================================================
  */
 
-interface ProbeResult {
+import { pathToFileURL } from 'node:url';
+
+export interface ProbeResult {
   ok: boolean;
   status: number;
   durationMs: number;
+  contentType?: string;
   data?: any;
   error?: string;
 }
 
-const AZURE_API_HOST = process.env.AZURE_API_HOST || 'https://capewise-fd-dev-api.azurewebsites.net';
-const FIREBASE_SPA_HOST = process.env.FIREBASE_SPA_HOST || 'https://capewise-fd-dev.web.app';
-
-let totalTests = 0;
-let passedTests = 0;
-
-function assert(condition: boolean, testName: string, detail?: string) {
-  totalTests++;
-  if (condition) {
-    passedTests++;
-    console.log(`  ✓ [PASS] ${testName}`);
-  } else {
-    console.error(`  ✗ [FAIL] ${testName}${detail ? ` — ${detail}` : ''}`);
-    process.exitCode = 1;
-  }
+export interface SmokeTestOptions {
+  azureApiHost?: string;
+  firebaseSpaHost?: string;
+  maxRetries?: number;
+  initialDelayMs?: number;
+  quiet?: boolean;
 }
 
-async function probeWithRetry(
+export interface SmokeTestSummary {
+  passed: boolean;
+  passedTests: number;
+  totalTests: number;
+}
+
+const DEFAULT_AZURE_API_HOST = 'https://capewise-fd-dev-api.azurewebsites.net';
+const DEFAULT_FIREBASE_SPA_HOST = 'https://capewise-fd-dev.web.app';
+
+export async function probeWithRetry(
   url: string,
   options: RequestInit = {},
-  maxRetries = 5,
-  initialDelayMs = 2000
+  maxRetries = Number(process.env.SMOKE_MAX_RETRIES) || 5,
+  initialDelayMs = Number(process.env.SMOKE_INITIAL_DELAY_MS) || 2000,
+  quiet = false
 ): Promise<ProbeResult> {
   let attempt = 0;
   let delay = initialDelayMs;
+  let lastStatus = 0;
+  let lastDurationMs = 0;
+  let lastContentType = '';
+  let lastData: any;
 
   while (attempt < maxRetries) {
     attempt++;
@@ -81,54 +94,98 @@ async function probeWithRetry(
         signal: AbortSignal.timeout(15000),
       });
       const durationMs = Date.now() - startTime;
-      const isJson = response.headers.get('content-type')?.includes('application/json');
+      const contentType = response.headers.get('content-type') || '';
+      const isJson = contentType.toLowerCase().includes('application/json');
       const data = isJson ? await response.json() : await response.text();
 
       if (response.ok) {
-        return { ok: true, status: response.status, durationMs, data };
+        return { ok: true, status: response.status, durationMs, contentType, data };
       }
 
       // If client error (4xx), return immediately without retrying unless 429
       if (response.status >= 400 && response.status < 500 && response.status !== 429) {
-        return { ok: false, status: response.status, durationMs, data };
+        return { ok: false, status: response.status, durationMs, contentType, data };
       }
 
-      console.warn(`    [RETRY ${attempt}/${maxRetries}] Server returned HTTP ${response.status}. Retrying in ${delay}ms...`);
+      lastStatus = response.status;
+      lastDurationMs = durationMs;
+      lastContentType = contentType;
+      lastData = data;
+      if (!quiet) {
+        console.warn(`    [RETRY ${attempt}/${maxRetries}] Server returned HTTP ${response.status}. Retrying in ${delay}ms...`);
+      }
     } catch (err: any) {
       const durationMs = Date.now() - startTime;
-      console.warn(`    [RETRY ${attempt}/${maxRetries}] Request failed (${err?.message || err}). Retrying in ${delay}ms...`);
+      if (!quiet) {
+        console.warn(`    [RETRY ${attempt}/${maxRetries}] Request failed (${err?.message || err}). Retrying in ${delay}ms...`);
+      }
       if (attempt === maxRetries) {
         return { ok: false, status: 0, durationMs, error: err?.message || String(err) };
       }
     }
 
-    await new Promise((resolve) => setTimeout(resolve, delay));
-    delay = Math.min(delay * 1.5, 10000);
+    if (attempt < maxRetries) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      delay = Math.min(delay * 1.5, 10000);
+    }
   }
 
-  return { ok: false, status: 0, durationMs: 0, error: 'Max retries exhausted' };
+  return {
+    ok: false,
+    status: lastStatus,
+    durationMs: lastDurationMs,
+    contentType: lastContentType || undefined,
+    data: lastData,
+    error: 'Max retries exhausted',
+  };
 }
 
-async function runSmokeTests() {
-  console.log('====================================================');
-  console.log('CAPEWISE PRODUCTION DEPLOYMENT SMOKE TEST');
-  console.log(`Azure API Host:    ${AZURE_API_HOST}`);
-  console.log(`Firebase SPA Host: ${FIREBASE_SPA_HOST}`);
-  console.log('====================================================\n');
+export async function runSmokeTests(opts: SmokeTestOptions = {}): Promise<SmokeTestSummary> {
+  const azureApiHost = (opts.azureApiHost || process.env.AZURE_API_HOST || DEFAULT_AZURE_API_HOST).replace(/\/+$/, '');
+  const firebaseSpaHost = (opts.firebaseSpaHost || process.env.FIREBASE_SPA_HOST || DEFAULT_FIREBASE_SPA_HOST).replace(/\/+$/, '');
+  const maxRetries = opts.maxRetries ?? (Number(process.env.SMOKE_MAX_RETRIES) || 5);
+  const initialDelayMs = opts.initialDelayMs ?? (Number(process.env.SMOKE_INITIAL_DELAY_MS) || 2000);
+  const quiet = opts.quiet ?? false;
+
+  const log = (...args: unknown[]) => {
+    if (!quiet) console.log(...args);
+  };
+  const logErr = (...args: unknown[]) => {
+    if (!quiet) console.error(...args);
+  };
+
+  let totalTests = 0;
+  let passedTests = 0;
+
+  function assert(condition: boolean, testName: string, detail?: string) {
+    totalTests++;
+    if (condition) {
+      passedTests++;
+      log(`  ✓ [PASS] ${testName}`);
+    } else {
+      logErr(`  ✗ [FAIL] ${testName}${detail ? ` — ${detail}` : ''}`);
+    }
+  }
+
+  log('====================================================');
+  log('CAPEWISE PRODUCTION DEPLOYMENT SMOKE TEST');
+  log(`Azure API Host:    ${azureApiHost}`);
+  log(`Firebase SPA Host: ${firebaseSpaHost}`);
+  log('====================================================\n');
 
   // --- 1. Azure App Service API Health Probe ---
-  console.log('--- 1. Azure App Service Health Probe ---');
-  const healthUrl = `${AZURE_API_HOST}/api/health`;
-  const healthRes = await probeWithRetry(healthUrl);
+  log('--- 1. Azure App Service Health Probe ---');
+  const healthUrl = `${azureApiHost}/api/health`;
+  const healthRes = await probeWithRetry(healthUrl, {}, maxRetries, initialDelayMs, quiet);
   assert(healthRes.ok, `GET ${healthUrl} returned HTTP 200`, `got HTTP ${healthRes.status}`);
   assert(healthRes.data?.status === 'ok', `Health status is 'ok'`, `got ${JSON.stringify(healthRes.data)}`);
   assert(typeof healthRes.data?.timestamp === 'string', `Health timestamp is valid ISO string`);
-  console.log(`    API response time: ${healthRes.durationMs}ms`);
+  log(`    API response time: ${healthRes.durationMs}ms`);
 
   // --- 2. Firebase Hosting SPA Probe ---
-  console.log('\n--- 2. Firebase Hosting SPA Probe ---');
-  const spaRes = await probeWithRetry(FIREBASE_SPA_HOST);
-  assert(spaRes.ok, `GET ${FIREBASE_SPA_HOST} returned HTTP 200`, `got HTTP ${spaRes.status}`);
+  log('\n--- 2. Firebase Hosting SPA Probe ---');
+  const spaRes = await probeWithRetry(firebaseSpaHost, {}, maxRetries, initialDelayMs, quiet);
+  assert(spaRes.ok, `GET ${firebaseSpaHost} returned HTTP 200`, `got HTTP ${spaRes.status}`);
   assert(
     typeof spaRes.data === 'string' && spaRes.data.includes('CapeWise'),
     `SPA HTML document contains 'CapeWise'`,
@@ -138,23 +195,29 @@ async function runSmokeTests() {
     typeof spaRes.data === 'string' && spaRes.data.includes('id="root"'),
     `SPA HTML document contains #root mount element`
   );
-  console.log(`    SPA response time: ${spaRes.durationMs}ms`);
+  log(`    SPA response time: ${spaRes.durationMs}ms`);
 
   // --- 3. Live Places API Proxy Smoke Test (Fixture Mode) ---
-  console.log('\n--- 3. Places API Proxy (CBD Fixture Verification) ---');
-  const placesUrl = `${AZURE_API_HOST}/api/places/nearbySearch`;
-  const placesRes = await probeWithRetry(placesUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-places-fixture': 'true',
+  log('\n--- 3. Places API Proxy (CBD Fixture Verification) ---');
+  const placesUrl = `${azureApiHost}/api/places/nearbySearch`;
+  const placesRes = await probeWithRetry(
+    placesUrl,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-places-fixture': 'true',
+      },
+      body: JSON.stringify({
+        center: [18.4241, -33.9249],
+        radiusMeters: 1500,
+        categories: ['education', 'healthcare'],
+      }),
     },
-    body: JSON.stringify({
-      center: [18.4241, -33.9249],
-      radiusMeters: 1500,
-      categories: ['education', 'healthcare'],
-    }),
-  });
+    maxRetries,
+    initialDelayMs,
+    quiet
+  );
 
   assert(placesRes.ok, `POST ${placesUrl} returned HTTP 200`, `got HTTP ${placesRes.status}`);
   assert(Array.isArray(placesRes.data?.places), `Response contains places array`);
@@ -169,23 +232,29 @@ async function runSmokeTests() {
     samplePlace && Array.isArray(samplePlace.location) && samplePlace.location.length === 2,
     `Sample place location is [lon, lat]`
   );
-  console.log(`    Places proxy response time: ${placesRes.durationMs}ms`);
+  log(`    Places proxy response time: ${placesRes.durationMs}ms`);
 
   // --- 4. Spatial Safety Guards on Live API ---
-  console.log('\n--- 4. Live API Spatial Guardrails ---');
+  log('\n--- 4. Live API Spatial Guardrails ---');
   // Null-Island rejection
-  const nullIslandRes = await probeWithRetry(placesUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-places-fixture': 'true',
+  const nullIslandRes = await probeWithRetry(
+    placesUrl,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-places-fixture': 'true',
+      },
+      body: JSON.stringify({
+        center: [0, 0],
+        radiusMeters: 1500,
+        categories: ['education'],
+      }),
     },
-    body: JSON.stringify({
-      center: [0, 0],
-      radiusMeters: 1500,
-      categories: ['education'],
-    }),
-  });
+    maxRetries,
+    initialDelayMs,
+    quiet
+  );
   assert(
     nullIslandRes.status === 400,
     `Rejects Null-Island [0, 0] with HTTP 400`,
@@ -198,18 +267,24 @@ async function runSmokeTests() {
   );
 
   // Invalid radius rejection
-  const invalidRadiusRes = await probeWithRetry(placesUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-places-fixture': 'true',
+  const invalidRadiusRes = await probeWithRetry(
+    placesUrl,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-places-fixture': 'true',
+      },
+      body: JSON.stringify({
+        center: [18.4241, -33.9249],
+        radiusMeters: 500, // Not in {800, 1500, 3000}
+        categories: ['education'],
+      }),
     },
-    body: JSON.stringify({
-      center: [18.4241, -33.9249],
-      radiusMeters: 500, // Not in {800, 1500, 3000}
-      categories: ['education'],
-    }),
-  });
+    maxRetries,
+    initialDelayMs,
+    quiet
+  );
   assert(
     invalidRadiusRes.status === 400,
     `Rejects unallowlisted radius (500m) with HTTP 400`,
@@ -221,16 +296,56 @@ async function runSmokeTests() {
     `got ${invalidRadiusRes.data?.code}`
   );
 
-  console.log('\n====================================================');
-  console.log(`SMOKE TEST RESULTS: ${passedTests} / ${totalTests} assertions passed.`);
-  console.log('====================================================\n');
+  // --- 5. Suburb Choropleth GeoJSON Artifact Probe ---
+  log('\n--- 5. Suburb Choropleth GeoJSON Probe ---');
+  const choroplethUrl = `${azureApiHost}/api/suburbs/choropleth`;
+  const choroplethRes = await probeWithRetry(choroplethUrl, {}, maxRetries, initialDelayMs, quiet);
+  assert(
+    choroplethRes.ok && choroplethRes.status === 200,
+    `GET ${choroplethUrl} returned HTTP 200`,
+    `got HTTP ${choroplethRes.status}${choroplethRes.data?.error ? ` (${choroplethRes.data.error})` : ''}`
+  );
+  assert(
+    typeof choroplethRes.contentType === 'string' && choroplethRes.contentType.toLowerCase().includes('application/json'),
+    `Choropleth response has application/json content-type`,
+    `got ${choroplethRes.contentType || 'none'}`
+  );
+  assert(
+    choroplethRes.data?.type === 'FeatureCollection',
+    `Choropleth payload is a GeoJSON FeatureCollection`,
+    `got type=${JSON.stringify(choroplethRes.data?.type)}`
+  );
+  const featureCount = Array.isArray(choroplethRes.data?.features) ? choroplethRes.data.features.length : 0;
+  assert(
+    Array.isArray(choroplethRes.data?.features) && featureCount > 0,
+    `Choropleth FeatureCollection has non-empty features array (${featureCount} features)`,
+    `got ${Array.isArray(choroplethRes.data?.features) ? '0 features' : typeof choroplethRes.data?.features}`
+  );
+  log(`    Choropleth response time: ${choroplethRes.durationMs}ms`);
 
-  if (passedTests !== totalTests) {
-    process.exit(1);
-  }
+  log('\n====================================================');
+  log(`SMOKE TEST RESULTS: ${passedTests} / ${totalTests} assertions passed.`);
+  log('====================================================\n');
+
+  return {
+    passed: passedTests === totalTests,
+    passedTests,
+    totalTests,
+  };
 }
 
-runSmokeTests().catch((err) => {
-  console.error('Fatal error executing smoke tests:', err);
-  process.exit(1);
-});
+const isDirectExecution =
+  typeof process.argv[1] === 'string' && import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isDirectExecution) {
+  runSmokeTests()
+    .then((summary) => {
+      if (!summary.passed) {
+        process.exit(1);
+      }
+    })
+    .catch((err) => {
+      console.error('Fatal error executing smoke tests:', err);
+      process.exit(1);
+    });
+}

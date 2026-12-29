@@ -22,7 +22,7 @@ KEY ELEMENTS:
 DEPENDENCIES:
   - .github/workflows/deploy-production.yml
   - scripts/deploy-all.sh, deploy-azure.sh, deploy-firebase.sh
-  - scripts/smoke-test-deployment.ts (16 assertions)
+  - scripts/smoke-test-deployment.ts (20 assertions)
 
 DATA FLOW:
   Input:
@@ -44,7 +44,7 @@ AI AGENT NOTES:
 
 # CapeWise Production Deployment Guide & Runbook
 
-**Last Updated:** 2026-09-13  
+**Last Updated:** 2026-12-28  
 **Status:** Active Production  
 **Governing Architecture:** Dual-Cloud Split Topology (Firebase Hosting SPA + Azure App Service API + Azure Blob Storage)
 
@@ -83,7 +83,8 @@ CapeWise utilizes an enterprise split-cloud architecture designed for zero cross
 | Service | Host URL | Tech Stack | Purpose |
 |---|---|---|---|
 | **Client Frontend** | `https://capewise-fd-dev.web.app` | Vite ^8.3.5 + React 19 SPA (Firebase Hosting) | User interface, MapLibre GL map canvas, property valuation tools. |
-| **Backend API** | `https://capewise-fd-dev-api.azurewebsites.net` | Express 5 bundled to `dist/server.cjs` (Azure App Service) | Full-stack REST API, Places proxy, vector tile server (`/api/tiles/*`), autonomous agent core (`/api/agent/run`). |
+| **Backend API** | `https://capewise-fd-dev-api.azurewebsites.net` | Express 5 bundled to `dist/server.cjs` (Azure App Service, `production` slot) | Full-stack REST API, Places proxy, vector tile server (`/api/tiles/*`), autonomous agent core (`/api/agent/run`). |
+| **Backend API (Staging Slot)** | `https://capewise-fd-dev-api-staging.azurewebsites.net` | Express 5 bundled to `dist/server.cjs` (Azure App Service, `staging` slot; requires Standard `S1+` SKU) | Pre-swap verification target for `deploy_azure` and `scripts/deploy-azure.sh` before atomic swap into production. |
 | **Blob Storage** | `https://capewisefddev.blob.core.windows.net` | Azure Storage Account (`capewisefddev`, East US) | Direct-to-blob file uploads, master cadastre PMTiles, raster solar tiles. |
 | **Health Probe** | `https://capewise-fd-dev-api.azurewebsites.net/api/health` | Express route | Production uptime monitoring and post-deploy health validation. |
 
@@ -104,22 +105,28 @@ Continuous deployment is orchestrated via **`.github/workflows/deploy-production
    - Runs automated test suites (`test-neighborhood-slice1.ts`, `test-neighborhood-slice2.ts`, `test-neighborhood-slice5.ts`, `test-neighborhood-tenant-cache.ts`).
 2. **`deploy_azure`**:
    - Builds production bundle (`npm run build`).
-   - Packages `dist/server.cjs`, `package.json`, and `firebase-applet-config.json` into a deployable zip archive.
-   - Deploys to `capewise-fd-dev-api` using `azure/webapps-deploy@v3`.
+   - Packages `dist/server.cjs`, `package.json`, `public/data/suburb-choropleth.geojson`, and optional `firebase-applet-config.json` into `azure-app.zip` via `scripts/package-azure-artifact.sh`.
+   - Authenticates to Azure via federated OIDC (`azure/login`) with job-level `id-token: write`.
+   - Deploys `azure-app.zip` to the `staging` slot of `capewise-fd-dev-api` using `azure/webapps-deploy@v3`.
+   - Runs `scripts/smoke-test-deployment.ts` with `AZURE_API_HOST=https://capewise-fd-dev-api-staging.azurewebsites.net` (verifying `/api/health`, Places proxy guardrails, and HTTP 200 GeoJSON from `GET /api/suburbs/choropleth`).
+   - Executes `az webapp deployment slot swap --resource-group capewise-storage-rg --name capewise-fd-dev-api --slot staging --target-slot production` only after staging verification passes.
 3. **`deploy_firebase`**:
+   - Waits for `deploy_azure` (including slot swap) when `target` is `all`; runs directly when `target` is `firebase-only`.
    - Builds static SPA (`npm run build`).
    - Deploys `dist/` to `capewise-fd-dev` using `FirebaseExtended/action-hosting-deploy@v0`.
 4. **`smoke_test`**:
-   - Executes `scripts/smoke-test-deployment.ts` to assert that live API and SPA endpoints are healthy, responsive, and serving expected responses.
+   - Executes `scripts/smoke-test-deployment.ts` against live production to assert that API (including `/api/suburbs/choropleth`) and SPA endpoints are healthy, responsive, and serving expected responses.
 
 ### Required GitHub Repository Secrets
 
-Configure the following secrets under **GitHub Repo → Settings → Secrets and variables → Actions**:
+Configure the following secrets under **GitHub Repo → Settings → Secrets and variables → Actions** (or the `production` environment):
 
 | Secret Name | Description | Source |
 |---|---|---|
 | `FIREBASE_SERVICE_ACCOUNT` | Firebase Hosting deployment service account JSON | Generated via `firebase init hosting:github` or Google Cloud Console (Role: *Firebase Hosting Admin*). |
-| `AZURE_WEBAPP_PUBLISH_PROFILE` | Azure App Service XML Publish Profile | Exported via Azure Portal (**App Service → Get publish profile**) or `az webapp deployment list-publishing-profiles`. |
+| `AZURE_CLIENT_ID` | Microsoft Entra ID federated application (client) ID for OIDC | Configured in Entra ID app registration with federated credential for this repo/environment. |
+| `AZURE_TENANT_ID` | Microsoft Entra ID tenant ID | Azure Portal (**Microsoft Entra ID → Overview**). |
+| `AZURE_SUBSCRIPTION_ID` | Target Azure subscription ID | `az account show --query id -o tsv`. |
 
 ---
 
@@ -175,12 +182,13 @@ az webapp config appsettings set --resource-group capewise-storage-rg --name cap
 
 ## 5. Post-Deployment Verification (Smoke Testing)
 
-The automated script `scripts/smoke-test-deployment.ts` validates 5 mission-critical gates:
+The automated script `scripts/smoke-test-deployment.ts` validates 6 mission-critical gates (20 assertions):
 1. **Azure API Health Check**: `GET /api/health` returns HTTP 200 with `status: "ok"` and an ISO `timestamp` string.
 2. **Firebase SPA Delivery**: `GET https://capewise-fd-dev.web.app` returns HTTP 200 containing `#root` mount element and `CapeWise` branding.
 3. **Places API Proxy (Fixture Mode)**: `POST /api/places/nearbySearch` returns verified Cape Town CBD amenities.
 4. **Null-Island Spatial Rejection**: Proves live API rejects `[0, 0]` coordinates with HTTP 400 (`spatial_threshold_failure` or `invalid_coordinates`).
 5. **Radius Allowlist Enforcement**: Proves live API rejects unallowlisted radius (e.g. 500m) with HTTP 400 `invalid_radius`.
+6. **Suburb Choropleth GeoJSON Artifact**: `GET /api/suburbs/choropleth` returns HTTP 200 with `application/json` content-type and a GeoJSON `FeatureCollection` containing non-empty `features` (catching HTTP 503 `CHOROPLETH_UNAVAILABLE` from partial OneDeploy extraction).
 
 Run manually at any time:
 ```bash
@@ -203,15 +211,26 @@ If a faulty client SPA build is shipped:
 firebase hosting:clone capewise-fd-dev:<PREVIOUS_VERSION_ID> capewise-fd-dev:live
 ```
 
-### Azure App Service Rollback
+### Azure App Service Rollback (Instant Slot Swap)
 If a faulty backend build is shipped:
-1. Re-deploy the last known good commit:
+1. Reverse the slot swap immediately without rebuilding `azure-app.zip` (the previous warm production revision remains in `staging`):
+   ```bash
+   az webapp deployment slot swap \
+     --resource-group capewise-storage-rg \
+     --name capewise-fd-dev-api \
+     --slot staging \
+     --target-slot production
+   ```
+2. Verify production health and choropleth serving:
+   ```bash
+   npx tsx scripts/smoke-test-deployment.ts
+   ```
+3. If `staging` has already been overwritten, re-deploy the last known good commit:
    ```bash
    git checkout <LAST_GOOD_COMMIT>
    npm run build
-   ./scripts/deploy-azure.sh --skip-smoke
+   ./scripts/deploy-azure.sh
    ```
-2. Or redeploy from Azure Deployment Center if GitHub Actions versioning is active.
 
 ---
 
