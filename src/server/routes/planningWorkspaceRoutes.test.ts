@@ -37,6 +37,8 @@
  *   - 2026-12-27: Mounted express-rate-limit on test harness routes, switched
  *     cadastre URL assertion to parsed URL hostname check, and added ReDoS
  *     regression coverage for stripPopiaPii.
+ *   - 2026-12-29: Added bounded TTL-LRU cap/expiry test for communitySubmitRateBuckets
+ *     with express-rate-limit middleware mounted on its test Express route.
  * ============================================================
  */
 
@@ -719,6 +721,13 @@ test('communitySubmitRateBuckets deletes expired buckets and enforces LRU max-ke
   const { db } = createMockFirestore();
   const app = express();
   app.use(express.json());
+  const testCommunityLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
   app.use((req, _res, next) => {
     const uid = (req.headers['x-test-uid'] as string) || 'uid-1';
     const tenantId = (req.headers['x-test-tenant'] as string) || 'tenant-1';
@@ -736,6 +745,7 @@ test('communitySubmitRateBuckets deletes expired buckets and enforces LRU max-ke
   });
   app.post(
     '/api/planning/community',
+    testCommunityLimiter,
     createPlanningCommunityPostHandler({
       getDb: () => db,
       now: () => new Date(currentNowMs),
