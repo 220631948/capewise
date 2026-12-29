@@ -175,6 +175,28 @@ function StudioProvenanceBar({ provenance }: { provenance?: StudioProvenance }) 
   );
 }
 
+const VALID_STUDIO_TABS: ReadonlySet<StudioTab> = new Set<StudioTab>([
+  'observatory',
+  'housing',
+  'infrastructure',
+  'accessibility',
+  'change',
+  'hotspots',
+  'climate',
+  'community',
+  'screening',
+  'reports',
+  'tax_udz',
+]);
+
+function resolveInitialStudioTab(search: string): StudioTab {
+  const param = new URLSearchParams(search).get('tab');
+  if (param && VALID_STUDIO_TABS.has(param as StudioTab)) {
+    return param as StudioTab;
+  }
+  return 'observatory';
+}
+
 export const PlanningPage: React.FC = () => {
   useRouteMeta({ title: 'Urban Planning Intelligence — CapeWise GIS' });
   const location = useLocation();
@@ -183,7 +205,7 @@ export const PlanningPage: React.FC = () => {
 
   const incomingErf = (location.state as { selectedErf?: ParcelRecord } | null)?.selectedErf;
 
-  const [activeTab, setActiveTab] = useState<StudioTab>('observatory');
+  const [activeTab, setActiveTab] = useState<StudioTab>(() => resolveInitialStudioTab(location.search));
   const [infraUnitsInput, setInfraUnitsInput] = useState<number>(120);
   const [appliedInfraUnits, setAppliedInfraUnits] = useState<number>(120);
   const [housingWeights, setHousingWeights] = useState<HousingSuitabilityWeights>(DEFAULT_HOUSING_WEIGHTS);

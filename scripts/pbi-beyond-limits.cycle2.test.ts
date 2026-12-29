@@ -378,6 +378,76 @@ describe('Beyond Limits Cycle 2 — GeoAI Natural-Language Engine & Prompt Parit
       /Null-Island/
     );
   });
+
+  it('appends all five live ODP_SPLIT_3 metadata fields to heritage_lookup summary and evidence', async () => {
+    clearLiveHpozCache();
+    const hpozWithAllFields = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: {
+            OBJECTID: 42,
+            CNSR_AREA: 'Bo-Kaap HPOZ',
+            GZT_NMBR: 'PG 8120',
+            GZT_DATE: 1559347200000,
+            STTS: 'Promulgated',
+            GRD: 'Grade II',
+            ML: 'Level 2 Conservation',
+            STMT_SGNF: 'Historic Cape Dutch and Georgian streetscape.',
+            SPCL_PRVS: 'Maintain roof pitch and timber fenestration.',
+            PLAN_NMBR: 'HPOZ-BK-014',
+            FILE_NMBR: 'HWC/CT/2025/088',
+          },
+          geometry: {
+            type: 'Polygon',
+            coordinates: [
+              [
+                [18.41, -33.925],
+                [18.416, -33.925],
+                [18.416, -33.918],
+                [18.41, -33.918],
+                [18.41, -33.925],
+              ],
+            ],
+          },
+        },
+      ],
+    };
+
+    const deps: AgentEngineDeps = {
+      fetch: (async () =>
+        new Response(JSON.stringify(hpozWithAllFields), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })) as unknown as typeof fetch,
+      now: () => new Date('2026-12-28T10:00:00Z'),
+      newId: () => 'meta-1',
+    };
+    const registry = createDefaultRegistry(deps);
+    const heritageTool = registry.find((t) => t.name === 'heritage_lookup');
+    assert.ok(heritageTool);
+
+    const out = await heritageTool.handler(
+      { center: [18.4125, -33.9215] },
+      { userId: 'u', tenantId: 't', sessionId: 's', traceId: 'tr-meta', budgetRemainingCent: 100 }
+    );
+
+    const textBlock = out.content.find((c) => c.type === 'text');
+    assert.ok(textBlock && textBlock.type === 'text');
+    assert.match(textBlock.text, /Management Level: Level 2 Conservation/);
+    assert.match(textBlock.text, /Statement of Significance: Historic Cape Dutch and Georgian streetscape\./);
+    assert.match(textBlock.text, /Special Provisions: Maintain roof pitch and timber fenestration\./);
+    assert.match(textBlock.text, /Plan Number: HPOZ-BK-014/);
+    assert.match(textBlock.text, /File Number: HWC\/CT\/2025\/088/);
+    assert.ok(
+      out.evidence.some(
+        (e) =>
+          e.toolName === 'heritage_lookup' &&
+          e.assertions.some((a) => a.includes('HPOZ-BK-014') && a.includes('HWC/CT/2025/088'))
+      )
+    );
+  });
 });
 
 describe('Beyond Limits Cycle 2 — Licence-Gate <-> mapLayerRegistry Parity', () => {

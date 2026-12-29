@@ -46,7 +46,14 @@ import {
   HeritageService,
   type HeritageStatusResult,
 } from '@/services/planning/HeritageService';
+import {
+  buildHpozMetadataEntries,
+  deriveStatutoryApprovalChecklist,
+  evaluateNhraSection38,
+} from '@/services/planning/heritageScreeningRules';
+import { auth } from '@/lib/firebase';
 import { useToast } from '@/components/ui/useToast';
+import { useLocation } from 'react-router';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -595,5 +602,352 @@ describe('Statutory PDF export static guardrails', () => {
       false,
       'blobDownload.ts must remain free of internal service imports'
     );
+  });
+});
+
+describe('HeritagePage HPOZ metadata, NHRA Section 38(1)(a)-(d), legacy hydration, and UDZ link', () => {
+  it('renders all five live ODP_SPLIT_3 metadata fields and includes them in buildHpozMetadataEntries', async () => {
+    const origCheckLive = HeritageService.checkHeritageStatusLive;
+    const enrichedAssessment = buildMockAssessment({
+      managementLevel: 'Level 2 Conservation',
+      statementOfSignificance: 'Historic Cape Dutch and Georgian streetscape.',
+      specialProvisions: 'Maintain roof pitch and timber fenestration.',
+      planNumber: 'HPOZ-BK-014',
+      fileNumber: 'HWC/CT/2025/088',
+    });
+
+    HeritageService.checkHeritageStatusLive = async () => enrichedAssessment;
+
+    try {
+      const entries = buildHpozMetadataEntries(enrichedAssessment);
+      assert.equal(entries.length, 5);
+
+      await withDomEnv('/app/heritage', async ({ container, renderInRouter }) => {
+        await renderInRouter(React.createElement(HeritagePage));
+        await waitForCondition(() =>
+          (container.textContent ?? '').includes('Level 2 Conservation')
+        );
+
+        const text = container.textContent ?? '';
+        assert.ok(text.includes('Level 2 Conservation'), 'should render managementLevel');
+        assert.ok(
+          text.includes('Historic Cape Dutch and Georgian streetscape.'),
+          'should render statementOfSignificance'
+        );
+        assert.ok(
+          text.includes('Maintain roof pitch and timber fenestration.'),
+          'should render specialProvisions'
+        );
+        assert.ok(text.includes('HPOZ-BK-014'), 'should render planNumber');
+        assert.ok(text.includes('HWC/CT/2025/088'), 'should render fileNumber');
+      });
+    } finally {
+      HeritageService.checkHeritageStatusLive = origCheckLive;
+    }
+  });
+
+  it('updates Section 38 verdict, structured checklist, and saved dossier payload when toggling NHRA Section 38(1)(a)-(d) inputs', async () => {
+    const origCheckLive = HeritageService.checkHeritageStatusLive;
+    const origAuthDesc = Object.getOwnPropertyDescriptor(auth, 'currentUser');
+    HeritageService.checkHeritageStatusLive = async () => buildMockAssessment();
+
+    const evalAll = evaluateNhraSection38(312.7, {
+      linearDevelopmentOver300m: true,
+      bridgeOver50m: true,
+      consolidationOrSubdivision3PlusErven: true,
+      rezoningOver10000m2: true,
+      siteExtentOver5000m2: true,
+    });
+    assert.equal(evalAll.triggered, true);
+    assert.equal(evalAll.triggeredClauses.length, 5);
+    const checklist = deriveStatutoryApprovalChecklist(buildMockAssessment(), evalAll);
+    assert.ok(checklist.some((item) => item.id === 'hwc-section38-nid'));
+
+    let capturedSaveBody: Record<string, unknown> | null = null;
+
+    try {
+      Object.defineProperty(auth, 'currentUser', {
+        value: { getIdToken: async () => 'test-id-token' },
+        configurable: true,
+      });
+
+      await withDomEnv('/app/heritage', async ({ container, renderInRouter }) => {
+        const baseFetch = globalThis.fetch;
+        globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+          if (url.includes('/statutory-dossiers') && init?.method === 'POST') {
+            capturedSaveBody = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>;
+            return new Response(
+              JSON.stringify({
+                dossier: {
+                  id: 'dossier-s38-1',
+                  projectId: 'proj-default-workspace',
+                  version: 1,
+                },
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+          return baseFetch(input, init);
+        }) as typeof fetch;
+
+        await renderInRouter(React.createElement(HeritagePage));
+        await waitForCondition(() =>
+          (container.textContent ?? '').includes('Bo-Kaap HPOZ')
+        );
+
+        const linearCheckbox = container.querySelector(
+          'input[aria-label="Linear development > 300 m (NHRA §38(1)(a))"]'
+        ) as HTMLInputElement | null;
+        const rezoningCheckbox = container.querySelector(
+          'input[aria-label="Rezoning > 10,000 m² (NHRA §38(1)(d))"]'
+        ) as HTMLInputElement | null;
+
+        assert.ok(linearCheckbox, 'linear development > 300 m checkbox must exist');
+        assert.ok(rezoningCheckbox, 'rezoning > 10,000 m² checkbox must exist');
+
+        await act(async () => {
+          linearCheckbox.click();
+        });
+        await act(async () => {
+          rezoningCheckbox.click();
+        });
+
+        await waitForCondition(() =>
+          (container.textContent ?? '').includes('NID Triggered (2 clauses)')
+        );
+
+        const text = container.textContent ?? '';
+        assert.ok(text.includes('NHRA §38(1)(a)'), 'should display NHRA §38(1)(a) badge');
+        assert.ok(text.includes('NHRA §38(1)(d)'), 'should display NHRA §38(1)(d) badge');
+        assert.ok(
+          text.includes('Completed HWC Section 38(1) Notice of Intent to Develop (NID) Form'),
+          'should render structured HWC NID checklist guidance'
+        );
+
+        const saveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Save to Project')
+        );
+        assert.ok(saveBtn && !saveBtn.disabled, 'Save to Project button must be enabled');
+        await act(async () => {
+          saveBtn.click();
+        });
+        await waitForCondition(() => capturedSaveBody !== null);
+
+        const payload = (capturedSaveBody as { payload?: Record<string, unknown> } | null)?.payload;
+        assert.ok(payload, 'saved dossier request must include payload');
+        assert.equal(payload.section38Trigger, true);
+        assert.ok(Array.isArray(payload.approvalChecklist) && payload.approvalChecklist.length > 0);
+        const savedScope = payload.section38Scope as Record<string, boolean>;
+        assert.equal(savedScope.linearDevelopmentOver300m, true);
+        assert.equal(savedScope.rezoningOver10000m2, true);
+      });
+    } finally {
+      HeritageService.checkHeritageStatusLive = origCheckLive;
+      if (origAuthDesc) {
+        Object.defineProperty(auth, 'currentUser', origAuthDesc);
+      } else {
+        Object.defineProperty(auth, 'currentUser', { value: null, configurable: true });
+      }
+    }
+  });
+
+  it('hydrates legacy saved heritage dossiers without new Section 38, checklist, or UDZ fields cleanly', async () => {
+    const origAuthDesc = Object.getOwnPropertyDescriptor(auth, 'currentUser');
+    try {
+      Object.defineProperty(auth, 'currentUser', {
+        value: { getIdToken: async () => 'test-id-token' },
+        configurable: true,
+      });
+
+      await withDomEnv(
+        '/app/heritage?projectId=proj-legacy&dossierId=dos-legacy-1',
+        async ({ container, renderInRouter }) => {
+          const baseFetch = globalThis.fetch;
+          globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+            if (url.includes('/api/projects/proj-legacy/statutory-dossiers/dos-legacy-1')) {
+              return new Response(
+                JSON.stringify({
+                  dossier: {
+                    id: 'dos-legacy-1',
+                    projectId: 'proj-legacy',
+                    version: 2,
+                    payload: {
+                      parcelId: 'legacy-1423',
+                      erfNumber: '1423',
+                      suburb: 'BO-KAAP',
+                      extentM2: 450,
+                      coordinates: [18.4125, -33.9215],
+                      parcelProvenance: 'live-cadastre',
+                      assessment: buildMockAssessment(),
+                      section38Trigger: false,
+                      requiredApprovals: ['Legacy approval string'],
+                    },
+                  },
+                }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } }
+              );
+            }
+            return baseFetch(input, init);
+          }) as typeof fetch;
+
+          await renderInRouter(React.createElement(HeritagePage));
+          await waitForCondition(() =>
+            (container.textContent ?? '').includes('Saved Dossier v2')
+          );
+
+          const text = container.textContent ?? '';
+          assert.ok(text.includes('Bo-Kaap HPOZ'), 'legacy dossier HPOZ verdict should render');
+          assert.ok(
+            text.includes('SARS Section 13quat Refurbishment Callout'),
+            'UDZ card should safely compute eligibility for legacy dossier coordinates'
+          );
+          assert.equal(
+            text.includes('Action Required'),
+            false,
+            'legacy dossier hydration must not emit runtime errors'
+          );
+        }
+      );
+    } finally {
+      if (origAuthDesc) {
+        Object.defineProperty(auth, 'currentUser', origAuthDesc);
+      } else {
+        Object.defineProperty(auth, 'currentUser', { value: null, configurable: true });
+      }
+    }
+  });
+
+  it('renders UDZ eligibility status, Section 13quat callout, and navigates to tax_udz studio and cct-udz-boundary map layer', async () => {
+    const origCheckLive = HeritageService.checkHeritageStatusLive;
+    HeritageService.checkHeritageStatusLive = async () => buildMockAssessment();
+
+    try {
+      await withDomEnv('/app/heritage', async ({ container, dom }) => {
+        let lastLocation: { pathname: string; search: string; state: unknown } = {
+          pathname: '',
+          search: '',
+          state: null,
+        };
+
+        function LocationProbe() {
+          const loc = useLocation();
+          lastLocation = { pathname: loc.pathname, search: loc.search, state: loc.state };
+          return null;
+        }
+
+        const root = createRoot(container);
+        try {
+          await act(async () => {
+            root.render(
+              React.createElement(
+                AuthContext.Provider,
+                { value: makeAuthValue() },
+                React.createElement(
+                  MemoryRouter,
+                  { initialEntries: ['/app/heritage'] },
+                  React.createElement(LocationProbe),
+                  React.createElement(
+                    Routes,
+                    null,
+                    React.createElement(Route, {
+                      path: '/app/heritage',
+                      element: React.createElement(HeritagePage),
+                    }),
+                    React.createElement(Route, {
+                      path: '/app/planning',
+                      element: React.createElement('div', null, 'Planning Route'),
+                    }),
+                    React.createElement(Route, {
+                      path: '/app/map',
+                      element: React.createElement('div', null, 'Map Route'),
+                    })
+                  )
+                )
+              )
+            );
+          });
+
+          await waitForCondition(() =>
+            (container.textContent ?? '').includes('SARS Section 13quat Refurbishment Callout')
+          );
+
+          const text = container.textContent ?? '';
+          assert.ok(
+            text.includes('5-year, 20%/year'),
+            'should display 5-year 20%/year SARS Section 13quat refurbishment callout'
+          );
+          assert.ok(
+            text.includes('UDZ Eligible') || text.includes('Outside Mapped UDZ'),
+            'should display UdzTaxService spatial eligibility badge'
+          );
+
+          const simulatorBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes('Open UDZ Tax Simulator')
+          );
+          assert.ok(simulatorBtn, 'Open UDZ Tax Simulator button must exist');
+          await act(async () => {
+            simulatorBtn.click();
+          });
+          assert.equal(lastLocation.pathname, '/app/planning');
+          assert.equal(lastLocation.search, '?tab=tax_udz');
+        } finally {
+          await act(async () => {
+            root.unmount();
+          });
+        }
+
+        // Verify map navigation with cct-udz-boundary layer state
+        const root2 = createRoot(container);
+        try {
+          await act(async () => {
+            root2.render(
+              React.createElement(
+                AuthContext.Provider,
+                { value: makeAuthValue() },
+                React.createElement(
+                  MemoryRouter,
+                  { initialEntries: ['/app/heritage'] },
+                  React.createElement(LocationProbe),
+                  React.createElement(
+                    Routes,
+                    null,
+                    React.createElement(Route, {
+                      path: '/app/heritage',
+                      element: React.createElement(HeritagePage),
+                    }),
+                    React.createElement(Route, {
+                      path: '/app/map',
+                      element: React.createElement('div', null, 'Map Route'),
+                    })
+                  )
+                )
+              )
+            );
+          });
+
+          await waitForCondition(() =>
+            (container.textContent ?? '').includes('View UDZ Layer on Map')
+          );
+
+          const mapBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes('View UDZ Layer on Map')
+          );
+          assert.ok(mapBtn, 'View UDZ Layer on Map button must exist');
+          await act(async () => {
+            mapBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+          });
+          assert.equal(lastLocation.pathname, '/app/map');
+          assert.deepEqual(lastLocation.state, { activateLayers: ['cct-udz-boundary'] });
+        } finally {
+          await act(async () => {
+            root2.unmount();
+          });
+        }
+      });
+    } finally {
+      HeritageService.checkHeritageStatusLive = origCheckLive;
+    }
   });
 });

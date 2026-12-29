@@ -117,7 +117,26 @@ export function createHeritageLookupTool(
             ? `WITHIN_50M_BUFFER (${result.distanceMeters}m from ${result.zoneName})`
             : `${result.verdict} (outside 50m of mapped HPOZ; Section 34 NHRA applies province-wide — never heritage-clear)`;
 
-      const summary = `Heritage check [${result.dataSource ?? 'cct-hpoz-static-seed'}]: ${locationPart}. ${result.section34.advisoryNotice}`;
+      const hpozMetadataParts: string[] = [];
+      if (result.managementLevel) {
+        hpozMetadataParts.push(`Management Level: ${result.managementLevel}`);
+      }
+      if (result.statementOfSignificance) {
+        hpozMetadataParts.push(`Statement of Significance: ${result.statementOfSignificance}`);
+      }
+      if (result.specialProvisions) {
+        hpozMetadataParts.push(`Special Provisions: ${result.specialProvisions}`);
+      }
+      if (result.planNumber) {
+        hpozMetadataParts.push(`Plan Number: ${result.planNumber}`);
+      }
+      if (result.fileNumber) {
+        hpozMetadataParts.push(`File Number: ${result.fileNumber}`);
+      }
+      const metadataSuffix =
+        hpozMetadataParts.length > 0 ? ` HPOZ Metadata — ${hpozMetadataParts.join('; ')}.` : '';
+
+      const summary = `Heritage check [${result.dataSource ?? 'cct-hpoz-static-seed'}]: ${locationPart}.${metadataSuffix} ${result.section34.advisoryNotice}`;
 
       const evidence: EvidenceItem = {
         id: `${ctx.traceId}:heritage_lookup`,
