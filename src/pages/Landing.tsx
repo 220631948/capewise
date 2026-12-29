@@ -19,6 +19,9 @@
  *     MapErrorBoundary. Non-WebGL2 environments keep the static SVG instead of
  *     letting `new maplibregl.Map` throw and take down the landing route.
  *   - 2026-12-21: Offset fixed top vignette below mobile header and nav row to preserve nav contrast.
+ *   - 2026-12-29: Gated the 10 lazy commercial sections behind a one-shot IntersectionObserver
+ *     (rootMargin 400px 0px) with per-section minHeight placeholders and immediate fallback
+ *     when IntersectionObserver is unavailable.
  * ============================================================
  */
 
@@ -126,8 +129,15 @@ class SectionErrorBoundary extends React.Component<
   }
 }
 
-const SectionSkeleton = () => (
-  <div aria-hidden="true" className="px-4 py-16 sm:px-6">
+const DEFERRED_SECTION_ROOT_MARGIN = '400px 0px';
+const DEFERRED_SECTION_PREFETCH_PX = 400;
+
+const SectionSkeleton: React.FC<{ minHeight?: number }> = ({ minHeight }) => (
+  <div
+    aria-hidden="true"
+    style={minHeight ? { minHeight } : undefined}
+    className="px-4 py-16 sm:px-6"
+  >
     <div className="mx-auto max-w-5xl space-y-4">
       <SkeletonBlock height={28} width="38%" rounded="md" />
       <SkeletonBlock lines={3} rounded="lg" />
@@ -136,10 +146,97 @@ const SectionSkeleton = () => (
   </div>
 );
 
-const SectionBoundary = ({ label, children }: { label: string; children: React.ReactNode }) => (
-  <SectionErrorBoundary label={label}>
-    <Suspense fallback={<SectionSkeleton />}>{children}</Suspense>
-  </SectionErrorBoundary>
+export interface DeferredSectionProps {
+  minHeight: number;
+  children: React.ReactNode;
+}
+
+export const DeferredSection: React.FC<DeferredSectionProps> = ({ minHeight, children }) => {
+  const [shouldMount, setShouldMount] = useState<boolean>(
+    () => typeof IntersectionObserver === 'undefined',
+  );
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (shouldMount) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setShouldMount(true);
+      return;
+    }
+
+    const el = containerRef.current;
+    if (!el) return;
+
+    let pendingScrollListener = false;
+    const mountOnce = () => {
+      setShouldMount(true);
+      observer.disconnect();
+      if (pendingScrollListener) {
+        window.removeEventListener('scroll', handleScroll);
+        pendingScrollListener = false;
+      }
+    };
+
+    const handleScroll = () => {
+      if (window.scrollY <= 0) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.top <= window.innerHeight + DEFERRED_SECTION_PREFETCH_PX) {
+        mountOnce();
+      }
+    };
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const isBelowInitialViewport =
+            typeof window !== 'undefined' &&
+            window.scrollY === 0 &&
+            entry.boundingClientRect.top >= window.innerHeight;
+          if (isBelowInitialViewport) {
+            if (!pendingScrollListener) {
+              pendingScrollListener = true;
+              window.addEventListener('scroll', handleScroll, { passive: true });
+            }
+            return;
+          }
+          mountOnce();
+          return;
+        }
+      },
+      { rootMargin: DEFERRED_SECTION_ROOT_MARGIN },
+    );
+
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      if (pendingScrollListener) {
+        window.removeEventListener('scroll', handleScroll);
+      }
+    };
+  }, [shouldMount]);
+
+  return (
+    <div ref={containerRef} style={shouldMount ? undefined : { minHeight }}>
+      {shouldMount ? children : <SectionSkeleton minHeight={minHeight} />}
+    </div>
+  );
+};
+
+const SectionBoundary = ({
+  label,
+  minHeight,
+  children,
+}: {
+  label: string;
+  minHeight: number;
+  children: React.ReactNode;
+}) => (
+  <DeferredSection minHeight={minHeight}>
+    <SectionErrorBoundary label={label}>
+      <Suspense fallback={<SectionSkeleton minHeight={minHeight} />}>{children}</Suspense>
+    </SectionErrorBoundary>
+  </DeferredSection>
 );
 
 export const LandingPage: React.FC = () => {
@@ -347,70 +444,70 @@ export const LandingPage: React.FC = () => {
         ref={unpinnedContainerRef}
         className="relative z-10 border-t border-surface-50/10 bg-surface-950 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
       >
-        <SectionBoundary label="App workstations and screens">
+        <SectionBoundary label="App workstations and screens" minHeight={1200}>
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Platform Workstations · Core Screens & GIS Suites" />
           </div>
           <AppScreensExplorer />
         </SectionBoundary>
 
-        <SectionBoundary label="Industry solutions">
+        <SectionBoundary label="Industry solutions" minHeight={1300}>
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Industry Solutions · Four Roles · Schematic View" />
           </div>
           <CustomerSolutionsSection />
         </SectionBoundary>
 
-        <SectionBoundary label="Platform capabilities">
+        <SectionBoundary label="Platform capabilities" minHeight={1600}>
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Spatial Analysis · Esri REST + Turf.js" />
           </div>
           <FeatureCards />
         </SectionBoundary>
 
-        <SectionBoundary label="Product capabilities matrix">
+        <SectionBoundary label="Product capabilities matrix" minHeight={3000}>
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Product Specifications · CW Feature Matrix" />
           </div>
           <ProductCapabilitiesMatrix />
         </SectionBoundary>
 
-        <SectionBoundary label="Cape Town spatial story">
+        <SectionBoundary label="Cape Town spatial story" minHeight={1000}>
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Cape Town Spatial Fabric · Layer by Layer" />
           </div>
           <SpatialStorySection />
         </SectionBoundary>
 
-        <SectionBoundary label="Architecture and engineering">
+        <SectionBoundary label="Architecture and engineering" minHeight={1700}>
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="System Architecture · Geodetic Invariants & Multi-Tenancy" />
           </div>
           <ArchitectureEngineeringSection />
         </SectionBoundary>
 
-        <SectionBoundary label="Spatial compute chain">
+        <SectionBoundary label="Spatial compute chain" minHeight={1050}>
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Spatial Compute Chain · Five Steps" />
           </div>
           <SpatialWorkflowStrip />
         </SectionBoundary>
 
-        <SectionBoundary label="Product roadmap and backlog">
+        <SectionBoundary label="Product roadmap and backlog" minHeight={1450}>
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Release Status · Active Beta & Strategic Backlog" />
           </div>
           <ProductRoadmapSection />
         </SectionBoundary>
 
-        <SectionBoundary label="Workspace & Access Paths">
+        <SectionBoundary label="Workspace & Access Paths" minHeight={1350}>
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Workspace Access · Free Self-Service & Guest Map" />
           </div>
           <PricingSection />
         </SectionBoundary>
 
-        <SectionBoundary label="Get started">
+        <SectionBoundary label="Get started" minHeight={800}>
           <CTASection />
         </SectionBoundary>
       </div>

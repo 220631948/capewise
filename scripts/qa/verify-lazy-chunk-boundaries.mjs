@@ -25,6 +25,8 @@
  *     OpportunityScoreCard, or Planning3DMassingView
  *   - Verify RatesCalculatorPage does not statically import (directly or
  *     transitively) vendor-turf
+ *   - Verify Landing and LandingMiniMap do not statically import (directly or
+ *     transitively) vendor-turf or SpatialComputationService
  *
  * ARCHITECTURE ROLE:
  *   Build-artifact regression gate. Invoked by CI (`validate` job right
@@ -100,6 +102,14 @@ export const FORBIDDEN_STATIC_IMPORTS = [
   {
     sourcePrefix: 'RatesCalculatorPage',
     forbiddenPrefixes: ['vendor-turf'],
+  },
+  {
+    sourcePrefix: 'Landing',
+    forbiddenPrefixes: ['vendor-turf', 'SpatialComputationService'],
+  },
+  {
+    sourcePrefix: 'LandingMiniMap',
+    forbiddenPrefixes: ['vendor-turf', 'SpatialComputationService'],
   },
 ];
 

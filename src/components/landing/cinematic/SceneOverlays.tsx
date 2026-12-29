@@ -24,6 +24,7 @@
  * CHANGE NOTES:
  *   - 2026-10-28: Realigned inspect point card title to h2 (DEFECT-A11Y-001) to eliminate heading hierarchy skip under HeroCopy h1.
  *   - 2026-12-21: Adjusted mobile top/bottom safe-zone padding and desktop bottom clearance for InteractionHUD and A11yManager.
+ *   - 2026-12-29: Switched Act IV Gardens rate import to Turf-free municipalRatesService deferred until progress >= 0.45 with null fallback.
  * ============================================================
  */
 
@@ -142,21 +143,22 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
   const isAct3 = progress >= 0.4 && progress < 0.6;
   const isAct4 = progress >= 0.6 && progress <= 0.8;
 
-  // Advisory Gardens Erf 1029 rate calculation. PERF-landing (2026-10-15):
-  // SpatialComputationService (and its @turf/* graph) loads async so the
-  // 371 kB turf vendor chunk never blocks the landing LCP. Canonical
-  // delegation preserved — the figure still comes from coctFY2025().
+  // Advisory Gardens Erf 1029 rate calculation.
+  // Load the Turf-free municipalRatesService dynamically only once scroll
+  // progress approaches Act IV (>= 0.45), preserving canonical coctFY2025().
+  const shouldLoadGardensRate = progress >= 0.45;
   const [gardensRate, setGardensRate] = React.useState<ValuationMatrixResult | null>(null);
   React.useEffect(() => {
+    if (!shouldLoadGardensRate || gardensRate !== null) return;
     let cancelled = false;
-    void import('@/services/SpatialComputationService').then(({ coctFY2025: coctFY2025Impl }) => {
+    void import('@/services/municipalRatesService').then(({ coctFY2025: coctFY2025Impl }) => {
       if (cancelled) return;
       setGardensRate(coctFY2025Impl(4850000, 'GR1'));
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [shouldLoadGardensRate, gardensRate]);
 
   return (
     <div
@@ -426,7 +428,9 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
               <div className="flex items-center justify-between pt-2.5">
                 <span className="text-xs text-surface-300">Modeled Monthly Rates</span>
                 <span className="font-mono text-sm font-bold text-state-success">
-                  R {gardensRate.monthlyPropertyRatesZar.toFixed(2)}/mo
+                  {gardensRate
+                    ? `R ${gardensRate.monthlyPropertyRatesZar.toFixed(2)}/mo`
+                    : 'Calculating…'}
                 </span>
               </div>
             </div>

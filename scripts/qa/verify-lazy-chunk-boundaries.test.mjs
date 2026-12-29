@@ -46,6 +46,8 @@ function makeCleanAssets() {
       'export const App=()=>import("./Landing-LD1.js");',
     'Landing-LD1.js':
       'import{m}from"./vendor-motion-VM1.js";export function LandingPage(){return m("div")}',
+    'LandingMiniMap-LM1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function LandingMiniMap(){return r("div",null,"mini")}',
     'vendor-motion-VM1.js': 'export const m=(t)=>t;',
     'MapPage-MMM111.js':
       'const __vite__mapDeps=["assets/geoExport-G1.js","assets/geminiService-G2.js"];' +
@@ -259,6 +261,52 @@ describe('verify-lazy-chunk-boundaries', () => {
         (v) => v.includes('RatesCalculatorPage-RCP1.js') && v.includes('vendor-turf-T1.js'),
       ),
       `Expected RatesCalculatorPage vendor-turf leak violation, got: ${result.violations.join('\n')}`,
+    );
+  });
+
+  test('verifyDistAssets fails when Landing statically imports vendor-turf or SpatialComputationService', () => {
+    const assets = makeCleanAssets();
+    assets['SpatialComputationService-S1.js'] =
+      'import{point as p}from"./vendor-turf-T1.js";export const coct=()=>p([18,-33]);';
+    assets['Landing-LD1.js'] =
+      'import{coct as c}from"./SpatialComputationService-S1.js";export function LandingPage(){return c()}';
+
+    const result = withTempAssets(assets, (dir) => verifyDistAssets(dir));
+    assert.strictEqual(result.ok, false);
+    assert.ok(
+      result.violations.some(
+        (v) => v.includes('Landing-LD1.js') && v.includes('SpatialComputationService-S1.js'),
+      ),
+      `Expected Landing SpatialComputationService leak violation, got: ${result.violations.join('\n')}`,
+    );
+    assert.ok(
+      result.violations.some(
+        (v) => v.includes('Landing-LD1.js') && v.includes('vendor-turf-T1.js'),
+      ),
+      `Expected Landing vendor-turf leak violation, got: ${result.violations.join('\n')}`,
+    );
+  });
+
+  test('verifyDistAssets fails when LandingMiniMap statically imports vendor-turf or SpatialComputationService', () => {
+    const assets = makeCleanAssets();
+    assets['SpatialComputationService-S1.js'] =
+      'import{point as p}from"./vendor-turf-T1.js";export const coct=()=>p([18,-33]);';
+    assets['LandingMiniMap-LM1.js'] =
+      'import{point as p}from"./vendor-turf-T1.js";import{coct as c}from"./SpatialComputationService-S1.js";export function LandingMiniMap(){return [p,c]}';
+
+    const result = withTempAssets(assets, (dir) => verifyDistAssets(dir));
+    assert.strictEqual(result.ok, false);
+    assert.ok(
+      result.violations.some(
+        (v) => v.includes('LandingMiniMap-LM1.js') && v.includes('vendor-turf-T1.js'),
+      ),
+      `Expected LandingMiniMap vendor-turf leak violation, got: ${result.violations.join('\n')}`,
+    );
+    assert.ok(
+      result.violations.some(
+        (v) => v.includes('LandingMiniMap-LM1.js') && v.includes('SpatialComputationService-S1.js'),
+      ),
+      `Expected LandingMiniMap SpatialComputationService leak violation, got: ${result.violations.join('\n')}`,
     );
   });
 });

@@ -29,8 +29,7 @@
  *   - Turf.js geodesic buffer calculation (steps 64, EPSG:4326)
  *
  * DEPENDENCIES:
- *   - react, @turf/helpers (point), @turf/circle (modular; never the barrel)
- *   - @/lib/utils (cn)
+ *   - react, dynamic @turf/helpers (point) and @turf/circle (loaded only when onMetrics is provided)
  *   - @/components/landing/heroInspectPoints (isValidLngLat)
  *
  * DATA FLOW:
@@ -42,6 +41,9 @@
  *     geometry for the parent to summarise.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Removed static @turf/helpers and @turf/circle imports; Turf buffer
+ *     computation now loads dynamically inside useEffect only when `onMetrics` is provided,
+ *     keeping vendor-turf off the public landing page when rendered without metrics.
  *   - 2026-10-11 (batch 14): the accessible name said "Spatial parcel map preview", which is
  *     what the entry below proves it is not — the ring is a fixed `r=95` circle at a fixed
  *     centre, so nothing on screen derives from the `center` prop. Now "Illustrative parcel
@@ -85,11 +87,7 @@
  * ============================================================
  */
 
-import React, { useEffect, useMemo, useRef } from "react";
-// Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
-// re-exports; keeps the monolith out of the landing bundle (LCP/TBT).
-import { point } from "@turf/helpers";
-import circle from "@turf/circle";
+import React, { useEffect, useRef, useState } from "react";
 import { isValidLngLat } from "./heroInspectPoints";
 
 export interface LandingMiniMapProps {
@@ -113,28 +111,52 @@ export const LandingMiniMap: React.FC<LandingMiniMapProps> = ({
 }) => {
   const onMetricsRef = useRef(onMetrics);
   onMetricsRef.current = onMetrics;
-
-  const { bufferFeature, latencyMs } = useMemo(() => {
-    if (!isValidLngLat(center[0], center[1])) {
-      return { bufferFeature: null, latencyMs: 0 };
-    }
-
-    const t0 = performance.now();
-    try {
-      const pt = point(center);
-      const buf = circle(pt, 0.5, { steps: 64, units: 'kilometers' });
-      const t1 = performance.now();
-      return { bufferFeature: buf, latencyMs: Math.max(0.1, Number((t1 - t0).toFixed(2))) };
-    } catch {
-      return { bufferFeature: null, latencyMs: 0 };
-    }
-  }, [center]);
+  const hasMetricsCallback = Boolean(onMetrics);
+  const [latencyMs, setLatencyMs] = useState<number>(0);
+  const [lng, lat] = center;
 
   useEffect(() => {
-    if (onMetricsRef.current) {
-      onMetricsRef.current({ latencyMs, bufferFeature });
+    if (!hasMetricsCallback) {
+      setLatencyMs(0);
+      return;
     }
-  }, [latencyMs, bufferFeature]);
+
+    if (!isValidLngLat(lng, lat)) {
+      setLatencyMs(0);
+      onMetricsRef.current?.({ latencyMs: 0, bufferFeature: null });
+      return;
+    }
+
+    let cancelled = false;
+    void Promise.all([import("@turf/helpers"), import("@turf/circle")])
+      .then(([helpersMod, circleMod]) => {
+        if (cancelled) return;
+        const circleFn = (
+          typeof circleMod.default === "function" ? circleMod.default : circleMod
+        ) as typeof import("@turf/circle").default;
+        const t0 = performance.now();
+        try {
+          const pt = helpersMod.point([lng, lat]);
+          const buf = circleFn(pt, 0.5, { steps: 64, units: "kilometers" });
+          const t1 = performance.now();
+          const computedLatency = Math.max(0.1, Number((t1 - t0).toFixed(2)));
+          setLatencyMs(computedLatency);
+          onMetricsRef.current?.({ latencyMs: computedLatency, bufferFeature: buf });
+        } catch {
+          setLatencyMs(0);
+          onMetricsRef.current?.({ latencyMs: 0, bufferFeature: null });
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setLatencyMs(0);
+        onMetricsRef.current?.({ latencyMs: 0, bufferFeature: null });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hasMetricsCallback, lng, lat]);
 
   return (
     <div
