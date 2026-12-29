@@ -166,6 +166,8 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   activeViewpoint = null,
 }) => {
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
+  const isGuestMapTipVisible = useOverlayRegistry((s) => s.isGuestMapTipVisible);
+  const isControlFlyoutOpen = useOverlayRegistry((s) => s.isControlFlyoutOpen);
   const workspace = useOptionalMapWorkspace();
   const rightOffset = workspace?.rightOffset ?? 0;
 
@@ -183,7 +185,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           reset-north lives in UnifiedMapControlStack — this is read-only telemetry) */}
       <div
         className={cn(
-          "absolute top-[calc(var(--hud-top-inset)+8.5rem)] sm:top-[calc(var(--hud-top-inset)+4.5rem)] z-controls flex flex-col items-start gap-2 pointer-events-auto max-w-[calc(100vw-5.5rem)] sm:max-w-[232px] transition-[left,top] duration-300",
+          "absolute top-[calc(var(--hud-top-inset)+8.5rem)] xl:top-[calc(var(--hud-top-inset)+4.5rem)] z-controls flex flex-col items-start gap-2 pointer-events-auto max-w-[calc(100vw-5.5rem)] sm:max-w-[232px] transition-[left,top] duration-300",
           "left-[var(--hud-side-inset)]",
         )}
       >
@@ -254,11 +256,11 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
         )}
 
           {/* Geographic Scope Bar — active suburb scope with chips + clear (Part C.12);
-              collapse idle citywide badge below 768px so mobile canvas stays unobstructed. */}
-          <div className="hidden md:block">
+              collapse idle citywide badge below 1280px so compact desktop, tablet, and mobile stay unobstructed. */}
+          <div className="hidden xl:block">
             <GeographicScopeBar />
           </div>
-          <div className="md:hidden">
+          <div className="xl:hidden">
             <GeographicScopeBar showCitywideIndicator={false} />
           </div>
       </div>
@@ -274,8 +276,8 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
         />
       )}
 
-      {/* Collapsible Active Layers Map Legend (Bottom-Left; collapsed/hidden on mobile <768px) */}
-      {!showGeoprocessing && (
+      {/* Collapsible Active Layers Map Legend (Bottom-Left; collapsed/hidden on mobile <768px; yields while GuestMapTip or control flyouts are open) */}
+      {!showGeoprocessing && !isGuestMapTipVisible && !isControlFlyoutOpen && (
         <div className="hidden md:block absolute bottom-[calc(var(--hud-bottom-inset)+6rem)] left-[var(--hud-side-inset)] z-controls pointer-events-auto max-w-[calc(100vw-1rem)]">
           <Suspense fallback={null}>
             <MapLegend activeLayers={activeLayers} />
@@ -295,7 +297,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
 
       {/* Overview Mini-Map (Bottom-Right, offset horizontally left of control stack
           so zero bounding-box overlap occurs and Minimize mini-map remains >=44x44px). */}
-      {!isTableDrawerOpen && (
+      {!isTableDrawerOpen && !isControlFlyoutOpen && (
         <div
           style={{ right: rightOffset ? `calc(7rem + ${rightOffset}px)` : '7rem' }}
           className="absolute bottom-[var(--hud-attribution-clearance)] pointer-events-auto hidden lg:block transition-[right] duration-300"

@@ -167,6 +167,10 @@ interface OverlayRegistryStore {
   isGuestMapTipVisible: boolean;
   setGuestMapTipVisible: (visible: boolean) => void;
 
+  // Control-stack flyout open state (basemap / 3D viewpoints) for transient HUD yielding
+  isControlFlyoutOpen: boolean;
+  setControlFlyoutOpen: (open: boolean) => void;
+
   // Background in-flight geometries preserved during tool switching
   inactiveBackgroundFeatures: GeoJSON.FeatureCollection | null;
   setInactiveBackgroundFeatures: (features: GeoJSON.FeatureCollection | null) => void;
@@ -316,6 +320,9 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
 
   isGuestMapTipVisible: false,
   setGuestMapTipVisible: (visible) => set({ isGuestMapTipVisible: visible }),
+
+  isControlFlyoutOpen: false,
+  setControlFlyoutOpen: (open) => set({ isControlFlyoutOpen: open }),
 
   inactiveBackgroundFeatures: null,
   setInactiveBackgroundFeatures: (features) => set({ inactiveBackgroundFeatures: features }),

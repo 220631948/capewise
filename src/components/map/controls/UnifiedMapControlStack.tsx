@@ -141,6 +141,10 @@ import { useQuotaMonitor } from '@/hooks/useQuotaMonitor';
 import { MapPresetSelector } from '@/components/map/MapPresetSelector';
 import { useOptionalMapWorkspace } from '@/pages/app/map/MapWorkspaceContext';
 import { CAPE_TOWN_VIEWPOINTS, type Viewpoint } from '@/pages/app/map/capeTownViewpoints';
+import {
+  useOverlayRegistry,
+  useHudExclusiveExpandSubscription,
+} from '@/store/overlayRegistryStore';
 import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
 import {
   MapCameraPadPanel,
@@ -277,12 +281,33 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
   const [cameraPadOpen, setCameraPadOpen] = useState(false);
   const [quotaExpanded, setQuotaExpanded] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const setControlFlyoutOpen = useOverlayRegistry((s) => s.setControlFlyoutOpen);
   const cameraTriggerRef = useRef<HTMLButtonElement>(null);
   const cameraPadOpenRef = useRef(cameraPadOpen);
   cameraPadOpenRef.current = cameraPadOpen;
   const cameraPadId = useId();
   const { isMotionReduced } = useMotionPreference();
   const { apiCallsCount, quotaLimit, isNearingLimit, isExceeded, recordApiCall } = useQuotaMonitor();
+
+  const isAnyFlyoutOpen = layersMenuOpen || (is3D && viewpointsMenuOpen) || cameraPadOpen;
+
+  useEffect(() => {
+    setControlFlyoutOpen(isAnyFlyoutOpen);
+    if (isAnyFlyoutOpen) {
+      useOverlayRegistry.getState().requestHudExclusiveExpand('map-controller');
+    }
+    return () => {
+      setControlFlyoutOpen(false);
+    };
+  }, [isAnyFlyoutOpen, setControlFlyoutOpen]);
+
+  useHudExclusiveExpandSubscription((source) => {
+    if (source !== 'map-controller') {
+      setLayersMenuOpen(false);
+      setViewpointsMenuOpen(false);
+      setCameraPadOpen(false);
+    }
+  });
 
   const closeCameraPadAndFocus = useCallback(() => {
     setCameraPadOpen(false);
@@ -420,7 +445,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.15 }}
             data-overlay-id="basemap-flyout"
-            className="absolute top-0 right-full mr-3 z-drawer w-72 max-h-[min(520px,calc(100vh-14rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/85 p-3 shadow-xl backdrop-blur-md"
+            className="absolute bottom-0 right-full mr-3 z-drawer w-72 max-w-[calc(100vw-6rem)] max-h-[min(420px,calc(100dvh-27rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/85 p-3 shadow-xl backdrop-blur-md"
           >
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-border-default/70">
               <span className="text-[11px] font-bold tracking-normal text-fg-primary font-display">
@@ -583,7 +608,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             data-overlay-id="viewpoints-3d-flyout"
             role="region"
             aria-label="3D Viewpoint Presets"
-            className="absolute top-0 right-full mr-3 z-drawer w-64 max-h-[min(420px,calc(100vh-14rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/90 p-3 shadow-xl backdrop-blur-md"
+            className="absolute bottom-0 right-full mr-3 z-drawer w-64 max-w-[calc(100vw-6rem)] max-h-[min(380px,calc(100dvh-27rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/90 p-3 shadow-xl backdrop-blur-md"
           >
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-border-default/70">
               <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-normal text-fg-primary font-display">
@@ -890,7 +915,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
 
         {/* Optional Secondary Toggles */}
         {(onToggleCrosshair || onToggleFullscreen) && (
-          <>
+          <div className="flex flex-col [@media(max-height:790px)]:flex-row items-center">
             {onToggleCrosshair && (
               <button
                 type="button"
@@ -923,7 +948,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
                 {isMapFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
               </button>
             )}
-          </>
+          </div>
         )}
       </div>
     </div>

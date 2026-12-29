@@ -36,7 +36,7 @@ import { chromium } from 'playwright';
 
 const BASE = process.env.QA_BASE_URL || 'http://localhost:3002';
 const RAIL_SELECTOR = '[data-overlay-id="map-right-rail"]';
-const STUDIO_SELECTOR = '[aria-label^="Spatial Suitability Studio"]';
+const STUDIO_SELECTOR = '[aria-label^="Spatial Suitability Studio"], [role="dialog"]:has-text("Spatial Suitability Studio")';
 
 let failures = 0;
 const check = (name, ok, extra = '') => {
@@ -261,6 +261,152 @@ for (const metric of headingMetrics) {
 }
 
 await desktopContext.close();
+
+// 5. Expanded 5-viewport HUD collision & yield matrix across 2D, 3D, and control-stack flyouts
+const MATRIX_VIEWPORTS = [
+  { label: 'desktop-1280x800', width: 1280, height: 800, hasDesktopLegend: true, hasMiniMap: true, hasMobileDock: false },
+  { label: 'compact-1024x768', width: 1024, height: 768, hasDesktopLegend: true, hasMiniMap: true, hasMobileDock: false },
+  { label: 'tablet-768x1024', width: 768, height: 1024, hasDesktopLegend: true, hasMiniMap: false, hasMobileDock: true },
+  { label: 'mobile-480x844', width: 480, height: 844, hasDesktopLegend: false, hasMiniMap: false, hasMobileDock: true },
+  { label: 'mobile-390x844', width: 390, height: 844, hasDesktopLegend: false, hasMiniMap: false, hasMobileDock: true },
+];
+
+const MATRIX_HUD_ENTRIES = [
+  ['MapSearchZone', '[data-zone="map-search"]'],
+  ['MapWorkbenchActions', '[data-zone="map-workbench-actions"]'],
+  ['SpatialActionPill', '[data-zone="map-tools"] [role="toolbar"], [data-zone="map-tools"] > div:first-child'],
+  ['OrientationTelemetry', '[data-overlay-id="map-orientation-telemetry"]'],
+  ['GeographicScopeBar', '[data-overlay-id="geographic-scope-bar"]'],
+  ['MapEmptyState', '[data-overlay-id="map-empty-state"]'],
+  ['MapLegend', '[data-overlay-id="map-legend"]'],
+  ['GuestMapTip', '[data-overlay-id="guest-map-tip"]'],
+  ['MobileReopenDock', '[data-overlay-id="mobile-reopen-dock"]'],
+  ['OverviewMiniMap', 'button[aria-label="Maximize mini-map"], button[aria-label="Minimize mini-map"]', minimapCardResolver],
+  ['UnifiedMapControlStack', '[data-overlay-id="map-controls"]'],
+  ['BasemapFlyout', '[data-overlay-id="basemap-flyout"]'],
+  ['ViewpointsFlyout', '[data-overlay-id="viewpoints-3d-flyout"]'],
+  ['MapLibreAttribution', '.maplibregl-ctrl-bottom-right'],
+];
+
+const assertAllVisiblePairsNonOverlapping = (stateLabel, boxes) => {
+  const visibleKeys = Object.keys(boxes).filter((k) => Boolean(boxes[k]));
+  const collisions = [];
+  for (let i = 0; i < visibleKeys.length; i++) {
+    for (let j = i + 1; j < visibleKeys.length; j++) {
+      const aName = visibleKeys[i];
+      const bName = visibleKeys[j];
+      // Flyouts are anchored children of UnifiedMapControlStack positioned adjacent to it
+      if (
+        (aName === 'UnifiedMapControlStack' && (bName === 'BasemapFlyout' || bName === 'ViewpointsFlyout')) ||
+        (bName === 'UnifiedMapControlStack' && (aName === 'BasemapFlyout' || aName === 'ViewpointsFlyout'))
+      ) {
+        continue;
+      }
+      if (rectsOverlap(boxes[aName], boxes[bName])) {
+        collisions.push(`${aName} x ${bName} (${JSON.stringify(boxes[aName])} vs ${JSON.stringify(boxes[bName])})`);
+      }
+    }
+  }
+  check(
+    `${stateLabel}: zero pairwise HUD bounding-box overlaps`,
+    collisions.length === 0,
+    collisions.length === 0 ? `checked ${visibleKeys.length} visible overlays` : collisions.join('; ')
+  );
+};
+
+for (const vp of MATRIX_VIEWPORTS) {
+  const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
+  const p = await ctx.newPage();
+  await p.goto(`${BASE}/app/map`, { waitUntil: 'domcontentloaded' });
+  await p.waitForTimeout(7000);
+
+  // 5a. 2D state
+  const boxes2d = await measureHudBoxes(p, MATRIX_HUD_ENTRIES);
+  assertAllVisiblePairsNonOverlapping(`${vp.label} [2D]`, boxes2d);
+
+  if (vp.hasDesktopLegend) {
+    check(
+      `${vp.label} [2D]: MapLegend yields while GuestMapTip is visible`,
+      Boolean(boxes2d.GuestMapTip) && !boxes2d.MapLegend,
+      `GuestMapTip=${Boolean(boxes2d.GuestMapTip)} MapLegend=${Boolean(boxes2d.MapLegend)}`
+    );
+  }
+
+  // 5b. 3D state
+  await p.locator('button[aria-label^="Switch to 3D"]').click();
+  await p.waitForTimeout(600);
+  const boxes3d = await measureHudBoxes(p, MATRIX_HUD_ENTRIES);
+  assertAllVisiblePairsNonOverlapping(`${vp.label} [3D]`, boxes3d);
+
+  if (vp.width === 1024 || vp.width === 768) {
+    check(
+      `${vp.label} [3D]: OrientationTelemetry visible below SpatialActionPill without overlap`,
+      Boolean(boxes3d.OrientationTelemetry) &&
+        Boolean(boxes3d.SpatialActionPill) &&
+        !rectsOverlap(boxes3d.OrientationTelemetry, boxes3d.SpatialActionPill),
+      `telemetry=${JSON.stringify(boxes3d.OrientationTelemetry)} pill=${JSON.stringify(boxes3d.SpatialActionPill)}`
+    );
+    check(
+      `${vp.label} [3D]: idle citywide GeographicScopeBar collapsed below 1280px`,
+      !boxes3d.GeographicScopeBar,
+      `GeographicScopeBar=${Boolean(boxes3d.GeographicScopeBar)}`
+    );
+  }
+
+  // 5c. 3D + viewpoints flyout
+  await p.locator('button[aria-label="3D Viewpoints"]').click();
+  await p.waitForTimeout(400);
+  const boxesViewpoints = await measureHudBoxes(p, MATRIX_HUD_ENTRIES);
+  check(
+    `${vp.label} [3D+viewpoints]: viewpoints-3d-flyout opens and yields competing surfaces`,
+    Boolean(boxesViewpoints.ViewpointsFlyout) &&
+      !boxesViewpoints.GuestMapTip &&
+      !boxesViewpoints.OverviewMiniMap &&
+      !boxesViewpoints.MobileReopenDock,
+    `flyout=${Boolean(boxesViewpoints.ViewpointsFlyout)} tip=${Boolean(boxesViewpoints.GuestMapTip)} minimap=${Boolean(boxesViewpoints.OverviewMiniMap)} dock=${Boolean(boxesViewpoints.MobileReopenDock)}`
+  );
+  assertAllVisiblePairsNonOverlapping(`${vp.label} [3D+viewpoints]`, boxesViewpoints);
+
+  // 5d. 3D + basemap flyout (switches cleanly from viewpoints flyout)
+  await p.locator('button[aria-label="Toggle Basemap and Overlays menu"]').click();
+  await p.waitForTimeout(400);
+  const boxesBasemap = await measureHudBoxes(p, MATRIX_HUD_ENTRIES);
+  check(
+    `${vp.label} [3D+basemap]: basemap-flyout opens, closes viewpoints flyout, and yields competing surfaces`,
+    Boolean(boxesBasemap.BasemapFlyout) &&
+      !boxesBasemap.ViewpointsFlyout &&
+      !boxesBasemap.GuestMapTip &&
+      !boxesBasemap.OverviewMiniMap &&
+      !boxesBasemap.MobileReopenDock,
+    `basemap=${Boolean(boxesBasemap.BasemapFlyout)} viewpoints=${Boolean(boxesBasemap.ViewpointsFlyout)} tip=${Boolean(boxesBasemap.GuestMapTip)} minimap=${Boolean(boxesBasemap.OverviewMiniMap)} dock=${Boolean(boxesBasemap.MobileReopenDock)}`
+  );
+  assertAllVisiblePairsNonOverlapping(`${vp.label} [3D+basemap]`, boxesBasemap);
+
+  // Escape closes flyout and restores yielded surfaces
+  await p.keyboard.press('Escape');
+  await p.waitForTimeout(400);
+  const boxesAfterEscape = await measureHudBoxes(p, MATRIX_HUD_ENTRIES);
+  check(
+    `${vp.label} [3D+escape]: flyout closes and restores GuestMapTip`,
+    !boxesAfterEscape.BasemapFlyout && Boolean(boxesAfterEscape.GuestMapTip),
+    `basemap=${Boolean(boxesAfterEscape.BasemapFlyout)} tip=${Boolean(boxesAfterEscape.GuestMapTip)}`
+  );
+
+  // 5e. Dismissing GuestMapTip restores MapLegend cleanly on tablet & compact desktop
+  if (vp.width === 1024 || vp.width === 768) {
+    await p.locator('button[aria-label="Dismiss map tip"]').click();
+    await p.waitForTimeout(400);
+    const boxesAfterDismiss = await measureHudBoxes(p, MATRIX_HUD_ENTRIES);
+    check(
+      `${vp.label} [post-dismiss]: MapLegend restores after GuestMapTip is dismissed`,
+      !boxesAfterDismiss.GuestMapTip && Boolean(boxesAfterDismiss.MapLegend),
+      `GuestMapTip=${Boolean(boxesAfterDismiss.GuestMapTip)} MapLegend=${Boolean(boxesAfterDismiss.MapLegend)}`
+    );
+    assertAllVisiblePairsNonOverlapping(`${vp.label} [post-dismiss]`, boxesAfterDismiss);
+  }
+
+  await ctx.close();
+}
 
 await browser.close();
 

@@ -507,7 +507,7 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 z-[var(--z-status,10)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-border-default bg-elevated/95 px-4 py-2 shadow-xl backdrop-blur-md max-w-[calc(100vw-2rem)]"
+          className="pointer-events-none absolute top-[var(--hud-status-pill-top)] left-1/2 z-[var(--z-status,10)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-border-default bg-elevated/95 px-4 py-2 shadow-xl backdrop-blur-md max-w-[calc(100vw-2rem)]"
         >
           <span className="text-xs font-medium text-fg-secondary">
             Zoom in to view {zoomGatedLayers.length === 1 ? (getLayer(zoomGatedLayers[0][0])?.name || zoomGatedLayers[0][0]) : `${zoomGatedLayers.length} layers`} (zoom {Math.min(...zoomGatedLayers.map(([, s]) => s.minzoom || 13))}+)
@@ -519,7 +519,7 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
       {isEmpty && (
         <div
           data-overlay-id="map-empty-state"
-          className="pointer-events-none absolute top-[15rem] sm:top-[9.5rem] left-1/2 -translate-x-1/2 z-[var(--z-status,10)] flex items-center gap-2 rounded-full border border-border-default/90 bg-elevated/95 px-4 py-2 shadow-lg backdrop-blur-md max-w-[calc(100vw-2rem)]"
+          className="pointer-events-none absolute top-[var(--hud-status-pill-top)] left-1/2 -translate-x-1/2 z-[var(--z-status,10)] flex items-center gap-2 rounded-full border border-border-default/90 bg-elevated/95 px-4 py-2 shadow-lg backdrop-blur-md max-w-[calc(100vw-2rem)]"
         >
           <Layers className="h-4 w-4 text-primary-500 shrink-0" />
           <span className="text-xs font-medium text-fg-secondary">

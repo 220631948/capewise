@@ -79,6 +79,7 @@ export const GuestMapTip: React.FC = () => {
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
   const activeMajorOverlay = useOverlayRegistry((s) => s.activeMajorOverlay);
   const isModalLocked = useOverlayRegistry((s) => s.isModalLocked);
+  const isControlFlyoutOpen = useOverlayRegistry((s) => s.isControlFlyoutOpen);
   const setGuestMapTipVisible = useOverlayRegistry((s) => s.setGuestMapTipVisible);
 
   const isVisible =
@@ -86,6 +87,7 @@ export const GuestMapTip: React.FC = () => {
     !user &&
     !dismissed &&
     !isMobileSheetOpen &&
+    !isControlFlyoutOpen &&
     activeMajorOverlay === 'none' &&
     !isModalLocked &&
     !isMapFullscreen;
