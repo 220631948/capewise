@@ -55,11 +55,12 @@ import {
   type DmsUseEntry,
 } from './dms2015RulesMatrix';
 import { isValidSg26 } from './sg26';
-import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
+import { resolvePermitwiseRouteAuth, type PermitwiseVerifiedPrincipal } from './permitwiseRouteAuth';
 import {
   validatePermitwiseSg26Param,
   findParcelInStore,
   sendMissingParcelFactsResponse,
+  type PermitwiseParcelRecord,
 } from './permitwiseRouteHelpers';
 
 export { isValidSg26 };
@@ -155,10 +156,26 @@ export function filterForGuestView(
 
 import type { Auth } from 'firebase-admin/auth';
 
+export interface FeasibilityParcelRecord {
+  id?: unknown;
+  sg26Code?: unknown;
+  sg26?: unknown;
+  erfNumber?: unknown;
+  zoning?: string;
+  zoningCategory?: string;
+  suburb?: string;
+  allotmentArea?: string;
+  areaSqm?: number | string;
+  properties?: {
+    SG26?: unknown;
+    [key: string]: unknown;
+  };
+}
+
 export interface FeasibilityRouteDeps {
-  verifyToken?: (token: string) => Promise<any>;
+  verifyToken?: (token: string) => Promise<PermitwiseVerifiedPrincipal | null | undefined>;
   adminAuth?: Auth | null;
-  parcelsStore?: any[];
+  parcelsStore?: readonly FeasibilityParcelRecord[];
 }
 
 /**
@@ -168,12 +185,12 @@ export async function handleZoningFeasibilityRequest(
   req: {
     params: { sg26?: string };
     headers?: Record<string, string | string[] | undefined>;
-    query?: Record<string, any>;
+    query?: Record<string, unknown>;
     auth?: { decodedToken?: { uid?: unknown }; identity?: unknown };
   },
   res: {
-    status: (code: number) => any;
-    json: (body: any) => any;
+    status: (code: number) => { json: (body: Record<string, unknown>) => unknown };
+    json: (body: Record<string, unknown>) => unknown;
   },
   deps?: FeasibilityRouteDeps
 ): Promise<void> {
@@ -201,13 +218,24 @@ export async function handleZoningFeasibilityRequest(
     let allotmentArea: string | undefined;
     let erfAreaSqm: number | undefined;
 
-    const match = findParcelInStore(deps?.parcelsStore, cleanSg26, 'legacyErfFallback');
+    const match = findParcelInStore(
+      deps?.parcelsStore as readonly PermitwiseParcelRecord[] | undefined,
+      cleanSg26,
+      'legacyErfFallback'
+    );
     if (match) {
       if (!zoningCode) {
-        zoningCode = match.zoning || match.zoningCategory || zoningCode;
+        const matchZoning =
+          (typeof match.zoning === 'string' && match.zoning) ||
+          (typeof match.zoningCategory === 'string' && match.zoningCategory) ||
+          undefined;
+        zoningCode = matchZoning || zoningCode;
       }
       erfNumber = match.erfNumber ? Number(match.erfNumber) : undefined;
-      allotmentArea = match.suburb || match.allotmentArea;
+      allotmentArea =
+        (typeof match.suburb === 'string' && match.suburb) ||
+        (typeof match.allotmentArea === 'string' && match.allotmentArea) ||
+        undefined;
       erfAreaSqm = match.areaSqm ? Number(match.areaSqm) : undefined;
     }
 
@@ -239,10 +267,10 @@ export async function handleZoningFeasibilityRequest(
         ...filterForGuestView(fullResponse),
       });
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
     res.status(500).json({
       success: false,
-      error: err?.message || 'Zoning feasibility evaluation failed',
+      error: err instanceof Error ? err.message : 'Zoning feasibility evaluation failed',
       code: 'INTERNAL_ERROR',
     });
   }

@@ -236,9 +236,13 @@ export async function fetchStatutoryBlockers(
     };
   }
 
-  let body: any;
+  let body: { success?: boolean; error?: string; assessment?: StatutoryBlockerAssessment } | null;
   try {
-    body = await response.json();
+    body = (await response.json()) as {
+      success?: boolean;
+      error?: string;
+      assessment?: StatutoryBlockerAssessment;
+    };
   } catch {
     body = null;
   }

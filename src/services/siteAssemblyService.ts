@@ -51,7 +51,7 @@
 import union from '@turf/union';
 import area from '@turf/area';
 import length from '@turf/length';
-import type { Feature, Polygon, MultiPolygon } from 'geojson';
+import type { Feature, FeatureCollection, Polygon, MultiPolygon } from 'geojson';
 import { getZoningDetails, type ZoningRestrictionDetails } from '@/utils/zoningLookup';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import type {
@@ -95,11 +95,11 @@ export function mergeParcelGeometries(parcels: AssembledParcel[]): {
     for (let i = 1; i < parcels.length; i++) {
       fallbackArea += (parcels[i].areaSqm || Math.round(area(parcels[i].geometry)));
       try {
-        const featureColl = {
-          type: 'FeatureCollection' as const,
+        const featureColl: FeatureCollection<Polygon | MultiPolygon> = {
+          type: 'FeatureCollection',
           features: [merged, parcels[i].geometry],
         };
-        const nextUnion = union(featureColl as any);
+        const nextUnion = union(featureColl);
         if (nextUnion) {
           merged = nextUnion as Feature<Polygon | MultiPolygon>;
         }
