@@ -313,7 +313,7 @@
     "src/pages/app/SuperAdminDashboard.tsx": 1,
     "src/pages/app/SuperAdminUsersPage.tsx": 1,
     "src/pages/app/ValuationAppealsPage.tsx": 2,
-    "src/pages/app/__tests__/ValuationAppealsPage.unit.test.ts": 5,
+    "src/pages/app/__tests__/ValuationAppealsPage.unit.test.ts": 1,
     "src/registry/mapLayerRegistry.ts": 1,
     "src/server/AGENTS.md": 3,
     "src/server/routes/fieldObservationsRoutes.ts": 1,

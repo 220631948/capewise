@@ -63,7 +63,7 @@ describe('verify-public-conversion-truth', () => {
       write('src/App.tsx', `<Route path="/pricing" element={<PricingPage />} />`);
       write('src/pages/PricingPage.tsx', `const c = 'https://capewise.co.za/pricing';`);
       write('public/sitemap.xml', `<loc>https://capewise.co.za/pricing</loc>`);
-      write('public/municipal-rates-modelling-cape-town.html', `<p>See AGENTS.md §5 and coctFY2025() for FY2025.</p>`);
+      write('public/municipal-rates-modelling-cape-town.html', `<p>See AGENTS.md and coctFY2025() for FY2025.</p>`);
 
       const result = verifyPublicConversionTruth(dir);
       assert.strictEqual(result.ok, false);
