@@ -15,7 +15,11 @@
  */
 
 import type { Request, Response, NextFunction } from 'express';
-import type { SubscriptionRecord, PlanTier } from '../services/billing/types.js';
+import {
+  hasActiveSubscriptionAccess,
+  type SubscriptionRecord,
+  type PlanTier,
+} from '../services/billing/types.js';
 
 export interface EntitlementDeps {
   getSubscription: (tenantId: string) => Promise<SubscriptionRecord | null>;
@@ -73,7 +77,7 @@ export function createRequireEntitlement(
         return;
       }
 
-      if (subscription.status !== 'active') {
+      if (!hasActiveSubscriptionAccess(subscription)) {
         res.status(402).json({
           error: `Subscription is ${subscription.status}. Payment required.`,
           code: 'SUBSCRIPTION_INACTIVE',

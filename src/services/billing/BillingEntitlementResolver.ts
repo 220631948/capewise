@@ -36,7 +36,11 @@
  */
 
 import { PLAN_CATALOG, isPaidPlanTier } from './planCatalog.js';
-import type { PlanTier, SubscriptionRecord } from './types.js';
+import {
+  hasActiveSubscriptionAccess,
+  type PlanTier,
+  type SubscriptionRecord,
+} from './types.js';
 import {
   doesEntitlementTokenMatchRequest,
   type DossierProfile,
@@ -58,6 +62,7 @@ export interface ResolveEntitlementInput {
   sg26?: string;
   profile?: DossierProfile;
   token?: string;
+  now?: Date;
 }
 
 export interface ResolvedEntitlementResult {
@@ -168,7 +173,7 @@ export class BillingEntitlementResolver {
     const exportsUsed = Number(subscription.exportsUsed || 0);
     const exportQuota = Number(subscription.exportQuota ?? plan.exportQuota);
 
-    if (subscription.status !== 'active') {
+    if (!hasActiveSubscriptionAccess(subscription, input.now)) {
       return {
         entitled: false,
         entitlementSource: 'subscription',

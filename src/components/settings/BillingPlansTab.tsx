@@ -182,6 +182,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const [pendingPlanChange, setPendingPlanChange] = useState<SubscriptionPlanDefinition | null>(null);
   const [canceling, setCanceling] = useState(false);
   const [resuming, setResuming] = useState(false);
+  const [resubscribing, setResubscribing] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
 
   const resolveAuthHeaders = useCallback(async () => {
@@ -383,6 +384,48 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     }
   };
 
+  const handleResubscribe = async () => {
+    if (!subscription || subscription.planId === 'free') return;
+    const planId = subscription.planId as PaidPlanTier;
+    setResubscribing(true);
+    setCheckoutError(null);
+    try {
+      const authHeaders = await resolveAuthHeaders();
+      const origin = window.location.origin;
+      const res = await fetch('/api/billing/create-checkout-session', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders,
+        },
+        body: JSON.stringify({
+          planId,
+          returnUrl: `${origin}/app/settings?tab=billing&billing=success`,
+          cancelUrl: `${origin}/app/settings?tab=billing&billing=cancelled`,
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (payload?.code === 'PSP_NOT_CONFIGURED') {
+          setCheckoutError(
+            'PayFast merchant credentials are not configured on this server yet. Contact your platform administrator to enable live checkout.'
+          );
+          return;
+        }
+        throw new Error(payload?.error || 'Unable to start resubscription checkout.');
+      }
+      if (payload?.checkoutUrl) {
+        window.location.assign(payload.checkoutUrl);
+      } else {
+        throw new Error('Checkout session did not return a redirect URL.');
+      }
+    } catch (err: any) {
+      setCheckoutError(err?.message || 'Unable to start resubscription checkout.');
+    } finally {
+      setResubscribing(false);
+    }
+  };
+
   const handleConfirmCancel = async () => {
     setCanceling(true);
     setCheckoutError(null);
@@ -454,7 +497,23 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const exportsUsed = subscription?.exportsUsed ?? 0;
   const exportPct = exportQuota > 0 ? Math.min(100, Math.round((exportsUsed / exportQuota) * 100)) : 0;
   const seatPct = seatUsage.maxUsers > 0 ? Math.min(100, Math.round((seatUsage.currentUsers / seatUsage.maxUsers) * 100)) : 0;
+  const isPeriodUnexpired = Boolean(
+    subscription?.currentPeriodEnd &&
+      new Date(subscription.currentPeriodEnd).getTime() > Date.now()
+  );
   const isPaidActive = activePlanId !== 'free' && subscription?.status === 'active';
+  const canResumeAutoRenewal = Boolean(
+    isPaidActive && subscription?.cancelAtPeriodEnd && isPeriodUnexpired
+  );
+  const isCanceledInGracePeriod = Boolean(
+    activePlanId !== 'free' &&
+      subscription?.status === 'canceled' &&
+      subscription?.cancelAtPeriodEnd &&
+      isPeriodUnexpired
+  );
+  const needsResubscribe = Boolean(
+    activePlanId !== 'free' && subscription?.status === 'canceled'
+  );
 
   return (
     <div className="space-y-8" data-testid="billing-plans-tab">
@@ -542,12 +601,16 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               </span>
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                  subscription?.cancelAtPeriodEnd
+                  subscription?.cancelAtPeriodEnd || subscription?.status === 'canceled'
                     ? 'bg-state-warning-bg text-state-warning border border-state-warning-border'
                     : 'bg-state-success-bg text-state-success border border-state-success-border'
                 }`}
               >
-                {subscription?.cancelAtPeriodEnd ? 'Cancels at period end' : subscription?.status || 'active'}
+                {isCanceledInGracePeriod
+                  ? 'Canceled — active until period end'
+                  : subscription?.cancelAtPeriodEnd
+                    ? 'Cancels at period end'
+                    : subscription?.status || 'active'}
               </span>
             </div>
             <p className="text-sm font-bold text-surface-900">
@@ -562,8 +625,10 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               <Calendar className="w-4 h-4 text-primary-600 shrink-0" />
               <span>
                 {subscription?.currentPeriodEnd
-                  ? subscription.cancelAtPeriodEnd
-                    ? `Active until ${formatDate(subscription.currentPeriodEnd)}`
+                  ? subscription.cancelAtPeriodEnd || subscription.status === 'canceled'
+                    ? isPeriodUnexpired
+                      ? `Active until ${formatDate(subscription.currentPeriodEnd)}`
+                      : `Ended ${formatDate(subscription.currentPeriodEnd)}`
                     : `Renews ${formatDate(subscription.currentPeriodEnd)}`
                   : 'No recurring renewal scheduled'}
               </span>
@@ -584,7 +649,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               </Button>
             )}
 
-            {canManageBilling && isPaidActive && subscription?.cancelAtPeriodEnd && (
+            {canManageBilling && canResumeAutoRenewal && (
               <Button
                 type="button"
                 size="sm"
@@ -596,6 +661,21 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               >
                 <RotateCcw className={`w-3.5 h-3.5 mr-1.5 ${resuming ? 'animate-spin' : ''}`} />
                 {resuming ? 'Resuming...' : 'Resume Auto-Renewal'}
+              </Button>
+            )}
+
+            {canManageBilling && needsResubscribe && (
+              <Button
+                type="button"
+                size="sm"
+                variant="primary"
+                onClick={handleResubscribe}
+                disabled={resubscribing}
+                data-testid="resubscribe-btn"
+                className="text-xs font-semibold"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${resubscribing ? 'animate-spin' : ''}`} />
+                {resubscribing ? 'Starting Checkout...' : 'Resubscribe'}
               </Button>
             )}
           </div>

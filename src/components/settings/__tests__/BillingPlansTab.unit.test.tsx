@@ -216,6 +216,119 @@ describe('BillingPlansTab UI states', () => {
     );
   });
 
+  it('shows Resubscribe instead of Resume Auto-Renewal when externally canceled during the paid grace period', async () => {
+    let checkoutBody: Record<string, unknown> | null = null;
+    const mockFetch: typeof fetch = async (input: any, init?: any) => {
+      const url = String(input);
+      if (url.includes('/api/billing/create-checkout-session') && init?.method === 'POST') {
+        checkoutBody = JSON.parse(String(init.body || '{}'));
+        return new Response(
+          JSON.stringify({
+            checkoutUrl: 'https://sandbox.payfast.co.za/eng/process?session=resub',
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'pro',
+              status: 'canceled',
+              currentPeriodStart: '2026-12-01T00:00:00.000Z',
+              currentPeriodEnd: '2027-01-15T00:00:00.000Z',
+              exportQuota: 50,
+              exportsUsed: 10,
+              maxUsers: 5,
+              monthlyPriceZar: 299,
+              cancelAtPeriodEnd: true,
+              canceledAt: '2026-12-10T00:00:00.000Z',
+            },
+            seatUsage: { currentUsers: 2, maxUsers: 5 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await withBillingTabDom(
+      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: true },
+      mockFetch,
+      async ({ container }) => {
+        const resumeBtn = container.querySelector('[data-testid="resume-auto-renewal-btn"]');
+        const cancelBtn = container.querySelector('[data-testid="cancel-auto-renewal-btn"]');
+        const resubscribeBtn = container.querySelector('[data-testid="resubscribe-btn"]') as HTMLButtonElement | null;
+
+        assert.equal(resumeBtn, null, 'Resume Auto-Renewal must be hidden when status is canceled');
+        assert.equal(cancelBtn, null, 'Cancel Auto-Renewal must be hidden when status is canceled');
+        assert.ok(resubscribeBtn, 'Resubscribe button must render when status is canceled during grace period');
+        assert.match(resubscribeBtn.textContent || '', /Resubscribe/);
+        assert.match(container.textContent || '', /Active until/);
+
+        await act(async () => {
+          resubscribeBtn.click();
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+
+        assert.ok(checkoutBody, 'Clicking Resubscribe must call POST /api/billing/create-checkout-session');
+        assert.equal((checkoutBody as Record<string, unknown>).planId, 'pro');
+      }
+    );
+  });
+
+  it('hides Resume Auto-Renewal when currentPeriodEnd has already passed', async () => {
+    const mockFetch: typeof fetch = async (input: any) => {
+      const url = String(input);
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'pro',
+              status: 'active',
+              currentPeriodStart: '2026-10-01T00:00:00.000Z',
+              currentPeriodEnd: '2026-11-01T00:00:00.000Z',
+              exportQuota: 50,
+              exportsUsed: 10,
+              maxUsers: 5,
+              monthlyPriceZar: 299,
+              cancelAtPeriodEnd: true,
+              canceledAt: '2026-10-15T00:00:00.000Z',
+            },
+            seatUsage: { currentUsers: 2, maxUsers: 5 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await withBillingTabDom(
+      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: true },
+      mockFetch,
+      async ({ container }) => {
+        assert.equal(
+          container.querySelector('[data-testid="resume-auto-renewal-btn"]'),
+          null,
+          'Resume Auto-Renewal must be hidden once currentPeriodEnd has passed'
+        );
+      }
+    );
+  });
+
   it('renders read-only plan & quota summary for non-admin members without manage_billing jargon or invoices', async () => {
     const requestedUrls: string[] = [];
     const mockFetch: typeof fetch = async (input: any) => {

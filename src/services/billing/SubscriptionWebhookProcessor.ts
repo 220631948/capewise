@@ -118,11 +118,24 @@ export class SubscriptionWebhookProcessor {
         if (!existingSub) {
           return { success: true, alreadyProcessed: false, message: 'SUBSCRIPTION_NOT_FOUND' };
         }
+        const incomingToken =
+          typeof input.subscriptionToken === 'string' && input.subscriptionToken.trim()
+            ? input.subscriptionToken.trim()
+            : null;
+        const existingToken = existingSub.gatewaySubscriptionToken?.trim() || null;
+        if (incomingToken && existingToken && incomingToken !== existingToken) {
+          return {
+            success: true,
+            alreadyProcessed: true,
+            message: 'STALE_SUBSCRIPTION_TOKEN_IGNORED',
+            subscription: existingSub,
+          };
+        }
         const updatedSub: SubscriptionRecord = {
           ...existingSub,
           status: 'canceled',
           cancelAtPeriodEnd: true,
-          canceledAt: nowIso,
+          canceledAt: existingSub.canceledAt ?? nowIso,
           updatedAt: nowIso,
         };
         transaction.set(subRef, updatedSub, { merge: true });

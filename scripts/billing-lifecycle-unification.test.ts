@@ -13,6 +13,8 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { createElement, act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
@@ -20,6 +22,7 @@ import { JSDOM } from 'jsdom';
 import { BillingEntitlementResolver } from '../src/services/billing/BillingEntitlementResolver.ts';
 import { SubscriptionStore } from '../src/services/billing/SubscriptionStore.ts';
 import { SubscriptionWebhookProcessor } from '../src/services/billing/SubscriptionWebhookProcessor.ts';
+import { SubscriptionFinalizer } from '../src/services/billing/SubscriptionFinalizer.ts';
 import {
   PayFastPaymentProvider,
   PaymentGatewayService,
@@ -53,6 +56,23 @@ function createFakeFirestore() {
   return {
     collection: (collName: string) => ({
       doc: (docId: string) => makeDocRef(collName, docId),
+      where: (field: string, _op: string, val: any) => ({
+        limit: (n: number) => ({
+          get: async () => {
+            const matches: any[] = [];
+            for (const [key, doc] of store.entries()) {
+              if (key.startsWith(`${collName}/`) && doc[field] === val) {
+                matches.push({
+                  id: key.slice(collName.length + 1),
+                  data: () => ({ ...doc }),
+                });
+                if (matches.length >= n) break;
+              }
+            }
+            return { docs: matches, empty: matches.length === 0 };
+          },
+        }),
+      }),
     }),
     runTransaction: async <T>(updateFn: (tx: any) => Promise<T>): Promise<T> => {
       const tx = {
@@ -217,6 +237,120 @@ describe('BillingEntitlementResolver', () => {
     const pastDueRes = await resolver.resolve({ uid: 'u2', tenantId: 'tenant-past-due', sg26: 'P1' });
     assert.equal(pastDueRes.entitled, false);
     assert.equal(pastDueRes.reason, 'SUBSCRIPTION_INACTIVE');
+  });
+
+  test('honors canceled subscription with cancelAtPeriodEnd until currentPeriodEnd and denies once period passes', async () => {
+    const fakeDb = createFakeFirestore();
+    const subStore = new SubscriptionStore({ db: fakeDb as any });
+    await subStore.upsertSubscription({
+      tenantId: 'tenant-grace',
+      planId: 'pro',
+      status: 'canceled',
+      cancelAtPeriodEnd: true,
+      canceledAt: '2026-12-10T00:00:00.000Z',
+      currentPeriodStart: '2026-12-01T00:00:00.000Z',
+      currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+      exportQuota: 2,
+      exportsUsed: 1,
+      updatedAt: '2026-12-10T00:00:00.000Z',
+    });
+
+    const resolver = new BillingEntitlementResolver({
+      getSubscription: (tId) => subStore.getSubscription(tId),
+    });
+
+    const beforeEnd = new Date('2026-12-20T12:00:00.000Z');
+    const afterEnd = new Date('2027-01-02T00:00:00.000Z');
+
+    // Entitled during grace period
+    const duringGrace = await resolver.resolve({
+      uid: 'u-grace',
+      tenantId: 'tenant-grace',
+      sg26: 'P1',
+      now: beforeEnd,
+    });
+    assert.equal(duringGrace.entitled, true);
+    assert.equal(duringGrace.entitlementSource, 'subscription');
+    assert.equal(duringGrace.subscriptionStatus, 'canceled');
+
+    // Metering succeeds during grace period until quota is exhausted
+    const usage1 = await subStore.recordExportUsage('tenant-grace', beforeEnd);
+    assert.equal(usage1.allowed, true);
+    assert.equal(usage1.remaining, 0);
+
+    // Quota exhaustion still enforced during grace period
+    const quotaDenied = await resolver.resolve({
+      uid: 'u-grace',
+      tenantId: 'tenant-grace',
+      sg26: 'P1',
+      now: beforeEnd,
+    });
+    assert.equal(quotaDenied.entitled, false);
+    assert.equal(quotaDenied.reason, 'QUOTA_EXHAUSTED');
+
+    const usageOverQuota = await subStore.recordExportUsage('tenant-grace', beforeEnd);
+    assert.equal(usageOverQuota.allowed, false);
+
+    // Once currentPeriodEnd passes, both resolver and recordExportUsage deny even with remaining quota
+    await subStore.upsertSubscription({
+      tenantId: 'tenant-grace',
+      planId: 'pro',
+      status: 'canceled',
+      cancelAtPeriodEnd: true,
+      canceledAt: '2026-12-10T00:00:00.000Z',
+      currentPeriodStart: '2026-12-01T00:00:00.000Z',
+      currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+      exportQuota: 50,
+      exportsUsed: 5,
+      updatedAt: '2026-12-10T00:00:00.000Z',
+    });
+
+    const expiredRes = await resolver.resolve({
+      uid: 'u-grace',
+      tenantId: 'tenant-grace',
+      sg26: 'P1',
+      now: afterEnd,
+    });
+    assert.equal(expiredRes.entitled, false);
+    assert.equal(expiredRes.reason, 'SUBSCRIPTION_INACTIVE');
+
+    const expiredUsage = await subStore.recordExportUsage('tenant-grace', afterEnd);
+    assert.equal(expiredUsage.allowed, false);
+    assert.equal(expiredUsage.remaining, 0);
+  });
+
+  test('denies expired paused active subscription once currentPeriodEnd passes', async () => {
+    const fakeDb = createFakeFirestore();
+    const subStore = new SubscriptionStore({ db: fakeDb as any });
+    await subStore.upsertSubscription({
+      tenantId: 'tenant-paused-expired',
+      planId: 'team',
+      status: 'active',
+      cancelAtPeriodEnd: true,
+      canceledAt: '2026-12-10T00:00:00.000Z',
+      currentPeriodStart: '2026-12-01T00:00:00.000Z',
+      currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+      exportQuota: 200,
+      exportsUsed: 10,
+      updatedAt: '2026-12-10T00:00:00.000Z',
+    });
+
+    const resolver = new BillingEntitlementResolver({
+      getSubscription: (tId) => subStore.getSubscription(tId),
+    });
+
+    const afterEnd = new Date('2027-01-02T00:00:00.000Z');
+    const resolved = await resolver.resolve({
+      uid: 'u-exp',
+      tenantId: 'tenant-paused-expired',
+      sg26: 'P1',
+      now: afterEnd,
+    });
+    assert.equal(resolved.entitled, false);
+    assert.equal(resolved.reason, 'SUBSCRIPTION_INACTIVE');
+
+    const usage = await subStore.recordExportUsage('tenant-paused-expired', afterEnd);
+    assert.equal(usage.allowed, false);
   });
 });
 
@@ -413,6 +547,163 @@ describe('SubscriptionWebhookProcessor prior-token cleanup & SubscriptionStore l
     const tenantSnap = await fakeDb.collection('tenants').doc('tenant-life').get();
     assert.equal(tenantSnap.data()?.maxUsers, 5);
     assert.equal(tenantSnap.data()?.tier, 'standard');
+  });
+
+  test('CANCELLED ITN marks status canceled with cancelAtPeriodEnd true while preserving period-end access and ignoring stale tokens', async () => {
+    const fakeDb = createFakeFirestore();
+    const subStore = new SubscriptionStore({ db: fakeDb as any });
+    await subStore.upsertSubscription({
+      tenantId: 'tenant-ext-cancel',
+      planId: 'pro',
+      status: 'active',
+      currentPeriodStart: '2026-12-01T00:00:00.000Z',
+      currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+      exportQuota: 50,
+      exportsUsed: 4,
+      maxUsers: 5,
+      monthlyPriceZar: 299,
+      cancelAtPeriodEnd: false,
+      gatewaySubscriptionToken: 'pf-mandate-current-01',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    });
+
+    const processor = new SubscriptionWebhookProcessor({ db: fakeDb as any });
+
+    // Stale token CANCELLED ITN must be ignored
+    const staleRes = await processor.process({
+      tenantId: 'tenant-ext-cancel',
+      planId: 'pro',
+      gatewayPaymentId: 'pf_cancel_stale_1',
+      gatewayId: 'payfast',
+      status: 'CANCELLED',
+      subscriptionToken: 'pf-mandate-old-00',
+      now: new Date('2026-12-15T10:00:00.000Z'),
+    });
+    assert.equal(staleRes.success, true);
+    assert.equal(staleRes.message, 'STALE_SUBSCRIPTION_TOKEN_IGNORED');
+    assert.equal((await subStore.getSubscription('tenant-ext-cancel'))?.status, 'active');
+
+    // Matching token CANCELLED ITN sets status=canceled, cancelAtPeriodEnd=true, preserves currentPeriodEnd
+    const cancelRes = await processor.process({
+      tenantId: 'tenant-ext-cancel',
+      planId: 'pro',
+      gatewayPaymentId: 'pf_cancel_real_1',
+      gatewayId: 'payfast',
+      status: 'CANCELLED',
+      subscriptionToken: 'pf-mandate-current-01',
+      now: new Date('2026-12-15T12:00:00.000Z'),
+    });
+    assert.equal(cancelRes.success, true);
+    assert.equal(cancelRes.subscription?.status, 'canceled');
+    assert.equal(cancelRes.subscription?.cancelAtPeriodEnd, true);
+    assert.equal(cancelRes.subscription?.currentPeriodEnd, '2027-01-01T00:00:00.000Z');
+
+    // Access remains entitled before currentPeriodEnd
+    const resolver = new BillingEntitlementResolver({
+      getSubscription: (tId) => subStore.getSubscription(tId),
+    });
+    const entitled = await resolver.resolve({
+      uid: 'u-ext',
+      tenantId: 'tenant-ext-cancel',
+      sg26: 'P1',
+      now: new Date('2026-12-20T00:00:00.000Z'),
+    });
+    assert.equal(entitled.entitled, true);
+  });
+});
+
+describe('SubscriptionFinalizer & server cancel/resume contracts', () => {
+  test('cancels expired paused mandates at PayFast and marks Firestore canceled, failing closed on PSP error', async () => {
+    const fakeDb = createFakeFirestore();
+    const subStore = new SubscriptionStore({ db: fakeDb as any });
+
+    await subStore.upsertSubscription({
+      tenantId: 'tenant-expired-1',
+      planId: 'pro',
+      status: 'active',
+      cancelAtPeriodEnd: true,
+      canceledAt: '2026-12-10T00:00:00.000Z',
+      currentPeriodStart: '2026-12-01T00:00:00.000Z',
+      currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+      exportQuota: 50,
+      exportsUsed: 8,
+      gatewaySubscriptionToken: 'pf-mandate-exp-01',
+      updatedAt: '2026-12-10T00:00:00.000Z',
+    });
+
+    await subStore.upsertSubscription({
+      tenantId: 'tenant-unexpired-2',
+      planId: 'team',
+      status: 'active',
+      cancelAtPeriodEnd: true,
+      canceledAt: '2026-12-25T00:00:00.000Z',
+      currentPeriodStart: '2026-12-20T00:00:00.000Z',
+      currentPeriodEnd: '2027-01-20T00:00:00.000Z',
+      exportQuota: 200,
+      exportsUsed: 3,
+      gatewaySubscriptionToken: 'pf-mandate-active-02',
+      updatedAt: '2026-12-25T00:00:00.000Z',
+    });
+
+    const sweepNow = new Date('2027-01-05T00:00:00.000Z');
+
+    // 1. Fail-closed when PayFast rejects cancellation
+    const failingFinalizer = new SubscriptionFinalizer({
+      subStore,
+      cancelSubscription: async () => ({ success: false, message: 'UPSTREAM_500' }),
+    });
+    const failedSweep = await failingFinalizer.finalizeExpiredSubscriptions(sweepNow);
+    assert.equal(failedSweep.scanned, 2);
+    assert.equal(failedSweep.finalized, 0);
+    assert.equal(failedSweep.failed, 1);
+    assert.equal((await subStore.getSubscription('tenant-expired-1'))?.status, 'active');
+
+    // 2. Succeeds when PayFast confirms cancellation, leaving unexpired mandate untouched
+    const canceledTokens: string[] = [];
+    const okFinalizer = new SubscriptionFinalizer({
+      subStore,
+      cancelSubscription: async (token) => {
+        canceledTokens.push(token);
+        return { success: true };
+      },
+    });
+    const okSweep = await okFinalizer.finalizeExpiredSubscriptions(sweepNow);
+    assert.equal(okSweep.scanned, 2);
+    assert.equal(okSweep.finalized, 1);
+    assert.equal(okSweep.failed, 0);
+    assert.deepEqual(canceledTokens, ['pf-mandate-exp-01']);
+    assert.equal((await subStore.getSubscription('tenant-expired-1'))?.status, 'canceled');
+    assert.equal((await subStore.getSubscription('tenant-unexpired-2'))?.status, 'active');
+  });
+
+  test('server.ts cancel route pauses PayFast mandate and resume route rejects non-active mandates', () => {
+    const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+
+    const cancelStart = serverSrc.indexOf('"/api/billing/subscription/cancel"');
+    const resumeStart = serverSrc.indexOf('"/api/billing/subscription/resume"');
+    const changeStart = serverSrc.indexOf('"/api/billing/subscription/change-plan"');
+    assert.ok(cancelStart > 0 && resumeStart > cancelStart && changeStart > resumeStart);
+
+    const cancelBlock = serverSrc.slice(cancelStart, resumeStart);
+    const resumeBlock = serverSrc.slice(resumeStart, changeStart);
+
+    assert.ok(
+      cancelBlock.includes('provider.pauseSubscription({ token })'),
+      'POST /api/billing/subscription/cancel must call provider.pauseSubscription({ token })'
+    );
+    assert.equal(
+      cancelBlock.includes('provider.cancelSubscription'),
+      false,
+      'POST /api/billing/subscription/cancel must not permanently cancel the PayFast mandate immediately'
+    );
+    assert.ok(
+      resumeBlock.includes('MANDATE_NOT_RESUMABLE'),
+      'POST /api/billing/subscription/resume must reject non-active mandates with MANDATE_NOT_RESUMABLE'
+    );
+    assert.ok(
+      resumeBlock.includes('provider.unpauseSubscription({ token })'),
+      'POST /api/billing/subscription/resume must call provider.unpauseSubscription({ token })'
+    );
   });
 });
 

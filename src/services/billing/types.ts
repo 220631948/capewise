@@ -64,6 +64,52 @@ export function isSubscriptionActive(status: SubscriptionStatus): boolean {
   return status === 'active';
 }
 
+export function isWithinCurrentPeriod(
+  currentPeriodEnd?: string | null,
+  now: Date = new Date()
+): boolean {
+  if (!currentPeriodEnd) {
+    return false;
+  }
+  const endMs = new Date(currentPeriodEnd).getTime();
+  return Number.isFinite(endMs) && endMs > now.getTime();
+}
+
+export function hasActiveSubscriptionAccess(
+  subscription: Pick<SubscriptionRecord, 'status' | 'cancelAtPeriodEnd' | 'currentPeriodEnd'>,
+  now: Date = new Date()
+): boolean {
+  if (subscription.status === 'active') {
+    if (subscription.cancelAtPeriodEnd && subscription.currentPeriodEnd) {
+      return isWithinCurrentPeriod(subscription.currentPeriodEnd, now);
+    }
+    return true;
+  }
+
+  if (
+    subscription.status === 'canceled' &&
+    subscription.cancelAtPeriodEnd === true &&
+    isWithinCurrentPeriod(subscription.currentPeriodEnd, now)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+export function isExpiredPausedSubscription(
+  subscription: Pick<SubscriptionRecord, 'planId' | 'status' | 'cancelAtPeriodEnd' | 'currentPeriodEnd'>,
+  now: Date = new Date()
+): boolean {
+  return (
+    subscription.planId !== 'free' &&
+    subscription.status === 'active' &&
+    subscription.cancelAtPeriodEnd === true &&
+    Boolean(subscription.currentPeriodEnd) &&
+    !isWithinCurrentPeriod(subscription.currentPeriodEnd, now)
+  );
+}
+
 export interface SubscriptionRecord {
   tenantId: string;
   planId: PlanTier;

@@ -528,8 +528,13 @@ import {
   listPublicPlans,
   calculateVatBreakdownZar,
 } from './src/services/billing/planCatalog.ts';
-import { isPlanTier } from './src/services/billing/types.ts';
+import {
+  isPlanTier,
+  isWithinCurrentPeriod,
+  isExpiredPausedSubscription,
+} from './src/services/billing/types.ts';
 import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
+import { SubscriptionFinalizer } from './src/services/billing/SubscriptionFinalizer.ts';
 import { BillingEntitlementResolver } from './src/services/billing/BillingEntitlementResolver.ts';
 import { InviteEmailService } from './src/services/tenancy/InviteEmailService.ts';
 import {
@@ -3274,10 +3279,30 @@ async function startServer() {
 
     try {
       const subStore = new SubscriptionStore({ db });
-      const [storedSub, tenantSnap] = await Promise.all([
+      const [initialStoredSub, tenantSnap] = await Promise.all([
         subStore.getSubscription(tenantId),
         db.collection('tenants').doc(tenantId).get(),
       ]);
+
+      let storedSub = initialStoredSub;
+      if (storedSub && isExpiredPausedSubscription(storedSub)) {
+        try {
+          const provider = resolvePaymentProvider(process.env);
+          const finalizer = new SubscriptionFinalizer({
+            subStore,
+            cancelSubscription:
+              provider && typeof provider.cancelSubscription === 'function'
+                ? async (token: string) => provider.cancelSubscription!({ token })
+                : undefined,
+          });
+          const finalized = await finalizer.finalizeIfExpired(storedSub);
+          if (finalized.finalized) {
+            storedSub = finalized.subscription;
+          }
+        } catch (finalizeErr) {
+          console.warn('[Billing] Lazy period-end finalization skipped:', finalizeErr);
+        }
+      }
 
       const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
       const planId = storedSub?.planId && isPlanTier(storedSub.planId) ? storedSub.planId : 'free';
@@ -3359,7 +3384,8 @@ async function startServer() {
   );
 
   // 7. Cancel recurring auto-renewal at period end (Tenant Admin / Owner only)
-  // Propagates cancellation to PayFast Subscriptions API before mutating Firestore.
+  // Pauses the PayFast recurring mandate before mutating Firestore so the tenant
+  // retains paid access until currentPeriodEnd and can cleanly resume before expiry.
   app.post(
     "/api/billing/subscription/cancel",
     billingLimiter,
@@ -3374,10 +3400,19 @@ async function startServer() {
       try {
         const subStore = new SubscriptionStore({ db });
         const existing = await subStore.getSubscription(tenantId);
-        if (!existing || existing.planId === 'free') {
+        if (!existing || existing.planId === 'free' || existing.status !== 'active') {
           return res.status(400).json({
             error: "No active paid subscription to cancel.",
             code: "NO_ACTIVE_PAID_SUBSCRIPTION",
+          });
+        }
+
+        if (existing.cancelAtPeriodEnd) {
+          return res.json({
+            success: true,
+            subscription: sanitizeSubscriptionForClient(existing),
+            requiresManualReconciliation: Boolean(existing.requiresManualReconciliation),
+            message: "Auto-renewal is already scheduled to cancel at the end of the current billing period.",
           });
         }
 
@@ -3386,16 +3421,16 @@ async function startServer() {
 
         if (token) {
           const provider = resolvePaymentProvider(process.env);
-          if (!provider || typeof provider.cancelSubscription !== 'function') {
+          if (!provider || typeof provider.pauseSubscription !== 'function') {
             return res.status(503).json({
-              error: "Payment gateway is not configured to cancel recurring mandates.",
+              error: "Payment gateway is not configured to pause recurring mandates.",
               code: "PSP_NOT_CONFIGURED",
             });
           }
 
           let pspRes;
           try {
-            pspRes = await provider.cancelSubscription({ token });
+            pspRes = await provider.pauseSubscription({ token });
           } catch (pspErr) {
             if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
               return res.status(503).json({
@@ -3403,9 +3438,9 @@ async function startServer() {
                 code: "PSP_NOT_CONFIGURED",
               });
             }
-            console.error('[Billing] Upstream PayFast cancel error:', pspErr);
+            console.error('[Billing] Upstream PayFast pause error:', pspErr);
             return res.status(502).json({
-              error: "Could not reach PayFast to cancel recurring billing. Your subscription was not modified; please retry.",
+              error: "Could not reach PayFast to pause recurring billing. Your subscription was not modified; please retry.",
               code: "PSP_CANCEL_FAILED",
             });
           }
@@ -3484,6 +3519,13 @@ async function startServer() {
           });
         }
 
+        if (existing.status !== 'active') {
+          return res.status(409).json({
+            error: "This subscription was permanently canceled and cannot be resumed. Please resubscribe to start a new billing cycle.",
+            code: "MANDATE_NOT_RESUMABLE",
+          });
+        }
+
         if (!existing.cancelAtPeriodEnd) {
           return res.status(400).json({
             error: "Auto-renewal is already active for this workspace.",
@@ -3491,7 +3533,20 @@ async function startServer() {
           });
         }
 
-        if (existing.currentPeriodEnd && new Date(existing.currentPeriodEnd).getTime() <= Date.now()) {
+        if (existing.currentPeriodEnd && !isWithinCurrentPeriod(existing.currentPeriodEnd)) {
+          try {
+            const provider = resolvePaymentProvider(process.env);
+            const finalizer = new SubscriptionFinalizer({
+              subStore,
+              cancelSubscription:
+                provider && typeof provider.cancelSubscription === 'function'
+                  ? async (t: string) => provider.cancelSubscription!({ token: t })
+                  : undefined,
+            });
+            await finalizer.finalizeIfExpired(existing);
+          } catch (finalizeErr) {
+            console.warn('[Billing] Failed to lazily finalize expired mandate during resume:', finalizeErr);
+          }
           return res.status(400).json({
             error: "The current billing period has already ended. Please start a new subscription.",
             code: "PERIOD_ENDED",
@@ -9101,6 +9156,37 @@ async function startServer() {
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
+
+  // Periodic sweep to permanently cancel expired paused PayFast mandates once currentPeriodEnd passes.
+  const finalizerIntervalMs = Math.max(
+    60_000,
+    Number(process.env.SUBSCRIPTION_FINALIZER_INTERVAL_MS || 15 * 60_000)
+  );
+  const runSubscriptionFinalizerSweep = async () => {
+    const db = getDb();
+    if (!db) return;
+    const provider = resolvePaymentProvider(process.env);
+    if (!provider || typeof provider.cancelSubscription !== 'function') return;
+    try {
+      const subStore = new SubscriptionStore({ db });
+      const finalizer = new SubscriptionFinalizer({
+        subStore,
+        cancelSubscription: async (token: string) => provider.cancelSubscription!({ token }),
+      });
+      const result = await finalizer.finalizeExpiredSubscriptions();
+      if (result.finalized > 0 || result.failed > 0) {
+        console.log(
+          `[Billing] Period-end finalizer sweep: scanned=${result.scanned} finalized=${result.finalized} failed=${result.failed}`
+        );
+      }
+    } catch (err) {
+      console.warn('[Billing] Period-end finalizer sweep failed:', err);
+    }
+  };
+  const finalizerTimer = setInterval(() => {
+    void runSubscriptionFinalizerSweep();
+  }, finalizerIntervalMs);
+  finalizerTimer.unref();
 }
 
 startServer().catch(async (err) => {

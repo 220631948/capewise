@@ -12,7 +12,7 @@
  */
 
 import { PLAN_CATALOG, type PaidPlanTier } from './planCatalog.js';
-import type { SubscriptionRecord } from './types.js';
+import { hasActiveSubscriptionAccess, type SubscriptionRecord } from './types.js';
 
 export type SanitizedSubscription<T extends object = SubscriptionRecord> = Omit<
   T,
@@ -60,6 +60,7 @@ export interface SubscriptionStoreDeps {
   db: {
     collection: (name: string) => {
       doc: (id: string) => any;
+      where?: (field: string, op: string, val: any) => any;
     };
     runTransaction: <T>(updateFunction: (transaction: any) => Promise<T>) => Promise<T>;
   };
@@ -84,7 +85,10 @@ export class SubscriptionStore {
     await docRef.set(record, { merge: true });
   }
 
-  async recordExportUsage(tenantId: string): Promise<{ allowed: boolean; remaining: number }> {
+  async recordExportUsage(
+    tenantId: string,
+    now: Date = new Date()
+  ): Promise<{ allowed: boolean; remaining: number }> {
     const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
 
     return this.deps.db.runTransaction(async (transaction) => {
@@ -94,7 +98,7 @@ export class SubscriptionStore {
       }
 
       const data = snap.data() as SubscriptionRecord;
-      if (data.status !== 'active') {
+      if (!hasActiveSubscriptionAccess(data, now)) {
         return { allowed: false, remaining: 0 };
       }
 
@@ -110,7 +114,7 @@ export class SubscriptionStore {
 
       transaction.update(docRef, {
         exportsUsed: nextUsed,
-        updatedAt: new Date().toISOString(),
+        updatedAt: now.toISOString(),
       });
 
       return { allowed: true, remaining };
@@ -248,5 +252,47 @@ export class SubscriptionStore {
       },
       { merge: true }
     );
+  }
+
+  async finalizeCanceledSubscription(
+    tenantId: string,
+    now: Date = new Date()
+  ): Promise<SubscriptionRecord | null> {
+    const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+    const snap = await docRef.get();
+    if (!snap.exists) {
+      return null;
+    }
+
+    const existing = snap.data() as SubscriptionRecord;
+    const nowIso = now.toISOString();
+    const updated: SubscriptionRecord = {
+      ...existing,
+      status: 'canceled',
+      cancelAtPeriodEnd: true,
+      canceledAt: existing.canceledAt ?? nowIso,
+      updatedAt: nowIso,
+    };
+
+    await docRef.set(updated, { merge: true });
+    return updated;
+  }
+
+  async listActiveCancelAtPeriodEnd(limitCount = 100): Promise<SubscriptionRecord[]> {
+    const coll = this.deps.db.collection(this.collectionName);
+    if (typeof coll.where !== 'function') {
+      return [];
+    }
+
+    const query = coll.where('cancelAtPeriodEnd', '==', true);
+    const bounded = typeof query.limit === 'function' ? query.limit(limitCount) : query;
+    const snap = await bounded.get();
+    if (!snap || !Array.isArray(snap.docs)) {
+      return [];
+    }
+
+    return snap.docs
+      .map((doc: any) => doc.data() as SubscriptionRecord)
+      .filter((sub: SubscriptionRecord) => Boolean(sub) && sub.status === 'active');
   }
 }
