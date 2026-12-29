@@ -60,6 +60,8 @@
  *     validation for optional permissions inputs (suburb, inverterCapacityKva,
  *     mainCircuitBreakerRatingKva, exportIntended, offGrid, heritageProtectionZone,
  *     structureAgeYears) and fail-closed tri-state heritage forwarding.
+ *   - 2026-12-29: Replaced explicit `any` handler/error signatures with strict
+ *     structural HTTP request/response/error types.
  *
  * AI AGENT NOTES:
  *   - Do not change status codes or `code` strings without updating
@@ -82,6 +84,12 @@ import { assessPermissions } from './solarPermissionsService';
 import { checkTariffStaleness } from './tariffStalenessMonitor';
 import { generateDossierPdf } from './solarDossierPdfService';
 import type { SolarDossierPdfOptions } from './solarDossierPdfService';
+import type {
+  BatterySpec,
+  CustomerTariffClass,
+  IntervalDispatchInput,
+  PvSystemSpec,
+} from '../../types/solarDispatch';
 import type { SolarScreeningDossier } from '../../types/solarReport';
 import { resolveServerTenantBranding } from '../branding/enterpriseEligibility';
 import {
@@ -91,7 +99,45 @@ import {
   SOLAR_DEMO_FIXTURE_NOTICE,
 } from './solarReportDefaults';
 
-export interface SolarReportHandlerDeps {
+export type SolarHttpError = Error & { status?: number; code?: string };
+
+export interface SolarHttpResponse {
+  status(code: number): SolarHttpResponse;
+  json(body: unknown): unknown;
+}
+
+export interface SolarDossierRequestBody {
+  siteId?: unknown;
+  intervals?: IntervalDispatchInput[];
+  pv?: PvSystemSpec & {
+    azimuthDegrees?: number;
+    tiltDegrees?: number;
+    moduleAreaM2?: number;
+    provenance?: 'USER_AUTHORED' | 'MODELLED';
+  };
+  battery?: BatterySpec;
+  tariffClass?: CustomerTariffClass;
+  seed?: unknown;
+  tier?: unknown;
+  suburb?: unknown;
+  inverterCapacityKva?: unknown;
+  mainCircuitBreakerRatingKva?: unknown;
+  exportIntended?: unknown;
+  offGrid?: unknown;
+  heritageProtectionZone?: unknown;
+  structureAgeYears?: unknown;
+}
+
+export interface SolarHttpRequest {
+  body?: SolarDossierRequestBody;
+  query?: Record<string, unknown>;
+  auth?: {
+    decodedToken?: { uid?: string };
+    identity?: { tenantId?: string };
+  };
+}
+
+export interface SolarReportHandlerDeps<TRes extends SolarHttpResponse = SolarHttpResponse> {
   /**
    * Supplies the Firestore handle used by ReportSealStore for SEALED tier.
    * server.ts passes its Admin SDK `getDb`; tests pass a capturing stub.
@@ -104,16 +150,19 @@ export interface SolarReportHandlerDeps {
    * Express-compatible error responder. server.ts passes its `planningError`,
    * preserving the `{ success: false, error, code }` contract exactly.
    */
-  errorHandler: (res: any, err: any) => void;
+  errorHandler: (res: TRes, err: SolarHttpError) => void;
 }
 
 /**
  * Express handler adapter for POST /api/solar/reports/dossier.
  */
-export function createSolarDossierHandler(
-  deps: SolarReportHandlerDeps
-): (req: any, res: any) => Promise<void> {
-  return async (req: any, res: any): Promise<void> => {
+export function createSolarDossierHandler<
+  TReq extends SolarHttpRequest = SolarHttpRequest,
+  TRes extends SolarHttpResponse = SolarHttpResponse,
+>(
+  deps: SolarReportHandlerDeps<TRes>
+): (req: TReq, res: TRes) => Promise<void> {
+  return async (req: TReq, res: TRes): Promise<void> => {
     try {
       const {
         siteId,
@@ -204,6 +253,17 @@ export function createSolarDossierHandler(
       }
 
       const trimmedSuburb = typeof suburb === 'string' ? suburb.trim() : undefined;
+      const validatedInverterCapacityKva =
+        typeof inverterCapacityKva === 'number' ? inverterCapacityKva : undefined;
+      const validatedMainCircuitBreakerRatingKva =
+        typeof mainCircuitBreakerRatingKva === 'number' ? mainCircuitBreakerRatingKva : undefined;
+      const validatedExportIntended =
+        typeof exportIntended === 'boolean' ? exportIntended : undefined;
+      const validatedOffGrid = typeof offGrid === 'boolean' ? offGrid : undefined;
+      const validatedHeritageProtectionZone =
+        typeof heritageProtectionZone === 'boolean' ? heritageProtectionZone : undefined;
+      const validatedStructureAgeYears =
+        typeof structureAgeYears === 'number' ? structureAgeYears : undefined;
 
       const inputIntervals = Array.isArray(intervals) && intervals.length > 0
         ? intervals
@@ -269,21 +329,25 @@ export function createSolarDossierHandler(
       });
 
       // Assess permissions (PROPOSED references only; omit heritageProtectionZone when caller omits it)
-      const resolvedOffGrid = offGrid ?? false;
+      const resolvedOffGrid = validatedOffGrid ?? false;
       const resolvedExportIntended =
-        exportIntended !== undefined
-          ? exportIntended
+        validatedExportIntended !== undefined
+          ? validatedExportIntended
           : !resolvedOffGrid && coctPlan.exportTariffZarPerKwh > 0;
       const permissions = assessPermissions({
         siteId,
         suburb: trimmedSuburb ?? 'unknown',
-        inverterCapacityKva: inverterCapacityKva ?? pv.systemCapacityKwp,
+        inverterCapacityKva: validatedInverterCapacityKva ?? pv.systemCapacityKwp,
         mainCircuitBreakerRatingKva:
-          mainCircuitBreakerRatingKva ?? SOLAR_DEMO_FIXTURE.mainCircuitBreakerRatingKva,
+          validatedMainCircuitBreakerRatingKva ?? SOLAR_DEMO_FIXTURE.mainCircuitBreakerRatingKva,
         exportIntended: resolvedExportIntended,
         offGrid: resolvedOffGrid,
-        ...(heritageProtectionZone !== undefined ? { heritageProtectionZone } : {}),
-        ...(structureAgeYears !== undefined ? { structureAgeYears } : {}),
+        ...(validatedHeritageProtectionZone !== undefined
+          ? { heritageProtectionZone: validatedHeritageProtectionZone }
+          : {}),
+        ...(validatedStructureAgeYears !== undefined
+          ? { structureAgeYears: validatedStructureAgeYears }
+          : {}),
         distributor: coctPlan.distributor,
       });
 
@@ -333,8 +397,8 @@ export function createSolarDossierHandler(
           siteInputs: SOLAR_DEMO_FIXTURE,
         },
       });
-    } catch (err: any) {
-      deps.errorHandler(res, err);
+    } catch (err: unknown) {
+      deps.errorHandler(res, err as SolarHttpError);
     }
   };
 }
@@ -342,12 +406,15 @@ export function createSolarDossierHandler(
 /**
  * Express handler adapter for GET /api/solar/tariffs/staleness.
  */
-export function createTariffStalenessHandler(
-  deps: Pick<SolarReportHandlerDeps, 'errorHandler'>
-): (req: any, res: any) => Promise<void> {
-  return async (req: any, res: any): Promise<void> => {
+export function createTariffStalenessHandler<
+  TReq extends SolarHttpRequest = SolarHttpRequest,
+  TRes extends SolarHttpResponse = SolarHttpResponse,
+>(
+  deps: Pick<SolarReportHandlerDeps<TRes>, 'errorHandler'>
+): (req: TReq, res: TRes) => Promise<void> {
+  return async (req: TReq, res: TRes): Promise<void> => {
     try {
-      const nowParam = req.query.now as string | undefined;
+      const nowParam = req.query?.now as string | undefined;
       const nowMs = nowParam ? new Date(nowParam).getTime() : Date.now();
       if (!Number.isFinite(nowMs)) {
         res.status(400).json({ error: 'Invalid now parameter (ISO 8601).', code: 'INVALID_NOW' });
@@ -360,8 +427,8 @@ export function createTariffStalenessHandler(
         warnings,
         warningCount: warnings.length,
       });
-    } catch (err: any) {
-      deps.errorHandler(res, err);
+    } catch (err: unknown) {
+      deps.errorHandler(res, err as SolarHttpError);
     }
   };
 }

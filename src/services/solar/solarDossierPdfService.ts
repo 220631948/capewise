@@ -57,6 +57,8 @@
  *   - 2026-12-29: Replaced Page 2 diurnal placeholder with wrapped 4-block table,
  *     wired Page 3 Section 7 to typed dossier.sensitivityScenarios, and rendered
  *     explicit unverified heritage advisories on Page 4.
+ *   - 2026-12-29: Replaced remaining explicit `any` annotations with strict
+ *     ReportSealRecord, SensitivityMatrixCell, and unknown-typed store contracts.
  *
  * AI AGENT NOTES:
  *   - Deterministic output: pin PDFDocument creation/modification dates to
@@ -70,9 +72,11 @@
  */
 
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
+import type { SensitivityMatrixCell } from '../../types/solarFinancing';
 import type { SolarScreeningDossier } from '../../types/solarReport';
 import { createReportSealRecordWithArtifact } from '../reports/ReportSealEngine';
 import { ReportSealStore } from '../reports/ReportSealStore';
+import type { ReportSealRecord } from '../reports/types';
 import {
   embedBrandingLogoInPdf,
   resolvePdfBranding,
@@ -105,8 +109,8 @@ export interface SolarDossierPdfOptions {
   tier: 'PLAIN' | 'SEALED';
   sealStoreDb?: {
     collection: (name: string) => {
-      doc: (id: string) => { set: (data: any) => Promise<any> };
-      where: (field: string, op: string, val: any) => any;
+      doc: (id: string) => { set: (data: Record<string, unknown>) => Promise<unknown> };
+      where: (field: string, op: '==', val: unknown) => unknown;
     };
   };
   generatedByUserId?: string;
@@ -121,7 +125,7 @@ export interface SolarDossierPdfOptions {
 export interface SolarDossierPdfResult {
   pdfBytes: Uint8Array;
   tier: 'PLAIN' | 'SEALED';
-  sealRecord?: any;
+  sealRecord?: ReportSealRecord & { artifactSha256?: string };
 }
 
 /**
@@ -522,10 +526,15 @@ async function buildSolarDossierPdfDocument(
       bottomGap: 8,
     });
 
-    const scenarios =
+    const legacyScenarios = (
+      financing as SolarScreeningDossier['financingMetrics'] & {
+        sensitivityScenarios?: SensitivityMatrixCell[];
+      }
+    ).sensitivityScenarios;
+    const scenarios: SensitivityMatrixCell[] =
       dossier.sensitivityScenarios && dossier.sensitivityScenarios.length > 0
         ? dossier.sensitivityScenarios
-        : ((financing as any).sensitivityScenarios ?? []);
+        : (legacyScenarios ?? []);
     if (scenarios.length > 0) {
       const colW = engine.contentWidth / 6;
       engine.drawWrappedTable({
@@ -537,7 +546,7 @@ async function buildSolarDossierPdfDocument(
           { header: 'Payback', width: colW * 0.95, align: 'right' },
           { header: 'IRR', width: colW * 0.95, align: 'right' },
         ],
-        rows: scenarios.slice(0, 9).map((cell: any) => ({
+        rows: scenarios.slice(0, 9).map((cell: SensitivityMatrixCell) => ({
           cells: [
             cell.tariffEscalationPercent?.toFixed?.(1) ?? '—',
             cell.capexMultiplier?.toFixed?.(2) ?? '—',
@@ -764,7 +773,7 @@ async function sealPdfArtifact(
   pdfBytes: Uint8Array,
   dossier: SolarScreeningDossier,
   options: SolarDossierPdfOptions
-): Promise<{ sealRecord: any; pdfBytes: Uint8Array }> {
+): Promise<{ sealRecord: ReportSealRecord; pdfBytes: Uint8Array }> {
   const manifest = dossier.manifest;
 
   const payload = {
