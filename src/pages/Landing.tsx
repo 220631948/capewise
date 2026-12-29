@@ -26,6 +26,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
+import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
 import { ViewportHudShell } from "@/components/ui/ViewportHudShell";
 import { SectionDivider } from "@/components/landing/spatial/SpatialPrimitives";
@@ -271,6 +272,7 @@ export const LandingPage: React.FC = () => {
   }, []);
 
   return (
+    <MotionConfigBridge>
     <div className="relative min-h-screen overflow-x-hidden bg-canvas text-white selection:bg-primary-500/30">
       {/* ── 1. Single Persistent Background WebGL Map Canvas ───────────────── */}
       {isReducedMotion || !webglAvailable ? (
@@ -416,5 +418,6 @@ export const LandingPage: React.FC = () => {
       {/* Subtle film-grain noise overlay */}
       <div className="landing-noise" aria-hidden="true" />
     </div>
+    </MotionConfigBridge>
   );
 };
