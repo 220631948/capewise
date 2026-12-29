@@ -20,10 +20,8 @@
 
 import { isValidSg26 } from './sg26';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
-import {
-  validatePermitwiseSg26Param,
-  findParcelInStore,
-} from './permitwiseRouteHelpers';
+import { validatePermitwiseSg26Param } from './permitwiseRouteHelpers';
+import { PermitWiseScreeningOrchestrator } from './PermitWiseScreeningOrchestrator';
 
 export { isValidSg26 };
 
@@ -50,7 +48,8 @@ export interface SubScreenerAdapters {
       | 'INSIDE_MAPPED_HPOZ'
       | 'WITHIN_50M_BUFFER'
       | 'OUTSIDE_MAPPED_EXTENT'
-      | 'UNKNOWN_COVERAGE';
+      | 'UNKNOWN_COVERAGE'
+      | 'REVIEW_REQUIRED';
     grade?: string;
     isStructureAge60Plus?: boolean | null;
     structureAgeYears?: number | null;
@@ -63,7 +62,12 @@ export interface SubScreenerAdapters {
     };
   };
   environmentalScreener?: {
-    verdict?: 'HAZARD_INTERSECTS' | 'BUFFER_PROXIMITY' | 'NO_MAPPED_INTERSECTION';
+    verdict?:
+      | 'HAZARD_INTERSECTS'
+      | 'BUFFER_PROXIMITY'
+      | 'NO_MAPPED_INTERSECTION'
+      | 'UNKNOWN'
+      | 'UNKNOWN_COVERAGE';
     hazardTypes?: Array<'100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'>;
   };
   consentPrerequisiteEngine?: {
@@ -389,7 +393,8 @@ export class StatutoryHardBlockerService {
     // Fail-closed evidence sufficiency: the three primary hazard layers must be attested
     // individually (via explicit boolean flags or a concrete sub-screener verdict) before
     // any "no identified blockers" advisory is emitted. Empty subScreeners objects,
-    // partial sub-screeners, or UNKNOWN_COVERAGE must fail closed to INSUFFICIENT_EVIDENCE.
+    // partial sub-screeners, or UNKNOWN_COVERAGE/UNKNOWN/REVIEW_REQUIRED must fail closed
+    // to INSUFFICIENT_EVIDENCE.
     const CONCRETE_HERITAGE_VERDICTS = new Set([
       'TRIGGERED',
       'BUFFER_PROXIMITY',
@@ -473,7 +478,7 @@ import type { Auth } from 'firebase-admin/auth';
 export interface BlockerRouteDeps {
   verifyToken?: (token: string) => Promise<any>;
   adminAuth?: Auth | null;
-  parcelsStore?: any[];
+  orchestrator?: PermitWiseScreeningOrchestrator;
 }
 
 /**
@@ -513,85 +518,23 @@ export async function handleStatutoryBlockerRequest(
 
     // Extract spatial context and proposal from request body
     const body = req.body || {};
-    let spatialContext: SpatialBlockerContext = body.spatialContext || {};
     const proposal: ProposalContext = body.proposal || {};
 
-    // If parcel exists in parcelsStore, augment evidence without fabricating false
-    // negatives for unattested hazard fields or assuming authority by default.
-    const found = findParcelInStore(deps?.parcelsStore, cleanSg26, 'exactSpatial');
-    if (found) {
-      const props = found.properties || found;
-      const pickBoolean = (...values: unknown[]): boolean | undefined => {
-        for (const value of values) {
-          if (typeof value === 'boolean') return value;
-        }
-        return undefined;
-      };
-
-      const mergedContext: SpatialBlockerContext = {
-        ...spatialContext,
-        // Only records explicitly marked isAuthoritative === true qualify as
-        // SERVER_VERIFIED_SPATIAL; synthetic demo fixtures or untagged records
-        // fail closed to DEMO_FIXTURE_SPATIAL (PBI-029 evidence tiers).
-        evidenceProvenance:
-          props.isAuthoritative === true ? 'SERVER_VERIFIED_SPATIAL' : 'DEMO_FIXTURE_SPATIAL',
-      };
-
-      const isHeritageGrade1Or2 = pickBoolean(props.isHeritageGrade1Or2, props.isHeritage);
-      if (isHeritageGrade1Or2 !== undefined) {
-        mergedContext.isHeritageGrade1Or2 = isHeritageGrade1Or2;
-      }
-      const isHeritageProtected = pickBoolean(props.isHeritageProtected);
-      if (isHeritageProtected !== undefined) {
-        mergedContext.isHeritageProtected = isHeritageProtected;
-      }
-      if (props.heritageGrade !== undefined) {
-        mergedContext.heritageGrade = props.heritageGrade;
-      }
-      const isCoastalHazardZone = pickBoolean(props.isCoastalHazardZone, props.isCoastalSetback);
-      if (isCoastalHazardZone !== undefined) {
-        mergedContext.isCoastalHazardZone = isCoastalHazardZone;
-      }
-      const isCoastalSetbackZone = pickBoolean(props.isCoastalSetbackZone);
-      if (isCoastalSetbackZone !== undefined) {
-        mergedContext.isCoastalSetbackZone = isCoastalSetbackZone;
-      }
-      const isFloodLineHazard = pickBoolean(props.isFloodLineHazard, props.isFloodline100Yr);
-      if (isFloodLineHazard !== undefined) {
-        mergedContext.isFloodLineHazard = isFloodLineHazard;
-      }
-      const hasRoadReservation = pickBoolean(props.hasRoadReservation);
-      if (hasRoadReservation !== undefined) {
-        mergedContext.hasRoadReservation = hasRoadReservation;
-      }
-      const moratoriumFromTier =
-        props.infrastructureTier !== undefined
-          ? props.infrastructureTier === 'CRITICAL_MORATORIUM'
-          : undefined;
-      const hasCriticalInfrastructureMoratorium = pickBoolean(
-        props.hasCriticalInfrastructureMoratorium,
-        moratoriumFromTier
-      );
-      if (hasCriticalInfrastructureMoratorium !== undefined) {
-        mergedContext.hasCriticalInfrastructureMoratorium = hasCriticalInfrastructureMoratorium;
-      }
-      if (props.infrastructureTier !== undefined) {
-        mergedContext.infrastructureTier = props.infrastructureTier;
-      }
-      if (props.slopePercentage !== undefined) {
-        mergedContext.slopePercentage = props.slopePercentage;
-      }
-      const isProtectedNatureReserve = pickBoolean(props.isProtectedNatureReserve);
-      if (isProtectedNatureReserve !== undefined) {
-        mergedContext.isProtectedNatureReserve = isProtectedNatureReserve;
-      }
-
-      spatialContext = mergedContext;
-    }
+    // Assemble immutable AttestedSpatialEvidence via PermitWiseScreeningOrchestrator
+    const orchestrator =
+      deps?.orchestrator ??
+      PermitWiseScreeningOrchestrator.fromParcelStore(undefined, {
+        defaultMatchMode: 'exactSpatial',
+      });
+    const evidence = await orchestrator.screenParcel(cleanSg26, {
+      userSpatialContext: body.spatialContext,
+      proposal,
+      matchMode: 'exactSpatial',
+    });
 
     const assessment = StatutoryHardBlockerService.evaluate(
       cleanSg26,
-      spatialContext,
+      evidence.spatialContext,
       proposal
     );
 

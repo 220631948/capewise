@@ -18,6 +18,7 @@ import {
 } from '../src/services/permitwise/StatutoryHardBlockerService';
 import { DepartureDeltaService } from '../src/services/permitwise/DepartureDeltaService';
 import { CADASTRE_PARCELS_STORE } from '../src/source_connectors/cctOpenDataClient';
+import { PermitWiseScreeningOrchestrator } from '../src/services/permitwise/PermitWiseScreeningOrchestrator';
 
 test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
 
@@ -285,18 +286,21 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
         if (token === 'valid-user-token') return { uid: 'user_123' };
         throw new Error('Invalid token');
       },
-      parcelsStore: [
-        {
-          sg26: 'C01600070000102900000',
-          properties: {
-            isHeritageGrade1Or2: true,
-            heritageGrade: 'Grade 1',
-            isFloodLineHazard: false,
-            isCoastalHazardZone: false,
-            isAuthoritative: false, // Synthetic demo fixture
+      orchestrator: PermitWiseScreeningOrchestrator.fromParcelStore(
+        [
+          {
+            sg26: 'C01600070000102900000',
+            properties: {
+              isHeritageGrade1Or2: true,
+              heritageGrade: 'Grade 1',
+              isFloodLineHazard: false,
+              isCoastalHazardZone: false,
+              isAuthoritative: false, // Synthetic demo fixture
+            },
           },
-        },
-      ],
+        ],
+        { defaultMatchMode: 'exactSpatial' }
+      ),
     };
 
     const validReq = {
@@ -350,8 +354,11 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
   await t.test('14. Fail-Closed Sub-Screener Evidence Guard Rejects Empty, Partial, and UNKNOWN_COVERAGE', () => {
     const sg26 = 'C01600070000102900000';
 
-    // Empty subScreeners object must fail closed
-    const emptySub = StatutoryHardBlockerService.evaluate(sg26, { subScreeners: {} });
+    // Empty subScreeners object must fail closed even with SERVER_VERIFIED_SPATIAL
+    const emptySub = StatutoryHardBlockerService.evaluate(sg26, {
+      subScreeners: {},
+      evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+    });
     assert.strictEqual(emptySub.verdict, 'INSUFFICIENT_EVIDENCE');
 
     // Partial sub-screener (heritage only) must fail closed
@@ -376,6 +383,7 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
         heritageScreener: { verdict: 'UNKNOWN_COVERAGE' },
         environmentalScreener: { verdict: 'NO_MAPPED_INTERSECTION', hazardTypes: [] },
       },
+      evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
     });
     assert.strictEqual(unknownHeritage.verdict, 'INSUFFICIENT_EVIDENCE');
 
@@ -434,7 +442,9 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
       demoCapture.res as any,
       {
         verifyToken: async () => ({ uid: 'user_demo' }),
-        parcelsStore: [demoFixtureWithSg26],
+        orchestrator: PermitWiseScreeningOrchestrator.fromParcelStore([demoFixtureWithSg26], {
+          defaultMatchMode: 'exactSpatial',
+        }),
       }
     );
     assert.strictEqual(demoCapture.state.statusCode, 200);
@@ -452,11 +462,14 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
       untaggedCapture.res as any,
       {
         verifyToken: async () => ({ uid: 'user_untagged' }),
-        parcelsStore: [{ sg26, properties: { suburb: 'Retreat' } }],
+        orchestrator: PermitWiseScreeningOrchestrator.fromParcelStore(
+          [{ sg26, properties: { suburb: 'Retreat' } }],
+          { defaultMatchMode: 'exactSpatial' }
+        ),
       }
     );
     assert.strictEqual(untaggedCapture.state.statusCode, 200);
-    assert.strictEqual(untaggedCapture.state.body.assessment.evidenceStatus, 'DEMO_FIXTURE_SPATIAL');
+    assert.strictEqual(untaggedCapture.state.body.assessment.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
     assert.strictEqual(untaggedCapture.state.body.assessment.verdict, 'INSUFFICIENT_EVIDENCE');
 
     // Case C: Authoritative store record with explicit false hazard flags -> SERVER_VERIFIED_SPATIAL + NO_IDENTIFIED_BLOCKERS_ADVISORY
@@ -470,17 +483,20 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
       authCleanCapture.res as any,
       {
         verifyToken: async () => ({ uid: 'user_auth' }),
-        parcelsStore: [
-          {
-            sg26,
-            properties: {
-              isAuthoritative: true,
-              isHeritageGrade1Or2: false,
-              isCoastalHazardZone: false,
-              isFloodLineHazard: false,
+        orchestrator: PermitWiseScreeningOrchestrator.fromParcelStore(
+          [
+            {
+              sg26,
+              properties: {
+                isAuthoritative: true,
+                isHeritageGrade1Or2: false,
+                isCoastalHazardZone: false,
+                isFloodLineHazard: false,
+              },
             },
-          },
-        ],
+          ],
+          { defaultMatchMode: 'exactSpatial' }
+        ),
       }
     );
     assert.strictEqual(authCleanCapture.state.statusCode, 200);
