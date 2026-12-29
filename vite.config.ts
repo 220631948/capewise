@@ -250,8 +250,12 @@ export default defineConfig(() => {
           codeSplitting: {
             groups: [
               {
+                // Pin Vite's virtual preload-helper into vendor-react so Rolldown
+                // cannot place it inside vendor-motion (which also uses dynamic
+                // import() for layout/drag features) and force index to statically
+                // import vendor-motion.
                 name: 'vendor-react',
-                test: /\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)/,
+                test: /(?:\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)|vite\/preload-helper\.js$)/,
                 priority: 20,
               },
               {
