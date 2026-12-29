@@ -1,0 +1,82 @@
+# ============================================================
+# FILE: .github/CODEOWNERS
+# PURPOSE:
+#   Designate required code owners for every security-sensitive
+#   path in .github/sensitive-paths.txt so GitHub branch
+#   protection Ruleset 22940676 (`Protect Default Branch`) can
+#   natively block unreviewed merges via `require_code_owner_review`.
+#
+# RESPONSIBILITIES:
+#   - Map every sensitive path pattern from .github/sensitive-paths.txt
+#     (translated from fixed-string substrings to GitHub CODEOWNERS
+#     gitignore-style glob syntax) to designated reviewers.
+#   - Protect .github/CODEOWNERS itself from unreviewed modification.
+#
+# IDENTITY / SELF-APPROVAL NOTE:
+#   GitHub blocks PR authors from approving their own pull requests.
+#   Because automated Jules PRs currently open under owner identity
+#   `220631948` (see .github/workflows/auto-merge-jules.yml), either:
+#     1. Separate automated Jules PR authorship onto a dedicated bot
+#        account / GitHub App so `@220631948` can approve those PRs, OR
+#     2. Add a second human maintainer/team to the owner lines below
+#   before enabling `required_approving_review_count: 1` and
+#   `require_code_owner_review: true` on Ruleset 22940676.
+#   See docs/operations/branch-protection-ruleset.md for setup steps.
+#
+# MAINTENANCE:
+#   - Keep strictly aligned with .github/sensitive-paths.txt.
+#   - Parity is enforced in CI by `npm run qa:codeowners-parity`
+#     (scripts/qa/verify-codeowners-parity.mjs).
+# ============================================================
+
+# CI/CD workflows, composite actions, automation scripts, and policy files
+/.github/CODEOWNERS @220631948
+/.github/workflows/ @220631948
+/.github/actions/ @220631948
+/.github/scripts/ @220631948
+/.github/sensitive-paths.txt @220631948
+/.github/zizmor.yml @220631948
+/.githooks/ @220631948
+
+# Firebase & Firestore configuration and security rules
+firebase.json @220631948
+firestore.rules @220631948
+firestore.indexes.json @220631948
+
+# Server entrypoints, backend routes, and Cloud Functions
+*server.ts* @220631948
+*Server.ts* @220631948
+/src/server/ @220631948
+/src/server* @220631948
+functions/ @220631948
+
+# Environment, secrets, and credentials (case variants included because CODEOWNERS is case-sensitive)
+*.env* @220631948
+*.env*/ @220631948
+*secrets* @220631948
+*secrets*/ @220631948
+*SECRETS* @220631948
+*SECRETS*/ @220631948
+*credentials* @220631948
+*credentials*/ @220631948
+*CREDENTIALS* @220631948
+*CREDENTIALS*/ @220631948
+
+# Authentication, middleware, and RBAC directories at any depth
+**/auth/ @220631948
+**/middleware/ @220631948
+**/rbac/ @220631948
+
+# Seeding, deployment, quality gates, and artifact packaging scripts
+/scripts/seed* @220631948
+/scripts/seed*/ @220631948
+/scripts/deploy* @220631948
+/scripts/deploy*/ @220631948
+/scripts/quality/ @220631948
+/scripts/package-azure-artifact.sh @220631948
+
+# Build, lint, and dependency lockfiles
+vite.config* @220631948
+eslint.config.js @220631948
+package.json @220631948
+package-lock.json @220631948

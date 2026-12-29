@@ -19,13 +19,19 @@
 #     pr-labeler.yml and auto-merge-jules.yml enforce identical
 #     sensitive-path rules; added .github/sensitive-paths.txt and
 #     .github/scripts/ to protect the rule set itself.
+#   - 2026-12-29: added .github/CODEOWNERS to protect code-owner
+#     review routing rules; parity with .github/CODEOWNERS is
+#     enforced by scripts/qa/verify-codeowners-parity.mjs.
 #
 # AI AGENT NOTES:
 #   - One case-insensitive fixed-string substring per line.
 #   - Blank lines and lines starting with `#` are ignored.
 #   - Never remove patterns without an explicit maintainer review.
+#   - Whenever adding a new path here, add a matching rule to
+#     .github/CODEOWNERS (verified by `npm run qa:codeowners-parity`).
 # ============================================================
 
+.github/CODEOWNERS
 .github/workflows/
 .github/actions/
 .github/scripts/

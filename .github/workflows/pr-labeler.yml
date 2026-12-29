@@ -54,6 +54,9 @@
 #     fallback) so applying `auto-merge` triggers `pull_request: labeled` on
 #     `auto-merge-jules.yml`; added fail-closed `gh pr merge --disable-auto`
 #     for sensitive-path matches and `manual-review`/`do-not-merge`/`no-automerge` PRs.
+#   - 2026-12-29: added `auto_merge_enabled` to `on.pull_request.types` and
+#     replaced `--limit 200` backfill cap with paginated `gh api --paginate`
+#     so sweeps cover all open PRs.
 #
 # AI AGENT NOTES:
 #   - When adding repo areas, update .github/labeler.yml
@@ -63,7 +66,7 @@ name: PR Labeler
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, auto_merge_enabled]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -286,15 +289,18 @@ jobs:
             fi
             classify_pr "$PR_NUMBER_INPUT"
           elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            OPEN_PRS=$(gh pr list \
-              --repo "$REPO" \
-              --state open \
-              --limit 200 \
-              --json number,isDraft,baseRefName \
-              2>&1)
+            if ! OPEN_PRS_RAW=$(gh api --paginate \
+              "repos/$REPO/pulls?state=open&per_page=100" \
+              --jq '.[] | {number: .number, isDraft: (.draft // false), baseRefName: .base.ref}' \
+              2>&1); then
+              echo "::error::Failed to list open PRs for backfill: $OPEN_PRS_RAW"
+              exit 1
+            fi
+
+            OPEN_PRS=$(printf '%s\n' "$OPEN_PRS_RAW" | jq -s -c '.')
 
             if ! printf '%s\n' "$OPEN_PRS" | jq -e 'type == "array"' > /dev/null 2>&1; then
-              echo "::error::Failed to list open PRs for backfill: $OPEN_PRS"
+              echo "::error::Failed to parse open PRs for backfill: $OPEN_PRS"
               exit 1
             fi
 

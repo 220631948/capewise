@@ -26,7 +26,11 @@
 #   - There is no separate Jules bot account for this repo
 #   - Authorization = maintainer applies the `auto-merge` label
 #   - High-risk changes detected by path pattern: maintainer
-#     must remove `auto-merge` label and add `manual-review`
+#     must remove `auto-merge` label and add `manual-review`;
+#     `.github/CODEOWNERS` enforces native GitHub code-owner review
+#     under Ruleset 22940676 (note: GitHub blocks self-approval, so
+#     enabling `required_approving_review_count: 1` requires either a
+#     separate Jules bot identity or a second human code owner)
 #   - The workflow never bypasses required status checks
 #
 # SECURITY-SENSITIVE PATHS (require manual-review label):
@@ -75,6 +79,9 @@
 #     `gh pr merge --disable-auto` (idempotently) whenever `do-not-merge`,
 #     `manual-review`, `no-automerge`, missing `auto-merge`, or `HIGH_RISK`
 #     is detected so armed PRs are immediately disarmed.
+#   - 2026-12-29: added `auto_merge_enabled` to `on.pull_request.types`
+#     so toggling native auto-merge on an ineligible PR immediately
+#     triggers evaluation and disarming.
 #
 # AI AGENT NOTES:
 #   - Never widen security-sensitive path patterns without a PR review
@@ -94,6 +101,7 @@ on:
       - labeled
       - unlabeled
       - converted_to_draft
+      - auto_merge_enabled
   workflow_dispatch:
     inputs:
       pr_number:

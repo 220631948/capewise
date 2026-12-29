@@ -71,6 +71,8 @@
 #     on the test run, excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
 #     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY` without
 #     emitting a failed check run for expected quarantined suite failures.
+#   - 2026-12-29: added fail-closed CODEOWNERS parity check (`npm run qa:codeowners-parity`)
+#     to `security-compliance` to keep `.github/CODEOWNERS` aligned with `.github/sensitive-paths.txt`.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -237,6 +239,11 @@ jobs:
       # or legacy branch references across live instruction surfaces and templates.
       - name: Verify CI gate and documentation parity
         run: npm run qa:ci-parity
+
+      # CODEOWNERS <-> sensitive-paths.txt parity: ensures every security-sensitive
+      # pattern and tracked sensitive file is owned in .github/CODEOWNERS.
+      - name: Verify CODEOWNERS parity with sensitive-paths.txt
+        run: npm run qa:codeowners-parity
 
       - name: Verify VITE_ secret names
         run: npm run security:env-names

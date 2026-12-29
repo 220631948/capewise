@@ -38,7 +38,8 @@
 # TRIGGER:
 #   - `push` to `master`
 #   - `pull_request` targeting `master` (opened, reopened,
-#     synchronize, ready_for_review, labeled, unlabeled)
+#     synchronize, ready_for_review, labeled, unlabeled,
+#     auto_merge_enabled)
 #   - `schedule`: every 6 hours to catch drift
 #   - `workflow_dispatch`: on demand (all open PRs or single PR)
 #
@@ -86,6 +87,10 @@
 #     added default-branch checkout and fail-closed sensitive-path
 #     evaluation (`.github/scripts/check-sensitive-paths.sh`) to disarm
 #     ineligible `autoMergeRequest` PRs via `gh pr merge --disable-auto`.
+#   - 2026-12-29: added `auto_merge_enabled` to `on.pull_request.types`
+#     so toggling native auto-merge on an ineligible PR immediately
+#     triggers disarming; replaced `--limit 100` with paginated GraphQL
+#     PR queries so sweeps cover all open PRs targeting `master`.
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
@@ -110,6 +115,7 @@ on:
       - ready_for_review
       - labeled
       - unlabeled
+      - auto_merge_enabled
   schedule:
     # Every 6 hours to catch drift, update clean branches, and disarm ineligible auto-merge
     - cron: '0 */6 * * *'
@@ -237,12 +243,46 @@ jobs:
               --json number,state,isDraft,isCrossRepository,maintainerCanModify,mergeable,mergeStateStatus,labels,headRefName,baseRefName,headRefOid,autoMergeRequest)
             PRS_JSON=$(printf '%s\n' "$SINGLE_PR" | jq -c '[.]')
           else
-            PRS_JSON=$(gh pr list \
-              --repo "$REPO" \
-              --state open \
-              --base master \
-              --limit 100 \
-              --json number,state,isDraft,isCrossRepository,maintainerCanModify,mergeable,mergeStateStatus,labels,headRefName,baseRefName,headRefOid,autoMergeRequest)
+            REPO_OWNER="${REPO%%/*}"
+            REPO_NAME="${REPO#*/}"
+            # shellcheck disable=SC2016
+            PRS_PAGES=$(gh api graphql --paginate \
+              -f owner="$REPO_OWNER" \
+              -f name="$REPO_NAME" \
+              -f query='
+                query($owner: String!, $name: String!, $endCursor: String) {
+                  repository(owner: $owner, name: $name) {
+                    pullRequests(states: OPEN, baseRefName: "master", first: 100, after: $endCursor) {
+                      nodes {
+                        number
+                        state
+                        isDraft
+                        isCrossRepository
+                        maintainerCanModify
+                        mergeable
+                        mergeStateStatus
+                        headRefName
+                        baseRefName
+                        headRefOid
+                        labels(first: 100) {
+                          nodes {
+                            name
+                          }
+                        }
+                        autoMergeRequest {
+                          mergeMethod
+                        }
+                      }
+                      pageInfo {
+                        hasNextPage
+                        endCursor
+                      }
+                    }
+                  }
+                }
+              ' \
+              --jq '.data.repository.pullRequests.nodes | map(.labels = (.labels.nodes // []))')
+            PRS_JSON=$(printf '%s\n' "$PRS_PAGES" | jq -s -c 'add // []')
           fi
 
           UPDATED_COUNT=0
