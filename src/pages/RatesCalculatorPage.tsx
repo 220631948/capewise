@@ -19,24 +19,34 @@
  * DEPENDENCIES:
  *   - react, react-router (Link, useSearchParams)
  *   - lucide-react
+ *   - @/contexts/AuthContext (useOptionalAuth, ensureAuthInitialized, authReadyPromise)
+ *   - @/lib/firebaseLazy (getLoadedFirebaseModule)
  *   - @/hooks/useRouteMeta
  *   - @/components/rates/RatesCalculatorPanel
  *
  * DATA FLOW:
- *   Input: URL query parameters (val, cat) optional
- *   Output: Rendered .public-editorial rates calculator experience
+ *   Input: URL query parameters (val, cat, meter, erf, suburb) optional + optional auth context
+ *   Output: Rendered .public-editorial rates calculator experience with auth-aware snapshot saving
  *
  * CHANGE NOTES:
  *   - 2026-11-11: Created for Slice 1A public CoCT FY2026/27 rates calculator route.
+ *   - 2026-12-28: Wired SSR-safe useOptionalAuth() + lazy ensureAuthInitialized() so
+ *     signed-in visitors can save snapshots directly on /rates under editorial styling.
  *
  * AI AGENT NOTES:
  *   - Do not fabricate statutory assurances; keep CPA/statutory disclaimers visible.
  * ============================================================
  */
 
-import React, { useCallback } from 'react';
+import React, { useCallback, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Calculator, Link as LinkIcon } from 'lucide-react';
+import {
+  authReadyPromise,
+  ensureAuthInitialized,
+  useOptionalAuth,
+} from '@/contexts/AuthContext';
+import { getLoadedFirebaseModule } from '@/lib/firebaseLazy';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import {
   RatesCalculatorPanel,
@@ -49,12 +59,42 @@ import {
   parseRatesValuation,
 } from '@/utils/ratesCalculatorUrl';
 
+const AUTH_INIT_SETTLE_TIMEOUT_MS = 1500;
+
 export const RatesCalculatorPage: React.FC = () => {
   useRouteMeta({
     title: 'Cape Town FY2026/27 Municipal Rates Calculator — CapeWise GIS',
     description:
       'Estimate City of Cape Town FY2026/27 post-SAPOA property rates, residential threshold exemptions, and utility availability charges.',
   });
+
+  const auth = useOptionalAuth();
+  const authUserRef = useRef(auth?.user ?? null);
+  authUserRef.current = auth?.user ?? null;
+  const canSaveSnapshots = Boolean(auth?.user);
+  const isAuthInitializing = Boolean(auth && !auth.user && (auth.loading || !auth.isAuthReady));
+
+  const handleEnsureCanSaveSnapshot = useCallback(async (): Promise<boolean> => {
+    if (authUserRef.current) return true;
+    if (!auth) return false;
+
+    await ensureAuthInitialized();
+    if (authUserRef.current) return true;
+
+    const loadedFirebase = getLoadedFirebaseModule();
+    if (loadedFirebase?.auth?.currentUser) {
+      return true;
+    }
+
+    if (loadedFirebase && !auth.isAuthReady) {
+      await Promise.race([
+        authReadyPromise,
+        new Promise<void>((resolve) => setTimeout(resolve, AUTH_INIT_SETTLE_TIMEOUT_MS)),
+      ]);
+    }
+
+    return Boolean(authUserRef.current || getLoadedFirebaseModule()?.auth?.currentUser);
+  }, [auth]);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const hasExplicitUrlParams =
@@ -126,6 +166,8 @@ export const RatesCalculatorPage: React.FC = () => {
 
         <RatesCalculatorPanel
           variant="editorial"
+          canSaveSnapshots={canSaveSnapshots}
+          onEnsureCanSaveSnapshot={isAuthInitializing ? handleEnsureCanSaveSnapshot : undefined}
           initialValuationZar={initialValuationZar}
           initialCategory={initialCategory}
           initialMeterSizeMm={initialMeterSizeMm}

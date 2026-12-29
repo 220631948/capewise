@@ -35,6 +35,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-11-11: Created for Slice 1A post-SAPOA CoCT FY2026/27 rates launch.
+ *   - 2026-12-28: Added auth-aware canSaveSnapshots/onEnsureCanSaveSnapshot props,
+ *     synchronous draft/URL flush before navigation and unmount, ?erf= forwarding to
+ *     /app/map, and one-time mount-time ?erf= parcel hydration preserving explicit query params.
  *
  * AI AGENT NOTES:
  *   - Keep surface-950 out of this component (reserved for .public-editorial pages).
@@ -81,6 +84,7 @@ import { formatZar } from '@/utils/formatters';
 import {
   VALID_RATES_METER_SIZES_MM,
   buildRatesCalculatorPath,
+  buildRatesCalculatorSearchParams,
   inferRatesCategoryFromZoning,
   parseRatesCategory,
   parseRatesMeterSize,
@@ -274,6 +278,8 @@ export function deriveRatesUiState(flags: RatesUiFlags): RatesUiState {
 
 export interface RatesCalculatorPanelProps {
   variant?: 'editorial' | 'workspace';
+  canSaveSnapshots?: boolean;
+  onEnsureCanSaveSnapshot?: () => Promise<boolean> | boolean;
   initialValuationZar?: number;
   initialCategory?: CoctRatesCategory;
   initialMeterSizeMm?: CoctWaterMeterSizeMm;
@@ -312,6 +318,8 @@ const CATEGORY_OPTIONS: Array<{
 
 export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   variant = 'workspace',
+  canSaveSnapshots,
+  onEnsureCanSaveSnapshot,
   initialValuationZar,
   initialCategory,
   initialMeterSizeMm,
@@ -324,6 +332,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   onClose,
 }) => {
   const isEditorial = variant === 'editorial';
+  const effectiveCanSaveSnapshots = canSaveSnapshots ?? !isEditorial;
   const location = useLocation();
 
   const initialDraftRef = useRef<RatesDraftRecord | null | undefined>(undefined);
@@ -376,7 +385,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   const [isLoadingSuburbMedian, setIsLoadingSuburbMedian] = useState<boolean>(false);
   const [touched, setTouched] = useState<boolean>(false);
   const [isOffline, setIsOffline] = useState<boolean>(() =>
-    typeof navigator !== 'undefined' ? !navigator.onLine : false
+    typeof navigator !== 'undefined' && navigator.onLine === false
   );
   const [saveNotice, setSaveNotice] = useState<'idle' | 'unauthorized' | 'saved'>('idle');
   const [retryCount, setRetryCount] = useState<number>(0);
@@ -387,13 +396,33 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   const { toast } = useToast();
 
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasPendingPersistRef = useRef<boolean>(false);
+  const latestPersistencePayloadRef = useRef<{
+    draft: {
+      marketValueZar: number;
+      category: CoctRatesCategory;
+      meterSizeMm: CoctWaterMeterSizeMm;
+      includeFixedUtilities: boolean;
+      erfNumber: string | null;
+      suburb: string | null;
+    };
+    snapshot: RatesCalculatorStateSnapshot;
+  } | null>(null);
   const onStateChangeRef = useRef(onStateChange);
   onStateChangeRef.current = onStateChange;
   const lookupRequestIdRef = useRef<number>(0);
+  const didHydrateInitialErfRef = useRef<boolean>(false);
+  const isCheckingSaveAuthRef = useRef<boolean>(false);
 
   useEffect(() => {
     setSavedSnapshots(readRatesSnapshots(activeErfNumber || undefined));
   }, [activeErfNumber]);
+
+  useEffect(() => {
+    if (effectiveCanSaveSnapshots && saveNotice === 'unauthorized') {
+      setSaveNotice('idle');
+    }
+  }, [effectiveCanSaveSnapshots, saveNotice]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -438,44 +467,86 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     }
   }, [isInputEmpty, isInputInvalid, parsedNumber, category, meterSizeMm, includeFixedUtilities]);
 
+  const flushPendingPersistence = useCallback((force = false) => {
+    if (persistTimerRef.current) {
+      clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
+    if (typeof window === 'undefined') return;
+    if (!force && !hasPendingPersistRef.current) return;
+    const payload = latestPersistencePayloadRef.current;
+    if (!payload) return;
+    hasPendingPersistRef.current = false;
+    try {
+      window.sessionStorage?.setItem(
+        RATES_DRAFT_STORAGE_KEY,
+        JSON.stringify(payload.draft)
+      );
+    } catch {
+      // Ignore restricted storage environments cleanly
+    }
+    onStateChangeRef.current?.(payload.snapshot);
+  }, []);
+
   // URL / local persistence strictly debounced >= 2000ms (never blocks 0ms math)
   useEffect(() => {
-    if (typeof window === 'undefined' || !calculation) return;
+    if (typeof window === 'undefined' || !calculation) {
+      latestPersistencePayloadRef.current = null;
+      hasPendingPersistRef.current = false;
+      return;
+    }
+
+    const snapshot: RatesCalculatorStateSnapshot = {
+      marketValueZar: calculation.marketValueZar,
+      category,
+      meterSizeMm,
+    };
+    if (activeErfNumber) snapshot.erfNumber = activeErfNumber;
+    if (activeSuburb) snapshot.suburb = activeSuburb;
+
+    latestPersistencePayloadRef.current = {
+      draft: {
+        marketValueZar: calculation.marketValueZar,
+        category,
+        meterSizeMm,
+        includeFixedUtilities,
+        erfNumber: activeErfNumber || null,
+        suburb: activeSuburb || null,
+      },
+      snapshot,
+    };
+    hasPendingPersistRef.current = true;
+
     if (persistTimerRef.current) {
       clearTimeout(persistTimerRef.current);
     }
     persistTimerRef.current = setTimeout(() => {
-      try {
-        window.sessionStorage?.setItem(
-          RATES_DRAFT_STORAGE_KEY,
-          JSON.stringify({
-            marketValueZar: calculation.marketValueZar,
-            category,
-            meterSizeMm,
-            includeFixedUtilities,
-            erfNumber: activeErfNumber || null,
-            suburb: activeSuburb || null,
-          })
-        );
-      } catch {
-        // Ignore restricted storage environments cleanly
-      }
-      const snapshot: RatesCalculatorStateSnapshot = {
-        marketValueZar: calculation.marketValueZar,
-        category,
-        meterSizeMm,
-      };
-      if (activeErfNumber) snapshot.erfNumber = activeErfNumber;
-      if (activeSuburb) snapshot.suburb = activeSuburb;
-      onStateChangeRef.current?.(snapshot);
+      flushPendingPersistence(false);
     }, 2000);
 
     return () => {
       if (persistTimerRef.current) {
         clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = null;
       }
     };
-  }, [calculation, category, meterSizeMm, includeFixedUtilities, activeErfNumber, activeSuburb]);
+  }, [
+    calculation,
+    category,
+    meterSizeMm,
+    includeFixedUtilities,
+    activeErfNumber,
+    activeSuburb,
+    flushPendingPersistence,
+  ]);
+
+  // Flush any pending draft/URL edits synchronously on unmount and cancel in-flight lookups
+  useEffect(() => {
+    return () => {
+      lookupRequestIdRef.current += 1;
+      flushPendingPersistence(false);
+    };
+  }, [flushPendingPersistence]);
 
   const resolvedUiState = deriveRatesUiState({
     isLoading: uiFlagsOverride?.isLoading ?? false,
@@ -544,18 +615,29 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   }, []);
 
   const handleErfLookup = useCallback(
-    async (overrideErf?: string, overrideSuburb?: string) => {
+    async (
+      overrideErf?: string,
+      overrideSuburb?: string,
+      options?: { skipCategoryInference?: boolean; silent?: boolean }
+    ) => {
       const erfQuery = (overrideErf ?? erfInput).trim();
       const suburbQuery = (overrideSuburb ?? suburbInput).trim();
+      const silent = Boolean(options?.silent);
+      const skipCategoryInference = Boolean(options?.skipCategoryInference);
+
       if (!erfQuery) {
-        setErfLookupError('Enter an Erf number to look up City of Cape Town parcel details.');
-        setAmbiguousSuburbs([]);
+        if (!silent) {
+          setErfLookupError('Enter an Erf number to look up City of Cape Town parcel details.');
+          setAmbiguousSuburbs([]);
+        }
         return;
       }
       if (typeof fetch !== 'function') {
-        setErfLookupError(
-          'Live Erf lookup is unavailable in this environment. Enter a municipal valuation manually below.'
-        );
+        if (!silent) {
+          setErfLookupError(
+            'Live Erf lookup is unavailable in this environment. Enter a municipal valuation manually below.'
+          );
+        }
         return;
       }
 
@@ -563,8 +645,10 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
       lookupRequestIdRef.current = requestId;
 
       setIsLookingUpErf(true);
-      setErfLookupError(null);
-      setAmbiguousSuburbs([]);
+      if (!silent) {
+        setErfLookupError(null);
+        setAmbiguousSuburbs([]);
+      }
       setSuburbMedian(null);
 
       try {
@@ -583,34 +667,40 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
         }
 
         if (response.status === 409) {
-          const suburbs = Array.isArray(payload.suburbs)
-            ? payload.suburbs.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-            : [];
-          if (suburbs.length > 0) {
-            setAmbiguousSuburbs(suburbs);
-          } else {
-            setErfLookupError(
-              'Multiple suburbs match this Erf number. Specify a suburb and try again, or enter a valuation manually.'
-            );
+          if (!silent) {
+            const suburbs = Array.isArray(payload.suburbs)
+              ? payload.suburbs.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+              : [];
+            if (suburbs.length > 0) {
+              setAmbiguousSuburbs(suburbs);
+            } else {
+              setErfLookupError(
+                'Multiple suburbs match this Erf number. Specify a suburb and try again, or enter a valuation manually.'
+              );
+            }
           }
           return;
         }
 
         if (response.status === 404) {
           setResolvedParcel(null);
-          setErfLookupError(
-            suburbQuery
-              ? `No City of Cape Town parcel found for Erf ${erfQuery} in ${suburbQuery}. You can still enter a valuation manually below.`
-              : `No City of Cape Town parcel found for Erf ${erfQuery}. Check the Erf number or enter a valuation manually below.`
-          );
+          if (!silent) {
+            setErfLookupError(
+              suburbQuery
+                ? `No City of Cape Town parcel found for Erf ${erfQuery} in ${suburbQuery}. You can still enter a valuation manually below.`
+                : `No City of Cape Town parcel found for Erf ${erfQuery}. Check the Erf number or enter a valuation manually below.`
+            );
+          }
           return;
         }
 
         if (response.status === 503 || !response.ok) {
           setResolvedParcel(null);
-          setErfLookupError(
-            'City of Cape Town cadastre lookup is temporarily unavailable. You can still enter a municipal valuation manually below.'
-          );
+          if (!silent) {
+            setErfLookupError(
+              'City of Cape Town cadastre lookup is temporarily unavailable. You can still enter a municipal valuation manually below.'
+            );
+          }
           return;
         }
 
@@ -639,7 +729,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
         setActiveZoning(nextZoning);
         setErfInput(nextErf);
         setSuburbInput(nextSuburb);
-        if (nextZoning) {
+        if (nextZoning && !skipCategoryInference) {
           setCategory(inferRatesCategoryFromZoning(nextZoning));
         }
 
@@ -649,9 +739,11 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
       } catch {
         if (lookupRequestIdRef.current !== requestId) return;
         setResolvedParcel(null);
-        setErfLookupError(
-          'Unable to reach City of Cape Town cadastre lookup. You can still enter a municipal valuation manually below.'
-        );
+        if (!silent) {
+          setErfLookupError(
+            'Unable to reach City of Cape Town cadastre lookup. You can still enter a municipal valuation manually below.'
+          );
+        }
       } finally {
         if (lookupRequestIdRef.current === requestId) {
           setIsLookingUpErf(false);
@@ -660,6 +752,19 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     },
     [erfInput, suburbInput, fetchSuburbMedian]
   );
+
+  // Trigger a one-time parcel metadata lookup on mount when /rates loads with ?erf=
+  // without overwriting explicit ?val= or ?cat= query overrides.
+  useEffect(() => {
+    if (!isEditorial || didHydrateInitialErfRef.current) return;
+    const initialUrlErf = (erfNumber ?? '').trim();
+    if (!initialUrlErf) return;
+    didHydrateInitialErfRef.current = true;
+    void handleErfLookup(initialUrlErf, resolvedInitialSuburb, {
+      skipCategoryInference: Boolean(initialCategory),
+      silent: true,
+    });
+  }, [isEditorial, erfNumber, resolvedInitialSuburb, initialCategory, handleErfLookup]);
 
   const handleSelectAmbiguousSuburb = (selectedSuburb: string) => {
     setSuburbInput(selectedSuburb);
@@ -715,11 +820,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     }
   };
 
-  const handleSaveSnapshot = () => {
-    if (variant === 'editorial') {
-      setSaveNotice('unauthorized');
-      return;
-    }
+  const persistSnapshotToLocalStorage = () => {
     if (!calculation) return;
     try {
       const storageErf = activeErfNumber || undefined;
@@ -745,6 +846,38 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     } catch {
       setSaveNotice('unauthorized');
     }
+  };
+
+  const handleSaveSnapshot = () => {
+    if (effectiveCanSaveSnapshots) {
+      persistSnapshotToLocalStorage();
+      return;
+    }
+
+    if (onEnsureCanSaveSnapshot) {
+      if (isCheckingSaveAuthRef.current) return;
+      isCheckingSaveAuthRef.current = true;
+      void Promise.resolve(onEnsureCanSaveSnapshot())
+        .then((allowed) => {
+          if (allowed) {
+            persistSnapshotToLocalStorage();
+          } else {
+            flushPendingPersistence(true);
+            setSaveNotice('unauthorized');
+          }
+        })
+        .catch(() => {
+          flushPendingPersistence(true);
+          setSaveNotice('unauthorized');
+        })
+        .finally(() => {
+          isCheckingSaveAuthRef.current = false;
+        });
+      return;
+    }
+
+    flushPendingPersistence(true);
+    setSaveNotice('unauthorized');
   };
 
   const handleRemoveSnapshot = (snapshotId: string) => {
@@ -824,6 +957,25 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
       setIsExportingPdf(false);
     }
   };
+
+  const liveParcelMapTo = activeErfNumber.trim()
+    ? `/app/map?erf=${encodeURIComponent(activeErfNumber.trim())}`
+    : '/app/map';
+
+  const signInReturnLocation = useMemo(() => {
+    if (!calculation) return location;
+    const query = buildRatesCalculatorSearchParams({
+      val: calculation.marketValueZar,
+      cat: category,
+      meter: meterSizeMm,
+      erf: activeErfNumber || null,
+      suburb: activeSuburb || null,
+    }).toString();
+    return {
+      ...location,
+      search: query ? `?${query}` : location.search,
+    };
+  }, [calculation, category, meterSizeMm, activeErfNumber, activeSuburb, location]);
 
   const cardShellClass = isEditorial
     ? 'rounded-xl border border-surface-800 bg-surface-900 text-surface-100 p-5 sm:p-6'
@@ -1364,7 +1516,8 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
 
               {isEditorial && (
                 <Link
-                  to="/app/map"
+                  to={liveParcelMapTo}
+                  onClick={() => flushPendingPersistence(true)}
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 px-4 py-2 text-xs font-medium text-surface-200 hover:bg-surface-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Open Live Parcel Map
@@ -1393,7 +1546,8 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 </span>
                 <Link
                   to="/sign-in"
-                  state={{ from: location }}
+                  state={{ from: signInReturnLocation }}
+                  onClick={() => flushPendingPersistence(true)}
                   className="inline-flex min-h-[44px] items-center font-semibold text-primary-400 hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Sign in
