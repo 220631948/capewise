@@ -77,6 +77,10 @@ const PACKAGE_GATES_EXEMPT = new Map([
     'npm run build',
     'Full Vite+esbuild production build is intentionally run separately from fast local `npm run gates` (which checks `verify-lazy-chunk-boundaries.mjs --if-built`).',
   ],
+  [
+    'npm run test:storage-rules',
+    'Firebase Storage emulator security-rules tests require Java and Firebase CLI and are intentionally run separately from fast offline `npm run gates` (still required in blocking CI `jobs.storage-rules` and documented in `AGENTS.md`).',
+  ],
 ]);
 
 /**
