@@ -26,6 +26,8 @@
  *     relative /api paths 404ed on Firebase Hosting (static, no /api proxy).
  */
 
+import { getActiveViewAsToken, VIEW_AS_HEADER_NAME } from '@/utils/viewAsTokenStore';
+
 export function getApiBaseUrl(): string {
   // In production (Firebase Hosting) route /api/* to the Azure backend via VITE_API_BASE_URL.
   // Firebase Hosting is static and does NOT proxy /api/* to App Service, so relative /api paths
@@ -154,6 +156,10 @@ export async function fetchWithAuthRetry(
   const buildHeaders = (token: string | null): Headers => {
     const headers = new Headers(requestInit.headers);
     if (token) headers.set('Authorization', `Bearer ${token}`);
+    const viewAsToken = getActiveViewAsToken();
+    if (viewAsToken && !headers.has(VIEW_AS_HEADER_NAME)) {
+      headers.set(VIEW_AS_HEADER_NAME, viewAsToken);
+    }
     return headers;
   };
 
@@ -194,6 +200,10 @@ export function installApiFetchInterceptor() {
     if (!headers.has('Authorization')) {
       const token = await getCachedIdToken();
       if (token) headers.set('Authorization', `Bearer ${token}`);
+    }
+    const viewAsToken = getActiveViewAsToken();
+    if (viewAsToken && !headers.has(VIEW_AS_HEADER_NAME)) {
+      headers.set(VIEW_AS_HEADER_NAME, viewAsToken);
     }
     return headers;
   };
