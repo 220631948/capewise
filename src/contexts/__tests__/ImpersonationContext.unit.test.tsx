@@ -81,7 +81,7 @@ describe('ImpersonationContext persistent static error alert', () => {
     const { createRoot } = await import('react-dom/client');
     const { ImpersonationProvider, useImpersonation } = await import('@/contexts/ImpersonationContext');
 
-    let triggerImpersonate: ((uid: string) => Promise<void>) | null = null;
+    let triggerImpersonate: ((uid: string, justification: string) => Promise<void>) | null = null;
     function TriggerProbe() {
       const { impersonateUser } = useImpersonation();
       triggerImpersonate = impersonateUser;
@@ -108,11 +108,11 @@ describe('ImpersonationContext persistent static error alert', () => {
 
       assert.ok(triggerImpersonate, 'useImpersonation should expose impersonateUser');
 
-      // Calling impersonateUser while unauthenticated throws "Must be logged in to impersonate"
+      // Calling impersonateUser while unauthenticated throws "Must be logged in to start a View-As session"
       await act(async () => {
         await assert.rejects(
-          () => triggerImpersonate!('target-user-1'),
-          /Must be logged in to impersonate/
+          () => triggerImpersonate!('target-user-1', 'TICKET-1234'),
+          /Must be logged in to start a View-As session/
         );
       });
 
@@ -130,7 +130,7 @@ describe('ImpersonationContext persistent static error alert', () => {
       );
 
       const dismissBtn = alertEl.querySelector(
-        'button[aria-label="Dismiss impersonation notice"]'
+        'button[aria-label="Dismiss View-As notice"]'
       ) as HTMLButtonElement | null;
       assert.ok(dismissBtn, 'Impersonation alert must expose a keyboard-focusable dismiss button');
       assert.equal(dismissBtn.type, 'button');
