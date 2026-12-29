@@ -17,6 +17,7 @@
         "/verify",
         "/verify/:sealId",
         "/rates",
+        "/str-screener",
         "/privacy",
         "/paia",
         "/terms",
@@ -51,6 +52,7 @@
       {"path": "/verify", "element": "VerifyReportPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
       {"path": "/verify/:sealId", "element": "VerifyReportPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
       {"path": "/rates", "element": "RatesCalculatorPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
+      {"path": "/str-screener", "element": "StrScreenerPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
       {"path": "/privacy", "element": "PrivacyPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
       {"path": "/paia", "element": "PaiaPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
       {"path": "/terms", "element": "TermsPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
@@ -69,6 +71,7 @@
           {"path": "/app/", "element": "IndexRedirect", "protection": "context-based", "index": true},
           {"path": "/app/map", "element": "MapPage", "protection": "public-first", "disposition": "nav", "lazy": true},
           {"path": "/app/map3d", "element": "Map3DPage", "protection": "public-first", "disposition": "nav", "lazy": true},
+          {"path": "/app/heritage", "element": "HeritagePage", "protection": "public-first", "disposition": "nav", "lazy": true},
           {"path": "/app/* (protected subtree)", "element": "TenantAuthGuard > Outlet", "protection": "tenant-guard"}
         ]
       }
@@ -76,7 +79,6 @@
     "app_protected": [
       {"path": "/app/planning", "element": "PlanningPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
       {"path": "/app/planning/wizard", "element": "RezoningWizard", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
-      {"path": "/app/heritage", "element": "HeritagePage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
       {"path": "/app/solar", "element": "SolarPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
       {"path": "/app/areas", "element": "Navigate(/app/suburbs, replace)", "protection": "redirect", "disposition": "redirect", "redirectTo": "/app/suburbs"},
       {"path": "/app/suburbs", "element": "SuburbIndexPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
@@ -131,10 +133,10 @@
   },
   "summary": {
     "public_routes": 18,
-    "app_shell": 4,
+    "app_shell": 5,
     "app_manifest_total": 48,
-    "app_public": 2,
-    "app_protected": 46,
+    "app_public": 3,
+    "app_protected": 45,
     "aliases": 5,
     "lazy_loaded": true,
     "map_public_first": true,
