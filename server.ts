@@ -695,6 +695,7 @@ import {
 import {
   createEnrichPropertyContextHandler,
   evaluateEnrichmentTenantAccess,
+  formatEnrichmentReadResponse,
   validatePropertyEnrichmentId,
 } from './src/server/routes/propertyEnrichmentRoutes.ts';
 import {
@@ -4599,7 +4600,7 @@ async function startServer() {
         if (!access.allowed) {
           return res.status(access.status ?? 403).json({ error: access.error, code: access.code });
         }
-        return res.json(docData);
+        return res.json(formatEnrichmentReadResponse((docData ?? {}) as Record<string, unknown>));
       }
       res.status(404).json({ error: "Not enriched yet" });
     } catch (err) {
