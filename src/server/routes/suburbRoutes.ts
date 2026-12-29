@@ -47,7 +47,7 @@
  */
 
 import type { Express, Request, Response } from 'express';
-import rateLimit from 'express-rate-limit';
+import { createRateLimiter } from '../http/rateLimiters.ts';
 import fsp from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { getSuburbList } from '../../services/suburbRegistryService.ts';
@@ -166,11 +166,11 @@ export function resetChoroplethCache(): void {
   choroplethInFlightPath = null;
 }
 
-const suburbLimiter = rateLimit({
+const suburbLimiter = createRateLimiter({
+  mode: 'ip',
   windowMs: 1 * 60 * 1000,
   max: 60,
   message: { error: 'Too many suburb dashboard requests, please try again later.' },
-  validate: { trustProxy: false, forwardedHeader: false },
 });
 
 /** Sort keys the dashboard may request. Anything else is a 400. */

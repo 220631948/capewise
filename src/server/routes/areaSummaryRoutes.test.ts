@@ -397,14 +397,17 @@ test('triggers HTTP 429 on rapid bursts once rate limit is exceeded', async () =
   assert.deepEqual(statuses, [200, 200, 200, 429, 429]);
 });
 
-test('server.ts mounts geminiLimiter ahead of requireAuth() on POST /api/analytics/area-summary', () => {
+test('server.ts mounts preAuthIpLimiter ahead of requireAuth() and identity-keyed geminiLimiter after requireAuth() on POST /api/analytics/area-summary', () => {
   const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
   const match = /app\.post\(\s*['"]\/api\/analytics\/area-summary['"]([\s\S]*?)createAreaSummaryHandler\(/.exec(serverSrc);
   assert.ok(match, 'POST /api/analytics/area-summary must be registered with createAreaSummaryHandler in server.ts');
   const chain = match[1];
-  const limiterIdx = chain.indexOf('geminiLimiter');
+  const preAuthIdx = chain.indexOf('preAuthIpLimiter');
   const authIdx = chain.indexOf('requireAuth(');
-  assert.ok(limiterIdx !== -1, 'geminiLimiter must be mounted on POST /api/analytics/area-summary');
+  const limiterIdx = chain.indexOf('geminiLimiter');
+  assert.ok(preAuthIdx !== -1, 'preAuthIpLimiter must be mounted on POST /api/analytics/area-summary');
   assert.ok(authIdx !== -1, 'requireAuth() must be mounted on POST /api/analytics/area-summary');
-  assert.ok(limiterIdx < authIdx, 'geminiLimiter must be mounted ahead of requireAuth()');
+  assert.ok(limiterIdx !== -1, 'geminiLimiter must be mounted on POST /api/analytics/area-summary');
+  assert.ok(preAuthIdx < authIdx, 'preAuthIpLimiter must be mounted ahead of requireAuth()');
+  assert.ok(authIdx < limiterIdx, 'identity-keyed geminiLimiter must be mounted after requireAuth()');
 });

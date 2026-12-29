@@ -20,7 +20,7 @@ test('PBI-012: authenticateMcp strictly guards MCP endpoints with rate limiting'
   // 1. Verify mcpLimiter is configured at 60 req/min
   assert.match(
     serverContent,
-    /const mcpLimiter\s*=\s*rateLimit\(\{[\s\S]*?max:\s*60[\s\S]*?RATE_LIMIT_EXCEEDED/,
+    /const mcpLimiter\s*=\s*(?:rateLimit|createRateLimiter)\(\{[\s\S]*?max:\s*60[\s\S]*?RATE_LIMIT_EXCEEDED/,
     'server.ts must define mcpLimiter with max 60 req/min and RATE_LIMIT_EXCEEDED code'
   );
 

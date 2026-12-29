@@ -35,7 +35,7 @@
  */
 
 import { Router, Request, Response } from 'express';
-import { rateLimit } from 'express-rate-limit';
+import { createPreAuthIpLimiter, createRateLimiter } from '../http/rateLimiters.ts';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -68,22 +68,28 @@ const EXTRACTOR_SCRIPT = path.join(ROOT_DIR, 'scripts', 'field', 'extract_survey
 const UPLOADS_DIR = path.join(ROOT_DIR, 'uploads', 'survey');
 const UPLOADS_ROOT = path.resolve(UPLOADS_DIR);
 
-const surveyImportLimiter = rateLimit({
+const surveyPreAuthIpLimiter = createPreAuthIpLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 600,
+  message: { error: 'Too many survey requests from this network, please try again later.' },
+});
+
+const surveyImportLimiter = createRateLimiter({
+  mode: 'identity',
   windowMs: 15 * 60 * 1000,
   max: 60,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many survey import requests, please try again later.' },
-  validate: { trustProxy: false, forwardedHeader: false },
 });
 
-const surveyApiLimiter = rateLimit({
+const surveyApiLimiter = createRateLimiter({
+  mode: 'identity',
   windowMs: 15 * 60 * 1000,
   max: 120,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many survey requests, please try again later.' },
-  validate: { trustProxy: false, forwardedHeader: false },
 });
 
 // Ensure uploads directory exists
@@ -160,8 +166,9 @@ export function createSurveyRouter(
    */
   router.post(
     '/api/survey/import-package',
-    surveyImportLimiter,
+    surveyPreAuthIpLimiter,
     requireAuthMiddleware,
+    surveyImportLimiter,
     requireSurveyTenant,
     async (req: Request, res: Response) => {
       const tenantId = getAuthorizedTenantId(res);
@@ -484,8 +491,9 @@ export function createSurveyRouter(
    */
   router.get(
     '/api/survey/inspections/:parcelId',
-    surveyApiLimiter,
+    surveyPreAuthIpLimiter,
     requireAuthMiddleware,
+    surveyApiLimiter,
     requireSurveyTenant,
     async (req: Request, res: Response) => {
       const tenantId = getAuthorizedTenantId(res);
@@ -512,8 +520,9 @@ export function createSurveyRouter(
    */
   router.post(
     '/api/survey/inspections/:id/qa-review',
-    surveyApiLimiter,
+    surveyPreAuthIpLimiter,
     requireAuthMiddleware,
+    surveyApiLimiter,
     requireRoleMiddleware(['tenant_admin', 'super_admin']),
     requireSurveyTenant,
     async (req: Request, res: Response) => {

@@ -392,7 +392,8 @@ import fs from 'fs';
 import crypto from 'crypto';
 import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
-import { rateLimit } from 'express-rate-limit';
+import { applyTrustProxy } from './src/server/http/trustProxy.ts';
+import { createPreAuthIpLimiter, createRateLimiter } from './src/server/http/rateLimiters.ts';
 import cors from 'cors';
 import compression from 'compression';
 import { createApiCorsOptionsDelegate } from './src/server/corsConfig.ts';
@@ -703,27 +704,26 @@ import {
 } from './src/server/routes/tenantBrandingRoutes.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
 
-const impersonateLimiter = rateLimit({
+// Coarse outer IP limiter mounted ahead of requireAuth()/adminRequireRole() so
+// unauthenticated traffic floods cannot overload Firebase ID token verification.
+const preAuthIpLimiter = createPreAuthIpLimiter();
+
+const impersonateLimiter = createRateLimiter({
+  mode: 'identity',
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 200, // limit each IP to 200 requests per windowMs
+  max: 200, // limit each verified caller to 200 requests per windowMs
   message: { error: "Too many impersonation requests, please try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
 });
 
-const geminiLimiter = rateLimit({
+const geminiLimiter = createRateLimiter({
+  mode: 'identity',
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 60, // limit each IP to 60 requests per windowMs to protect quota (TD-1)
+  max: 60, // limit each verified caller (or IP on public parseQuery) to 60 requests per windowMs (TD-1)
   message: { error: "Too many Gemini AI requests, please try again later.", isQuotaExceeded: true },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
 });
 
-const proxyLimiter = rateLimit({
+const proxyLimiter = createRateLimiter({
+  mode: 'ip',
   windowMs: 1 * 60 * 1000, // 1 minute
   // One all-layer viewport settle issues ~130 distinct POSTs (count + objectId
   // chunks per active layer), so 60/min guaranteed 429s for normal use. The
@@ -731,89 +731,82 @@ const proxyLimiter = rateLimit({
   // shapes load, and 300/min still bounds it.
   max: 300, // 300 requests per minute
   message: { code: "RATE_LIMITED", message: "Too many proxy requests, try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
 });
 
 // Rate limiters for previously unprotected endpoints (M7)
-const cctCadastreLimiter = rateLimit({
+const cctCadastreLimiter = createRateLimiter({
+  mode: 'ip',
   windowMs: 1 * 60 * 1000,
   max: 30,
   message: { success: false, error: "Too many cadastre requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
-const searchLimiter = rateLimit({
+const searchLimiter = createRateLimiter({
+  mode: 'ip',
   windowMs: 1 * 60 * 1000,
   max: 60,
   message: { success: false, error: "Too many search requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
-const adminBootstrapLimiter = rateLimit({
+const adminBootstrapLimiter = createRateLimiter({
+  mode: 'ip',
   windowMs: 15 * 60 * 1000,
   max: 5,
   message: { success: false, error: "Too many bootstrap attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
-const adminWriteLimiter = rateLimit({
+const adminWriteLimiter = createRateLimiter({
+  mode: 'identity',
   windowMs: 15 * 60 * 1000,
   max: 10,
   message: { success: false, error: "Too many admin write requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
-const tenantBrandingReadLimiter = rateLimit({
+const tenantBrandingReadLimiter = createRateLimiter({
+  mode: 'identity',
   windowMs: 15 * 60 * 1000,
   max: 120,
   message: { success: false, error: "Too many branding requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
-const registerTenantLimiter = rateLimit({
+const registerTenantLimiter = createRateLimiter({
+  mode: 'identity',
   windowMs: 60 * 60 * 1000,
   max: 3,
   message: { success: false, error: "Too many tenant registrations, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
-const autoProvisionLimiter = rateLimit({
+const autoProvisionLimiter = createRateLimiter({
+  mode: 'identity',
   windowMs: 15 * 60 * 1000,
   max: 20,
   message: { success: false, error: "Too many workspace provisioning attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
-const invitePreviewLimiter = rateLimit({
+const invitePreviewLimiter = createRateLimiter({
+  mode: 'ip',
   windowMs: 15 * 60 * 1000,
   max: 30,
   message: { valid: false, status: "invalid", error: "Too many invitation lookup attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
-const billingLimiter = rateLimit({
+const billingLimiter = createRateLimiter({
+  mode: 'identity',
   windowMs: 15 * 60 * 1000,
   max: 60,
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, error: "Too many billing requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 // Public metadata only (D-051.5-A): the archive URL is public CoCT data. The
 // limiter protects the descriptor read without coupling it to authenticated app
 // traffic; the client falls back to /api/tiles on any non-200 response.
-const pmtilesDescriptorLimiter = rateLimit({
+const pmtilesDescriptorLimiter = createRateLimiter({
+  mode: 'ip',
   windowMs: 1 * 60 * 1000,
   max: 120,
   message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
 });
 
 let firebaseConfig: FirebaseAdminConfig | null = null;
@@ -833,6 +826,7 @@ if (typeof setInterval !== 'undefined') {
 
 async function startServer() {
   const app = express();
+  applyTrustProxy(app);
   const isProduction = process.env.NODE_ENV === 'production';
   let cspNonce: string | undefined;
   let contentSecurityPolicy: string;
@@ -1291,7 +1285,8 @@ async function startServer() {
   }
 
   if (DEV_LOGIN_ENABLED && devIdentities.length > 0) {
-    const devLoginLimiter = rateLimit({
+    const devLoginLimiter = createRateLimiter({
+      mode: 'ip',
       windowMs: 15 * 60 * 1000,
       max: 20,
       standardHeaders: true,
@@ -1742,36 +1737,33 @@ async function startServer() {
   app.post('/api/spatial-analyze', requireAuth(), createSpatialAnalyzeHandler(geminiRouteDeps));
 
   // Google Maps Platform Proxies limits
-  const mapsLimiter = rateLimit({
+  const mapsLimiter = createRateLimiter({
+    mode: 'identity',
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 100, // 100 requests per minute
     message: { error: "Too many requests to Google Maps proxy." },
-    validate: { 
-      trustProxy: false,
-      forwardedHeader: false
-    }
   });
 
   registerPlacesRoutes(app, { getDb, getAdminAuth, mapsLimiter });
 
   // Geocoding proxy — authenticated, rate-limited, server-side keys only.
-  const geocodeLimiter = rateLimit({
+  const geocodeLimiter = createRateLimiter({
+    mode: 'identity',
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 60,
     message: { error: "Too many geocoding requests, please try again later.", isQuotaExceeded: true },
-    validate: { trustProxy: false, forwardedHeader: false }
   });
-  app.use('/api/geocode', geocodeLimiter, requireAuth());
+  app.use('/api/geocode', preAuthIpLimiter, requireAuth(), geocodeLimiter);
   app.use(createGeocodeRouter({ getDb, getAdminApp }));
 
   // CSV import — authenticated, rate-limited.
-  const importLimiter = rateLimit({
+  const importLimiter = createRateLimiter({
+    mode: 'identity',
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 30,
     message: { error: "Too many import requests, please try again later.", isQuotaExceeded: true },
-    validate: { trustProxy: false, forwardedHeader: false }
   });
-  app.use('/api/import', importLimiter, requireAuth());
+  app.use('/api/import', preAuthIpLimiter, requireAuth(), importLimiter);
   app.use(createImportRouter({ getDb, getAdminApp }));
 
   app.get('/api/streetview/static', mapsLimiter, requireMapsMediaAuth('streetview:static'), async (req, res) => {
@@ -1836,7 +1828,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   app.get('/api/map/static-thumbnail', mapsLimiter, createStaticThumbnailHandler());
 
-  app.get('/api/property/streetview-availability', mapsLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/property/streetview-availability', preAuthIpLimiter, requireAuth(), mapsLimiter, async (req, res) => {
     const { lat, lng } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
@@ -1948,7 +1940,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/audit-log', requireAuth(), adminWriteLimiter, async (req, res) => {
+  app.post('/api/admin/audit-log', preAuthIpLimiter, requireAuth(), adminWriteLimiter, async (req, res) => {
     const { identity } = (req as AuthedRequest).auth;
     const body = (req.body ?? {}) as Record<string, unknown>;
 
@@ -2082,7 +2074,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/invites', adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
+  app.post('/api/admin/invites', preAuthIpLimiter, adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const requester = {
       uid: decodedToken.uid,
@@ -2144,7 +2136,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/admin/invites', adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
+  app.get('/api/admin/invites', preAuthIpLimiter, adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
     const { identity } = (req as AuthedRequest).auth;
     const requester = {
       role: identity.role || 'standard_user',
@@ -2164,7 +2156,7 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/admin/invites/:code', adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
+  app.delete('/api/admin/invites/:code', preAuthIpLimiter, adminRequireRole(['tenant_admin', 'super_admin']), adminWriteLimiter, async (req, res) => {
     const { decodedToken, identity } = (req as AuthedRequest).auth;
     const requester = {
       uid: decodedToken.uid,
@@ -2211,14 +2203,16 @@ async function startServer() {
   const tenantBrandingDeps = { getDb, sanitizeAgentText };
   app.get(
     '/api/tenants/branding',
-    tenantBrandingReadLimiter,
+    preAuthIpLimiter,
     requireAuth(),
+    tenantBrandingReadLimiter,
     createGetTenantBrandingHandler(tenantBrandingDeps)
   );
   app.put(
     '/api/tenants/branding',
-    adminWriteLimiter,
+    preAuthIpLimiter,
     adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    adminWriteLimiter,
     createSaveTenantBrandingHandler(tenantBrandingDeps)
   );
 
@@ -2255,8 +2249,9 @@ async function startServer() {
   // Tenant-scoped member invitation with seat limit enforcement & automated onboarding email
   app.post(
     '/api/tenants/invites',
-    adminWriteLimiter,
+    preAuthIpLimiter,
     adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
+    adminWriteLimiter,
     requireDbInitialized,
     validateInviteEmail,
     requireInviteTenant,
@@ -2616,7 +2611,8 @@ async function startServer() {
   }
 
   if (DEV_SEED_ENABLED && bootstrapSeedUsers.length > 0) {
-    const devSeedLimiter = rateLimit({
+    const devSeedLimiter = createRateLimiter({
+      mode: 'ip',
       windowMs: 15 * 60 * 1000,
       max: 5,
       standardHeaders: true,
@@ -2689,7 +2685,7 @@ async function startServer() {
   }
 
 
-  app.post('/api/admin/create-user', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res) => {
+  app.post('/api/admin/create-user', preAuthIpLimiter, adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -2821,7 +2817,7 @@ async function startServer() {
     generatePasswordResetLink: (email) => getAdminAuth()!.generatePasswordResetLink(email),
   });
 
-  app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);
+  app.post('/api/admin/force-password-reset', preAuthIpLimiter, adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);
 
   const enrichPropertyContextHandler = createEnrichPropertyContextHandler({ getDb });
   app.post('/api/property/context/enrich', requireAuth(), (req, res, next) =>
@@ -2880,8 +2876,9 @@ async function startServer() {
   // 1. Checkout session initialization (Recurring SaaS subscriptions + Single-parcel dossiers)
   app.post(
     "/api/billing/create-checkout-session",
-    billingLimiter,
+    preAuthIpLimiter,
     requireAuth({ structuredErrors: true }),
+    billingLimiter,
     requireDbInitialized,
     requireSubscriptionCheckoutTenant,
     async (req: express.Request, res: express.Response) => {
@@ -3264,8 +3261,9 @@ async function startServer() {
   // Accessible in read-only mode to all authenticated workspace members for their own tenant.
   app.get(
     "/api/billing/subscription",
-    billingLimiter,
+    preAuthIpLimiter,
     requireAuth(),
+    billingLimiter,
     requireDbInitialized,
     requireBillingTenant,
     async (req: express.Request, res: express.Response) => {
@@ -3325,8 +3323,9 @@ async function startServer() {
   // 6. List tenant-scoped VAT-ready invoices from TransactionLedger (Tenant Admin / Owner only)
   app.get(
     "/api/billing/invoices",
-    billingLimiter,
+    preAuthIpLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
+    billingLimiter,
     requireDbInitialized,
     requireBillingManagementPermission,
     requireBillingTenant,
@@ -3362,8 +3361,9 @@ async function startServer() {
   // Propagates cancellation to PayFast Subscriptions API before mutating Firestore.
   app.post(
     "/api/billing/subscription/cancel",
-    billingLimiter,
+    preAuthIpLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
+    billingLimiter,
     requireDbInitialized,
     requireBillingManagementPermission,
     requireBillingTenant,
@@ -3465,8 +3465,9 @@ async function startServer() {
   // 7b. Resume auto-renewal before currentPeriodEnd (Tenant Admin / Owner only)
   app.post(
     "/api/billing/subscription/resume",
-    billingLimiter,
+    preAuthIpLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
+    billingLimiter,
     requireDbInitialized,
     requireBillingManagementPermission,
     requireBillingTenant,
@@ -3576,8 +3577,9 @@ async function startServer() {
   // checkout so the prior mandate is canceled on COMPLETE ITN.
   app.post(
     "/api/billing/subscription/change-plan",
-    billingLimiter,
+    preAuthIpLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
+    billingLimiter,
     requireDbInitialized,
     requireBillingManagementPermission,
     requireBillingTenant,
@@ -3806,8 +3808,9 @@ async function startServer() {
   // 8. Customer billing portal metadata (Tenant Admin / Owner only — replaces 503 stub)
   app.post(
     "/api/billing/create-customer-portal",
-    billingLimiter,
+    preAuthIpLimiter,
     adminRequireRole(["tenant_admin", "owner"]),
+    billingLimiter,
     requireDbInitialized,
     requireBillingManagementPermission,
     requireBillingTenant,
@@ -3928,7 +3931,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/maps/media-token', mapsLimiter, requireAuth(), (req, res) => {
+  app.post('/api/maps/media-token', preAuthIpLimiter, requireAuth(), mapsLimiter, (req, res) => {
     const uid =
       (req as AuthedRequest).auth?.decodedToken?.uid ||
       (req as AuthedRequest).auth?.identity?.uid;
@@ -3950,7 +3953,7 @@ async function startServer() {
     return res.json(signed);
   });
 
-  app.post('/api/maps/session', mapsLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/maps/session', preAuthIpLimiter, requireAuth(), mapsLimiter, async (req, res) => {
     let { mapType = 'roadmap', language = 'en-US', region = 'ZA', mapId } = req.body || {};
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY || 
                    process.env.GOOGLE_MAPS_API_KEY;
@@ -4069,7 +4072,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/streetview/metadata', mapsLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/streetview/metadata', preAuthIpLimiter, requireAuth(), mapsLimiter, async (req, res) => {
     const { lat, lng, location } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
@@ -4101,7 +4104,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/maps/solar', mapsLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/maps/solar', preAuthIpLimiter, requireAuth(), mapsLimiter, async (req, res) => {
      const { lat, lng } = req.body;
      const solarKeyResolution = resolveSolarProviderKey(process.env);
      const apiKey = solarKeyResolution.key;
@@ -4184,7 +4187,7 @@ async function startServer() {
      }
   });
 
-  app.all('/api/maps/elevation', mapsLimiter, requireAuth(), async (req, res) => {
+  app.all('/api/maps/elevation', preAuthIpLimiter, requireAuth(), mapsLimiter, async (req, res) => {
       const rawLat = req.method === 'POST' ? req.body?.lat : req.query?.lat;
       const rawLng = req.method === 'POST' ? req.body?.lng : req.query?.lng;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
@@ -4246,7 +4249,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/placesNearby', mapsLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/maps/placesNearby', preAuthIpLimiter, requireAuth(), mapsLimiter, async (req, res) => {
       const { locationRestriction } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!locationRestriction || !locationRestriction.circle || !locationRestriction.circle.center) {
@@ -4331,7 +4334,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/autocomplete', mapsLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/maps/autocomplete', preAuthIpLimiter, requireAuth(), mapsLimiter, async (req, res) => {
       const { input, sessionToken, locationBias } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
@@ -4375,7 +4378,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/addressvalidation', mapsLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/maps/addressvalidation', preAuthIpLimiter, requireAuth(), mapsLimiter, async (req, res) => {
       const { addressLines } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       const defaultFormatted = Array.isArray(addressLines) ? addressLines.join(', ') : (addressLines || '');
@@ -4422,7 +4425,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/places', mapsLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/maps/places', preAuthIpLimiter, requireAuth(), mapsLimiter, async (req, res) => {
       const { textQuery, locationBias } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
@@ -4447,7 +4450,7 @@ async function startServer() {
       }
   });
 
-  app.get('/api/maps/places/:placeId', mapsLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/maps/places/:placeId', preAuthIpLimiter, requireAuth(), mapsLimiter, async (req, res) => {
       let placeId: string;
       let placeUrl: string;
       try {
@@ -4544,7 +4547,7 @@ async function startServer() {
       }
   });
 
-  app.post('/api/maps/routes', mapsLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/maps/routes', preAuthIpLimiter, requireAuth(), mapsLimiter, async (req, res) => {
       const { origin, destination, travelMode = 'DRIVE' } = req.body;
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
@@ -4779,7 +4782,7 @@ async function startServer() {
     return res.json(COCT_UDZ_GEOJSON);
   });
 
-  app.post('/api/gisAgent', mapsLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/gisAgent', preAuthIpLimiter, requireAuth(), mapsLimiter, async (req, res) => {
     const db = getDb();
     if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
 
@@ -4915,7 +4918,7 @@ async function startServer() {
     })();
   });
 
-  app.post('/api/agent/run', geminiLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/agent/run', preAuthIpLimiter, requireAuth(), geminiLimiter, async (req, res) => {
     const { decodedToken, identity } = (req as AuthedRequest).auth;
 
     try {
@@ -4979,8 +4982,8 @@ async function startServer() {
     createEngine,
   });
 
-  app.post('/api/agent/stream', geminiLimiter, requireAuth(), agentStreamHandlers.streamHandler);
-  app.post('/api/agent/stream/cancel', geminiLimiter, requireAuth(), agentStreamHandlers.cancelHandler);
+  app.post('/api/agent/stream', preAuthIpLimiter, requireAuth(), geminiLimiter, agentStreamHandlers.streamHandler);
+  app.post('/api/agent/stream/cancel', preAuthIpLimiter, requireAuth(), geminiLimiter, agentStreamHandlers.cancelHandler);
 
   // --- OUTBOUND MCP DUAL-TRANSPORT STREAMABLE HTTP ENDPOINT (ADR-0019 / D19 / PBI-012) ---
   const mcpTransports = new Map<string, McpSseSessionRecord<StreamableHTTPServerTransport>>();
@@ -5007,14 +5010,11 @@ async function startServer() {
     return undefined;
   };
 
-  const mcpLimiter = rateLimit({
+  const mcpLimiter = createRateLimiter({
+    mode: 'ip',
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 60, // 60 requests per minute (FEAT-DEV-001 standard limit)
     message: { error: 'Too many MCP requests. Rate limit is 60 req/min.', code: 'RATE_LIMIT_EXCEEDED' },
-    validate: {
-      trustProxy: false,
-      forwardedHeader: false
-    }
   });
 
   const extractMcpApiKeyHeader = (req: express.Request): string | undefined => {
@@ -5251,8 +5251,9 @@ async function startServer() {
 
   app.post(
     '/api/analytics/area-summary',
-    geminiLimiter,
+    preAuthIpLimiter,
     requireAuth(),
+    geminiLimiter,
     createAreaSummaryHandler({
       getDb,
       getBigQueryClient: () => bqClient as unknown as AreaSummaryBigQueryClientLike | null,
@@ -5263,7 +5264,7 @@ async function startServer() {
   );
 
   // Geospatial Analytics via BigQuery (allowlisted parameterized templates only)
-  app.post('/api/analytics/bigquery', geminiLimiter, adminRequireRole(['super_admin', 'tenant_admin']), createBigQueryAnalyticsHandler({
+  app.post('/api/analytics/bigquery', preAuthIpLimiter, adminRequireRole(['super_admin', 'tenant_admin']), geminiLimiter, createBigQueryAnalyticsHandler({
     isAdminInitialized: () => Boolean(getAdminApp()),
     getBigQueryClient: () => bqClient as unknown as BigQueryClientLike | null,
     setBigQueryClient: (client) => {
@@ -5278,14 +5279,11 @@ async function startServer() {
   // short-lived (15min) SAS URLs scoped to users/{uid}/** paths.
   // Endpoints answer 503 with a setup guide when Azure is unconfigured.
   // ==========================================
-  const azureStorageLimiter = rateLimit({
+  const azureStorageLimiter = createRateLimiter({
+    mode: 'identity',
     windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 200, // limit each IP to 200 requests per windowMs
+    max: 200, // limit each verified caller to 200 requests per windowMs
     message: { error: 'Too many storage requests, please try again later.' },
-    validate: {
-      trustProxy: false,
-      forwardedHeader: false
-    }
   });
 
   type AzureStorageConfig = { connectionString: string; account: string; container: string };
@@ -5318,7 +5316,7 @@ async function startServer() {
   }
 
   // Mint a short-lived SAS URL (write for uploads, read for private downloads).
-  app.post('/api/storage/azure/sas', azureStorageLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/storage/azure/sas', preAuthIpLimiter, requireAuth(), azureStorageLimiter, async (req, res) => {
     if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
     // Bearer verify handled by requireAuth (Phase 2).
     const cfg = getAzureStorageConfig();
@@ -5371,7 +5369,7 @@ async function startServer() {
 
   // Delete a user-scoped blob (metadata cleanup; source data retention
   // policy for migrated Firebase objects is unchanged: copy, don't move).
-  app.delete('/api/storage/azure/blob', azureStorageLimiter, requireAuth(), async (req, res) => {
+  app.delete('/api/storage/azure/blob', preAuthIpLimiter, requireAuth(), azureStorageLimiter, async (req, res) => {
     if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
     // Bearer verify handled by requireAuth (Phase 2).
     const cfg = getAzureStorageConfig();
@@ -5402,8 +5400,9 @@ async function startServer() {
   // Enforces strict tenant isolation and mints short-lived read-only Azure Blob SAS URLs.
   app.get(
     '/api/tiles/tenant-overlay/descriptor',
-    azureStorageLimiter,
+    preAuthIpLimiter,
     requireAuth(),
+    azureStorageLimiter,
     createTenantOverlayDescriptorHandler({
       getDb: () => getDb() as any,
       getAzureStorageConfig,
@@ -5412,8 +5411,9 @@ async function startServer() {
 
   app.post(
     '/api/tiles/tenant-overlay/rebuild',
-    azureStorageLimiter,
+    preAuthIpLimiter,
     requireAuth(),
+    azureStorageLimiter,
     createTenantOverlayRebuildHandler({
       getDb: () => getDb() as any,
     }),
@@ -5458,8 +5458,8 @@ async function startServer() {
     getAdminApp: () => adminApp,
   };
   app.get('/api/keys', requireAuth(), createListApiKeysHandler(apiKeysDeps));
-  app.post('/api/keys', requireAuth(), adminWriteLimiter, createCreateApiKeyHandler(apiKeysDeps));
-  app.delete('/api/keys/:id', requireAuth(), adminWriteLimiter, createRevokeApiKeyHandler(apiKeysDeps));
+  app.post('/api/keys', preAuthIpLimiter, requireAuth(), adminWriteLimiter, createCreateApiKeyHandler(apiKeysDeps));
+  app.delete('/api/keys/:id', preAuthIpLimiter, requireAuth(), adminWriteLimiter, createRevokeApiKeyHandler(apiKeysDeps));
 
   // B. Load Keep-Like property notes (Google Keep workaround fallback)
   // Handlers live in src/server/routes/propertyNotesRoutes.ts. requireAuth() stays at the
@@ -5517,7 +5517,7 @@ async function startServer() {
   app.use(createNdviRouter());
   registerSuburbRoutes(app);
 
-  app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
+  app.post('/api/register-tenant', preAuthIpLimiter, requireAuth(), registerTenantLimiter, async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     const { tenantName } = req.body;
@@ -5589,6 +5589,7 @@ async function startServer() {
 
   app.post(
     '/api/provision-personal-workspace',
+    preAuthIpLimiter,
     requireAuth(),
     registerTenantLimiter,
     createProvisionPersonalWorkspaceHandler({
@@ -5599,6 +5600,7 @@ async function startServer() {
 
   app.post(
     '/api/workspace/auto-provision',
+    preAuthIpLimiter,
     requireAuth(),
     autoProvisionLimiter,
     createAutoProvisionWorkspaceHandler({
@@ -5618,11 +5620,11 @@ async function startServer() {
   // capewise-default scoping. All routes rate-limited + input-capped.
   // =========================================================================
 
-  const planningLimiter = rateLimit({
+  const planningLimiter = createRateLimiter({
+    mode: 'identity',
     windowMs: 1 * 60 * 1000,
     max: 60,
     message: { success: false, error: "Too many planning requests, try again later.", code: "RATE_LIMITED" },
-    validate: { trustProxy: false, forwardedHeader: false }
   });
 
   const PLANNING_ID_RE = /^[A-Za-z0-9][A-Za-z0-9\-_:.]{0,127}$/;
@@ -5735,7 +5737,8 @@ async function startServer() {
   // Guest-reachable, rate-limited support ticket intake (public visitors from
   // /support, /privacy, /terms, /paia, /pilot as well as authenticated users
   // from ProfilePage and RightDetailDrawer).
-  const supportLimiter = rateLimit({
+  const supportLimiter = createRateLimiter({
+    mode: 'ip',
     windowMs: 15 * 60 * 1000,
     max: 20,
     message: {
@@ -5743,7 +5746,6 @@ async function startServer() {
       error: 'Too many support requests. Please wait a few minutes and try again.',
       code: 'RATE_LIMITED',
     },
-    validate: { trustProxy: false, forwardedHeader: false },
   });
 
   app.post('/api/support/tickets', supportLimiter, async (req, res) => {
@@ -5823,32 +5825,37 @@ async function startServer() {
 
   app.get(
     '/api/planning/workspace',
-    planningLimiter,
+    preAuthIpLimiter,
     requireAuth(),
+    planningLimiter,
     createPlanningWorkspaceGetHandler(planningWorkspaceDeps),
   );
   app.post(
     '/api/planning/community',
-    planningLimiter,
+    preAuthIpLimiter,
     requireAuth(),
+    planningLimiter,
     createPlanningCommunityPostHandler(planningWorkspaceDeps),
   );
   app.post(
     '/api/planning/community/:id/upvote',
-    planningLimiter,
+    preAuthIpLimiter,
     requireAuth(),
+    planningLimiter,
     createPlanningCommunityUpvoteHandler(planningWorkspaceDeps),
   );
   app.patch(
     '/api/planning/change-observations/:id',
-    planningLimiter,
+    preAuthIpLimiter,
     requireAuth(),
+    planningLimiter,
     createPlanningChangeVerificationPatchHandler(planningWorkspaceDeps),
   );
   app.post(
     '/api/planning/workspace/report',
-    planningLimiter,
+    preAuthIpLimiter,
     requireAuth(),
+    planningLimiter,
     createPlanningReportPostHandler(planningWorkspaceDeps),
   );
 
@@ -5856,7 +5863,7 @@ async function startServer() {
   // Valuation Anomaly & MPRA Objection Appeal Engine Endpoints
   // ---------------------------------------------------------------------------
 
-  app.post('/api/planning/parcel/:id/pre-screen', planningLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/planning/parcel/:id/pre-screen', preAuthIpLimiter, requireAuth(), planningLimiter, async (req, res) => {
     try {
       assertPlanningId(planningParamId(req));
       const parcel = resolvePlanningParcel(planningParamId(req));
@@ -5885,7 +5892,7 @@ async function startServer() {
   });
 
   // 2. Parcel Urban Development Potential Profile API (Feature 8)
-  app.get('/api/planning/parcel/:id/potential', planningLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/planning/parcel/:id/potential', preAuthIpLimiter, requireAuth(), planningLimiter, async (req, res) => {
     try {
       assertPlanningId(planningParamId(req));
       const parcel = resolvePlanningParcel(planningParamId(req));
@@ -5902,11 +5909,11 @@ async function startServer() {
   });
 
   // Heritage Protection Overlay (HPOZ) & Section 34 Screener API (PBI-013)
-  app.get('/api/planning/heritage/:parcelId', planningLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/planning/heritage/:parcelId', preAuthIpLimiter, requireAuth(), planningLimiter, async (req, res) => {
     await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
-  app.get('/api/planning/heritage', planningLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/planning/heritage', preAuthIpLimiter, requireAuth(), planningLimiter, async (req, res) => {
     await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
@@ -5917,29 +5924,32 @@ async function startServer() {
   };
   app.get(
     '/api/projects/:projectId/statutory-dossiers',
-    planningLimiter,
+    preAuthIpLimiter,
     requireAuth(),
+    planningLimiter,
     createListStatutoryDossiersHandler(statutoryDossiersDeps)
   );
   app.get(
     '/api/projects/:projectId/statutory-dossiers/:dossierId',
-    planningLimiter,
+    preAuthIpLimiter,
     requireAuth(),
+    planningLimiter,
     createGetStatutoryDossierHandler(statutoryDossiersDeps)
   );
   app.post(
     '/api/projects/:projectId/statutory-dossiers',
-    planningLimiter,
+    preAuthIpLimiter,
     requireAuth(),
+    planningLimiter,
     createSaveStatutoryDossierHandler(statutoryDossiersDeps)
   );
 
   // Environmental Flood & Coastal Setback Screener API (PBI-016 / FEAT-SPAT-002)
-  app.post('/api/spatial/parcels/:sg26/environmental-hazard', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/spatial/parcels/:sg26/environmental-hazard', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     await handleEnvironmentalHazardRequest(req as any, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
-  app.get('/api/spatial/parcels/:sg26/environmental-hazard', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/spatial/parcels/:sg26/environmental-hazard', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     await handleEnvironmentalHazardRequest(req as any, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
@@ -5991,7 +6001,7 @@ async function startServer() {
   };
 
   // POST /api/spatial/buffer — compute a radial buffer polygon around a center point
-  app.post('/api/spatial/buffer', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/spatial/buffer', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     try {
       const { identity } = (req as any).auth;
       const callerTenant = identity.tenantId || null;
@@ -6022,7 +6032,7 @@ async function startServer() {
   });
 
   // POST /api/spatial/intersect — true geometry intersection between two features
-  app.post('/api/spatial/intersect', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/spatial/intersect', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     try {
       const { identity } = (req as any).auth;
       const callerTenant = identity.tenantId || null;
@@ -6060,7 +6070,7 @@ async function startServer() {
   });
 
   // POST /api/spatial/distance — distance between two [lng, lat] points in meters
-  app.post('/api/spatial/distance', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/spatial/distance', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     try {
       const { identity } = (req as any).auth;
       const callerTenant = identity.tenantId || null;
@@ -6092,7 +6102,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
 
   // POST /api/spatial/jobs/buffer — enqueue async buffer job
-  app.post('/api/spatial/jobs/buffer', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/spatial/jobs/buffer', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     try {
       const { identity } = (req as any).auth;
       const tenantId = identity.tenantId || null;
@@ -6129,7 +6139,7 @@ async function startServer() {
   });
 
   // POST /api/spatial/jobs/intersect — enqueue async intersect job
-  app.post('/api/spatial/jobs/intersect', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/spatial/jobs/intersect', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     try {
       const { identity } = (req as any).auth;
       const tenantId = identity.tenantId || null;
@@ -6161,7 +6171,7 @@ async function startServer() {
   });
 
   // 3. 15-Minute-City Accessibility API (Feature 3)
-  app.get('/api/planning/accessibility/:id', planningLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/planning/accessibility/:id', preAuthIpLimiter, requireAuth(), planningLimiter, async (req, res) => {
     try {
       assertPlanningId(planningParamId(req));
       const parcel = resolvePlanningParcel(planningParamId(req));
@@ -6176,7 +6186,7 @@ async function startServer() {
   });
 
   // 4. Climate & Multi-Hazard Resilience API (Feature 6)
-  app.get('/api/planning/resilience/:id', planningLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/planning/resilience/:id', preAuthIpLimiter, requireAuth(), planningLimiter, async (req, res) => {
     try {
       assertPlanningId(planningParamId(req));
       const parcel = resolvePlanningParcel(planningParamId(req));
@@ -6189,7 +6199,7 @@ async function startServer() {
   });
 
   // 5. Urban Change & Settlement Growth Observations (Feature 2)
-  app.get('/api/planning/changes', planningLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/planning/changes', preAuthIpLimiter, requireAuth(), planningLimiter, async (req, res) => {
     try {
       const suburb = sanitizeAgentText((req.query.suburb as string) || '', 120) || undefined;
       const verification = req.query.verification as any;
@@ -6206,7 +6216,7 @@ async function startServer() {
 
   // 6. Service Request & Maintenance Hotspots (Feature 7)
   // Privacy: aggregated 250m grid centroids only; never household-exact points.
-  app.get('/api/planning/hotspots', planningLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/planning/hotspots', preAuthIpLimiter, requireAuth(), planningLimiter, async (req, res) => {
     try {
       const suburb = sanitizeAgentText((req.query.suburb as string) || 'Retreat / Cafda Village', 120);
       const category = req.query.category as any;
@@ -6218,7 +6228,7 @@ async function startServer() {
   });
 
   // 7. Predictive Infrastructure-Demand Simulation (Feature 5)
-  app.post('/api/planning/simulate-infrastructure', planningLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/planning/simulate-infrastructure', preAuthIpLimiter, requireAuth(), planningLimiter, async (req, res) => {
     try {
       const b = req.body || {};
       const input = {
@@ -6238,7 +6248,7 @@ async function startServer() {
   });
 
   // 8. Participatory Planning & Community Feedback (Feature 9)
-  app.get('/api/planning/participatory/submissions', planningLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/planning/participatory/submissions', preAuthIpLimiter, requireAuth(), planningLimiter, async (req, res) => {
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const projectId = req.query.projectId ? sanitizeAgentText(req.query.projectId as string, 128) : undefined;
@@ -6249,7 +6259,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/planning/participatory/submissions', planningLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/planning/participatory/submissions', preAuthIpLimiter, requireAuth(), planningLimiter, async (req, res) => {
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const submission = await CommunityMappingService.createSubmission({
@@ -6263,7 +6273,7 @@ async function startServer() {
   });
 
   // 9. Urban Observatory Metrics & Reports (Feature 10)
-  app.get('/api/planning/observatory/metrics', planningLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/planning/observatory/metrics', preAuthIpLimiter, requireAuth(), planningLimiter, async (req, res) => {
     try {
       const allowedLevels = ['city', 'planning_district', 'ward', 'suburb'];
       const geoLevel = allowedLevels.includes(req.query.level as string) ? (req.query.level as any) : 'suburb';
@@ -6275,7 +6285,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/planning/observatory/report', planningLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/planning/observatory/report', preAuthIpLimiter, requireAuth(), planningLimiter, async (req, res) => {
     try {
       const allowedReports = ['parcel_pre_feasibility', 'suburb_brief', 'infrastructure_pressure', 'climate_exposure'];
       const reportType = allowedReports.includes(req.body.reportType) ? req.body.reportType : 'parcel_pre_feasibility';
@@ -6295,7 +6305,7 @@ async function startServer() {
 
   // 10. Bounded Planning Agent Execution Endpoint
   // Roles come from verified token (resolvePlanningTenant); header role ignored when authenticated.
-  app.post('/api/planning/agent/execute', planningLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/planning/agent/execute', preAuthIpLimiter, requireAuth(), planningLimiter, async (req, res) => {
     try {
       const { toolName, params } = req.body || {};
       if (!toolName || typeof toolName !== 'string' || toolName.length > 64) {
@@ -6321,7 +6331,7 @@ async function startServer() {
   );
 
   // 11. Spatial Multi-Criteria Suitability Evaluation API
-  app.post('/api/planning/suitability/evaluate', planningLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/planning/suitability/evaluate', preAuthIpLimiter, requireAuth(), planningLimiter, async (req, res) => {
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const raw = req.body || {};
@@ -6506,8 +6516,9 @@ async function startServer() {
 
   app.post(
     '/api/planning/dossier/generate',
-    planningLimiter,
+    preAuthIpLimiter,
     requireAuth(),
+    planningLimiter,
     dossierEntitlementMiddleware,
     createPlanningDossierHandler(planningDossierDeps)
   );
@@ -6621,7 +6632,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   app.post(
     '/api/permitwise/parcels/:sg26/prerequisite-eval',
-    planningLimiter,
+    preAuthIpLimiter,
     (req, res, next) => {
       if (process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED !== 'true') {
         res.status(503).json({
@@ -6633,6 +6644,7 @@ async function startServer() {
       next();
     },
     requireAuth({ structuredErrors: true }),
+    planningLimiter,
     async (req, res) => {
       await handleConsentPrerequisiteRequest(req, res, {
         adminAuth: getAdminAuth(),
@@ -6645,7 +6657,7 @@ async function startServer() {
   // PermitWise Planning Departure Delta & Hard Blocker Rules Engine (PBI-027 / FEAT-PERM-002)
   // Computes Section 42(b) permanent departure variances and enforces fatal blocker gates
   // ---------------------------------------------------------------------------
-  app.post('/api/permitwise/parcels/:sg26/departure-eval', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/permitwise/parcels/:sg26/departure-eval', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     await handleDepartureEvaluationRequest(req, res, {
       adminAuth: getAdminAuth(),
       parcelsStore: CADASTRE_PARCELS_STORE,
@@ -6656,7 +6668,7 @@ async function startServer() {
   // PermitWise Statutory Hard Blocker Gate (PBI-029 / FEAT-PERM-002)
   // Deterministic evaluation of statutory fatal blockers and conditional gates
   // ---------------------------------------------------------------------------
-  app.post('/api/permitwise/parcels/:sg26/blockers', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/permitwise/parcels/:sg26/blockers', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     await handleStatutoryBlockerRequest(req, res, {
       adminAuth: getAdminAuth(),
       parcelsStore: CADASTRE_PARCELS_STORE,
@@ -6670,15 +6682,15 @@ async function startServer() {
     await handleGetScreeningMetricsRequest(req, res);
   });
 
-  app.get('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/solar/sites', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     await handleListSolarSitesRequest(req, res, solarSiteService);
   });
 
-  app.post('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/solar/sites', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     await handleCreateSolarSiteRequest(req, res, solarSiteService);
   });
 
-  app.get('/api/solar/sites/:siteId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/solar/sites/:siteId', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     await handleGetSolarSiteRequest(req, res, solarSiteService);
   });
 
@@ -6686,7 +6698,7 @@ async function startServer() {
   // PermitWise Multi-Parcel Cadastral Union & Contiguity (PBI-030 / FEAT-PERM-003)
   // Stateless Rook-contiguity evaluation of a site assemblage (QDR-111..119)
   // ---------------------------------------------------------------------------
-  app.post('/api/permitwise/assembly/evaluate', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/permitwise/assembly/evaluate', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     await handleAssemblyEvaluationRequest(req, res, {});
   });
 
@@ -6694,7 +6706,7 @@ async function startServer() {
   // PermitWise Multi-Parcel Consolidation Yield Uplift (PBI-031 / FEAT-PERM-003)
   // Computes statutory consolidation lift, DMS Item 21/22 caps, and DC advisory
   // ---------------------------------------------------------------------------
-  app.post('/api/permitwise/assembly/consolidation-yield', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/permitwise/assembly/consolidation-yield', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     await handleConsolidationYieldRequest(req, res, {});
   });
 
@@ -6712,7 +6724,7 @@ async function startServer() {
     handleListSchemeVersionsRequest(req, res, {});
   });
 
-  app.post('/api/permitwise/dossiers/:sealId/reassess', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/permitwise/dossiers/:sealId/reassess', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     const db = getDb();
     const sealStore = db ? new ReportSealStore({ db }) : undefined;
     await handleDossierReassessmentRequest(req as any, res, { sealStore });
@@ -6722,7 +6734,7 @@ async function startServer() {
   // PermitWise Development Opportunity & Bulk Headroom Scoring Engine (PBI-028 / FEAT-PERM-003)
   // Computes statutory envelopes, PT1/PT2 parking relief, and ADR-0025 MCDA scores
   // ---------------------------------------------------------------------------
-  app.post('/api/permitwise/parcels/:sg26/opportunity-eval', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/permitwise/parcels/:sg26/opportunity-eval', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     await handleOpportunityEvaluationRequest(req, res, {
       adminAuth: getAdminAuth(),
       parcelsStore: CADASTRE_PARCELS_STORE,
@@ -6734,11 +6746,11 @@ async function startServer() {
   // PermitWise Feasibility Assessment Job Queue & Status Polling (PBI-034 / FEAT-PERM-001)
   // Asynchronous execution queue for multi-second GIS spatial analyses
   // ---------------------------------------------------------------------------
-  app.post('/api/permitwise/feasibility/assess', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/permitwise/feasibility/assess', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     await PermitwiseJobService.handleEnqueueAssessmentJob(req, res);
   });
 
-  app.get('/api/permitwise/jobs/:jobId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/permitwise/jobs/:jobId', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     await PermitwiseJobService.handleGetJobStatus(req, res);
   });
 
@@ -6754,7 +6766,7 @@ async function startServer() {
   // dossier into the cryptographic seal ledger so /api/reports/verify/:sealId
   // can resolve it. The payload is VALIDATED here, never re-derived (the client
   // dossier owns coctFY2025 math); the ledger write fails closed with 503.
-  app.post('/api/permitwise/parcels/:sg26/dossier', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/permitwise/parcels/:sg26/dossier', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     try {
       const sg26 = String(req.params.sg26 || '').trim().toUpperCase();
       const raw = req.body || {};
@@ -6855,7 +6867,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/solar/dispatch/compare', planningLimiter, requireAuth({ structuredErrors: true }), (req, res) => {
+  app.post('/api/solar/dispatch/compare', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, (req, res) => {
     try {
       const { siteId, intervals, pv, battery, tariffClass, seed } = req.body || {};
       if (!siteId || typeof siteId !== 'string') {
@@ -6887,7 +6899,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   // FEAT-SOL-001 / PBI-049: Load Import (Derived Intervals) & Solar Financing Engine
   // ---------------------------------------------------------------------------
-  app.post('/api/solar/load/parse', planningLimiter, requireAuth({ structuredErrors: true }), (req, res) => {
+  app.post('/api/solar/load/parse', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, (req, res) => {
     try {
       const { csvContent, intervalUnit } = req.body || {};
       if (typeof csvContent !== 'string') {
@@ -6913,7 +6925,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/solar/financing/calculate', planningLimiter, requireAuth({ structuredErrors: true }), (req, res) => {
+  app.post('/api/solar/financing/calculate', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, (req, res) => {
     try {
       const input = req.body || {};
       if (typeof input.systemCapexZar !== 'number' || typeof input.year1SavingsZar !== 'number') {
@@ -6943,16 +6955,16 @@ async function startServer() {
     errorHandler: planningError,
   });
 
-  app.post('/api/solar/reports/dossier', planningLimiter, requireAuth({ structuredErrors: true }), handleSolarDossierRequest);
+  app.post('/api/solar/reports/dossier', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, handleSolarDossierRequest);
 
-  app.get('/api/solar/tariffs/staleness', planningLimiter, requireAuth({ structuredErrors: true }), handleTariffStalenessRequest);
+  app.get('/api/solar/tariffs/staleness', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, handleTariffStalenessRequest);
 
   // ---------------------------------------------------------------------------
   // PBI-015 / FEAT-PROP-001: Sectional Title Schemes & Unit Disambiguation
   // ---------------------------------------------------------------------------
 
   // 1. Resolve Sectional Scheme for parent cadastral parcel (SG21 / PRCL_KEY)
-  app.get('/api/parcels/:parcelId/sectional-scheme', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/parcels/:parcelId/sectional-scheme', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     try {
       const parcelId = String(req.params.parcelId);
       const { lng, lat } = req.query;
@@ -6998,7 +7010,7 @@ async function startServer() {
   // verificationStatus, limitation. allowFallback=false so synthetic demo data
   // is never returned as authoritative — a missing parcel yields 404.
   // ---------------------------------------------------------------------------
-  app.get('/api/parcels/detail/:identifier', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/parcels/detail/:identifier', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     try {
       const identifier = String(req.params.identifier || '').trim();
       if (!identifier) {
@@ -7051,7 +7063,7 @@ async function startServer() {
   });
 
   // 2. Spatial resolution of sectional scheme by coordinate
-  app.get('/api/schemes/by-coordinate', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/schemes/by-coordinate', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     try {
       const { lng, lat } = req.query;
       if (lng === undefined || lat === undefined) {
@@ -7093,7 +7105,7 @@ async function startServer() {
   });
 
   // 3. Retrieve Sectional Scheme Metadata
-  app.get('/api/schemes/:schemeId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/schemes/:schemeId', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     try {
       const schemeId = String(req.params.schemeId);
       const auth = (req as any).auth;
@@ -7110,7 +7122,7 @@ async function startServer() {
   });
 
   // 4. Retrieve Scheme Unit Roster & Derived Rates (Entitlement Gated: Pro Tier)
-  app.get('/api/schemes/:schemeId/units', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/schemes/:schemeId/units', preAuthIpLimiter, requireAuth({ structuredErrors: true }), planningLimiter, async (req, res) => {
     try {
       const schemeId = String(req.params.schemeId);
       const auth = (req as any).auth;
@@ -7177,7 +7189,7 @@ async function startServer() {
   });
 
   // 5. Ingestion of Sectional Title Schemes & Sections (Administrative / Pipeline Ingest)
-  app.post('/api/schemes/ingest', planningLimiter, requireAuth({ structuredErrors: true }), adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
+  app.post('/api/schemes/ingest', preAuthIpLimiter, requireAuth({ structuredErrors: true }), adminRequireRole(['tenant_admin', 'super_admin']), planningLimiter, async (req, res) => {
     try {
       const payload = req.body;
       if (!payload || !payload.schemeNumber || !payload.dataPayload || !Array.isArray(payload.dataPayload?.sections)) {
@@ -7550,7 +7562,7 @@ async function startServer() {
   // 4d. Admin concierge fulfillment — founder bypass for EFT/SnapScan/offline payments.
   // Uses the same sealed PDF + seal ledger + Azure Blob storage pipeline as paid checkout.
   // Requires super_admin authentication.
-  app.post('/api/commercial/admin/fulfill-concierge', planningLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/commercial/admin/fulfill-concierge', preAuthIpLimiter, requireAuth(), planningLimiter, async (req, res) => {
     try {
       const { tenantId, userRole, userId } = await resolvePlanningTenant(req);
       if (userRole !== 'super_admin') {
@@ -7737,14 +7749,14 @@ async function startServer() {
   // 4f. Report recovery — verifies buyer email + seal against paid orders and
   // delivers a short-lived (1-hour) download link strictly out of band to the
   // buyer's email address (never inline in the HTTP response).
-  const commercialRecoveryLimiter = rateLimit({
+  const commercialRecoveryLimiter = createRateLimiter({
+    mode: 'ip',
     windowMs: 15 * 60 * 1000,
     max: 10,
     message: {
       error: 'Too many recovery requests. Please wait a few minutes and try again.',
       code: 'RATE_LIMITED',
     },
-    validate: { trustProxy: false, forwardedHeader: false },
   });
   const recoveryEmailRateLimiter = new RecoveryEmailRateLimiter({
     windowMs: 15 * 60 * 1000,
@@ -7841,7 +7853,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
 
   // 14. Suburb-Wide Valuation Anomaly Scan API
-  app.post('/api/valuation/anomaly-scan', planningLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/valuation/anomaly-scan', preAuthIpLimiter, requireAuth(), planningLimiter, async (req, res) => {
     try {
       const raw = req.body || {};
       const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
@@ -7929,8 +7941,9 @@ async function startServer() {
 
   app.post(
     '/api/valuation/appeal/generate-packet',
-    planningLimiter,
+    preAuthIpLimiter,
     requireAuth(),
+    planningLimiter,
     objectionPackEntitlementMiddleware,
     createValuationAppealPacketHandler(valuationAppealPacketDeps)
   );
@@ -8573,10 +8586,10 @@ async function startServer() {
     }
   };
 
-  app.post('/api/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
-  app.post('/api/auth/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
+  app.post('/api/stop-impersonation', preAuthIpLimiter, requireAuth(), impersonateLimiter, stopImpersonationHandler);
+  app.post('/api/auth/stop-impersonation', preAuthIpLimiter, requireAuth(), impersonateLimiter, stopImpersonationHandler);
 
-  app.get('/api/admin/firebase-auth-users', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
+  app.get('/api/admin/firebase-auth-users', preAuthIpLimiter, adminRequireRole(['super_admin']), impersonateLimiter, async (req, res) => {
     if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
     try {
       // super_admin gate enforced by adminRequireRole (Phase 2).
@@ -8598,7 +8611,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/admin/user-mismatch-report', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
+  app.get('/api/admin/user-mismatch-report', preAuthIpLimiter, adminRequireRole(['super_admin']), impersonateLimiter, async (req, res) => {
     if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     try {
@@ -8776,7 +8789,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/fix-user-mismatch', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
+  app.post('/api/admin/fix-user-mismatch', preAuthIpLimiter, adminRequireRole(['super_admin']), impersonateLimiter, async (req, res) => {
     if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     try {
@@ -8857,7 +8870,7 @@ async function startServer() {
   });
 
   // Endpoint: Sync roles across Firebase Auth, SQL, and Firestore
-  app.post('/api/admin/sync-user-roles', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
+  app.post('/api/admin/sync-user-roles', preAuthIpLimiter, adminRequireRole(['super_admin']), impersonateLimiter, async (req, res) => {
     if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
     try {
@@ -8909,7 +8922,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/auth/check-user-exists', impersonateLimiter, requireAuth(), async (req, res) => {
+  app.post('/api/auth/check-user-exists', preAuthIpLimiter, requireAuth(), impersonateLimiter, async (req, res) => {
     if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
     const { targetUid } = req.body;
     if (!targetUid) {
@@ -8980,8 +8993,8 @@ async function startServer() {
     forbiddenRoleError: (role) => `Only administrators can impersonate. Detected role: ${role}`,
   });
 
-  app.post('/api/impersonate', impersonateLimiter, requireAuth(), impersonateHandler);
-  app.post('/api/auth/impersonate', impersonateLimiter, requireAuth(), impersonateHandler);
+  app.post('/api/impersonate', preAuthIpLimiter, requireAuth(), impersonateLimiter, impersonateHandler);
+  app.post('/api/auth/impersonate', preAuthIpLimiter, requireAuth(), impersonateLimiter, impersonateHandler);
 
   // Unmatched /api paths are dead endpoints, never client routes. Both the dev
   // Vite middleware and the production SPA fallback would otherwise answer

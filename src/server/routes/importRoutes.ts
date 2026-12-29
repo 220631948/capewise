@@ -67,7 +67,7 @@
  */
 
 import { Router, Request, Response, NextFunction } from 'express';
-import { rateLimit } from 'express-rate-limit';
+import { createRateLimiter } from '../http/rateLimiters.ts';
 import multer from 'multer';
 import { z } from 'zod';
 import type { App } from 'firebase-admin/app';
@@ -409,22 +409,19 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
   const stagedGisUploads = new Map<string, StagedGisUpload>();
 
   // Per-tenant upload rate limit for GIS archive uploads (keyed strictly by verified tenant/user).
-  const gisUploadTenantLimiter = rateLimit({
+  const gisUploadTenantLimiter = createRateLimiter({
+    mode: 'identity',
+    identityScope: 'tenant',
     windowMs: 60 * 1000,
     max: deps.gisUploadRateLimitMax ?? 20,
     standardHeaders: true,
     legacyHeaders: false,
-    keyGenerator: (req: Request) => {
-      const authContext = (req as Request & { auth?: { identity?: { uid: string; tenantId?: string } } }).auth;
-      return authContext?.identity?.tenantId || authContext?.identity?.uid || 'anonymous';
-    },
     message: {
       error: {
         code: 'RATE_LIMIT_EXCEEDED',
         message: 'Too many GIS uploads for this workspace. Please wait a minute and try again.',
       },
     },
-    validate: false,
   });
 
   const gisMulter = multer({
