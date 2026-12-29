@@ -34,6 +34,9 @@
  *   parcel/point selection — not a cadastral overlay engine.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced local BBox, radius padding constants, computeRadiusBBox,
+ *     isBBoxDisjoint, isPointGeometryDisjoint, and isTargetDisjointFromBBox with
+ *     shared zero-dependency imports from @/utils/spatialFilter.
  *   - 2026-12-26: Added WeakMap-cached AABB pre-filtering via computeAABB and
  *     computeRadiusBBox, hoisted loop-invariant query setup (buffered geometry,
  *     query AABB, query area, anchor point, radius bbox) once per selectByLocation
@@ -61,7 +64,14 @@ import centroid from '@turf/centroid';
 import pointToPolygonDistance from '@turf/point-to-polygon-distance';
 import pointToLineDistance from '@turf/point-to-line-distance';
 import { assertValidLngLat, isValidLngLat, type LngLatTuple } from '@/types/domain';
-import { computeAABB } from '@/utils/spatialFilter';
+import {
+  computeAABB,
+  computeRadiusBBox,
+  isBBoxDisjoint,
+  isPointGeometryDisjoint,
+  isGeometryDisjointFromBBox,
+  type BBox,
+} from '@/utils/spatialFilter';
 
 export type SpatialRelation =
   | 'within'
@@ -99,8 +109,6 @@ const METERS_PER_DEG_UPPER_BOUND = 111320;
  */
 const TINY_POLYGON_BBOX_AREA_GUARD_SQM = 2;
 
-type BBox = [number, number, number, number];
-
 interface PreparedLocationQuery {
   query: GeoJSON.Feature;
   relation: SpatialRelation;
@@ -116,10 +124,6 @@ function isAreaGeometry(geometry: GeoJSON.Geometry | null | undefined): boolean 
   return !!geometry && AREA_TYPES.has(geometry.type);
 }
 
-function isBBoxDisjoint(a: BBox, b: BBox): boolean {
-  return a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3];
-}
-
 function approxBBoxAreaSqm(box: BBox): number {
   const dLng = box[2] - box[0];
   const dLat = box[3] - box[1];
@@ -130,32 +134,6 @@ function approxBBoxAreaSqm(box: BBox): number {
     box[1] <= 0 && box[3] >= 0 ? 0 : Math.min(Math.abs(box[1]), Math.abs(box[3]));
   const cosLat = Math.cos((minAbsLat * Math.PI) / 180);
   return dLat * METERS_PER_DEG_UPPER_BOUND * dLng * METERS_PER_DEG_UPPER_BOUND * cosLat;
-}
-
-function isPointGeometryDisjoint(geom: GeoJSON.Point, queryBox: BBox): boolean {
-  const coords = geom.coordinates;
-  if (
-    Array.isArray(coords) &&
-    coords.length >= 2 &&
-    Number.isFinite(coords[0]) &&
-    Number.isFinite(coords[1])
-  ) {
-    const lng = coords[0];
-    const lat = coords[1];
-    return lng < queryBox[0] || lng > queryBox[2] || lat < queryBox[1] || lat > queryBox[3];
-  }
-  return false;
-}
-
-function isTargetDisjointFromBBox(target: GeoJSON.Feature, queryBox: BBox): boolean {
-  const geom = target.geometry;
-  if (!geom) return false;
-  if (geom.type === 'Point') {
-    return isPointGeometryDisjoint(geom, queryBox);
-  }
-  const targetBox = computeAABB(target);
-  if (!targetBox) return false;
-  return isBBoxDisjoint(targetBox, queryBox);
 }
 
 /** Recursively validate every [lng, lat] pair in a geometry. Throws on failure. */
@@ -304,46 +282,6 @@ function distanceMetersTo(
   }
 }
 
-const METERS_PER_DEG_LAT_CONSERVATIVE = 111000;
-const RADIUS_BBOX_PAD_FACTOR = 1.05;
-const RADIUS_BBOX_PAD_EPSILON_DEG = 1e-5;
-
-/**
- * Conservative latitude-scaled EPSG:4326 bounding box enclosing `radiusMeters`
- * around `center`. Returns null when the box crosses +/-180 deg longitude.
- * Kept local and pure so Web Worker bundles do not pull in main-thread modules.
- */
-function computeRadiusBBox(
-  center: [number, number],
-  radiusMeters: number
-): BBox | null {
-  const [lng, lat] = center;
-  if (!Number.isFinite(lng) || !Number.isFinite(lat) || !Number.isFinite(radiusMeters) || radiusMeters <= 0) {
-    return null;
-  }
-  const latDelta =
-    (radiusMeters / METERS_PER_DEG_LAT_CONSERVATIVE) * RADIUS_BBOX_PAD_FACTOR +
-    RADIUS_BBOX_PAD_EPSILON_DEG;
-  const maxAbsLat = Math.min(89.9, Math.abs(lat) + latDelta);
-  const cosLat = Math.max(0.01, Math.cos((maxAbsLat * Math.PI) / 180));
-  const lngDelta =
-    (radiusMeters / (METERS_PER_DEG_LAT_CONSERVATIVE * cosLat)) * RADIUS_BBOX_PAD_FACTOR +
-    RADIUS_BBOX_PAD_EPSILON_DEG;
-
-  const minLng = lng - lngDelta;
-  const maxLng = lng + lngDelta;
-  if (minLng < -180 || maxLng > 180) {
-    return null;
-  }
-
-  return [
-    minLng,
-    Math.max(-90, lat - latDelta),
-    maxLng,
-    Math.min(90, lat + latDelta),
-  ];
-}
-
 interface PreparedLocationQueryOutcome {
   ok: boolean;
   prepared?: PreparedLocationQuery;
@@ -444,7 +382,7 @@ function matchesRelation(
 
   switch (relation) {
     case 'intersects':
-      if (queryBox && isTargetDisjointFromBBox(target, queryBox)) return false;
+      if (queryBox && isGeometryDisjointFromBBox(target, queryBox)) return false;
       return safeIntersects(query, target);
     case 'within': {
       if (queryBox) {
@@ -468,7 +406,7 @@ function matchesRelation(
       return fullyWithin(target, query);
     }
     case 'contains': {
-      if (queryBox && isTargetDisjointFromBBox(target, queryBox)) {
+      if (queryBox && isGeometryDisjointFromBBox(target, queryBox)) {
         if (!(queryIsArea && isAreaGeometry(target.geometry) && queryAreaSqm < 1)) {
           return false;
         }
@@ -476,16 +414,16 @@ function matchesRelation(
       return fullyWithin(query, target);
     }
     case 'overlaps': {
-      if (queryBox && isTargetDisjointFromBBox(target, queryBox)) return false;
+      if (queryBox && isGeometryDisjointFromBBox(target, queryBox)) return false;
       if (!safeIntersects(query, target)) return false;
       if (sharedArea(query, target) <= 0) return false;
       return !fullyWithin(target, query) && !fullyWithin(query, target);
     }
     case 'touches':
-      if (queryBox && isTargetDisjointFromBBox(target, queryBox)) return false;
+      if (queryBox && isGeometryDisjointFromBBox(target, queryBox)) return false;
       return safeIntersects(query, target) && sharedArea(query, target) <= 0;
     case 'crosses': {
-      if (queryBox && isTargetDisjointFromBBox(target, queryBox)) return false;
+      if (queryBox && isGeometryDisjointFromBBox(target, queryBox)) return false;
       if (!safeIntersects(query, target)) return false;
       // Mixed-dimension crossing: no areal target, or areal query over a line.
       const targetIsArea = isAreaGeometry(target.geometry);
@@ -495,7 +433,7 @@ function matchesRelation(
     case 'withinDistance': {
       if (!Number.isFinite(distanceMeters) || distanceMeters <= 0) return false;
       if (!anchor) return false;
-      if (radiusBox && isTargetDisjointFromBBox(target, radiusBox)) return false;
+      if (radiusBox && isGeometryDisjointFromBBox(target, radiusBox)) return false;
       return distanceMetersTo(anchor, target) <= distanceMeters;
     }
     default:

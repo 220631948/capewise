@@ -60,6 +60,9 @@
  *     or a buffered GeoJSON Polygon Feature (Feature<Polygon>).
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Consolidated radius bbox constants, computeRadiusBBox, isBBoxDisjoint,
+ *     and isGeometryDisjointFromBBox into @/utils/spatialFilter (re-exporting
+ *     computeRadiusBBox to preserve existing public imports).
  *   - Distance queries use turf.distance in kilometers (radiusInMeters / 1000)
  *   - Polygon containment now has two modes: legacy centroid (queryFeaturesInPolygon)
  *     and true intersects (queryIntersectingFeatures) which prefers true geometry
@@ -116,7 +119,11 @@ const turf = {
 };
 import type { LngLatTuple } from '@/types/domain';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
-import { computeAABB } from '@/utils/spatialFilter';
+import {
+  computeAABB,
+  computeRadiusBBox,
+  isGeometryDisjointFromBBox,
+} from '@/utils/spatialFilter';
 import { getExplicitFeatureId, getVectorActiveLayersVersion } from '@/utils/featureId';
 import {
   NULL_ISLAND_EPSILON_EXACT,
@@ -185,67 +192,7 @@ export function formatDistance(meters: number, unit: BufferUnit = 'meters'): str
   return `${v.toFixed(2)} mi`;
 }
 
-const METERS_PER_DEG_LAT_CONSERVATIVE = 111000;
-const RADIUS_BBOX_PAD_FACTOR = 1.05;
-const RADIUS_BBOX_PAD_EPSILON_DEG = 1e-5;
-
-/**
- * Computes a padded, latitude-scaled EPSG:4326 bounding box [minLng, minLat, maxLng, maxLat]
- * enclosing a radial circle around `center` for `radiusInMeters`.
- * Padded slightly (5% + 1e-5 deg) for Haversine and spherical projection safety so
- * boundary features are never falsely rejected. Returns null if the box would cross ±180° longitude.
- */
-export function computeRadiusBBox(
-  center: [number, number],
-  radiusInMeters: number
-): [number, number, number, number] | null {
-  const [lng, lat] = center;
-  if (!Number.isFinite(lng) || !Number.isFinite(lat) || !Number.isFinite(radiusInMeters) || radiusInMeters <= 0) {
-    return null;
-  }
-  const latDelta = (radiusInMeters / METERS_PER_DEG_LAT_CONSERVATIVE) * RADIUS_BBOX_PAD_FACTOR + RADIUS_BBOX_PAD_EPSILON_DEG;
-  const maxAbsLat = Math.min(89.9, Math.abs(lat) + latDelta);
-  const cosLat = Math.max(0.01, Math.cos((maxAbsLat * Math.PI) / 180));
-  const lngDelta = (radiusInMeters / (METERS_PER_DEG_LAT_CONSERVATIVE * cosLat)) * RADIUS_BBOX_PAD_FACTOR + RADIUS_BBOX_PAD_EPSILON_DEG;
-
-  const minLng = lng - lngDelta;
-  const maxLng = lng + lngDelta;
-  if (minLng < -180 || maxLng > 180) {
-    return null;
-  }
-
-  return [
-    minLng,
-    Math.max(-90, lat - latDelta),
-    maxLng,
-    Math.min(90, lat + latDelta),
-  ];
-}
-
-function isBBoxDisjoint(
-  a: [number, number, number, number],
-  b: [number, number, number, number]
-): boolean {
-  return a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3];
-}
-
-function isGeometryDisjointFromBBox(
-  geom: GeoJSON.Geometry,
-  queryBox: [number, number, number, number]
-): boolean {
-  if (geom.type === 'Point') {
-    const coords = geom.coordinates;
-    if (Array.isArray(coords) && coords.length >= 2 && Number.isFinite(coords[0]) && Number.isFinite(coords[1])) {
-      const lng = coords[0];
-      const lat = coords[1];
-      return lng < queryBox[0] || lng > queryBox[2] || lat < queryBox[1] || lat > queryBox[3];
-    }
-    return false;
-  }
-  const featBox = computeAABB(geom);
-  if (!featBox) return false;
-  return isBBoxDisjoint(featBox, queryBox);
-}
+export { computeRadiusBBox };
 
 /**
  * Queries local map features within a radius of a center point.
