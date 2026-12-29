@@ -18,6 +18,7 @@
  *
  * KEY ELEMENTS:
  *   - ReassessmentCheckoutDeps
+ *   - isValidBuyerEmail
  *   - handleReassessmentCheckout
  *
  * DEPENDENCIES:
@@ -30,6 +31,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-28: Created server-authoritative R99 reassessment checkout route handler.
+ *   - 2026-12-29: Replaced polynomial email regex with linear-time isValidBuyerEmail validation to prevent ReDoS.
  * ============================================================
  */
 
@@ -59,7 +61,33 @@ export interface ReassessmentCheckoutDeps {
   getSealFallback?: (sealIdOrShortCode: string) => Promise<ReportSealRecord | null>;
 }
 
-const BUYER_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_BUYER_EMAIL_LENGTH = 254;
+
+/**
+ * Linear-time email format check without backtracking regular expressions.
+ */
+export function isValidBuyerEmail(email: string): boolean {
+  if (email.length === 0 || email.length > MAX_BUYER_EMAIL_LENGTH) {
+    return false;
+  }
+  for (let i = 0; i < email.length; i += 1) {
+    const code = email.charCodeAt(i);
+    if (code <= 32 || code === 127) {
+      return false;
+    }
+  }
+  const atIndex = email.indexOf('@');
+  if (atIndex <= 0 || atIndex !== email.lastIndexOf('@')) {
+    return false;
+  }
+  const domain = email.slice(atIndex + 1);
+  const dotIndex = domain.indexOf('.');
+  if (dotIndex <= 0 || dotIndex === domain.length - 1) {
+    return false;
+  }
+  const labels = domain.split('.');
+  return labels.length >= 2 && labels.every((label) => label.length > 0);
+}
 
 export async function handleReassessmentCheckout(
   req: Pick<Request, 'body'>,
@@ -97,7 +125,7 @@ export async function handleReassessmentCheckout(
     return;
   }
 
-  if (!BUYER_EMAIL_REGEX.test(buyerEmail)) {
+  if (!isValidBuyerEmail(buyerEmail)) {
     res.status(400).json({
       error: 'Please enter a valid email address for your refreshed dossier receipt.',
       code: 'INVALID_BUYER_EMAIL',

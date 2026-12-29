@@ -33,7 +33,10 @@ import {
   type ArtifactBlobMetadata,
   type ArtifactBlobStore,
 } from '../commercialArtifactService.ts';
-import { handleReassessmentCheckout } from '../reassessmentCheckoutRoute.ts';
+import {
+  handleReassessmentCheckout,
+  isValidBuyerEmail,
+} from '../reassessmentCheckoutRoute.ts';
 import {
   computeNormativeRuleHash,
   getCurrentSchemeVersion,
@@ -612,5 +615,57 @@ describe('R99 Reassessment Checkout, Verification Enrichment & Supersession Pers
     assert.equal(duplicate.alreadyProcessed, true);
     assert.equal(duplicate.sealId, fulfilled.sealRecord.id);
     assert.equal(duplicate.entitlementToken, first.entitlementToken);
+  });
+
+  it('6. isValidBuyerEmail validates addresses in linear time without ReDoS backtracking', async () => {
+    assert.equal(isValidBuyerEmail('conveyancer@law.co.za'), true);
+    assert.equal(isValidBuyerEmail('buyer+tag@sub.firm.co.za'), true);
+    assert.equal(isValidBuyerEmail(''), false);
+    assert.equal(isValidBuyerEmail('missing-at-sign.co.za'), false);
+    assert.equal(isValidBuyerEmail('two@@example.com'), false);
+    assert.equal(isValidBuyerEmail('bad domain@example.com'), false);
+    assert.equal(isValidBuyerEmail('user@localhost'), false);
+    assert.equal(isValidBuyerEmail('user@.example.com'), false);
+    assert.equal(isValidBuyerEmail('user@example.com.'), false);
+    assert.equal(isValidBuyerEmail('user@example..com'), false);
+
+    // Adversarial payload that triggered quadratic backtracking on /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    const adversarial = `!@!.${'!.'.repeat(40000)}@`;
+    const startMs = performance.now();
+    const valid = isValidBuyerEmail(adversarial);
+    const elapsedMs = performance.now() - startMs;
+    assert.equal(valid, false);
+    assert.ok(elapsedMs < 50, `Expected linear-time email validation, took ${elapsedMs.toFixed(2)}ms`);
+
+    let statusCode = 0;
+    let body: { code?: string } | null = null;
+    const mockRes = {
+      status(code: number) {
+        statusCode = code;
+        return mockRes;
+      },
+      json(payload: unknown) {
+        body = payload as { code?: string };
+        return mockRes;
+      },
+    };
+    await handleReassessmentCheckout(
+      {
+        body: {
+          sealId: STALE_SEAL.shortCode,
+          buyerEmail: adversarial,
+          returnUrl: 'https://capewise.co.za/commercial/success',
+          cancelUrl: 'https://capewise.co.za/verify/CW-STALE001',
+        },
+      },
+      mockRes as unknown as Parameters<typeof handleReassessmentCheckout>[1],
+      {
+        checkoutUrlConfig: CHECKOUT_URL_CONFIG,
+        getGateway: () => null,
+        getSealStore: () => null,
+      }
+    );
+    assert.equal(statusCode, 400);
+    assert.equal(body?.code, 'INVALID_BUYER_EMAIL');
   });
 });

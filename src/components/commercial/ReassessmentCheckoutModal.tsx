@@ -27,6 +27,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-28: Created R99 reassessment checkout dialog for stale report verification.
+ *   - 2026-12-29: Replaced polynomial email regex with linear-time email validation.
  * ============================================================
  */
 
@@ -54,7 +55,30 @@ export interface ReassessmentCheckoutModalProps {
   onRedirect?: (checkoutUrl: string) => void;
 }
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_BUYER_EMAIL_LENGTH = 254;
+
+function isValidBuyerEmail(email: string): boolean {
+  if (email.length === 0 || email.length > MAX_BUYER_EMAIL_LENGTH) {
+    return false;
+  }
+  for (let i = 0; i < email.length; i += 1) {
+    const code = email.charCodeAt(i);
+    if (code <= 32 || code === 127) {
+      return false;
+    }
+  }
+  const atIndex = email.indexOf('@');
+  if (atIndex <= 0 || atIndex !== email.lastIndexOf('@')) {
+    return false;
+  }
+  const domain = email.slice(atIndex + 1);
+  const dotIndex = domain.indexOf('.');
+  if (dotIndex <= 0 || dotIndex === domain.length - 1) {
+    return false;
+  }
+  const labels = domain.split('.');
+  return labels.length >= 2 && labels.every((label) => label.length > 0);
+}
 
 export const ReassessmentCheckoutModal: React.FC<ReassessmentCheckoutModalProps> = ({
   isOpen,
@@ -81,7 +105,7 @@ export const ReassessmentCheckoutModal: React.FC<ReassessmentCheckoutModalProps>
     }
   }, [isOpen]);
 
-  const emailValid = EMAIL_PATTERN.test(buyerEmail.trim());
+  const emailValid = isValidBuyerEmail(buyerEmail.trim());
   const canSubmit = emailValid && acknowledged && !submitting;
 
   const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
