@@ -78,6 +78,24 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
       'Checklist must contain CHK-CONS-01 (Formal LUM01 form)'
     );
     assert.strictEqual(result.checklistProvenance?.status, 'CURATED_UNVERIFIED');
+    assert.ok(
+      result.checklistProvenance?.advisoryNotice.includes('MPBL Section 70'),
+      'Checklist provenance advisoryNotice must cite MPBL Section 70 for pre-application consultation'
+    );
+    assert.ok(
+      !result.checklistProvenance?.advisoryNotice.includes('MPBL s39'),
+      'Checklist provenance advisoryNotice must not cite MPBL s39'
+    );
+    const titleDeedItem = result.checklist.find((item) => item.id === 'CHK-CONS-04');
+    assert.ok(titleDeedItem, 'Checklist must contain CHK-CONS-04 (Title Deed & Conveyancer Certificate)');
+    assert.ok(
+      titleDeedItem.citation?.sourceRef.includes('Sections 42(g)-(h), 47-48, and 71(1)(d)-(e)'),
+      'CHK-CONS-04 must cite MPBL Sections 42(g)-(h), 47-48, and 71(1)(d)-(e)'
+    );
+    assert.ok(
+      !titleDeedItem.citation?.sourceRef.includes('s38'),
+      'CHK-CONS-04 must not cite MPBL s38'
+    );
   });
 
   // -------------------------------------------------------------------------
@@ -419,8 +437,8 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
     const repo = new InMemoryDmsScheduleRepository();
     const pattern = /^CoCT MPBL Item \d+\([a-c]\)/;
 
-    // 10.1: Drift Guard on all 12 zones
-    assert.strictEqual(repo.zoneCodes.length, 12, 'Must have exactly 12 covered zones');
+    // 10.1: Drift Guard on all 22 zones (expanded with LB1, LB2, GR3, GR5, GR6, GB2, GB3, GB5, GB6, MU3)
+    assert.strictEqual(repo.zoneCodes.length, 22, 'Must have exactly 22 covered zones');
     for (const code of repo.zoneCodes) {
       const rules = repo.getZone(code);
       assert.ok(rules, `Zone rules must exist for ${code}`);

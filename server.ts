@@ -64,6 +64,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 (bounded trust proxy + limiter checks): configured Express `trust proxy`
+ *     immediately after `express()` via `resolveTrustProxySetting(process.env)` (default `1` in
+ *     production, `false` outside production, fail-fast on permissive/invalid values) and removed
+ *     express-rate-limit proxy/forwarded-header validation suppressions from all IP-keyed limiters.
  *   - 2026-12-26 (billing response sanitization): replaced inline sanitizeSubscription with shared
  *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
  *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
@@ -326,6 +330,7 @@ import {
 } from './src/server/mcpSessionOwnership.ts';
 import {
   lookupLiveCoctErf,
+  searchLiveCoctAddresses,
   CoctCadastreUnavailableError,
 } from './src/server/commercial/coctErfLookupService.ts';
 import {
@@ -488,6 +493,7 @@ import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
 import {
   SubscriptionStore,
+  isFreePlanPeriodExpired,
   sanitizeSubscriptionForClient,
 } from "./src/services/billing/SubscriptionStore.ts";
 import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
@@ -713,6 +719,7 @@ import {
 import {
   createEnrichPropertyContextHandler,
   evaluateEnrichmentTenantAccess,
+  formatEnrichmentReadResponse,
   validatePropertyEnrichmentId,
 } from './src/server/routes/propertyEnrichmentRoutes.ts';
 import {
@@ -720,25 +727,18 @@ import {
   createSaveTenantBrandingHandler,
 } from './src/server/routes/tenantBrandingRoutes.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
+import { resolveTrustProxySetting } from './src/server/http/trustProxy.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 200, // limit each IP to 200 requests per windowMs
   message: { error: "Too many impersonation requests, please try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
 });
 
 const geminiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 60, // limit each IP to 60 requests per windowMs to protect quota (TD-1)
   message: { error: "Too many Gemini AI requests, please try again later.", isQuotaExceeded: true },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
 });
 
 const proxyLimiter = rateLimit({
@@ -749,10 +749,6 @@ const proxyLimiter = rateLimit({
   // shapes load, and 300/min still bounds it.
   max: 300, // 300 requests per minute
   message: { code: "RATE_LIMITED", message: "Too many proxy requests, try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
 });
 
 // Rate limiters for previously unprotected endpoints (M7)
@@ -760,56 +756,48 @@ const cctCadastreLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 30,
   message: { success: false, error: "Too many cadastre requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const searchLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 60,
   message: { success: false, error: "Too many search requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const adminBootstrapLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,
   message: { success: false, error: "Too many bootstrap attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const adminWriteLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
   message: { success: false, error: "Too many admin write requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const tenantBrandingReadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 120,
   message: { success: false, error: "Too many branding requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const registerTenantLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 3,
   message: { success: false, error: "Too many tenant registrations, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const autoProvisionLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
   message: { success: false, error: "Too many workspace provisioning attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const invitePreviewLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 30,
   message: { valid: false, status: "invalid", error: "Too many invitation lookup attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const billingLimiter = rateLimit({
@@ -818,7 +806,6 @@ const billingLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, error: "Too many billing requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 // Public metadata only (D-051.5-A): the archive URL is public CoCT data. The
@@ -828,10 +815,6 @@ const pmtilesDescriptorLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 120,
   message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
 });
 
 let firebaseConfig: FirebaseAdminConfig | null = null;
@@ -851,6 +834,8 @@ if (typeof setInterval !== 'undefined') {
 
 async function startServer() {
   const app = express();
+  const trustProxySetting = resolveTrustProxySetting(process.env);
+  app.set('trust proxy', trustProxySetting);
   const isProduction = process.env.NODE_ENV === 'production';
   let cspNonce: string | undefined;
   let contentSecurityPolicy: string;
@@ -1782,10 +1767,6 @@ async function startServer() {
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 100, // 100 requests per minute
     message: { error: "Too many requests to Google Maps proxy." },
-    validate: { 
-      trustProxy: false,
-      forwardedHeader: false
-    }
   });
 
   registerPlacesRoutes(app, { getDb, getAdminAuth, mapsLimiter });
@@ -1795,7 +1776,6 @@ async function startServer() {
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 60,
     message: { error: "Too many geocoding requests, please try again later.", isQuotaExceeded: true },
-    validate: { trustProxy: false, forwardedHeader: false }
   });
   app.use('/api/geocode', geocodeLimiter, requireAuth());
   app.use(createGeocodeRouter({ getDb, getAdminApp }));
@@ -1805,7 +1785,6 @@ async function startServer() {
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 30,
     message: { error: "Too many import requests, please try again later.", isQuotaExceeded: true },
-    validate: { trustProxy: false, forwardedHeader: false }
   });
   app.use('/api/import', importLimiter, requireAuth());
   app.use(createImportRouter({ getDb, getAdminApp }));
@@ -3319,9 +3298,16 @@ async function startServer() {
       const planId = storedSub?.planId && isPlanTier(storedSub.planId) ? storedSub.planId : 'free';
       const plan = PLAN_CATALOG[planId];
 
+      const isFreeRolledOver =
+        storedSub?.planId === 'free' &&
+        storedSub.status === 'active' &&
+        isFreePlanPeriodExpired(storedSub.currentPeriodEnd);
+
       const subscription = storedSub
         ? sanitizeSubscriptionForClient({
             ...storedSub,
+            exportsUsed: isFreeRolledOver ? 0 : Number(storedSub.exportsUsed || 0),
+            exportQuota: storedSub.exportQuota ?? plan.exportQuota,
             maxUsers: storedSub.maxUsers ?? plan.maxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
             cancelAtPeriodEnd: Boolean(storedSub.cancelAtPeriodEnd),
@@ -3911,12 +3897,12 @@ async function startServer() {
       }
 
       const dossier = await propertySpatialContextService.assemblePropertyDossier({
-        erfNumber: String(erfNumber || 'UNKNOWN'),
+        erfNumber: erfNumber ? String(erfNumber) : null,
         coordinates: [numLon, numLat],
-        address,
-        suburb,
-        zoningCode,
-        marketValuationZar: marketValuationZar ? Number(marketValuationZar) : undefined
+        address: address ?? null,
+        suburb: suburb ?? null,
+        zoningCode: zoningCode ?? null,
+        marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null
       });
 
       res.setHeader('content-type', 'application/json');
@@ -4635,7 +4621,7 @@ async function startServer() {
         if (!access.allowed) {
           return res.status(access.status ?? 403).json({ error: access.error, code: access.code });
         }
-        return res.json(docData);
+        return res.json(formatEnrichmentReadResponse((docData ?? {}) as Record<string, unknown>));
       }
       res.status(404).json({ error: "Not enriched yet" });
     } catch (err) {
@@ -5047,10 +5033,6 @@ async function startServer() {
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 60, // 60 requests per minute (FEAT-DEV-001 standard limit)
     message: { error: 'Too many MCP requests. Rate limit is 60 req/min.', code: 'RATE_LIMIT_EXCEEDED' },
-    validate: {
-      trustProxy: false,
-      forwardedHeader: false
-    }
   });
 
   const extractMcpApiKeyHeader = (req: express.Request): string | undefined => {
@@ -5318,10 +5300,6 @@ async function startServer() {
     windowMs: 15 * 60 * 1000, // 15 minutes
     max: 200, // limit each IP to 200 requests per windowMs
     message: { error: 'Too many storage requests, please try again later.' },
-    validate: {
-      trustProxy: false,
-      forwardedHeader: false
-    }
   });
 
   type AzureStorageConfig = { connectionString: string; account: string; container: string };
@@ -5667,7 +5645,6 @@ async function startServer() {
     windowMs: 1 * 60 * 1000,
     max: 60,
     message: { success: false, error: "Too many planning requests, try again later.", code: "RATE_LIMITED" },
-    validate: { trustProxy: false, forwardedHeader: false }
   });
 
   const PLANNING_ID_RE = /^[A-Za-z0-9][A-Za-z0-9\-_:.]{0,127}$/;
@@ -5788,7 +5765,6 @@ async function startServer() {
       error: 'Too many support requests. Please wait a few minutes and try again.',
       code: 'RATE_LIMITED',
     },
-    validate: { trustProxy: false, forwardedHeader: false },
   });
 
   app.post('/api/support/tickets', supportLimiter, async (req, res) => {
@@ -7450,6 +7426,32 @@ async function startServer() {
     }
   });
 
+  // 4a-ii. Pre-payment street-address autocomplete — live City of Cape Town ArcGIS cadastre query.
+  // Public and rate-limited via planningLimiter; fails closed with 503 when upstream cadastre fails.
+  app.get('/api/commercial/lookup/address', planningLimiter, async (req, res) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      const suburb = typeof req.query.suburb === 'string' ? req.query.suburb.trim() : '';
+      if (q.length < 3 || q.length > 120 || suburb.length > 80) {
+        return res.status(400).json({
+          error: 'Address query must be between 3 and 120 characters.',
+          code: 'INVALID_ADDRESS_QUERY',
+        });
+      }
+
+      const results = await searchLiveCoctAddresses(q, suburb || undefined);
+      return res.json({ results });
+    } catch (err) {
+      if (err instanceof CoctCadastreUnavailableError) {
+        return res.status(503).json({
+          error: 'City of Cape Town cadastre service is temporarily unavailable. Please try again shortly.',
+          code: err.code,
+        });
+      }
+      planningError(res, err);
+    }
+  });
+
   // 4b. Commercial checkout session — creates payment session for Profile A or B.
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
@@ -7908,7 +7910,6 @@ async function startServer() {
       error: 'Too many recovery requests. Please wait a few minutes and try again.',
       code: 'RATE_LIMITED',
     },
-    validate: { trustProxy: false, forwardedHeader: false },
   });
   const recoveryEmailRateLimiter = new RecoveryEmailRateLimiter({
     windowMs: 15 * 60 * 1000,
