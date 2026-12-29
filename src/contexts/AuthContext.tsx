@@ -101,6 +101,7 @@ import { normalizeRole } from '@/lib/roles';
 import { clearAllMapLocalState } from '@/lib/mapLocalStateCleanup';
 import { clearPersistedCompareItems } from '@/contexts/CompareContext';
 import { purgeCapewiseStorage } from '@/lib/capewiseStorage';
+import { invalidateTenantBrandingCache } from '@/services/branding/brandingCacheStore';
 import {
   areEffectiveAuthClaimsEqual,
   createVisibilityGatedRefreshController,
@@ -802,6 +803,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     // state (localStorage + IndexedDB) on logout to prevent cross-user data leakage.
     clearAllMapLocalState();
     clearPersistedCompareItems();
+    invalidateTenantBrandingCache();
     // SEC-001 (2026-11-11 QA): drop every remaining CapeWise-namespaced key
     // (claims, prefs, activity, workspace snaps) from both storages. Theme
     // lives under `vite-ui-theme` and intentionally survives.
@@ -824,6 +826,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
     const { signOutUser } = await loadFirebaseModule();
     await signOutUser();
+    invalidateTenantBrandingCache();
     userRef.current = null;
     claimsRef.current = null;
     googleAccessTokenRef.current = null;
