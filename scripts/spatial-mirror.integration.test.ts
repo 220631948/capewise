@@ -14,7 +14,7 @@
  *        - Retiring QA host `esapqa.capetown.gov.za` and 5-box static fallback
  *        - Marking `UNKNOWN_COVERAGE` and stale snapshots as `review_required`
  *          on `NHRA-HERITAGE-04`
- *     5. Durable tenant-scoped `SectionalTitleStore` persistence across
+ *     5. Durable tenant-scoped sectional scheme persistence across
  *        store restarts and `GET /api/schemes/by-coordinate` cadastre
  *        polygon joins with strict tenant isolation
  *
@@ -32,7 +32,6 @@
  *   - ../src/services/planning/developmentPrecedentService
  *   - ../src/services/planning/hpozLiveAdapter
  *   - ../src/services/planning/PlanningScreeningService
- *   - ../src/services/property/SectionalTitleStore
  *   - ../src/server/routes/schemeCoordinateRoute
  *
  * DATA FLOW:
@@ -69,12 +68,10 @@ import {
   evaluateHeritageLive,
 } from '../src/services/planning/hpozLiveAdapter.ts';
 import { PlanningScreeningService } from '../src/services/planning/PlanningScreeningService.ts';
-import {
-  SectionalTitleStore,
-  SEA_POINT_DEMO_ERF,
-  SEA_POINT_SG26_ERF,
-} from '../src/services/property/SectionalTitleStore.ts';
 import { handleSchemeByCoordinateRequest } from '../src/server/routes/schemeCoordinateRoute.ts';
+
+const SEA_POINT_DEMO_ERF = 'PRCL-SEA-POINT-930';
+const SEA_POINT_SG26_ERF = 'C01600070000093000000000';
 
 function makeBuildingPlanRow(index: number, erfNumber = 20488, suburb = 'HUNTERS CREEK') {
   return {
@@ -489,8 +486,7 @@ describe('Scheduled Municipal Spatial Mirror — Integration Suite', () => {
     assert.equal(cadastreSync.success, true);
 
     // Persist a Tenant A scheme in the durable database
-    const store1 = new SectionalTitleStore(db);
-    store1.upsertScheme({
+    db.saveScheme({
       id: 'scheme-tenant-a-1',
       schemeNumber: 'SS 404/2024',
       name: 'ATLANTIC TERRACE',
@@ -504,9 +500,24 @@ describe('Scheduled Municipal Spatial Mirror — Integration Suite', () => {
       updatedAt: '2026-12-29T08:00:00.000Z',
     });
 
-    // Simulate process restart: reload DB from disk and hydrate a fresh SectionalTitleStore
+    // Simulate process restart: reload DB from disk and expose a tenant-isolated repository view
     const reloadedDb = new DurableSpatialMirrorDb({ storagePath: dbPath });
-    const reloadedStore = new SectionalTitleStore(reloadedDb);
+    const reloadedRepo = {
+      async getSchemeByParentErf(parentErfId: string, tenantId?: string) {
+        const cleanErf = parentErfId.trim().toUpperCase();
+        const cleanTenant = (tenantId ?? '').trim();
+        if (!cleanErf || !cleanTenant || cleanTenant === 'system') return null;
+        return (
+          reloadedDb
+            .loadAll()
+            .schemes.find(
+              (s) =>
+                s.tenantId === cleanTenant &&
+                s.parentErfId.trim().toUpperCase() === cleanErf,
+            ) ?? null
+        );
+      },
+    };
 
     // Tenant A resolves coordinate inside the Sea Point cadastre polygon -> HTTP 200
     let statusA = 0;
@@ -531,7 +542,7 @@ describe('Scheduled Municipal Spatial Mirror — Integration Suite', () => {
       },
       {
         mirrorBackend: reloadedDb,
-        store: reloadedStore,
+        repository: reloadedRepo,
         now: () => new Date('2026-12-29T09:00:00.000Z'),
       },
     );
@@ -566,7 +577,7 @@ describe('Scheduled Municipal Spatial Mirror — Integration Suite', () => {
       },
       {
         mirrorBackend: reloadedDb,
-        store: reloadedStore,
+        repository: reloadedRepo,
         now: () => new Date('2026-12-29T09:00:00.000Z'),
       },
     );
@@ -595,7 +606,7 @@ describe('Scheduled Municipal Spatial Mirror — Integration Suite', () => {
           return b;
         },
       },
-      { mirrorBackend: reloadedDb, store: reloadedStore },
+      { mirrorBackend: reloadedDb, repository: reloadedRepo },
     );
 
     assert.equal(statusNull, 400);

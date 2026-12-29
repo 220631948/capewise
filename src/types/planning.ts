@@ -693,5 +693,9 @@ export interface PlanningWorkspaceResponse {
     };
   };
   agentActivities: PlanningAgentActivity[];
+  agentToolCapabilities?: {
+    implemented: string[];
+    deferred: string[];
+  };
 }
 

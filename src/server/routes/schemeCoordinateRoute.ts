@@ -26,7 +26,8 @@
  *
  * DEPENDENCIES:
  *   - ../../services/mirror/spatialMirrorStore
- *   - ../../services/property/SectionalTitleStore
+ *   - ../../db/sectionalTitleRepository
+ *   - ../../types/sectionalTitle
  *
  * DATA FLOW:
  *   Input:  Authenticated request with `lng` and `lat` query params
@@ -35,6 +36,8 @@
  * CHANGE NOTES:
  *   - 2026-12-29: Replaced unconditional 404 SCHEME_RESOLVER_NOT_IMPLEMENTED
  *     with spatial cadastre polygon join against persisted tenant schemes.
+ *   - 2026-12-29: Migrated scheme lookup from retired SectionalTitleStore to
+ *     PostgreSQL-backed sectionalTitleRepository.
  * ============================================================
  */
 
@@ -43,13 +46,14 @@ import {
   type SpatialMirrorBackend,
 } from '../../services/mirror/spatialMirrorStore';
 import {
-  SectionalTitleStore,
-  sectionalTitleStore,
-} from '../../services/property/SectionalTitleStore';
+  sectionalTitleRepository,
+  type ISectionalTitleRepository,
+} from '../../db/sectionalTitleRepository';
+import type { SectionalSchemeRecord } from '../../types/sectionalTitle';
 
 export interface SchemeCoordinateRouteDeps {
   mirrorBackend?: SpatialMirrorBackend | null;
-  store?: SectionalTitleStore;
+  repository?: Pick<ISectionalTitleRepository, 'getSchemeByParentErf'>;
   now?: () => Date;
   freshnessThresholdMs?: number;
 }
@@ -107,7 +111,7 @@ export async function handleSchemeByCoordinateRequest(
 
   const mirrorBackend =
     deps.mirrorBackend !== undefined ? deps.mirrorBackend : getSpatialMirrorBackend();
-  const store = deps.store ?? sectionalTitleStore;
+  const repository = deps.repository ?? sectionalTitleRepository;
   const nowDate = (deps.now ?? (() => new Date()))();
 
   if (!mirrorBackend) {
@@ -156,14 +160,27 @@ export async function handleSchemeByCoordinateRequest(
   }
 
   for (const parcel of cadastreResult.parcels) {
-    const candidateKeys = [
-      parcel.prclKey,
-      parcel.sg26 ?? '',
-      parcel.sg21 ?? '',
-      parcel.erfNumber,
-    ].filter((k) => k.length > 0);
+    const candidateKeys = Array.from(
+      new Set(
+        [
+          parcel.prclKey,
+          parcel.sg26 ?? '',
+          parcel.sg21 ?? '',
+          parcel.erfNumber,
+        ]
+          .map((k) => k.trim())
+          .filter((k) => k.length > 0),
+      ),
+    );
 
-    const schemes = store.getSchemesByParentErfIds(candidateKeys, tenantId);
+    const matchedById = new Map<string, SectionalSchemeRecord>();
+    for (const key of candidateKeys) {
+      const match = await repository.getSchemeByParentErf(key, tenantId);
+      if (match && !matchedById.has(match.id)) {
+        matchedById.set(match.id, match);
+      }
+    }
+    const schemes = Array.from(matchedById.values());
     if (schemes.length > 0) {
       return res.status(200).json({
         scheme: schemes[0],
