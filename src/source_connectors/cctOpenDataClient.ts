@@ -41,6 +41,9 @@
  *     Normalized GeoJSON FeatureCollection or enriched Live ERF Record
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Threaded optional `{ signal?: AbortSignal }` through
+ *     `searchCCTParcels` to `proxiedFetch`, rethrowing aborts instead of
+ *     masking them as empty FeatureCollections.
  *   - 2026-11-27: (ADM-001) proxiedFetch no longer falls back to
  *     'http://localhost:3000'. Without a configured base it throws a descriptive
  *     error instead of silently proxying municipal lookups to a developer machine;
@@ -505,10 +508,17 @@ export async function proxiedFetch(url: string, options: RequestInit = {}): Prom
     assertNoArcGisError(payload);
     return payload;
   } catch (error) {
-    // Propagate ArcGIS error envelopes and aborts so they are never masked as
-    // empty FeatureCollections or cached in geoJsonQueryCache.
+    // Propagate ArcGIS error envelopes and aborts (AbortSignal.timeout or caller
+    // cancellation) so they are never masked as empty FeatureCollections or cached
+    // in geoJsonQueryCache.
     if (error instanceof ArcGisError) throw error;
-    if (error instanceof Error && error.name === 'AbortError') throw error;
+    if (
+      options.signal?.aborted ||
+      (error instanceof Error && error.name === 'AbortError') ||
+      (typeof DOMException !== 'undefined' && error instanceof DOMException && error.name === 'AbortError')
+    ) {
+      throw error;
+    }
     return { type: "FeatureCollection", features: [] };
   }
 }
@@ -872,7 +882,7 @@ export function buildCctParcelSearchWhere(cleanTerm: string): string {
   return `${COCT_PROPERTY_FIELD.OFC_SBRB_NAME} LIKE '${upperTerm}%' OR ${COCT_PROPERTY_FIELD.ALT_NAME} LIKE '${upperTerm}%'`;
 }
 
-export async function searchCCTParcels(searchTerm: string) {
+export async function searchCCTParcels(searchTerm: string, options: { signal?: AbortSignal } = {}) {
   const cleanTerm = searchTerm.trim();
   const cacheKey = `search_parcels_${cleanTerm.toLowerCase()}`;
   const cached = geoJsonQueryCache.get(cacheKey);
@@ -906,7 +916,7 @@ export async function searchCCTParcels(searchTerm: string) {
   const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true&resultRecordCount=10`;
   
   try {
-    const data = await proxiedFetch(url);
+    const data = await proxiedFetch(url, options);
     const normalized = normalizeGeoJSON(data);
     if (normalized && !normalized.fallback && Array.isArray(normalized.features)) {
       geoJsonQueryCache.set(cacheKey, normalized);
@@ -915,7 +925,14 @@ export async function searchCCTParcels(searchTerm: string) {
       }
     }
     return normalized;
-  } catch {
+  } catch (error) {
+    if (
+      options.signal?.aborted ||
+      (error instanceof Error && error.name === 'AbortError') ||
+      (typeof DOMException !== 'undefined' && error instanceof DOMException && error.name === 'AbortError')
+    ) {
+      throw error;
+    }
     return { type: "FeatureCollection", features: [] };
   }
 }
