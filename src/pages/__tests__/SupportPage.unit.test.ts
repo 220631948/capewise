@@ -79,6 +79,28 @@ describe('SupportPage interactive & accessibility suite', () => {
     assert.ok(html.includes('id="support-form"'), 'support form must be rendered');
     assert.ok(html.includes('href="#support-form"'), 'reminders FAQ must link to #support-form');
     assert.ok(!html.includes('href="/support"'), 'must not contain self-referential /support link');
+    assert.ok(html.includes('FY2026/27'), 'SupportPage FAQ must reflect FY2026/27 post-SAPOA tariff truth');
+  });
+
+  it('reflects pilot_request and live_checkout billing availability consistently', () => {
+    const pilotHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ['/support'] },
+        React.createElement(SupportPage, { checkoutModeOverride: 'pilot_request' }),
+      ),
+    );
+    assert.ok(pilotHtml.includes('Online checkout is not live yet'), 'pilot_request FAQ must state online checkout is not live yet');
+    assert.ok(pilotHtml.includes('R299/mo'), 'FAQ must cite canonical PLAN_CATALOG pricing');
+
+    const liveHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ['/support'] },
+        React.createElement(SupportPage, { checkoutModeOverride: 'live_checkout' }),
+      ),
+    );
+    assert.ok(liveHtml.includes('self-serve monthly ZAR plans'), 'live_checkout FAQ must describe self-serve monthly ZAR plans');
   });
 
   it('prefills category, erf number, and suburb from URL query parameters', async () => {

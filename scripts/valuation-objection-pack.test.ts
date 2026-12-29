@@ -29,32 +29,32 @@ import type {
 } from '../src/types/valuationAppeal.ts';
 
 describe('Valuation Objection Evidence Pack (PBI-010)', () => {
-  // AC-010-01: Canonical coctFY2025() delegation
-  it('AC-010-01: computes CoCT statutory property rates with R300,000 rebate for residential properties', () => {
+  // AC-010-01: Canonical computeCoctRates() FY2026/27 post-SAPOA delegation
+  it('AC-010-01: computes CoCT FY2026/27 post-SAPOA rates with R620,000 exemption for residential properties', () => {
     const res = ValuationAppealService.computeValuationRollRecord('GV2025', 4850000, 750, 'SR1');
 
     assert.equal(res.isCommercial, false);
-    assert.equal(res.exemptValueZar, 300000);
-    assert.equal(res.taxableValueZar, 4550000);
-    assert.equal(res.rateFactor, 0.0063);
-    assert.equal(res.monthlyRatesZar, Math.round((4550000 * 0.0063) / 12));
-    assert.equal(res.annualRatesZar, res.monthlyRatesZar * 12);
+    assert.equal(res.exemptValueZar, 620000);
+    assert.equal(res.taxableValueZar, 4230000);
+    assert.equal(res.rateFactor, 0.00701);
+    assert.equal(res.monthlyRatesZar, Math.round((4230000 * 0.00701) / 12));
+    assert.equal(res.annualRatesZar, Math.round(4230000 * 0.00701));
 
-    // Sub-R300k exemption test
-    const zeroRes = ValuationAppealService.computeValuationRollRecord('GV2025', 250000, 400, 'SR1');
+    // Sub-R620k exemption test
+    const zeroRes = ValuationAppealService.computeValuationRollRecord('GV2025', 550000, 400, 'SR1');
     assert.equal(zeroRes.taxableValueZar, 0);
     assert.equal(zeroRes.monthlyRatesZar, 0);
   });
 
   // AC-010-02: Commercial vs residential differentiation
-  it('AC-010-02: computes CoCT statutory property rates without rebate for commercial properties', () => {
+  it('AC-010-02: computes CoCT FY2026/27 post-SAPOA rates without exemption for commercial properties', () => {
     const comm = ValuationAppealService.computeValuationRollRecord('GV2025', 10000000, 1500, 'GB1');
 
     assert.equal(comm.isCommercial, true);
     assert.equal(comm.exemptValueZar, 0);
     assert.equal(comm.taxableValueZar, 10000000);
-    assert.equal(comm.rateFactor, 0.0126);
-    assert.equal(comm.monthlyRatesZar, Math.round((10000000 * 0.0126) / 12));
+    assert.equal(comm.rateFactor, 0.01691);
+    assert.equal(comm.monthlyRatesZar, Math.round((10000000 * 0.01691) / 12));
   });
 
   // AC-010-03: MPRA Section 49 Form A / Form B payload routing and validation
@@ -224,7 +224,7 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
   it('AC-010-07: attaches Dual-Model Rates calculation and SAPOA v City of Cape Town litigation notice', () => {
     const resRoll = ValuationAppealService.computeValuationRollRecord('GV2025', 4850000, 750, 'SR1');
 
-    assert.ok(resRoll.uniformRateFactor === 0.0063, 'Uniform rate factor is 0.0063');
+    assert.ok(resRoll.uniformRateFactor === 0.00701, 'Uniform rate factor is 0.00701');
     assert.ok(resRoll.uniformMonthlyRatesZar !== undefined, 'Uniform monthly rates must be defined');
     assert.ok(resRoll.sapoaLitigationNotice?.includes('SAPOA v City of Cape Town'), 'SAPOA notice on roll record');
 

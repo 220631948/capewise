@@ -254,6 +254,11 @@ jobs:
       - name: Jargon-leak gate
         run: npm run jargon:gate -- --dir .
 
+      # Public conversion & municipal tariff truth check: ensures checkout availability,
+      # FY2026/27 post-SAPOA tariff claims, /pricing route, and public/sitemap.xml stay aligned.
+      - name: Verify public conversion and tariff truth
+        run: npm run qa:conversion-truth
+
       # Second, independent secret scan. Deliberate duplication of the gitleaks action above
       # (decision QDR-007): this step exercises the repository's own .gitleaks.toml and exit
       # codes, so a misconfigured or silently-skipped action cannot stop secret scanning.

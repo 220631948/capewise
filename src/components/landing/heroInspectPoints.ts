@@ -79,10 +79,10 @@ export const HERO_INSPECT_POINTS: HeroInspectPoint[] = [
     heading: "Cape Town CBD — Valuation Density",
     body:
       "Densest assessment cluster in the demonstration dataset. CapeWise lines up zoning, " +
-      "erf extent and municipal rate factors band by band, and states which source each " +
-      "figure came from so you can check it.",
-    stat: "FY2025",
-    statLabel: "rate factors computed from this product's FY2025 band table — advisory",
+      "erf extent and FY2026/27 post-SAPOA uniform municipal rate factors, and states which " +
+      "source each figure came from so you can check it.",
+    stat: "FY2026/27",
+    statLabel: "FY2026/27 post-SAPOA uniform rate factors — advisory",
   },
   {
     id: "khayelitsha-corridor",

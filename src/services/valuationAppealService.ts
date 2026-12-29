@@ -50,9 +50,9 @@
  */
 
 import {
-  COCT_FY2025_STANDARD_FACTORS,
-  SpatialComputationService,
-} from '@/services/SpatialComputationService';
+  COCT_POST_SAPOA_2026_27_FACTORS,
+  computeCoctRates,
+} from '@/services/municipalRatesService';
 import { downloadPdfBytes } from '@/utils/blobDownload';
 import type {
   ValuationRollCycle,
@@ -68,12 +68,13 @@ import type {
 } from '@/types/valuationAppeal';
 
 export const SAPOA_LITIGATION_DISCLAIMER =
-  'NOTICE: Municipal property rates tariffs for the City of Cape Town remain subject to High Court litigation (SAPOA v City of Cape Town, 30 April 2026) declaring differential value-band sliding tariffs unlawful. Figures are displayed under both the promulgated sliding scale and the post-judgment interim uniform rate.';
+  'NOTICE: Following High Court litigation (SAPOA v City of Cape Town, 30 April 2026) declaring differential value-band sliding tariffs unlawful, figures reflect City of Cape Town FY2026/27 post-SAPOA uniform rating factors (0.007010 residential with R 620,000 statutory exemption up to R 8,000,000; 0.016910 commercial). Advisory estimate only — confirm against the current municipal valuation roll.';
 
 export class ValuationAppealService {
   /**
-   * Computes statutory CoCT property rates by delegating to the canonical
-   * FY2025 matrix (R300,000 residential exemption + band rebate).
+   * Computes City of Cape Town FY2026/27 post-SAPOA uniform property rates by
+   * delegating to computeCoctRates() in src/services/municipalRatesService.ts
+   * (R 620,000 residential exemption up to R 8,000,000 cap; uniform factors).
    * Never reintroduce local rate factors here.
    */
   public static computeValuationRollRecord(
@@ -85,23 +86,23 @@ export class ValuationAppealService {
     effectiveDateOverride?: string
   ): ValuationRollRecord {
     const isCommercial = /^(GB|MU|GI|B|C|IN)/i.test(zoningCode.trim());
-    const ratesMatrix = SpatialComputationService.coctFY2025(
+    const ratesResult = computeCoctRates({
       marketValueZar,
-      isCommercial ? 'General Business GB1' : 'Single Residential 1'
-    );
-    const rateFactor = isCommercial ? ratesMatrix.band.commercialRateFactor : ratesMatrix.band.residentialRateFactor;
-    const exemptValueZar = isCommercial ? 0 : Math.min(marketValueZar, ratesMatrix.exemptValueZar);
-    const taxableValueZar = ratesMatrix.taxableValueZar;
-    const monthlyRatesZar = ratesMatrix.monthlyPropertyRatesZar;
-    const annualRatesZar = monthlyRatesZar * 12;
+      category: isCommercial ? 'commercial' : 'residential',
+    });
+    const rateFactor = ratesResult.rateFactor;
+    const exemptValueZar = ratesResult.exemptValueZar;
+    const taxableValueZar = ratesResult.rateableValueZar;
+    const monthlyRatesZar = ratesResult.monthlyRatesZar;
+    const annualRatesZar = ratesResult.annualRatesZar;
 
     const defaultValuationDate = rollCycle === 'GV2022' ? '2022-07-01' : '2025-07-01';
     const defaultEffectiveDate = rollCycle === 'GV2022' ? '2023-07-01' : '2026-07-01';
 
-    // Uniform-rate model: statutory band factor from coctFY2025() applied to taxable value (no rebate, no banding)
-    const uniformRateFactor = isCommercial ? ratesMatrix.band.commercialRateFactor : ratesMatrix.band.residentialRateFactor;
-    const uniformMonthlyRatesZar = Math.round((taxableValueZar * uniformRateFactor) / 12);
-    const uniformAnnualRatesZar = uniformMonthlyRatesZar * 12;
+    // Post-SAPOA uniform-rate model: canonical FY2026/27 uniform factor applied to rateable value
+    const uniformRateFactor = ratesResult.rateFactor;
+    const uniformMonthlyRatesZar = ratesResult.monthlyRatesZar;
+    const uniformAnnualRatesZar = ratesResult.annualRatesZar;
 
     return {
       rollCycle,
@@ -262,7 +263,7 @@ export class ValuationAppealService {
         label: 'Rating Category Misclassification (Section 49(1)(b))',
         statutoryReference: 'MPRA Act 6 of 2004 Section 49(1)(b)',
         description: hasCategoryMismatch 
-          ? `Property is rated under '${currentRoll.ratingCategory}' with tariff factor ${currentRoll.rateFactor}, whereas approved land use and zoning is '${zoning}', which warrants residential category factor ${COCT_FY2025_STANDARD_FACTORS.residential}.`
+          ? `Property is rated under '${currentRoll.ratingCategory}' with tariff factor ${currentRoll.rateFactor}, whereas approved land use and zoning is '${zoning}', which warrants residential category factor ${COCT_POST_SAPOA_2026_27_FACTORS.residential}.`
           : `Verify that the rating category correctly reflects permitted primary use under the City of Cape Town Municipal Planning By-Law without inappropriate commercial tariff surcharge.`,
         strength: hasCategoryMismatch ? 'STRONG' : 'EVIDENTIARY',
         recommendedEvidence: 'Approved zoning certificate and primary municipal utility account showing residential usage.',

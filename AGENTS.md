@@ -136,6 +136,7 @@ npm run docs:specs
 npm run docs:mermaid
 npm run governance:gate -- --dir .
 npm run jargon:gate -- --dir .
+npm run qa:conversion-truth
 npm --prefix functions run build
 ```
 

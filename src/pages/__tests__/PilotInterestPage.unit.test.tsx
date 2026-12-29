@@ -131,6 +131,10 @@ describe('PilotInterestPage', () => {
       const emailInput = container.querySelector('#pilot-email') as HTMLInputElement | null;
       const form = container.querySelector('form') as HTMLFormElement | null;
 
+      assert.ok(
+        container.textContent?.includes('Online checkout is not live yet'),
+        'pilot_request mode must state that online checkout is not live yet'
+      );
       assert.ok(dossierRadio?.checked, 'single_dossier must be selected by default');
       assert.strictEqual(erfInput?.value, '', 'erfNumber must default to blank');
       assert.ok(emailInput && form);

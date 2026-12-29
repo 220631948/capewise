@@ -123,7 +123,7 @@ const STEPS: WorkflowStep[] = [
     icon: Calculator,
     title: "4. Valuations",
     shortTitle: "Valuations",
-    desc: "Apply the FY2025 residential and commercial rate bands held in the platform's own table to a taxable valuation, and derive monthly rates plus fixed service charges. Advisory only: that table is implementation evidence, not confirmation of the current statutory tariff.",
+    desc: "Apply City of Cape Town FY2026/27 post-SAPOA uniform residential and commercial rating factors with the R 620,000 residential exemption threshold to derive monthly and annual property rates. Advisory only: confirm current statutory tariffs with the City.",
     accent: "amber",
     iconBg: "bg-accent-amber-500/10",
     iconColor: "text-accent-amber-400",

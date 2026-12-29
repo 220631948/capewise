@@ -42,7 +42,8 @@ import {
 } from 'lucide-react';
 import { HeroCopy } from '../HeroCopy';
 import { HERO_INSPECT_POINTS } from '../heroInspectPoints';
-import type { ValuationMatrixResult } from '@/types/spatial';
+import { computeCoctRates } from '@/services/municipalRatesService';
+import { ACTIVE_MUNICIPAL_TARIFF } from '@/config/publicConversionTruth';
 import type { CinematicCameraPose } from './cinematicTypes';
 
 export interface SceneOverlaysProps {
@@ -142,21 +143,16 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
   const isAct3 = progress >= 0.4 && progress < 0.6;
   const isAct4 = progress >= 0.6 && progress <= 0.8;
 
-  // Advisory Gardens Erf 1029 rate calculation. PERF-landing (2026-10-15):
-  // SpatialComputationService (and its @turf/* graph) loads async so the
-  // 371 kB turf vendor chunk never blocks the landing LCP. Canonical
-  // delegation preserved — the figure still comes from coctFY2025().
-  const [gardensRate, setGardensRate] = React.useState<ValuationMatrixResult | null>(null);
-  React.useEffect(() => {
-    let cancelled = false;
-    void import('@/services/SpatialComputationService').then(({ coctFY2025: coctFY2025Impl }) => {
-      if (cancelled) return;
-      setGardensRate(coctFY2025Impl(4850000, 'GR1'));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // Advisory Gardens Erf 1029 rate calculation using zero-Turf municipalRatesService
+  // (FY2026/27 post-SAPOA uniform rating factors with R 620,000 residential exemption).
+  const gardensRate = React.useMemo(
+    () =>
+      computeCoctRates({
+        marketValueZar: 4_850_000,
+        category: 'residential',
+      }),
+    []
+  );
 
   return (
     <div
@@ -266,8 +262,9 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
                   </div>
                   <div className="text-sm text-surface-200">{activePoint.statLabel}</div>
                   <div className="mt-1 text-[11px] italic text-surface-400">
-                    Illustrative overlay on public data. Figures are advisory estimates from this
-                    product&apos;s FY2025 band table — verify against the CoCT Valuation Roll.
+                    Illustrative overlay on public data. Figures are advisory estimates under the
+                    City of Cape Town {ACTIVE_MUNICIPAL_TARIFF.scheduleName} — verify against the
+                    CoCT Valuation Roll.
                   </div>
                 </div>
                 <LiveFiguresButton pointId={activePoint.id} />
@@ -409,7 +406,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
             <p className="mt-2 text-sm leading-relaxed text-surface-200">
               The camera settles over Erf 1029 (Gardens), establishing a real 500m geodesic buffer
               to screen transport nodes, civic amenities, and municipal property rates under the
-              statutory CoCT FY2025 tariff formula.
+              City of Cape Town {ACTIVE_MUNICIPAL_TARIFF.scheduleName}.
             </p>
 
             <div className="mt-4 rounded-2xl border border-surface-50/10 bg-surface-900/80 p-4">
@@ -426,14 +423,15 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
               <div className="flex items-center justify-between pt-2.5">
                 <span className="text-xs text-surface-300">Modeled Monthly Rates</span>
                 <span className="font-mono text-sm font-bold text-state-success">
-                  R {gardensRate.monthlyPropertyRatesZar.toFixed(2)}/mo
+                  R {gardensRate.monthlyRatesZar.toLocaleString('en-ZA')}/mo
                 </span>
               </div>
             </div>
 
             <p className="mt-3 text-[11px] italic text-surface-400">
-              Figures model CoCT FY2025 residential band tariffs. Verify against the formal City
-              Valuation Roll.
+              Figures model City of Cape Town {ACTIVE_MUNICIPAL_TARIFF.scheduleName} (
+              {ACTIVE_MUNICIPAL_TARIFF.residentialExemptionFormatted} residential exemption). Verify
+              against the formal City Valuation Roll.
             </p>
           </motion.div>
         )}

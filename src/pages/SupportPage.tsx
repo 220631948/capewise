@@ -60,6 +60,12 @@ import {
   type SupportTicketCategory,
 } from '@/lib/supportTickets';
 import {
+  ACTIVE_MUNICIPAL_TARIFF,
+  PUBLIC_CHECKOUT_MODE,
+  type CheckoutMode,
+} from '@/config/publicConversionTruth';
+import { PLAN_CATALOG } from '@/services/billing/planCatalog';
+import {
   HelpCircle,
   MapPin,
   BookOpen,
@@ -79,7 +85,14 @@ type SubmitStatus = 'idle' | 'submitting' | 'success' | 'error';
 const linkClass =
   'text-primary-400 hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]';
 
-export const SupportPage: React.FC = () => {
+export interface SupportPageProps {
+  checkoutModeOverride?: CheckoutMode;
+}
+
+export const SupportPage: React.FC<SupportPageProps> = ({ checkoutModeOverride }) => {
+  const checkoutMode = checkoutModeOverride ?? PUBLIC_CHECKOUT_MODE;
+  const isLiveCheckout = checkoutMode === 'live_checkout';
+
   useRouteMeta({
     title: 'Support & FAQ — CapeWise GIS',
     description:
@@ -226,16 +239,44 @@ export const SupportPage: React.FC = () => {
     },
     {
       q: 'Is CapeWise free?',
-      a: (
+      a: isLiveCheckout ? (
         <>
-          Browsing parcels, the data catalog, and report verification are free, and every new
-          workspace starts on the Pilot (Free) tier with 2 seats and 5 monthly exports. Workspace
-          owners can upgrade to self-serve monthly ZAR plans — Pro (R299/mo), Team (R660/mo), or
-          Enterprise (R1,990/mo) — download VAT-ready receipts, or cancel auto-renewal anytime from{' '}
+          Browsing parcels, the data catalog, the {ACTIVE_MUNICIPAL_TARIFF.fiscalYearLabel} rates
+          calculator, and report verification are free, and every new workspace starts on the{' '}
+          {PLAN_CATALOG.free.name} tier with {PLAN_CATALOG.free.maxUsers} seats and{' '}
+          {PLAN_CATALOG.free.exportQuota} monthly exports. Workspace owners can upgrade to
+          self-serve monthly ZAR plans — {PLAN_CATALOG.pro.name} (R
+          {PLAN_CATALOG.pro.monthlyPriceZar}/mo), {PLAN_CATALOG.team.name} (R
+          {PLAN_CATALOG.team.monthlyPriceZar}/mo), or {PLAN_CATALOG.enterprise.name} (R
+          {PLAN_CATALOG.enterprise.monthlyPriceZar.toLocaleString('en-US')}/mo) — download
+          VAT-ready receipts, or cancel auto-renewal anytime from{' '}
           <Link to="/app/settings?tab=billing" className={linkClass}>
             Tenant Settings &rarr; Billing &amp; Plans
+          </Link>{' '}
+          or review tiers on{' '}
+          <Link to="/pricing" className={linkClass}>
+            Pricing
           </Link>
           .
+        </>
+      ) : (
+        <>
+          Browsing parcels, the data catalog, the {ACTIVE_MUNICIPAL_TARIFF.fiscalYearLabel} rates
+          calculator, and report verification are free, and every new workspace starts on the{' '}
+          {PLAN_CATALOG.free.name} tier with {PLAN_CATALOG.free.maxUsers} seats and{' '}
+          {PLAN_CATALOG.free.exportQuota} monthly exports. Published monthly ZAR plans —{' '}
+          {PLAN_CATALOG.pro.name} (R{PLAN_CATALOG.pro.monthlyPriceZar}/mo), {PLAN_CATALOG.team.name}{' '}
+          (R{PLAN_CATALOG.team.monthlyPriceZar}/mo), and {PLAN_CATALOG.enterprise.name} (R
+          {PLAN_CATALOG.enterprise.monthlyPriceZar.toLocaleString('en-US')}/mo) — and single-parcel
+          dossiers (from R199) are listed on{' '}
+          <Link to="/pricing" className={linkClass}>
+            Pricing
+          </Link>
+          . Online checkout is not live yet: leave your email on{' '}
+          <Link to="/pilot" className={linkClass}>
+            Request &amp; Pilot Access
+          </Link>{' '}
+          and we will confirm your request by email before any payment is arranged.
         </>
       ),
     },

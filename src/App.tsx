@@ -113,6 +113,7 @@ const Toaster = lazy(() =>
 // Workspace, ConnectionHealth, Compare, Environmental, Impersonation, and
 // AppLayout) only loads on /app/* routes.
 const LandingPage = lazy(() => import('@/pages/Landing').then(m => ({ default: m.LandingPage })));
+const PricingPage = lazy(() => import('@/pages/PricingPage').then(m => ({ default: m.PricingPage })));
 const AppRouteShell = lazy(() =>
   import('./layouts/AppRouteShell').then(m => ({ default: m.AppRouteShell }))
 );
@@ -391,6 +392,7 @@ export default function App() {
                     <Route path="/verify" element={<VerifyReportPage />} />
                     <Route path="/verify/:sealId" element={<VerifyReportPage />} />
                     <Route path="/rates" element={<RatesCalculatorPage />} />
+                    <Route path="/pricing" element={<PricingPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
                     <Route path="/paia" element={<PaiaPage />} />
                     <Route path="/terms" element={<TermsPage />} />

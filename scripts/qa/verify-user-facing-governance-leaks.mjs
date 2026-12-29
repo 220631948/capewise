@@ -103,13 +103,18 @@ function isExcludedPath(rel) {
   if (rel.endsWith('.md')) return true;                       // governance prose at any depth
   if (basename(rel) === 'AGENTS.md') return true;             // src/agent-core/AGENTS.md etc.
   if (/\.(test|spec|stories)\.[cm]?[jt]sx?$/.test(rel)) return true; // never rendered to users
+  if (rel.startsWith('public/') && !rel.endsWith('.html')) return true; // static bundles/workers under public/
   if (rel.split(sep).some((d) => ARTIFACT_DIRS.has(d))) return true; // build/tool output
   return EXCLUDE_PREFIXES.some((p) => rel.startsWith(p));
 }
 
+function isPublicHtml(rel) {
+  return rel.startsWith('public/') && rel.endsWith('.html');
+}
+
 /** True when a repo-relative path is inside a user-reachable root. */
 function inScanRoots(rel) {
-  return SCAN_ROOTS.some((root) => rel === root || rel.startsWith(`${root}/`));
+  return SCAN_ROOTS.some((root) => rel === root || rel.startsWith(`${root}/`)) || isPublicHtml(rel);
 }
 
 /** Only these extensions can carry user-reachable text. */
@@ -267,7 +272,7 @@ function walkDir(absRoot, relRoot, acc) {
  * path narrows within them (and is still filtered by the excludes).
  */
 function dirFiles(target) {
-  const roots = target === '.' || target === '' ? SCAN_ROOTS : [target.replace(/\/+$/, '')];
+  const roots = target === '.' || target === '' ? [...SCAN_ROOTS, 'public'] : [target.replace(/\/+$/, '')];
   const acc = [];
   for (const root of roots) {
     const abs = resolve(REPO_ROOT, root);

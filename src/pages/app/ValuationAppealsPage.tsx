@@ -900,7 +900,7 @@ export const ValuationAppealsPage: React.FC = () => {
                 Proposed Valuation & Rate Impact Simulation
               </h2>
               <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
-                Adjust proposed market valuation to simulate City of Cape Town FY2025 statutory rates.
+                Adjust proposed market valuation to simulate City of Cape Town FY2026/27 post-SAPOA uniform rates.
               </p>
 
               <div className="mt-4 space-y-4">
@@ -933,7 +933,7 @@ export const ValuationAppealsPage: React.FC = () => {
                 {/* Savings Breakdown Breakdown Box */}
                 <div className="rounded-xl border border-primary-500/20 bg-primary-500/5 p-4 dark:border-primary-500/20 dark:bg-primary-500/10">
                   <div className="text-xs font-semibold text-primary-900 dark:text-primary-200 mb-2">
-                    Simulated Rates Breakdown (FY2025 statutory math)
+                    Simulated Rates Breakdown (FY2026/27 post-SAPOA uniform rates)
                   </div>
                   <div className="space-y-1.5 text-xs text-surface-700">
                     <div className="flex justify-between">

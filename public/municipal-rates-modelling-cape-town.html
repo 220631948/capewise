@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Municipal Rates Modelling Cape Town | FY2025 | CapeWise</title>
-<meta name="description" content="Cape Town municipal rates modelling for developers: FY2025 sliding-tier band table with residential exemption, monthly rates estimates and multi-year comparison. A model &mdash; confirm with the City." />
+<title>Municipal Rates Modelling Cape Town | FY2026/27 Post-SAPOA | CapeWise</title>
+<meta name="description" content="Cape Town municipal rates modelling for developers: FY2026/27 post-SAPOA uniform rating factors with the R 620,000 residential exemption threshold and monthly rates estimates. Advisory only — confirm with the City." />
 <link rel="canonical" href="https://capewise.co.za/municipal-rates-modelling-cape-town" />
 <meta name="theme-color" content="#0e98d9" />
 <script type="application/ld+json">
@@ -13,7 +13,7 @@
   "@type": "WebPage",
   "name": "Municipal rates modelling Cape Town | CapeWise",
   "url": "https://capewise.co.za/municipal-rates-modelling-cape-town",
-  "description": "Cape Town municipal rates modelling: FY2025 sliding-tier band table.",
+  "description": "Cape Town municipal rates modelling: FY2026/27 post-SAPOA uniform rating factors and R 620,000 residential exemption threshold.",
   "isPartOf": {
     "@type": "WebSite",
     "name": "CapeWise",
@@ -63,42 +63,44 @@
   </div>
 </header>
 <main class="container">
-  <span class="badge">Cape Town municipal rates &middot; FY2025 band model</span>
+  <span class="badge">Cape Town municipal rates &middot; FY2026/27 post-SAPOA uniform schedule</span>
   <h1>Municipal rates modelling for Cape Town property development</h1>
-  <p>Model monthly municipal property rates for a Cape Town parcel using the product's own FY2025 sliding-tier band table, with the residential exemption and a multi-year fiscal comparison. This is a model to work from &mdash; confirm current tariffs with the City of Cape Town.</p>
+  <p>Model monthly and annual municipal property rates for a Cape Town parcel using City of Cape Town FY2026/27 post-SAPOA uniform rating factors (1 July 2026 to 30 June 2027), including the R 620,000 statutory residential exemption threshold (for properties valued up to R 8,000,000). This is an advisory model &mdash; confirm current tariffs with the City of Cape Town.</p>
 
   <div class="card">
     <h2>What the model does</h2>
     <ul>
-      <li>Computes sliding-tier monthly property rates from the FY2025 band table.</li>
-      <li>Applies the residential exemption.</li>
-      <li>Produces a multi-year fiscal comparison for valuation scenarios.</li>
-      <li>Values feed feasibility scoring and the cryptographic due-diligence dossier.</li>
+      <li>Computes monthly and annual property rates using FY2026/27 post-SAPOA uniform rating factors (0.007010 residential; 0.016910 commercial/industrial).</li>
+      <li>Applies the R 620,000 statutory residential exemption threshold (subject to the R 8,000,000 market-value cap).</li>
+      <li>Models zero-rated (0% VAT) municipal property rates while gating unverified fixed Annexure 6 utility charges.</li>
+      <li>Feeds feasibility scoring, valuation appeal simulations, and cryptographically fingerprinted due-diligence dossiers.</li>
     </ul>
   </div>
 
   <div class="card">
-    <h2>Valuation rates &mdash; never hardcoded</h2>
+    <h2>FY2026/27 post-SAPOA uniform tariff schedule</h2>
     <table>
-      <tr><th>Item</th><th>Source</th></tr>
-      <tr><td>Monthly property rates (ZAR)</td><td>coctFY2025() &mdash; canonical Cape Town FY2025 computation</td></tr>
-      <tr><td>Residential exemption</td><td>FY2025 band table logic</td></tr>
-      <tr><td>Hardcoded tariff figures</td><td>None &mdash; delegated to coctFY2025()</td></tr>
+      <tr><th>Item</th><th>FY2026/27 Schedule</th></tr>
+      <tr><td>Residential rating factor</td><td>0.007010 uniform factor (post-SAPOA)</td></tr>
+      <tr><td>Commercial &amp; industrial rating factor</td><td>0.016910 uniform factor (post-SAPOA)</td></tr>
+      <tr><td>Residential exemption threshold</td><td>R 620,000 (properties valued up to R 8,000,000)</td></tr>
+      <tr><td>VAT treatment</td><td>0% VAT (municipal property rates are zero-rated)</td></tr>
     </table>
-    <p class="muted">Per AGENTS.md &sect;5, valuation rates are never hardcoded; they delegate to coctFY2025().</p>
+    <p class="muted">All public calculators, landing views, and valuation appeal tools share one centralized FY2026/27 post-SAPOA rate engine.</p>
   </div>
 
   <div class="card">
     <h2>What to consider</h2>
     <ul>
-      <li>The band table is this product's model, not an enacted tariff list &mdash; confirm current rates with the City.</li>
-      <li>MPRA Section 49 objection packets are generated client-side and sealed server-side (SHA-256), but do not substitute for formal council approval.</li>
-      <li>No inventing of valuations; the server recomputes rates and rejects material mismatches (&gt;1% tolerance).</li>
+      <li>Figures are advisory estimates only and do not replace an official City of Cape Town municipal valuation notice or rates account.</li>
+      <li>Indigent, pensioner, and special-rating-area (CID/SRA) levies are excluded from standard estimates.</li>
+      <li>MPRA Section 49 objection packets are sealed with a SHA-256 fingerprint, but do not substitute for formal council approval.</li>
     </ul>
   </div>
 
   <p class="muted">Data jurisdiction: City of Cape Town / Western Cape. Spatial standard: EPSG:4326.</p>
-  <a href="/app/map" class="cta">Model rates on the live map</a>
+  <a href="/rates" class="cta">Open the FY2026/27 rates calculator</a>
+  <a href="/app/map" style="display:inline-block;margin-left:.75rem;padding:.7rem 1.2rem;border:1px solid var(--surface-800);border-radius:8px;color:var(--surface-300);font-weight:600">Open the live map &rarr;</a>
 </main>
 <footer class="container">
   CapeWise &middot; <a href="/cadastral-mapping-cape-town">Cadastral mapping</a> &middot;

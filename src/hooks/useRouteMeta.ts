@@ -48,6 +48,7 @@ import { useEffect } from 'react';
 export interface RouteMeta {
   title: string;
   description?: string;
+  canonicalUrl?: string;
 }
 
 let activeRouteMetaCount = 0;
@@ -63,7 +64,17 @@ function upsertDescription(content: string): void {
   tag.content = content;
 }
 
-export function useRouteMeta({ title, description }: RouteMeta): void {
+function upsertCanonical(href: string): void {
+  let link = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+  if (!link) {
+    link = document.createElement('link');
+    link.rel = 'canonical';
+    document.head.appendChild(link);
+  }
+  link.href = href;
+}
+
+export function useRouteMeta({ title, description, canonicalUrl }: RouteMeta): void {
   useEffect(() => {
     if (typeof document === 'undefined') return;
     activeRouteMetaCount += 1;
@@ -79,7 +90,10 @@ export function useRouteMeta({ title, description }: RouteMeta): void {
     if (description !== undefined) {
       upsertDescription(description);
     }
-  }, [title, description]);
+    if (canonicalUrl !== undefined) {
+      upsertCanonical(canonicalUrl);
+    }
+  }, [title, description, canonicalUrl]);
 }
 
 /**

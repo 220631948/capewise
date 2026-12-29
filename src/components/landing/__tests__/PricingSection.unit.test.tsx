@@ -110,7 +110,7 @@ async function withPricingDom(
 }
 
 describe('PricingSection', () => {
-  it('renders all four canonical ZAR plans from PLAN_CATALOG and routes guests to /sign-up', async () => {
+  it('renders all four canonical ZAR plans from PLAN_CATALOG in default pilot_request mode', async () => {
     await withPricingDom(
       { authOverride: { user: null, role: null } },
       async ({ container }) => {
@@ -118,9 +118,12 @@ describe('PricingSection', () => {
         const plans = listPublicPlans();
         assert.strictEqual(plans.length, 4, 'PLAN_CATALOG should expose 4 public plans');
 
-        // Guest instant dossier card remains present
-        assert.ok(text.includes('Explore & Instant Reports'), 'guest instant dossier card must render');
-        assert.ok(text.includes('Buy instant dossier'), 'guest instant dossier CTA must render');
+        // Guest dossier card renders pilot-request CTA when online checkout is paused
+        assert.ok(text.includes('Explore & Single-Parcel Dossiers'), 'guest dossier card must render');
+        assert.ok(text.includes('Request single-parcel dossier'), 'pilot_request mode must render Request single-parcel dossier CTA');
+        assert.ok(text.includes('Online checkout is not live yet'), 'pilot_request mode must state online checkout is not live yet');
+        assert.ok(text.includes('FY2026/27 post-SAPOA'), 'trust badge must reference FY2026/27 post-SAPOA rates');
+        assert.ok(!text.includes('FY2025'), 'must not display superseded FY2025 copy');
 
         // All four canonical ZAR plans render with their authoritative prices
         const freeCard = container.querySelector('[data-testid="plan-card-free"]');
@@ -143,7 +146,27 @@ describe('PricingSection', () => {
         assert.ok(enterpriseCard?.textContent?.includes('R1,990'), 'Enterprise card must display R1,990');
         assert.ok(enterpriseCard?.textContent?.includes('/mo'), 'Enterprise card must display /mo');
 
-        // All 4 subscription CTA links route logged-out visitors to /sign-up
+        // Free tier routes to /sign-up; paid tiers route to /pilot with intent in pilot_request mode
+        const freeLink = freeCard?.querySelector('a[href]') as HTMLAnchorElement | null;
+        const proLink = proCard?.querySelector('a[href]') as HTMLAnchorElement | null;
+        const teamLink = teamCard?.querySelector('a[href]') as HTMLAnchorElement | null;
+        const enterpriseLink = enterpriseCard?.querySelector('a[href]') as HTMLAnchorElement | null;
+
+        assert.strictEqual(freeLink?.getAttribute('href'), '/sign-up');
+        assert.ok(proLink?.getAttribute('href')?.startsWith('/pilot?'), 'paid plan must route to /pilot in pilot_request mode');
+        assert.ok(teamLink?.getAttribute('href')?.startsWith('/pilot?'), 'team plan must route to /pilot in pilot_request mode');
+        assert.ok(enterpriseLink?.getAttribute('href')?.startsWith('/pilot?'), 'enterprise plan must route to /pilot in pilot_request mode');
+      }
+    );
+  });
+
+  it('renders live checkout CTAs and routes guests to /sign-up in live_checkout mode', async () => {
+    await withPricingDom(
+      { authOverride: { user: null, role: null }, checkoutModeOverride: 'live_checkout' },
+      async ({ container }) => {
+        const text = container.textContent ?? '';
+        assert.ok(text.includes('Buy instant dossier'), 'live_checkout mode must render Buy instant dossier CTA');
+
         const planLinks = Array.from(
           container.querySelectorAll('[data-testid="zar-plan-grid"] a[href]')
         ) as HTMLAnchorElement[];
@@ -152,17 +175,18 @@ describe('PricingSection', () => {
           assert.strictEqual(
             link.getAttribute('href'),
             '/sign-up',
-            'logged-out subscription card CTA must route to /sign-up'
+            'logged-out subscription card CTA must route to /sign-up in live_checkout mode'
           );
         }
       }
     );
   });
 
-  it('routes subscription card CTAs to /app/settings?tab=billing for billing admins', async () => {
+  it('routes subscription card CTAs to /app/settings?tab=billing for billing admins in live_checkout mode', async () => {
     const fakeAdminUser = { uid: 'admin-1', email: 'admin@firm.co.za' } as unknown as User;
     await withPricingDom(
       {
+        checkoutModeOverride: 'live_checkout',
         authOverride: {
           user: fakeAdminUser,
           role: 'tenant_admin',

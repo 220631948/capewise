@@ -63,6 +63,11 @@ import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Mail, MapPin, CheckCircle2, AlertTriangle, ArrowRight } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import {
+  ACTIVE_MUNICIPAL_TARIFF,
+  PUBLIC_CHECKOUT_MODE,
+  type CheckoutMode,
+} from '@/config/publicConversionTruth';
 
 const INTENTS = [
   {
@@ -99,7 +104,14 @@ function sanitizeLeadSource(rawSource: string | null): string {
   return cleaned || 'pilot_page';
 }
 
-export const PilotInterestPage: React.FC = () => {
+export interface PilotInterestPageProps {
+  checkoutModeOverride?: CheckoutMode;
+}
+
+export const PilotInterestPage: React.FC<PilotInterestPageProps> = ({ checkoutModeOverride }) => {
+  const checkoutMode = checkoutModeOverride ?? PUBLIC_CHECKOUT_MODE;
+  const isLiveCheckout = checkoutMode === 'live_checkout';
+
   useRouteMeta({
     title: 'Request a dossier — CapeWise GIS',
     description:
@@ -182,9 +194,28 @@ export const PilotInterestPage: React.FC = () => {
             Request a dossier
           </h1>
           <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
-            Online checkout is not live yet. Leave an email address and we will confirm your request
-            by email before any payment is arranged. Rate figures in every report are advisory and
-            must be confirmed against the current municipal valuation roll.
+            {isLiveCheckout ? (
+              <>
+                Self-serve online checkout is live on{' '}
+                <Link
+                  to="/pricing"
+                  className="text-primary-400 hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  Pricing
+                </Link>{' '}
+                for single-parcel dossiers and monthly ZAR plans. Use this form if you prefer a
+                guided pilot or invoice arrangement by email. Rate figures in every report use{' '}
+                {ACTIVE_MUNICIPAL_TARIFF.scheduleName} (advisory only) and must be confirmed against
+                the current municipal valuation roll.
+              </>
+            ) : (
+              <>
+                Online checkout is not live yet. Leave an email address and we will confirm your
+                request by email before any payment is arranged. Rate figures in every report use{' '}
+                {ACTIVE_MUNICIPAL_TARIFF.scheduleName} (advisory only) and must be confirmed against
+                the current municipal valuation roll.
+              </>
+            )}
           </p>
         </header>
 

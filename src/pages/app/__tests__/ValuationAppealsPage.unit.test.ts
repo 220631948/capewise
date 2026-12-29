@@ -21,7 +21,10 @@
 import assert from 'node:assert';
 import { ValuationAppealService } from '@/services/valuationAppealService';
 import { ValuationAppealsPage } from '@/pages/app/ValuationAppealsPage';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import {
+  COCT_POST_SAPOA_2026_27_FACTORS,
+  computeCoctRates,
+} from '@/services/municipalRatesService';
 import type { MpraObjectionPayload } from '@/types/valuationAppeal';
 
 console.log('--- Running ValuationAppealsPage Unit & Invariant Tests ---');
@@ -34,47 +37,51 @@ assert.strictEqual(
 );
 console.log('✔ ValuationAppealsPage exports valid React component');
 
-// 2. Test Residential Statutory Rates Calculation (AGENTS.md §5)
-// Residential: (Market Value - R300,000 rebate) * 0.0063 / 12
+// 2. Test Residential FY2026/27 Post-SAPOA Uniform Rates Calculation
+// Residential: (Market Value - R620,000 exemption) * 0.007010
 const resRoll = ValuationAppealService.computeValuationRollRecord(
   'GV2025',
-  2300000,
+  2620000,
   500,
   'SR1'
 );
+const expectedRes = computeCoctRates({ marketValueZar: 2620000, category: 'residential' });
 assert.strictEqual(resRoll.isCommercial, false, 'SR1 zoning must be classified as residential');
-assert.strictEqual(resRoll.exemptValueZar, 300000, 'Residential rebate must be exactly R300,000');
-assert.strictEqual(resRoll.taxableValueZar, 2000000, 'Taxable value must be Market Value - R300,000');
-// (2,000,000 * 0.0063) / 12 = 12,600 / 12 = 1,050
-assert.strictEqual(resRoll.monthlyRatesZar, 1050, 'Monthly rates must equal R1,050');
-assert.strictEqual(resRoll.annualRatesZar, 12600, 'Annual rates must equal R12,600');
+assert.strictEqual(
+  resRoll.exemptValueZar,
+  COCT_POST_SAPOA_2026_27_FACTORS.residentialExemptionZar,
+  'Residential exemption must be R620,000'
+);
+assert.strictEqual(resRoll.taxableValueZar, 2000000, 'Taxable value must be Market Value - R620,000');
+assert.strictEqual(resRoll.monthlyRatesZar, expectedRes.monthlyRatesZar, 'Monthly rates must match computeCoctRates()');
+assert.strictEqual(resRoll.annualRatesZar, expectedRes.annualRatesZar, 'Annual rates must match computeCoctRates()');
 assert.strictEqual(
   resRoll.rateFactor,
-  coctFY2025(2300000, 'SR1').band.residentialRateFactor,
-  'Residential roll rateFactor must be single-sourced from coctFY2025()'
+  COCT_POST_SAPOA_2026_27_FACTORS.residential,
+  'Residential roll rateFactor must be single-sourced from computeCoctRates()'
 );
-console.log('✔ Statutory residential rates math satisfies AGENTS.md §5 (R300k rebate + 0.0063 factor)');
+console.log('✔ Residential rates math matches FY2026/27 post-SAPOA uniform schedule (R620k exemption + 0.007010 factor)');
 
-// 3. Test Commercial Statutory Rates Calculation (AGENTS.md §5)
-// Commercial: Market Value * 0.0126 / 12, 0 rebate
+// 3. Test Commercial FY2026/27 Post-SAPOA Uniform Rates Calculation
+// Commercial: Market Value * 0.016910, 0 exemption
 const commRoll = ValuationAppealService.computeValuationRollRecord(
   'GV2025',
   5000000,
   1200,
   'GB1'
 );
+const expectedComm = computeCoctRates({ marketValueZar: 5000000, category: 'commercial' });
 assert.strictEqual(commRoll.isCommercial, true, 'GB1 zoning must be classified as commercial');
-assert.strictEqual(commRoll.exemptValueZar, 0, 'Commercial properties receive 0 statutory residential rebate');
+assert.strictEqual(commRoll.exemptValueZar, 0, 'Commercial properties receive 0 residential exemption');
 assert.strictEqual(commRoll.taxableValueZar, 5000000, 'Commercial taxable value equals full market value');
-// (5,000,000 * 0.0126) / 12 = 63,000 / 12 = 5,250
-assert.strictEqual(commRoll.monthlyRatesZar, 5250, 'Commercial monthly rates must equal R5,250');
-assert.strictEqual(commRoll.annualRatesZar, 63000, 'Commercial annual rates must equal R63,000');
+assert.strictEqual(commRoll.monthlyRatesZar, expectedComm.monthlyRatesZar, 'Commercial monthly rates must match computeCoctRates()');
+assert.strictEqual(commRoll.annualRatesZar, expectedComm.annualRatesZar, 'Commercial annual rates must match computeCoctRates()');
 assert.strictEqual(
   commRoll.rateFactor,
-  coctFY2025(5000000, 'GB1').band.commercialRateFactor,
-  'Commercial roll rateFactor must be single-sourced from coctFY2025()'
+  COCT_POST_SAPOA_2026_27_FACTORS.commercial,
+  'Commercial roll rateFactor must be single-sourced from computeCoctRates()'
 );
-console.log('✔ Statutory commercial rates math satisfies AGENTS.md §5 (0.0126 factor)');
+console.log('✔ Commercial rates math matches FY2026/27 post-SAPOA uniform schedule (0.016910 factor)');
 
 // 4. Test Anomaly Detection & Rates Relief Simulation
 const testParcel = {

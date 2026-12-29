@@ -106,7 +106,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ServiceHotspotService } from "@/services/planning/ServiceHotspotService";
-import { coctFY2025 } from "@/services/SpatialComputationService";
+import { computeCoctRates } from "@/services/municipalRatesService";
+import { ACTIVE_MUNICIPAL_TARIFF } from "@/config/publicConversionTruth";
 import { LandingMiniMap } from "./LandingMiniMap";
 import { buildParcelFocusHandoff } from "@/lib/mapNavigationState";
 
@@ -202,19 +203,18 @@ export const LiveMvpGisCard: React.FC = () => {
       .catch(() => setHotspotsData(null));
   }, [current.suburb]);
 
-  const valuationMatrix = useMemo(() => {
-    return coctFY2025(current.valuationZar, current.zoningCode);
+  const ratesResult = useMemo(() => {
+    const isCommercial = /^(GB|MU|GI|B|C|IN)/i.test(current.zoningCode.trim());
+    return computeCoctRates({
+      marketValueZar: current.valuationZar,
+      category: isCommercial ? "commercial" : "residential",
+    });
   }, [current.valuationZar, current.zoningCode]);
 
-  const taxableValuation = valuationMatrix.taxableValueZar;
-  const monthlyRates = valuationMatrix.monthlyPropertyRatesZar;
-  const annualRates = Math.round(monthlyRates * 12);
-  const monthlyWaterBase = valuationMatrix.monthlyWaterBaseZar;
-  const monthlyRefuse = valuationMatrix.monthlyRefuseBaseZar;
-  const totalMonthlyOverhead = valuationMatrix.totalMonthlyUtilityEstimateZar;
-  const rateFactor = valuationMatrix.isCommercial
-    ? valuationMatrix.band.commercialRateFactor
-    : valuationMatrix.band.residentialRateFactor;
+  const taxableValuation = ratesResult.rateableValueZar;
+  const monthlyRates = ratesResult.monthlyRatesZar;
+  const annualRates = ratesResult.annualRatesZar;
+  const rateFactor = ratesResult.rateFactor;
 
   // Live SHA-256 on fixture change: hash deterministic payload (address|erf|valuation|coords|zoning|timestamp seed)
   useEffect(() => {
@@ -250,7 +250,7 @@ export const LiveMvpGisCard: React.FC = () => {
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white font-display">Interactive Property Intelligence Sandbox</h2>
           <p className="text-surface-300 text-xs sm:text-sm mt-0.5">
-            Municipal rate factors come from the FY2025 band table in this product — advisory. Buffer and zoning math runs live in your browser on the sample parcels.
+            Municipal rate factors use {ACTIVE_MUNICIPAL_TARIFF.scheduleName} — advisory only. Buffer and zoning math runs live in your browser on the sample parcels.
           </p>
         </div>
 
@@ -370,7 +370,7 @@ export const LiveMvpGisCard: React.FC = () => {
               : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-white"
           }`}
         >
-          <Calculator className="w-3.5 h-3.5" aria-hidden="true" /> Municipal Rates (FY2025 model)
+          <Calculator className="w-3.5 h-3.5" aria-hidden="true" /> Municipal Rates ({ACTIVE_MUNICIPAL_TARIFF.fiscalYearLabel})
         </button>
         <button
           role="tab"
@@ -444,8 +444,8 @@ export const LiveMvpGisCard: React.FC = () => {
                   <p className="text-surface-300 text-[11px] mt-1">Demonstration fixture value — not retrieved from the City of Cape Town General Valuation Roll.</p>
                 </div>
                 <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-200">
-                  <span>Rebate Applied:</span>
-                  <span className="font-mono text-state-success font-semibold">-R {valuationMatrix.exemptValueZar.toLocaleString()}</span>
+                  <span>Exemption Applied:</span>
+                  <span className="font-mono text-state-success font-semibold">-R {ratesResult.exemptValueZar.toLocaleString()}</span>
                 </div>
               </div>
 
@@ -456,7 +456,7 @@ export const LiveMvpGisCard: React.FC = () => {
                     R {monthlyRates.toLocaleString()} <span className="text-xs text-surface-300 font-sans">/ mo</span>
                   </div>
                   <p className="text-surface-300 text-[11px] mt-1">
-                    Model output on R {taxableValuation.toLocaleString()} taxable @ {(rateFactor * 100).toFixed(2)}% — advisory estimate, not a municipal bill.
+                    {ACTIVE_MUNICIPAL_TARIFF.fiscalYearLabel} uniform output on R {taxableValuation.toLocaleString()} rateable @ {(rateFactor * 100).toFixed(3)}% — advisory estimate, not a municipal bill.
                   </p>
                 </div>
                 <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-200">
@@ -467,11 +467,11 @@ export const LiveMvpGisCard: React.FC = () => {
 
               <div className="bg-surface-950/80 border border-surface-800 rounded-2xl p-4.5 flex flex-col justify-between">
                 <div>
-                  <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">Total Municipal Utilities</span>
+                  <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">{ACTIVE_MUNICIPAL_TARIFF.fiscalYearLabel} Uniform Tariff</span>
                   <div className="text-2xl font-bold text-state-info font-mono mt-1">
-                    R {totalMonthlyOverhead.toLocaleString()} <span className="text-xs text-surface-300 font-sans">/ mo</span>
+                    {rateFactor.toFixed(6)} <span className="text-xs text-surface-300 font-sans">factor</span>
                   </div>
-                  <p className="text-surface-300 text-[11px] mt-1">Water, electricity-service and refuse components come from the FY2025 band model; actual charges depend on the registered account.</p>
+                  <p className="text-surface-300 text-[11px] mt-1">Post-SAPOA uniform rating factor (0% VAT). Fixed water, sanitation, and refuse availability charges are excluded pending Annexure 6 verification.</p>
                 </div>
                 <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-200">
                   <span className="flex items-center gap-1">
