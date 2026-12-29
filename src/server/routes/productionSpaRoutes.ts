@@ -109,9 +109,16 @@ export function registerProductionSpaFallbackRoute(
   const { cachedIndexHtml } = options;
 
   app.get(['/', '/*splat'], (req: Request, res: Response) => {
+    const isShareRoute =
+      req.path.startsWith('/share/compare/') || req.path.startsWith('/share/map/');
+
     // If the request looks like a missing file (has an extension), don't serve index.html
-    if (req.path.includes('.') && !req.path.endsWith('.html')) {
+    if (!isShareRoute && req.path.includes('.') && !req.path.endsWith('.html')) {
       return res.status(404).send('Asset not found');
+    }
+
+    if (isShareRoute) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     }
 
     if (cachedIndexHtml !== null) {

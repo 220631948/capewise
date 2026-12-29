@@ -701,6 +701,12 @@ import {
   createGetTenantBrandingHandler,
   createSaveTenantBrandingHandler,
 } from './src/server/routes/tenantBrandingRoutes.ts';
+import {
+  createCreateSnapshotHandler,
+  createListSnapshotsHandler,
+  createResolvePublicSnapshotHandler,
+  createRevokeSnapshotHandler,
+} from './src/server/routes/snapshotShareRoutes.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
 
 const impersonateLimiter = rateLimit({
@@ -770,6 +776,27 @@ const tenantBrandingReadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 120,
   message: { success: false, error: "Too many branding requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const snapshotShareWriteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  message: { success: false, error: "Too many snapshot share requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const snapshotShareReadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  message: { success: false, error: "Too many snapshot list requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const snapshotSharePublicLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  message: { success: false, error: "Too many shared snapshot requests, try again later.", code: "RATE_LIMITED" },
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
@@ -2221,6 +2248,38 @@ async function startServer() {
     adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
     createSaveTenantBrandingHandler(tenantBrandingDeps)
   );
+
+  // Read-only tokenized snapshot share API (compare & map)
+  const snapshotShareDeps = { getDb, sanitizeAgentText };
+  app.post(
+    '/api/share/snapshots',
+    snapshotShareWriteLimiter,
+    requireAuth(),
+    createCreateSnapshotHandler(snapshotShareDeps)
+  );
+  app.get(
+    '/api/share/snapshots',
+    snapshotShareReadLimiter,
+    requireAuth(),
+    createListSnapshotsHandler(snapshotShareDeps)
+  );
+  app.post(
+    '/api/share/snapshots/:snapshotId/revoke',
+    snapshotShareWriteLimiter,
+    requireAuth(),
+    createRevokeSnapshotHandler(snapshotShareDeps)
+  );
+  app.get(
+    '/api/share/snapshots/:token',
+    snapshotSharePublicLimiter,
+    createResolvePublicSnapshotHandler(snapshotShareDeps)
+  );
+
+  // Ensure public snapshot pages always carry X-Robots-Tag: noindex, nofollow
+  app.use(['/share/compare', '/share/map'], (_req, res, next) => {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    next();
+  });
 
   const requireDbInitialized: express.RequestHandler = (_req, res, next) => {
     if (!getDb()) {

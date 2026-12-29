@@ -72,8 +72,9 @@ export interface LiveCompareColumnProps {
   isLoading?: boolean;
   getIcon: (type: CompareItemType) => React.ReactNode;
   getProjectName: (projectId?: string | null) => string;
-  onRemove: (id: string) => void;
+  onRemove?: (id: string) => void;
   onRetry?: (id: string) => void;
+  readOnly?: boolean;
 }
 
 const ComparisonCard = ({ children }: { children: React.ReactNode }) => (
@@ -113,6 +114,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
   getProjectName,
   onRemove,
   onRetry,
+  readOnly = false,
 }) => {
   const entry = useMemo(() => {
     if (suppliedEntry) return suppliedEntry;
@@ -144,14 +146,16 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
           isHydratedLive ? 'border-state-success-border bg-state-success/10' : ''
         }`}
       >
-        <IconButton
-          type="button"
-          size="compact"
-          icon={X}
-          label="Remove from comparison"
-          onClick={() => onRemove(item.id)}
-          className="absolute -top-2 -right-2 bg-surface-50 border border-surface-200 rounded-full text-surface-400 hover:text-state-error shadow-sm reveal-on-hover-or-focus"
-        />
+        {!readOnly && onRemove && (
+          <IconButton
+            type="button"
+            size="compact"
+            icon={X}
+            label="Remove from comparison"
+            onClick={() => onRemove(item.id)}
+            className="absolute -top-2 -right-2 bg-surface-50 border border-surface-200 rounded-full text-surface-400 hover:text-state-error shadow-sm reveal-on-hover-or-focus"
+          />
+        )}
         <div className="flex items-center justify-center gap-2 mb-1">
           {getIcon(item.type)}
           <span

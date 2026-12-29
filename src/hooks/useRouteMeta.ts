@@ -48,6 +48,7 @@ import { useEffect } from 'react';
 export interface RouteMeta {
   title: string;
   description?: string;
+  robots?: string;
 }
 
 let activeRouteMetaCount = 0;
@@ -63,7 +64,28 @@ function upsertDescription(content: string): void {
   tag.content = content;
 }
 
-export function useRouteMeta({ title, description }: RouteMeta): void {
+function upsertRobots(content: string): () => void {
+  let tag = document.head.querySelector<HTMLMetaElement>('meta[name="robots"]');
+  const created = !tag;
+  const previousContent = tag?.content ?? null;
+  if (!tag) {
+    tag = document.createElement('meta');
+    tag.name = 'robots';
+    document.head.appendChild(tag);
+  }
+  tag.content = content;
+  return () => {
+    const current = document.head.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    if (!current) return;
+    if (created) {
+      current.remove();
+    } else if (previousContent !== null) {
+      current.content = previousContent;
+    }
+  };
+}
+
+export function useRouteMeta({ title, description, robots }: RouteMeta): void {
   useEffect(() => {
     if (typeof document === 'undefined') return;
     activeRouteMetaCount += 1;
@@ -80,6 +102,11 @@ export function useRouteMeta({ title, description }: RouteMeta): void {
       upsertDescription(description);
     }
   }, [title, description]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || !robots) return;
+    return upsertRobots(robots);
+  }, [robots]);
 }
 
 /**

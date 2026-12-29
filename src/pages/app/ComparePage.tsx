@@ -89,6 +89,7 @@ import {
   CompareExportDialog,
   type CompareExportFormat,
 } from '@/components/compare/CompareExportDialog';
+import { SnapshotShareDialog } from '@/components/share/SnapshotShareDialog';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import {
   DEFAULT_SCENARIO_WEIGHTS,
@@ -265,6 +266,7 @@ export const ComparePage = () => {
     parseCompareWeightsParam(searchParams)
   );
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [shareDialogOpen, setShareDialogOpen] = useState(false);
   const [activeExportFormat, setActiveExportFormat] = useState<CompareExportFormat | null>(null);
   const hasHydratedErfsRef = useRef(false);
   const skipNextSyncRef = useRef(false);
@@ -395,40 +397,39 @@ export const ComparePage = () => {
     setSearchParams(nextParams, { replace: true });
   }, [compareItems, weights, searchParams, setSearchParams]);
 
-  const handleCopyCompareLink = useCallback(async () => {
-    const cappedItems = compareItems.slice(0, MAX_COMPARE_ITEMS);
-    const parcelIds = cappedItems
-      .filter((item) => item.type === 'parcel')
-      .map((item) => item.id);
-    const areaIds = cappedItems
-      .filter((item) => item.type === 'area')
-      .map((item) => item.id);
-    const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    const pathname = typeof window !== 'undefined' ? window.location.pathname : '/app/compare';
-    const shareUrl = buildCompareShareUrl(origin, pathname, searchParams, parcelIds, weights, areaIds);
-    try {
-      if (!navigator?.clipboard?.writeText) {
-        throw new Error('Clipboard API unavailable');
-      }
-      await navigator.clipboard.writeText(shareUrl);
-      toast({
-        title: 'Comparison link copied',
-        description: 'Share this URL to restore the selected parcels, areas, and scenario weights.',
-        variant: 'success',
-      });
-    } catch {
-      toast({
-        title: 'Could not copy link',
-        description: shareUrl,
-        variant: 'destructive',
-      });
-    }
-  }, [compareItems, searchParams, weights, toast]);
-
   // Single canonical ComparisonDossier snapshot powering scoring, columns, AI summary, and exports
   const dossier = useMemo(
     () => assembleComparisonDossier(compareItems, dossierEntries, weights),
     [compareItems, dossierEntries, weights]
+  );
+
+  const buildCompareSnapshotRequest = useCallback(
+    (expiresInHours: number) => {
+      const cappedItems = compareItems.slice(0, MAX_COMPARE_ITEMS);
+      const parcelIds = cappedItems
+        .filter((item) => item.type === 'parcel')
+        .map((item) => item.id);
+      const areaIds = cappedItems
+        .filter((item) => item.type === 'area')
+        .map((item) => item.id);
+      const itemLabels = cappedItems.map((item) => item.title).filter(Boolean);
+      const title =
+        itemLabels.length > 0
+          ? `Comparison: ${itemLabels.slice(0, 2).join(' vs ')}${itemLabels.length > 2 ? ` +${itemLabels.length - 2}` : ''}`
+          : 'Parcel Comparison';
+      return {
+        kind: 'compare' as const,
+        title,
+        expiresInHours,
+        payload: {
+          parcelIds,
+          areaIds,
+          weights,
+          entries: dossier.entries,
+        },
+      };
+    },
+    [compareItems, weights, dossier.entries]
   );
 
   const scores = dossier.scores;
@@ -566,10 +567,10 @@ export const ComparePage = () => {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={handleCopyCompareLink}
-                  aria-label="Copy comparison link"
+                  onClick={() => setShareDialogOpen(true)}
+                  aria-label="Share comparison link"
                 >
-                  <Link2 className="w-4 h-4 mr-2" /> Copy Link
+                  <Link2 className="w-4 h-4 mr-2" /> Share Link
                 </Button>
                 <Button
                   variant="outline"
@@ -792,6 +793,15 @@ export const ComparePage = () => {
         dossier={dossier}
         activeExportFormat={activeExportFormat}
         onExport={handleExportDossier}
+      />
+
+      <SnapshotShareDialog
+        open={shareDialogOpen}
+        onClose={() => setShareDialogOpen(false)}
+        kind="compare"
+        heading="Share Comparison Snapshot"
+        description="Generate a branded, read-only link carrying your selected parcels, areas, and scenario weights for external recipients."
+        buildRequest={buildCompareSnapshotRequest}
       />
     </div>
   );

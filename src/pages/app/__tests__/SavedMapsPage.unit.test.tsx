@@ -42,6 +42,7 @@ import path from 'node:path';
 import { JSDOM } from 'jsdom';
 import type { SavedMap, useSavedMaps } from '@/hooks/useSavedMaps';
 import type { SavedProject, useProjects } from '@/hooks/useProjects';
+import type { SavedMapsPageProps } from '@/pages/app/SavedMapsPage';
 
 const SAMPLE_SAVED_MAPS: SavedMap[] = [
   {
@@ -91,6 +92,7 @@ interface DomHarness {
   mountPage: (
     savedMapsHook: typeof useSavedMaps,
     projectsHook?: typeof useProjects,
+    extraProps?: Partial<SavedMapsPageProps>,
   ) => Promise<void>;
   unmount: () => Promise<void>;
   click: (el: Element | null) => Promise<void>;
@@ -177,7 +179,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 
   const h: DomHarness = {
     doc: dom.window.document,
-    mountPage: async (savedMapsHook, projectsHook) => {
+    mountPage: async (savedMapsHook, projectsHook, extraProps) => {
       await act(async () => {
         root.render(
           ReactMod.createElement(
@@ -196,6 +198,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
                   ReactMod.createElement(SavedMapsPage, {
                     savedMapsHook,
                     ...(projectsHook ? { projectsHook } : {}),
+                    ...(extraProps ?? {}),
                   }),
                   ReactMod.createElement(Toaster),
                 ),
@@ -396,8 +399,9 @@ describe('SavedMapsPage edit, project assignment, share links, and accessibility
     });
   });
 
-  it('copies shareable /app/map URL with viewport, layers, and baseMap, disables invalid coordinates, and handles clipboard errors', async () => {
+  it('mints a /share/map/:token URL with viewport, layers, and baseMap, disables invalid coordinates, and handles clipboard errors', async () => {
     const copied: string[] = [];
+    const mintedPayloads: unknown[] = [];
     const origClipboard = Object.getOwnPropertyDescriptor(globalThis.navigator, 'clipboard');
     let failClipboard = false;
 
@@ -414,28 +418,54 @@ describe('SavedMapsPage edit, project assignment, share links, and accessibility
     try {
       const savedMapsHook = makeSavedMapsHook({});
       await withDom(async (h) => {
-        await h.mountPage(savedMapsHook);
+        await h.mountPage(savedMapsHook, undefined, {
+          listSnapshotsFn: async () => [],
+          createSnapshotFn: async (input) => {
+            mintedPayloads.push(input);
+            return {
+              success: true,
+              snapshotId: 'a1b2c3d4e5f6a1b2c3d4e5f6',
+              token: 'cw1.a1b2c3d4e5f6a1b2c3d4e5f6.sample-sig',
+              sharePath: '/share/map/cw1.a1b2c3d4e5f6a1b2c3d4e5f6.sample-sig',
+              shareUrl: 'http://localhost/share/map/cw1.a1b2c3d4e5f6a1b2c3d4e5f6.sample-sig',
+              kind: 'map',
+              title: input.title ?? 'Cape Flats Flood Study',
+              createdAt: '2026-12-28T10:00:00.000Z',
+              expiresAt: '2027-01-04T10:00:00.000Z',
+            };
+          },
+        });
 
-        const disabledCopyBtn = h.doc.querySelector(
-          'button[aria-label="Copy link for saved map Broken Legacy View"]',
+        const disabledShareBtn = h.doc.querySelector(
+          'button[aria-label="Share link for saved map Broken Legacy View"]',
         ) as HTMLButtonElement | null;
-        assert.ok(disabledCopyBtn, 'Copy link button should render for Null Island view');
-        assert.equal(disabledCopyBtn.disabled, true, 'Copy link must be disabled when viewport is Null Island');
+        assert.ok(disabledShareBtn, 'Share link button should render for Null Island view');
+        assert.equal(disabledShareBtn.disabled, true, 'Share link must be disabled when viewport is Null Island');
 
-        await h.click(h.doc.querySelector('button[aria-label="Copy link for saved map Cape Flats Flood Study"]'));
+        await h.click(h.doc.querySelector('button[aria-label="Share link for saved map Cape Flats Flood Study"]'));
+        const generateBtn = Array.from(h.doc.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Generate & Copy Link'),
+        );
+        assert.ok(generateBtn, 'Generate & Copy Link button should appear in share dialog');
+        await h.click(generateBtn);
+
+        assert.equal(mintedPayloads.length, 1);
+        const minted = mintedPayloads[0] as any;
+        assert.equal(minted.kind, 'map');
+        assert.equal(minted.payload.viewport.longitude, 18.51234);
+        assert.equal(minted.payload.viewport.latitude, -34.01234);
+        assert.equal(minted.payload.viewport.zoom, 13.5);
+        assert.deepEqual(minted.payload.activeLayers, ['erf_boundaries', 'flood_risk', 'zoning_dms']);
+        assert.equal(minted.payload.baseMap, 'satellite');
+
         assert.equal(copied.length, 1);
         const url = new URL(copied[0]);
-        assert.equal(url.pathname, '/app/map');
-        assert.equal(url.searchParams.get('lat'), '-34.01234');
-        assert.equal(url.searchParams.get('lng'), '18.51234');
-        assert.equal(url.searchParams.get('z'), '13.50');
-        assert.equal(url.searchParams.get('layers'), 'erf_boundaries,flood_risk,zoning_dms');
-        assert.equal(url.searchParams.get('base'), 'satellite');
-        assert.ok(h.doc.body.textContent?.includes('Map link copied'));
+        assert.ok(url.pathname.startsWith('/share/map/'));
+        assert.ok(h.doc.body.textContent?.includes('Read-only share link copied'));
 
         failClipboard = true;
-        await h.click(h.doc.querySelector('button[aria-label="Copy link for saved map Cape Flats Flood Study"]'));
-        assert.ok(h.doc.body.textContent?.includes('Could not copy map link'));
+        await h.click(h.doc.querySelector('button[aria-label="Copy generated share link"]'));
+        assert.ok(h.doc.body.textContent?.includes('Could not copy link automatically'));
       });
     } finally {
       if (origClipboard) {
@@ -454,11 +484,11 @@ describe('SavedMapsPage edit, project assignment, share links, and accessibility
       await h.mountPage(savedMapsHook);
 
       const editBtn = h.doc.querySelector('button[aria-label="Edit saved map Cape Flats Flood Study"]');
-      const copyBtn = h.doc.querySelector('button[aria-label="Copy link for saved map Cape Flats Flood Study"]');
+      const shareBtn = h.doc.querySelector('button[aria-label="Share link for saved map Cape Flats Flood Study"]');
       const deleteBtn = h.doc.querySelector('button[aria-label="Delete saved map Cape Flats Flood Study"]');
-      assert.ok(editBtn && copyBtn && deleteBtn, 'Edit, Copy Link, and Delete buttons should have item-scoped aria-labels');
+      assert.ok(editBtn && shareBtn && deleteBtn, 'Edit, Share Link, and Delete buttons should have item-scoped aria-labels');
 
-      for (const btn of [editBtn, copyBtn, deleteBtn]) {
+      for (const btn of [editBtn, shareBtn, deleteBtn]) {
         assert.ok(
           btn.className.includes('min-h-[44px]'),
           `Expected 44px min-height on button "${btn.getAttribute('aria-label')}"`,

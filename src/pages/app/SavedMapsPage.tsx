@@ -77,9 +77,15 @@ import { Link, useNavigate } from 'react-router';
 import { useCompareState } from '@/contexts/CompareContext';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useActionLabelIds } from '@/hooks/useActionLabelIds';
-import { buildMapShareUrl } from '@/pages/app/map/useMapSessionBinding';
 import { extractSaveViewExtras } from '@/components/map/workspace/saveViewPayload';
 import { extractValidLngLat } from '@/lib/mapNavigationState';
+import { SnapshotShareDialog } from '@/components/share/SnapshotShareDialog';
+import type {
+  createSnapshotShareLink,
+  listSnapshotShareLinks,
+  revokeSnapshotShareLink,
+} from '@/services/share/snapshotShareClient';
+import type { CreateMapSnapshotInput } from '@/services/share/snapshotShareTypes';
 
 interface EditSavedMapDialogProps {
   savedMap: SavedMap;
@@ -192,27 +198,49 @@ const EditSavedMapDialog = ({ savedMap, projectsHook, onClose, onSave }: EditSav
   );
 };
 
-function buildSavedMapShareUrl(map: SavedMap): string | null {
+function buildSavedMapSnapshotInput(
+  map: SavedMap,
+  expiresInHours: number
+): CreateMapSnapshotInput | null {
   const center = extractValidLngLat(map.viewport);
   if (!center) return null;
   const zoom =
     typeof map.viewport?.zoom === 'number' && Number.isFinite(map.viewport.zoom)
       ? map.viewport.zoom
       : 12;
+  const pitch =
+    typeof map.viewport?.pitch === 'number' && Number.isFinite(map.viewport.pitch)
+      ? map.viewport.pitch
+      : 0;
+  const bearing =
+    typeof map.viewport?.bearing === 'number' && Number.isFinite(map.viewport.bearing)
+      ? map.viewport.bearing
+      : 0;
   const extras = extractSaveViewExtras(
     map as unknown as {
       viewport?: Record<string, unknown> | null;
       activeFilters?: Record<string, unknown> | null;
     },
   );
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  return buildMapShareUrl(origin, '/app/map', new URLSearchParams(), {
-    lat: center[1],
-    lng: center[0],
-    zoom,
-    activeLayers: Array.isArray(map.visibleLayers) ? map.visibleLayers : [],
-    baseMap: extras.baseMap,
-  });
+  return {
+    kind: 'map',
+    title: map.title || 'Untitled Map',
+    expiresInHours,
+    payload: {
+      savedMapId: map.id,
+      title: map.title || 'Untitled Map',
+      description: map.description || '',
+      viewport: {
+        longitude: center[0],
+        latitude: center[1],
+        zoom,
+        pitch,
+        bearing,
+      },
+      activeLayers: Array.isArray(map.visibleLayers) ? map.visibleLayers : [],
+      baseMap: extras.baseMap || 'hybrid',
+    },
+  };
 }
 
 export interface SavedMapsPageProps {
@@ -220,6 +248,9 @@ export interface SavedMapsPageProps {
   useSavedMapsHook?: typeof useSavedMaps;
   projectsHook?: typeof useProjects;
   useProjectsHook?: typeof useProjects;
+  createSnapshotFn?: typeof createSnapshotShareLink;
+  listSnapshotsFn?: typeof listSnapshotShareLinks;
+  revokeSnapshotFn?: typeof revokeSnapshotShareLink;
 }
 
 export const SavedMapsPage = ({
@@ -227,6 +258,9 @@ export const SavedMapsPage = ({
   useSavedMapsHook,
   projectsHook,
   useProjectsHook,
+  createSnapshotFn,
+  listSnapshotsFn,
+  revokeSnapshotFn,
 }: SavedMapsPageProps = {}) => {
   useRouteMeta({ title: 'Saved Maps — CapeWise GIS' });
   const resolvedUseSavedMaps = savedMapsHook ?? useSavedMapsHook ?? useSavedMaps;
@@ -236,6 +270,7 @@ export const SavedMapsPage = ({
   const { toast } = useToast();
   const [searchQuery, setSearchQuery] = useState('');
   const [editingMap, setEditingMap] = useState<SavedMap | null>(null);
+  const [sharingMap, setSharingMap] = useState<SavedMap | null>(null);
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
   const navigate = useNavigate();
   const savedMapIds = useActionLabelIds('saved-map');
@@ -262,27 +297,6 @@ export const SavedMapsPage = ({
         variant: 'destructive',
       });
       throw err;
-    }
-  };
-
-  const handleCopySavedMapLink = async (map: SavedMap, shareUrl: string) => {
-    const title = map.title || 'Untitled Map';
-    try {
-      if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
-        throw new Error('Clipboard access is unavailable in this browser.');
-      }
-      await navigator.clipboard.writeText(shareUrl);
-      toast({
-        title: 'Map link copied',
-        description: `Copied shareable link for "${title}".`,
-        variant: 'success',
-      });
-    } catch {
-      toast({
-        title: 'Could not copy map link',
-        description: shareUrl,
-        variant: 'destructive',
-      });
     }
   };
 
@@ -371,7 +385,7 @@ export const SavedMapsPage = ({
                const compareAction = itemIds.action('compare');
                const openMapAction = itemIds.action('open-map');
                const displayTitle = map.title || 'Untitled Map';
-               const shareUrl = buildSavedMapShareUrl(map);
+               const canShare = Boolean(extractValidLngLat(map.viewport));
                return (
                <div key={map.id} className="group bg-surface-50 rounded-xl border border-surface-200 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
                   <div className="flex justify-between items-start">
@@ -432,15 +446,15 @@ export const SavedMapsPage = ({
                            type="button"
                            variant="ghost"
                            size="icon"
-                           disabled={!shareUrl}
+                           disabled={!canShare}
                            className="min-h-[44px] min-w-[44px] text-surface-600 hover:text-surface-900 hover:bg-surface-100 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                            onClick={() => {
-                              if (shareUrl) {
-                                 void handleCopySavedMapLink(map, shareUrl);
+                              if (canShare) {
+                                 setSharingMap(map);
                               }
                            }}
-                           aria-label={`Copy link for saved map ${displayTitle}`}
-                           title={shareUrl ? 'Copy shareable link' : 'No shareable coordinates available'}
+                           aria-label={`Share link for saved map ${displayTitle}`}
+                           title={canShare ? 'Share read-only map snapshot' : 'No shareable coordinates available'}
                         >
                            <Link2 className="h-4 w-4" aria-hidden="true" />
                         </Button>
@@ -470,6 +484,26 @@ export const SavedMapsPage = ({
           projectsHook={resolvedUseProjects}
           onClose={() => setEditingMap(null)}
           onSave={handleSaveSavedMap}
+        />
+      )}
+
+      {sharingMap && (
+        <SnapshotShareDialog
+          open
+          onClose={() => setSharingMap(null)}
+          kind="map"
+          heading={`Share "${sharingMap.title || 'Untitled Map'}"`}
+          description="Generate a branded, read-only map snapshot link preserving viewport coordinates, active layers, and basemap."
+          buildRequest={(expiresInHours) => {
+            const req = buildSavedMapSnapshotInput(sharingMap, expiresInHours);
+            if (!req) {
+              throw new Error('This saved map does not have valid coordinates to share.');
+            }
+            return req;
+          }}
+          createSnapshotFn={createSnapshotFn}
+          listSnapshotsFn={listSnapshotsFn}
+          revokeSnapshotFn={revokeSnapshotFn}
         />
       )}
     </div>

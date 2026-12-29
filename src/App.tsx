@@ -172,6 +172,12 @@ const CommercialCancelPage = lazy(() =>
 const ReportRecoveryPage = lazy(() =>
   import('@/pages/ReportRecoveryPage').then(m => ({ default: m.ReportRecoveryPage }))
 );
+const SharedComparePage = lazy(() =>
+  import('@/pages/share/SharedComparePage').then(m => ({ default: m.SharedComparePage }))
+);
+const SharedMapPage = lazy(() =>
+  import('@/pages/share/SharedMapPage').then(m => ({ default: m.SharedMapPage }))
+);
 
 const DashboardPage = lazy(() => import('@/pages/app/DashboardPage').then(m => ({ default: m.DashboardPage })));
 const MapPage = lazy(() => import('@/pages/app/MapPage').then(m => ({ default: m.MapPage })));
@@ -385,6 +391,10 @@ export default function App() {
               <SeoHeroRouteGate />
               <Suspense fallback={<LoadingFallback />}>
                 <Routes>
+                  {/* Public Read-Only Tokenized Snapshot Routes (outside TenantAuthGuard, RequireAuth, and PublicLayout) */}
+                  <Route path="/share/compare/:token" element={<SharedComparePage />} />
+                  <Route path="/share/map/:token" element={<SharedMapPage />} />
+
                   {/* Public Routes */}
                   <Route element={<PublicLayout />}>
                     <Route path="/" element={<LandingPage />} />
