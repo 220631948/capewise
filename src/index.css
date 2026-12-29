@@ -298,6 +298,9 @@
   --color-fg-placeholder: var(--fg-placeholder);
   --color-border-default: var(--border-default);
   --color-border-control: var(--border-control);
+  /* Non-inverting photographic/map overlay scrim tokens (always dark backdrop + light ink in both themes) */
+  --color-overlay-scrim: var(--overlay-scrim);
+  --color-overlay-fg: var(--overlay-fg);
 
   /* Semantic status tokens (define --state-* in :root / .dark) */
   --color-state-success: var(--state-success);
@@ -487,6 +490,8 @@
   --fg-placeholder: #5A677A;
   --border-default: #CBD5E1;
   --border-control: #64748B;
+  --overlay-scrim: #0F172A;
+  --overlay-fg: #F8FAFC;
 
   /*
    * WCAG AA text contrast (Wave 3, 2026-11-29). The @theme primary-500 (#0e98d9)
@@ -704,6 +709,8 @@
   --fg-placeholder: #A3B2C6;
   --border-default: #334155;
   --border-control: #94A3B8;
+  --overlay-scrim: #0F172A;
+  --overlay-fg: #F8FAFC;
 
   /*
    * Dark-mode re-pin of the zoning categorical ramp (OI-2, 2026-11-29). The
@@ -1064,6 +1071,8 @@ body {
   --fg-placeholder: #A3B2C6;
   --border-default: #1E293B;
   --border-control: #94A3B8;
+  --overlay-scrim: #0F172A;
+  --overlay-fg: #F8FAFC;
   --color-canvas: #020617;
   --color-elevated: #0F172A;
   --color-muted: #1E293B;
@@ -1077,6 +1086,8 @@ body {
   --color-fg-placeholder: #A3B2C6;
   --color-border-default: #1E293B;
   --color-border-control: #94A3B8;
+  --color-overlay-scrim: #0F172A;
+  --color-overlay-fg: #F8FAFC;
   /* Pin default shadow colors on .public-editorial so marketing pages keep
      balanced editorial shadows and do not suffer unintended darkening under .dark. */
   --shadow-color-2xs: rgb(0 0 0 / 0.05);
