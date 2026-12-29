@@ -433,7 +433,12 @@ import { FifteenMinuteCityService } from './src/services/planning/FifteenMinuteC
 import { ClimateResilienceService } from './src/services/planning/ClimateResilienceService.ts';
 import { ServiceHotspotService } from './src/services/planning/ServiceHotspotService.ts';
 import { UrbanChangeDetectionService } from './src/services/planning/UrbanChangeDetectionService.ts';
-import { InfrastructureDemandService } from './src/services/planning/InfrastructureDemandService.ts';
+import {
+  InfrastructureDemandService,
+  CAPE_TOWN_METRO_BASELINE_LABEL,
+} from './src/services/planning/InfrastructureDemandService.ts';
+import { VALID_DC_LAND_USE_CATEGORIES } from './src/services/planning/DevelopmentChargesService.ts';
+import type { DcLandUseCategory } from './src/types/planning.ts';
 import {
   resolveSolarProviderKey,
   buildSolarInsightsUrl,
@@ -6258,17 +6263,39 @@ async function startServer() {
     }
   });
 
-  // 7. Predictive Infrastructure-Demand Simulation (Feature 5)
+  // 7. Predictive Infrastructure-Demand Simulation & CoCT Development Charges (Feature 5)
   app.post('/api/planning/simulate-infrastructure', planningLimiter, requireAuth(), async (req, res) => {
     try {
       const b = req.body || {};
+      const projectedNewUnits = clampInt(b.projectedNewUnits, 120, 0, 50000);
+      const baselineUnits = clampInt(b.baselineUnits, 0, 0, 50000);
+      const netUnits = Math.max(0, projectedNewUnits - baselineUnits);
+      const defaultPop = Math.round(netUnits * 3.4);
+      const rawLandUse = typeof b.landUseCategory === 'string' ? b.landUseCategory.trim() : '';
+      const landUseCategory = VALID_DC_LAND_USE_CATEGORIES.includes(rawLandUse as DcLandUseCategory)
+        ? (rawLandUse as DcLandUseCategory)
+        : undefined;
+      const rawSuburbCount = b.suburbPropertyCount !== undefined ? clampInt(b.suburbPropertyCount, 0, 0, 500000) : 0;
+
       const input = {
         scenarioName: sanitizeAgentText(b.scenarioName || 'Infill Densification Scenario', 120),
-        targetSuburbOrDistrict: sanitizeAgentText(b.targetSuburbOrDistrict || 'Retreat / Cafda Village', 120),
-        projectedNewUnits: clampInt(b.projectedNewUnits, 120, 1, 50000),
-        projectedNewPopulation: clampInt(b.projectedNewPopulation, 400, 1, 500000),
+        targetSuburbOrDistrict: sanitizeAgentText(
+          b.targetSuburbOrDistrict || CAPE_TOWN_METRO_BASELINE_LABEL,
+          120,
+        ),
+        projectedNewUnits,
+        projectedNewPopulation:
+          b.projectedNewPopulation !== undefined
+            ? clampInt(b.projectedNewPopulation, defaultPop, 0, 500000)
+            : defaultPop,
         targetDensityUnitsPerHa: clampInt(b.targetDensityUnitsPerHa, 45, 1, 2000),
-        implementationYear: clampInt(b.implementationYear, 2026, 2024, 2060)
+        implementationYear: clampInt(b.implementationYear, 2026, 2024, 2060),
+        baselineUnits,
+        commercialFloorAreaM2: clampInt(b.commercialFloorAreaM2, 0, 0, 500000),
+        baselineCommercialFloorAreaM2: clampInt(b.baselineCommercialFloorAreaM2, 0, 0, 500000),
+        ...(landUseCategory ? { landUseCategory } : {}),
+        ssruOrAffordableExemption: Boolean(b.ssruOrAffordableExemption),
+        ...(rawSuburbCount > 0 ? { suburbPropertyCount: rawSuburbCount } : {}),
       };
       const { tenantId } = await resolvePlanningTenant(req);
       const result = InfrastructureDemandService.simulateDemand(input, tenantId);
