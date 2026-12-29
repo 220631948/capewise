@@ -78,7 +78,21 @@ export { Skeleton } from './Skeleton';
 export { ProvenanceCard } from './ProvenanceCard';
 export { EmptyState } from './EmptyState';
 export { Tabs, TabsList, TabsTrigger, TabsContent } from './Tabs';
-export { Sheet, SheetTrigger, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter, SheetClose } from './Sheet';
+export {
+  Sheet,
+  SheetTrigger,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+  SheetFooter,
+  SheetClose,
+  NonModalDrawer,
+  NonModalDrawerTitle,
+  NonModalDrawerDescription,
+  NonModalDrawerClose,
+  type NonModalDrawerProps,
+} from './Sheet';
 export { Drawer, DrawerTrigger, DrawerClose, DrawerPortal, DrawerOverlay, DrawerContent, DrawerHeader, DrawerFooter, DrawerTitle, DrawerDescription } from './Drawer';
 export { SourceBadge } from './SourceBadge';
 export { AnimatedSection } from './AnimatedSection';
