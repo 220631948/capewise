@@ -653,6 +653,19 @@ service cloud.firestore {
       allow read, write: if false; // Server-only via Admin SDK
     }
 
+    // ─── Municipal Parcel Event Engine (server Admin SDK only) ───────
+    match /parcel_event_baselines/{baselineId} {
+      allow read, write: if false; // Server-only via Admin SDK
+    }
+
+    match /parcel_change_events/{eventId} {
+      allow read, write: if false; // Server-only via Admin SDK (/api/planning/changes)
+    }
+
+    match /alert_deliveries/{deliveryId} {
+      allow read, write: if false; // Server-only via Admin SDK
+    }
+
     // ─── Diagnostics ─────────────────────────────────────────────────
     match /diagnostics/{docId} {
       allow read: if isSuperAdmin();

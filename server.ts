@@ -432,7 +432,10 @@ import { getBufferPolygon } from './src/services/spatialAnalysisBus.ts';
 import { FifteenMinuteCityService } from './src/services/planning/FifteenMinuteCityService.ts';
 import { ClimateResilienceService } from './src/services/planning/ClimateResilienceService.ts';
 import { ServiceHotspotService } from './src/services/planning/ServiceHotspotService.ts';
-import { UrbanChangeDetectionService } from './src/services/planning/UrbanChangeDetectionService.ts';
+import {
+  ALLOWED_VERIFICATION_STATUSES,
+  UrbanChangeDetectionService,
+} from './src/services/planning/UrbanChangeDetectionService.ts';
 import { InfrastructureDemandService } from './src/services/planning/InfrastructureDemandService.ts';
 import {
   resolveSolarProviderKey,
@@ -6229,16 +6232,26 @@ async function startServer() {
     }
   });
 
-  // 5. Urban Change & Settlement Growth Observations (Feature 2)
+  // 5. Urban Change & Municipal Parcel Change Observations (Feature 2)
   app.get('/api/planning/changes', planningLimiter, requireAuth(), async (req, res) => {
     try {
       const suburb = sanitizeAgentText((req.query.suburb as string) || '', 120) || undefined;
-      const verification = req.query.verification as any;
-      const allowedVer = ['verified', 'pending', 'flagged', undefined];
-      if (verification !== undefined && !allowedVer.includes(verification)) {
-        const e: Error & { status?: number; code?: string } = new Error("Invalid verification filter"); e.status = 400; e.code = "INVALID_FILTER"; throw e;
+      const verification = req.query.verification as string | undefined;
+      if (
+        verification !== undefined &&
+        !(ALLOWED_VERIFICATION_STATUSES as readonly string[]).includes(verification)
+      ) {
+        const e: Error & { status?: number; code?: string } = new Error('Invalid verification filter');
+        e.status = 400;
+        e.code = 'INVALID_FILTER';
+        throw e;
       }
-      const observations = await UrbanChangeDetectionService.getObservations(suburb, verification);
+      const { tenantId } = await resolvePlanningTenant(req);
+      const observations = await UrbanChangeDetectionService.getObservations(
+        suburb,
+        verification as (typeof ALLOWED_VERIFICATION_STATUSES)[number] | undefined,
+        { tenantId }
+      );
       res.json({ success: true, count: observations.length, observations });
     } catch (err) {
       planningError(res, err);

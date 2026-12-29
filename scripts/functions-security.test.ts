@@ -276,17 +276,17 @@ test('watchlistAlerts verifies ownerUid tenant membership, caches lookups, and f
 
   const watchlists = [
     // Same tenant as property (tenant-a) — ownerUid-only doc (no tenantId field on watchlist)
-    { id: 'wl-a1', data: () => ({ ownerUid: 'user-a1', filters: { allotmentArea: 'Sea Point' } }) },
+    { id: 'wl-a1', data: () => ({ ownerUid: 'user-a1', alertsEnabled: true, filters: { allotmentArea: 'Sea Point' } }) },
     // Second watchlist for same user-a1 — verifies cache prevents duplicate user lookup
-    { id: 'wl-a2', data: () => ({ ownerUid: 'user-a1', filters: { zoning: 'GR4' } }) },
+    { id: 'wl-a2', data: () => ({ ownerUid: 'user-a1', alertsEnabled: true, filters: { zoning: 'GR4' } }) },
     // Different tenant (tenant-b) — MUST fail closed
-    { id: 'wl-b1', data: () => ({ ownerUid: 'user-b1', filters: { allotmentArea: 'Sea Point' } }) },
+    { id: 'wl-b1', data: () => ({ ownerUid: 'user-b1', alertsEnabled: true, filters: { allotmentArea: 'Sea Point' } }) },
     // Solo user without tenantId — MUST fail closed for tenant-scoped property
-    { id: 'wl-solo', data: () => ({ ownerUid: 'user-solo', filters: { allotmentArea: 'Sea Point' } }) },
+    { id: 'wl-solo', data: () => ({ ownerUid: 'user-solo', alertsEnabled: true, filters: { allotmentArea: 'Sea Point' } }) },
     // Missing /users/{ownerUid} doc — MUST fail closed for tenant-scoped property
-    { id: 'wl-ghost', data: () => ({ ownerUid: 'user-missing', filters: { allotmentArea: 'Sea Point' } }) },
+    { id: 'wl-ghost', data: () => ({ ownerUid: 'user-missing', alertsEnabled: true, filters: { allotmentArea: 'Sea Point' } }) },
     // Missing ownerUid — MUST fail closed
-    { id: 'wl-no-owner', data: () => ({ filters: { allotmentArea: 'Sea Point' } }) },
+    { id: 'wl-no-owner', data: () => ({ alertsEnabled: true, filters: { allotmentArea: 'Sea Point' } }) },
   ];
 
   const adapter: WatchlistDbAdapter = {
@@ -331,7 +331,7 @@ test('watchlistAlerts preserves ownerUid watchlists for legacy/public erfs witho
   const committedBatches: Array<Array<Record<string, unknown>>> = [];
   const adapter: WatchlistDbAdapter = {
     getWatchlists: async () => [
-      { id: 'wl-solo', data: () => ({ ownerUid: 'user-solo', filters: { allotmentArea: 'Claremont' } }) },
+      { id: 'wl-solo', data: () => ({ ownerUid: 'user-solo', alertsEnabled: true, filters: { allotmentArea: 'Claremont' } }) },
     ],
     getUserDoc: async () => ({
       exists: true,
@@ -375,7 +375,7 @@ test('watchlistAlerts onPropertyUpdated skips checkWatchlists when only unwatche
     getWatchlists: async () => {
       getWatchlistsCalls += 1;
       return [
-        { id: 'wl-1', data: () => ({ ownerUid: 'user-1', filters: { allotmentArea: 'Sea Point' } }) },
+        { id: 'wl-1', data: () => ({ ownerUid: 'user-1', alertsEnabled: true, filters: { allotmentArea: 'Sea Point' } }) },
       ];
     },
     getUserDoc: async () => {
@@ -438,6 +438,15 @@ test('watchlistAlerts onPropertyUpdated skips checkWatchlists when only unwatche
     askingPrice: 5_250_000,
     lastValuation: 4_750_000,
     landValue: 3_100_000,
+    areaSqm: 1_250,
+    extentSqm: 1_300,
+    extentM2: 1_350,
+    siteArea: 1_400,
+    Shape__Area: 1_450,
+    hpoz: true,
+    hpozStatus: 'in_hpoz',
+    inHpoz: true,
+    heritageOverlay: 'Upper Table Valley HPOZ',
     tenantId: 'tenant-b',
     erfNumber: '1235',
   };
@@ -529,11 +538,11 @@ test('watchlistAlerts fetches unique candidate owners once and deduplicates matc
   };
 
   const watchlists = [
-    { id: 'wl-1', data: () => ({ ownerUid: 'owner-a1', filters: { allotmentArea: 'Sea Point' } }) },
-    { id: 'wl-2', data: () => ({ ownerUid: 'owner-a1', filters: { zoning: 'GR4' } }) },
-    { id: 'wl-3', data: () => ({ ownerUid: 'owner-a2', filters: { maxPrice: 6_000_000 } }) },
-    { id: 'wl-cross', data: () => ({ ownerUid: 'owner-b1', filters: { allotmentArea: 'Sea Point' } }) },
-    { id: 'wl-nonmatch', data: () => ({ ownerUid: 'owner-nonmatch', filters: { allotmentArea: 'Constantia' } }) },
+    { id: 'wl-1', data: () => ({ ownerUid: 'owner-a1', alertsEnabled: true, filters: { allotmentArea: 'Sea Point' } }) },
+    { id: 'wl-2', data: () => ({ ownerUid: 'owner-a1', alertsEnabled: true, filters: { zoning: 'GR4' } }) },
+    { id: 'wl-3', data: () => ({ ownerUid: 'owner-a2', alertsEnabled: true, filters: { maxPrice: 6_000_000 } }) },
+    { id: 'wl-cross', data: () => ({ ownerUid: 'owner-b1', alertsEnabled: true, filters: { allotmentArea: 'Sea Point' } }) },
+    { id: 'wl-nonmatch', data: () => ({ ownerUid: 'owner-nonmatch', alertsEnabled: true, filters: { allotmentArea: 'Constantia' } }) },
   ];
 
   const adapter: WatchlistDbAdapter = {
@@ -592,7 +601,7 @@ test('watchlistAlerts skips match_logs query when no filter-matching candidate p
   let matchLogQueries = 0;
   const adapter: WatchlistDbAdapter = {
     getWatchlists: async () => [
-      { id: 'wl-b', data: () => ({ ownerUid: 'owner-b', filters: { allotmentArea: 'Sea Point' } }) },
+      { id: 'wl-b', data: () => ({ ownerUid: 'owner-b', alertsEnabled: true, filters: { allotmentArea: 'Sea Point' } }) },
     ],
     getUserDoc: async () => ({ exists: true, data: () => ({ tenantId: 'tenant-b' }) }),
     getUserDocs: async () => new Map([['owner-b', { exists: true, data: () => ({ tenantId: 'tenant-b' }) }]]),
@@ -713,6 +722,7 @@ test('watchlistAlerts RPC benchmark guards against sequential N+1 owner and matc
       id: `wl-${idx}`,
       data: () => ({
         ownerUid,
+        alertsEnabled: true,
         filters: isMatch
           ? { allotmentArea: 'Sea Point', maxPrice: 6_000_000 }
           : { allotmentArea: 'Constantia', minPrice: 20_000_000 },

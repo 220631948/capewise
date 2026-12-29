@@ -2,138 +2,254 @@
  * ============================================================
  * FILE: src/services/planning/UrbanChangeDetectionService.ts
  * PURPOSE:
- *   Automated urban growth, density shift, and settlement footprint
- *   change detection engine. Compares multi-temporal satellite imagery
- *   and building footprint vector layers over time (2022 baseline vs
- *   2024 active observation) to identify probable new structures,
- *   settlement edge expansions, and land clearing.
+ *   Persisted municipal parcel change-event query and planner verification
+ *   service. Reads real detected municipal parcel changes (building-plan
+ *   milestones, zoning updates, HPOZ shifts, valuation changes) persisted
+ *   in the `parcel_change_events` collection by the scheduled poller.
  *
  * RESPONSIBILITIES:
- *   - Detect structural and density changes across registered epochs
- *   - Enforce mandatory human planner verification before confirming changes
- *   - Never label detected changes as legally authorized or unauthorized
- *   - Provide time-enabled layer geometries for before-and-after comparison
- *   - Feed verified growth trends into the infrastructure demand digital twin
+ *   - Query persisted parcel change events from Firestore (`parcel_change_events`)
+ *     or an injected repository adapter (never serving hardcoded fixtures)
+ *   - Enforce tenant isolation: return only events matching the caller's
+ *     tenantId or unscoped municipal events
+ *   - Filter by suburb and canonical VerificationStatus enum values
+ *   - Support human planner verification updates on persisted observations
  *
  * ARCHITECTURE ROLE:
- *   Remote sensing and spatial monitoring service powering the
- *   Urban Change Studio in /app/planning.
+ *   Domain service backing `GET /api/planning/changes` in `server.ts`.
  *
  * KEY ELEMENTS:
- *   - detectChanges(suburb, baselineYear, observationYear)
- *   - verifyObservation(observationId, status, plannerUid)
- *   - UrbanChangeObservation, ChangeCategory, VerificationStatus
+ *   - ALLOWED_VERIFICATION_STATUSES
+ *   - UrbanChangeDetectionService.getObservations()
+ *   - UrbanChangeDetectionService.updateVerification()
+ *   - UrbanChangeDetectionService.setRepository() / resetRepository()
  *
  * DEPENDENCIES:
- *   - @/types/planning (UrbanChangeObservation, ChangeCategory, VerificationStatus)
- *   - @/services/planning/DatasetAdapterService
+ *   - @/types/planning (UrbanChangeObservation, VerificationStatus, ChangeCategory)
+ *   - @/server/firebaseAdmin (getAdminDb)
  *
  * DATA FLOW:
- *   Input:
- *     Target geographic boundary or suburb and two comparison years
- *   Output:
- *     Array of UrbanChangeObservation features with polygon bounding footprints
+ *   Input:  Optional suburb, VerificationStatus filter, tenantId scope
+ *   Output: Tenant-safe array of persisted UrbanChangeObservation records
  *
  * CHANGE NOTES:
- *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
- *   - Human-in-the-loop: status defaults to 'unverified' requiring planner confirmation.
+ *   - 2026-12-28: Removed all hardcoded 2022-2024 Cafda Village / Retreat
+ *     fixtures; re-wired to query persisted `parcel_change_events` with
+ *     tenant isolation and canonical VerificationStatus alignment.
+ *   - 2026-09-03: Initial version.
  *
  * AI AGENT NOTES:
- *   - Strictly for infrastructure planning and service delivery; NEVER punitive enforcement.
+ *   - Never re-introduce hardcoded Retreat or Cafda Village observations.
+ *   - Always fail closed on cross-tenant events when `tenantId` is provided.
  * ============================================================
  */
 
-import { UrbanChangeObservation, VerificationStatus } from '@/types/planning';
+import type { ChangeCategory, UrbanChangeObservation, VerificationStatus } from '@/types/planning';
+import { getAdminDb } from '@/server/firebaseAdmin';
+
+export const ALLOWED_VERIFICATION_STATUSES: readonly VerificationStatus[] = [
+  'unverified',
+  'confirmed_by_planner',
+  'false_positive',
+  'flagged_for_fieldwork',
+] as const;
+
+const VALID_CHANGE_CATEGORIES = new Set<ChangeCategory>([
+  'new_structure',
+  'increased_density',
+  'settlement_expansion',
+  'land_clearing',
+  'infrastructure_corridor',
+  'uncertain_artefact',
+]);
+
+const DEFAULT_COCT_COORDS: [number, number] = [18.4241, -33.9249];
+
+export interface PersistedParcelChangeRecord {
+  id: string;
+  tenantId?: string | null;
+  erfNumber?: string;
+  suburb: string;
+  coordinates?: [number, number];
+  polygon?: [number, number][][];
+  baselineDate?: string;
+  observationDate?: string;
+  changeCategory?: string;
+  confidence?: number;
+  areaChangeM2?: number;
+  estimatedUnitsShift?: number;
+  verificationStatus?: VerificationStatus;
+  verifiedBy?: string;
+  verifiedAt?: string;
+  evidenceId?: string;
+  changeSummary?: string;
+  notes?: string;
+  eventType?: string;
+  eventVersion?: string;
+  createdAt?: string;
+}
+
+export interface ParcelChangeEventRepository {
+  listEvents: (limit?: number) => Promise<PersistedParcelChangeRecord[]>;
+  updateEventVerification?: (
+    observationId: string,
+    status: VerificationStatus,
+    plannerUid: string,
+    verifiedAt: string
+  ) => Promise<PersistedParcelChangeRecord | null>;
+}
+
+export interface GetObservationsOptions {
+  tenantId?: string | null;
+  limit?: number;
+}
+
+function isValidVerificationStatus(value: unknown): value is VerificationStatus {
+  return (
+    typeof value === 'string' &&
+    (ALLOWED_VERIFICATION_STATUSES as readonly string[]).includes(value)
+  );
+}
+
+function toObservation(record: PersistedParcelChangeRecord): UrbanChangeObservation {
+  const category: ChangeCategory =
+    typeof record.changeCategory === 'string' &&
+    VALID_CHANGE_CATEGORIES.has(record.changeCategory as ChangeCategory)
+      ? (record.changeCategory as ChangeCategory)
+      : 'new_structure';
+
+  const verificationStatus: VerificationStatus = isValidVerificationStatus(record.verificationStatus)
+    ? record.verificationStatus
+    : 'unverified';
+
+  const coords =
+    Array.isArray(record.coordinates) &&
+    record.coordinates.length === 2 &&
+    Number.isFinite(record.coordinates[0]) &&
+    Number.isFinite(record.coordinates[1]) &&
+    !(record.coordinates[0] === 0 && record.coordinates[1] === 0)
+      ? record.coordinates
+      : DEFAULT_COCT_COORDS;
+
+  const fallbackDate = (record.createdAt || new Date().toISOString()).slice(0, 10);
+
+  return {
+    id: record.id,
+    clusterId: record.erfNumber ? `erf-${record.erfNumber}` : undefined,
+    suburb: record.suburb || 'Cape Town',
+    coordinates: coords,
+    polygon: record.polygon,
+    baselineDate: record.baselineDate || fallbackDate,
+    observationDate: record.observationDate || fallbackDate,
+    changeCategory: category,
+    confidence: typeof record.confidence === 'number' && Number.isFinite(record.confidence) ? record.confidence : 1.0,
+    areaChangeM2: typeof record.areaChangeM2 === 'number' && Number.isFinite(record.areaChangeM2) ? record.areaChangeM2 : 0,
+    estimatedUnitsShift: record.estimatedUnitsShift,
+    verificationStatus,
+    verifiedBy: record.verifiedBy,
+    verifiedAt: record.verifiedAt,
+    evidenceId: record.evidenceId || 'coct_municipal_register',
+    notes: record.notes || record.changeSummary,
+  };
+}
+
+function createFirestoreRepository(): ParcelChangeEventRepository {
+  return {
+    listEvents: async (limit = 200) => {
+      const db = getAdminDb();
+      if (!db) {
+        return [];
+      }
+      const snap = await db
+        .collection('parcel_change_events')
+        .orderBy('createdAt', 'desc')
+        .limit(Math.max(1, Math.min(limit, 500)))
+        .get();
+      return snap.docs.map((doc) => ({
+        id: doc.id,
+        ...(doc.data() as Record<string, any>),
+      })) as PersistedParcelChangeRecord[];
+    },
+    updateEventVerification: async (observationId, status, plannerUid, verifiedAt) => {
+      const db = getAdminDb();
+      if (!db) return null;
+      const ref = db.collection('parcel_change_events').doc(observationId);
+      const snap = await ref.get();
+      if (!snap.exists) return null;
+      await ref.set(
+        {
+          verificationStatus: status,
+          verifiedBy: plannerUid,
+          verifiedAt,
+        },
+        { merge: true }
+      );
+      return {
+        id: snap.id,
+        ...(snap.data() as Record<string, any>),
+        verificationStatus: status,
+        verifiedBy: plannerUid,
+        verifiedAt,
+      } as PersistedParcelChangeRecord;
+    },
+  };
+}
 
 export class UrbanChangeDetectionService {
-  private static observationsStore: UrbanChangeObservation[] = [
-    {
-      id: 'obs-cafda-new-bldg-01',
-      clusterId: 'change-node-retreat-east',
-      suburb: 'Cafda Village',
-      coordinates: [18.4748, -34.0588],
-      polygon: [[
-        [18.4746, -34.0586],
-        [18.4751, -34.0586],
-        [18.4751, -34.0590],
-        [18.4746, -34.0590],
-        [18.4746, -34.0586]
-      ]],
-      baselineDate: '2022-03-15',
-      observationDate: '2024-07-20',
-      changeCategory: 'new_structure',
-      confidence: 0.92,
-      areaChangeM2: 185,
-      estimatedUnitsShift: 2,
-      verificationStatus: 'unverified',
-      evidenceId: 'sentinel_spot_vector_diff_2024_07',
-      notes: 'New double-storey residential structure detected in rear courtyard.'
-    },
-    {
-      id: 'obs-cafda-density-02',
-      clusterId: 'change-node-retreat-east',
-      suburb: 'Cafda Village',
-      coordinates: [18.4735, -34.0595],
-      polygon: [[
-        [18.4732, -34.0592],
-        [18.4738, -34.0592],
-        [18.4738, -34.0598],
-        [18.4732, -34.0598],
-        [18.4732, -34.0592]
-      ]],
-      baselineDate: '2022-03-15',
-      observationDate: '2024-07-20',
-      changeCategory: 'increased_density',
-      confidence: 0.86,
-      areaChangeM2: 320,
-      estimatedUnitsShift: 4,
-      verificationStatus: 'unverified',
-      evidenceId: 'sentinel_spot_vector_diff_2024_07',
-      notes: 'Multiple informal secondary dwellings constructed on corner property.'
-    },
-    {
-      id: 'obs-retreat-clearing-03',
-      clusterId: 'change-node-retreat-industrial',
-      suburb: 'Retreat',
-      coordinates: [18.4712, -34.0552],
-      polygon: [[
-        [18.4708, -34.0548],
-        [18.4716, -34.0548],
-        [18.4716, -34.0556],
-        [18.4708, -34.0556],
-        [18.4708, -34.0548]
-      ]],
-      baselineDate: '2022-03-15',
-      observationDate: '2024-07-20',
-      changeCategory: 'land_clearing',
-      confidence: 0.94,
-      areaChangeM2: 1250,
-      verificationStatus: 'confirmed_by_planner',
-      verifiedBy: 'analyst@capewise.internal',
-      verifiedAt: '2024-08-01T10:15:00Z',
-      evidenceId: 'sentinel_spot_vector_diff_2024_07',
-      notes: 'Cleared industrial brownfield parcel prepared for civil works.'
-    }
-  ];
+  private static repository: ParcelChangeEventRepository | null = null;
+  private static lastLoadedObservations: Map<string, UrbanChangeObservation> = new Map();
+
+  public static setRepository(repo: ParcelChangeEventRepository | null): void {
+    this.repository = repo;
+    this.lastLoadedObservations.clear();
+  }
+
+  public static resetRepository(): void {
+    this.repository = null;
+    this.lastLoadedObservations.clear();
+  }
 
   /**
-   * Fetches change observations comparing two time epochs.
+   * Fetches persisted municipal parcel change observations, scoped to the
+   * caller's tenant when provided (fail-closed against cross-tenant events).
    */
   public static async getObservations(
     suburb?: string,
-    verificationFilter?: VerificationStatus
+    verificationFilter?: VerificationStatus,
+    options: GetObservationsOptions = {}
   ): Promise<UrbanChangeObservation[]> {
-    let list = [...this.observationsStore];
+    const repo = this.repository ?? createFirestoreRepository();
+    const rawRecords = await repo.listEvents(options.limit ?? 200);
+
+    const requestedTenantId =
+      typeof options.tenantId === 'string' ? options.tenantId.trim() : '';
+
+    const tenantSafeRecords = rawRecords.filter((rec) => {
+      const recordTenantId = typeof rec.tenantId === 'string' ? rec.tenantId.trim() : '';
+      if (!recordTenantId) {
+        return true;
+      }
+      return requestedTenantId.length > 0 && recordTenantId === requestedTenantId;
+    });
+
+    let list = tenantSafeRecords.map((rec) => toObservation(rec));
+    for (const obs of list) {
+      this.lastLoadedObservations.set(obs.id, obs);
+    }
+
     if (suburb) {
-      const tokens = suburb.toLowerCase().split(/[\s,/]+/).filter(w => w.length > 2);
-      list = list.filter(o => {
+      const lowerSuburb = suburb.toLowerCase();
+      const tokens = lowerSuburb.split(/[\s,/]+/).filter((w) => w.length > 2);
+      list = list.filter((o) => {
         const sub = o.suburb.toLowerCase();
-        return tokens.length === 0 || tokens.some(t => sub.includes(t)) || sub.includes(suburb.toLowerCase());
+        return tokens.length === 0 || tokens.some((t) => sub.includes(t)) || sub.includes(lowerSuburb);
       });
     }
+
     if (verificationFilter) {
-      list = list.filter(o => o.verificationStatus === verificationFilter);
+      list = list.filter((o) => o.verificationStatus === verificationFilter);
     }
+
     return list;
   }
 
@@ -145,12 +261,41 @@ export class UrbanChangeDetectionService {
     status: VerificationStatus,
     plannerUid: string
   ): UrbanChangeObservation | null {
-    const item = this.observationsStore.find(o => o.id === observationId);
+    const item = this.lastLoadedObservations.get(observationId);
     if (!item) return null;
 
+    const verifiedAt = new Date().toISOString();
     item.verificationStatus = status;
     item.verifiedBy = plannerUid;
-    item.verifiedAt = new Date().toISOString();
+    item.verifiedAt = verifiedAt;
+
+    const repo = this.repository ?? createFirestoreRepository();
+    if (repo.updateEventVerification) {
+      void repo.updateEventVerification(observationId, status, plannerUid, verifiedAt).catch(() => {
+        // Best-effort async persistence when invoked through synchronous helper
+      });
+    }
+
     return item;
+  }
+
+  /**
+   * Async verification update that awaits repository persistence.
+   */
+  public static async updateVerificationAsync(
+    observationId: string,
+    status: VerificationStatus,
+    plannerUid: string
+  ): Promise<UrbanChangeObservation | null> {
+    const verifiedAt = new Date().toISOString();
+    const repo = this.repository ?? createFirestoreRepository();
+    if (repo.updateEventVerification) {
+      const updated = await repo.updateEventVerification(observationId, status, plannerUid, verifiedAt);
+      if (!updated) return null;
+      const obs = toObservation(updated);
+      this.lastLoadedObservations.set(obs.id, obs);
+      return obs;
+    }
+    return this.updateVerification(observationId, status, plannerUid);
   }
 }

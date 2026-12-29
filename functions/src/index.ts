@@ -78,5 +78,7 @@
  * ============================================================
  */
 export { onPropertyCreated, onPropertyUpdated } from './watchlistAlerts';
+export { pollMunicipalParcelEvents } from './municipalParcelPoller';
+export { dispatchWatchlistDigests } from './alertDispatcher';
 export { gisAgent } from './gisAgent';
 export { validateInviteCode } from './invite';
