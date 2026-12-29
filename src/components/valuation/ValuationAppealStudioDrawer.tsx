@@ -51,6 +51,9 @@
  *     explicit label bindings, and shared MPRA Section 49 validation guards.
  *   - 2026-12-24: Refactored objector form state and fieldset JSX to shared
  *     useObjectorParticularsForm hook and ObjectorParticularsFieldset component.
+ *   - 2026-12-28: Migrated to shared NonModalDrawer (@radix-ui/react-dialog, modal={false},
+ *     portal={false}, showOverlay={false}) with NonModalDrawerTitle for WCAG 2.2
+ *     SC 2.4.3 focus restoration and SC 2.1.1 Escape dismissal.
  *
  * AI AGENT NOTES:
  *   - Coordinates must adhere to EPSG:4326 standard [longitude, latitude].
@@ -60,6 +63,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { NonModalDrawer, NonModalDrawerTitle } from '@/components/ui/Sheet';
 import {
   Scale,
   TrendingUp,
@@ -261,30 +265,39 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
     });
   };
 
-  if (!isOpen) return null;
-
   return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0, x: 380 }}
-        animate={{ opacity: 1, x: 0 }}
-        exit={{ opacity: 0, x: 380 }}
-        transition={{ type: 'spring', damping: 26, stiffness: 280 }}
-        className="fixed top-16 right-4 bottom-8 w-[540px] max-w-[calc(100vw-2rem)] z-40 bg-elevated/95 backdrop-blur-md rounded-xl border border-border-default shadow-2xl flex flex-col overflow-hidden text-fg-primary"
-      >
-        {/* Header */}
-        <div className="p-4 border-b border-border-default bg-muted/70 flex items-center justify-between">
-          <div className="flex items-center space-x-2.5">
-            <div className="p-2 rounded-lg bg-primary-500/10 text-primary-500 dark:text-primary-400">
-              <Scale className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold tracking-tight text-fg-primary flex items-center gap-1.5">
-                Valuation Anomaly & Appeal Studio
-                <span className="text-caption font-mono px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900/40 text-primary-600 dark:text-primary-300 font-bold">
-                  MPRA §49
-                </span>
-              </h2>
+    <NonModalDrawer
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      portal={false}
+      showOverlay={false}
+      className="fixed top-16 right-4 bottom-8 w-[540px] max-w-[calc(100vw-2rem)] z-40 flex flex-col"
+    >
+      <AnimatePresence>
+        <motion.div
+          initial={{ opacity: 0, x: 380 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: 380 }}
+          transition={{ type: 'spring', damping: 26, stiffness: 280 }}
+          className="w-full h-full bg-elevated/95 backdrop-blur-md rounded-xl border border-border-default shadow-2xl flex flex-col overflow-hidden text-fg-primary"
+        >
+          {/* Header */}
+          <div className="p-4 border-b border-border-default bg-muted/70 flex items-center justify-between">
+            <div className="flex items-center space-x-2.5">
+              <div className="p-2 rounded-lg bg-primary-500/10 text-primary-500 dark:text-primary-400">
+                <Scale className="w-5 h-5" />
+              </div>
+              <div>
+                <NonModalDrawerTitle asChild>
+                  <h2 className="text-sm font-semibold tracking-tight text-fg-primary flex items-center gap-1.5">
+                    Valuation Anomaly & Appeal Studio
+                    <span className="text-caption font-mono px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900/40 text-primary-600 dark:text-primary-300 font-bold">
+                      MPRA §49
+                    </span>
+                  </h2>
+                </NonModalDrawerTitle>
               <p className="text-xs text-fg-secondary">
                 {selectedParcel
                   ? `Erf ${selectedParcel.erfNumber} · ${selectedParcel.suburb} (GV2022 vs GV2025)`
@@ -735,5 +748,6 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
         </Tabs>
       </motion.div>
     </AnimatePresence>
+    </NonModalDrawer>
   );
 };

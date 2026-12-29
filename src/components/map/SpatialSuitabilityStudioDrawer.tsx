@@ -58,6 +58,10 @@
  *     transition-colors; off-system emerald/amber/rose palette classes migrated onto
  *     the state-success / state-warning / state-error tokens so dark mode flips.
  *
+ *   - 2026-12-28: Migrated to shared NonModalDrawer (@radix-ui/react-dialog, modal={false},
+ *     portal={false}, showOverlay={false}) with NonModalDrawerTitle for WCAG 2.2
+ *     SC 2.4.3 focus restoration and SC 2.1.1 Escape dismissal.
+ *
  * AI AGENT NOTES:
  *   - Coordinates must remain [longitude, latitude] in EPSG:4326 standard
  *   - Sliders recalculate instantaneously via SuitabilityDossierService
@@ -66,6 +70,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { NonModalDrawer, NonModalDrawerTitle } from '@/components/ui/Sheet';
 import { 
   Sliders, 
   ShieldCheck, 
@@ -291,31 +296,38 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
     }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0, y: 20, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 20, scale: 0.98 }}
-        transition={{ duration: 0.2, ease: 'easeOut' }}
-        className="fixed z-[var(--z-drawer,50)] bottom-6 right-6 w-full max-w-xl max-h-[85vh] flex flex-col rounded-2xl border border-surface-200/80 bg-surface-50/95 shadow-2xl backdrop-blur-md overflow-hidden"
-        role="region"
-        aria-label="Spatial Suitability Studio & Cryptographic Dossier Center"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-surface-200 bg-surface-100/60">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-primary-500/15 border border-primary-500/30 flex items-center justify-center text-primary-500">
-              <Sliders className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-bold text-surface-900">
-                  Spatial Suitability Studio
-                </h2>
-                <span className="text-caption uppercase font-semibold px-2 py-0.5 rounded-full bg-primary-500/15 text-primary-600 dark:text-primary-400 border border-primary-500/30">
+    <NonModalDrawer
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      portal={false}
+      showOverlay={false}
+      className="fixed z-[var(--z-drawer,50)] bottom-6 right-6 w-full max-w-xl max-h-[85vh] flex flex-col"
+    >
+      <AnimatePresence>
+        <motion.div
+          initial={{ opacity: 0, y: 20, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 20, scale: 0.98 }}
+          transition={{ duration: 0.2, ease: 'easeOut' }}
+          className="w-full max-h-[85vh] flex flex-col rounded-2xl border border-surface-200/80 bg-surface-50/95 shadow-2xl backdrop-blur-md overflow-hidden"
+        >
+          {/* Header */}
+          <div className="flex items-center justify-between px-5 py-4 border-b border-surface-200 bg-surface-100/60">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-primary-500/15 border border-primary-500/30 flex items-center justify-center text-primary-500">
+                <Sliders className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <NonModalDrawerTitle asChild>
+                    <h2 className="text-sm font-bold text-surface-900">
+                      Spatial Suitability Studio
+                    </h2>
+                  </NonModalDrawerTitle>
+                  <span className="text-caption uppercase font-semibold px-2 py-0.5 rounded-full bg-primary-500/15 text-primary-600 dark:text-primary-400 border border-primary-500/30">
                   MCDA + SHA-256
                 </span>
               </div>
@@ -853,5 +865,6 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
         </div>
       </motion.div>
     </AnimatePresence>
+    </NonModalDrawer>
   );
 };
