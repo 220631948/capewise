@@ -818,6 +818,24 @@ const pmtilesDescriptorLimiter = rateLimit({
   }
 });
 
+const importedGeoJsonProcessLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many GeoJSON processing requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const vectorTileLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many vector tile requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
 let firebaseConfig: FirebaseAdminConfig | null = null;
 const googleMapsSessionCache: { [key: string]: { session: string; expires: number } } = {};
 
@@ -1365,7 +1383,7 @@ async function startServer() {
   }
 
   // Proxy Routes
-  app.post('/api/process-geojson', requireAuth(), async (req, res) => {
+  app.post('/api/process-geojson', importedGeoJsonProcessLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
@@ -4710,7 +4728,7 @@ async function startServer() {
   // Kill switch defaults off; any non-200 keeps the client on /api/tiles.
   app.get('/api/tiles/pmtiles/cadastre', pmtilesDescriptorLimiter, createCadastrePmtilesDescriptorHandler());
 
-  app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(), async (req, res) => {
+  app.get('/api/tiles/:layerId/:z/:x/:y.pbf', vectorTileLimiter, requireAuth(), async (req, res) => {
     // requireAuth() in the chain widens Express's route-param inference to string | string[];
     // this route has no wildcard segment, so every param is always a plain string.
     const { layerId, z, x, y } = req.params as Record<string, string>;

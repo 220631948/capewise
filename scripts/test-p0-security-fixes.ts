@@ -109,15 +109,20 @@ test('P0-R2: /api/tiles/:layerId/:z/:x/:y.pbf is guarded by requireAuth()', () =
   assertContains(
     'P0-R2 tile layerId auth',
     serverContent,
-    "app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(),"
+    "app.get('/api/tiles/:layerId/:z/:x/:y.pbf', vectorTileLimiter, requireAuth(),"
   );
 });
 
 test('P0-R2: tile layerId checks imported_geojson tenant ownership', () => {
   assertContains(
-    'P0-R2 tile layerId tenant check',
+    'P0-R2 tile layerId validation',
     serverContent,
-    "if (!isSuper && data?.tenantId && data.tenantId !== callerTenant) {"
+    'if (!isValidLayerId(layerId)) {'
+  );
+  assertContains(
+    'P0-R2 tile layerId fail-closed tenant check',
+    serverContent,
+    'if (!isAuthorizedForImportedLayer(data, {'
   );
   assertContains(
     'P0-R2 tile layerId 403 on mismatch',

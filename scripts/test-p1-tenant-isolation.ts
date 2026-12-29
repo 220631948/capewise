@@ -123,8 +123,7 @@ const tenantRoutes = [
 for (const ep of tenantRoutes) {
   test(`P1-server: ${ep.method.toUpperCase()} ${ep.path} has requireAuth()`, () => {
     const escapedPath = ep.path
-      .replace(/\./g, '\\.')
-      .replace(/\//g, '\\/')
+      .replace(/[\\./]/g, '\\$&')
       .replace(/:[a-zA-Z0-9_]+/g, ':[a-zA-Z0-9_]+');
     const regex = new RegExp(`app\\.${ep.method}\\(\\s*['"]${escapedPath}['"]([\\s\\S]*?)(?:=>|function)`);
     const match = regex.exec(serverContent);

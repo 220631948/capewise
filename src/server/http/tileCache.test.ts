@@ -24,6 +24,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
 import {
@@ -375,8 +376,16 @@ describe('cross-tenant vector tile cache isolation (HTTP regression)', () => {
       next();
     });
 
+    const testRateLimiter = rateLimit({
+      windowMs: 60 * 1000,
+      max: 1000,
+      standardHeaders: true,
+      legacyHeaders: false,
+      validate: { trustProxy: false, forwardedHeader: false },
+    });
+
     // Mirrors server.ts POST /api/process-geojson
-    app.post('/api/process-geojson', (req: any, res) => {
+    app.post('/api/process-geojson', testRateLimiter, (req: any, res) => {
       const { layerId, geojson, tenantId } = req.body ?? {};
       if (!layerId || !geojson) return res.status(400).json({ error: 'Missing required fields' });
       if (!isValidLayerId(layerId)) {
@@ -449,7 +458,7 @@ describe('cross-tenant vector tile cache isolation (HTTP regression)', () => {
     });
 
     // Mirrors server.ts GET /api/tiles/:layerId/:z/:x/:y.pbf
-    app.get('/api/tiles/:layerId/:z/:x/:y.pbf', (req: any, res) => {
+    app.get('/api/tiles/:layerId/:z/:x/:y.pbf', testRateLimiter, (req: any, res) => {
       const { layerId, z, x, y } = req.params as Record<string, string>;
       if (!isValidLayerId(layerId)) {
         return res.status(400).json({ error: 'Invalid layerId', code: 'INVALID_LAYER_ID' });
