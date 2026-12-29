@@ -40,15 +40,26 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type http from 'node:http';
 import express from 'express';
+import type { App } from 'firebase-admin/app';
+import type { Firestore } from 'firebase-admin/firestore';
 import { createImportRouter, createProcessGeoJsonHandler } from './importRoutes.ts';
 import { buildLayerTileCacheKey, setTileCacheEntry } from '../http/tileCache.ts';
 
-
+type AuthenticatedTestRequest = express.Request & {
+  auth?: {
+    identity: {
+      uid: string;
+      tenantId: string;
+      isSuperAdmin?: boolean;
+    };
+  };
+};
 
 const stubDeps = {
   getDb: () => null,
-  getAdminApp: () => ({ name: 'test', options: {} } as any),
+  getAdminApp: () => ({ name: 'test', options: {} } as unknown as App),
   enrichmentDeps: {
     queryParcelsByPoint: async () => [],
     queryZoningByPoint: async () => null,
@@ -60,24 +71,24 @@ function mountApp() {
   app.use(express.json());
   // Stub auth identity (normally provided by requireAuth() in server.ts).
   app.use((req, _res, next) => {
-    (req as any).auth = { identity: { uid: 'user-1', tenantId: 'tenant-1' } };
+    (req as AuthenticatedTestRequest).auth = { identity: { uid: 'user-1', tenantId: 'tenant-1' } };
     next();
   });
   app.use(createImportRouter(stubDeps));
   return app;
 }
 
-let server: any;
+let server: http.Server | null;
 let baseUrl = '';
 
 async function startServer(): Promise<string> {
   const app = mountApp();
-  const http = await import('node:http');
-  const srv = http.createServer(app);
+  const httpMod = await import('node:http');
+  const srv = httpMod.createServer(app);
   srv.listen(0);
   await new Promise<void>((resolve) => srv.once('listening', resolve));
   const addr = srv.address() as { port: number };
-  server = srv as any;
+  server = srv;
   baseUrl = `http://127.0.0.1:${addr.port}`;
   return baseUrl;
 }
@@ -288,7 +299,7 @@ test('POST /api/import/csv commits features subcollection BEFORE marking parent 
 });
 
 test('teardown: stop test server', async () => {
-  await new Promise<void>((resolve) => server.close(resolve));
+  await new Promise<void>((resolve) => server?.close(() => resolve()));
 });
 
 // ============================================================================
@@ -881,7 +892,12 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
 
     const previewRes = await fetch(`${url}/api/import/gis/preview`, { method: 'POST', body: form });
     assert.strictEqual(previewRes.status, 200);
-    const preview = (await previewRes.json()) as any;
+    const preview = (await previewRes.json()) as {
+      uploadId: string;
+      format: string;
+      totalFeatureCount: number;
+      validFeatureCount: number;
+    };
     assert.ok(preview.uploadId);
     assert.strictEqual(preview.format, 'geojson');
     assert.strictEqual(preview.totalFeatureCount, 600);
@@ -894,7 +910,15 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
       body: JSON.stringify({ uploadId: preview.uploadId, async: false }),
     });
     assert.strictEqual(enrichRes.status, 200);
-    const job = (await enrichRes.json()) as any;
+    const job = (await enrichRes.json()) as {
+      jobId: string;
+      status: string;
+      rowCount: number;
+      matchedCount: number;
+      failedCount: number;
+      resultLayerId: string;
+      enrichedRows: Array<{ zoningCode: string; suburb: string; verificationStatus: string }>;
+    };
     assert.strictEqual(job.status, 'completed');
     assert.strictEqual(job.rowCount, 600);
     assert.strictEqual(job.matchedCount, 600);
@@ -908,9 +932,10 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
     // Verify chunked Firestore persistence (>400 features split into 400 + 200 batches)
     assert.deepEqual(layerBatchSizes, [400, 200]);
     assert.ok(layerParentDoc);
-    assert.strictEqual((layerParentDoc as any).tenantId, 'tenant-gis');
-    assert.strictEqual((layerParentDoc as any).featuresReady, true);
-    assert.strictEqual((layerParentDoc as any).featureCount, 600);
+    const parentRecord = layerParentDoc as Record<string, unknown>;
+    assert.strictEqual(parentRecord.tenantId, 'tenant-gis');
+    assert.strictEqual(parentRecord.featuresReady, true);
+    assert.strictEqual(parentRecord.featureCount, 600);
     assert.strictEqual(jobChunkDocs.reduce((sum, c) => sum + c.rowCount, 0), 600);
 
     // Verify tenant-scoped status polling
@@ -962,7 +987,12 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
 
     const res1 = await fetch(`${url}/api/import/gis/normalize`, { method: 'POST', body: form1 });
     assert.strictEqual(res1.status, 201);
-    const body1 = (await res1.json()) as any;
+    const body1 = (await res1.json()) as {
+      format: string;
+      layerName: string;
+      validFeatureCount: number;
+      jobId?: string;
+    };
     assert.strictEqual(body1.format, 'kml');
     assert.strictEqual(body1.layerName, 'My KML Overlay');
     assert.strictEqual(body1.validFeatureCount, 1);
@@ -974,7 +1004,7 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
     form2.append('file', new Blob([xxeKml], { type: 'application/xml' }), 'evil.kml');
     const res2 = await fetch(`${url}/api/import/gis/normalize`, { method: 'POST', body: form2 });
     assert.strictEqual(res2.status, 400);
-    const body2 = (await res2.json()) as any;
+    const body2 = (await res2.json()) as { error: { code: string } };
     assert.strictEqual(body2.error.code, 'UNSAFE_XML_ENTITY');
 
     // Third request from tenant-a hits per-tenant rate limit (429)
@@ -1070,22 +1100,22 @@ test('POST /api/process-geojson, CSV import, and GIS normalize invalidate layer 
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    (req as any).auth = { identity: { uid: 'user-1', tenantId: 'tenant-1', isSuperAdmin: false } };
+    (req as AuthenticatedTestRequest).auth = { identity: { uid: 'user-1', tenantId: 'tenant-1', isSuperAdmin: false } };
     next();
   });
   app.post(
     '/api/process-geojson',
     createProcessGeoJsonHandler({
-      getDb: () => fakeDb as any,
-      getAdminApp: () => ({ name: 'test', options: {} } as any),
+      getDb: () => fakeDb as unknown as Firestore,
+      getAdminApp: () => ({ name: 'test', options: {} } as unknown as App),
       tileCache,
       logger: { log: () => undefined, warn: () => undefined, error: () => undefined },
     }),
   );
   app.use(
     createImportRouter({
-      getDb: () => fakeDb as any,
-      getAdminApp: () => ({ name: 'test', options: {} } as any),
+      getDb: () => fakeDb as unknown as Firestore,
+      getAdminApp: () => ({ name: 'test', options: {} } as unknown as App),
       tileCache,
       enrichmentDeps: {
         queryParcelsByPoint: async () => [],

@@ -151,8 +151,17 @@ describe('cross-tenant vector tile cache isolation (HTTP regression)', () => {
   });
 
   async function startTileTestServer() {
+    type AuthenticatedTileRequest = express.Request & {
+      auth?: {
+        identity: {
+          role: string;
+          tenantId: string | null;
+          isSuperAdmin: boolean;
+        };
+      };
+    };
     const app = express();
-    const tileCache: Record<string, any> = {};
+    const tileCache: Record<string, InstanceType<typeof geojsonvt>> = {};
 
     const propertyDocs = [
       {
@@ -197,11 +206,11 @@ describe('cross-tenant vector tile cache isolation (HTTP regression)', () => {
     };
 
     // Stub auth middleware mirroring verified custom claims on req.auth.identity
-    app.use((req: any, _res, next) => {
+    app.use((req, _res, next) => {
       const role = String(req.headers['x-test-role'] || 'viewer');
       const tenantHeader = req.headers['x-test-tenant'];
       const tenantId = typeof tenantHeader === 'string' && tenantHeader.length > 0 ? tenantHeader : null;
-      req.auth = {
+      (req as AuthenticatedTileRequest).auth = {
         identity: {
           role,
           tenantId,
@@ -212,9 +221,9 @@ describe('cross-tenant vector tile cache isolation (HTTP regression)', () => {
     });
 
     // Mirrors server.ts GET /api/tiles/properties/:z/:x/:y.pbf
-    app.get('/api/tiles/properties/:z/:x/:y.pbf', (req: any, res) => {
+    app.get('/api/tiles/properties/:z/:x/:y.pbf', (req, res) => {
       const { z, x, y } = req.params;
-      const { identity } = req.auth;
+      const { identity } = (req as AuthenticatedTileRequest).auth!;
       const callerTenant = identity.tenantId || null;
       const isSuper = identity.isSuperAdmin;
 
@@ -252,9 +261,9 @@ describe('cross-tenant vector tile cache isolation (HTTP regression)', () => {
     });
 
     // Mirrors server.ts GET /api/tiles/:layerId/:z/:x/:y.pbf
-    app.get('/api/tiles/:layerId/:z/:x/:y.pbf', (req: any, res) => {
+    app.get('/api/tiles/:layerId/:z/:x/:y.pbf', (req, res) => {
       const { layerId, z, x, y } = req.params as Record<string, string>;
-      const { identity } = req.auth;
+      const { identity } = (req as AuthenticatedTileRequest).auth!;
       const callerTenant = identity.tenantId || null;
       const isSuper = identity.isSuperAdmin;
 
