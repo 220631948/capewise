@@ -64,6 +64,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 (cadastre proxy caching + coalescing): wired createCctCadastreProxyHandlers
+ *     on /api/cct-cadastre with preLimiterMiddleware before cctCadastreLimiter so cached
+ *     raw JSON buffer hits and coalesced waiters bypass rate limiting and skip res.json
+ *     re-serialization.
  *   - 2026-12-26 (billing response sanitization): replaced inline sanitizeSubscription with shared
  *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
  *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
@@ -322,7 +326,7 @@ import {
   DEFAULT_PROXY_CACHE_MAX_ENTRY_BYTES,
   DEFAULT_PROXY_CACHE_TTL_MS,
 } from './src/server/http/proxyCoordinator.ts';
-import { createCctCadastreProxyHandler } from './src/server/routes/cctCadastreProxyRoute.ts';
+import { createCctCadastreProxyHandlers } from './src/server/routes/cctCadastreProxyRoute.ts';
 import {
   type McpSseSessionRecord,
   DEFAULT_MCP_SSE_SESSION_TTL_MS,
@@ -1259,10 +1263,16 @@ async function startServer() {
   // City of Cape Town Cadastre Upstream Proxy (live ODP FeatureServers;
   // citymaps EGISViewer MapServer 57/59 is dead: 499 Token Required /
   // 500 Service not started). Select via ?upstream=parcels|zoning|provincial.
+  const {
+    preLimiterMiddleware: cctCadastrePreLimiter,
+    proxyHandler: cctCadastreProxyHandler,
+  } = createCctCadastreProxyHandlers();
+
   app.get(
     ['/api/cct-cadastre', '/api/cct-cadastre/*splat'],
+    cctCadastrePreLimiter,
     cctCadastreLimiter,
-    createCctCadastreProxyHandler()
+    cctCadastreProxyHandler
   );
 
   // Health Check — registered unconditionally before the dev/prod branch so
