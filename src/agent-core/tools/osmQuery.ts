@@ -67,6 +67,7 @@ import type {
   EvidenceItem,
   ToolResult,
 } from '../types';
+import { buildCombinedSignal, readBoundedJson } from './boundedFetch';
 
 export interface OsmQueryInput {
   query: string;
@@ -96,15 +97,114 @@ const OVERPASS_ENDPOINTS: readonly string[] = [
 ];
 
 const DEFAULT_TIMEOUT_SECONDS = 30;
-const MAX_TIMEOUT_SECONDS = 180;
+const MAX_TIMEOUT_SECONDS = 60;
 const DEFAULT_MAX_ELEMENTS = 50;
 const MAX_ELEMENTS = 500;
+export const MAX_OVERPASS_QUERY_LENGTH = 2_000;
+
+const CAPE_TOWN_LAT_MIN = -34.6;
+const CAPE_TOWN_LAT_MAX = -33.3;
+const CAPE_TOWN_LNG_MIN = 18.1;
+const CAPE_TOWN_LNG_MAX = 19.3;
+const MAX_AROUND_RADIUS_METERS = 50_000;
+
+function isWithinCapeTownLat(lat: number): boolean {
+  return Number.isFinite(lat) && lat >= CAPE_TOWN_LAT_MIN && lat <= CAPE_TOWN_LAT_MAX;
+}
+
+function isWithinCapeTownLng(lng: number): boolean {
+  return Number.isFinite(lng) && lng >= CAPE_TOWN_LNG_MIN && lng <= CAPE_TOWN_LNG_MAX;
+}
+
+function assertBoundedCapeTownOverpassQuery(query: string): void {
+  if (query.length > MAX_OVERPASS_QUERY_LENGTH) {
+    throw new Error(
+      `osm_query Overpass QL exceeds maximum length of ${MAX_OVERPASS_QUERY_LENGTH} characters`
+    );
+  }
+
+  let hasValidCapeTownScope = false;
+
+  const bboxPatterns = [
+    /\[bbox\s*:\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\]/gi,
+    /\(\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\)/g,
+  ];
+
+  for (const pattern of bboxPatterns) {
+    for (const match of query.matchAll(pattern)) {
+      const south = Number(match[1]);
+      const west = Number(match[2]);
+      const north = Number(match[3]);
+      const east = Number(match[4]);
+
+      if (
+        !Number.isFinite(south) ||
+        !Number.isFinite(west) ||
+        !Number.isFinite(north) ||
+        !Number.isFinite(east) ||
+        south >= north ||
+        west >= east
+      ) {
+        throw new Error(
+          'osm_query bounding box must contain ordered finite coordinates (south < north, west < east)'
+        );
+      }
+
+      if (
+        !isWithinCapeTownLat(south) ||
+        !isWithinCapeTownLat(north) ||
+        !isWithinCapeTownLng(west) ||
+        !isWithinCapeTownLng(east)
+      ) {
+        throw new Error(
+          'osm_query bounding box must fall within the Cape Town metro envelope'
+        );
+      }
+
+      hasValidCapeTownScope = true;
+    }
+  }
+
+  const aroundPattern =
+    /\(\s*around\s*:\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\)/gi;
+  for (const match of query.matchAll(aroundPattern)) {
+    const radius = Number(match[1]);
+    const lat = Number(match[2]);
+    const lon = Number(match[3]);
+
+    if (!Number.isFinite(radius) || radius <= 0 || radius > MAX_AROUND_RADIUS_METERS) {
+      throw new Error(
+        `osm_query around radius must be between 1 and ${MAX_AROUND_RADIUS_METERS} meters`
+      );
+    }
+    if (!isWithinCapeTownLat(lat) || !isWithinCapeTownLng(lon)) {
+      throw new Error(
+        'osm_query around filter coordinates must fall within the Cape Town metro envelope'
+      );
+    }
+    hasValidCapeTownScope = true;
+  }
+
+  const hasCapeTownArea =
+    /\barea\s*\[[^\]]*(?:cape\s+town|city\s+of\s+cape\s+town)[^\]]*\]/i.test(query) ||
+    /\barea\s*\(\s*3600079604\s*\)/.test(query);
+  if (hasCapeTownArea) {
+    hasValidCapeTownScope = true;
+  }
+
+  if (!hasValidCapeTownScope) {
+    throw new Error(
+      'osm_query requires a Cape Town bounding box, around filter, or Cape Town area clause'
+    );
+  }
+}
 
 async function overpassFetch(
   fetcher: typeof fetch,
   endpoint: string,
   query: string,
-  timeoutMs: number
+  timeoutMs: number,
+  parentSignal?: AbortSignal
 ): Promise<OverpassResponse> {
   const res = await fetcher(endpoint, {
     method: 'POST',
@@ -114,12 +214,14 @@ async function overpassFetch(
       'User-Agent': 'CapeWiseAgent/0.1 (urban-intelligence-agent)',
     },
     body: new URLSearchParams({ data: query }).toString(),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: buildCombinedSignal(timeoutMs, parentSignal),
   });
   if (!res.ok) {
     throw new Error(`Overpass HTTP ${res.status} from ${endpoint}`);
   }
-  return (await res.json()) as OverpassResponse;
+  return readBoundedJson<OverpassResponse>(res, {
+    label: 'Overpass response',
+  });
 }
 
 export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQueryInput> {
@@ -130,6 +232,14 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
     const query = typeof input.query === 'string' ? input.query.trim() : '';
     if (!query) {
       throw new Error('osm_query requires a non-empty Overpass QL `query` string');
+    }
+
+    assertBoundedCapeTownOverpassQuery(query);
+
+    if (ctx.signal?.aborted) {
+      const abortErr = new Error('osm_query aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
     }
 
     const timeoutSeconds = Math.min(
@@ -147,11 +257,25 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
     let lastError: Error | undefined;
 
     for (const endpoint of OVERPASS_ENDPOINTS) {
+      if (ctx.signal?.aborted) {
+        const abortErr = new Error('osm_query aborted');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
       try {
-        payload = await overpassFetch(deps.fetch, endpoint, query, timeoutMs);
+        payload = await overpassFetch(
+          deps.fetch,
+          endpoint,
+          query,
+          timeoutMs,
+          ctx.signal
+        );
         sourceUrl = endpoint;
         break;
       } catch (err) {
+        if (ctx.signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+          throw err;
+        }
         lastError = err instanceof Error ? err : new Error(String(err));
       }
     }
@@ -217,9 +341,9 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string' },
-        timeoutSeconds: { type: 'number', minimum: 1, maximum: 180 },
-        maxElements: { type: 'number', minimum: 1, maximum: 500 },
+        query: { type: 'string', maxLength: MAX_OVERPASS_QUERY_LENGTH },
+        timeoutSeconds: { type: 'number', minimum: 1, maximum: MAX_TIMEOUT_SECONDS },
+        maxElements: { type: 'number', minimum: 1, maximum: MAX_ELEMENTS },
       },
       required: ['query'],
     },
