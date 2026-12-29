@@ -29,6 +29,7 @@ const EXPECTED_INITIAL = {
   assembledParcels: [] as unknown[],
   is3dEnvelopeActive: false,
   is3dSetbacksActive: false,
+  heightMode: 'wallPlate',
   envelopeScenario: null,
   rightDrawerTab: 'overview',
   drawerMounted: false,
@@ -48,6 +49,7 @@ function Probe({ onRender }: { onRender?: (hook: ReturnType<typeof useParcelSele
       assembledParcels: hook.assembledParcels,
       is3dEnvelopeActive: hook.is3dEnvelopeActive,
       is3dSetbacksActive: hook.is3dSetbacksActive,
+      heightMode: hook.heightMode,
       envelopeScenario: hook.envelopeScenario,
       rightDrawerTab: hook.rightDrawerTab,
       drawerMounted: hook.drawerMounted,
@@ -104,7 +106,7 @@ describe('useParcelSelection (Slice 1, Stage 1 commit 2)', () => {
     });
   });
 
-  it('exposes all 20 members: 10 state slots + 10 setter functions (hover state moved to mapHoverStore)', () => {
+  it('exposes all 22 members: 11 state slots + 11 setter functions (hover state moved to mapHoverStore)', () => {
     let captured: ReturnType<typeof useParcelSelection> | null = null;
     renderToStaticMarkup(React.createElement(Probe, { onRender: (h) => { captured = h; } }));
     assert.ok(captured, 'probe must render');

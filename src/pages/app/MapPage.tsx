@@ -1523,6 +1523,7 @@ export const MapPage = () => {
     assembledParcels, setAssembledParcels,
     is3dEnvelopeActive, setIs3dEnvelopeActive,
     is3dSetbacksActive, setIs3dSetbacksActive,
+    heightMode, setHeightMode,
     envelopeScenario, setEnvelopeScenario,
     rightDrawerTab, setRightDrawerTab,
     drawerMounted, setDrawerMounted,
@@ -1649,6 +1650,23 @@ export const MapPage = () => {
       window.removeEventListener('capewise:3d-envelope-setbacks-toggle', handleSetbacksToggle);
     };
   }, [setIs3dSetbacksActive]);
+
+  useEffect(() => {
+    const handleHeightModeChange = (e: Event) => {
+      const customEvent = e as CustomEvent<{ heightMode: 'wallPlate' | 'roof' }>;
+      if (customEvent.detail?.heightMode === 'wallPlate' || customEvent.detail?.heightMode === 'roof') {
+        setHeightMode(customEvent.detail.heightMode);
+      }
+    };
+    window.addEventListener('capewise:3d-envelope-height-mode-change', handleHeightModeChange);
+    return () => {
+      window.removeEventListener('capewise:3d-envelope-height-mode-change', handleHeightModeChange);
+    };
+  }, [setHeightMode]);
+
+  useEffect(() => {
+    setHeightMode('wallPlate');
+  }, [selectedErf?.id, selectedErf?.erfNumber, setHeightMode]);
 
   const handleAddCurrentFeatureToAssembly = useCallback(() => {
     if (!selectedErf) return;
@@ -2016,6 +2034,7 @@ export const MapPage = () => {
           areaSqm: Number(rawArea) > 0 ? Number(rawArea) : 500,
           zoning: selectedErf.zoning || 'SR1',
           geometry: selectedErf.geometry,
+          heightOption: heightMode,
           applySetbacks: is3dSetbacksActive
         });
         return {
@@ -2037,6 +2056,7 @@ export const MapPage = () => {
             areaSqm: combinedAreaSqm,
             zoning: envelopeScenario?.zoningCode || assembledParcels[0]?.currentZoning || 'SR1',
             geometry: mergedGeometry.geometry,
+            heightOption: heightMode,
             applySetbacks: is3dSetbacksActive
           });
           return {
@@ -2050,7 +2070,7 @@ export const MapPage = () => {
     }
 
     return null;
-  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, is3dSetbacksActive, is3DMap, selectedErf, assembledParcels, envelopeScenario]);
+  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, is3dSetbacksActive, heightMode, is3DMap, selectedErf, assembledParcels, envelopeScenario]);
 
   const {
     liveMeasurement, setLiveMeasurement,
