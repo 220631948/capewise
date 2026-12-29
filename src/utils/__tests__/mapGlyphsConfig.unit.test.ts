@@ -30,10 +30,14 @@ import {
 } from '../mapGlyphsConfig';
 
 test('DEFAULT_MAP_GLYPHS_URL uses CapeWise Azure Blob Storage with placeholders', () => {
-  assert.match(DEFAULT_MAP_GLYPHS_URL, /^https:\/\/[^/]+\.blob\.core\.windows\.net\//);
+  const parsed = new URL(
+    DEFAULT_MAP_GLYPHS_URL.replace('{fontstack}', 'font').replace('{range}', '0-255'),
+  );
+  assert.equal(parsed.protocol, 'https:');
+  assert.match(parsed.hostname, /^[a-z0-9-]+\.blob\.core\.windows\.net$/);
+  assert.notEqual(parsed.hostname.toLowerCase(), 'demotiles.maplibre.org');
   assert.ok(DEFAULT_MAP_GLYPHS_URL.includes('{fontstack}'));
   assert.ok(DEFAULT_MAP_GLYPHS_URL.includes('{range}'));
-  assert.ok(!DEFAULT_MAP_GLYPHS_URL.includes('demotiles.maplibre.org'));
   assert.equal(isValidMapGlyphsUrl(DEFAULT_MAP_GLYPHS_URL), true);
 });
 
