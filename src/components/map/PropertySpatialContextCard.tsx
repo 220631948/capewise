@@ -49,6 +49,9 @@
  *   - Supports multi-attribute coordinate extraction (center, centroid, lon/lat).
  *   - 2026-09-10: Integrated Sentinel-2 Earth Observation summary card with mathematical NDVI,
  *     canopy vigor rating, urban heat resilience index, and cloud cover fallback alerts.
+ *   - 2026-12-28: Removed R2.5M valuation fallback, derived composite provenance badge from
+ *     dossier provenance trail, rendered UNVERIFIED municipal floodline status separately from
+ *     Open-Meteo precipitation advisories, and displayed null statutory valuations safely.
  *
  * AI AGENT NOTES:
  *   - Strictly respect Tailwind v4 surface-* and primary-* token contract.
@@ -146,11 +149,24 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
         setError(null);
       }
 
-      const erfNumber = feature?.erfNumber || feature?.id || 'UNKNOWN';
-      const address = feature?.address || `Erf ${erfNumber}`;
-      const suburb = feature?.suburb || 'City of Cape Town';
-      const zoningCode = feature?.zoning || 'SR1';
-      const marketValuationZar = feature?.lastValuation || 2500000;
+      const erfNumber = feature?.erfNumber || feature?.id || undefined;
+      const address = feature?.address || (erfNumber ? `Erf ${erfNumber}` : undefined);
+      const suburb = feature?.suburb || undefined;
+      const zoningCode = feature?.zoning || undefined;
+      const rawValuation = feature?.lastValuation;
+      const marketValuationZar =
+        typeof rawValuation === 'number' && Number.isFinite(rawValuation) && rawValuation > 0
+          ? rawValuation
+          : undefined;
+
+      const dossierRequestPayload = {
+        coordinates: [centerLon, centerLat] as [number, number],
+        ...(erfNumber !== undefined ? { erfNumber } : {}),
+        ...(address !== undefined ? { address } : {}),
+        ...(suburb !== undefined ? { suburb } : {}),
+        ...(zoningCode !== undefined ? { zoningCode } : {}),
+        ...(marketValuationZar !== undefined ? { marketValuationZar } : {}),
+      };
 
       try {
         const combinedSignal = AbortSignal.any([
@@ -168,14 +184,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
         const response = await fetch('/api/context/property-dossier', {
           method: 'POST',
           headers,
-          body: JSON.stringify({
-            erfNumber,
-            coordinates: [centerLon, centerLat],
-            address,
-            suburb,
-            zoningCode,
-            marketValuationZar
-          }),
+          body: JSON.stringify(dossierRequestPayload),
           signal: combinedSignal
         });
 
@@ -194,14 +203,9 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
 
         // Fail-soft fallback: direct client-side assembly via service
         try {
-          const directDossier = await propertySpatialContextService.assemblePropertyDossier({
-            erfNumber,
-            coordinates: [centerLon, centerLat],
-            address,
-            suburb,
-            zoningCode,
-            marketValuationZar
-          });
+          const directDossier = await propertySpatialContextService.assemblePropertyDossier(
+            dossierRequestPayload
+          );
           if (isCurrent) {
             setDossier(directDossier);
           }
@@ -245,8 +249,32 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
   const seismicRisk = dossier?.environmentalContext?.seismicRisk;
   const transit = dossier?.transportAccessibility;
   const eo = dossier?.environmentalContext?.earthObservation;
-  const floodIndex = dossier?.environmentalContext?.floodVulnerabilityIndex || 'LOW';
-  const compositeScore = dossier?.compositeIntelligence?.compositeScore || 70;
+  const floodIndex = dossier?.environmentalContext?.floodVulnerabilityIndex ?? 'UNVERIFIED';
+  const precipitationAdvisory = dossier?.environmentalContext?.precipitationAdvisory;
+  const compositeScore = dossier?.compositeIntelligence?.compositeScore ?? 70;
+  const statutoryPlanning = dossier?.statutoryPlanning;
+  const statutoryProvenance = dossier?.provenanceTrail?.[0];
+  const isStatutoryVerified =
+    statutoryProvenance?.confidence === 'CONFIRMED' &&
+    statutoryPlanning?.municipalValuationZar !== null &&
+    statutoryPlanning?.municipalValuationZar !== undefined;
+  const hasAnyConfirmedFeed =
+    dossier?.provenanceTrail?.some(
+      (item) => item.confidence === 'CONFIRMED' || item.confidence === 'CORROBORATED'
+    ) ?? false;
+  const allLayersVerified =
+    isStatutoryVerified &&
+    (dossier?.provenanceTrail?.length ?? 0) > 0 &&
+    (dossier?.provenanceTrail?.every(
+      (item) => item.confidence === 'CONFIRMED' || item.confidence === 'CORROBORATED'
+    ) ?? false);
+  const provenanceBadgeLabel = isLoading
+    ? 'Refreshing…'
+    : allLayersVerified
+      ? 'Verified'
+      : hasAnyConfirmedFeed
+        ? 'Partial · Unverified'
+        : 'Unverified';
 
   return (
     <div className={cn('space-y-3', className)}>
@@ -309,8 +337,14 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">
               Composite Intelligence
             </span>
-            <Badge variant="outline" className="text-[10px] px-1.5 py-0">
-              {isLoading ? 'Refreshing…' : 'Verified'}
+            <Badge
+              variant="outline"
+              className={cn(
+                'text-[10px] px-1.5 py-0',
+                !isLoading && !allLayersVerified && 'bg-state-warning/15 text-state-warning border-state-warning/30'
+              )}
+            >
+              {provenanceBadgeLabel}
             </Badge>
           </div>
           <div className="flex items-baseline gap-1.5 mt-1">
@@ -326,9 +360,10 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
 
         <div className="flex flex-col items-end gap-1">
           <div className="flex items-center gap-1 text-[10px] text-surface-500 font-mono">
-            <span>Flood Index:</span>
+            <span>Floodline:</span>
             <span className={cn(
               'font-bold px-1.5 py-0.5 rounded text-caption',
+              floodIndex === 'UNVERIFIED' ? 'bg-state-warning/15 text-state-warning' :
               floodIndex === 'HIGH' ? 'bg-state-error/15 text-state-error' :
               floodIndex === 'ELEVATED' ? 'bg-state-warning/15 text-state-warning' :
               floodIndex === 'MODERATE' ? 'bg-state-info/15 text-state-info' :
@@ -342,6 +377,42 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           </span>
         </div>
       </div>
+
+      {/* Statutory Valuation & Rates Status Strip */}
+      {statutoryPlanning && (
+        <div className="p-2.5 rounded-xl bg-surface-50 border border-surface-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex items-center gap-3">
+            <div>
+              <span className="text-[10px] font-semibold text-surface-500 block">Statutory Valuation</span>
+              <span className="font-mono font-bold text-surface-900">
+                {statutoryPlanning.municipalValuationZar !== null
+                  ? `R ${statutoryPlanning.municipalValuationZar.toLocaleString()}`
+                  : 'Unavailable'}
+              </span>
+            </div>
+            <div className="h-6 w-px bg-surface-200" />
+            <div>
+              <span className="text-[10px] font-semibold text-surface-500 block">Est. Monthly Rates</span>
+              <span className="font-mono font-bold text-surface-900">
+                {statutoryPlanning.estimatedMonthlyRatesZar !== null
+                  ? `R ${Math.round(statutoryPlanning.estimatedMonthlyRatesZar).toLocaleString()} / mo`
+                  : 'Unavailable'}
+              </span>
+            </div>
+          </div>
+          <Badge
+            variant="outline"
+            className={cn(
+              'text-[10px] px-1.5 py-0',
+              isStatutoryVerified
+                ? 'bg-state-success/15 text-state-success border-state-success/30'
+                : 'bg-state-warning/15 text-state-warning border-state-warning/30'
+            )}
+          >
+            {isStatutoryVerified ? 'Statutory Verified' : 'Statutory Unverified'}
+          </Badge>
+        </div>
+      )}
 
       {/* Sentinel-2 Earth Observation & Environmental Intelligence Card */}
       <Card className="p-3 bg-surface-50 border border-surface-200 space-y-2.5">
@@ -474,6 +545,11 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
                   Wind: {weather.windSpeedKmh} km/h
                 </span>
               </div>
+              {precipitationAdvisory && precipitationAdvisory.level !== 'UNAVAILABLE' && (
+                <div className="text-[10px] text-surface-500 dark:text-surface-400 pt-1 border-t border-surface-200">
+                  Precipitation Advisory: <span className="font-semibold text-surface-700">{precipitationAdvisory.level}</span>
+                </div>
+              )}
             </div>
           ) : (
             <div className="text-[10px] text-surface-400 italic py-1">

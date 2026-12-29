@@ -575,20 +575,20 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
         );
       }
 
-      const erf = args.erfNumber || resolvedParcel?.erfNumber || '1029';
-      const addr = args.address || resolvedParcel?.address || `Erf ${erf}, Cape Town`;
-      const suburb = args.suburb || resolvedParcel?.suburb || 'Cafda Village, Retreat';
-      const zoning = args.zoningCode || resolvedParcel?.zoningCode || 'SR1';
-      const valuation = args.marketValuationZar || resolvedParcel?.valuationZar || 1450000;
+      const erf = args.erfNumber || resolvedParcel?.erfNumber;
+      const addr = args.address || resolvedParcel?.address || (erf ? `Erf ${erf}, Cape Town` : undefined);
+      const suburb = args.suburb || resolvedParcel?.suburb;
+      const zoning = args.zoningCode || resolvedParcel?.zoningCode;
+      const valuation = args.marketValuationZar ?? resolvedParcel?.valuationZar;
 
       try {
         const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
-          erfNumber: erf,
           coordinates: coords,
-          address: addr,
-          suburb,
-          zoningCode: zoning,
-          marketValuationZar: valuation,
+          ...(erf !== undefined ? { erfNumber: erf } : {}),
+          ...(addr !== undefined ? { address: addr } : {}),
+          ...(suburb !== undefined ? { suburb } : {}),
+          ...(zoning !== undefined ? { zoningCode: zoning } : {}),
+          ...(valuation !== undefined ? { marketValuationZar: valuation } : {}),
         });
 
         const scrubbedDossier = scrubPayloadDeep(dossier);

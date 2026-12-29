@@ -55,6 +55,8 @@
  *     (neutral has no @theme entry and cannot flip; surface-50/100 are the light end).
  *   - 2026-10-26: Normalized HUD container and active button tokens to neutral-900/950 / text-neutral-950 to prevent dark-mode white inversion.
  *   - 2026-11-07 (Workstream 3): Applied Refined Spatial Studio aesthetic (adaptive glassmorphic shell bg-surface-50/90 dark:bg-surface-900/90, text-[10px] uppercase micro-labels, tabular-nums font-mono text-xs font-semibold spatial metrics, min-44px touch targets with focus-ring, full token safety eliminating raw text-white).
+ *   - 2026-12-28: Relabeled header badge and KPI strip to Indicative Model Series / modeled
+ *     benchmarks and updated GV2025 residential rate to 0.6996% effective 1 July 2026.
  *
  * AI AGENT NOTES:
  *   - null vs a year is meaningful (null = "show all history") - preserve it.
@@ -105,11 +107,11 @@ const HISTORICAL_EPOCHS = [
   { year: 2015, label: '2015 MyCiTi Corridor', description: 'BRT expansion & urban infill densification' },
   { year: 2018, label: '2018 CoCT GV Cycle', description: 'Statutory municipal valuation & water conservation' },
   { year: 2022, label: '2022 Post-Pandemic', description: 'Semigration trend & high-density zoning reforms' },
-  { year: 2026, label: '2026 Present Roll', description: 'Latest Deeds registry & valuation roll' }
+  { year: 2026, label: '2026 GV2025 Roll', description: 'CoCT GV2025 residential rate 0.6996% effective 1 July 2026' }
 ];
 
-// Synthetic yearly Cape Town benchmark series (model values, not statutory data).
-// gvTariff is the rate as a percentage: 0.63% corresponds to a 0.0063 factor.
+// Synthetic yearly Cape Town benchmark series (indicative model values, not statutory data).
+// gvTariff is expressed as a percentage; GV2025 residential rate is 0.6996% effective 1 July 2026.
 const YEARLY_BENCHMARKS: Record<number, { avgPriceZar: number; volume: number; gvTariff: string; notes: string }> = {
   2000: { avgPriceZar: 450000, volume: 180, gvTariff: '0.35%', notes: 'Early Southern Suburbs development expansion' },
   2005: { avgPriceZar: 1100000, volume: 340, gvTariff: '0.42%', notes: 'Coastal property boom across Atlantic Seaboard' },
@@ -120,8 +122,8 @@ const YEARLY_BENCHMARKS: Record<number, { avgPriceZar: number; volume: number; g
   2020: { avgPriceZar: 4900000, volume: 410, gvTariff: '0.63%', notes: 'COVID-19 market shift to suburban work-from-home' },
   2022: { avgPriceZar: 5800000, volume: 730, gvTariff: '0.63%', notes: 'Semigration wave driving Milnerton & Blouberg demand' },
   2024: { avgPriceZar: 6400000, volume: 820, gvTariff: '0.64%', notes: 'Mixed-use inclusionary housing developments' },
-  2025: { avgPriceZar: 6900000, volume: 890, gvTariff: '0.65%', notes: 'CoCT general valuation roll update' },
-  2026: { avgPriceZar: 7350000, volume: 940, gvTariff: '0.65%', notes: 'Current spatial intelligence valuation baseline' }
+  2025: { avgPriceZar: 6900000, volume: 890, gvTariff: '0.6996%', notes: 'CoCT GV2025 valuation roll (0.6996% residential rate effective 1 July 2026)' },
+  2026: { avgPriceZar: 7350000, volume: 940, gvTariff: '0.6996%', notes: 'GV2025 residential rate 0.6996% effective 1 July 2026 · indicative model series' }
 };
 
 const MIN_YEAR = 2000;
@@ -279,8 +281,8 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 <div>
                   <div className="flex items-center gap-2">
                     <h4 className="text-sm font-bold text-fg-primary tracking-wide">Spatial Time-Series Filter</h4>
-                    <span className="text-[11px] font-mono tracking-normal bg-primary-500/10 dark:bg-primary-950 text-primary-700 dark:text-primary-300 border border-primary-500/20 dark:border-primary-800/50 px-2 py-0.5 rounded-md">
-                      CoCT Deeds & GIS
+                    <span className="text-[11px] font-mono tracking-normal bg-state-warning/15 text-state-warning border border-state-warning/30 px-2 py-0.5 rounded-md">
+                      Indicative Model Series
                     </span>
                   </div>
                   <p className="text-[11px] font-semibold text-surface-500">Filter property transactions & historical urban growth layers by year</p>
@@ -392,14 +394,14 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 {/* Benchmark Mini Badge */}
                 <div className="hidden sm:flex items-center gap-3 text-right">
                   <div>
-                    <div className="text-[11px] font-semibold text-surface-500 font-mono">CoCT Avg Sales Index</div>
+                    <div className="text-[11px] font-semibold text-surface-500 font-mono">Indicative Sales Index</div>
                     <div className="tabular-nums font-mono text-xs font-semibold text-state-success">
                       R {(benchmark.avgPriceZar / 1000000).toFixed(2)}M
                     </div>
                   </div>
                   <div className="h-6 w-px bg-muted" />
                   <div>
-                    <div className="text-[11px] font-semibold text-surface-500 font-mono">Registered Deeds</div>
+                    <div className="text-[11px] font-semibold text-surface-500 font-mono">Model Sales Volume</div>
                     <div className="tabular-nums font-mono text-xs font-semibold text-fg-secondary">
                       {benchmark.volume} / yr
                     </div>

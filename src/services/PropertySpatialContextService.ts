@@ -50,6 +50,10 @@
  *     STALE to PROBABLE, and UNAVAILABLE to INFERRED.
  *   - 2026-09-10: Integrated Sentinel-2 Earth Observation (NDVI, canopy vigor, heat resilience)
  *     and statutory Copernicus/ESA open access license into dossier provenance.
+ *   - 2026-12-28: Fail-closed valuation & statutory provenance (no R2.5M fallback; UNVERIFIED/UNAVAILABLE
+ *     when valuation or erf identity is unverified from an authoritative source); removed 6-suburb
+ *     flood heuristic in favor of UNVERIFIED municipal floodline status + separate Open-Meteo
+ *     precipitation advisory.
  *
  * AI AGENT NOTES:
  *   - Never omit statutory CoCT advisory disclaimers on municipal rates
@@ -74,7 +78,18 @@ export interface DossierProvenanceItem {
   attribution: string;
   lifecycleState: DataLifecycleState;
   retrievedAt: string;
-  confidence: 'CONFIRMED' | 'CORROBORATED' | 'PROBABLE' | 'INFERRED';
+  confidence: 'CONFIRMED' | 'CORROBORATED' | 'PROBABLE' | 'INFERRED' | 'UNVERIFIED';
+}
+
+export interface FloodLineExposureStatus {
+  status: 'UNVERIFIED' | 'DATA_NOT_RELEASED';
+  disclaimer: string;
+}
+
+export interface PrecipitationAdvisory {
+  level: 'NONE' | 'MODERATE' | 'ELEVATED' | 'HIGH' | 'UNAVAILABLE';
+  precipitationMm: number | null;
+  message: string;
 }
 
 export interface PropertySpatialDossier {
@@ -88,17 +103,19 @@ export interface PropertySpatialDossier {
   statutoryPlanning: {
     zoningCode: string;
     zoningDescription: string;
-    municipalValuationZar: number;
-    estimatedMonthlyRatesZar: number;
-    applicableRebateZar: number;
-    statutoryRatesBand: string;
+    municipalValuationZar: number | null;
+    estimatedMonthlyRatesZar: number | null;
+    applicableRebateZar: number | null;
+    statutoryRatesBand: string | null;
   };
   environmentalContext: {
     weather: OpenMeteoWeatherObservation | null;
     fireRisk: PropertyFireRiskSummary | null;
     seismicRisk: PropertySeismicRiskSummary | null;
     earthObservation: PropertyEarthObservationSummary | null;
-    floodVulnerabilityIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH';
+    floodVulnerabilityIndex: 'UNVERIFIED' | 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH';
+    floodLineExposure: FloodLineExposureStatus;
+    precipitationAdvisory: PrecipitationAdvisory;
   };
   transportAccessibility: PropertyTransitSummary | null;
   compositeIntelligence: {
@@ -110,12 +127,43 @@ export interface PropertySpatialDossier {
 }
 
 export interface AssembleDossierParams {
-  erfNumber: string;
+  erfNumber?: string;
   coordinates: [number, number]; // [longitude, latitude]
   address?: string;
   suburb?: string;
   zoningCode?: string;
-  marketValuationZar?: number;
+  marketValuationZar?: number | null;
+  statutorySourceVerified?: boolean;
+}
+
+export type DossierProvenanceHeaderValue =
+  | 'verified-multi-provider'
+  | 'unverified-partial'
+  | 'unverified';
+
+export function deriveDossierProvenanceHeader(
+  dossier: PropertySpatialDossier
+): DossierProvenanceHeaderValue {
+  const statutoryLayer = dossier.provenanceTrail[0];
+  const hasVerifiedStatutory =
+    statutoryLayer?.confidence === 'CONFIRMED' &&
+    dossier.statutoryPlanning.municipalValuationZar !== null;
+  const hasConfirmedProvider = dossier.provenanceTrail.some(
+    (item) => item.confidence === 'CONFIRMED' || item.confidence === 'CORROBORATED'
+  );
+  const allConfirmed =
+    dossier.provenanceTrail.length > 0 &&
+    dossier.provenanceTrail.every(
+      (item) => item.confidence === 'CONFIRMED' || item.confidence === 'CORROBORATED'
+    );
+
+  if (hasVerifiedStatutory && allConfirmed) {
+    return 'verified-multi-provider';
+  }
+  if (hasConfirmedProvider) {
+    return 'unverified-partial';
+  }
+  return 'unverified';
 }
 
 function resolveHazardConfidence(
@@ -163,14 +211,23 @@ export class PropertySpatialContextService {
       throw new Error(`SpatialBoundaryFailure: Coordinates [${lon}, ${lat}] out of valid geographic bounds.`);
     }
 
-    const erf = params.erfNumber || 'UNKNOWN_ERF';
-    const suburb = params.suburb || 'City of Cape Town';
-    const address = params.address || `Erf ${erf}, ${suburb}`;
-    const zoning = params.zoningCode || 'SR1';
-    const valuation = params.marketValuationZar || 2500000;
+    const rawErf = typeof params.erfNumber === 'string' ? params.erfNumber.trim() : '';
+    const hasErfIdentity =
+      rawErf.length > 0 &&
+      rawErf.toUpperCase() !== 'UNKNOWN' &&
+      rawErf.toUpperCase() !== 'UNKNOWN_ERF';
+    const erf = hasErfIdentity ? rawErf : 'UNKNOWN_ERF';
+    const suburb = params.suburb?.trim() || 'City of Cape Town';
+    const address = params.address?.trim() || `Erf ${erf}, ${suburb}`;
+    const zoning = params.zoningCode?.trim() || 'SR1';
+    const rawValuation = params.marketValuationZar;
+    const valuation =
+      typeof rawValuation === 'number' && Number.isFinite(rawValuation) && rawValuation > 0
+        ? rawValuation
+        : null;
 
-    // 1. Statutory municipal calculations via canonical coctFY2025()
-    const ratesResult = coctFY2025(valuation, zoning);
+    // 1. Statutory municipal calculations via canonical coctFY2025() only when valuation is provided
+    const ratesResult = valuation !== null ? coctFY2025(valuation, zoning) : null;
 
     // 2. Parallel fetch across external providers with fail-soft guarantees
     const weatherProvider = this.registry.getWeatherProvider();
@@ -202,26 +259,46 @@ export class PropertySpatialContextService {
     const eoData = eoRes.status === 'fulfilled' ? eoRes.value.data : null;
     const eoState = eoRes.status === 'fulfilled' ? eoRes.value.state : 'UNAVAILABLE';
 
-    // 3. Compute Flood Vulnerability Index from precipitation and Cape Flats low-lying wetland baseline
-    let floodIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' = 'LOW';
-    const subLower = suburb.toLowerCase();
-    const isKnownLowLyingCatchment =
-      subLower.includes('cafda') ||
-      subLower.includes('retreat') ||
-      subLower.includes('lotus river') ||
-      subLower.includes('grassy park') ||
-      subLower.includes('wetton') ||
-      subLower.includes('philippi');
+    // 3. Statutory municipal floodline status fails closed (UNVERIFIED);
+    //    report Open-Meteo rainfall separately as a live precipitation advisory.
+    const floodIndex = 'UNVERIFIED' as const;
+    const floodLineExposure: FloodLineExposureStatus = {
+      status: 'UNVERIFIED',
+      disclaimer:
+        'Official 1:100yr Municipal Flood Line Data Not Released in City Open Data Portal — Site-specific hydrological engineering assessment required.'
+    };
 
-    if (weatherData && weatherData.precipitationMm > 15) {
-      floodIndex = 'HIGH';
-    } else if (weatherData && weatherData.precipitationMm > 5) {
-      floodIndex = isKnownLowLyingCatchment ? 'HIGH' : 'ELEVATED';
-    } else if (weatherData && weatherData.precipitationMm > 1) {
-      floodIndex = isKnownLowLyingCatchment ? 'ELEVATED' : 'MODERATE';
-    } else if (isKnownLowLyingCatchment) {
-      // Baseline seasonal high-water-table / stormwater detention context
-      floodIndex = 'MODERATE';
+    let precipitationAdvisory: PrecipitationAdvisory;
+    if (!weatherData) {
+      precipitationAdvisory = {
+        level: 'UNAVAILABLE',
+        precipitationMm: null,
+        message: 'Live Open-Meteo precipitation feed unavailable.'
+      };
+    } else if (weatherData.precipitationMm > 15) {
+      precipitationAdvisory = {
+        level: 'HIGH',
+        precipitationMm: weatherData.precipitationMm,
+        message: `Heavy active rainfall (${weatherData.precipitationMm}mm) — elevated surface stormwater runoff risk.`
+      };
+    } else if (weatherData.precipitationMm > 5) {
+      precipitationAdvisory = {
+        level: 'ELEVATED',
+        precipitationMm: weatherData.precipitationMm,
+        message: `Active rainfall (${weatherData.precipitationMm}mm) — monitor local stormwater drainage.`
+      };
+    } else if (weatherData.precipitationMm > 1) {
+      precipitationAdvisory = {
+        level: 'MODERATE',
+        precipitationMm: weatherData.precipitationMm,
+        message: `Light rainfall (${weatherData.precipitationMm}mm) observed via Open-Meteo.`
+      };
+    } else {
+      precipitationAdvisory = {
+        level: 'NONE',
+        precipitationMm: weatherData.precipitationMm,
+        message: `No significant rainfall (${weatherData.precipitationMm}mm) currently observed via Open-Meteo.`
+      };
     }
 
     // 4. Derive opportunities and risk flags
@@ -236,7 +313,7 @@ export class PropertySpatialContextService {
     if (zoning.startsWith('GB') || zoning.startsWith('MU')) {
       opportunities.push('High-density mixed-use or commercial development allowances under City of Cape Town DMS.');
     }
-    if (ratesResult.exemptValueZar > 0) {
+    if (ratesResult && ratesResult.exemptValueZar > 0) {
       opportunities.push(`Statutory residential municipal rebate of R${ratesResult.exemptValueZar.toLocaleString()} applies.`);
     }
 
@@ -258,8 +335,8 @@ export class PropertySpatialContextService {
     if (fireData && (fireData.wuiRiskTier === 'HIGH' || fireData.wuiRiskTier === 'EXTREME')) {
       riskFlags.push(`Wildfire Hazard: Situated in elevated ${fireData.wuiRiskTier} urban-wildland interface risk zone.`);
     }
-    if (floodIndex === 'HIGH' || floodIndex === 'ELEVATED') {
-      riskFlags.push(`Precipitation Vulnerability: Active rainfall (${weatherData?.precipitationMm ?? 0}mm) indicates storm-water drainage vigilance.`);
+    if (precipitationAdvisory.level === 'HIGH' || precipitationAdvisory.level === 'ELEVATED') {
+      riskFlags.push(`Precipitation Advisory: Active rainfall (${weatherData?.precipitationMm ?? 0}mm) indicates storm-water drainage vigilance.`);
     }
     if (seismicData && seismicData.nearestFaultDistanceEstimateKm < 15) {
       riskFlags.push(`Geological Context: Within ~${seismicData.nearestFaultDistanceEstimateKm}km of ${seismicData.nearestFaultZone}.`);
@@ -267,15 +344,22 @@ export class PropertySpatialContextService {
 
     // 5. Build Provenance Trail
     const nowIso = new Date().toISOString();
+    const isStatutoryAuthoritativelyVerified =
+      valuation !== null && hasErfIdentity && params.statutorySourceVerified === true;
+
     const provenanceTrail: DossierProvenanceItem[] = [
       {
         layer: 'Statutory Municipal Cadastre & Valuation',
-        source: 'City of Cape Town Open Data Portal',
+        source: isStatutoryAuthoritativelyVerified
+          ? 'City of Cape Town Open Data Portal'
+          : valuation !== null
+            ? 'Caller-Supplied Valuation (Unverified against CoCT Roll)'
+            : 'City of Cape Town Open Data Portal (Valuation Unavailable)',
         license: 'OGL-CCT Open Government Licence',
         attribution: 'City of Cape Town Open Data Portal',
-        lifecycleState: 'STATIC',
+        lifecycleState: isStatutoryAuthoritativelyVerified ? 'STATIC' : 'UNAVAILABLE',
         retrievedAt: nowIso,
-        confidence: 'CONFIRMED'
+        confidence: isStatutoryAuthoritativelyVerified ? 'CONFIRMED' : 'UNVERIFIED'
       },
       {
         layer: 'Live Weather & Precipitation',
@@ -329,7 +413,7 @@ export class PropertySpatialContextService {
     if (transportData) composite += (transportData.transitScore - 50) * 0.2;
     if (fireData?.wuiRiskTier === 'EXTREME') composite -= 15;
     else if (fireData?.wuiRiskTier === 'HIGH') composite -= 8;
-    if (floodIndex === 'HIGH') composite -= 10;
+    if (precipitationAdvisory.level === 'HIGH') composite -= 10;
     if (eoData) {
       if (eoData.canopyHealthRating === 'EXCELLENT') composite += 4;
       else if (eoData.urbanHeatResilienceIndex === 'VULNERABLE') composite -= 4;
@@ -346,18 +430,20 @@ export class PropertySpatialContextService {
       },
       statutoryPlanning: {
         zoningCode: zoning,
-        zoningDescription: ratesResult.band?.name || 'Single Residential / General',
+        zoningDescription: ratesResult?.band?.name || 'Unverified — Valuation Unavailable',
         municipalValuationZar: valuation,
-        estimatedMonthlyRatesZar: ratesResult.monthlyPropertyRatesZar,
-        applicableRebateZar: ratesResult.exemptValueZar,
-        statutoryRatesBand: ratesResult.band?.tier || ratesResult.band?.name || 'Standard Band'
+        estimatedMonthlyRatesZar: ratesResult ? ratesResult.monthlyPropertyRatesZar : null,
+        applicableRebateZar: ratesResult ? ratesResult.exemptValueZar : null,
+        statutoryRatesBand: ratesResult ? (ratesResult.band?.tier || ratesResult.band?.name || 'Standard Band') : null
       },
       environmentalContext: {
         weather: weatherData,
         fireRisk: fireData,
         seismicRisk: seismicData,
         earthObservation: eoData,
-        floodVulnerabilityIndex: floodIndex
+        floodVulnerabilityIndex: floodIndex,
+        floodLineExposure,
+        precipitationAdvisory
       },
       transportAccessibility: transportData,
       compositeIntelligence: {

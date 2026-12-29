@@ -666,7 +666,10 @@ import {
   isEligiblePersonalWorkspaceUpgrade,
 } from './src/services/tenancy/inviteClaimHelpers.ts';
 import { createCapewiseMcpServer, type McpActorContext } from './src/mcp/capewiseMcpServer.ts';
-import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
+import {
+  deriveDossierProvenanceHeader,
+  propertySpatialContextService,
+} from './src/services/PropertySpatialContextService.ts';
 import { coctFY2025 } from './src/services/SpatialComputationService.ts';
 import { CAPE_TOWN_RECORDED_PLACES } from './src/services/neighborhood/fixtures.ts';
 import { COCT_UDZ_GEOJSON } from './src/data/coctUdzBoundaries.ts';
@@ -3598,17 +3601,22 @@ async function startServer() {
         });
       }
 
+      const parsedValuation =
+        marketValuationZar !== undefined && marketValuationZar !== null && marketValuationZar !== ''
+          ? Number(marketValuationZar)
+          : undefined;
+
       const dossier = await propertySpatialContextService.assemblePropertyDossier({
-        erfNumber: String(erfNumber || 'UNKNOWN'),
+        erfNumber: erfNumber ? String(erfNumber) : undefined,
         coordinates: [numLon, numLat],
         address,
         suburb,
         zoningCode,
-        marketValuationZar: marketValuationZar ? Number(marketValuationZar) : undefined
+        marketValuationZar: parsedValuation
       });
 
       res.setHeader('content-type', 'application/json');
-      res.setHeader('x-capewise-provenance', 'verified-multi-provider');
+      res.setHeader('x-capewise-provenance', deriveDossierProvenanceHeader(dossier));
       return res.json(dossier);
     } catch (err) {
       console.error('[SPATIAL-DOSSIER] Assembly error:', err);
