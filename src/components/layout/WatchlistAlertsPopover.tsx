@@ -38,6 +38,8 @@
  *     /app/watchlists navigation via secondary footer link
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Surface external register provenance badge (`sourceRegister`)
+ *     and `changeSummary` alongside parcel link in alert items.
  *   - 2026-12-28: Deferred `useWatchlists({ enabled: open })` subscription until
  *     the popover is opened so closed header bells open 0 watchlist listeners.
  *   - Uses canonical surface-*, primary-*, state-*, and focus-ring tokens only
@@ -65,8 +67,17 @@ import { cn } from '@/lib/utils';
 export interface WatchlistAlertsPopoverProps {
   /** Unread count from useNotifications, reconciled with live matchLogs */
   unreadCount?: number;
-  /** Optional hook injection for unit testing */
+  /** Optional hook override for unit testing */
   watchlistsHook?: typeof useWatchlists;
+  /** Optional initial open state (defaults to false) */
+  defaultOpen?: boolean;
+}
+
+function formatSourceRegisterLabel(sourceRegister?: string): string | null {
+  if (!sourceRegister) return null;
+  if (sourceRegister === 'building_plans') return 'Building Plans';
+  if (sourceRegister === 'zoning') return 'Zoning';
+  return sourceRegister;
 }
 
 const MATCHED_TIMESTAMP_FORMATTER = new Intl.DateTimeFormat('en-ZA', {
@@ -90,10 +101,11 @@ function formatMatchedTimestamp(iso?: string): string {
 export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
   unreadCount = 0,
   watchlistsHook = useWatchlists,
+  defaultOpen = false,
 }) => {
   const navigate = useNavigate();
   const { toast } = useToast();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [busyId, setBusyId] = useState<string | null>(null);
   const { watchlists, matchLogs, isLoading, markMatchLogRead } = watchlistsHook({ enabled: open });
 
@@ -263,12 +275,22 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
                       )}
                     />
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <MapPin className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
                         <span className="text-xs font-semibold text-surface-900 truncate">
                           ERF {log.erfNumber}
                         </span>
+                        {formatSourceRegisterLabel(log.sourceRegister) && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-primary-500/15 text-primary-700 dark:text-primary-400 shrink-0">
+                            {formatSourceRegisterLabel(log.sourceRegister)}
+                          </span>
+                        )}
                       </div>
+                      {log.changeSummary && (
+                        <p className="text-[11px] text-surface-700 line-clamp-2 mt-0.5">
+                          {log.changeSummary}
+                        </p>
+                      )}
                       <p className="text-[11px] text-surface-600 truncate mt-0.5">
                         {log.allotmentArea || 'Cape Town'}
                         {watchlistName ? ` · ${watchlistName}` : ''}

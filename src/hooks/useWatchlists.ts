@@ -36,6 +36,9 @@
  *     watchlists and matchLogs lists; writes to `watchlists` / `match_logs`
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Extended WatchlistFilters with optional EPSG:4326 `bbox` tuple
+ *     and `externalRegisters` (`building_plans`, `zoning`), and extended MatchLog
+ *     with `sourceRegister`, `changeSummary`, `retrievedAt`, and `changeHash`.
  *   - 2026-12-28: Added opt-in `{ enabled?: boolean }` option (default true),
  *     bounded `watchlists` and `match_logs` queries with `limit()` and
  *     `orderBy('matchedAt', 'desc')`, and keyed `useEffect` on `[userUid, enabled, retryCount]`
@@ -76,6 +79,8 @@ import { useOptionalAuth } from '../contexts/AuthContext';
 export const WATCHLISTS_QUERY_LIMIT = 50;
 export const MATCH_LOGS_QUERY_LIMIT = 50;
 
+export type WatchlistExternalRegister = 'building_plans' | 'zoning';
+
 export interface WatchlistFilters {
   minPrice?: number;
   maxPrice?: number;
@@ -87,6 +92,8 @@ export interface WatchlistFilters {
   allotmentAreas?: string[];
   municipalities?: string[];
   propertyTypes?: string[];
+  bbox?: [number, number, number, number];
+  externalRegisters?: WatchlistExternalRegister[];
 }
 
 export interface Watchlist {
@@ -107,6 +114,10 @@ export interface MatchLog {
   allotmentArea: string;
   matchedAt: string;
   read: boolean;
+  sourceRegister?: WatchlistExternalRegister | string;
+  changeSummary?: string;
+  retrievedAt?: string;
+  changeHash?: string;
 }
 
 export interface UseWatchlistsTestDeps {
