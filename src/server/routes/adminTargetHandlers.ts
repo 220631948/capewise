@@ -189,9 +189,12 @@ export function createImpersonateHandler(deps: ImpersonateHandlerDeps): RequestH
           targetUser = await deps.verifyOrProvisionUser(targetUid);
         } catch (verifyErr: unknown) {
           const msg = verifyErr instanceof Error ? verifyErr.message : String(verifyErr);
+          const safeTargetUid = targetUid.replace(/[\r\n\t]+/g, ' ');
+          const safeMsg = msg.replace(/[\r\n\t]+/g, ' ');
           console.warn(
-            `[IMPERSONATION] verifyOrProvisionUser warning for '${targetUid}':`,
-            msg
+            '[IMPERSONATION] verifyOrProvisionUser warning for %s: %s',
+            safeTargetUid,
+            safeMsg
           );
         }
       }

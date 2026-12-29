@@ -1079,5 +1079,73 @@ describe('Impersonation hardening — read-only claims, TTL, justification, stop
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it('impersonation verifyOrProvisionUser warning uses static format string and sanitizes log-injection newlines', async () => {
+    const { format } = await import('node:util');
+    const { createImpersonateHandler } = await import('../src/server/routes/adminTargetHandlers.ts');
+
+    const captured: unknown[][] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      captured.push(args);
+    };
+
+    try {
+      const handler = createImpersonateHandler({
+        isInitialized: () => true,
+        verifyOrProvisionUser: async () => {
+          throw new Error('provision failed\r\nforged error line');
+        },
+        getUser: async () => {
+          throw new Error('not found');
+        },
+        logImpersonation: async () => {},
+        createCustomToken: async () => 'tok',
+      });
+
+      let statusCode = 0;
+      const req = {
+        body: {
+          targetUid: 'uid-%s-%j\n[IMPERSONATION] forged log entry',
+          justification: 'ticket #404',
+        },
+        auth: {
+          decodedToken: { uid: 'super-1', email: 'super@test' },
+          identity: {
+            uid: 'super-1',
+            role: 'super_admin',
+            isSuperAdmin: true,
+            tenantId: null,
+            email: 'super@test',
+          },
+        },
+      } as any;
+      const res = {
+        status: (code: number) => {
+          statusCode = code;
+          return { json: () => {} };
+        },
+      } as any;
+
+      await handler(req, res, () => {});
+
+      assert.equal(statusCode, 404);
+      assert.equal(captured.length, 1);
+      assert.equal(
+        captured[0][0],
+        '[IMPERSONATION] verifyOrProvisionUser warning for %s: %s',
+        'First console.warn argument must be a static format string'
+      );
+
+      const formatted = format(...captured[0]);
+      assert.ok(
+        formatted.includes('uid-%s-%j [IMPERSONATION] forged log entry'),
+        'Format specifiers in user-provided targetUid must be preserved literally, not interpreted'
+      );
+      assert.ok(!/[\r\n]/.test(formatted), 'Formatted log line must not contain raw CR/LF characters');
+    } finally {
+      console.warn = origWarn;
+    }
+  });
 });
 
