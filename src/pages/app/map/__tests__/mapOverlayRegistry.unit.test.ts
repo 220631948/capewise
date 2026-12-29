@@ -10,7 +10,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   zonationOverlayGeoJson,
-  landUseOverlayGeoJson,
   heritageOverlayGeoJson,
   d3ZoningIntensityGeoJson,
   getD3ZoningIntensityGeoJson,
@@ -37,8 +36,7 @@ test("zonationOverlayGeoJson has valid Cape Town features and properties", () =>
   }
 });
 
-test("landUseOverlayGeoJson and heritageOverlayGeoJson have valid geometry and coordinates", () => {
-  assert.equal(landUseOverlayGeoJson.features.length, 2);
+test("heritageOverlayGeoJson has valid geometry and coordinates", () => {
   assert.equal(heritageOverlayGeoJson.features.length, 1);
 
   const heritage = heritageOverlayGeoJson.features[0];

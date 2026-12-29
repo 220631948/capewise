@@ -8,7 +8,6 @@
  *
  * EXPORTS:
  *   - zonationOverlayGeoJson: FeatureCollection for SR1, GR2, GB1 zones
- *   - landUseOverlayGeoJson: FeatureCollection for Mixed Use and Educational Campus
  *   - heritageOverlayGeoJson: FeatureCollection for Table Mountain Heritage Overlay (HPO)
  *   - getD3ZoningIntensityGeoJson(): Dynamically generated D3 heat buffer GeoJSON
  *   - d3ZoningIntensityGeoJson: Precomputed / memoized instance
@@ -24,12 +23,6 @@ import buffer from "@turf/buffer";
 
 export interface ZoneFeatureProperties {
   zone: string;
-  color: string;
-  label: string;
-}
-
-export interface LandUseFeatureProperties {
-  use: string;
   color: string;
   label: string;
 }
@@ -99,44 +92,7 @@ export const zonationOverlayGeoJson: GeoJSON.FeatureCollection<GeoJSON.Polygon, 
   ]
 };
 
-// 2. Land Use Overlay GeoJSON (Mixed Use Priority & Educational Campus)
-export const landUseOverlayGeoJson: GeoJSON.FeatureCollection<GeoJSON.Polygon, LandUseFeatureProperties> = {
-  type: "FeatureCollection",
-  features: [
-    {
-      type: "Feature",
-      id: "lu-1",
-      properties: { use: "Mixed Use Priority (MU)", color: "#a855f7", label: "MU" },
-      geometry: {
-        type: "Polygon",
-        coordinates: [[
-          [18.445, -33.965],
-          [18.455, -33.965],
-          [18.455, -33.950],
-          [18.445, -33.950],
-          [18.445, -33.965]
-        ]]
-      }
-    },
-    {
-      type: "Feature",
-      id: "lu-2",
-      properties: { use: "Educational Campus (ED)", color: "#0ea5e9", label: "ED" },
-      geometry: {
-        type: "Polygon",
-        coordinates: [[
-          [18.465, -33.970],
-          [18.485, -33.970],
-          [18.485, -33.950],
-          [18.465, -33.950],
-          [18.465, -33.970]
-        ]]
-      }
-    }
-  ]
-};
-
-// 3. Heritage Protection Overlay GeoJSON (Table Mountain HPO)
+// 2. Heritage Protection Overlay GeoJSON (Table Mountain HPO)
 export const heritageOverlayGeoJson: GeoJSON.FeatureCollection<GeoJSON.Polygon, HeritageFeatureProperties> = {
   type: "FeatureCollection",
   features: [
@@ -158,7 +114,7 @@ export const heritageOverlayGeoJson: GeoJSON.FeatureCollection<GeoJSON.Polygon, 
   ]
 };
 
-// 4. Zero-dependency YlOrRd color interpolation
+// 3. Zero-dependency YlOrRd color interpolation
 function getYlOrRdColor(intensity: number): string {
   const t = Math.max(0, Math.min(1, intensity / 100));
   if (t < 0.5) {

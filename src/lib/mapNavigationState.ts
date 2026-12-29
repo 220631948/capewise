@@ -622,29 +622,3 @@ export function hasMapHandoffIntent(rawState: unknown): boolean {
   const resolved = resolveMapHandoff(rawState);
   return Boolean(resolved.intent || resolved.savedMapId || resolved.focusDrawing);
 }
-
-export interface ParsedMap3DQueryIntent {
-  is3D: boolean;
-  erf?: string;
-  viewpoint?: string;
-  tab?: string;
-}
-
-/**
- * Pure parser for 3D deep-link query parameters (`?view=3d`, `?erf=`,
- * `?viewpoint=`, and optional `?tab=`).
- */
-export function parseMap3DQueryIntent(search: string | URLSearchParams): ParsedMap3DQueryIntent {
-  const params = typeof search === 'string' ? new URLSearchParams(search) : search;
-  const viewRaw = params.get('view')?.trim().toLowerCase();
-  const erf = normalizeString(params.get('erf'));
-  const viewpoint = normalizeString(params.get('viewpoint'));
-  const tab = normalizeString(params.get('tab'))?.toLowerCase();
-
-  return {
-    is3D: viewRaw === '3d',
-    ...(erf ? { erf } : {}),
-    ...(viewpoint ? { viewpoint } : {}),
-    ...(tab ? { tab } : {}),
-  };
-}

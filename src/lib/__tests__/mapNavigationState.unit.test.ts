@@ -49,7 +49,6 @@ import {
   hasMapHandoffIntent,
   hydrateVerifiedDemoParcel,
   normalizeErfLookupNumber,
-  parseMap3DQueryIntent,
   resolveMapHandoff,
 } from '@/lib/mapNavigationState';
 import type { ParcelRecord } from '@/types/domain';
@@ -304,18 +303,4 @@ test('buildParcelFocusHandoff + resolveMapHandoff: preserves viewMode and drawer
   assert.equal(resolved.intent?.mode, 'focus_parcel');
   assert.equal(resolved.viewMode, '3d');
   assert.equal(resolved.drawerTab, 'massing3d');
-});
-
-test('parseMap3DQueryIntent: parses ?view=3d, ?erf=, ?viewpoint=, and ?tab= query parameters', () => {
-  assert.deepEqual(
-    parseMap3DQueryIntent('?view=3d&erf=12345&viewpoint=table-mountain&tab=massing3d'),
-    {
-      is3D: true,
-      erf: '12345',
-      viewpoint: 'table-mountain',
-      tab: 'massing3d',
-    }
-  );
-  assert.deepEqual(parseMap3DQueryIntent(''), { is3D: false });
-  assert.deepEqual(parseMap3DQueryIntent('?view=2d&erf=99'), { is3D: false, erf: '99' });
 });
