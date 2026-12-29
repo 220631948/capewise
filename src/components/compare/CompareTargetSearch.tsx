@@ -788,7 +788,17 @@ export const CompareTargetSearch: React.FC<CompareTargetSearchProps> = ({
         return;
       }
 
-      addToCompare(option.compareItem);
+      const addResult = addToCompare(option.compareItem);
+      if (addResult === 'duplicate') {
+        setSelectionAnnouncement(`${option.primaryLabel} is already in your comparison.`);
+        return;
+      }
+      if (addResult === 'full') {
+        setSelectionAnnouncement(
+          `Comparison limit reached (${MAX_COMPARE_ITEMS} of ${MAX_COMPARE_ITEMS}).`,
+        );
+        return;
+      }
       setSelectionAnnouncement(
         `Added ${option.primaryLabel} to comparison (${compareItems.length + 1} of ${MAX_COMPARE_ITEMS}).`,
       );
