@@ -62,7 +62,11 @@
  * ============================================================
  */
 
-import type { RequestHandler } from 'express';
+import type {
+  Request,
+  RequestHandler,
+  Response as ExpressResponse,
+} from 'express';
 import {
   coctFY2025,
   computeCoctRates,
@@ -73,8 +77,8 @@ import {
   createReportSealRecord,
   deriveShortCode,
 } from '../../services/reports/ReportSealEngine.ts';
-import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
-import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
+import { ReportSealStore, type ReportSealStoreDeps } from '../../services/reports/ReportSealStore.ts';
+import { SubscriptionStore, type SubscriptionStoreDeps } from '../../services/billing/SubscriptionStore.ts';
 import { resolveServerTenantBranding } from '../../services/branding/enterpriseEligibility.ts';
 import {
   buildBrandedFilename,
@@ -86,11 +90,22 @@ import {
   type PdfDrawRecord,
 } from '../../services/pdf/pdfDocumentEngine.ts';
 
+export type ValuationAppealDbLike = ReportSealStoreDeps['db'] & SubscriptionStoreDeps['db'];
+
+interface AuthenticatedAppealRequest extends Request {
+  auth?: {
+    identity?: {
+      uid?: string;
+      tenantId?: string | null;
+    };
+  };
+}
+
 export interface ValuationAppealPacketDependencies {
-  getDb: () => any;
+  getDb: () => ValuationAppealDbLike | null | undefined;
   sanitizeAgentText: (value: string, max?: number) => string;
   clampInt: (value: unknown, fallback: number, min: number, max: number) => number;
-  planningError: (res: any, err: any) => void;
+  planningError: (res: ExpressResponse, err: unknown) => void;
   /** Optional layout telemetry callback for automated regression testing. */
   onDrawRecords?: (records: readonly PdfDrawRecord[]) => void;
 }
@@ -683,7 +698,7 @@ export function createValuationAppealPacketHandler(
   const { getDb, sanitizeAgentText, clampInt, planningError, onDrawRecords } = deps;
   return async (req, res) => {
     try {
-      const rawTenantId = (req as any).auth?.identity?.tenantId;
+      const rawTenantId = (req as AuthenticatedAppealRequest).auth?.identity?.tenantId;
       const tenantId = typeof rawTenantId === 'string' ? rawTenantId.trim() : '';
       if (!tenantId) {
         return res.status(403).json({
@@ -978,7 +993,7 @@ export function createValuationAppealPacketHandler(
         {
           parcelId: String(raw.parcelId || erfNumber),
           reportType: 'valuation_objection_pack',
-          generatedByUserId: (req as any).auth?.identity?.uid,
+          generatedByUserId: (req as AuthenticatedAppealRequest).auth?.identity?.uid,
           expiresAt: null,
         }
       );
@@ -1025,7 +1040,7 @@ export function createValuationAppealPacketHandler(
         },
         pdfBase64,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       planningError(res, err);
     }
   };

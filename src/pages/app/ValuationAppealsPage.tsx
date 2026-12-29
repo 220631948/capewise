@@ -919,6 +919,7 @@ export const ValuationAppealsPage: React.FC = () => {
                   return (
                     <label
                       key={ground.code}
+                      htmlFor={`appeals-ground-${ground.code}`}
                       className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors focus-within:ring-2 focus-within:ring-focus-ring ${
                         isChecked
                           ? 'border-primary-500/40 bg-primary-500/5 dark:border-primary-500/30 dark:bg-primary-500/10'
@@ -926,6 +927,7 @@ export const ValuationAppealsPage: React.FC = () => {
                       }`}
                     >
                       <input
+                        id={`appeals-ground-${ground.code}`}
                         type="checkbox"
                         checked={isChecked}
                         onChange={() => handleToggleGround(ground.code)}

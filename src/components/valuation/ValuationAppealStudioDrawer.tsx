@@ -303,10 +303,10 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
         description: `Ref: ${result.objectionNumber} · Projected 5-yr savings: R ${result.summary.projectedFiveYearSavingsZar.toLocaleString()}`,
         variant: 'default'
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast({
         title: 'Objection Packet Generation Failed',
-        description: err.message || 'Could not synthesize MPRA PDF packet',
+        description: err instanceof Error ? err.message : 'Could not synthesize MPRA PDF packet',
         variant: 'destructive'
       });
     } finally {
@@ -616,6 +616,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       return (
                         <label
                           key={ground.code}
+                          htmlFor={`drawer-ground-${ground.code}`}
                           className={`block p-3 rounded-lg border cursor-pointer transition-all focus-within:ring-2 focus-within:ring-focus-ring ${
                             isChecked
                               ? 'border-primary-500 bg-primary-500/5 dark:bg-primary-950/20'
@@ -624,6 +625,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         >
                           <div className="flex items-start gap-2.5">
                             <input
+                              id={`drawer-ground-${ground.code}`}
                               type="checkbox"
                               checked={isChecked}
                               onChange={() => toggleGround(ground.code)}
@@ -655,6 +657,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       {comparables.map((c) => (
                         <label
                           key={c.id}
+                          htmlFor={`drawer-comp-${c.id}`}
                           className={`p-2.5 rounded-lg border cursor-pointer text-xs flex items-center justify-between focus-within:ring-2 focus-within:ring-focus-ring ${
                             c.selected
                               ? 'border-primary-500 bg-primary-500/5 dark:bg-primary-950/20'
@@ -663,6 +666,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         >
                           <div className="flex items-center gap-2">
                             <input
+                              id={`drawer-comp-${c.id}`}
                               type="checkbox"
                               checked={c.selected}
                               onChange={() => toggleComparable(c.id)}
