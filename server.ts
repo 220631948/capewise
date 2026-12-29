@@ -542,6 +542,7 @@ import {
   RecoveryEmailRateLimiter,
   UNIFORM_RECOVERY_RESPONSE_MESSAGE,
 } from './src/services/commercial/CommercialRecoveryEmailService.ts';
+import { IntakeNotificationService } from './src/services/intake/IntakeNotificationService.ts';
 import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
@@ -5731,7 +5732,33 @@ async function startServer() {
       // PII discipline: log the write, never the address it belongs to.
       console.log(`[LEADS] pilot interest recorded intent=${intent} source=${source} id=${ref.id}`);
 
-      res.json({ success: true, id: ref.id });
+      let confirmationEmailSent = false;
+      let notificationStatus: 'sent' | 'queued' | 'failed' = 'queued';
+      let notifiedAt: string | null = null;
+      try {
+        const intakeNotifications = new IntakeNotificationService({ db });
+        const notifyResult = await intakeNotifications.notifyPilotInterest({
+          id: ref.id,
+          email,
+          intent,
+          source,
+          erfNumber: lead.erfNumber,
+          suburb: lead.suburb,
+          note: lead.note,
+        });
+        confirmationEmailSent = notifyResult.confirmationEmailSent;
+        notificationStatus = notifyResult.notificationStatus;
+        notifiedAt = notifyResult.notifiedAt;
+      } catch (notifyErr: unknown) {
+        notificationStatus = 'failed';
+        notifiedAt = null;
+        const msg = notifyErr instanceof Error ? notifyErr.message : String(notifyErr);
+        console.error(`[LEADS] notification failed id=${ref.id}: ${msg}`);
+      }
+
+      await ref.set({ notificationStatus, notifiedAt }, { merge: true }).catch(() => undefined);
+
+      res.json({ success: true, id: ref.id, confirmationEmailSent });
     } catch (err) {
       planningError(res, err);
     }
@@ -5804,11 +5831,39 @@ async function startServer() {
       // PII discipline: log the ticket ID and category only, never email addresses or message bodies.
       console.log(`[SUPPORT] ticket recorded id=${ref.id} category=${category} source=${source}`);
 
+      let confirmationEmailSent = false;
+      let notificationStatus: 'sent' | 'queued' | 'failed' = 'queued';
+      let notifiedAt: string | null = null;
+      try {
+        const intakeNotifications = new IntakeNotificationService({ db });
+        const notifyResult = await intakeNotifications.notifySupportTicket({
+          id: ref.id,
+          email,
+          category,
+          message,
+          erfNumber,
+          suburb,
+          source,
+          uid,
+        });
+        confirmationEmailSent = notifyResult.confirmationEmailSent;
+        notificationStatus = notifyResult.notificationStatus;
+        notifiedAt = notifyResult.notifiedAt;
+      } catch (notifyErr: unknown) {
+        notificationStatus = 'failed';
+        notifiedAt = null;
+        const msg = notifyErr instanceof Error ? notifyErr.message : String(notifyErr);
+        console.error(`[SUPPORT] notification failed id=${ref.id} category=${category}: ${msg}`);
+      }
+
+      await ref.set({ notificationStatus, notifiedAt }, { merge: true }).catch(() => undefined);
+
       res.status(201).json({
         success: true,
         id: ref.id,
         referenceId: ref.id,
         category,
+        confirmationEmailSent,
       });
     } catch (err) {
       planningError(res, err);

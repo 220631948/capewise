@@ -177,4 +177,45 @@ describe('PilotInterestPage', () => {
       }
     );
   });
+
+  it('displays honest confirmation copy for both confirmationEmailSent true and false states', async () => {
+    for (const confirmationEmailSent of [true, false]) {
+      await withPilotDom('/pilot', async ({ dom, container }) => {
+        (globalThis as Record<string, unknown>).fetch = async () =>
+          new Response(
+            JSON.stringify({
+              success: true,
+              id: confirmationEmailSent ? 'lead-sent-1' : 'lead-queued-2',
+              confirmationEmailSent,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+
+        const emailInput = container.querySelector('#pilot-email') as HTMLInputElement;
+        const form = container.querySelector('form') as HTMLFormElement;
+
+        await act(async () => {
+          setInputValue(dom, emailInput, 'buyer@example.com');
+        });
+        await act(async () => {
+          form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+        });
+
+        const statusCard = container.querySelector('[role="status"]');
+        assert.ok(statusCard, 'confirmation status card must render');
+        const text = statusCard.textContent ?? '';
+        const refEl = container.querySelector('[data-testid="pilot-request-reference"]');
+        assert.ok(refEl, 'request reference ID must render');
+
+        if (confirmationEmailSent) {
+          assert.strictEqual(refEl.textContent?.trim(), 'lead-sent-1');
+          assert.ok(text.includes('confirmation email has been sent'), 'must state email was sent');
+        } else {
+          assert.strictEqual(refEl.textContent?.trim(), 'lead-queued-2');
+          assert.ok(text.includes('saved for manual review'), 'must state manual review when queued');
+          assert.ok(text.includes('save your reference ID'), 'must advise saving reference ID');
+        }
+      });
+    }
+  });
 });

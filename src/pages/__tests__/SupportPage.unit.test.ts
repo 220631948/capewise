@@ -243,4 +243,65 @@ describe('SupportPage interactive & accessibility suite', () => {
       cleanup();
     }
   });
+
+  it('displays honest delivery copy for both confirmationEmailSent true and false responses', async () => {
+    for (const confirmationEmailSent of [true, false]) {
+      const { container, root, cleanup } = await setupDom();
+      const ticketId = confirmationEmailSent ? 'TKT-SENT-1' : 'TKT-QUEUED-2';
+
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            success: true,
+            id: ticketId,
+            referenceId: ticketId,
+            category: 'general_question',
+            confirmationEmailSent,
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        )) as typeof fetch;
+
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(
+              MemoryRouter,
+              { initialEntries: ['/support'] },
+              React.createElement(SupportPage),
+            ),
+          );
+        });
+
+        const emailInput = container.querySelector('#support-email') as HTMLInputElement;
+        const messageInput = container.querySelector('#support-message') as HTMLTextAreaElement;
+        const form = container.querySelector('#support-form') as HTMLFormElement;
+
+        await act(async () => {
+          setNativeValue(emailInput, 'buyer@example.com');
+          setNativeValue(messageInput, 'Checkout timed out while generating dossier.');
+        });
+        await act(async () => {
+          form.dispatchEvent(new container.ownerDocument.defaultView!.Event('submit', { bubbles: true, cancelable: true }));
+        });
+
+        const statusCard = container.querySelector('[role="status"]');
+        assert.ok(statusCard, 'status card must render');
+        const text = statusCard.textContent ?? '';
+        const refEl = container.querySelector('[data-testid="support-ticket-reference"]');
+        assert.strictEqual(refEl?.textContent?.trim(), ticketId);
+
+        if (confirmationEmailSent) {
+          assert.ok(text.includes('confirmation receipt has been sent'), 'must confirm receipt sent');
+        } else {
+          assert.ok(text.includes('saved for manual review'), 'must state manual review when queued');
+          assert.ok(text.includes('save the reference ID'), 'must advise saving reference ID');
+        }
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+        cleanup();
+      }
+    }
+  });
 });

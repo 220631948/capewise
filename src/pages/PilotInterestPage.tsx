@@ -115,6 +115,8 @@ export const PilotInterestPage: React.FC = () => {
   const [suburb, setSuburb] = useState('');
   const [note, setNote] = useState('');
   const [status, setStatus] = useState<Status>('idle');
+  const [referenceId, setReferenceId] = useState('');
+  const [confirmationEmailSent, setConfirmationEmailSent] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
@@ -140,11 +142,13 @@ export const PilotInterestPage: React.FC = () => {
         }),
       });
 
+      const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const payload = await response.json().catch(() => ({}));
         throw new Error(payload?.error || 'We could not record your request.');
       }
 
+      setReferenceId(String(payload?.id || ''));
+      setConfirmationEmailSent(payload?.confirmationEmailSent === true);
       setStatus('success');
     } catch (err: any) {
       setStatus('error');
@@ -198,9 +202,23 @@ export const PilotInterestPage: React.FC = () => {
               <h2 className="text-lg font-semibold">Request recorded</h2>
             </div>
             <p className="text-sm text-surface-300 leading-relaxed">
-              Your request has been recorded. A reply will be sent to the email address you
-              provided. No payment has been taken and no dossier has been issued yet.
+              {confirmationEmailSent
+                ? 'Your request has been recorded and a confirmation email has been sent to the address you provided. No payment has been taken and no dossier has been issued yet.'
+                : 'Your request has been saved for manual review. Email confirmation is currently queued rather than sent immediately, so please save your reference ID below for your records. No payment has been taken and no dossier has been issued yet.'}
             </p>
+            {referenceId && (
+              <div className="rounded-md border border-surface-700 bg-surface-950/60 px-4 py-3">
+                <span className="block text-xs font-mono uppercase tracking-wider text-surface-300">
+                  Request reference ID
+                </span>
+                <span
+                  data-testid="pilot-request-reference"
+                  className="block mt-1 font-mono text-base font-semibold text-primary-400 break-all"
+                >
+                  {referenceId}
+                </span>
+              </div>
+            )}
             <div className="flex flex-wrap gap-4 pt-2">
               <Link
                 to="/app/map"
