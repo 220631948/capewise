@@ -30,6 +30,7 @@
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { lookup as dnsLookup } from 'node:dns/promises';
+import { extractArcGisError } from '../../utils/arcgisErrorGuard.ts';
 
 export interface CachedProxyEntry {
   contentType: string;
@@ -824,8 +825,13 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
 
       if (isContentJson) {
         try {
-          JSON.parse(responseText);
-          if (method === 'GET') {
+          const parsed = JSON.parse(responseText) as unknown;
+          const arcGisError = extractArcGisError(parsed);
+          if (arcGisError) {
+            console.warn(
+              `[PROXY] Upstream ArcGIS error (${arcGisError.code ?? 'unknown'}) for ${url} - skipping cache`
+            );
+          } else if (method === 'GET') {
             cache.set(url, {
               contentType: responseContentType,
               body: bodyBuffer,

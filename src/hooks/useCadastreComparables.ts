@@ -80,6 +80,23 @@ import {
 } from '@/agent-core/tools/arcGisQuery';
 import { DataConfidenceTier } from '@/types/confidence';
 import { haversineMeters } from '@/utils/haversine';
+import {
+  COCT_PROPERTY_FIELD,
+  type CoctPropertyField,
+} from '@/config/coctPropertySchema';
+
+export const COMPARABLE_NEIGHBOR_OUT_FIELDS: readonly CoctPropertyField[] = [
+  COCT_PROPERTY_FIELD.SL_LAND_PRCL_KEY,
+  COCT_PROPERTY_FIELD.SG26_CODE,
+  COCT_PROPERTY_FIELD.PRTY_NMBR,
+  COCT_PROPERTY_FIELD.ZONING,
+  COCT_PROPERTY_FIELD.STR_NAME,
+  COCT_PROPERTY_FIELD.ADR_NO,
+  COCT_PROPERTY_FIELD.ADR_NO_SFX,
+  COCT_PROPERTY_FIELD.OFC_SBRB_NAME,
+  COCT_PROPERTY_FIELD.LU_LGL_STS_DSCR,
+  COCT_PROPERTY_FIELD.Shape__Area,
+] as const;
 
 export type ComparableSourceKind = 'offline_cadastre' | 'coct_featureserver' | 'external_sales';
 
@@ -379,18 +396,7 @@ export async function fetchCoctSpatialNeighbors(
     COCT_FEATURE_ENDPOINTS.parcels,
     {
       polygonJson: buffered.geometry,
-      outFields: [
-        'SL_LAND_PRCL_KEY',
-        'SG26_CODE',
-        'PRTY_NMBR',
-        'ZONING',
-        'STR_NAME',
-        'ADR_NO',
-        'ADR_NO_SFX',
-        'OFC_SBRB_NAME',
-        'LU_LGL_STS_DSCR',
-        'SHAPE_Area',
-      ],
+      outFields: [...COMPARABLE_NEIGHBOR_OUT_FIELDS],
       maxFeatures: 25,
     },
     fetcher
@@ -421,7 +427,7 @@ export async function fetchCoctSpatialNeighbors(
       address = suburb ? `${streetPart}, ${suburb}` : streetPart;
     }
 
-    const rawArea = Number(props.SHAPE_Area ?? props['SHAPE.STArea()']);
+    const rawArea = Number(props[COCT_PROPERTY_FIELD.Shape__Area] ?? props['SHAPE.STArea()']);
     const areaSqm = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : null;
 
     const key = String(props.SL_LAND_PRCL_KEY ?? props.SG26_CODE ?? erfNumber).trim();

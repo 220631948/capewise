@@ -57,6 +57,7 @@ import {
   NULL_ISLAND_EPSILON_EXACT,
   assertValidLngLat as assertValidLngLatGuard,
 } from '../../utils/coordinateGuards';
+import { assertNoArcGisError } from '../../utils/arcgisErrorGuard';
 
 export const COCT_FEATURE_ENDPOINTS = {
   parcels:
@@ -135,7 +136,9 @@ export async function queryFeatureServer(
       `FeatureServer query failed (${response.status}): ${response.statusText}`
     );
   }
-  return (await response.json()) as FeatureCollection;
+  const payload = (await response.json()) as unknown;
+  assertNoArcGisError(payload);
+  return payload as FeatureCollection;
 }
 
 export { assertValidCenter };

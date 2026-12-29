@@ -49,6 +49,7 @@
  */
 
 import type { RequestHandler } from 'express';
+import { extractArcGisError } from '../../utils/arcgisErrorGuard.ts';
 
 export const CCT_UPSTREAMS: Readonly<Record<string, string>> = Object.freeze({
   parcels:
@@ -306,7 +307,19 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
 
       const text = await response.text();
       try {
-        return res.json(JSON.parse(text));
+        const parsed = JSON.parse(text) as unknown;
+        const arcGisError = extractArcGisError(parsed);
+        if (arcGisError) {
+          console.warn(
+            `[CCT_CADASTRE_PROXY] Upstream ArcGIS error (${arcGisError.code ?? 'unknown'}) for ${resolved.upstreamKey ?? 'parcels'}`
+          );
+          return res.status(200).json({
+            error: 'Upstream cadastre query rejected',
+            features: [],
+            fallback: true,
+          });
+        }
+        return res.json(parsed);
       } catch {
         return res.status(200).json({
           error: 'JSON parse failure',

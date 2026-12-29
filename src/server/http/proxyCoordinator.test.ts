@@ -679,4 +679,57 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
       }
     );
   });
+
+  test('skips ProxyLruCache storage when upstream returns an HTTP 200 ArcGIS error envelope', async () => {
+    let fetchCount = 0;
+    const errorEnvelope = JSON.stringify({
+      error: {
+        code: 400,
+        message: 'Unable to complete operation.',
+        details: ["'outFields' parameter is invalid"],
+      },
+    });
+    const successPayload = JSON.stringify({
+      type: 'FeatureCollection',
+      features: [{ type: 'Feature', id: 1, properties: { PRTY_NMBR: '1423' } }],
+    });
+
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async () => {
+        fetchCount += 1;
+        return makeMockResponse(fetchCount === 1 ? errorEnvelope : successPayload, {
+          status: 200,
+          headers: { 'content-type': 'application/json; charset=utf-8' },
+        });
+      },
+    });
+
+    const targetUrl =
+      'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0/query?f=geojson&where=1%3D1';
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        const res1 = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(targetUrl)}`);
+        assert.equal(res1.status, 200);
+        const body1 = (await res1.json()) as { error?: { code?: number } };
+        assert.equal(body1.error?.code, 400);
+        assert.equal(handlers.cache.size, 0, 'ArcGIS error envelope must not be cached in ProxyLruCache');
+        assert.equal(fetchCount, 1);
+
+        // Second request must hit upstream again (not serve a cached error) and cache the valid response.
+        const res2 = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(targetUrl)}`);
+        assert.equal(res2.status, 200);
+        const body2 = (await res2.json()) as { type?: string; features?: unknown[] };
+        assert.equal(body2.type, 'FeatureCollection');
+        assert.equal(body2.features?.length, 1);
+        assert.equal(fetchCount, 2);
+        assert.equal(handlers.cache.size, 1, 'Valid FeatureCollection response should be cached');
+      }
+    );
+  });
 });

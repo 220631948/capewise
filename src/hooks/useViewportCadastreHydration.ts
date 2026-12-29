@@ -52,26 +52,33 @@ import {
   validateCapeTownLngLat,
 } from '@/services/offlineCadastreService';
 import { getApiBaseUrl } from '@/utils/apiConfig';
+import {
+  COCT_PROPERTY_FIELD,
+  buildCoctPropertyOutFields,
+  type CoctPropertyField,
+} from '@/config/coctPropertySchema';
+import { assertNoArcGisError } from '@/utils/arcgisErrorGuard';
 
 export const MIN_VIEWPORT_HYDRATION_ZOOM = 14;
 export const DEFAULT_VIEWPORT_HYDRATION_DEBOUNCE_MS = 1000;
 export const VIEWPORT_HYDRATION_MAX_RECORDS = 100;
 
-const VIEWPORT_PARCEL_OUT_FIELDS = [
-  'OBJECTID',
-  'SL_LAND_PRCL_KEY',
-  'SG26_CODE',
-  'PRTY_NMBR',
-  'TAG_VALUE',
-  'ZONING',
-  'STR_NAME',
-  'ADR_NO',
-  'ADR_NO_SFX',
-  'LU_STR_NAME_TYPE',
-  'OFC_SBRB_NAME',
-  'LU_LGL_STS_DSCR',
-  'Shape__Area',
-].join(',');
+export const VIEWPORT_PARCEL_OUT_FIELD_LIST: readonly CoctPropertyField[] = [
+  COCT_PROPERTY_FIELD.OBJECTID,
+  COCT_PROPERTY_FIELD.SL_LAND_PRCL_KEY,
+  COCT_PROPERTY_FIELD.SG26_CODE,
+  COCT_PROPERTY_FIELD.PRTY_NMBR,
+  COCT_PROPERTY_FIELD.ZONING,
+  COCT_PROPERTY_FIELD.STR_NAME,
+  COCT_PROPERTY_FIELD.ADR_NO,
+  COCT_PROPERTY_FIELD.ADR_NO_SFX,
+  COCT_PROPERTY_FIELD.LU_STR_NAME_TYPE,
+  COCT_PROPERTY_FIELD.OFC_SBRB_NAME,
+  COCT_PROPERTY_FIELD.LU_LGL_STS_DSCR,
+  COCT_PROPERTY_FIELD.Shape__Area,
+] as const;
+
+export const VIEWPORT_PARCEL_OUT_FIELDS = buildCoctPropertyOutFields(VIEWPORT_PARCEL_OUT_FIELD_LIST);
 
 export type ViewportBBoxTuple = [number, number, number, number];
 
@@ -160,7 +167,8 @@ export async function hydrateViewportCadastreBBox(
   });
   if (!response.ok) return 0;
 
-  const payload = (await response.json()) as { features?: unknown[]; fallback?: boolean } | null;
+  const payload = (await response.json()) as { features?: unknown[]; fallback?: boolean; error?: unknown } | null;
+  assertNoArcGisError(payload);
   if (!payload || payload.fallback || !Array.isArray(payload.features) || payload.features.length === 0) {
     return 0;
   }

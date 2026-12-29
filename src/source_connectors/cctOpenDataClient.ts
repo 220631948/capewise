@@ -473,9 +473,15 @@ function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
 // TIER 3: UPSTREAM MUNICIPAL PROXY & RESILIENT CONNECTOR
 // ============================================================
 import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
+import {
+  COCT_PROPERTY_FIELD,
+  buildCoctPropertyOutFields,
+  type CoctPropertyField,
+} from '@/config/coctPropertySchema';
+import { ArcGisError, assertNoArcGisError } from '@/utils/arcgisErrorGuard';
 export { CCT_OPEN_DATA_CONFIG };
 
-async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any> {
+export async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any> {
   // No loopback fallback. In the browser getApiBaseUrl() always returns a base
   // (production Azure backend or the serving origin). Server-side, a missing base is a
   // deployment misconfiguration, so it fails loudly instead of silently proxying to a
@@ -495,16 +501,20 @@ async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any
   }
 
   try {
-    return await fetchJson(targetUrl, options);
+    const payload = await fetchJson(targetUrl, options);
+    assertNoArcGisError(payload);
+    return payload;
   } catch (error) {
-    // Propagate aborts so a bounded deadline (AbortSignal.timeout) actually
-    // stops the lookup instead of being masked as an empty result.
+    // Propagate ArcGIS error envelopes and aborts so they are never masked as
+    // empty FeatureCollections or cached in geoJsonQueryCache.
+    if (error instanceof ArcGisError) throw error;
     if (error instanceof Error && error.name === 'AbortError') throw error;
     return { type: "FeatureCollection", features: [] };
   }
 }
 
-function normalizeGeoJSON(data: any) {
+export function normalizeGeoJSON(data: any) {
+  assertNoArcGisError(data);
   if (data && data.features && Array.isArray(data.features)) {
     data.features = data.features.map((f: any) => {
       try {
@@ -517,8 +527,23 @@ function normalizeGeoJSON(data: any) {
   return data;
 }
 
-export const PARCEL_OUT_FIELDS =
-  'OBJECTID,SG26_CODE,SL_LAND_PRCL_KEY,ADR_NO,ADR_NO_SFX,STR_NAME,LU_STR_NAME_TYPE,OFC_SBRB_NAME,ALT_NAME,WARD_NAME,PRTY_NMBR,ZONING,Shape__Area';
+export const PARCEL_OUT_FIELD_LIST: readonly CoctPropertyField[] = [
+  COCT_PROPERTY_FIELD.OBJECTID,
+  COCT_PROPERTY_FIELD.SG26_CODE,
+  COCT_PROPERTY_FIELD.SL_LAND_PRCL_KEY,
+  COCT_PROPERTY_FIELD.ADR_NO,
+  COCT_PROPERTY_FIELD.ADR_NO_SFX,
+  COCT_PROPERTY_FIELD.STR_NAME,
+  COCT_PROPERTY_FIELD.LU_STR_NAME_TYPE,
+  COCT_PROPERTY_FIELD.OFC_SBRB_NAME,
+  COCT_PROPERTY_FIELD.ALT_NAME,
+  COCT_PROPERTY_FIELD.WARD_NAME,
+  COCT_PROPERTY_FIELD.PRTY_NMBR,
+  COCT_PROPERTY_FIELD.ZONING,
+  COCT_PROPERTY_FIELD.Shape__Area,
+] as const;
+
+export const PARCEL_OUT_FIELDS = buildCoctPropertyOutFields(PARCEL_OUT_FIELD_LIST);
 
 export const ZONING_OUT_FIELDS =
   'OBJECTID,SL_LAND_PRCL_KEY,LU_IZNG_CD_KEY,INT_ZONE_CODE,INT_ZONE_DESC,INT_ZONE_VALUE';
@@ -835,11 +860,20 @@ export async function queryCCTParcelById(objectId: string, options: { signal?: A
   }
 }
 
-export async function searchCCTParcels(searchTerm: string) {
-  const cleanTerm = searchTerm.trim();
+export function buildCctParcelSearchWhere(cleanTerm: string): string {
   // VQ-005: escape single quotes so user input cannot break out of the ArcGIS
   // REST WHERE string literal (classic WHERE-clause injection).
   const escapedTerm = cleanTerm.replace(/'/g, "''");
+  const isNumeric = /^\d+$/.test(cleanTerm);
+  if (isNumeric) {
+    return `${COCT_PROPERTY_FIELD.PRTY_NMBR} = '${escapedTerm}'`;
+  }
+  const upperTerm = escapedTerm.toUpperCase();
+  return `${COCT_PROPERTY_FIELD.OFC_SBRB_NAME} LIKE '${upperTerm}%' OR ${COCT_PROPERTY_FIELD.ALT_NAME} LIKE '${upperTerm}%'`;
+}
+
+export async function searchCCTParcels(searchTerm: string) {
+  const cleanTerm = searchTerm.trim();
   const cacheKey = `search_parcels_${cleanTerm.toLowerCase()}`;
   const cached = geoJsonQueryCache.get(cacheKey);
   if (cached) return cached;
@@ -854,6 +888,8 @@ export async function searchCCTParcels(searchTerm: string) {
         geometry: { type: "Polygon", coordinates: tier2Hit.coordinates },
         properties: {
           OBJECTID: tier2Hit.objectId,
+          PRTY_NMBR: tier2Hit.erfNumber,
+          OFC_SBRB_NAME: tier2Hit.suburb,
           TAG_VALUE: tier2Hit.erfNumber,
           Town_name: tier2Hit.suburb,
           MUNICNAME: tier2Hit.municipality,
@@ -866,22 +902,17 @@ export async function searchCCTParcels(searchTerm: string) {
     return res;
   }
 
-  const isNumeric = /^\d+$/.test(cleanTerm);
-  let where = `TAG_VALUE LIKE '${escapedTerm.toUpperCase()}%' OR Town_name LIKE '${escapedTerm.toUpperCase()}%'`;
-  if (isNumeric) {
-    where = `TAG_VALUE = '${escapedTerm}'`;
-  } else {
-    where = `Town_name LIKE '${escapedTerm.toUpperCase()}%' OR MUNICNAME LIKE '${escapedTerm.toUpperCase()}%'`;
-  }
-  
+  const where = buildCctParcelSearchWhere(cleanTerm);
   const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true&resultRecordCount=10`;
   
   try {
     const data = await proxiedFetch(url);
     const normalized = normalizeGeoJSON(data);
-    geoJsonQueryCache.set(cacheKey, normalized);
-    if (normalized?.features?.length > 0) {
-      writeThroughLiveFeatures(normalized.features, 'cct-search');
+    if (normalized && !normalized.fallback && Array.isArray(normalized.features)) {
+      geoJsonQueryCache.set(cacheKey, normalized);
+      if (normalized.features.length > 0) {
+        writeThroughLiveFeatures(normalized.features, 'cct-search');
+      }
     }
     return normalized;
   } catch {

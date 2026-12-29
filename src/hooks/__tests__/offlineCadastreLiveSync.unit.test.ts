@@ -246,7 +246,7 @@ describe('Offline cadastre live sync & truthful provenance', () => {
                 STR_NAME: 'High Level',
                 ADR_NO: '14',
                 OFC_SBRB_NAME: 'Green Point',
-                SHAPE_Area: 650,
+                Shape__Area: 650,
               },
             },
           ],

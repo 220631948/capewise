@@ -364,4 +364,38 @@ describe('/api/cct-cadastre HTTP route hardening', () => {
       assert.ok(!capturedUrls[0].includes('upstream='));
     });
   });
+
+  test('detects upstream HTTP 200 ArcGIS error envelopes and returns sanitized fallback: true', async () => {
+    const mockFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 400,
+            message: 'Unable to complete operation.',
+            details: ["'outFields' parameter is invalid: internal SQL detail"],
+          },
+        }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json; charset=utf-8' },
+        }
+      );
+
+    await withTestServer(mockFetch, async (baseUrl) => {
+      const res = await fetch(
+        `${baseUrl}/api/cct-cadastre/query?upstream=parcels&where=1%3D1&outFields=TAG_VALUE&f=geojson`
+      );
+      assert.equal(res.status, 200);
+      assert.match(res.headers.get('content-type') || '', /^application\/json/i);
+      const body = (await res.json()) as {
+        error: string;
+        fallback: boolean;
+        features: unknown[];
+      };
+      assert.equal(body.fallback, true);
+      assert.deepEqual(body.features, []);
+      assert.equal(body.error, 'Upstream cadastre query rejected');
+      assert.doesNotMatch(body.error, /Unable to complete|outFields|internal SQL/i);
+    });
+  });
 });
