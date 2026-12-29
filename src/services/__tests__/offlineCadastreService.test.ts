@@ -14,7 +14,7 @@
  *   - Verify O(1) erf lookup in getOfflineRecordById, secondary index updates
  *     on re-hydration, atomic clearOfflineCadastre reset, IndexedDB v2 namespace
  *     and indexes, non-blocking legacy v1 database deletion, fail-closed
- *     provenance filtering, and startup TTL pruning.
+ *     provenance filtering, onblocked in-memory fallback, and startup TTL pruning.
  *
  * ARCHITECTURE ROLE:
  *   Unit and performance regression gate for the Tier-0 offline cadastre engine.
@@ -36,7 +36,7 @@
  *     bounded top-K selection, and 10,000-parcel sub-5ms benchmark.
  *   - Added assertions for capewise-cadastre-offline-v2, recordProvenance/syncedAt
  *     indexes, non-blocking legacy v1 deletion, fail-closed provenance filtering,
- *     and startup TTL pruning.
+ *     onblocked in-memory fallback, and startup TTL pruning.
  *
  * AI AGENT NOTES:
  *   - All synthetic coordinates stay strictly inside CAPE_TOWN_BBOX [18.2..19.1, -34.4..-33.5]
@@ -49,6 +49,7 @@ import assert from 'node:assert/strict';
 import {
   clearOfflineCadastre,
   configureOfflineCachePolicy,
+  DEFAULT_OFFLINE_CACHE_TTL_MS,
   forceInMemoryFallback,
   geoJsonFeaturesToCadastreSeeds,
   getLastSearchMetrics,
@@ -58,6 +59,7 @@ import {
   hydrateCadastreRecords,
   hydrateLiveCadastreRecords,
   initializeOfflineCadastre,
+  isInMemoryFallbackActive,
   isOfflineRecordStale,
   normalizeStreetName,
   OfflineCadastreRecordProvenance,
@@ -66,6 +68,7 @@ import {
   searchOfflineCadastre,
   tokenizeAddress,
   type CadastreSeedInput,
+  type OfflineParcelGeometry,
   type OfflineParcelMetadata,
   type SearchOfflineOptions,
 } from '../offlineCadastreService.ts';
@@ -679,7 +682,9 @@ describe('offlineCadastreService inverted index & top-K regression suite', () =>
 
       g.window = {};
       g.indexedDB = {
-        open: () => {
+        open: (name: string, version: number) => {
+          assert.equal(name, 'capewise-cadastre-offline-v2', 'IndexedDB DB_NAME must be capewise-cadastre-offline-v2');
+          assert.equal(version, 1, 'IndexedDB DB_VERSION must remain 1');
           const req: { result?: unknown; onsuccess?: () => void; onerror?: () => void } = {};
           queueMicrotask(() => {
             req.result = mockDB;
@@ -1023,5 +1028,197 @@ describe('offlineCadastreService inverted index & top-K regression suite', () =>
     assert.equal(seeds[0].recordProvenance, OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE);
     assert.equal(typeof seeds[0].syncedAt, 'number');
     assert.equal(seeds[0].extentM2, 612);
+  });
+
+  it('falls back cleanly to in-memory storage when IndexedDB fires onblocked during open', async () => {
+    await clearOfflineCadastre();
+    forceInMemoryFallback(false);
+
+    const g = globalThis as unknown as { window?: unknown; indexedDB?: unknown };
+    const origWindow = g.window;
+    const origIndexedDB = g.indexedDB;
+
+    try {
+      g.window = {};
+      g.indexedDB = {
+        open: () => {
+          const req: { onblocked?: () => void; onsuccess?: () => void; onerror?: () => void } = {};
+          queueMicrotask(() => {
+            req.onblocked?.();
+          });
+          return req;
+        },
+      };
+
+      await initializeOfflineCadastre();
+      assert.equal(isInMemoryFallbackActive(), true, 'Blocked IndexedDB must activate in-memory fallback');
+
+      // Hydration and search must continue working in memory without throwing
+      const hydrated = await hydrateLiveCadastreRecords(
+        [
+          {
+            id: 'cct-mem-fallback-1',
+            erfNumber: '90011',
+            suburb: 'Green Point',
+            address: '77 Main Road, Green Point',
+            zoningCode: 'GR4',
+            center: { lng: 18.411, lat: -33.908 },
+          },
+        ],
+        { useWorker: false }
+      );
+      assert.equal(hydrated, 1);
+      const hits = await searchOfflineCadastre('77 Main Road');
+      assert.deepEqual(hits.map((r) => r.id), ['cct-mem-fallback-1']);
+    } finally {
+      if (origWindow === undefined) delete g.window;
+      else g.window = origWindow;
+      if (origIndexedDB === undefined) delete g.indexedDB;
+      else g.indexedDB = origIndexedDB;
+    }
+  });
+
+  it('automatically prunes expired live_synced_cache records and geometries from memory and IndexedDB on startup', async () => {
+    await clearOfflineCadastre();
+    forceInMemoryFallback(false);
+
+    const now = Date.now();
+    const expiredRec: OfflineParcelMetadata = {
+      id: 'cct-startup-expired',
+      erfNumber: '51001',
+      suburb: 'Sea Point',
+      allotmentArea: 'Sea Point',
+      municipality: 'City of Cape Town',
+      address: '10 Regent Road, Sea Point',
+      zoningCode: 'GR4',
+      center: { lng: 18.389, lat: -33.919 },
+      hasGeometry: true,
+      shardKey: 'suburb:sea-point',
+      normalizedTokens: tokenizeAddress('51001 10 Regent Road Sea Point'),
+      provenance: 'offline_cadastre',
+      recordProvenance: OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE,
+      syncedAt: now - DEFAULT_OFFLINE_CACHE_TTL_MS - 60_000,
+      isOffline: true,
+    };
+    const freshRec: OfflineParcelMetadata = {
+      id: 'cct-startup-fresh',
+      erfNumber: '51002',
+      suburb: 'Sea Point',
+      allotmentArea: 'Sea Point',
+      municipality: 'City of Cape Town',
+      address: '12 Regent Road, Sea Point',
+      zoningCode: 'GR4',
+      center: { lng: 18.39, lat: -33.919 },
+      hasGeometry: true,
+      shardKey: 'suburb:sea-point',
+      normalizedTokens: tokenizeAddress('51002 12 Regent Road Sea Point'),
+      provenance: 'offline_cadastre',
+      recordProvenance: OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE,
+      syncedAt: now,
+      isOffline: true,
+    };
+
+    const recordsMap = new Map<string, OfflineParcelMetadata>([
+      [expiredRec.id, expiredRec],
+      [freshRec.id, freshRec],
+    ]);
+    const geometriesMap = new Map<string, OfflineParcelGeometry>([
+      [expiredRec.id, { id: expiredRec.id, type: 'Polygon', coordinates: [[[18.389, -33.919], [18.3892, -33.919], [18.3892, -33.9192], [18.389, -33.9192], [18.389, -33.919]]] }],
+      [freshRec.id, { id: freshRec.id, type: 'Polygon', coordinates: [[[18.39, -33.919], [18.3902, -33.919], [18.3902, -33.9192], [18.39, -33.9192], [18.39, -33.919]]] }],
+    ]);
+
+    const g = globalThis as unknown as { window?: unknown; indexedDB?: unknown };
+    const origWindow = g.window;
+    const origIndexedDB = g.indexedDB;
+
+    try {
+      const mockDB = {
+        transaction: () => ({
+          objectStore: (name: string) => {
+            if (name === 'records') {
+              return {
+                getAll: () => {
+                  const req: { result?: unknown; onsuccess?: () => void; onerror?: () => void } = {};
+                  queueMicrotask(() => {
+                    req.result = Array.from(recordsMap.values());
+                    req.onsuccess?.();
+                  });
+                  return req;
+                },
+                get: (id: string) => {
+                  const req: { result?: unknown; onsuccess?: () => void; onerror?: () => void } = {};
+                  queueMicrotask(() => {
+                    req.result = recordsMap.get(id);
+                    req.onsuccess?.();
+                  });
+                  return req;
+                },
+                index: () => ({
+                  get: (erf: string) => {
+                    const req: { result?: unknown; onsuccess?: () => void; onerror?: () => void } = {};
+                    queueMicrotask(() => {
+                      req.result = Array.from(recordsMap.values()).find((r) => r.erfNumber === erf);
+                      req.onsuccess?.();
+                    });
+                    return req;
+                  },
+                }),
+                delete: (id: string) => {
+                  recordsMap.delete(id);
+                },
+                clear: () => recordsMap.clear(),
+              };
+            }
+            return {
+              get: (id: string) => {
+                const req: { result?: unknown; onsuccess?: () => void; onerror?: () => void } = {};
+                queueMicrotask(() => {
+                  req.result = geometriesMap.get(id);
+                  req.onsuccess?.();
+                });
+                return req;
+              },
+              delete: (id: string) => {
+                geometriesMap.delete(id);
+              },
+              clear: () => geometriesMap.clear(),
+            };
+          },
+          set oncomplete(fn: () => void) {
+            queueMicrotask(fn);
+          },
+        }),
+      };
+
+      g.window = {};
+      g.indexedDB = {
+        open: () => {
+          const req: { result?: unknown; onsuccess?: () => void; onerror?: () => void } = {};
+          queueMicrotask(() => {
+            req.result = mockDB;
+            req.onsuccess?.();
+          });
+          return req;
+        },
+      };
+
+      await initializeOfflineCadastre();
+
+      // Expired record and its geometry must be pruned from both memory and IndexedDB
+      assert.equal(recordsMap.has('cct-startup-expired'), false, 'Expired record must be deleted from IndexedDB STORE_RECORDS');
+      assert.equal(geometriesMap.has('cct-startup-expired'), false, 'Expired geometry must be deleted from IndexedDB STORE_GEOMETRIES');
+      assert.equal(await getOfflineRecordById('cct-startup-expired'), null, 'Expired record must be evicted from memory');
+
+      // Fresh record and its geometry must remain available
+      assert.equal(recordsMap.has('cct-startup-fresh'), true);
+      assert.equal(geometriesMap.has('cct-startup-fresh'), true);
+      assert.equal((await getOfflineRecordById('cct-startup-fresh'))?.id, 'cct-startup-fresh');
+      assert.ok(await getOfflineGeometry('cct-startup-fresh'));
+    } finally {
+      if (origWindow === undefined) delete g.window;
+      else g.window = origWindow;
+      if (origIndexedDB === undefined) delete g.indexedDB;
+      else g.indexedDB = origIndexedDB;
+    }
   });
 });
