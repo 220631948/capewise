@@ -38,6 +38,7 @@ import {
   type ProposedBuildingEnvelope,
   type ParcelSpatialContext,
 } from '../src/services/permitwise/DepartureDeltaService';
+import { PermitWiseScreeningOrchestrator } from '../src/services/permitwise/PermitWiseScreeningOrchestrator';
 
 
 const VALID_SG26 = 'C0160001000004920000100000';
@@ -574,7 +575,9 @@ test('handleDepartureEvaluationRequest - behavioral execution matches route cont
 
   await handleDepartureEvaluationRequest(mockReq, mockRes, {
     verifyToken: async () => ({ uid: 'user_contract_test' }),
-    parcelsStore,
+    orchestrator: PermitWiseScreeningOrchestrator.fromParcelStore(parcelsStore, {
+      defaultMatchMode: 'legacyErfFallback',
+    }),
   });
 
   assert.strictEqual(statusCode, 200);
@@ -594,7 +597,11 @@ test('departure evaluation rejects an unresolvable zoning code instead of fabric
       await handleDepartureEvaluationRequest(
         { params: { sg26: VALID_SG26 }, body, auth: { decodedToken: { uid: 'verified-principal' }, identity: { role: 'standard_user' } } } as any,
         res,
-        { parcelsStore: [] },
+        {
+          orchestrator: PermitWiseScreeningOrchestrator.fromParcelStore([], {
+            defaultMatchMode: 'legacyErfFallback',
+          }),
+        },
       );
       assert.equal(res.statusCode, 400);
       assert.equal(res.body.code, 'MISSING_PARCEL_FACTS');

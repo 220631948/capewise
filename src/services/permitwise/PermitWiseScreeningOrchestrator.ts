@@ -526,9 +526,6 @@ async function runWithBoundedTimeout<T>(
     const work = Promise.resolve().then(fn);
     const timeout = new Promise<'__TIMEOUT__'>((resolve) => {
       timer = setTimeout(() => resolve('__TIMEOUT__'), timeoutMs);
-      if (typeof timer.unref === 'function') {
-        timer.unref();
-      }
     });
 
     const raced = await Promise.race([work, timeout]);

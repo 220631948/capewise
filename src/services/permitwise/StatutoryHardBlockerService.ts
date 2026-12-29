@@ -463,7 +463,6 @@ import type { Auth } from 'firebase-admin/auth';
 export interface BlockerRouteDeps {
   verifyToken?: (token: string) => Promise<any>;
   adminAuth?: Auth | null;
-  parcelsStore?: any[];
   orchestrator?: PermitWiseScreeningOrchestrator;
 }
 
@@ -509,7 +508,7 @@ export async function handleStatutoryBlockerRequest(
     // Assemble immutable AttestedSpatialEvidence via PermitWiseScreeningOrchestrator
     const orchestrator =
       deps?.orchestrator ??
-      PermitWiseScreeningOrchestrator.fromParcelStore(deps?.parcelsStore, {
+      PermitWiseScreeningOrchestrator.fromParcelStore(undefined, {
         defaultMatchMode: 'exactSpatial',
       });
     const evidence = await orchestrator.screenParcel(cleanSg26, {

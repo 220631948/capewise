@@ -527,7 +527,6 @@ import type { Auth } from 'firebase-admin/auth';
 export interface DepartureRouteDeps {
   verifyToken?: (token: string) => Promise<any>;
   adminAuth?: Auth | null;
-  parcelsStore?: any[];
   orchestrator?: PermitWiseScreeningOrchestrator;
 }
 
@@ -568,7 +567,7 @@ export async function handleDepartureEvaluationRequest(
     // Assemble immutable AttestedSpatialEvidence via PermitWiseScreeningOrchestrator
     const orchestrator =
       deps?.orchestrator ??
-      PermitWiseScreeningOrchestrator.fromParcelStore(deps?.parcelsStore, {
+      PermitWiseScreeningOrchestrator.fromParcelStore(undefined, {
         defaultMatchMode: 'legacyErfFallback',
       });
     const evidence = await orchestrator.screenParcel(cleanSg26, {
