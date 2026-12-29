@@ -41,12 +41,16 @@
 
 import assert from 'node:assert';
 import { randomUUID } from 'node:crypto';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import {
   createEngine,
   validateDagPlan,
   stacSentinelNdviTool,
+  MAX_STEPS,
   type AgentStreamEvent,
 } from '../src/agent-core/index.ts';
+import { createCapewiseMcpServer } from '../src/mcp/capewiseMcpServer.ts';
 
 async function testDagValidator(): Promise<void> {
   console.log('[TEST 1] Testing DAG Validator...');
@@ -217,6 +221,44 @@ async function testStacSentinelTool(): Promise<void> {
   console.log('✓ STAC Sentinel tool contract verified');
 }
 
+async function testMcpWorkflowFacade(): Promise<void> {
+  console.log('[TEST 4] Testing Curated MCP 12-Tool & 3-Prompt Facade...');
+
+  const server = createCapewiseMcpServer({
+    userId: 'stream-test-user',
+    tenantId: 'stream-test-tenant',
+    role: 'tenant_admin',
+    isSuperAdmin: false,
+    sessionId: 'stream-mcp-session',
+  });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+
+  const client = new Client({ name: 'stream-mcp-verifier', version: '1.0.0' }, { capabilities: {} });
+  await client.connect(clientTransport);
+
+  const tools = await client.listTools();
+  assert.strictEqual(tools.tools.length, 12, `Expected 12 MCP tools, got ${tools.tools.length}`);
+
+  const prompts = await client.listPrompts();
+  assert.strictEqual(prompts.prompts.length, 3, `Expected 3 MCP prompts, got ${prompts.prompts.length}`);
+
+  const runRes = await client.callTool({
+    name: 'run_spatial_agent',
+    arguments: {
+      query: 'Assess flood risk at CBD',
+      center: [18.4241, -33.9249],
+    },
+  });
+  assert.strictEqual(Boolean(runRes.isError), false, 'run_spatial_agent should succeed for authenticated actor');
+  const parsed = JSON.parse((runRes.content[0] as { type: string; text: string }).text);
+  assert.strictEqual(parsed.maxSteps, MAX_STEPS, 'run_spatial_agent must enforce MAX_STEPS = 8');
+  assert.ok(Array.isArray(parsed.evidence), 'run_spatial_agent must return EvidenceItem[]');
+
+  await client.close();
+  console.log('✓ Curated MCP 12-tool and 3-prompt facade verified');
+}
+
 async function main(): Promise<void> {
   console.log('====================================================');
   console.log('Starting CapeWise Streaming & Planner Test Suite');
@@ -225,6 +267,7 @@ async function main(): Promise<void> {
   await testDagValidator();
   await testStreamingExecution();
   await testStacSentinelTool();
+  await testMcpWorkflowFacade();
 
   console.log('====================================================');
   console.log('ALL TESTS PASSED CLEANLY (100% OK)');

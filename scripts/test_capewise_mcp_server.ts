@@ -61,7 +61,11 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
-import { createCapewiseMcpServer, assertValidCoordinates } from '../src/mcp/capewiseMcpServer.ts';
+import {
+  createCapewiseMcpServer,
+  assertValidCoordinates,
+  type McpActorContext,
+} from '../src/mcp/capewiseMcpServer.ts';
 
 let totalAssertions = 0;
 let passedAssertions = 0;
@@ -97,13 +101,33 @@ async function runAllTests() {
   const toolList = await client.listTools();
   const toolNames = toolList.tools.map((t) => t.name);
 
-  assert(toolList.tools.length === 6, `Registered exactly 6 tools (found ${toolList.tools.length})`);
-  assert(toolNames.includes('search_parcels'), "Includes tool 'search_parcels'");
-  assert(toolNames.includes('get_property_dossier'), "Includes tool 'get_property_dossier'");
-  assert(toolNames.includes('compute_zoning_envelope'), "Includes tool 'compute_zoning_envelope'");
-  assert(toolNames.includes('calculate_municipal_rates'), "Includes tool 'calculate_municipal_rates'");
-  assert(toolNames.includes('query_overpass_transit'), "Includes tool 'query_overpass_transit'");
-  assert(toolNames.includes('get_satellite_ndvi'), "Includes tool 'get_satellite_ndvi'");
+  assert(toolList.tools.length === 12, `Registered exactly 12 tools (found ${toolList.tools.length})`);
+  // 6 legacy tools
+  assert(toolNames.includes('search_parcels'), "Includes legacy tool 'search_parcels'");
+  assert(toolNames.includes('get_property_dossier'), "Includes legacy tool 'get_property_dossier'");
+  assert(toolNames.includes('compute_zoning_envelope'), "Includes legacy tool 'compute_zoning_envelope'");
+  assert(toolNames.includes('calculate_municipal_rates'), "Includes legacy tool 'calculate_municipal_rates'");
+  assert(toolNames.includes('query_overpass_transit'), "Includes legacy tool 'query_overpass_transit'");
+  assert(toolNames.includes('get_satellite_ndvi'), "Includes legacy tool 'get_satellite_ndvi'");
+  // 5 curated agent-core tools + run_spatial_agent
+  assert(toolNames.includes('development_precedent'), "Includes curated tool 'development_precedent'");
+  assert(toolNames.includes('heritage_lookup'), "Includes curated tool 'heritage_lookup'");
+  assert(toolNames.includes('flood_risk'), "Includes curated tool 'flood_risk'");
+  assert(toolNames.includes('cct_comparables'), "Includes curated tool 'cct_comparables'");
+  assert(toolNames.includes('tax_udz_simulator'), "Includes curated tool 'tax_udz_simulator'");
+  assert(toolNames.includes('run_spatial_agent'), "Includes workflow facade tool 'run_spatial_agent'");
+  // Internal agent-core tools remain unexposed
+  assert(!toolNames.includes('spatial_buffer'), "Keeps internal tool 'spatial_buffer' unexposed");
+  assert(!toolNames.includes('spatial_intersection'), "Keeps internal tool 'spatial_intersection' unexposed");
+  assert(!toolNames.includes('gemini_area_summary'), "Keeps internal tool 'gemini_area_summary' unexposed");
+
+  // Prompts discovery
+  const promptList = await client.listPrompts();
+  const promptNames = promptList.prompts.map((p) => p.name);
+  assert(promptList.prompts.length === 3, `Registered exactly 3 prompts (found ${promptList.prompts.length})`);
+  assert(promptNames.includes('cape_town_due_diligence'), "Includes prompt 'cape_town_due_diligence'");
+  assert(promptNames.includes('cape_town_rezoning_feasibility'), "Includes prompt 'cape_town_rezoning_feasibility'");
+  assert(promptNames.includes('cape_town_rates_appeal'), "Includes prompt 'cape_town_rates_appeal'");
 
   // --------------------------------------------------------------------------
   // SUITE 2: Tool 1 — search_parcels (<5ms cadastre indexing & Erf 1029)
@@ -289,9 +313,14 @@ async function runAllTests() {
   assert(!ndviRes.isError, 'get_satellite_ndvi executed without error');
   const ndviData = JSON.parse((ndviRes.content[0] as { type: string; text: string }).text);
   assert(ndviData.success === true, 'Sentinel-2 query success: true');
-  assert(typeof ndviData.earthObservation.ndvi === 'number', `NDVI computed as number (${ndviData.earthObservation.ndvi})`);
-  assert(ndviData.earthObservation.ndvi >= -1.0 && ndviData.earthObservation.ndvi <= 1.0, 'NDVI clamped in [-1.0, 1.0]');
-  assert(typeof ndviData.earthObservation.canopyHealthRating === 'string', `Canopy health rating classified (${ndviData.earthObservation.canopyHealthRating})`);
+  if (ndviData.earthObservation.indexComputed) {
+    assert(typeof ndviData.earthObservation.ndvi === 'number', `NDVI computed as number (${ndviData.earthObservation.ndvi})`);
+    assert(ndviData.earthObservation.ndvi >= -1.0 && ndviData.earthObservation.ndvi <= 1.0, 'NDVI clamped in [-1.0, 1.0]');
+    assert(typeof ndviData.earthObservation.canopyHealthRating === 'string', `Canopy health rating classified (${ndviData.earthObservation.canopyHealthRating})`);
+  } else {
+    assert(ndviData.earthObservation.ndvi === null, 'Zero-Mock Policy: uncomputed NDVI is explicitly null');
+    assert(ndviData.earthObservation.canopyHealthRating === null, 'Zero-Mock Policy: uncomputed canopyHealthRating is explicitly null');
+  }
   assert(ndviData.attribution.includes('Copernicus'), 'Contains statutory Copernicus/ESA attribution');
 
   // --------------------------------------------------------------------------
@@ -355,8 +384,172 @@ async function runAllTests() {
   });
   assert(zoningNullRes.isError === true, 'compute_zoning_envelope rejects Null-Island [0,0] with isError: true');
 
-  // Close in-memory test client
+  // --------------------------------------------------------------------------
+  // SUITE 8B: Curated Tier-0 Tools (flood_risk, tax_udz_simulator), Prompts & Auth Gating
+  // --------------------------------------------------------------------------
+  console.log('\n[Suite 8B] Curated Tier-0 Tools, Prompts & Auth-Gated Rejections');
+
+  // flood_risk (Tier-0, zero external egress, works without actorContext)
+  const floodRes = await client.callTool({
+    name: 'flood_risk',
+    arguments: { center: [18.472, -34.058], includeCoastalSetback: true },
+  });
+  assert(!floodRes.isError, 'flood_risk executed with isError: false');
+  const floodPayload = JSON.parse((floodRes.content[0] as { type: string; text: string }).text);
+  assert(floodPayload.success === true, 'flood_risk payload marked success: true');
+  assert(typeof floodPayload.data?.verdict === 'string', `flood_risk returned verdict (${floodPayload.data?.verdict})`);
+  assert(Array.isArray(floodPayload.evidence) && floodPayload.evidence.length >= 1, 'flood_risk returned EvidenceItem[]');
+  assert(typeof floodPayload.statutoryDisclaimer === 'string' && floodPayload.statutoryDisclaimer.includes('City of Cape Town'), 'flood_risk includes CoCT statutory disclaimer');
+
+  const floodNullRes = await client.callTool({
+    name: 'flood_risk',
+    arguments: { center: [0, 0] },
+  });
+  assert(floodNullRes.isError === true, 'flood_risk rejects Null-Island [0,0] with isError: true');
+
+  // tax_udz_simulator (Tier-0, zero external egress, works without actorContext)
+  const udzRes = await client.callTool({
+    name: 'tax_udz_simulator',
+    arguments: {
+      capexZar: 10000000,
+      projectType: 'refurbishment',
+      coord: [18.4241, -33.9249],
+    },
+  });
+  assert(!udzRes.isError, 'tax_udz_simulator executed with isError: false');
+  const udzPayload = JSON.parse((udzRes.content[0] as { type: string; text: string }).text);
+  assert(udzPayload.success === true, 'tax_udz_simulator payload marked success: true');
+  assert(udzPayload.data?.amortization?.totalTaxSavingsZar > 0, `tax_udz_simulator computed tax savings (R${udzPayload.data?.amortization?.totalTaxSavingsZar})`);
+  assert(udzPayload.data?.eligibility !== null, 'tax_udz_simulator evaluated UDZ spatial eligibility');
+  assert(Array.isArray(udzPayload.evidence) && udzPayload.evidence.length >= 1, 'tax_udz_simulator returned EvidenceItem[]');
+  assert(typeof udzPayload.statutoryDisclaimer === 'string' && udzPayload.statutoryDisclaimer.includes('SARS Section 13quad'), 'tax_udz_simulator includes SARS Section 13quad disclaimer');
+
+  const udzNullRes = await client.callTool({
+    name: 'tax_udz_simulator',
+    arguments: { capexZar: 10000000, projectType: 'refurbishment', coord: [0, 0] },
+  });
+  assert(udzNullRes.isError === true, 'tax_udz_simulator rejects Null-Island [0,0] with isError: true');
+
+  // Auth-gated tools reject unauthenticated calls without terminating the session
+  for (const [toolName, args] of [
+    ['development_precedent', { erfNo: '1029', suburb: 'Cafda Village' }],
+    ['heritage_lookup', { center: [18.472, -34.058] }],
+    ['cct_comparables', { center: [18.472, -34.058], radiusMeters: 500, maxFeatures: 5 }],
+    ['run_spatial_agent', { query: 'Check flood risk for Erf 1029', center: [18.472, -34.058] }],
+  ] as Array<[string, Record<string, unknown>]>) {
+    const unauthRes = await client.callTool({ name: toolName, arguments: args });
+    assert(unauthRes.isError === true, `Unauthenticated '${toolName}' rejected with isError: true`);
+    const errText = (unauthRes.content[0] as { type: string; text: string }).text;
+    assert(errText.includes('Unauthorized'), `'${toolName}' error mentions Unauthorized (${errText})`);
+  }
+
+  // Verify session is still alive after auth-gated rejections
+  const postUnauthCheck = await client.callTool({
+    name: 'flood_risk',
+    arguments: { center: [18.472, -34.058] },
+  });
+  assert(!postUnauthCheck.isError, 'MCP session remains operational after auth-gated McpError rejections');
+
+  // Verify all 3 prompts via prompts/get and ensure only registered MCP tools are referenced
+  const allowedToolSet = new Set(toolNames);
+  for (const [promptName, promptArgs] of [
+    ['cape_town_due_diligence', { erfNumber: '1029', suburb: 'Cafda Village' }],
+    ['cape_town_rezoning_feasibility', { erfNumber: '1029', currentZoning: 'SR1', proposedZoning: 'GR2', capexZar: '15000000' }],
+    ['cape_town_rates_appeal', { erfNumber: '1029', suburb: 'Cafda Village', marketValueZar: '1450000' }],
+  ] as Array<[string, Record<string, string>]>) {
+    const promptRes = await client.getPrompt({ name: promptName, arguments: promptArgs });
+    assert(Array.isArray(promptRes.messages) && promptRes.messages.length >= 1, `Prompt '${promptName}' returned messages`);
+    const promptText = promptRes.messages
+      .map((m) => (m.content.type === 'text' ? m.content.text : ''))
+      .join('\n');
+    assert(promptText.includes('1029'), `Prompt '${promptName}' interpolated erfNumber '1029'`);
+    const backtickTokens = Array.from(promptText.matchAll(/`([a-z][a-z0-9_]+)`/g)).map((m) => m[1]);
+    const toolRefs = backtickTokens.filter((tok) => tok.includes('_'));
+    assert(toolRefs.length > 0, `Prompt '${promptName}' references MCP tools (${toolRefs.join(', ')})`);
+    const invalidRefs = toolRefs.filter((tok) => !allowedToolSet.has(tok));
+    assert(invalidRefs.length === 0, `Prompt '${promptName}' references only registered MCP tools (invalid: ${invalidRefs.join(', ') || 'none'})`);
+  }
+
+  // Close in-memory unauthenticated test client
   await client.close();
+
+  // --------------------------------------------------------------------------
+  // SUITE 8C: Authenticated MCP Session (heritage_lookup, development_precedent, cct_comparables, run_spatial_agent)
+  // --------------------------------------------------------------------------
+  console.log('\n[Suite 8C] Authenticated MCP Session — Curated Auth-Gated Tools & run_spatial_agent');
+  const mockActor: McpActorContext = {
+    userId: 'user-test-mcp-001',
+    tenantId: 'tenant-capewise-test',
+    role: 'tenant_admin',
+    isSuperAdmin: false,
+    sessionId: 'sess-mcp-test-001',
+  };
+  const authedServer = createCapewiseMcpServer(mockActor);
+  const [authedClientTransport, authedServerTransport] = InMemoryTransport.createLinkedPair();
+  await authedServer.connect(authedServerTransport);
+  const authedClient = new Client({ name: 'test-authed-harness', version: '1.0.0' }, { capabilities: {} });
+  await authedClient.connect(authedClientTransport);
+
+  // heritage_lookup (falls back cleanly to static promulgated boundaries if live ODP_SPLIT_3 is unreachable)
+  const heritageRes = await authedClient.callTool({
+    name: 'heritage_lookup',
+    arguments: { center: [18.472, -34.058], yearBuilt: 1955 },
+  });
+  assert(!heritageRes.isError, 'Authenticated heritage_lookup executed with isError: false');
+  const heritagePayload = JSON.parse((heritageRes.content[0] as { type: string; text: string }).text);
+  assert(heritagePayload.success === true, 'heritage_lookup payload marked success: true');
+  assert(typeof heritagePayload.data?.verdict === 'string', `heritage_lookup returned verdict (${heritagePayload.data?.verdict})`);
+  assert(Array.isArray(heritagePayload.evidence) && heritagePayload.evidence.length >= 1, 'heritage_lookup returned EvidenceItem[]');
+  assert(heritagePayload.statutoryDisclaimer.includes('NHRA Section 34'), 'heritage_lookup includes NHRA Section 34 disclaimer');
+
+  const heritageNullRes = await authedClient.callTool({
+    name: 'heritage_lookup',
+    arguments: { center: [0, 0] },
+  });
+  assert(heritageNullRes.isError === true, 'Authenticated heritage_lookup rejects Null-Island [0,0]');
+
+  // development_precedent input validation (missing erfNo)
+  const precedentMissingErf = await authedClient.callTool({
+    name: 'development_precedent',
+    arguments: { suburb: 'WOODSTOCK' },
+  });
+  assert(precedentMissingErf.isError === true, 'development_precedent rejects missing erfNo/erfNumber with isError: true');
+
+  // cct_comparables Null-Island validation
+  const comparablesNullRes = await authedClient.callTool({
+    name: 'cct_comparables',
+    arguments: { center: [0, 0] },
+  });
+  assert(comparablesNullRes.isError === true, 'Authenticated cct_comparables rejects Null-Island [0,0]');
+
+  // run_spatial_agent multi-step workflow execution with BudgetGovernor MAX_STEPS=8
+  const agentRes = await authedClient.callTool({
+    name: 'run_spatial_agent',
+    arguments: {
+      query: 'Check flood risk around Erf 1029 in Cafda Village',
+      center: [18.472, -34.058],
+      erfNo: '1029',
+      suburb: 'Cafda Village',
+      budgetCents: 150,
+    },
+  });
+  assert(!agentRes.isError, 'Authenticated run_spatial_agent executed with isError: false');
+  const agentPayload = JSON.parse((agentRes.content[0] as { type: string; text: string }).text);
+  assert(agentPayload.success === true, 'run_spatial_agent payload marked success: true');
+  assert(agentPayload.maxSteps === 8, `run_spatial_agent enforces MAX_STEPS = 8 (actual: ${agentPayload.maxSteps})`);
+  assert(agentPayload.budgetCapCents === 150, `run_spatial_agent respected budgetCents cap (actual: ${agentPayload.budgetCapCents})`);
+  assert(typeof agentPayload.run?.traceId === 'string' && agentPayload.run.traceId.startsWith('sess-mcp-test-001:'), 'run_spatial_agent propagated per-session traceId');
+  assert(Array.isArray(agentPayload.run?.stepResults) && agentPayload.run.stepResults.length > 0 && agentPayload.run.stepResults.length <= 8, `run_spatial_agent executed bounded steps (${agentPayload.run?.stepResults?.length})`);
+  assert(Array.isArray(agentPayload.evidence), 'run_spatial_agent returned EvidenceItem[] array');
+  assert(typeof agentPayload.run?.answer === 'string' && agentPayload.run.answer.length > 0, 'run_spatial_agent returned synthesized answer');
+
+  const agentNullRes = await authedClient.callTool({
+    name: 'run_spatial_agent',
+    arguments: { query: 'Flood risk check', center: [0, 0] },
+  });
+  assert(agentNullRes.isError === true, 'run_spatial_agent rejects Null-Island [0,0] with isError: true');
+
+  await authedClient.close();
 
   // --------------------------------------------------------------------------
   // SUITE 9: CLI StdioServerTransport Lifecycle Verification
@@ -372,7 +565,10 @@ async function runAllTests() {
   assert(true, 'Connected to bin/capewise-mcp.ts via StdioClientTransport');
 
   const stdioTools = await stdioClient.listTools();
-  assert(stdioTools.tools.length === 6, `Stdio client discovered all 6 tools (found ${stdioTools.tools.length})`);
+  assert(stdioTools.tools.length === 12, `Stdio client discovered all 12 tools (found ${stdioTools.tools.length})`);
+
+  const stdioPrompts = await stdioClient.listPrompts();
+  assert(stdioPrompts.prompts.length === 3, `Stdio client discovered all 3 prompts (found ${stdioPrompts.prompts.length})`);
 
   const stdioCallRes = await stdioClient.callTool({
     name: 'search_parcels',
@@ -478,7 +674,10 @@ async function runAllTests() {
     assert(!!httpClientTransport.sessionId, `Server assigned mcp-session-id (${httpClientTransport.sessionId})`);
 
     const httpTools = await httpClient.listTools();
-    assert(httpTools.tools.length === 6, `Streamable HTTP client discovered all 6 tools (found ${httpTools.tools.length})`);
+    assert(httpTools.tools.length === 12, `Streamable HTTP client discovered all 12 tools (found ${httpTools.tools.length})`);
+
+    const httpPrompts = await httpClient.listPrompts();
+    assert(httpPrompts.prompts.length === 3, `Streamable HTTP client discovered all 3 prompts (found ${httpPrompts.prompts.length})`);
 
     const httpCallRes = await httpClient.callTool({
       name: 'calculate_municipal_rates',
