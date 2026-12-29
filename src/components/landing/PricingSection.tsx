@@ -36,6 +36,8 @@
  *   Output: Rendered guest checkout card + monthly ZAR subscription cards
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added id="pricing" anchor with hash scroll support for /pricing -> /#pricing
+ *     redirects and updated the tariff trust badge to FY2026/27 post-SAPOA uniform rates.
  *   - 2026-12-24: Published canonical ZAR monthly plans (Pilot Free, Pro R299/mo,
  *     Team R660/mo, Enterprise R1,990/mo) from listPublicPlans() with role-aware
  *     routing (/app/settings?tab=billing for billing admins, /sign-up for guests)
@@ -53,7 +55,7 @@
  * ============================================================
  */
 
-import React, { lazy, Suspense, useState } from "react";
+import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { User } from "firebase/auth";
 import { motion, useReducedMotion } from "motion/react";
@@ -151,11 +153,27 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
     hasPermission("manage_billing");
 
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const sectionRef = useRef<HTMLElement | null>(null);
   const publicPlans = listPublicPlans();
+
+  useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      window.location.hash === "#pricing" &&
+      typeof sectionRef.current?.scrollIntoView === "function"
+    ) {
+      sectionRef.current.scrollIntoView({
+        behavior: reduceMotion ? "auto" : "smooth",
+        block: "start",
+      });
+    }
+  }, [reduceMotion]);
 
   return (
     <section
-      className="relative z-10 border-t border-surface-900 bg-surface-950 py-24 px-4 sm:py-32 sm:px-6"
+      id="pricing"
+      ref={sectionRef}
+      className="relative z-10 scroll-mt-20 border-t border-surface-900 bg-surface-950 py-24 px-4 sm:py-32 sm:px-6"
       aria-labelledby="pricing-heading"
     >
       <div className="max-w-7xl mx-auto">
@@ -337,7 +355,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
 
         {/* Trust footer */}
         <div className="mt-12 flex flex-wrap items-center justify-center gap-4">
-          <GeoBadge label="FY2025 bands (this product's own table)" variant="open" />
+          <GeoBadge label="FY2026/27 post-SAPOA uniform rates" variant="open" />
           <GeoBadge label="EPSG:4326 · WGS84" variant="crs" />
           <GeoBadge label="SHA-256 report fingerprint" variant="tier" />
         </div>
