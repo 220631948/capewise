@@ -844,9 +844,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     <div className="p-8 max-w-6xl mx-auto space-y-8 font-sans pb-32 relative">
       
       {/* Page Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-surface-200 pb-6">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border-default pb-6">
         <div>
-          <h1 className="text-3xl font-extrabold text-surface-900 tracking-tight font-display">
+          <h1 className="text-3xl font-extrabold text-fg-primary tracking-tight font-display">
             Organization Control Center
           </h1>
           <p className="text-sm text-fg-secondary mt-1">
@@ -854,7 +854,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start md:self-center">
-          <div className="px-3 py-1.5 bg-surface-100 text-surface-700 rounded-xl text-xs font-semibold border border-surface-200">
+          <div className="px-3 py-1.5 bg-surface-100 text-surface-700 rounded-xl text-xs font-semibold border border-border-default">
             {isPersonalWorkspace ? 'Personal Workspace' : 'Organization Workspace'}
           </div>
           <div className="px-3.5 py-1.5 bg-primary-50 text-primary-700 rounded-xl text-xs font-semibold border border-primary-100">
@@ -922,43 +922,43 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         {/* Navigation Sidebar/Tabs Trigger */}
         <div className="lg:col-span-1 space-y-4">
           <HeadingSection>
-            <div className="bg-surface-50 rounded-2xl border border-surface-200 p-4 shadow-sm">
-              <SectionHeading className="text-[10px] font-bold text-surface-400 uppercase tracking-widest px-3 mb-3">Settings Navigation</SectionHeading>
+            <div className="bg-surface-50 rounded-2xl border border-border-default p-4 shadow-sm">
+              <SectionHeading className="text-[10px] font-bold text-fg-secondary uppercase tracking-widest px-3 mb-3">Settings Navigation</SectionHeading>
             <TabsList
               aria-label="Tenant settings sections"
               className="flex flex-col items-stretch gap-1 bg-transparent border-0 p-0 h-auto w-full"
             >
               <TabsTrigger
                 value="general"
-                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
                 <Building2 aria-hidden="true" className="w-4 h-4" />
                 General Identity
               </TabsTrigger>
               <TabsTrigger
                 value="security"
-                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
                 <Shield aria-hidden="true" className="w-4 h-4" />
                 Security Policies
               </TabsTrigger>
               <TabsTrigger
                 value="privacy"
-                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
                 <BarChart3 aria-hidden="true" className="w-4 h-4" />
                 Privacy & Analytics
               </TabsTrigger>
               <TabsTrigger
                 value="api"
-                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
                 <Key aria-hidden="true" className="w-4 h-4" />
                 API & Developer
               </TabsTrigger>
               <TabsTrigger
                 value="customization"
-                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
                 <Palette aria-hidden="true" className="w-4 h-4" />
                 Visual Theme
@@ -966,7 +966,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
               <TabsTrigger
                 value="billing"
                 data-testid="settings-tab-billing"
-                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-surface-600 hover:bg-surface-100 data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
+                className="w-full justify-start text-left px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-fg-secondary hover:bg-muted data-[state=active]:bg-primary-50 data-[state=active]:text-primary-700 data-[state=active]:shadow-xs"
               >
                 <CreditCard aria-hidden="true" className="w-4 h-4" />
                 Billing &amp; Plans
@@ -1031,14 +1031,14 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
         {/* Configurations Active Form Panel */}
         <div className="lg:col-span-3">
-          <div className="bg-surface-50 rounded-3xl border border-surface-200 shadow-sm p-6 md:p-8 min-h-[450px]">
+          <div className="bg-surface-50 rounded-3xl border border-border-default shadow-sm p-6 md:p-8 min-h-[450px]">
             
             {/* General Settings Tab content */}
             <TabsContent value="general" className="mt-0 space-y-6">
               <HeadingSection>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <SectionHeading className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                    <SectionHeading className="text-lg font-bold text-fg-primary flex items-center gap-2">
                       <Building2 className="w-5 h-5 text-primary-600" />
                       Workspace Identity & Localization
                     </SectionHeading>
@@ -1049,7 +1049,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   <Button
                     asChild
                     variant="outline"
-                    className="min-h-[44px] shrink-0 text-xs font-semibold border-surface-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="min-h-[44px] shrink-0 text-xs font-semibold border-border-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     <Link to="/app/team/invite" className="inline-flex items-center gap-2">
                       <Users aria-hidden="true" className="w-4 h-4" />
@@ -1062,10 +1062,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   <HeadingSection>
                     <div className="rounded-2xl border border-primary-200 bg-primary-50/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div className="space-y-1">
-                        <SectionHeading className="text-sm font-bold text-surface-900">
+                        <SectionHeading className="text-sm font-bold text-fg-primary">
                           Upgrade Personal Workspace to Organization
                         </SectionHeading>
-                      <p className="text-xs text-surface-600">
+                      <p className="text-xs text-fg-secondary">
                         Set your company or firm name below and convert this personal workspace into a team tenant with role-based member invites.
                       </p>
                     </div>
@@ -1083,7 +1083,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-3">
                   <div className="space-y-1.5">
-                    <label htmlFor="tenant-org-name" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <label htmlFor="tenant-org-name" className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
                       Organization Name
                     </label>
                     <input 
@@ -1104,7 +1104,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   </div>
 
                   <div className="space-y-1.5">
-                    <label htmlFor="tenant-primary-domain" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <label htmlFor="tenant-primary-domain" className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
                       Primary Sub-domain
                     </label>
                     <input 
@@ -1122,7 +1122,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-5 border-t border-surface-100 pt-5">
                   <div className="space-y-1.5">
-                    <label htmlFor="tenant-primary-currency" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <label htmlFor="tenant-primary-currency" className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
                       Primary Currency
                     </label>
                     <select
@@ -1140,7 +1140,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   </div>
 
                   <div className="space-y-1.5">
-                    <label htmlFor="tenant-platform-language" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <label htmlFor="tenant-platform-language" className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
                       Platform Language
                     </label>
                     <select
@@ -1158,7 +1158,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   </div>
 
                   <div className="space-y-1.5">
-                    <label htmlFor="tenant-timezone" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <label htmlFor="tenant-timezone" className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
                       Administrative Time Zone
                     </label>
                     <select
@@ -1187,12 +1187,12 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     readOnly 
                     value="City of Cape Town & Western Cape (Municipal Standard)"
                     aria-label="Geographic Region"
-                    className="w-full px-3.5 py-2.5 bg-surface-100 border border-border-control rounded-xl text-xs text-surface-600 cursor-not-allowed"
+                    className="w-full px-3.5 py-2.5 bg-surface-100 border border-border-control rounded-xl text-xs text-fg-secondary cursor-not-allowed"
                   />
                   <span className="text-[11px] text-fg-secondary block leading-relaxed">
                     This workspace is anchored to City of Cape Town municipal property records and standard geographic coordinates.
                   </span>
-                  <details className="rounded-xl border border-surface-200 bg-surface-100/70 px-3.5 py-2.5 text-xs text-surface-600">
+                  <details className="rounded-xl border border-border-default bg-surface-100/70 px-3.5 py-2.5 text-xs text-fg-secondary">
                     <summary className="cursor-pointer font-semibold text-surface-700 select-none">
                       Technical workspace details
                     </summary>
@@ -1215,7 +1215,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
             <TabsContent value="security" className="mt-0 space-y-6">
               <HeadingSection>
                 <div>
-                  <SectionHeading className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                  <SectionHeading className="text-lg font-bold text-fg-primary flex items-center gap-2">
                     <Shield className="w-5 h-5 text-primary-600" />
                     Organization Security Mandates
                   </SectionHeading>
@@ -1241,12 +1241,12 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     </div>
                   </HeadingSection>
 
-                  <div className="border border-surface-200 rounded-2xl divide-y divide-surface-100 overflow-hidden bg-surface-50/45">
+                  <div className="border border-border-default rounded-2xl divide-y divide-surface-100 overflow-hidden bg-surface-50/45">
                     
                     {/* MFA Row */}
                     <div className="flex items-center justify-between p-4 bg-surface-50">
                       <div>
-                        <span className="text-xs font-bold text-surface-900 block">Enforce Multi-Factor Authentication (MFA)</span>
+                        <span className="text-xs font-bold text-fg-primary block">Enforce Multi-Factor Authentication (MFA)</span>
                         <span className="text-[11px] text-fg-secondary leading-relaxed block mt-0.5">
                           Require team analysts to coordinate login with external authenticator apps.
                         </span>
@@ -1262,7 +1262,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     {/* Audit Logs Row */}
                     <div className="flex items-center justify-between p-4 bg-surface-50">
                       <div>
-                        <span className="text-xs font-bold text-surface-900 block">Impersonation & Access Logs</span>
+                        <span className="text-xs font-bold text-fg-primary block">Impersonation & Access Logs</span>
                         <span className="text-[11px] text-fg-secondary leading-relaxed block mt-0.5">
                           Publish continuous user behavior metrics to the central system registry.
                         </span>
@@ -1278,13 +1278,13 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     {/* Password Expiration Options */}
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 bg-surface-50">
                       <div>
-                        <span className="text-xs font-bold text-surface-900 block">Password Expiration Policy</span>
+                        <span className="text-xs font-bold text-fg-primary block">Password Expiration Policy</span>
                         <span className="text-[11px] text-fg-secondary leading-relaxed block mt-0.5">
                           Periodically force user credential invalidation in local accounts.
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <Clock className="w-4 h-4 text-surface-400" />
+                        <Clock className="w-4 h-4 text-fg-secondary" />
                         <select
                           id="security-password-expiration"
                           name="securityPasswordExpiration"
@@ -1304,13 +1304,13 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     {/* Session Timeout Settings */}
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 bg-surface-50">
                       <div>
-                        <span className="text-xs font-bold text-surface-900 block">Inactivity Browser Timeout</span>
+                        <span className="text-xs font-bold text-fg-primary block">Inactivity Browser Timeout</span>
                         <span className="text-[11px] text-fg-secondary leading-relaxed block mt-0.5">
                           Disconnect idling frames to secure physical workspaces and prevent credential theft.
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <Clock className="w-4 h-4 text-surface-400" />
+                        <Clock className="w-4 h-4 text-fg-secondary" />
                         <select
                           id="security-session-timeout"
                           name="securitySessionTimeout"
@@ -1334,11 +1334,11 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   <div className="border-t border-surface-100 pt-5 space-y-4">
                     <div className="flex justify-between items-center">
                       <div>
-                        <SectionHeading className="text-xs font-bold text-surface-900 flex items-center gap-2">
+                        <SectionHeading className="text-xs font-bold text-fg-primary flex items-center gap-2">
                           <Globe className="w-4 h-4 text-primary-500" />
                           Maps Ingress Live Engine Diagnostic logs
                         </SectionHeading>
-                      <p className="text-[10px] text-surface-400">Live monitoring of municipal geocoding layer activities.</p>
+                      <p className="text-[10px] text-fg-secondary">Live monitoring of municipal geocoding layer activities.</p>
                     </div>
                     <div className="flex gap-2 shrink-0">
                       <IconButton
@@ -1347,7 +1347,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                         icon={RefreshCw}
                         label="Refresh maps diagnostic logs"
                         onClick={() => setMapsEvents(MapsDiagnostics.getEvents())}
-                        className="hover:bg-surface-100 rounded text-fg-secondary hover:text-fg-primary"
+                        className="hover:bg-muted rounded text-fg-secondary hover:text-fg-primary"
                       />
                       <button
                         type="button"
@@ -1360,8 +1360,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   </div>
 
                   {mapsEvents.length === 0 ? (
-                    <div className="text-center py-6 bg-surface-50 border border-dashed border-surface-200 rounded-xl">
-                      <p className="text-[10px] text-surface-400 font-medium">No diagnostic anomalies or network failures reported.</p>
+                    <div className="text-center py-6 bg-surface-50 border border-dashed border-border-default rounded-xl">
+                      <p className="text-[10px] text-fg-secondary font-medium">No diagnostic anomalies or network failures reported.</p>
                     </div>
                   ) : (
                     <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
@@ -1374,7 +1374,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                             <span>Code: {event.code}</span>
                             <span>{new Date(event.timestamp).toLocaleTimeString()}</span>
                           </div>
-                          <span className="text-surface-600 font-sans">{event.message}</span>
+                          <span className="text-fg-secondary font-sans">{event.message}</span>
                         </div>
                       ))}
                     </div>
@@ -1388,7 +1388,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
             <TabsContent value="privacy" className="mt-0 space-y-6">
               <HeadingSection>
                 <div>
-                  <SectionHeading className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                  <SectionHeading className="text-lg font-bold text-fg-primary flex items-center gap-2">
                     <BarChart3 className="w-5 h-5 text-primary-600" />
                     Privacy & Analytics
                   </SectionHeading>
@@ -1400,7 +1400,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 <div className="bg-surface-50 border border-surface-100 rounded-xl p-4 flex items-center justify-between gap-4">
                   <div className="flex flex-col gap-1">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-surface-900">Google Analytics</span>
+                      <span className="text-sm font-semibold text-fg-primary">Google Analytics</span>
                       <span
                         className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold ${
                           analyticsStatus.tone === 'success'
@@ -1435,8 +1435,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 <div className="border border-state-info/20 bg-state-info/10 rounded-xl p-4 flex gap-3">
                   <AlertTriangle className="w-4 h-4 text-state-info shrink-0 mt-0.5" />
                   <div className="flex flex-col gap-1">
-                    <span className="text-xs font-semibold text-surface-900">POPIA — consent denied by default</span>
-                    <p className="text-[11px] text-surface-600">
+                    <span className="text-xs font-semibold text-fg-primary">POPIA — consent denied by default</span>
+                    <p className="text-[11px] text-fg-secondary">
                       Analytics features remain off until you explicitly enable them. No personally identifiable
                       information or property coordinates are sent to analytics providers.
                     </p>
@@ -1449,7 +1449,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
             <TabsContent value="api" className="mt-0 space-y-6">
               <HeadingSection>
                 <div>
-                  <SectionHeading className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                  <SectionHeading className="text-lg font-bold text-fg-primary flex items-center gap-2">
                     <Key className="w-5 h-5 text-primary-600" />
                     Developer Tokens & API Authorization
                   </SectionHeading>
@@ -1493,22 +1493,22 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     </div>
                   )}
                   {apiKeysLoading ? (
-                    <div className="text-center py-10 bg-surface-50 border border-dashed border-surface-200 rounded-2xl">
-                      <p className="text-xs text-surface-400 font-medium">Loading organization API tokens...</p>
+                    <div className="text-center py-10 bg-surface-50 border border-dashed border-border-default rounded-2xl">
+                      <p className="text-xs text-fg-secondary font-medium">Loading organization API tokens...</p>
                     </div>
                   ) : apiKeys.length === 0 ? (
-                    <div className="text-center py-10 bg-surface-50 border border-dashed border-surface-200 rounded-2xl">
-                      <p className="text-xs text-surface-400 font-medium">No custom service account tokens active currently.</p>
+                    <div className="text-center py-10 bg-surface-50 border border-dashed border-border-default rounded-2xl">
+                      <p className="text-xs text-fg-secondary font-medium">No custom service account tokens active currently.</p>
                     </div>
                   ) : (
                     apiKeys.map((key) => {
                       const issuedDate = key.createdAt ? key.createdAt.split('T')[0] : 'Unknown';
                       const maskedDisplay = `${key.keyPrefix || 'cw_live_'}••••••••${key.last4 || ''}`;
                       return (
-                      <div key={key.id} className="p-4 border border-surface-200 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 hover:bg-surface-50/50 transition">
+                      <div key={key.id} className="p-4 border border-border-default rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 hover:bg-surface-50/50 transition">
                         <div className="space-y-1 w-full max-w-md">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-bold text-surface-900 shrink-0">{key.name}</span>
+                            <span className="text-xs font-bold text-fg-primary shrink-0">{key.name}</span>
                             <span className="text-caption px-1.5 py-0.5 bg-surface-100 rounded text-fg-secondary font-mono">Issued {issuedDate}</span>
                           </div>
                           
@@ -1517,7 +1517,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                               <p className="text-[11px] font-medium text-state-warning">
                                 Shown once — copy and store this token securely now.
                               </p>
-                              <div className="flex items-center gap-2 mt-2 bg-surface-100 p-2 rounded-lg border border-surface-200 w-full">
+                              <div className="flex items-center gap-2 mt-2 bg-surface-100 p-2 rounded-lg border border-border-default w-full">
                                 <label htmlFor={`api-token-${key.id}`} className="sr-only">{`API Token value for ${key.name}`}</label>
                                 <input
                                   id={`api-token-${key.id}`}
@@ -1548,14 +1548,14 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                                   label={key.isVisible ? `Hide API Key ${key.name}` : `Reveal API Key ${key.name}`}
                                   aria-pressed={Boolean(key.isVisible)}
                                   title={key.isVisible ? "Hide API Key" : "Reveal API Key"}
-                                  className="text-surface-400 hover:text-primary-600"
+                                  className="text-fg-secondary hover:text-primary-600"
                                 />
                               </div>
                             </>
                           ) : (
-                            <div className="flex items-center justify-between gap-2 mt-2 bg-surface-100 px-2.5 py-2 rounded-lg border border-surface-200 w-full">
-                              <span className="text-xs font-mono text-surface-600">{maskedDisplay}</span>
-                              <span className="text-[10px] text-surface-400">Secret hidden after creation</span>
+                            <div className="flex items-center justify-between gap-2 mt-2 bg-surface-100 px-2.5 py-2 rounded-lg border border-border-default w-full">
+                              <span className="text-xs font-mono text-fg-secondary">{maskedDisplay}</span>
+                              <span className="text-[10px] text-fg-secondary">Secret hidden after creation</span>
                             </div>
                           )}
                         </div>
@@ -1581,7 +1581,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
             <TabsContent value="customization" className="mt-0 space-y-6">
               <HeadingSection>
                 <div>
-                  <SectionHeading className="text-lg font-bold text-surface-900 flex items-center gap-2">
+                  <SectionHeading className="text-lg font-bold text-fg-primary flex items-center gap-2">
                     <Palette className="w-5 h-5 text-primary-600" />
                     Custom Branding & Themes
                   </SectionHeading>
@@ -1594,7 +1594,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   
                   {/* Theme Presets */}
                   <div className="space-y-3">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
                       Accent Theme Preset
                     </label>
                     <div className="grid grid-cols-4 gap-2">
@@ -1602,7 +1602,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                         { id: 'indigo', name: 'Indigo Core', class: 'bg-primary-600 border-primary-200' },
                         { id: 'teal', name: 'Teal Lagoon', class: 'bg-layer-environment border-border-default' },
                         { id: 'emerald', name: 'Bio Emerald', class: 'bg-state-success-solid border-state-success-border' },
-                        { id: 'slate', name: 'Raw Slate', class: 'bg-surface-800 border-surface-200' }
+                        { id: 'slate', name: 'Raw Slate', class: 'bg-surface-800 border-border-default' }
                       ].map((preset) => (
                         <button
                           key={preset.id}
@@ -1610,7 +1610,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                           onClick={() => setThemeAccent(preset.id)}
                           className={`
                             p-3 rounded-xl border text-center flex flex-col items-center justify-center gap-1.5 transition duration-150 hover:bg-surface-50 hover:bg-surface-50
-                            ${themeAccent === preset.id ? 'border-primary-600 ring-2 ring-primary-600/10 bg-primary-50/10' : 'border-surface-200'}
+                            ${themeAccent === preset.id ? 'border-primary-600 ring-2 ring-primary-600/10 bg-primary-50/10' : 'border-border-default'}
                           `}
                         >
                           <div className={`w-5 h-5 rounded-full ${preset.class}`} />
@@ -1622,17 +1622,17 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
                   {/* Organization Brand Logo Upload */}
                   <div className="space-y-3">
-                    <span className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <span className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
                       Organization Brand Icon
                     </span>
-                    <div className="flex items-center gap-4 p-4 border border-surface-200 rounded-2xl bg-surface-50/50">
-                      <div className="w-14 h-14 bg-surface-50 border border-surface-200 rounded-xl flex items-center justify-center text-surface-300 font-mono text-xs overflow-hidden shrink-0">
+                    <div className="flex items-center gap-4 p-4 border border-border-default rounded-2xl bg-surface-50/50">
+                      <div className="w-14 h-14 bg-surface-50 border border-border-default rounded-xl flex items-center justify-center text-surface-300 font-mono text-xs overflow-hidden shrink-0">
                         {logoPreview ? (
                           <img src={logoPreview} alt="Organization brand logo" className="w-full h-full object-cover" />
                         ) : (
                           <div className="text-center flex flex-col items-center gap-0.5">
-                            <Upload className="w-4 h-4 text-surface-400" />
-                            <span className="text-[11px] font-semibold text-surface-400">1:1 ratio</span>
+                            <Upload className="w-4 h-4 text-fg-secondary" />
+                            <span className="text-[11px] font-semibold text-fg-secondary">1:1 ratio</span>
                           </div>
                         )}
                       </div>
@@ -1683,7 +1683,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   
                   {/* Map Zoom Presets */}
                   <div className="space-y-1.5">
-                    <label htmlFor="tenant-default-zoom" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <label htmlFor="tenant-default-zoom" className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
                       Default Launch Zoom Level
                     </label>
                     <select
@@ -1701,9 +1701,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   </div>
 
                   {/* Custom labeling Toggle */}
-                  <div className="flex items-center justify-between p-4 bg-surface-50/50 border border-surface-200 rounded-2xl">
+                  <div className="flex items-center justify-between p-4 bg-surface-50/50 border border-border-default rounded-2xl">
                     <div className="pr-3">
-                      <span className="text-xs font-bold text-surface-900 block">Remove CapeWise Branding</span>
+                      <span className="text-xs font-bold text-fg-primary block">Remove CapeWise Branding</span>
                       <span className="text-[10px] text-fg-secondary leading-relaxed block mt-0.5">
                         {enterpriseEligible === false
                           ? 'Requires an active Enterprise plan to replace CapeWise headers on exported PDFs.'
@@ -1727,7 +1727,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
                 {/* Custom PDF Report Disclaimer */}
                 <div className="space-y-1.5 border-t border-surface-100 pt-5">
-                  <label htmlFor="tenant-custom-disclaimer" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                  <label htmlFor="tenant-custom-disclaimer" className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
                     Custom Report Disclaimer (Optional)
                   </label>
                   <textarea
@@ -1775,11 +1775,11 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       <div
         ref={bottomActionBarRef}
         data-fixed-bottom-bar="true"
-        className="fixed bottom-0 left-0 right-0 bg-surface-50/90 backdrop-blur-md border-t border-surface-200 shadow-2xl py-4 px-8 z-dock flex justify-between items-center max-w-full"
+        className="fixed bottom-0 left-0 right-0 bg-surface-50/90 backdrop-blur-md border-t border-border-default shadow-2xl py-4 px-8 z-dock flex justify-between items-center max-w-full"
       >
         <div className="max-w-6xl w-full mx-auto flex justify-between items-center gap-4">
           <div className="hidden sm:flex flex-col text-left">
-            <span className="text-xs font-bold text-surface-900 leading-none">Unsaved Panel Configurations</span>
+            <span className="text-xs font-bold text-fg-primary leading-none">Unsaved Panel Configurations</span>
             <span className="text-[10px] text-fg-secondary mt-1 leading-none">Discarding changes will reset the entire form state.</span>
           </div>
           <div className="flex gap-3 justify-end w-full sm:w-auto">
@@ -1832,14 +1832,14 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
-            <div className="flex items-center gap-2 rounded-xl border border-surface-200 bg-surface-100 p-3">
+            <div className="flex items-center gap-2 rounded-xl border border-border-default bg-surface-100 p-3">
               <input
                 type="text"
                 readOnly
                 value={createdTokenDialog?.token ?? ''}
                 aria-label="Newly created API token secret"
                 data-testid="one-time-api-token-value"
-                className="w-full bg-transparent font-mono text-xs text-surface-900 outline-none select-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:ring-offset-canvas"
+                className="w-full bg-transparent font-mono text-xs text-fg-primary outline-none select-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:ring-offset-canvas"
               />
               <Button
                 type="button"
