@@ -12,6 +12,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import http from 'node:http';
 import {
   createClientCommentHandler,
@@ -104,16 +105,24 @@ function createTestServer(options?: {
     next();
   };
 
-  app.post('/api/deal-rooms', mockAuth, createCreateDealRoomHandler(deps));
-  app.get('/api/deal-rooms', mockAuth, createListDealRoomsHandler(deps));
-  app.get('/api/deal-rooms/:roomId', mockAuth, createGetDealRoomHandler(deps));
-  app.patch('/api/deal-rooms/:roomId', mockAuth, createUpdateDealRoomHandler(deps));
-  app.post('/api/deal-rooms/:roomId/revoke', mockAuth, createRevokeDealRoomHandler(deps));
-  app.post('/api/deal-rooms/:roomId/comments', mockAuth, createTeamCommentHandler(deps));
+  const testLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
 
-  app.get('/api/share/rooms/:token', createGetPublicDealRoomHandler(deps));
-  app.post('/api/share/rooms/:token/comments', createClientCommentHandler(deps));
-  app.post('/api/share/rooms/:token/telemetry', createRecordTelemetryHandler(deps));
+  app.post('/api/deal-rooms', testLimiter, mockAuth, createCreateDealRoomHandler(deps));
+  app.get('/api/deal-rooms', testLimiter, mockAuth, createListDealRoomsHandler(deps));
+  app.get('/api/deal-rooms/:roomId', testLimiter, mockAuth, createGetDealRoomHandler(deps));
+  app.patch('/api/deal-rooms/:roomId', testLimiter, mockAuth, createUpdateDealRoomHandler(deps));
+  app.post('/api/deal-rooms/:roomId/revoke', testLimiter, mockAuth, createRevokeDealRoomHandler(deps));
+  app.post('/api/deal-rooms/:roomId/comments', testLimiter, mockAuth, createTeamCommentHandler(deps));
+
+  app.get('/api/share/rooms/:token', testLimiter, createGetPublicDealRoomHandler(deps));
+  app.post('/api/share/rooms/:token/comments', testLimiter, createClientCommentHandler(deps));
+  app.post('/api/share/rooms/:token/telemetry', testLimiter, createRecordTelemetryHandler(deps));
 
   return {
     app,

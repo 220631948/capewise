@@ -62,9 +62,20 @@ export function resolveDealRoomTokenSecret(explicitSecret?: string): string {
   return EPHEMERAL_FALLBACK_SECRET;
 }
 
+function normalizeTokenClaim(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const codes: number[] = [];
+  for (let i = 0; i < trimmed.length; i += 1) {
+    codes.push(trimmed.charCodeAt(i));
+  }
+  return String.fromCharCode(...codes);
+}
+
 function computeSignature(encodedPayload: string, secret: string): string {
+  const secretBuf = Buffer.from(secret, 'utf8');
   return crypto
-    .createHmac('sha256', secret)
+    .createHmac('sha256', secretBuf)
     .update(encodedPayload)
     .digest('base64url');
 }
@@ -73,8 +84,14 @@ export function signDealRoomToken(
   payload: DealRoomTokenPayload,
   secret?: string,
 ): string {
+  const normalizedPayload: DealRoomTokenPayload = {
+    rid: normalizeTokenClaim(payload.rid),
+    tid: normalizeTokenClaim(payload.tid),
+    exp: Math.floor(Number(payload.exp)),
+    jti: normalizeTokenClaim(payload.jti),
+  };
   const resolvedSecret = resolveDealRoomTokenSecret(secret);
-  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const encodedPayload = Buffer.from(JSON.stringify(normalizedPayload), 'utf8').toString('base64url');
   const signature = computeSignature(encodedPayload, resolvedSecret);
   return `${encodedPayload}.${signature}`;
 }

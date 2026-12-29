@@ -74,6 +74,7 @@ import type {
   PublicDealRoomPayload,
 } from '@/types/dealRoom';
 import { formatZar } from '@/utils/formatters';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { cn } from '@/lib/utils';
 
 type PortalTab = 'map' | 'comparison' | 'dossiers' | 'qa';
@@ -85,16 +86,31 @@ export interface SharedDealRoomPageProps {
   disableMap?: boolean;
 }
 
+function createEphemeralViewerSessionId(): string {
+  if (typeof globalThis.crypto !== 'undefined') {
+    if (typeof globalThis.crypto.randomUUID === 'function') {
+      return `sess_${globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    }
+    if (typeof globalThis.crypto.getRandomValues === 'function') {
+      const bytes = new Uint8Array(8);
+      globalThis.crypto.getRandomValues(bytes);
+      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      return `sess_${hex}`;
+    }
+  }
+  return `sess_${Date.now().toString(36)}`;
+}
+
 function getOrCreateViewerSessionId(roomToken: string): string {
   const storageKey = `cw_deal_room_session_${roomToken.slice(0, 16)}`;
   try {
     const existing = window.sessionStorage.getItem(storageKey);
     if (existing && existing.length >= 6) return existing;
-    const generated = `sess_${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`;
+    const generated = createEphemeralViewerSessionId();
     window.sessionStorage.setItem(storageKey, generated);
     return generated;
   } catch {
-    return `sess_${Math.random().toString(36).slice(2, 14)}`;
+    return createEphemeralViewerSessionId();
   }
 }
 
@@ -137,6 +153,13 @@ export const SharedDealRoomPage: React.FC<SharedDealRoomPageProps> = ({
   const [isSubmittingComment, setIsSubmittingComment] = useState(false);
   const [commentError, setCommentError] = useState<string | null>(null);
   const [commentSuccess, setCommentSuccess] = useState<string | null>(null);
+
+  useRouteMeta({
+    title: room
+      ? `${room.title} — ${room.branding.agencyName}`
+      : 'Client Deal Room — CapeWise',
+    description: 'Private client deal room for property review, spatial inspection, and Q&A.',
+  });
 
   // Enforce noindex, nofollow meta tag on client deal rooms
   useEffect(() => {
@@ -183,9 +206,6 @@ export const SharedDealRoomPage: React.FC<SharedDealRoomPageProps> = ({
       setRoom(payload);
       setComments(payload.comments ?? []);
       setSelectedParcelId(payload.parcels[0]?.parcelId ?? null);
-      if (typeof document !== 'undefined') {
-        document.title = `${payload.title} — ${payload.branding.agencyName}`;
-      }
       void recordTelemetryFn(token, {
         sessionId,
         eventType: 'room_open',
@@ -287,13 +307,13 @@ export const SharedDealRoomPage: React.FC<SharedDealRoomPageProps> = ({
 
   if (loading) {
     return (
-      <main className="min-h-screen bg-surface-50 text-surface-900 flex items-center justify-center p-6">
+      <div className="min-h-screen bg-surface-50 text-surface-900 flex items-center justify-center p-6">
         <div role="status" aria-live="polite" className="flex flex-col items-center gap-3 text-center">
           <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary-500" aria-hidden="true" />
           <p className="text-sm font-semibold text-surface-900">Opening secure deal room…</p>
           <p className="text-xs text-surface-600">Verifying access link and loading proposal assets.</p>
         </div>
-      </main>
+      </div>
     );
   }
 
@@ -303,7 +323,7 @@ export const SharedDealRoomPage: React.FC<SharedDealRoomPageProps> = ({
     const fallback = errorState?.contactFallback;
 
     return (
-      <main className="min-h-screen bg-surface-50 text-surface-900 flex items-center justify-center p-6">
+      <div className="min-h-screen bg-surface-50 text-surface-900 flex items-center justify-center p-6">
         <section
           aria-labelledby="deal-room-unavailable-heading"
           className="max-w-lg w-full rounded-2xl border border-surface-200 bg-surface-100 p-6 sm:p-8 shadow-sm space-y-5"
@@ -369,7 +389,7 @@ export const SharedDealRoomPage: React.FC<SharedDealRoomPageProps> = ({
             </button>
           )}
         </section>
-      </main>
+      </div>
     );
   }
 
@@ -469,7 +489,7 @@ export const SharedDealRoomPage: React.FC<SharedDealRoomPageProps> = ({
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+      <div className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
         {activeTab === 'map' && (
           <section aria-labelledby="tab-map-heading" className="space-y-4">
             <h2 id="tab-map-heading" className="sr-only">
@@ -844,7 +864,7 @@ export const SharedDealRoomPage: React.FC<SharedDealRoomPageProps> = ({
             </div>
           </section>
         )}
-      </main>
+      </div>
 
       {/* Statutory Advisory Disclaimer Footer */}
       <footer className="border-t border-surface-200 bg-surface-100 mt-auto">

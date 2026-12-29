@@ -107,14 +107,27 @@ const MAX_DOSSIERS_PER_ROOM = 50;
 const SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9\-_:.]{0,127}$/;
 
 function defaultSanitizeText(value: string, max = 500): string {
-  const withoutTags = value.replace(/<[^>]*>/g, '');
-  const cleaned = Array.from(withoutTags)
-    .filter((ch) => {
-      const code = ch.charCodeAt(0);
-      return (code >= 32 && code !== 127) || code === 9 || code === 10 || code === 13;
-    })
-    .join('');
-  return cleaned.trim().slice(0, max);
+  let result = '';
+  let inTag = false;
+  for (let i = 0; i < value.length; i += 1) {
+    const ch = value[i];
+    if (ch === '<') {
+      inTag = true;
+      continue;
+    }
+    if (ch === '>') {
+      inTag = false;
+      continue;
+    }
+    if (inTag) {
+      continue;
+    }
+    const code = ch.charCodeAt(0);
+    if ((code >= 32 && code !== 127) || code === 9 || code === 10 || code === 13) {
+      result += ch;
+    }
+  }
+  return result.trim().slice(0, max);
 }
 
 function sanitizeText(deps: DealRoomsRouteDeps, value: unknown, max: number): string {
