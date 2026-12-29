@@ -78,5 +78,9 @@
  * ============================================================
  */
 export { onPropertyCreated, onPropertyUpdated } from './watchlistAlerts';
+export {
+  onErfOverlayChanged,
+  onPropertyDataOverlayChanged,
+} from './tileRecomputeTriggers';
 export { gisAgent } from './gisAgent';
 export { validateInviteCode } from './invite';

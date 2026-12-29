@@ -319,3 +319,76 @@ export function createTenantOverlayRebuildHandler(
     }
   };
 }
+
+/**
+ * POST /api/recompute-tiles
+ * Enqueues an asynchronous `_jobs` `tile_recompute` task for the authorized tenant
+ * and optionally invalidates local in-memory tile caches for that tenant.
+ */
+export function createRecomputeTilesHandler(
+  deps: Pick<TenantOverlayRoutesDeps, 'getDb' | 'logger'> & {
+    onRecomputeQueued?: (tenantId: string) => void;
+  },
+): RequestHandler {
+  const logger = deps.logger ?? console;
+
+  return async (req, res) => {
+    const db = deps.getDb();
+    if (!db) {
+      res.status(503).json({
+        error: 'Overlay job queue is not initialized.',
+        code: 'STORAGE_UNAVAILABLE',
+        message: 'Overlay job queue is not initialized.',
+      });
+      return;
+    }
+
+    const { identity } = (req as AuthedRequest).auth;
+    const body = (req.body as Record<string, unknown> | undefined) ?? {};
+    const requestedTenant = body.tenantId;
+    const resolution = resolveAuthorizedTenantId(identity, requestedTenant);
+    if ('code' in resolution) {
+      res.status(resolution.status).json({
+        error: resolution.message,
+        code: resolution.code,
+        message: resolution.message,
+      });
+      return;
+    }
+
+    const rawCollection = typeof body.dataCollection === 'string' ? body.dataCollection.trim() : '';
+    const sanitizedCollection = rawCollection.replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 64);
+    const reason = sanitizedCollection
+      ? `recompute_tiles:${sanitizedCollection}`
+      : 'recompute_tiles';
+
+    try {
+      const queued = await enqueueTileRecomputeJob(db, resolution.tenantId, { reason });
+      if (typeof deps.onRecomputeQueued === 'function') {
+        try {
+          deps.onRecomputeQueued(resolution.tenantId);
+        } catch (cacheErr: unknown) {
+          const cacheMsg = cacheErr instanceof Error ? cacheErr.message : String(cacheErr);
+          logger.warn('[TenantOverlay] Failed to invalidate local tile caches:', cacheMsg);
+        }
+      }
+      res.status(202).json({
+        success: true,
+        jobId: queued.jobId,
+        tenantId: queued.tenantId,
+        status: 'pending',
+        coalesced: queued.coalesced,
+        consistencyModel: 'eventual',
+        message: 'Tile recomputation queued for background processing.',
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to queue tile recomputation.';
+      logger.error('[TenantOverlay] Failed to queue tile recompute job:', message);
+      res.status(500).json({
+        error: 'Failed to enqueue tile recomputation job.',
+        code: 'TENANT_OVERLAY_QUEUE_ERROR',
+        message: 'Failed to enqueue tile recomputation job.',
+      });
+    }
+  };
+}

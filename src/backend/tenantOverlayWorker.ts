@@ -103,13 +103,27 @@ export interface FirestoreCollectionLike extends FirestoreQueryLike {
   add: (data: Record<string, unknown>) => Promise<{ id: string }>;
 }
 
+export interface FirestoreTransactionLike {
+  get: (ref: FirestoreDocRefLike) => Promise<FirestoreDocLike>;
+  set: (ref: FirestoreDocRefLike, data: Record<string, unknown>, options?: { merge?: boolean }) => unknown;
+  update?: (ref: FirestoreDocRefLike, data: Record<string, unknown>) => unknown;
+}
+
 export interface FirestoreDbLike {
   collection: (path: string) => FirestoreCollectionLike;
   batch?: () => FirestoreWriteBatchLike;
+  runTransaction?: <T>(
+    updateFunction: (transaction: FirestoreTransactionLike) => Promise<T>,
+  ) => Promise<T>;
 }
 
 export interface TenantOverlayBlobStore {
   upload: (blobPath: string, payload: Buffer, contentType: string) => Promise<void>;
+}
+
+export interface TenantOverlayPublishedEvent {
+  tenantId: string;
+  manifest: TenantOverlayManifest;
 }
 
 export interface TenantOverlayWorkerDeps {
@@ -118,6 +132,7 @@ export interface TenantOverlayWorkerDeps {
   now?: () => Date;
   logger?: Pick<Console, 'info' | 'warn' | 'error'>;
   pageSize?: number;
+  onOverlayPublished?: (event: TenantOverlayPublishedEvent) => void | Promise<void>;
 }
 
 export interface ExtractTenantOverlayOptions {
@@ -438,25 +453,93 @@ export async function buildAndPublishTenantOverlay(
 }
 
 /**
- * Enqueue an asynchronous `_jobs` `tile_recompute` document for a tenant.
+ * Deterministic `_jobs` document IDs for per-tenant coalescing.
+ * Primary slot holds the active pending/processing job; secondary slot holds
+ * at most one follow-up pending job if a write arrives while primary is processing.
+ */
+export function buildPendingTileRecomputeJobId(tenantId: string): string {
+  return `tile_recompute_pending_${tenantId}`;
+}
+
+export function buildNextTileRecomputeJobId(tenantId: string): string {
+  return `tile_recompute_next_${tenantId}`;
+}
+
+/**
+ * Enqueue an asynchronous `_jobs` `tile_recompute` document for a tenant,
+ * coalescing duplicate pending requests so burst parcel writes produce
+ * bounded `_jobs` writes instead of one document per parcel.
  */
 export async function enqueueTileRecomputeJob(
   db: FirestoreDbLike,
   tenantId: string,
   options: { affectedPoint?: { lat: number; lng: number } | null; reason?: string } = {},
-): Promise<{ jobId: string; tenantId: string }> {
+): Promise<{ jobId: string; tenantId: string; coalesced: boolean }> {
   if (!isValidTenantId(tenantId)) {
     throw new Error('Invalid tenantId.');
   }
-  const ref = await db.collection('_jobs').add({
+
+  const jobsCollection = db.collection('_jobs');
+  const primaryJobId = buildPendingTileRecomputeJobId(tenantId);
+  const nextJobId = buildNextTileRecomputeJobId(tenantId);
+  const primaryRef = jobsCollection.doc(primaryJobId);
+  const nextRef = jobsCollection.doc(nextJobId);
+  const nowIso = new Date().toISOString();
+
+  const buildPayload = (): Record<string, unknown> => ({
     type: 'tile_recompute',
     tenantId,
     affectedPoint: options.affectedPoint ?? null,
     reason: options.reason ?? 'property_update',
     status: 'pending',
-    createdAt: new Date().toISOString(),
+    createdAt: nowIso,
+    updatedAt: nowIso,
   });
-  return { jobId: ref.id, tenantId };
+
+  if (typeof db.runTransaction === 'function') {
+    return db.runTransaction(async (tx) => {
+      const [primarySnap, nextSnap] = await Promise.all([
+        tx.get(primaryRef),
+        tx.get(nextRef),
+      ]);
+      const primaryData = primarySnap.exists === false ? undefined : primarySnap.data();
+      const nextData = nextSnap.exists === false ? undefined : nextSnap.data();
+
+      if (primaryData?.status === 'pending') {
+        return { jobId: primaryJobId, tenantId, coalesced: true };
+      }
+
+      if (primaryData?.status === 'processing') {
+        if (nextData?.status === 'pending') {
+          return { jobId: nextJobId, tenantId, coalesced: true };
+        }
+        tx.set(nextRef, buildPayload(), { merge: false });
+        return { jobId: nextJobId, tenantId, coalesced: false };
+      }
+
+      tx.set(primaryRef, buildPayload(), { merge: false });
+      return { jobId: primaryJobId, tenantId, coalesced: false };
+    });
+  }
+
+  const primarySnap = await primaryRef.get();
+  const primaryData = primarySnap.exists === false ? undefined : primarySnap.data();
+  if (primaryData?.status === 'pending') {
+    return { jobId: primaryJobId, tenantId, coalesced: true };
+  }
+
+  if (primaryData?.status === 'processing') {
+    const nextSnap = await nextRef.get();
+    const nextData = nextSnap.exists === false ? undefined : nextSnap.data();
+    if (nextData?.status === 'pending') {
+      return { jobId: nextJobId, tenantId, coalesced: true };
+    }
+    await nextRef.set(buildPayload(), { merge: false });
+    return { jobId: nextJobId, tenantId, coalesced: false };
+  }
+
+  await primaryRef.set(buildPayload(), { merge: false });
+  return { jobId: primaryJobId, tenantId, coalesced: false };
 }
 
 async function commitJobUpdates(
@@ -579,6 +662,18 @@ export async function processPendingTileRecomputeJobs(
           },
         })),
       );
+      if (typeof deps.onOverlayPublished === 'function') {
+        try {
+          await deps.onOverlayPublished({ tenantId, manifest });
+        } catch (callbackErr: unknown) {
+          const callbackMsg =
+            callbackErr instanceof Error ? callbackErr.message : String(callbackErr);
+          logger.warn(
+            `[TenantOverlayWorker] Post-publish cache invalidation failed for tenant ${tenantId}:`,
+            callbackMsg,
+          );
+        }
+      }
       processedTenants.push(tenantId);
       completedJobs += tenantJobs.length;
     } catch (err: unknown) {

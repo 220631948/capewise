@@ -36,7 +36,10 @@ import {
 } from '../src/types/tenantOverlay';
 import {
   buildAndPublishTenantOverlay,
+  buildNextTileRecomputeJobId,
+  buildPendingTileRecomputeJobId,
   createAzureTenantOverlayBlobStore,
+  enqueueTileRecomputeJob,
   ERFS_OVERLAY_FIELDS,
   extractTenantOverlayFeatures,
   processPendingTileRecomputeJobs,
@@ -48,9 +51,15 @@ import {
   type FirestoreQueryLike,
 } from '../src/backend/tenantOverlayWorker';
 import {
+  createRecomputeTilesHandler,
   createTenantOverlayDescriptorHandler,
   createTenantOverlayRebuildHandler,
 } from '../src/server/routes/tenantOverlayRoutes';
+import {
+  buildPropertiesTileCacheKey,
+  invalidateTenantTileCache,
+  setTileCacheEntry,
+} from '../src/server/http/tileCache';
 import { createPropertiesTileFallbackHandler } from '../src/server/routes/propertiesTileFallbackRoute';
 import { createRequireAuth, type RequesterIdentity } from '../src/server/authGuard';
 import { buildTenantOverlaySourceSpec } from '../src/hooks/useTenantOverlaySource';
@@ -1182,4 +1191,141 @@ test('9. createAzureTenantOverlayBlobStore imports SDK and creates ContainerClie
   );
   await flakyStore.upload('tenants/t1/overlays/properties-v1.geojson', Buffer.from('{}'), 'application/geo+json');
   assert.equal(retryImportCount, 2, 'store should recover and retry SDK init after a failed init');
+});
+
+// ---------------------------------------------------------------------------
+// 10. Coalesced enqueueTileRecomputeJob bounds _jobs writes under bursts
+// ---------------------------------------------------------------------------
+test('10. enqueueTileRecomputeJob coalesces rapid repeated writes per tenant into bounded _jobs entries', async () => {
+  const { db, collections } = createInMemoryFirestore();
+
+  const results = [];
+  for (let i = 0; i < 100; i += 1) {
+    results.push(
+      await enqueueTileRecomputeJob(db, 'tenant-burst', { reason: `parcel_write_${i}` }),
+    );
+  }
+
+  const jobs = collections.get('_jobs') ?? [];
+  assert.equal(jobs.length, 1, '100 rapid enqueues for one tenant must coalesce into 1 _jobs doc');
+  assert.equal(jobs[0].id, buildPendingTileRecomputeJobId('tenant-burst'));
+  assert.equal(jobs[0].data.status, 'pending');
+  assert.equal(results[0].coalesced, false);
+  assert.equal(results.slice(1).every((r) => r.coalesced === true), true);
+
+  // If primary is processing, a follow-up enqueue uses the secondary next slot without clobbering primary
+  jobs[0].data.status = 'processing';
+  const followUp = await enqueueTileRecomputeJob(db, 'tenant-burst', { reason: 'during_build' });
+  assert.equal(followUp.jobId, buildNextTileRecomputeJobId('tenant-burst'));
+  assert.equal(followUp.coalesced, false);
+  assert.equal((collections.get('_jobs') ?? []).length, 2);
+  assert.equal(jobs[0].data.status, 'processing');
+});
+
+// ---------------------------------------------------------------------------
+// 11. Worker invokes onOverlayPublished cache-invalidation callback after publish
+// ---------------------------------------------------------------------------
+test('11. processPendingTileRecomputeJobs invokes onOverlayPublished callback to clear stale tile caches', async () => {
+  const { db } = createInMemoryFirestore({
+    property_data: [
+      { id: 'p-1', data: { tenantId: 'tenant-fresh', erfNumber: '42', coordinates: CAPE_TOWN_POLYGON } },
+    ],
+    _jobs: [
+      { id: 'job-fresh-1', data: { type: 'tile_recompute', tenantId: 'tenant-fresh', status: 'pending' } },
+    ],
+  });
+
+  const tileCache: Record<string, unknown> = {};
+  const tenantPropKey = buildPropertiesTileCacheKey(false, 'tenant-fresh');
+  const otherTenantPropKey = buildPropertiesTileCacheKey(false, 'tenant-other');
+  const superPropKey = buildPropertiesTileCacheKey(true, null);
+  setTileCacheEntry(tileCache, tenantPropKey, { stale: true }, 60_000);
+  setTileCacheEntry(tileCache, otherTenantPropKey, { keep: true }, 60_000);
+  setTileCacheEntry(tileCache, superPropKey, { stale: true }, 60_000);
+
+  let propertyTileServiceCleared = 0;
+  const publishedEvents: Array<{ tenantId: string; version: string }> = [];
+
+  const result = await processPendingTileRecomputeJobs({
+    db,
+    blobStore: { async upload() {} },
+    now: () => new Date('2026-12-29T10:30:00.000Z'),
+    onOverlayPublished: ({ tenantId, manifest }) => {
+      publishedEvents.push({ tenantId, version: manifest.version });
+      propertyTileServiceCleared += 1;
+      invalidateTenantTileCache(tileCache, tenantId);
+    },
+  });
+
+  assert.deepEqual(result.processedTenants, ['tenant-fresh']);
+  assert.equal(result.completedJobs, 1);
+  assert.equal(publishedEvents.length, 1);
+  assert.equal(publishedEvents[0].tenantId, 'tenant-fresh');
+  assert.equal(propertyTileServiceCleared, 1);
+  assert.equal(tenantPropKey in tileCache, false, 'published tenant property tile cache must be cleared');
+  assert.equal(superPropKey in tileCache, false, 'super_admin property tile cache must be cleared');
+  assert.equal(otherTenantPropKey in tileCache, true, 'unrelated tenant property tile cache must remain');
+});
+
+// ---------------------------------------------------------------------------
+// 12. POST /api/recompute-tiles enqueues real _jobs, invalidates local caches, & enforces 403
+// ---------------------------------------------------------------------------
+test('12. Integration: POST /api/recompute-tiles enqueues real tile_recompute job, invalidates local caches, and enforces cross-tenant 403', async () => {
+  const { db, collections } = createInMemoryFirestore();
+  const invalidatedTenants: string[] = [];
+  const handler = createRecomputeTilesHandler({
+    getDb: () => db,
+    onRecomputeQueued: (tenantId) => {
+      invalidatedTenants.push(tenantId);
+    },
+  });
+
+  const tenantAIdentity: RequesterIdentity = {
+    role: 'tenant_admin',
+    uid: 'user-a',
+    email: 'a@example.test',
+    isSuperAdmin: false,
+    tenantId: 'tenant-a',
+  };
+
+  // Cross-tenant attempt -> 403
+  const crossRes = makeMockResponse();
+  await handler(
+    {
+      body: { tenantId: 'tenant-b', dataCollection: 'wcgp_cadastre' },
+      auth: { decodedToken: { uid: 'user-a' }, identity: tenantAIdentity },
+    } as unknown as Request,
+    crossRes.res,
+    () => undefined,
+  );
+  assert.equal(crossRes.state.statusCode, 403);
+  assert.equal((collections.get('_jobs') ?? []).length, 0);
+  assert.equal(invalidatedTenants.length, 0);
+
+  // Authorized tenant -> 202 + real _jobs document + local cache invalidation
+  const okRes = makeMockResponse();
+  await handler(
+    {
+      body: { tenantId: 'tenant-a', dataCollection: 'wcgp_cadastre' },
+      auth: { decodedToken: { uid: 'user-a' }, identity: tenantAIdentity },
+    } as unknown as Request,
+    okRes.res,
+    () => undefined,
+  );
+  assert.equal(okRes.state.statusCode, 202);
+  const body = okRes.state.body as { success: boolean; jobId: string; tenantId: string; status: string };
+  assert.equal(body.success, true);
+  assert.equal(body.tenantId, 'tenant-a');
+  assert.equal(body.status, 'pending');
+  assert.deepEqual(invalidatedTenants, ['tenant-a']);
+
+  // Verify server.ts wires /api/recompute-tiles without setTimeout and wires worker onOverlayPublished
+  const serverSrc = readFileSync(new URL('../server.ts', import.meta.url), 'utf8');
+  const routeIdx = serverSrc.indexOf("'/api/recompute-tiles'");
+  assert.notEqual(routeIdx, -1, '/api/recompute-tiles must be mounted in server.ts');
+  const routeSlice = serverSrc.slice(routeIdx, routeIdx + 350);
+  assert.match(routeSlice, /requireAuth\(\)/);
+  assert.match(routeSlice, /createRecomputeTilesHandler/);
+  assert.equal(routeSlice.includes('setTimeout'), false, 'POST /api/recompute-tiles must not use detached setTimeout');
+  assert.match(serverSrc, /onOverlayPublished:/);
 });

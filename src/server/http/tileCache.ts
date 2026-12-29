@@ -127,3 +127,34 @@ export function invalidateLayerTileCache(
 
   return removed;
 }
+
+/**
+ * Invalidate cached property tile entries for a specific tenant (and the
+ * super_admin aggregate bucket that includes that tenant's parcels) and
+ * clear their pending expiration timers.
+ */
+export function invalidateTenantTileCache(
+  tileCache: Record<string, unknown>,
+  tenantId: string,
+): number {
+  const timers = cacheTimers.get(tileCache);
+  const targetKeys = new Set<string>([
+    buildPropertiesTileCacheKey(false, tenantId),
+    buildPropertiesTileCacheKey(true, null),
+  ]);
+  let removed = 0;
+
+  for (const key of targetKeys) {
+    if (Object.prototype.hasOwnProperty.call(tileCache, key)) {
+      delete tileCache[key];
+      const timer = timers?.get(key);
+      if (timer) {
+        clearTimeout(timer);
+        timers?.delete(key);
+      }
+      removed += 1;
+    }
+  }
+
+  return removed;
+}

@@ -90,6 +90,7 @@ import {
   type NormalizedGisFeature,
   type SupportedGisFormat,
 } from '../services/gisUploadService.ts';
+import { invalidateLayerTileCache } from '../http/tileCache.ts';
 
 const MAX_ROWS_PER_IMPORT = 500;
 const FIRESTORE_BATCH_LIMIT = 400;
@@ -134,6 +135,8 @@ export interface ImportRouteDependencies {
   adminApp?: App | null;
   enrichmentDeps?: CsvEnrichmentDeps;
   gisUploadRateLimitMax?: number;
+  tileCache?: Record<string, unknown>;
+  invalidateLayerCache?: (layerIds: readonly string[]) => number;
 }
 
 interface StagedGisUpload {
@@ -574,6 +577,12 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         updatedAt: FieldValue.serverTimestamp(),
       });
 
+      if (typeof deps.invalidateLayerCache === 'function') {
+        deps.invalidateLayerCache([layerId]);
+      } else if (deps.tileCache) {
+        invalidateLayerTileCache(deps.tileCache, [layerId]);
+      }
+
       job.resultLayerId = layerId;
     }
 
@@ -717,6 +726,12 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
+
+    if (typeof deps.invalidateLayerCache === 'function') {
+      deps.invalidateLayerCache([layerId]);
+    } else if (deps.tileCache) {
+      invalidateLayerTileCache(deps.tileCache, [layerId]);
+    }
   }
 
   async function executeGisImportJob(

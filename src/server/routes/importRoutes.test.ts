@@ -995,3 +995,109 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 });
+
+test('CSV and GIS persistence handlers call invalidateLayerTileCache for the written layerId after persistence completes', async () => {
+  const eventLog: string[] = [];
+  const invalidatedLayerIds: string[] = [];
+  const tileCache: Record<string, unknown> = {};
+
+  const mockDb: any = {
+    batch() {
+      return {
+        set(_ref: unknown, _data: unknown) {
+          // staged feature write
+        },
+        async commit() {
+          eventLog.push('batch.commit');
+        },
+      };
+    },
+    collection(name: string) {
+      return {
+        doc(id: string) {
+          return {
+            collection(_sub: string) {
+              return {
+                doc(_subId: string) {
+                  return {};
+                },
+              };
+            },
+            async set(_data: unknown) {
+              eventLog.push(`set:${name}/${id}`);
+            },
+          };
+        },
+      };
+    },
+  };
+
+  const app = express();
+  app.use(express.json());
+  app.use((r, _res, next) => {
+    (r as any).auth = { identity: { uid: 'user-cache', tenantId: 'tenant-cache' } };
+    next();
+  });
+  app.use(
+    createImportRouter({
+      getDb: () => mockDb,
+      getAdminApp: stubDeps.getAdminApp,
+      tileCache,
+      invalidateLayerCache: (layerIds) => {
+        for (const id of layerIds) {
+          eventLog.push(`invalidate:${id}`);
+          invalidatedLayerIds.push(id);
+        }
+        return layerIds.length;
+      },
+      enrichmentDeps: {
+        queryParcelsByPoint: async () => [],
+        queryZoningByPoint: async () => null,
+      },
+    }),
+  );
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const addr = srv.address() as { port: number };
+  const url = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    // 1. CSV import persists to imported_geojson and invalidates layerId after parent doc set
+    const csvRes = await fetch(`${url}/api/import/csv`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        rows: [{ erfNumber: '1234', wkt: 'POINT (18.4241 -33.9249)' }],
+      }),
+    });
+    assert.strictEqual(csvRes.status, 200);
+    const csvBody = (await csvRes.json()) as { resultLayerId: string };
+    assert.ok(csvBody.resultLayerId, 'CSV import should return resultLayerId');
+    assert.ok(invalidatedLayerIds.includes(csvBody.resultLayerId), 'CSV import must invalidate resultLayerId');
+    assert.ok(
+      eventLog.indexOf(`invalidate:${csvBody.resultLayerId}`) >
+        eventLog.indexOf(`set:imported_geojson/${csvBody.resultLayerId}`),
+      'CSV cache invalidation must occur after parent layer doc persistence',
+    );
+
+    // 2. GIS normalize persists to imported_geojson and invalidates layerId after parent doc set
+    const validKml = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark><name>Parcel 1</name><Point><coordinates>18.4241,-33.9249,0</coordinates></Point></Placemark></Document></kml>`;
+    const form = new FormData();
+    form.append('file', new Blob([validKml], { type: 'application/vnd.google-earth.kml+xml' }), 'parcels.kml');
+    const gisRes = await fetch(`${url}/api/import/gis/normalize`, { method: 'POST', body: form });
+    assert.strictEqual(gisRes.status, 201);
+    const gisBody = (await gisRes.json()) as { layerId: string };
+    assert.ok(gisBody.layerId, 'GIS normalize should return layerId');
+    assert.ok(invalidatedLayerIds.includes(gisBody.layerId), 'GIS normalize must invalidate layerId');
+    assert.ok(
+      eventLog.indexOf(`invalidate:${gisBody.layerId}`) >
+        eventLog.indexOf(`set:imported_geojson/${gisBody.layerId}`),
+      'GIS cache invalidation must occur after parent layer doc persistence',
+    );
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
