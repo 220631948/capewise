@@ -6,6 +6,11 @@
  * LAST-VERIFIED: 2026-10-27
  * ARCHITECTURE ROLE: Single source of truth for statutory feasibility and opportunity caps.
  * CHANGE NOTES:
+ *   - 2026-12-29: Enforced per-layer core evidence attestation (rejecting empty
+ *     subScreeners objects, partial sub-screeners, and UNKNOWN_COVERAGE) and
+ *     fail-closed provenance in handleStatutoryBlockerRequest (requiring
+ *     props.isAuthoritative === true for SERVER_VERIFIED_SPATIAL and preserving
+ *     undefined for unattested hazard flags instead of coercing to false).
  *   - 2026-10-27: BlockerEvidenceStatus gained DEMO_FIXTURE_SPATIAL. AUTHORITATIVE_FATAL_BLOCKER
  *     still requires SERVER_VERIFIED_SPATIAL, so a fatal blocker detected from the synthetic
  *     cadastre fixture now yields PROVISIONAL_SCENARIO_CAP instead of a statutory prohibition.
@@ -382,14 +387,39 @@ export class StatutoryHardBlockerService {
     }
 
     // Fail-closed evidence sufficiency: the three primary hazard layers must be attested
-    // (or supplied via sub-screeners) before any "no identified blockers" advisory is
-    // emitted. A parcel nobody screened must never read as a screened-clean parcel.
+    // individually (via explicit boolean flags or a concrete sub-screener verdict) before
+    // any "no identified blockers" advisory is emitted. Empty subScreeners objects,
+    // partial sub-screeners, or UNKNOWN_COVERAGE must fail closed to INSUFFICIENT_EVIDENCE.
+    const CONCRETE_HERITAGE_VERDICTS = new Set([
+      'TRIGGERED',
+      'BUFFER_PROXIMITY',
+      'OUTSIDE_MAPPED_HPOZ',
+      'INSIDE_MAPPED_HPOZ',
+      'WITHIN_50M_BUFFER',
+      'OUTSIDE_MAPPED_EXTENT',
+    ]);
+    const CONCRETE_ENVIRONMENTAL_VERDICTS = new Set([
+      'HAZARD_INTERSECTS',
+      'BUFFER_PROXIMITY',
+      'NO_MAPPED_INTERSECTION',
+    ]);
+    const hasHeritageScreenerAttested =
+      typeof heritageScreener?.verdict === 'string' &&
+      CONCRETE_HERITAGE_VERDICTS.has(heritageScreener.verdict);
+    const hasEnvironmentalScreenerAttested =
+      typeof environmentalScreener?.verdict === 'string' &&
+      CONCRETE_ENVIRONMENTAL_VERDICTS.has(environmentalScreener.verdict);
+
     const hasHeritageAttested =
-      context?.isHeritageProtected !== undefined || context?.isHeritageGrade1Or2 !== undefined;
-    const hasCoastalAttested = context?.isCoastalHazardZone !== undefined;
-    const hasFloodAttested = context?.isFloodLineHazard !== undefined;
+      context?.isHeritageProtected !== undefined ||
+      context?.isHeritageGrade1Or2 !== undefined ||
+      hasHeritageScreenerAttested;
+    const hasCoastalAttested =
+      context?.isCoastalHazardZone !== undefined || hasEnvironmentalScreenerAttested;
+    const hasFloodAttested =
+      context?.isFloodLineHazard !== undefined || hasEnvironmentalScreenerAttested;
     const hasCoreLayerEvidence =
-      Boolean(context?.subScreeners) || (hasHeritageAttested && hasCoastalAttested && hasFloodAttested);
+      hasHeritageAttested && hasCoastalAttested && hasFloodAttested;
 
     if (hasFatalBlocker) {
       scoreCap = 25;
@@ -486,30 +516,77 @@ export async function handleStatutoryBlockerRequest(
     let spatialContext: SpatialBlockerContext = body.spatialContext || {};
     const proposal: ProposalContext = body.proposal || {};
 
-    // If parcel exists in parcelsStore, augment server-verified evidence
+    // If parcel exists in parcelsStore, augment evidence without fabricating false
+    // negatives for unattested hazard fields or assuming authority by default.
     const found = findParcelInStore(deps?.parcelsStore, cleanSg26, 'exactSpatial');
     if (found) {
       const props = found.properties || found;
-      spatialContext = {
-        ...spatialContext,
-        isHeritageGrade1Or2: Boolean(props.isHeritageGrade1Or2 ?? props.isHeritage),
-        heritageGrade: props.heritageGrade ?? spatialContext.heritageGrade,
-        isCoastalHazardZone: Boolean(props.isCoastalHazardZone ?? props.isCoastalSetback),
-        isCoastalSetbackZone: Boolean(props.isCoastalSetbackZone),
-        isFloodLineHazard: Boolean(props.isFloodLineHazard ?? props.isFloodline100Yr),
-        hasRoadReservation: Boolean(props.hasRoadReservation),
-        hasCriticalInfrastructureMoratorium: Boolean(
-          props.hasCriticalInfrastructureMoratorium ??
-            props.infrastructureTier === 'CRITICAL_MORATORIUM'
-        ),
-        slopePercentage: props.slopePercentage ?? spatialContext.slopePercentage,
-        isProtectedNatureReserve: Boolean(props.isProtectedNatureReserve),
-        // A record flagged non-authoritative is a synthetic demo fixture, not surveyed
-        // evidence; grading it SERVER_VERIFIED would let a demo data point issue an
-        // authoritative statutory prohibition (PBI-029 evidence tiers).
-        evidenceProvenance:
-          props.isAuthoritative === false ? 'DEMO_FIXTURE_SPATIAL' : 'SERVER_VERIFIED_SPATIAL',
+      const pickBoolean = (...values: unknown[]): boolean | undefined => {
+        for (const value of values) {
+          if (typeof value === 'boolean') return value;
+        }
+        return undefined;
       };
+
+      const mergedContext: SpatialBlockerContext = {
+        ...spatialContext,
+        // Only records explicitly marked isAuthoritative === true qualify as
+        // SERVER_VERIFIED_SPATIAL; synthetic demo fixtures or untagged records
+        // fail closed to DEMO_FIXTURE_SPATIAL (PBI-029 evidence tiers).
+        evidenceProvenance:
+          props.isAuthoritative === true ? 'SERVER_VERIFIED_SPATIAL' : 'DEMO_FIXTURE_SPATIAL',
+      };
+
+      const isHeritageGrade1Or2 = pickBoolean(props.isHeritageGrade1Or2, props.isHeritage);
+      if (isHeritageGrade1Or2 !== undefined) {
+        mergedContext.isHeritageGrade1Or2 = isHeritageGrade1Or2;
+      }
+      const isHeritageProtected = pickBoolean(props.isHeritageProtected);
+      if (isHeritageProtected !== undefined) {
+        mergedContext.isHeritageProtected = isHeritageProtected;
+      }
+      if (props.heritageGrade !== undefined) {
+        mergedContext.heritageGrade = props.heritageGrade;
+      }
+      const isCoastalHazardZone = pickBoolean(props.isCoastalHazardZone, props.isCoastalSetback);
+      if (isCoastalHazardZone !== undefined) {
+        mergedContext.isCoastalHazardZone = isCoastalHazardZone;
+      }
+      const isCoastalSetbackZone = pickBoolean(props.isCoastalSetbackZone);
+      if (isCoastalSetbackZone !== undefined) {
+        mergedContext.isCoastalSetbackZone = isCoastalSetbackZone;
+      }
+      const isFloodLineHazard = pickBoolean(props.isFloodLineHazard, props.isFloodline100Yr);
+      if (isFloodLineHazard !== undefined) {
+        mergedContext.isFloodLineHazard = isFloodLineHazard;
+      }
+      const hasRoadReservation = pickBoolean(props.hasRoadReservation);
+      if (hasRoadReservation !== undefined) {
+        mergedContext.hasRoadReservation = hasRoadReservation;
+      }
+      const moratoriumFromTier =
+        props.infrastructureTier !== undefined
+          ? props.infrastructureTier === 'CRITICAL_MORATORIUM'
+          : undefined;
+      const hasCriticalInfrastructureMoratorium = pickBoolean(
+        props.hasCriticalInfrastructureMoratorium,
+        moratoriumFromTier
+      );
+      if (hasCriticalInfrastructureMoratorium !== undefined) {
+        mergedContext.hasCriticalInfrastructureMoratorium = hasCriticalInfrastructureMoratorium;
+      }
+      if (props.infrastructureTier !== undefined) {
+        mergedContext.infrastructureTier = props.infrastructureTier;
+      }
+      if (props.slopePercentage !== undefined) {
+        mergedContext.slopePercentage = props.slopePercentage;
+      }
+      const isProtectedNatureReserve = pickBoolean(props.isProtectedNatureReserve);
+      if (isProtectedNatureReserve !== undefined) {
+        mergedContext.isProtectedNatureReserve = isProtectedNatureReserve;
+      }
+
+      spatialContext = mergedContext;
     }
 
     const assessment = StatutoryHardBlockerService.evaluate(

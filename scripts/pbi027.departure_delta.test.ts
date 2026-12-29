@@ -272,9 +272,9 @@ test('DepartureDeltaService - hard blocker pre-flight gate triggers and caps fea
   assert.strictEqual(heritageBlocker.active, true);
   assert.ok(heritageBlocker.statute.includes('National Heritage Resources Act'));
 
-  // Case 2: Coastal Setback Protection Zone
+  // Case 2: High-Risk Coastal Hazard Setback Line (Fatal)
   const coastalContext: ParcelSpatialContext = {
-    isCoastalSetbackZone: true,
+    isCoastalHazardZone: true,
   };
   const coastalResult = service.evaluateDepartures(VALID_SG26, 'SR1', compliantProposal, coastalContext);
   assert.strictEqual(coastalResult.fatalBlockerDetected, true);
@@ -318,7 +318,7 @@ test('DepartureDeltaService - handles multiple hard blockers simultaneously', ()
   };
   const multiContext: ParcelSpatialContext = {
     isHeritageGrade1Or2: true,
-    isCoastalSetbackZone: true,
+    isCoastalHazardZone: true,
     is100YrFloodline: true,
     isRoadWideningReserve: true,
   };
@@ -608,4 +608,171 @@ test('departure evaluation refuses to score a zone the DMS schedule does not car
       assert.equal(res.body.code, 'INVALID_SCENARIO_INPUT');
     });
   }
+});
+
+test('DepartureDeltaService - 100m Coastal Protection Zone (isCoastalSetbackZone) is conditional, not a fatal blocker', () => {
+  const blockers = DepartureDeltaService.evaluateHardBlockers({
+    isCoastalSetbackZone: true,
+    isCoastalHazardZone: false,
+  });
+  const coastalBlocker = blockers.find((b) => b.key === 'COASTAL_HAZARD_BUFFER');
+  assert.ok(coastalBlocker);
+  assert.strictEqual(coastalBlocker.active, false);
+  assert.strictEqual(blockers.some((b) => b.active), false);
+
+  const result = DepartureDeltaService.evaluateDepartures(
+    VALID_SG26,
+    'SR1',
+    {
+      proposedHeightM: 8.0,
+      proposedFloorFactor: 0.8,
+      proposedCoveragePct: 40,
+      proposedStreetSetbackM: 4.0,
+      proposedCommonSetbackM: 3.5,
+      proposedParkingBays: 2,
+      expectedUnits: 1,
+    },
+    {
+      isCoastalSetbackZone: true,
+      isCoastalHazardZone: false,
+    }
+  );
+  assert.strictEqual(result.fatalBlockerDetected, false);
+  assert.strictEqual(result.feasibilityScore, 100);
+  assert.strictEqual(result.riskCategory, 'LOW');
+});
+
+test('DepartureDeltaService - evaluateHardBlockers reaches INFRASTRUCTURE_SEWER_MORATORIUM_FATAL and PROTECTED_NATURE_RESERVE', () => {
+  const moratoriumBlockers = DepartureDeltaService.evaluateHardBlockers({
+    hasCriticalInfrastructureMoratorium: true,
+  });
+  const sewerFinding = moratoriumBlockers.find((b) => b.key === 'INFRASTRUCTURE_SEWER_MORATORIUM_FATAL');
+  assert.ok(sewerFinding);
+  assert.strictEqual(sewerFinding.active, true);
+
+  const tierBlockers = DepartureDeltaService.evaluateHardBlockers({
+    infrastructureTier: 'CRITICAL_MORATORIUM',
+  });
+  assert.strictEqual(
+    tierBlockers.find((b) => b.key === 'INFRASTRUCTURE_SEWER_MORATORIUM_FATAL')?.active,
+    true
+  );
+
+  const reserveBlockers = DepartureDeltaService.evaluateHardBlockers({
+    isProtectedNatureReserve: true,
+  });
+  const reserveFinding = reserveBlockers.find((b) => b.key === 'PROTECTED_NATURE_RESERVE');
+  assert.ok(reserveFinding);
+  assert.strictEqual(reserveFinding.active, true);
+
+  const evalResult = DepartureDeltaService.evaluateDepartures(
+    VALID_SG26,
+    'SR1',
+    {
+      proposedHeightM: 8.0,
+      proposedFloorFactor: 0.8,
+      proposedCoveragePct: 40,
+    },
+    { isProtectedNatureReserve: true }
+  );
+  assert.strictEqual(evalResult.fatalBlockerDetected, true);
+  assert.ok(evalResult.feasibilityScore <= 25);
+  assert.strictEqual(evalResult.riskCategory, 'SEVERE_BLOCKER');
+});
+
+test('DepartureDeltaService - pure coverage excess produces positive rawRiskScore and feasibilityScore below 100', () => {
+  const result = DepartureDeltaService.evaluateDepartures(VALID_SG26, 'SR1', {
+    proposedHeightM: 8.0, // SR1 limit: 10.0m
+    proposedFloorFactor: 0.8, // SR1 limit: 1.0
+    proposedCoveragePct: 70, // SR1 limit: 50% (+40% delta -> coverageRisk 60 -> rawRiskScore 9)
+    proposedStreetSetbackM: 4.0,
+    proposedCommonSetbackM: 3.5,
+    proposedParkingBays: 2,
+    expectedUnits: 1,
+  });
+
+  assert.strictEqual(result.departuresRequiredCount, 1);
+  assert.strictEqual(result.deltas.find((d) => d.dimension === 'COVERAGE')?.departureRequired, true);
+  assert.ok(result.rawRiskScore > 0, `Expected rawRiskScore > 0, got ${result.rawRiskScore}`);
+  assert.ok(result.feasibilityScore < 100, `Expected feasibilityScore < 100, got ${result.feasibilityScore}`);
+  assert.strictEqual(result.rawRiskScore, 9);
+  assert.strictEqual(result.feasibilityScore, 91);
+});
+
+test('handleDepartureEvaluationRequest - omitted or null setbacks record zero setback departures while explicit 0 records 100% relaxation', async () => {
+  // Case A: Omitted setbacks
+  const omittedRes = responseCapture();
+  await handleDepartureEvaluationRequest(
+    {
+      params: { sg26: VALID_SG26 },
+      body: {
+        zoneCode: 'SR1',
+        proposal: {
+          proposedHeightM: 8.0,
+          proposedFloorFactor: 0.8,
+          proposedCoveragePct: 40,
+        },
+      },
+      auth: { decodedToken: { uid: 'verified-principal' }, identity: { role: 'standard_user' } },
+    } as any,
+    omittedRes
+  );
+  assert.strictEqual(omittedRes.statusCode, 200);
+  const omittedStreet = omittedRes.body.data.deltas.find((d: any) => d.dimension === 'STREET_SETBACK');
+  const omittedCommon = omittedRes.body.data.deltas.find((d: any) => d.dimension === 'COMMON_SETBACK');
+  assert.strictEqual(omittedStreet.departureRequired, false);
+  assert.strictEqual(omittedCommon.departureRequired, false);
+  assert.strictEqual(omittedRes.body.data.departuresRequiredCount, 0);
+  assert.strictEqual(omittedRes.body.data.feasibilityScore, 100);
+
+  // Case B: Explicit null setbacks
+  const nullRes = responseCapture();
+  await handleDepartureEvaluationRequest(
+    {
+      params: { sg26: VALID_SG26 },
+      body: {
+        zoneCode: 'SR1',
+        proposal: {
+          proposedHeightM: 8.0,
+          proposedFloorFactor: 0.8,
+          proposedCoveragePct: 40,
+          proposedStreetSetbackM: null,
+          proposedCommonSetbackM: null,
+        },
+      },
+      auth: { decodedToken: { uid: 'verified-principal' }, identity: { role: 'standard_user' } },
+    } as any,
+    nullRes
+  );
+  assert.strictEqual(nullRes.statusCode, 200);
+  assert.strictEqual(nullRes.body.data.departuresRequiredCount, 0);
+
+  // Case C: Explicit numeric 0 setbacks must still trigger 100% relaxation departures
+  const zeroRes = responseCapture();
+  await handleDepartureEvaluationRequest(
+    {
+      params: { sg26: VALID_SG26 },
+      body: {
+        zoneCode: 'SR1',
+        proposal: {
+          proposedHeightM: 8.0,
+          proposedFloorFactor: 0.8,
+          proposedCoveragePct: 40,
+          proposedStreetSetbackM: 0,
+          proposedCommonSetbackM: 0,
+        },
+      },
+      auth: { decodedToken: { uid: 'verified-principal' }, identity: { role: 'standard_user' } },
+    } as any,
+    zeroRes
+  );
+  assert.strictEqual(zeroRes.statusCode, 200);
+  const zeroStreet = zeroRes.body.data.deltas.find((d: any) => d.dimension === 'STREET_SETBACK');
+  const zeroCommon = zeroRes.body.data.deltas.find((d: any) => d.dimension === 'COMMON_SETBACK');
+  assert.strictEqual(zeroStreet.departureRequired, true);
+  assert.strictEqual(zeroStreet.proposedValue, 0);
+  assert.strictEqual(zeroStreet.deltaPct, 100);
+  assert.strictEqual(zeroCommon.departureRequired, true);
+  assert.strictEqual(zeroCommon.proposedValue, 0);
+  assert.strictEqual(zeroCommon.deltaPct, 100);
 });

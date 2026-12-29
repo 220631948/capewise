@@ -17,6 +17,7 @@ import {
   type BlockerRouteDeps,
 } from '../src/services/permitwise/StatutoryHardBlockerService';
 import { DepartureDeltaService } from '../src/services/permitwise/DepartureDeltaService';
+import { CADASTRE_PARCELS_STORE } from '../src/source_connectors/cctOpenDataClient';
 
 test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
 
@@ -344,6 +345,147 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
     assert.strictEqual(result.riskCategory, 'SEVERE_BLOCKER');
     assert.strictEqual(result.rawRiskScore, 0, 'Raw envelope departure variance must remain 0');
     assert.strictEqual((result as any).effectiveRiskScore, 100, 'Effective risk score must be pinned to 100 for fatal blocker');
+  });
+
+  await t.test('14. Fail-Closed Sub-Screener Evidence Guard Rejects Empty, Partial, and UNKNOWN_COVERAGE', () => {
+    const sg26 = 'C01600070000102900000';
+
+    // Empty subScreeners object must fail closed
+    const emptySub = StatutoryHardBlockerService.evaluate(sg26, { subScreeners: {} });
+    assert.strictEqual(emptySub.verdict, 'INSUFFICIENT_EVIDENCE');
+
+    // Partial sub-screener (heritage only) must fail closed
+    const heritageOnly = StatutoryHardBlockerService.evaluate(sg26, {
+      subScreeners: {
+        heritageScreener: { verdict: 'OUTSIDE_MAPPED_HPOZ' },
+      },
+    });
+    assert.strictEqual(heritageOnly.verdict, 'INSUFFICIENT_EVIDENCE');
+
+    // Partial sub-screener (environmental only) must fail closed
+    const envOnly = StatutoryHardBlockerService.evaluate(sg26, {
+      subScreeners: {
+        environmentalScreener: { verdict: 'NO_MAPPED_INTERSECTION', hazardTypes: [] },
+      },
+    });
+    assert.strictEqual(envOnly.verdict, 'INSUFFICIENT_EVIDENCE');
+
+    // UNKNOWN_COVERAGE heritage verdict must fail closed even with environmental screener
+    const unknownHeritage = StatutoryHardBlockerService.evaluate(sg26, {
+      subScreeners: {
+        heritageScreener: { verdict: 'UNKNOWN_COVERAGE' },
+        environmentalScreener: { verdict: 'NO_MAPPED_INTERSECTION', hazardTypes: [] },
+      },
+    });
+    assert.strictEqual(unknownHeritage.verdict, 'INSUFFICIENT_EVIDENCE');
+
+    // Consent prerequisite engine alone does not attest heritage/coastal/flood layers
+    const consentOnly = StatutoryHardBlockerService.evaluate(sg26, {
+      subScreeners: {
+        consentPrerequisiteEngine: { requiredApplicationType: 'PRIMARY_RIGHT' },
+      },
+    });
+    assert.strictEqual(consentOnly.verdict, 'INSUFFICIENT_EVIDENCE');
+
+    // Both concrete heritage + environmental verdicts attest all three core layers
+    const fullSub = StatutoryHardBlockerService.evaluate(sg26, {
+      subScreeners: {
+        heritageScreener: { verdict: 'OUTSIDE_MAPPED_HPOZ' },
+        environmentalScreener: { verdict: 'NO_MAPPED_INTERSECTION', hazardTypes: [] },
+      },
+      evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+    });
+    assert.strictEqual(fullSub.verdict, 'NO_IDENTIFIED_BLOCKERS_ADVISORY');
+  });
+
+  await t.test('15. CADASTRE_PARCELS_STORE and handleStatutoryBlockerRequest Fail-Closed Provenance & Undefined Hazard Flags', async () => {
+    // Every demo fixture record in CADASTRE_PARCELS_STORE must explicitly declare isAuthoritative: false
+    assert.ok(CADASTRE_PARCELS_STORE.length > 0);
+    for (const record of CADASTRE_PARCELS_STORE) {
+      assert.strictEqual(record.isAuthoritative, false, `Fixture ${record.id} must be isAuthoritative: false`);
+    }
+
+    const createRes = () => {
+      const state = { statusCode: 200, body: null as any };
+      const res = {
+        status(code: number) {
+          state.statusCode = code;
+          return res;
+        },
+        json(data: any) {
+          state.body = data;
+          return res;
+        },
+      };
+      return { res, state };
+    };
+
+    const sg26 = 'C01600070000102900000';
+    const demoFixtureWithSg26 = { ...CADASTRE_PARCELS_STORE[0], sg26 };
+
+    // Case A: Matched CADASTRE_PARCELS_STORE fixture without hazard inputs -> DEMO_FIXTURE_SPATIAL + INSUFFICIENT_EVIDENCE
+    const demoCapture = createRes();
+    await handleStatutoryBlockerRequest(
+      {
+        params: { sg26 },
+        headers: { authorization: 'Bearer valid-user-token' },
+        body: {},
+      },
+      demoCapture.res as any,
+      {
+        verifyToken: async () => ({ uid: 'user_demo' }),
+        parcelsStore: [demoFixtureWithSg26],
+      }
+    );
+    assert.strictEqual(demoCapture.state.statusCode, 200);
+    assert.strictEqual(demoCapture.state.body.assessment.evidenceStatus, 'DEMO_FIXTURE_SPATIAL');
+    assert.strictEqual(demoCapture.state.body.assessment.verdict, 'INSUFFICIENT_EVIDENCE');
+
+    // Case B: Store record omitting isAuthoritative and hazard flags must NOT default to SERVER_VERIFIED_SPATIAL or NO_IDENTIFIED_BLOCKERS_ADVISORY
+    const untaggedCapture = createRes();
+    await handleStatutoryBlockerRequest(
+      {
+        params: { sg26 },
+        headers: { authorization: 'Bearer valid-user-token' },
+        body: {},
+      },
+      untaggedCapture.res as any,
+      {
+        verifyToken: async () => ({ uid: 'user_untagged' }),
+        parcelsStore: [{ sg26, properties: { suburb: 'Retreat' } }],
+      }
+    );
+    assert.strictEqual(untaggedCapture.state.statusCode, 200);
+    assert.strictEqual(untaggedCapture.state.body.assessment.evidenceStatus, 'DEMO_FIXTURE_SPATIAL');
+    assert.strictEqual(untaggedCapture.state.body.assessment.verdict, 'INSUFFICIENT_EVIDENCE');
+
+    // Case C: Authoritative store record with explicit false hazard flags -> SERVER_VERIFIED_SPATIAL + NO_IDENTIFIED_BLOCKERS_ADVISORY
+    const authCleanCapture = createRes();
+    await handleStatutoryBlockerRequest(
+      {
+        params: { sg26 },
+        headers: { authorization: 'Bearer valid-user-token' },
+        body: {},
+      },
+      authCleanCapture.res as any,
+      {
+        verifyToken: async () => ({ uid: 'user_auth' }),
+        parcelsStore: [
+          {
+            sg26,
+            properties: {
+              isAuthoritative: true,
+              isHeritageGrade1Or2: false,
+              isCoastalHazardZone: false,
+              isFloodLineHazard: false,
+            },
+          },
+        ],
+      }
+    );
+    assert.strictEqual(authCleanCapture.state.statusCode, 200);
+    assert.strictEqual(authCleanCapture.state.body.assessment.evidenceStatus, 'SERVER_VERIFIED_SPATIAL');
+    assert.strictEqual(authCleanCapture.state.body.assessment.verdict, 'NO_IDENTIFIED_BLOCKERS_ADVISORY');
   });
 
 });

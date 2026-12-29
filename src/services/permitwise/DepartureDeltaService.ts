@@ -42,6 +42,11 @@
  *   Output: DepartureEvaluationResult with deltas, blocker gates, and risk scoring
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Separated isCoastalSetbackZone (conditional CPZ) from isCoastalHazardZone
+ *     (fatal) in evaluateHardBlockers; forwarded hasCriticalInfrastructureMoratorium,
+ *     infrastructureTier, and isProtectedNatureReserve; added coverageRisk into MCDA
+ *     weighted rawRiskScore (height 0.25, bulk 0.25, coverage 0.15, setback 0.20, parking 0.15);
+ *     and preserved omitted/null setbacks as undefined while parsing explicit 0 cleanly.
  *   - Created 2026-10-14 for PBI-027 (FEAT-PERM-002).
  *   - 2026-10-27: Zoning no longer defaults to 'SR1'. An absent zone returns 400
  *     MISSING_PARCEL_FACTS, and a zone the DMS schedule does not carry returns 400
@@ -75,8 +80,8 @@ export interface ProposedBuildingEnvelope {
   proposedHeightM: number;
   proposedFloorFactor: number;
   proposedCoveragePct: number;
-  proposedStreetSetbackM: number;
-  proposedCommonSetbackM: number;
+  proposedStreetSetbackM?: number;
+  proposedCommonSetbackM?: number;
   proposedParkingBays?: number;
   expectedUnits?: number;
 }
@@ -85,6 +90,7 @@ export interface ParcelSpatialContext {
   areaSqm?: number;
   isHeritage?: boolean;
   heritageGrade?: string | null;
+  isCoastalHazardZone?: boolean;
   isCoastalSetback?: boolean;
   isFloodline100Yr?: boolean;
   hasRoadReservation?: boolean;
@@ -92,6 +98,11 @@ export interface ParcelSpatialContext {
   isCoastalSetbackZone?: boolean;
   is100YrFloodline?: boolean;
   isRoadWideningReserve?: boolean;
+  hasCriticalInfrastructureMoratorium?: boolean;
+  infrastructureTier?: string;
+  isProtectedNatureReserve?: boolean;
+  additionalUnits?: number;
+  additionalFar?: number;
 }
 
 export type DepartureDimension =
@@ -378,19 +389,21 @@ export class DepartureDeltaService {
     // Sub-risks (0–100):
     const heightRisk = Math.min(100, Math.round(heightDeltaPct * 1.5));
     const bulkRisk = Math.min(100, Math.round(farDeltaPct * 1.5));
+    const coverageRisk = Math.min(100, Math.round(covDeltaPct * 1.5));
     const setbackRisk = Math.min(
       100,
       Math.round(((streetRelaxationPct + commonRelaxationPct) / 2) * 1.2)
     );
     const parkingRisk = Math.min(100, Math.round(parkingDeltaPct * 1.2));
 
-    // Weighted composite risk: Height 30%, Bulk 30%, Setbacks 25%, Parking 15%
+    // Weighted composite risk: Height 25%, Bulk 25%, Coverage 15%, Setbacks 20%, Parking 15%
     const rawRiskScore = Math.min(
       100,
       Math.round(
-        heightRisk * 0.3 +
-          bulkRisk * 0.3 +
-          setbackRisk * 0.25 +
+        heightRisk * 0.25 +
+          bulkRisk * 0.25 +
+          coverageRisk * 0.15 +
+          setbackRisk * 0.20 +
           parkingRisk * 0.15
       )
     );
@@ -454,15 +467,27 @@ export class DepartureDeltaService {
   public static evaluateHardBlockers(
     context?: ParcelSpatialContext
   ): HardBlockerFinding[] {
-    const assessment = StatutoryHardBlockerService.evaluate('', {
-      isHeritageProtected: context?.isHeritage,
-      isHeritageGrade1Or2: context?.isHeritageGrade1Or2,
-      heritageGrade: context?.heritageGrade,
-      isCoastalHazardZone: context?.isCoastalSetback || context?.isCoastalSetbackZone,
-      isCoastalSetbackZone: context?.isCoastalSetbackZone,
-      isFloodLineHazard: context?.isFloodline100Yr || context?.is100YrFloodline,
-      hasRoadReservation: context?.hasRoadReservation || context?.isRoadWideningReserve,
-    });
+    const assessment = StatutoryHardBlockerService.evaluate(
+      '',
+      {
+        isHeritageProtected: context?.isHeritage,
+        isHeritageGrade1Or2: context?.isHeritageGrade1Or2,
+        heritageGrade: context?.heritageGrade ?? undefined,
+        isCoastalHazardZone: context?.isCoastalHazardZone ?? context?.isCoastalSetback,
+        isCoastalSetbackZone: context?.isCoastalSetbackZone,
+        isFloodLineHazard: context?.isFloodline100Yr || context?.is100YrFloodline,
+        hasRoadReservation: context?.hasRoadReservation || context?.isRoadWideningReserve,
+        hasCriticalInfrastructureMoratorium: context?.hasCriticalInfrastructureMoratorium,
+        infrastructureTier: context?.infrastructureTier,
+        isProtectedNatureReserve: context?.isProtectedNatureReserve,
+      },
+      {
+        additionalUnits: context?.additionalUnits ?? 1,
+        ...(context?.additionalFar !== undefined
+          ? { additionalFar: context.additionalFar }
+          : {}),
+      }
+    );
 
     return assessment.findings
       .filter((finding) => finding.severity === 'FATAL_BLOCKER')
@@ -528,12 +553,33 @@ export async function handleDepartureEvaluationRequest(
         zoningCode = asZone(match.zoning) || asZone(match.zoningCategory);
       }
       spatialContext = {
+        ...spatialContext,
         areaSqm: match.areaSqm ? Number(match.areaSqm) : spatialContext.areaSqm,
         isHeritage: match.isHeritage !== undefined ? match.isHeritage : spatialContext.isHeritage,
         heritageGrade: match.heritageGrade || spatialContext.heritageGrade,
+        isCoastalHazardZone:
+          match.isCoastalHazardZone !== undefined
+            ? match.isCoastalHazardZone
+            : spatialContext.isCoastalHazardZone,
         isCoastalSetback: match.isCoastalSetback !== undefined ? match.isCoastalSetback : spatialContext.isCoastalSetback,
+        isCoastalSetbackZone:
+          match.isCoastalSetbackZone !== undefined
+            ? match.isCoastalSetbackZone
+            : spatialContext.isCoastalSetbackZone,
         isFloodline100Yr: match.isFloodline100Yr !== undefined ? match.isFloodline100Yr : spatialContext.isFloodline100Yr,
         hasRoadReservation: match.hasRoadReservation !== undefined ? match.hasRoadReservation : spatialContext.hasRoadReservation,
+        hasCriticalInfrastructureMoratorium:
+          match.hasCriticalInfrastructureMoratorium !== undefined
+            ? match.hasCriticalInfrastructureMoratorium
+            : spatialContext.hasCriticalInfrastructureMoratorium,
+        infrastructureTier:
+          match.infrastructureTier !== undefined
+            ? match.infrastructureTier
+            : spatialContext.infrastructureTier,
+        isProtectedNatureReserve:
+          match.isProtectedNatureReserve !== undefined
+            ? match.isProtectedNatureReserve
+            : spatialContext.isProtectedNatureReserve,
       };
     }
 
@@ -557,15 +603,33 @@ export async function handleDepartureEvaluationRequest(
       return;
     }
 
+    const parseOptionalNumber = (value: unknown): number | undefined => {
+      if (value === undefined || value === null || value === '') return undefined;
+      const num = Number(value);
+      return Number.isFinite(num) ? num : undefined;
+    };
+
     const proposal: ProposedBuildingEnvelope = {
       proposedHeightM: Number(rawProposal.proposedHeightM) || 0,
       proposedFloorFactor: Number(rawProposal.proposedFloorFactor) || 0,
       proposedCoveragePct: Number(rawProposal.proposedCoveragePct) || 0,
-      proposedStreetSetbackM: Number(rawProposal.proposedStreetSetbackM) || 0,
-      proposedCommonSetbackM: Number(rawProposal.proposedCommonSetbackM) || 0,
-      proposedParkingBays: rawProposal.proposedParkingBays !== undefined ? Number(rawProposal.proposedParkingBays) : undefined,
-      expectedUnits: rawProposal.expectedUnits !== undefined ? Number(rawProposal.expectedUnits) : undefined,
     };
+    const proposedStreetSetbackM = parseOptionalNumber(rawProposal.proposedStreetSetbackM);
+    if (proposedStreetSetbackM !== undefined) {
+      proposal.proposedStreetSetbackM = proposedStreetSetbackM;
+    }
+    const proposedCommonSetbackM = parseOptionalNumber(rawProposal.proposedCommonSetbackM);
+    if (proposedCommonSetbackM !== undefined) {
+      proposal.proposedCommonSetbackM = proposedCommonSetbackM;
+    }
+    const proposedParkingBays = parseOptionalNumber(rawProposal.proposedParkingBays);
+    if (proposedParkingBays !== undefined) {
+      proposal.proposedParkingBays = proposedParkingBays;
+    }
+    const expectedUnits = parseOptionalNumber(rawProposal.expectedUnits);
+    if (expectedUnits !== undefined) {
+      proposal.expectedUnits = expectedUnits;
+    }
 
     const evaluation = DepartureDeltaService.evaluateDepartures(
       cleanSg26,

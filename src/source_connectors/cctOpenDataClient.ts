@@ -41,6 +41,9 @@
  *     Normalized GeoJSON FeatureCollection or enriched Live ERF Record
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Tagged every synthetic record in CADASTRE_PARCELS_STORE with
+ *     isAuthoritative: false so demo fixtures cannot impersonate surveyed
+ *     municipal records through PermitWise blocker routes.
  *   - 2026-11-27: (ADM-001) proxiedFetch no longer falls back to
  *     'http://localhost:3000'. Without a configured base it throws a descriptive
  *     error instead of silently proxying municipal lookups to a developer machine;
@@ -227,6 +230,7 @@ export interface CadastreParcelRecord {
   extentM2?: number;
   monthlyRatesZar?: number;
   utilityEstimateZar?: number;
+  isAuthoritative?: boolean;
   center: { lng: number; lat: number };
   coordinates: [number, number][][];
 }
@@ -256,6 +260,7 @@ export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
     zoningScheme: "DMS 2015",
     valuationZar: 1450000,
     extentM2: 495,
+    isAuthoritative: false,
     center: { lng: 18.4720, lat: -34.0580 },
     coordinates: [[
       [18.47175, -34.05785],
@@ -278,6 +283,7 @@ export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
     zoningScheme: "DMS 2015",
     valuationZar: 4850000,
     extentM2: 720,
+    isAuthoritative: false,
     center: { lng: 18.4110, lat: -33.9080 },
     coordinates: [[
       [18.4107, -33.9078],
@@ -300,6 +306,7 @@ export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
     zoningScheme: "DMS 2015",
     valuationZar: 3200000,
     extentM2: 380,
+    isAuthoritative: false,
     center: { lng: 18.4480, lat: -33.9270 },
     coordinates: [[
       [18.4477, -33.9268],
@@ -322,6 +329,7 @@ export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
     zoningScheme: "DMS 2015",
     valuationZar: 3950000,
     extentM2: 560,
+    isAuthoritative: false,
     center: { lng: 18.4610, lat: -33.9620 },
     coordinates: [[
       [18.4607, -33.9618],
@@ -344,6 +352,7 @@ export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
     zoningScheme: "DMS 2015",
     valuationZar: 6200000,
     extentM2: 890,
+    isAuthoritative: false,
     center: { lng: 18.4650, lat: -33.9840 },
     coordinates: [[
       [18.4647, -33.9838],
@@ -366,6 +375,7 @@ export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
     zoningScheme: "DMS 2015",
     valuationZar: 8500000,
     extentM2: 650,
+    isAuthoritative: false,
     center: { lng: 18.4200, lat: -33.9250 },
     coordinates: [[
       [18.4197, -33.9248],
