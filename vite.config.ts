@@ -251,7 +251,11 @@ export default defineConfig(() => {
             groups: [
               {
                 name: 'vendor-react',
-                test: /\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)/,
+                // Also pin Vite's virtual `\0vite/preload-helper.js` here so Rolldown
+                // does not absorb it into `vendor-motion` (which uses dynamic import()
+                // for layout/drag feature loaders) and force `index-*.js` to statically
+                // import `vendor-motion` on `/`.
+                test: /(?:\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)|vite\/preload-helper\.js$)/,
                 priority: 20,
               },
               {
