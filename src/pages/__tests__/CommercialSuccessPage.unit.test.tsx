@@ -12,6 +12,10 @@
  *   - Verify timed-out state renders Check again, /support/report-recovery, and /support links
  *   - Verify clicking Check again triggers a fresh status check and transitions to ready on PAID
  *   - Verify explicit FAILED or CANCELLED status stops polling immediately and renders an alert
+ *   - Verify completed orders display the resolved purchased tier label from DOSSIER_TIERS
+ *   - Verify continuation bar links to /app/map?erf=... (or /app/map when erfNumber is absent)
+ *   - Verify guest buyers see /sign-up with router state { from: mapReturnPath } while signed-in buyers do not
+ *   - Verify TIER_1_FACTUAL orders show the Tier 2 availability note without promising discounted R251 pricing
  *
  * ARCHITECTURE ROLE:
  *   Regression test suite for src/pages/CommercialSuccessPage.tsx.
@@ -19,16 +23,19 @@
  * KEY ELEMENTS:
  *   - Deterministic interval driver over JSDOM window.setInterval / clearInterval
  *   - Mock fetch for /api/commercial/orders/:reference/status
+ *   - AuthContext.Provider wrapper for guest vs authenticated buyer scenarios
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, jsdom, react, react-dom/client, react-router
- *   - @/pages/CommercialSuccessPage
+ *   - @/pages/CommercialSuccessPage, @/contexts/AuthContext
  *
  * DATA FLOW:
- *   Input: /commercial/success?session_id=... and mocked status responses
- *   Output: assertions on fetch count, active intervals, and rendered recovery controls
+ *   Input: /commercial/success?session_id=... (or direct token params) and mocked status responses
+ *   Output: assertions on fetch count, active intervals, recovery controls, tier label, and continuation links
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Wrapped harness in AuthContext.Provider and added unit tests for purchased tier
+ *     display, contextual /app/map return link, guest /sign-up router state, and Tier 1 note.
  *   - 2026-12-26: Created unit test suite for CommercialSuccessPage bounded polling and terminal statuses.
  * ============================================================
  */
@@ -36,13 +43,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
 import {
   CommercialSuccessPage,
   MAX_POLL_ATTEMPTS,
   POLL_INTERVAL_MS,
 } from '@/pages/CommercialSuccessPage';
+import { AuthContext } from '@/contexts/AuthContext';
 
 interface IntervalHarness {
   activeCount: () => number;
@@ -50,10 +58,24 @@ interface IntervalHarness {
   tick: () => Promise<void>;
 }
 
+interface HarnessOptions {
+  user?: { uid: string; email?: string } | null;
+}
+
+const SignUpStateProbe: React.FC = () => {
+  const location = useLocation();
+  return React.createElement(
+    'div',
+    { 'data-testid': 'sign-up-state-probe' },
+    JSON.stringify({ pathname: location.pathname, state: location.state })
+  );
+};
+
 async function withSuccessPageDom(
   initialEntry: string,
   fetchImpl: typeof fetch,
-  fn: (ctx: { dom: JSDOM; container: HTMLElement; intervals: IntervalHarness }) => Promise<void>
+  fn: (ctx: { dom: JSDOM; container: HTMLElement; intervals: IntervalHarness }) => Promise<void>,
+  options: HarnessOptions = {}
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: `http://localhost${initialEntry}`,
@@ -105,19 +127,29 @@ async function withSuccessPageDom(
     },
   };
 
+  const authUser = options.user ?? null;
+
   try {
     await act(async () => {
       root.render(
         React.createElement(
-          MemoryRouter,
-          { initialEntries: [initialEntry] },
+          AuthContext.Provider,
+          { value: { user: authUser } as never },
           React.createElement(
-            Routes,
-            null,
-            React.createElement(Route, {
-              path: '/commercial/success',
-              element: React.createElement(CommercialSuccessPage),
-            })
+            MemoryRouter,
+            { initialEntries: [initialEntry] },
+            React.createElement(
+              Routes,
+              null,
+              React.createElement(Route, {
+                path: '/commercial/success',
+                element: React.createElement(CommercialSuccessPage),
+              }),
+              React.createElement(Route, {
+                path: '/sign-up',
+                element: React.createElement(SignUpStateProbe),
+              })
+            )
           )
         )
       );
@@ -230,5 +262,134 @@ describe('CommercialSuccessPage', () => {
         'error state must include Support link'
       );
     });
+  });
+
+  it('renders purchased Tier 1 label, contextual map return link, guest /sign-up CTA with router state, and Tier 2 availability note', async () => {
+    const mockFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          status: 'PAID',
+          sealId: 'seal-tier1-demo',
+          shortCode: 'CW-TIER1001',
+          entitlementToken: 'sample-download-claim-value',
+          erfNumber: '1029',
+          suburb: 'Sea Point',
+          profile: 'TIER_1_FACTUAL',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    await withSuccessPageDom(
+      '/commercial/success?session_id=order-tier1-1',
+      mockFetch,
+      async ({ container }) => {
+        const text = container.textContent || '';
+        assert.match(text, /Tier 1 \(R199\)/, 'must display resolved Tier 1 shortLabel');
+        assert.match(text, /Official Property & Valuation Fact Pack/, 'must display Tier 1 title');
+        assert.match(
+          text,
+          /Tier 2 Feasibility Dossier/i,
+          'Tier 1 purchase must show Tier 2 Feasibility Dossier informational note'
+        );
+        assert.doesNotMatch(
+          text,
+          /R251|discount/i,
+          'must not promise a discounted R251 upgrade price in UI copy'
+        );
+
+        const mapLink = container.querySelector('a[href="/app/map?erf=1029"]');
+        assert.ok(mapLink, 'must render contextual return-to-map link with erf query param');
+
+        const signUpLink = container.querySelector<HTMLAnchorElement>('a[href="/sign-up"]');
+        assert.ok(signUpLink, 'guest buyer must see /sign-up CTA');
+
+        await act(async () => {
+          signUpLink.click();
+          await Promise.resolve();
+        });
+
+        const probe = container.querySelector('[data-testid="sign-up-state-probe"]');
+        assert.ok(probe, 'clicking /sign-up must navigate to /sign-up');
+        const parsed = JSON.parse(probe.textContent || '{}');
+        assert.deepStrictEqual(parsed, {
+          pathname: '/sign-up',
+          state: { from: '/app/map?erf=1029' },
+        });
+      },
+      { user: null }
+    );
+  });
+
+  it('renders Tier 2 label for authenticated buyers without guest /sign-up CTA or Tier 1 upgrade note', async () => {
+    const mockFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          status: 'PAID',
+          sealId: 'seal-tier2-demo',
+          shortCode: 'CW-TIER2002',
+          entitlementToken: 'sample-download-claim-value',
+          erfNumber: '4050/1',
+          suburb: 'Claremont',
+          profile: 'TIER_2_FEASIBILITY',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    await withSuccessPageDom(
+      '/commercial/success?session_id=order-tier2-1',
+      mockFetch,
+      async ({ container }) => {
+        const text = container.textContent || '';
+        assert.match(text, /Tier 2 \(R450\)/, 'must display resolved Tier 2 shortLabel');
+        assert.match(text, /PermitWise Development Feasibility/, 'must display Tier 2 title');
+        assert.doesNotMatch(
+          text,
+          /available from the map parcel drawer/i,
+          'Tier 2 purchase must not show the Tier 1 upgrade note'
+        );
+
+        const mapLink = container.querySelector('a[href="/app/map?erf=4050%2F1"]');
+        assert.ok(mapLink, 'must URL-encode erfNumber in return-to-map link');
+
+        const signUpLink = container.querySelector('a[href="/sign-up"]');
+        assert.strictEqual(signUpLink, null, 'authenticated buyer must not see /sign-up CTA');
+      },
+      { user: { uid: 'buyer-123', email: 'buyer@example.com' } }
+    );
+  });
+
+  it('falls back to /app/map when direct entitlement link has no erfNumber and passes /app/map to /sign-up', async () => {
+    const mockFetch = (async () => {
+      throw new Error('fetch should not be called for direct token links');
+    }) as typeof fetch;
+
+    await withSuccessPageDom(
+      '/commercial/success?token=direct-claim-value&sealId=seal-direct-99&shortCode=CW-DIRECT99',
+      mockFetch,
+      async ({ container }) => {
+        const text = container.textContent || '';
+        assert.match(text, /Your sealed PDF is ready/i);
+        assert.doesNotMatch(text, /Purchased Dossier Tier/i, 'should omit tier row when profile is absent');
+
+        const mapLink = container.querySelector('a[href="/app/map"]');
+        assert.ok(mapLink, 'must link to /app/map when erfNumber is absent');
+
+        const signUpLink = container.querySelector<HTMLAnchorElement>('a[href="/sign-up"]');
+        assert.ok(signUpLink, 'guest buyer on direct token link must see /sign-up CTA');
+
+        await act(async () => {
+          signUpLink.click();
+          await Promise.resolve();
+        });
+
+        const probe = container.querySelector('[data-testid="sign-up-state-probe"]');
+        assert.ok(probe);
+        assert.deepStrictEqual(JSON.parse(probe.textContent || '{}'), {
+          pathname: '/sign-up',
+          state: { from: '/app/map' },
+        });
+      },
+      { user: null }
+    );
   });
 });

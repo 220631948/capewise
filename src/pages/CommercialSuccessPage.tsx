@@ -14,7 +14,8 @@
  *     returning asynchronously from PayFast checkout.
  *   - Trigger sealed PDF download via GET /api/commercial/artifacts/:sealId/download.
  *   - Direct expired entitlement tokens to /support/report-recovery.
- *   - Provide public verification link (/verify/:sealId) and links back to Home / Map.
+ *   - Provide public verification link (/verify/:sealId) and a post-purchase
+ *     continuation bar with contextual return-to-map and guest sign-up links.
  *
  * ARCHITECTURE ROLE:
  *   Public commercial return route mounted in src/App.tsx under PublicLayout.
@@ -24,15 +25,20 @@
  *
  * DEPENDENCIES:
  *   - react, react-router (Link, useSearchParams)
+ *   - @/contexts/AuthContext (useAuth)
+ *   - @/components/commercial/DossierTierComparisonTable (DOSSIER_TIERS, DossierProfile)
  *   - @/hooks/useRouteMeta
  *   - @/utils/apiConfig (resolveApiUrl)
  *   - lucide-react
  *
  * DATA FLOW:
  *   Input: URL query parameters from PayFast return or direct link
- *   Output: Verified sealed PDF download and verification links
+ *   Output: Verified sealed PDF download, tier confirmation, and post-purchase continuation links
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added optional profile field to OrderEntitlement, resolved purchased tier
+ *     label via DOSSIER_TIERS, wired useAuth, and added a post-purchase continuation bar with
+ *     contextual /app/map return, guest /sign-up CTA carrying router state, and Tier 1 notice.
  *   - 2026-12-26: Bounded PENDING order polling to 20 attempts (60s at 3s intervals),
  *     handled explicit FAILED/CANCELLED statuses immediately, and added delayed-confirmation
  *     recovery UI with manual Check again, /support/report-recovery, and /support links.
@@ -52,11 +58,19 @@ import {
   ArrowRight,
   CheckCircle2,
   Download,
+  Info,
+  MapPin,
   RefreshCw,
   ShieldCheck,
   AlertCircle,
   Clock,
+  UserPlus,
 } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
+import {
+  DOSSIER_TIERS,
+  type DossierProfile,
+} from '@/components/commercial/DossierTierComparisonTable';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
@@ -68,6 +82,11 @@ interface OrderEntitlement {
   downloadUrl: string;
   erfNumber?: string;
   suburb?: string;
+  profile?: DossierProfile;
+}
+
+function parseDossierProfile(raw: unknown): DossierProfile | undefined {
+  return raw === 'TIER_1_FACTUAL' || raw === 'TIER_2_FEASIBILITY' ? raw : undefined;
 }
 
 export const POLL_INTERVAL_MS = 3000;
@@ -90,6 +109,7 @@ export const CommercialSuccessPage: React.FC = () => {
   });
 
   const [searchParams] = useSearchParams();
+  const { user } = useAuth();
   const [status, setStatus] = useState<PageStatus>('loading');
   const [entitlement, setEntitlement] = useState<OrderEntitlement | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>('');
@@ -129,6 +149,7 @@ export const CommercialSuccessPage: React.FC = () => {
       if (!isMountedRef.current) return;
       if (data?.status === 'PAID' && data?.sealId && data?.entitlementToken) {
         pollAttemptsRef.current = 0;
+        const parsedProfile = parseDossierProfile(data.profile);
         setEntitlement({
           sealId: data.sealId,
           shortCode: data.shortCode || `CW-${String(data.sealId).slice(0, 8).toUpperCase()}`,
@@ -138,6 +159,7 @@ export const CommercialSuccessPage: React.FC = () => {
             `/api/commercial/artifacts/${encodeURIComponent(data.sealId)}/download?token=${encodeURIComponent(data.entitlementToken)}`,
           erfNumber: data.erfNumber,
           suburb: data.suburb,
+          ...(parsedProfile ? { profile: parsedProfile } : {}),
         });
         setStatus('ready');
       } else if (data?.status === 'FAILED' || data?.status === 'CANCELLED') {
@@ -233,6 +255,12 @@ export const CommercialSuccessPage: React.FC = () => {
       setErrorMessage(err?.message || 'Unable to download your PDF dossier. Please try again.');
     }
   };
+
+  const purchasedTier = entitlement?.profile ? DOSSIER_TIERS[entitlement.profile] : null;
+  const trimmedErfNumber = entitlement?.erfNumber?.trim() || '';
+  const mapReturnPath = trimmedErfNumber
+    ? `/app/map?erf=${encodeURIComponent(trimmedErfNumber)}`
+    : '/app/map';
 
   return (
     <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
@@ -402,64 +430,127 @@ export const CommercialSuccessPage: React.FC = () => {
         )}
 
         {entitlement && (status === 'ready' || status === 'downloading' || status === 'downloaded') && (
-          <section
-            aria-label="Sealed dossier download"
-            className="rounded-2xl border border-surface-700 bg-surface-900 p-6 sm:p-8 space-y-6"
-          >
-            <div className="flex items-center gap-3 text-state-success">
-              <ShieldCheck className="w-6 h-6 shrink-0" aria-hidden="true" />
-              <div>
-                <h2 className="text-lg font-bold text-surface-50">
-                  {status === 'downloaded' ? 'Dossier downloaded' : 'Your sealed PDF is ready'}
-                </h2>
-                {entitlement.erfNumber && (
-                  <p className="text-xs text-surface-300">
-                    Erf {entitlement.erfNumber}
-                    {entitlement.suburb ? ` · ${entitlement.suburb}` : ''}
+          <>
+            <section
+              aria-label="Sealed dossier download"
+              className="rounded-2xl border border-surface-700 bg-surface-900 p-6 sm:p-8 space-y-6"
+            >
+              <div className="flex items-center gap-3 text-state-success">
+                <ShieldCheck className="w-6 h-6 shrink-0" aria-hidden="true" />
+                <div>
+                  <h2 className="text-lg font-bold text-surface-50">
+                    {status === 'downloaded' ? 'Dossier downloaded' : 'Your sealed PDF is ready'}
+                  </h2>
+                  {entitlement.erfNumber && (
+                    <p className="text-xs text-surface-300">
+                      Erf {entitlement.erfNumber}
+                      {entitlement.suburb ? ` · ${entitlement.suburb}` : ''}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-surface-800 bg-surface-950/60 p-4 text-xs">
+                {purchasedTier && (
+                  <div className="sm:col-span-2">
+                    <dt className="text-surface-400 uppercase font-mono">Purchased Dossier Tier</dt>
+                    <dd className="mt-1 text-sm text-surface-100">
+                      <strong className="font-semibold text-surface-50">
+                        {purchasedTier.shortLabel}
+                      </strong>
+                      <span className="text-surface-300"> · {purchasedTier.title}</span>
+                    </dd>
+                  </div>
+                )}
+                <div>
+                  <dt className="text-surface-400 uppercase font-mono">Verification Short Code</dt>
+                  <dd className="mt-1 font-mono text-sm font-bold text-primary-400">
+                    {entitlement.shortCode}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-surface-400 uppercase font-mono">Seal ID (SHA-256)</dt>
+                  <dd className="mt-1 font-mono text-xs text-surface-200 break-all">
+                    {entitlement.sealId}
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => void handleDownload()}
+                  disabled={status === 'downloading'}
+                  className="inline-flex min-h-[44px] flex-1 sm:flex-none items-center justify-center gap-2 rounded-xl bg-primary-600 px-6 py-3 text-sm font-bold text-surface-50 hover:bg-primary-500 disabled:opacity-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  {status === 'downloading' ? (
+                    <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Download className="w-4 h-4" aria-hidden="true" />
+                  )}
+                  {status === 'downloading' ? 'Downloading PDF…' : 'Download Sealed PDF Dossier'}
+                </button>
+
+                <Link
+                  to={`/verify/${encodeURIComponent(entitlement.sealId)}`}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-surface-700 bg-surface-800 px-5 py-3 text-sm font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <ShieldCheck className="w-4 h-4 text-primary-400" aria-hidden="true" />
+                  Verify seal publicly
+                </Link>
+              </div>
+            </section>
+
+            <section
+              aria-label="Continue in CapeWise"
+              className="rounded-2xl border border-surface-800 bg-surface-900 p-6 space-y-4"
+            >
+              <div className="space-y-1">
+                <h2 className="text-base font-bold text-surface-50">Continue in CapeWise</h2>
+                <p className="text-sm text-surface-300 leading-relaxed">
+                  {trimmedErfNumber
+                    ? `Inspect Erf ${trimmedErfNumber} on the Cape Town map to explore surrounding zoning, overlays, and neighboring parcels.`
+                    : 'Open the Cape Town map to explore zoning, overlays, and surrounding parcels.'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-3">
+                <Link
+                  to={mapReturnPath}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-600 px-5 py-2.5 text-sm font-bold text-surface-50 hover:bg-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  {trimmedErfNumber ? `Inspect Erf ${trimmedErfNumber} on Map` : 'Return to Cape Town Map'}
+                  <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                </Link>
+
+                {!user && (
+                  <Link
+                    to="/sign-up"
+                    state={{ from: mapReturnPath }}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-surface-700 bg-surface-800 px-5 py-2.5 text-sm font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <UserPlus className="w-4 h-4 text-primary-400 shrink-0" aria-hidden="true" />
+                    Create free account to save parcels
+                  </Link>
+                )}
+              </div>
+
+              {entitlement.profile === 'TIER_1_FACTUAL' && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-surface-800 bg-surface-950/60 p-4 text-xs text-surface-300 leading-relaxed">
+                  <Info className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+                  <p>
+                    Need buildable floor-area envelopes, environmental hazard screening, or Section
+                    42 departure analysis? A{' '}
+                    <strong className="font-semibold text-surface-100">
+                      Tier 2 Feasibility Dossier
+                    </strong>{' '}
+                    is available from the map parcel drawer.
                   </p>
-                )}
-              </div>
-            </div>
-
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-surface-800 bg-surface-950/60 p-4 text-xs">
-              <div>
-                <dt className="text-surface-400 uppercase font-mono">Verification Short Code</dt>
-                <dd className="mt-1 font-mono text-sm font-bold text-primary-400">
-                  {entitlement.shortCode}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-surface-400 uppercase font-mono">Seal ID (SHA-256)</dt>
-                <dd className="mt-1 font-mono text-xs text-surface-200 break-all">
-                  {entitlement.sealId}
-                </dd>
-              </div>
-            </dl>
-
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                onClick={() => void handleDownload()}
-                disabled={status === 'downloading'}
-                className="inline-flex min-h-[44px] flex-1 sm:flex-none items-center justify-center gap-2 rounded-xl bg-primary-600 px-6 py-3 text-sm font-bold text-surface-50 hover:bg-primary-500 disabled:opacity-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              >
-                {status === 'downloading' ? (
-                  <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Download className="w-4 h-4" aria-hidden="true" />
-                )}
-                {status === 'downloading' ? 'Downloading PDF…' : 'Download Sealed PDF Dossier'}
-              </button>
-
-              <Link
-                to={`/verify/${encodeURIComponent(entitlement.sealId)}`}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-surface-700 bg-surface-800 px-5 py-3 text-sm font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              >
-                <ShieldCheck className="w-4 h-4 text-primary-400" aria-hidden="true" />
-                Verify seal publicly
-              </Link>
-            </div>
-          </section>
+                </div>
+              )}
+            </section>
+          </>
         )}
 
         {!entitlement && status === 'ready' && (
