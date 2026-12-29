@@ -480,4 +480,25 @@ describe('governed underwriting and prescreen tools (24-tool registry)', () => {
       assert.strictEqual(validation.valid, true, `DAG rejected for "${c.query}": ${validation.error}`);
     }
   });
+
+  it('parses area and height in linear time without polynomial ReDoS on repeated zeros', () => {
+    const valDag = plan({ query: 'Estimate market value for a 650.5 m² GR2 parcel', center: [18.472, -34.058] });
+    assert.strictEqual((valDag.steps[0].input as { parcelAreaSqm: number }).parcelAreaSqm, 651);
+
+    const preDag = plan({ query: 'Run development prescreen for 480m2 erf 1029 at 12.5m height', center: [18.472, -34.058] });
+    const preInput = preDag.steps[0].input as {
+      parcel: { areaSqm: number };
+      proposal: { estimatedFloorAreaM2: number; proposedHeightM: number };
+    };
+    assert.strictEqual(preInput.parcel.areaSqm, 480);
+    assert.strictEqual(preInput.proposal.estimatedFloorAreaM2, 480);
+    assert.strictEqual(preInput.proposal.proposedHeightM, 12.5);
+
+    const zeros = '0'.repeat(40_000);
+    const t0 = performance.now();
+    plan({ query: `valuation estimate ${zeros}` });
+    plan({ query: `development prescreen ${zeros}` });
+    const elapsedMs = performance.now() - t0;
+    assert.ok(elapsedMs < 250, `Expected linear-time planning (<250ms), took ${elapsedMs.toFixed(1)}ms`);
+  });
 });

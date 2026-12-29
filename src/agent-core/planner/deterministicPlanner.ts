@@ -54,6 +54,8 @@
  *     parcel_due_diligence intents with extractErfAndSuburb() & extractYearBuilt().
  *   - 2026-12-25: Bounded TAX_AMOUNT_PATTERN quantifiers and added leading
  *     boundary lookbehind to eliminate polynomial ReDoS on repeated digits.
+ *   - 2026-12-29: Bounded AREA_SQM_PATTERN and HEIGHT_METERS_PATTERN with
+ *     leading non-digit lookbehind to eliminate polynomial ReDoS alerts.
  *
  * AI AGENT NOTES:
  *   - Do not invent intents or tools here that the registry does not expose;
@@ -266,6 +268,13 @@ export const MAX_TAX_CAPEX_ZAR = 10_000_000_000;
 // `13quad` never parses as an amount.
 const TAX_AMOUNT_PATTERN =
   /(?<![\dA-Za-z])(?:R\s?)?(-?\d[\d,]{0,20}(?:\.\d{1,6})?)(?:\s{0,4}(billion|million|thousand|[kmb]))?\b/gi;
+
+// Strictly bounded area and height patterns (linear time, no unbounded
+// quantifiers): leading non-digit boundary prevents quadratic backtracking
+// on long digit runs.
+const AREA_SQM_PATTERN =
+  /(?<!\d)(\d{1,9}(?:\.\d{1,4})?)\s{0,4}(?:m2|m²|sqm)(?![A-Za-z0-9])/i;
+const HEIGHT_METERS_PATTERN = /(?<!\d)(\d{1,4}(?:\.\d{1,3})?)\s{0,4}m\b/i;
 
 const TAX_AMOUNT_MULTIPLIERS: Record<string, number> = {
   k: 1_000,
@@ -495,7 +504,7 @@ export function plan(request: RunRequest): AgentPlan {
       });
     }
   } else if (intent === 'valuation_estimate') {
-    const areaMatch = query.match(/(\d+(?:\.\d+)?)\s*(?:m2|m²|sqm)/i);
+    const areaMatch = query.match(AREA_SQM_PATTERN);
     const parcelAreaSqm = areaMatch ? Math.max(1, Math.round(Number(areaMatch[1]))) : 500;
     const zoneMatch = query.match(/\b(SR[12]|GR[1-6]|GB[1-7]|MU[1-3])\b/i);
     steps.push({
@@ -541,8 +550,8 @@ export function plan(request: RunRequest): AgentPlan {
     });
   } else if (intent === 'planning_prescreen') {
     const { erfNo, suburb } = extractErfAndSuburb(query, request);
-    const areaMatch = query.match(/(\d+(?:\.\d+)?)\s*(?:m2|m²|sqm)/i);
-    const heightMatch = query.match(/(\d+(?:\.\d+)?)\s*m\b/i);
+    const areaMatch = query.match(AREA_SQM_PATTERN);
+    const heightMatch = query.match(HEIGHT_METERS_PATTERN);
     const zoneMatch = query.match(/\b(SR[12]|GR[1-6]|GB[1-7]|MU[1-3])\b/i);
     steps.push({
       stepId: '1',
