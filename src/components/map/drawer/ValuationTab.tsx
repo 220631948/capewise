@@ -140,10 +140,20 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
   const ratesCategory = resolveCategoryFromZoning(feature.zoning);
   const safeRatesOutcome = React.useMemo(() => {
     if (isProvincialFarm || ratesCategory === 'agricultural') {
+      const featRecord = feature as unknown as {
+        municipality?: string | null;
+        properties?: Record<string, unknown>;
+      };
+      const municipality =
+        typeof featRecord.municipality === 'string'
+          ? featRecord.municipality
+          : typeof featRecord.properties?.MUNICNAME === 'string'
+            ? featRecord.properties.MUNICNAME
+            : null;
       return computeMunicipalRatesSafe({
         marketValueZar: rawValuationZar,
         category: 'agricultural',
-        municipality: (feature as Record<string, any>).municipality ?? (feature as Record<string, any>).properties?.MUNICNAME ?? null,
+        municipality,
         isProvincialFarm,
       });
     }
@@ -167,32 +177,36 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
 
   const subjectCoordinates = React.useMemo(() => extractParcelLngLat(feature), [feature]);
   const subjectAreaSqm = React.useMemo(() => {
-    const featAny = feature as Record<string, any>;
+    const featRecord = feature as unknown as {
+      areaSqm?: unknown;
+      extentSqm?: unknown;
+      properties?: Record<string, unknown>;
+    };
     const raw =
-      featAny.areaSqm ??
-      featAny.extentSqm ??
-      featAny.properties?.['SHAPE.STArea()'] ??
-      featAny.properties?.SHAPE_Area ??
-      featAny.properties?.OFC_AREA;
+      featRecord.areaSqm ??
+      featRecord.extentSqm ??
+      featRecord.properties?.['SHAPE.STArea()'] ??
+      featRecord.properties?.SHAPE_Area ??
+      featRecord.properties?.OFC_AREA;
     const num = Number(raw);
     return Number.isFinite(num) && num > 0 ? num : null;
   }, [feature]);
 
-  const subjectParcelInput = React.useMemo(
-    () => ({
+  const subjectParcelInput = React.useMemo(() => {
+    const featSuburb = (feature as unknown as { suburb?: unknown }).suburb;
+    return {
       id: feature.id,
       erfNumber: feature.erfNumber,
       coordinates: subjectCoordinates,
       areaSqm: subjectAreaSqm,
       zoning: feature.zoning,
-      suburb: (feature as Record<string, any>).suburb || feature.allotmentArea || null,
+      suburb: (typeof featSuburb === 'string' && featSuburb ? featSuburb : null) || feature.allotmentArea || null,
       municipalValuationZar:
         typeof rawValuationZar === 'number' && Number.isFinite(rawValuationZar) && rawValuationZar > 0
           ? rawValuationZar
           : null,
-    }),
-    [feature, subjectCoordinates, subjectAreaSqm, rawValuationZar]
-  );
+    };
+  }, [feature, subjectCoordinates, subjectAreaSqm, rawValuationZar]);
 
   const {
     comparables,
@@ -345,7 +359,9 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
 
           {/* Estimated Value & Rental Analysis */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <EstimatedValuePanel valuation={valuationResult as any} />
+            <EstimatedValuePanel
+              valuation={valuationResult as unknown as React.ComponentProps<typeof EstimatedValuePanel>['valuation']}
+            />
             {rentalEstimate && <RentalEstimatePanel estimate={rentalEstimate} />}
           </div>
         </>

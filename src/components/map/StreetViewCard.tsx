@@ -133,11 +133,11 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
           setSrc(null);
           setLoading(false);
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (cancelled) return;
         setAvailable(false);
         setSrc(null);
-        setError(err.message);
+        setError(err instanceof Error ? err.message : String(err));
         setLoading(false);
       }
     };

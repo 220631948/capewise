@@ -95,8 +95,8 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
   });
 
   test('4. normalizeDrawerTab: unknown tab keys safely fall back to overview', () => {
-    assert.strictEqual(normalizeDrawerTab('non-existent-tab' as any), 'overview');
-    assert.strictEqual(normalizeDrawerTab('xyz_123' as any), 'overview');
+    assert.strictEqual(normalizeDrawerTab('non-existent-tab'), 'overview');
+    assert.strictEqual(normalizeDrawerTab('xyz_123'), 'overview');
   });
 
   test('5. CANONICAL_DRAWER_TABS: contains exactly 6 tabs with min 44px target contracts', () => {
@@ -189,7 +189,7 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
         allotmentArea: 'Claremont',
         lastValuation: 2500000,
         zoning: 'SR1',
-      } as any,
+      } as unknown as React.ComponentProps<typeof ValuationTab>['feature'],
       valuationResult: {
         estimatedValue: 2600000,
         confidenceCategory: 'High',
@@ -232,7 +232,7 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
       setIsAddDealOpen: () => {},
       heritageStatus: null,
       isLowLyingCatchment: false,
-      zoningEnvelope: {} as any,
+      zoningEnvelope: {} as unknown as React.ComponentProps<typeof ValuationTab>['zoningEnvelope'],
       propertyRisk: null,
       bufferResults: [],
       isAnalyzingBuffer: false,
@@ -255,7 +255,7 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
         lastValuation: 15000000,
         areaSqm: 800,
         zoning: 'GB5',
-      } as any,
+      } as unknown as React.ComponentProps<typeof DealsTab>['feature'],
       activeTab: 'deals',
       setActiveTab: () => {},
       featureAnnotations: [],
@@ -281,7 +281,7 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
       udzEligibility: { isEligible: true, zoneName: 'Inner City & Foreshore' },
       heritageStatus: null,
       isLowLyingCatchment: false,
-      zoningEnvelope: {} as any,
+      zoningEnvelope: {} as unknown as React.ComponentProps<typeof DealsTab>['zoningEnvelope'],
       propertyRisk: null,
       rentalEstimate: null,
       anomalyResult: null,
@@ -341,9 +341,10 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
   });
 
   test('12. RightDetailDrawer accepts onRemoveParcel for Multi-Parcel Selection mode', () => {
-    const selectedParcels = [
-      { id: '1', erfNumber: '100', valuationZar: 1000000, extentSqm: 500 } as any,
-      { id: '2', erfNumber: '101', valuationZar: 1500000, extentSqm: 600 } as any,
+    type SelectedParcel = NonNullable<React.ComponentProps<typeof RightDetailDrawer>['selectedParcels']>[number];
+    const selectedParcels: SelectedParcel[] = [
+      { id: '1', erfNumber: '100', valuationZar: 1000000, extentSqm: 500 } as unknown as SelectedParcel,
+      { id: '2', erfNumber: '101', valuationZar: 1500000, extentSqm: 600 } as unknown as SelectedParcel,
     ];
 
     let removedId: string | null = null;
@@ -379,7 +380,7 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
       } else {
         assert.strictEqual(entry.mode, 'lazy');
         assert.strictEqual(
-          (entry.Component as any)?.$$typeof,
+          (entry.Component as unknown as { $$typeof?: symbol })?.$$typeof,
           Symbol.for('react.lazy'),
           `Tab "${tab.id}" must use React.lazy()`,
         );
@@ -394,35 +395,36 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
   });
 
   test('14. PropertyTab resolves parcel area across all supported fields, rejects CBD fallback coords, and omits Category/Description placeholders', () => {
-    const cases: Array<{ label: string; feature: any; expected: number | null }> = [
+    type ParcelInput = Parameters<typeof resolveParcelAreaSqm>[0];
+    const cases: Array<{ label: string; feature: ParcelInput; expected: number | null }> = [
       {
         label: 'SHAPE.STArea()',
-        feature: { id: 'p1', erfNumber: '1', properties: { 'SHAPE.STArea()': 512.4 } },
+        feature: { id: 'p1', erfNumber: '1', properties: { 'SHAPE.STArea()': 512.4 } } as unknown as ParcelInput,
         expected: 512,
       },
       {
         label: 'SHAPE_Area',
-        feature: { id: 'p2', erfNumber: '2', properties: { SHAPE_Area: 618.2 } },
+        feature: { id: 'p2', erfNumber: '2', properties: { SHAPE_Area: 618.2 } } as unknown as ParcelInput,
         expected: 618,
       },
       {
         label: 'areaSqm',
-        feature: { id: 'p3', erfNumber: '3', areaSqm: 725 },
+        feature: { id: 'p3', erfNumber: '3', areaSqm: 725 } as unknown as ParcelInput,
         expected: 725,
       },
       {
         label: 'extentM2',
-        feature: { id: 'p4', erfNumber: '4', extentM2: 834 },
+        feature: { id: 'p4', erfNumber: '4', extentM2: 834 } as unknown as ParcelInput,
         expected: 834,
       },
       {
         label: 'extentSqm',
-        feature: { id: 'p5', erfNumber: '5', extentSqm: 941 },
+        feature: { id: 'p5', erfNumber: '5', extentSqm: 941 } as unknown as ParcelInput,
         expected: 941,
       },
       {
         label: 'missing area',
-        feature: { id: 'p6', erfNumber: '6' },
+        feature: { id: 'p6', erfNumber: '6' } as unknown as ParcelInput,
         expected: null,
       },
     ];
@@ -438,11 +440,11 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
     }
 
     assert.deepStrictEqual(
-      resolveParcelCoordinates({ id: 'p7', erfNumber: '7', center: { lng: 18.465, lat: -33.98 } } as any),
+      resolveParcelCoordinates({ id: 'p7', erfNumber: '7', center: { lng: 18.465, lat: -33.98 } } as unknown as ParcelInput),
       [18.465, -33.98]
     );
     assert.strictEqual(
-      resolveParcelCoordinates({ id: 'p8', erfNumber: '8', center: { lng: 0, lat: 0 } } as any),
+      resolveParcelCoordinates({ id: 'p8', erfNumber: '8', center: { lng: 0, lat: 0 } } as unknown as ParcelInput),
       null
     );
   });
