@@ -199,8 +199,13 @@ describe('RequesterScope ownership', () => {
       { id: 'n1', data: () => ({ propertyId: 'P1', title: 'mine', content: 'c', userUid: 'uid-1', userEmail: 'a@x' }) },
       { id: 'n2', data: () => ({ propertyId: 'P1', title: 'theirs', content: 'c', userUid: 'uid-2', userEmail: 'b@x' }) },
     ];
+    const queryStub = {
+      where: () => queryStub,
+      limit: () => queryStub,
+      get: async () => ({ forEach: (cb: (d: unknown) => void) => docs.forEach(cb) }),
+    };
     const stubDb = {
-      collection: () => ({ where: () => ({ get: async () => ({ forEach: (cb: (d: unknown) => void) => docs.forEach(cb) }) }) }),
+      collection: () => queryStub,
     };
     const mine = await getPropertyNotes('P1', stubDb, { uid: 'uid-1', isSuperAdmin: false });
     assert.equal(mine.length, 1);
