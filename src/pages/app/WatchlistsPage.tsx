@@ -73,7 +73,13 @@ import { IconButton } from '@/components/ui/IconButton';
 import {
   useWatchlists,
   DEFAULT_WATCHLIST_EVENT_TYPES,
+  MONITORED_REGISTER_LABELS,
+  MONITORING_CADENCE_LABELS,
+  validateSpatialAoiInput,
   type DigestFrequency,
+  type MonitoredRegister,
+  type MonitoringCadence,
+  type SpatialAoi,
   type Watchlist,
   type WatchlistDeliveryConfig,
   type WatchlistEventType,
@@ -151,6 +157,15 @@ function generateWebhookSecret(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+const ALL_MONITORED_REGISTERS: readonly MonitoredRegister[] = [
+  'building_plans',
+  'hpoz_gazette',
+  'coct_property_zoning',
+  'erf_valuations',
+] as const;
+
+type AoiMode = 'none' | 'radius' | 'polygon';
+
 interface WatchlistFormState {
   name: string;
   minPrice: string;
@@ -165,6 +180,13 @@ interface WatchlistFormState {
   emailDigest: DigestFrequency;
   webhookEnabled: boolean;
   webhookUrl: string;
+  aoiMode: AoiMode;
+  aoiCenterLng: string;
+  aoiCenterLat: string;
+  aoiRadiusMeters: string;
+  aoiPolygonCoords: string;
+  monitoredRegisters: MonitoredRegister[];
+  monitoringCadence: MonitoringCadence;
   minLng: string;
   minLat: string;
   maxLng: string;
@@ -186,6 +208,13 @@ const EMPTY_WATCHLIST_FORM: WatchlistFormState = {
   emailDigest: 'daily',
   webhookEnabled: false,
   webhookUrl: '',
+  aoiMode: 'none',
+  aoiCenterLng: '',
+  aoiCenterLat: '',
+  aoiRadiusMeters: '500',
+  aoiPolygonCoords: '',
+  monitoredRegisters: [],
+  monitoringCadence: 'paused',
   minLng: '',
   minLat: '',
   maxLng: '',
@@ -198,11 +227,70 @@ const REGISTER_LABELS: Record<WatchlistExternalRegister, string> = {
   zoning: 'Zoning',
 };
 
-function formatRegisterLabel(register?: string): string | null {
-  if (!register) return null;
+function parsePolygonCoordsText(raw: string): Array<[number, number]> | null {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return null;
+  const coords: Array<[number, number]> = [];
+  for (const line of lines) {
+    const parts = line.split(/[,\s]+/).map((p) => p.trim()).filter(Boolean);
+    if (parts.length < 2) return null;
+    const lng = Number(parts[0]);
+    const lat = Number(parts[1]);
+    coords.push([lng, lat]);
+  }
+  return coords;
+}
+
+function formatPolygonCoordsText(rings: Array<Array<[number, number]>>): string {
+  const outer = rings[0] ?? [];
+  return outer.map(([lng, lat]) => `${lng}, ${lat}`).join('\n');
+}
+
+function parseSpatialAoiFromForm(form: WatchlistFormState): {
+  aoi?: SpatialAoi;
+  error?: string;
+} {
+  if (form.aoiMode === 'none') {
+    return {};
+  }
+  if (form.aoiMode === 'radius') {
+    if (!form.aoiCenterLng.trim() || !form.aoiCenterLat.trim() || !form.aoiRadiusMeters.trim()) {
+      return { error: 'Enter longitude, latitude, and radius in meters for a radius area.' };
+    }
+    const aoi: SpatialAoi = {
+      type: 'radius',
+      center: [Number(form.aoiCenterLng), Number(form.aoiCenterLat)],
+      radiusMeters: Number(form.aoiRadiusMeters),
+    };
+    const check = validateSpatialAoiInput(aoi);
+    if (!check.valid) {
+      return { error: check.error };
+    }
+    return { aoi };
+  }
+  const ring = parsePolygonCoordsText(form.aoiPolygonCoords);
+  if (!ring) {
+    return { error: 'Enter at least 3 longitude, latitude pairs (one per line) for a polygon area.' };
+  }
+  const aoi: SpatialAoi = {
+    type: 'polygon',
+    rings: [ring],
+  };
+  const check = validateSpatialAoiInput(aoi);
+  if (!check.valid) {
+    return { error: check.error };
+  }
+  return { aoi };
+}
+
+function getRegisterLabel(register?: string): string {
+  if (!register) return '';
   if (register === 'building_plans') return 'Building Plans';
   if (register === 'zoning') return 'Zoning';
-  return register;
+  return MONITORED_REGISTER_LABELS[register as MonitoredRegister] ?? register;
 }
 
 export interface WatchlistMonitorRunResponse {
@@ -355,6 +443,7 @@ export const WatchlistsPage = ({
   const [isCreating, setIsCreating] = useState(false);
   const [editingWatchlist, setEditingWatchlist] = useState<Watchlist | null>(null);
   const [newWatchlist, setNewWatchlist] = useState<WatchlistFormState>(EMPTY_WATCHLIST_FORM);
+  const [aoiError, setAoiError] = useState<string | null>(null);
   const [bboxError, setBboxError] = useState<string | null>(null);
   const [checkingWatchlistId, setCheckingWatchlistId] = useState<string | null>(null);
   const [liveSuburbs, setLiveSuburbs] = useState<string[]>([]);
@@ -458,6 +547,7 @@ export const WatchlistsPage = ({
     form: WatchlistFormState,
     validatedBbox: [number, number, number, number] | null,
     existing?: WatchlistFilters,
+    parsedAoi?: SpatialAoi
   ): WatchlistFilters => {
     const next: WatchlistFilters = {};
     const minPriceParsed = form.minPrice.trim() ? Number.parseInt(form.minPrice, 10) : NaN;
@@ -486,6 +576,15 @@ export const WatchlistsPage = ({
     if (existing?.propertyTypes && existing.propertyTypes.length > 0) {
       next.propertyTypes = existing.propertyTypes;
     }
+    if (parsedAoi) {
+      next.spatialAoi = parsedAoi;
+    }
+    if (form.monitoredRegisters.length > 0) {
+      next.monitoredRegisters = [...form.monitoredRegisters];
+    }
+    if (parsedAoi || form.monitoredRegisters.length > 0 || form.monitoringCadence !== 'paused') {
+      next.monitoringCadence = form.monitoringCadence;
+    }
     return next;
   };
 
@@ -512,11 +611,17 @@ export const WatchlistsPage = ({
     setIsCreating(false);
     setEditingWatchlist(null);
     setNewWatchlist(EMPTY_WATCHLIST_FORM);
+    setAoiError(null);
     setBboxError(null);
   };
 
   const handleStartEdit = (wl: Watchlist) => {
+    const existingAoi = wl.spatialAoi ?? wl.filters.spatialAoi;
+    const existingRegisters = wl.monitoredRegisters ?? wl.filters.monitoredRegisters ?? [];
+    const existingCadence = wl.monitoringCadence ?? wl.filters.monitoringCadence ?? 'paused';
+
     setEditingWatchlist(wl);
+    setAoiError(null);
     const savedBbox = wl.filters.bbox;
     setNewWatchlist({
       name: wl.name,
@@ -535,6 +640,13 @@ export const WatchlistsPage = ({
       emailDigest: wl.delivery?.emailDigest ?? 'none',
       webhookEnabled: Boolean(wl.delivery?.webhookEnabled),
       webhookUrl: wl.delivery?.webhookUrl ?? '',
+      aoiMode: existingAoi ? existingAoi.type : 'none',
+      aoiCenterLng: existingAoi?.type === 'radius' ? String(existingAoi.center[0]) : '',
+      aoiCenterLat: existingAoi?.type === 'radius' ? String(existingAoi.center[1]) : '',
+      aoiRadiusMeters: existingAoi?.type === 'radius' ? String(existingAoi.radiusMeters) : '500',
+      aoiPolygonCoords: existingAoi?.type === 'polygon' ? formatPolygonCoordsText(existingAoi.rings) : '',
+      monitoredRegisters: [...existingRegisters],
+      monitoringCadence: existingCadence,
       minLng: savedBbox ? String(savedBbox[0]) : '',
       minLat: savedBbox ? String(savedBbox[1]) : '',
       maxLng: savedBbox ? String(savedBbox[2]) : '',
@@ -592,6 +704,16 @@ export const WatchlistsPage = ({
     navigate(buildWatchlistMapUrl(wl.filters));
   };
 
+  const toggleRegister = (register: MonitoredRegister) => {
+    setNewWatchlist((prev) => {
+      const exists = prev.monitoredRegisters.includes(register);
+      const nextRegisters = exists
+        ? prev.monitoredRegisters.filter((r) => r !== register)
+        : [...prev.monitoredRegisters, register];
+      return { ...prev, monitoredRegisters: nextRegisters };
+    });
+  };
+
   const { execute: handleSaveForm, isPending: isSavingWatchlist } = useAsyncAction(
     async () => {
       const trimmedName = newWatchlist.name.trim();
@@ -603,6 +725,13 @@ export const WatchlistsPage = ({
           throw new Error('Webhook URL must start with https://');
         }
       }
+
+      const parsedAoiResult = parseSpatialAoiFromForm(newWatchlist);
+      if (parsedAoiResult.error) {
+        setAoiError(parsedAoiResult.error);
+        return;
+      }
+      setAoiError(null);
 
       const { bbox, error: parsedBboxError } = parseFormBbox(newWatchlist);
       if (parsedBboxError) {
@@ -616,23 +745,52 @@ export const WatchlistsPage = ({
           ? newWatchlist.eventTypes
           : [...DEFAULT_WATCHLIST_EVENT_TYPES];
 
+      const hasMonitoringConfig =
+        Boolean(parsedAoiResult.aoi) ||
+        newWatchlist.monitoredRegisters.length > 0 ||
+        newWatchlist.monitoringCadence !== 'paused';
+
       if (editingWatchlist) {
-        const updatedFilters = buildFiltersFromForm(newWatchlist, bbox, editingWatchlist.filters);
+        const updatedFilters = buildFiltersFromForm(
+          newWatchlist,
+          bbox,
+          editingWatchlist.filters,
+          parsedAoiResult.aoi
+        );
         const delivery = buildDeliveryFromForm(newWatchlist, editingWatchlist.delivery);
-        await updateWatchlist(editingWatchlist.id, {
+        const updatePayload: Partial<Watchlist> = {
           name: trimmedName,
           filters: updatedFilters,
           alertsEnabled: newWatchlist.alertsEnabled,
           eventTypes: selectedEventTypes,
           delivery,
-        });
+        };
+        if (hasMonitoringConfig) {
+          if (parsedAoiResult.aoi) {
+            updatePayload.spatialAoi = parsedAoiResult.aoi;
+          }
+          if (newWatchlist.monitoredRegisters.length > 0) {
+            updatePayload.monitoredRegisters = [...newWatchlist.monitoredRegisters];
+          }
+          updatePayload.monitoringCadence = newWatchlist.monitoringCadence;
+        }
+        await updateWatchlist(editingWatchlist.id, updatePayload);
         toast({ title: 'Watchlist updated', description: `"${trimmedName}" criteria have been saved.` });
       } else {
-        const filters = buildFiltersFromForm(newWatchlist, bbox);
+        const filters = buildFiltersFromForm(newWatchlist, bbox, undefined, parsedAoiResult.aoi);
         const delivery = buildDeliveryFromForm(newWatchlist);
         await createWatchlist(trimmedName, filters, newWatchlist.alertsEnabled, {
           eventTypes: selectedEventTypes,
           delivery,
+          ...(hasMonitoringConfig
+            ? {
+                ...(parsedAoiResult.aoi ? { spatialAoi: parsedAoiResult.aoi } : {}),
+                ...(newWatchlist.monitoredRegisters.length > 0
+                  ? { monitoredRegisters: [...newWatchlist.monitoredRegisters] }
+                  : {}),
+                monitoringCadence: newWatchlist.monitoringCadence,
+              }
+            : {}),
         });
         toast({ title: 'Watchlist created', description: 'We will notify you when properties match your criteria.' });
       }
@@ -763,7 +921,7 @@ export const WatchlistsPage = ({
                   />
                </div>
                <div>
-                  <label htmlFor="watchlist-area-min" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Min Site Area (m²)</label>
+                  <label htmlFor="watchlist-area-min" className="text-xs font-semibold text-fg-secondary mb-1 block uppercase tracking-wider">Min Site Area (m²)</label>
                   <Input
                     id="watchlist-area-min"
                     name="watchlistAreaMin"
@@ -776,7 +934,7 @@ export const WatchlistsPage = ({
                   />
                </div>
                <div>
-                  <label htmlFor="watchlist-area-max" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">Max Site Area (m²)</label>
+                  <label htmlFor="watchlist-area-max" className="text-xs font-semibold text-fg-secondary mb-1 block uppercase tracking-wider">Max Site Area (m²)</label>
                   <Input
                     id="watchlist-area-max"
                     name="watchlistAreaMax"
@@ -896,7 +1054,7 @@ export const WatchlistsPage = ({
                  <div className="flex flex-wrap items-center gap-4 pt-1">
                    <span className="text-xs font-medium text-surface-600">Registers to monitor:</span>
                    {(['building_plans', 'zoning'] as const).map((reg) => {
-                     const checkboxId = `watchlist-register-${reg}`;
+                     const checkboxId = `watchlist-ext-register-${reg}`;
                      return (
                        <label
                          key={reg}
@@ -918,9 +1076,9 @@ export const WatchlistsPage = ({
                </div>
             </div>
 
-            <div className="mt-5 pt-5 border-t border-surface-200 space-y-4">
+            <div className="mt-5 pt-5 border-t border-border-default space-y-4">
               <div>
-                <p className="text-xs font-semibold text-surface-500 uppercase tracking-wider mb-2">
+                <p className="text-xs font-semibold text-fg-secondary uppercase tracking-wider mb-2">
                   Municipal Events to Monitor
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -929,7 +1087,7 @@ export const WatchlistsPage = ({
                     return (
                       <label
                         key={option.type}
-                        className="flex items-center gap-2 rounded-md border border-surface-200 bg-surface-50 px-3 py-2 text-xs text-surface-700 cursor-pointer hover:bg-surface-100"
+                        className="flex items-center gap-2 rounded-md border border-border-default bg-elevated px-3 py-2 text-xs text-fg-primary cursor-pointer hover:bg-muted"
                       >
                         <input
                           type="checkbox"
@@ -946,7 +1104,7 @@ export const WatchlistsPage = ({
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="watchlist-email-digest" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">
+                  <label htmlFor="watchlist-email-digest" className="text-xs font-semibold text-fg-secondary mb-1 block uppercase tracking-wider">
                     Email Digest Schedule
                   </label>
                   <select
@@ -960,7 +1118,7 @@ export const WatchlistsPage = ({
                         emailDigest: e.target.value as DigestFrequency,
                       })
                     }
-                    className="flex h-10 w-full rounded-md border border-border-control bg-surface-50 px-3 py-2 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="flex h-10 w-full rounded-md border border-border-control bg-elevated px-3 py-2 text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <option value="none">In-app only (no email)</option>
                     <option value="daily">Daily email digest</option>
@@ -970,7 +1128,7 @@ export const WatchlistsPage = ({
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label htmlFor="watchlist-webhook-url" className="text-xs font-semibold text-surface-500 uppercase tracking-wider">
+                    <label htmlFor="watchlist-webhook-url" className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                       HTTPS Webhook Delivery
                     </label>
                     <Switch
@@ -995,6 +1153,178 @@ export const WatchlistsPage = ({
                   />
                 </div>
               </div>
+            </div>
+
+            {/* Autonomous Spatial Monitoring Configuration */}
+            <div className="mt-6 pt-5 border-t border-surface-200 space-y-4">
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-surface-700">
+                  Scheduled Spatial Monitoring
+                </h3>
+                <p className="text-xs text-surface-500 mt-0.5">
+                  Monitor municipal registers automatically for a geographic area of interest in WGS84 coordinates (longitude, latitude).
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="watchlist-aoi-mode" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">
+                    Area of Interest Geometry
+                  </label>
+                  <select
+                    id="watchlist-aoi-mode"
+                    name="watchlistAoiMode"
+                    aria-label="Area of Interest Geometry"
+                    value={newWatchlist.aoiMode}
+                    onChange={(e) => {
+                      setAoiError(null);
+                      setNewWatchlist({ ...newWatchlist, aoiMode: e.target.value as AoiMode });
+                    }}
+                    className="flex h-10 w-full rounded-md border border-border-control bg-surface-50 px-3 py-2 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <option value="none">No spatial boundary (attribute filters only)</option>
+                    <option value="radius">Center point &amp; radius (meters)</option>
+                    <option value="polygon">Polygon boundary (WGS84 rings)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="watchlist-cadence" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">
+                    Monitoring Schedule
+                  </label>
+                  <select
+                    id="watchlist-cadence"
+                    name="watchlistCadence"
+                    aria-label="Monitoring Schedule"
+                    value={newWatchlist.monitoringCadence}
+                    onChange={(e) =>
+                      setNewWatchlist({
+                        ...newWatchlist,
+                        monitoringCadence: e.target.value as MonitoringCadence,
+                      })
+                    }
+                    className="flex h-10 w-full rounded-md border border-border-control bg-surface-50 px-3 py-2 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <option value="paused">Paused</option>
+                    <option value="daily">Daily</option>
+                    <option value="weekly">Weekly</option>
+                  </select>
+                </div>
+              </div>
+
+              {newWatchlist.aoiMode === 'radius' && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label htmlFor="watchlist-aoi-lng" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">
+                      Center Longitude
+                    </label>
+                    <Input
+                      id="watchlist-aoi-lng"
+                      name="watchlistAoiLng"
+                      type="number"
+                      step="any"
+                      placeholder="18.377"
+                      aria-label="Center Longitude"
+                      value={newWatchlist.aoiCenterLng}
+                      onChange={(e) => {
+                        setAoiError(null);
+                        setNewWatchlist({ ...newWatchlist, aoiCenterLng: e.target.value });
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="watchlist-aoi-lat" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">
+                      Center Latitude
+                    </label>
+                    <Input
+                      id="watchlist-aoi-lat"
+                      name="watchlistAoiLat"
+                      type="number"
+                      step="any"
+                      placeholder="-33.951"
+                      aria-label="Center Latitude"
+                      value={newWatchlist.aoiCenterLat}
+                      onChange={(e) => {
+                        setAoiError(null);
+                        setNewWatchlist({ ...newWatchlist, aoiCenterLat: e.target.value });
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="watchlist-aoi-radius" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">
+                      Radius (m)
+                    </label>
+                    <Input
+                      id="watchlist-aoi-radius"
+                      name="watchlistAoiRadius"
+                      type="number"
+                      min="1"
+                      max="50000"
+                      placeholder="500"
+                      aria-label="Radius (m)"
+                      value={newWatchlist.aoiRadiusMeters}
+                      onChange={(e) => {
+                        setAoiError(null);
+                        setNewWatchlist({ ...newWatchlist, aoiRadiusMeters: e.target.value });
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {newWatchlist.aoiMode === 'polygon' && (
+                <div>
+                  <label htmlFor="watchlist-aoi-polygon" className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider">
+                    Polygon Coordinates (one longitude, latitude pair per line)
+                  </label>
+                  <textarea
+                    id="watchlist-aoi-polygon"
+                    name="watchlistAoiPolygon"
+                    rows={4}
+                    aria-label="Polygon Coordinates"
+                    placeholder={'18.377, -33.951\n18.385, -33.951\n18.385, -33.957\n18.377, -33.957'}
+                    value={newWatchlist.aoiPolygonCoords}
+                    onChange={(e) => {
+                      setAoiError(null);
+                      setNewWatchlist({ ...newWatchlist, aoiPolygonCoords: e.target.value });
+                    }}
+                    className="w-full rounded-md border border-border-control bg-surface-50 px-3 py-2 text-sm font-mono text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  />
+                </div>
+              )}
+
+              {aoiError && (
+                <p role="alert" className="text-xs font-medium text-state-error">
+                  {aoiError}
+                </p>
+              )}
+
+              <fieldset className="space-y-2">
+                <legend className="text-xs font-semibold text-surface-500 uppercase tracking-wider">
+                  Monitored Municipal Registers
+                </legend>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {ALL_MONITORED_REGISTERS.map((register) => {
+                    const checked = newWatchlist.monitoredRegisters.includes(register);
+                    return (
+                      <label
+                        key={register}
+                        htmlFor={`watchlist-register-${register}`}
+                        className="flex items-center gap-2.5 min-h-[44px] px-3 py-2 rounded-md border border-surface-200 bg-surface-50 hover:bg-surface-100 cursor-pointer text-xs text-surface-800"
+                      >
+                        <input
+                          id={`watchlist-register-${register}`}
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleRegister(register)}
+                          className="h-4 w-4 rounded border-border-control text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        />
+                        <span>{MONITORED_REGISTER_LABELS[register]}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
             </div>
             <div className="mt-6 flex gap-3">
                <Button variant="primary" onClick={() => handleSaveForm()} disabled={!newWatchlist.name.trim() || isSavingWatchlist}>
@@ -1033,11 +1363,9 @@ export const WatchlistsPage = ({
                         type="button"
                         onClick={() => {
                           setEditingWatchlist(null);
-                          setNewWatchlist({
-                            ...EMPTY_WATCHLIST_FORM,
-                            ...template.values,
-                          });
+                          setAoiError(null);
                           setBboxError(null);
+                          setNewWatchlist({ ...EMPTY_WATCHLIST_FORM, ...template.values });
                           setIsCreating(true);
                         }}
                         className="w-full min-h-[44px] flex flex-col items-start gap-0.5 rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 px-3 py-2 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
@@ -1132,17 +1460,43 @@ export const WatchlistsPage = ({
                         {wl.delivery && (
                           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                             {wl.delivery.emailDigest && wl.delivery.emailDigest !== 'none' && (
-                              <span className="inline-flex items-center gap-1 rounded border border-surface-200 bg-surface-100 px-1.5 py-0.5 text-xs text-surface-600">
+                              <span className="inline-flex items-center gap-1 rounded border border-border-default bg-muted px-1.5 py-0.5 text-xs text-fg-secondary">
                                 <Mail className="h-3 w-3" aria-hidden="true" />
                                 {wl.delivery.emailDigest === 'immediate' ? 'Immediate email' : 'Daily email'}
                               </span>
                             )}
                             {wl.delivery.webhookEnabled && wl.delivery.webhookUrl && (
-                              <span className="inline-flex items-center gap-1 rounded border border-surface-200 bg-surface-100 px-1.5 py-0.5 text-xs text-surface-600">
+                              <span className="inline-flex items-center gap-1 rounded border border-border-default bg-muted px-1.5 py-0.5 text-xs text-fg-secondary">
                                 <Webhook className="h-3 w-3" aria-hidden="true" />
                                 Webhook
                               </span>
                             )}
+                          </div>
+                        )}
+                        {(() => {
+                          const aoi = wl.spatialAoi ?? wl.filters.spatialAoi;
+                          if (!aoi) return null;
+                          return (
+                            <div>
+                              <span className="font-medium">Spatial AOI:</span>{' '}
+                              {aoi.type === 'radius'
+                                ? `${aoi.radiusMeters}m radius`
+                                : `Polygon (${aoi.rings[0]?.length ?? 0} vertices)`}
+                            </div>
+                          );
+                        })()}
+                        {(wl.monitoredRegisters?.length || wl.filters.monitoredRegisters?.length) ? (
+                          <div>
+                            <span className="font-medium">Registers:</span>{' '}
+                            {(wl.monitoredRegisters ?? wl.filters.monitoredRegisters ?? [])
+                              .map((r) => getRegisterLabel(r))
+                              .join(', ')}
+                          </div>
+                        ) : null}
+                        {(wl.monitoringCadence ?? wl.filters.monitoringCadence) && (
+                          <div>
+                            <span className="font-medium">Schedule:</span>{' '}
+                            {MONITORING_CADENCE_LABELS[(wl.monitoringCadence ?? wl.filters.monitoringCadence)!]}
                           </div>
                         )}
                      </div>
@@ -1214,19 +1568,23 @@ export const WatchlistsPage = ({
                                  {eventOption.label}
                                </StatusBadge>
                              )}
-                             {formatRegisterLabel(log.sourceRegister) && (
-                               <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-primary-500/10 text-primary-700 dark:text-primary-400">
-                                 {formatRegisterLabel(log.sourceRegister)}
+                             <span className="text-xs font-semibold text-surface-500 uppercase tracking-widest">{matchedWatchlist?.name || 'Unknown Watchlist'}</span>
+                             {log.sourceRegister && (
+                               <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-primary-500/10 text-primary-700 dark:text-primary-400 border border-primary-500/20">
+                                 {getRegisterLabel(log.sourceRegister)}
                                </span>
                              )}
-                             <span className="text-xs font-semibold text-surface-500 uppercase tracking-widest">{matchedWatchlist?.name || 'Unknown Watchlist'}</span>
                           </div>
                           <h3 id={itemIds.headingId} className="text-base font-semibold text-surface-900">ERF {log.erfNumber} in {log.allotmentArea}</h3>
                           {log.changeSummary && (
-                            <p className="text-sm text-surface-700">{log.changeSummary}</p>
+                            <p className="text-sm text-fg-primary">{log.changeSummary}</p>
                           )}
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-surface-500">
-                            <span>Detected {new Date(log.matchedAt).toLocaleDateString()}</span>
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-secondary">
+                            <span>
+                              {log.retrievedAt
+                                ? `Retrieved ${new Date(log.retrievedAt).toLocaleString()}`
+                                : `Detected ${new Date(log.matchedAt).toLocaleDateString()}`}
+                            </span>
                             {log.sourceProvenance && (
                               <span>
                                 Source: {log.sourceProvenance.provider} — {log.sourceProvenance.dataset}

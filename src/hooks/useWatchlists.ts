@@ -61,6 +61,108 @@ import { collection, query, where, doc, deleteDoc, onSnapshot } from 'firebase/f
 import { db } from '../lib/firebase';
 import { setDoc, updateDoc } from '../lib/safeFirestore';
 import { useOptionalAuth } from '../contexts/AuthContext';
+import {
+  NULL_ISLAND_EPSILON_1E4,
+  isNullIsland,
+  isValidLatitude,
+  isValidLongitude,
+} from '../utils/coordinateGuards';
+
+export type MonitoredRegister =
+  | 'building_plans'
+  | 'hpoz_gazette'
+  | 'coct_property_zoning'
+  | 'erf_valuations';
+
+export type MonitoringCadence = 'daily' | 'weekly' | 'paused';
+
+export interface PolygonSpatialAoi {
+  type: 'polygon';
+  /** EPSG:4326 [lng, lat] rings */
+  rings: Array<Array<[number, number]>>;
+}
+
+export interface RadiusSpatialAoi {
+  type: 'radius';
+  /** EPSG:4326 [lng, lat] center point */
+  center: [number, number];
+  /** Radius in meters (> 0 and <= 50,000) */
+  radiusMeters: number;
+}
+
+export type SpatialAoi = PolygonSpatialAoi | RadiusSpatialAoi;
+
+export const MONITORED_REGISTER_LABELS: Record<MonitoredRegister, string> = {
+  building_plans: 'Building Plan Approvals',
+  hpoz_gazette: 'HPOZ Heritage Gazettes',
+  coct_property_zoning: 'Property & Zoning',
+  erf_valuations: 'ERF Valuations',
+};
+
+export const MONITORING_CADENCE_LABELS: Record<MonitoringCadence, string> = {
+  daily: 'Daily',
+  weekly: 'Weekly',
+  paused: 'Paused',
+};
+
+const MAX_AOI_RADIUS_METERS = 50_000;
+
+export function validateSpatialAoiInput(aoi: SpatialAoi | undefined): {
+  valid: boolean;
+  error?: string;
+} {
+  if (!aoi) {
+    return { valid: true };
+  }
+
+  if (aoi.type === 'radius') {
+    if (!Array.isArray(aoi.center) || aoi.center.length < 2) {
+      return { valid: false, error: 'Radius area requires valid longitude and latitude coordinates.' };
+    }
+    const [lng, lat] = aoi.center;
+    if (!isValidLongitude(lng) || !isValidLatitude(lat)) {
+      return { valid: false, error: 'Center coordinates must be finite WGS84 longitude (-180 to 180) and latitude (-90 to 90).' };
+    }
+    if (isNullIsland(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+      return { valid: false, error: 'Center coordinates cannot be [0, 0].' };
+    }
+    if (!Number.isFinite(aoi.radiusMeters) || aoi.radiusMeters <= 0 || aoi.radiusMeters > MAX_AOI_RADIUS_METERS) {
+      return { valid: false, error: `Radius must be between 1 and ${MAX_AOI_RADIUS_METERS.toLocaleString()} meters.` };
+    }
+    return { valid: true };
+  }
+
+  if (aoi.type === 'polygon') {
+    if (!Array.isArray(aoi.rings) || aoi.rings.length === 0) {
+      return { valid: false, error: 'Polygon area requires at least one coordinate ring.' };
+    }
+    for (const ring of aoi.rings) {
+      if (!Array.isArray(ring) || ring.length < 3) {
+        return { valid: false, error: 'Polygon area requires at least 3 longitude, latitude vertices.' };
+      }
+      const distinct = new Set<string>();
+      for (const coord of ring) {
+        if (!Array.isArray(coord) || coord.length < 2) {
+          return { valid: false, error: 'Every polygon vertex must be a [longitude, latitude] pair.' };
+        }
+        const [lng, lat] = coord;
+        if (!isValidLongitude(lng) || !isValidLatitude(lat)) {
+          return { valid: false, error: 'Polygon vertices must be finite WGS84 longitude (-180 to 180) and latitude (-90 to 90).' };
+        }
+        if (isNullIsland(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+          return { valid: false, error: 'Polygon vertices cannot include [0, 0] coordinates.' };
+        }
+        distinct.add(`${lng},${lat}`);
+      }
+      if (distinct.size < 3) {
+        return { valid: false, error: 'Polygon area requires at least 3 distinct vertices.' };
+      }
+    }
+    return { valid: true };
+  }
+
+  return { valid: false, error: 'Area of interest must be a polygon or radius.' };
+}
 
 export type WatchlistEventType =
   | 'parcel_matched'
@@ -110,6 +212,9 @@ export interface WatchlistFilters {
   allotmentAreas?: string[];
   municipalities?: string[];
   propertyTypes?: string[];
+  spatialAoi?: SpatialAoi;
+  monitoredRegisters?: MonitoredRegister[];
+  monitoringCadence?: MonitoringCadence;
   bbox?: [number, number, number, number];
   externalRegisters?: WatchlistExternalRegister[];
 }
@@ -122,6 +227,9 @@ export interface Watchlist {
   alertsEnabled: boolean;
   eventTypes?: WatchlistEventType[];
   delivery?: WatchlistDeliveryConfig;
+  spatialAoi?: SpatialAoi;
+  monitoredRegisters?: MonitoredRegister[];
+  monitoringCadence?: MonitoringCadence;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -141,9 +249,9 @@ export interface MatchLog {
   previousValue?: string | number | boolean | null;
   currentValue?: string | number | boolean | null;
   sourceProvenance?: MatchLogProvenance;
-  sourceRegister?: WatchlistExternalRegister | string;
-  retrievedAt?: string;
+  sourceRegister?: MonitoredRegister | WatchlistExternalRegister | string;
   changeHash?: string;
+  retrievedAt?: string;
 }
 
 export function useWatchlists() {
@@ -230,9 +338,21 @@ export function useWatchlists() {
     options?: {
       eventTypes?: WatchlistEventType[];
       delivery?: WatchlistDeliveryConfig;
+      spatialAoi?: SpatialAoi;
+      monitoredRegisters?: MonitoredRegister[];
+      monitoringCadence?: MonitoringCadence;
     }
   ): Promise<string> => {
     if (!user) throw new Error('Not authenticated');
+
+    const effectiveAoi = options?.spatialAoi ?? filters.spatialAoi;
+    const aoiCheck = validateSpatialAoiInput(effectiveAoi);
+    if (!aoiCheck.valid) {
+      throw new Error(aoiCheck.error || 'Invalid spatial area coordinates.');
+    }
+
+    const effectiveRegisters = options?.monitoredRegisters ?? filters.monitoredRegisters;
+    const effectiveCadence = options?.monitoringCadence ?? filters.monitoringCadence;
 
     // Optimistic add
     const optimisticId = `opt-${Date.now()}`;
@@ -246,6 +366,9 @@ export function useWatchlists() {
         ? { eventTypes: options.eventTypes }
         : {}),
       ...(options?.delivery ? { delivery: options.delivery } : {}),
+      ...(effectiveAoi ? { spatialAoi: effectiveAoi } : {}),
+      ...(effectiveRegisters && effectiveRegisters.length > 0 ? { monitoredRegisters: effectiveRegisters } : {}),
+      ...(effectiveCadence ? { monitoringCadence: effectiveCadence } : {}),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -266,6 +389,15 @@ export function useWatchlists() {
 
   const updateWatchlist = async (id: string, updates: Partial<Watchlist>): Promise<void> => {
     if (!user) throw new Error('Not authenticated');
+
+    const candidateAoi = updates.spatialAoi ?? updates.filters?.spatialAoi;
+    if (candidateAoi !== undefined) {
+      const aoiCheck = validateSpatialAoiInput(candidateAoi);
+      if (!aoiCheck.valid) {
+        throw new Error(aoiCheck.error || 'Invalid spatial area coordinates.');
+      }
+    }
+
     const prevData = watchlists.find(w => w.id === id) ? { ...watchlists.find(w => w.id === id)! } : null;
 
     // Optimistic update

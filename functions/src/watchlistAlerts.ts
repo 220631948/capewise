@@ -169,6 +169,20 @@ export interface WatchlistUserDoc {
   data: () => Record<string, unknown> | undefined;
 }
 
+export interface MatchLogEntry {
+  watchlistId: string;
+  ownerUid: string;
+  tenantId?: string;
+  erfNumber: string;
+  allotmentArea: string;
+  matchedAt: string;
+  read: boolean;
+  sourceRegister?: string;
+  changeSummary?: string;
+  changeHash?: string;
+  retrievedAt?: string;
+}
+
 export interface WatchlistDbAdapter {
   getWatchlists: () => Promise<WatchlistFirestoreDoc[]>;
   getTenantOwnerUids?: (tenantId: string) => Promise<string[]>;
@@ -181,6 +195,7 @@ export interface WatchlistDbAdapter {
     eventType?: string,
     eventVersion?: string
   ) => Promise<boolean>;
+  hasExistingMatchLogByChangeHash?: (watchlistId: string, changeHash: string) => Promise<boolean>;
   getExistingMatchLogWatchlistIds?: (erfNumber: string) => Promise<Set<string>>;
   getExistingMatchLogKeys?: (erfNumber: string) => Promise<Set<string>>;
   commitMatchLogs: (entries: Array<Record<string, unknown>>) => Promise<void>;
@@ -332,6 +347,15 @@ export function createFirestoreAdapter(db: Firestore): WatchlistDbAdapter {
         }
       }
       return false;
+    },
+    hasExistingMatchLogByChangeHash: async (watchlistId: string, changeHash: string) => {
+      const existingMatch = await db
+        .collection('match_logs')
+        .where('watchlistId', '==', watchlistId)
+        .where('changeHash', '==', changeHash)
+        .limit(1)
+        .get();
+      return !existingMatch.empty;
     },
     getExistingMatchLogWatchlistIds: async (erfNumber: string) => {
       const snap = await db
@@ -879,11 +903,11 @@ export async function checkWatchlists(
     }
 
     seenKeys.add(eventKey);
-    const entry: Record<string, unknown> = {
+    const entry: MatchLogEntry & Record<string, unknown> = {
       watchlistId: candidate.watchlistId,
       ownerUid: candidate.ownerUid,
       erfNumber,
-      allotmentArea: property.allotmentArea || 'Unknown',
+      allotmentArea: String(property.allotmentArea || 'Unknown'),
       matchedAt: now,
       read: false,
       eventType,
@@ -904,6 +928,18 @@ export async function checkWatchlists(
     }
     if (candidate.ownerTenantId) {
       entry.tenantId = candidate.ownerTenantId;
+    }
+    if (typeof property.sourceRegister === 'string' && property.sourceRegister.trim()) {
+      entry.sourceRegister = property.sourceRegister.trim();
+    }
+    if (typeof property.changeSummary === 'string' && property.changeSummary.trim()) {
+      entry.changeSummary = property.changeSummary.trim();
+    }
+    if (typeof property.changeHash === 'string' && property.changeHash.trim()) {
+      entry.changeHash = property.changeHash.trim();
+    }
+    if (typeof property.retrievedAt === 'string' && property.retrievedAt.trim()) {
+      entry.retrievedAt = property.retrievedAt.trim();
     }
     matchesToCreate.push(entry);
   }
