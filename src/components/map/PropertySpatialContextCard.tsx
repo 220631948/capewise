@@ -153,18 +153,10 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
       const marketValuationZar = feature?.lastValuation || 2500000;
 
       try {
-        let combinedSignal: AbortSignal = abortController.signal;
-        try {
-          if (
-            typeof AbortSignal !== 'undefined' &&
-            typeof (AbortSignal as any).any === 'function' &&
-            typeof AbortSignal.timeout === 'function'
-          ) {
-            combinedSignal = (AbortSignal as any).any([abortController.signal, AbortSignal.timeout(6000)]);
-          }
-        } catch {
-          combinedSignal = abortController.signal;
-        }
+        const combinedSignal = AbortSignal.any([
+          abortController.signal,
+          AbortSignal.timeout(6000),
+        ]);
 
         const idToken = await auth.currentUser?.getIdToken().catch(() => null);
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };

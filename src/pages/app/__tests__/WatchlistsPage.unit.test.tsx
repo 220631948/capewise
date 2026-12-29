@@ -616,7 +616,7 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
     });
   });
 
-  it('aborts in-flight /api/suburbs fetch on unmount using AbortSignal.any and falls back if unavailable', async () => {
+  it('aborts in-flight /api/suburbs fetch on unmount using AbortSignal.any', async () => {
     const hook = makeWatchlistsHook({ watchlists: [] });
     const origFetch = globalThis.fetch;
 
@@ -636,36 +636,6 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
         await h.unmount();
         assert.equal(capturedSignal?.aborted, true, 'Signal must abort on component unmount');
       });
-
-      // Verify fallback guard when AbortSignal.any is unavailable
-      const origAny = AbortSignal.any;
-      let fallbackSignal: AbortSignal | undefined;
-      globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
-        fallbackSignal = init?.signal ?? undefined;
-        return new Promise<Response>(() => {});
-      }) as typeof fetch;
-      try {
-        Object.defineProperty(AbortSignal, 'any', {
-          value: null,
-          configurable: true,
-          writable: true,
-        });
-        await withDom(async (h) => {
-          await h.mountPage(hook, 80);
-          await h.click(h.findButtonByText('New Watchlist'));
-          await h.wait(10);
-          assert.ok(fallbackSignal instanceof AbortSignal, 'Expected fallback AbortSignal');
-          assert.equal(fallbackSignal?.aborted, false);
-          await h.unmount();
-          assert.equal(fallbackSignal?.aborted, true, 'Fallback signal must still abort on unmount');
-        });
-      } finally {
-        Object.defineProperty(AbortSignal, 'any', {
-          value: origAny,
-          configurable: true,
-          writable: true,
-        });
-      }
     } finally {
       globalThis.fetch = origFetch;
     }

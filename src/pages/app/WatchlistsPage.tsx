@@ -304,21 +304,10 @@ export const WatchlistsPage = ({
           return;
         }
         if (typeof fetch !== 'function') return;
-        let combinedSignal: AbortSignal = controller.signal;
-        try {
-          if (
-            typeof AbortSignal !== 'undefined' &&
-            typeof AbortSignal.any === 'function' &&
-            typeof AbortSignal.timeout === 'function'
-          ) {
-            combinedSignal = AbortSignal.any([
-              controller.signal,
-              AbortSignal.timeout(SUBURB_FETCH_TIMEOUT_MS),
-            ]);
-          }
-        } catch {
-          combinedSignal = controller.signal;
-        }
+        const combinedSignal = AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(SUBURB_FETCH_TIMEOUT_MS),
+        ]);
         const response = await fetch('/api/suburbs?pageSize=500', {
           signal: combinedSignal,
         });

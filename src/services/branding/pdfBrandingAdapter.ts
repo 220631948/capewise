@@ -456,13 +456,11 @@ export async function tryFetchLogoPngBytes(
   }
 
   const timeoutMs = options?.timeoutMs ?? 4000;
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
 
   try {
     const res = await fetchFn(trimmed, {
       method: 'GET',
-      ...(controller ? { signal: controller.signal } : {}),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
       return null;
@@ -479,10 +477,6 @@ export async function tryFetchLogoPngBytes(
     return bytes;
   } catch {
     return null;
-  } finally {
-    if (timer) {
-      clearTimeout(timer);
-    }
   }
 }
 
