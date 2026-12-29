@@ -206,7 +206,7 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       },
       {
         useName: 'Small-scale rental units',
-        sectionReference: 'CoCT DMS Small-Scale Rental Units (SSRU) Framework',
+        sectionReference: 'CoCT MPBL Item 21(b) / SSRU Framework',
         conditions: [
           'Indicative 8 to 12 unit SSRU cap scaled by erf extent',
           '0.0m common/rear boundary construction triggers SANS 10400-T fire-wall compliance',
