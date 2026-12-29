@@ -57,6 +57,7 @@ import { DataStatusBanner } from "@/components/ui/DataStatusBanner";
 import { ConnectionDashboard } from "@/components/ui/ConnectionDashboard";
 import { useNavigate } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
+import { MotionConfigBridge } from "@/components/MotionConfigBridge";
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
 import { WebGLBackground } from "@/components/ui/WebGLBackground";
 import { OpenDataPortalExplorerModal } from "@/components/map/OpenDataPortalExplorerModal";
@@ -142,6 +143,7 @@ export const SourcesPage = () => {
   );
 
   return (
+    <MotionConfigBridge>
     <div className="bg-surface-950 min-h-full pb-32 relative text-surface-100 selection:bg-state-error/30">
       {/* Viewport-anchored by design: WebGLBackground's root is `fixed inset-0 … z-[-1]`.
           Passing `absolute inset-0` here made tailwind-merge re-anchor this full-page decorative
@@ -462,5 +464,6 @@ export const SourcesPage = () => {
         }}
       />
     </div>
+    </MotionConfigBridge>
   );
 };
