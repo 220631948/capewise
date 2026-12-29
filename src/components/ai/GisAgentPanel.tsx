@@ -375,8 +375,9 @@ export const GisAgentPanel: React.FC<GisAgentPanelProps> = ({
 
       <div className="p-4 space-y-4 border-b border-surface-100">
         <div className="space-y-2">
-          <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400">Strategic Query</label>
+          <label htmlFor="gis-agent-strategic-query" className="text-[10px] font-bold uppercase tracking-widest text-surface-400">Strategic Query</label>
           <textarea 
+            id="gis-agent-strategic-query"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="e.g. Highlight Cape Town Station and perform a 500m buffer suitability analysis..."

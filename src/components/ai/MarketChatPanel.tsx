@@ -67,7 +67,7 @@ interface ChatMessage {
 interface MarketChatPanelProps {
   onClose: () => void;
   viewportStats: Record<string, unknown>; // Ideally typed based on map bounds
-  getVisibleFeatures?: () => Record<string, any>[];
+  getVisibleFeatures?: () => Record<string, unknown>[];
 }
 
 export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewportStats, getVisibleFeatures }) => {
