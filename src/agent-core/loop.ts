@@ -285,9 +285,9 @@ export class AgentEngine {
         try {
           const resolvedInput = this.resolveInput(step, stepResults);
           const tool = findTool(this.registry, toolName);
-          validateToolInput(tool, resolvedInput);
 
-          // Pre-flight authentication verification
+          // Pre-flight authentication verification (before input validation so
+          // unauthenticated callers fail closed without leaking schema details)
           if (tool.requiresAuth) {
             const normalizedUserId =
               typeof ctx.userId === 'string' ? ctx.userId.trim() : '';
@@ -300,6 +300,8 @@ export class AgentEngine {
               );
             }
           }
+
+          validateToolInput(tool, resolvedInput);
 
           // Pre-flight budget verification
           const stepCheck = governor.checkStep(stepResults.length, tool.costEstimateCent);
