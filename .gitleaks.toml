@@ -41,6 +41,10 @@ regexes = [
     # src/contexts/CompareContext.tsx — storage key constant, not a credential
     # (generic-api-key rule). Intentional fixture value.
     '''capewise_compare_items_v1''',
+    # src/services/permitwise/statutoryCitations.ts — canonical statutory
+    # citation enum keys (SPLUMA/MPBL section identifiers), not credentials
+    # (generic-api-key rule). Scoped strictly to these 7 exact enum literals.
+    '''^(SPLUMA_SECTION_49|MPBL_SECTION_(37|66|42_[ABFI]))$''',
 ]
 
 paths = [
