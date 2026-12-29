@@ -50,6 +50,14 @@ import {
   RecoveryEmailRateLimiter,
   UNIFORM_RECOVERY_RESPONSE_MESSAGE,
 } from '../src/services/commercial/CommercialRecoveryEmailService.ts';
+import {
+  PaymentGatewayService,
+  MockPaymentProvider,
+} from '../src/services/commercial/PaymentGatewayService.ts';
+import { AuditLogService, InMemoryAuditLogStore } from '../src/services/audit/AuditLogService.ts';
+import { createAdminReconciliationHandlers } from '../src/server/routes/adminReconciliationRoutes.ts';
+import { createRequireRole } from '../src/server/authGuard.ts';
+import express from 'express';
 
 const firebaseConfig = JSON.parse(fs.readFileSync('firebase-applet-config.json', 'utf8')) as {
   projectId: string;
@@ -407,6 +415,59 @@ describe('CommercialRecoveryEmailService unit tests', () => {
     assert.equal(queued[0].reason, 'email_delivery_failed');
     assert.equal(loggedErrors.length, 1);
     assert.equal(loggedErrors[0].includes('secret.sig'), false, 'error log must never leak token');
+    assert.equal(queued[0].attemptCount, 1);
+    assert.ok(String(queued[0].lastError || '').includes('502'));
+    assert.ok(typeof queued[0].updatedAt === 'string' && queued[0].updatedAt.length > 0);
+  });
+
+  test('aborts slow outbound Resend and webhook calls on timeout and falls back with error metadata', async () => {
+    const queued: Array<Record<string, unknown>> = [];
+    const mockDb = {
+      collection: (name: string) => ({
+        doc: (id: string) => ({
+          set: async (data: Record<string, unknown>) => {
+            queued.push({ collection: name, id, ...data });
+          },
+        }),
+      }),
+    };
+
+    const hangingFetch: typeof fetch = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('FALLBACK_TIMEOUT')), 5000);
+        init?.signal?.addEventListener('abort', () => {
+          clearTimeout(timer);
+          reject(init.signal?.reason || new Error('Request aborted by timeout'));
+        });
+      });
+
+    const svc = new CommercialRecoveryEmailService({
+      db: mockDb,
+      env: { RECOVERY_EMAIL_WEBHOOK_URL: 'https://mail.example.invalid/hook' },
+      fetchImpl: hangingFetch,
+      timeoutMs: 30,
+      logger: { warn: () => {}, error: () => {} },
+    });
+
+    const detailed = await svc.deliverRecoveryLinkDetailed({
+      toEmail: BUYER_EMAIL,
+      sealId: SEAL_ID_64,
+      shortCode: SHORT_CODE,
+      downloadUrl: `https://capewise.co.za/api/commercial/artifacts/${SEAL_ID_64}/download?token=secret.sig`,
+      expiresInMinutes: 60,
+    });
+
+    assert.equal(detailed.dispatched, false);
+    assert.equal(detailed.channel, 'support_queue');
+    assert.equal(detailed.fallbackQueued, true);
+    assert.equal(detailed.reason, 'email_delivery_failed');
+    assert.ok(detailed.requestId && detailed.requestId.startsWith('rec_'));
+    assert.equal(queued.length, 1);
+    assert.equal(queued[0].attemptCount, 1);
+    assert.ok(typeof queued[0].lastError === 'string' && queued[0].lastError.length > 0);
+    assert.equal(String(queued[0].lastError).includes('secret.sig'), false);
+    assert.ok(typeof queued[0].updatedAt === 'string');
+    assert.equal('downloadUrl' in queued[0], false);
   });
 });
 
@@ -564,6 +625,260 @@ describe('POST /api/commercial/recovery/request HTTP regression', () => {
       await srv.stop();
       await failingWebhook.close();
       await firestoreMock.close();
+    }
+  });
+
+  test('emits audit event and alert webhook on fallback while preserving uniform HTTP 200 response', { timeout: 60_000 }, async () => {
+    const firestoreMock = await startMockFirestoreGrpcServer();
+    const failingWebhook = await startWebhookReceiver({ failStatus: 500 });
+    const alertWebhook = await startWebhookReceiver();
+    const srv = await startServer({
+      FIRESTORE_EMULATOR_HOST: firestoreMock.host,
+      RECOVERY_EMAIL_WEBHOOK_URL: failingWebhook.url,
+      OPS_ALERT_WEBHOOK_URL: alertWebhook.url,
+      AUDIT_IP_SALT: 'test_audit_salt_for_recovery_http_regression',
+      RESEND_API_KEY: undefined,
+    });
+
+    try {
+      const resp = await fetch(`${srv.base}/api/commercial/recovery/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          buyerEmail: BUYER_EMAIL,
+          sealId: SHORT_CODE,
+        }),
+      });
+      assert.equal(resp.status, 200);
+      const body = (await resp.json()) as Record<string, unknown>;
+      assert.deepEqual(body, {
+        accepted: true,
+        message: UNIFORM_RECOVERY_RESPONSE_MESSAGE,
+      });
+
+      const recoveryWrite = firestoreMock.committedWrites.find((w) =>
+        w.name.includes('/commercial_recovery_requests/')
+      );
+      assert.ok(recoveryWrite, 'Must enqueue commercial_recovery_requests fallback record');
+      assert.equal(recoveryWrite.fields.attemptCount?.integerValue, '1');
+      assert.ok(recoveryWrite.fields.lastError?.stringValue, 'Must record lastError');
+      assert.ok(recoveryWrite.fields.updatedAt?.stringValue, 'Must record updatedAt');
+      assert.equal('downloadUrl' in recoveryWrite.fields, false, 'Must not store downloadUrl');
+
+      assert.ok(
+        firestoreMock.committedWrites.some((w) => w.name.includes('/auditLogs/')),
+        'Failed outbound email must write an audit log entry'
+      );
+      assert.equal(alertWebhook.received.length, 1, 'Must invoke OPS_ALERT_WEBHOOK_URL');
+      assert.equal(alertWebhook.received[0].alertType, 'commercial.recovery_email_failed');
+      assert.equal(
+        JSON.stringify(alertWebhook.received[0]).includes('?token='),
+        false,
+        'Alert payload must never contain plaintext entitlement tokens'
+      );
+    } finally {
+      await srv.stop();
+      await alertWebhook.close();
+      await failingWebhook.close();
+      await firestoreMock.close();
+    }
+  });
+});
+
+describe('Super-Admin Commercial Recovery Queue Endpoints', () => {
+  test('enforces super_admin RBAC, lists queued requests, retries with fresh token, and resolves idempotently', async () => {
+    const store = new Map<string, Record<string, any>>();
+    store.set(`report_seals/${SEAL_ID_64}`, {
+      id: SEAL_ID_64,
+      shortCode: SHORT_CODE,
+      parcelId: 'C0160000000000010000000000',
+    });
+    store.set('commercial_transactions/tx_paid_1', {
+      sealId: SEAL_ID_64,
+      status: 'PAID',
+      buyerEmail: BUYER_EMAIL,
+      profile: 'TIER_1_FACTUAL',
+    });
+    store.set('commercial_recovery_requests/rec_queued_1', {
+      requestId: 'rec_queued_1',
+      sealId: SEAL_ID_64,
+      shortCode: SHORT_CODE,
+      buyerEmail: BUYER_EMAIL,
+      status: 'queued_for_support',
+      reason: 'email_delivery_failed',
+      attemptCount: 1,
+      lastError: 'Resend returned HTTP 502',
+      createdAt: '2026-12-28T08:00:00.000Z',
+      updatedAt: '2026-12-28T08:00:00.000Z',
+    });
+    store.set('commercial_recovery_requests/rec_queued_2', {
+      requestId: 'rec_queued_2',
+      sealId: SEAL_ID_64,
+      shortCode: SHORT_CODE,
+      buyerEmail: BUYER_EMAIL,
+      status: 'queued_for_support',
+      reason: 'outbound_mail_unconfigured',
+      attemptCount: 1,
+      lastError: 'Outbound email delivery is not configured',
+      createdAt: '2026-12-28T09:00:00.000Z',
+      updatedAt: '2026-12-28T09:00:00.000Z',
+    });
+
+    const fakeDb = {
+      collection: (collName: string) => ({
+        doc: (docId: string) => {
+          const key = `${collName}/${docId}`;
+          return {
+            get: async () => ({
+              exists: store.has(key),
+              id: docId,
+              data: () => (store.has(key) ? { ...store.get(key) } : null),
+            }),
+            set: async (data: Record<string, any>, options?: { merge?: boolean }) => {
+              store.set(key, options?.merge && store.has(key) ? { ...store.get(key), ...data } : { ...data });
+            },
+          };
+        },
+        where: (field: string, _op: string, val: any) => {
+          const filters = [{ field, val }];
+          const buildQuery = (current: Array<{ field: string; val: any }>) => ({
+            where: (f2: string, _op2: string, v2: any) => buildQuery([...current, { field: f2, val: v2 }]),
+            limit: (_n: number) => buildQuery(current),
+            get: async () => {
+              const prefix = `${collName}/`;
+              const docs = Array.from(store.entries())
+                .filter(([k, d]) => k.startsWith(prefix) && current.every((flt) => d[flt.field] === flt.val))
+                .map(([k, d]) => ({ id: k.slice(prefix.length), data: () => ({ ...d }) }));
+              return { docs };
+            },
+          });
+          return buildQuery(filters);
+        },
+        limit: (_n: number) => ({
+          get: async () => {
+            const prefix = `${collName}/`;
+            const docs = Array.from(store.entries())
+              .filter(([k]) => k.startsWith(prefix))
+              .map(([k, d]) => ({ id: k.slice(prefix.length), data: () => ({ ...d }) }));
+            return { docs };
+          },
+        }),
+      }),
+    };
+
+    const gateway = new PaymentGatewayService({
+      db: fakeDb as any,
+      provider: new MockPaymentProvider(),
+      secretKey: STRONG_SECRET,
+    });
+    const auditStore = new InMemoryAuditLogStore();
+    const auditService = new AuditLogService(auditStore, 'test_audit_salt_recovery_admin');
+    const sentEmails: Array<Record<string, unknown>> = [];
+
+    const handlers = createAdminReconciliationHandlers({
+      getDb: () => fakeDb,
+      resolvePaymentProvider: () => null,
+      getPaymentGateway: () => gateway,
+      getAuditLogService: () => auditService,
+      env: { APP_BASE_URL: 'https://capewise.co.za' },
+      createRecoveryEmailService: (db) =>
+        new CommercialRecoveryEmailService({
+          db,
+          env: { RECOVERY_EMAIL_WEBHOOK_URL: 'https://mail.example.invalid/send' },
+          fetchImpl: (async (_url: string | URL | Request, init?: RequestInit) => {
+            sentEmails.push(JSON.parse(String(init?.body || '{}')));
+            return new Response(JSON.stringify({ ok: true }), { status: 200 });
+          }) as typeof fetch,
+        }),
+    });
+
+    const roleGuard = createRequireRole(['super_admin'], {
+      verifyToken: async (idToken) =>
+        idToken === 'super-admin-bearer'
+          ? ({ uid: 'sa-99', email: 'sa@capewise.co.za', role: 'super_admin' } as any)
+          : ({ uid: 'std-1', email: 'user@firm.co.za', role: 'standard_user' } as any),
+      resolveIdentity: async (decoded: any) => ({
+        role: decoded.role,
+        tenantId: 'default',
+        isSuperAdmin: decoded.role === 'super_admin',
+        isTenantAdmin: decoded.role === 'super_admin',
+      }),
+    });
+
+    const app = express();
+    app.use(express.json());
+    app.get('/api/admin/commercial/recovery-requests', roleGuard, handlers.listRecoveryRequests);
+    app.post('/api/admin/commercial/recovery-requests/:requestId/retry', roleGuard, handlers.retryRecoveryRequest);
+    app.post('/api/admin/commercial/recovery-requests/:requestId/resolve', roleGuard, handlers.resolveRecoveryRequest);
+
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    assert.ok(addr && typeof addr !== 'string');
+    const base = `http://127.0.0.1:${addr.port}`;
+
+    try {
+      // 1. Non-super-admin rejected with 403
+      const forbidden = await fetch(`${base}/api/admin/commercial/recovery-requests`, {
+        headers: { Authorization: 'Bearer standard-user-bearer' },
+      });
+      assert.equal(forbidden.status, 403);
+
+      // 2. Super-admin lists queued recovery requests
+      const listRes = await fetch(`${base}/api/admin/commercial/recovery-requests`, {
+        headers: { Authorization: 'Bearer super-admin-bearer' },
+      });
+      assert.equal(listRes.status, 200);
+      const listBody = (await listRes.json()) as { count: number; items: Array<Record<string, unknown>> };
+      assert.equal(listBody.count, 2);
+
+      // 3. Super-admin retries rec_queued_1 -> issues fresh token, emails out-of-band, never stores token in Firestore
+      const retryRes = await fetch(`${base}/api/admin/commercial/recovery-requests/rec_queued_1/retry`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer super-admin-bearer' },
+      });
+      assert.equal(retryRes.status, 200);
+      assert.equal(sentEmails.length, 1);
+      assert.equal(sentEmails[0].to, BUYER_EMAIL);
+      const emailedUrl = String(sentEmails[0].downloadUrl || '');
+      const tokenParam = new URL(emailedUrl).searchParams.get('token');
+      assert.ok(tokenParam, 'Retry email must include a fresh entitlement token');
+      const verified = gateway.verifyEntitlementToken(tokenParam);
+      assert.equal(verified.valid, true);
+      assert.equal(verified.sealId, SEAL_ID_64);
+
+      const updatedDoc = store.get('commercial_recovery_requests/rec_queued_1');
+      assert.equal(updatedDoc?.status, 'resent');
+      assert.equal(updatedDoc?.attemptCount, 2);
+      assert.equal(updatedDoc?.lastError, null);
+      assert.equal('downloadUrl' in (updatedDoc || {}), false);
+      assert.equal('entitlementToken' in (updatedDoc || {}), false);
+
+      // 4. Second retry is idempotent and does not send another email
+      const retryAgain = await fetch(`${base}/api/admin/commercial/recovery-requests/rec_queued_1/retry`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer super-admin-bearer' },
+      });
+      assert.equal(retryAgain.status, 200);
+      const retryAgainBody = (await retryAgain.json()) as { alreadyResolved?: boolean };
+      assert.equal(retryAgainBody.alreadyResolved, true);
+      assert.equal(sentEmails.length, 1);
+
+      // 5. Super-admin manually resolves rec_queued_2
+      const resolveRes = await fetch(`${base}/api/admin/commercial/recovery-requests/rec_queued_2/resolve`, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer super-admin-bearer',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ note: 'Sent link via support ticket #42' }),
+      });
+      assert.equal(resolveRes.status, 200);
+      const resolvedDoc = store.get('commercial_recovery_requests/rec_queued_2');
+      assert.equal(resolvedDoc?.status, 'resolved');
+      assert.equal(resolvedDoc?.resolutionNote, 'Sent link via support ticket #42');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
 });

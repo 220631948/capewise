@@ -81,6 +81,11 @@ export interface SubscriptionRecord {
   pendingPlanId?: PlanTier | null;
   previousGatewaySubscriptionToken?: string | null;
   requiresManualReconciliation?: boolean;
+  priorTokenCancelError?: string | null;
+  priorTokenCancelFailedAt?: string | null;
+  reconciliationResolvedAt?: string | null;
+  reconciliationResolvedBy?: string | null;
+  reconciliationNote?: string | null;
 }
 
 export interface PaymentTransactionRecord {

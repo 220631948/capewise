@@ -563,6 +563,8 @@ import {
   createForcePasswordResetHandler,
   createImpersonateHandler,
 } from './src/server/routes/adminTargetHandlers.ts';
+import { createAdminReconciliationHandlers } from './src/server/routes/adminReconciliationRoutes.ts';
+import { OperationalAlertService } from './src/services/ops/OperationalAlertService.ts';
 import {
   AuditLogService,
   FirestoreAuditLogStore,
@@ -1056,6 +1058,12 @@ async function startServer() {
 
   const getAuditLogService = (): AuditLogService => {
     return new AuditLogService(new FirestoreAuditLogStore(getDb()));
+  };
+
+  const getOperationalAlertService = (): OperationalAlertService => {
+    return new OperationalAlertService({
+      getAuditLogService,
+    });
   };
 
   const getTenantInviteService = (): TenantInviteService => {
@@ -3121,6 +3129,26 @@ async function startServer() {
 
         if (!subResult.success && subResult.message === 'INVALID_PLAN_TIER') {
           return res.status(400).json({ error: 'Invalid subscription plan tier', code: 'INVALID_PLAN_TIER' });
+        }
+
+        if (subResult.priorTokenCanceled === false) {
+          await getOperationalAlertService().emit({
+            alertType: 'billing.prior_mandate_cancel_failed',
+            severity: 'error',
+            summary: `Failed to cancel prior subscription mandate for tenant ${tenantId} during plan change to ${String(planId)}`,
+            tenantId,
+            resourceType: 'subscription',
+            resourceId: tenantId,
+            auditAction: 'billing.reconciliation.prior_mandate_cancel_failed',
+            rawIp: req.ip,
+            metadata: {
+              planId: String(planId),
+              gatewayPaymentId,
+              gatewayId: provider.name || 'payfast',
+              priorTokenCancelError: subResult.priorTokenCancelError || 'PRIOR_TOKEN_CANCEL_FAILED',
+              requiresManualReconciliation: true,
+            },
+          });
         }
 
         return res.status(200).json({
@@ -7809,18 +7837,52 @@ async function startServer() {
           const downloadUrl = `${apiBaseUrl}/api/commercial/artifacts/${encodeURIComponent(seal.id)}/download?token=${encodeURIComponent(freshToken)}`;
           const recoveryEmailService = new CommercialRecoveryEmailService({ db });
           try {
-            await recoveryEmailService.deliverRecoveryLink({
+            const dispatchResult = await recoveryEmailService.deliverRecoveryLinkDetailed({
               toEmail: buyerEmail,
               sealId: seal.id,
               shortCode: seal.shortCode,
               downloadUrl,
               expiresInMinutes: 60,
             });
-          } catch (deliveryErr) {
-            console.error(
-              `[Commercial Recovery] Unexpected delivery error for seal=${seal.id}:`,
-              deliveryErr?.message || deliveryErr
-            );
+            if (!dispatchResult.dispatched) {
+              await getOperationalAlertService().emit({
+                alertType: 'commercial.recovery_email_failed',
+                severity: 'error',
+                summary: `Commercial dossier recovery email fell back to support queue for seal ${seal.shortCode || seal.id}`,
+                tenantId: 'platform',
+                resourceType: 'commercial_recovery_request',
+                resourceId: dispatchResult.requestId || seal.id,
+                auditAction: 'commercial.recovery.email_delivery_failed',
+                rawIp: req.ip,
+                metadata: {
+                  sealId: seal.id,
+                  shortCode: seal.shortCode,
+                  channel: dispatchResult.channel,
+                  fallbackQueued: dispatchResult.fallbackQueued,
+                  reason: dispatchResult.reason || 'email_delivery_failed',
+                  error: dispatchResult.error || 'Recovery email delivery failed',
+                },
+              });
+            }
+          } catch (deliveryErr: unknown) {
+            const errMsg = deliveryErr instanceof Error ? deliveryErr.message : String(deliveryErr);
+            await getOperationalAlertService().emit({
+              alertType: 'commercial.recovery_email_failed',
+              severity: 'error',
+              summary: `Unexpected commercial dossier recovery delivery error for seal ${seal.shortCode || seal.id}`,
+              tenantId: 'platform',
+              resourceType: 'commercial_recovery_request',
+              resourceId: seal.id,
+              auditAction: 'commercial.recovery.email_delivery_failed',
+              rawIp: req.ip,
+              metadata: {
+                sealId: seal.id,
+                shortCode: seal.shortCode,
+                fallbackQueued: false,
+                reason: 'email_delivery_failed',
+                error: errMsg,
+              },
+            });
           }
         }
       }
@@ -8775,6 +8837,51 @@ async function startServer() {
       sendSafeError(res, err);
     }
   });
+
+  // Super-Admin Operational Reconciliation & Recovery Queue Endpoints
+  const adminReconciliationHandlers = createAdminReconciliationHandlers({
+    getDb,
+    resolvePaymentProvider: () => resolvePaymentProvider(process.env),
+    getPaymentGateway,
+    getAuditLogService,
+  });
+
+  app.get(
+    '/api/admin/billing/reconciliations',
+    adminWriteLimiter,
+    adminRequireRole(['super_admin']),
+    adminReconciliationHandlers.listBillingReconciliations
+  );
+  app.post(
+    '/api/admin/billing/reconciliations/:tenantId/retry',
+    adminWriteLimiter,
+    adminRequireRole(['super_admin']),
+    adminReconciliationHandlers.retryBillingReconciliation
+  );
+  app.post(
+    '/api/admin/billing/reconciliations/:tenantId/resolve',
+    adminWriteLimiter,
+    adminRequireRole(['super_admin']),
+    adminReconciliationHandlers.resolveBillingReconciliation
+  );
+  app.get(
+    '/api/admin/commercial/recovery-requests',
+    adminWriteLimiter,
+    adminRequireRole(['super_admin']),
+    adminReconciliationHandlers.listRecoveryRequests
+  );
+  app.post(
+    '/api/admin/commercial/recovery-requests/:requestId/retry',
+    adminWriteLimiter,
+    adminRequireRole(['super_admin']),
+    adminReconciliationHandlers.retryRecoveryRequest
+  );
+  app.post(
+    '/api/admin/commercial/recovery-requests/:requestId/resolve',
+    adminWriteLimiter,
+    adminRequireRole(['super_admin']),
+    adminReconciliationHandlers.resolveRecoveryRequest
+  );
 
   app.post('/api/admin/fix-user-mismatch', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
     if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });

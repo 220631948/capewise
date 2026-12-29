@@ -20,6 +20,12 @@ import { JSDOM } from 'jsdom';
 import { BillingEntitlementResolver } from '../src/services/billing/BillingEntitlementResolver.ts';
 import { SubscriptionStore } from '../src/services/billing/SubscriptionStore.ts';
 import { SubscriptionWebhookProcessor } from '../src/services/billing/SubscriptionWebhookProcessor.ts';
+import { OperationalAlertService } from '../src/services/ops/OperationalAlertService.ts';
+import { AuditLogService, InMemoryAuditLogStore } from '../src/services/audit/AuditLogService.ts';
+import { createAdminReconciliationHandlers } from '../src/server/routes/adminReconciliationRoutes.ts';
+import { createRequireRole } from '../src/server/authGuard.ts';
+import express from 'express';
+import http from 'node:http';
 import {
   PayFastPaymentProvider,
   PaymentGatewayService,
@@ -53,6 +59,40 @@ function createFakeFirestore() {
   return {
     collection: (collName: string) => ({
       doc: (docId: string) => makeDocRef(collName, docId),
+      where: (field: string, _op: string, val: any) => {
+        const filters = [{ field, val }];
+        const buildQuery = (currentFilters: Array<{ field: string; val: any }>) => ({
+          where: (f2: string, _op2: string, v2: any) =>
+            buildQuery([...currentFilters, { field: f2, val: v2 }]),
+          limit: (_n: number) => buildQuery(currentFilters),
+          get: async () => {
+            const prefix = `${collName}/`;
+            const docs = Array.from(store.entries())
+              .filter(([k, data]) => {
+                if (!k.startsWith(prefix)) return false;
+                return currentFilters.every((flt) => data[flt.field] === flt.val);
+              })
+              .map(([k, data]) => ({
+                id: k.slice(prefix.length),
+                data: () => ({ ...data }),
+              }));
+            return { docs };
+          },
+        });
+        return buildQuery(filters);
+      },
+      limit: (_n: number) => ({
+        get: async () => {
+          const prefix = `${collName}/`;
+          const docs = Array.from(store.entries())
+            .filter(([k]) => k.startsWith(prefix))
+            .map(([k, data]) => ({
+              id: k.slice(prefix.length),
+              data: () => ({ ...data }),
+            }));
+          return { docs };
+        },
+      }),
     }),
     runTransaction: async <T>(updateFn: (tx: any) => Promise<T>): Promise<T> => {
       const tx = {
@@ -413,6 +453,302 @@ describe('SubscriptionWebhookProcessor prior-token cleanup & SubscriptionStore l
     const tenantSnap = await fakeDb.collection('tenants').doc('tenant-life').get();
     assert.equal(tenantSnap.data()?.maxUsers, 5);
     assert.equal(tenantSnap.data()?.tier, 'standard');
+  });
+
+  test('retains previousGatewaySubscriptionToken and flags requiresManualReconciliation when cancelPriorSubscription fails or throws', async () => {
+    const fakeDb = createFakeFirestore();
+    const subStore = new SubscriptionStore({ db: fakeDb as any });
+
+    // Case 1: cancelPriorSubscription returns { success: false }
+    await subStore.upsertSubscription({
+      tenantId: 'tenant-fail-res',
+      planId: 'pro',
+      status: 'active',
+      currentPeriodStart: '2026-11-01T00:00:00.000Z',
+      currentPeriodEnd: '2026-12-01T00:00:00.000Z',
+      exportQuota: 50,
+      exportsUsed: 5,
+      maxUsers: 5,
+      monthlyPriceZar: 299,
+      gatewaySubscriptionToken: 'mandate_old_01',
+      updatedAt: '2026-11-01T00:00:00.000Z',
+    });
+    await subStore.recordPendingPlanReplacement('tenant-fail-res', 'team', 'mandate_old_01');
+
+    const failProcessor = new SubscriptionWebhookProcessor({
+      db: fakeDb as any,
+      cancelPriorSubscription: async () => ({ success: false, message: 'PAYFAST_503' }),
+    });
+
+    const failRes = await failProcessor.process({
+      tenantId: 'tenant-fail-res',
+      planId: 'team',
+      gatewayPaymentId: 'pf_pay_fail_1',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      subscriptionToken: 'mandate_new_01',
+      now: new Date('2026-12-28T10:00:00.000Z'),
+    });
+
+    assert.equal(failRes.success, true);
+    assert.equal(failRes.priorTokenCanceled, false);
+    assert.equal(failRes.priorTokenCancelError, 'PAYFAST_503');
+    const persistedFail = await subStore.getSubscription('tenant-fail-res');
+    assert.equal(persistedFail?.planId, 'team');
+    assert.equal(persistedFail?.gatewaySubscriptionToken, 'mandate_new_01');
+    assert.equal(persistedFail?.previousGatewaySubscriptionToken, 'mandate_old_01');
+    assert.equal(persistedFail?.requiresManualReconciliation, true);
+    assert.equal(persistedFail?.priorTokenCancelError, 'PAYFAST_503');
+    assert.equal(persistedFail?.priorTokenCancelFailedAt, '2026-12-28T10:00:00.000Z');
+
+    // Case 2: cancelPriorSubscription throws
+    await subStore.upsertSubscription({
+      tenantId: 'tenant-throw-res',
+      planId: 'pro',
+      status: 'active',
+      currentPeriodStart: '2026-11-01T00:00:00.000Z',
+      currentPeriodEnd: '2026-12-01T00:00:00.000Z',
+      exportQuota: 50,
+      exportsUsed: 5,
+      maxUsers: 5,
+      monthlyPriceZar: 299,
+      gatewaySubscriptionToken: 'mandate_old_02',
+      updatedAt: '2026-11-01T00:00:00.000Z',
+    });
+    await subStore.recordPendingPlanReplacement('tenant-throw-res', 'enterprise', 'mandate_old_02');
+
+    const throwProcessor = new SubscriptionWebhookProcessor({
+      db: fakeDb as any,
+      cancelPriorSubscription: async () => {
+        throw new Error('ECONNRESET_UPSTREAM');
+      },
+    });
+
+    const throwRes = await throwProcessor.process({
+      tenantId: 'tenant-throw-res',
+      planId: 'enterprise',
+      gatewayPaymentId: 'pf_pay_throw_1',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      subscriptionToken: 'mandate_new_02',
+      now: new Date('2026-12-28T11:00:00.000Z'),
+    });
+
+    assert.equal(throwRes.success, true);
+    assert.equal(throwRes.priorTokenCanceled, false);
+    assert.equal(throwRes.priorTokenCancelError, 'ECONNRESET_UPSTREAM');
+    const persistedThrow = await subStore.getSubscription('tenant-throw-res');
+    assert.equal(persistedThrow?.previousGatewaySubscriptionToken, 'mandate_old_02');
+    assert.equal(persistedThrow?.requiresManualReconciliation, true);
+    assert.equal(persistedThrow?.priorTokenCancelError, 'ECONNRESET_UPSTREAM');
+    assert.equal(persistedThrow?.priorTokenCancelFailedAt, '2026-12-28T11:00:00.000Z');
+  });
+});
+
+describe('OperationalAlertService & Super-Admin Billing Reconciliation Endpoints', () => {
+  test('emits structured error log, audit event, and sanitized alert webhook with timeout', async () => {
+    const auditStore = new InMemoryAuditLogStore();
+    const auditService = new AuditLogService(auditStore, 'unit_test_audit_salt_value');
+    const loggedErrors: string[] = [];
+    const webhookCalls: Array<{ url: string; body: Record<string, unknown>; hasSignal: boolean }> = [];
+
+    const alertService = new OperationalAlertService({
+      getAuditLogService: () => auditService,
+      env: { OPS_ALERT_WEBHOOK_URL: 'https://ops.example.invalid/alerts' },
+      logger: {
+        warn: () => {},
+        error: (...args: unknown[]) => loggedErrors.push(args.join(' ')),
+      },
+      fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
+        webhookCalls.push({
+          url: String(url),
+          body: JSON.parse(String(init?.body || '{}')),
+          hasSignal: Boolean(init?.signal),
+        });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch,
+    });
+
+    const res = await alertService.emit({
+      alertType: 'billing.prior_mandate_cancel_failed',
+      severity: 'error',
+      summary: 'Prior mandate cancel failed for tenant-alert',
+      tenantId: 'tenant-alert',
+      resourceType: 'subscription',
+      resourceId: 'tenant-alert',
+      auditAction: 'billing.reconciliation.prior_mandate_cancel_failed',
+      metadata: {
+        priorTokenCancelError: 'PAYFAST_503',
+        secretToken: 'must_be_stripped',
+        downloadUrl: 'https://capewise.co.za/download?token=must_be_stripped',
+      },
+    });
+
+    assert.equal(res.logged, true);
+    assert.equal(res.auditLogged, true);
+    assert.equal(res.webhookDispatched, true);
+    assert.equal(loggedErrors.length, 1);
+    assert.equal(loggedErrors[0].includes('must_be_stripped'), false);
+    assert.equal(webhookCalls.length, 1);
+    assert.equal(webhookCalls[0].hasSignal, true);
+    assert.equal(JSON.stringify(webhookCalls[0].body).includes('must_be_stripped'), false);
+
+    const auditEntries = await auditService.queryLogs(
+      { role: 'super_admin', isSuperAdmin: true },
+      { tenantId: 'tenant-alert' }
+    );
+    assert.equal(auditEntries.length, 1);
+    assert.equal(auditEntries[0].action, 'billing.reconciliation.prior_mandate_cancel_failed');
+    assert.equal(auditEntries[0].outcome, 'error');
+  });
+
+  test('enforces super_admin RBAC and supports list, retry, and resolve billing reconciliations', async () => {
+    const fakeDb = createFakeFirestore();
+    const subStore = new SubscriptionStore({ db: fakeDb as any });
+    const auditStore = new InMemoryAuditLogStore();
+    const auditService = new AuditLogService(auditStore, 'unit_test_audit_salt_value');
+
+    await subStore.upsertSubscription({
+      tenantId: 'tenant-recon-1',
+      planId: 'team',
+      status: 'active',
+      currentPeriodStart: '2026-12-01T00:00:00.000Z',
+      currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+      exportQuota: 200,
+      exportsUsed: 1,
+      gatewaySubscriptionToken: 'mandate_new_10',
+      previousGatewaySubscriptionToken: 'mandate_old_10',
+      requiresManualReconciliation: true,
+      priorTokenCancelError: 'PAYFAST_TIMEOUT',
+      priorTokenCancelFailedAt: '2026-12-28T08:00:00.000Z',
+      updatedAt: '2026-12-28T08:00:00.000Z',
+    });
+    await subStore.upsertSubscription({
+      tenantId: 'tenant-recon-2',
+      planId: 'pro',
+      status: 'active',
+      currentPeriodStart: '2026-12-01T00:00:00.000Z',
+      currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+      exportQuota: 50,
+      exportsUsed: 0,
+      gatewaySubscriptionToken: null,
+      previousGatewaySubscriptionToken: null,
+      requiresManualReconciliation: true,
+      updatedAt: '2026-12-28T09:00:00.000Z',
+    });
+
+    let shouldCancelSucceed = false;
+    const cancelCalls: string[] = [];
+
+    const handlers = createAdminReconciliationHandlers({
+      getDb: () => fakeDb,
+      resolvePaymentProvider: () => ({
+        name: 'payfast',
+        cancelSubscription: async ({ token }) => {
+          cancelCalls.push(token);
+          return shouldCancelSucceed
+            ? { success: true }
+            : { success: false, message: 'UPSTREAM_502' };
+        },
+      }),
+      getPaymentGateway: () => null,
+      getAuditLogService: () => auditService,
+    });
+
+    const roleGuard = createRequireRole(['super_admin'], {
+      verifyToken: async (idToken) => {
+        if (idToken === 'super-token') {
+          return { uid: 'sa-1', email: 'sa@capewise.co.za', role: 'super_admin' } as any;
+        }
+        return { uid: 'ta-1', email: 'ta@firm.co.za', role: 'tenant_admin' } as any;
+      },
+      resolveIdentity: async (decoded: any) => ({
+        role: decoded.role,
+        tenantId: 'tenant-recon-1',
+        isSuperAdmin: decoded.role === 'super_admin',
+        isTenantAdmin: decoded.role === 'super_admin' || decoded.role === 'tenant_admin',
+      }),
+    });
+
+    const app = express();
+    app.use(express.json());
+    app.get('/api/admin/billing/reconciliations', roleGuard, handlers.listBillingReconciliations);
+    app.post('/api/admin/billing/reconciliations/:tenantId/retry', roleGuard, handlers.retryBillingReconciliation);
+    app.post('/api/admin/billing/reconciliations/:tenantId/resolve', roleGuard, handlers.resolveBillingReconciliation);
+
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    assert.ok(addr && typeof addr !== 'string');
+    const base = `http://127.0.0.1:${addr.port}`;
+
+    try {
+      // 1. Non-super-admin is rejected with 403
+      const forbiddenRes = await fetch(`${base}/api/admin/billing/reconciliations`, {
+        headers: { Authorization: 'Bearer tenant-admin-token' },
+      });
+      assert.equal(forbiddenRes.status, 403);
+
+      // 2. Super-admin lists both pending items with gateway tokens stripped
+      const listRes = await fetch(`${base}/api/admin/billing/reconciliations`, {
+        headers: { Authorization: 'Bearer super-token' },
+      });
+      assert.equal(listRes.status, 200);
+      const listBody = (await listRes.json()) as { count: number; items: Array<Record<string, unknown>> };
+      assert.equal(listBody.count, 2);
+      assert.equal('previousGatewaySubscriptionToken' in listBody.items[0], false);
+      assert.equal('gatewaySubscriptionToken' in listBody.items[0], false);
+
+      // 3. Retry fails upstream -> 502, keeps requiresManualReconciliation: true
+      const failedRetryRes = await fetch(`${base}/api/admin/billing/reconciliations/tenant-recon-1/retry`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer super-token' },
+      });
+      assert.equal(failedRetryRes.status, 502);
+      const afterFail = await subStore.getSubscription('tenant-recon-1');
+      assert.equal(afterFail?.requiresManualReconciliation, true);
+      assert.equal(afterFail?.previousGatewaySubscriptionToken, 'mandate_old_10');
+      assert.equal(afterFail?.priorTokenCancelError, 'UPSTREAM_502');
+
+      // 4. Retry succeeds -> 200, clears prior token and reconciliation flag
+      shouldCancelSucceed = true;
+      const okRetryRes = await fetch(`${base}/api/admin/billing/reconciliations/tenant-recon-1/retry`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer super-token' },
+      });
+      assert.equal(okRetryRes.status, 200);
+      const afterOk = await subStore.getSubscription('tenant-recon-1');
+      assert.equal(afterOk?.requiresManualReconciliation, false);
+      assert.equal(afterOk?.previousGatewaySubscriptionToken, null);
+      assert.equal(afterOk?.priorTokenCancelError, null);
+      assert.deepEqual(cancelCalls, ['mandate_old_10', 'mandate_old_10']);
+
+      // 5. Idempotent second retry does not invoke gateway again
+      const idempotentRetryRes = await fetch(`${base}/api/admin/billing/reconciliations/tenant-recon-1/retry`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer super-token' },
+      });
+      assert.equal(idempotentRetryRes.status, 200);
+      const idempotentBody = (await idempotentRetryRes.json()) as { alreadyResolved?: boolean };
+      assert.equal(idempotentBody.alreadyResolved, true);
+      assert.equal(cancelCalls.length, 2);
+
+      // 6. Manual resolve on tenant-recon-2 clears flag and records note
+      const resolveRes = await fetch(`${base}/api/admin/billing/reconciliations/tenant-recon-2/resolve`, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer super-token',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ note: 'Verified canceled in PayFast console' }),
+      });
+      assert.equal(resolveRes.status, 200);
+      const afterResolve = await subStore.getSubscription('tenant-recon-2');
+      assert.equal(afterResolve?.requiresManualReconciliation, false);
+      assert.equal(afterResolve?.reconciliationNote, 'Verified canceled in PayFast console');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });
 

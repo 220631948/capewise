@@ -47,10 +47,18 @@ export interface RecoveryEmailPayload {
   expiresInMinutes: number;
 }
 
+export const DEFAULT_RECOVERY_EMAIL_TIMEOUT_MS = 10_000;
+
 export interface RecoveryEmailDispatchResult {
   dispatched: boolean;
   channel: 'resend' | 'webhook' | 'support_queue';
   fallbackQueued: boolean;
+}
+
+export interface RecoveryEmailDetailedDispatchResult extends RecoveryEmailDispatchResult {
+  requestId: string | null;
+  reason: 'outbound_mail_unconfigured' | 'email_delivery_failed' | null;
+  error: string | null;
 }
 
 export interface CommercialRecoveryEmailServiceDeps {
@@ -64,6 +72,7 @@ export interface CommercialRecoveryEmailServiceDeps {
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
   logger?: Pick<Console, 'warn' | 'error'>;
+  timeoutMs?: number;
 }
 
 function escapeHtml(value: string): string {
@@ -75,17 +84,31 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
+function sanitizeRecoveryError(raw: unknown): string {
+  const message = raw instanceof Error ? raw.message : String(raw || 'Unknown delivery error');
+  return message
+    .replace(/([?&]token=)[^&\s]+/gi, '$1[REDACTED]')
+    .replace(/[\r\n]+/g, ' ')
+    .trim()
+    .slice(0, 500);
+}
+
 export class CommercialRecoveryEmailService {
   private readonly db: CommercialRecoveryEmailServiceDeps['db'];
   private readonly env: Record<string, string | undefined>;
   private readonly fetchImpl: typeof fetch;
   private readonly logger: Pick<Console, 'warn' | 'error'>;
+  private readonly timeoutMs: number;
 
   constructor(deps: CommercialRecoveryEmailServiceDeps = {}) {
     this.db = deps.db ?? null;
     this.env = deps.env ?? process.env;
     this.fetchImpl = deps.fetchImpl ?? fetch;
     this.logger = deps.logger ?? console;
+    this.timeoutMs =
+      typeof deps.timeoutMs === 'number' && Number.isFinite(deps.timeoutMs) && deps.timeoutMs > 0
+        ? deps.timeoutMs
+        : DEFAULT_RECOVERY_EMAIL_TIMEOUT_MS;
   }
 
   public buildEmailMessage(payload: RecoveryEmailPayload): {
@@ -120,13 +143,15 @@ export class CommercialRecoveryEmailService {
 
   private async enqueueSupportRecovery(
     payload: RecoveryEmailPayload,
-    reason: 'outbound_mail_unconfigured' | 'email_delivery_failed'
-  ): Promise<boolean> {
+    reason: 'outbound_mail_unconfigured' | 'email_delivery_failed',
+    lastError: string
+  ): Promise<{ queued: boolean; requestId: string | null }> {
     if (!this.db) {
-      return false;
+      return { queued: false, requestId: null };
     }
 
     const requestId = `rec_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
+    const nowIso = new Date().toISOString();
     try {
       await this.db.collection('commercial_recovery_requests').doc(requestId).set(
         {
@@ -136,23 +161,27 @@ export class CommercialRecoveryEmailService {
           buyerEmail: payload.toEmail,
           status: 'queued_for_support',
           reason,
-          createdAt: new Date().toISOString(),
+          attemptCount: 1,
+          lastError: sanitizeRecoveryError(lastError),
+          createdAt: nowIso,
+          updatedAt: nowIso,
         },
         { merge: true }
       );
-      return true;
+      return { queued: true, requestId };
     } catch (queueErr: unknown) {
-      const msg = queueErr instanceof Error ? queueErr.message : String(queueErr);
+      const msg = sanitizeRecoveryError(queueErr);
       this.logger.error(
         `[Commercial Recovery] Failed to enqueue support recovery record for seal=${payload.sealId}: ${msg}`
       );
-      return false;
+      return { queued: false, requestId: null };
     }
   }
 
-  public async deliverRecoveryLink(
-    payload: RecoveryEmailPayload
-  ): Promise<RecoveryEmailDispatchResult> {
+  public async deliverRecoveryLinkDetailed(
+    payload: RecoveryEmailPayload,
+    options: { skipEnqueue?: boolean } = {}
+  ): Promise<RecoveryEmailDetailedDispatchResult> {
     const message = this.buildEmailMessage(payload);
     const fromEmail =
       this.env.RECOVERY_EMAIL_FROM ||
@@ -163,6 +192,7 @@ export class CommercialRecoveryEmailService {
       this.env.RECOVERY_EMAIL_WEBHOOK_URL || this.env.INVITE_EMAIL_WEBHOOK_URL;
 
     if (resendApiKey) {
+      let lastError = 'Resend delivery failed';
       try {
         const response = await this.fetchImpl('https://api.resend.com/emails', {
           method: 'POST',
@@ -177,25 +207,54 @@ export class CommercialRecoveryEmailService {
             text: message.text,
             html: message.html,
           }),
+          signal: AbortSignal.timeout(this.timeoutMs),
         });
         if (response.ok) {
-          return { dispatched: true, channel: 'resend', fallbackQueued: false };
+          return {
+            dispatched: true,
+            channel: 'resend',
+            fallbackQueued: false,
+            requestId: null,
+            reason: null,
+            error: null,
+          };
         }
+        lastError = `Resend returned HTTP ${response.status}`;
         this.logger.error(
           `[Commercial Recovery] Resend delivery failed for seal=${payload.sealId} status=${response.status}`
         );
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = sanitizeRecoveryError(err);
+        lastError = `Resend delivery error: ${msg}`;
         this.logger.error(
           `[Commercial Recovery] Resend delivery threw for seal=${payload.sealId}: ${msg}`
         );
       }
 
-      const fallbackQueued = await this.enqueueSupportRecovery(payload, 'email_delivery_failed');
-      return { dispatched: false, channel: 'support_queue', fallbackQueued };
+      if (options.skipEnqueue) {
+        return {
+          dispatched: false,
+          channel: 'support_queue',
+          fallbackQueued: false,
+          requestId: null,
+          reason: 'email_delivery_failed',
+          error: lastError,
+        };
+      }
+
+      const queued = await this.enqueueSupportRecovery(payload, 'email_delivery_failed', lastError);
+      return {
+        dispatched: false,
+        channel: 'support_queue',
+        fallbackQueued: queued.queued,
+        requestId: queued.requestId,
+        reason: 'email_delivery_failed',
+        error: lastError,
+      };
     }
 
     if (webhookUrl) {
+      let lastError = 'Webhook delivery failed';
       try {
         const response = await this.fetchImpl(webhookUrl, {
           method: 'POST',
@@ -211,29 +270,91 @@ export class CommercialRecoveryEmailService {
             downloadUrl: payload.downloadUrl,
             expiresInMinutes: payload.expiresInMinutes,
           }),
+          signal: AbortSignal.timeout(this.timeoutMs),
         });
         if (response.ok) {
-          return { dispatched: true, channel: 'webhook', fallbackQueued: false };
+          return {
+            dispatched: true,
+            channel: 'webhook',
+            fallbackQueued: false,
+            requestId: null,
+            reason: null,
+            error: null,
+          };
         }
+        lastError = `Webhook returned HTTP ${response.status}`;
         this.logger.error(
           `[Commercial Recovery] Webhook delivery failed for seal=${payload.sealId} status=${response.status}`
         );
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = sanitizeRecoveryError(err);
+        lastError = `Webhook delivery error: ${msg}`;
         this.logger.error(
           `[Commercial Recovery] Webhook delivery threw for seal=${payload.sealId}: ${msg}`
         );
       }
 
-      const fallbackQueued = await this.enqueueSupportRecovery(payload, 'email_delivery_failed');
-      return { dispatched: false, channel: 'support_queue', fallbackQueued };
+      if (options.skipEnqueue) {
+        return {
+          dispatched: false,
+          channel: 'support_queue',
+          fallbackQueued: false,
+          requestId: null,
+          reason: 'email_delivery_failed',
+          error: lastError,
+        };
+      }
+
+      const queued = await this.enqueueSupportRecovery(payload, 'email_delivery_failed', lastError);
+      return {
+        dispatched: false,
+        channel: 'support_queue',
+        fallbackQueued: queued.queued,
+        requestId: queued.requestId,
+        reason: 'email_delivery_failed',
+        error: lastError,
+      };
     }
 
+    const unconfiguredError = 'Outbound email delivery is not configured';
     this.logger.warn(
       `[Commercial Recovery] Outbound email not configured; queueing support recovery for seal=${payload.sealId}`
     );
-    const fallbackQueued = await this.enqueueSupportRecovery(payload, 'outbound_mail_unconfigured');
-    return { dispatched: false, channel: 'support_queue', fallbackQueued };
+    if (options.skipEnqueue) {
+      return {
+        dispatched: false,
+        channel: 'support_queue',
+        fallbackQueued: false,
+        requestId: null,
+        reason: 'outbound_mail_unconfigured',
+        error: unconfiguredError,
+      };
+    }
+
+    const queued = await this.enqueueSupportRecovery(
+      payload,
+      'outbound_mail_unconfigured',
+      unconfiguredError
+    );
+    return {
+      dispatched: false,
+      channel: 'support_queue',
+      fallbackQueued: queued.queued,
+      requestId: queued.requestId,
+      reason: 'outbound_mail_unconfigured',
+      error: unconfiguredError,
+    };
+  }
+
+  public async deliverRecoveryLink(
+    payload: RecoveryEmailPayload
+  ): Promise<RecoveryEmailDispatchResult> {
+    const detailed = await this.deliverRecoveryLinkDetailed(payload);
+    return {
+      dispatched: detailed.dispatched,
+      channel: detailed.channel,
+      fallbackQueued: detailed.fallbackQueued,
+    };
   }
 }
 

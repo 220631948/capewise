@@ -227,6 +227,22 @@ export class InMemoryAuditLogStore implements AuditLogStore {
   }
 }
 
+function stripUndefinedDeep(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item));
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
 export class FirestoreAuditLogStore implements AuditLogStore {
   constructor(private readonly db: any) {}
 
@@ -236,20 +252,21 @@ export class FirestoreAuditLogStore implements AuditLogStore {
       // to report the entry as not persisted.
       throw new Error('[AUDIT_STORE] No Firestore instance provided');
     }
+    const sanitizedEntry = stripUndefinedDeep(entry);
     if (entry.scope === 'tenant' && entry.tenantId && entry.tenantId !== 'platform' && entry.tenantId !== 'default') {
       await this.db
         .collection('tenants')
         .doc(entry.tenantId)
         .collection('auditLogs')
         .doc(entry.id)
-        .set(entry);
+        .set(sanitizedEntry);
     } else {
       await this.db
         .collection('platform')
         .doc('auditLogs')
         .collection('entries')
         .doc(entry.id)
-        .set(entry);
+        .set(sanitizedEntry);
     }
   }
 

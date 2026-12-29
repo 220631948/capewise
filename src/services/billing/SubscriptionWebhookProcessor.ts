@@ -202,6 +202,10 @@ export class SubscriptionWebhookProcessor {
         priorTokenToCancel = existingSub.previousGatewaySubscriptionToken.trim();
       }
 
+      const hasPriorTokenToCancel = Boolean(priorTokenToCancel);
+      const retainExistingReconciliation =
+        !hasPriorTokenToCancel && Boolean(existingSub?.requiresManualReconciliation);
+
       const nextSubscription: SubscriptionRecord = {
         tenantId,
         planId: plan.id,
@@ -215,8 +219,18 @@ export class SubscriptionWebhookProcessor {
         cancelAtPeriodEnd: false,
         canceledAt: null,
         pendingPlanId: null,
-        previousGatewaySubscriptionToken: null,
-        requiresManualReconciliation: false,
+        previousGatewaySubscriptionToken: hasPriorTokenToCancel
+          ? priorTokenToCancel
+          : retainExistingReconciliation
+            ? existingSub?.previousGatewaySubscriptionToken ?? null
+            : null,
+        requiresManualReconciliation: hasPriorTokenToCancel || retainExistingReconciliation,
+        priorTokenCancelError: retainExistingReconciliation
+          ? existingSub?.priorTokenCancelError ?? null
+          : null,
+        priorTokenCancelFailedAt: retainExistingReconciliation
+          ? existingSub?.priorTokenCancelFailedAt ?? null
+          : null,
         gatewaySubscriptionToken: incomingToken ?? existingSub?.gatewaySubscriptionToken ?? null,
         updatedAt: nowIso,
       };
@@ -247,25 +261,63 @@ export class SubscriptionWebhookProcessor {
       };
     });
 
-    if (
-      txResult.success &&
-      !txResult.alreadyProcessed &&
-      priorTokenToCancel &&
-      this.deps.cancelPriorSubscription
-    ) {
+    if (txResult.success && !txResult.alreadyProcessed && priorTokenToCancel) {
+      const recordCancelFailure = async (errorMessage: string): Promise<SubscriptionWebhookResult> => {
+        const failedAt = input.now ? nowIso : new Date().toISOString();
+        const failureFields = {
+          previousGatewaySubscriptionToken: priorTokenToCancel,
+          requiresManualReconciliation: true,
+          priorTokenCancelError: errorMessage,
+          priorTokenCancelFailedAt: failedAt,
+          updatedAt: failedAt,
+        };
+        try {
+          await subRef.set(failureFields, { merge: true });
+        } catch {
+          // Subscription already committed with previousGatewaySubscriptionToken and
+          // requiresManualReconciliation: true inside the transaction above.
+        }
+        const updatedSubscription: SubscriptionRecord | undefined = txResult.subscription
+          ? { ...txResult.subscription, ...failureFields }
+          : undefined;
+        return {
+          ...txResult,
+          subscription: updatedSubscription,
+          priorTokenCanceled: false,
+          priorTokenCancelError: errorMessage,
+        };
+      };
+
+      if (!this.deps.cancelPriorSubscription) {
+        return recordCancelFailure('CANCEL_PRIOR_SUBSCRIPTION_UNAVAILABLE');
+      }
+
       try {
         const cancelRes = await this.deps.cancelPriorSubscription(priorTokenToCancel);
-        return {
-          ...txResult,
-          priorTokenCanceled: cancelRes.success,
-          ...(cancelRes.success ? {} : { priorTokenCancelError: cancelRes.message || 'PRIOR_TOKEN_CANCEL_FAILED' }),
-        };
-      } catch (cancelErr: any) {
-        return {
-          ...txResult,
-          priorTokenCanceled: false,
-          priorTokenCancelError: cancelErr?.message || 'PRIOR_TOKEN_CANCEL_FAILED',
-        };
+        if (cancelRes.success) {
+          const clearedAt = input.now ? nowIso : new Date().toISOString();
+          const clearFields = {
+            previousGatewaySubscriptionToken: null,
+            requiresManualReconciliation: false,
+            priorTokenCancelError: null,
+            priorTokenCancelFailedAt: null,
+            updatedAt: clearedAt,
+          };
+          await subRef.set(clearFields, { merge: true });
+          const updatedSubscription: SubscriptionRecord | undefined = txResult.subscription
+            ? { ...txResult.subscription, ...clearFields }
+            : undefined;
+          return {
+            ...txResult,
+            subscription: updatedSubscription,
+            priorTokenCanceled: true,
+          };
+        }
+
+        return recordCancelFailure(cancelRes.message || 'PRIOR_TOKEN_CANCEL_FAILED');
+      } catch (cancelErr: unknown) {
+        const msg = cancelErr instanceof Error ? cancelErr.message : String(cancelErr || '');
+        return recordCancelFailure(msg || 'PRIOR_TOKEN_CANCEL_FAILED');
       }
     }
 
