@@ -75,8 +75,9 @@ import {
 import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '@/config/complianceFlags';
 import {
   SpatialComputationService,
-  computeCoctRates,
+  computeMunicipalRatesSafe,
 } from '../../services/SpatialComputationService';
+import { isProvincialFarmProperties } from '@/services/provincialFarmService';
 
 export interface RatesServicesScorecardProps {
   className?: string;
@@ -108,9 +109,27 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
     ? inferRatesCategoryFromZoning(parcel.zoning)
     : null;
 
+  const isProvincialFarm = useMemo(
+    () => Boolean(parcel && isProvincialFarmProperties(parcel)),
+    [parcel]
+  );
+
+  const agriculturalRatesNotice = useMemo(() => {
+    if (!parcel) return null;
+    const isAgZoning = /\b(ag|ag1|ag2|agricultural|rural|farm)\b/i.test(String(parcel.zoning || ''));
+    if (!isProvincialFarm && !isAgZoning) return null;
+    const safeResult = computeMunicipalRatesSafe({
+      marketValueZar: null,
+      category: 'agricultural',
+      municipality: parcel.municipality || String(parcel.properties?.MUNICNAME ?? ''),
+      isProvincialFarm,
+    });
+    return safeResult.status === 'pending_verification' ? safeResult : null;
+  }, [parcel, isProvincialFarm]);
+
   // Compute statutory CoCT rates without synthetic valuation fallbacks
   const computation = useMemo(() => {
-    if (!parcel) return null;
+    if (!parcel || agriculturalRatesNotice) return null;
 
     const rawVal =
       parcel.properties?.OFC_VAL ??
@@ -128,18 +147,23 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
       baseZoning,
       selectedYear === '2026' ? '2025' : selectedYear
     );
-    const postSapoa = computeCoctRates({
+    const safeRates = computeMunicipalRatesSafe({
       marketValueZar: valuationVal,
       category: legacyMatrix.isCommercial ? 'commercial' : 'residential',
+      municipality: parcel.municipality || String(parcel.properties?.MUNICNAME ?? ''),
+      isProvincialFarm,
       includeFixedUtilities: true,
     });
+    if (safeRates.status !== 'computed') {
+      return null;
+    }
 
     return {
       valuationVal,
       legacyMatrix,
-      postSapoa,
+      postSapoa: safeRates.result,
     };
-  }, [parcel, selectedYear]);
+  }, [parcel, selectedYear, agriculturalRatesNotice, isProvincialFarm]);
 
   const pendingPdfOptions = { fallback: 'Pending PDF' } as const;
 
@@ -206,6 +230,40 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
             <span>Open Rates Calculator</span>
           </Link>
         )}
+      </div>
+    );
+  }
+
+  if (agriculturalRatesNotice) {
+    return (
+      <div
+        role="status"
+        data-testid="agricultural-rates-pending"
+        className={cn(
+          'p-6 border border-state-warning/30 bg-state-warning/10 rounded-2xl text-left max-w-2xl mx-auto space-y-2.5',
+          className
+        )}
+      >
+        <div className="flex items-center gap-2 text-state-warning">
+          <ShieldAlert className="w-5 h-5 shrink-0" aria-hidden="true" />
+          <p className="text-xs font-bold uppercase tracking-wider">
+            Agricultural Tariff — Manual Municipal Confirmation Required
+          </p>
+        </div>
+        {parcelContextLabel && (
+          <p
+            data-testid="rates-scorecard-parcel-id"
+            className="text-[11px] font-mono font-semibold text-fg-primary"
+          >
+            {parcelContextLabel}
+          </p>
+        )}
+        <p className="text-xs text-fg-primary leading-relaxed">
+          {agriculturalRatesNotice.message}
+        </p>
+        <p className="text-[11px] text-fg-secondary leading-relaxed">
+          {agriculturalRatesNotice.disclaimer}
+        </p>
       </div>
     );
   }

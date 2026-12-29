@@ -136,10 +136,10 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
       await impersonateUser(targetUid, justification);
       setPendingViewAsTarget(null);
       navigate('/app/map');
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast({
         title: "View-As Failed",
-        description: err.message,
+        description: err instanceof Error ? err.message : String(err),
         variant: "destructive",
       });
     } finally {
@@ -164,10 +164,10 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
         description: `Successfully removed ${userToRemove.fullName || 'user'} from the organization.`,
         variant: "success",
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast({
         title: "Removal Failed",
-        description: err.message,
+        description: err instanceof Error ? err.message : String(err),
         variant: "destructive",
       });
     } finally {
