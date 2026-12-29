@@ -43,6 +43,10 @@
  *   Output: PlaceRecord[] or structured NeighborhoodErrorResponse JSON
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Hardened GET /api/places/nearby with strict radius (1-50000m)
+ *     and categories (/^[a-z0-9_]+$/, max 20) validation, SHA-256 cache keys via
+ *     buildPlacesNearbyCacheKey, 10s AbortSignal.timeout, and response.ok guard
+ *     so upstream errors are never cached.
  *   - 2026-11-06: Ported to a clean master branch. Mounting changed from a
  *     Router under a pathless app.use(mapsLimiter, router) to explicit
  *     per-route registration. The pathless mount ran the 100 req/min limiter
@@ -66,6 +70,7 @@
  */
 
 import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
+import { buildPlacesNearbyCacheKey } from '../googleApiUrl.ts';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import type { Auth } from 'firebase-admin/auth';
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
@@ -89,6 +94,9 @@ import { haversineMeters } from '../../utils/haversine.ts';
 export const DEFAULT_NEARBY_SEARCH_CONCURRENCY = 3;
 const PLACE_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_IN_FLIGHT_CATEGORY_FETCHES = 1000;
+const NEARBY_FETCH_TIMEOUT_MS = 10_000;
+const MAX_NEARBY_CATEGORY_TOKENS = 20;
+const NEARBY_PLACE_TYPE_PATTERN = /^[a-z0-9_]+$/;
 
 type CategoryFetchOutcome =
   | { status: 'ok'; category: AmenityCategory; places: PlaceRecord[]; fetchedAt: string }
@@ -331,9 +339,42 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       return res.status(400).json({ error: "EPSG:4326 geographic threshold failure: Null-Island [0,0] or out-of-range coordinates rejected" });
     }
 
+    const parsedRadius =
+      typeof radius === 'string' && radius.trim() !== '' ? Number(radius) : NaN;
+    if (!Number.isFinite(parsedRadius) || parsedRadius < 1 || parsedRadius > 50000) {
+      return res.status(400).json({ error: 'Valid radius query parameter between 1 and 50000 meters is required' });
+    }
+
+    let includedTypes: string[] = [];
+    if (categories !== undefined) {
+      if (typeof categories !== 'string') {
+        return res.status(400).json({ error: 'Valid comma-separated categories query parameter is required' });
+      }
+      if (categories.trim() !== '') {
+        const rawTokens = categories.split(',').map((token) => token.trim().toLowerCase());
+        if (rawTokens.length > MAX_NEARBY_CATEGORY_TOKENS) {
+          return res.status(400).json({
+            error: `Too many categories requested; maximum is ${MAX_NEARBY_CATEGORY_TOKENS}`,
+          });
+        }
+        if (rawTokens.some((token) => !NEARBY_PLACE_TYPE_PATTERN.test(token))) {
+          return res.status(400).json({
+            error: 'Invalid categories query parameter; each place type must contain only lowercase letters, numbers, and underscores',
+          });
+        }
+        includedTypes = Array.from(new Set(rawTokens)).sort();
+      }
+    }
+
     try {
       const db = deps.getDb();
-      const cacheKey = `nearby_${lat}_${lng}_${radius}_${categories}`;
+      const locationRestriction = {
+        circle: {
+          center: { latitude: parsedLat, longitude: parsedLng },
+          radius: parsedRadius,
+        },
+      };
+      const cacheKey = buildPlacesNearbyCacheKey(locationRestriction, includedTypes);
 
       if (db) {
         try {
@@ -349,16 +390,13 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         }
       }
 
-      const locationRestriction = {
-        circle: {
-          center: { latitude: parseFloat(lat as string), longitude: parseFloat(lng as string) },
-          radius: parseFloat(radius as string),
-        },
-      };
-
-      const body: any = { locationRestriction, maxResultCount: 20 };
-      if (categories) {
-        body.includedTypes = (categories as string).split(',');
+      const body: {
+        locationRestriction: typeof locationRestriction;
+        maxResultCount: number;
+        includedTypes?: string[];
+      } = { locationRestriction, maxResultCount: 20 };
+      if (includedTypes.length > 0) {
+        body.includedTypes = includedTypes;
       }
 
       const response = await fetch(`https://places.googleapis.com/v1/places:searchNearby`, {
@@ -368,11 +406,23 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
           'X-Goog-Api-Key': apiKey,
           'X-Goog-FieldMask': 'places.id,places.name,places.displayName,places.formattedAddress,places.location,places.primaryType,places.types,places.rating'
         },
-        body: JSON.stringify(body)
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(NEARBY_FETCH_TIMEOUT_MS),
       });
 
+      if (!response.ok) {
+        if (response.status === 429) {
+          return res.status(429).json({
+            error: 'Places API rate limit exceeded. Please try again later.',
+          });
+        }
+        return res.status(502).json({
+          error: 'Upstream places lookup failed.',
+        });
+      }
+
       const data = await response.json();
-      const results = data.places || [];
+      const results = Array.isArray(data?.places) ? data.places : [];
 
       try {
         const db = deps.getDb();
@@ -390,6 +440,9 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       res.json(results);
     } catch (err: any) {
       console.error("NEARBY_SEARCH_ERROR", err);
+      if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+        return res.status(504).json({ error: 'Upstream places request timed out.' });
+      }
       sendSafeError(res, err);
     }
   });

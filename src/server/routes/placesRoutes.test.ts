@@ -49,6 +49,11 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import type { RequestHandler } from 'express';
 import { registerPlacesRoutes, DEFAULT_NEARBY_SEARCH_CONCURRENCY } from './placesRoutes.ts';
+import { buildPlacesNearbyCacheKey } from '../googleApiUrl.ts';
+import {
+  createStreetViewStaticHandler,
+  TRANSPARENT_1X1_PNG_BUFFER,
+} from './streetViewStaticRoute.ts';
 import {
   ALL_CATEGORIES,
   CATEGORY_PLACE_TYPES,
@@ -732,6 +737,309 @@ test('t15. POST /api/places/nearbySearch warns on non-429 HTTP error and returns
   } finally {
     console.warn = origConsoleWarn;
   }
+});
+
+test('t16. GET /api/places/nearby rejects invalid radius values with HTTP 400', async () => {
+  process.env.GOOGLE_MAPS_PLATFORM_KEY = 'fake-key';
+  const invalidRadii = ['-100', '0', '50001', 'abc', '1000abc', 'Infinity', 'NaN', ''];
+  for (const r of invalidRadii) {
+    const res = await req('GET', `/api/places/nearby?lat=-33.9249&lng=18.4241&radius=${encodeURIComponent(r)}`);
+    assert.equal(res.status, 400, `expected 400 for radius=${JSON.stringify(r)}, got ${res.status}`);
+  }
+});
+
+test('t17. GET /api/places/nearby rejects invalid categories with HTTP 400', async () => {
+  process.env.GOOGLE_MAPS_PLATFORM_KEY = 'fake-key';
+  const tooMany = Array.from({ length: 21 }, (_, i) => `type_${i}`).join(',');
+  const invalidCategories = [
+    'cafe/bar',
+    '../secret',
+    'cafe,,restaurant',
+    'cafe,restaurant!',
+    'coffee shop',
+    tooMany,
+  ];
+  for (const cat of invalidCategories) {
+    const res = await req(
+      'GET',
+      `/api/places/nearby?lat=-33.9249&lng=18.4241&radius=1000&categories=${encodeURIComponent(cat)}`,
+    );
+    assert.equal(res.status, 400, `expected 400 for categories=${JSON.stringify(cat)}, got ${res.status}`);
+  }
+});
+
+async function withSpyPlacesServer(
+  fn: (ctx: {
+    url: string;
+    docIds: string[];
+    setCalls: Array<{ docId: string; payload: unknown }>;
+  }) => Promise<void>,
+): Promise<void> {
+  const store = new Map<string, unknown>();
+  const docIds: string[] = [];
+  const setCalls: Array<{ docId: string; payload: unknown }> = [];
+  const spyDb = {
+    collection: (colName: string) => ({
+      doc: (docId: string) => {
+        if (colName === 'placeCache') docIds.push(docId);
+        return {
+          get: async () => ({
+            exists: store.has(`${colName}/${docId}`),
+            data: () => store.get(`${colName}/${docId}`),
+          }),
+          set: async (payload: unknown) => {
+            setCalls.push({ docId, payload });
+            store.set(`${colName}/${docId}`, payload);
+          },
+        };
+      },
+    }),
+  } as unknown as ReturnType<typeof stubDeps.getDb>;
+
+  const app = express();
+  app.use(express.json());
+  registerPlacesRoutes(app, {
+    getDb: () => spyDb,
+    adminAuth: null,
+    mapsLimiter: passThroughLimiter,
+  });
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const addr = srv.address() as { port: number };
+  const url = `http://127.0.0.1:${addr.port}`;
+  try {
+    await fn({ url, docIds, setCalls });
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+}
+
+test('t18. GET /api/places/nearby uses slash-free SHA-256 cache key, attaches AbortSignal, and caches 200 responses', async () => {
+  await withSpyPlacesServer(async ({ url, docIds, setCalls }) => {
+    let fetchCount = 0;
+    let capturedSignal: AbortSignal | null | undefined;
+    let capturedBody: { includedTypes?: string[] } | null = null;
+
+    await withMockedPlacesFetch(
+      async (init) => {
+        fetchCount += 1;
+        capturedSignal = init?.signal;
+        capturedBody =
+          typeof init?.body === 'string'
+            ? (JSON.parse(init.body) as { includedTypes?: string[] })
+            : null;
+        return new Response(
+          JSON.stringify({ places: [{ id: 'place-1', displayName: { text: 'Test Cafe' } }] }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      },
+      async () => {
+        const res1 = await fetch(
+          `${url}/api/places/nearby?lat=-33.9249&lng=18.4241&radius=1200&categories=Restaurant,%20cafe%20,CAFE`,
+        );
+        assert.equal(res1.status, 200);
+        const body1 = await res1.json();
+        assert.equal(Array.isArray(body1), true);
+        assert.equal(body1.length, 1);
+
+        assert.equal(fetchCount, 1);
+        assert.ok(capturedSignal instanceof AbortSignal, 'fetch must attach an AbortSignal timeout');
+        assert.deepEqual(capturedBody?.includedTypes, ['cafe', 'restaurant']);
+
+        const expectedKey = buildPlacesNearbyCacheKey(
+          { circle: { center: { latitude: -33.9249, longitude: 18.4241 }, radius: 1200 } },
+          ['cafe', 'restaurant'],
+        );
+        assert.ok(docIds.length >= 2);
+        assert.equal(docIds[0], expectedKey);
+        assert.match(docIds[0], /^places_nearby_[0-9a-f]{64}$/);
+        assert.ok(!docIds[0].includes('/'));
+        assert.equal(setCalls.length, 1);
+        assert.equal(setCalls[0].docId, expectedKey);
+
+        // Second request with reordered categories hits cache without another fetch
+        const res2 = await fetch(
+          `${url}/api/places/nearby?lat=-33.9249&lng=18.4241&radius=1200&categories=cafe,restaurant`,
+        );
+        assert.equal(res2.status, 200);
+        const body2 = await res2.json();
+        assert.deepEqual(body2, body1);
+        assert.equal(fetchCount, 1);
+      },
+    );
+  });
+});
+
+test('t19. GET /api/places/nearby does not cache upstream HTTP 429 or HTTP 400 errors', async () => {
+  await withSpyPlacesServer(async ({ url, setCalls }) => {
+    await withMockedPlacesFetch(
+      async () =>
+        new Response(JSON.stringify({ error: { message: 'Quota exceeded' } }), {
+          status: 429,
+          headers: { 'content-type': 'application/json' },
+        }),
+      async () => {
+        const res429 = await fetch(`${url}/api/places/nearby?lat=-33.9249&lng=18.4241&radius=1000`);
+        assert.equal(res429.status, 429);
+        assert.equal(setCalls.length, 0, 'HTTP 429 must never be written to placeCache');
+      },
+    );
+
+    await withMockedPlacesFetch(
+      async () =>
+        new Response(JSON.stringify({ error: { message: 'Invalid argument' } }), {
+          status: 400,
+          headers: { 'content-type': 'application/json' },
+        }),
+      async () => {
+        const res400 = await fetch(`${url}/api/places/nearby?lat=-33.9249&lng=18.4241&radius=1000`);
+        assert.equal(res400.status, 502);
+        assert.equal(setCalls.length, 0, 'HTTP 400 upstream error must never be written to placeCache');
+      },
+    );
+  });
+});
+
+test('t20. GET /api/places/nearby returns HTTP 504 on fetch TimeoutError without caching', async () => {
+  const origConsoleError = console.error;
+  console.error = () => {};
+  try {
+    await withSpyPlacesServer(async ({ url, setCalls }) => {
+      await withMockedPlacesFetch(
+        async (init) => {
+          assert.ok(init?.signal instanceof AbortSignal, 'fetch must attach an AbortSignal');
+          throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+        },
+        async () => {
+          const res = await fetch(`${url}/api/places/nearby?lat=-33.9249&lng=18.4241&radius=1000`);
+          assert.equal(res.status, 504);
+          assert.equal(setCalls.length, 0, 'timed-out request must never write to placeCache');
+        },
+      );
+    });
+  } finally {
+    console.error = origConsoleError;
+  }
+});
+
+async function withStreetViewServer(fn: (url: string) => Promise<void>): Promise<void> {
+  const app = express();
+  app.get('/api/streetview/static', createStreetViewStaticHandler());
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const addr = srv.address() as { port: number };
+  try {
+    await fn(`http://127.0.0.1:${addr.port}`);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+}
+
+test('t21. GET /api/streetview/static rejects ?location=0,0 and malformed location strings with 1x1 PNG fallback', async () => {
+  await withStreetViewServer(async (url) => {
+    const originalFetch = globalThis.fetch;
+    const prevKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+    process.env.GOOGLE_MAPS_PLATFORM_KEY = 'fake-streetview-key';
+    let upstreamCalls = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const target = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (target.startsWith('https://maps.googleapis.com/maps/api/streetview')) {
+        upstreamCalls += 1;
+        return new Response(Buffer.from('should-not-be-called'), { status: 200 });
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      const badLocations = [
+        '0,0',
+        '0.00005,-0.00005',
+        'not-a-coord',
+        '91,18',
+        '-33.9,181',
+        '-33.9,18,5',
+        '-33.9,18abc',
+        'NaN,18.42',
+      ];
+      for (const loc of badLocations) {
+        const res = await fetch(`${url}/api/streetview/static?location=${encodeURIComponent(loc)}`);
+        assert.equal(res.status, 200, `expected 200 fallback PNG for location=${loc}`);
+        assert.equal(res.headers.get('content-type'), 'image/png');
+        const buf = Buffer.from(await res.arrayBuffer());
+        assert.deepEqual(buf, TRANSPARENT_1X1_PNG_BUFFER, `expected 1x1 PNG fallback for location=${loc}`);
+      }
+      assert.equal(upstreamCalls, 0, 'invalid location values must never call Google Street View API');
+
+      // Missing both location and lat/lng still returns HTTP 400
+      const missingRes = await fetch(`${url}/api/streetview/static`);
+      assert.equal(missingRes.status, 400);
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (prevKey === undefined) {
+        delete process.env.GOOGLE_MAPS_PLATFORM_KEY;
+      } else {
+        process.env.GOOGLE_MAPS_PLATFORM_KEY = prevKey;
+      }
+    }
+  });
+});
+
+test('t22. GET /api/streetview/static attaches AbortSignal timeout and falls back to 1x1 PNG on TimeoutError', async () => {
+  await withStreetViewServer(async (url) => {
+    const originalFetch = globalThis.fetch;
+    const prevKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+    process.env.GOOGLE_MAPS_PLATFORM_KEY = 'fake-streetview-key';
+    const capturedSignals: Array<AbortSignal | null | undefined> = [];
+    const capturedUrls: string[] = [];
+    let shouldTimeout = false;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const target = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (target.startsWith('https://maps.googleapis.com/maps/api/streetview')) {
+        capturedUrls.push(target);
+        capturedSignals.push(init?.signal);
+        if (shouldTimeout) {
+          throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+        }
+        return new Response(Buffer.from('fake-jpeg-bytes'), {
+          status: 200,
+          headers: { 'content-type': 'image/jpeg' },
+        });
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      const okRes = await fetch(`${url}/api/streetview/static?location=-33.9249,18.4241`);
+      assert.equal(okRes.status, 200);
+      assert.equal(okRes.headers.get('content-type'), 'image/jpeg');
+      assert.equal(Buffer.from(await okRes.arrayBuffer()).toString(), 'fake-jpeg-bytes');
+      assert.equal(capturedSignals.length, 1);
+      assert.ok(capturedSignals[0] instanceof AbortSignal, 'Street View fetch must attach an AbortSignal');
+      assert.ok(capturedUrls[0].includes('location=-33.9249%2C18.4241'));
+
+      shouldTimeout = true;
+      const timeoutRes = await fetch(`${url}/api/streetview/static?lat=-33.9249&lng=18.4241`);
+      assert.equal(timeoutRes.status, 200);
+      assert.equal(timeoutRes.headers.get('content-type'), 'image/png');
+      assert.deepEqual(Buffer.from(await timeoutRes.arrayBuffer()), TRANSPARENT_1X1_PNG_BUFFER);
+      assert.equal(capturedSignals.length, 2);
+      assert.ok(capturedSignals[1] instanceof AbortSignal);
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (prevKey === undefined) {
+        delete process.env.GOOGLE_MAPS_PLATFORM_KEY;
+      } else {
+        process.env.GOOGLE_MAPS_PLATFORM_KEY = prevKey;
+      }
+    }
+  });
 });
 
 test('teardown: stop test server', async () => {
