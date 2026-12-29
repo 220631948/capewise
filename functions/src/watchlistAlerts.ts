@@ -48,6 +48,9 @@
  *     erfNumber, allotmentArea, matchedAt, read:false) committed in batches of up to 500.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Replaced explicit `any` record signatures with
+ *     `Record<string, unknown>` and explicit numeric/object narrowing to
+ *     eliminate `@typescript-eslint/no-explicit-any` warnings.
  *   - 2026-12-29: Extended `matchesPropertyFilters` with EPSG:4326 `filters.bbox`
  *     spatial matching against parcel centroids (with WGS84 bounds and Null-Island
  *     rejection) and added centroid/coordinate fields to `WATCHED_PROPERTY_FIELDS`.
@@ -114,12 +117,12 @@ const FALLBACK_CONCURRENCY_LIMIT = 10;
 
 export interface WatchlistFirestoreDoc {
   id: string;
-  data: () => Record<string, any> | undefined;
+  data: () => Record<string, unknown> | undefined;
 }
 
 export interface WatchlistUserDoc {
   exists: boolean;
-  data: () => Record<string, any> | undefined;
+  data: () => Record<string, unknown> | undefined;
 }
 
 export interface WatchlistDbAdapter {
@@ -283,8 +286,8 @@ export function createFirestoreAdapter(db: Firestore): WatchlistDbAdapter {
 }
 
 export function hasWatchedFieldsChanged(
-  before: Record<string, any> | undefined,
-  after: Record<string, any> | undefined
+  before: Record<string, unknown> | undefined,
+  after: Record<string, unknown> | undefined
 ): boolean {
   if (!after) {
     return false;
@@ -389,7 +392,7 @@ function parseLngLatCandidate(candidate: unknown): [number, number] | null {
   return null;
 }
 
-export function extractPropertyCentroid(property: Record<string, any>): [number, number] | null {
+export function extractPropertyCentroid(property: Record<string, unknown>): [number, number] | null {
   const candidates: unknown[] = [
     property.centroid,
     property.center,
@@ -416,8 +419,8 @@ export function extractPropertyCentroid(property: Record<string, any>): [number,
 }
 
 export function matchesPropertyFilters(
-  rawFilters: Record<string, any> | undefined,
-  property: Record<string, any>
+  rawFilters: Record<string, unknown> | undefined,
+  property: Record<string, unknown>
 ): boolean {
   const filters = rawFilters || {};
 
@@ -481,10 +484,13 @@ export function matchesPropertyFilters(
   }
 
   // Check Price against askingPrice, lastValuation, or landValue
-  const priceToCompare = property.askingPrice || property.lastValuation || property.landValue;
-  if (priceToCompare) {
-    if (filters.minPrice && priceToCompare < filters.minPrice) return false;
-    if (filters.maxPrice && priceToCompare > filters.maxPrice) return false;
+  const rawPrice = property.askingPrice || property.lastValuation || property.landValue;
+  const priceToCompare = typeof rawPrice === 'number' ? rawPrice : Number(rawPrice);
+  const minPrice = typeof filters.minPrice === 'number' ? filters.minPrice : Number(filters.minPrice);
+  const maxPrice = typeof filters.maxPrice === 'number' ? filters.maxPrice : Number(filters.maxPrice);
+  if (rawPrice && Number.isFinite(priceToCompare)) {
+    if (filters.minPrice && Number.isFinite(minPrice) && priceToCompare < minPrice) return false;
+    if (filters.maxPrice && Number.isFinite(maxPrice) && priceToCompare > maxPrice) return false;
   } else if (filters.minPrice || filters.maxPrice) {
     return false;
   }
@@ -536,7 +542,7 @@ async function resolveOwnerTenants(
 }
 
 export async function checkWatchlists(
-  property: Record<string, any>,
+  property: Record<string, unknown>,
   propertyId: string,
   dbAdapter?: WatchlistDbAdapter
 ): Promise<Array<Record<string, unknown>>> {
@@ -569,7 +575,11 @@ export async function checkWatchlists(
       if (!ownerUid || !authorizedOwnerUids.has(ownerUid)) {
         continue;
       }
-      if (!matchesPropertyFilters(list.filters, property)) {
+      const rawFilters =
+        list.filters && typeof list.filters === 'object'
+          ? (list.filters as Record<string, unknown>)
+          : undefined;
+      if (!matchesPropertyFilters(rawFilters, property)) {
         continue;
       }
       candidates.push({
@@ -590,7 +600,11 @@ export async function checkWatchlists(
       if (!ownerUid) {
         continue;
       }
-      if (!matchesPropertyFilters(list.filters, property)) {
+      const rawFilters =
+        list.filters && typeof list.filters === 'object'
+          ? (list.filters as Record<string, unknown>)
+          : undefined;
+      if (!matchesPropertyFilters(rawFilters, property)) {
         continue;
       }
       filterMatched.push({ watchlistId: doc.id, ownerUid });
@@ -678,8 +692,8 @@ export async function checkWatchlists(
 }
 
 export async function handlePropertyUpdated(
-  before: Record<string, any> | undefined,
-  after: Record<string, any> | undefined,
+  before: Record<string, unknown> | undefined,
+  after: Record<string, unknown> | undefined,
   propertyId: string,
   dbAdapter?: WatchlistDbAdapter
 ): Promise<Array<Record<string, unknown>>> {
