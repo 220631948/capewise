@@ -244,11 +244,11 @@ test('buildImportLayerMapHref encodes resultLayerId and ImportPage wires it cond
   const importPageSrc = fs.readFileSync(path.resolve('src/pages/app/ImportPage.tsx'), 'utf8');
   assert.match(
     importPageSrc,
-    /\{jobResult\.resultLayerId\s*&&\s*\([\s\S]*?<Link[\s\S]*?to=\{buildImportLayerMapHref\(jobResult\.resultLayerId\)\}[\s\S]*?View on Map/,
+    /\{jobResult\.resultLayerId\s*&&\s*\([\s\S]*?<(?:Inline)?Link[\s\S]*?to=\{buildImportLayerMapHref\(jobResult\.resultLayerId\)\}[\s\S]*?View on Map/,
     'View on Map link must remain conditional on jobResult.resultLayerId and use buildImportLayerMapHref',
   );
   assert.ok(
-    !/<Link\s+to=["']\/app\/map["']/.test(importPageSrc),
+    !/<(?:Inline)?Link\s+to=["']\/app\/map["']/.test(importPageSrc),
     'ImportPage must not link View on Map to bare /app/map',
   );
 });
