@@ -458,22 +458,25 @@ test('air-quality still answers modelled data when the OpenAQ lookup itself fail
 // FIRMS
 // ---------------------------------------------------------------------------
 
-test('fires returns the keyless baseline FeatureCollection and contacts no upstream', async () => {
+test('fires returns HTTP 503 with structured unavailable provenance when FIRMS_MAP_KEY is unset and contacts no upstream', async () => {
   delete process.env.FIRMS_MAP_KEY;
   await start(unusedProvider);
   const calls = stubHandlerFetch([{ json: {} }]);
 
   const res = await client('/api/context/fires');
-  assert.equal(res.status, 200);
+  assert.equal(res.status, 503);
   const body: any = await res.json();
+  assert.equal(body.status, 'unavailable');
+  assert.equal(body.reason, 'missing_api_key');
   assert.equal(body.type, 'FeatureCollection');
   assert.deepEqual(body.features, []);
   assert.equal(body.provenance.source, 'NASA EOSDIS FIRMS');
-  assert.equal(body.provenance.status, 'keyless_baseline_monitoring');
+  assert.equal(body.provenance.status, 'unavailable');
+  assert.equal(body.provenance.reason, 'missing_api_key');
   assert.equal(calls.length, 0, 'no FIRMS key must mean no upstream call');
 });
 
-test('fires parses VIIRS CSV into Point features with [lon, lat] order', async () => {
+test('fires parses VIIRS CSV into Point features with [lon, lat] order and attaches AbortSignal timeout', async () => {
   process.env.FIRMS_MAP_KEY = 'TESTKEY';
   try {
     await start(unusedProvider);
@@ -483,10 +486,21 @@ test('fires parses VIIRS CSV into Point features with [lon, lat] order', async (
       '-34.10,19.20,280.0,nominal',
       'bad,row,1,2',
     ].join('\n');
-    const calls = stubHandlerFetch([{ text: csv }]);
+    const calls: string[] = [];
+    let sawSignal = false;
+    globalThis.fetch = (async (url: any, init?: RequestInit) => {
+      calls.push(String(url));
+      if (init?.signal) sawSignal = true;
+      return {
+        ok: true,
+        status: 200,
+        text: async () => csv,
+      };
+    }) as unknown as typeof fetch;
 
     const res = await client('/api/context/fires');
     assert.equal(res.status, 200);
+    assert.equal(sawSignal, true, 'FIRMS upstream fetch must attach AbortSignal timeout');
     assert.equal(res.headers.get('cache-control'), 'public, max-age=1800');
     assert.equal(
       calls[0],
@@ -504,14 +518,22 @@ test('fires parses VIIRS CSV into Point features with [lon, lat] order', async (
   }
 });
 
-test('fires degrades to an empty FeatureCollection when FIRMS is unreachable', async () => {
+test('fires returns HTTP 503 with structured unavailable provenance when NASA FIRMS returns non-OK', async () => {
   process.env.FIRMS_MAP_KEY = 'TESTKEY';
   try {
     await start(unusedProvider);
     stubHandlerFetch([{ status: 403, text: 'forbidden' }]);
     const res = await client('/api/context/fires');
-    assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { type: 'FeatureCollection', features: [] });
+    assert.equal(res.status, 503);
+    const body: any = await res.json();
+    assert.equal(body.status, 'unavailable');
+    assert.equal(body.reason, 'upstream_error');
+    assert.equal(body.upstreamStatus, 403);
+    assert.equal(body.type, 'FeatureCollection');
+    assert.deepEqual(body.features, []);
+    assert.equal(body.provenance.source, 'NASA EOSDIS FIRMS');
+    assert.equal(body.provenance.status, 'unavailable');
+    assert.equal(body.provenance.reason, 'upstream_error');
   } finally {
     delete process.env.FIRMS_MAP_KEY;
   }
@@ -521,22 +543,29 @@ test('fires degrades to an empty FeatureCollection when FIRMS is unreachable', a
 // USGS seismic
 // ---------------------------------------------------------------------------
 
-test('seismic clips the USGS feed to the Southern Africa envelope and reports the count', async () => {
+test('seismic clips the USGS feed to the Southern Africa envelope, attaches AbortSignal, and reports the count', async () => {
   await start(unusedProvider);
-  stubHandlerFetch([{
-    json: {
-      features: [
-        { geometry: { coordinates: [18.42, -33.92, 5] } },  // Cape Town — inside
-        { geometry: { coordinates: [28.0, -26.0, 10] } },    // Gauteng — inside
-        { geometry: { coordinates: [-122.0, 37.0, 8] } },    // California — outside
-        { geometry: { coordinates: [15.0, -36.0, 8] } },     // lon below 16 — outside
-        { geometry: {} },                                    // malformed — dropped
-      ],
-    },
-  }]);
+  let sawSignal = false;
+  globalThis.fetch = (async (_url: any, init?: RequestInit) => {
+    if (init?.signal) sawSignal = true;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        features: [
+          { geometry: { coordinates: [18.42, -33.92, 5] } },  // Cape Town — inside
+          { geometry: { coordinates: [28.0, -26.0, 10] } },    // Gauteng — inside
+          { geometry: { coordinates: [-122.0, 37.0, 8] } },    // California — outside
+          { geometry: { coordinates: [15.0, -36.0, 8] } },     // lon below 16 — outside
+          { geometry: {} },                                    // malformed — dropped
+        ],
+      }),
+    };
+  }) as unknown as typeof fetch;
 
   const res = await client('/api/context/seismic');
   assert.equal(res.status, 200);
+  assert.equal(sawSignal, true, 'USGS seismic upstream fetch must attach AbortSignal timeout');
   assert.equal(res.headers.get('cache-control'), 'public, max-age=900');
   const body: any = await res.json();
   assert.equal(body.type, 'FeatureCollection');
@@ -740,7 +769,7 @@ test('weather maps TimeoutError and AbortError cleanly to HTTP 504 with reason t
 
   const res = await client('/api/context/weather?lat=-33.92&lon=18.42');
   assert.equal(res.status, 504);
-  const body: any = await res.json();
+  const body = (await res.json()) as { reason: string; code: string; error: string };
   assert.equal(body.reason, 'timeout');
   assert.equal(body.code, 'UPSTREAM_TIMEOUT');
   assert.match(body.error, /timed out/i);
@@ -766,7 +795,7 @@ test('air-quality classifies timeout errors as reason timeout and non-timeout th
 
   const timedOutRes = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
   assert.equal(timedOutRes.status, 200);
-  const timedOutBody: any = await timedOutRes.json();
+  const timedOutBody = (await timedOutRes.json()) as { status: string; reason: string };
   assert.equal(timedOutBody.status, 'unavailable');
   assert.equal(timedOutBody.reason, 'timeout');
 
@@ -778,7 +807,7 @@ test('air-quality classifies timeout errors as reason timeout and non-timeout th
 
   const netErrRes = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
   assert.equal(netErrRes.status, 200);
-  const netErrBody: any = await netErrRes.json();
+  const netErrBody = (await netErrRes.json()) as { status: string; reason: string };
   assert.equal(netErrBody.status, 'unavailable');
   assert.notEqual(netErrBody.reason, 'timeout');
   assert.equal(netErrBody.reason, 'upstream_error');
@@ -823,7 +852,13 @@ test('air-quality returns fresh OpenAQ measured station when Open-Meteo times ou
 
     const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
     assert.equal(res.status, 200);
-    const body: any = await res.json();
+    const body = (await res.json()) as {
+      status: string;
+      current: unknown;
+      measured: { stationName: string; parameters: { pm25: number } };
+      evidenceBadge: { tier: number; label: string; source: string };
+      warnings: string[];
+    };
     assert.equal(body.status, 'available');
     assert.equal(body.current, null);
     assert.equal(body.measured.stationName, 'Goodwood AQ Station');
@@ -886,7 +921,7 @@ test('weather coalesces concurrent requests and caches sequential requests withi
   fakeNow += 2 * 60 * 1000;
   const r4 = await client('/api/context/weather?lat=-33.922&lon=18.422');
   assert.equal(r4.status, 200);
-  const body4: any = await r4.json();
+  const body4 = (await r4.json()) as { current: { temperature_2m: number } };
   assert.equal(upstreamCalls, 2, 'request after 5-min TTL expiry must fetch fresh data');
   assert.equal(body4.current.temperature_2m, 22);
 });
@@ -917,7 +952,7 @@ test('air-quality coalesces concurrent requests, serves cached payload in same 0
   // First call fails -> unavailable payload must NOT be cached
   const failed = await client('/api/context/air-quality?lat=-33.921&lon=18.421');
   assert.equal(failed.status, 200);
-  assert.equal((await failed.json() as any).status, 'unavailable');
+  assert.equal(((await failed.json()) as { status: string }).status, 'unavailable');
   assert.equal(upstreamCalls, 1);
 
   // Concurrent requests immediately after failure must retry upstream and coalesce into 1 call
@@ -927,8 +962,8 @@ test('air-quality coalesces concurrent requests, serves cached payload in same 0
   ]);
   assert.equal(c1.status, 200);
   assert.equal(c2.status, 200);
-  const b1: any = await c1.json();
-  const b2: any = await c2.json();
+  const b1 = (await c1.json()) as { status: string; center: [number, number] };
+  const b2 = (await c2.json()) as { status: string; center: [number, number] };
   assert.equal(b1.status, 'available');
   assert.equal(b2.status, 'available');
   assert.deepEqual(b1.center, [18.421, -33.921]);

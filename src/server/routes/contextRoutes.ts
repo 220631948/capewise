@@ -42,6 +42,10 @@
  *     OpenAQ v3), timeout vs non-timeout error classification, and a bounded
  *     in-memory LRU SpatialTtlCache (0.01-degree grid, 5-minute TTL, in-flight
  *     coalescing, no error/unavailable caching) for weather and air-quality.
+ *   - 2026-12-28: createFiresHandler() now returns HTTP 503 with structured
+ *     unavailable provenance when FIRMS_MAP_KEY is unset or NASA FIRMS fails,
+ *     and both createFiresHandler() and createSeismicHandler() attach
+ *     AbortSignal.timeout to upstream fetches.
  *   - Null-Island rejection uses |lon| < 0.001 && |lat| < 0.001, per spatial
  *     threshold contract; exact error strings are contract-bearing and must not drift.
  *   - OpenAQ failures are swallowed by design: modelled data still answers.
@@ -281,7 +285,7 @@ export function createAirQualityHandler(cacheOptions: ContextCacheOptions = {}):
         gridKey,
         async () => {
           // Fetch Open-Meteo modelled data (always available, labelled as modelled)
-          let openMeteoData: any = null;
+          let openMeteoData: { current?: Record<string, unknown> } | null = null;
           let openMeteoError: string | null = null;
           let openMeteoFailureReason: 'timeout' | 'upstream_error' | null = null;
           try {
@@ -301,7 +305,7 @@ export function createAirQualityHandler(cacheOptions: ContextCacheOptions = {}):
           }
 
           // Fetch OpenAQ measured station if API key present (Phase 3: measured-primary when nearby)
-          let measured: any = null;
+          let measured: Record<string, unknown> | null = null;
           if (openAqKey) {
             try {
               // OpenAQ v3 API: latest measurements near a coordinate
@@ -323,7 +327,7 @@ export function createAirQualityHandler(cacheOptions: ContextCacheOptions = {}):
                   if (measRes.ok) {
                     const measData = await measRes.json();
                     const params: Record<string, number> = {};
-                    measData?.results?.[0]?.measurements?.forEach((m: any) => {
+                    measData?.results?.[0]?.measurements?.forEach((m: { parameter: string; value: number }) => {
                       params[m.parameter] = m.value;
                     });
                     const rawTimestamp = measData?.results?.[0]?.datetime?.utc
@@ -434,13 +438,16 @@ export function createFiresHandler(): RequestHandler {
     try {
       const firmsKey = process.env.FIRMS_MAP_KEY;
       if (!firmsKey) {
-        // Return structured keyless monitoring payload (no active fires reported without key)
-        return res.json({
+        return res.status(503).json({
+          status: 'unavailable',
+          reason: 'missing_api_key',
+          error: 'NASA FIRMS live fire feed unavailable: FIRMS_MAP_KEY is not configured',
           type: "FeatureCollection",
           features: [],
           provenance: {
             source: "NASA EOSDIS FIRMS",
-            status: "keyless_baseline_monitoring",
+            status: "unavailable",
+            reason: "missing_api_key",
             note: "Provide FIRMS_MAP_KEY in server environment for live NRT satellite thermal stream."
           }
         });
@@ -448,14 +455,27 @@ export function createFiresHandler(): RequestHandler {
 
       // Western Cape bounding box [17.5, -35.0, 24.5, -30.5]
       const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${firmsKey}/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/1`;
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
       if (!response.ok) {
-        return res.json({ type: "FeatureCollection", features: [] });
+        return res.status(503).json({
+          status: 'unavailable',
+          reason: 'upstream_error',
+          upstreamStatus: response.status,
+          error: `NASA FIRMS upstream returned HTTP ${response.status}`,
+          type: "FeatureCollection",
+          features: [],
+          provenance: {
+            source: "NASA EOSDIS FIRMS",
+            status: "unavailable",
+            reason: "upstream_error",
+            upstreamStatus: response.status
+          }
+        });
       }
 
       const csvText = await response.text();
       const lines = csvText.trim().split(/\r?\n/);
-      const features: any[] = [];
+      const features: Array<Record<string, unknown>> = [];
 
       if (lines.length > 1) {
         const headers = lines[0].split(',').map(h => h.trim().toLowerCase());
@@ -492,8 +512,20 @@ export function createFiresHandler(): RequestHandler {
       res.setHeader('content-type', 'application/json');
       res.setHeader('cache-control', 'public, max-age=1800'); // 30 min
       return res.json({ type: "FeatureCollection", features });
-    } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err), features: [] });
+    } catch (err: unknown) {
+      const reason = classifyContextErrorReason(err);
+      res.status(503).json({
+        status: 'unavailable',
+        reason,
+        error: safeErrorMessage(err, { status: 503, message: 'NASA FIRMS upstream unavailable' }),
+        type: 'FeatureCollection',
+        features: [],
+        provenance: {
+          source: 'NASA EOSDIS FIRMS',
+          status: 'unavailable',
+          reason
+        }
+      });
     }
   };
 }
@@ -503,7 +535,7 @@ export function createSeismicHandler(): RequestHandler {
   return async (_req, res) => {
     try {
       const url = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.geojson';
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
       if (!response.ok) {
         return res.status(response.status).json({ error: "USGS feed unreachable", features: [] });
       }
@@ -512,7 +544,7 @@ export function createSeismicHandler(): RequestHandler {
       const [minLon, minLat, maxLon, maxLat] = [16.0, -35.5, 33.0, -22.0];
 
       // Filter to Southern Africa
-      const filteredFeatures = (data.features || []).filter((f: any) => {
+      const filteredFeatures = (data.features || []).filter((f: { geometry?: { coordinates?: number[] } }) => {
         const coords = f.geometry?.coordinates;
         if (!coords || coords.length < 2) return false;
         return coords[0] >= minLon && coords[0] <= maxLon && coords[1] >= minLat && coords[1] <= maxLat;
@@ -529,7 +561,7 @@ export function createSeismicHandler(): RequestHandler {
           count: filteredFeatures.length
         }
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       res.status(500).json({ error: safeErrorMessage(err), features: [] });
     }
   };
@@ -559,9 +591,10 @@ export function createEarthObservationGetHandler(deps: ContextRouteDependencies)
       res.setHeader('content-type', 'application/json');
       res.setHeader('x-capewise-provenance', 'copernicus-sentinel-stac');
       return res.json(observation);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[EO-CONTEXT] Observation error:', err);
-      const status = err.message?.includes('SpatialThresholdFailure') || err.message?.includes('SpatialBoundaryFailure') ? 400 : 500;
+      const errMsg = err instanceof Error ? err.message : '';
+      const status = errMsg.includes('SpatialThresholdFailure') || errMsg.includes('SpatialBoundaryFailure') ? 400 : 500;
       return res.status(status).json({
         error: safeErrorMessage(err, { status, message: "Failed to retrieve Sentinel-2 Earth Observation context" })
       });
@@ -606,9 +639,10 @@ export function createEarthObservationPostHandler(deps: ContextRouteDependencies
       res.setHeader('content-type', 'application/json');
       res.setHeader('x-capewise-provenance', 'copernicus-sentinel-stac');
       return res.json(observation);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[EO-CONTEXT] POST error:', err);
-      const status = err.message?.includes('SpatialThresholdFailure') || err.message?.includes('SpatialBoundaryFailure') ? 400 : 500;
+      const errMsg = err instanceof Error ? err.message : '';
+      const status = errMsg.includes('SpatialThresholdFailure') || errMsg.includes('SpatialBoundaryFailure') ? 400 : 500;
       return res.status(status).json({
         error: safeErrorMessage(err, { status, message: "Failed to retrieve Sentinel-2 Earth Observation context" })
       });
