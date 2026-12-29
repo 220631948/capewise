@@ -58,7 +58,10 @@
  *   - 2026-10-28 (DEFECT-M2-002): Added isMountedRef cancellation guards to buffer sync
  *     and parcel intersection effects to prevent post-unmount state updates during route transitions.
  *   - 2026-10-26: Normalized HUD container and metric cards to dark technical tokens (neutral-900/950) to prevent dark-mode white inversion.
- *   - 2026-11-07 (Workstream 3): Applied Refined Spatial Studio aesthetic (adaptive glassmorphic shell bg-surface-50/90 dark:bg-surface-900/90, text-[10px] uppercase micro-labels, tabular-nums font-mono text-xs font-semibold spatial metrics, min-44px touch targets with focus-ring, full token safety eliminating raw text-white).
+ *   - 2026-11-07 (Workstream 3): Applied Refined Spatial Studio aesthetic (adaptive glassmorphic shell bg-surface-50/90 dark:bg-surface-900/90, text-caption uppercase micro-labels, tabular-nums font-mono text-xs font-semibold spatial metrics, min-44px touch targets with focus-ring, full token safety eliminating raw text-white).
+ *   - 2026-12-29: Added persistent DEMO_FIXTURE_CADASTRE provenance banner and static
+ *     amenity benchmark disclaimer, tagged exported GeoJSON features and CSV rows with
+ *     dataProvenance, and gated handleCreateDealFromSelection for synthetic demo fixtures.
  *   - 2026-11-29 (unslop pass 8): M15 removed the decorative Sparkles glyph from the
  *     Amenity Scoring Matrix tab (Trees now leads it) and the decorative
  *     animate-spin-slow from the header Compass (a static heading icon is never
@@ -93,7 +96,8 @@ import {
   Maximize2,
   Minimize2,
   Sliders,
-  Check
+  Check,
+  AlertTriangle
 } from 'lucide-react';
 import booleanIntersects from '@turf/boolean-intersects';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
@@ -103,7 +107,12 @@ import { point, polygon } from '@turf/helpers';
 import turfBuffer from '@turf/buffer';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
-import { CADASTRE_PARCELS_STORE, CadastreParcelRecord } from '@/source_connectors/cctOpenDataClient';
+import {
+  CADASTRE_PARCELS_STORE,
+  CADASTRE_PARCELS_STORE_PROVENANCE,
+  type CadastreParcelRecord,
+  type StatutoryParcelProvenance,
+} from '@/source_connectors/cctOpenDataClient';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
@@ -176,9 +185,87 @@ interface ArcGisSpatialGeoprocessingHUDProps {
   onSelectParcels?: (parcels: CadastreParcelRecord[]) => void;
   onOpenSpreadsheet?: (parcels: CadastreParcelRecord[]) => void;
   onCreateDeal?: (dealData: { parcelId: string; projectName: string; address: string; value: number; notes: string }) => void;
+  /** Provenance contract for active cadastre results; defaults to DEMO_FIXTURE_CADASTRE while querying CADASTRE_PARCELS_STORE. */
+  dataProvenance?: StatutoryParcelProvenance;
 }
 
 const BUFFER_PRESETS = [50, 100, 250, 500, 1000, 2000];
+
+export function buildGeoprocessingGeoJson(params: {
+  parcels: CadastreParcelRecord[];
+  effectiveQueryPolygon: any;
+  bufferRadiusMeters: number;
+  amenityScore: number;
+  dataProvenance?: StatutoryParcelProvenance;
+}) {
+  const provenance = params.dataProvenance ?? CADASTRE_PARCELS_STORE_PROVENANCE;
+  return {
+    type: 'FeatureCollection' as const,
+    features: [
+      ...(params.effectiveQueryPolygon ? [{
+        type: 'Feature' as const,
+        geometry: params.effectiveQueryPolygon.geometry,
+        properties: {
+          layerType: 'analysis_buffer',
+          radiusMeters: params.bufferRadiusMeters,
+          amenityScore: params.amenityScore,
+          datum: 'EPSG:4326 WGS84',
+          dataProvenance: provenance,
+        }
+      }] : []),
+      ...params.parcels.map(p => ({
+        type: 'Feature' as const,
+        geometry: p.coordinates ? {
+          type: 'Polygon' as const,
+          coordinates: p.coordinates
+        } : {
+          type: 'Point' as const,
+          coordinates: [p.center.lng, p.center.lat]
+        },
+        properties: {
+          erfNumber: p.erfNumber,
+          address: p.address,
+          suburb: p.suburb,
+          zoningCode: p.zoningCode,
+          valuationZar: p.valuationZar,
+          extentM2: p.extentM2 || Math.round(p.valuationZar / 2800) || 500,
+          datum: 'EPSG:4326 WGS84',
+          dataProvenance: provenance,
+        }
+      }))
+    ]
+  };
+}
+
+export function buildGeoprocessingCsv(
+  parcels: CadastreParcelRecord[],
+  dataProvenance: StatutoryParcelProvenance = CADASTRE_PARCELS_STORE_PROVENANCE
+): string {
+  const headers = [
+    'Erf Number',
+    'Address',
+    'Suburb',
+    'Zoning Code',
+    'Extent (m²)',
+    'Valuation (ZAR)',
+    'Longitude',
+    'Latitude',
+    'Data Provenance',
+  ];
+  const rows = parcels.map(p => [
+    `"${p.erfNumber}"`,
+    `"${p.address}"`,
+    `"${p.suburb}"`,
+    `"${p.zoningCode}"`,
+    p.extentM2 || Math.round(p.valuationZar / 2800) || 500,
+    p.valuationZar,
+    p.center.lng,
+    p.center.lat,
+    `"${dataProvenance}"`,
+  ]);
+
+  return [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
+}
 
 export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingHUDProps> = ({
   center,
@@ -188,8 +275,10 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
   onBufferGenerated,
   onSelectParcels,
   onOpenSpreadsheet,
-  onCreateDeal
+  onCreateDeal,
+  dataProvenance = CADASTRE_PARCELS_STORE_PROVENANCE,
 }) => {
+  const isDemoFixtureData = dataProvenance === CADASTRE_PARCELS_STORE_PROVENANCE;
   const { toast } = useToast();
   const [bufferRadiusMeters, setBufferRadiusMeters] = useState<number>(500);
   const [activeTab, setActiveTab] = useState<'geoprocess' | 'amenity' | 'parcels'>('geoprocess');
@@ -426,75 +515,49 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
   // Handle Export GeoJSON
   const handleExportGeoJson = () => {
     const active = intersectedParcels.filter(p => selectedParcelIds.includes(p.id));
-    const featureCollection = {
-      type: 'FeatureCollection',
-      features: [
-        ...(effectiveQueryPolygon ? [{
-          type: 'Feature',
-          geometry: effectiveQueryPolygon.geometry,
-          properties: {
-            layerType: 'analysis_buffer',
-            radiusMeters: bufferRadiusMeters,
-            amenityScore: amenityMatrix.overallScore,
-            datum: 'EPSG:4326 WGS84'
-          }
-        }] : []),
-        ...active.map(p => ({
-          type: 'Feature',
-          geometry: p.coordinates ? {
-            type: 'Polygon',
-            coordinates: p.coordinates
-          } : {
-            type: 'Point',
-            coordinates: [p.center.lng, p.center.lat]
-          },
-          properties: {
-            erfNumber: p.erfNumber,
-            address: p.address,
-            suburb: p.suburb,
-            zoningCode: p.zoningCode,
-            valuationZar: p.valuationZar,
-            extentM2: p.extentM2 || Math.round(p.valuationZar / 2800) || 500,
-            datum: 'EPSG:4326 WGS84'
-          }
-        }))
-      ]
-    };
+    const featureCollection = buildGeoprocessingGeoJson({
+      parcels: active,
+      effectiveQueryPolygon,
+      bufferRadiusMeters,
+      amenityScore: amenityMatrix.overallScore,
+      dataProvenance,
+    });
 
     const blob = new Blob([JSON.stringify(featureCollection, null, 2)], { type: 'application/geo+json' });
     downloadBlob(blob, `arcgis-geoprocessing-parcels-${new Date().toISOString().slice(0, 10)}.geojson`);
     toast({
       title: "GeoJSON Exported",
-      description: `Exported ${active.length} parcels + buffer geometry.`
+      description: isDemoFixtureData
+        ? `Exported ${active.length} sample parcels + buffer geometry (${dataProvenance}).`
+        : `Exported ${active.length} parcels + buffer geometry.`
     });
   };
 
   // Handle Export CSV
   const handleExportCsv = () => {
     const active = intersectedParcels.filter(p => selectedParcelIds.includes(p.id));
-    const headers = ['Erf Number', 'Address', 'Suburb', 'Zoning Code', 'Extent (m²)', 'Valuation (ZAR)', 'Longitude', 'Latitude'];
-    const rows = active.map(p => [
-      `"${p.erfNumber}"`,
-      `"${p.address}"`,
-      `"${p.suburb}"`,
-      `"${p.zoningCode}"`,
-      p.extentM2 || Math.round(p.valuationZar / 2800) || 500,
-      p.valuationZar,
-      p.center.lng,
-      p.center.lat
-    ]);
-
-    const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
+    const csvContent = buildGeoprocessingCsv(active, dataProvenance);
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     downloadBlob(blob, `arcgis-geoprocessing-parcels-${new Date().toISOString().slice(0, 10)}.csv`);
     toast({
       title: "CSV Exported",
-      description: `Exported ${active.length} records in RFC 4180 format.`
+      description: isDemoFixtureData
+        ? `Exported ${active.length} sample records tagged with ${dataProvenance} provenance.`
+        : `Exported ${active.length} records.`
     });
   };
 
   // Create Deal from selected parcels
   const handleCreateDealFromSelection = () => {
+    if (isDemoFixtureData) {
+      toast({
+        title: "Deal Creation Disabled for Demo Data",
+        description: `Selected parcels come from synthetic ${dataProvenance} sample fixtures and cannot be saved to the CRM deal pipeline.`,
+        variant: "destructive"
+      });
+      return;
+    }
+
     const active = intersectedParcels.filter(p => selectedParcelIds.includes(p.id));
     if (active.length === 0) {
       toast({
@@ -579,6 +642,35 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
           </button>
         </div>
       </div>
+
+      {/* Persistent Demo Provenance Warning Banner */}
+      {isDemoFixtureData && (
+        <div
+          role="status"
+          data-provenance={dataProvenance}
+          className={cn(
+            "border-b border-state-warning/30 bg-state-warning/10 text-fg-primary shrink-0 flex items-start gap-2.5",
+            isMinimized ? "mt-3 rounded-xl border p-2.5" : "px-4 py-2.5"
+          )}
+        >
+          <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="text-micro leading-snug space-y-0.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono text-caption font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-state-warning/20 text-state-warning border border-state-warning/40">
+                {dataProvenance}
+              </span>
+              <span className="font-semibold text-fg-primary">
+                Sample fixture data active
+              </span>
+            </div>
+            {!isMinimized && (
+              <p className="text-fg-secondary">
+                Parcel intersections use 6 synthetic sample cadastre records and amenity scores use 27 static metro benchmark POIs across 5 suburbs, not live municipal feeds. Exports are tagged with demo provenance and CRM deal creation is disabled.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       {!isMinimized && (
         <>
@@ -710,6 +802,13 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
             {/* TAB 2: SPATIAL JOIN & AMENITY SCORING MATRIX */}
             <TabsContent value="amenity" className="mt-0">
               <div className="space-y-4">
+                <div className="rounded-xl border border-state-warning/30 bg-state-warning/10 px-3 py-2 text-micro text-fg-secondary flex items-start gap-2">
+                  <AlertTriangle className="w-3.5 h-3.5 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    <strong className="text-fg-primary font-semibold">Static Amenity Benchmarks:</strong> Walkability, transit, and civic scores are estimated from 27 static metro reference points across 5 suburbs rather than a live municipal POI index.
+                  </span>
+                </div>
+
                 {/* Composite Walkability & Infrastructure Gauge */}
                 <div className="bg-elevated border border-border-default/80 rounded-2xl p-4 flex items-center justify-between">
                   <div>
@@ -903,14 +1002,32 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
               )}
             </div>
 
-            <Button
-              onClick={handleCreateDealFromSelection}
-              disabled={aggregateMetrics.count === 0}
-              className="min-h-[44px] bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold text-xs h-11 px-4 rounded-xl shadow-lg shadow-primary-600/30 w-full sm:w-auto cursor-pointer border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            <span
+              title={
+                isDemoFixtureData
+                  ? `Deal creation is disabled for ${dataProvenance} synthetic sample parcels.`
+                  : undefined
+              }
+              className="w-full sm:w-auto inline-flex flex-col items-stretch sm:items-end gap-1"
             >
-              <Briefcase className="w-3.5 h-3.5 mr-1.5" />
-              + Create Deal ({aggregateMetrics.count})
-            </Button>
+              <Button
+                onClick={handleCreateDealFromSelection}
+                disabled={aggregateMetrics.count === 0 || isDemoFixtureData}
+                aria-describedby={isDemoFixtureData ? 'geoprocessing-demo-deal-gate' : undefined}
+                className="min-h-[44px] bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold text-xs h-11 px-4 rounded-xl shadow-lg shadow-primary-600/30 w-full sm:w-auto cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                <Briefcase className="w-3.5 h-3.5 mr-1.5" />
+                + Create Deal ({aggregateMetrics.count})
+              </Button>
+              {isDemoFixtureData && (
+                <span
+                  id="geoprocessing-demo-deal-gate"
+                  className="text-caption font-medium text-state-warning text-center sm:text-right"
+                >
+                  Disabled for synthetic demo fixtures
+                </span>
+              )}
+            </span>
           </div>
         </>
       )}

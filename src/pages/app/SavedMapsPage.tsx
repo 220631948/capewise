@@ -20,16 +20,16 @@
  *
  * KEY ELEMENTS:
  *   - SavedMapsPage component (named export)
- *   - EditSavedMapDialog internal modal for updating title, description, and projectId
  *   - handleCompareClick compare integration
  *
  * DEPENDENCIES:
  *   - @/hooks/useSavedMaps
  *   - @/hooks/useProjects
+ *   - @/components/workspace/EditSavedItemDialog
  *   - @/pages/app/map/useMapSessionBinding (buildMapShareUrl)
  *   - @/components/map/workspace/saveViewPayload (extractSaveViewExtras)
  *   - @/lib/mapNavigationState (extractValidLngLat)
- *   - @/components/ui (EmptyState, CollectionStateView, Skeleton, DataStatusBanner, Button, Dialog, Input, Textarea, Label, useToast)
+ *   - @/components/ui (EmptyState, CollectionStateView, Skeleton, DataStatusBanner, Button, useToast)
  *   - @/contexts/CompareContext
  *   - lucide-react icons; react-router Link/useNavigate
  *
@@ -40,6 +40,7 @@
  *     Saved-map cards UI; update/delete writes; clipboard share links; compare updates; navigation
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced inline EditSavedMapDialog with shared EditSavedItemDialog component.
  *   - 2026-12-27: Added edit/project-assignment Dialog and Copy Link action preserving 44px minimum touch targets and item-scoped labels.
  *   - 2026-12-24: Migrated collection state rendering to CollectionStateView wired to fetchSavedMaps.
  *   - Uses ConfirmDialog instead of window.confirm for delete
@@ -50,7 +51,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { LayoutDashboard, Search, FolderKanban, Layers, Map as MapIcon, Pencil, Link2 } from 'lucide-react';
 import {
   ActionItemContext,
@@ -58,18 +59,10 @@ import {
   CollectionStateView,
   Skeleton,
   Button,
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-  Label,
-  Input,
-  Textarea,
   useToast,
 } from '@/components/ui';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
+import { EditSavedItemDialog } from '@/components/workspace/EditSavedItemDialog';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { useSavedMaps, type SavedMap } from '@/hooks/useSavedMaps';
 import { useProjects } from '@/hooks/useProjects';
@@ -80,117 +73,6 @@ import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 import { buildMapShareUrl } from '@/pages/app/map/useMapSessionBinding';
 import { extractSaveViewExtras } from '@/components/map/workspace/saveViewPayload';
 import { extractValidLngLat } from '@/lib/mapNavigationState';
-
-interface EditSavedMapDialogProps {
-  savedMap: SavedMap;
-  projectsHook: typeof useProjects;
-  onClose: () => void;
-  onSave: (id: string, updates: { title: string; description: string; projectId: string | null }) => Promise<void>;
-}
-
-const EditSavedMapDialog = ({ savedMap, projectsHook, onClose, onSave }: EditSavedMapDialogProps) => {
-  const { projects } = projectsHook();
-  const [title, setTitle] = useState(savedMap.title ?? '');
-  const [description, setDescription] = useState(savedMap.description ?? '');
-  const [projectId, setProjectId] = useState(savedMap.projectId ?? '');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  useEffect(() => {
-    setTitle(savedMap.title ?? '');
-    setDescription(savedMap.description ?? '');
-    setProjectId(savedMap.projectId ?? '');
-  }, [savedMap]);
-
-  const hasUnlistedProject = Boolean(projectId) && !projects.some((p) => p.id === projectId);
-
-  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const trimmedTitle = title.trim();
-    if (!trimmedTitle || isSubmitting) return;
-    setIsSubmitting(true);
-    try {
-      await onSave(savedMap.id, {
-        title: trimmedTitle,
-        description: description.trim(),
-        projectId: projectId || null,
-      });
-      onClose();
-    } catch {
-      // Error toast is handled by the parent page so the dialog stays open for retry.
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  return (
-    <Dialog open onOpenChange={(open) => { if (!open && !isSubmitting) onClose(); }}>
-      <DialogContent size="md">
-        <DialogHeader>
-          <DialogTitle>Edit Saved Map</DialogTitle>
-          <DialogDescription>
-            Update the title, description, or project assignment for this saved map view.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="edit-saved-map-title">Title</Label>
-            <Input
-              id="edit-saved-map-title"
-              name="title"
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Saved map title"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="edit-saved-map-description">Description</Label>
-            <Textarea
-              id="edit-saved-map-description"
-              name="description"
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Describe this map configuration"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="edit-saved-map-project">Project</Label>
-            <select
-              id="edit-saved-map-project"
-              name="projectId"
-              value={projectId}
-              onChange={(e) => setProjectId(e.target.value)}
-              className="flex min-h-[44px] w-full rounded-lg border border-border-control bg-surface-50 px-3 py-2 text-sm text-surface-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0"
-            >
-              <option value="">Unassigned (No project)</option>
-              {hasUnlistedProject && (
-                <option value={projectId}>Current project ({projectId})</option>
-              )}
-              {projects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.title}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <DialogFooter className="gap-2 pt-2">
-            <Button type="button" variant="ghost" onClick={onClose} disabled={isSubmitting}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!title.trim() || isSubmitting}>
-              {isSubmitting ? 'Saving...' : 'Save Changes'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-};
 
 function buildSavedMapShareUrl(map: SavedMap): string | null {
   const center = extractValidLngLat(map.viewport);
@@ -472,11 +354,35 @@ export const SavedMapsPage = ({
       </CollectionStateView>
 
       {editingMap && (
-        <EditSavedMapDialog
-          savedMap={editingMap}
+        <EditSavedItemDialog
+          itemId={editingMap.id}
+          dialogTitle="Edit Saved Map"
+          dialogDescription="Update the title, description, or project assignment for this saved map view."
+          primaryField={{
+            id: 'edit-saved-map-title',
+            name: 'title',
+            label: 'Title',
+            placeholder: 'Saved map title',
+          }}
+          secondaryField={{
+            id: 'edit-saved-map-description',
+            name: 'description',
+            label: 'Description',
+            placeholder: 'Describe this map configuration',
+          }}
+          projectFieldId="edit-saved-map-project"
+          initialPrimaryValue={editingMap.title ?? ''}
+          initialSecondaryValue={editingMap.description ?? ''}
+          initialProjectId={editingMap.projectId}
           projectsHook={resolvedUseProjects}
           onClose={() => setEditingMap(null)}
-          onSave={handleSaveSavedMap}
+          onSave={(id, updates) =>
+            handleSaveSavedMap(id, {
+              title: updates.primary,
+              description: updates.secondary,
+              projectId: updates.projectId,
+            })
+          }
         />
       )}
     </div>

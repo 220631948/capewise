@@ -59,6 +59,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
+import { ViewAsJustificationDialog } from '@/components/admin/ViewAsJustificationDialog';
 import { useProfile } from '@/contexts/useProfile';
 import { useAuth } from '@/contexts/AuthContext';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
@@ -81,6 +82,7 @@ export const SuperAdminUsersPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [impingUid, setImpingUid] = useState<string | null>(null);
+  const [pendingViewAsTarget, setPendingViewAsTarget] = useState<{ uid: string; email: string } | null>(null);
   const [mismatchReport, setMismatchReport] = useState<MismatchReportResponse | null>(null);
   const [syncingUid, setSyncingUid] = useState<string | null>(null);
   const [syncingAll, setSyncingAll] = useState(false);
@@ -162,23 +164,30 @@ export const SuperAdminUsersPage: React.FC = () => {
     }
   };
 
-  const startImpersonating = async (targetUid: string, targetEmail: string) => {
+  const startImpersonating = (targetUid: string, targetEmail: string) => {
     if (isImpersonating) {
       toast({
-        title: "Impersonation Blocked",
-        description: "You are already impersonating a user. Stop current impersonation first.",
+        title: "View-As Blocked",
+        description: "You are already in a View-As session. End the current session first.",
         variant: "warning"
       });
       return;
     }
+    setPendingViewAsTarget({ uid: targetUid, email: targetEmail });
+  };
+
+  const confirmStartImpersonating = async (justification: string) => {
+    if (!pendingViewAsTarget) return;
+    const { uid: targetUid, email: targetEmail } = pendingViewAsTarget;
     setImpingUid(targetUid);
     try {
-      await impersonateUser(targetUid);
+      await impersonateUser(targetUid, justification);
+      setPendingViewAsTarget(null);
       navigate('/app/tenant-dashboard');
     } catch (err: any) {
       toast({
-        title: "Impersonation Error",
-        description: `Could not impersonate ${targetEmail}: ${err.message}`,
+        title: "View-As Error",
+        description: `Could not start View-As for ${targetEmail}: ${err.message}`,
         variant: "destructive"
       });
     } finally {
@@ -217,7 +226,7 @@ export const SuperAdminUsersPage: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             onClick={handleSyncAllUserRoles}
-            disabled={syncingAll || loading}
+            disabled={syncingAll || loading || isImpersonating}
             className="px-3 py-2 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-bold shadow-xs transition-all disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
             title="Sync all roles between Firebase Auth, SQL database, and Firestore"
             aria-label={syncingAll ? "Syncing All Roles..." : "Sync All Roles: reconcile Firebase Auth, SQL database, and Firestore"}
@@ -436,7 +445,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                           {/* Sync Roles Button */}
                           <button
                             onClick={() => handleSyncUserRole(user.id)}
-                            disabled={syncingUid === user.id}
+                            disabled={syncingUid === user.id || isImpersonating}
                             className={`inline-flex items-center gap-1 min-h-6 px-2.5 py-1 text-caption font-bold rounded-md cursor-pointer transition-all border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring ${
                               hasInconsistency
                                 ? 'bg-state-warning-solid hover:bg-state-warning-solid/90 text-state-warning-on-solid border-state-warning-border shadow-xs'
@@ -455,7 +464,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                           ) : isImpEligible ? (
                             <button
                               onClick={() => startImpersonating(user.id, user.email)}
-                              disabled={impingUid === user.id}
+                              disabled={impingUid === user.id || isImpersonating}
                               className="inline-flex items-center gap-1.5 min-h-6 px-3 py-1 bg-elevated border border-border-default hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-micro font-semibold text-fg-secondary rounded-lg cursor-pointer transition-all disabled:opacity-40 shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                               title={`Impersonate user ${user.email}`}
                               aria-label={impingUid === user.id ? `Loading... impersonate ${user.email}` : `Impersonate user ${user.email}`}
@@ -485,6 +494,15 @@ export const SuperAdminUsersPage: React.FC = () => {
       />
       <RBACDiagnosticView />
       <FirebaseAuthUsersTable />
+      <ViewAsJustificationDialog
+        open={Boolean(pendingViewAsTarget)}
+        onOpenChange={(open) => {
+          if (!open) setPendingViewAsTarget(null);
+        }}
+        targetLabel={pendingViewAsTarget?.email || pendingViewAsTarget?.uid || 'Target User'}
+        isSubmitting={Boolean(impingUid)}
+        onConfirm={confirmStartImpersonating}
+      />
     </div>
   );
 };

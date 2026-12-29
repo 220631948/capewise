@@ -56,9 +56,11 @@ import { collection, query, where, getDocs, getCountFromServer } from 'firebase/
 import { Building2, Users, FolderKanban, Activity, LogIn, Search, RefreshCw, Key, UserPlus } from 'lucide-react';
 import { AuditTrail } from '@/components/audit/AuditTrail';
 import { CreateUserModal } from '@/components/admin/CreateUserModal';
+import { ViewAsJustificationDialog } from '@/components/admin/ViewAsJustificationDialog';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
 
 export interface TenantDashboardStats {
   memberCount: number;
@@ -134,15 +136,37 @@ export async function fetchTenantDashboardData(
   };
 }
 
+export async function fetchViewAsTenantDashboardData(): Promise<TenantDashboardSnapshot & { tenantName?: string | null }> {
+  const res = await fetchWithAuthRetry('/api/view-as/tenant-dashboard', {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to load read-only View-As workspace [HTTP ${res.status}]`);
+  }
+  return {
+    users: Array.isArray(data.users) ? data.users : [],
+    stats: data.stats ?? {
+      memberCount: 0,
+      projectCount: 0,
+      drawingsCount: 0,
+      activeTasks: 0,
+    },
+    tenantName: typeof data.tenantName === 'string' ? data.tenantName : null,
+  };
+}
+
 export const TenantDashboard: React.FC<TenantDashboardProps> = ({
   statsLoader = fetchTenantDashboardData,
 } = {}) => {
   useRouteMeta({ title: 'Workspace Administration — CapeWise GIS' });
   const navigate = useNavigate();
   const { profile, isSuperAdmin } = useProfile();
-  const { impersonateUser, isImpersonating } = useImpersonation();
+  const { impersonateUser, isImpersonating, targetUser } = useImpersonation();
   const { toast } = useToast();
   const [users, setUsers] = useState<any[]>([]);
+  const [viewAsTenantName, setViewAsTenantName] = useState<string | null>(null);
   const [stats, setStats] = useState<TenantDashboardStats>({
     memberCount: 0,
     projectCount: 0,
@@ -152,9 +176,38 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [impingUid, setImpingUid] = useState<string | null>(null);
+  const [pendingViewAsTarget, setPendingViewAsTarget] = useState<{ uid: string; email: string } | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
   const loadData = async () => {
+    if (isImpersonating) {
+      setLoading(true);
+      try {
+        const snapshot = await fetchViewAsTenantDashboardData();
+        setUsers(snapshot.users);
+        setStats(snapshot.stats);
+        setViewAsTenantName(snapshot.tenantName ?? null);
+      } catch (e: any) {
+        console.warn('Failed to fetch View-As tenant dashboard:', e);
+        toast({
+          title: 'Load Error',
+          description: `Error fetching View-As workspace data: ${e.message}`,
+          variant: 'destructive',
+        });
+        setUsers([]);
+        setStats({
+          memberCount: 0,
+          projectCount: 0,
+          drawingsCount: 0,
+          activeTasks: 0,
+        });
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    setViewAsTenantName(null);
     if (!profile?.tenantId) {
       setLoading(false);
       return;
@@ -188,24 +241,31 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
     }
   };
 
-  const handleImpersonateUser = async (targetUid: string, targetEmail: string) => {
+  const handleImpersonateUser = (targetUid: string, targetEmail: string) => {
     if (isImpersonating) {
       toast({
-        title: "Impersonation Blocked",
-        description: "You are already impersonating a user. Please stop current impersonation session first.",
+        title: "View-As Blocked",
+        description: "You are already in a View-As session. Please end the current session first.",
         variant: "warning"
       });
       return;
     }
+    setPendingViewAsTarget({ uid: targetUid, email: targetEmail });
+  };
+
+  const confirmImpersonateUser = async (justification: string) => {
+    if (!pendingViewAsTarget) return;
+    const { uid: targetUid } = pendingViewAsTarget;
     setImpingUid(targetUid);
     try {
-      await impersonateUser(targetUid);
+      await impersonateUser(targetUid, justification);
+      setPendingViewAsTarget(null);
       // Switch to General map View to browse on behalf of the user
       navigate('/app/map');
     } catch (err: any) {
       toast({
-        title: "Impersonation Error",
-        description: "Could not start impersonation session: " + err.message,
+        title: "View-As Error",
+        description: "Could not start View-As session: " + err.message,
         variant: "destructive"
       });
     } finally {
@@ -218,7 +278,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
 
   useEffect(() => {
     loadDataRef.current();
-  }, [profile]);
+  }, [profile, isImpersonating, targetUser?.uid]);
 
   const filteredTeam = users.filter(u =>
     u.fullName?.toLowerCase().includes(search.toLowerCase()) ||
@@ -232,7 +292,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-fg-primary font-display flex items-center gap-2">
             <Building2 className="w-6 h-6 text-state-success shrink-0" />
-            Workspace Administration — {formatWorkspaceLabel({ tenantName: profile?.tenantName, tenantId: profile?.tenantId, fallback: 'City of Cape Town Portal' })}
+            Workspace Administration — {formatWorkspaceLabel({ tenantName: isImpersonating ? (viewAsTenantName ?? undefined) : profile?.tenantName, tenantId: isImpersonating ? (targetUser?.tenantId ?? undefined) : profile?.tenantId, fallback: 'City of Cape Town Portal' })}
           </h1>
           <p className="text-surface-500 text-xs mt-1">
             Overview of organization staff, GIS assets, work pipelines, and local permissions controls.
@@ -240,7 +300,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
         </div>
 
         <div className="flex gap-2">
-          {profile?.role === 'tenant_admin' || isSuperAdmin ? (
+          {(profile?.role === 'tenant_admin' || isSuperAdmin) && !isImpersonating ? (
              <button
               onClick={() => setShowCreateModal(true)}
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-state-success-solid border border-state-success-border text-micro font-bold tracking-wide uppercase text-state-success-on-solid hover:bg-state-success-solid/90 hover:text-state-success-on-solid cursor-pointer transition-colors shadow-sm"
@@ -365,11 +425,11 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
                         ) : (
                           <button
                             onClick={() => handleImpersonateUser(user.id, user.email)}
-                            disabled={impingUid === user.id}
+                            disabled={impingUid === user.id || isImpersonating}
                             className="inline-flex items-center gap-1 min-h-6 px-3 py-1 bg-elevated border border-border-default hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-caption font-bold text-fg-secondary rounded-md cursor-pointer transition-all disabled:opacity-45 shadow-xs"
                           >
                             <LogIn className="w-3 h-3 shrink-0" />
-                            <span>{impingUid === user.id ? 'Starting...' : 'Impersonate Profile'}</span>
+                            <span>{impingUid === user.id ? 'Starting...' : 'View As'}</span>
                           </button>
                         )}
                       </td>
@@ -385,7 +445,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
       {/* Audit Trail */}
       <AuditTrail />
 
-      {showCreateModal && (
+      {showCreateModal && !isImpersonating && (
         <CreateUserModal
           onClose={() => setShowCreateModal(false)}
           onSuccess={() => {
@@ -400,6 +460,15 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
           isSuperAdmin={isSuperAdmin}
         />
       )}
+      <ViewAsJustificationDialog
+        open={Boolean(pendingViewAsTarget)}
+        onOpenChange={(open) => {
+          if (!open) setPendingViewAsTarget(null);
+        }}
+        targetLabel={pendingViewAsTarget?.email || pendingViewAsTarget?.uid || 'Target User'}
+        isSubmitting={Boolean(impingUid)}
+        onConfirm={confirmImpersonateUser}
+      />
     </div>
   );
 };
