@@ -13,6 +13,8 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { createElement, act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
@@ -314,6 +316,73 @@ describe('BillingEntitlementResolver', () => {
     assert.equal(noTenantRes.entitled, false);
     assert.equal(noTenantRes.reason, 'SUBSCRIPTION_REQUIRED');
   });
+
+  test('honors period-end grace window for canceled subscriptions and denies after currentPeriodEnd', async () => {
+    const fakeDb = createFakeFirestore();
+    const subStore = new SubscriptionStore({ db: fakeDb as any });
+    await subStore.upsertSubscription({
+      tenantId: 'tenant-canceled-grace',
+      planId: 'pro',
+      status: 'canceled',
+      cancelAtPeriodEnd: true,
+      canceledAt: '2026-12-10T00:00:00.000Z',
+      currentPeriodStart: '2026-12-01T00:00:00.000Z',
+      currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+      exportQuota: 50,
+      exportsUsed: 10,
+      updatedAt: '2026-12-10T00:00:00.000Z',
+    });
+
+    const beforeExpiryResolver = new BillingEntitlementResolver({
+      getSubscription: (tId) => subStore.getSubscription(tId),
+      now: () => new Date('2026-12-20T00:00:00.000Z'),
+    });
+
+    const graceRes = await beforeExpiryResolver.resolve({
+      uid: 'u-grace',
+      tenantId: 'tenant-canceled-grace',
+      sg26: 'C0160000000000010000000000',
+    });
+    assert.equal(graceRes.entitled, true);
+    assert.equal(graceRes.entitlementSource, 'subscription');
+    assert.equal(graceRes.planId, 'pro');
+    assert.equal(graceRes.subscriptionStatus, 'canceled');
+    assert.equal(graceRes.currentPeriodEnd, '2027-01-01T00:00:00.000Z');
+
+    // After currentPeriodEnd, entitlement must be denied
+    const afterExpiryResolver = new BillingEntitlementResolver({
+      getSubscription: (tId) => subStore.getSubscription(tId),
+      now: () => new Date('2027-01-02T00:00:00.000Z'),
+    });
+    const expiredRes = await afterExpiryResolver.resolve({
+      uid: 'u-grace',
+      tenantId: 'tenant-canceled-grace',
+      sg26: 'C0160000000000010000000000',
+    });
+    assert.equal(expiredRes.entitled, false);
+    assert.equal(expiredRes.reason, 'SUBSCRIPTION_INACTIVE');
+
+    // Quota exhaustion is still enforced during the grace period
+    await subStore.upsertSubscription({
+      tenantId: 'tenant-canceled-quota',
+      planId: 'pro',
+      status: 'canceled',
+      cancelAtPeriodEnd: true,
+      currentPeriodStart: '2026-12-01T00:00:00.000Z',
+      currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+      exportQuota: 50,
+      exportsUsed: 50,
+      updatedAt: '2026-12-10T00:00:00.000Z',
+    });
+    const exhaustedGraceRes = await beforeExpiryResolver.resolve({
+      uid: 'u-grace',
+      tenantId: 'tenant-canceled-quota',
+      sg26: 'C0160000000000010000000000',
+    });
+    assert.equal(exhaustedGraceRes.entitled, false);
+    assert.equal(exhaustedGraceRes.quotaExhausted, true);
+    assert.equal(exhaustedGraceRes.reason, 'QUOTA_EXHAUSTED');
+  });
 });
 
 describe('PayFastPaymentProvider Subscriptions API', () => {
@@ -509,6 +578,85 @@ describe('SubscriptionWebhookProcessor prior-token cleanup & SubscriptionStore l
     const tenantSnap = await fakeDb.collection('tenants').doc('tenant-life').get();
     assert.equal(tenantSnap.data()?.maxUsers, 5);
     assert.equal(tenantSnap.data()?.tier, 'standard');
+  });
+
+  test('CANCELLED ITN preserves currentPeriodEnd so entitlements and export metering stay active through grace window', async () => {
+    const fakeDb = createFakeFirestore();
+    const subStore = new SubscriptionStore({ db: fakeDb as any });
+
+    await subStore.upsertSubscription({
+      tenantId: 'tenant-itn-cancel',
+      planId: 'team',
+      status: 'active',
+      currentPeriodStart: '2026-12-01T00:00:00.000Z',
+      currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+      exportQuota: 200,
+      exportsUsed: 5,
+      maxUsers: 15,
+      monthlyPriceZar: 660,
+      gatewaySubscriptionToken: 'tok_team_live',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    });
+
+    const processor = new SubscriptionWebhookProcessor({ db: fakeDb as any });
+    const itnResult = await processor.process({
+      tenantId: 'tenant-itn-cancel',
+      planId: 'team',
+      gatewayPaymentId: 'pf_cancel_event_1',
+      gatewayId: 'payfast',
+      status: 'CANCELLED',
+      now: new Date('2026-12-15T10:00:00.000Z'),
+    });
+
+    assert.equal(itnResult.success, true);
+    assert.equal(itnResult.subscription?.status, 'canceled');
+    assert.equal(itnResult.subscription?.cancelAtPeriodEnd, true);
+    assert.equal(itnResult.subscription?.currentPeriodEnd, '2027-01-01T00:00:00.000Z');
+
+    const beforeEnd = new Date('2026-12-20T00:00:00.000Z');
+    const resolver = new BillingEntitlementResolver({
+      getSubscription: (tId) => subStore.getSubscription(tId),
+      now: () => beforeEnd,
+    });
+    const entitlement = await resolver.resolve({
+      uid: 'user-1',
+      tenantId: 'tenant-itn-cancel',
+      sg26: 'C0160000000000010000000000',
+    });
+    assert.equal(entitlement.entitled, true);
+    assert.equal(entitlement.subscriptionStatus, 'canceled');
+
+    const metered = await subStore.recordExportUsage('tenant-itn-cancel', beforeEnd);
+    assert.equal(metered.allowed, true);
+    assert.equal(metered.remaining, 194);
+  });
+
+  test('POST /api/billing/subscription/resume rejects canceled PayFast subscriptions with 409 instead of calling unpauseSubscription', () => {
+    const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+    const start = serverSrc.indexOf('"/api/billing/subscription/resume"');
+    assert.notEqual(start, -1, 'server.ts must define /api/billing/subscription/resume');
+    const nextRoute = serverSrc.indexOf('\n  app.', start + 1);
+    const resumeBlock = serverSrc.slice(start, nextRoute === -1 ? undefined : nextRoute);
+
+    assert.match(resumeBlock, /res\.status\(409\)\.json\(/, 'Resume route must return 409 Conflict for canceled subscriptions');
+    assert.ok(
+      resumeBlock.includes('SUBSCRIPTION_CANCELED_RESUBSCRIBE_REQUIRED'),
+      'Resume route must return structured SUBSCRIPTION_CANCELED_RESUBSCRIBE_REQUIRED code'
+    );
+    assert.ok(
+      resumeBlock.includes('/api/billing/create-checkout-session'),
+      'Resume 409 response must direct clients to /api/billing/create-checkout-session'
+    );
+    assert.equal(
+      resumeBlock.includes('unpauseSubscription'),
+      false,
+      'Resume route must not call provider.unpauseSubscription on canceled PayFast tokens'
+    );
+    assert.equal(
+      resumeBlock.includes('PSP_RESUME_FAILED'),
+      false,
+      'Resume route must not return 502 PSP_RESUME_FAILED'
+    );
   });
 });
 
