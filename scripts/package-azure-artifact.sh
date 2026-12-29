@@ -8,8 +8,8 @@
 # RESPONSIBILITIES:
 #   - Validate required build and runtime artifacts exist before packaging
 #   - Stage dist/server.cjs (stripping any trailing sourceMappingURL comment),
-#     package.json, public/data/suburb-choropleth.geojson, and optional
-#     firebase-applet-config.json
+#     package.json, public/data/suburb-choropleth.geojson, build-meta.json,
+#     and optional firebase-applet-config.json
 #   - Produce a deterministic zip archive at the requested output path
 #
 # ARCHITECTURE ROLE:
@@ -18,7 +18,7 @@
 #   Usage: ./scripts/package-azure-artifact.sh [output-zip-path]
 #
 # DEPENDENCIES:
-#   - bash, zip, sed, mktemp
+#   - bash, zip, sed, mktemp, node
 # ============================================================
 
 set -euo pipefail
@@ -56,7 +56,7 @@ mkdir -p "${STAGE_DIR}/dist" "${STAGE_DIR}/public/data" "$(dirname "${ZIP_ABS}")
 cp dist/server.cjs "${STAGE_DIR}/dist/server.cjs"
 # The source map is intentionally NOT packaged. Drop the dangling
 # sourceMappingURL comment so Node never probes for a file that isn't there.
-if tail -n 1 "${STAGE_DIR}/dist/server.cjs" | grep -q '^//# sourceMappingURL='; then
+if grep -q '^//# sourceMappingURL=' < <(tail -n 1 "${STAGE_DIR}/dist/server.cjs"); then
   sed '$d' "${STAGE_DIR}/dist/server.cjs" > "${STAGE_DIR}/dist/server.cjs.tmp"
   mv "${STAGE_DIR}/dist/server.cjs.tmp" "${STAGE_DIR}/dist/server.cjs"
 fi
@@ -69,6 +69,18 @@ cp public/data/suburb-choropleth.geojson "${STAGE_DIR}/public/data/suburb-chorop
 if [ -f "firebase-applet-config.json" ]; then
   cp firebase-applet-config.json "${STAGE_DIR}/firebase-applet-config.json"
 fi
+
+COMMIT_SHA="${DEPLOY_COMMIT_SHA:-${GITHUB_SHA:-}}"
+if [ -z "${COMMIT_SHA}" ] && command -v git >/dev/null 2>&1; then
+  COMMIT_SHA="$(git rev-parse HEAD 2>/dev/null || true)"
+fi
+BUILT_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+
+node -e '
+  const commitSha = process.argv[1] || null;
+  const builtAt = process.argv[2];
+  process.stdout.write(JSON.stringify({ commitSha, builtAt }, null, 2) + "\n");
+' "${COMMIT_SHA}" "${BUILT_AT}" > "${STAGE_DIR}/build-meta.json"
 
 rm -f "${ZIP_ABS}"
 (cd "${STAGE_DIR}" && zip -q -r "${ZIP_ABS}" .)

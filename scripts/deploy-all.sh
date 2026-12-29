@@ -10,7 +10,8 @@
 #   - Build production assets once (Vite SPA + server.cjs)
 #   - Deploy backend to Azure App Service via ./scripts/deploy-azure.sh
 #   - Deploy frontend to Firebase Hosting via ./scripts/deploy-firebase.sh
-#   - Run full end-to-end smoke tests against production endpoints
+#   - Run full end-to-end smoke tests against production endpoints with
+#     EXPECTED_AZURE_COMMIT_SHA revision verification
 #
 # ARCHITECTURE ROLE:
 #   Top-level production release script for local operator releases.
@@ -30,9 +31,11 @@ echo "===================================================="
 echo "==> 1. Building unified production artifacts..."
 npm run build
 
+DEPLOY_COMMIT_SHA="${DEPLOY_COMMIT_SHA:-$(git rev-parse HEAD 2>/dev/null || true)}"
+
 # 2. Deploy Azure Backend (skip smoke during individual step, will run at end)
-echo "==> 2. Deploying Backend to Azure App Service..."
-./scripts/deploy-azure.sh --no-build --skip-smoke
+echo "==> 2. Deploying Backend to Azure App Service (commit: ${DEPLOY_COMMIT_SHA:-unknown})..."
+DEPLOY_COMMIT_SHA="${DEPLOY_COMMIT_SHA}" ./scripts/deploy-azure.sh --no-build --skip-smoke
 
 # 3. Deploy Firebase Hosting
 echo "==> 3. Deploying Frontend to Firebase Hosting..."
@@ -41,7 +44,7 @@ echo "==> 3. Deploying Frontend to Firebase Hosting..."
 # 4. Run unified smoke test gate
 echo "==> 4. Executing production deployment smoke test suite..."
 sleep 5
-npx tsx scripts/smoke-test-deployment.ts
+EXPECTED_AZURE_COMMIT_SHA="${DEPLOY_COMMIT_SHA}" npx tsx scripts/smoke-test-deployment.ts
 
 echo "===================================================="
 echo "DUAL-CLOUD RELEASE FULLY DEPLOYED & VERIFIED!"

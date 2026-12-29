@@ -10,9 +10,10 @@
 #   - Build the latest production bundle via npm run build
 #   - Assemble a lean deployment zip via scripts/package-azure-artifact.sh
 #     (dist/server.cjs, package.json, public/data/suburb-choropleth.geojson,
-#     and optional firebase-applet-config.json)
+#     build-meta.json, and optional firebase-applet-config.json)
 #   - Deploy artifact via Azure CLI webapp deploy
-#   - Run post-deploy smoke test to verify live health and API proxy
+#   - Run post-deploy smoke test with EXPECTED_AZURE_COMMIT_SHA to verify live
+#     revision, choropleth GeoJSON, health, and API proxy
 #
 # ARCHITECTURE ROLE:
 #   Operator deployment script for backend API on Azure App Service.
@@ -73,8 +74,9 @@ if [ ! -f "dist/server.cjs" ]; then
 fi
 
 # 3. Assemble deployment package
-echo "==> 3. Assembling deployment package at ${ZIP_PATH}..."
-bash "$(dirname "$0")/package-azure-artifact.sh" "${ZIP_PATH}"
+DEPLOY_COMMIT_SHA="${DEPLOY_COMMIT_SHA:-$(git rev-parse HEAD 2>/dev/null || true)}"
+echo "==> 3. Assembling deployment package at ${ZIP_PATH} (commit: ${DEPLOY_COMMIT_SHA:-unknown})..."
+DEPLOY_COMMIT_SHA="${DEPLOY_COMMIT_SHA}" bash "$(dirname "$0")/package-azure-artifact.sh" "${ZIP_PATH}"
 
 ZIP_SIZE_MB=$(du -m "${ZIP_PATH}" | cut -f1)
 echo "    Package ready: ${ZIP_PATH} (~${ZIP_SIZE_MB} MB)"
@@ -110,33 +112,10 @@ done
 
 echo "    Deployment command finished successfully."
 
-# 5. Verify what actually landed, then smoke test
+# 5. Run unified post-deployment revision, choropleth, health & proxy smoke test
 if [ "$SKIP_SMOKE" = false ]; then
-  echo "==> 5. Verifying the deployed artifact..."
-  # A zip deploy can report success while the worker keeps serving a previous
-  # build, and OneDeploy can also partially extract. The choropleth route only
-  # exists in builds that ship the suburb routes, so requiring a JSON answer
-  # here proves the running binary is the one this script packaged.
-  API_HOST_FOR_PROBE="https://${APP_NAME}.azurewebsites.net"
-  landed_json=false
-  for attempt in 1 2 3 4 5 6; do
-    content_type=$(curl -s --noproxy '*' -m 30 -o /dev/null -w '%{content_type}' "${API_HOST_FOR_PROBE}/api/suburbs/choropleth" || true)
-    if printf '%s' "${content_type}" | grep -q 'application/json'; then
-      landed_json=true
-      break
-    fi
-    echo "    attempt ${attempt}: choropleth returned '${content_type}'; waiting 10s for the worker to restart"
-    sleep 10
-  done
-  if [ "${landed_json}" != true ]; then
-    echo "ERROR: /api/suburbs/choropleth did not answer application/json after deployment." >&2
-    echo "       The running server is not the artifact this script packaged." >&2
-    exit 1
-  fi
-  echo "    Deployed binary confirmed serving the packaged artifact."
-
-  echo "==> 6. Running post-deployment health & proxy smoke test..."
-  npx tsx scripts/smoke-test-deployment.ts
+  echo "==> 5. Running post-deployment revision, choropleth, health & proxy smoke test..."
+  EXPECTED_AZURE_COMMIT_SHA="${DEPLOY_COMMIT_SHA}" npx tsx scripts/smoke-test-deployment.ts
 else
   echo "==> 5. Skipping smoke test (--skip-smoke set)."
 fi

@@ -29,7 +29,7 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run citations:gate` — verify instruction citations have no dead numbered sections or unresolved heading references (CI `security-compliance` job)
 - `npm run jargon:gate -- --dir .` — verify user-facing copy under `src/` contains no internal engineering jargon leaks (CI `security-compliance` job)
 - `npm run security:scan` — gitleaks (whole history)
-- `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
+- `npm run smoke` — `tsx scripts/smoke-test-deployment.ts` (supports `EXPECTED_AZURE_COMMIT_SHA` for Azure revision verification and probes `/api/suburbs/choropleth`)
 - `npm run test:spatial`, `npm run test:hooks`, `npm run test:health` — focused suites
 - Playwright: `npx playwright test` (specs in `e2e-verification/`)
 - Deploys: `npm run deploy:azure` / `npm run deploy:hosting` / `npm run deploy:all` (API first, then hosting). No bare `deploy` script.

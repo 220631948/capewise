@@ -39,6 +39,8 @@
 #     `npm run test:all` (which delegates to `npm run test:discover`).
 #   - 2026-12-26: validate_and_test delegates ESLint and TypeScript typecheck to
 #     `./.github/actions/run-gates` to stay aligned with `.github/workflows/ci.yml`.
+#   - 2026-12-28: deploy_azure stamps DEPLOY_COMMIT_SHA into build-meta.json and
+#     smoke_test passes EXPECTED_AZURE_COMMIT_SHA when deploy_azure succeeds.
 #
 # AI AGENT NOTES:
 #   - Never add push triggers on feature branches here
@@ -118,6 +120,8 @@ jobs:
         run: npm run build
 
       - name: Package Azure App Service Zip
+        env:
+          DEPLOY_COMMIT_SHA: ${{ github.sha }}
         run: bash scripts/package-azure-artifact.sh azure-app.zip
 
       - name: Deploy to Azure WebApp
@@ -174,4 +178,6 @@ jobs:
         uses: ./.github/actions/setup-node-npm
 
       - name: Run Smoke Tests with Retries & Diagnostics
+        env:
+          EXPECTED_AZURE_COMMIT_SHA: ${{ needs.deploy_azure.result == 'success' && github.sha || '' }}
         run: npx tsx scripts/smoke-test-deployment.ts
