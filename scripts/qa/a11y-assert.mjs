@@ -54,6 +54,9 @@
  *     VIEWPORTS, WCAG_AA_TAGS, launchBrowser, and analyzeAt so
  *     scripts/qa/a11y-ci-audit.mjs can reuse the same browser/viewport/axe
  *     assertions across all 14 public & guest routes in CI.
+ *   - 2026-12-28: Added optional `config.afterAnalyze(page)` hook to `analyzeAt`
+ *     so callers can run post-axe DOM assertions (such as WCAG 1.4.12 text spacing
+ *     and 200% resize clipping checks) inside the existing Playwright page lifecycle.
  * AI AGENT NOTES:
  *   - This proves the named rules only. It does NOT prove WCAG conformance and must
  *     never be quoted as a conformance statement (03 §1).
@@ -256,7 +259,18 @@ export async function analyzeAt(browser, opts, viewportName, config = {}) {
       appliedTheme: document.documentElement.classList.contains('dark') ? 'dark'
         : document.documentElement.classList.contains('light') ? 'light' : 'none',
     }));
-    return { landed, violations: ids, ruleIds, ruleRegistry, rendered, axeVersion: res.testEngine?.version ?? null };
+    const afterAnalyzeResult = typeof config.afterAnalyze === 'function'
+      ? await config.afterAnalyze(page)
+      : null;
+    return {
+      landed,
+      violations: ids,
+      ruleIds,
+      ruleRegistry,
+      rendered,
+      axeVersion: res.testEngine?.version ?? null,
+      afterAnalyzeResult,
+    };
   } finally {
     await ctx.close();
   }
