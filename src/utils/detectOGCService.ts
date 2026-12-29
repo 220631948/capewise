@@ -2,131 +2,156 @@
  * ============================================================
  * FILE: src/utils/detectOGCService.ts
  * PURPOSE:
- *   Detects the type of an external map service URL (WMS, WMTS, vector tile, or
- *   raster tile) and returns a corresponding MapLibre source/layer configuration
- *   for injecting external OGC layers into the map.
+ *   Inspects an external map service URL (WMS, WMTS, WFS, XYZ raster,
+ *   vector tile, ArcGIS FeatureServer, or GeoJSON) via the authenticated,
+ *   SSRF-hardened POST /api/ogc/inspect endpoint and returns complete
+ *   MapSourceContract-compatible service metadata.
  *
  * RESPONSIBILITIES:
- *   - Heuristically classify XYZ / vector / raster tile URL patterns
- *   - Probe WMS / WMTS GetCapabilities endpoints with a 10s timeout
- *   - Build MapLibre source objects (vector or raster) with tile templates
+ *   - Call POST /api/ogc/inspect with the current user's Firebase Bearer token
+ *   - Surface structured SSRF, timeout, and unsupported-service errors
+ *   - Return discovered sub-layers (styles, CRS, tileMatrixSets, formats)
+ *     alongside a default renderable MapSourceContract
  *
  * ARCHITECTURE ROLE:
- *   Service adapter that converts external OGC service endpoints into MapLibre-ready
- *   source definitions for the map rendering stack.
+ *   Client service adapter consumed by useOGCAutoDetection and AddLayerDialog.
  *
  * KEY ELEMENTS:
  *   - OGCServiceInfo interface
  *   - detectOGCService()
  *
  * DEPENDENCIES:
- *   - fetch / AbortController (browser)
- *   - MapLibre source object shapes
+ *   - @/lib/firebase (auth, getCurrentIdToken)
+ *   - @/utils/apiConfig (resolveApiUrl)
+ *   - ./ogcContractBuilder (buildExternalLayerContract, ExternalLayerOption, ...)
  *
  * DATA FLOW:
- *   Input:
- *     Service URL string
- *   Output:
- *     OGCServiceInfo or null; throws on unsupported service or timeout.
+ *   Input: Service URL string
+ *   Output: OGCServiceInfo with discovered layers and default MapSourceContract
  *
  * CHANGE NOTES:
- *   - WMS layer names extracted via a <Name> regex over the capabilities XML.
- *   - WMTS tilematrixset is hardcoded to EPSG:3857.
- *
- * AI AGENT NOTES:
- *   - Vector tiles are detected by '.pbf'/'.mvt' in URLs containing {z}/{x}/{y}.
+ *   - 2026-12-29: Replaced direct browser GetCapabilities fetches and regex
+ *     parsing with server-side POST /api/ogc/inspect so non-CORS municipal
+ *     OGC endpoints work safely and returned contracts always include unique
+ *     id, isRenderable: true, mapLibreSource, and mapLibreLayers.
  * ============================================================
  */
+
+import { auth, getCurrentIdToken } from '@/lib/firebase';
+import { resolveApiUrl } from '@/utils/apiConfig';
+import {
+  buildExternalLayerContract,
+  type ExternalLayerOption,
+  type ExternalLayerServiceType,
+  type ExternalMapSourceContract,
+} from './ogcContractBuilder';
+
 export interface OGCServiceInfo {
-  type: 'WMS' | 'WMTS' | 'VectorTile' | 'RasterTile';
-  layers?: string[];
-  mapLibreSource: any;
-  mapLibreLayer?: any;
+  id: string;
+  type: ExternalLayerServiceType;
+  serviceType: ExternalLayerServiceType;
+  url: string;
+  title: string;
+  version: string | null;
+  layers: string[];
+  discoveredLayers: ExternalLayerOption[];
+  requiresProxy: boolean;
+  isRenderable: true;
+  mapLibreSource: Record<string, unknown>;
+  mapLibreLayers: Record<string, unknown>[];
+  defaultContract: ExternalMapSourceContract;
+}
+
+interface InspectApiResponse {
+  serviceType: ExternalLayerServiceType;
+  url: string;
+  title: string;
+  version: string | null;
+  layers: ExternalLayerOption[];
+  requiresProxy: boolean;
+  error?: string;
+}
+
+async function resolveBearerToken(): Promise<string | null> {
+  try {
+    const liveToken = await auth.currentUser?.getIdToken();
+    if (liveToken) return liveToken;
+  } catch {
+    // Fall back to cached token
+  }
+  return getCurrentIdToken();
 }
 
 export async function detectOGCService(url: string): Promise<OGCServiceInfo | null> {
-  // Check for common tile patterns
-  if (url.includes('{z}') && url.includes('{x}') && url.includes('{y}')) {
-    if (url.includes('.pbf') || url.includes('.mvt')) {
-      return {
-        type: 'VectorTile',
-        mapLibreSource: {
-          type: 'vector',
-          tiles: [url],
-        }
-      };
-    } else {
-      return {
-        type: 'RasterTile',
-        mapLibreSource: {
-          type: 'raster',
-          tiles: [url],
-          tileSize: 256
-        }
-      };
-    }
+  const trimmed = url.trim();
+  if (!trimmed) {
+    throw new Error('Please enter a service URL.');
   }
 
-  // Check WMS / WMTS GetCapabilities
-  let capabilitiesUrl = url;
-  if (!url.toLowerCase().includes('request=getcapabilities')) {
-    const separator = url.includes('?') ? '&' : '?';
-    capabilitiesUrl = `${url}${separator}service=WMS&request=GetCapabilities`;
+  const token = await resolveBearerToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
   }
 
+  let response: Response;
   try {
-    const response = await fetch(capabilitiesUrl, { signal: AbortSignal.timeout(10000) });
-
-    if (!response.ok) {
-       // try WMTS
-       const wmtsUrl = url.includes('?') ? `${url}&service=WMTS&request=GetCapabilities` : `${url}?service=WMTS&request=GetCapabilities`;
-       const wmtsRes = await fetch(wmtsUrl);
-       if (!wmtsRes.ok) throw new Error("Unsupported service");
-       const txt = await wmtsRes.text();
-       if (txt.includes('TileMatrixSet')) {
-         return {
-           type: 'WMTS',
-           mapLibreSource: {
-             type: 'raster',
-             tiles: [url.split('?')[0] + '?service=WMTS&request=GetTile&version=1.0.0&layer=default&style=default&tilematrixset=EPSG:3857&tilematrix={z}&tilerow={y}&tilecol={x}&format=image/png'],
-             tileSize: 256
-           }
-         };
-       }
-       throw new Error("Unsupported service");
-    }
-
-    const text = await response.text();
-    const isWMS = text.includes('<WMS_Capabilities') || text.includes('<WMT_MS_Capabilities');
-    
-    if (isWMS) {
-       // Simple extraction of layer names
-       const layers: string[] = [];
-       const layerRegex = /<Name>([^<]+)<\/Name>/g;
-       let match;
-       while ((match = layerRegex.exec(text)) !== null) {
-          if (match[1] !== 'WMS' && match[1] !== 'Layers') { // ignore root
-             layers.push(match[1]);
-          }
-       }
-
-       const wmsTileUrl = url.includes('?') 
-          ? `${url}&service=WMS&request=GetMap&layers=${layers[0] || ''}&styles=&format=image/png&transparent=true&version=1.1.1&width=256&height=256&srs=EPSG:3857&bbox={bbox-epsg-3857}`
-          : `${url}?service=WMS&request=GetMap&layers=${layers[0] || ''}&styles=&format=image/png&transparent=true&version=1.1.1&width=256&height=256&srs=EPSG:3857&bbox={bbox-epsg-3857}`;
-
-       return {
-         type: 'WMS',
-         layers,
-         mapLibreSource: {
-           type: 'raster',
-           tiles: [wmsTileUrl],
-           tileSize: 256
-         }
-       };
-    }
-
-    return null;
-  } catch (err: any) {
-    throw new Error('Service detection failed or timed out: ' + err.message, { cause: err });
+    response = await fetch(resolveApiUrl('/api/ogc/inspect'), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ url: trimmed }),
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Network error';
+    throw new Error(`Service inspection failed: ${msg}`, { cause: err });
   }
+
+  let payload: InspectApiResponse | null = null;
+  try {
+    payload = (await response.json()) as InspectApiResponse;
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    const serverMessage = payload?.error || `Service inspection failed (HTTP ${response.status})`;
+    throw new Error(serverMessage);
+  }
+
+  if (!payload || !payload.serviceType) {
+    return null;
+  }
+
+  const discoveredLayers = Array.isArray(payload.layers) ? payload.layers : [];
+  const firstLayer = discoveredLayers[0] ?? null;
+  const defaultContract = buildExternalLayerContract({
+    label: firstLayer?.title || payload.title || payload.serviceType,
+    serviceType: payload.serviceType,
+    sourceUrl: payload.url || trimmed,
+    version: payload.version ?? null,
+    selectedLayer: firstLayer?.name ?? firstLayer?.id ?? null,
+    selectedStyle: firstLayer?.styles?.[0] ?? null,
+    selectedCrs: firstLayer?.crs?.[0] ?? null,
+    selectedTileMatrixSet: firstLayer?.tileMatrixSets?.[0] ?? null,
+    selectedFormat: firstLayer?.formats?.[0] ?? null,
+    useProxy: Boolean(payload.requiresProxy),
+  });
+
+  return {
+    id: defaultContract.id,
+    type: payload.serviceType,
+    serviceType: payload.serviceType,
+    url: payload.url || trimmed,
+    title: payload.title || payload.serviceType,
+    version: payload.version ?? null,
+    layers: discoveredLayers.map((l) => l.name),
+    discoveredLayers,
+    requiresProxy: Boolean(payload.requiresProxy),
+    isRenderable: true,
+    mapLibreSource: defaultContract.mapLibreSource,
+    mapLibreLayers: defaultContract.mapLibreLayers,
+    defaultContract,
+  };
 }

@@ -46,9 +46,13 @@
  *   - Validate URL protocols before auto-detection to avoid SSRF-style requests.
  * ============================================================
  */
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router';
 import { useOGCAutoDetection } from '../../hooks/useOGCAutoDetection';
+import {
+  buildExternalLayerContract,
+  type ExternalMapSourceContract,
+} from '../../utils/ogcContractBuilder';
 import { Button } from '../ui/Button';
 import { Checkbox } from '../ui/Checkbox';
 import { IconButton } from '../ui/IconButton';
@@ -60,13 +64,37 @@ import { useTenantData, SUPPORTED_GIS_OVERLAY_ACCEPT } from '../../hooks/useTena
 import { useProfile } from '../../contexts/useProfile';
 import { FolderUp, Link as LinkIcon, X, CheckCircle2, AlertTriangle, Sparkles } from 'lucide-react';
 
-export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any) => void }> = ({ onClose, onAdd }) => {
+export const AddLayerDialog: React.FC<{
+  onClose: () => void;
+  onAdd: (source: ExternalMapSourceContract) => void;
+}> = ({ onClose, onAdd }) => {
   const [tab, setTab] = useState<'url' | 'upload'>('url');
   
   // URL Tab state
   const [url, setUrl] = useState('');
   const [label, setLabel] = useState('');
-  const { isDetecting, error: ogcError, detectedService, detectService } = useOGCAutoDetection();
+  const [selectedLayerName, setSelectedLayerName] = useState('');
+  const [selectedStyle, setSelectedStyle] = useState('');
+  const [selectedCrs, setSelectedCrs] = useState('');
+  const [selectedTileMatrixSet, setSelectedTileMatrixSet] = useState('');
+  const [useProxy, setUseProxy] = useState(false);
+  const { isDetecting, error: ogcError, detectedService, detectService, clearDetection } = useOGCAutoDetection();
+
+  // Sync sub-layer/style/CRS defaults when inspection completes
+  useEffect(() => {
+    if (!detectedService) return;
+    const first = detectedService.discoveredLayers[0];
+    setSelectedLayerName(first?.name || first?.id || '');
+    setSelectedStyle(first?.styles[0] || '');
+    setSelectedCrs(first?.crs[0] || '');
+    setSelectedTileMatrixSet(first?.tileMatrixSets[0] || '');
+    setUseProxy(Boolean(detectedService.requiresProxy));
+    setLabel((prev) => prev || first?.title || detectedService.title || detectedService.serviceType);
+  }, [detectedService]);
+
+  const activeDiscoveredLayer = detectedService?.discoveredLayers.find(
+    (l) => l.name === selectedLayerName || l.id === selectedLayerName,
+  ) ?? detectedService?.discoveredLayers[0] ?? null;
 
   // Upload Tab state
   const [uploadFile, setUploadFile] = useState<File | null>(null);
@@ -80,29 +108,39 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleDetect = () => {
-    if (url) {
-      if (url.toLowerCase().endsWith('.json') || url.toLowerCase().endsWith('.geojson') || url.includes('/FeatureServer')) {
-        onAdd({
-          id: `custom-${Date.now()}`,
-          name: label || 'Custom GeoJSON Layer',
-          type: 'geojson',
-          url: url
-        });
-        onClose();
-      } else {
-        detectService(url);
-      }
+    if (url.trim()) {
+      void detectService(url.trim());
+    }
+  };
+
+  const handleLayerSelectionChange = (nextLayerName: string) => {
+    setSelectedLayerName(nextLayerName);
+    const chosen = detectedService?.discoveredLayers.find(
+      (l) => l.name === nextLayerName || l.id === nextLayerName,
+    );
+    if (chosen) {
+      setSelectedStyle(chosen.styles[0] || '');
+      setSelectedCrs(chosen.crs[0] || '');
+      setSelectedTileMatrixSet(chosen.tileMatrixSets[0] || '');
     }
   };
 
   const handleAddUrl = () => {
-    if (detectedService) {
-      onAdd({
-        ...detectedService,
-        name: label || detectedService.type
-      });
-      onClose();
-    }
+    if (!detectedService) return;
+    const contract = buildExternalLayerContract({
+      label: label.trim() || activeDiscoveredLayer?.title || detectedService.title || detectedService.serviceType,
+      serviceType: detectedService.serviceType,
+      sourceUrl: detectedService.url || url.trim(),
+      version: detectedService.version,
+      selectedLayer: activeDiscoveredLayer?.id || selectedLayerName || null,
+      selectedStyle: selectedStyle || null,
+      selectedCrs: selectedCrs || null,
+      selectedTileMatrixSet: selectedTileMatrixSet || null,
+      selectedFormat: activeDiscoveredLayer?.formats[0] || null,
+      useProxy,
+    });
+    onAdd(contract);
+    onClose();
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -170,42 +208,142 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
 
           <TabsContent value="url" className="mt-0 space-y-4">
             <div className="space-y-1.5">
-               <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Identity Reference</label>
+               <label htmlFor="add-layer-label-input" className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Layer Name</label>
                <Input 
+                 id="add-layer-label-input"
                  value={label} 
                  onChange={e => setLabel(e.target.value)}
-                 placeholder="e.g. Cadastre Overlay"
+                 placeholder="e.g. Municipal Zoning WMS"
                  className="h-10 bg-surface-50 border-surface-100 text-xs rounded-lg"
                />
             </div>
 
             <div className="space-y-1.5">
-               <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Source Connection</label>
+               <label htmlFor="add-layer-url-input" className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Service URL (WMS, WMTS, WFS, XYZ, FeatureServer)</label>
                <Input 
+                 id="add-layer-url-input"
                  value={url} 
-                 onChange={e => setUrl(e.target.value)}
-                 placeholder="https://example.com/data.geojson"
+                 onChange={e => {
+                   setUrl(e.target.value);
+                   if (detectedService) clearDetection();
+                 }}
+                 placeholder="https://example.gov/geoserver/wms"
                  className="h-10 bg-surface-50 border-surface-100 font-mono text-[10px] rounded-lg"
                />
             </div>
             
             {!detectedService ? (
-              <Button onClick={handleDetect} disabled={isDetecting || !url} className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-surface-50">
-                 {isDetecting ? 'Sensing Service Type...' : 'Analyze & Inject'}
+              <Button onClick={handleDetect} disabled={isDetecting || !url.trim()} className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-surface-50">
+                 {isDetecting ? 'Inspecting Service Capabilities...' : 'Inspect Service'}
               </Button>
             ) : (
-              <div className="bg-primary-500/10 p-4 rounded-xl text-xs border border-primary-500/20 motion-enter-fade">
-                 <p className="font-bold text-primary-400 border-b border-primary-500/20 pb-2 mb-3 flex justify-between">
-                   <span>Protocol Isolated</span>
-                   <span className="text-[11px] bg-primary-500/20 px-1.5 py-0.5 rounded tracking-tighter text-primary-300">{detectedService.type}</span>
-                 </p>
-                 {detectedService.layers && detectedService.layers.length > 0 && (
-                    <p className="text-[10px] font-bold text-primary-400/80 uppercase mb-3 text-center">
-                      Manifest contains {detectedService.layers.length} sub-layers
-                    </p>
+              <div className="bg-primary-500/10 p-4 rounded-xl text-xs border border-primary-500/20 space-y-3 motion-enter-fade">
+                 <div className="font-bold text-primary-700 dark:text-primary-300 border-b border-primary-500/20 pb-2 flex items-center justify-between gap-2">
+                   <span className="truncate">{detectedService.title}</span>
+                   <span className="text-[11px] bg-primary-500/20 px-1.5 py-0.5 rounded tracking-tighter text-primary-700 dark:text-primary-300 shrink-0">
+                     {detectedService.serviceType}
+                   </span>
+                 </div>
+
+                 {detectedService.discoveredLayers.length > 0 && (
+                   <div className="space-y-1">
+                     <label htmlFor="ogc-sublayer-select" className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary block">
+                       Sub-layer ({detectedService.discoveredLayers.length} available)
+                     </label>
+                     <select
+                       id="ogc-sublayer-select"
+                       value={selectedLayerName}
+                       onChange={(e) => handleLayerSelectionChange(e.target.value)}
+                       className="w-full min-h-[36px] rounded-lg border border-border-control bg-elevated px-2.5 text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                     >
+                       {detectedService.discoveredLayers.map((layerOpt) => (
+                         <option key={layerOpt.id} value={layerOpt.name}>
+                           {layerOpt.title} ({layerOpt.name})
+                         </option>
+                       ))}
+                     </select>
+                   </div>
                  )}
-                 <Button onClick={handleAddUrl} className="w-full bg-primary-500 hover:bg-primary-600 h-10 font-bold text-white rounded-lg">
-                    Confirm Pipeline Integration
+
+                 {activeDiscoveredLayer && activeDiscoveredLayer.styles.length > 0 && (
+                   <div className="space-y-1">
+                     <label htmlFor="ogc-style-select" className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary block">
+                       Style
+                     </label>
+                     <select
+                       id="ogc-style-select"
+                       value={selectedStyle}
+                       onChange={(e) => setSelectedStyle(e.target.value)}
+                       className="w-full min-h-[36px] rounded-lg border border-border-control bg-elevated px-2.5 text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                     >
+                       {activeDiscoveredLayer.styles.map((styleName) => (
+                         <option key={styleName} value={styleName}>
+                           {styleName}
+                         </option>
+                       ))}
+                     </select>
+                   </div>
+                 )}
+
+                 {activeDiscoveredLayer && activeDiscoveredLayer.tileMatrixSets.length > 0 && (
+                   <div className="space-y-1">
+                     <label htmlFor="ogc-matrix-select" className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary block">
+                       Tile Matrix Set
+                     </label>
+                     <select
+                       id="ogc-matrix-select"
+                       value={selectedTileMatrixSet}
+                       onChange={(e) => setSelectedTileMatrixSet(e.target.value)}
+                       className="w-full min-h-[36px] rounded-lg border border-border-control bg-elevated px-2.5 text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                     >
+                       {activeDiscoveredLayer.tileMatrixSets.map((tms) => (
+                         <option key={tms} value={tms}>
+                           {tms}
+                         </option>
+                       ))}
+                     </select>
+                   </div>
+                 )}
+
+                 {activeDiscoveredLayer && activeDiscoveredLayer.crs.length > 0 && (
+                   <div className="space-y-1">
+                     <label htmlFor="ogc-crs-select" className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary block">
+                       CRS / Projection
+                     </label>
+                     <select
+                       id="ogc-crs-select"
+                       value={selectedCrs}
+                       onChange={(e) => setSelectedCrs(e.target.value)}
+                       className="w-full min-h-[36px] rounded-lg border border-border-control bg-elevated px-2.5 text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                     >
+                       {activeDiscoveredLayer.crs.map((crsCode) => (
+                         <option key={crsCode} value={crsCode}>
+                           {crsCode}
+                         </option>
+                       ))}
+                     </select>
+                   </div>
+                 )}
+
+                 <div className="flex min-h-6 items-start gap-2.5 select-none pt-1">
+                   <Checkbox
+                     id="add-layer-use-proxy"
+                     checked={useProxy}
+                     onCheckedChange={(checked) => setUseProxy(checked === true)}
+                     className="mt-0.5"
+                   />
+                   <label htmlFor="add-layer-use-proxy" className="min-h-6 text-[11px] text-fg-secondary leading-snug cursor-pointer">
+                     <strong className="font-semibold">Route tiles via server proxy</strong>
+                     <span className="block text-[10px] text-surface-500">
+                       {detectedService.requiresProxy
+                         ? 'Recommended: upstream server did not return CORS headers.'
+                         : 'Enable if the remote server blocks browser cross-origin requests.'}
+                     </span>
+                   </label>
+                 </div>
+
+                 <Button onClick={handleAddUrl} className="w-full bg-primary-500 hover:bg-primary-600 h-10 font-bold text-surface-50 rounded-lg">
+                    Save &amp; Add Layer
                  </Button>
               </div>
             )}

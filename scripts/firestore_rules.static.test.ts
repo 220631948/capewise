@@ -475,3 +475,24 @@ test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and 
   }
 });
 
+test('Firestore Rules: /external_layers/{layerId} enforces strict tenant isolation and tenantId immutability', () => {
+  const match = rulesContent.match(/match\s+\/external_layers\/\{layerId\}\s*\{([\s\S]*?)\}/);
+  assert.ok(match, 'match /external_layers/{layerId} rule block must exist in firestore.rules');
+  const body = match[1];
+
+  assert.ok(body.includes('allow read: if isDocTenantMember();'), 'external_layers read must require isDocTenantMember()');
+  assert.ok(body.includes('allow create: if isRequestOwnerMatch() && isRequestTenantMatch();'), 'external_layers create must require owner and tenant match');
+
+  const updateRule = body.match(/allow update:[^;]+;/)?.[0];
+  assert.ok(updateRule, 'external_layers must define an explicit allow update rule');
+  assert.ok(updateRule.includes('isDocTenantMember()'), 'external_layers update must require isDocTenantMember()');
+  assert.ok(updateRule.includes('isRequestTenantMatch()'), 'external_layers update must require isRequestTenantMatch()');
+  assert.ok(updateRule.includes('isTenantUnchanged()'), 'external_layers update must enforce isTenantUnchanged()');
+
+  const deleteRule = body.match(/allow delete:[^;]+;/)?.[0];
+  assert.ok(deleteRule, 'external_layers must define an explicit allow delete rule');
+  assert.ok(deleteRule.includes('isDocTenantMember()'), 'external_layers delete must require isDocTenantMember()');
+  assert.ok(!deleteRule.includes('request.resource'), 'external_layers delete must not reference request.resource');
+});
+
+

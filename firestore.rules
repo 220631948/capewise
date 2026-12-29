@@ -651,5 +651,13 @@ service cloud.firestore {
       allow create: if isAuth() && request.resource.data.get('userId', '') == request.auth.uid;
       allow update, delete: if false;
     }
+
+    // ─── External OGC Layers (tenant-scoped) ─────────────────────────
+    match /external_layers/{layerId} {
+      allow read: if isDocTenantMember();
+      allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
+      allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+      allow delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+    }
   }
 }

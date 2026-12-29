@@ -97,7 +97,8 @@ import {
   Download,
   Building2,
   Sparkles,
-  Palette
+  Palette,
+  Trash2
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -139,6 +140,10 @@ import { SymbologyPanel, type LayerSymbologyConfig } from "./SymbologyPanel";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLayerSymbology } from "@/hooks/useLayerSymbology";
 import { useLayerSymbologyStore } from "@/store/layerSymbologyStore";
+import {
+  buildExternalLayerContract,
+  type ExternalMapSourceContract,
+} from "@/utils/ogcContractBuilder";
 
 const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, onSelect, isActive = true, layerStatus, layerOpacities, onOpacityChange, onExport, symbologyConfig, onSymbologyClick, position, total, onMovePrev, onMoveNext }: any) => {
   // Rights badge driver: a dot on the palette button marks this layer as not
@@ -296,6 +301,8 @@ interface LayerPanelProps {
   setHistoricalYear?: (v: number | null) => void;
   layerOpacities?: Record<string, number>;
   onOpacityChange?: (layerId: string, opacity: number) => void;
+  customSources?: ExternalMapSourceContract[];
+  onDeleteCustomSource?: (layerId: string) => void;
   showProjectPulse?: boolean;
   setShowProjectPulse?: (v: boolean) => void;
   showSuburbChoropleth?: boolean;
@@ -332,6 +339,8 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
   setHistoricalYear = (v: number | null) => {},
   layerOpacities = {},
   onOpacityChange = (layerId: string, opacity: number) => {},
+  customSources = [],
+  onDeleteCustomSource,
   showInlineHeader = false
 }: LayerPanelProps) => {
   const pendingOpacityRef = useRef<Map<string, number>>(new Map());
@@ -407,10 +416,16 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
   const [customGeoJsonUrl, setCustomGeoJsonUrl] = useState('');
 
   // Handle adding custom layers from URLs
-  const handleAddCustomSource = (source: any) => {
-    // This will be handled by a global custom sources hook or MapPage state
-    // For now, we'll dispatch a custom event that MapPage listens to
+  const handleAddCustomSource = (source: ExternalMapSourceContract) => {
     window.dispatchEvent(new CustomEvent('map:add-custom-source', { detail: source }));
+  };
+
+  const handleDeleteCustomLayer = (layerId: string) => {
+    if (onDeleteCustomSource) {
+      onDeleteCustomSource(layerId);
+    } else {
+      window.dispatchEvent(new CustomEvent('map:delete-custom-source', { detail: { id: layerId } }));
+    }
   };
 
   useEffect(() => {
@@ -494,6 +509,16 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
   };
 
   const getLayerInfo = (id: string) => {
+    // Check tenant external layers first so saved OGC/FeatureServer/XYZ layers show their label
+    const externalMatch = customSources.find((s) => s.id === id);
+    if (externalMatch) {
+      return {
+        id: externalMatch.id,
+        name: externalMatch.label || externalMatch.id,
+        color: 'text-primary-600 dark:text-primary-400',
+        category: 'open-contextual',
+      };
+    }
     // Canonical registry is the single source of truth; fallback keeps legacy ids resolvable.
     try {
       const canonical = getLayer(id);
@@ -1206,6 +1231,107 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
           return <div key={cat.id}>{renderLayerGroup(cat.label, cat.icon, cat.helper, layers)}</div>;
         })}
 
+        {/* External OGC / Tile / FeatureServer Services Section */}
+        <section className="border-t border-surface-200 pt-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-surface-500 flex items-center gap-1.5">
+              <Globe className="h-3.5 w-3.5 text-primary-500" />
+              External Services
+            </h3>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsAddLayerOpen(true)}
+              className="h-7 px-2 text-[11px] font-semibold border-primary-500/30 text-primary-600 dark:text-primary-400 hover:bg-primary-500/10"
+            >
+              <Plus className="h-3 w-3 mr-1" /> Add URL
+            </Button>
+          </div>
+          {customSources.length === 0 ? (
+            <p className="text-[11px] text-fg-secondary leading-relaxed px-1">
+              Connect external WMS, WMTS, WFS, XYZ tile, or ArcGIS FeatureServer layers.
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              {customSources.map((source) => {
+                const isActive = activeLayers.includes(source.id);
+                const layerLabel = source.label || source.id;
+                const opacityVal = layerOpacities[source.id] ?? 1;
+                return (
+                  <div
+                    key={source.id}
+                    className={cn(
+                      "flex items-center gap-2 p-1.5 rounded-lg border transition-colors",
+                      isActive
+                        ? "bg-elevated text-fg-primary border-primary-500/30"
+                        : "bg-surface-50 text-fg-secondary border-surface-200/70"
+                    )}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onToggleLayer(source.id)}
+                      aria-label={isActive ? `Hide ${layerLabel}` : `Show ${layerLabel}`}
+                      aria-pressed={isActive}
+                      title={isActive ? "Hide external layer" : "Show external layer"}
+                      className={cn(
+                        "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                        isActive ? "text-primary-600 dark:text-primary-400" : "text-surface-400 hover:text-surface-600"
+                      )}
+                    >
+                      {isActive ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                    </button>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-medium truncate text-fg-primary" title={layerLabel}>
+                        {layerLabel}
+                      </p>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        {source.serviceType && (
+                          <span className="text-[10px] font-mono uppercase px-1 py-0.2 rounded bg-primary-500/10 text-primary-700 dark:text-primary-300">
+                            {source.serviceType}
+                          </span>
+                        )}
+                        {source.useProxy && (
+                          <span className="text-[10px] font-mono text-fg-secondary">
+                            Proxied
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <label htmlFor={`external-layer-opacity-${source.id}`} className="sr-only">
+                      {`Adjust opacity for ${layerLabel}`}
+                    </label>
+                    <span className="flex items-center min-h-[44px] min-w-[48px]">
+                      <input
+                        id={`external-layer-opacity-${source.id}`}
+                        name={`external-layer-opacity-${source.id}`}
+                        type="range"
+                        min="0"
+                        max="1"
+                        step="0.05"
+                        value={opacityVal}
+                        onChange={(e) => onOpacityChange(source.id, parseFloat(e.target.value))}
+                        aria-label={`Adjust opacity for ${layerLabel}`}
+                        title="Adjust opacity"
+                        className="w-12 h-6 py-2.5 bg-transparent rounded-full appearance-none cursor-pointer accent-primary-500"
+                      />
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteCustomLayer(source.id)}
+                      aria-label={`Delete ${layerLabel}`}
+                      title={`Delete ${layerLabel}`}
+                      className="shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded text-surface-400 hover:text-state-error hover:bg-state-error-bg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
         {/* Private Data Import Section (Tenant Only) */}
         {profile?.tenantId && (
           <section className="bg-primary-500/10 -mx-2.5 px-2.5 py-4 border-y border-primary-500/20">
@@ -1252,10 +1378,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                    variant="outline" 
                    size="sm" 
                    className="w-full text-[10px] h-8 border-primary-500/30 bg-surface-50 hover:bg-primary-500/10 text-primary-600 dark:text-primary-400 font-bold border-dashed cursor-pointer font-mono"
-                   onClick={() => {
-                      setCustomGeoJsonUrl('');
-                      setShowUrlImportModal(true);
-                   }}
+                   onClick={() => setIsAddLayerOpen(true)}
                  >
                    <Globe className="w-3 h-3 mr-1" /> URL
                  </Button>
@@ -1335,12 +1458,15 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
             onSubmit={(e) => {
               e.preventDefault();
               if (customGeoJsonUrl) {
-                handleAddCustomSource({
-                  id: `custom-url-${Date.now()}`,
-                  name: customGeoJsonUrl.split('/').pop() || 'Remote Source',
-                  url: customGeoJsonUrl,
-                  type: 'geojson'
-                });
+                const isFeatureServer = customGeoJsonUrl.toLowerCase().includes('/featureserver');
+                handleAddCustomSource(
+                  buildExternalLayerContract({
+                    label: customGeoJsonUrl.split('/').pop() || 'Remote Source',
+                    serviceType: isFeatureServer ? 'FeatureServer' : 'GeoJSON',
+                    sourceUrl: customGeoJsonUrl.trim(),
+                    useProxy: false,
+                  }),
+                );
                 setShowUrlImportModal(false);
               }
             }} 

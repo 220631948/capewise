@@ -542,6 +542,11 @@ import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 
 import { CAPE_TOWN_MUNICIPAL_AREAS, searchMunicipalAreas } from "@/utils/capeTownMunicipalSearch";
 import { useDeals } from "@/hooks/useDeals";
+import { useTenantExternalLayers } from "@/hooks/useTenantExternalLayers";
+import {
+  buildExternalLayerContract,
+  type ExternalMapSourceContract,
+} from "@/utils/ogcContractBuilder";
 import { resolveApiUrl } from "@/utils/apiConfig";
 
 import { MapErrorBoundary } from "@/components/map/MapErrorBoundary";
@@ -957,6 +962,36 @@ export const MapPage = () => {
     oamErrorMsg, setOamErrorMsg,
     customSources, setCustomSources,
   } = useOpenDataRuntime();
+  const {
+    externalLayers: tenantExternalLayers,
+    saveExternalLayer,
+    deleteExternalLayer,
+  } = useTenantExternalLayers();
+
+  const allCustomSources = useMemo<ExternalMapSourceContract[]>(() => {
+    const byId = new globalThis.Map<string, ExternalMapSourceContract>();
+    for (const saved of tenantExternalLayers) {
+      if (saved.id) byId.set(saved.id, saved);
+    }
+    for (const local of customSources) {
+      if (local && typeof local.id === 'string' && local.id.trim()) {
+        byId.set(local.id, local as ExternalMapSourceContract);
+      }
+    }
+    return Array.from(byId.values());
+  }, [tenantExternalLayers, customSources]);
+
+  const handleDeleteCustomSource = useCallback(
+    (layerId: string) => {
+      if (!layerId) return;
+      setCustomSources((prev) => prev.filter((s) => s.id !== layerId));
+      setActiveLayers((prev) => prev.filter((id) => id !== layerId));
+      void deleteExternalLayer(layerId).catch((err) => {
+        console.warn('[MapPage] Failed to delete external layer from Firestore:', err);
+      });
+    },
+    [deleteExternalLayer, setActiveLayers, setCustomSources],
+  );
   const [isRatesCalculatorOpen, setIsRatesCalculatorOpen] = useState(false);
   const [ratesCalculatorPrefill, setRatesCalculatorPrefill] = useState<{
     valuationZar?: number;
@@ -2505,22 +2540,58 @@ export const MapPage = () => {
 
   useEffect(() => {
     const handleAddCustomSource = (e: any) => {
-      const source = e.detail;
-      setCustomSources(prev => {
-        // Prevent duplicates
-        if (prev.find(s => s.id === source.id)) return prev;
-        return [...prev, source];
+      const raw = e.detail;
+      if (!raw || typeof raw !== 'object') return;
+
+      const normalized: ExternalMapSourceContract =
+        raw.mapLibreSource && Array.isArray(raw.mapLibreLayers) && typeof raw.id === 'string' && raw.id.trim()
+          ? {
+              ...raw,
+              id: raw.id.trim(),
+              label: raw.label || raw.name || raw.id.trim(),
+              isRenderable: true,
+              mapLibreLayers: raw.mapLibreLayers,
+            }
+          : buildExternalLayerContract({
+              id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : null,
+              label: raw.label || raw.name || raw.type || 'External Layer',
+              serviceType:
+                raw.serviceType ||
+                (raw.type === 'WMS' || raw.type === 'WMTS' || raw.type === 'WFS' || raw.type === 'VectorTile' || raw.type === 'RasterTile' || raw.type === 'FeatureServer'
+                  ? raw.type
+                  : typeof raw.url === 'string' && raw.url.toLowerCase().includes('/featureserver')
+                    ? 'FeatureServer'
+                    : 'GeoJSON'),
+              sourceUrl: raw.sourceUrl || raw.url || '',
+              useProxy: Boolean(raw.useProxy),
+            });
+
+      setCustomSources((prev) => {
+        if (prev.find((s) => s.id === normalized.id)) return prev;
+        return [...prev, normalized];
       });
-      
-      // also ensure it's "active" if it's not already
-      if (source.id) {
-         setActiveLayers(prev => prev.includes(source.id) ? prev : [...prev, source.id]);
+
+      setActiveLayers((prev) => (prev.includes(normalized.id) ? prev : [...prev, normalized.id]));
+
+      void saveExternalLayer(normalized).catch((err) => {
+        console.warn('[MapPage] Failed to persist external layer to Firestore:', err);
+      });
+    };
+
+    const handleDeleteEvent = (e: any) => {
+      const id = e?.detail?.id;
+      if (typeof id === 'string' && id.trim()) {
+        handleDeleteCustomSource(id.trim());
       }
     };
     
     window.addEventListener('map:add-custom-source', handleAddCustomSource);
-    return () => window.removeEventListener('map:add-custom-source', handleAddCustomSource);
-  }, [setActiveLayers, setCustomSources]);
+    window.addEventListener('map:delete-custom-source', handleDeleteEvent);
+    return () => {
+      window.removeEventListener('map:add-custom-source', handleAddCustomSource);
+      window.removeEventListener('map:delete-custom-source', handleDeleteEvent);
+    };
+  }, [handleDeleteCustomSource, saveExternalLayer, setActiveLayers, setCustomSources]);
 
   useEffect(() => {
     const handleCenterOnFeature = (e: any) => {
@@ -2698,11 +2769,11 @@ export const MapPage = () => {
   const sourceManagerSources: MapSourceContract[] = useMemo(() => {
     const map = new globalThis.Map<string, MapSourceContract>();
     for (const s of ALL_SOURCES) map.set(s.id, s);
-    for (const s of customSources) {
+    for (const s of allCustomSources) {
       if (s.mapLibreSource) map.set(s.id, s);
     }
     return Array.from(map.values());
-  }, [customSources]);
+  }, [allCustomSources]);
 
   const sourceManagerActiveLayers = useMemo(() => {
     return Array.from(new Set([...activeLayers, ...eeActiveLayers]));
@@ -5472,6 +5543,8 @@ export const MapPage = () => {
                 setHistoricalYear={setHistoricalYear}
                 layerOpacities={layerOpacities}
                 onOpacityChange={handleOpacityChange}
+                customSources={allCustomSources}
+                onDeleteCustomSource={handleDeleteCustomSource}
                 crimeCategory={crimeCategory}
                 setCrimeCategory={setCrimeCategory}
                 showPriceHeatmap={showPriceHeatmap}
@@ -6002,8 +6075,8 @@ export const MapPage = () => {
           </Suspense>
         )}
 
-        {/* Dynamic Custom Sources (e.g. from URL) */}
-        {customSources.filter(s => s.type === 'geojson' && activeLayers.includes(s.id)).map(source => {
+        {/* Legacy Custom GeoJSON Sources without MapSourceContract (contract-compliant sources render via SourceManager) */}
+        {customSources.filter(s => !s.mapLibreSource && s.type === 'geojson' && activeLayers.includes(s.id)).map(source => {
           const opacity = layerOpacities[source.id] ?? 1;
           return (
           <Source key={source.id} id={source.id} type="geojson" data={source.url}>

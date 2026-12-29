@@ -315,6 +315,10 @@ import {
   DEFAULT_PROXY_CACHE_MAX_ENTRY_BYTES,
   DEFAULT_PROXY_CACHE_TTL_MS,
 } from './src/server/http/proxyCoordinator.ts';
+import {
+  createOgcInspectHandler,
+  createOgcProxyHandler,
+} from './src/server/routes/ogcRoutes.ts';
 import { createCctCadastreProxyHandler } from './src/server/routes/cctCadastreProxyRoute.ts';
 import {
   type McpSseSessionRecord,
@@ -735,6 +739,20 @@ const proxyLimiter = rateLimit({
     trustProxy: false,
     forwardedHeader: false
   }
+});
+
+const ogcInspectLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 60,
+  message: { code: "RATE_LIMITED", error: "Too many OGC inspect requests, try again later." },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const ogcProxyLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 240,
+  message: { code: "RATE_LIMITED", error: "Too many OGC proxy requests, try again later." },
+  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 // Rate limiters for previously unprotected endpoints (M7)
@@ -1170,6 +1188,27 @@ async function startServer() {
   // A cached GET or coalesced waiter on an already-validated GET URL must not
   // cost an extra limiter token: token spend belongs to shared upstream work.
   app.all('/api/proxy', proxyPreLimiter, proxyLimiter, proxyHandler);
+
+  // Authenticated, SSRF-hardened OGC service inspection and tile/GeoJSON proxy
+  app.post('/api/ogc/inspect', ogcInspectLimiter, requireAuth(), createOgcInspectHandler());
+  app.get(
+    '/api/ogc/proxy',
+    ogcProxyLimiter,
+    requireAuth(),
+    createOgcProxyHandler({
+      lookupLayerOwner: async (layerId: string) => {
+        const db = getDb();
+        if (!db) return null;
+        const snap = await db.collection('external_layers').doc(layerId).get();
+        if (!snap.exists) return null;
+        const data = snap.data() as Record<string, unknown> | undefined;
+        return {
+          tenantId: typeof data?.tenantId === 'string' ? data.tenantId : null,
+          ownerUid: typeof data?.ownerUid === 'string' ? data.ownerUid : null,
+        };
+      },
+    }),
+  );
 
   // City of Cape Town Cadastre Upstream Proxy (live ODP FeatureServers;
   // citymaps EGISViewer MapServer 57/59 is dead: 499 Token Required /

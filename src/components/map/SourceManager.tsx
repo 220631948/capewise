@@ -149,7 +149,7 @@ export const SourceManager: React.FC<SourceManagerProps> = ({
 
         return (
           <Source key={source.id} id={source.id} {...source.mapLibreSource}>
-            {source.isRenderable && source.mapLibreLayers.map(layer => {
+            {source.isRenderable && Array.isArray(source.mapLibreLayers) && source.mapLibreLayers.map(layer => {
                  const typeOpacityKey = 
                     layer.type === 'raster' ? 'raster-opacity' :
                     layer.type === 'fill' ? 'fill-opacity' :

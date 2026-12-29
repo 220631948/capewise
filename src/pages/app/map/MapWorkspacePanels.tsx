@@ -61,6 +61,7 @@ import {
 } from "lucide-react";
 import type { DrawMode } from "@/components/map/DrawToolbar";
 import type { Annotation } from "@/hooks/useAnnotations";
+import type { ExternalMapSourceContract } from "@/utils/ogcContractBuilder";
 import { cn } from "@/lib/utils";
 
 const LayerPanel = lazy(() =>
@@ -103,6 +104,8 @@ export interface MapWorkspacePanelsProps {
   setHistoricalYear: (year: number | null) => void;
   layerOpacities: Record<string, number>;
   onOpacityChange: (layerId: string, opacity: number) => void;
+  customSources?: ExternalMapSourceContract[];
+  onDeleteCustomSource?: (layerId: string) => void;
   crimeCategory: "burglary" | "contact" | "theft";
   setCrimeCategory: (cat: "burglary" | "contact" | "theft") => void;
   showPriceHeatmap: boolean;
@@ -168,6 +171,8 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
   setHistoricalYear,
   layerOpacities,
   onOpacityChange,
+  customSources,
+  onDeleteCustomSource,
   crimeCategory,
   setCrimeCategory,
   onToggleSpatialBuilder,
@@ -354,6 +359,8 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                     setHistoricalYear={setHistoricalYear}
                     layerOpacities={layerOpacities}
                     onOpacityChange={onOpacityChange}
+                    customSources={customSources}
+                    onDeleteCustomSource={onDeleteCustomSource}
                   />
                 </Suspense>
               </div>
