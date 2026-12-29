@@ -188,8 +188,8 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
           }}
           className="absolute inset-0 w-full h-full object-cover"
         />
-        <div className="absolute bottom-2 right-2 bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[10px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm flex items-center gap-1">
-          <MapIcon className="w-3 h-3 text-primary-400" aria-hidden="true" />
+        <div className="absolute bottom-2 right-2 bg-overlay-scrim/85 backdrop-blur-md text-overlay-fg border border-overlay-fg/20 text-[10px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm flex items-center gap-1">
+          <MapIcon className="w-3 h-3 text-primary-300" aria-hidden="true" />
           Cadastral Aerial Context
         </div>
       </div>
@@ -226,7 +226,7 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
         </div>
       )}
       {streetViewLoaded && (
-        <div className="absolute bottom-2 right-2 bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[10px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm">
+        <div className="absolute bottom-2 right-2 bg-overlay-scrim/85 backdrop-blur-md text-overlay-fg border border-overlay-fg/20 text-[10px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm">
           Street View
         </div>
       )}
