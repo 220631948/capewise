@@ -41,6 +41,8 @@
  * CHANGE NOTES:
  *   - 2026-09-06: Initial Nominatim geocoder for Phase 2.2
  *     osint-capability-map.
+ *   - 2026-12-28: Added forward query length cap, ctx.signal propagation via
+ *     AbortSignal.any, and 2 MB bounded JSON parsing.
  *   - Nominatim is OSM ODbL data; the tool always identifies itself with
  *     a descriptive User-Agent + Referer per the Nominatim usage policy.
  *   - Reverse mode rejects the [0,0] null island and out-of-range pairs
@@ -89,7 +91,36 @@ interface NominatimResult {
 const NOMINATIM_BASE = 'https://nominatim.openstreetmap.org';
 const DEFAULT_LIMIT = 3;
 const MAX_LIMIT = 5;
+const MAX_QUERY_LENGTH = 256;
 const TIMEOUT_MS = 15000;
+const MAX_RESPONSE_BYTES = 2_000_000;
+
+function buildBoundedSignal(parentSignal?: AbortSignal): AbortSignal {
+  const timeoutSignal = AbortSignal.timeout(TIMEOUT_MS);
+  if (!parentSignal) {
+    return timeoutSignal;
+  }
+  return AbortSignal.any([parentSignal, timeoutSignal]);
+}
+
+async function readBoundedNominatimJson<T>(res: Response): Promise<T> {
+  const contentLengthHeader = res.headers?.get?.('content-length');
+  if (
+    contentLengthHeader !== null &&
+    contentLengthHeader !== undefined &&
+    contentLengthHeader.trim() !== ''
+  ) {
+    const contentLength = Number(contentLengthHeader);
+    if (Number.isFinite(contentLength) && contentLength > MAX_RESPONSE_BYTES) {
+      throw new Error(`Nominatim response exceeded ${MAX_RESPONSE_BYTES} byte limit`);
+    }
+  }
+  const text = await res.text();
+  if (new TextEncoder().encode(text).byteLength > MAX_RESPONSE_BYTES) {
+    throw new Error(`Nominatim response exceeded ${MAX_RESPONSE_BYTES} byte limit`);
+  }
+  return JSON.parse(text) as T;
+}
 
 interface LngLatInput {
   lat: number;
@@ -147,7 +178,23 @@ export function createOsmGeocoderTool(
       );
     }
 
-    const limit = Math.min(Math.max(input.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
+    if (hasQuery && query.length > MAX_QUERY_LENGTH) {
+      throw new Error(
+        `osm_geocoder forward query exceeds maximum length of ${MAX_QUERY_LENGTH} characters`
+      );
+    }
+
+    if (ctx.signal?.aborted) {
+      const abortErr = new Error('osm_geocoder aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+
+    const rawLimit =
+      typeof input.limit === 'number' && Number.isFinite(input.limit)
+        ? Math.trunc(input.limit)
+        : DEFAULT_LIMIT;
+    const limit = Math.min(Math.max(rawLimit, 1), MAX_LIMIT);
 
     let endpoint: string;
     let mode: 'forward' | 'reverse';
@@ -167,15 +214,15 @@ export function createOsmGeocoderTool(
         'User-Agent': 'CapeWiseAgent/0.1 (urban-intelligence-agent)',
         Referer: 'https://capewise-fd-dev.web.app',
       },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: buildBoundedSignal(ctx.signal),
     });
     if (!res.ok) {
       throw new Error(`Nominatim HTTP ${res.status} (${mode} geocode)`);
     }
     const raw: NominatimResult | NominatimResult[] | { error: string } =
       mode === 'forward'
-        ? ((await res.json()) as NominatimResult[])
-        : ((await res.json()) as NominatimResult | { error: string });
+        ? await readBoundedNominatimJson<NominatimResult[]>(res)
+        : await readBoundedNominatimJson<NominatimResult | { error: string }>(res);
 
     const results =
       mode === 'forward'
@@ -234,7 +281,7 @@ export function createOsmGeocoderTool(
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string' },
+        query: { type: 'string', maxLength: MAX_QUERY_LENGTH },
         lat: { type: 'number' },
         lon: { type: 'number' },
         limit: { type: 'number', minimum: 1, maximum: 5 },
