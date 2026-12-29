@@ -314,7 +314,7 @@ async function runTests() {
       '@/components/charts/PriceForecastChart',
       '@/components/workspace/PropertyWorkspacePanel',
       'react-to-print',
-      '@/components/report/PropertyPDFReport',
+      '@/services/pdf/propertyReportPdfBuilder',
       '@/components/property/RatesServicesScorecard',
       '@/components/property/ComparableSalesPanel',
       '@/components/property/AIZoningPanel',
@@ -353,10 +353,6 @@ async function runTests() {
     assert.ok(
       source.includes("import('@/components/report/ParcelPrintReportController')"),
       'Expected ParcelPrintReportController to be lazy-loaded on demand'
-    );
-    assert.ok(
-      !source.includes('<PropertyPDFReport'),
-      'ParcelDetailPage.tsx must not mount PropertyPDFReport directly'
     );
 
     console.log('PASS: Static contract — 14 deferred modules excluded from ParcelDetailPage static imports');

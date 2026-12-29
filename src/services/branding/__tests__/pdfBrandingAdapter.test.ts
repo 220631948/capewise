@@ -3,16 +3,14 @@
  * FILE: src/services/branding/__tests__/pdfBrandingAdapter.test.ts
  * PURPOSE:
  *   Unit and integration tests for the shared PDF branding adapter and
- *   client-side PDF / printable report surfaces (pdfGenerator, PropertyPDFReport,
- *   DealMemoPDFReport, dossierPdfService, solarDossierPdfService).
+ *   client-side PDF report surfaces (pdfGenerator, dossierPdfService,
+ *   solarDossierPdfService).
  * ============================================================
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
-import React, { act } from 'react';
-import { JSDOM } from 'jsdom';
 import { PDFDocument, PDFRawStream } from 'pdf-lib';
 import {
   CANONICAL_CAPEWISE_BRANDING,
@@ -70,58 +68,6 @@ async function extractPdfTextSignals(pdfBytes: Uint8Array): Promise<string> {
     }
   }
   return `${title}\n${author}\n${subject}\n${raw}\n${streamChunks.join('\n')}`;
-}
-
-async function renderReactToDom(
-  element: React.ReactElement,
-  fn: (ctx: { dom: JSDOM; container: HTMLElement }) => Promise<void>
-): Promise<void> {
-  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
-    url: 'http://localhost/app/test',
-  });
-  const keys = [
-    'window',
-    'document',
-    'HTMLElement',
-    'Element',
-    'Node',
-    'Event',
-    'MouseEvent',
-    'MutationObserver',
-    'IS_REACT_ACT_ENVIRONMENT',
-  ] as const;
-  const saved: Record<string, unknown> = {};
-  for (const k of keys) {
-    saved[k] = (globalThis as Record<string, unknown>)[k];
-  }
-  (globalThis as Record<string, unknown>).window = dom.window;
-  (globalThis as Record<string, unknown>).document = dom.window.document;
-  (globalThis as Record<string, unknown>).HTMLElement = dom.window.HTMLElement;
-  (globalThis as Record<string, unknown>).Element = dom.window.Element;
-  (globalThis as Record<string, unknown>).Node = dom.window.Node;
-  (globalThis as Record<string, unknown>).Event = dom.window.Event;
-  (globalThis as Record<string, unknown>).MouseEvent = dom.window.MouseEvent;
-  (globalThis as Record<string, unknown>).MutationObserver = dom.window.MutationObserver;
-  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
-
-  const { createRoot } = await import('react-dom/client');
-  const container = dom.window.document.getElementById('root')!;
-  const root = createRoot(container);
-
-  try {
-    await act(async () => {
-      root.render(element);
-    });
-    await fn({ dom, container });
-  } finally {
-    await act(async () => {
-      root.unmount();
-    });
-    for (const k of keys) {
-      (globalThis as Record<string, unknown>)[k] = saved[k];
-    }
-    dom.window.close();
-  }
 }
 
 describe('Shared PDF Branding Adapter', () => {
@@ -244,96 +190,6 @@ describe('Shared PDF Branding Adapter', () => {
     assert.equal(standard.filename, 'CapeWise_ERF_1042_Property_Report.pdf');
     const standardSignals = await extractPdfTextSignals(standard.pdfBytes);
     assert.ok(standardSignals.includes('CapeWise Urban Property Intelligence'));
-  });
-
-  it('PropertyPDFReport replaces legacy SPATIAL ANALYTICA with canonical CapeWise or Enterprise branding', async () => {
-    const { PropertyPDFReport } = await import('../../../components/report/PropertyPDFReport.tsx');
-
-    // Default / Non-Enterprise must NEVER show SPATIAL ANALYTICA
-    await renderReactToDom(
-      React.createElement(PropertyPDFReport, {
-        properties: { ERF_NO: '1042', SUBURB: 'Gardens', ZONING: 'SR1' },
-        lngLat: [18.414, -33.936],
-        layerId: 'parcels',
-        branding: resolvePdfBranding(null, { enterpriseEligible: false }),
-      }),
-      async ({ container }) => {
-        const text = container.textContent ?? '';
-        assert.ok(!text.includes('SPATIAL ANALYTICA'), 'Legacy SPATIAL ANALYTICA header must be removed');
-        assert.ok(text.includes('CAPEWISE URBAN PROPERTY INTELLIGENCE'));
-        assert.equal(container.querySelector('img'), null);
-      }
-    );
-
-    // Enterprise white-label renders agency name, logo, and custom disclaimer
-    await renderReactToDom(
-      React.createElement(PropertyPDFReport, {
-        properties: { ERF_NO: '1042', SUBURB: 'Gardens', ZONING: 'SR1' },
-        lngLat: [18.414, -33.936],
-        layerId: 'parcels',
-        branding: {
-          agencyName: 'Rawson Commercial Valuations',
-          primaryColorHex: '#0d9488',
-          whiteLabeling: true,
-          logoUrl: VALID_PNG_DATA_URL,
-          customDisclaimer: 'Agency confidential advisory.',
-        },
-      }),
-      async ({ container }) => {
-        const text = container.textContent ?? '';
-        assert.ok(!text.includes('SPATIAL ANALYTICA'));
-        assert.ok(text.includes('RAWSON COMMERCIAL VALUATIONS'));
-        assert.ok(text.includes('Agency confidential advisory.'));
-        const img = container.querySelector('img');
-        assert.ok(img, 'White-label logo img must render');
-        assert.equal(img.getAttribute('src'), VALID_PNG_DATA_URL);
-      }
-    );
-  });
-
-  it('DealMemoPDFReport renders Enterprise branding and non-Enterprise CapeWise defaults', async () => {
-    const { DealMemoPDFReport } = await import('../../../components/deals/dossier/DealMemoPDFReport.tsx');
-    const deal: any = {
-      id: 'deal-12345678',
-      projectName: 'Kloof Street Mixed-Use',
-      parcelId: 'ERF-1042',
-      address: '42 Kloof Street, Gardens',
-      value: 14_500_000,
-      stage: 'underwriting',
-      priority: 'high',
-      zoning: 'GB1',
-    };
-
-    await renderReactToDom(
-      React.createElement(DealMemoPDFReport, {
-        deal,
-        branding: {
-          agencyName: 'Knight Frank Cape',
-          primaryColorHex: '#059669',
-          whiteLabeling: true,
-          logoUrl: VALID_PNG_DATA_URL,
-          customDisclaimer: 'Strictly private & confidential IC memo.',
-        },
-      }),
-      async ({ container }) => {
-        const text = container.textContent ?? '';
-        assert.ok(text.includes('Knight Frank Cape'));
-        assert.ok(text.includes('Strictly private & confidential IC memo.'));
-        assert.ok(container.querySelector('img'));
-      }
-    );
-
-    await renderReactToDom(
-      React.createElement(DealMemoPDFReport, {
-        deal,
-        branding: resolvePdfBranding(null, { enterpriseEligible: false }),
-      }),
-      async ({ container }) => {
-        const text = container.textContent ?? '';
-        assert.ok(text.includes('CapeWise Urban Property Intelligence'));
-        assert.equal(container.querySelector('img'), null);
-      }
-    );
   });
 
   it('dossierPdfService applies Enterprise branding while preserving seals and statutory notices', async () => {

@@ -14,28 +14,28 @@
  *   - Interactive Due Diligence checklist item toggling (persisted via onUpdateDeal)
  *   - Direct stage advancement and regression controls (delegating toast feedback to DealsPage)
  *   - 1-click deep-link to /app/map with focused parcel coordinates
- *   - 1-click Investment Committee Deal Memo PDF export via react-to-print
+ *   - 1-click Investment Committee Deal Memo vector PDF export via pdf-lib
  *
  * ARCHITECTURE ROLE:
  *   Contextual drawer mounted in DealsPage.tsx. Consumes DealRecord
- *   with DealEvidenceDossier, wrapping DealMemoPDFReport as a printable target.
+ *   with DealEvidenceDossier and dynamically imports buildDealMemoPdfBytes
+ *   for on-demand IC Memo PDF generation.
  *
  * KEY ELEMENTS:
  *   - DealDossierDrawer (exported React.FC<DealDossierDrawerProps>)
  *   - Tab views for Underwriting, Zoning, Evidence, and Due Diligence
- *   - Integration with useReactToPrint
+ *   - On-demand vector PDF export via buildDealMemoPdfBytes
  *
  * DEPENDENCIES:
- *   - React (useState, useEffect, useRef, useMemo)
+ *   - React (useState, useMemo)
  *   - react-router (useNavigate)
- *   - react-to-print (useReactToPrint)
  *   - @/types/domain (DealRecord, DealStage, DEAL_STAGE_LABELS, nextDealStage, prevDealStage)
  *   - @/types/confidence (DataConfidenceTier)
  *   - @/components/ui/ConfidenceBadge (ConfidenceBadge)
  *   - @/components/ui/Button (Button)
  *   - @/components/ui/useToast (useToast)
  *   - @/components/deals/dossier/dealDossierDerivations (DossierDealRecord, DEAL_DOSSIER_ZAR_OPTIONS, deriveDealRatesData, deriveDealZoningInfo, deriveDueDiligenceSummary)
- *   - @/components/deals/dossier/DealMemoPDFReport (DealMemoPDFReport)
+ *   - @/services/pdf/dealMemoPdfBuilder (dynamically imported: buildDealMemoPdfBytes)
  *   - lucide-react (X, Building2, MapPin, Printer, ShieldCheck, AlertTriangle, CheckCircle2, ChevronRight, ChevronLeft, Map, Layers, FileCheck, CheckSquare, Square)
  *   - @/lib/utils (cn)
  *
@@ -149,7 +149,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     try {
       const brandingPromise = fetchActiveTenantBranding();
       const { buildDealMemoPdfBytes } = await import(
-        '@/components/deals/dossier/DealMemoPDFReport'
+        '@/services/pdf/dealMemoPdfBuilder'
       );
       const resolvedBranding = await brandingPromise;
       const pdfBytes = await buildDealMemoPdfBytes({

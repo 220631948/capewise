@@ -29,7 +29,7 @@
  *   - @/services/branding/clientBranding (fetchActiveTenantBranding)
  *   - @/services/branding/pdfBrandingAdapter (buildBrandedFilename)
  *   - @/utils/blobDownload (downloadPdfBytes)
- *   - @/components/report/PropertyPDFReport (dynamically imported: buildPropertyReportPdfBytes)
+ *   - @/services/pdf/propertyReportPdfBuilder (dynamically imported: buildPropertyReportPdfBytes)
  *
  * DATA FLOW:
  *   Input:
@@ -87,7 +87,7 @@ export const ParcelPrintReportController: React.FC<ParcelPrintReportControllerPr
       try {
         const brandingPromise = fetchActiveTenantBranding();
         const { buildPropertyReportPdfBytes } = await import(
-          '@/components/report/PropertyPDFReport'
+          '@/services/pdf/propertyReportPdfBuilder'
         );
         const resolvedBranding = await brandingPromise;
         const pdfBytes = await buildPropertyReportPdfBytes({
