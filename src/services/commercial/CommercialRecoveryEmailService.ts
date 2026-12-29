@@ -33,8 +33,11 @@
  * CHANGE NOTES:
  *   - 2026-12-29: Added HTTPS and OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS validation
  *     before outbound webhook dispatch, falling back to support recovery queue on rejection.
- *   - 2026-12-28: Enforced AbortSignal.timeout(10000) on outbound Resend and webhook
- *     calls and persisted retryable scheduling metadata on commercial_recovery_requests.
+ *   - 2026-12-28: Enforced bounded outbound timeouts on Resend and webhook calls
+ *     and persisted retryable scheduling metadata on commercial_recovery_requests.
+ *   - 2026-12-28: Added purchase receipt email formatting/delivery, deterministic
+ *     support-queue fallback records, and idempotent commercial_transactions
+ *     receipt status tracking.
  *   - 2026-12-24: Created to deliver commercial recovery links strictly out of band.
  * ============================================================
  */
@@ -48,6 +51,19 @@ export const RECOVERY_OUTBOUND_TIMEOUT_MS = 10_000;
 export const RECOVERY_RETRY_MAX_ATTEMPTS = 5;
 export const RECOVERY_RETRY_BASE_DELAY_MS = 60_000;
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const SYNTHETIC_DEV_EMAILS = new Set(['dev-tester@capewise.co.za']);
+
+export function isValidCommercialEmail(email: string | null | undefined): boolean {
+  if (typeof email !== 'string') return false;
+  return EMAIL_PATTERN.test(email.trim());
+}
+
+export function isSyntheticDevEmail(email: string | null | undefined): boolean {
+  if (typeof email !== 'string') return false;
+  return SYNTHETIC_DEV_EMAILS.has(email.trim().toLowerCase());
+}
+
 export interface RecoveryEmailPayload {
   toEmail: string;
   sealId: string;
@@ -59,16 +75,45 @@ export interface RecoveryEmailPayload {
   uid?: string;
 }
 
+export interface PurchaseReceiptEmailPayload {
+  toEmail: string;
+  sealId: string;
+  shortCode: string;
+  downloadUrl: string;
+  verificationUrl: string;
+  erfNumber?: string;
+  suburb?: string;
+  orderId?: string;
+  amountZar?: number;
+  expiresInHours?: number;
+}
+
 export interface RecoveryEmailDispatchResult {
   dispatched: boolean;
   channel: 'resend' | 'webhook' | 'support_queue';
   fallbackQueued: boolean;
 }
 
+export type ReceiptEmailStatus = 'sent' | 'queued_for_support' | 'failed';
+
+export interface IdempotentPurchaseReceiptParams extends PurchaseReceiptEmailPayload {
+  transactionId: string;
+  alreadyProcessed?: boolean;
+}
+
+export interface IdempotentPurchaseReceiptResult {
+  skipped: boolean;
+  skipReason?: 'already_processed' | 'already_sent' | 'invalid_email' | 'synthetic_dev_email';
+  status?: ReceiptEmailStatus;
+  channel?: RecoveryEmailDispatchResult['channel'];
+  fallbackQueued?: boolean;
+}
+
 export interface CommercialRecoveryEmailServiceDeps {
   db?: {
     collection: (name: string) => {
       doc: (id: string) => {
+        get?: () => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
         set: (data: Record<string, unknown>, options?: { merge?: boolean }) => Promise<unknown>;
       };
     };
@@ -79,6 +124,7 @@ export interface CommercialRecoveryEmailServiceDeps {
   now?: () => Date;
   maxAttempts?: number;
   baseDelayMs?: number;
+  timeoutMs?: number;
 }
 
 function escapeHtml(value: string): string {
@@ -94,6 +140,14 @@ function sanitizeErrorDetail(value: string): string {
   return value
     .replace(/token=[^&\s"']+/gi, 'token=[REDACTED]')
     .slice(0, 500);
+}
+
+function sanitizeDocIdSegment(value: string): string {
+  return value.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 96) || 'unknown';
+}
+
+function sanitizeLogValue(value: string): string {
+  return value.replace(/\n|\r/g, '').replace(/\t/g, ' ').slice(0, 160);
 }
 
 interface WebhookValidationResult {
@@ -156,6 +210,7 @@ export class CommercialRecoveryEmailService {
   private readonly now: () => Date;
   private readonly maxAttempts: number;
   private readonly baseDelayMs: number;
+  private readonly timeoutMs: number;
 
   constructor(deps: CommercialRecoveryEmailServiceDeps = {}) {
     this.db = deps.db ?? null;
@@ -165,6 +220,7 @@ export class CommercialRecoveryEmailService {
     this.now = deps.now ?? (() => new Date());
     this.maxAttempts = deps.maxAttempts ?? RECOVERY_RETRY_MAX_ATTEMPTS;
     this.baseDelayMs = deps.baseDelayMs ?? RECOVERY_RETRY_BASE_DELAY_MS;
+    this.timeoutMs = deps.timeoutMs ?? RECOVERY_OUTBOUND_TIMEOUT_MS;
   }
 
   public buildEmailMessage(payload: RecoveryEmailPayload): {
@@ -197,8 +253,95 @@ export class CommercialRecoveryEmailService {
     return { subject, text, html };
   }
 
+  public buildReceiptEmailMessage(payload: PurchaseReceiptEmailPayload): {
+    subject: string;
+    text: string;
+    html: string;
+  } {
+    const safeCode = payload.shortCode || payload.sealId;
+    const expiresInHours = payload.expiresInHours ?? 24;
+    const parcelSummary = [
+      payload.erfNumber ? `Erf ${payload.erfNumber}` : '',
+      payload.suburb || '',
+    ]
+      .filter(Boolean)
+      .join(', ');
+
+    const subject = `Your CapeWise dossier receipt and download link (${safeCode})`;
+
+    const textLines = [
+      'Hello,',
+      '',
+      'Thank you for your CapeWise purchase. Your cryptographically sealed PDF dossier is ready.',
+      '',
+      `Seal Short Code: ${safeCode}`,
+      `Seal ID (SHA-256): ${payload.sealId}`,
+    ];
+    if (parcelSummary) {
+      textLines.push(`Property: ${parcelSummary}`);
+    }
+    if (payload.orderId) {
+      textLines.push(`Order Reference: ${payload.orderId}`);
+    }
+    if (typeof payload.amountZar === 'number' && Number.isFinite(payload.amountZar) && payload.amountZar > 0) {
+      textLines.push(`Amount Paid: R${payload.amountZar.toFixed(2)} ZAR`);
+    }
+    textLines.push(
+      '',
+      'Download your sealed PDF dossier:',
+      payload.downloadUrl,
+      '',
+      'Verify your report seal publicly:',
+      payload.verificationUrl,
+      '',
+      `Your download link remains active for ${expiresInHours} hours. If it expires, visit /support/report-recovery with your purchase email and seal code, Erf number, or payment reference to request a fresh link.`
+    );
+
+    const htmlParts = [
+      '<p>Hello,</p>',
+      '<p>Thank you for your CapeWise purchase. Your cryptographically sealed PDF dossier is ready.</p>',
+      '<ul>',
+      `<li><strong>Seal Short Code:</strong> ${escapeHtml(safeCode)}</li>`,
+      `<li><strong>Seal ID (SHA-256):</strong> <code>${escapeHtml(payload.sealId)}</code></li>`,
+    ];
+    if (parcelSummary) {
+      htmlParts.push(`<li><strong>Property:</strong> ${escapeHtml(parcelSummary)}</li>`);
+    }
+    if (payload.orderId) {
+      htmlParts.push(`<li><strong>Order Reference:</strong> <code>${escapeHtml(payload.orderId)}</code></li>`);
+    }
+    if (typeof payload.amountZar === 'number' && Number.isFinite(payload.amountZar) && payload.amountZar > 0) {
+      htmlParts.push(`<li><strong>Amount Paid:</strong> R${escapeHtml(payload.amountZar.toFixed(2))} ZAR</li>`);
+    }
+    htmlParts.push(
+      '</ul>',
+      `<p><a href="${escapeHtml(payload.downloadUrl)}">Download your sealed PDF dossier</a></p>`,
+      `<p>Verify your seal publicly: <a href="${escapeHtml(payload.verificationUrl)}">${escapeHtml(payload.verificationUrl)}</a></p>`,
+      `<p>Your download link remains active for ${expiresInHours} hours. If it expires, visit /support/report-recovery with your purchase email and seal code, Erf number, or payment reference to request a fresh link.</p>`
+    );
+
+    return {
+      subject,
+      text: textLines.join('\n'),
+      html: htmlParts.join(''),
+    };
+  }
+
   private async enqueueSupportRecovery(
-    payload: RecoveryEmailPayload,
+    record: {
+      requestId: string;
+      type: 'recovery_link' | 'purchase_receipt';
+      sealId: string;
+      shortCode: string;
+      buyerEmail: string;
+      sg26?: string;
+      profile?: string;
+      uid?: string;
+      expiresInMinutes?: number;
+      orderId?: string;
+      erfNumber?: string;
+      suburb?: string;
+    },
     reason: 'outbound_mail_unconfigured' | 'email_delivery_failed',
     errorDetail?: string
   ): Promise<boolean> {
@@ -209,48 +352,89 @@ export class CommercialRecoveryEmailService {
     const nowDate = this.now();
     const nowIso = nowDate.toISOString();
     const nextRetryAt = new Date(nowDate.getTime() + this.baseDelayMs).toISOString();
-    const requestId = `rec_${nowDate.getTime()}_${crypto.randomBytes(6).toString('hex')}`;
+    const docPayload: Record<string, unknown> = {
+      requestId: record.requestId,
+      type: record.type,
+      sealId: record.sealId,
+      shortCode: record.shortCode,
+      buyerEmail: record.buyerEmail,
+      sg26: record.sg26 ?? null,
+      profile: record.profile ?? null,
+      uid: record.uid ?? null,
+      expiresInMinutes: record.expiresInMinutes ?? 60,
+      status: 'queued_for_support',
+      reason,
+      attempts: 0,
+      maxAttempts: this.maxAttempts,
+      nextRetryAt,
+      leaseOwner: null,
+      leaseExpiresAt: null,
+      lastError: errorDetail ? sanitizeErrorDetail(errorDetail) : reason,
+      lastAttemptAt: nowIso,
+      deliveredAt: null,
+      deadLetteredAt: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    if (record.orderId) {
+      docPayload.orderId = record.orderId;
+    }
+    if (record.erfNumber) {
+      docPayload.erfNumber = record.erfNumber;
+    }
+    if (record.suburb) {
+      docPayload.suburb = record.suburb;
+    }
+
     try {
-      await this.db.collection('commercial_recovery_requests').doc(requestId).set(
-        {
-          requestId,
-          sealId: payload.sealId,
-          shortCode: payload.shortCode,
-          buyerEmail: payload.toEmail,
-          sg26: payload.sg26 ?? null,
-          profile: payload.profile ?? null,
-          uid: payload.uid ?? null,
-          expiresInMinutes: payload.expiresInMinutes,
-          status: 'queued_for_support',
-          reason,
-          attempts: 0,
-          maxAttempts: this.maxAttempts,
-          nextRetryAt,
-          leaseOwner: null,
-          leaseExpiresAt: null,
-          lastError: errorDetail ? sanitizeErrorDetail(errorDetail) : reason,
-          lastAttemptAt: nowIso,
-          deliveredAt: null,
-          deadLetteredAt: null,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        },
+      await this.db.collection('commercial_recovery_requests').doc(record.requestId).set(
+        docPayload,
         { merge: true }
       );
       return true;
     } catch (queueErr: unknown) {
       const msg = queueErr instanceof Error ? queueErr.message : String(queueErr);
       this.logger.error(
-        `[Commercial Recovery] Failed to enqueue support recovery record for seal=${payload.sealId}: ${sanitizeErrorDetail(msg)}`
+        `[Commercial Recovery] Failed to enqueue support recovery record for seal=${record.sealId}: ${sanitizeErrorDetail(msg)}`
       );
       return false;
     }
   }
 
-  public async deliverRecoveryLink(
-    payload: RecoveryEmailPayload
-  ): Promise<RecoveryEmailDispatchResult> {
-    const message = this.buildEmailMessage(payload);
+  private async fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    if (typeof timer.unref === 'function') {
+      timer.unref();
+    }
+    try {
+      return await this.fetchImpl(url, { ...init, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async dispatchEmail(params: {
+    logPrefix: string;
+    toEmail: string;
+    sealId: string;
+    message: { subject: string; text: string; html: string };
+    webhookBody: Record<string, unknown>;
+    fallbackRecord: {
+      requestId: string;
+      type: 'recovery_link' | 'purchase_receipt';
+      sealId: string;
+      shortCode: string;
+      buyerEmail: string;
+      sg26?: string;
+      profile?: string;
+      uid?: string;
+      expiresInMinutes?: number;
+      orderId?: string;
+      erfNumber?: string;
+      suburb?: string;
+    };
+  }): Promise<RecoveryEmailDispatchResult> {
     const fromEmail =
       this.env.RECOVERY_EMAIL_FROM ||
       this.env.INVITE_EMAIL_FROM ||
@@ -263,7 +447,7 @@ export class CommercialRecoveryEmailService {
     if (resendApiKey) {
       let lastError = 'RESEND_DELIVERY_FAILED';
       try {
-        const response = await this.fetchImpl('https://api.resend.com/emails', {
+        const response = await this.fetchWithTimeout('https://api.resend.com/emails', {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${resendApiKey}`,
@@ -271,30 +455,29 @@ export class CommercialRecoveryEmailService {
           },
           body: JSON.stringify({
             from: fromEmail,
-            to: [payload.toEmail],
-            subject: message.subject,
-            text: message.text,
-            html: message.html,
+            to: [params.toEmail],
+            subject: params.message.subject,
+            text: params.message.text,
+            html: params.message.html,
           }),
-          signal: AbortSignal.timeout(RECOVERY_OUTBOUND_TIMEOUT_MS),
         });
         if (response.ok) {
           return { dispatched: true, channel: 'resend', fallbackQueued: false };
         }
         lastError = `RESEND_HTTP_${response.status}`;
         this.logger.error(
-          `[Commercial Recovery] Resend delivery failed for seal=${payload.sealId} status=${response.status}`
+          `${params.logPrefix} Resend delivery failed for seal=${params.sealId} status=${response.status}`
         );
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         lastError = sanitizeErrorDetail(msg);
         this.logger.error(
-          `[Commercial Recovery] Resend delivery threw for seal=${payload.sealId}: ${lastError}`
+          `${params.logPrefix} Resend delivery threw for seal=${params.sealId}: ${lastError}`
         );
       }
 
       const fallbackQueued = await this.enqueueSupportRecovery(
-        payload,
+        params.fallbackRecord,
         'email_delivery_failed',
         lastError
       );
@@ -305,10 +488,10 @@ export class CommercialRecoveryEmailService {
       const validation = validateOutboundEmailWebhookUrl(webhookUrl, this.env);
       if (!validation.valid) {
         this.logger.error(
-          `[Commercial Recovery] Rejected unsafe webhook URL for seal=${payload.sealId}: ${validation.reason}`
+          `${params.logPrefix} Rejected unsafe webhook URL for seal=${params.sealId}: ${validation.reason}`
         );
         const fallbackQueued = await this.enqueueSupportRecovery(
-          payload,
+          params.fallbackRecord,
           'email_delivery_failed',
           validation.reason ? `WEBHOOK_URL_REJECTED: ${validation.reason}` : 'WEBHOOK_URL_REJECTED'
         );
@@ -317,39 +500,35 @@ export class CommercialRecoveryEmailService {
 
       let lastError = 'WEBHOOK_DELIVERY_FAILED';
       try {
-        const response = await this.fetchImpl(webhookUrl, {
+        const response = await this.fetchWithTimeout(webhookUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             from: fromEmail,
-            to: payload.toEmail,
-            subject: message.subject,
-            text: message.text,
-            html: message.html,
-            sealId: payload.sealId,
-            shortCode: payload.shortCode,
-            downloadUrl: payload.downloadUrl,
-            expiresInMinutes: payload.expiresInMinutes,
+            to: params.toEmail,
+            subject: params.message.subject,
+            text: params.message.text,
+            html: params.message.html,
+            ...params.webhookBody,
           }),
-          signal: AbortSignal.timeout(RECOVERY_OUTBOUND_TIMEOUT_MS),
         });
         if (response.ok) {
           return { dispatched: true, channel: 'webhook', fallbackQueued: false };
         }
         lastError = `WEBHOOK_HTTP_${response.status}`;
         this.logger.error(
-          `[Commercial Recovery] Webhook delivery failed for seal=${payload.sealId} status=${response.status}`
+          `${params.logPrefix} Webhook delivery failed for seal=${params.sealId} status=${response.status}`
         );
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         lastError = sanitizeErrorDetail(msg);
         this.logger.error(
-          `[Commercial Recovery] Webhook delivery threw for seal=${payload.sealId}: ${lastError}`
+          `${params.logPrefix} Webhook delivery threw for seal=${params.sealId}: ${lastError}`
         );
       }
 
       const fallbackQueued = await this.enqueueSupportRecovery(
-        payload,
+        params.fallbackRecord,
         'email_delivery_failed',
         lastError
       );
@@ -357,14 +536,167 @@ export class CommercialRecoveryEmailService {
     }
 
     this.logger.warn(
-      `[Commercial Recovery] Outbound email not configured; queueing support recovery for seal=${payload.sealId}`
+      `${params.logPrefix} Outbound email not configured; queueing support recovery for seal=${params.sealId}`
     );
     const fallbackQueued = await this.enqueueSupportRecovery(
-      payload,
+      params.fallbackRecord,
       'outbound_mail_unconfigured',
       'outbound_mail_unconfigured'
     );
     return { dispatched: false, channel: 'support_queue', fallbackQueued };
+  }
+
+  public async deliverRecoveryLink(
+    payload: RecoveryEmailPayload
+  ): Promise<RecoveryEmailDispatchResult> {
+    const message = this.buildEmailMessage(payload);
+    const requestId = `rec_${this.now().getTime()}_${crypto.randomBytes(6).toString('hex')}`;
+    return this.dispatchEmail({
+      logPrefix: '[Commercial Recovery]',
+      toEmail: payload.toEmail,
+      sealId: payload.sealId,
+      message,
+      webhookBody: {
+        type: 'recovery_link',
+        sealId: payload.sealId,
+        shortCode: payload.shortCode,
+        downloadUrl: payload.downloadUrl,
+        expiresInMinutes: payload.expiresInMinutes,
+      },
+      fallbackRecord: {
+        requestId,
+        type: 'recovery_link',
+        sealId: payload.sealId,
+        shortCode: payload.shortCode,
+        buyerEmail: payload.toEmail,
+        sg26: payload.sg26,
+        profile: payload.profile,
+        uid: payload.uid,
+        expiresInMinutes: payload.expiresInMinutes,
+      },
+    });
+  }
+
+  public async deliverPurchaseReceipt(
+    payload: PurchaseReceiptEmailPayload
+  ): Promise<RecoveryEmailDispatchResult> {
+    const message = this.buildReceiptEmailMessage(payload);
+    const deterministicKey = sanitizeDocIdSegment(payload.orderId || payload.sealId);
+    const requestId = `receipt_${deterministicKey}`;
+    const expiresInHours = payload.expiresInHours ?? 24;
+
+    return this.dispatchEmail({
+      logPrefix: '[Commercial Receipt]',
+      toEmail: payload.toEmail,
+      sealId: payload.sealId,
+      message,
+      webhookBody: {
+        type: 'purchase_receipt',
+        sealId: payload.sealId,
+        shortCode: payload.shortCode,
+        downloadUrl: payload.downloadUrl,
+        verificationUrl: payload.verificationUrl,
+        erfNumber: payload.erfNumber,
+        suburb: payload.suburb,
+        orderId: payload.orderId,
+        amountZar: payload.amountZar,
+        expiresInHours,
+      },
+      fallbackRecord: {
+        requestId,
+        type: 'purchase_receipt',
+        sealId: payload.sealId,
+        shortCode: payload.shortCode,
+        buyerEmail: payload.toEmail,
+        expiresInMinutes: expiresInHours * 60,
+        orderId: payload.orderId,
+        erfNumber: payload.erfNumber,
+        suburb: payload.suburb,
+      },
+    });
+  }
+
+  public async dispatchIdempotentPurchaseReceipt(
+    params: IdempotentPurchaseReceiptParams
+  ): Promise<IdempotentPurchaseReceiptResult> {
+    if (params.alreadyProcessed) {
+      return { skipped: true, skipReason: 'already_processed' };
+    }
+
+    const normalizedEmail = String(params.toEmail || '').trim().toLowerCase();
+    if (!isValidCommercialEmail(normalizedEmail)) {
+      return { skipped: true, skipReason: 'invalid_email' };
+    }
+
+    if (
+      isSyntheticDevEmail(normalizedEmail) &&
+      this.env.ALLOW_SYNTHETIC_DEV_EMAILS !== 'true'
+    ) {
+      return { skipped: true, skipReason: 'synthetic_dev_email' };
+    }
+
+    const txId = String(params.transactionId || '').trim();
+    if (this.db && txId) {
+      try {
+        const txDocRef = this.db.collection('commercial_transactions').doc(txId);
+        if (typeof txDocRef.get === 'function') {
+          const existing = await txDocRef.get();
+          const existingData = existing.exists ? existing.data() : null;
+          if (existingData?.receiptEmailStatus === 'sent') {
+            return {
+              skipped: true,
+              skipReason: 'already_sent',
+              status: 'sent',
+              channel: existingData.receiptEmailChannel as RecoveryEmailDispatchResult['channel'] | undefined,
+            };
+          }
+        }
+      } catch (readErr: unknown) {
+        const msg = sanitizeLogValue(readErr instanceof Error ? readErr.message : String(readErr));
+        const safeTxId = sanitizeLogValue(txId);
+        this.logger.warn(
+          `[Commercial Receipt] Could not read idempotency state for tx=${safeTxId}: ${msg}`
+        );
+      }
+    }
+
+    const dispatchResult = await this.deliverPurchaseReceipt({
+      ...params,
+      toEmail: normalizedEmail,
+    });
+
+    const receiptEmailStatus: ReceiptEmailStatus = dispatchResult.dispatched
+      ? 'sent'
+      : dispatchResult.fallbackQueued
+        ? 'queued_for_support'
+        : 'failed';
+    const receiptEmailSentAt = dispatchResult.dispatched ? new Date().toISOString() : null;
+
+    if (this.db && txId) {
+      try {
+        await this.db.collection('commercial_transactions').doc(txId).set(
+          {
+            receiptEmailStatus,
+            receiptEmailChannel: dispatchResult.channel,
+            receiptEmailSentAt,
+          },
+          { merge: true }
+        );
+      } catch (writeErr: unknown) {
+        const msg = sanitizeLogValue(writeErr instanceof Error ? writeErr.message : String(writeErr));
+        const safeTxId = sanitizeLogValue(txId);
+        this.logger.error(
+          `[Commercial Receipt] Failed to persist receiptEmailStatus for tx=${safeTxId}: ${msg}`
+        );
+      }
+    }
+
+    return {
+      skipped: false,
+      status: receiptEmailStatus,
+      channel: dispatchResult.channel,
+      fallbackQueued: dispatchResult.fallbackQueued,
+    };
   }
 }
 
