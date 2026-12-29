@@ -41,6 +41,7 @@
  *   - 2026-12-25: Migrated deprecated Recharts Cell usages to Sector/Rectangle shape props.
  *   - 2026-12-26: Wrapped all four Recharts visualizations in AccessibleChartContainer with dynamic summaries and sr-only data tables for tooltip-only charts.
  *   - 2026-12-28: Attached Firebase ID bearer token to POST /api/analytics/bigquery, enforced canonical lowercase role checks via normalizeRole, replaced dropped gis:highlight dispatch with React Router buildCameraHandoff navigation to /app/map, replaced raw wcgp-1029 anchor with React Router Link to /app/map, added real BigQuery CSV export via downloadBlob, and removed simulated Python CLI console.
+ *   - 2026-12-29: Added SEED DATA — DEMO labeling and /app/suburbs + /app/areas links to the Embedded AI Analyst card, added AbortController cancellation on region switches, and replaced Settings API key error copy with accurate sign-in, quota, and proxy messages.
  *
  * AI AGENT NOTES:
  *   - When wiring live data, preserve the AnalyticsData shape used by chart components
@@ -1271,25 +1272,25 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
       id: 'cape_town_pois',
       title: "Cape Town POI Count (Schools & Hospitals)",
       defaultLimit: 50,
-      sql: `SELECT\n  osm_id,\n  name,\n  amenity,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE amenity IN ('school', 'hospital')\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
+      sql: `SELECT\n  osm_id,\n  feature_type,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'amenity' LIMIT 1) AS amenity,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE EXISTS(\n  SELECT 1 FROM UNNEST(all_tags) t\n  WHERE t.key = 'amenity' AND t.value IN ('school', 'hospital')\n)\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
     },
     {
       id: 'cbd_building_footprints',
       title: "High-density Building Footprints (CBD)",
       defaultLimit: 50,
-      sql: `SELECT\n  osm_id,\n  name,\n  building,\n  ST_AREA(geometry) AS area_sqm,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE building IS NOT NULL\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 10000)\nORDER BY area_sqm DESC\nLIMIT @limit`
+      sql: `SELECT\n  osm_id,\n  feature_type,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'building' LIMIT 1) AS building,\n  ST_AREA(geometry) AS area_sqm,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE EXISTS(\n  SELECT 1 FROM UNNEST(all_tags) t\n  WHERE t.key = 'building' AND t.value IS NOT NULL\n)\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 10000)\nORDER BY area_sqm DESC\nLIMIT @limit`
     },
     {
       id: 'main_roads_transit',
       title: "Main Roads & Transit Networks",
       defaultLimit: 100,
-      sql: `SELECT\n  osm_id,\n  name,\n  highway,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE highway IN ('motorway', 'primary', 'secondary')\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
+      sql: `SELECT\n  osm_id,\n  feature_type,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'highway' LIMIT 1) AS highway,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE EXISTS(\n  SELECT 1 FROM UNNEST(all_tags) t\n  WHERE t.key = 'highway' AND t.value IN ('motorway', 'primary', 'secondary')\n)\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
     },
     {
       id: 'commercial_retail_zones',
       title: "Commercial Retail Zone Points",
       defaultLimit: 50,
-      sql: `SELECT\n  osm_id,\n  name,\n  building,\n  shop,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE shop IS NOT NULL\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
+      sql: `SELECT\n  osm_id,\n  feature_type,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'building' LIMIT 1) AS building,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'shop' LIMIT 1) AS shop,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE EXISTS(\n  SELECT 1 FROM UNNEST(all_tags) t\n  WHERE t.key = 'shop' AND t.value IS NOT NULL\n)\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
     }
   ];
 
@@ -2179,12 +2180,28 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
             )}
           </div>
           
-          {/* Note disclosure */}
-          <div className="flex items-center gap-2 mt-4 text-[10px] text-fg-secondary relative z-status font-sans">
-            <Info className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400 shrink-0" />
-            <span>
-              Live market briefs combine City of Cape Town suburb valuation roll data with on-demand spatial synthesis over the verified bounding box. Formal zoning and valuation figures must be verified with the City of Cape Town.
-            </span>
+          {/* Note disclosure & live data links */}
+          <div className="mt-4 flex flex-col gap-2 text-[10px] text-fg-secondary relative z-status font-sans sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2">
+              <Info className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400 shrink-0" />
+              <span>
+                Live market briefs combine City of Cape Town suburb valuation roll data with on-demand spatial synthesis over the verified bounding box. Formal zoning and valuation figures must be verified with the City of Cape Town.
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <a
+                href="/app/suburbs"
+                className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-border-default bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                Live Suburbs
+              </a>
+              <a
+                href="/app/areas"
+                className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-border-default bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                Live Areas
+              </a>
+            </div>
           </div>
         </div>
           </TabsContent>
