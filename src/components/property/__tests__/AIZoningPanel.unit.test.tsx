@@ -2,360 +2,384 @@
  * ============================================================
  * FILE: src/components/property/__tests__/AIZoningPanel.unit.test.tsx
  * PURPOSE:
- *   Unit tests verifying AIZoningPanel abortable parcel-scoped fetching via
- *   geminiService.generateText + useParcelAsyncFetch, DMS 2015 bulk &
- *   OPW_DESC overlay prompt grounding, deterministic DMS fallbacks,
- *   fail-closed notices for unmapped codes, and HTTP 401 auth error UI.
+ *   Unit tests for AIZoningPanel, resolveExactDmsZoningParams,
+ *   findExactDmsZoningParams, buildAIZoningPrompt, and buildDeterministicDmsFallback.
  *
  * RESPONSIBILITIES:
- *   - Verify rapid parcel switching aborts prior AbortSignal and blocks stale
- *     Parcel A responses from overwriting Parcel B
- *   - Verify buildZoningSynthesisPrompt injects DMS 2015 rules,
- *     DevelopmentRightsService metrics, and OPW_DESC overlays within 8000 chars
- *   - Verify findExactDmsZoningParams distinguishes mapped vs unmapped codes
- *   - Verify mapped fallback (GI1, SR1) renders verified DMS_ZONING_DATABASE
- *     parameters and unmapped fallback (CO1, OS1, AG, TR1) fails closed with a
- *     Section 13 zoning certificate notice
- *   - Verify HTTP 401 / unauthenticated status displays sign-in error UI
- *     instead of fallback text
- *
- * ARCHITECTURE ROLE:
- *   Regression test suite for AIZoningPanel statutory grounding and lifecycle.
- *
- * KEY ELEMENTS:
- *   - JSDOM React 19 harness for AIZoningPanel
- *   - Deferred promise mocks for geminiService.generateText
- *
- * DEPENDENCIES:
- *   - react, react-dom/client, jsdom, node:test, node:assert/strict
- *   - ../AIZoningPanel, @/services/geminiService, @/services/ZoningEnvelopeMassingService
- *
- * DATA FLOW:
- *   Input: parcel props, mocked geminiService.generateText responses/signals
- *   Output: DOM assertions and pure helper contract checks
- *
- * CHANGE NOTES:
- *   - 2026-12-29: Created unit test suite for AIZoningPanel grounding,
- *     cancellation, fail-closed fallbacks, and 401 auth preservation.
+ *   - Verify exact-match DMS resolver returns null for unmapped codes
+ *   - Verify prompt injection of DMS 2015 rules, DevelopmentRightsService
+ *     calculations, and OPW_DESC overlays within the 8000-char limit
+ *   - Verify deterministic fallback renders verified DMS rules for mapped
+ *     codes (SR1, GR2, GB1, MU1, GI1) and fails closed for unmapped codes
+ *     (CO1, OS1, AG, TR1)
+ *   - Verify rapid parcel switching aborts prior requests and never
+ *     overwrites state with stale parcel responses
+ *   - Verify HTTP 401 surfaces authentication error without fallback text
  * ============================================================
  */
 
-import React, { act } from 'react';
-import { createRoot } from 'react-dom/client';
-import { JSDOM } from 'jsdom';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import React, { act } from 'react';
+import { JSDOM } from 'jsdom';
 import {
   AIZoningPanel,
-  MAX_ZONING_PROMPT_CHARS,
+  AI_ZONING_AUTH_ERROR,
+  AI_ZONING_MAX_PROMPT_CHARS,
+  buildAIZoningPrompt,
   buildDeterministicDmsFallback,
-  buildZoningSynthesisPrompt,
   parseOverlayZones,
 } from '../AIZoningPanel';
 import { geminiService } from '@/services/geminiService';
-import { findExactDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
+import {
+  findExactDmsZoningParams,
+  resolveExactDmsZoningParams,
+} from '@/services/ZoningEnvelopeMassingService';
 
-function setupDom() {
-  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>');
-  const prevWindow = globalThis.window;
-  const prevDocument = globalThis.document;
-  const prevHTMLElement = globalThis.HTMLElement;
-  const prevNode = globalThis.Node;
+function setupJsdom() {
+  const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+    url: 'http://localhost/app/parcel/erf-100',
+  });
+  const g = globalThis as Record<string, unknown>;
+  const saved: Record<string, unknown> = {
+    window: g.window,
+    document: g.document,
+    HTMLElement: g.HTMLElement,
+    Element: g.Element,
+    Node: g.Node,
+    Event: g.Event,
+    CustomEvent: g.CustomEvent,
+    IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
+  };
 
-  (globalThis as unknown as Record<string, unknown>).window = dom.window;
-  (globalThis as unknown as Record<string, unknown>).document = dom.window.document;
-  (globalThis as unknown as Record<string, unknown>).HTMLElement = dom.window.HTMLElement;
-  (globalThis as unknown as Record<string, unknown>).Node = dom.window.Node;
-  (globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+  g.window = dom.window;
+  g.document = dom.window.document;
+  g.HTMLElement = dom.window.HTMLElement;
+  g.Element = dom.window.Element;
+  g.Node = dom.window.Node;
+  g.Event = dom.window.Event;
+  g.CustomEvent = dom.window.CustomEvent;
+  g.IS_REACT_ACT_ENVIRONMENT = true;
 
   return {
-    container: dom.window.document.getElementById('root')!,
+    dom,
+    container: dom.window.document.getElementById('app')!,
     cleanup: () => {
-      (globalThis as unknown as Record<string, unknown>).window = prevWindow;
-      (globalThis as unknown as Record<string, unknown>).document = prevDocument;
-      (globalThis as unknown as Record<string, unknown>).HTMLElement = prevHTMLElement;
-      (globalThis as unknown as Record<string, unknown>).Node = prevNode;
+      for (const [key, value] of Object.entries(saved)) {
+        g[key] = value;
+      }
+      dom.window.close();
     },
   };
 }
 
-interface Deferred<T> {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject: (err: unknown) => void;
+function flushMicrotasks(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 15));
 }
 
-function createDeferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  let reject!: (err: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
+describe('resolveExactDmsZoningParams', () => {
+  it('resolves codified DMS 2015 base zones accurately', () => {
+    for (const code of ['SR1', 'GR2', 'GB1', 'MU1', 'GI1', 'GI2']) {
+      const resolved = resolveExactDmsZoningParams(code);
+      assert.ok(resolved, `expected ${code} to resolve`);
+      assert.strictEqual(resolved.code, code);
+      assert.strictEqual(findExactDmsZoningParams(code)?.code, code);
+    }
+
+    assert.strictEqual(resolveExactDmsZoningParams('General Industrial 1 (GI1)')?.code, 'GI1');
+    assert.strictEqual(resolveExactDmsZoningParams('SR-1')?.code, 'SR1');
+    assert.strictEqual(resolveExactDmsZoningParams('Single Residential 2')?.code, 'SR2');
   });
-  return { promise, resolve, reject };
-}
 
-test('findExactDmsZoningParams distinguishes mapped DMS codes from unmapped codes', () => {
-  assert.equal(findExactDmsZoningParams('SR1')?.code, 'SR1');
-  assert.equal(findExactDmsZoningParams('GI1')?.code, 'GI1');
-  assert.equal(findExactDmsZoningParams('General Business 5 (GB5)')?.code, 'GB5');
-  assert.equal(findExactDmsZoningParams('Single Residential 2')?.code, 'SR2');
-
-  for (const unmapped of ['CO1', 'OS1', 'AG', 'TR1', 'N/A', 'Unknown', '']) {
-    assert.equal(
-      findExactDmsZoningParams(unmapped),
-      null,
-      `Unmapped code "${unmapped}" must return null instead of defaulting to SR1`,
-    );
-  }
+  it('returns null for unmapped zoning codes instead of defaulting to SR1', () => {
+    for (const code of ['CO1', 'OS1', 'AG', 'TR1', 'N/A', '', 'Unknown']) {
+      assert.strictEqual(
+        resolveExactDmsZoningParams(code),
+        null,
+        `expected ${code || '(empty)'} to return null`,
+      );
+    }
+  });
 });
 
-test('buildZoningSynthesisPrompt injects DMS 2015 rules, DevelopmentRights metrics, and OPW_DESC overlays within 8000 chars', () => {
-  const overlays = parseOverlayZones({
-    zoningFeature: {
-      properties: {
-        OPW_DESC: 'Heritage Protection Overlay Zone (HPOZ); Scenic Drive Overlay; ',
+describe('buildAIZoningPrompt & parseOverlayZones', () => {
+  it('parses semicolon-delimited OPW_DESC overlay zones and injects DMS 2015 rules', () => {
+    const parcelData = {
+      id: 'erf-501',
+      erfNumber: '501',
+      ownerName: 'Private Owner PII',
+      properties: { SHAPE_Area: 800 },
+      zoningFeature: {
+        properties: {
+          OPW_DESC: 'Heritage Protection Overlay (HPOZ); Scenic Drive Overlay; Heritage Protection Overlay (HPOZ); ',
+        },
       },
-    },
-  });
-  assert.deepEqual(overlays, [
-    'Heritage Protection Overlay Zone (HPOZ)',
-    'Scenic Drive Overlay',
-  ]);
+    };
 
-  const prompt = buildZoningSynthesisPrompt({
-    zoningCode: 'GI1',
-    zoningCategory: 'General Industrial',
-    municipality: 'Paarden Eiland',
-    erfNumber: '12345',
-    erfAreaSqm: 1200,
-    overlays,
-  });
+    const overlays = parseOverlayZones(parcelData);
+    assert.deepStrictEqual(overlays, [
+      'Heritage Protection Overlay (HPOZ)',
+      'Scenic Drive Overlay',
+    ]);
 
-  assert.ok(prompt.length <= 8000, 'Prompt must stay within the 8000-char proxy limit');
-  assert.ok(prompt.includes('GI1 — General Industrial 1'), 'Prompt must cite resolved DMS base zone');
-  assert.ok(prompt.includes('18.0 m'), 'Prompt must include GI1 max height');
-  assert.ok(prompt.includes('5.0m'), 'Prompt must include GI1 street setback');
-  assert.ok(prompt.includes('Heritage Protection Overlay Zone (HPOZ)'), 'Prompt must include HPOZ overlay');
-  assert.ok(prompt.includes('Scenic Drive Overlay'), 'Prompt must include Scenic Drive overlay');
-
-  // Extreme overlay length must still stay strictly under 8000 chars
-  const hugePrompt = buildZoningSynthesisPrompt({
-    zoningCode: 'SR1',
-    zoningCategory: 'Single Residential',
-    municipality: 'Newlands',
-    erfNumber: '999',
-    erfAreaSqm: 600,
-    overlays: [Array.from({ length: 1200 }, () => 'LONG_OVERLAY_TOKEN').join(' ')],
-  });
-  assert.ok(
-    hugePrompt.length <= MAX_ZONING_PROMPT_CHARS,
-    `Oversized prompt must be truncated to <= ${MAX_ZONING_PROMPT_CHARS} chars`,
-  );
-});
-
-test('buildDeterministicDmsFallback renders verified DMS rules for mapped GI1 and fails closed for CO1, OS1, AG, TR1', () => {
-  const gi1Fallback = buildDeterministicDmsFallback({
-    zoningCode: 'GI1',
-    zoningCategory: 'General Industrial',
-    municipality: 'Montague Gardens',
-    erfNumber: '4401',
-    erfAreaSqm: 2000,
-    overlays: ['Koeberg Restriction Area Overlay'],
-  });
-
-  assert.ok(gi1Fallback.includes('GI1 — General Industrial 1: Manufacturing & Logistics'));
-  assert.ok(gi1Fallback.includes('18.0 m'));
-  assert.ok(gi1Fallback.includes('Floor Factor (Bulk)**: 1.5'));
-  assert.ok(gi1Fallback.includes('Street Setback**: 5.0m'));
-  assert.ok(gi1Fallback.includes('Factory'));
-  assert.ok(gi1Fallback.includes('Koeberg Restriction Area Overlay'));
-  assert.ok(!gi1Fallback.includes('18.0 m to 38.0 m'), 'Must not emit legacy inaccurate height range');
-
-  for (const code of ['CO1', 'OS1', 'AG', 'TR1']) {
-    const unmappedFallback = buildDeterministicDmsFallback({
-      zoningCode: code,
-      zoningCategory: 'Other',
-      municipality: 'Cape Town',
-      erfNumber: '500',
-      erfAreaSqm: 800,
-      overlays: [],
+    const prompt = buildAIZoningPrompt({
+      zoningCode: 'GI1',
+      zoningCategory: 'General Industrial',
+      municipality: 'Epping',
+      parcelData,
     });
 
-    assert.ok(
-      unmappedFallback.includes('Unmapped Zoning Designation'),
-      `${code} fallback must fail closed with unmapped notice`,
-    );
-    assert.ok(
-      unmappedFallback.includes('Section 13 zoning certificate'),
-      `${code} fallback must direct user to City of Cape Town Section 13 zoning certificate`,
-    );
-    assert.ok(
-      !unmappedFallback.includes('18.0 m to 38.0 m'),
-      `${code} fallback must not emit hardcoded commercial height range`,
-    );
-    assert.ok(
-      !unmappedFallback.includes('dedicated off-street bays per residential unit'),
-      `${code} fallback must not emit residential parking guidance`,
-    );
-  }
+    assert.ok(prompt.length <= AI_ZONING_MAX_PROMPT_CHARS, 'prompt must stay under 8000-char server cap');
+    assert.ok(prompt.includes('General Industrial 1: Manufacturing & Logistics (GI1)'));
+    assert.ok(prompt.includes('Floor Factor**: 1.5'));
+    assert.ok(prompt.includes('18 m wall plate'));
+    assert.ok(prompt.includes('Heritage Protection Overlay (HPOZ); Scenic Drive Overlay'));
+    assert.ok(!prompt.includes('Private Owner PII'), 'must not include PII ownerName');
+  });
+
+  it('caps oversized overlay lists under 8000 characters', () => {
+    const hugeOverlay = Array.from({ length: 400 }, (_, i) => `Overlay-Zone-Descriptor-${i}`).join('; ');
+    const prompt = buildAIZoningPrompt({
+      zoningCode: 'SR1',
+      zoningCategory: 'Single Residential',
+      municipality: 'Claremont',
+      parcelData: {
+        erfNumber: '999',
+        properties: { SHAPE_Area: 600 },
+        zoningFeature: { properties: { OPW_DESC: hugeOverlay } },
+      },
+    });
+    assert.ok(prompt.length <= AI_ZONING_MAX_PROMPT_CHARS);
+    assert.ok(prompt.length < 8000);
+  });
 });
 
-test('AIZoningPanel aborts prior request on rapid parcel switch and ignores stale Parcel A response', async () => {
-  const { container, cleanup } = setupDom();
-  const root = createRoot(container);
-  const originalGenerateText = geminiService.generateText;
+describe('buildDeterministicDmsFallback', () => {
+  it('renders verified statutory DMS 2015 parameters for mapped codes including GI1', () => {
+    const gi1Fallback = buildDeterministicDmsFallback({
+      zoningCode: 'GI1',
+      zoningCategory: 'General Industrial',
+      municipality: 'Montague Gardens',
+      parcelData: {
+        erfNumber: '2040',
+        properties: { SHAPE_Area: 1200 },
+        zoningFeature: { properties: { OPW_DESC: 'Airport Noise Contour' } },
+      },
+    });
 
-  const calls: Array<{
-    prompt: string;
-    signal: AbortSignal | undefined;
-    deferred: Deferred<string | null>;
-  }> = [];
+    assert.ok(gi1Fallback.includes('General Industrial 1: Manufacturing & Logistics (GI1)'));
+    assert.ok(gi1Fallback.includes('18.0 m wall plate'));
+    assert.ok(gi1Fallback.includes('**Floor Factor (Bulk)**: 1.5'));
+    assert.ok(gi1Fallback.includes('Factory'));
+    assert.ok(gi1Fallback.includes('Airport Noise Contour'));
+    assert.ok(
+      !gi1Fallback.includes('18.0 m to 38.0 m'),
+      'must not use legacy hardcoded fallback range',
+    );
+    assert.ok(
+      !gi1Fallback.includes('1 to 2 dedicated off-street bays per residential unit'),
+      'must not emit residential parking guidance for GI1',
+    );
 
-  geminiService.generateText = (prompt, _sys, signal) => {
-    const deferred = createDeferred<string | null>();
-    calls.push({ prompt, signal, deferred });
-    return deferred.promise;
-  };
+    for (const code of ['SR1', 'GR2', 'GB1', 'MU1']) {
+      const output = buildDeterministicDmsFallback({
+        zoningCode: code,
+        zoningCategory: 'Statutory',
+        municipality: 'Cape Town',
+        parcelData: { erfNumber: '100', properties: { SHAPE_Area: 500 } },
+      });
+      assert.ok(output.includes(`(${code})`), `fallback must reference mapped code ${code}`);
+      assert.ok(!output.includes('Unmapped Zoning Code'));
+    }
+  });
 
-  try {
-    // Mount Parcel A (SR1 with HPOZ overlay)
-    await act(async () => {
-      root.render(
-        React.createElement(AIZoningPanel, {
-          zoningCode: 'SR1',
-          zoningCategory: 'Single Residential',
-          municipality: 'Newlands',
-          parcelData: {
-            id: 'parcel-A',
-            erfNumber: '1001',
-            properties: { SHAPE_Area: 650 },
-            zoningFeature: { properties: { OPW_DESC: 'Heritage Protection Overlay Zone' } },
-          },
-        }),
+  it('fails closed with an explicit statutory verification notice for unmapped codes (CO1, OS1, AG, TR1)', () => {
+    for (const code of ['CO1', 'OS1', 'AG', 'TR1']) {
+      const output = buildDeterministicDmsFallback({
+        zoningCode: code,
+        zoningCategory: 'Special / Other',
+        municipality: 'Cape Town',
+        parcelData: { erfNumber: '300', properties: { SHAPE_Area: 2500 } },
+      });
+      assert.ok(
+        output.includes('Statutory Verification Required — Unmapped Zoning Code'),
+        `expected fail-closed heading for ${code}`,
       );
-    });
-
-    assert.equal(calls.length, 1, 'Expected initial fetch for Parcel A');
-    assert.equal(calls[0].signal?.aborted, false, 'Parcel A signal should be active');
-    assert.ok(calls[0].prompt.includes('Heritage Protection Overlay Zone'));
-
-    // Rapidly switch to Parcel B (GB5) before Parcel A resolves
-    await act(async () => {
-      root.render(
-        React.createElement(AIZoningPanel, {
-          zoningCode: 'GB5',
-          zoningCategory: 'General Business',
-          municipality: 'Cape Town CBD',
-          parcelData: {
-            id: 'parcel-B',
-            erfNumber: '2002',
-            properties: { SHAPE_Area: 1400 },
-            zoningFeature: { properties: { OPW_DESC: 'Urban Development Zone (UDZ)' } },
-          },
-        }),
-      );
-    });
-
-    assert.equal(calls.length, 2, 'Expected second fetch for Parcel B');
-    assert.equal(calls[0].signal?.aborted, true, 'Parcel A request must be aborted on parcel switch');
-    assert.equal(calls[1].signal?.aborted, false, 'Parcel B request should remain active');
-    assert.ok(calls[1].prompt.includes('Urban Development Zone (UDZ)'));
-
-    // Resolve Parcel B first
-    await act(async () => {
-      calls[1].deferred.resolve('Verified GB5 synthesis for Erf 2002.');
-      await calls[1].deferred.promise;
-    });
-    assert.ok(
-      container.textContent?.includes('Verified GB5 synthesis for Erf 2002.'),
-      'Parcel B synthesis should render',
-    );
-
-    // Now resolve stale Parcel A late — must NOT overwrite Parcel B
-    await act(async () => {
-      calls[0].deferred.resolve('STALE SR1 synthesis for Erf 1001.');
-      await calls[0].deferred.promise;
-    });
-    assert.ok(
-      container.textContent?.includes('Verified GB5 synthesis for Erf 2002.'),
-      'Parcel B synthesis must remain intact',
-    );
-    assert.ok(
-      !container.textContent?.includes('STALE SR1 synthesis for Erf 1001.'),
-      'Stale Parcel A response must never overwrite Parcel B',
-    );
-  } finally {
-    await act(async () => {
-      root.unmount();
-    });
-    geminiService.generateText = originalGenerateText;
-    cleanup();
-  }
+      assert.ok(output.includes('Section 13 Zoning Certificate'));
+      assert.ok(!output.includes('18.0 m to 38.0 m'), `must not fabricate height for ${code}`);
+      assert.ok(!output.includes('Dwelling house'), `must not default ${code} to SR1`);
+    }
+  });
 });
 
-test('AIZoningPanel preserves HTTP 401 sign-in error UI and renders fail-closed fallback on quota exhaustion', async () => {
-  const { container, cleanup } = setupDom();
-  const root = createRoot(container);
-  const originalGenerateText = geminiService.generateText;
+describe('AIZoningPanel component lifecycle', () => {
+  it('aborts prior parcel request on rapid switch and never overwrites with stale response', async () => {
+    const env = setupJsdom();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(env.container);
 
-  try {
-    // 1. Unauthorized / 401 must show sign-in error UI, NOT fallback text
-    geminiService.generateText = async (_prompt, _sys, _signal, options) => {
-      options?.onErrorStatus?.('unauthorized', 401);
+    const originalGenerateText = geminiService.generateText;
+    const signals: AbortSignal[] = [];
+    const resolvers: Array<(val: string | null) => void> = [];
+
+    geminiService.generateText = (async (_prompt, _sys, signal) => {
+      if (signal) signals.push(signal);
+      return await new Promise<string | null>((resolve) => {
+        resolvers.push(resolve);
+      });
+    }) as typeof geminiService.generateText;
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(AIZoningPanel, {
+            zoningCode: 'SR1',
+            zoningCategory: 'Single Residential',
+            municipality: 'Claremont',
+            parcelData: { id: 'erf-A', erfNumber: '101', properties: { SHAPE_Area: 500 } },
+          }),
+        );
+      });
+
+      assert.strictEqual(signals.length, 1, 'should start fetch for parcel A');
+      assert.strictEqual(signals[0].aborted, false);
+
+      // Rapidly switch to parcel B before parcel A resolves
+      await act(async () => {
+        root.render(
+          React.createElement(AIZoningPanel, {
+            zoningCode: 'GI1',
+            zoningCategory: 'General Industrial',
+            municipality: 'Epping',
+            parcelData: { id: 'erf-B', erfNumber: '202', properties: { SHAPE_Area: 1500 } },
+          }),
+        );
+      });
+
+      assert.strictEqual(signals.length, 2, 'should start fetch for parcel B');
+      assert.strictEqual(signals[0].aborted, true, 'parcel A request must be aborted on switch');
+      assert.strictEqual(signals[1].aborted, false);
+
+      // Resolve parcel B first, then resolve stale parcel A afterwards
+      await act(async () => {
+        resolvers[1]('Live synthesis for Parcel B (GI1 Epping)');
+        await flushMicrotasks();
+      });
+      assert.ok(env.container.textContent?.includes('Live synthesis for Parcel B (GI1 Epping)'));
+
+      await act(async () => {
+        resolvers[0]('STALE synthesis for Parcel A (SR1 Claremont)');
+        await flushMicrotasks();
+      });
+
+      assert.ok(
+        env.container.textContent?.includes('Live synthesis for Parcel B (GI1 Epping)'),
+        'must retain parcel B text',
+      );
+      assert.ok(
+        !env.container.textContent?.includes('STALE synthesis for Parcel A'),
+        'stale parcel A response must never overwrite parcel B',
+      );
+    } finally {
+      geminiService.generateText = originalGenerateText;
+      await act(async () => {
+        root.unmount();
+      });
+      env.cleanup();
+    }
+  });
+
+  it('preserves HTTP 401 sign-in error path without rendering fallback text', async () => {
+    const env = setupJsdom();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(env.container);
+
+    const originalGenerateText = geminiService.generateText;
+    geminiService.generateText = (async (_prompt, _sys, _signal, options) => {
+      options?.onHttpStatus?.(401, { error: 'Unauthorized' });
       return null;
-    };
+    }) as typeof geminiService.generateText;
 
-    await act(async () => {
-      root.render(
-        React.createElement(AIZoningPanel, {
-          zoningCode: 'SR1',
-          zoningCategory: 'Single Residential',
-          municipality: 'Claremont',
-          parcelData: { id: 'parcel-auth', erfNumber: '3003', properties: { SHAPE_Area: 500 } },
-        }),
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(AIZoningPanel, {
+            zoningCode: 'SR1',
+            zoningCategory: 'Single Residential',
+            municipality: 'Claremont',
+            parcelData: { id: 'erf-401', erfNumber: '401', properties: { SHAPE_Area: 600 } },
+          }),
+        );
+        await flushMicrotasks();
+      });
+
+      const alert = env.container.querySelector('[role="alert"]');
+      assert.ok(alert, 'must render error alert on HTTP 401');
+      assert.ok(alert.textContent?.includes(AI_ZONING_AUTH_ERROR));
+      assert.ok(
+        !env.container.textContent?.includes('Deterministic Fallback'),
+        'must not render fallback text to unauthenticated guests',
       );
-    });
+    } finally {
+      geminiService.generateText = originalGenerateText;
+      await act(async () => {
+        root.unmount();
+      });
+      env.cleanup();
+    }
+  });
 
-    assert.ok(
-      container.textContent?.includes('Authentication required. Please sign in to use AI zoning analysis.'),
-      '401/unauthorized must render sign-in prompt error UI',
-    );
-    assert.ok(
-      !container.textContent?.includes('Cape Town Development Management Scheme (DMS 2015) Statutory Summary'),
-      '401/unauthorized must not render fallback text',
-    );
+  it('renders deterministic DMS fallback on HTTP 429 quota exhaustion and fails closed for CO1', async () => {
+    const env = setupJsdom();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(env.container);
 
-    // 2. Quota exhaustion on unmapped CO1 must render fail-closed Section 13 notice
-    geminiService.generateText = async (_prompt, _sys, _signal, options) => {
-      options?.onErrorStatus?.('quota', 429);
+    const originalGenerateText = geminiService.generateText;
+    geminiService.generateText = (async (_prompt, _sys, _signal, options) => {
+      options?.onHttpStatus?.(429, { isQuotaExceeded: true, error: 'Quota exceeded' });
       return 'Quota exceeded';
-    };
+    }) as typeof geminiService.generateText;
 
-    await act(async () => {
-      root.render(
-        React.createElement(AIZoningPanel, {
-          zoningCode: 'CO1',
-          zoningCategory: 'Community',
-          municipality: 'Rondebosch',
-          parcelData: { id: 'parcel-co1', erfNumber: '4004', properties: { SHAPE_Area: 900 } },
-        }),
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(AIZoningPanel, {
+            zoningCode: 'GI1',
+            zoningCategory: 'General Industrial',
+            municipality: 'Epping',
+            parcelData: { id: 'erf-gi1', erfNumber: '777', properties: { SHAPE_Area: 1000 } },
+          }),
+        );
+        await flushMicrotasks();
+      });
+
+      assert.ok(
+        env.container.textContent?.includes('General Industrial 1: Manufacturing & Logistics (GI1)'),
+        'must render GI1 statutory fallback on quota exhaustion',
       );
-    });
 
-    assert.ok(
-      container.textContent?.includes('Unmapped Zoning Designation'),
-      'Quota exhaustion on CO1 must render fail-closed unmapped notice',
-    );
-    assert.ok(
-      container.textContent?.includes('Section 13 zoning certificate'),
-      'CO1 fail-closed notice must cite Section 13 zoning certificate',
-    );
-  } finally {
-    await act(async () => {
-      root.unmount();
-    });
-    geminiService.generateText = originalGenerateText;
-    cleanup();
-  }
+      await act(async () => {
+        root.render(
+          React.createElement(AIZoningPanel, {
+            zoningCode: 'CO1',
+            zoningCategory: 'Community',
+            municipality: 'Athlone',
+            parcelData: { id: 'erf-co1', erfNumber: '888', properties: { SHAPE_Area: 2000 } },
+          }),
+        );
+        await flushMicrotasks();
+      });
+
+      assert.ok(
+        env.container.textContent?.includes('Statutory Verification Required — Unmapped Zoning Code'),
+        'must render fail-closed unmapped notice for CO1 on quota exhaustion',
+      );
+    } finally {
+      geminiService.generateText = originalGenerateText;
+      await act(async () => {
+        root.unmount();
+      });
+      env.cleanup();
+    }
+  });
 });

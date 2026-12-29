@@ -113,6 +113,10 @@ export type GenerateTextFailureReason = 'unauthorized' | 'quota' | 'unavailable'
 
 export interface GenerateTextOptions {
   onErrorStatus?: (reason: GenerateTextFailureReason, httpStatus?: number) => void;
+  onHttpStatus?: (
+    status: number,
+    data?: { isQuotaExceeded?: boolean; error?: string } | null
+  ) => void;
 }
 
 export interface SpatialQueryFilters {
@@ -396,6 +400,7 @@ export const geminiService = {
     }
     if (!idToken) {
       options?.onErrorStatus?.('unauthorized', 401);
+      options?.onHttpStatus?.(401, { error: 'Authentication required' });
       return null;
     }
     try {
@@ -415,6 +420,7 @@ export const geminiService = {
       }
       if (response.status === 401) {
         options?.onErrorStatus?.('unauthorized', 401);
+        options?.onHttpStatus?.(401, null);
         return null;
       }
       const data = await response.json().catch(() => null);
@@ -424,9 +430,15 @@ export const geminiService = {
       }
       if (response.status === 429 || data?.isQuotaExceeded) {
         options?.onErrorStatus?.('quota', response.status);
-        return data?.error || null;
+        options?.onHttpStatus?.(429, data);
+        return data?.error ?? null;
       }
-      if (!response.ok || !data?.text) {
+      if (!response.ok) {
+        options?.onErrorStatus?.('unavailable', response.status);
+        options?.onHttpStatus?.(response.status, data);
+        return null;
+      }
+      if (!data?.text) {
         options?.onErrorStatus?.('unavailable', response.status);
         return null;
       }

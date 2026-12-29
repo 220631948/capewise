@@ -2,39 +2,35 @@
  * ============================================================
  * FILE: src/components/property/AIZoningPanel.tsx
  * PURPOSE:
- *   AI-powered zoning analysis card for Cape Town properties. Routes
- *   DMS-grounded parcel prompts through geminiService.generateText inside
- *   useParcelAsyncFetch with AbortSignal cancellation and sequence guards,
- *   rendering verified DMS 2015 fallback rules or a fail-closed notice for
- *   unmapped zones.
+ *   AI-powered zoning analysis card for Cape Town properties. Injects
+ *   deterministic City of Cape Town DMS 2015 base-zone rules,
+ *   DevelopmentRightsService evaluations, and OPW_DESC overlay zones
+ *   into geminiService.generateText inside useParcelAsyncFetch so every
+ *   parcel switch cancels in-flight requests and clears stale output.
  *
  * RESPONSIBILITIES:
- *   - Fetch Gemini zoning insights via geminiService.generateText with
- *     AbortSignal cancellation and monotonic sequence guards on parcel change
- *   - Inject resolved DMS 2015 bulk parameters (getDmsZoningParams and
- *     DevelopmentRightsService.evaluateDevelopmentRights) and OPW_DESC
- *     overlay badges into the prompt within the 8000-char proxy limit
- *   - Preserve HTTP 401 / unauthenticated sign-in error UI without fallback
- *   - Render deterministic DMS 2015 rules for mapped zones and fail closed
- *     with a Section 13 verification notice for unmapped codes on fallback
- *   - Provide copy-to-clipboard and re-analyse actions
+ *   - Fetch Gemini zoning insights via useParcelAsyncFetch + geminiService.generateText
+ *   - Inject resolved DMS 2015 bulk parameters and OPW_DESC overlay zones into prompts
+ *   - Preserve HTTP 401 sign-in error handling without serving fallback text to guests
+ *   - Render deterministic DMS 2015 fallback for mapped zones and fail closed for unmapped zones
+ *   - Provide copy-to-clipboard and re-analyse / retry actions
  *
  * ARCHITECTURE ROLE:
- *   Client consumer of geminiService and statutory DMS 2015 services;
- *   converts statutory zoning attributes and overlays into a grounded
- *   planning synthesis.
+ *   Client consumer of geminiService, ZoningEnvelopeMassingService, and
+ *   DevelopmentRightsService; converts statutory zoning attributes into
+ *   a grounded planning synthesis.
  *
  * KEY ELEMENTS:
  *   - AIZoningPanel component (props: zoningCode, zoningCategory, municipality, parcelData)
- *   - parseOverlayZones: parses semicolon-delimited OPW_DESC overlay strings
- *   - buildZoningSynthesisPrompt: builds <= 8000-char DMS + overlay prompt
- *   - buildDeterministicDmsFallback: mapped DMS formatter + fail-closed notice
+ *   - parseOverlayZones: parses OPW_DESC semicolon-delimited overlay badges
+ *   - buildAIZoningPrompt: constructs DMS + overlay grounded prompt (< 8000 chars)
+ *   - buildDeterministicDmsFallback: exact DMS_ZONING_DATABASE formatter with fail-closed unmapped notice
  *
  * DEPENDENCIES:
  *   - react-markdown for rendering insight text
  *   - @/hooks/useParcelAsyncFetch (abortable parcel-scoped fetch lifecycle)
- *   - @/services/geminiService (generateText proxy call)
- *   - @/services/ZoningEnvelopeMassingService (findExactDmsZoningParams, getDmsZoningParams)
+ *   - @/services/geminiService (generateText, scrubParcelData)
+ *   - @/services/ZoningEnvelopeMassingService (resolveExactDmsZoningParams, getDmsZoningParams, DMS_STATUTORY_DISCLAIMER)
  *   - @/services/planning/DevelopmentRightsService (evaluateDevelopmentRights)
  *   - Card, Button UI components
  *   - lucide-react icons
@@ -43,52 +39,71 @@
  *   Input:
  *     zoningCode, zoningCategory, municipality, parcelData
  *   Output:
- *     Grounded Markdown synthesis rendered via ReactMarkdown
+ *     insight string state rendered as Markdown (via geminiService.generateText or deterministic DMS fallback)
  *
  * CHANGE NOTES:
- *   - 2026-09-14: forwards Firebase ID token on insights proxy path; HTTP 401
- *     surfaces the sign-in error UI (no fallback write)
- *   - 2026-12-29: migrated to geminiService.generateText + useParcelAsyncFetch
- *     with AbortSignal/sequence guards, DMS 2015 & OPW_DESC prompt grounding,
- *     and exact-match deterministic fallback with fail-closed unmapped notice
+ *   - 2026-09-14 (TD-1): forwards Firebase ID token on insights proxy path;
+ *     HTTP 401 surfaces the error UI (no fallback write)
+ *   - 2026-12-29: Adopted useParcelAsyncFetch + geminiService.generateText with
+ *     AbortSignal/sequence guards, DMS 2015 + OPW_DESC prompt injection (< 8000 chars),
+ *     and exact DMS_ZONING_DATABASE fail-closed fallback replacing substring heuristics.
  * ============================================================
  */
-import React, { useState, useRef } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { Sparkles, MessageSquare, AlertCircle, Copy, Check } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
-import { geminiService, type GenerateTextFailureReason } from '@/services/geminiService';
+import { geminiService } from '@/services/geminiService';
 import {
   DMS_STATUTORY_DISCLAIMER,
-  findExactDmsZoningParams,
   getDmsZoningParams,
+  resolveExactDmsZoningParams,
 } from '@/services/ZoningEnvelopeMassingService';
 import { DevelopmentRightsService } from '@/services/planning/DevelopmentRightsService';
 
-export const MAX_ZONING_PROMPT_CHARS = 7800;
+export const AI_ZONING_MAX_PROMPT_CHARS = 7800;
 
-const ZONING_SYSTEM_INSTRUCTION =
-  'You are an urban planner, land use attorney, and zoning policy analyst specializing in the City of Cape Town Development Management Scheme (DMS 2015). Provide an authoritative, precise, and practical zoning synthesis strictly grounded in the supplied DMS parameters and overlay zones. Do not invent facts or default unmapped zones to residential rules.';
+export const AI_ZONING_SYSTEM_INSTRUCTION =
+  'You are an urban planner and zoning policy analyst specializing in the City of Cape Town Development Management Scheme (DMS 2015). Ground your synthesis strictly in the provided statutory DMS parameters, development rights evaluation, and overlay zones. Do not invent parameters or uses for unmapped zoning codes.';
 
-interface AIZoningPanelProps {
+export const AI_ZONING_AUTH_ERROR =
+  'Authentication required. Please sign in to use AI zoning analysis.';
+
+export interface AIZoningParcelData {
+  id?: string;
+  erfNumber?: string;
+  extentSqm?: number;
+  areaSqm?: number;
+  area?: number;
+  properties?: {
+    SHAPE_Area?: number;
+    [key: string]: unknown;
+  };
+  zoningFeature?: {
+    properties?: {
+      OPW_DESC?: string;
+      CODE_DESC?: string;
+      ZON_SCHM?: string;
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+export interface AIZoningPanelProps {
   zoningCode: string;
   zoningCategory: string;
   municipality: string;
-  parcelData: any;
+  parcelData: AIZoningParcelData | null | undefined;
 }
 
-export interface ZoningPromptContext {
-  zoningCode: string;
-  zoningCategory: string;
-  municipality: string;
-  erfNumber: string;
-  erfAreaSqm: number;
-  overlays: string[];
-}
-
-export function parseOverlayZones(parcelData: any): string[] {
+/**
+ * Extracts and deduplicates overlay zone names from `parcelData.zoningFeature.properties.OPW_DESC`.
+ */
+export function parseOverlayZones(parcelData: AIZoningParcelData | null | undefined): string[] {
   const raw = parcelData?.zoningFeature?.properties?.OPW_DESC;
   if (typeof raw !== 'string' || !raw.trim()) {
     return [];
@@ -97,168 +112,211 @@ export function parseOverlayZones(parcelData: any): string[] {
   const overlays: string[] = [];
   for (const part of raw.split(';')) {
     const trimmed = part.trim();
-    if (trimmed && !seen.has(trimmed)) {
-      seen.add(trimmed);
+    if (trimmed && !seen.has(trimmed.toLowerCase())) {
+      seen.add(trimmed.toLowerCase());
       overlays.push(trimmed);
     }
   }
   return overlays;
 }
 
-export function extractParcelAreaSqm(parcelData: any): number {
-  const candidates = [
-    parcelData?.properties?.SHAPE_Area,
-    parcelData?.extentM2,
-    parcelData?.areaSqm,
-    parcelData?.extent,
+function extractErfAreaSqm(parcelData: AIZoningParcelData | null | undefined): number {
+  const candidate =
+    parcelData?.properties?.SHAPE_Area ??
+    parcelData?.extentSqm ??
+    parcelData?.areaSqm ??
+    parcelData?.area ??
+    0;
+  const numeric = Number(candidate);
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : 0;
+}
+
+/**
+ * Builds a DMS 2015 + overlay-grounded prompt strictly capped under the 8000-character
+ * server validation limit in `createGeminiHandler`.
+ */
+export function buildAIZoningPrompt(params: {
+  zoningCode: string;
+  zoningCategory: string;
+  municipality: string;
+  parcelData: AIZoningParcelData | null | undefined;
+}): string {
+  const { zoningCode, zoningCategory, municipality, parcelData } = params;
+  const scrubbed = parcelData ? geminiService.scrubParcelData(parcelData) : null;
+  const erfNumber = scrubbed?.erfNumber ?? parcelData?.erfNumber ?? 'N/A';
+  const erfAreaSqm = extractErfAreaSqm(parcelData);
+  const overlays = parseOverlayZones(parcelData);
+  const exactDms = resolveExactDmsZoningParams(zoningCode);
+
+  const lines: string[] = [
+    'Explain City of Cape Town zoning regulations and development rights for:',
+    `- **Zoning Designation**: ${zoningCode || 'Unknown'}`,
+    `- **Category**: ${zoningCategory || 'Unknown'}`,
+    `- **Allotment Area / Suburb**: ${municipality || 'Cape Town'}`,
+    `- **Erf Number**: ${erfNumber}`,
+    `- **Extent**: ${erfAreaSqm > 0 ? `${Math.round(erfAreaSqm)} sqm` : 'Unknown'}`,
+    `- **Overlay Zones (OPW_DESC)**: ${overlays.length > 0 ? overlays.join('; ') : 'None reported on parcel'}`,
   ];
-  for (const value of candidates) {
-    const num = Number(value);
-    if (Number.isFinite(num) && num > 0) {
-      return num;
+
+  if (exactDms) {
+    const resolvedDms = getDmsZoningParams(exactDms.code);
+    const rights = DevelopmentRightsService.evaluateDevelopmentRights({
+      zoningCode: exactDms.code,
+      erfAreaSqm,
+    });
+
+    lines.push(
+      '',
+      'Statutory City of Cape Town DMS 2015 Reference Parameters:',
+      `- **Codified Base Zone**: ${resolvedDms.name} (${resolvedDms.code})`,
+      `- **Floor Factor**: ${resolvedDms.floorFactor}${resolvedDms.maxFloorSpaceCapM2 ? ` (statutory cap ${resolvedDms.maxFloorSpaceCapM2} sqm)` : ''}`,
+      `- **Maximum Height**: ${resolvedDms.maxPermissibleHeightMeters} m wall plate / ${resolvedDms.maxPermissibleHeightRoofMeters} m roof (~${resolvedDms.estimatedStoreys} storeys)`,
+      `- **Maximum Coverage**: ${erfAreaSqm > 0 ? `${rights.coveragePct}% (${Math.round(rights.maxCoverageSqm)} sqm)` : `${resolvedDms.maxCoveragePercent}%`}`,
+      ...(erfAreaSqm > 0
+        ? [`- **Maximum Permissible GFA**: ${Math.round(rights.maxGfaSqm)} sqm`]
+        : []),
+      `- **Setbacks**: Street ${resolvedDms.setbacks.street}; Common ${resolvedDms.setbacks.commonBoundary}; Rear ${resolvedDms.setbacks.rear}`,
+      `- **Primary Uses**: ${resolvedDms.primaryUses.join(', ')}`,
+      `- **Consent Uses**: ${resolvedDms.consentUses.join(', ')}`,
+    );
+
+    if (rights.secondaryDwelling?.permitted) {
+      lines.push(
+        `- **Secondary Dwelling (MPBL §35)**: Primary right up to ${rights.secondaryDwelling.maxFootprintSqm} sqm (max roof ${rights.secondaryDwelling.maxHeightRoofM} m, ${rights.secondaryDwelling.parkingBaysRequired} parking bay(s)).`,
+      );
     }
+    if (rights.zoningCategory === 'Residential') {
+      lines.push(
+        `- **Parking Standard (${rights.parkingStandard.zone})**: ${rights.parkingStandard.mainDwellingBays} main bay(s), ${rights.parkingStandard.totalBaysRequired} total required.`,
+      );
+    }
+  } else {
+    lines.push(
+      '',
+      'Statutory DMS 2015 Lookup Status:',
+      `- Zoning designation "${zoningCode || 'Unknown'}" is not codified in the deterministic DMS base-zone table. Do not substitute SR1 or commercial bulk limits; advise formal Section 13 zoning certificate verification.`,
+    );
   }
-  return 0;
+
+  lines.push(
+    '',
+    'Compile a concise, practical urban planning overview grounded in the City of Cape Town Development Management Scheme (DMS 2015):',
+    '1. **Primary Permitted Uses**: What is allowed as of right?',
+    '2. **Consent Uses**: What requires municipal consent?',
+    '3. **Core Development Parameters**: Floor factor, height limits, coverage, setbacks, and applicable parking rules.',
+    '4. **Overlay Zones & Development Risks**: Explain how any listed OPW_DESC overlay zones, coverage limits, or departures constrain redevelopment.',
+    '',
+    'Use accurate South African planning terminology and clean Markdown headings and bullet points.',
+  );
+
+  const rawPrompt = lines.join('\n');
+  if (rawPrompt.length <= AI_ZONING_MAX_PROMPT_CHARS) {
+    return rawPrompt;
+  }
+  return `${rawPrompt.slice(0, AI_ZONING_MAX_PROMPT_CHARS - 24)}\n[Context truncated]`;
 }
 
-export function buildZoningSynthesisPrompt(ctx: ZoningPromptContext): string {
-  const exactDms = findExactDmsZoningParams(ctx.zoningCode);
-  const resolvedDms = exactDms ? getDmsZoningParams(exactDms.code) : null;
-  const devRights = exactDms
-    ? DevelopmentRightsService.evaluateDevelopmentRights({
-        zoningCode: exactDms.code,
-        erfAreaSqm: ctx.erfAreaSqm,
-      })
-    : null;
-
-  const extentText = ctx.erfAreaSqm > 0 ? `${Math.round(ctx.erfAreaSqm)} sqm` : 'Unknown';
-  const overlaySection =
-    ctx.overlays.length > 0
-      ? ctx.overlays.map((overlay) => `  - ${overlay}`).join('\n')
-      : '  - None recorded on parcel zoning feature';
-
-  const dmsSection =
-    resolvedDms && devRights
-      ? [
-          `- **Resolved DMS 2015 Base Zone**: ${resolvedDms.code} — ${resolvedDms.name} (${resolvedDms.schemeName})`,
-          `- **Floor Factor**: ${resolvedDms.floorFactor}${resolvedDms.maxFloorSpaceCapM2 ? ` (statutory cap: ${resolvedDms.maxFloorSpaceCapM2} m²)` : ''}${devRights.maxGfaSqm > 0 ? ` • Max Permissible GFA: ${devRights.maxGfaSqm} m²` : ''}`,
-          `- **Max Height**: ${resolvedDms.maxPermissibleHeightMeters.toFixed(1)} m wall-plate / ${resolvedDms.maxPermissibleHeightRoofMeters.toFixed(1)} m roof (~${resolvedDms.estimatedStoreys} storeys)`,
-          `- **Coverage Limit**: ${devRights.coveragePct}% (base scheme ${resolvedDms.maxCoveragePercent}%)${devRights.maxCoverageSqm > 0 ? ` • Max Coverage Footprint: ${devRights.maxCoverageSqm} m²` : ''}`,
-          `- **Setbacks (DMS Base / Evaluated)**: Street ${resolvedDms.setbacks.street} (eval ${devRights.setbacks.streetSetbackM} m); Common ${resolvedDms.setbacks.commonBoundary} (eval ${devRights.setbacks.commonSetbackM} m); Rear ${resolvedDms.setbacks.rear} (eval ${devRights.setbacks.rearSetbackM} m)`,
-          `- **Primary Permitted Uses**: ${resolvedDms.primaryUses.join(', ')}`,
-          `- **Consent Uses**: ${resolvedDms.consentUses.join(', ')}`,
-          devRights.secondaryDwelling
-            ? `- **Secondary Dwelling (${devRights.secondaryDwelling.policyReference})**: ${devRights.secondaryDwelling.status}, max footprint ${devRights.secondaryDwelling.maxFootprintSqm} m², roof max ${devRights.secondaryDwelling.maxHeightRoofM} m, parking ${devRights.secondaryDwelling.parkingBaysRequired} bay(s) (${devRights.parkingStandard.zone})`
-            : null,
-          devRights.commercialBulk
-            ? `- **Commercial Bulk Rights**: Floor factor ${devRights.commercialBulk.floorFactor}, max height ${devRights.commercialBulk.maxHeightM} m, max GFA ${devRights.commercialBulk.maxPermissibleGfaSqm} m²`
-            : null,
-          `- **Parking Standard (${devRights.parkingStandard.zone})**: ${devRights.parkingStandard.totalBaysRequired} total bay(s) evaluated`,
-        ]
-          .filter(Boolean)
-          .join('\n')
-      : `- **Resolved DMS 2015 Base Zone**: Unmapped in local DMS_ZONING_DATABASE for designation "${ctx.zoningCode || 'Unknown'}". Do NOT assume SR1 or residential parameters; explicitly advise verifying formal rights via a City of Cape Town Section 13 zoning certificate.`;
-
-  const prompt = `Explain Cape Town zoning regulations and development rights for:
-- **Zoning Designation**: ${ctx.zoningCode || 'Unknown'}
-- **Category**: ${ctx.zoningCategory || 'Unknown'}
-- **Allotment Area / Suburb**: ${ctx.municipality || 'Cape Town'}
-- **Erf Number**: ${ctx.erfNumber || 'N/A'}
-- **Extent**: ${extentText}
-
-### Resolved Statutory DMS 2015 Context
-${dmsSection}
-
-### Active Overlay Zones / Policy Context (OPW_DESC)
-${overlaySection}
-
-Please compile a detailed and practical urban planning overview strictly grounded in the supplied City of Cape Town Development Management Scheme (DMS 2015) parameters and overlay zones above:
-1. **Primary Permitted Uses**: What is allowed by right under this base zone?
-2. **Consent Uses**: What requires municipal consent approval?
-3. **Core Development Parameters**: Floor factor, max height limits, coverage, street/common/rear setbacks, and parking rules.
-4. **Overlay Zones, Development Potential & Risks**: Explain how any recorded OPW_DESC overlay zones restrict or modify base rights, and note departures or Section 13 verification requirements.
-
-Use professional South African planning terminology (such as 'erection', 'departures', 'floor space', 'setbacks'). Format using clean Markdown headings and bullet points.`;
-
-  if (prompt.length <= MAX_ZONING_PROMPT_CHARS) {
-    return prompt;
-  }
-  return `${prompt.slice(0, MAX_ZONING_PROMPT_CHARS - 32)}\n\n[Truncated to fit proxy limit]`;
-}
-
-export function buildDeterministicDmsFallback(ctx: ZoningPromptContext): string {
-  const exactDms = findExactDmsZoningParams(ctx.zoningCode);
-  const extentLabel = ctx.erfAreaSqm > 0 ? `${Math.round(ctx.erfAreaSqm)} m²` : 'Not specified';
-  const overlayBlock =
-    ctx.overlays.length > 0
-      ? ctx.overlays.map((overlay) => `- **${overlay}**: Overlay provisions may supersede or restrict base zone rights.`).join('\n')
-      : '- No overlay zones (`OPW_DESC`) recorded on this parcel zoning feature.';
+/**
+ * Deterministic DMS 2015 fallback formatter used when live AI synthesis is
+ * unavailable (non-401 error or quota exhaustion). Fails closed for unmapped
+ * zoning codes (e.g. CO1, OS1, AG, TR1) rather than printing fabricated rules.
+ */
+export function buildDeterministicDmsFallback(params: {
+  zoningCode: string;
+  zoningCategory: string;
+  municipality: string;
+  parcelData: AIZoningParcelData | null | undefined;
+}): string {
+  const { zoningCode, zoningCategory, municipality, parcelData } = params;
+  const exactDms = resolveExactDmsZoningParams(zoningCode);
+  const erfAreaSqm = extractErfAreaSqm(parcelData);
+  const erfNumber = parcelData?.erfNumber || 'Parcel Verified';
+  const extentLabel = erfAreaSqm > 0 ? `${Math.round(erfAreaSqm)} m²` : 'Extent not reported';
+  const overlays = parseOverlayZones(parcelData);
 
   if (!exactDms) {
-    return `### Unmapped Zoning Designation — Statutory Verification Required
+    const overlaySection =
+      overlays.length > 0
+        ? `\n#### Overlay Zones Reported on Parcel (OPW_DESC)\n${overlays.map((o) => `- ${o}`).join('\n')}\n`
+        : '';
 
-**Designation**: ${ctx.zoningCode || 'Unknown'}  
-**Category**: ${ctx.zoningCategory || 'Unspecified'}  
-**Jurisdiction**: City of Cape Town Metro (${ctx.municipality || 'Cape Town'})  
-**Erf / Cadastre**: ${ctx.erfNumber || 'N/A'} • **Extent**: ${extentLabel}
+    return `### Statutory Verification Required — Unmapped Zoning Code
+
+**Designation**: ${zoningCode || 'Unspecified'}  
+**Category**: ${zoningCategory || 'Not classified'}  
+**Jurisdiction**: City of Cape Town Metro (${municipality || 'Cape Town'})  
+**Erf / Cadastre**: ${erfNumber} • **Extent**: ${extentLabel}
 
 ---
 
-#### Statutory Verification Notice
-- **Unmapped DMS Base Zone**: \`${ctx.zoningCode || 'Unknown'}\` is not mapped in the local Cape Town DMS 2015 base-zone parameter schedule.
-- To avoid inaccurate development assumptions, CapeWise does not display guessed floor factors, height limits, setbacks, or residential parking rules for unmapped designations.
-- Confirm formal primary uses, consent uses, bulk controls, and applicable conditions via an official **City of Cape Town Section 13 zoning certificate** or the current Development Management Scheme schedule.
-
-#### Recorded Overlay Zones (OPW_DESC)
-${overlayBlock}
-
+#### Unmapped DMS 2015 Base Zone
+- **Deterministic parameters unavailable**: Zoning code \`${zoningCode || 'Unspecified'}\` is not codified in CapeWise's deterministic DMS 2015 base-zone schedule.
+- **Fail-closed safeguard**: Floor factor, maximum height, coverage limits, setbacks, and permitted/consent uses are intentionally withheld to avoid substituting unrelated residential or commercial parameters.
+- **Recommended action**: Obtain a formal **Section 13 Zoning Certificate** from the City of Cape Town Land Use Management office and consult the applicable chapter of the City of Cape Town Municipal Planning By-Law (DMS 2015) before making development decisions.
+${overlaySection}
 *${DMS_STATUTORY_DISCLAIMER}*`;
   }
 
-  const resolvedDms = getDmsZoningParams(exactDms.code);
-  const devRights = DevelopmentRightsService.evaluateDevelopmentRights({
-    zoningCode: resolvedDms.code,
-    erfAreaSqm: ctx.erfAreaSqm,
+  const rights = DevelopmentRightsService.evaluateDevelopmentRights({
+    zoningCode: exactDms.code,
+    erfAreaSqm,
   });
 
-  const primaryUsesList = resolvedDms.primaryUses.map((use) => `- ${use}`).join('\n');
-  const consentUsesList = resolvedDms.consentUses.map((use) => `- ${use}`).join('\n');
+  const primaryUseBullets = exactDms.primaryUses.map((use) => `- **${use}**`).join('\n');
+  const consentUseBullets = exactDms.consentUses.map((use) => `- **${use}**`).join('\n');
 
-  const secondaryDwellingLine = devRights.secondaryDwelling?.permitted
-    ? `\n- **Secondary Dwelling (${devRights.secondaryDwelling.policyReference})**: Permitted as a primary right (up to ${devRights.secondaryDwelling.maxFootprintSqm} m² footprint, ${devRights.secondaryDwelling.maxHeightRoofM.toFixed(1)} m roof height).`
+  const floorFactorDetail = exactDms.maxFloorSpaceCapM2
+    ? `${exactDms.floorFactor} (statutory cap ${exactDms.maxFloorSpaceCapM2.toLocaleString('en-ZA')} m²)`
+    : `${exactDms.floorFactor}`;
+
+  const computedBulkLine =
+    erfAreaSqm > 0
+      ? `\n- **Calculated Max GFA (for ${Math.round(erfAreaSqm)} m² erf)**: ${Math.round(rights.maxGfaSqm).toLocaleString('en-ZA')} m²`
+      : '';
+
+  const coverageValue =
+    erfAreaSqm > 0
+      ? `${rights.coveragePct}% (${Math.round(rights.maxCoverageSqm).toLocaleString('en-ZA')} m²)`
+      : `${exactDms.maxCoveragePercent}%`;
+
+  const parkingLine =
+    rights.zoningCategory === 'Residential'
+      ? `- **On-Site Parking (${rights.parkingStandard.zone})**: ${rights.parkingStandard.mainDwellingBays} bay(s) for primary dwelling (${rights.parkingStandard.totalBaysRequired} total with secondary dwelling where applicable).`
+      : `- **On-Site Parking**: Governed by City of Cape Town DMS Chapter 15 non-residential parking ratios for ${exactDms.category} (${exactDms.code}) and applicable PT1/PT2 zone concessions.`;
+
+  const secondaryDwellingBlock = rights.secondaryDwelling?.permitted
+    ? `\n- **Secondary Dwelling Right (MPBL §35)**: Permitted as a primary right up to ${rights.secondaryDwelling.maxFootprintSqm} m² (max wall plate ${rights.secondaryDwelling.maxHeightWallPlateM} m, roof ${rights.secondaryDwelling.maxHeightRoofM} m).`
     : '';
 
-  const gfaSuffix = devRights.maxGfaSqm > 0 ? ` • Max Permissible GFA: ${devRights.maxGfaSqm} m²` : '';
-  const coverageSuffix = devRights.maxCoverageSqm > 0 ? ` (${devRights.maxCoverageSqm} m² max footprint)` : '';
-  const floorCapSuffix = resolvedDms.maxFloorSpaceCapM2
-    ? ` (statutory cap: ${resolvedDms.maxFloorSpaceCapM2} m²)`
-    : '';
+  const overlayBlock =
+    overlays.length > 0
+      ? `\n#### 4. Parcel Overlay Zones (OPW_DESC)\n${overlays.map((o) => `- **${o}**: Overlay provisions may supersede or restrict base-zone DMS parameters.`).join('\n')}\n`
+      : `\n#### 4. Overlay Zones & Statutory Notes\n- No OPW_DESC overlay zones were reported on this parcel record. Confirm heritage, coastal, or scenic-drive overlays with the City of Cape Town before submission.\n`;
 
-  return `### Cape Town Development Management Scheme (DMS 2015) Statutory Summary
+  return `### Cape Town DMS 2015 Statutory Zoning Summary (Deterministic Fallback)
 
-**Designation**: ${resolvedDms.code} — ${resolvedDms.name}  
-**Jurisdiction**: City of Cape Town Metro (${ctx.municipality || 'Cape Town'})  
-**Erf / Cadastre**: ${ctx.erfNumber || 'N/A'} • **Extent**: ${extentLabel}
+**Designation**: ${exactDms.name} (${exactDms.code})  
+**Base Zone**: ${exactDms.baseZone}  
+**Jurisdiction**: City of Cape Town Metro (${municipality || 'Cape Town'})  
+**Erf / Cadastre**: ${erfNumber} • **Extent**: ${extentLabel}
 
 ---
 
 #### 1. Primary Permitted Uses
-${primaryUsesList}
+${primaryUseBullets}
 
 #### 2. Consent Uses (Requires Council Approval)
-${consentUsesList}
+${consentUseBullets}
 
-#### 3. Core Development Parameters (DMS 2015)
-- **Floor Factor (Bulk)**: ${resolvedDms.floorFactor}${floorCapSuffix}${gfaSuffix}
-- **Maximum Height Limit**: ${resolvedDms.maxPermissibleHeightMeters.toFixed(1)} m wall-plate / ${resolvedDms.maxPermissibleHeightRoofMeters.toFixed(1)} m roof (~${resolvedDms.estimatedStoreys} storeys)
-- **Maximum Coverage**: ${resolvedDms.maxCoveragePercent}%${coverageSuffix}
-- **Street Setback**: ${resolvedDms.setbacks.street}
-- **Common Boundary Setback**: ${resolvedDms.setbacks.commonBoundary}
-- **Rear Setback**: ${resolvedDms.setbacks.rear}${secondaryDwellingLine}
-
-#### 4. Overlay Zones & Statutory Verification
+#### 3. Core Statutory Development Parameters (DMS 2015)
+- **Floor Factor (Bulk)**: ${floorFactorDetail}${computedBulkLine}
+- **Maximum Height Limit**: ${exactDms.maxPermissibleHeightMeters.toFixed(1)} m wall plate / ${exactDms.maxPermissibleHeightRoofMeters.toFixed(1)} m to top of roof (~${exactDms.estimatedStoreys} storeys)
+- **Maximum Coverage**: ${coverageValue}
+- **Street Setback**: ${exactDms.setbacks.street}
+- **Common Boundary Setback**: ${exactDms.setbacks.commonBoundary}
+- **Rear Setback**: ${exactDms.setbacks.rear}
+${parkingLine}${secondaryDwellingBlock}
 ${overlayBlock}
-
 *${DMS_STATUTORY_DISCLAIMER}*`;
 }
 
@@ -271,59 +329,78 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
   const [copied, setCopied] = useState<boolean>(false);
   const activeRequestIdRef = useRef<number>(0);
 
-  const overlays = parseOverlayZones(parcelData);
-  const overlaysSignature = overlays.join(';');
-  const erfAreaSqm = extractParcelAreaSqm(parcelData);
-  const erfNumber = parcelData?.erfNumber ? String(parcelData.erfNumber) : 'N/A';
+  const erfAreaSqm = extractErfAreaSqm(parcelData);
+  const overlays = useMemo(() => parseOverlayZones(parcelData), [parcelData]);
+  const overlaySignature = overlays.join('|');
+  const parcelKey = String(parcelData?.id ?? parcelData?.erfNumber ?? zoningCode ?? '').trim();
+  const hasZoningCode = Boolean(zoningCode && zoningCode.trim());
 
-  const parcelKey = String(
-    parcelData?.id ?? parcelData?.erfNumber ?? parcelData?.sgKey ?? zoningCode ?? ''
-  );
-
-  const { data: insight, isLoading, error, refetch } = useParcelAsyncFetch<string>({
+  const {
+    data: insight,
+    isLoading,
+    error: fetchError,
+    refetch,
+  } = useParcelAsyncFetch<string>({
     parcelKey,
-    enabled: Boolean(zoningCode && zoningCode.trim()),
-    deps: [zoningCode, zoningCategory, municipality, erfNumber, erfAreaSqm, overlaysSignature],
+    enabled: hasZoningCode,
+    deps: [zoningCode, zoningCategory, municipality, erfAreaSqm, overlaySignature],
     onStart: (requestId) => {
       activeRequestIdRef.current = requestId;
       setCopied(false);
     },
     fetcher: async (signal) => {
-      const ctx: ZoningPromptContext = {
+      const prompt = buildAIZoningPrompt({
         zoningCode,
         zoningCategory,
         municipality,
-        erfNumber,
-        erfAreaSqm,
-        overlays,
-      };
-      const prompt = buildZoningSynthesisPrompt(ctx);
-      let failureReason: GenerateTextFailureReason | null = null;
+        parcelData,
+      });
 
-      const text = await geminiService.generateText(
+      let httpStatus: number | null = null;
+      let isQuotaExceeded = false;
+
+      const liveText = await geminiService.generateText(
         prompt,
-        ZONING_SYSTEM_INSTRUCTION,
+        AI_ZONING_SYSTEM_INSTRUCTION,
         signal,
         {
-          onErrorStatus: (reason) => {
-            failureReason = reason;
+          onHttpStatus: (status, data) => {
+            httpStatus = status;
+            if (status === 429 || data?.isQuotaExceeded) {
+              isQuotaExceeded = true;
+            }
           },
-        }
+          onErrorStatus: (reason, status) => {
+            if (reason === 'unauthorized' || status === 401) {
+              httpStatus = 401;
+            } else if (reason === 'quota' || status === 429) {
+              httpStatus = 429;
+              isQuotaExceeded = true;
+            }
+          },
+        },
       );
 
       if (signal.aborted) {
         return null;
       }
 
-      if (failureReason === 'unauthorized') {
-        throw new Error('Authentication required. Please sign in to use AI zoning analysis.');
+      // Preserve HTTP 401 sign-in error path so guests never receive fallback text
+      // masquerading as live AI output.
+      if (httpStatus === 401) {
+        throw new Error(AI_ZONING_AUTH_ERROR);
       }
 
-      if (text && failureReason !== 'quota') {
-        return text;
+      if (liveText && !isQuotaExceeded && httpStatus !== 429) {
+        return liveText;
       }
 
-      return buildDeterministicDmsFallback(ctx);
+      return buildDeterministicDmsFallback({
+        zoningCode,
+        zoningCategory,
+        municipality,
+        parcelData,
+      });
     },
     onSettled: ({ requestId, signal }) => {
       if (signal.aborted || requestId !== activeRequestIdRef.current) {
@@ -331,6 +408,8 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
       }
     },
   });
+
+  const error = fetchError?.message ?? null;
 
   const handleCopy = () => {
     if (!insight) return;
@@ -392,11 +471,11 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
             </div>
           </div>
         ) : error ? (
-          <div className="bg-state-error-bg border border-state-error-border text-state-error rounded-lg p-4 flex gap-3 text-xs items-start">
+          <div className="bg-state-error-bg border border-state-error-border text-state-error rounded-lg p-4 flex gap-3 text-xs items-start" role="alert">
             <AlertCircle className="h-4.5 w-4.5 text-state-error shrink-0 mt-0.5" />
             <div className="flex-1">
               <p className="font-bold">Analysis Suspended</p>
-              <p className="opacity-90 mt-1">{error.message}</p>
+              <p className="opacity-90 mt-1">{error}</p>
               <Button
                 variant="outline"
                 size="sm"

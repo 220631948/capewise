@@ -721,43 +721,87 @@ const EXACT_ZONE_NAME_PATTERNS: Array<{ code: keyof typeof DMS_ZONING_DATABASE; 
   { code: 'GI2', pattern: /\bGENERAL\s+INDUSTRIAL\s+2\b/i },
 ];
 
+// Performance Optimization: Bounded cache for resolved zoning strings to achieve O(1) lookups
+const DYNAMIC_ZONING_LOOKUP_CACHE = new Map<string, DmsBaseZoneParams>();
+const EXACT_ZONING_LOOKUP_CACHE = new Map<string, DmsBaseZoneParams | null>();
+const MAX_LOOKUP_CACHE_SIZE = 500;
+
 /**
- * Performs an exact-match lookup against DMS_ZONING_DATABASE without falling
- * back to SR1 or broad category heuristics. Returns null for unmapped codes
- * such as CO1, OS1, AG, TR1, or unknown designations so callers can fail closed.
+ * Resolves statutory DMS 2015 parameters ONLY when the raw zoning code or label
+ * explicitly matches a codified entry in `DMS_ZONING_DATABASE` (SR1-SR2, GR1-GR6,
+ * GB1-GB7, MU1-MU3, GI1-GI2). Returns `null` for unmapped codes (e.g. CO1, OS1,
+ * AG, TR1) instead of silently defaulting to SR1.
  */
-export function findExactDmsZoningParams(zoningRaw?: string): DmsBaseZoneParams | null {
+export function resolveExactDmsZoningParams(zoningRaw?: string): DmsBaseZoneParams | null {
   if (!zoningRaw || typeof zoningRaw !== 'string') {
     return null;
   }
 
   const raw = zoningRaw.toUpperCase().trim();
-  if (!raw) {
+  if (!raw || raw === 'N/A' || raw === 'UNKNOWN') {
     return null;
   }
 
+  if (EXACT_ZONING_LOOKUP_CACHE.has(raw)) {
+    return EXACT_ZONING_LOOKUP_CACHE.get(raw) ?? null;
+  }
+
+  let matched: DmsBaseZoneParams | null = null;
+
+  // 1. Direct exact key lookup (e.g. "SR1", "GI1", "GR2")
   if (DMS_ZONING_DATABASE[raw]) {
-    return DMS_ZONING_DATABASE[raw];
+    matched = DMS_ZONING_DATABASE[raw];
   }
 
-  for (const [k, regex] of BASE_ZONE_REGEX_MAP.entries()) {
-    if (regex.test(raw)) {
-      return DMS_ZONING_DATABASE[k];
+  // 2. Standalone codified zone token inside a label (e.g. "General Industrial 1 (GI1)")
+  if (!matched) {
+    for (const [k, regex] of BASE_ZONE_REGEX_MAP.entries()) {
+      if (regex.test(raw)) {
+        matched = DMS_ZONING_DATABASE[k];
+        break;
+      }
     }
   }
 
-  for (const { code, pattern } of EXACT_ZONE_NAME_PATTERNS) {
-    if (pattern.test(raw)) {
-      return DMS_ZONING_DATABASE[code];
+  // 3. Hyphen/space separated codified token (e.g. "SR-1", "GI 1", "GB-5")
+  if (!matched) {
+    const compactMatch = raw.match(/(?:^|[^A-Z0-9])(SR|GR|GB|MU|GI)[\s-]([1-7])(?:[^A-Z0-9]|$)/);
+    if (compactMatch) {
+      const candidate = `${compactMatch[1]}${compactMatch[2]}`;
+      if (DMS_ZONING_DATABASE[candidate]) {
+        matched = DMS_ZONING_DATABASE[candidate];
+      }
     }
   }
 
-  return null;
+  // 4. Full codified zone designation name (e.g. "Single Residential 2", "General Industrial 1")
+  if (!matched) {
+    for (const { code, pattern } of EXACT_ZONE_NAME_PATTERNS) {
+      if (pattern.test(raw)) {
+        matched = DMS_ZONING_DATABASE[code];
+        break;
+      }
+    }
+  }
+
+  if (EXACT_ZONING_LOOKUP_CACHE.size >= MAX_LOOKUP_CACHE_SIZE) {
+    const firstKey = EXACT_ZONING_LOOKUP_CACHE.keys().next().value;
+    if (firstKey !== undefined) {
+      EXACT_ZONING_LOOKUP_CACHE.delete(firstKey);
+    }
+  }
+  EXACT_ZONING_LOOKUP_CACHE.set(raw, matched);
+
+  return matched;
 }
 
-// Performance Optimization: Bounded cache for resolved zoning strings to achieve O(1) lookups
-const DYNAMIC_ZONING_LOOKUP_CACHE = new Map<string, DmsBaseZoneParams>();
-const MAX_LOOKUP_CACHE_SIZE = 500;
+/**
+ * Alias for `resolveExactDmsZoningParams` performing an exact-match lookup
+ * against `DMS_ZONING_DATABASE` without falling back to SR1.
+ */
+export function findExactDmsZoningParams(zoningRaw?: string): DmsBaseZoneParams | null {
+  return resolveExactDmsZoningParams(zoningRaw);
+}
 
 /**
  * Resolves statutory DMS parameters from any raw zoning code or descriptive string.
