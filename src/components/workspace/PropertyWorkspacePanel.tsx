@@ -48,6 +48,9 @@
  *   - 2026-12-27: Parallelized /api/db/* slice fetches with AbortController
  *     keyed on propId/user, fixed isLoadingDbData cleanup, and scoped
  *     post-write refreshes to the modified domain slice.
+ *   - 2026-12-28: Reset dbNotes/dbObservations/dbLeads on propId, user, and
+ *     claims.tenantId transitions as well as non-ok/failed slice fetches;
+ *     skip unauthenticated /api/db/* reads when signed out or missing a token.
  *
  * AI AGENT NOTES:
  *   - The property ID used for relational lookups is
@@ -108,7 +111,9 @@ function isAbortError(err: unknown): boolean {
 }
 
 export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: PropertyWorkspacePanelProps) => {
-  const { user, googleAccessToken, signInWithGoogle, logout } = useAuth();
+  const { user, claims, googleAccessToken, signInWithGoogle, logout } = useAuth();
+  const userId: string | null = user?.uid ?? null;
+  const tenantId: string | null = typeof claims?.tenantId === 'string' ? claims.tenantId : null;
   const propId: string | null = parcel ? String(parcel.erfNumber || parcel.id || 'unknown') : null;
   const { attachments: pickerAttachments, addAttachment: addPickerAttachment, removeAttachment: removePickerAttachment } = usePropertyAttachments(propId ?? 'unknown');
   const [isPickerLoading, setIsPickerLoading] = useState(false);
@@ -136,6 +141,12 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
   const [dbLeads, setDbLeads] = useState<any[]>([]);
   const [isLoadingDbData, setIsLoadingDbData] = useState(false);
   const [activeRelationalTab, setActiveRelationalTab] = useState<'notes' | 'observations' | 'leads'>('notes');
+
+  const clearDbSlices = useCallback(() => {
+    setDbNotes([]);
+    setDbObservations([]);
+    setDbLeads([]);
+  }, []);
 
   // Form input controllers
   const [newNoteTitle, setNewNoteTitle] = useState('');
@@ -199,9 +210,12 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         if (!signal?.aborted) {
           setDbNotes(data);
         }
+      } else {
+        setDbNotes([]);
       }
     } catch (err) {
       if (signal?.aborted || isAbortError(err)) return;
+      setDbNotes([]);
       console.warn('[DB-FETCH-WARN] Property notes fetching failed gracefully:', err);
     }
   }, []);
@@ -222,9 +236,12 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         if (!signal?.aborted) {
           setDbObservations(data);
         }
+      } else {
+        setDbObservations([]);
       }
     } catch (err) {
       if (signal?.aborted || isAbortError(err)) return;
+      setDbObservations([]);
       console.warn('[DB-FETCH-WARN] Field observations fetching failed gracefully:', err);
     }
   }, []);
@@ -245,9 +262,12 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         if (!signal?.aborted) {
           setDbLeads(data);
         }
+      } else {
+        setDbLeads([]);
       }
     } catch (err) {
       if (signal?.aborted || isAbortError(err)) return;
+      setDbLeads([]);
       console.warn('[DB-FETCH-WARN] Property leads fetching failed gracefully:', err);
     }
   }, []);
@@ -258,6 +278,10 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     try {
       const authHeaders = await getDbAuthHeaders();
       if (signal?.aborted) return;
+      if (!authHeaders.Authorization) {
+        clearDbSlices();
+        return;
+      }
       await Promise.allSettled([
         fetchNotes(targetPropId, authHeaders, signal),
         fetchObservations(targetPropId, authHeaders, signal),
@@ -265,6 +289,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
       ]);
     } catch (err) {
       if (!signal?.aborted && !isAbortError(err)) {
+        clearDbSlices();
         console.warn('[DB-FETCH-WARN] Relational fetching failed gracefully:', err);
       }
     } finally {
@@ -272,12 +297,17 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         setIsLoadingDbData(false);
       }
     }
-  }, [getDbAuthHeaders, fetchNotes, fetchObservations, fetchLeads]);
+  }, [getDbAuthHeaders, clearDbSlices, fetchNotes, fetchObservations, fetchLeads]);
 
   const dbFetchAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (!propId) return;
+    void tenantId;
+    clearDbSlices();
+    if (!propId || !userId) {
+      setIsLoadingDbData(false);
+      return;
+    }
     const controller = new AbortController();
     dbFetchAbortRef.current = controller;
     void fetchDbData(propId, controller.signal);
@@ -287,7 +317,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         dbFetchAbortRef.current = null;
       }
     };
-  }, [propId, user, fetchDbData]);
+  }, [propId, userId, tenantId, clearDbSlices, fetchDbData]);
 
   // Handler for adding dynamic notes
   const handleAddNote = async (e: React.SubmitEvent<HTMLFormElement>) => {
