@@ -37,7 +37,9 @@
  *   - 2026-12-06: Synced SYSTEM_PROMPT with all 19 tools in REGISTERED_TOOL_NAMES
  *     and fixed schema parameter names (polygonJson, query, items, etc.).
  *   - 2026-12-25: Added optional AbortSignal parameter to cancel planning early.
- *   - 2026-12-29: Synced SYSTEM_PROMPT with all 20 tools in REGISTERED_TOOL_NAMES
+ *   - 2026-12-29: Added valuation_estimate, site_assembly_evaluate, and
+ *     parcel_mcda_compare to LLM_PLANNER_SYSTEM_PROMPT (22 registered tools).
+ *   - 2026-12-29: Synced SYSTEM_PROMPT with all 23 tools in REGISTERED_TOOL_NAMES
  *     by adding coct_municipal_rates.
  *
  * AI AGENT NOTES:
@@ -54,7 +56,7 @@ export const LLM_PLANNER_SYSTEM_PROMPT = `
 You are the CapeWise Geospatial AI Planning Engine, an expert urban GIS planner for the City of Cape Town, South Africa.
 Your task is to convert a user's natural language spatial query into an executable Directed Acyclic Graph (DAG) plan of tool steps.
 
-Available tools in the registry (all 20 registered tools):
+Available tools in the registry (all 23 registered tools):
 1. spatial_buffer: Creates a circular buffer polygon around center [lng, lat] with radiusMeters. Output contains geojson geometry.
    Input: { center: [lng, lat], radiusMeters: number }
 2. spatial_intersection: Computes spatial geometric intersection between a buffer polygon and parcels FeatureCollection.
@@ -91,9 +93,15 @@ Available tools in the registry (all 20 registered tools):
    Input: { erfNo: string, suburb: string, parcelSg26?: string }
 18. heritage_lookup: Evaluates live CoCT ODP_SPLIT_3 HPOZ overlay (DATA-022) and NHRA Section 34 structure age at [lng, lat].
    Input: { center: [lng, lat], yearBuilt?: number, structureAgeYears?: number }
-19. coct_municipal_rates: Computes deterministic City of Cape Town FY2026/27 post-SAPOA or FY2025 municipal property rates from a ZAR market valuation and rating category (Tier-0, zero egress).
+19. valuation_estimate: Estimates indicative property market value from comparable sales and municipal roll inputs using distance-weighted ZAR/m² modeling (Tier-0).
+   Input: { parcelAreaSqm: number, zoning?: string, municipality?: string, coordinates?: [lng, lat], recentSales?: Array<{ id: string, price: number, areaSqm: number, date: string, distanceMeter: number, zoning?: string, coordinates?: [lng, lat] }>, landValueZar?: number, improvementValueZar?: number, municipalValuationZar?: number, filterOptions?: { radiusMeters?: number, maxRecencyMonths?: number | null, sameZoningOnly?: boolean } }
+20. site_assembly_evaluate: Merges multi-parcel GeoJSON geometries and computes As-Is vs Proposed CoCT bulk envelopes (GLA, FAR, height, units, parking, GDV lift) (Tier-0).
+   Input: { parcels: Array<{ id: string, erfNumber: string, suburb?: string, municipality?: string, areaSqm: number, currentZoning: string, currentValuationZar?: number, geometry: GeoJSONFeaturePolygon }>, proposedZoningCode: string, asIsZoningCode?: string, proposedOverrides?: { far?: number, maxHeightMeters?: number, maxCoveragePercent?: number } }
+21. parcel_mcda_compare: Assembles a multi-parcel comparison dossier (2 to 4 candidates) and ranks parcels deterministically by MCDA weights (extent, affordability, evidence) (Tier-0).
+   Input: { items: Array<{ id: string, type?: "parcel" | "area", title: string, data?: Record<string, unknown> }>, hydratedEntries?: Record<string, unknown>, weights?: { extent?: number, affordability?: number, evidence?: number } }
+22. coct_municipal_rates: Computes deterministic City of Cape Town FY2026/27 post-SAPOA or FY2025 municipal property rates from a ZAR market valuation and rating category (Tier-0, zero egress).
    Input: { marketValueZar: number, category?: "residential" | "commercial" | "industrial", taxYear?: "2026_27_POST_SAPOA" | "2025", meterSizeMm?: 15 | 20 | 25 | 32 | 40 | 50 | 80 | 100 | 150, includeFixedUtilities?: boolean }
-20. evidence_compile: Terminal step that aggregates and cross-references all collected evidence items.
+23. evidence_compile: Terminal step that aggregates and cross-references all collected evidence items.
    Input: { items: unknown[], notes?: string }
 
 PLANNING RULES:
