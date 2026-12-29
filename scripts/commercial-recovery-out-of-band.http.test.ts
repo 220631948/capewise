@@ -110,11 +110,11 @@ function fromFirestoreFields(fields: Record<string, any> | undefined): Record<st
   return out;
 }
 
-function buildPayFastSignature(params: Record<string, string>, passphrase: string): string {
+function buildPayFastSignature(params: Record<string, string>, itnSalt: string): string {
   const paramString =
     Object.keys(params)
       .map((k) => `${k}=${encodeURIComponent(params[k]).replace(/%20/g, '+')}`)
-      .join('&') + `&passphrase=${encodeURIComponent(passphrase).replace(/%20/g, '+')}`;
+      .join('&') + `&passphrase=${encodeURIComponent(itnSalt).replace(/%20/g, '+')}`;
   return crypto.createHash('md5').update(paramString).digest('hex');
 }
 
@@ -910,14 +910,14 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
     const firestoreMock = await startMockFirestoreGrpcServer();
     const webhook = await startWebhookReceiver();
     const blobStub = await startMockAzureBlobServer();
-    const passphrase = 'test_payfast_passphrase_for_receipt_regression';
+    const itnSalt = 'test_payfast_itn_salt_receipt_regression';
     const srv = await startServer({
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
       RECOVERY_EMAIL_WEBHOOK_URL: webhook.url,
       RESEND_API_KEY: undefined,
       PAYFAST_MERCHANT_ID: '10000100',
       PAYFAST_MERCHANT_KEY: '46f0cd694581a',
-      PAYFAST_PASSPHRASE: passphrase,
+      PAYFAST_PASSPHRASE: itnSalt,
       AZURE_STORAGE_CONNECTION_STRING: blobStub.connectionString,
       AZURE_STORAGE_CONTAINER: 'commercial-dossiers',
     });
@@ -933,7 +933,7 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
         custom_str2: 'Claremont',
         custom_str3: 'TIER_1_FACTUAL',
       };
-      const signature = buildPayFastSignature(itnPayload, passphrase);
+      const signature = buildPayFastSignature(itnPayload, itnSalt);
 
       const firstResp = await fetch(`${srv.base}/api/commercial/webhook/payment`, {
         method: 'POST',
@@ -990,14 +990,14 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
     const firestoreMock = await startMockFirestoreGrpcServer();
     const failingWebhook = await startWebhookReceiver({ failStatus: 502 });
     const blobStub = await startMockAzureBlobServer();
-    const passphrase = 'test_payfast_passphrase_for_fallback_regression';
+    const itnSalt = 'test_payfast_itn_salt_fallback_regression';
     const srv = await startServer({
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
       RECOVERY_EMAIL_WEBHOOK_URL: failingWebhook.url,
       RESEND_API_KEY: undefined,
       PAYFAST_MERCHANT_ID: '10000100',
       PAYFAST_MERCHANT_KEY: '46f0cd694581a',
-      PAYFAST_PASSPHRASE: passphrase,
+      PAYFAST_PASSPHRASE: itnSalt,
       AZURE_STORAGE_CONNECTION_STRING: blobStub.connectionString,
       AZURE_STORAGE_CONTAINER: 'commercial-dossiers',
     });
@@ -1013,7 +1013,7 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
         custom_str2: 'Camps Bay',
         custom_str3: 'TIER_2_FEASIBILITY',
       };
-      const signature = buildPayFastSignature(itnPayload, passphrase);
+      const signature = buildPayFastSignature(itnPayload, itnSalt);
 
       const resp = await fetch(`${srv.base}/api/commercial/webhook/payment`, {
         method: 'POST',
@@ -1045,14 +1045,14 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
   test('dispatches one idempotent receipt email on single-parcel POST /api/billing/webhook', { timeout: 60_000 }, async () => {
     const firestoreMock = await startMockFirestoreGrpcServer();
     const webhook = await startWebhookReceiver();
-    const passphrase = 'test_payfast_passphrase_for_billing_webhook';
+    const itnSalt = 'test_payfast_itn_salt_billing_webhook';
     const srv = await startServer({
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
       RECOVERY_EMAIL_WEBHOOK_URL: webhook.url,
       RESEND_API_KEY: undefined,
       PAYFAST_MERCHANT_ID: '10000100',
       PAYFAST_MERCHANT_KEY: '46f0cd694581a',
-      PAYFAST_PASSPHRASE: passphrase,
+      PAYFAST_PASSPHRASE: itnSalt,
     });
 
     try {
@@ -1067,7 +1067,7 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
         custom_str2: 'C01600070005544300000',
         custom_str3: 'TIER_1_FACTUAL',
       };
-      const signature = buildPayFastSignature(itnPayload, passphrase);
+      const signature = buildPayFastSignature(itnPayload, itnSalt);
 
       const firstResp = await fetch(`${srv.base}/api/billing/webhook`, {
         method: 'POST',

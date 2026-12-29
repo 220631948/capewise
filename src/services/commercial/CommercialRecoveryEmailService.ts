@@ -125,6 +125,10 @@ function sanitizeDocIdSegment(value: string): string {
   return value.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 96) || 'unknown';
 }
 
+function sanitizeLogValue(value: string): string {
+  return value.replace(/\n|\r/g, '').replace(/\t/g, ' ').slice(0, 160);
+}
+
 export class CommercialRecoveryEmailService {
   private readonly db: CommercialRecoveryEmailServiceDeps['db'];
   private readonly env: Record<string, string | undefined>;
@@ -515,9 +519,10 @@ export class CommercialRecoveryEmailService {
           }
         }
       } catch (readErr: unknown) {
-        const msg = readErr instanceof Error ? readErr.message : String(readErr);
+        const msg = sanitizeLogValue(readErr instanceof Error ? readErr.message : String(readErr));
+        const safeTxId = sanitizeLogValue(txId);
         this.logger.warn(
-          `[Commercial Receipt] Could not read idempotency state for tx=${txId}: ${msg}`
+          `[Commercial Receipt] Could not read idempotency state for tx=${safeTxId}: ${msg}`
         );
       }
     }
@@ -545,9 +550,10 @@ export class CommercialRecoveryEmailService {
           { merge: true }
         );
       } catch (writeErr: unknown) {
-        const msg = writeErr instanceof Error ? writeErr.message : String(writeErr);
+        const msg = sanitizeLogValue(writeErr instanceof Error ? writeErr.message : String(writeErr));
+        const safeTxId = sanitizeLogValue(txId);
         this.logger.error(
-          `[Commercial Receipt] Failed to persist receiptEmailStatus for tx=${txId}: ${msg}`
+          `[Commercial Receipt] Failed to persist receiptEmailStatus for tx=${safeTxId}: ${msg}`
         );
       }
     }
