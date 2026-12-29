@@ -33,12 +33,12 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
 - `npm run test:spatial`, `npm run test:hooks`, `npm run test:health` — focused suites
 - Playwright: `npx playwright test` (specs in `e2e-verification/`)
-- Deploys: `npm run deploy:azure` / `npm run deploy:hosting` / `npm run deploy:all` (API first, then hosting). No bare `deploy` script.
+- Deploys: `npm run deploy:azure` / `npm run deploy:hosting` / `npm run deploy:all` (API first via `staging` slot verify + atomic swap, then hosting; roll back a bad API release by reversing the slot swap without rebuilding — see `docs/engineering/domains/cloud-and-deployment.md`). No bare `deploy` script.
 - There is **no** `npm test`. `test:security`/`test:cct`/`test:planning` do not exist (phantom-script hazard). `scripts/qa/verify-documented-scripts.mjs` fails on any `npm run <name>` cited in governance that `package.json` lacks.
 
 ## Entrypoints & boundaries
 
-- `server.ts` — Express host (`/api/*`), Azure App Service at `https://capewise-fd-dev-api.azurewebsites.net`, health `/api/health`. Dev: `tsx server.ts`; prod: `dist/server.cjs`.
+- `server.ts` — Express host (`/api/*`), Azure App Service at `https://capewise-fd-dev-api.azurewebsites.net` (pre-swap `staging` slot at `https://capewise-fd-dev-api-staging.azurewebsites.net`, requires Standard `S1+` SKU and GitHub OIDC secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`), health `/api/health`, choropleth `/api/suburbs/choropleth`. Dev: `tsx server.ts`; prod: `dist/server.cjs`.
 - `src/pages/app/MapPage.tsx` — owns viewState + data fetching for `/app/map`. Zones under `src/pages/app/map/` (`MapCanvasZone`, `MapToolsZone`, `MapStatusZone`, `MapSearchZone`, `MapWorkspacePanels`, `MapWorkspaceContext.tsx`).
 - `src/components/map/` — map UI: `MapCanvas.tsx` (hierarchy raster-under-vector, controls, status overlays), plus layer/toolbar/drawer/analysis/controls subdirs.
 - `src/agent-core/` — framework-free engine (`createEngine`, `MAX_STEPS = 8`), shared by `server.ts` and `scripts/poc6-demo.ts`. Never import Express/Firebase inside it.

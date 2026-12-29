@@ -3,7 +3,9 @@
 # FILE: scripts/deploy-azure.sh
 # PURPOSE:
 #   Builds and deploys the CapeWise Node.js/Express API backend
-#   (dist/server.cjs) to Azure App Service (capewise-fd-dev-api).
+#   (dist/server.cjs) to the Azure App Service staging slot
+#   (capewise-fd-dev-api/staging), verifies health and choropleth
+#   serving on staging, and atomically swaps into production.
 #
 # RESPONSIBILITIES:
 #   - Ensure Azure CLI authentication is active
@@ -11,8 +13,10 @@
 #   - Assemble a lean deployment zip via scripts/package-azure-artifact.sh
 #     (dist/server.cjs, package.json, public/data/suburb-choropleth.geojson,
 #     and optional firebase-applet-config.json)
-#   - Deploy artifact via Azure CLI webapp deploy
-#   - Run post-deploy smoke test to verify live health and API proxy
+#   - Deploy artifact to the staging slot via Azure CLI webapp deploy
+#   - Run pre-swap smoke test against the staging slot URL; abort before swap on failure
+#   - Atomically swap staging slot into production
+#   - Run post-swap production smoke test unless --skip-smoke is set
 #
 # ARCHITECTURE ROLE:
 #   Operator deployment script for backend API on Azure App Service.
@@ -26,6 +30,9 @@ set -euo pipefail
 
 RESOURCE_GROUP="capewise-storage-rg"
 APP_NAME="capewise-fd-dev-api"
+STAGING_SLOT="staging"
+STAGING_API_HOST="https://${APP_NAME}-${STAGING_SLOT}.azurewebsites.net"
+PROD_API_HOST="https://${APP_NAME}.azurewebsites.net"
 ZIP_PATH=".deploy/azure/azure-app.zip"
 NO_BUILD=false
 SKIP_SMOKE=false
@@ -44,8 +51,10 @@ for arg in "$@"; do
 done
 
 echo "===================================================="
-echo "CAPEWISE AZURE APP SERVICE DEPLOYMENT"
+echo "CAPEWISE AZURE APP SERVICE DEPLOYMENT (STAGING SWAP)"
 echo "Target WebApp:        ${APP_NAME}"
+echo "Staging Slot:         ${STAGING_SLOT} (${STAGING_API_HOST})"
+echo "Production Host:      ${PROD_API_HOST}"
 echo "Resource Group:       ${RESOURCE_GROUP}"
 echo "Timestamp:            $(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 echo "===================================================="
@@ -79,9 +88,9 @@ bash "$(dirname "$0")/package-azure-artifact.sh" "${ZIP_PATH}"
 ZIP_SIZE_MB=$(du -m "${ZIP_PATH}" | cut -f1)
 echo "    Package ready: ${ZIP_PATH} (~${ZIP_SIZE_MB} MB)"
 
-# 4. Deploy to Azure App Service
-echo "==> 4. Deploying to Azure App Service (${APP_NAME})..."
-# ZipDeploy POSTs the zip body to https://<app>.scm.azurewebsites.net.
+# 4. Deploy to Azure App Service staging slot
+echo "==> 4. Deploying to Azure App Service staging slot (${APP_NAME}/${STAGING_SLOT})..."
+# ZipDeploy POSTs the zip body to https://<app>-<slot>.scm.azurewebsites.net.
 # This environment exports HTTP(S)_PROXY at a local intercepting proxy
 # (mitm CA via NODE_EXTRA_CA_CERTS). The `az` CLI is Python and honours
 # those vars, so a multi-MB body gets torn down mid-stream and surfaces as
@@ -96,11 +105,12 @@ attempt=1
 until az webapp deploy \
   --resource-group "${RESOURCE_GROUP}" \
   --name "${APP_NAME}" \
+  --slot "${STAGING_SLOT}" \
   --src-path "${ZIP_PATH}" \
   --type zip \
   --async false; do
   if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
-    echo "ERROR: deployment failed after ${MAX_ATTEMPTS} attempts." >&2
+    echo "ERROR: staging slot deployment failed after ${MAX_ATTEMPTS} attempts." >&2
     exit 1
   fi
   echo "    Deployment attempt ${attempt} failed; retrying in $((attempt * 15))s..."
@@ -108,40 +118,32 @@ until az webapp deploy \
   attempt=$((attempt + 1))
 done
 
-echo "    Deployment command finished successfully."
+echo "    Staging slot deployment finished successfully."
 
-# 5. Verify what actually landed, then smoke test
+# 5. Pre-swap smoke verification on staging slot (always required before swap)
+echo "==> 5. Running pre-swap smoke test against staging slot (${STAGING_API_HOST})..."
+AZURE_API_HOST="${STAGING_API_HOST}" npx tsx scripts/smoke-test-deployment.ts
+
+# 6. Atomic swap staging slot into production
+echo "==> 6. Swapping ${STAGING_SLOT} slot into production (${APP_NAME})..."
+az webapp deployment slot swap \
+  --resource-group "${RESOURCE_GROUP}" \
+  --name "${APP_NAME}" \
+  --slot "${STAGING_SLOT}" \
+  --target-slot production
+
+echo "    Slot swap completed successfully."
+
+# 7. Post-swap production smoke test
 if [ "$SKIP_SMOKE" = false ]; then
-  echo "==> 5. Verifying the deployed artifact..."
-  # A zip deploy can report success while the worker keeps serving a previous
-  # build, and OneDeploy can also partially extract. The choropleth route only
-  # exists in builds that ship the suburb routes, so requiring a JSON answer
-  # here proves the running binary is the one this script packaged.
-  API_HOST_FOR_PROBE="https://${APP_NAME}.azurewebsites.net"
-  landed_json=false
-  for attempt in 1 2 3 4 5 6; do
-    content_type=$(curl -s --noproxy '*' -m 30 -o /dev/null -w '%{content_type}' "${API_HOST_FOR_PROBE}/api/suburbs/choropleth" || true)
-    if printf '%s' "${content_type}" | grep -q 'application/json'; then
-      landed_json=true
-      break
-    fi
-    echo "    attempt ${attempt}: choropleth returned '${content_type}'; waiting 10s for the worker to restart"
-    sleep 10
-  done
-  if [ "${landed_json}" != true ]; then
-    echo "ERROR: /api/suburbs/choropleth did not answer application/json after deployment." >&2
-    echo "       The running server is not the artifact this script packaged." >&2
-    exit 1
-  fi
-  echo "    Deployed binary confirmed serving the packaged artifact."
-
-  echo "==> 6. Running post-deployment health & proxy smoke test..."
-  npx tsx scripts/smoke-test-deployment.ts
+  echo "==> 7. Running post-swap production smoke test (${PROD_API_HOST})..."
+  AZURE_API_HOST="${PROD_API_HOST}" npx tsx scripts/smoke-test-deployment.ts
 else
-  echo "==> 5. Skipping smoke test (--skip-smoke set)."
+  echo "==> 7. Skipping post-swap production smoke test (--skip-smoke set)."
 fi
 
 echo "===================================================="
 echo "AZURE APP SERVICE DEPLOYMENT COMPLETED SUCCESSFULLY!"
-echo "API Host: https://${APP_NAME}.azurewebsites.net"
+echo "Staging Slot: ${STAGING_API_HOST}"
+echo "API Host:     ${PROD_API_HOST}"
 echo "===================================================="

@@ -2,32 +2,36 @@
 # FILE: .github/workflows/deploy-production.yml
 # PURPOSE:
 #   Production release pipeline: validate, deploy Azure App Service
-#   (Express bundle) and Firebase Hosting (SPA) in parallel, then run
-#   the post-deploy smoke test. Triggers on trunk pushes and manual
-#   dispatch with target selection.
+#   (Express bundle) to the staging slot, verify staging via smoke
+#   tests, atomically swap staging into production, deploy Firebase
+#   Hosting (SPA), then run the post-deploy production smoke test.
 #
 # RESPONSIBILITIES:
 #   - Gate releases on lint/typecheck/tests before any deploy
+#   - Isolate production traffic via Azure staging slot verification
+#     before atomic slot swap
 #   - Serialize production runs (no overlapping deploys)
 #
 # ARCHITECTURE ROLE:
 #   Release executor; reads build artifacts from npm run build.
-#   Secrets AZURE_WEBAPP_PUBLISH_PROFILE + FIREBASE_SERVICE_ACCOUNT
-#   must be provisioned or deploy jobs fail (by design, loudly).
+#   Federated Azure OIDC secrets (AZURE_CLIENT_ID, AZURE_TENANT_ID,
+#   AZURE_SUBSCRIPTION_ID) + FIREBASE_SERVICE_ACCOUNT must be
+#   provisioned or deploy jobs fail (by design, loudly).
 #
 # KEY ELEMENTS:
 #   - jobs.validate_and_test/deploy_azure/deploy_firebase/smoke_test
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
+#   - actions/checkout@v7.0.1, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - ./.github/actions/run-gates (ESLint + npm run typecheck)
-#   - azure/webapps-deploy@v3, FirebaseExtended/action-hosting-deploy@v0
+#   - azure/login@v2.3.2, azure/webapps-deploy@v3, FirebaseExtended/action-hosting-deploy@v0
 #
 # DATA FLOW:
 #   Input:
-#     Trunk push or workflow_dispatch (target, skip_tests)
+#     workflow_dispatch (target, skip_tests)
 #   Output:
-#     Live Azure API + Firebase SPA, verified by smoke test
+#     Verified staging slot swapped to live Azure API + Firebase SPA,
+#     verified by post-swap production smoke test
 #
 # CHANGE NOTES:
 #   - Concurrency group has no cancel: queued deploys serialize
@@ -39,6 +43,9 @@
 #     `npm run test:all` (which delegates to `npm run test:discover`).
 #   - 2026-12-26: validate_and_test delegates ESLint and TypeScript typecheck to
 #     `./.github/actions/run-gates` to stay aligned with `.github/workflows/ci.yml`.
+#   - 2026-12-28: switched deploy_azure to federated Azure OIDC login, staging
+#     slot deployment, pre-swap smoke test (including /api/suburbs/choropleth),
+#     and atomic slot swap into production.
 #
 # AI AGENT NOTES:
 #   - Never add push triggers on feature branches here
@@ -99,6 +106,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -120,12 +130,32 @@ jobs:
       - name: Package Azure App Service Zip
         run: bash scripts/package-azure-artifact.sh azure-app.zip
 
-      - name: Deploy to Azure WebApp
+      - name: Azure Login (OIDC)
+        uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2.3.2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy to Azure WebApp (staging slot)
         uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3
         with:
           app-name: capewise-fd-dev-api
-          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          slot-name: staging
           package: azure-app.zip
+
+      - name: Verify staging slot before swap
+        env:
+          AZURE_API_HOST: https://capewise-fd-dev-api-staging.azurewebsites.net
+        run: npx tsx scripts/smoke-test-deployment.ts
+
+      - name: Swap staging slot into production
+        run: |
+          az webapp deployment slot swap \
+            --resource-group capewise-storage-rg \
+            --name capewise-fd-dev-api \
+            --slot staging \
+            --target-slot production
 
   deploy_firebase:
     name: Deploy to Firebase Hosting (Vite SPA)
