@@ -38,19 +38,25 @@
  */
 
 import type { RequestHandler } from 'express';
-import type { AuthedRequest } from '../authGuard.ts';
+import { isSuperAdminClaims, type AuthedRequest } from '../authGuard.ts';
 
 export interface WorkspacesRouteDependencies {
   getDb: () => any;
 }
 
-/** GET /api/workspaces — list workspaces visible to the authenticated caller. */
+/** GET /api/workspaces — list workspaces visible to the authenticated caller (or effectiveTarget during View-As). */
 export function createWorkspacesHandler(
   deps: WorkspacesRouteDependencies,
 ): RequestHandler {
-  return async (req, res) => {
+  return async (req, res, _next) => {
     const db = deps.getDb();
-    const { isSuperAdmin: isSuper, tenantId: rawCallerTenantId } = (req as AuthedRequest).auth.identity;
+    const { identity, effectiveTarget } = (req as AuthedRequest).auth;
+    const isSuper = effectiveTarget
+      ? isSuperAdminClaims({ role: effectiveTarget.role })
+      : identity.isSuperAdmin;
+    const rawCallerTenantId = effectiveTarget
+      ? effectiveTarget.tenantId
+      : identity.tenantId;
 
     try {
       let dbWorkspaces: Array<{ id: string; name: string }> = [];

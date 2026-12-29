@@ -343,9 +343,143 @@ test('dossier generate succeeds on Unicode suburb "Sea Point ≥ 400m²" without
     valuationZar: 4_500_000,
   });
   assert.equal(res.status, 200);
-  const json: any = await res.json();
+  const json = (await res.json()) as { success: boolean; sha256Digest: string; pdfBase64: string };
   assert.equal(json.success, true);
   assert.match(json.sha256Digest, /^[0-9a-f]{64}$/);
   const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
   assert.ok(pdf.startsWith('%PDF-'), 'Unicode suburb dossier must produce a valid PDF');
+});
+
+test('dossier generate enforces atomic Free Pilot 5-export cap across concurrent requests', async () => {
+  const store = new Map<string, Record<string, unknown>>();
+  let txLock: Promise<void> = Promise.resolve();
+
+  type MockDocRef = {
+    get: () => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+    set: (data: Record<string, unknown>, options?: { merge?: boolean }) => Promise<void>;
+    collection: () => { doc: () => { get: () => Promise<{ exists: boolean; data: () => undefined }> } };
+  };
+
+  const makeDocRef = (col: string, id: string): MockDocRef => {
+    const key = `${col}/${id}`;
+    return {
+      get: async () => ({
+        exists: store.has(key),
+        data: () => (store.has(key) ? { ...store.get(key) } : undefined),
+      }),
+      set: async (data: Record<string, unknown>, options?: { merge?: boolean }) => {
+        if (options?.merge && store.has(key)) {
+          store.set(key, { ...store.get(key), ...data });
+        } else {
+          store.set(key, { ...data });
+        }
+      },
+      collection: () => ({
+        doc: () => ({
+          get: async () => ({ exists: false, data: () => undefined }),
+        }),
+      }),
+    };
+  };
+
+  type MockTx = {
+    get: (ref: MockDocRef) => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+    set: (ref: MockDocRef, data: Record<string, unknown>, options?: { merge?: boolean }) => Promise<void>;
+    update: (ref: MockDocRef, data: Record<string, unknown>) => Promise<void>;
+  };
+
+  const transactionalDb = {
+    collection: (col: string) => ({
+      doc: (id: string) => makeDocRef(col, id),
+    }),
+    runTransaction: async <T>(updateFn: (tx: MockTx) => Promise<T>): Promise<T> => {
+      const prev = txLock;
+      let release!: () => void;
+      txLock = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await prev;
+      try {
+        const tx: MockTx = {
+          get: async (ref) => ref.get(),
+          set: (ref, data, options) => ref.set(data, options),
+          update: (ref, data) => ref.set(data, { merge: true }),
+        };
+        return await updateFn(tx);
+      } finally {
+        release();
+      }
+    },
+  };
+
+  const quotaApp = express();
+  quotaApp.use(express.json());
+  quotaApp.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => transactionalDb,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'free-pilot-concurrent' }),
+    verificationLedger: new Map<string, Record<string, unknown>>(),
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = quotaApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    // Fire 7 concurrent export requests for a brand-new Free Pilot tenant
+    type QuotaResponseBody = {
+      code?: string;
+      planId?: string;
+      exportsUsed?: number;
+      exportQuota?: number;
+    };
+    const responses = await Promise.all(
+      Array.from({ length: 7 }, (_, idx) =>
+        realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            erfNumber: String(3000 + idx),
+            suburb: 'Claremont',
+            zoningCode: 'SR1',
+            valuationZar: 3200000,
+          }),
+        }).then(async (res) => ({ status: res.status, body: (await res.json()) as QuotaResponseBody }))
+      )
+    );
+
+    const succeeded = responses.filter((r) => r.status === 200);
+    const exhausted = responses.filter((r) => r.status === 402);
+
+    assert.equal(succeeded.length, 5, 'exactly 5 Free Pilot exports must succeed');
+    assert.equal(exhausted.length, 2, 'requests beyond 5 must return HTTP 402');
+    for (const item of exhausted) {
+      assert.equal(item.body.code, 'QUOTA_EXHAUSTED');
+      assert.equal(item.body.planId, 'free');
+      assert.equal(item.body.exportsUsed, 5);
+      assert.equal(item.body.exportQuota, 5);
+    }
+
+    const persistedSub = store.get('subscriptions/free-pilot-concurrent');
+    assert.ok(persistedSub, 'Free Pilot subscription must be persisted');
+    assert.equal(persistedSub.planId, 'free');
+    assert.equal(persistedSub.exportsUsed, 5);
+    assert.equal(persistedSub.exportQuota, 5);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
 });

@@ -781,7 +781,7 @@ describe('PDF Builder Consolidation — End-to-End Telemetry Across All 5 Module
       valuation: 4_500_000,
       center: { lng: 18.387, lat: -33.916 },
       coordinates: [],
-    } as any);
+    } as unknown as Parameters<typeof HousingSuitabilityService.evaluateParcelSuitability>[0]);
 
     // Ensure at least one long contributionNote (> 52 chars) is tested without truncation
     sampleScore.breakdown[0] = {
@@ -990,8 +990,9 @@ describe('PDF Builder Consolidation — End-to-End Telemetry Across All 5 Module
 
     // 3. Error path in generateCadastreGisPdf must NOT invoke window.print()
     let printCalls = 0;
-    const prevWindow = (globalThis as any).window;
-    (globalThis as any).window = {
+    const globalObj = globalThis as unknown as { window?: unknown };
+    const prevWindow = globalObj.window;
+    globalObj.window = {
       print: () => {
         printCalls += 1;
       },
@@ -1004,9 +1005,9 @@ describe('PDF Builder Consolidation — End-to-End Telemetry Across All 5 Module
       assert.equal(printCalls, 0, 'generateCadastreGisPdf must never call window.print() on error');
     } finally {
       if (prevWindow === undefined) {
-        delete (globalThis as any).window;
+        delete globalObj.window;
       } else {
-        (globalThis as any).window = prevWindow;
+        globalObj.window = prevWindow;
       }
     }
   });

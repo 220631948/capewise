@@ -46,6 +46,8 @@
  *   - 2026-12-29: Consolidated PDF rendering onto PdfDocumentEngine via pure
  *     buildPlanningDossierPdf with WCAG AA banner/card contrast tokens,
  *     wrapped criteria and disclaimers, and dynamic finalizeFooters clearance.
+ *   - 2026-12-29: Added validated optional strHospitality appendix parameters to
+ *     createPermitwiseDossierCompileHandler for Tier 2 STR compliance & rates appendices.
  *   - 2026-12-25: Added createPermitwiseDossierCompileHandler for
  *     POST /api/permitwise/parcels/:sg26/dossier/compile so feasibility dossier
  *     compilation and SHA-256 sealing run exclusively server-side under Node.js.
@@ -90,6 +92,7 @@ import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
 import {
   FeasibilityDossierService,
   type DossierProfile,
+  type StrDossierAppendixOptions,
 } from '../../services/permitwise/FeasibilityDossierService.ts';
 import {
   isNullIsland,
@@ -503,6 +506,27 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
       // Record in persistent Firestore /report_seals and deduct entitlement quota
       const db = getDb();
+      const isSuperAdmin =
+        (req as any).auth?.identity?.role === "super_admin" ||
+        Boolean((req as any).auth?.identity?.isSuperAdmin);
+
+      // Atomically deduct subscription quota before persisting seal or returning PDF
+      if (db && !isSuperAdmin && !(req as any).isTokenEntitled && typeof db.runTransaction === 'function') {
+        const subStore = new SubscriptionStore({ db });
+        const usage = await subStore.recordExportUsage(tenantId);
+        if (!usage.allowed) {
+          return res.status(402).json({
+            error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
+            code: 'QUOTA_EXHAUSTED',
+            planId: usage.planId,
+            exportsUsed: usage.exportsUsed,
+            exportQuota: usage.exportQuota,
+            currentPeriodEnd: usage.currentPeriodEnd,
+            upgradeUrl: '/app/settings?tab=billing',
+          });
+        }
+      }
+
       if (db) {
         try {
           const sealStore = new ReportSealStore({ db });
@@ -524,12 +548,6 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             reportType: "due_diligence_dossier",
             canonicalJson,
           });
-
-          // Deduct subscription quota once unless super_admin or unlocked via per-parcel token
-          if ((req as any).auth?.identity?.role !== "super_admin" && !(req as any).isTokenEntitled) {
-            const subStore = new SubscriptionStore({ db });
-            await subStore.recordExportUsage(tenantId);
-          }
         } catch (sealErr) {
           console.warn("[SEAL] Failed to persist report seal to Firestore:", sealErr);
         }
@@ -766,11 +784,40 @@ export function createPermitwiseDossierCompileHandler(
         properties: safeProperties as ErfRecord['properties'],
       };
 
+      let strHospitality: StrDossierAppendixOptions | undefined;
+      if (raw.strHospitality && typeof raw.strHospitality === 'object' && !Array.isArray(raw.strHospitality)) {
+        const rawStr = raw.strHospitality as Record<string, unknown>;
+        if (rawStr.enabled === true) {
+          const validParkingAreas = ['Standard', 'PT1', 'PT2'] as const;
+          const parkingAreaCandidate =
+            typeof rawStr.parkingArea === 'string' &&
+            (validParkingAreas as readonly string[]).includes(rawStr.parkingArea)
+              ? (rawStr.parkingArea as 'Standard' | 'PT1' | 'PT2')
+              : 'Standard';
+          const clampStrInt = (val: unknown, fallback: number, min: number, max: number): number => {
+            const parsed = Number(val);
+            if (!Number.isFinite(parsed)) return fallback;
+            return Math.max(min, Math.min(max, Math.floor(parsed)));
+          };
+          strHospitality = {
+            enabled: true,
+            guestBedrooms: clampStrInt(rawStr.guestBedrooms, 3, 1, 60),
+            payingGuests: clampStrInt(rawStr.payingGuests, 6, 1, 120),
+            ownerResidentOnPremises:
+              typeof rawStr.ownerResidentOnPremises === 'boolean'
+                ? rawStr.ownerResidentOnPremises
+                : true,
+            parkingArea: parkingAreaCandidate,
+          };
+        }
+      }
+
       const payload = await FeasibilityDossierService.generateDossier(sanitizedFeature, {
         profile,
         opportunityScore,
         departuresCount,
         hardBlockers,
+        ...(strHospitality ? { strHospitality } : {}),
       });
 
       return res.json(payload);
