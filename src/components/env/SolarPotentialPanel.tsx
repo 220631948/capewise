@@ -147,8 +147,15 @@ export function deriveSolarCardMetrics(solar: Record<string, unknown>): SolarCar
   };
 }
 
+interface SolarProxyResponse {
+  status?: string;
+  message?: string;
+  error?: string | { message?: string };
+  solarPotential?: Record<string, unknown>;
+}
+
 export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center }) => {
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<SolarProxyResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState<string | null>(null);
@@ -172,9 +179,9 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
         });
         
         const text = await res.text();
-        let json: any = null;
+        let json: SolarProxyResponse | null = null;
         try {
-          json = text ? JSON.parse(text) : null;
+          json = text ? (JSON.parse(text) as SolarProxyResponse) : null;
         } catch {
           // Keep null
         }
@@ -184,12 +191,16 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
           return;
         }
         if (!res.ok) {
-           throw new Error(json?.error?.message || json?.error || 'Failed to fetch solar data');
+          const errMessage =
+            typeof json?.error === 'string'
+              ? json.error
+              : json?.error?.message || 'Failed to fetch solar data';
+          throw new Error(errMessage);
         }
 
         setData(json);
-      } catch (err: any) {
-        setError(err.message);
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : String(err));
       } finally {
         setLoading(false);
       }

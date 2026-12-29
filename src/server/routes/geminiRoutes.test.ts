@@ -46,8 +46,40 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { Server } from 'node:http';
-import { Timestamp } from 'firebase-admin/firestore';
+import type { Auth } from 'firebase-admin/auth';
+import type { App } from 'firebase-admin/app';
+import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 import { createGeminiHandler, createSpatialAnalyzeHandler } from './geminiRoutes.ts';
+
+interface AreaSummaryEvidencePack {
+  parcel?: { erfNumber?: string; suburb?: string };
+  zoning?: { INT_ZONE_CODE?: string };
+  osm?: { amenities?: unknown[] };
+  environmental?: {
+    solar?: { status?: string; reason?: string; maxArrayPanelsCount?: number };
+    airQuality?: { status?: string };
+  };
+}
+
+interface MockFirestoreDoc extends Record<string, unknown> {
+  inputHash?: string;
+  evidenceHash?: string;
+  accessCount?: number;
+  expiresAt?: Timestamp;
+  createdAt?: string;
+  evidencePack?: AreaSummaryEvidencePack;
+  geminiCalls?: number;
+}
+
+function isNumericOperand(value: unknown): value is { operand: number } {
+  return typeof value === 'object' && value !== null && typeof (value as { operand?: unknown }).operand === 'number';
+}
+
+function fetchInputToUrl(input: string | URL | Request): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.toString();
+  return input.url;
+}
 
 const realFetch = globalThis.fetch;
 const originalKey = process.env.GEMINI_API_KEY;
@@ -59,7 +91,7 @@ const adminAuth = {
     if (token !== 'valid-token') throw new Error('invalid token');
     return { uid: 'test-user' };
   },
-} as any;
+} as unknown as Auth;
 
 before(async () => {
   delete process.env.GEMINI_API_KEY;
@@ -178,7 +210,9 @@ test('spatial-analyze validates userPrompt before any model call', async () => {
 });
 
 test('VQ-001: gemini handler scrubs PII fields from payload before processing', async () => {
-  let capturedBody: any = null;
+  let capturedBody: {
+    payload?: Record<string, unknown> & { nested?: Record<string, unknown> };
+  } | null = null;
   const app = express();
   app.use(express.json());
   app.post(
@@ -219,6 +253,8 @@ test('VQ-001: gemini handler scrubs PII fields from payload before processing', 
       }),
     });
     assert.equal(res.status, 200);
+    assert.ok(capturedBody?.payload);
+    assert.ok(capturedBody.payload.nested);
     assert.equal(capturedBody.payload.message, 'Summarise zoning for Erf 1042');
     assert.equal(capturedBody.payload.nested.erfNumber, '1042');
     assert.equal(capturedBody.payload.nested.suburb, 'Retreat');
@@ -235,7 +271,7 @@ test('VQ-001: gemini handler scrubs PII fields from payload before processing', 
 
 async function withAreaSummaryServer(
   opts: {
-    getDb?: () => any;
+    getDb?: () => unknown;
     geminiFetchHandler?: () => Response;
   },
   run: (url: string) => Promise<void>,
@@ -249,10 +285,10 @@ async function withAreaSummaryServer(
       if (token !== 'valid-token') throw new Error('invalid token');
       return { uid: 'test-user', tenantId: 'tenant-1' };
     },
-  } as any;
+  } as unknown as Auth;
 
-  globalThis.fetch = (async (input: any) => {
-    const url = typeof input === 'string' ? input : input?.url ?? '';
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = fetchInputToUrl(input);
     if (url.includes('generativelanguage.googleapis.com') && opts.geminiFetchHandler) {
       return opts.geminiFetchHandler();
     }
@@ -261,7 +297,13 @@ async function withAreaSummaryServer(
 
   const app = express();
   app.use(express.json());
-  app.post('/api/gemini', createGeminiHandler({ getAdminAuth: () => stubAdminAuth, getDb: opts.getDb }));
+  app.post(
+    '/api/gemini',
+    createGeminiHandler({
+      getAdminAuth: () => stubAdminAuth,
+      getDb: opts.getDb ? () => opts.getDb!() as Firestore | null : undefined,
+    }),
+  );
   const localServer = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -455,8 +497,8 @@ function createValidGeminiAreaSummaryResponse(facts = 'Parcel 1042 verified.') {
 }
 
 function createInMemoryFirestore() {
-  const collections = new Map<string, Map<string, Record<string, any>>>();
-  const updateCalls: Array<{ collection: string; docId: string; data: Record<string, any> }> = [];
+  const collections = new Map<string, Map<string, MockFirestoreDoc>>();
+  const updateCalls: Array<{ collection: string; docId: string; data: Record<string, unknown> }> = [];
   const getCollection = (name: string) => {
     let col = collections.get(name);
     if (!col) {
@@ -475,24 +517,24 @@ function createInMemoryFirestore() {
             ? { exists: true, data: () => data }
             : { exists: false, data: () => undefined };
         },
-        set: async (data: Record<string, any>, opts?: { merge?: boolean }) => {
+        set: async (data: Record<string, unknown>, opts?: { merge?: boolean }) => {
           const col = getCollection(name);
           if (opts?.merge && col.has(id)) {
             const existing = col.get(id)!;
-            const merged = { ...existing };
+            const merged: MockFirestoreDoc = { ...existing };
             for (const [k, v] of Object.entries(data)) {
-              if (v && typeof v === 'object' && typeof (v as any).operand === 'number') {
-                merged[k] = Number(existing[k] ?? 0) + (v as any).operand;
+              if (isNumericOperand(v)) {
+                merged[k] = Number(existing[k] ?? 0) + v.operand;
               } else {
                 merged[k] = v;
               }
             }
             col.set(id, merged);
           } else {
-            const normalized: Record<string, any> = {};
+            const normalized: MockFirestoreDoc = {};
             for (const [k, v] of Object.entries(data)) {
-              if (v && typeof v === 'object' && typeof (v as any).operand === 'number') {
-                normalized[k] = (v as any).operand;
+              if (isNumericOperand(v)) {
+                normalized[k] = v.operand;
               } else {
                 normalized[k] = v;
               }
@@ -500,15 +542,15 @@ function createInMemoryFirestore() {
             col.set(id, normalized);
           }
         },
-        update: async (data: Record<string, any>) => {
+        update: async (data: Record<string, unknown>) => {
           updateCalls.push({ collection: name, docId: id, data });
           const col = getCollection(name);
           const existing = col.get(id);
           if (!existing) throw new Error(`Document ${name}/${id} not found`);
-          const updated = { ...existing };
+          const updated: MockFirestoreDoc = { ...existing };
           for (const [k, v] of Object.entries(data)) {
-            if (v && typeof v === 'object' && typeof (v as any).operand === 'number') {
-              updated[k] = Number(existing[k] ?? 0) + (v as any).operand;
+            if (isNumericOperand(v)) {
+              updated[k] = Number(existing[k] ?? 0) + v.operand;
             } else {
               updated[k] = v;
             }
@@ -517,7 +559,7 @@ function createInMemoryFirestore() {
         },
       }),
     }),
-  };
+  } as unknown as Firestore;
 
   return { db, collections, getCollection, updateCalls };
 }
@@ -538,8 +580,8 @@ async function computeExpectedEvidenceHash(references: {
 
 async function withCustomAreaSummaryServer(
   opts: {
-    getDb?: () => any;
-    adminFirestore?: () => any;
+    getDb?: () => unknown;
+    adminFirestore?: () => unknown;
     fetchImpl: (url: string, init?: RequestInit) => Promise<Response>;
     tokens?: Record<string, { uid: string; tenantId?: string }>;
   },
@@ -569,8 +611,8 @@ async function withCustomAreaSummaryServer(
     }),
   };
 
-  globalThis.fetch = (async (input: any, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input?.url ?? '';
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = fetchInputToUrl(input);
     return opts.fetchImpl(url, init);
   }) as typeof fetch;
 
@@ -587,9 +629,9 @@ async function withCustomAreaSummaryServer(
     '/api/gemini',
     areaSummaryTestLimiter,
     createGeminiHandler({
-      getAdminAuth: () => stubAdminApp.auth() as any,
-      getAdminApp: () => stubAdminApp as any,
-      getDb: opts.getDb,
+      getAdminAuth: () => stubAdminApp.auth() as unknown as Auth,
+      getAdminApp: () => stubAdminApp as unknown as App,
+      getDb: opts.getDb ? () => opts.getDb!() as Firestore | null : undefined,
     }),
   );
   const localServer = await new Promise<Server>((resolve) => {
