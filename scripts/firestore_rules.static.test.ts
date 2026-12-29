@@ -157,6 +157,13 @@ test('Firestore Rules: Platform impersonation logs must be readable only by supe
     !body.includes('isAuth()'),
     'Impersonation logs create must not fall back to any authenticated caller'
   );
+
+  const sessionsMatch = rulesContent.match(/match\s+\/impersonation_sessions\/\{sessionId\}\s*\{([\s\S]*?)\}/);
+  assert.ok(sessionsMatch, 'match /impersonation_sessions/{sessionId} rule block must exist in firestore.rules');
+  assert.ok(
+    sessionsMatch[1].includes('allow read, write: if false;'),
+    'Impersonation sessions must deny all direct client reads and writes (Admin SDK only)'
+  );
 });
 
 test('Firestore Rules: /gis_reports/{reportId} has exactly one canonical match block scoped by tenant and solo-owner', () => {
@@ -784,6 +791,23 @@ test('Firestore Rules: structural invariant check rejects a tenant-scoped allow 
   );
 });
 
+test('Firestore Rules: /watchlist_monitor_snapshots/{snapshotId} denies client writes and restricts reads to owner or super_admin', () => {
+  const snapMatch = rulesContent.match(
+    /match\s+\/watchlist_monitor_snapshots\/\{snapshotId\}\s*\{([\s\S]*?)\n\s*\}/
+  );
+  assert.ok(snapMatch, 'match /watchlist_monitor_snapshots/{snapshotId} rule block must exist in firestore.rules');
+  const body = snapMatch[1];
+
+  assert.ok(
+    body.includes('allow read: if isDocOwner() || isSuperAdmin();'),
+    'watchlist_monitor_snapshots must restrict reads to isDocOwner() || isSuperAdmin()'
+  );
+  assert.ok(
+    body.includes('allow write: if false;'),
+    'watchlist_monitor_snapshots must deny all client writes (server Admin SDK only)'
+  );
+});
+
 test('Firestore Rules: /watchlist_monitor_state/{watchlistId} allows owner/super_admin read and denies all client writes', () => {
   const stateMatch = rulesContent.match(/match\s+\/watchlist_monitor_state\/\{watchlistId\}\s*\{([\s\S]*?)\}/);
   assert.ok(stateMatch, 'match /watchlist_monitor_state/{watchlistId} rule block must exist in firestore.rules');
@@ -800,4 +824,3 @@ test('Firestore Rules: /watchlist_monitor_state/{watchlistId} allows owner/super
     '/watchlist_monitor_state/{watchlistId} must deny all client writes'
   );
 });
-

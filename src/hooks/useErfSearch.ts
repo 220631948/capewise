@@ -31,6 +31,7 @@
  *   - @/services/offlineCadastreService (searchOfflineCadastre, getOfflineRecordById, getOfflineGeometry, startProgressiveHydration)
  *   - @/source_connectors/cctOpenDataClient (searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE)
  *   - @/services/appCacheService, @/services/geocodingService (dynamic import)
+ *   - @/utils/apiConfig (isAbortError)
  *   - @/utils/capeTownMunicipalSearch
  *   - @/lib/safeFirestore, @/lib/firebase
  *   - @/types/domain (ParcelRecord, ParcelId, ErfId — canonical)
@@ -42,6 +43,10 @@
  *     results: ParcelRecord[], isSearching, error
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced private isAbortError helper with shared import from @/utils/apiConfig.
+ *   - 2026-12-28: Forwarded combined internal + caller AbortSignal to searchCCTParcels and
+ *     geocodeAddress, published finalized local matches before awaiting remote responses, and
+ *     parallelized remote parcel + geocode lookups via Promise.allSettled.
  *   - 2026-12-26: Added optional AbortSignal parameter and internal monotonic sequence guard
  *     to searchSuggestions (plus sequence bump in clearResults and unmount cleanup) so stale
  *     or aborted suggestion lookups never overwrite newer results or loading indicators.
@@ -92,6 +97,7 @@ import {
   type OfflineParcelGeometry,
   type CadastreSeedInput,
 } from '@/services/offlineCadastreService';
+import { isAbortError } from '@/utils/apiConfig';
 import { parseErfQuery, searchMunicipalAreas, generateSyntheticErfRecord } from '@/utils/capeTownMunicipalSearch';
 import type { ParcelRecord, LngLatTuple } from '@/types/domain';
 import { isValidLngLat, formatSg26Code } from '@/types/domain';
@@ -105,15 +111,84 @@ function toValidGeoPoint(lng: number, lat: number): { lat: number; lng: number }
   return { lat, lng };
 }
 
-function isAbortError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const name = (err as { name?: unknown }).name;
-  return name === 'AbortError' || (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError');
-}
-
 function isBrowserOnline(): boolean {
   if (typeof navigator === 'undefined') return true;
   return navigator.onLine !== false;
+}
+
+function combineAbortSignals(
+  internalController: AbortController,
+  callerSignal?: AbortSignal,
+): { signal: AbortSignal; cleanup: () => void } {
+  if (!callerSignal) {
+    return { signal: internalController.signal, cleanup: () => {} };
+  }
+
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function') {
+    try {
+      return {
+        signal: AbortSignal.any([internalController.signal, callerSignal]),
+        cleanup: () => {},
+      };
+    } catch {
+      // Fall back to listener bridging if signals cannot be combined natively
+    }
+  }
+
+  const onCallerAbort = () => {
+    internalController.abort(callerSignal.reason);
+  };
+
+  if (callerSignal.aborted) {
+    internalController.abort(callerSignal.reason);
+  } else {
+    callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+
+  return {
+    signal: internalController.signal,
+    cleanup: () => callerSignal.removeEventListener('abort', onCallerAbort),
+  };
+}
+
+function finalizeSuggestions(
+  records: ParcelRecord[],
+  activeCenter?: { lat: number; lng: number },
+): ParcelRecord[] {
+  // Final EPSG guard: remove any remaining Null Island / out-of-range entries
+  const validRecords = records.filter((r) => {
+    if (!r.center) return false;
+    return isValidLngLat([r.center.lng, r.center.lat] as LngLatTuple);
+  });
+
+  // Deduplicate by ID and Erf number preserving highest priority hits
+  const seenIds = new Set<string>();
+  const seenErfs = new Set<string>();
+  const deduped = validRecords.filter((r) => {
+    if (!r.id || seenIds.has(r.id)) return false;
+    if (r.erfNumber && seenErfs.has(r.erfNumber.toLowerCase())) return false;
+    seenIds.add(r.id);
+    if (r.erfNumber) seenErfs.add(r.erfNumber.toLowerCase());
+    return true;
+  });
+
+  if (activeCenter) {
+    deduped.sort((a, b) => {
+      const aLive = a.status === 'live' ? 1 : 0;
+      const bLive = b.status === 'live' ? 1 : 0;
+      if (aLive !== bLive) return bLive - aLive;
+      const aInstant = (a as any)._isInstantCadastre ? 1 : 0;
+      const bInstant = (b as any)._isInstantCadastre ? 1 : 0;
+      if (aInstant !== bInstant) return bInstant - aInstant;
+      // Preserve relative score ranking for instant cadastre records
+      if (aInstant === 1 && bInstant === 1) return 0;
+      const da = (a.center.lat - activeCenter.lat) ** 2 + (a.center.lng - activeCenter.lng) ** 2;
+      const db = (b.center.lat - activeCenter.lat) ** 2 + (b.center.lng - activeCenter.lng) ** 2;
+      return da - db;
+    });
+  }
+
+  return deduped;
 }
 
 function buildOfflineParcelRecord(
@@ -244,11 +319,14 @@ export function useErfSearch() {
   const { user } = useAuth();
   const lastMapCenterRef = useRef<{ lat: number; lng: number } | null>(null);
   const suggestionsSeqRef = useRef(0);
+  const activeSearchAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     startProgressiveHydration();
     return () => {
       suggestionsSeqRef.current += 1;
+      activeSearchAbortRef.current?.abort();
+      activeSearchAbortRef.current = null;
     };
   }, []);
 
@@ -499,14 +577,17 @@ export function useErfSearch() {
     mapCenter?: { lat: number; lng: number },
     options?: { signal?: AbortSignal } | AbortSignal,
   ) => {
-    const signal: AbortSignal | undefined =
+    const callerSignal: AbortSignal | undefined =
       options && typeof options === 'object' && 'aborted' in options
         ? (options as AbortSignal)
         : (options as { signal?: AbortSignal } | undefined)?.signal;
-    const seq = ++suggestionsSeqRef.current;
-    const isStale = () => Boolean(signal?.aborted) || seq !== suggestionsSeqRef.current;
 
-    if (isStale()) return;
+    // Abort any previously active suggestion fetch immediately
+    activeSearchAbortRef.current?.abort();
+    activeSearchAbortRef.current = null;
+
+    const seq = ++suggestionsSeqRef.current;
+    if (callerSignal?.aborted) return;
 
     if (searchTerm.length < 2) {
       setResults((prev) => (prev.length === 0 ? prev : []));
@@ -515,96 +596,130 @@ export function useErfSearch() {
       return;
     }
 
-    if (isStale()) return;
+    const internalController = new AbortController();
+    activeSearchAbortRef.current = internalController;
+    const { signal, cleanup: cleanupCombinedSignal } = combineAbortSignals(
+      internalController,
+      callerSignal,
+    );
+
+    const isStale = () => Boolean(signal.aborted) || seq !== suggestionsSeqRef.current;
+
+    if (isStale()) {
+      cleanupCombinedSignal();
+      if (activeSearchAbortRef.current === internalController) {
+        activeSearchAbortRef.current = null;
+      }
+      return;
+    }
 
     setIsSearching(true);
     setError(null);
 
     try {
-      let parsed: ParcelRecord[] = [];
       const online = isBrowserOnline();
       const erfQueryMatch = parseErfQuery(searchTerm);
 
-      // 1. Live CCT open data parcel lookup runs FIRST when online
-      if (online) {
-        try {
-          const liveData = await searchCCTParcels(searchTerm);
-          if (isStale()) return;
-          if (liveData && liveData.features && liveData.features.length > 0) {
-            const liveSeeds = geoJsonFeaturesToCadastreSeeds(liveData.features);
-            if (liveSeeds.length > 0) {
-              void hydrateLiveCadastreRecords(liveSeeds, { shardKey: 'search-suggestions' }).catch(() => {});
-            }
-            const cctParsed = (liveData.features.map((f: any) => {
-              const props = f.properties;
-              let lat = 0, lng = 0;
-              const centroid = f.geometry ? turf.centroid(f) : null;
-              if (centroid) {
-                lng = centroid.geometry.coordinates[0];
-                lat = centroid.geometry.coordinates[1];
-              } else if (f.geometry?.type === 'Polygon') {
-                lng = f.geometry.coordinates[0][0][0];
-                lat = f.geometry.coordinates[0][0][1];
-              } else if (f.geometry?.type === 'MultiPolygon') {
-                lng = f.geometry.coordinates[0][0][0][0];
-                lat = f.geometry.coordinates[0][0][0][1];
-              }
-              const valid = toValidGeoPoint(lng, lat);
-              if (!valid) return null;
-
-              // Robust address formatting without "undefined"
-              let formattedAddress: string | null = null;
-              if (props.ADRS_STRT_NAME) {
-                if (props.ADRS_STRT_NAME.includes(',')) {
-                  formattedAddress = props.ADRS_STRT_NAME;
-                } else {
-                  const num = props.ADRS_STRT_NO ? `${props.ADRS_STRT_NO} ` : '';
-                  const suburb = props.ADRS_SBRB ? `, ${props.ADRS_SBRB}` : '';
-                  formattedAddress = `${num}${props.ADRS_STRT_NAME}${suburb}`.trim();
-                }
-              } else if (props.address) {
-                formattedAddress = props.address;
-              } else if (props.STR_NAME) {
-                const num = props.ADR_NO ? `${props.ADR_NO} ` : '';
-                const type = props.LU_STR_NAME_TYPE ? ` ${props.LU_STR_NAME_TYPE}` : '';
-                const suburb = props.OFC_SBRB_NAME ? `, ${props.OFC_SBRB_NAME}` : '';
-                formattedAddress = `${num}${props.STR_NAME}${type}${suburb}`.trim();
-              }
-
-              const fallbackErf = erfQueryMatch?.erfNum || (props.OBJECTID ? String(props.OBJECTID) : 'Unknown');
-              const erfNumber = props.TAG_VALUE || props.ERF_NO || props.ERF_NMBR || props.PRTY_NMBR || props.erf_number || fallbackErf;
-              const suburbName = props.ADRS_SBRB || props.OFC_SBRB_NAME || props.Town_name || props.ALLOTMENT_AREA || 'Cape Town';
-
-              const rawSg26 = props.SG26_CODE;
-              const isValidSg26 = typeof rawSg26 === 'string' && rawSg26.length === 26;
-              const cctSg26 = isValidSg26
-                ? rawSg26
-                : (erfNumber && erfNumber !== 'Unknown' ? formatSg26Code(erfNumber, suburbName) : undefined);
-
-              return {
-                id: `cct-${props.OBJECTID}`,
-                erfNumber,
-                allotmentArea: props.Town_name || props.ALLOTMENT_AREA || props.OFC_SBRB_NAME || props.ADRS_SBRB || props.MUNICNAME || 'City of Cape Town',
-                suburb: suburbName,
-                address: formattedAddress,
-                center: valid,
-                status: 'live',
-                zoning: props.ZONING || props.zoning || 'Not available from source',
-                sg26Code: cctSg26,
-                properties: props,
-                geometry: f.geometry,
-                parcelFeature: f
-              };
-            }).filter(Boolean) as ParcelRecord[]);
-            parsed = [...parsed, ...cctParsed];
+      let activeCenter = mapCenter;
+      if (mapCenter) {
+        if (lastMapCenterRef.current) {
+          const latDiff = Math.abs(mapCenter.lat - lastMapCenterRef.current.lat);
+          const lngDiff = Math.abs(mapCenter.lng - lastMapCenterRef.current.lng);
+          if (latDiff < 0.00001 && lngDiff < 0.00001) {
+            activeCenter = lastMapCenterRef.current;
+          } else {
+            lastMapCenterRef.current = mapCenter;
           }
-        } catch (cctErr) {
-          if (isAbortError(cctErr) || isStale()) return;
-          console.warn("CCT live search fallback", cctErr);
+        } else {
+          lastMapCenterRef.current = mapCenter;
         }
       }
 
-      if (isStale()) return;
+      // 1. Start live CCT open data parcel lookup immediately when online (do not await before local hits)
+      const cctPromise: Promise<ParcelRecord[]> = online
+        ? (async () => {
+            try {
+              const liveData = await searchCCTParcels(searchTerm, { signal });
+              if (isStale()) return [];
+              if (liveData && liveData.features && liveData.features.length > 0) {
+                const liveSeeds = geoJsonFeaturesToCadastreSeeds(liveData.features);
+                if (liveSeeds.length > 0) {
+                  void hydrateLiveCadastreRecords(liveSeeds, { shardKey: 'search-suggestions' }).catch(() => {});
+                }
+                return liveData.features
+                  .map((f: any) => {
+                    const props = f.properties;
+                    let lat = 0, lng = 0;
+                    const centroid = f.geometry ? turf.centroid(f) : null;
+                    if (centroid) {
+                      lng = centroid.geometry.coordinates[0];
+                      lat = centroid.geometry.coordinates[1];
+                    } else if (f.geometry?.type === 'Polygon') {
+                      lng = f.geometry.coordinates[0][0][0];
+                      lat = f.geometry.coordinates[0][0][1];
+                    } else if (f.geometry?.type === 'MultiPolygon') {
+                      lng = f.geometry.coordinates[0][0][0][0];
+                      lat = f.geometry.coordinates[0][0][0][1];
+                    }
+                    const valid = toValidGeoPoint(lng, lat);
+                    if (!valid) return null;
+
+                    // Robust address formatting without "undefined"
+                    let formattedAddress: string | null = null;
+                    if (props.ADRS_STRT_NAME) {
+                      if (props.ADRS_STRT_NAME.includes(',')) {
+                        formattedAddress = props.ADRS_STRT_NAME;
+                      } else {
+                        const num = props.ADRS_STRT_NO ? `${props.ADRS_STRT_NO} ` : '';
+                        const suburb = props.ADRS_SBRB ? `, ${props.ADRS_SBRB}` : '';
+                        formattedAddress = `${num}${props.ADRS_STRT_NAME}${suburb}`.trim();
+                      }
+                    } else if (props.address) {
+                      formattedAddress = props.address;
+                    } else if (props.STR_NAME) {
+                      const num = props.ADR_NO ? `${props.ADR_NO} ` : '';
+                      const type = props.LU_STR_NAME_TYPE ? ` ${props.LU_STR_NAME_TYPE}` : '';
+                      const suburb = props.OFC_SBRB_NAME ? `, ${props.OFC_SBRB_NAME}` : '';
+                      formattedAddress = `${num}${props.STR_NAME}${type}${suburb}`.trim();
+                    }
+
+                    const fallbackErf = erfQueryMatch?.erfNum || (props.OBJECTID ? String(props.OBJECTID) : 'Unknown');
+                    const erfNumber = props.TAG_VALUE || props.ERF_NO || props.ERF_NMBR || props.PRTY_NMBR || props.erf_number || fallbackErf;
+                    const suburbName = props.ADRS_SBRB || props.OFC_SBRB_NAME || props.Town_name || props.ALLOTMENT_AREA || 'Cape Town';
+
+                    const rawSg26 = props.SG26_CODE;
+                    const isValidSg26 = typeof rawSg26 === 'string' && rawSg26.length === 26;
+                    const cctSg26 = isValidSg26
+                      ? rawSg26
+                      : (erfNumber && erfNumber !== 'Unknown' ? formatSg26Code(erfNumber, suburbName) : undefined);
+
+                    return {
+                      id: `cct-${props.OBJECTID}`,
+                      erfNumber,
+                      allotmentArea: props.Town_name || props.ALLOTMENT_AREA || props.OFC_SBRB_NAME || props.ADRS_SBRB || props.MUNICNAME || 'City of Cape Town',
+                      suburb: suburbName,
+                      address: formattedAddress,
+                      center: valid,
+                      status: 'live',
+                      zoning: props.ZONING || props.zoning || 'Not available from source',
+                      sg26Code: cctSg26,
+                      properties: props,
+                      geometry: f.geometry,
+                      parcelFeature: f
+                    };
+                  })
+                  .filter(Boolean) as ParcelRecord[];
+              }
+              return [];
+            } catch (cctErr) {
+              if (isAbortError(cctErr) || isStale()) return [];
+              console.warn("CCT live search fallback", cctErr);
+              return [];
+            }
+          })()
+        : Promise.resolve([]);
+
+      let localRecords: ParcelRecord[] = [];
 
       // 2. Synced Offline Cadastre Layer lookup (fallback/supplementary, never labeled statutory_verified)
       try {
@@ -654,7 +769,7 @@ export function useErfSearch() {
             } as any;
           }).filter(Boolean) as ParcelRecord[];
 
-          parsed = [...parsed, ...offlineRecords];
+          localRecords = [...localRecords, ...offlineRecords];
         }
       } catch (offlineErr) {
         if (isAbortError(offlineErr) || isStale()) return;
@@ -666,7 +781,7 @@ export function useErfSearch() {
       // 3. Direct ERF pattern check (e.g., "Erf 1234", "ERF 5432 Sea Point", "99401")
       if (erfQueryMatch) {
         const syntheticRecord = generateSyntheticErfRecord(erfQueryMatch.erfNum, erfQueryMatch.areaHint);
-        parsed.push(syntheticRecord);
+        localRecords.push(syntheticRecord);
       }
 
       // 4. Municipal area codes & Suburb names check (e.g., "8001", "7530", "Sea Point", "Bellville")
@@ -691,7 +806,7 @@ export function useErfSearch() {
             zoom: area.zoom
           }
         }));
-        parsed = [...parsed, ...areaRecords];
+        localRecords = [...localRecords, ...areaRecords];
       }
 
       // 5. Tier-2 demo fixtures restricted strictly to explicit demo mode
@@ -741,103 +856,89 @@ export function useErfSearch() {
               }
             } as any;
           }).filter(Boolean) as ParcelRecord[]);
-          parsed = [...parsed, ...tier2Records];
+          localRecords = [...localRecords, ...tier2Records];
         }
       }
 
       if (isStale()) return;
 
-      // If no local parcel results or few results, try geocoding (EPSG:4326 guarded)
-      if (parsed.length < 3) {
+      // Publish finalized local matches immediately while remote lookups continue (keep isSearching true).
+      // Skip setResults([]) when there are no local hits so prior suggestions do not flicker.
+      const finalizedLocal = finalizeSuggestions(localRecords, activeCenter);
+      if (finalizedLocal.length > 0) {
+        setResults(finalizedLocal);
+      }
+
+      // 6. When online and local matches are fewer than 3, launch geocoding concurrently with live CCT lookup
+      const shouldGeocode = online && finalizedLocal.length < 3;
+      const geocodePromise: Promise<ParcelRecord[]> = shouldGeocode
+        ? (async () => {
+            try {
+              const { geocodeAddress } = await import('@/services/geocodingService');
+              if (isStale()) return [];
+              const geocodeResults = await geocodeAddress(searchTerm, { signal });
+              if (isStale()) return [];
+
+              if (geocodeResults && geocodeResults.length > 0) {
+                return geocodeResults
+                  .map((r, i) => {
+                    const valid = toValidGeoPoint(r.lng, r.lat);
+                    if (!valid) return null;
+                    return {
+                      id: `geocode-${r.source}-${i}`,
+                      erfNumber: 'Address Match',
+                      allotmentArea: r.formattedAddress || 'Location Match',
+                      address: r.address || r.formattedAddress,
+                      center: valid,
+                      status: 'geocode'
+                    };
+                  })
+                  .filter(Boolean) as ParcelRecord[];
+              }
+              return [];
+            } catch (geocodeErr) {
+              if (isAbortError(geocodeErr) || isStale()) return [];
+              console.warn("Geocoding failed during search suggestions", geocodeErr);
+              return [];
+            }
+          })()
+        : Promise.resolve([]);
+
+      const [cctSettled, geocodeSettled] = await Promise.allSettled([cctPromise, geocodePromise]);
+      if (isStale()) return;
+
+      const cctRecords = cctSettled.status === 'fulfilled' ? cctSettled.value : [];
+      const rawGeocodeRecords = geocodeSettled.status === 'fulfilled' ? geocodeSettled.value : [];
+
+      const liveAndLocal = finalizeSuggestions([...cctRecords, ...localRecords], activeCenter);
+      const needsGeocodeFallback = liveAndLocal.length < 3;
+
+      if (needsGeocodeFallback) {
         if (!user) {
           setAuthNotice('Sign in to search addresses and places by name.');
         } else {
           setAuthNotice(null);
         }
-        try {
-          const { geocodeAddress } = await import('@/services/geocodingService');
-          if (isStale()) return;
-          const geocodeResults = await geocodeAddress(searchTerm);
-          if (isStale()) return;
-          
-          if (geocodeResults && geocodeResults.length > 0) {
-            const geocodeErfRecords = (geocodeResults.map((r, i) => {
-              const valid = toValidGeoPoint(r.lng, r.lat);
-              if (!valid) return null;
-              return {
-                id: `geocode-${r.source}-${i}`,
-                erfNumber: 'Address Match',
-                allotmentArea: r.formattedAddress || 'Location Match',
-                address: r.address || r.formattedAddress,
-                center: valid,
-                status: 'geocode'
-              };
-            }).filter(Boolean) as ParcelRecord[]);
-            
-            // Append geocoded results
-            parsed = [...parsed, ...geocodeErfRecords];
-          }
-        } catch (geocodeErr) {
-          if (isAbortError(geocodeErr) || isStale()) return;
-          console.warn("Geocoding failed during search suggestions", geocodeErr);
-        }
+      } else {
+        setAuthNotice((prev) => (prev === null ? prev : null));
       }
+
+      const geocodeRecords = needsGeocodeFallback ? rawGeocodeRecords : [];
+      const merged = finalizeSuggestions(
+        [...cctRecords, ...localRecords, ...geocodeRecords],
+        activeCenter,
+      );
 
       if (isStale()) return;
-      // Final EPSG guard: remove any remaining Null Island / out-of-range entries
-      parsed = parsed.filter(r => {
-        if (!r.center) return false;
-        return isValidLngLat([r.center.lng, r.center.lat] as LngLatTuple);
-      });
-
-      // Deduplicate by ID and Erf number preserving highest priority hits
-      const seenIds = new Set<string>();
-      const seenErfs = new Set<string>();
-      parsed = parsed.filter(r => {
-        if (!r.id || seenIds.has(r.id)) return false;
-        if (r.erfNumber && seenErfs.has(r.erfNumber.toLowerCase())) return false;
-        seenIds.add(r.id);
-        if (r.erfNumber) seenErfs.add(r.erfNumber.toLowerCase());
-        return true;
-      });
-
-      let activeCenter = mapCenter;
-      if (mapCenter) {
-        if (lastMapCenterRef.current) {
-          const latDiff = Math.abs(mapCenter.lat - lastMapCenterRef.current.lat);
-          const lngDiff = Math.abs(mapCenter.lng - lastMapCenterRef.current.lng);
-          if (latDiff < 0.00001 && lngDiff < 0.00001) {
-            activeCenter = lastMapCenterRef.current;
-          } else {
-            lastMapCenterRef.current = mapCenter;
-          }
-        } else {
-          lastMapCenterRef.current = mapCenter;
-        }
-      }
-
-      if (activeCenter) {
-        parsed.sort((a, b) => {
-          const aLive = a.status === 'live' ? 1 : 0;
-          const bLive = b.status === 'live' ? 1 : 0;
-          if (aLive !== bLive) return bLive - aLive;
-          const aInstant = (a as any)._isInstantCadastre ? 1 : 0;
-          const bInstant = (b as any)._isInstantCadastre ? 1 : 0;
-          if (aInstant !== bInstant) return bInstant - aInstant;
-          // Preserve relative score ranking for instant cadastre records
-          if (aInstant === 1 && bInstant === 1) return 0;
-          const da = (a.center.lat - activeCenter.lat) ** 2 + (a.center.lng - activeCenter.lng) ** 2;
-          const db = (b.center.lat - activeCenter.lat) ** 2 + (b.center.lng - activeCenter.lng) ** 2;
-          return da - db;
-        });
-      }
-
-      if (isStale()) return;
-      setResults(parsed);
+      setResults(merged);
     } catch (err: unknown) {
       if (isAbortError(err) || isStale()) return;
       console.error("Suggestions failed:", err);
     } finally {
+      cleanupCombinedSignal();
+      if (activeSearchAbortRef.current === internalController) {
+        activeSearchAbortRef.current = null;
+      }
       if (!isStale()) {
         setIsSearching(false);
       }
@@ -846,6 +947,8 @@ export function useErfSearch() {
 
   const clearResults = useCallback(() => {
     suggestionsSeqRef.current += 1;
+    activeSearchAbortRef.current?.abort();
+    activeSearchAbortRef.current = null;
     setResults((prev) => (prev.length === 0 ? prev : []));
     setAuthNotice((prev) => (prev === null ? prev : null));
     setIsSearching((prev) => (prev === false ? prev : false));
