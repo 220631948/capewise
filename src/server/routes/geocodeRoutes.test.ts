@@ -216,13 +216,134 @@ test('POST /api/geocode/reverse returns OpenCage result', async () => {
   try {
     const { status, json } = await req('post', '/api/geocode/reverse', { lat: -34.058, lng: 18.472 });
     assert.strictEqual(status, 200);
-    const body = json as { result: { lat: number; lng: number; source: string } | null };
+    const body = json as { result: { lat: number; lng: number; source: string; confidence?: number } | null; cached: boolean };
     assert.ok(body.result);
     assert.strictEqual(body.result.source, 'opencage');
     assert.strictEqual(body.result.lat, -34.058);
     assert.strictEqual(body.result.lng, 18.472);
+    assert.strictEqual(body.result.confidence, 0.9);
+    assert.strictEqual(body.cached, false);
   } finally {
     process.env.OPENCAGE_API_KEY = originalKey;
+    (globalThis as any).fetch = originalFetch;
+  }
+});
+
+test('POST /api/geocode/reverse parses single-object Nominatim fallback with [0, 1] confidence parity', async () => {
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalUa = process.env.NOMINATIM_USER_AGENT;
+  const originalContact = process.env.NOMINATIM_CONTACT_EMAIL;
+  const originalFetch = globalThis.fetch;
+  delete process.env.OPENCAGE_API_KEY;
+  delete process.env.NOMINATIM_USER_AGENT;
+  process.env.NOMINATIM_CONTACT_EMAIL = 'gis-ops@capewise.test';
+
+  let capturedUserAgent = '';
+  (globalThis as any).fetch = makeFetch(async (_url, init) => {
+    capturedUserAgent = init?.headers?.['User-Agent'] ?? '';
+    return {
+      place_id: 123456,
+      display_name: '12 Hertzog Boulevard, Foreshore, Cape Town, South Africa',
+      lat: '-33.9212',
+      lon: '18.4295',
+      importance: 0.9,
+    };
+  });
+  try {
+    const { status, json } = await req('post', '/api/geocode/reverse', { lat: -33.9212, lng: 18.4295 });
+    assert.strictEqual(status, 200);
+    const body = json as {
+      result: { address: string; lat: number; lng: number; source: string; confidence?: number } | null;
+      cached: boolean;
+    };
+    assert.ok(body.result, 'Nominatim single-object reverse response must not return null');
+    assert.strictEqual(body.result.source, 'nominatim');
+    assert.strictEqual(body.result.address, '12 Hertzog Boulevard, Foreshore, Cape Town, South Africa');
+    assert.strictEqual(body.result.lat, -33.9212);
+    assert.strictEqual(body.result.lng, 18.4295);
+    assert.strictEqual(body.result.confidence, 0.9, 'Nominatim confidence must share OpenCage [0, 1] scale');
+    assert.strictEqual(body.cached, false);
+    assert.strictEqual(capturedUserAgent, 'CapeWise/1.0 (contact: gis-ops@capewise.test)');
+    assert.ok(!capturedUserAgent.includes('ops@capewise.example'));
+  } finally {
+    process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalUa === undefined) delete process.env.NOMINATIM_USER_AGENT;
+    else process.env.NOMINATIM_USER_AGENT = originalUa;
+    if (originalContact === undefined) delete process.env.NOMINATIM_CONTACT_EMAIL;
+    else process.env.NOMINATIM_CONTACT_EMAIL = originalContact;
+    (globalThis as any).fetch = originalFetch;
+  }
+});
+
+test('POST /api/geocode/reverse writes successful lookups to cache and serves subsequent calls from cache', async () => {
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalFetch = globalThis.fetch;
+  delete process.env.OPENCAGE_API_KEY;
+
+  let upstreamCalls = 0;
+  (globalThis as any).fetch = makeFetch(async () => {
+    upstreamCalls += 1;
+    return {
+      display_name: 'Table Mountain Aerial Cableway, Cape Town',
+      lat: '-33.9573',
+      lon: '18.4031',
+      importance: 0.72,
+    };
+  });
+  try {
+    const first = await req('post', '/api/geocode/reverse', { lat: -33.9573, lng: 18.4031 });
+    assert.strictEqual(first.status, 200);
+    const firstBody = first.json as { result: { address: string; confidence?: number } | null; cached: boolean };
+    assert.ok(firstBody.result);
+    assert.strictEqual(firstBody.cached, false);
+    assert.strictEqual(firstBody.result.confidence, 0.72);
+    assert.strictEqual(upstreamCalls, 1);
+
+    const second = await req('post', '/api/geocode/reverse', { lat: -33.9573, lng: 18.4031 });
+    assert.strictEqual(second.status, 200);
+    const secondBody = second.json as { result: { address: string; confidence?: number } | null; cached: boolean };
+    assert.ok(secondBody.result);
+    assert.strictEqual(secondBody.cached, true);
+    assert.strictEqual(secondBody.result.address, 'Table Mountain Aerial Cableway, Cape Town');
+    assert.strictEqual(secondBody.result.confidence, 0.72);
+    assert.strictEqual(upstreamCalls, 1, 'second reverse geocode must be served from cache');
+  } finally {
+    process.env.OPENCAGE_API_KEY = originalKey;
+    (globalThis as any).fetch = originalFetch;
+  }
+});
+
+test('POST /api/geocode/forward normalizes Nominatim confidence to [0, 1] and honors NOMINATIM_USER_AGENT', async () => {
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalUa = process.env.NOMINATIM_USER_AGENT;
+  const originalFetch = globalThis.fetch;
+  delete process.env.OPENCAGE_API_KEY;
+  process.env.NOMINATIM_USER_AGENT = 'CapeWise-Prod/2.0 (https://capewise.app)';
+
+  let capturedUserAgent = '';
+  (globalThis as any).fetch = makeFetch(async (_url, init) => {
+    capturedUserAgent = init?.headers?.['User-Agent'] ?? '';
+    return [
+      {
+        display_name: 'Sea Point, Cape Town, South Africa',
+        lat: '-33.9169',
+        lon: '18.3875',
+        importance: 0.84,
+      },
+    ];
+  });
+  try {
+    const { status, json } = await req('post', '/api/geocode/forward', { q: 'Sea Point, Cape Town' });
+    assert.strictEqual(status, 200);
+    const body = json as { results: Array<{ confidence?: number; source: string }> };
+    assert.strictEqual(body.results.length, 1);
+    assert.strictEqual(body.results[0].source, 'nominatim');
+    assert.strictEqual(body.results[0].confidence, 0.84);
+    assert.strictEqual(capturedUserAgent, 'CapeWise-Prod/2.0 (https://capewise.app)');
+  } finally {
+    process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalUa === undefined) delete process.env.NOMINATIM_USER_AGENT;
+    else process.env.NOMINATIM_USER_AGENT = originalUa;
     (globalThis as any).fetch = originalFetch;
   }
 });

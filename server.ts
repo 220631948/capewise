@@ -695,6 +695,7 @@ import {
 import {
   createEnrichPropertyContextHandler,
   evaluateEnrichmentTenantAccess,
+  hasVerifiedEnrichmentProvenance,
   validatePropertyEnrichmentId,
 } from './src/server/routes/propertyEnrichmentRoutes.ts';
 import {
@@ -4598,6 +4599,12 @@ async function startServer() {
         });
         if (!access.allowed) {
           return res.status(access.status ?? 403).json({ error: access.error, code: access.code });
+        }
+        if (!hasVerifiedEnrichmentProvenance(docData)) {
+          return res.status(404).json({
+            error: 'No verified enrichment data available for this property',
+            code: 'ENRICHMENT_UNVERIFIED',
+          });
         }
         return res.json(docData);
       }

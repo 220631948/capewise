@@ -37,6 +37,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-11-06: New file. Replaces client-side geocodingService.ts key exposure.
+ *   - 2026-12-29: Handle single-object Nominatim reverse payloads, align OpenCage/Nominatim
+ *     confidence to [0, 1], cache successful reverse lookups, and read Nominatim User-Agent
+ *     contact header from environment config.
  *   - OpenCage skipped entirely when the server key is missing/placeholder; Nominatim fallback always available.
  *   - Nominatim requires a compliant User-Agent header per OSM usage policy.
  *   - Coordinates returned as EPSG:4326 [lng, lat]; clients must not reorder.
@@ -103,6 +106,27 @@ const upstreamFetchJson = async (url: string, headers: Record<string, string>): 
   return JSON.parse(text);
 };
 
+const DEFAULT_USER_AGENT = 'CapeWise/1.0 (https://capewise-fd-dev.web.app)';
+
+const getNominatimUserAgent = (): string => {
+  const configuredUa = process.env.NOMINATIM_USER_AGENT?.trim();
+  if (configuredUa) {
+    return configuredUa;
+  }
+  const contact = (process.env.NOMINATIM_CONTACT_EMAIL || process.env.NOMINATIM_CONTACT)?.trim();
+  if (contact) {
+    return `CapeWise/1.0 (contact: ${contact})`;
+  }
+  return DEFAULT_USER_AGENT;
+};
+
+const normalizeConfidence = (raw: unknown): number | undefined => {
+  if (raw == null || raw === '') return undefined;
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return undefined;
+  return Math.min(1, Math.max(0, num));
+};
+
 const normalizeOpenCage = (data: any): GeocodeResult[] => {
   const results: GeocodeResult[] = [];
   const components = data?.results ?? [];
@@ -115,7 +139,7 @@ const normalizeOpenCage = (data: any): GeocodeResult[] => {
       lat,
       lng,
       source: 'opencage',
-      confidence: r.confidence != null ? r.confidence / 10 : undefined,
+      confidence: normalizeConfidence(r.confidence != null ? Number(r.confidence) / 10 : undefined),
     });
   }
   return results;
@@ -123,7 +147,13 @@ const normalizeOpenCage = (data: any): GeocodeResult[] => {
 
 const normalizeNominatim = (data: any): GeocodeResult[] => {
   const results: GeocodeResult[] = [];
-  const items = Array.isArray(data) ? data : data?.results ?? [];
+  const items = Array.isArray(data)
+    ? data
+    : Array.isArray(data?.results)
+      ? data.results
+      : data && typeof data === 'object'
+        ? [data]
+        : [];
   for (const r of items.slice(0, MAX_RESULTS)) {
     const lat = Number(r?.lat);
     const lng = Number(r?.lon);
@@ -133,7 +163,7 @@ const normalizeNominatim = (data: any): GeocodeResult[] => {
       lat,
       lng,
       source: 'nominatim',
-      confidence: r.importance != null ? r.importance * 10 : undefined,
+      confidence: normalizeConfidence(r.importance),
     });
   }
   return results;
@@ -204,7 +234,7 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
         url.searchParams.set('accept-language', 'en');
         const data = await upstreamFetchJson(url.toString(), {
           'Accept': 'application/json',
-          'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)',
+          'User-Agent': getNominatimUserAgent(),
         });
         results = normalizeNominatim(data);
         source = 'nominatim';
@@ -276,7 +306,7 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
         url.searchParams.set('accept-language', 'en');
         const data = await upstreamFetchJson(url.toString(), {
           'Accept': 'application/json',
-          'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)',
+          'User-Agent': getNominatimUserAgent(),
         });
         const results = normalizeNominatim(data);
         if (results.length > 0) {
@@ -288,6 +318,10 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
           error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Geocoding providers unavailable', details: err.message },
         });
       }
+    }
+
+    if (result) {
+      cacheSet(key, [result]);
     }
 
     return res.json({ result, cached: false });

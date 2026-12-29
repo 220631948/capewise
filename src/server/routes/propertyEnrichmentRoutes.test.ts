@@ -46,7 +46,9 @@ import http from 'node:http';
 import {
   createEnrichPropertyContextHandler,
   evaluateEnrichmentTenantAccess,
+  hasVerifiedEnrichmentProvenance,
   validatePropertyEnrichmentId,
+  type PropertyEnrichmentProvider,
 } from './propertyEnrichmentRoutes.ts';
 
 interface FakeIdentity {
@@ -62,6 +64,7 @@ function createFakeFirestore(initialDocs: Record<string, Record<string, unknown>
   for (const [id, doc] of Object.entries(initialDocs)) {
     store.set(id, { ...doc });
   }
+  const getCalls: string[] = [];
   const setCalls: Array<{ id: string; data: Record<string, unknown> }> = [];
 
   const db = {
@@ -71,6 +74,7 @@ function createFakeFirestore(initialDocs: Record<string, Record<string, unknown>
         doc(id: string) {
           return {
             async get() {
+              getCalls.push(id);
               const found = store.get(id);
               return {
                 exists: found !== undefined,
@@ -87,13 +91,24 @@ function createFakeFirestore(initialDocs: Record<string, Record<string, unknown>
     },
   };
 
-  return { db, store, setCalls };
+  return { db, store, getCalls, setCalls };
 }
+
+const stubEnrichmentProvider: PropertyEnrichmentProvider = {
+  name: 'test-live-provider',
+  async enrich() {
+    return {
+      nearbyPoiCount: 12,
+      accessibilityScore: 78,
+    };
+  },
+};
 
 async function withServer(
   db: any,
   identity: FakeIdentity,
   fn: (baseUrl: string) => Promise<void>,
+  enrichmentProvider?: PropertyEnrichmentProvider | null,
 ) {
   const app = express();
   app.use(express.json());
@@ -110,7 +125,10 @@ async function withServer(
     };
     next();
   });
-  app.post('/api/property/context/enrich', createEnrichPropertyContextHandler({ getDb: () => db }));
+  app.post(
+    '/api/property/context/enrich',
+    createEnrichPropertyContextHandler({ getDb: () => db, enrichmentProvider }),
+  );
 
   const srv = http.createServer(app);
   srv.listen(0);
@@ -232,59 +250,75 @@ test('POST /api/property/context/enrich: returns 400 on invalid propertyId value
   assert.equal(setCalls.length, 0);
 });
 
-test('POST /api/property/context/enrich: persists tenantId on authorized writes and returns cached same-tenant doc', async () => {
+test('POST /api/property/context/enrich: persists tenantId and provenance on authorized writes and returns cached same-tenant doc', async () => {
   const { db, store, setCalls } = createFakeFirestore();
 
-  await withServer(db, { uid: 'user-a', tenantId: 'tenant-a' }, async (baseUrl) => {
-    const res1 = await fetch(`${baseUrl}/api/property/context/enrich`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ propertyId: 'prop-a-1', lat: -33.92, lng: 18.42 }),
-    });
-    assert.equal(res1.status, 200);
-    const body1 = (await res1.json()) as Record<string, unknown>;
-    assert.equal(body1.tenantId, 'tenant-a');
-    assert.equal(body1.propertyId, 'prop-a-1');
-    assert.equal(setCalls.length, 1);
-    assert.equal(store.get('prop-a-1')?.tenantId, 'tenant-a');
+  await withServer(
+    db,
+    { uid: 'user-a', tenantId: 'tenant-a' },
+    async (baseUrl) => {
+      const res1 = await fetch(`${baseUrl}/api/property/context/enrich`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ propertyId: 'prop-a-1', lat: -33.92, lng: 18.42 }),
+      });
+      assert.equal(res1.status, 200);
+      const body1 = (await res1.json()) as Record<string, unknown>;
+      assert.equal(body1.tenantId, 'tenant-a');
+      assert.equal(body1.propertyId, 'prop-a-1');
+      assert.equal(hasVerifiedEnrichmentProvenance(body1), true);
+      assert.equal(setCalls.length, 1);
+      assert.equal(store.get('prop-a-1')?.tenantId, 'tenant-a');
 
-    // Second call hits cache without rewriting
-    const res2 = await fetch(`${baseUrl}/api/property/context/enrich`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ propertyId: 'prop-a-1', lat: -33.92, lng: 18.42 }),
-    });
-    assert.equal(res2.status, 200);
-    const body2 = (await res2.json()) as Record<string, unknown>;
-    assert.equal(body2.tenantId, 'tenant-a');
-    assert.equal(setCalls.length, 1, 'fresh cache hit must not rewrite Firestore');
-  });
+      // Second call hits cache without rewriting
+      const res2 = await fetch(`${baseUrl}/api/property/context/enrich`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ propertyId: 'prop-a-1', lat: -33.92, lng: 18.42 }),
+      });
+      assert.equal(res2.status, 200);
+      const body2 = (await res2.json()) as Record<string, unknown>;
+      assert.equal(body2.tenantId, 'tenant-a');
+      assert.equal(setCalls.length, 1, 'fresh cache hit must not rewrite Firestore');
+    },
+    stubEnrichmentProvider,
+  );
 });
 
 test('POST /api/property/context/enrich: coordinate fallback keys are scoped per tenant', async () => {
   const { db, store } = createFakeFirestore();
 
-  await withServer(db, { uid: 'user-a', tenantId: 'tenant-a' }, async (baseUrl) => {
-    const res = await fetch(`${baseUrl}/api/property/context/enrich`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lat: -33.92, lng: 18.42 }),
-    });
-    assert.equal(res.status, 200);
-    const body = (await res.json()) as Record<string, unknown>;
-    assert.equal(body.tenantId, 'tenant-a');
-  });
+  await withServer(
+    db,
+    { uid: 'user-a', tenantId: 'tenant-a' },
+    async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/property/context/enrich`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lat: -33.92, lng: 18.42 }),
+      });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.equal(body.tenantId, 'tenant-a');
+    },
+    stubEnrichmentProvider,
+  );
 
-  await withServer(db, { uid: 'user-b', tenantId: 'tenant-b' }, async (baseUrl) => {
-    const res = await fetch(`${baseUrl}/api/property/context/enrich`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lat: -33.92, lng: 18.42 }),
-    });
-    assert.equal(res.status, 200);
-    const body = (await res.json()) as Record<string, unknown>;
-    assert.equal(body.tenantId, 'tenant-b');
-  });
+  await withServer(
+    db,
+    { uid: 'user-b', tenantId: 'tenant-b' },
+    async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/property/context/enrich`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lat: -33.92, lng: 18.42 }),
+      });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.equal(body.tenantId, 'tenant-b');
+    },
+    stubEnrichmentProvider,
+  );
 
   assert.equal(store.get('tenant-a_-33.92_18.42')?.tenantId, 'tenant-a');
   assert.equal(store.get('tenant-b_-33.92_18.42')?.tenantId, 'tenant-b');
@@ -301,18 +335,131 @@ test('POST /api/property/context/enrich: super_admin without tenantId can refres
     },
   });
 
-  await withServer(db, { uid: 'super-1', tenantId: null, isSuperAdmin: true, role: 'super_admin' }, async (baseUrl) => {
+  await withServer(
+    db,
+    { uid: 'super-1', tenantId: null, isSuperAdmin: true, role: 'super_admin' },
+    async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/property/context/enrich`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ propertyId: 'prop-b-expired', lat: -33.92, lng: 18.42 }),
+      });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.equal(body.tenantId, 'tenant-b', 'super_admin refresh must preserve existing tenantId');
+    },
+    stubEnrichmentProvider,
+  );
+
+  assert.equal(store.get('prop-b-expired')?.tenantId, 'tenant-b');
+});
+
+test('POST /api/property/context/enrich: rejects out-of-range and Null Island [0, 0] coordinates with 400 before any Firestore access', async () => {
+  const { db, getCalls, setCalls } = createFakeFirestore();
+  const invalidPayloads = [
+    { lat: 0, lng: 0 },
+    { lat: '0', lng: '0' },
+    { lat: 90.001, lng: 18.42 },
+    { lat: -91, lng: 18.42 },
+    { lat: -33.92, lng: 180.001 },
+    { lat: -33.92, lng: -181 },
+    { propertyId: 'prop-1', lat: 0, lng: 0 },
+    { propertyId: 'prop-1', lat: 95, lng: 18.42 },
+    { propertyId: 'prop-1', lat: -33.92, lng: 200 },
+    { propertyId: 'prop-1', lat: -33.92 },
+  ];
+
+  await withServer(db, { uid: 'user-a', tenantId: 'tenant-a' }, async (baseUrl) => {
+    for (const payload of invalidPayloads) {
+      const res = await fetch(`${baseUrl}/api/property/context/enrich`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      assert.equal(res.status, 400, `expected 400 for payload=${JSON.stringify(payload)}`);
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.equal(body.code, 'INVALID_COORDINATES');
+    }
+  });
+
+  assert.equal(getCalls.length, 0, 'invalid coordinates must be rejected before Firestore read');
+  assert.equal(setCalls.length, 0, 'invalid coordinates must not write to Firestore');
+});
+
+test('POST /api/property/context/enrich: returns 501 ENRICHMENT_NOT_CONFIGURED with zero Firestore writes when no provider is configured', async () => {
+  const { db, store, setCalls } = createFakeFirestore();
+
+  await withServer(db, { uid: 'user-a', tenantId: 'tenant-a' }, async (baseUrl) => {
     const res = await fetch(`${baseUrl}/api/property/context/enrich`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ propertyId: 'prop-b-expired', lat: -33.92, lng: 18.42 }),
+      body: JSON.stringify({ propertyId: 'prop-no-provider', lat: -33.92, lng: 18.42 }),
     });
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 501);
     const body = (await res.json()) as Record<string, unknown>;
-    assert.equal(body.tenantId, 'tenant-b', 'super_admin refresh must preserve existing tenantId');
+    assert.equal(body.code, 'ENRICHMENT_NOT_CONFIGURED');
   });
 
-  assert.equal(store.get('prop-b-expired')?.tenantId, 'tenant-b');
+  assert.equal(setCalls.length, 0, 'must not write mock scores to Firestore when provider is absent');
+  assert.equal(store.size, 0);
+});
+
+test('POST /api/property/context/enrich: ignores cached legacy mock doc lacking verified provenance and returns 501', async () => {
+  const legacyMockDoc = {
+    propertyId: 'prop-legacy-mock',
+    tenantId: 'tenant-a',
+    timestamp: Date.now(),
+    nearbyPoiCount: 0,
+    accessibilityScore: 85,
+  };
+  const { db, setCalls } = createFakeFirestore({ 'prop-legacy-mock': legacyMockDoc });
+
+  await withServer(db, { uid: 'user-a', tenantId: 'tenant-a' }, async (baseUrl) => {
+    const res = await fetch(`${baseUrl}/api/property/context/enrich`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ propertyId: 'prop-legacy-mock', lat: -33.92, lng: 18.42 }),
+    });
+    assert.equal(res.status, 501);
+    const body = (await res.json()) as Record<string, unknown>;
+    assert.equal(body.code, 'ENRICHMENT_NOT_CONFIGURED');
+  });
+
+  assert.equal(setCalls.length, 0);
+});
+
+test('hasVerifiedEnrichmentProvenance: rejects legacy mock docs and accepts verified provider docs', () => {
+  assert.equal(
+    hasVerifiedEnrichmentProvenance({
+      propertyId: 'prop-1',
+      tenantId: 'tenant-a',
+      nearbyPoiCount: 0,
+      accessibilityScore: 85,
+    }),
+    false,
+    'legacy mock document without provenance must be rejected',
+  );
+  assert.equal(
+    hasVerifiedEnrichmentProvenance({
+      provenance: { provider: 'mock', verified: true },
+    }),
+    false,
+    'mock provider name must be rejected',
+  );
+  assert.equal(
+    hasVerifiedEnrichmentProvenance({
+      provenance: { provider: 'osm-overpass', verified: false },
+    }),
+    false,
+    'unverified provenance must be rejected',
+  );
+  assert.equal(
+    hasVerifiedEnrichmentProvenance({
+      provenance: { provider: 'osm-overpass', verified: true, fetchedAt: new Date().toISOString() },
+    }),
+    true,
+    'verified live provider provenance must be accepted',
+  );
 });
 
 test('evaluateEnrichmentTenantAccess: enforces fail-closed tenant isolation for GET and POST', () => {
