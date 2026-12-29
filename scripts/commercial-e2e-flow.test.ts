@@ -296,6 +296,8 @@ describe('3. Sealed PDF Generation, Seal Ledger Persistence & Azure Blob Deliver
       sealId: storedSeal.id,
     });
     assert.equal(concierge.sealId, storedSeal.id);
+    const conciergeTx = db.docs.get(`commercial_transactions/${concierge.orderId}`);
+    assert.equal(conciergeTx?.sealId, storedSeal.id, 'concierge transaction must persist sealId for recovery');
     const verifiedToken = gateway.verifyEntitlementToken(concierge.entitlementToken);
     assert.equal(verifiedToken.valid, true);
     assert.equal(verifiedToken.sealId, storedSeal.id);
