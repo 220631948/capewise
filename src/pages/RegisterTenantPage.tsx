@@ -55,7 +55,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
 import { signInWithCustomToken } from 'firebase/auth';
 import { Building2, ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { Button } from '@/components/ui/Button';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
 import { resolveInternalReturnDestination } from '@/utils/returnPath';
@@ -130,7 +130,7 @@ export const RegisterTenantPage: React.FC = () => {
     return (
       <div className="min-h-screen flex items-center justify-center bg-surface-950 p-4 relative overflow-hidden text-surface-50">
         <WebGLBackground className="opacity-20 pointer-events-none" />
-        <motion.div 
+        <m.div 
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
           className="text-center bg-surface-900/80 backdrop-blur-xl p-10 rounded-3xl border border-surface-800 shadow-2xl max-w-sm w-full relative z-10"
@@ -151,7 +151,7 @@ export const RegisterTenantPage: React.FC = () => {
             </Button>
           </div>
           <p className="mt-6 text-[10px] text-surface-200 uppercase tracking-widest font-semibold font-mono">Secure Professional Access</p>
-        </motion.div>
+        </m.div>
       </div>
     );
   }
@@ -160,7 +160,7 @@ export const RegisterTenantPage: React.FC = () => {
     <div className="min-h-screen flex flex-col items-center justify-center bg-surface-950 p-4 relative overflow-hidden text-surface-50 selection:bg-primary-500/30">
       <WebGLBackground className="opacity-40 mix-blend-screen" />
       
-      <motion.div 
+      <m.div 
         initial={{ opacity: 0, y: 20, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ delay: 0.1 }}
@@ -235,7 +235,7 @@ export const RegisterTenantPage: React.FC = () => {
             Encrypted Connection Active • City of Cape Town
           </p>
         </div>
-      </motion.div>
+      </m.div>
     </div>
   );
 };

@@ -89,7 +89,7 @@
  */
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { m, AnimatePresence } from "motion/react";
 import { Link } from "react-router";
 import area from "@turf/area";
 import {
@@ -430,7 +430,7 @@ export const LiveMvpGisCard: React.FC = () => {
       <div className="relative z-10 min-h-[220px]" role="tabpanel" aria-labelledby={activeTab === "rates" ? "live-mvp-tab-rates" : activeTab === "buffer" ? "live-mvp-tab-buffer" : activeTab === "zoning" ? "live-mvp-tab-zoning" : activeTab === "hotspots" ? "live-mvp-tab-hotspots" : "live-mvp-tab-seal"}>
         <AnimatePresence mode="wait">
           {activeTab === "rates" && (
-            <motion.div
+            <m.div
               key="rates"
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
@@ -480,11 +480,11 @@ export const LiveMvpGisCard: React.FC = () => {
                   <span className="text-surface-300 text-[10px] font-mono">Not a rates account</span>
                 </div>
               </div>
-            </motion.div>
+            </m.div>
           )}
 
           {activeTab === "buffer" && (
-            <motion.div
+            <m.div
               key="buffer"
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
@@ -517,11 +517,11 @@ export const LiveMvpGisCard: React.FC = () => {
                   Buffer compute latency: {bufferLatencyMs !== null ? `${bufferLatencyMs.toFixed(2)} ms` : "-- ms"} (Turf circle, steps 64)
                 </div>
               </div>
-            </motion.div>
+            </m.div>
           )}
 
           {activeTab === "zoning" && (
-            <motion.div
+            <m.div
               key="zoning"
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
@@ -560,11 +560,11 @@ export const LiveMvpGisCard: React.FC = () => {
                   Advisory only — confers no land-use rights
                 </div>
               </div>
-            </motion.div>
+            </m.div>
           )}
 
           {activeTab === "hotspots" && (
-            <motion.div
+            <m.div
               key="hotspots"
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
@@ -655,11 +655,11 @@ export const LiveMvpGisCard: React.FC = () => {
                   </Button>
                 </div>
               </div>
-            </motion.div>
+            </m.div>
           )}
 
           {activeTab === "seal" && (
-            <motion.div
+            <m.div
               key="seal"
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
@@ -681,7 +681,7 @@ export const LiveMvpGisCard: React.FC = () => {
                   </p>
                 </div>
               </div>
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
       </div>

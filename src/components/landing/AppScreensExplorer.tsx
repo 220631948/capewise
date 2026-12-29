@@ -48,7 +48,7 @@
  */
 
 import React, { useState } from "react";
-import { motion, AnimatePresence, useReducedMotion } from "motion/react";
+import { m, AnimatePresence, useReducedMotion } from "motion/react";
 import { Link } from "react-router";
 import {
   Map,
@@ -414,7 +414,7 @@ export const AppScreensExplorer: React.FC = () => {
 
         {/* Active Workstation Display */}
         <AnimatePresence mode="wait">
-          <motion.div
+          <m.div
             key={selectedWorkstation.id}
             id={`workstation-panel-${selectedWorkstation.id}`}
             role="tabpanel"
@@ -600,7 +600,7 @@ export const AppScreensExplorer: React.FC = () => {
                 </div>
               </SpatialCard>
             </div>
-          </motion.div>
+          </m.div>
         </AnimatePresence>
       </div>
     </section>

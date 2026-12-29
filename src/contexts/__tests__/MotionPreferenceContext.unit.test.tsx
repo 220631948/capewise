@@ -33,6 +33,7 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { MemoryRouter, Route, Routes } from 'react-router';
+import { LazyMotion, MotionConfig } from 'motion/react';
 import {
   MotionPreferenceProvider,
   MOTION_PREFERENCE_STORAGE_KEY,
@@ -41,6 +42,12 @@ import { MotionToggle } from '@/components/MotionToggle';
 import { A11yManager } from '@/components/landing/cinematic/A11yManager';
 import { PublicLayout } from '@/layouts/PublicLayout';
 import { AuthContext } from '@/contexts/AuthContext';
+import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
+import { HeroCopy } from '@/components/landing/HeroCopy';
+import { SceneOverlays } from '@/components/landing/cinematic/SceneOverlays';
+import { InteractionHUD } from '@/components/landing/cinematic/InteractionHUD';
+import { SpatialMetric } from '@/components/landing/spatial/SpatialPrimitives';
+import { SectionDivider } from '@/components/landing/spatial/SectionDivider';
 
 interface DomHarness {
   dom: JSDOM;
@@ -373,6 +380,112 @@ describe('MotionPreferenceContext & MotionToggle', () => {
       assert.ok(headerBtn.className.includes('min-h-[44px]'), 'MotionToggle must enforce 44px min height');
       assert.ok(headerBtn.className.includes('min-w-[44px]'), 'MotionToggle must enforce 44px min width');
       assert.strictEqual(headerBtn.getAttribute('aria-pressed'), 'false');
+    });
+  });
+
+  it('toggles SkeletonBlock animate-pulse via MotionPreferenceProvider without motion/react', async () => {
+    await withDom(async ({ container, mount }) => {
+      await mount(
+        React.createElement(
+          MotionPreferenceProvider,
+          null,
+          React.createElement(MotionToggle),
+          React.createElement(SkeletonBlock, { className: 'test-skeleton' })
+        )
+      );
+
+      const skeleton = container.querySelector('.test-skeleton') as HTMLElement | null;
+      const btn = container.querySelector('button[data-testid="motion-toggle"]') as HTMLButtonElement | null;
+      assert.ok(skeleton && btn, 'SkeletonBlock and MotionToggle should render');
+      assert.ok(skeleton.className.includes('animate-pulse'), 'SkeletonBlock should pulse when motion is enabled');
+
+      await act(async () => {
+        btn.click();
+      });
+
+      assert.ok(!skeleton.className.includes('animate-pulse'), 'SkeletonBlock should stop pulsing when motion is reduced');
+    });
+  });
+
+  it('renders HeroCopy, SceneOverlays, InteractionHUD, and SpatialPrimitives under LazyMotion strict with visible hero before domAnimation resolves', async () => {
+    await withDom(async ({ container, mount }) => {
+      // Never-resolving async feature loader simulates the window before domAnimation finishes downloading
+      const pendingFeatures = () => new Promise<never>(() => {});
+
+      await mount(
+        React.createElement(
+          MotionPreferenceProvider,
+          null,
+          React.createElement(
+            LazyMotion,
+            { features: pendingFeatures, strict: true },
+            React.createElement(
+              MotionConfig,
+              { reducedMotion: 'user' },
+              React.createElement(
+                MemoryRouter,
+                { initialEntries: ['/'] },
+                React.createElement(SceneOverlays, { progress: 0 }),
+                React.createElement(InteractionHUD, {
+                  currentPose: { lng: 18.4241, lat: -33.9249, zoom: 12, pitch: 45, bearing: 0 },
+                  activeActLabel: 'Act I',
+                  progress: 0,
+                  mode: 'CINEMATIC_SCROLL',
+                  onTakeFlight: () => {},
+                  onResumeFilm: () => {},
+                }),
+                React.createElement(SpatialMetric, { value: '100%', label: 'Test Metric' }),
+                React.createElement(SectionDivider, { label: 'Test Divider' })
+              )
+            )
+          )
+        )
+      );
+
+      const h1 = container.querySelector('h1');
+      assert.ok(h1, 'HeroCopy h1 should render under LazyMotion strict');
+      assert.ok(h1.textContent?.includes('Cape Town'), 'HeroCopy headline should be rendered');
+      assert.notStrictEqual(
+        h1.style.opacity,
+        '0',
+        'HeroCopy h1 must not be trapped at opacity: 0 before domAnimation finishes loading'
+      );
+
+      const primaryCta = container.querySelector('a[href="/app/map"]');
+      assert.ok(primaryCta, 'Primary CTA link should render immediately');
+      assert.notStrictEqual(
+        (primaryCta.parentElement as HTMLElement | null)?.style.opacity,
+        '0',
+        'HeroCopy CTA container must not be trapped at opacity: 0 before domAnimation finishes loading'
+      );
+    });
+  });
+
+  it('renders standalone HeroCopy without opacity: 0 trap before domAnimation resolves', async () => {
+    await withDom(async ({ container, mount }) => {
+      const pendingFeatures = () => new Promise<never>(() => {});
+
+      await mount(
+        React.createElement(
+          MotionPreferenceProvider,
+          null,
+          React.createElement(
+            LazyMotion,
+            { features: pendingFeatures, strict: true },
+            React.createElement(
+              MemoryRouter,
+              { initialEntries: ['/'] },
+              React.createElement(HeroCopy)
+            )
+          )
+        )
+      );
+
+      const h1 = container.querySelector('h1');
+      const p = container.querySelector('p');
+      assert.ok(h1 && p, 'Standalone HeroCopy should render h1 and subtitle');
+      assert.notStrictEqual(h1.style.opacity, '0', 'Standalone HeroCopy h1 must not start at opacity: 0');
+      assert.notStrictEqual(p.style.opacity, '0', 'Standalone HeroCopy subtitle must not start at opacity: 0');
     });
   });
 });

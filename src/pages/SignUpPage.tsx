@@ -60,7 +60,7 @@ import { Input } from '@/components/ui/Input';
 import { Link, useNavigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
 import { ShieldCheck, UserPlus, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -241,7 +241,7 @@ export const SignUpPage = () => {
   return (
     <div className="flex-1 relative flex items-center justify-center w-full min-h-screen overflow-hidden bg-surface-950 text-surface-50 selection:bg-state-error/30">
       <WebGLBackground className="opacity-40" />
-      <motion.div 
+      <m.div 
          initial={{ opacity: 0, y: 20, scale: 0.98 }}
          animate={{ opacity: 1, y: 0, scale: 1 }}
          transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
@@ -404,7 +404,7 @@ export const SignUpPage = () => {
             </div>
           </CardFooter>
         </Card>
-      </motion.div>
+      </m.div>
     </div>
   );
 };

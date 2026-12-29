@@ -54,13 +54,16 @@ import { Search, Database, ShieldCheck, Server, Layers, HelpCircle, Globe, Spark
 import { DataStatusBanner } from "@/components/ui/DataStatusBanner";
 import { ConnectionDashboard } from "@/components/ui/ConnectionDashboard";
 import { useNavigate } from "react-router";
-import { motion, AnimatePresence } from "motion/react";
+import { LazyMotion, m, AnimatePresence } from "motion/react";
+
+const loadDomMax = () =>
+  import("@/lib/motionDomMax").then((mod) => mod.default);
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
 import { WebGLBackground } from "@/components/ui/WebGLBackground";
 import { OpenDataPortalExplorerModal } from "@/components/map/OpenDataPortalExplorerModal";
 
 const EmptyState = () => (
-  <motion.div 
+  <m.div 
     initial={{ opacity: 0, y: 10 }}
     animate={{ opacity: 1, y: 0 }}
     className="col-span-full py-16 flex flex-col items-center justify-center text-center bg-surface-900/40 border border-surface-800 rounded-2xl relative overflow-hidden backdrop-blur-md"
@@ -71,7 +74,7 @@ const EmptyState = () => (
     </div>
     <h3 className="text-xl font-semibold text-white mb-2 relative z-10 font-display">No spatial datasets found</h3>
     <p className="text-surface-400 max-w-sm relative z-10 text-sm">We couldn't locate any sources matching your query. Try adjusting your search criteria or explore other categories.</p>
-  </motion.div>
+  </m.div>
 );
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -140,6 +143,7 @@ export const SourcesPage = () => {
   );
 
   return (
+    <LazyMotion features={loadDomMax} strict>
     <div className="bg-surface-950 min-h-full pb-32 relative text-surface-100 selection:bg-state-error/30">
       {/* Viewport-anchored by design: WebGLBackground's root is `fixed inset-0 … z-[-1]`.
           Passing `absolute inset-0` here made tailwind-merge re-anchor this full-page decorative
@@ -153,7 +157,7 @@ export const SourcesPage = () => {
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(244,63,94,0.08),transparent_50%)] pointer-events-none" />
         <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-[0.02] pointer-events-none mix-blend-overlay" />
         
-        <motion.div
+        <m.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5 }}
@@ -193,7 +197,7 @@ export const SourcesPage = () => {
               className="w-full pl-12 pr-4 py-4 bg-surface-950/80 border border-border-control rounded-xl text-white placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:border-state-error focus:ring-1 focus:ring-state-error transition-all shadow-[0_4px_30px_rgba(0,0,0,0.4)] font-medium text-sm hover:border-surface-700"
             />
           </div>
-        </motion.div>
+        </m.div>
       </div>
 
       {/* Main Content Area */}
@@ -280,14 +284,14 @@ export const SourcesPage = () => {
           {isLoading ? (
             renderSkeletons()
           ) : (
-            <motion.div
+            <m.div
               layout
               className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
             >
               <AnimatePresence mode="popLayout">
                 {publicAuthoritative.length > 0 ? (
                   publicAuthoritative.slice(0, 6).map((source) => (
-                    <motion.div
+                    <m.div
                       layout
                       initial={{ opacity: 0, scale: 0.95 }}
                       animate={{ opacity: 1, scale: 1 }}
@@ -301,13 +305,13 @@ export const SourcesPage = () => {
                         isLive={false}
                         className="h-full border-surface-800/80 bg-surface-900/40 hover:border-state-error/30 hover:bg-surface-900/60"
                       />
-                    </motion.div>
+                    </m.div>
                   ))
                 ) : (
                   <EmptyState />
                 )}
               </AnimatePresence>
-            </motion.div>
+            </m.div>
           )}
         </section>
 
@@ -325,14 +329,14 @@ export const SourcesPage = () => {
           {isLoading ? (
             renderSkeletons()
           ) : (
-            <motion.div
+            <m.div
               layout
               className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
             >
               <AnimatePresence mode="popLayout">
                 {openContextual.length > 0 ? (
                   openContextual.slice(0, 6).map((source) => (
-                    <motion.div
+                    <m.div
                       layout
                       initial={{ opacity: 0, scale: 0.95 }}
                       animate={{ opacity: 1, scale: 1 }}
@@ -346,13 +350,13 @@ export const SourcesPage = () => {
                         isLive={false}
                         className="h-full border-surface-800/80 bg-surface-900/40 hover:border-state-error/30 hover:bg-surface-900/60"
                       />
-                    </motion.div>
+                    </m.div>
                   ))
                 ) : (
                   <EmptyState />
                 )}
               </AnimatePresence>
-            </motion.div>
+            </m.div>
           )}
         </section>
 
@@ -370,14 +374,14 @@ export const SourcesPage = () => {
           {isLoading ? (
             renderSkeletons()
           ) : (
-            <motion.div
+            <m.div
               layout
               className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
             >
               <AnimatePresence mode="popLayout">
                 {analyticalImagery.length > 0 ? (
                   analyticalImagery.slice(0, 6).map((source) => (
-                    <motion.div
+                    <m.div
                       layout
                       initial={{ opacity: 0, scale: 0.95 }}
                       animate={{ opacity: 1, scale: 1 }}
@@ -391,13 +395,13 @@ export const SourcesPage = () => {
                         isLive={false}
                         className="h-full border-surface-800/80 bg-surface-900/40 hover:border-state-error/30 hover:bg-surface-900/60"
                       />
-                    </motion.div>
+                    </m.div>
                   ))
                 ) : (
                   <EmptyState />
                 )}
               </AnimatePresence>
-            </motion.div>
+            </m.div>
           )}
         </section>
 
@@ -415,14 +419,14 @@ export const SourcesPage = () => {
           {isLoading ? (
             renderSkeletons()
           ) : (
-            <motion.div
+            <m.div
               layout
               className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
             >
               <AnimatePresence mode="popLayout">
                 {pendingCommercial.length > 0 ? (
                   pendingCommercial.slice(0, 6).map((source) => (
-                    <motion.div
+                    <m.div
                       layout
                       initial={{ opacity: 0, scale: 0.95 }}
                       animate={{ opacity: 1, scale: 1 }}
@@ -436,13 +440,13 @@ export const SourcesPage = () => {
                         isLive={false}
                         className="h-full opacity-80 hover:opacity-100 grayscale hover:grayscale-0 transition-all duration-300 border-surface-800/80 bg-surface-900/40 hover:border-state-error/30"
                       />
-                    </motion.div>
+                    </m.div>
                   ))
                 ) : (
                   <EmptyState />
                 )}
               </AnimatePresence>
-            </motion.div>
+            </m.div>
           )}
         </section>
       </div>
@@ -460,5 +464,6 @@ export const SourcesPage = () => {
         }}
       />
     </div>
+    </LazyMotion>
   );
 };

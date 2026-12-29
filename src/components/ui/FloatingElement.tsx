@@ -35,7 +35,7 @@
  * ============================================================
  */
 import React from "react";
-import { motion, useScroll, useTransform, useSpring } from "motion/react";
+import { m, useScroll, useTransform, useSpring } from "motion/react";
 
 interface FloatingElementProps {
   children: React.ReactNode;
@@ -57,11 +57,11 @@ export const FloatingElement = ({ children, depth = 0.5, className, speed = 1, f
   const smoothY = useSpring(yMove, { stiffness: 100, damping: 30 });
 
   return (
-    <motion.div
+    <m.div
       style={{ y: smoothY }}
       className={`absolute ${className}`}
     >
-      <motion.div
+      <m.div
         animate={{
           y: ["-3%", "3%"],
         }}
@@ -78,7 +78,7 @@ export const FloatingElement = ({ children, depth = 0.5, className, speed = 1, f
         }}
       >
         {children}
-      </motion.div>
-    </motion.div>
+      </m.div>
+    </m.div>
   );
 };

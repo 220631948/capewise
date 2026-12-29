@@ -68,7 +68,7 @@
  */
 
 import React from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/Button";
 import { Link } from "react-router";
 import { ArrowRight, MapPin, Sparkles } from "lucide-react";
@@ -104,7 +104,7 @@ export const CTASection: React.FC = () => {
 
       <div className="relative z-10 mx-auto max-w-5xl text-center">
         {/* Eyebrow badge */}
-        <motion.div
+        <m.div
           initial={reduceMotion ? false : { opacity: 0, scale: 0.95 }}
           whileInView={{ opacity: 1, scale: 1 }}
           viewport={{ once: true }}
@@ -116,10 +116,10 @@ export const CTASection: React.FC = () => {
             Start Your Spatial Workflow Today
           </span>
           <GeoConnection className="w-16 hidden sm:block" />
-        </motion.div>
+        </m.div>
 
         {/* Primary headline */}
-        <motion.h2
+        <m.h2
           id="cta-heading"
           initial={reduceMotion ? false : { opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -131,9 +131,9 @@ export const CTASection: React.FC = () => {
           <span className="text-transparent bg-clip-text bg-linear-to-r from-primary-300 to-accent-cyan-400">
             spatial evidence in view.
           </span>
-        </motion.h2>
+        </m.h2>
 
-        <motion.p
+        <m.p
           initial={reduceMotion ? false : { opacity: 0, y: 16 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
@@ -143,10 +143,10 @@ export const CTASection: React.FC = () => {
           Open the map, look up an erf, and read its valuation and zoning
           context. No account is needed to explore Cape Town and the wider
           Western Cape.
-        </motion.p>
+        </m.p>
 
         {/* Trust signal badges */}
-        <motion.div
+        <m.div
           initial={reduceMotion ? false : { opacity: 0, y: 12 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
@@ -160,10 +160,10 @@ export const CTASection: React.FC = () => {
           <div className="mt-1">
             <DataSourceChip />
           </div>
-        </motion.div>
+        </m.div>
 
         {/* CTA buttons */}
-        <motion.div
+        <m.div
           initial={reduceMotion ? false : { opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
@@ -191,12 +191,12 @@ export const CTASection: React.FC = () => {
               <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
             </Link>
           </Button>
-        </motion.div>
+        </m.div>
 
         {/* Coverage + CRS note. Deliberately NOT styled as an instrument readout any more:
             this section mounts no map, so a 4-decimal coordinate and a render-engine name
             here described a measurement that was never taken. */}
-        <motion.div
+        <m.div
           initial={reduceMotion ? false : { opacity: 0 }}
           whileInView={{ opacity: 1 }}
           viewport={{ once: true }}
@@ -209,7 +209,7 @@ export const CTASection: React.FC = () => {
           </span>
           <span>·</span>
           <span>EPSG:4326 · [lng, lat]</span>
-        </motion.div>
+        </m.div>
       </div>
     </section>
   );

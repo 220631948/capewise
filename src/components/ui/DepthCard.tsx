@@ -36,7 +36,7 @@
  * ============================================================
  */
 import React from 'react';
-import { motion, useMotionValue, useSpring, useTransform } from 'motion/react';
+import { m, useMotionValue, useSpring, useTransform } from 'motion/react';
 import { cn } from '@/lib/utils';
 
 interface DepthCardProps {
@@ -77,7 +77,7 @@ export const DepthCard: React.FC<DepthCardProps> = ({ children, className }) => 
   };
 
   return (
-    <motion.div
+    <m.div
       style={{
         perspective: 1000,
         rotateX,
@@ -97,6 +97,6 @@ export const DepthCard: React.FC<DepthCardProps> = ({ children, className }) => 
       >
         {children}
       </div>
-    </motion.div>
+    </m.div>
   );
 };

@@ -46,7 +46,7 @@
  */
 
 import React, { useState, useCallback } from "react";
-import { motion, AnimatePresence, useReducedMotion } from "motion/react";
+import { m, AnimatePresence, useReducedMotion } from "motion/react";
 import { Link } from "react-router";
 import {
   Bus,
@@ -215,7 +215,7 @@ export const SpatialStorySection: React.FC = () => {
     >
       <div className="mx-auto max-w-7xl">
         {/* Section Header */}
-        <motion.div
+        <m.div
           initial={reduceMotion ? false : { opacity: 0, y: 16 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
@@ -234,7 +234,7 @@ export const SpatialStorySection: React.FC = () => {
             Step through verified planning districts and infrastructural corridors. Real
             coordinates, explicit provenance, and honest limitations.
           </p>
-        </motion.div>
+        </m.div>
 
         {/* Chapter Selection Pills (role="tablist") */}
         <div
@@ -289,7 +289,7 @@ export const SpatialStorySection: React.FC = () => {
               </div>
 
               <AnimatePresence mode="wait">
-                <motion.div
+                <m.div
                   key={current.id}
                   initial={reduceMotion ? false : { opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -337,7 +337,7 @@ export const SpatialStorySection: React.FC = () => {
                       View Dataset Lineage &rsaquo;
                     </Link>
                   </div>
-                </motion.div>
+                </m.div>
               </AnimatePresence>
             </div>
 

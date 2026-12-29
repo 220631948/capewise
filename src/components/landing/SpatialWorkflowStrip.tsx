@@ -62,7 +62,7 @@
  */
 
 import React from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 import { Disc3, MapPinned, Blend, Calculator, FileDown } from "lucide-react";
 import { DataSourceChip } from "@/components/landing/DataSourceChip";
 import {
@@ -173,7 +173,7 @@ export const SpatialWorkflowStrip: React.FC = () => {
             const isLast = i === STEPS.length - 1;
             return (
               <React.Fragment key={step.title}>
-                <motion.div
+                <m.div
                   initial={reduceMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 16 }}
                   whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true }}
@@ -197,7 +197,7 @@ export const SpatialWorkflowStrip: React.FC = () => {
                       {step.desc}
                     </p>
                   </div>
-                </motion.div>
+                </m.div>
 
                 {/* Connector between steps: vertical line below lg, horizontal at lg+ */}
                 {!isLast && (

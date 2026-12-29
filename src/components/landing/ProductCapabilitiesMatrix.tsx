@@ -43,7 +43,10 @@
  */
 
 import React, { useState } from "react";
-import { motion, AnimatePresence, useReducedMotion } from "motion/react";
+import { LazyMotion, m, AnimatePresence, useReducedMotion } from "motion/react";
+
+const loadDomMax = () =>
+  import("@/lib/motionDomMax").then((mod) => mod.default);
 import {
   Layers,
   Building,
@@ -440,25 +443,26 @@ export const ProductCapabilitiesMatrix: React.FC = () => {
         </div>
 
         {/* Feature Grid */}
-        <motion.div
-          layout
-          className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
-        >
-          <AnimatePresence>
-            {filteredFeatures.map((spec) => {
-              const isProduction = spec.status === "PRODUCTION";
-              const isBeta = spec.status === "BETA";
+        <LazyMotion features={loadDomMax} strict>
+          <m.div
+            layout
+            className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+          >
+            <AnimatePresence>
+              {filteredFeatures.map((spec) => {
+                const isProduction = spec.status === "PRODUCTION";
+                const isBeta = spec.status === "BETA";
 
-              return (
-                <motion.div
-                  key={spec.code}
-                  layout
-                  initial={reduceMotion ? false : { opacity: 0, scale: 0.95 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={reduceMotion ? undefined : { opacity: 0, scale: 0.95 }}
-                  transition={{ duration: 0.25 }}
-                  className="flex flex-col"
-                >
+                return (
+                  <m.div
+                    key={spec.code}
+                    layout
+                    initial={reduceMotion ? false : { opacity: 0, scale: 0.95 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={reduceMotion ? undefined : { opacity: 0, scale: 0.95 }}
+                    transition={{ duration: 0.25 }}
+                    className="flex flex-col"
+                  >
                   <SpatialCard
                     accent={isProduction ? "primary" : isBeta ? "cyan" : "amber"}
                     className="p-6 flex-1 flex flex-col justify-between"
@@ -511,12 +515,13 @@ export const ProductCapabilitiesMatrix: React.FC = () => {
                         </div>
                       ))}
                     </div>
-                  </SpatialCard>
-                </motion.div>
-              );
-            })}
-          </AnimatePresence>
-        </motion.div>
+                    </SpatialCard>
+                  </m.div>
+                );
+              })}
+            </AnimatePresence>
+          </m.div>
+        </LazyMotion>
       </div>
     </section>
   );

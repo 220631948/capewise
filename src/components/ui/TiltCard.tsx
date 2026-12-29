@@ -37,7 +37,7 @@
  * ============================================================
  */
 import React, { useRef } from "react";
-import { motion, useMotionValue, useSpring, useTransform, useMotionTemplate, useReducedMotion } from "motion/react";
+import { m, useMotionValue, useSpring, useTransform, useMotionTemplate, useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
 
 interface TiltCardProps {
@@ -93,7 +93,7 @@ export const TiltCard = ({ children, className, depth = 1000, glare = true }: Ti
   };
 
   return (
-    <motion.div
+    <m.div
       ref={ref}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
@@ -103,7 +103,7 @@ export const TiltCard = ({ children, className, depth = 1000, glare = true }: Ti
       }}
       className={cn("relative group", className)}
     >
-      <motion.div
+      <m.div
         style={{
           rotateX: shouldReduceMotion ? "0deg" : rotateX,
           rotateY: shouldReduceMotion ? "0deg" : rotateY,
@@ -113,14 +113,14 @@ export const TiltCard = ({ children, className, depth = 1000, glare = true }: Ti
       >
         {children}
         {glare && !shouldReduceMotion && (
-          <motion.div
+          <m.div
             className="pointer-events-none absolute inset-0 z-50 rounded-[inherit] opacity-0 group-hover:opacity-100 transition-opacity duration-500 mix-blend-overlay"
             style={{
               background: bgGradient,
             }}
           />
         )}
-      </motion.div>
-    </motion.div>
+      </m.div>
+    </m.div>
   );
 };

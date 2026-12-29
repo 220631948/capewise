@@ -66,7 +66,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
 import { signInWithRetry } from '@/utils/authRetry';
 import { sendPasswordResetEmail } from 'firebase/auth';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 const WebGLBackground = lazy(() =>
   import('@/components/ui/WebGLBackground').then((m) => ({ default: m.WebGLBackground }))
 );
@@ -215,7 +215,7 @@ export const SignInPage = () => {
       <Suspense fallback={null}>
         <WebGLBackground className="opacity-50 mix-blend-screen" />
       </Suspense>
-      <motion.div 
+      <m.div 
          initial={{ opacity: 0, y: 20, scale: 0.98 }}
          animate={{ opacity: 1, y: 0, scale: 1 }}
          transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
@@ -327,7 +327,7 @@ export const SignInPage = () => {
                    
                    <AnimatePresence mode="wait">
                      {forgotStatus === 'loading' && (
-                       <motion.div 
+                       <m.div 
                          role="status"
                          aria-live="polite"
                          initial={{ opacity: 0, y: -5 }} 
@@ -337,10 +337,10 @@ export const SignInPage = () => {
                        >
                          <div aria-hidden="true" className="animate-spin rounded-full h-4 w-4 border-2 border-primary-400 border-t-transparent" />
                          <span className="font-medium tracking-wide">{AUTH_COPY.forgotPasswordLoadingBanner}</span>
-                       </motion.div>
+                       </m.div>
                      )}
                      {forgotStatus === 'success' && (
-                       <motion.div 
+                       <m.div 
                          role="status"
                          aria-live="polite"
                          initial={{ opacity: 0, y: -5 }} 
@@ -353,10 +353,10 @@ export const SignInPage = () => {
                            <span className="font-bold tracking-wide text-surface-50">{AUTH_COPY.forgotPasswordSuccessTitle}</span>
                            <span className="text-state-success/80 text-xs">{AUTH_COPY.forgotPasswordSuccessBody}</span>
                          </div>
-                       </motion.div>
+                       </m.div>
                      )}
                      {forgotStatus === 'error' && (
-                       <motion.div 
+                       <m.div 
                          role="alert"
                          aria-live="assertive"
                          initial={{ opacity: 0, y: -5 }} 
@@ -366,7 +366,7 @@ export const SignInPage = () => {
                        >
                          <AlertCircle aria-hidden="true" className="h-4.5 w-4.5 text-state-error shrink-0" />
                          <span className="font-semibold tracking-wide">{AUTH_COPY.forgotPasswordError}</span>
-                       </motion.div>
+                       </m.div>
                      )}
                    </AnimatePresence>
                    
@@ -428,7 +428,7 @@ export const SignInPage = () => {
             </div>
           </CardFooter>
         </Card>
-      </motion.div>
+      </m.div>
     </div>
   );
 };

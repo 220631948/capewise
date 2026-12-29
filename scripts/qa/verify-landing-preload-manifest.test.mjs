@@ -47,6 +47,10 @@
  *     optimization (baseline 1,587.2 KiB raw / 492.1 KiB gzip -> < 242.1 KiB gzip).
  *   - 2026-12-22: Combined on-demand isolated Vite build fallback and gzip-6
  *     budget check with static provider import assertions and detector fixture test.
+ *   - 2026-12-28: Added vendor-motion to FORBIDDEN_EAGER_CHUNKS, verified
+ *     motionDomAnimation emits as an async chunk outside dist/index.html
+ *     modulepreload tags, and guarded entry landing components against static
+ *     full `motion` imports.
  *
  * AI AGENT NOTES:
  *   - Never relax FORBIDDEN_EAGER_CHUNKS without an explicit architecture decision.
@@ -74,6 +78,7 @@ const FORBIDDEN_EAGER_CHUNKS = [
   { label: 'coctHeritageBoundaries', pattern: /\/coctHeritageBoundaries-[^/]+\.js$/ },
   { label: 'vendor-radix', pattern: /\/vendor-radix-[^/]+\.js$/ },
   { label: 'vendor-ui-', pattern: /\/vendor-ui-[^/]+\.js$/ },
+  { label: 'vendor-motion', pattern: /\/vendor-motion-[^/]+\.js$/ },
   { label: 'mapsDiagnostics', pattern: /\/mapsDiagnostics-[^/]+\.js$/ },
 ];
 
@@ -217,5 +222,55 @@ test('global providers and map cleanup helper contain no static Firebase or GIS 
     cleanupSrc,
     /mapLayerRegistry|coctHeritageBoundaries/,
     'src/lib/mapLocalStateCleanup.ts must not reference mapLayerRegistry or coctHeritageBoundaries',
+  );
+});
+
+test('domAnimation emits as a separate async chunk not listed in dist/index.html modulepreload tags', () => {
+  const html = fs.readFileSync(buildIndex, 'utf8');
+  const eagerAssets = new Set(extractEagerJsAssets(html));
+  const assetFiles = fs.readdirSync(path.join(buildDir, 'assets'));
+  const domAnimationChunks = assetFiles.filter((file) => /^motionDomAnimation-[^/]+\.js$/.test(file));
+
+  assert.ok(
+    domAnimationChunks.length > 0,
+    'Expected a separate async motionDomAnimation-*.js chunk in dist/assets/'
+  );
+
+  for (const chunk of domAnimationChunks) {
+    assert.ok(
+      !eagerAssets.has(`/assets/${chunk}`),
+      `Async domAnimation chunk /assets/${chunk} must not appear in dist/index.html eager preloads`
+    );
+  }
+});
+
+test('entry landing and skeleton components have zero static full motion.* imports', () => {
+  const entryMotionConsumers = [
+    'src/components/ui/SkeletonBlock.tsx',
+    'src/components/landing/HeroCopy.tsx',
+    'src/components/landing/cinematic/SceneOverlays.tsx',
+    'src/components/landing/cinematic/InteractionHUD.tsx',
+    'src/components/landing/spatial/SpatialPrimitives.tsx',
+    'src/components/landing/spatial/SectionDivider.tsx',
+  ];
+
+  const staticFullMotionImportRe =
+    /^\s*import\s+(?!type\b)\{[^}]*\bmotion\b[^}]*\}\s+from\s+['"]motion\/react['"]/gm;
+
+  for (const rel of entryMotionConsumers) {
+    const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    const hits = src.match(staticFullMotionImportRe) || [];
+    assert.deepEqual(
+      hits,
+      [],
+      `${rel} must not statically import full \`motion\` from motion/react (use \`m\` with LazyMotion): ${hits.join('; ')}`
+    );
+  }
+
+  const skeletonSrc = fs.readFileSync(path.join(ROOT, 'src/components/ui/SkeletonBlock.tsx'), 'utf8');
+  assert.doesNotMatch(
+    skeletonSrc,
+    /from\s+['"]motion\/react['"]/,
+    'src/components/ui/SkeletonBlock.tsx must use MotionPreferenceContext instead of motion/react'
   );
 });

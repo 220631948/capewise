@@ -37,7 +37,7 @@
  * ============================================================
  */
 import React from 'react';
-import { motion, useInView, useReducedMotion } from 'motion/react';
+import { m, useInView, useReducedMotion } from 'motion/react';
 import { cn } from '@/lib/utils';
 
 interface AnimatedSectionProps {
@@ -57,7 +57,7 @@ export const AnimatedSection: React.FC<AnimatedSectionProps> = ({
   const shouldReduceMotion = useReducedMotion();
 
   return (
-    <motion.div
+    <m.div
       ref={ref}
       initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 20 }}
       animate={isInView ? { opacity: 1, y: 0 } : shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 20 }}
@@ -65,6 +65,6 @@ export const AnimatedSection: React.FC<AnimatedSectionProps> = ({
       className={cn(className)}
     >
       {children}
-    </motion.div>
+    </m.div>
   );
 };

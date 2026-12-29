@@ -25,13 +25,13 @@
  *   - IndexRedirect
  *   - Lazy page imports (PublicLayout, MapPage, AdminLayout, ...)
  *   - LoadingFallback
- *   - MotionConfig (reducedMotion="user" wrapper)
+ *   - LazyMotion + MotionConfig (async domAnimation, strict mode, reducedMotion wrapper)
  *
  * DEPENDENCIES:
  *   - react, react-router
  *   - Context providers: Auth, Workspace, Theme, Compare, ConnectionHealth, Impersonation
  *   - env: VITE_GA4_MEASUREMENT_ID
- *   - motion/react (MotionConfig)
+ *   - motion/react (LazyMotion, MotionConfig; async domAnimation)
  *
  * DATA FLOW:
  *   Input:
@@ -91,7 +91,7 @@
  * ============================================================
  */
 import React, { useEffect, lazy, Suspense } from 'react';
-import { MotionConfig } from 'motion/react';
+import { LazyMotion, MotionConfig } from 'motion/react';
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router';
 import { PublicLayout } from './layouts/PublicLayout';
 import { LandingPage } from '@/pages/Landing';
@@ -353,12 +353,17 @@ const SeoHeroRouteGate = () => {
   return null;
 };
 
+const loadDomAnimation = () =>
+  import('@/lib/motionDomAnimation').then((mod) => mod.default);
+
 const MotionConfigBridge: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isMotionReduced } = useMotionPreference();
   return (
-    <MotionConfig reducedMotion={isMotionReduced ? 'always' : 'user'}>
-      {children}
-    </MotionConfig>
+    <LazyMotion features={loadDomAnimation} strict>
+      <MotionConfig reducedMotion={isMotionReduced ? 'always' : 'user'}>
+        {children}
+      </MotionConfig>
+    </LazyMotion>
   );
 };
 

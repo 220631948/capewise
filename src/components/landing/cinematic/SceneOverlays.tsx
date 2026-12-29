@@ -28,7 +28,7 @@
  */
 
 import React from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { m, AnimatePresence } from 'motion/react';
 import {
   ShieldCheck,
   Mountain,
@@ -166,10 +166,10 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
           : 'pt-2 pb-[calc(var(--hud-bottom-inset)+5.5rem)] sm:pt-16 sm:pb-28'
       }`}
     >
-      <AnimatePresence mode="wait">
+      <AnimatePresence mode="wait" initial={false}>
         {/* ── ACT I: DISCOVER CAPE TOWN (0.00 – 0.20) ────────────────── */}
         {isAct1 && (
-          <motion.div
+          <m.div
             key="scene-act-1"
             initial={reduceMotion ? { opacity: 1 } : { opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -230,7 +230,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
 
             {/* Inspect-point detail card */}
             {activePoint && (
-              <motion.aside
+              <m.aside
                 role="status"
                 aria-live="polite"
                 key={activePoint.id}
@@ -271,14 +271,14 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
                   </div>
                 </div>
                 <LiveFiguresButton pointId={activePoint.id} />
-              </motion.aside>
+              </m.aside>
             )}
-          </motion.div>
+          </m.div>
         )}
 
         {/* ── ACT II: REVEAL THE LAND (0.20 – 0.40) ──────────────────── */}
         {isAct2 && (
-          <motion.div
+          <m.div
             key="scene-act-2"
             initial={reduceMotion ? { opacity: 1 } : { opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -325,12 +325,12 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
                 <div className="text-xs text-surface-400">Real building footprints</div>
               </div>
             </div>
-          </motion.div>
+          </m.div>
         )}
 
         {/* ── ACT III: BYLAWS & URBAN CORRIDORS (0.40 – 0.60) ────────── */}
         {isAct3 && (
-          <motion.div
+          <m.div
             key="scene-act-3"
             initial={reduceMotion ? { opacity: 1 } : { opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -379,12 +379,12 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
             </div>
-          </motion.div>
+          </m.div>
         )}
 
         {/* ── ACT IV: IN-SITU PROPERTY DUE DILIGENCE (0.60 – 0.80) ────── */}
         {isAct4 && (
-          <motion.div
+          <m.div
             key="scene-act-4"
             initial={reduceMotion ? { opacity: 1 } : { opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -435,7 +435,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
               Figures model CoCT FY2025 residential band tariffs. Verify against the formal City
               Valuation Roll.
             </p>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </div>

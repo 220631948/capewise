@@ -111,7 +111,7 @@
  */
 
 import React, { useState } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { m, AnimatePresence } from "motion/react";
 import { Link } from "react-router";
 import {
   Building2,
@@ -338,7 +338,7 @@ export const CustomerSolutionsSection: React.FC = () => {
 
         {/* Active persona showcase */}
         <AnimatePresence mode="wait">
-          <motion.div
+          <m.div
             key={current.id}
             id="persona-showcase"
             role="tabpanel"
@@ -475,7 +475,7 @@ export const CustomerSolutionsSection: React.FC = () => {
                 </div>
               </div>
             </div>
-          </motion.div>
+          </m.div>
         </AnimatePresence>
       </div>
     </section>

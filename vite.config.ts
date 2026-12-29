@@ -86,6 +86,9 @@
  *   - 2026-12-23: Removed static vendor-icons manualChunk so lucide-react icons
  *     code-split per route (keeping 40+ authenticated workspace/routeManifest
  *     icons out of the eager `/` landing preload graph).
+ *   - 2026-12-28: Removed monolithic vendor-motion manualChunk so Rolldown
+ *     separates the lightweight LazyMotion/m shell from dynamically imported
+ *     domAnimation and domMax feature chunks.
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -204,14 +207,11 @@ function manualChunks(id: string): string | undefined {
   if (id.includes('/@radix-ui/')) {
     return 'vendor-radix';
   }
-  // ── Canonical Motion animation runtime (vendor-motion) ─────────────────────
-  if (
-    id.includes('/node_modules/motion/') ||
-    id.includes('/node_modules/motion-dom/') ||
-    id.includes('/node_modules/motion-utils/')
-  ) {
-    return 'vendor-motion';
-  }
+  // ── Motion animation runtime: code-split via LazyMotion (no vendor-motion) ─
+  // Keeping motion, motion-dom, and motion-utils on default Rolldown
+  // code-splitting lets the lightweight LazyMotion + m shell stay in the entry
+  // graph while dynamically imported domAnimation / domMax feature bundles
+  // emit as separate async chunks outside dist/index.html modulepreload tags.
   // ── Lucide icons: code-split per route (no monolithic vendor-icons chunk) ──
   // Keeping lucide-react on default Rolldown code-splitting ensures `/` only
   // loads landing icons instead of eagerly preloading 40+ authenticated

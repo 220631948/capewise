@@ -26,7 +26,8 @@
  *
  * DEPENDENCIES:
  *   - react (React.FC)
- *   - motion/react (motion, useReducedMotion)
+ *   - motion/react (m)
+ *   - @/contexts/MotionPreferenceContext (useMotionPreference)
  *   - react-router (Link)
  *   - lucide-react (ArrowRight)
  *
@@ -58,45 +59,46 @@
  */
 
 import React from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { m } from "motion/react";
 import { Link } from "react-router";
 import { ArrowRight } from "lucide-react";
+import { useMotionPreference } from "@/contexts/MotionPreferenceContext";
 
 export const HeroCopy: React.FC = () => {
-  const reduceMotion = useReducedMotion();
+  const { isMotionReduced: reduceMotion } = useMotionPreference();
 
   return (
     <div className="relative z-10 flex w-full flex-col items-start">
       {/* Locked primary headline */}
-      <motion.h1
-        initial={reduceMotion ? false : { opacity: 0, y: 24 }}
+      <m.h1
+        initial={reduceMotion ? false : { opacity: 1, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={reduceMotion ? { duration: 0 } : { delay: 0.1, duration: 0.6 }}
+        transition={reduceMotion ? { duration: 0 } : { delay: 0.1, duration: 0.5 }}
         className="pointer-events-none mb-5 font-display text-4xl font-extrabold leading-[1.04] tracking-tight text-white drop-shadow-md sm:text-5xl lg:text-6xl xl:text-[4.25rem] text-balance"
       >
         Cape Town,{" "}
         <span className="text-transparent bg-clip-text bg-linear-to-br from-surface-50 via-primary-200 to-primary-400">
           mapped.
         </span>
-      </motion.h1>
+      </m.h1>
 
       {/* Value-proposition subtitle — verified behaviour only */}
-      <motion.p
-        initial={reduceMotion ? false : { opacity: 0, y: 24 }}
+      <m.p
+        initial={reduceMotion ? false : { opacity: 1, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={reduceMotion ? { duration: 0 } : { delay: 0.2, duration: 0.5 }}
+        transition={reduceMotion ? { duration: 0 } : { delay: 0.2, duration: 0.45 }}
         className="pointer-events-none mb-8 max-w-xl text-base font-light leading-relaxed text-surface-200 drop-shadow text-balance sm:text-lg"
       >
         Bring the parcel, zoning and building layers around a Cape Town property
         into one workspace, buffer what actually came back, and export it with the
         sources and the gaps named.
-      </motion.p>
+      </m.p>
 
       {/* Primary call-to-action group */}
-      <motion.div
-        initial={reduceMotion ? false : { opacity: 0, y: 24 }}
+      <m.div
+        initial={reduceMotion ? false : { opacity: 1, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={reduceMotion ? { duration: 0 } : { delay: 0.3, duration: 0.5 }}
+        transition={reduceMotion ? { duration: 0 } : { delay: 0.3, duration: 0.45 }}
         className="flex w-full flex-col items-start gap-3.5 sm:flex-row sm:items-center"
       >
         <Link
@@ -112,7 +114,7 @@ export const HeroCopy: React.FC = () => {
           Data Catalog & Provenance{" "}
           <ArrowRight className="ml-1.5 inline h-4 w-4" aria-hidden="true" />
         </Link>
-      </motion.div>
+      </m.div>
     </div>
   );
 };

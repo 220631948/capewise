@@ -28,7 +28,7 @@
  */
 
 import React from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { m, AnimatePresence } from 'motion/react';
 import { Compass, Globe, RotateCcw } from 'lucide-react';
 import { ViewportHudSlot } from '@/components/ui/ViewportHudShell';
 import type { CinematicCameraPose, InteractionMode } from './cinematicTypes';
@@ -62,10 +62,10 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
       dataOverlayId="landing-interaction-hud"
       className={className}
     >
-      <AnimatePresence>
+      <AnimatePresence initial={false}>
         {isExploring ? (
           /* ── Free Flight Active: Prominent 'Resume Film' pill ────────── */
-          <motion.div
+          <m.div
             ref={hudRef}
             key="resume-pill"
             initial={{ opacity: 0, y: 20, scale: 0.95 }}
@@ -94,10 +94,10 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               Resume Film
             </button>
-          </motion.div>
+          </m.div>
         ) : (
           /* ── Standard Cinematic HUD Bar ────────────────────────────── */
-          <motion.div
+          <m.div
             ref={hudRef}
             key="cinematic-hud"
             initial={{ opacity: 0, y: 15 }}
@@ -142,7 +142,7 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
               <Globe className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Take Flight</span>
             </button>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </ViewportHudSlot>

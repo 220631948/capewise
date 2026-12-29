@@ -28,7 +28,7 @@ import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
 import { ViewportHudShell } from "@/components/ui/ViewportHudShell";
-import { SectionDivider } from "@/components/landing/spatial/SpatialPrimitives";
+import { SectionDivider } from "@/components/landing/spatial/SectionDivider";
 
 // ── Cinematic Engine Modules ────────────────────────────────────────────────
 import {

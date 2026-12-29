@@ -96,7 +96,7 @@
  */
 
 import React, { useEffect } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 
 export interface StoryCameraState {
   id: string;
@@ -233,7 +233,7 @@ export const SpatialStoryMap: React.FC<SpatialStoryMapProps> = ({
       </svg>
 
       {/* Dynamic Animated Target Reticle at active coordinate */}
-      <motion.div
+      <m.div
         className="absolute pointer-events-none"
         animate={{
           left: `${normX}%`,
@@ -247,7 +247,7 @@ export const SpatialStoryMap: React.FC<SpatialStoryMapProps> = ({
             <div className="w-2 h-2 rounded-full bg-primary-400 shadow-sm" />
           </div>
         </div>
-      </motion.div>
+      </m.div>
 
       {/* Chapter readout. NOT an instrument panel: the canvas above is a decorative
           projection with no geographic authority (see the header), so the numbers are

@@ -49,7 +49,7 @@
  */
 
 import React from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 
 type AccentVariant = "primary" | "cyan" | "emerald" | "amber" | "none";
 
@@ -89,7 +89,7 @@ export const SpatialCard: React.FC<SpatialCardProps> = ({
   }
 
   return (
-    <motion.div
+    <m.div
       initial={reduceMotion ? false : { opacity: 0, y: 18 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "-40px" }}
@@ -97,6 +97,6 @@ export const SpatialCard: React.FC<SpatialCardProps> = ({
       className={`${base} ${ACCENT_CLASSES[accent]} ${className}`}
     >
       {children}
-    </motion.div>
+    </m.div>
   );
 };

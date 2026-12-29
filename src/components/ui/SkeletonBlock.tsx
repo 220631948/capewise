@@ -18,7 +18,7 @@
  *   - SkeletonBlockProps interface (className, width, height, rounded, lines)
  *
  * DEPENDENCIES:
- *   - motion/react (useReducedMotion)
+ *   - @/contexts/MotionPreferenceContext (useMotionPreference)
  *   - cn from @/lib/utils
  *
  * DATA FLOW:
@@ -37,7 +37,7 @@
  */
 import React from 'react';
 import { cn } from '@/lib/utils';
-import { useReducedMotion } from 'motion/react';
+import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
 
 interface SkeletonBlockProps {
   className?: string;
@@ -54,7 +54,7 @@ export const SkeletonBlock = ({
   rounded = 'md',
   lines = 0
 }: SkeletonBlockProps) => {
-  const prefersReducedMotion = useReducedMotion();
+  const { isMotionReduced: prefersReducedMotion } = useMotionPreference();
   
   const baseClasses = cn(
     "bg-muted", 

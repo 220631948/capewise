@@ -27,8 +27,9 @@
  *
  * DEPENDENCIES:
  *   - react
- *   - motion/react
- *   - lucide-react (MapPin, Layers, ArrowRight)
+ *   - motion/react (m)
+ *   - @/contexts/MotionPreferenceContext (useMotionPreference)
+ *   - lucide-react (Layers)
  *
  * DATA FLOW:
  *   Input: text/icon/variant props
@@ -56,8 +57,10 @@
  */
 
 import React from "react";
-import { motion, useReducedMotion } from "motion/react";
-import { MapPin, Layers } from "lucide-react";
+import { m } from "motion/react";
+import { Layers } from "lucide-react";
+import { useMotionPreference } from "@/contexts/MotionPreferenceContext";
+export { SectionDivider, type SectionDividerProps } from "./SectionDivider";
 
 // ── GeoBadge ─────────────────────────────────────────────────────────────────
 export type GeoBadgeVariant = "authority" | "live" | "tier" | "crs" | "open";
@@ -85,7 +88,7 @@ export const GeoBadge: React.FC<GeoBadgeProps> = ({
   pulse = false,
   className = "",
 }) => {
-  const reduceMotion = useReducedMotion();
+  const { isMotionReduced: reduceMotion } = useMotionPreference();
 
   return (
     <span
@@ -182,10 +185,10 @@ export const SpatialMetric: React.FC<SpatialMetricProps> = ({
   className = "",
   delay = 0,
 }) => {
-  const reduceMotion = useReducedMotion();
+  const { isMotionReduced: reduceMotion } = useMotionPreference();
 
   return (
-    <motion.div
+    <m.div
       initial={reduceMotion ? false : { y: 10 }}
       whileInView={{ y: 0 }}
       viewport={{ once: true }}
@@ -205,7 +208,7 @@ export const SpatialMetric: React.FC<SpatialMetricProps> = ({
       {subLabel && (
         <div className="mt-0.5 text-[11px] text-surface-500">{subLabel}</div>
       )}
-    </motion.div>
+    </m.div>
   );
 };
 
@@ -220,7 +223,7 @@ export const GeoConnection: React.FC<GeoConnectionProps> = ({
   vertical = false,
   className = "",
 }) => {
-  const reduceMotion = useReducedMotion();
+  const { isMotionReduced: reduceMotion } = useMotionPreference();
 
   return (
     <div
@@ -233,7 +236,7 @@ export const GeoConnection: React.FC<GeoConnectionProps> = ({
         } from-transparent via-primary-500/40 to-transparent`}
       />
       {!reduceMotion && (
-        <motion.div
+        <m.div
           className={`absolute ${
             vertical ? "top-0 h-8 w-px" : "left-0 h-px w-8"
           } ${vertical ? "bg-linear-to-b" : "bg-linear-to-r"} from-transparent via-primary-400 to-transparent`}
@@ -244,32 +247,6 @@ export const GeoConnection: React.FC<GeoConnectionProps> = ({
     </div>
   );
 };
-
-// ── SectionDivider ─────────────────────────────────────────────────────────────
-// Geographic context section separator with coordinate/CRS readout.
-export interface SectionDividerProps {
-  label?: string;
-  coord?: string;
-}
-
-export const SectionDivider: React.FC<SectionDividerProps> = ({
-  label,
-  coord = "EPSG:4326 · Cape Town",
-}) => (
-  <div
-    className="relative flex items-center gap-4 py-2"
-    aria-hidden="true"
-  >
-    <div className="h-px flex-1 bg-linear-to-r from-transparent via-surface-700/60 to-surface-700/60" />
-    <div className="flex shrink-0 items-center gap-2 rounded-full border border-surface-700/50 bg-surface-900/70 px-3 py-1 backdrop-blur-sm">
-      <MapPin className="h-3 w-3 text-primary-500" />
-      <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-surface-200">
-        {label ?? coord}
-      </span>
-    </div>
-    <div className="h-px flex-1 bg-linear-to-l from-transparent via-surface-700/60 to-surface-700/60" />
-  </div>
-);
 
 // ── SpatialSectionHeader ──────────────────────────────────────────────────────
 // Consistent section header used by all landing sections.
@@ -290,10 +267,10 @@ export const SpatialSectionHeader: React.FC<SpatialSectionHeaderProps> = ({
   center = true,
   children,
 }) => {
-  const reduceMotion = useReducedMotion();
+  const { isMotionReduced: reduceMotion } = useMotionPreference();
 
   return (
-    <motion.div
+    <m.div
       initial={reduceMotion ? false : { opacity: 0, y: 16 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
@@ -315,7 +292,7 @@ export const SpatialSectionHeader: React.FC<SpatialSectionHeaderProps> = ({
         </p>
       )}
       {children}
-    </motion.div>
+    </m.div>
   );
 };
 

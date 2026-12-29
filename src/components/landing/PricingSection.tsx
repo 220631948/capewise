@@ -56,7 +56,7 @@
 import React, { lazy, Suspense, useState } from "react";
 import { createPortal } from "react-dom";
 import type { User } from "firebase/auth";
-import { motion, useReducedMotion } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 import { Link } from "react-router";
 import { Check, ArrowRight } from "lucide-react";
 import { DataSourceChip } from "@/components/landing/DataSourceChip";
@@ -176,7 +176,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
         </SpatialSectionHeader>
 
         {/* Guest Instant Dossier Card */}
-        <motion.div
+        <m.div
           initial={reduceMotion ? false : { opacity: 0, y: 16 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
@@ -231,7 +231,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
               </p>
             </div>
           </div>
-        </motion.div>
+        </m.div>
 
         {/* Canonical Monthly ZAR Workspace Subscription Tiers */}
         <div
@@ -246,7 +246,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
             const isPopular = Boolean(plan.popular);
 
             return (
-              <motion.div
+              <m.div
                 key={plan.id}
                 data-testid={`plan-card-${plan.id}`}
                 initial={reduceMotion ? false : { opacity: 0, y: 20 }}
@@ -330,7 +330,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
                     {cta.note}
                   </p>
                 </div>
-              </motion.div>
+              </m.div>
             );
           })}
         </div>
