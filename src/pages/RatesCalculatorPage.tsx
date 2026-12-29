@@ -20,7 +20,9 @@
  *   - react, react-router (Link, useSearchParams)
  *   - lucide-react
  *   - @/hooks/useRouteMeta
+ *   - @/contexts/AuthContext (useOptionalAuth)
  *   - @/components/rates/RatesCalculatorPanel
+ *   - @/components/commercial/CommercialSnapshotCheckoutModal (lazy)
  *
  * DATA FLOW:
  *   Input: URL query parameters (val, cat) optional
@@ -29,6 +31,8 @@
  * CHANGE NOTES:
  *   - 2026-12-28: Added zoning & consent-use screening cross-link card forwarding erf/suburb
  *     to /app/map and lazy-loaded R450 TIER_2_FEASIBILITY checkout modal when an erf is present.
+ *   - 2026-12-28: Wired lazy CommercialSnapshotCheckoutModal via useOptionalAuth and
+ *     onRequestDossier handoff from RatesCalculatorPanel.
  *   - 2026-11-11: Created for Slice 1A public CoCT FY2026/27 rates calculator route.
  *
  * AI AGENT NOTES:
@@ -36,11 +40,12 @@
  * ============================================================
  */
 
-import React, { useCallback, useMemo, useState, lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Calculator, Link as LinkIcon, MapPin, FileText, ArrowRight } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { Button } from '@/components/ui/Button';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import {
   RatesCalculatorPanel,
   type RatesCalculatorStateSnapshot,
@@ -66,6 +71,17 @@ export const RatesCalculatorPage: React.FC = () => {
   });
 
   const [searchParams, setSearchParams] = useSearchParams();
+  const user = useOptionalAuth()?.user ?? null;
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [dossierTarget, setDossierTarget] = useState<{
+    erfNumber: string;
+    suburb: string;
+    initialProfile: 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+  }>({
+    erfNumber: '',
+    suburb: '',
+    initialProfile: 'TIER_1_FACTUAL',
+  });
   const hasExplicitUrlParams =
     searchParams.has('val') ||
     searchParams.has('cat') ||
@@ -81,7 +97,6 @@ export const RatesCalculatorPage: React.FC = () => {
 
   const [activeErf, setActiveErf] = useState<string>(initialErf ?? '');
   const [activeSuburb, setActiveSuburb] = useState<string>(initialSuburb ?? '');
-  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
 
   const handleStateChange = useCallback(
     (state: RatesCalculatorStateSnapshot) => {
@@ -113,6 +128,27 @@ export const RatesCalculatorPage: React.FC = () => {
     if (activeSuburb) params.set('suburb', activeSuburb);
     params.set('tab', 'planning');
     return `/app/map?${params.toString()}`;
+  }, [activeErf, activeSuburb]);
+
+  const handleRequestDossier = useCallback(
+    (context: { erfNumber: string; suburb: string }) => {
+      setDossierTarget({
+        erfNumber: context.erfNumber.trim(),
+        suburb: context.suburb.trim(),
+        initialProfile: 'TIER_1_FACTUAL',
+      });
+      setCheckoutOpen(true);
+    },
+    []
+  );
+
+  const handleOrderFeasibilityDossier = useCallback(() => {
+    setDossierTarget({
+      erfNumber: activeErf,
+      suburb: activeSuburb,
+      initialProfile: 'TIER_2_FEASIBILITY',
+    });
+    setCheckoutOpen(true);
   }, [activeErf, activeSuburb]);
 
   return (
@@ -156,6 +192,7 @@ export const RatesCalculatorPage: React.FC = () => {
           initialSuburb={initialSuburb}
           hasExplicitUrlParams={hasExplicitUrlParams}
           onStateChange={handleStateChange}
+          onRequestDossier={handleRequestDossier}
         />
 
         <section
@@ -193,7 +230,7 @@ export const RatesCalculatorPage: React.FC = () => {
                 size="sm"
                 variant="default"
                 disabled={!activeErf}
-                onClick={() => setIsCheckoutOpen(true)}
+                onClick={handleOrderFeasibilityDossier}
                 className="min-h-[44px] px-4 text-xs font-semibold bg-primary-500 hover:bg-primary-600 text-surface-50 disabled:opacity-50 cursor-pointer"
               >
                 <FileText className="w-3.5 h-3.5 mr-1.5" />
@@ -228,14 +265,15 @@ export const RatesCalculatorPage: React.FC = () => {
         </footer>
       </div>
 
-      {isCheckoutOpen && (
+      {checkoutOpen && (
         <Suspense fallback={null}>
           <CommercialSnapshotCheckoutModal
-            isOpen={isCheckoutOpen}
-            onClose={() => setIsCheckoutOpen(false)}
-            erfNumber={activeErf}
-            suburb={activeSuburb}
-            initialProfile="TIER_2_FEASIBILITY"
+            isOpen={checkoutOpen}
+            onClose={() => setCheckoutOpen(false)}
+            user={user}
+            erfNumber={dossierTarget.erfNumber}
+            suburb={dossierTarget.suburb}
+            initialProfile={dossierTarget.initialProfile}
           />
         </Suspense>
       )}
