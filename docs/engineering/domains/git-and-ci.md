@@ -3,9 +3,10 @@ FILE: docs/engineering/domains/git-and-ci.md
 PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and local merge gate
   (AGENTS.md §11 detail layer).
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
-LAST-VERIFIED: 2026-12-29 (CI runs six parallel blocking jobs: lint-typecheck-build, 4-leg sharded test:discover matrix, security-compliance including qa:test-scripts/docs:specs/docs:mermaid/qa:reachability/qa:ci-parity/security:env-names and actionlint/zizmor workflow linting, a11y-audit, functions-build, and firestore-rules running npm run test:rules with JDK 21 + cached Firestore emulator path-scoped on PRs and unconditional on trunk/merge_group/workflow_dispatch, gated by jobs.gate; shared setup-node-npm & run-gates actions with actions/setup-node reading .nvmrc for Node 24 LTS; includes npm run ui:tokens; excludes runner-blocked GDAL field survey pipeline integration test; jules-pr-reconcile.yml includes read-only conflict-triage job; .gitattributes limits merge=union to CHANGELOG.md)
+LAST-VERIFIED: 2026-12-29 (CI runs six parallel blocking jobs: lint-typecheck-build, 4-leg sharded test:discover matrix, security-compliance including pinned SHA-256-verified gitleaks CLI via ./.github/actions/setup-gitleaks + scripts/quality/security-gate.sh, qa:test-scripts/docs:specs/docs:mermaid/qa:reachability/qa:ci-parity/security:env-names and actionlint/zizmor workflow linting, a11y-audit, functions-build, and firestore-rules running npm run test:rules with JDK 21 + cached Firestore emulator path-scoped on PRs and unconditional on trunk/merge_group/workflow_dispatch, gated by jobs.gate; shared setup-node-npm, setup-gitleaks & run-gates actions with actions/setup-node reading .nvmrc for Node 24 LTS; includes npm run ui:tokens; excludes runner-blocked GDAL field survey pipeline integration test; jules-pr-reconcile.yml includes read-only conflict-triage job; .gitattributes limits merge=union to CHANGELOG.md)
 CHANGE NOTES:
   - 2026-12-29: added blocking `firestore-rules` CI job (`npm run test:rules` with JDK 21 + cached Firestore emulator), path-scoped on pull requests for rule/harness/config/CI changes and unconditional on `push` to `master`, `merge_group`, and `workflow_dispatch`.
+  - 2026-12-28: replaced `gitleaks/gitleaks-action` documentation with `./.github/actions/setup-gitleaks` (pinned `gitleaks` `v8.30.1`, SHA-256 verified) and `scripts/quality/security-gate.sh` (`--range`/`--full` git history + `--dir .` working tree).
   - 2026-12-25: sharded `npm run test:discover` across the 4-leg CI `tests` matrix (`--shard=1/4`..`4/4`), pointed `test:all` to `npm run test:discover`, and documented `npm run test:discover` in local gate docs.
   - 2026-12-25: documented automated conflict-triage job, hot-file/wave labels, `.gitattributes` union-merge scope, `package-lock.json` regeneration, and clean branch recreation for historical secret-scan findings.
   - 2026-12-24: standardized CI and local runtime docs on Node 24 LTS (>=24.15.0 via .nvmrc and ./.github/actions/setup-node-npm) and documented local actionlint/zizmor checks.
@@ -58,7 +59,7 @@ LTS (via `.nvmrc`) cached on `functions/package-lock.json`:
 | ------ | ----------------------------- |
 | `actions/checkout` | `@v4` |
 | `actions/setup-node` | `@v4` (Node 24 LTS via `.nvmrc`, via `./.github/actions/setup-node-npm` and `functions-build`) |
-| `gitleaks/gitleaks-action` | `@v2` |
+| `./.github/actions/setup-gitleaks` | Pinned `gitleaks` CLI (`v8.30.1`, SHA-256 verified; zero GitHub API calls) |
 
 Steps that must be green across the six parallel blocking jobs:
 
@@ -69,14 +70,15 @@ Steps that must be green across the six parallel blocking jobs:
 | `lint-typecheck-build` | UI Design Tokens | `npm run ui:tokens` | Enforces semantic theme tokens (no raw Tailwind color palettes) |
 | `lint-typecheck-build` | Build | `npm run build` | `vite build` succeeds (Vite `^8.3.5`) |
 | `tests` | Sharded test discovery (shards 1/4–4/4) | `npm run test:discover -- --shard=<1..4>/4` | Deterministically discovers and executes all tracked CI-safe `src/**/*.test.{ts,tsx}`, `scripts/**/*.test.{ts,mjs}`, and legacy `scripts/test-*.ts` suites across 4 parallel shards (`fail-fast: false`), running `ISOLATED_TIMING_TESTS` sequentially on shard 1 only |
-| `security-compliance` | Compliance, QA & Security | `gitleaks/gitleaks-action@v2`, `npm run compliance:check`, conflict markers, `npm run qa:test-scripts`, `npm run docs:links`, `npm run docs:specs`, `npm run docs:mermaid`, `npm run qa:reachability`, `npm run security:env-names`, `npm run governance:gate -- --dir .`, `security-gate.sh`, `actionlint` + `zizmor --no-online-audits .github/workflows/ .github/actions/` | Secret scanning, mechanical compliance preconditions, test-script/link/spec/Mermaid/reachability/env-name/marker/governance hygiene, workflow syntax and security linting |
+| `security-compliance` | Compliance, QA & Security | `./.github/actions/setup-gitleaks` + `bash scripts/quality/security-gate.sh` (`--range`/`--full` git history and `--dir .` working tree), `npm run compliance:check`, conflict markers, `npm run qa:test-scripts`, `npm run docs:links`, `npm run citations:gate`, `npm run docs:specs`, `npm run docs:mermaid`, `npm run qa:reachability`, `npm run qa:ci-parity`, `npm run security:env-names`, `npm run governance:gate -- --dir .`, `npm run jargon:gate -- --dir .`, `actionlint` + `zizmor --no-online-audits .github/workflows/ .github/actions/` | Secret scanning (pinned `gitleaks` CLI with `.gitleaks.toml` and `--redact`), mechanical compliance preconditions, test-script/link/citation/spec/Mermaid/reachability/parity/env-name/marker/governance/jargon hygiene, workflow syntax and security linting |
 | `a11y-audit` | Accessibility Audit | `node scripts/qa/a11y-ci-audit.mjs` | Playwright + `@axe-core/playwright` WCAG 2.2 AA audit across 14 public and guest routes |
 | `functions-build` | Cloud Functions build | `npm --prefix functions ci && npm --prefix functions run build` | Deterministic install + TypeScript compilation for the separate `functions/` package |
 | `firestore-rules` | Firestore Rules Emulator | `npm run test:rules` (JDK 21 + cached Firestore emulator + pinned `firebase-tools`) | Evaluates 163 allow/deny assertions against `firestore.rules`; path-scoped on `pull_request` (`firestore.rules`, `scripts/qa/rules-emulator-harness.*`, `firebase.json`, `.firebaserc`, `package-lock.json`, `.github/workflows/ci.yml`) and unconditional on `push` to `master`, `merge_group`, and `workflow_dispatch` |
 
-**Composite action note:** `.github/actions/setup-node-npm/action.yml` and
-`.github/actions/run-gates/action.yml` are consumed by `.github/workflows/ci.yml` so
-Node/npm setup and lint/typecheck gate definitions cannot drift between workflows.
+**Composite action note:** `.github/actions/setup-node-npm/action.yml`,
+`.github/actions/setup-gitleaks/action.yml`, and `.github/actions/run-gates/action.yml`
+are consumed by `.github/workflows/ci.yml` so Node/npm setup, pinned Gitleaks CLI
+installation, and lint/typecheck gate definitions cannot drift between workflows.
 
 A second workflow, **`CodeQL Security Analysis`** (`.github/workflows/codeql.yml`), runs
 SAST and uploads SARIF results to GitHub Code Scanning (with job-scoped `security-events: write`
@@ -87,7 +89,7 @@ before merge. For local workflow verification (mirroring `jobs.security-complian
 
 A third workflow, **`Security Scan`** (`.github/workflows/security-scan.yml`), runs a weekly
 `npm audit --audit-level=high` (schedule `0 6 * * 1`, plus `workflow_dispatch`). It complements
-`ci.yml` (gitleaks action + lint, typecheck, build and all test suites) and `codeql.yml` (SAST),
+`ci.yml` (pinned `gitleaks` CLI via `scripts/quality/security-gate.sh` + lint, typecheck, build and all test suites) and `codeql.yml` (SAST),
 but is **not** a PR-time gate — there is no
 `.github/workflows/security.yml` in this repository. PR-time security enforcement comes from
 `ci.yml`'s `security-compliance` job plus the local `npm run security:scan` (gitleaks whole-history).
@@ -183,7 +185,7 @@ git checkout --theirs package-lock.json && npm install --package-lock-only && np
 
 ### Clearing historical secret-scan failures
 
-Secret scanners (`GitGuardian Security Checks` and `gitleaks-action@v2`) inspect the full `base..head` commit history of a PR. If an earlier commit on a feature branch introduced a flagged fixture or token, a follow-up fix commit alone will not clear the scan. Recreate the PR on a fresh branch from `origin/master` carrying only the cleaned diff (without force-pushing protected history or weakening secret scanning) and close the superseded PR with a link to the replacement.
+Secret scanners (`GitGuardian Security Checks` and `scripts/quality/security-gate.sh --range` via the pinned `gitleaks` CLI) inspect the full `base..head` commit history of a PR. If an earlier commit on a feature branch introduced a flagged fixture or token, a follow-up fix commit alone will not clear the scan. Recreate the PR on a fresh branch from `origin/master` carrying only the cleaned diff (without force-pushing protected history or weakening secret scanning) and close the superseded PR with a link to the replacement.
 
 ## Tracked-file caveat
 
