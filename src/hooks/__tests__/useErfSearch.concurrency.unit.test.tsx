@@ -157,9 +157,9 @@ function makeCctFeatureResponse(objectId: number, erfNumber: string, streetName:
           type: 'Feature',
           properties: {
             OBJECTID: objectId,
-            TAG_VALUE: erfNumber,
-            ADRS_STRT_NAME: streetName,
-            ADRS_SBRB: 'Sea Point',
+            PRTY_NMBR: erfNumber,
+            STR_NAME: streetName,
+            OFC_SBRB_NAME: 'Sea Point',
             ZONING: 'SR1',
           },
           geometry: {

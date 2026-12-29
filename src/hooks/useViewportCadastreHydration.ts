@@ -52,6 +52,11 @@ import {
   validateCapeTownLngLat,
 } from '@/services/offlineCadastreService';
 import { getApiBaseUrl } from '@/utils/apiConfig';
+import {
+  ArcGisEnvelopeError,
+  extractArcGisError,
+  formatArcGisErrorMessage,
+} from '@/utils/arcgisErrorEnvelope';
 
 export const MIN_VIEWPORT_HYDRATION_ZOOM = 14;
 export const DEFAULT_VIEWPORT_HYDRATION_DEBOUNCE_MS = 1000;
@@ -62,7 +67,6 @@ const VIEWPORT_PARCEL_OUT_FIELDS = [
   'SL_LAND_PRCL_KEY',
   'SG26_CODE',
   'PRTY_NMBR',
-  'TAG_VALUE',
   'ZONING',
   'STR_NAME',
   'ADR_NO',
@@ -160,8 +164,23 @@ export async function hydrateViewportCadastreBBox(
   });
   if (!response.ok) return 0;
 
-  const payload = (await response.json()) as { features?: unknown[]; fallback?: boolean } | null;
-  if (!payload || payload.fallback || !Array.isArray(payload.features) || payload.features.length === 0) {
+  const payload = (await response.json()) as {
+    features?: unknown[];
+    fallback?: boolean;
+    error?: unknown;
+  } | null;
+  if (!payload || payload.fallback) {
+    return 0;
+  }
+  const arcGisError = extractArcGisError(payload);
+  if (arcGisError) {
+    throw new ArcGisEnvelopeError(
+      formatArcGisErrorMessage(arcGisError),
+      arcGisError.code,
+      arcGisError.details
+    );
+  }
+  if (!Array.isArray(payload.features) || payload.features.length === 0) {
     return 0;
   }
 

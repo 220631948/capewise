@@ -316,6 +316,7 @@ import {
   DEFAULT_PROXY_CACHE_TTL_MS,
 } from './src/server/http/proxyCoordinator.ts';
 import { createCctCadastreProxyHandler } from './src/server/routes/cctCadastreProxyRoute.ts';
+import { createCoctLayerSchemaRegistry } from './src/server/gis/coctLayerSchemaRegistry.ts';
 import {
   type McpSseSessionRecord,
   DEFAULT_MCP_SSE_SESSION_TTL_MS,
@@ -1162,9 +1163,11 @@ async function startServer() {
     maxEntryBytes: DEFAULT_PROXY_CACHE_MAX_ENTRY_BYTES,
     ttlMs: DEFAULT_PROXY_CACHE_TTL_MS,
   });
+  const coctSchemaRegistry = createCoctLayerSchemaRegistry();
   const { preLimiterMiddleware: proxyPreLimiter, proxyHandler } = createProxyHandlers({
     allowedDomains,
     cache: proxyLruCache,
+    coctSchemaRegistry,
   });
 
   // A cached GET or coalesced waiter on an already-validated GET URL must not
@@ -1177,7 +1180,7 @@ async function startServer() {
   app.get(
     ['/api/cct-cadastre', '/api/cct-cadastre/*splat'],
     cctCadastreLimiter,
-    createCctCadastreProxyHandler()
+    createCctCadastreProxyHandler({ schemaRegistry: coctSchemaRegistry })
   );
 
   // Health Check — registered unconditionally before the dev/prod branch so

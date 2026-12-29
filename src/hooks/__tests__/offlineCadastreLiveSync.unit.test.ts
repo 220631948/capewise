@@ -197,6 +197,11 @@ describe('Offline cadastre live sync & truthful provenance', () => {
     assert.ok(expectedUrl.includes('/api/cct-cadastre/query?'));
     assert.ok(expectedUrl.includes('upstream=parcels'));
     assert.ok(expectedUrl.includes('outSR=4326'));
+    assert.equal(
+      expectedUrl.includes('TAG_VALUE'),
+      false,
+      'Viewport parcel outFields must not request nonexistent TAG_VALUE'
+    );
 
     const hydratedCount = await hydrateViewportCadastreBBox(validBBox, MIN_VIEWPORT_HYDRATION_ZOOM, {
       fetcher: mockFetch,
@@ -206,6 +211,30 @@ describe('Offline cadastre live sync & truthful provenance', () => {
     assert.equal(fetchCalls, 1);
     assert.ok(lastUrl.includes('/api/cct-cadastre/query?'));
     assert.equal(hydratedCount, 1);
+
+    // HTTP 200 ArcGIS error envelope must reject rather than silently returning 0
+    const errorFetch = (async () =>
+      ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          error: {
+            code: 400,
+            message: 'Unable to complete operation.',
+            details: ["'outFields' parameter is invalid"],
+          },
+        }),
+      }) as Response) as typeof fetch;
+
+    await assert.rejects(
+      () =>
+        hydrateViewportCadastreBBox(validBBox, MIN_VIEWPORT_HYDRATION_ZOOM, {
+          fetcher: errorFetch,
+          useWorker: false,
+          apiBaseUrl: 'http://localhost:3000',
+        }),
+      /ArcGIS query error \(400\)/
+    );
 
     const stored = await getOfflineRecordById('cct-30011');
     assert.ok(stored, 'Viewport parcel must be persisted in offline cadastre');
@@ -246,7 +275,7 @@ describe('Offline cadastre live sync & truthful provenance', () => {
                 STR_NAME: 'High Level',
                 ADR_NO: '14',
                 OFC_SBRB_NAME: 'Green Point',
-                SHAPE_Area: 650,
+                Shape__Area: 650,
               },
             },
           ],

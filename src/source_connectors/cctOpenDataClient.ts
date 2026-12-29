@@ -97,6 +97,11 @@ const turf = { point, buffer, centroid, rewind, cleanCoords };
 import { fetchJson } from '../lib/robustFetch';
 import { getApiBaseUrl } from '../utils/apiConfig';
 import {
+  ArcGisEnvelopeError,
+  extractArcGisError,
+  formatArcGisErrorMessage,
+} from '../utils/arcgisErrorEnvelope';
+import {
   hydrateLiveCadastreRecords,
   geoJsonFeaturesToCadastreSeeds,
 } from '../services/offlineCadastreService';
@@ -495,16 +500,38 @@ async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any
   }
 
   try {
-    return await fetchJson(targetUrl, options);
+    const data = await fetchJson(targetUrl, options);
+    const arcGisError = extractArcGisError(data);
+    if (arcGisError) {
+      throw new ArcGisEnvelopeError(
+        formatArcGisErrorMessage(arcGisError),
+        arcGisError.code,
+        arcGisError.details
+      );
+    }
+    return data;
   } catch (error) {
-    // Propagate aborts so a bounded deadline (AbortSignal.timeout) actually
-    // stops the lookup instead of being masked as an empty result.
-    if (error instanceof Error && error.name === 'AbortError') throw error;
-    return { type: "FeatureCollection", features: [] };
+    // Propagate aborts and HTTP 200 ArcGIS error envelopes so callers never
+    // mask or cache error payloads as valid FeatureCollections.
+    if (
+      error instanceof Error &&
+      (error.name === 'AbortError' || error.name === 'ArcGisEnvelopeError')
+    ) {
+      throw error;
+    }
+    return { type: "FeatureCollection", features: [], fallback: true };
   }
 }
 
-function normalizeGeoJSON(data: any) {
+export function normalizeGeoJSON(data: any) {
+  const arcGisError = extractArcGisError(data);
+  if (arcGisError) {
+    throw new ArcGisEnvelopeError(
+      formatArcGisErrorMessage(arcGisError),
+      arcGisError.code,
+      arcGisError.details
+    );
+  }
   if (data && data.features && Array.isArray(data.features)) {
     data.features = data.features.map((f: any) => {
       try {
@@ -867,19 +894,18 @@ export async function searchCCTParcels(searchTerm: string) {
   }
 
   const isNumeric = /^\d+$/.test(cleanTerm);
-  let where = `TAG_VALUE LIKE '${escapedTerm.toUpperCase()}%' OR Town_name LIKE '${escapedTerm.toUpperCase()}%'`;
-  if (isNumeric) {
-    where = `TAG_VALUE = '${escapedTerm}'`;
-  } else {
-    where = `Town_name LIKE '${escapedTerm.toUpperCase()}%' OR MUNICNAME LIKE '${escapedTerm.toUpperCase()}%'`;
-  }
-  
+  const where = isNumeric
+    ? `PRTY_NMBR = '${escapedTerm}'`
+    : `OFC_SBRB_NAME LIKE '${escapedTerm.toUpperCase()}%' OR ALT_NAME LIKE '${escapedTerm.toUpperCase()}%'`;
+
   const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true&resultRecordCount=10`;
-  
+
   try {
     const data = await proxiedFetch(url);
     const normalized = normalizeGeoJSON(data);
-    geoJsonQueryCache.set(cacheKey, normalized);
+    if (!normalized?.fallback) {
+      geoJsonQueryCache.set(cacheKey, normalized);
+    }
     if (normalized?.features?.length > 0) {
       writeThroughLiveFeatures(normalized.features, 'cct-search');
     }

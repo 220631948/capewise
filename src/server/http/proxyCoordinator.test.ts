@@ -679,4 +679,101 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
       }
     );
   });
+
+  test('bypasses ProxyLruCache and returns structured fallback on HTTP 200 ArcGIS error envelopes', async () => {
+    let fetchCalls = 0;
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async () => {
+        fetchCalls += 1;
+        return makeMockResponse(
+          JSON.stringify({
+            error: {
+              code: 400,
+              message: 'Unable to complete operation.',
+              details: ["'where' parameter is invalid"],
+            },
+          })
+        );
+      },
+    });
+
+    const targetUrl =
+      'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0/query?where=1%3D1&f=geojson';
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        const res1 = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(targetUrl)}`);
+        assert.equal(res1.status, 200);
+        assert.equal(res1.headers.get('x-capewise-cache'), 'BYPASS');
+        const body1 = (await res1.json()) as {
+          error: string;
+          upstreamErrorCode: number | null;
+          features: unknown[];
+          fallback: boolean;
+        };
+        assert.equal(body1.fallback, true);
+        assert.equal(body1.upstreamErrorCode, 400);
+        assert.deepEqual(body1.features, []);
+        assert.equal(handlers.cache.size, 0, 'ArcGIS error envelope must never be stored in ProxyLruCache');
+
+        // Second request must hit upstream again (never served from cache)
+        const res2 = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(targetUrl)}`);
+        assert.equal(res2.status, 200);
+        assert.equal(fetchCalls, 2);
+        assert.equal(handlers.cache.size, 0);
+      }
+    );
+  });
+
+  test('sanitizes Property/FeatureServer/0 outFields while leaving unrelated domains untouched', async () => {
+    const fetchedUrls: string[] = [];
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async (input) => {
+        fetchedUrls.push(input);
+        if (
+          input ===
+          'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0?f=json'
+        ) {
+          return makeMockResponse(
+            JSON.stringify({
+              id: 0,
+              fields: [{ name: 'OBJECTID' }, { name: 'PRTY_NMBR' }, { name: 'Shape__Area' }],
+            })
+          );
+        }
+        return makeMockResponse(
+          JSON.stringify({ type: 'FeatureCollection', features: [{ id: 42 }] }),
+          { headers: { 'content-type': 'application/geo+json' } }
+        );
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        const propUrl =
+          'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0/query?where=1%3D1&outFields=OBJECTID,TAG_VALUE,SHAPE_Area,PRTY_NMBR&f=geojson';
+        const propRes = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(propUrl)}`);
+        assert.equal(propRes.status, 200);
+        const queryHit = fetchedUrls.find((u) => u.includes('/Property/FeatureServer/0/query?'));
+        assert.ok(queryHit);
+        assert.equal(new URL(queryHit).searchParams.get('outFields'), 'OBJECTID,PRTY_NMBR');
+
+        // Unrelated domain with outFields must pass through untouched
+        const weatherUrl = 'https://api.open-meteo.com/v1/forecast?outFields=TAG_VALUE&latitude=-33.9';
+        const weatherRes = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(weatherUrl)}`);
+        assert.equal(weatherRes.status, 200);
+        assert.ok(fetchedUrls.includes(weatherUrl));
+      }
+    );
+  });
 });

@@ -260,7 +260,7 @@ describe('useCadastreComparables pure engine', () => {
                 ZONING: 'GR4',
                 LU_LGL_STS_DSCR: 'General Residential 4',
                 OFC_SBRB_NAME: 'Green Point',
-                SHAPE_Area: 680,
+                Shape__Area: 680,
                 // Deliberately no STR_NAME to verify no synthetic address is fabricated
               },
             },
@@ -282,13 +282,35 @@ describe('useCadastreComparables pure engine', () => {
 
     const neighbors = await fetchCoctSpatialNeighbors([18.411, -33.908], 2000, mockFetcher);
     assert.ok(requestedUrl.includes('outSR=4326'), 'FeatureServer query must request EPSG:4326');
+    assert.ok(requestedUrl.includes('Shape__Area'), 'FeatureServer query must request canonical Shape__Area');
+    assert.equal(requestedUrl.includes('SHAPE_Area'), false, 'FeatureServer query must not request nonexistent SHAPE_Area');
     assert.strictEqual(neighbors.length, 1);
     assert.strictEqual(neighbors[0].erfNumber, '77701');
+    assert.strictEqual(neighbors[0].areaSqm, 680);
     assert.strictEqual(neighbors[0].address, null, 'must never fabricate street address');
     assert.strictEqual(neighbors[0].lastSalePrice, null, 'must never fabricate Deeds sale price');
     assert.strictEqual(neighbors[0].transferDate, null, 'must never fabricate transfer date');
     assert.strictEqual(neighbors[0].valuationZar, null, 'FeatureServer has no valuation column');
     assert.strictEqual(neighbors[0].source, 'coct_featureserver');
+
+    const errorFetcher = (async () =>
+      ({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: async () => ({
+          error: {
+            code: 400,
+            message: 'Unable to complete operation.',
+            details: ["'outFields' parameter is invalid"],
+          },
+        }),
+      }) as Response) as typeof fetch;
+
+    await assert.rejects(
+      () => fetchCoctSpatialNeighbors([18.411, -33.908], 2000, errorFetcher),
+      /ArcGIS query error \(400\)/
+    );
   });
 
   it('dispatchCenterOnComparable emits map:center-on-feature with [lng, lat] and rejects Null Island', () => {

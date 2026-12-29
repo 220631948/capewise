@@ -30,6 +30,13 @@
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { lookup as dnsLookup } from 'node:dns/promises';
+import { extractArcGisError } from '../../utils/arcgisErrorEnvelope';
+import {
+  createCoctLayerSchemaRegistry,
+  isCoctPropertyFeatureServerUrl,
+  validateAndSanitizePropertyOutFields,
+  type CoctLayerSchemaRegistry,
+} from '../gis/coctLayerSchemaRegistry';
 
 export interface CachedProxyEntry {
   contentType: string;
@@ -287,6 +294,13 @@ export type ProxyFetchOutcome =
       expires?: string;
     }
   | {
+      kind: 'arcgis_error';
+      code: number | null;
+      message: string;
+      cacheControl?: string;
+      expires?: string;
+    }
+  | {
       kind: 'unavailable';
       detail: string;
     }
@@ -485,6 +499,7 @@ export interface CreateProxyHandlersOptions {
   maxAttempts?: number;
   initialRetryDelayMs?: number;
   attemptTimeoutMs?: number;
+  coctSchemaRegistry?: CoctLayerSchemaRegistry;
 }
 
 export interface ProxyHandlers {
@@ -586,6 +601,17 @@ function sendProxyOutcome(
         fallback: true,
       });
       return;
+    case 'arcgis_error':
+      if (outcome.cacheControl) res.setHeader('cache-control', outcome.cacheControl);
+      if (outcome.expires) res.setHeader('expires', outcome.expires);
+      res.setHeader('x-capewise-cache', 'BYPASS');
+      res.status(200).json({
+        error: 'Upstream ArcGIS query error',
+        upstreamErrorCode: outcome.code,
+        features: [],
+        fallback: true,
+      });
+      return;
     case 'unavailable':
       res.status(200).json({
         error: 'Upstream data unavailable',
@@ -666,7 +692,15 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
     maxAttempts = 3,
     initialRetryDelayMs = 1000,
     attemptTimeoutMs = 10000,
+    coctSchemaRegistry,
   } = options;
+
+  const schemaRegistry =
+    coctSchemaRegistry ??
+    createCoctLayerSchemaRegistry({
+      fetchImpl: fetchImpl as typeof fetch,
+      timeoutMs: Math.min(attemptTimeoutMs, 4000),
+    });
 
   const executeUpstreamFetch = async (
     url: string,
@@ -824,7 +858,20 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
 
       if (isContentJson) {
         try {
-          JSON.parse(responseText);
+          const parsed: unknown = JSON.parse(responseText);
+          const arcGisError = extractArcGisError(parsed);
+          if (arcGisError) {
+            console.warn(
+              `[PROXY] Upstream ArcGIS error (${arcGisError.code ?? 'unknown'}) for ${url}: ${arcGisError.message}. Bypassing cache.`
+            );
+            return {
+              kind: 'arcgis_error',
+              code: arcGisError.code,
+              message: arcGisError.message,
+              cacheControl,
+              expires,
+            };
+          }
           if (method === 'GET') {
             cache.set(url, {
               contentType: responseContentType,
@@ -888,19 +935,38 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
     next: NextFunction
   ) => {
     if (req.method !== 'GET') return next();
-    const url = extractProxyUrl(req);
-    if (!url) return next();
+    const rawUrl = extractProxyUrl(req);
+    if (!rawUrl) return next();
+
+    const validation = validateProxyTargetUrl(rawUrl, allowedDomains);
+    if (!validation.ok) {
+      // Let invalid URLs proceed through proxyLimiter and standard 403/400 handling.
+      return next();
+    }
+
+    let url = rawUrl;
+    let parsedUrl = validation.parsedUrl;
+    if (isCoctPropertyFeatureServerUrl(parsedUrl)) {
+      const sanitized = await validateAndSanitizePropertyOutFields(url, schemaRegistry);
+      if (sanitized.ok === false) {
+        res.status(sanitized.status).json({
+          error: sanitized.error,
+          invalidOutFields: sanitized.invalidFields,
+          features: [],
+          fallback: true,
+        });
+        return;
+      }
+      if (sanitized.modified) {
+        url = sanitized.url;
+        parsedUrl = new URL(url);
+      }
+    }
 
     const cached = cache.get(url);
     if (cached) {
       sendCachedEntry(res, cached);
       return;
-    }
-
-    const validation = validateProxyTargetUrl(url, allowedDomains);
-    if (!validation.ok) {
-      // Let invalid URLs proceed through proxyLimiter and standard 403/400 handling.
-      return next();
     }
 
     const clientAbort = attachClientAbort(res);
@@ -926,7 +992,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
     // proxyLimiter terminates the response (e.g. HTTP 429) before start().
     const locals = res.locals as ProxyLocals;
     locals.proxyLeaderTicket = reservation.ticket;
-    locals.proxyParsedUrl = validation.parsedUrl;
+    locals.proxyParsedUrl = parsedUrl;
     locals.proxyUrl = url;
     locals.proxyClientAbort = clientAbort;
 
@@ -941,7 +1007,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
 
   const proxyHandler: RequestHandler = async (req: Request, res: Response) => {
     const locals = res.locals as ProxyLocals;
-    const url = locals.proxyUrl ?? extractProxyUrl(req);
+    let url = locals.proxyUrl ?? extractProxyUrl(req);
     console.log(`[PROXY] Requesting: ${url}`);
 
     if (!url) {
@@ -971,6 +1037,23 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
         return;
       }
       parsedUrl = validation.parsedUrl;
+
+      if (isCoctPropertyFeatureServerUrl(parsedUrl)) {
+        const sanitized = await validateAndSanitizePropertyOutFields(url, schemaRegistry);
+        if (sanitized.ok === false) {
+          res.status(sanitized.status).json({
+            error: sanitized.error,
+            invalidOutFields: sanitized.invalidFields,
+            features: [],
+            fallback: true,
+          });
+          return;
+        }
+        if (sanitized.modified) {
+          url = sanitized.url;
+          parsedUrl = new URL(url);
+        }
+      }
     }
 
     if (req.method === 'GET') {

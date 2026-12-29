@@ -364,4 +364,88 @@ describe('/api/cct-cadastre HTTP route hardening', () => {
       assert.ok(!capturedUrls[0].includes('upstream='));
     });
   });
+
+  test('detects HTTP 200 ArcGIS error envelopes and returns structured fallback', async () => {
+    const mockFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 400,
+            message: 'Unable to complete operation.',
+            details: ["'outFields' parameter is invalid"],
+          },
+        }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json; charset=utf-8' },
+        }
+      );
+
+    await withTestServer(mockFetch, async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=geojson`);
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as {
+        error: string;
+        upstreamErrorCode: number | null;
+        features: unknown[];
+        fallback: boolean;
+      };
+      assert.equal(body.fallback, true);
+      assert.equal(body.upstreamErrorCode, 400);
+      assert.deepEqual(body.features, []);
+      assert.match(body.error, /ArcGIS/i);
+    });
+  });
+
+  test('strips invalid outFields and rejects all-invalid outFields for Property/FeatureServer/0', async () => {
+    const capturedUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      capturedUrls.push(url);
+      if (url === `${CCT_UPSTREAMS.parcels}?f=json`) {
+        return new Response(
+          JSON.stringify({
+            id: 0,
+            fields: [{ name: 'OBJECTID' }, { name: 'PRTY_NMBR' }, { name: 'Shape__Area' }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ type: 'FeatureCollection', features: [{ id: 1 }] }),
+        { status: 200, headers: { 'content-type': 'application/geo+json' } }
+      );
+    };
+
+    await withTestServer(mockFetch, async (baseUrl) => {
+      // Mixed valid + invalid -> strips TAG_VALUE before forwarding
+      const res = await fetch(
+        `${baseUrl}/api/cct-cadastre/query?upstream=parcels&outFields=OBJECTID,TAG_VALUE,Shape__Area&f=geojson`
+      );
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { type: string; features: unknown[] };
+      assert.equal(body.type, 'FeatureCollection');
+      assert.equal(body.features.length, 1);
+
+      const queryUrl = capturedUrls.find((u) => u.includes('/query?'));
+      assert.ok(queryUrl, 'Expected sanitized query request');
+      assert.equal(new URL(queryUrl).searchParams.get('outFields'), 'OBJECTID,Shape__Area');
+
+      // All invalid -> returns 400 without querying upstream /query
+      const countBefore = capturedUrls.length;
+      const badRes = await fetch(
+        `${baseUrl}/api/cct-cadastre/query?upstream=parcels&outFields=TAG_VALUE,SHAPE_Area&f=geojson`
+      );
+      assert.equal(badRes.status, 400);
+      const badBody = (await badRes.json()) as {
+        fallback: boolean;
+        invalidOutFields: string[];
+        features: unknown[];
+      };
+      assert.equal(badBody.fallback, true);
+      assert.deepEqual(badBody.invalidOutFields, ['TAG_VALUE', 'SHAPE_Area']);
+      assert.deepEqual(badBody.features, []);
+      assert.equal(capturedUrls.length, countBefore, 'Should not hit upstream when all outFields are invalid');
+    });
+  });
 });

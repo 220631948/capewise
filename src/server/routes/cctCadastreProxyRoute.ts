@@ -49,6 +49,12 @@
  */
 
 import type { RequestHandler } from 'express';
+import { extractArcGisError } from '../../utils/arcgisErrorEnvelope';
+import {
+  createCoctLayerSchemaRegistry,
+  validateAndSanitizePropertyOutFields,
+  type CoctLayerSchemaRegistry,
+} from '../gis/coctLayerSchemaRegistry';
 
 export const CCT_UPSTREAMS: Readonly<Record<string, string>> = Object.freeze({
   parcels:
@@ -65,6 +71,7 @@ const DEFAULT_TIMEOUT_MS = 6000;
 export interface CctCadastreProxyDeps {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  schemaRegistry?: CoctLayerSchemaRegistry;
 }
 
 export interface ResolveTargetResult {
@@ -231,6 +238,12 @@ export function resolveCctCadastreTargetUrl(
 export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): RequestHandler {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const schemaRegistry =
+    deps.schemaRegistry ??
+    createCoctLayerSchemaRegistry({
+      fetchImpl,
+      timeoutMs: Math.min(timeoutMs, 4000),
+    });
 
   return async (req, res) => {
     const method = req.method.toUpperCase();
@@ -253,10 +266,24 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
       });
     }
 
-    console.log(`[CCT_CADASTRE_PROXY] Requesting: ${resolved.targetUrl}`);
+    let targetUrl = resolved.targetUrl;
+    if (resolved.upstreamKey === 'parcels') {
+      const sanitized = await validateAndSanitizePropertyOutFields(targetUrl, schemaRegistry);
+      if (sanitized.ok === false) {
+        return res.status(sanitized.status).json({
+          error: sanitized.error,
+          invalidOutFields: sanitized.invalidFields,
+          features: [],
+          fallback: true,
+        });
+      }
+      targetUrl = sanitized.url;
+    }
+
+    console.log(`[CCT_CADASTRE_PROXY] Requesting: ${targetUrl}`);
 
     try {
-      const response = await fetchImpl(resolved.targetUrl, {
+      const response = await fetchImpl(targetUrl, {
         method,
         headers: {
           Accept: 'application/json, application/geo+json',
@@ -269,7 +296,7 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
 
       if (response.status >= 300 && response.status < 400) {
         console.warn(
-          `[CCT_CADASTRE_PROXY] Upstream redirect (${response.status}) for ${resolved.targetUrl} - not following`
+          `[CCT_CADASTRE_PROXY] Upstream redirect (${response.status}) for ${targetUrl} - not following`
         );
         return res.status(400).json({
           error: 'Upstream redirect not followed',
@@ -290,7 +317,7 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
 
       if (!isJsonMediaType(contentType)) {
         console.warn(
-          `[CCT_CADASTRE_PROXY] Rejected non-JSON upstream Content-Type '${contentType}' for ${resolved.targetUrl}`
+          `[CCT_CADASTRE_PROXY] Rejected non-JSON upstream Content-Type '${contentType}' for ${targetUrl}`
         );
         return res.status(200).json({
           error: 'Expected JSON response from upstream service',
@@ -306,7 +333,20 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
 
       const text = await response.text();
       try {
-        return res.json(JSON.parse(text));
+        const parsed: unknown = JSON.parse(text);
+        const arcGisError = extractArcGisError(parsed);
+        if (arcGisError) {
+          console.warn(
+            `[CCT_CADASTRE_PROXY] Upstream ArcGIS error (${arcGisError.code ?? 'unknown'}) for ${targetUrl}: ${arcGisError.message}`
+          );
+          return res.status(200).json({
+            error: 'Upstream ArcGIS query error',
+            upstreamErrorCode: arcGisError.code,
+            features: [],
+            fallback: true,
+          });
+        }
+        return res.json(parsed);
       } catch {
         return res.status(200).json({
           error: 'JSON parse failure',
