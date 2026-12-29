@@ -19,20 +19,35 @@
  *   Mounted at /app/solar. Consumes ScreenTab, SitesTab, InsightsTab components.
  *   Per D-07: mobile roof drawing is available (photo-to-polygon in SitesTab);
  *   Insights tab hidden/disabled without entitlement.
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-29: Lifted activeTab and selectedSite state to share selected
+ *     tenant sites between SitesTab and lazy-loaded InsightsTab.
  * ============================================================
  */
 
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { Sun } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui';
 import { ScreenTab } from '@/components/solar/ScreenTab';
 import { SitesTab } from '@/components/solar/SitesTab';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import type { SolarSite } from '@/types/solar';
 
 const InsightsTab = lazy(() => import('@/components/solar/InsightsTab').then((mod) => ({ default: mod.InsightsTab })));
 
+type SolarWorkbenchTab = 'screen' | 'sites' | 'insights';
+
 export function SolarPage() {
   useRouteMeta({ title: 'Solar Insights — CapeWise GIS' });
+  const [activeTab, setActiveTab] = useState<SolarWorkbenchTab>('screen');
+  const [selectedSite, setSelectedSite] = useState<SolarSite | null>(null);
+
+  const handleOpenInInsights = (site: SolarSite) => {
+    setSelectedSite(site);
+    setActiveTab('insights');
+  };
+
   return (
     <div
       className="min-h-screen w-full bg-surface-50 text-surface-900 p-4 sm:p-6 lg:p-8 transition-colors"
@@ -69,7 +84,11 @@ export function SolarPage() {
         </header>
 
         {/* Three-Tab Layout */}
-        <Tabs defaultValue="screen" className="w-full">
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => setActiveTab(value as SolarWorkbenchTab)}
+          className="w-full"
+        >
           <TabsList className="grid w-full grid-cols-3 bg-surface-50 rounded-xl p-1 border border-surface-200">
             <TabsTrigger value="screen" className="text-sm font-medium">
               <span className="flex items-center gap-1.5">
@@ -116,7 +135,11 @@ export function SolarPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="p-4 pt-0">
-                <SitesTab />
+                <SitesTab
+                  selectedSiteId={selectedSite?.id ?? null}
+                  onSelectSite={setSelectedSite}
+                  onOpenInInsights={handleOpenInInsights}
+                />
               </CardContent>
             </Card>
           </TabsContent>
@@ -139,7 +162,10 @@ export function SolarPage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="p-4 pt-0">
-                  <InsightsTab />
+                  <InsightsTab
+                    selectedSite={selectedSite}
+                    onSelectSite={setSelectedSite}
+                  />
                 </CardContent>
               </Card>
             </Suspense>

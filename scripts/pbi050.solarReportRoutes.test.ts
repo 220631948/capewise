@@ -205,6 +205,72 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(store.saved[0].pdfBinarySha256, expectedDigest);
     assert.equal(captured.body.sealRecord.pdfBinarySha256, expectedDigest);
   });
+
+  test('applies default battery replacement when battery.capacityKwh > 0 and honors custom capex/replacement', async () => {
+    const handler = createSolarDossierHandler({ errorHandler });
+
+    const noBatteryRes = createFakeRes();
+    await handler({ body: PLAIN_BODY, query: {} }, noBatteryRes.res);
+    assert.equal(noBatteryRes.captured.status, 200);
+    assert.equal(noBatteryRes.captured.body.financing.assumptions.batteryReplacementIncluded, false);
+
+    const withDefaultBatteryRes = createFakeRes();
+    await handler(
+      {
+        body: {
+          ...PLAIN_BODY,
+          battery: {
+            capacityKwh: 10,
+            maxContinuousPowerKw: 5,
+            roundTripEfficiency: 0.9,
+            minSocPercent: 10,
+            maxSocPercent: 95,
+            initialSocPercent: 50,
+          },
+        },
+        query: {},
+      },
+      withDefaultBatteryRes.res
+    );
+
+    assert.equal(withDefaultBatteryRes.captured.status, 200);
+    assert.equal(withDefaultBatteryRes.captured.body.financing.assumptions.batteryReplacementIncluded, true);
+    assert.equal(withDefaultBatteryRes.captured.body.financing.year10CashFlow.replacementCostZar, 65_000);
+
+    const withCustomRes = createFakeRes();
+    await handler(
+      {
+        body: {
+          ...PLAIN_BODY,
+          systemCapexZar: 140_000,
+          battery: {
+            capacityKwh: 10,
+            maxContinuousPowerKw: 5,
+            roundTripEfficiency: 0.9,
+            minSocPercent: 10,
+            maxSocPercent: 95,
+            initialSocPercent: 50,
+          },
+          batteryReplacement: {
+            replacementYear: 10,
+            replacementCostZar: 50_000,
+          },
+        },
+        query: {},
+      },
+      withCustomRes.res
+    );
+
+    assert.equal(withCustomRes.captured.status, 200);
+    assert.equal(withCustomRes.captured.body.financing.systemCapexZar, 140_000);
+    assert.equal(withCustomRes.captured.body.financing.assumptions.batteryReplacementIncluded, true);
+    assert.equal(withCustomRes.captured.body.financing.year10CashFlow.replacementCostZar, 50_000);
+    assert.ok(
+      withCustomRes.captured.body.financing.netPresentValueZar <
+        withDefaultBatteryRes.captured.body.financing.netPresentValueZar,
+      'Higher system CapEx must reduce NPV'
+    );
+  });
 });
 
 describe('PBI-050 routes: GET /api/solar/tariffs/staleness', () => {

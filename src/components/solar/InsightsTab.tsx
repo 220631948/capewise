@@ -23,6 +23,10 @@
  *   Insights tab of /app/solar. Paid, authenticated, entitlement-gated.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Wired saved tenant sites (/api/solar/sites), CSV meter load import
+ *     (/api/solar/load/parse) with derived interval dispatch pass-through, tariff plans
+ *     and staleness alerts (/api/solar/tariffs/plans, /api/solar/tariffs/staleness),
+ *     selectable tariffClass, and configurable mid-life battery replacement costs.
  *   - 2026-12-24: Dispatched COMMERCIAL_CHECKOUT_EVENT with feature 'solar_sealed_report'
  *     so sealed-report upgrade clicks route through role-aware self-serve billing, and
  *     updated paywall notice/CTA copy accordingly.
@@ -32,7 +36,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Zap,
   FileText,
@@ -42,7 +46,11 @@ import {
   Loader2,
   Compass,
   AlertCircle,
+  AlertTriangle,
   RefreshCw,
+  Upload,
+  X,
+  Building2,
 } from 'lucide-react';
 import {
   Card,
@@ -61,10 +69,32 @@ import { ProvenanceBadge } from '@/components/ui/SourceBadge';
 import { COMMERCIAL_CHECKOUT_EVENT } from '@/layouts/useCommercialCheckoutRouting';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { auth } from '@/lib/firebase';
-import type { TwoBranchComparisonResult } from '@/types/solarDispatch';
-import type { FinancingSensitivityAnalysis } from '@/types/solarFinancing';
+import type { SolarSite } from '@/types/solar';
+import type {
+  CustomerTariffClass,
+  IntervalDispatchInput,
+  TariffPlan,
+  TwoBranchComparisonResult,
+} from '@/types/solarDispatch';
+import type {
+  BatteryReplacementSpec,
+  FinancingSensitivityAnalysis,
+  LoadIntervalRecord,
+  LoadParseError,
+  LoadProfileSummary,
+} from '@/types/solarFinancing';
+import type { TariffStalenessWarning } from '@/types/solarReport';
 
 type Distributor = 'coct' | 'eskom' | 'both';
+type SelectableTariffClass = Extract<CustomerTariffClass, 'RESIDENTIAL' | 'COMMERCIAL_SMALL'>;
+
+const DEFAULT_BATTERY_REPLACEMENT_YEAR = 10;
+const BATTERY_CAPEX_PER_KWH_ZAR = 6_500;
+
+export interface InsightsTabProps {
+  selectedSite?: SolarSite | null;
+  onSelectSite?: (site: SolarSite | null) => void;
+}
 
 interface AssessmentConfig {
   systemKwp: number;
@@ -72,20 +102,76 @@ interface AssessmentConfig {
   azimuth: number;
   tilt: number;
   distributor: Distributor;
+  tariffClass: SelectableTariffClass;
+  batteryReplacementYear: number;
+  batteryReplacementCostZar: number;
+}
+
+interface ParsedCustomerLoadState {
+  fileName: string;
+  intervalUnit: 'KWH' | 'KW';
+  intervals: LoadIntervalRecord[];
+  summary: LoadProfileSummary;
+  provenance: 'DERIVED_CUSTOMER_LOAD';
 }
 
 interface AssessmentResultState {
   siteId: string;
+  siteName: string | null;
+  isAdHocSynthetic: boolean;
+  usedCustomerLoad: boolean;
+  tariffClass: SelectableTariffClass;
   comparison: TwoBranchComparisonResult;
   coctFinancing: FinancingSensitivityAnalysis;
   eskomFinancing: FinancingSensitivityAnalysis;
   estimatedCapexZar: number;
+  batteryReplacement?: BatteryReplacementSpec;
 }
 
 function estimateSystemCapexZar(systemKwp: number, batteryKwh: number): number {
   const pvCost = Math.max(0, systemKwp) * 15_000;
-  const batteryCost = Math.max(0, batteryKwh) * 6_500;
+  const batteryCost = Math.max(0, batteryKwh) * BATTERY_CAPEX_PER_KWH_ZAR;
   return Math.max(10_000, Math.round(pvCost + batteryCost));
+}
+
+export function estimateHourlyPvYieldKwh(
+  hourOfDay: number,
+  month: number,
+  systemKwp: number
+): number {
+  if (hourOfDay < 6 || hourOfDay > 18 || systemKwp <= 0) {
+    return 0;
+  }
+  const referencePeak = month >= 5 && month <= 8 ? 2.8 : 4.2;
+  const scaledPeak = referencePeak * (systemKwp / 5);
+  const angle = ((hourOfDay - 6) / 12) * Math.PI;
+  return Number(Math.max(0, Math.sin(angle) * scaledPeak).toFixed(4));
+}
+
+export function mapLoadIntervalsToDispatchInputs(
+  intervals: LoadIntervalRecord[],
+  systemKwp: number
+): IntervalDispatchInput[] {
+  return intervals.map((item) => ({
+    timestamp: item.timestamp,
+    hourOfDay: item.hourOfDay,
+    dayOfWeek: item.dayOfWeek,
+    month: item.month,
+    pvYieldKwh: estimateHourlyPvYieldKwh(item.hourOfDay, item.month, systemKwp),
+    loadKwh: Math.max(0, item.consumptionKwh),
+  }));
+}
+
+async function readFileAsText(file: File): Promise<string> {
+  if (typeof file.text === 'function') {
+    return file.text();
+  }
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(reader.error ?? new Error('Unable to read CSV file.'));
+    reader.readAsText(file);
+  });
 }
 
 function decodeBase64ToUint8Array(base64: string): Uint8Array {
@@ -108,15 +194,47 @@ function formatPayback(years: number | null | undefined): string {
   return `${years.toFixed(1)} yrs`;
 }
 
-export const InsightsTab: React.FC = () => {
+function formatIrr(irrPercent: number | null | undefined): string {
+  if (irrPercent === null || irrPercent === undefined || !Number.isFinite(irrPercent)) {
+    return 'N/A';
+  }
+  return `${irrPercent.toFixed(1)}%`;
+}
+
+export const InsightsTab: React.FC<InsightsTabProps> = ({
+  selectedSite = null,
+  onSelectSite,
+}) => {
   const [entitled, setEntitled] = useState(false);
-  const [config, setConfig] = useState<AssessmentConfig>({
-    systemKwp: 5,
-    batteryKwh: 10,
-    azimuth: 0,
-    tilt: 15,
-    distributor: 'both',
+  const [sites, setSites] = useState<SolarSite[]>([]);
+  const [sitesLoading, setSitesLoading] = useState(false);
+  const [selectedSiteId, setSelectedSiteId] = useState<string>(selectedSite?.id ?? '');
+  const [tariffPlans, setTariffPlans] = useState<TariffPlan[]>([]);
+  const [stalenessWarnings, setStalenessWarnings] = useState<TariffStalenessWarning[]>([]);
+  const [replacementCostCustomized, setReplacementCostCustomized] = useState(false);
+  const [config, setConfig] = useState<AssessmentConfig>(() => {
+    const firstRoof = selectedSite?.roofCaptures?.[0];
+    return {
+      systemKwp: 5,
+      batteryKwh: 10,
+      azimuth: firstRoof?.azimuthDegrees ?? 0,
+      tilt: firstRoof?.pitchDegrees ?? 15,
+      distributor: 'both',
+      tariffClass: 'RESIDENTIAL',
+      batteryReplacementYear: DEFAULT_BATTERY_REPLACEMENT_YEAR,
+      batteryReplacementCostZar: 10 * BATTERY_CAPEX_PER_KWH_ZAR,
+    };
   });
+
+  // Customer meter CSV load import state (transient in-memory derived intervals only)
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [intervalUnit, setIntervalUnit] = useState<'KWH' | 'KW'>('KWH');
+  const [csvParsing, setCsvParsing] = useState(false);
+  const [csvFileName, setCsvFileName] = useState<string | null>(null);
+  const [parsedLoad, setParsedLoad] = useState<ParsedCustomerLoadState | null>(null);
+  const [csvErrors, setCsvErrors] = useState<LoadParseError[]>([]);
+  const [csvRequestError, setCsvRequestError] = useState<string | null>(null);
+
   const [running, setRunning] = useState(false);
   const [assessmentId, setAssessmentId] = useState<string | null>(null);
   const [stageProgress, setStageProgress] = useState<string>('');
@@ -137,6 +255,83 @@ export const InsightsTab: React.FC = () => {
     }
     return headers;
   }, []);
+
+  // Merge shared selectedSite from SitesTab if it is not yet in fetched sites
+  const availableSites = useMemo(() => {
+    if (!selectedSite) return sites;
+    if (sites.some((s) => s.id === selectedSite.id)) return sites;
+    return [selectedSite, ...sites];
+  }, [sites, selectedSite]);
+
+  const activeSite = useMemo(
+    () => availableSites.find((s) => s.id === selectedSiteId) ?? null,
+    [availableSites, selectedSiteId]
+  );
+
+  // Sync site selected in SitesTab into InsightsTab config
+  useEffect(() => {
+    if (!selectedSite) return;
+    setSelectedSiteId(selectedSite.id);
+    const firstRoof = selectedSite.roofCaptures?.[0];
+    if (firstRoof) {
+      setConfig((prev) => ({
+        ...prev,
+        azimuth: firstRoof.azimuthDegrees,
+        tilt: firstRoof.pitchDegrees,
+      }));
+    }
+  }, [selectedSite]);
+
+  // Load saved tenant sites, tariff plans, and tariff staleness warnings on mount
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    const loadWorkbenchMetadata = async () => {
+      setSitesLoading(true);
+      try {
+        const headers = await buildAuthHeaders(false);
+        const [sitesRes, plansRes, stalenessRes] = await Promise.allSettled([
+          fetch(resolveApiUrl('/api/solar/sites'), { headers, signal: controller.signal }),
+          fetch(resolveApiUrl('/api/solar/tariffs/plans'), { headers, signal: controller.signal }),
+          fetch(resolveApiUrl('/api/solar/tariffs/staleness'), { headers, signal: controller.signal }),
+        ]);
+
+        if (!active || controller.signal.aborted) return;
+
+        if (sitesRes.status === 'fulfilled' && sitesRes.value.ok) {
+          const payload = await sitesRes.value.json().catch(() => ({}));
+          if (active && Array.isArray(payload?.sites)) {
+            setSites(payload.sites as SolarSite[]);
+          }
+        }
+
+        if (plansRes.status === 'fulfilled' && plansRes.value.ok) {
+          const payload = await plansRes.value.json().catch(() => ({}));
+          if (active && Array.isArray(payload?.plans)) {
+            setTariffPlans(payload.plans as TariffPlan[]);
+          }
+        }
+
+        if (stalenessRes.status === 'fulfilled' && stalenessRes.value.ok) {
+          const payload = await stalenessRes.value.json().catch(() => ({}));
+          if (active && Array.isArray(payload?.warnings)) {
+            setStalenessWarnings(payload.warnings as TariffStalenessWarning[]);
+          }
+        }
+      } finally {
+        if (active && !controller.signal.aborted) {
+          setSitesLoading(false);
+        }
+      }
+    };
+
+    void loadWorkbenchMetadata();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [buildAuthHeaders]);
 
   // Resolve sealed-report entitlement from workspace billing subscription
   useEffect(() => {
@@ -181,9 +376,119 @@ export const InsightsTab: React.FC = () => {
     };
   }, []);
 
+  const handleSiteChange = (nextSiteId: string) => {
+    setSelectedSiteId(nextSiteId);
+    if (!nextSiteId) {
+      onSelectSite?.(null);
+      return;
+    }
+    const found = availableSites.find((s) => s.id === nextSiteId) ?? null;
+    onSelectSite?.(found);
+    const firstRoof = found?.roofCaptures?.[0];
+    if (firstRoof) {
+      setConfig((prev) => ({
+        ...prev,
+        azimuth: firstRoof.azimuthDegrees,
+        tilt: firstRoof.pitchDegrees,
+      }));
+    }
+  };
+
+  const handleBatteryKwhChange = (nextBatteryKwh: number) => {
+    const clamped = Math.max(0, nextBatteryKwh);
+    setConfig((prev) => ({
+      ...prev,
+      batteryKwh: clamped,
+      batteryReplacementCostZar: replacementCostCustomized
+        ? prev.batteryReplacementCostZar
+        : Math.round(clamped * BATTERY_CAPEX_PER_KWH_ZAR),
+    }));
+  };
+
+  const handleCsvFile = async (file: File | null) => {
+    if (!file) return;
+    setCsvParsing(true);
+    setCsvFileName(file.name);
+    setCsvErrors([]);
+    setCsvRequestError(null);
+
+    try {
+      const csvContent = await readFileAsText(file);
+      const headers = await buildAuthHeaders(true);
+      const response = await fetch(resolveApiUrl('/api/solar/load/parse'), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          csvContent,
+          intervalUnit,
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+
+      if (response.status === 422 || payload?.valid === false) {
+        setParsedLoad(null);
+        const errorsList = Array.isArray(payload?.errors) ? (payload.errors as LoadParseError[]) : [];
+        if (errorsList.length > 0) {
+          setCsvErrors(errorsList);
+        } else {
+          setCsvRequestError(payload?.error || 'Uploaded CSV failed validation.');
+        }
+        return;
+      }
+
+      if (!response.ok || !Array.isArray(payload?.intervals) || !payload?.summary) {
+        setParsedLoad(null);
+        setCsvRequestError(payload?.error || `Failed to parse meter CSV (HTTP ${response.status}).`);
+        return;
+      }
+
+      setParsedLoad({
+        fileName: file.name,
+        intervalUnit,
+        intervals: payload.intervals as LoadIntervalRecord[],
+        summary: payload.summary as LoadProfileSummary,
+        provenance: 'DERIVED_CUSTOMER_LOAD',
+      });
+      setCsvErrors([]);
+      setCsvRequestError(null);
+    } catch (err: unknown) {
+      setParsedLoad(null);
+      setCsvRequestError(err instanceof Error ? err.message : 'Unable to parse meter CSV file.');
+    } finally {
+      setCsvParsing(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleClearCsv = () => {
+    setCsvFileName(null);
+    setParsedLoad(null);
+    setCsvErrors([]);
+    setCsvRequestError(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const buildBatteryReplacementSpec = useCallback((): BatteryReplacementSpec | undefined => {
+    if (config.batteryKwh <= 0 || config.batteryReplacementCostZar <= 0) {
+      return undefined;
+    }
+    return {
+      replacementYear: Math.max(1, Math.min(20, Math.round(config.batteryReplacementYear))),
+      replacementCostZar: Math.round(config.batteryReplacementCostZar),
+    };
+  }, [config.batteryKwh, config.batteryReplacementYear, config.batteryReplacementCostZar]);
+
   const buildSimulationPayload = useCallback(
     (siteId: string) => ({
       siteId,
+      tariffClass: config.tariffClass,
+      ...(parsedLoad && parsedLoad.intervals.length > 0
+        ? { intervals: mapLoadIntervalsToDispatchInputs(parsedLoad.intervals, config.systemKwp) }
+        : {}),
       pv: {
         systemCapacityKwp: config.systemKwp,
         derateFactor: 0.85,
@@ -202,20 +507,26 @@ export const InsightsTab: React.FC = () => {
             }
           : undefined,
     }),
-    [config]
+    [config, parsedLoad]
   );
 
+  const hasInvalidCsv = csvErrors.length > 0 || csvRequestError !== null;
+
   const handleRunAssessment = async () => {
+    if (hasInvalidCsv) {
+      return;
+    }
     setRunning(true);
     setAssessmentError(null);
     setDownloadError(null);
-    const runId = `assessment_${crypto.randomUUID().slice(0, 8)}`;
-    setAssessmentId(runId);
+    const runSiteId = selectedSiteId || `assessment_${crypto.randomUUID().slice(0, 8)}`;
+    const isAdHocSynthetic = !selectedSiteId || !parsedLoad;
+    setAssessmentId(runSiteId);
     setStageProgress('Running two-branch CoCT & Eskom dispatch simulation…');
 
     try {
       const headers = await buildAuthHeaders(true);
-      const simPayload = buildSimulationPayload(runId);
+      const simPayload = buildSimulationPayload(runSiteId);
 
       const dispatchRes = await fetch(resolveApiUrl('/api/solar/dispatch/compare'), {
         method: 'POST',
@@ -229,6 +540,7 @@ export const InsightsTab: React.FC = () => {
 
       const comparison = dispatchData as TwoBranchComparisonResult;
       const estimatedCapexZar = estimateSystemCapexZar(config.systemKwp, config.batteryKwh);
+      const batteryReplacement = buildBatteryReplacementSpec();
 
       setStageProgress('Calculating 20-year NPV, IRR, and payback sensitivity…');
 
@@ -240,6 +552,7 @@ export const InsightsTab: React.FC = () => {
             systemCapexZar: estimatedCapexZar,
             year1SavingsZar: Math.max(0, comparison.coctBranch.causalSummary.totalSavingsZar),
             systemLifespanYears: 20,
+            ...(batteryReplacement ? { batteryReplacement } : {}),
           }),
         }),
         fetch(resolveApiUrl('/api/solar/financing/calculate'), {
@@ -249,6 +562,7 @@ export const InsightsTab: React.FC = () => {
             systemCapexZar: estimatedCapexZar,
             year1SavingsZar: Math.max(0, comparison.eskomBranch.causalSummary.totalSavingsZar),
             systemLifespanYears: 20,
+            ...(batteryReplacement ? { batteryReplacement } : {}),
           }),
         }),
       ]);
@@ -266,11 +580,16 @@ export const InsightsTab: React.FC = () => {
       }
 
       setAssessmentResult({
-        siteId: runId,
+        siteId: runSiteId,
+        siteName: activeSite?.name ?? null,
+        isAdHocSynthetic,
+        usedCustomerLoad: Boolean(parsedLoad),
+        tariffClass: config.tariffClass,
         comparison,
         coctFinancing: coctFinData as FinancingSensitivityAnalysis,
         eskomFinancing: eskomFinData as FinancingSensitivityAnalysis,
         estimatedCapexZar,
+        batteryReplacement,
       });
       setStageProgress(`Assessment complete (${comparison.computeDurationMs ?? 0} ms)`);
     } catch (err: unknown) {
@@ -297,8 +616,14 @@ export const InsightsTab: React.FC = () => {
     setDownloadError(null);
     try {
       const headers = await buildAuthHeaders(true);
-      const siteId = assessmentResult?.siteId || assessmentId || `assessment_${crypto.randomUUID().slice(0, 8)}`;
+      const siteId =
+        selectedSiteId ||
+        assessmentResult?.siteId ||
+        assessmentId ||
+        `assessment_${crypto.randomUUID().slice(0, 8)}`;
       const simPayload = buildSimulationPayload(siteId);
+      const estimatedCapexZar = estimateSystemCapexZar(config.systemKwp, config.batteryKwh);
+      const batteryReplacement = buildBatteryReplacementSpec();
 
       const response = await fetch(resolveApiUrl('/api/solar/reports/dossier'), {
         method: 'POST',
@@ -306,6 +631,8 @@ export const InsightsTab: React.FC = () => {
         body: JSON.stringify({
           ...simPayload,
           tier: format === 'sealed' ? 'SEALED' : 'PLAIN',
+          systemCapexZar: estimatedCapexZar,
+          ...(batteryReplacement ? { batteryReplacement } : {}),
         }),
       });
 
@@ -334,6 +661,23 @@ export const InsightsTab: React.FC = () => {
   const showCoct = config.distributor === 'coct' || config.distributor === 'both';
   const showEskom = config.distributor === 'eskom' || config.distributor === 'both';
 
+  const activeStalenessWarnings = useMemo(
+    () =>
+      stalenessWarnings.filter(
+        (w) => w.severity === 'STALE_SOON' || w.severity === 'STALE_EXPIRED'
+      ),
+    [stalenessWarnings]
+  );
+
+  const hasExpiredTariff = activeStalenessWarnings.some(
+    (w) => w.severity === 'STALE_EXPIRED'
+  );
+
+  const matchingPlans = useMemo(
+    () => tariffPlans.filter((p) => p.tariffClass === config.tariffClass),
+    [tariffPlans, config.tariffClass]
+  );
+
   const coctCausal = assessmentResult?.comparison.coctBranch.causalSummary;
   const coctCeiling = assessmentResult?.comparison.coctBranch.perfectForesightSummary;
   const coctPlan = assessmentResult?.comparison.coctBranch.tariffPlan;
@@ -348,6 +692,51 @@ export const InsightsTab: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-4 h-full">
+      {/* Tariff Staleness Warning Banner */}
+      {activeStalenessWarnings.length > 0 && (
+        <Card
+          role="alert"
+          className={`p-4 shadow-sm border ${
+            hasExpiredTariff
+              ? 'bg-state-error-bg border-state-error-border'
+              : 'bg-state-warning-bg border-state-warning-border'
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle
+              className={`h-4 w-4 shrink-0 mt-0.5 ${
+                hasExpiredTariff ? 'text-state-error' : 'text-state-warning'
+              }`}
+              aria-hidden="true"
+            />
+            <div className="flex-1 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-semibold text-surface-900">
+                  Tariff Schedule Staleness Alert ({activeStalenessWarnings.length})
+                </p>
+                <Badge
+                  variant="outline"
+                  className={`text-xs font-mono ${
+                    hasExpiredTariff
+                      ? 'border-state-error-border text-state-error bg-state-error-bg'
+                      : 'border-state-warning-border text-state-warning bg-state-warning-bg'
+                  }`}
+                >
+                  {hasExpiredTariff ? 'STALE_EXPIRED' : 'STALE_SOON'}
+                </Badge>
+              </div>
+              <ul className="space-y-1 text-xs text-surface-700 list-disc pl-4">
+                {activeStalenessWarnings.map((warning) => (
+                  <li key={warning.tariffPlanId}>
+                    <span className="font-semibold">{warning.severity}</span>: {warning.message}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </Card>
+      )}
+
       {/* Entitlement notice */}
       {!entitled && (
         <Card className="p-4 bg-state-warning-bg border border-state-warning-border shadow-sm">
@@ -368,9 +757,80 @@ export const InsightsTab: React.FC = () => {
       {/* Assessment Configuration */}
       <Card className="bg-surface-100 border-surface-200 shadow-sm">
         <CardHeader>
-          <CardTitle className="text-lg text-surface-900 font-bold">Assessment Configuration</CardTitle>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="text-lg text-surface-900 font-bold">Assessment Configuration</CardTitle>
+            {(!selectedSiteId || !parsedLoad) && (
+              <Badge
+                variant="outline"
+                className="text-xs bg-state-warning-bg text-state-warning border-state-warning-border"
+              >
+                Synthetic Ad-Hoc Estimate
+              </Badge>
+            )}
+          </div>
         </CardHeader>
         <CardContent className="space-y-4">
+          {/* Site Selection & Tariff Class Row */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pb-3 border-b border-surface-200">
+            <div className="space-y-2">
+              <label htmlFor="insights-site-select" className="text-xs font-semibold text-surface-600 uppercase tracking-wider flex items-center gap-1.5">
+                <Building2 className="h-3.5 w-3.5 text-primary-600" aria-hidden="true" />
+                Saved Roof Site
+              </label>
+              <select
+                id="insights-site-select"
+                value={selectedSiteId}
+                onChange={(e) => handleSiteChange(e.target.value)}
+                disabled={sitesLoading && availableSites.length === 0}
+                className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                <option value="">Ad-hoc screening (synthetic estimate, no saved site)</option>
+                {availableSites.map((site) => (
+                  <option key={site.id} value={site.id}>
+                    {site.name}
+                    {site.address ? ` — ${site.address}` : ''}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-surface-500">
+                {activeSite
+                  ? `Linked to saved site ${activeSite.name} (${activeSite.id}). Roof azimuth and tilt pre-filled from primary plane.`
+                  : 'No saved site selected. Dispatch will run as a synthetic ad-hoc estimate.'}
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <span className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+                Customer Tariff Class
+              </span>
+              <div className="flex gap-2" role="group" aria-label="Tariff class selection">
+                {(
+                  [
+                    { value: 'RESIDENTIAL', label: 'Residential' },
+                    { value: 'COMMERCIAL_SMALL', label: 'Small Commercial' },
+                  ] as const
+                ).map((option) => (
+                  <Button
+                    key={option.value}
+                    type="button"
+                    variant={config.tariffClass === option.value ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setConfig({ ...config, tariffClass: option.value })}
+                    className="flex-1 text-xs font-medium"
+                  >
+                    {option.label}
+                  </Button>
+                ))}
+              </div>
+              {matchingPlans.length > 0 && (
+                <p className="text-xs text-surface-500">
+                  Active schedules:{' '}
+                  {matchingPlans.map((plan) => `${plan.tariffName} (${plan.effectiveFiscalYear})`).join(' · ')}
+                </p>
+              )}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-2">
               <label htmlFor="insights-system-kwp" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
@@ -400,7 +860,7 @@ export const InsightsTab: React.FC = () => {
                   min={0}
                   step={1}
                   value={config.batteryKwh}
-                  onChange={(e) => setConfig({ ...config, batteryKwh: Math.max(0, Number(e.target.value) || 0) })}
+                  onChange={(e) => handleBatteryKwhChange(Number(e.target.value) || 0)}
                   className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
                 <span className="text-xs text-surface-500">kWh</span>
@@ -459,14 +919,229 @@ export const InsightsTab: React.FC = () => {
             </div>
           </div>
 
+          {/* Battery Replacement Schedule (when battery capacity > 0) */}
+          {config.batteryKwh > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-surface-200">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="insights-battery-replacement-year"
+                  className="text-xs font-semibold text-surface-600 uppercase tracking-wider"
+                >
+                  Battery Replacement Year
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="insights-battery-replacement-year"
+                    type="number"
+                    min={1}
+                    max={20}
+                    step={1}
+                    value={config.batteryReplacementYear}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        batteryReplacementYear: Math.max(1, Math.min(20, Number(e.target.value) || DEFAULT_BATTERY_REPLACEMENT_YEAR)),
+                      })
+                    }
+                    className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  />
+                  <span className="text-xs text-surface-500">yr</span>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="insights-battery-replacement-cost"
+                  className="text-xs font-semibold text-surface-600 uppercase tracking-wider"
+                >
+                  Battery Replacement Cost (ZAR)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="insights-battery-replacement-cost"
+                    type="number"
+                    min={0}
+                    step={1000}
+                    value={config.batteryReplacementCostZar}
+                    onChange={(e) => {
+                      setReplacementCostCustomized(true);
+                      setConfig({
+                        ...config,
+                        batteryReplacementCostZar: Math.max(0, Number(e.target.value) || 0),
+                      });
+                    }}
+                    className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  />
+                  <span className="text-xs text-surface-500">ZAR</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Customer Meter CSV Load Import */}
+          <div className="pt-3 border-t border-surface-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-semibold text-surface-700 uppercase tracking-wider">
+                  Customer Meter Load CSV (Optional)
+                </h3>
+                <p className="text-xs text-surface-500">
+                  Upload hourly or sub-hourly meter readings for privacy-preserving in-memory load derivation. Raw CSV bytes are never stored.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <label htmlFor="insights-csv-unit" className="text-xs font-medium text-surface-600">
+                  Unit
+                </label>
+                <select
+                  id="insights-csv-unit"
+                  value={intervalUnit}
+                  onChange={(e) => setIntervalUnit(e.target.value === 'KW' ? 'KW' : 'KWH')}
+                  className="px-2.5 py-1.5 bg-surface-50 border border-border-control rounded-lg text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  <option value="KWH">kWh (Energy)</option>
+                  <option value="KW">kW (Demand)</option>
+                </select>
+              </div>
+            </div>
+
+            <div
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const dropped = e.dataTransfer?.files?.[0] ?? null;
+                void handleCsvFile(dropped);
+              }}
+              className="p-3 rounded-lg border border-dashed border-border-control bg-surface-50 flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-2 text-xs text-surface-600">
+                <Upload className="h-4 w-4 text-primary-600 shrink-0" aria-hidden="true" />
+                <label htmlFor="insights-load-csv-input" className="cursor-pointer font-medium text-surface-800 hover:underline">
+                  {csvParsing
+                    ? 'Parsing meter CSV…'
+                    : csvFileName
+                      ? `Loaded file: ${csvFileName}`
+                      : 'Choose or drop a meter CSV file (.csv)'}
+                </label>
+                <input
+                  ref={fileInputRef}
+                  id="insights-load-csv-input"
+                  type="file"
+                  accept=".csv,text/csv"
+                  aria-label="Upload customer meter CSV"
+                  onChange={(e) => void handleCsvFile(e.target.files?.[0] ?? null)}
+                  className="sr-only"
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={csvParsing}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="text-xs gap-1.5"
+                >
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  Select CSV
+                </Button>
+                {(csvFileName || parsedLoad || hasInvalidCsv) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleClearCsv}
+                    className="text-xs gap-1"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    Clear CSV
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {parsedLoad && (
+              <div className="p-3 rounded-lg bg-state-success-bg border border-state-success-border space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-surface-900">
+                    Derived Customer Load Ready ({parsedLoad.fileName})
+                  </span>
+                  <Badge
+                    variant="outline"
+                    className="text-xs font-mono bg-state-success-bg text-state-success border-state-success-border"
+                  >
+                    {parsedLoad.provenance}
+                  </Badge>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                  <div className="p-2 rounded bg-surface-50 border border-surface-200">
+                    <div className="text-surface-500">Total Annual kWh</div>
+                    <div className="font-bold font-mono text-surface-900">
+                      {parsedLoad.summary.totalAnnualConsumptionKwh.toLocaleString()} kWh
+                    </div>
+                  </div>
+                  <div className="p-2 rounded bg-surface-50 border border-surface-200">
+                    <div className="text-surface-500">Peak Demand</div>
+                    <div className="font-bold font-mono text-surface-900">
+                      {parsedLoad.summary.peakDemandKw.toFixed(2)} kW
+                    </div>
+                  </div>
+                  <div className="p-2 rounded bg-surface-50 border border-surface-200">
+                    <div className="text-surface-500">Intervals</div>
+                    <div className="font-bold font-mono text-surface-900">
+                      {parsedLoad.summary.intervalCount.toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded bg-surface-50 border border-surface-200">
+                    <div className="text-surface-500">Resolution</div>
+                    <div className="font-bold font-mono text-surface-900">
+                      {parsedLoad.summary.intervalResolutionMinutes} min ({parsedLoad.intervalUnit})
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {hasInvalidCsv && (
+              <div
+                role="alert"
+                className="p-3 rounded-lg bg-state-error-bg border border-state-error-border space-y-1.5"
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold text-state-error">
+                  <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Meter CSV validation failed — fix or clear the file before running dispatch</span>
+                </div>
+                {csvRequestError && (
+                  <p className="text-xs text-surface-800">{csvRequestError}</p>
+                )}
+                {csvErrors.length > 0 && (
+                  <ul className="text-xs text-surface-800 list-disc pl-5 space-y-0.5">
+                    {csvErrors.slice(0, 10).map((err, idx) => (
+                      <li key={`${err.row}-${err.field}-${idx}`}>
+                        Row {err.row} ({err.field}): {err.reason}
+                      </li>
+                    ))}
+                    {csvErrors.length > 10 && (
+                      <li>…and {csvErrors.length - 10} more validation error(s).</li>
+                    )}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-surface-200">
             <span className="text-xs text-surface-500">
-              Runs live two-branch tariff dispatch and 20-year NPV/IRR lifecycle modelling.
+              {hasInvalidCsv
+                ? 'Dispatch blocked until the invalid CSV is fixed or cleared.'
+                : parsedLoad
+                  ? 'Runs live two-branch tariff dispatch on derived customer load intervals and 20-year NPV/IRR modelling.'
+                  : 'Runs live two-branch tariff dispatch (synthetic ad-hoc load estimate) and 20-year NPV/IRR modelling.'}
             </span>
             <Button
               type="button"
               onClick={() => void handleRunAssessment()}
-              disabled={running || config.systemKwp <= 0}
+              disabled={running || config.systemKwp <= 0 || hasInvalidCsv || csvParsing}
               className="flex items-center gap-2"
             >
               {running ? (
@@ -623,10 +1298,29 @@ export const InsightsTab: React.FC = () => {
                           {formatZar(assessmentResult.coctFinancing.baseMetrics.netPresentValueZar)}
                         </span>
                       </div>
+                      <div className="flex justify-between text-xs text-surface-600">
+                        <span>20-Year IRR</span>
+                        <span className="font-bold text-surface-900 font-mono">
+                          {formatIrr(assessmentResult.coctFinancing.baseMetrics.internalRateOfReturnPercent)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-xs text-surface-600">
+                        <span>Battery Replacement</span>
+                        <span className="font-bold text-surface-900 font-mono">
+                          {assessmentResult.coctFinancing.baseMetrics.assumptions.batteryReplacementIncluded && assessmentResult.batteryReplacement
+                            ? `Yr ${assessmentResult.batteryReplacement.replacementYear} (${formatZar(assessmentResult.batteryReplacement.replacementCostZar)})`
+                            : 'Not configured'}
+                        </span>
+                      </div>
                     </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px]">
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                       <ProvenanceBadge status="ESTIMATED" citation="Modelled dispatch & 20-year lifecycle financing" />
                       <ProvenanceBadge status="SOURCE-BACKED" citation={coctPlan?.sourceCitation || 'City of Cape Town tariff schedule'} />
+                      {assessmentResult.usedCustomerLoad && (
+                        <Badge variant="outline" className="text-xs font-mono bg-state-success-bg text-state-success border-state-success-border">
+                          DERIVED_CUSTOMER_LOAD
+                        </Badge>
+                      )}
                     </div>
                   </CardContent>
                 </Card>
@@ -687,15 +1381,34 @@ export const InsightsTab: React.FC = () => {
                           {formatZar(assessmentResult.eskomFinancing.baseMetrics.netPresentValueZar)}
                         </span>
                       </div>
+                      <div className="flex justify-between text-xs text-surface-600">
+                        <span>20-Year IRR</span>
+                        <span className="font-bold text-surface-900 font-mono">
+                          {formatIrr(assessmentResult.eskomFinancing.baseMetrics.internalRateOfReturnPercent)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-xs text-surface-600">
+                        <span>Battery Replacement</span>
+                        <span className="font-bold text-surface-900 font-mono">
+                          {assessmentResult.eskomFinancing.baseMetrics.assumptions.batteryReplacementIncluded && assessmentResult.batteryReplacement
+                            ? `Yr ${assessmentResult.batteryReplacement.replacementYear} (${formatZar(assessmentResult.batteryReplacement.replacementCostZar)})`
+                            : 'Not configured'}
+                        </span>
+                      </div>
                     </div>
                     <div className="mt-2 p-2 bg-state-warning-bg border border-state-warning-border rounded-lg">
                       <div className="flex items-center gap-2 text-xs text-state-warning">
                         <span>Eskom tariff schedule applied independently without assuming municipal feed-in credit.</span>
                       </div>
                     </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px]">
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                       <ProvenanceBadge status="ESTIMATED" citation="Modelled dispatch & 20-year lifecycle financing" />
                       <ProvenanceBadge status="SOURCE-BACKED" citation={eskomPlan?.sourceCitation || 'Eskom tariff schedule'} />
+                      {assessmentResult.usedCustomerLoad && (
+                        <Badge variant="outline" className="text-xs font-mono bg-state-success-bg text-state-success border-state-success-border">
+                          DERIVED_CUSTOMER_LOAD
+                        </Badge>
+                      )}
                     </div>
                   </CardContent>
                 </Card>

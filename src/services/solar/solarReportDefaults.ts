@@ -27,6 +27,8 @@
  *   Output: numeric defaults consumed by the dossier handler
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added DEFAULT_BATTERY_REPLACEMENT_YEAR (10) and
+ *     DEFAULT_BATTERY_CAPEX_PER_KWH_ZAR (6,500) for storage dossier defaults.
  *   - Values are unchanged from the shipped PBI-050 route body; this module
  *     only hoists the literals.
  *   - A caller-supplied capex is not yet accepted by the endpoint; when that
@@ -54,6 +56,14 @@ export const SOLAR_REPORT_DEFAULTS_REVIEWED_ON = '2026-11-04';
  * when computing financing metrics. ASSUMED planning default, not a quote.
  */
 export const DEFAULT_SYSTEM_CAPEX_ZAR = 95_000;
+
+/**
+ * Default mid-life battery replacement year (year 10 of a 20-year lifecycle)
+ * and assumed battery replacement cost per kWh (ZAR) when storage is configured.
+ * ASSUMED planning defaults, not a supplier quote.
+ */
+export const DEFAULT_BATTERY_REPLACEMENT_YEAR = 10;
+export const DEFAULT_BATTERY_CAPEX_PER_KWH_ZAR = 6_500;
 
 /**
  * Deterministic dispatch seed. Pinning it keeps the two-branch comparison

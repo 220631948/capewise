@@ -211,4 +211,112 @@ describe('SolarPage & Live Solar Tabs', () => {
       }
     );
   });
+
+  it('hands off a saved site from SitesTab directly into InsightsTab with azimuth and tilt pre-filled', async () => {
+    const savedSite = {
+      id: 'site-bree-42',
+      tenantId: 'tenant-1',
+      name: 'Bree Street Commercial Roof',
+      address: '42 Bree Street, Cape Town',
+      erfNumber: 'ERF 4201',
+      primaryCrs: 'EPSG:32734',
+      centerCoordinate: [18.4201, -33.9212],
+      totalRoofAreaM2: 185,
+      createdAt: '2026-12-01T10:00:00.000Z',
+      updatedAt: '2026-12-01T10:00:00.000Z',
+      roofCaptures: [
+        {
+          id: 'roof-1',
+          name: 'North Main Plane',
+          coordinates: [
+            [
+              [18.4201, -33.9212],
+              [18.4203, -33.9212],
+              [18.4203, -33.9214],
+              [18.4201, -33.9214],
+              [18.4201, -33.9212],
+            ],
+          ],
+          estimatedAreaM2: 185,
+          pitchDegrees: 24,
+          azimuthDegrees: 45,
+          crs: 'EPSG:32734',
+          provenance: 'USER_AUTHORED',
+        },
+      ],
+    };
+
+    const handoffFetch: typeof fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/solar/sites')) {
+        return new Response(JSON.stringify({ sites: [savedSite] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/solar/tariffs/plans')) {
+        return new Response(JSON.stringify({ status: 'ok', plans: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/solar/tariffs/staleness')) {
+        return new Response(JSON.stringify({ status: 'ok', warnings: [], warningCount: 0 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return LIVE_SCREENING_FETCH(input);
+    }) as typeof fetch;
+
+    await withSolarDom(
+      handoffFetch,
+      async () => {
+        const { SolarPage } = await import('@/pages/app/SolarPage');
+        return React.createElement(SolarPage);
+      },
+      async ({ dom, container }) => {
+        // Switch to Sites tab
+        const sitesTabTrigger = Array.from(container.querySelectorAll('button[role="tab"]')).find((b) =>
+          b.textContent?.includes('Sites')
+        ) as HTMLButtonElement | undefined;
+        assert.ok(sitesTabTrigger, 'Sites tab trigger must render');
+
+        await act(async () => {
+          sitesTabTrigger.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true }));
+          sitesTabTrigger.click();
+        });
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 40));
+        });
+
+        assert.ok(
+          (container.textContent ?? '').includes('Bree Street Commercial Roof'),
+          'SitesTab must render saved site'
+        );
+
+        // Click Analyze in Insights CTA
+        const analyzeBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Analyze in Insights')
+        ) as HTMLButtonElement | undefined;
+        assert.ok(analyzeBtn, 'SitesTab must render Analyze in Insights button');
+
+        await act(async () => {
+          analyzeBtn.click();
+        });
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 80));
+        });
+
+        const siteSelect = container.querySelector('#insights-site-select') as HTMLSelectElement | null;
+        const azimuthInput = container.querySelector('#insights-azimuth') as HTMLInputElement | null;
+        const tiltInput = container.querySelector('#insights-tilt') as HTMLInputElement | null;
+
+        assert.ok(siteSelect, 'InsightsTab site selector must render after handoff');
+        assert.equal(siteSelect.value, 'site-bree-42', 'Selected site must be pre-selected in InsightsTab');
+        assert.equal(azimuthInput?.value, '45', 'Roof azimuth must be pre-filled from saved site');
+        assert.equal(tiltInput?.value, '24', 'Roof tilt must be pre-filled from saved site');
+      }
+    );
+  });
 });

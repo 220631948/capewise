@@ -51,6 +51,10 @@
  *   - PLAIN returns `sealRecord: null` and no store write; SEALED writes the
  *     seal record only when a store is supplied.
  *   - Capex and seed now come from solarReportDefaults.ts (same values).
+ *   - 2026-12-29: Accepted optional systemCapexZar and batteryReplacement in
+ *     POST /api/solar/reports/dossier, applying default mid-life battery
+ *     replacement whenever battery.capacityKwh > 0, and surfaced financing
+ *     summary in the dossier response envelope.
  *   - 2026-11-04: seal attribution reads the verified principal's uid instead
  *     of the request body (an absent body field made Firestore reject the
  *     record), and site inputs name their demo-fixture provenance in the
@@ -79,11 +83,43 @@ import { generateDossierPdf } from './solarDossierPdfService';
 import type { SolarDossierPdfOptions } from './solarDossierPdfService';
 import { resolveServerTenantBranding } from '../branding/enterpriseEligibility';
 import {
+  DEFAULT_BATTERY_CAPEX_PER_KWH_ZAR,
+  DEFAULT_BATTERY_REPLACEMENT_YEAR,
   DEFAULT_SIMULATION_SEED,
   DEFAULT_SYSTEM_CAPEX_ZAR,
   SOLAR_DEMO_FIXTURE,
   SOLAR_DEMO_FIXTURE_NOTICE,
 } from './solarReportDefaults';
+import type { BatteryReplacementSpec } from '../../types/solarFinancing';
+
+function resolveBatteryReplacement(
+  battery: unknown,
+  batteryReplacement: unknown
+): BatteryReplacementSpec | undefined {
+  if (batteryReplacement && typeof batteryReplacement === 'object') {
+    const candidate = batteryReplacement as Record<string, unknown>;
+    const year = Number(candidate.replacementYear);
+    const cost = Number(candidate.replacementCostZar);
+    if (Number.isFinite(year) && year >= 1 && Number.isFinite(cost) && cost > 0) {
+      return {
+        replacementYear: Math.round(year),
+        replacementCostZar: cost,
+      };
+    }
+  }
+
+  if (battery && typeof battery === 'object') {
+    const capacityKwh = Number((battery as Record<string, unknown>).capacityKwh);
+    if (Number.isFinite(capacityKwh) && capacityKwh > 0) {
+      return {
+        replacementYear: DEFAULT_BATTERY_REPLACEMENT_YEAR,
+        replacementCostZar: Math.round(capacityKwh * DEFAULT_BATTERY_CAPEX_PER_KWH_ZAR),
+      };
+    }
+  }
+
+  return undefined;
+}
 
 export interface SolarReportHandlerDeps {
   /**
@@ -109,7 +145,17 @@ export function createSolarDossierHandler(
 ): (req: any, res: any) => Promise<void> {
   return async (req: any, res: any): Promise<void> => {
     try {
-      const { siteId, intervals, pv, battery, tariffClass, seed, tier = 'PLAIN' } = req.body || {};
+      const {
+        siteId,
+        intervals,
+        pv,
+        battery,
+        tariffClass,
+        seed,
+        tier = 'PLAIN',
+        systemCapexZar,
+        batteryReplacement,
+      } = req.body || {};
       // Attribution comes from the verified token, never from the request body.
       const generatedByUserId = req.auth?.decodedToken?.uid;
       if (!siteId || typeof siteId !== 'string') {
@@ -139,10 +185,17 @@ export function createSolarDossierHandler(
 
       // Build financing metrics from year-1 savings (CoCT causal summary)
       const year1Savings = Math.max(0, comparison.coctBranch.causalSummary.totalSavingsZar);
+      const resolvedCapexZar =
+        typeof systemCapexZar === 'number' && Number.isFinite(systemCapexZar) && systemCapexZar > 0
+          ? systemCapexZar
+          : DEFAULT_SYSTEM_CAPEX_ZAR;
+      const resolvedBatteryReplacement = resolveBatteryReplacement(battery, batteryReplacement);
+
       const financing = SolarFinancingEngine.calculateFinancingMetrics({
-        systemCapexZar: DEFAULT_SYSTEM_CAPEX_ZAR,
+        systemCapexZar: resolvedCapexZar,
         year1SavingsZar: year1Savings,
         systemLifespanYears: 20,
+        ...(resolvedBatteryReplacement ? { batteryReplacement: resolvedBatteryReplacement } : {}),
       });
 
       // Build evidence manifest (PII-free)
@@ -223,6 +276,8 @@ export function createSolarDossierHandler(
         ...(resolvedBranding ? { branding: resolvedBranding } : {}),
       });
 
+      const year10CashFlow = financing.cashFlows.find((cf) => cf.year === 10) ?? null;
+
       res.json({
         status: 'ok',
         tier: result.tier,
@@ -233,6 +288,14 @@ export function createSolarDossierHandler(
         sealRecord: result.sealRecord ?? null,
         pdfBase64: Buffer.from(result.pdfBytes).toString('base64'),
         generatedAt: dossier.generatedAt,
+        financing: {
+          systemCapexZar: resolvedCapexZar,
+          netPresentValueZar: financing.netPresentValueZar,
+          internalRateOfReturnPercent: financing.internalRateOfReturnPercent,
+          simplePaybackYears: financing.simplePaybackYears,
+          assumptions: financing.assumptions,
+          year10CashFlow,
+        },
         dataQuality: {
           status: 'DEMO_FIXTURE',
           notice: SOLAR_DEMO_FIXTURE_NOTICE,
