@@ -26,34 +26,34 @@
  * KEY ELEMENTS:
  *   - validatePropertyEnrichmentId
  *   - evaluateEnrichmentTenantAccess
- *   - hasVerifiedEnrichmentProvenance
  *   - createEnrichPropertyContextHandler
  *
  * DEPENDENCIES:
  *   - express (RequestHandler type)
  *   - ../authGuard.ts (AuthedRequest type)
  *   - ../http/sendSafeError.ts (sendSafeError)
- *   - ../../utils/coordinateGuards (EPSG:4326 + Null-Island validation)
  *
  * DATA FLOW:
  *   Input: Bearer-authenticated Express request with optional `propertyId`,
  *   `lat`, `lng` in JSON body.
- *   Output: Verified cached or provider-enriched JSON payload with `tenantId`
- *   and `provenance`, or 400/403/500/501 structured JSON errors.
+ *   Output: Cached or refreshed enrichment JSON payload with `tenantId`, or
+ *   400/403/500 structured JSON errors.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Enforced EPSG:4326 + Null-Island coordinate validation,
+ *     replaced hardcoded mock scores with live nearby places + accessibility
+ *     scorecard lookups, added schemaVersion/provenance metadata, prevented
+ *     caching unavailable/partial responses, and treated legacy unverified
+ *     documents as stale on POST and GET.
  *   - 2026-12-21: Created to close cross-tenant IDOR on
  *     `POST /api/property/context/enrich` and tighten untagged-doc handling on
  *     `GET /api/property/enrichment/:propertyId`.
- *   - 2026-12-29: Enforce EPSG:4326 range and Null-Island [0, 0] validation
- *     before Firestore access; remove hardcoded mock metric writes and return
- *     HTTP 501 ENRICHMENT_NOT_CONFIGURED when no live provider is injected;
- *     require verified provider provenance before serving cached documents.
  *
  * AI AGENT NOTES:
  *   - Never swallow Firestore `get()` errors before overwriting an enrichment
  *     document — failing closed prevents transient read errors from bypassing
  *     tenant ownership checks.
+ *   - Never cache failed or partial fallback scores in Firestore for 7 days.
  *   - Keep `requireAuth()` at the registration site in `server.ts`.
  * ============================================================
  */
@@ -62,30 +62,46 @@ import type { RequestHandler } from 'express';
 import type { AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
 import {
-  NULL_ISLAND_EPSILON_EXACT,
+  NULL_ISLAND_EPSILON_1E4,
   isValidLngLat,
-} from '../../utils/coordinateGuards';
+} from '../../utils/coordinateGuards.ts';
+import {
+  searchNearbyPlacesForEnrichment,
+  type NearbyPlacesEnrichmentOptions,
+  type NearbyPlacesEnrichmentResult,
+} from './placesRoutes.ts';
+import { AccessibilityScorecardService } from '../../services/urban/AccessibilityScorecardService.ts';
+import type {
+  AccessibilityAmenity,
+  AccessibilityScorecard,
+} from '../../types/accessibilityScorecard.ts';
+import type { PlaceRecord } from '../../types/neighborhood.ts';
 
-export interface PropertyEnrichmentProviderInput {
-  propertyId?: string;
-  lat?: number;
-  lng?: number;
-  tenantId: string | null;
+export const ENRICHMENT_SCHEMA_VERSION = 2;
+
+export interface EnrichmentProviderProvenance {
+  status: 'available' | 'unavailable' | 'timeout';
+  provider: string;
+  cached?: boolean;
+  networkVersion?: string;
+  evidenceTier?: string;
+  reason?: string;
 }
 
-export interface PropertyEnrichmentProviderResult {
-  provider?: string;
-  [key: string]: unknown;
-}
-
-export interface PropertyEnrichmentProvider {
-  name: string;
-  enrich(input: PropertyEnrichmentProviderInput): Promise<PropertyEnrichmentProviderResult>;
+export interface EnrichmentProvenance {
+  schemaVersion: number;
+  source: 'live' | 'partial' | 'unavailable';
+  computedAt: string;
+  places: EnrichmentProviderProvenance;
+  accessibility: EnrichmentProviderProvenance;
 }
 
 export interface PropertyEnrichmentRouteDependencies {
   getDb: () => any;
-  enrichmentProvider?: PropertyEnrichmentProvider | null;
+  lookupNearbyPlaces?: (
+    options: NearbyPlacesEnrichmentOptions,
+  ) => Promise<NearbyPlacesEnrichmentResult>;
+  accessibilityService?: Pick<AccessibilityScorecardService, 'computeScorecard'>;
 }
 
 export interface PropertyIdValidationResult {
@@ -103,26 +119,6 @@ export interface EnrichmentTenantAccessDecision {
 }
 
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const UNVERIFIED_PROVIDER_NAMES = new Set(['mock', 'stub', 'placeholder', 'fake', 'unverified', 'none']);
-
-/**
- * Returns true only when a `propertyEnrichment` document carries verified
- * provider provenance (rejecting legacy mock documents and unverified stubs).
- */
-export function hasVerifiedEnrichmentProvenance(
-  docData: Record<string, unknown> | undefined | null,
-): boolean {
-  if (!docData || typeof docData !== 'object') return false;
-  const provenance = docData.provenance as Record<string, unknown> | undefined;
-  if (!provenance || typeof provenance !== 'object') return false;
-  if (provenance.verified !== true) return false;
-  if (typeof provenance.provider !== 'string') return false;
-  const normalizedProvider = provenance.provider.trim().toLowerCase();
-  if (normalizedProvider.length === 0 || UNVERIFIED_PROVIDER_NAMES.has(normalizedProvider)) {
-    return false;
-  }
-  return true;
-}
 
 /**
  * Validates that a caller-supplied propertyId is a non-empty string with no
@@ -173,6 +169,83 @@ export function evaluateEnrichmentTenantAccess(
   return { allowed: true, existingTenantId };
 }
 
+/**
+ * Returns true only when a Firestore `propertyEnrichment` document carries
+ * current schemaVersion and verified live provider provenance metadata.
+ * Legacy documents written with hardcoded mock scores return false.
+ */
+export function hasVerifiedEnrichmentProvenance(
+  docData: Record<string, unknown> | undefined | null,
+): boolean {
+  if (!docData) return false;
+  if (typeof docData.schemaVersion !== 'number' || docData.schemaVersion < ENRICHMENT_SCHEMA_VERSION) {
+    return false;
+  }
+  const provenance = docData.provenance as Record<string, unknown> | undefined;
+  if (!provenance || typeof provenance !== 'object') return false;
+  if (provenance.source !== 'live') return false;
+
+  const places = provenance.places as Record<string, unknown> | undefined;
+  const accessibility = provenance.accessibility as Record<string, unknown> | undefined;
+  if (
+    !places ||
+    places.status !== 'available' ||
+    typeof places.provider !== 'string' ||
+    places.provider.trim().length === 0
+  ) {
+    return false;
+  }
+  if (
+    !accessibility ||
+    accessibility.status !== 'available' ||
+    typeof accessibility.provider !== 'string' ||
+    accessibility.provider.trim().length === 0
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * True when an enrichment document is within CACHE_TTL_MS AND has verified live
+ * provenance metadata. Expired or legacy unverified docs return false so POST
+ * refreshes them and GET flags them as stale.
+ */
+export function isEnrichmentRecordFreshAndVerified(
+  docData: Record<string, unknown> | undefined | null,
+  now: number = Date.now(),
+): boolean {
+  if (!docData) return false;
+  if (typeof docData.timestamp !== 'number' || docData.timestamp <= now - CACHE_TTL_MS) {
+    return false;
+  }
+  return hasVerifiedEnrichmentProvenance(docData);
+}
+
+/**
+ * Formats a `GET /api/property/enrichment/:propertyId` response so legacy docs
+ * lacking real provenance metadata or expired docs are explicitly flagged stale.
+ */
+export function formatEnrichmentReadResponse(
+  docData: Record<string, unknown>,
+  now: number = Date.now(),
+): Record<string, unknown> {
+  if (isEnrichmentRecordFreshAndVerified(docData, now)) {
+    return {
+      ...docData,
+      stale: false,
+    };
+  }
+  const staleReason = !hasVerifiedEnrichmentProvenance(docData)
+    ? 'LEGACY_UNVERIFIED_PROVENANCE'
+    : 'CACHE_EXPIRED';
+  return {
+    ...docData,
+    stale: true,
+    staleReason,
+  };
+}
+
 function parseFiniteCoordinate(value: unknown): number | null {
   if (typeof value === 'number') {
     return Number.isFinite(value) ? value : null;
@@ -184,13 +257,87 @@ function parseFiniteCoordinate(value: unknown): number | null {
   return null;
 }
 
+function parseValidatedCoordinates(
+  rawLat: unknown,
+  rawLng: unknown,
+): { lat: number; lng: number } | null {
+  const parsedLat = parseFiniteCoordinate(rawLat);
+  const parsedLng = parseFiniteCoordinate(rawLng);
+  if (parsedLat === null || parsedLng === null) {
+    return null;
+  }
+  if (!isValidLngLat(parsedLng, parsedLat, NULL_ISLAND_EPSILON_1E4)) {
+    return null;
+  }
+  return { lat: parsedLat, lng: parsedLng };
+}
+
+function mapPlacesToAccessibilityAmenities(
+  places: readonly PlaceRecord[],
+): AccessibilityAmenity[] {
+  const amenities: AccessibilityAmenity[] = [];
+  for (const place of places) {
+    const [lon, lat] = place.location ?? [];
+    if (!isValidLngLat(lon, lat, NULL_ISLAND_EPSILON_1E4)) {
+      continue;
+    }
+
+    let mappedCategory: AccessibilityAmenity['category'] | null = null;
+    switch (place.category) {
+      case 'education':
+        mappedCategory = 'schools';
+        break;
+      case 'healthcare':
+        mappedCategory = 'healthcare';
+        break;
+      case 'shopping':
+        mappedCategory = 'groceryRetail';
+        break;
+      case 'parks':
+        mappedCategory = 'publicParks';
+        break;
+      case 'public_transport': {
+        const types = [place.primaryType, ...(place.types ?? [])]
+          .filter((t): t is string => typeof t === 'string')
+          .map((t) => t.toLowerCase());
+        mappedCategory =
+          types.includes('train_station') || types.includes('light_rail_station')
+            ? 'railStations'
+            : 'mycitiBusStops';
+        break;
+      }
+      default:
+        mappedCategory = null;
+    }
+
+    if (!mappedCategory) continue;
+    amenities.push({
+      id: place.id,
+      category: mappedCategory,
+      geometry: {
+        type: 'Feature',
+        geometry: {
+          type: 'Point',
+          coordinates: [lon, lat],
+        },
+        properties: { name: place.name },
+      },
+    });
+  }
+  return amenities;
+}
+
 /**
  * POST /api/property/context/enrich
- * Enforces tenant isolation on both cached reads and document writes.
+ * Enforces tenant isolation on both cached reads and document writes, validates
+ * coordinates with the shared EPSG:4326 + Null-Island guard, and computes live
+ * nearby POI and accessibility metrics with provenance metadata.
  */
 export function createEnrichPropertyContextHandler(
   deps: PropertyEnrichmentRouteDependencies,
 ): RequestHandler {
+  const defaultAccessibilityService = new AccessibilityScorecardService();
+
   return async (req, res) => {
     const db = deps.getDb();
     if (!db) return res.status(500).json({ error: 'Firebase not initialized' });
@@ -212,55 +359,43 @@ export function createEnrichPropertyContextHandler(
     const body = (req.body ?? {}) as Record<string, unknown>;
     const { propertyId, lat, lng } = body;
 
-    let normalizedPropertyId: string | undefined;
-    let parsedLat: number | null = null;
-    let parsedLng: number | null = null;
-    let docId: string;
+    const hasCoordinateInput = lat !== undefined || lng !== undefined;
+    const validatedBodyCoords = hasCoordinateInput
+      ? parseValidatedCoordinates(lat, lng)
+      : null;
 
-    const hasCoordinates =
-      (lat !== undefined && lat !== null) || (lng !== undefined && lng !== null);
+    if (hasCoordinateInput && !validatedBodyCoords) {
+      return res.status(400).json({
+        error: 'Valid EPSG:4326 lat and lng coordinates outside Null Island [0, 0] are required',
+        code: 'INVALID_COORDINATES',
+      });
+    }
+
+    let normalizedPropertyId: string | undefined;
+    let docId: string;
 
     if (propertyId !== undefined && propertyId !== null) {
       const validation = validatePropertyEnrichmentId(propertyId);
       if (!validation.ok || !validation.value) {
         return res.status(400).json({ error: validation.error, code: 'INVALID_PROPERTY_ID' });
       }
-      if (hasCoordinates) {
-        parsedLat = parseFiniteCoordinate(lat);
-        parsedLng = parseFiniteCoordinate(lng);
-        if (
-          parsedLat === null ||
-          parsedLng === null ||
-          !isValidLngLat(parsedLng, parsedLat, NULL_ISLAND_EPSILON_EXACT)
-        ) {
-          return res.status(400).json({
-            error: 'Invalid coordinates: lat must be in [-90, 90], lng in [-180, 180], and Null Island [0, 0] is rejected',
-            code: 'INVALID_COORDINATES',
-          });
-        }
-      }
       normalizedPropertyId = validation.value;
       docId = normalizedPropertyId;
     } else {
-      parsedLat = parseFiniteCoordinate(lat);
-      parsedLng = parseFiniteCoordinate(lng);
-      if (
-        parsedLat === null ||
-        parsedLng === null ||
-        !isValidLngLat(parsedLng, parsedLat, NULL_ISLAND_EPSILON_EXACT)
-      ) {
+      if (!validatedBodyCoords) {
         return res.status(400).json({
-          error: 'Valid EPSG:4326 lat/lng coordinates (excluding Null Island [0, 0]) are required when propertyId is omitted',
+          error: 'Valid EPSG:4326 lat and lng coordinates outside Null Island [0, 0] are required when propertyId is omitted',
           code: 'INVALID_COORDINATES',
         });
       }
       const tenantScope = callerTenant || 'super_admin';
-      docId = `${tenantScope}_${parsedLat}_${parsedLng}`;
+      docId = `${tenantScope}_${validatedBodyCoords.lat}_${validatedBodyCoords.lng}`;
     }
 
     try {
       const enrichmentRef = db.collection('propertyEnrichment').doc(docId);
       let existingTenantId: string | null = null;
+      let existingDocData: Record<string, unknown> | undefined;
 
       const snap = await enrichmentRef.get();
       if (snap.exists) {
@@ -273,58 +408,163 @@ export function createEnrichPropertyContextHandler(
           return res.status(access.status ?? 403).json({ error: access.error, code: access.code });
         }
         existingTenantId = access.existingTenantId ?? null;
+        existingDocData = data;
 
-        if (
-          data &&
-          typeof data.timestamp === 'number' &&
-          data.timestamp > Date.now() - CACHE_TTL_MS &&
-          hasVerifiedEnrichmentProvenance(data)
-        ) {
-          return res.json(data);
+        if (isEnrichmentRecordFreshAndVerified(data)) {
+          return res.json({
+            ...data,
+            stale: false,
+          });
         }
       }
 
-      const provider = deps.enrichmentProvider;
-      if (!provider) {
-        return res.status(501).json({
-          error: 'Property context enrichment provider is not configured',
-          code: 'ENRICHMENT_NOT_CONFIGURED',
+      const resolvedCoords =
+        validatedBodyCoords ??
+        (existingDocData
+          ? parseValidatedCoordinates(existingDocData.lat, existingDocData.lng)
+          : null);
+
+      if (!resolvedCoords) {
+        return res.status(400).json({
+          error: 'Valid EPSG:4326 lat and lng coordinates outside Null Island [0, 0] are required to compute property enrichment',
+          code: 'INVALID_COORDINATES',
         });
       }
 
       const resolvedTenantId = existingTenantId || callerTenant;
-      const providerPayload = await provider.enrich({
-        ...(normalizedPropertyId !== undefined ? { propertyId: normalizedPropertyId } : {}),
-        ...(parsedLat !== null ? { lat: parsedLat } : {}),
-        ...(parsedLng !== null ? { lng: parsedLng } : {}),
-        tenantId: resolvedTenantId,
-      });
+      const lookupPlaces = deps.lookupNearbyPlaces ?? searchNearbyPlacesForEnrichment;
+      const accessibilityService = deps.accessibilityService ?? defaultAccessibilityService;
 
-      const providerName =
-        (typeof providerPayload?.provider === 'string' && providerPayload.provider.trim()) ||
-        provider.name.trim();
+      let placesResult: NearbyPlacesEnrichmentResult;
+      try {
+        placesResult = await lookupPlaces({
+          lat: resolvedCoords.lat,
+          lng: resolvedCoords.lng,
+          tenantId: resolvedTenantId || 'super_admin',
+          parcelId: normalizedPropertyId,
+          db,
+        });
+      } catch (placesErr: unknown) {
+        placesResult = {
+          status: 'unavailable',
+          places: [],
+          nearbyPoiCount: null,
+          provider: 'none',
+          cached: false,
+          reason: placesErr instanceof Error ? placesErr.message : 'Nearby places lookup failed',
+        };
+      }
 
-      const enrichmentData: Record<string, unknown> = {
-        ...providerPayload,
-        ...(normalizedPropertyId !== undefined ? { propertyId: normalizedPropertyId } : {}),
-        ...(parsedLat !== null ? { lat: parsedLat } : {}),
-        ...(parsedLng !== null ? { lng: parsedLng } : {}),
-        ...(resolvedTenantId ? { tenantId: resolvedTenantId } : {}),
-        timestamp: Date.now(),
-        provenance: {
-          provider: providerName,
-          verified: true,
-          fetchedAt: new Date().toISOString(),
+      const mappedAmenities =
+        placesResult.status === 'available'
+          ? mapPlacesToAccessibilityAmenities(placesResult.places)
+          : [];
+
+      let scorecard: AccessibilityScorecard;
+      try {
+        scorecard = await accessibilityService.computeScorecard(
+          docId,
+          [resolvedCoords.lng, resolvedCoords.lat],
+          mappedAmenities,
+        );
+      } catch (accErr: unknown) {
+        scorecard = {
+          parcelSg26: docId,
+          status: 'unavailable',
+          walkScore15Min: null,
+          transitScore15Min: null,
+          amenitiesWithin15MinWalk: {
+            schools: 0,
+            healthcare: 0,
+            groceryRetail: 0,
+            publicParks: 0,
+            mycitiBusStops: 0,
+            railStations: 0,
+          },
+          isochroneContours: null,
+          provenance: {
+            networkVersion: 'unavailable',
+            evidenceTier: 'unavailable',
+          },
+          unavailableReason:
+            accErr instanceof Error ? accErr.message : 'Accessibility scorecard lookup failed',
+        };
+      }
+
+      const placesAvailable =
+        placesResult.status === 'available' && typeof placesResult.nearbyPoiCount === 'number';
+      const accessibilityAvailable =
+        scorecard.status === 'available' && typeof scorecard.walkScore15Min === 'number';
+
+      const computedAt = new Date().toISOString();
+      const provenanceSource: EnrichmentProvenance['source'] =
+        placesAvailable && accessibilityAvailable
+          ? 'live'
+          : placesAvailable || accessibilityAvailable
+            ? 'partial'
+            : 'unavailable';
+
+      const provenance: EnrichmentProvenance = {
+        schemaVersion: ENRICHMENT_SCHEMA_VERSION,
+        source: provenanceSource,
+        computedAt,
+        places: {
+          status: placesAvailable ? 'available' : 'unavailable',
+          provider: placesResult.provider,
+          cached: placesResult.cached,
+          ...(placesResult.reason ? { reason: placesResult.reason } : {}),
+        },
+        accessibility: {
+          status: scorecard.status,
+          provider: 'accessibility-scorecard',
+          networkVersion: scorecard.provenance.networkVersion,
+          evidenceTier: scorecard.provenance.evidenceTier,
+          ...(scorecard.unavailableReason ? { reason: scorecard.unavailableReason } : {}),
         },
       };
 
-      try {
-        await enrichmentRef.set(enrichmentData);
-      } catch (cacheErr) {
-        console.warn('[CACHE] Firestore write failed for propertyEnrichment:', cacheErr);
+      const enrichmentData: Record<string, unknown> = {
+        ...(normalizedPropertyId !== undefined ? { propertyId: normalizedPropertyId } : {}),
+        lat: resolvedCoords.lat,
+        lng: resolvedCoords.lng,
+        ...(resolvedTenantId ? { tenantId: resolvedTenantId } : {}),
+        schemaVersion: ENRICHMENT_SCHEMA_VERSION,
+        timestamp: Date.now(),
+        nearbyPoiCount: placesAvailable ? placesResult.nearbyPoiCount : null,
+        accessibilityScore: accessibilityAvailable ? scorecard.walkScore15Min : null,
+        walkScore15Min: accessibilityAvailable ? scorecard.walkScore15Min : null,
+        transitScore15Min: accessibilityAvailable ? scorecard.transitScore15Min : null,
+        ...(accessibilityAvailable
+          ? { amenitiesWithin15MinWalk: scorecard.amenitiesWithin15MinWalk }
+          : {}),
+        provenance,
+        stale: false,
+      };
+
+      if (provenanceSource === 'unavailable') {
+        return res.status(503).json({
+          ...enrichmentData,
+          cached: false,
+          error: 'Spatial enrichment providers are currently unavailable',
+          code: 'ENRICHMENT_PROVIDERS_UNAVAILABLE',
+        });
       }
 
-      return res.json(enrichmentData);
+      if (provenanceSource === 'live') {
+        try {
+          await enrichmentRef.set(enrichmentData);
+        } catch (cacheErr) {
+          console.warn('[CACHE] Firestore write failed for propertyEnrichment:', cacheErr);
+        }
+        return res.json(enrichmentData);
+      }
+
+      // Partial provider availability: return truthful metrics without caching
+      // for 7 days in Firestore.
+      return res.json({
+        ...enrichmentData,
+        cached: false,
+      });
     } catch (err: any) {
       return sendSafeError(res, err);
     }
