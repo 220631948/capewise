@@ -508,6 +508,7 @@ import {
   handleArtifactVerification,
   type ReportVerificationDeps,
 } from './src/services/reports/ReportVerificationService.ts';
+import { handleReassessmentCheckout } from './src/server/commercial/reassessmentCheckoutRoute.ts';
 import { createAutoProvisionWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
 import { handleOpportunityEvaluationRequest } from './src/services/permitwise/OpportunityScoringService.ts';
 import { PermitwiseJobService } from './src/services/permitwise/PermitwiseJobService.ts';
@@ -6551,6 +6552,16 @@ async function startServer() {
 
       return null;
     },
+    getSupersedingSeal: async (originalSealId: string) => {
+      const db = getDb();
+      if (!db) return null;
+      try {
+        const sealStore = new ReportSealStore({ db });
+        return await sealStore.getSupersedingSeal(originalSealId);
+      } catch {
+        return null;
+      }
+    },
   };
 
   app.get("/api/reports/verify/:sealId", planningLimiter, async (req, res) => {
@@ -7289,11 +7300,23 @@ async function startServer() {
   // 4b. Commercial checkout session — creates payment session for Profile A or B.
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
-      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26 } = req.body || {};
+      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26, amountZar, price } = req.body || {};
+      if (amountZar !== undefined || price !== undefined) {
+        return res.status(400).json({
+          error: 'Dossier pricing is determined by the server and cannot be supplied by the client.',
+          code: 'CLIENT_PRICE_NOT_ALLOWED',
+        });
+      }
       if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
         return res.status(400).json({
           error: 'Missing required checkout fields',
           code: 'MISSING_CHECKOUT_FIELDS',
+        });
+      }
+      if (profile !== 'TIER_1_FACTUAL' && profile !== 'TIER_2_FEASIBILITY') {
+        return res.status(400).json({
+          error: 'Invalid snapshot profile. Use /api/commercial/checkout/reassessment for statutory reassessments.',
+          code: 'INVALID_CHECKOUT_PROFILE',
         });
       }
 
@@ -7332,6 +7355,23 @@ async function startServer() {
       });
 
       res.json(session);
+    } catch (err) {
+      planningError(res, err);
+    }
+  });
+
+  // 4b-ia. Commercial R99 statutory reassessment checkout session for stale verified seals.
+  app.post('/api/commercial/checkout/reassessment', planningLimiter, async (req, res) => {
+    try {
+      await handleReassessmentCheckout(req, res, {
+        port: PORT,
+        getGateway: () => getPaymentGateway(),
+        getSealStore: () => {
+          const db = getDb();
+          return db ? new ReportSealStore({ db }) : null;
+        },
+        getSealFallback: reportSealVerificationDeps.getSeal,
+      });
     } catch (err) {
       planningError(res, err);
     }
@@ -7378,6 +7418,7 @@ async function startServer() {
         status: txData.status || 'PENDING',
         sealId,
         shortCode,
+        ...(txData.supersedesSealId ? { supersedesSealId: String(txData.supersedesSealId) } : {}),
         entitlementToken: txData.entitlementToken,
         erfNumber: txData.erfNumber,
         suburb: txData.suburb,
@@ -7405,22 +7446,82 @@ async function startServer() {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
       }
 
-      // Normalize both PayFast ITN form payloads and JSON webhook payloads
-      const normalizedStatus = String(rawBody.payment_status || rawBody.status || '').trim().toUpperCase();
-      const pspReference = String(rawBody.pf_payment_id || rawBody.pspReference || rawBody.m_payment_id || '').trim();
-      const sessionId = String(
-        rawBody.sessionId || (rawBody.m_payment_id ? `pf_${rawBody.m_payment_id}` : '')
+      // Normalize PayFast ITN, Stripe checkout.session.completed, and JSON webhook payloads
+      const stripeSession =
+        rawBody?.type === 'checkout.session.completed' && rawBody?.data?.object
+          ? (rawBody.data.object as Record<string, any>)
+          : null;
+      const rawMetadataSource = stripeSession?.metadata ?? rawBody.metadata;
+      let parsedMetadata: Record<string, any> = {};
+      if (typeof rawMetadataSource === 'string') {
+        try {
+          const decoded = JSON.parse(rawMetadataSource);
+          if (decoded && typeof decoded === 'object' && !Array.isArray(decoded)) {
+            parsedMetadata = decoded as Record<string, any>;
+          }
+        } catch {
+          parsedMetadata = {};
+        }
+      } else if (rawMetadataSource && typeof rawMetadataSource === 'object' && !Array.isArray(rawMetadataSource)) {
+        parsedMetadata = rawMetadataSource as Record<string, any>;
+      }
+
+      const rawStatus = stripeSession
+        ? String(stripeSession.payment_status || '').trim().toLowerCase() === 'paid'
+          ? 'COMPLETE'
+          : String(stripeSession.payment_status || '').trim().toUpperCase()
+        : String(rawBody.payment_status || rawBody.status || '').trim().toUpperCase();
+      const normalizedStatus = rawStatus;
+      const pspReference = String(
+        rawBody.pf_payment_id ||
+          rawBody.pspReference ||
+          stripeSession?.payment_intent ||
+          stripeSession?.id ||
+          rawBody.m_payment_id ||
+          ''
       ).trim();
-      const amountZar = Number(rawBody.amount_gross ?? rawBody.amountZar ?? 0);
-      const buyerEmail = String(rawBody.email_address || rawBody.buyerEmail || '').trim();
-      const erfNumber = String(rawBody.custom_str1 || rawBody.erfNumber || '').trim();
-      const suburb = String(rawBody.custom_str2 || rawBody.suburb || 'Cape Town').trim();
-      const profile = (
-        String(rawBody.custom_str3 || rawBody.profile || 'TIER_1_FACTUAL').trim() === 'TIER_2_FEASIBILITY'
-          ? 'TIER_2_FEASIBILITY'
-          : 'TIER_1_FACTUAL'
-      ) as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
-      const sg26 = rawBody.custom_str4 || rawBody.sg26 ? String(rawBody.custom_str4 || rawBody.sg26).trim() : undefined;
+      const sessionId = String(
+        rawBody.sessionId ||
+          stripeSession?.id ||
+          (rawBody.m_payment_id ? `pf_${rawBody.m_payment_id}` : '')
+      ).trim();
+      const amountZar = Number(
+        rawBody.amount_gross ??
+          rawBody.amountZar ??
+          (typeof stripeSession?.amount_total === 'number' ? stripeSession.amount_total / 100 : 0)
+      );
+      const buyerEmail = String(
+        rawBody.email_address ||
+          rawBody.buyerEmail ||
+          stripeSession?.customer_details?.email ||
+          parsedMetadata.buyer_email ||
+          ''
+      ).trim();
+      const erfNumber = String(
+        rawBody.custom_str1 || rawBody.erfNumber || parsedMetadata.erf_number || ''
+      ).trim();
+      const suburb = String(
+        rawBody.custom_str2 || rawBody.suburb || parsedMetadata.suburb || 'Cape Town'
+      ).trim();
+      const rawProfile = String(
+        rawBody.custom_str3 || rawBody.profile || parsedMetadata.profile || 'TIER_1_FACTUAL'
+      ).trim();
+      const profile: DossierProfile =
+        rawProfile === 'TIER_REASSESSMENT'
+          ? 'TIER_REASSESSMENT'
+          : rawProfile === 'TIER_2_FEASIBILITY'
+            ? 'TIER_2_FEASIBILITY'
+            : 'TIER_1_FACTUAL';
+      const sg26 =
+        rawBody.custom_str4 || rawBody.sg26 || parsedMetadata.sg26
+          ? String(rawBody.custom_str4 || rawBody.sg26 || parsedMetadata.sg26).trim()
+          : undefined;
+      const rawSupersedesSealId =
+        rawBody.custom_str5 || rawBody.supersedesSealId || parsedMetadata.supersedesSealId;
+      const supersedesSealIdInput =
+        typeof rawSupersedesSealId === 'string' && rawSupersedesSealId.trim().length > 0
+          ? rawSupersedesSealId.trim()
+          : undefined;
 
       // Verify cryptographic signature via the configured payment provider
       const signatureValid = await gateway.verifyWebhookSignature(headers, rawBody);
@@ -7449,6 +7550,7 @@ async function startServer() {
               message: 'Transaction already processed',
               entitlementToken: existingData.entitlementToken,
               sealId: existingData.sealId,
+              ...(existingData.supersedesSealId ? { supersedesSealId: existingData.supersedesSealId } : {}),
               orderId: existingData.orderId || existingData.pspReference,
               downloadUrl: existingData.sealId
                 ? `/api/commercial/artifacts/${existingData.sealId}/download`
@@ -7466,29 +7568,58 @@ async function startServer() {
         });
       }
 
+      const sealStore = new ReportSealStore({ db });
+      let supersededSeal: ReportSealRecord | null = null;
+      if (supersedesSealIdInput) {
+        try {
+          supersededSeal = await sealStore.getSealByIdOrShortCode(supersedesSealIdInput);
+        } catch {
+          supersededSeal = null;
+        }
+      }
+      const canonicalSupersedesSealId = supersededSeal?.id || supersedesSealIdInput;
+      let originalDossierProfile: 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | undefined;
+      if (supersededSeal?.canonicalJson) {
+        try {
+          const parsedCanonical = JSON.parse(supersededSeal.canonicalJson);
+          if (parsedCanonical?.dossierProfile === 'TIER_1_FACTUAL') {
+            originalDossierProfile = 'TIER_1_FACTUAL';
+          } else if (parsedCanonical?.dossierProfile === 'TIER_2_FEASIBILITY') {
+            originalDossierProfile = 'TIER_2_FEASIBILITY';
+          }
+        } catch {
+          originalDossierProfile = undefined;
+        }
+      }
+
+      const resolvedErfNumber = erfNumber || supersededSeal?.erfNumber || '';
+      const resolvedSuburb = suburb || supersededSeal?.allotmentArea || 'Cape Town';
+
       // Enrich with live CoCT parcel metadata when available (non-fatal if upstream times out during webhook)
       let liveParcel: Awaited<ReturnType<typeof lookupLiveCoctErf>> | null = null;
-      if (erfNumber) {
+      if (resolvedErfNumber) {
         try {
-          liveParcel = await lookupLiveCoctErf(erfNumber, suburb);
+          liveParcel = await lookupLiveCoctErf(resolvedErfNumber, resolvedSuburb);
         } catch {
           liveParcel = null;
         }
       }
       const matchedParcel = liveParcel?.status === 'found' ? liveParcel.parcel : null;
 
-      const sealStore = new ReportSealStore({ db });
       const fulfilled = await fulfillAndStoreSealedDossier(
         {
-          erfNumber: matchedParcel?.erfNumber || erfNumber,
-          suburb: matchedParcel?.suburb || suburb,
+          erfNumber: matchedParcel?.erfNumber || resolvedErfNumber,
+          suburb: matchedParcel?.suburb || resolvedSuburb,
           profile,
-          sg26Code: matchedParcel?.sg26Code || sg26,
+          dossierProfile: originalDossierProfile,
+          sg26Code: matchedParcel?.sg26Code || sg26 || supersededSeal?.parcelId,
           extentM2: matchedParcel?.extentM2,
-          zoningCode: matchedParcel?.zoning,
+          zoningCode: matchedParcel?.zoning || supersededSeal?.zoningCode,
+          valuationZar: supersededSeal?.valuationZar,
           address: matchedParcel?.address,
-          coordinates: matchedParcel?.coordinates,
+          coordinates: matchedParcel?.coordinates || supersededSeal?.coordinates,
           tenantId: rawBody.uid ? `tenant_${rawBody.uid}` : 'public',
+          ...(canonicalSupersedesSealId ? { supersedesSealId: canonicalSupersedesSealId } : {}),
         },
         { sealStore, blobStore }
       );
@@ -7505,7 +7636,8 @@ async function startServer() {
         uid: rawBody.uid,
         sg26: fulfilled.sealRecord.parcelId,
         sealId: fulfilled.sealRecord.id,
-        metadata: rawBody?.metadata,
+        ...(canonicalSupersedesSealId ? { supersedesSealId: canonicalSupersedesSealId } : {}),
+        metadata: parsedMetadata,
       };
 
       const result = await gateway.processWebhookPayment(payload as any);
@@ -7525,6 +7657,7 @@ async function startServer() {
           suburb: payload.suburb,
           profile: payload.profile,
           sealId: fulfilled.sealRecord.id,
+          ...(canonicalSupersedesSealId ? { supersedesSealId: canonicalSupersedesSealId } : {}),
           createdAt: new Date().toISOString(),
         } as any);
       } catch (ledgerErr) {
@@ -7539,6 +7672,7 @@ async function startServer() {
         entitlementToken: result.entitlementToken,
         sealId: fulfilled.sealRecord.id,
         shortCode: fulfilled.sealRecord.shortCode,
+        ...(canonicalSupersedesSealId ? { supersedesSealId: canonicalSupersedesSealId } : {}),
         orderId: result.orderId,
         downloadUrl: `/api/commercial/artifacts/${fulfilled.sealRecord.id}/download`,
       });

@@ -25,8 +25,8 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router';
+import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
+import { useParams, useNavigate, Link } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import {
   ShieldCheck,
@@ -39,11 +39,41 @@ import {
   Building,
   Scale,
   RefreshCw,
+  ArrowRight,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import type { SanitizedPublicVerification } from '@/services/reports/ReportVerificationService';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
+
+const LazyReassessmentCheckoutModal = lazy(
+  () => import('@/components/commercial/ReassessmentCheckoutModal')
+);
+
+const AFFECTED_RULE_LABELS: Record<string, string> = {
+  secondDwellingParking: 'Second dwelling parking',
+  wallHeightMeasuringPoints: 'Wall height measuring points',
+  inclusionaryIncentives: 'Inclusionary housing incentives',
+  microUnitDensity: 'Micro-unit density',
+  activeFrontages: 'Active street frontages',
+  parkingRatios: 'Parking ratios',
+  generalProvisions: 'General scheme provisions',
+};
+
+function formatAffectedRuleLabel(field: string): string {
+  return AFFECTED_RULE_LABELS[field] || field.replace(/([A-Z])/g, ' $1').trim();
+}
+
+export function formatAmendmentDate(dateIso?: string | null): string | null {
+  if (!dateIso || !Number.isFinite(Date.parse(dateIso))) {
+    return null;
+  }
+  return new Date(dateIso).toLocaleDateString('en-ZA', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+}
 
 export function formatVerificationTimestamp(verifiedAt?: string | null): string | null {
   if (!verifiedAt || !Number.isFinite(Date.parse(verifiedAt))) {
@@ -72,6 +102,7 @@ export const VerifyReportPage: React.FC = () => {
   const [computedFileSha, setComputedFileSha] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [fileVerificationStatus, setFileVerificationStatus] = useState<'idle' | 'match' | 'tampered'>('idle');
+  const [reassessmentModalOpen, setReassessmentModalOpen] = useState(false);
 
   const inflightFetchCache = useRef<Map<string, Promise<SanitizedPublicVerification | null>>>(new Map());
 
@@ -215,6 +246,17 @@ export const VerifyReportPage: React.FC = () => {
   };
 
   const verifiedTimestampLabel = formatVerificationTimestamp(verification?.verifiedAt);
+  const supersededBySealId =
+    verification?.supersededBySealId || verification?.statutoryCurrency?.supersededBySealId;
+  const amendmentDateLabel = formatAmendmentDate(verification?.statutoryCurrency?.amendmentDate);
+  const reassessmentPriceZar = verification?.statutoryCurrency?.discountedPriceZar ?? 99;
+  const canRefreshDossier = Boolean(
+    verification &&
+      verification.statutoryCurrency &&
+      !verification.statutoryCurrency.schemeCurrent &&
+      !supersededBySealId &&
+      verification.statutoryCurrency.discountedReassessmentAvailable !== false
+  );
 
   return (
     <div className="min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
@@ -354,15 +396,86 @@ export const VerifyReportPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Regulatory Scheme Currency Warning */}
-            {verification.statutoryCurrency && !verification.statutoryCurrency.schemeCurrent && (
-              <div className="bg-state-warning-bg border border-state-warning-border rounded-xl p-4 flex items-start gap-3 text-state-warning">
-                <AlertTriangle className="w-5 h-5 text-state-warning shrink-0 mt-0.5" />
-                <div className="text-xs space-y-1">
-                  <span className="font-semibold text-state-warning">Statutory Scheme Amendment Notice</span>
-                  <p>{verification.statutoryCurrency.advisoryNotice}</p>
+            {/* Supersession Notice OR Regulatory Scheme Currency Warning */}
+            {supersededBySealId ? (
+              <div className="bg-surface-950 border border-primary-500/40 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <ShieldCheck className="w-5 h-5 text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="text-xs space-y-1">
+                    <span className="font-semibold text-surface-50 text-sm block">
+                      Superseded by Newer Verified Dossier
+                    </span>
+                    <p className="text-surface-300 leading-relaxed">
+                      A refreshed dossier has already been issued under the current municipal
+                      planning scheme. View the latest verified seal{' '}
+                      <span className="font-mono font-semibold text-primary-300">
+                        {supersededBySealId}
+                      </span>
+                      .
+                    </p>
+                  </div>
                 </div>
+                <Link
+                  to={`/verify/${encodeURIComponent(supersededBySealId)}`}
+                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 py-2.5 text-xs sm:text-sm font-semibold text-surface-50 hover:bg-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  View latest verified seal
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </Link>
               </div>
+            ) : (
+              verification.statutoryCurrency &&
+              !verification.statutoryCurrency.schemeCurrent && (
+                <div className="bg-state-warning-bg border border-state-warning-border rounded-xl p-4 sm:p-5 space-y-3 text-state-warning">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                    <div className="flex items-start gap-3">
+                      <AlertTriangle
+                        className="w-5 h-5 text-state-warning shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <div className="text-xs space-y-1.5">
+                        <span className="font-semibold text-state-warning text-sm block">
+                          Statutory Scheme Amendment Notice
+                        </span>
+                        {verification.statutoryCurrency.amendmentTitle && (
+                          <p className="font-medium text-surface-100">
+                            {verification.statutoryCurrency.amendmentTitle}
+                            {amendmentDateLabel ? ` (effective ${amendmentDateLabel})` : ''}
+                          </p>
+                        )}
+                        <p className="leading-relaxed">
+                          {verification.statutoryCurrency.summaryOfChanges ||
+                            verification.statutoryCurrency.advisoryNotice}
+                        </p>
+                        {verification.statutoryCurrency.affectedFields &&
+                          verification.statutoryCurrency.affectedFields.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {verification.statutoryCurrency.affectedFields.map((field) => (
+                                <span
+                                  key={field}
+                                  className="inline-flex items-center rounded-md bg-surface-950/70 border border-state-warning-border px-2 py-0.5 text-[11px] font-medium text-surface-200"
+                                >
+                                  {formatAffectedRuleLabel(field)}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                      </div>
+                    </div>
+
+                    {canRefreshDossier && (
+                      <button
+                        type="button"
+                        onClick={() => setReassessmentModalOpen(true)}
+                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 py-2.5 text-xs sm:text-sm font-bold text-surface-50 hover:bg-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      >
+                        Refresh dossier for R{reassessmentPriceZar}
+                        <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )
             )}
 
             {/* Factual Property Summary Grid */}
@@ -517,6 +630,22 @@ export const VerifyReportPage: React.FC = () => {
         )}
 
       </div>
+
+      {verification && reassessmentModalOpen && (
+        <Suspense fallback={null}>
+          <LazyReassessmentCheckoutModal
+            isOpen={reassessmentModalOpen}
+            onClose={() => setReassessmentModalOpen(false)}
+            sealId={verification.sealId}
+            shortCode={verification.shortCode}
+            erfNumber={verification.erfNumber}
+            allotmentArea={verification.allotmentArea}
+            zoningCode={verification.zoningCode}
+            priceZar={reassessmentPriceZar}
+            amendmentTitle={verification.statutoryCurrency?.amendmentTitle}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

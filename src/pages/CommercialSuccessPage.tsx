@@ -68,6 +68,7 @@ interface OrderEntitlement {
   downloadUrl: string;
   erfNumber?: string;
   suburb?: string;
+  supersedesSealId?: string;
 }
 
 export const POLL_INTERVAL_MS = 3000;
@@ -138,6 +139,7 @@ export const CommercialSuccessPage: React.FC = () => {
             `/api/commercial/artifacts/${encodeURIComponent(data.sealId)}/download?token=${encodeURIComponent(data.entitlementToken)}`,
           erfNumber: data.erfNumber,
           suburb: data.suburb,
+          supersedesSealId: data.supersedesSealId,
         });
         setStatus('ready');
       } else if (data?.status === 'FAILED' || data?.status === 'CANCELLED') {
@@ -434,6 +436,14 @@ export const CommercialSuccessPage: React.FC = () => {
                   {entitlement.sealId}
                 </dd>
               </div>
+              {entitlement.supersedesSealId && (
+                <div className="sm:col-span-2 pt-2 border-t border-surface-800">
+                  <dt className="text-surface-400 uppercase font-mono">Supersedes Prior Seal</dt>
+                  <dd className="mt-1 font-mono text-xs text-surface-200 break-all">
+                    {entitlement.supersedesSealId}
+                  </dd>
+                </div>
+              )}
             </dl>
 
             <div className="flex flex-wrap gap-3">

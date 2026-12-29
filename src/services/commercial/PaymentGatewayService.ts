@@ -76,7 +76,7 @@ import {
   validateCheckoutRedirectUrl,
 } from '../../server/http/checkoutUrls.ts';
 
-export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'TIER_REASSESSMENT';
 
 export interface CreateCheckoutParams {
   profile: DossierProfile;
@@ -88,6 +88,7 @@ export interface CreateCheckoutParams {
   notifyUrl?: string;
   uid?: string;
   sg26?: string;
+  supersedesSealId?: string;
   upgradeFromOrderId?: string;
   priorPaidAmountZar?: number;
   metadata?: Record<string, any>;
@@ -115,6 +116,7 @@ export interface WebhookPayload {
   uid?: string;
   sg26?: string;
   sealId?: string;
+  supersedesSealId?: string;
   metadata?: Record<string, any>;
 }
 
@@ -200,23 +202,27 @@ export interface CreateProviderSessionParams {
   customStr2?: string;
   customStr3?: string;
   customStr4?: string;
+  customStr5?: string;
   customFields?: {
     erfNumber?: string;
     suburb?: string;
     profile?: DossierProfile;
     sg26?: string;
+    supersedesSealId?: string;
   };
   subscription?: PaymentSessionSubscriptionOptions;
 }
 
 const DOSSIER_PROFILE_RANK: Record<DossierProfile, number> = {
   TIER_1_FACTUAL: 1,
+  TIER_REASSESSMENT: 1,
   TIER_2_FEASIBILITY: 2,
 };
 
 /**
  * Check whether an entitlement token's dossier profile covers the requested profile.
- * TIER_2_FEASIBILITY covers both TIER_2_FEASIBILITY and TIER_1_FACTUAL;
+ * TIER_2_FEASIBILITY covers TIER_2_FEASIBILITY, TIER_REASSESSMENT, and TIER_1_FACTUAL;
+ * TIER_REASSESSMENT covers TIER_REASSESSMENT and TIER_1_FACTUAL;
  * TIER_1_FACTUAL covers only TIER_1_FACTUAL. Unknown or missing profiles fail closed.
  */
 export function doesProfileCover(
@@ -224,6 +230,9 @@ export function doesProfileCover(
   requestedProfile: string | undefined
 ): boolean {
   if (!tokenProfile || !requestedProfile) return false;
+  if (requestedProfile === 'TIER_REASSESSMENT') {
+    return tokenProfile === 'TIER_REASSESSMENT' || tokenProfile === 'TIER_2_FEASIBILITY';
+  }
   const tokenRank = DOSSIER_PROFILE_RANK[tokenProfile as DossierProfile];
   const requestedRank = DOSSIER_PROFILE_RANK[requestedProfile as DossierProfile];
   if (!tokenRank || !requestedRank) return false;
@@ -619,11 +628,13 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     const customStr2 = params.customStr2 ?? params.customFields?.suburb;
     const customStr3 = params.customStr3 ?? params.customFields?.profile;
     const customStr4 = params.customStr4 ?? params.customFields?.sg26;
+    const customStr5 = params.customStr5 ?? params.customFields?.supersedesSealId;
 
     if (customStr1) orderedParams.custom_str1 = customStr1;
     if (customStr2) orderedParams.custom_str2 = customStr2;
     if (customStr3) orderedParams.custom_str3 = customStr3;
     if (customStr4) orderedParams.custom_str4 = customStr4;
+    if (customStr5) orderedParams.custom_str5 = customStr5;
 
     if (params.subscription) {
       orderedParams.subscription_type = String(params.subscription.subscriptionType);
@@ -695,14 +706,18 @@ export class StripePaymentProvider implements IPaymentProvider {
     }
   ) {}
 
-  async createSession(params: {
-    amountZar: number;
-    reference: string;
-    buyerEmail: string;
-    itemName: string;
-    returnUrl: string;
-    cancelUrl: string;
-  }): Promise<{ sessionId: string; checkoutUrl: string }> {
+  async createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }> {
+    const supersedesSealId = params.customStr5 ?? params.customFields?.supersedesSealId;
+    const metadataPayload: Record<string, string> = {
+      reference: params.reference,
+      buyer_email: params.buyerEmail,
+    };
+    if (params.customFields?.erfNumber) metadataPayload.erf_number = params.customFields.erfNumber;
+    if (params.customFields?.suburb) metadataPayload.suburb = params.customFields.suburb;
+    if (params.customFields?.profile) metadataPayload.profile = params.customFields.profile;
+    if (params.customFields?.sg26) metadataPayload.sg26 = params.customFields.sg26;
+    if (supersedesSealId) metadataPayload.supersedesSealId = supersedesSealId;
+
     const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
       headers: {
@@ -718,7 +733,7 @@ export class StripePaymentProvider implements IPaymentProvider {
         mode: 'payment',
         success_url: params.returnUrl,
         cancel_url: params.cancelUrl,
-        metadata: JSON.stringify({ reference: params.reference, buyer_email: params.buyerEmail }),
+        metadata: JSON.stringify(metadataPayload),
       }),
     });
 
@@ -872,6 +887,9 @@ export class PaymentGatewayService {
    * Determine ZAR pricing based on profile and upgrade state.
    */
   public calculatePriceZar(profile: DossierProfile, priorPaidAmountZar?: number): { amountZar: number; isUpgrade: boolean } {
+    if (profile === 'TIER_REASSESSMENT') {
+      return { amountZar: 99, isUpgrade: false };
+    }
     const basePrice = profile === 'TIER_1_FACTUAL' ? 199 : 450;
     if (priorPaidAmountZar && priorPaidAmountZar > 0 && profile === 'TIER_2_FEASIBILITY') {
       const upgradeDelta = Math.max(0, basePrice - priorPaidAmountZar);
@@ -988,12 +1006,26 @@ export class PaymentGatewayService {
     if (!this.provider) {
       throw new Error('PSP_NOT_CONFIGURED');
     }
+    const rawParams = params as unknown as Record<string, unknown>;
+    if (rawParams.amountZar !== undefined || rawParams.price !== undefined) {
+      throw new Error('CLIENT_PRICE_NOT_ALLOWED');
+    }
+    const supersedesSealId =
+      typeof params.supersedesSealId === 'string' && params.supersedesSealId.trim().length > 0
+        ? params.supersedesSealId.trim()
+        : undefined;
+    if (params.profile === 'TIER_REASSESSMENT' && !supersedesSealId) {
+      throw new Error('MISSING_SUPERSEDES_SEAL_ID');
+    }
+
     const { amountZar, isUpgrade } = this.calculatePriceZar(params.profile, params.priorPaidAmountZar);
     const reference = `ord_${crypto.randomBytes(16).toString('hex')}`;
     const itemName =
-      params.profile === 'TIER_1_FACTUAL'
-        ? `CapeWise Factual Snapshot (Erf ${params.erfNumber} ${params.suburb})`
-        : `CapeWise Feasibility Dossier (Erf ${params.erfNumber} ${params.suburb})`;
+      params.profile === 'TIER_REASSESSMENT'
+        ? `CapeWise Statutory Reassessment Dossier (Erf ${params.erfNumber} ${params.suburb})`
+        : params.profile === 'TIER_1_FACTUAL'
+          ? `CapeWise Factual Snapshot (Erf ${params.erfNumber} ${params.suburb})`
+          : `CapeWise Feasibility Dossier (Erf ${params.erfNumber} ${params.suburb})`;
 
     const session = await this.provider.createSession({
       amountZar,
@@ -1003,11 +1035,13 @@ export class PaymentGatewayService {
       returnUrl: params.returnUrl,
       cancelUrl: params.cancelUrl,
       notifyUrl: params.notifyUrl,
+      ...(supersedesSealId ? { customStr5: supersedesSealId } : {}),
       customFields: {
         erfNumber: params.erfNumber,
         suburb: params.suburb,
         profile: params.profile,
         sg26: params.sg26,
+        ...(supersedesSealId ? { supersedesSealId } : {}),
       },
     });
 
@@ -1126,6 +1160,7 @@ export class PaymentGatewayService {
         status: 'PAID',
         entitlementToken,
         sealId: dummySealId,
+        supersedesSealId: payload.supersedesSealId || null,
         paidAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
       };

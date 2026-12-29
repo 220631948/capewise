@@ -51,6 +51,10 @@ import {
   type DossierProfile,
 } from '../../services/permitwise/FeasibilityDossierService.js';
 import {
+  computeNormativeRuleHash,
+  getCurrentSchemeVersion,
+} from '../../services/permitwise/statutoryVersions.js';
+import {
   canonicalizeObject,
   computeArtifactDigest,
 } from '../../services/reports/ReportSealEngine.js';
@@ -139,7 +143,8 @@ export class AzureArtifactBlobStore implements ArtifactBlobStore {
 export interface FulfillSealedDossierParams {
   erfNumber: string;
   suburb: string;
-  profile: DossierProfile;
+  profile: DossierProfile | 'TIER_REASSESSMENT';
+  dossierProfile?: DossierProfile;
   sg26Code?: string;
   extentM2?: number | null;
   zoningCode?: string;
@@ -149,6 +154,9 @@ export interface FulfillSealedDossierParams {
   tenantId?: string;
   generatedByUserId?: string;
   fixedTimestamp?: string;
+  supersedesSealId?: string;
+  statutorySchemeVersion?: string;
+  zoningRuleHash?: string;
 }
 
 export interface FulfillSealedDossierResult {
@@ -215,14 +223,29 @@ export async function fulfillAndStoreSealedDossier(
     },
   } as unknown as ErfRecord;
 
+  const effectiveDossierProfile: DossierProfile =
+    params.profile === 'TIER_REASSESSMENT'
+      ? params.dossierProfile || 'TIER_2_FEASIBILITY'
+      : params.profile;
+
   const dossierPayload = await FeasibilityDossierService.generateDossier(erfRecord, {
-    profile: params.profile,
+    profile: effectiveDossierProfile,
     tenantId: params.tenantId || 'public',
     fixedTimestamp: params.fixedTimestamp,
   });
 
   const pdfBytes = await buildDossierPdfFromPayload(dossierPayload);
   const pdfBinarySha256 = computeArtifactDigest(pdfBytes);
+
+  const statutorySchemeVersion =
+    params.statutorySchemeVersion || getCurrentSchemeVersion().versionId;
+  const zoningRuleHash =
+    params.zoningRuleHash ||
+    computeNormativeRuleHash(dossierPayload.zoning.code, statutorySchemeVersion);
+  const cleanSupersedesSealId =
+    typeof params.supersedesSealId === 'string' && params.supersedesSealId.trim().length > 0
+      ? params.supersedesSealId.trim()
+      : undefined;
 
   const canonicalObj = {
     erfNumber: dossierPayload.property.erfNumber,
@@ -252,6 +275,9 @@ export async function fulfillAndStoreSealedDossier(
     reportType: 'feasibility_dossier',
     canonicalJson: canonicalizeObject(canonicalObj),
     pdfBinarySha256,
+    ...(cleanSupersedesSealId ? { supersedesSealId: cleanSupersedesSealId } : {}),
+    statutorySchemeVersion,
+    zoningRuleHash,
   };
 
   // Upload exact PDF bytes to Azure Blob Storage first, then commit seal record
@@ -261,7 +287,7 @@ export async function fulfillAndStoreSealedDossier(
     pdfBinarySha256,
     erfNumber: sealRecord.erfNumber,
     suburb: sealRecord.allotmentArea,
-    profile: params.profile,
+    profile: effectiveDossierProfile,
   });
 
   await deps.sealStore.saveSeal(sealRecord);

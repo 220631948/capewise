@@ -146,7 +146,7 @@ export class StatutoryCurrencyService {
       amendmentDate: amendmentDetected ? currentVersion.effectiveFrom : undefined,
       summaryOfChanges,
       affectedFields,
-      discountedReassessmentAvailable: amendmentDetected,
+      discountedReassessmentAvailable: amendmentDetected && !supersededBySealId,
       discountedPriceZar: 99,
       sealId: query.sealId,
       supersededBySealId,
