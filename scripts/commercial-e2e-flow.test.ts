@@ -207,9 +207,11 @@ describe('2. PayFast Provider Security & Production Guardrails', () => {
       merchantKey: '46f0cd694581a',
       passphrase,
       isSandbox: false,
+      fetchFn: async () => new Response('VALID', { status: 200 }),
     });
 
     const itnPayload: Record<string, string> = {
+      merchant_id: '10000100',
       m_payment_id: 'ord_live_001',
       pf_payment_id: '19876543',
       payment_status: 'COMPLETE',
@@ -220,24 +222,28 @@ describe('2. PayFast Provider Security & Production Guardrails', () => {
       custom_str3: 'TIER_1_FACTUAL',
     };
 
-    const paramString =
-      Object.keys(itnPayload)
-        .map((k) => `${k}=${encodeURIComponent(itnPayload[k]).replace(/%20/g, '+')}`)
-        .join('&') + `&passphrase=${encodeURIComponent(passphrase).replace(/%20/g, '+')}`;
+    const signedEntries: Record<string, string> = { ...itnPayload, passphrase };
+    const paramString = Object.keys(signedEntries)
+      .map((k) => `${k}=${encodeURIComponent(signedEntries[k]).replace(/%20/g, '+')}`)
+      .join('&');
     const validSignature = crypto.createHash('md5').update(paramString).digest('hex');
 
     assert.equal(
-      await provider.verifyWebhook({}, { ...itnPayload, signature: validSignature }),
+      await provider.verifyWebhook({}, { ...itnPayload, signature: validSignature }, { remoteIp: '197.97.145.145' }),
       true,
       'valid PayFast ITN signature must verify'
     );
     assert.equal(
-      await provider.verifyWebhook({}, { ...itnPayload, amount_gross: '1.00', signature: validSignature }),
+      await provider.verifyWebhook(
+        {},
+        { ...itnPayload, amount_gross: '1.00', signature: validSignature },
+        { remoteIp: '197.97.145.145' }
+      ),
       false,
       'tampered amount must be rejected'
     );
     assert.equal(
-      await provider.verifyWebhook({}, itnPayload),
+      await provider.verifyWebhook({}, itnPayload, { remoteIp: '197.97.145.145' }),
       false,
       'missing signature must be rejected'
     );

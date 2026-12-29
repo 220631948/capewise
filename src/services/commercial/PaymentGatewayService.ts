@@ -728,8 +728,11 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     const formFields: Record<string, string> = { ...orderedParams };
 
     if (this.config.passphrase && this.config.passphrase.trim()) {
-      const searchParams = new URLSearchParams(orderedParams);
-      const pfParamString = `${searchParams.toString()}&passphrase=${encodeURIComponent(this.config.passphrase.trim()).replace(/%20/g, '+')}`;
+      const signedEntries: Record<string, string> = {
+        ...orderedParams,
+        passphrase: this.config.passphrase.trim(),
+      };
+      const pfParamString = new URLSearchParams(signedEntries).toString();
       formFields.signature = crypto.createHash('md5').update(pfParamString).digest('hex');
     }
 
@@ -769,30 +772,36 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     const { signature, ...rest } = rawBody;
     if (!signature || typeof signature !== 'string') return false;
 
-    const passphraseSuffix = `&passphrase=${encodeURIComponent(this.config.passphrase.trim()).replace(/%20/g, '+')}`;
-
-    const encodeEntry = (k: string) =>
-      `${k}=${encodeURIComponent(String(rest[k]).trim()).replace(/%20/g, '+')}`;
-
     const nonEmptyKeys = Object.keys(rest).filter(
       (k) => rest[k] !== undefined && rest[k] !== null && String(rest[k]).trim() !== ''
     );
 
-    const compareDigest = (paramString: string): boolean => {
+    const signedEntries: Record<string, string> = {};
+    for (const key of nonEmptyKeys) {
+      signedEntries[key] = String(rest[key]).trim();
+    }
+    signedEntries.passphrase = this.config.passphrase.trim();
+
+    const encodeOrderedKeys = (keys: string[]) =>
+      keys
+        .map((key) => `${key}=${encodeURIComponent(signedEntries[key]).replace(/%20/g, '+')}`)
+        .join('&');
+
+    const compareDigest = (keys: string[]): boolean => {
+      const paramString = encodeOrderedKeys([...keys, 'passphrase']);
       const calculated = crypto.createHash('md5').update(paramString).digest('hex');
       const expectedBuf = Buffer.from(calculated, 'utf-8');
       const providedBuf = Buffer.from(signature.toLowerCase().trim(), 'utf-8');
       return expectedBuf.length === providedBuf.length && crypto.timingSafeEqual(expectedBuf, providedBuf);
     };
 
-    const rawParamBody = nonEmptyKeys.map(encodeEntry).join('&');
-    const sortedParamBody = [...nonEmptyKeys].sort().map(encodeEntry).join('&');
+    const sortedKeys = [...nonEmptyKeys].sort();
 
     let matchedParamBody: string | null = null;
-    if (compareDigest(rawParamBody + passphraseSuffix)) {
-      matchedParamBody = rawParamBody;
-    } else if (compareDigest(sortedParamBody + passphraseSuffix)) {
-      matchedParamBody = sortedParamBody;
+    if (compareDigest(nonEmptyKeys)) {
+      matchedParamBody = encodeOrderedKeys(nonEmptyKeys);
+    } else if (compareDigest(sortedKeys)) {
+      matchedParamBody = encodeOrderedKeys(sortedKeys);
     }
     if (matchedParamBody === null) {
       return false;

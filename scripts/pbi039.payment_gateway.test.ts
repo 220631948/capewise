@@ -374,12 +374,18 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       amount_gross: '199.00',
       item_name: 'CapeWise Factual Snapshot',
     };
-    const pfParamString =
-      Object.keys(fields)
-        .sort()
-        .map((k) => `${k}=${encodeURIComponent(String((fields as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`)
-        .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim())}`;
-    const validSignature = crypto.createHash('md5').update(pfParamString).digest('hex');
+    const signPayFastTestFields = (entries: Record<string, string>, salt: string): string => {
+      const signedEntries: Record<string, string> = {};
+      for (const k of Object.keys(entries).sort()) {
+        signedEntries[k] = String(entries[k]).trim();
+      }
+      signedEntries.passphrase = salt.trim();
+      const serialized = Object.keys(signedEntries)
+        .map((k) => `${k}=${encodeURIComponent(signedEntries[k]).replace(/%20/g, '+')}`)
+        .join('&');
+      return crypto.createHash('md5').update(serialized).digest('hex');
+    };
+    const validSignature = signPayFastTestFields(fields, passphrase);
 
     // Valid IP + merchant_id + signature + VALID server confirmation
     assert.equal(
@@ -420,12 +426,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
 
     // Reject merchant_id mismatch
     const wrongMerchantFields = { ...fields, merchant_id: '99999999' };
-    const wrongMerchantParamString =
-      Object.keys(wrongMerchantFields)
-        .sort()
-        .map((k) => `${k}=${encodeURIComponent(String((wrongMerchantFields as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`)
-        .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim())}`;
-    const wrongMerchantSig = crypto.createHash('md5').update(wrongMerchantParamString).digest('hex');
+    const wrongMerchantSig = signPayFastTestFields(wrongMerchantFields, passphrase);
     assert.equal(
       await pfProvider.verifyWebhook(
         {},

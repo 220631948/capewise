@@ -78,8 +78,8 @@ function makeSeededRecord(overrides: Partial<SubscriptionRecord> = {}): Subscrip
 function createFakeFirestore() {
   const store = new Map<string, Record<string, unknown>>();
 
-  const makeDocRef = (collName: string, docId: string) => {
-    const key = `${collName}/${docId}`;
+  const makeDocRef = (collPath: string, docId: string) => {
+    const key = `${collPath}/${docId}`;
     return {
       get: async () => ({
         exists: store.has(key),
@@ -92,6 +92,9 @@ function createFakeFirestore() {
           store.set(key, { ...data });
         }
       },
+      collection: (subColl: string) => ({
+        doc: (subDocId: string) => makeDocRef(`${key}/${subColl}`, subDocId),
+      }),
     };
   };
 
@@ -195,8 +198,12 @@ describe('SubscriptionStore lifecycle + sanitizeSubscriptionForClient integratio
     // Portal / GET subscription read
     const fetched = await subStore.getSubscription('tenant-alpha');
     assert.ok(fetched);
-    assert.strictEqual(fetched.gatewaySubscriptionToken, CANARY_TOKEN, 'Store must retain token internally');
-    assert.strictEqual(fetched.previousGatewaySubscriptionToken, CANARY_PREV_TOKEN, 'Store must retain previous token internally');
+    assert.strictEqual(fetched.gatewaySubscriptionToken, undefined, 'Main subscription doc must not store raw token');
+    assert.strictEqual(fetched.previousGatewaySubscriptionToken, undefined, 'Main subscription doc must not store previous token');
+    assert.strictEqual(fetched.hasGatewayMandate, true, 'Main subscription doc must track hasGatewayMandate');
+    const mandate = await subStore.getMandate('tenant-alpha');
+    assert.strictEqual(mandate.gatewaySubscriptionToken, CANARY_TOKEN, 'Private mandate subcollection must retain token internally');
+    assert.strictEqual(mandate.previousGatewaySubscriptionToken, CANARY_PREV_TOKEN, 'Private mandate subcollection must retain previous token internally');
     assertSanitizedJsonPayload(sanitizeSubscriptionForClient(fetched), true, 'GET /api/billing/subscription & portal');
 
     // Cancel at period end
@@ -217,7 +224,8 @@ describe('SubscriptionStore lifecycle + sanitizeSubscriptionForClient integratio
     const upgraded = await subStore.updateSubscriptionPlan('tenant-alpha', 'team');
     assert.ok(upgraded);
     assert.strictEqual(upgraded.planId, 'team');
-    assert.strictEqual(upgraded.gatewaySubscriptionToken, CANARY_TOKEN, 'In-place plan change must keep internal mandate token');
+    assert.strictEqual(upgraded.gatewaySubscriptionToken, undefined, 'Main subscription doc must not expose raw mandate token');
+    assert.strictEqual((await subStore.getMandate('tenant-alpha')).gatewaySubscriptionToken, CANARY_TOKEN, 'In-place plan change must keep internal mandate token');
     assertSanitizedJsonPayload(sanitizeSubscriptionForClient(upgraded), true, 'POST /api/billing/subscription/change-plan');
 
     // Portal with no subscription document yet

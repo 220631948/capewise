@@ -138,10 +138,11 @@ describe('B-T1: single env-aware provider resolution', () => {
       returnUrl: 'https://capewise.co.za/ret',
       cancelUrl: 'https://capewise.co.za/cancel',
     });
-    assert.match(session.checkoutUrl, /merchant_id=env_merchant/);
-    assert.match(session.checkoutUrl, /merchant_key=env_key/);
-    assert.doesNotMatch(session.checkoutUrl, /10000100/);
-    assert.doesNotMatch(session.checkoutUrl, /46f0cd694581a/);
+    assert.equal(session.checkoutUrl, 'https://sandbox.payfast.co.za/eng/process');
+    assert.equal(session.checkoutMethod, 'POST');
+    assert.equal(session.checkoutFormFields?.merchant_id, 'env_merchant');
+    assert.equal(session.checkoutFormFields?.merchant_key, 'env_key');
+    assert.doesNotMatch(session.checkoutUrl, /merchant_id=|merchant_key=|10000100|46f0cd694581a/);
   });
 });
 
@@ -259,20 +260,36 @@ describe('B-T2: fail-closed webhook, status guard, secret parity', () => {
       {}
     )!;
 
-    const fields = {
+    const fields: Record<string, string> = {
+      merchant_id: '10000100',
       m_payment_id: 'pf_t28',
       payment_status: 'COMPLETE',
       amount_gross: '199.00',
     };
-    const pfParamString =
-      Object.keys(fields)
-        .sort()
-        .map((k) => `${k}=${encodeURIComponent(String((fields as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`)
-        .join('&') + `&passphrase=${encodeURIComponent(passphrase)}`;
+    const signedEntries: Record<string, string> = {};
+    for (const k of Object.keys(fields).sort()) {
+      signedEntries[k] = fields[k].trim();
+    }
+    signedEntries.passphrase = passphrase;
+    const pfParamString = Object.keys(signedEntries)
+      .map((k) => `${k}=${encodeURIComponent(signedEntries[k]).replace(/%20/g, '+')}`)
+      .join('&');
     const validSignature = crypto.createHash('md5').update(pfParamString).digest('hex');
 
-    assert.equal(await svc.verifyWebhookSignature({}, { ...fields, signature: validSignature }), true);
-    assert.equal(await svc.verifyWebhookSignature({}, { ...fields, signature: '0'.repeat(32) }), false);
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response('VALID', { status: 200 })) as typeof fetch;
+    try {
+      assert.equal(
+        await svc.verifyWebhookSignature({}, { ...fields, signature: validSignature }, { remoteIp: '197.97.145.145' }),
+        true
+      );
+      assert.equal(
+        await svc.verifyWebhookSignature({}, { ...fields, signature: '0'.repeat(32) }, { remoteIp: '197.97.145.145' }),
+        false
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   test('T2.9 Stripe resolved without STRIPE_WEBHOOK_SECRET fails closed; stale timestamps rejected when configured', async () => {

@@ -804,6 +804,15 @@ const billingLimiter = rateLimit({
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
+const webhookLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: "Too many webhook requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
 // Public metadata only (D-051.5-A): the archive URL is public CoCT data. The
 // limiter protects the descriptor read without coupling it to authenticated app
 // traffic; the client falls back to /api/tiles on any non-200 response.
@@ -3063,7 +3072,7 @@ async function startServer() {
   });
 
   // 2. Incoming PSP Webhook (PayFast ITN: recurring subscriptions & single-parcel dossiers)
-  app.post("/api/billing/webhook", async (req, res) => {
+  app.post("/api/billing/webhook", webhookLimiter, async (req, res) => {
     const db = getDb();
     if (!db) {
       return res.status(500).json({ error: "Database not initialized" });
@@ -7452,7 +7461,7 @@ async function startServer() {
   // 4c. Payment webhook — verifies signature, builds sealed PDF, saves seal,
   // uploads exact PDF bytes to Azure Blob Storage, and records 24hr entitlement.
   // Idempotent: duplicate webhook delivery short-circuits with alreadyProcessed=true.
-  app.post('/api/commercial/webhook/payment', async (req, res) => {
+  app.post('/api/commercial/webhook/payment', webhookLimiter, async (req, res) => {
     try {
       const rawBody = req.body || {};
       const headers = req.headers as Record<string, any>;
@@ -7730,12 +7739,6 @@ async function startServer() {
 
       const sealId = String(req.params.sealId || '').trim();
       const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
-      if (!sealId) {
-        return res.status(400).json({ error: 'sealId is required', code: 'MISSING_SEAL_ID' });
-      }
-      if (!code) {
-        return res.status(401).json({ error: 'Download redemption code required', code: 'DOWNLOAD_CODE_REQUIRED' });
-      }
 
       const db = getDb();
       if (!db) {
@@ -7748,6 +7751,12 @@ async function startServer() {
       const downloadCodes = new DownloadCodeService(db as any);
       const verification = await downloadCodes.verifyDownloadCode({ sealId, code });
       if (!verification.valid) {
+        if (verification.reason === 'MISSING_SEAL_ID') {
+          return res.status(400).json({ error: 'sealId is required', code: 'MISSING_SEAL_ID' });
+        }
+        if (verification.reason === 'DOWNLOAD_CODE_REQUIRED') {
+          return res.status(401).json({ error: 'Download redemption code required', code: 'DOWNLOAD_CODE_REQUIRED' });
+        }
         if (verification.reason === 'CODE_EXPIRED') {
           const recoveryPath = `/support/report-recovery?reason=TOKEN_EXPIRED&sealId=${encodeURIComponent(sealId)}`;
           return res.status(403).json({

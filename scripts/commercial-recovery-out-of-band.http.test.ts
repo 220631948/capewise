@@ -471,9 +471,14 @@ describe('POST /api/commercial/recovery/request HTTP regression', () => {
       assert.equal(webhook.received[0].to, BUYER_EMAIL);
       assert.ok(
         String(webhook.received[0].downloadUrl).startsWith(
-          `https://capewise.co.za/api/commercial/artifacts/${SEAL_ID_64}/download?token=`
+          `https://capewise.co.za/commercial/success?sealId=${SEAL_ID_64}&shortCode=${SHORT_CODE}&code=`
         ),
-        'Emailed downloadUrl must use server-controlled base URL, never attacker Origin'
+        'Emailed downloadUrl must use server-controlled base URL with opaque redemption code, never attacker Origin or ?token='
+      );
+      assert.equal(
+        String(webhook.received[0].downloadUrl).includes('token='),
+        false,
+        'Emailed downloadUrl must never expose bearer ?token= in URL query string'
       );
 
       // 2. Unmatched email for existing seal returns the exact same body and sends no email
@@ -504,9 +509,15 @@ describe('POST /api/commercial/recovery/request HTTP regression', () => {
       assert.deepEqual(unknownSealBody, matchedBody, 'Unknown seal must return identical response');
       assert.equal(webhook.received.length, 1);
 
-      // 4. Unauthenticated download without token is rejected with 401
-      const downloadResp = await fetch(`${srv.base}/api/commercial/artifacts/${SEAL_ID_64}/download`);
-      assert.equal(downloadResp.status, 401);
+      // 4. Direct GET download is rejected with 405 and unauthenticated POST without code is rejected with 401
+      const getDownloadResp = await fetch(`${srv.base}/api/commercial/artifacts/${SEAL_ID_64}/download`);
+      assert.equal(getDownloadResp.status, 405);
+      const postDownloadResp = await fetch(`${srv.base}/api/commercial/artifacts/${SEAL_ID_64}/download`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.equal(postDownloadResp.status, 401);
 
       // 5. Per-email rate limiting (max 3 per 15 min) returns 429 on 4th request for same email
       for (let i = 0; i < 2; i++) {

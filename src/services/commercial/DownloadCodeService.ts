@@ -63,7 +63,7 @@ export interface IssuedDownloadCode {
 
 export interface VerifyDownloadCodeResult {
   valid: boolean;
-  reason?: 'INVALID_CODE' | 'SEAL_MISMATCH' | 'CODE_EXPIRED';
+  reason?: 'MISSING_SEAL_ID' | 'DOWNLOAD_CODE_REQUIRED' | 'INVALID_CODE' | 'SEAL_MISMATCH' | 'CODE_EXPIRED';
   sealId?: string;
   expiresAt?: string;
 }
@@ -115,8 +115,11 @@ export class DownloadCodeService {
   }): Promise<VerifyDownloadCodeResult> {
     const sealId = typeof params.sealId === 'string' ? params.sealId.trim() : '';
     const code = typeof params.code === 'string' ? params.code.trim() : '';
-    if (!sealId || !code) {
-      return { valid: false, reason: 'INVALID_CODE' };
+    if (!sealId) {
+      return { valid: false, reason: 'MISSING_SEAL_ID' };
+    }
+    if (!code) {
+      return { valid: false, reason: 'DOWNLOAD_CODE_REQUIRED' };
     }
 
     const codeHash = hashDownloadCode(code);

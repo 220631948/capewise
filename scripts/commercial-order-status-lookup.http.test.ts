@@ -198,6 +198,11 @@ async function startMockFirestoreGrpcServer() {
       }
       call.end();
     },
+    Commit: (call: any, callback: any) => {
+      const writes = call.request?.writes || [];
+      const writeResults = writes.map(() => ({ updateTime: nowTimestamp }));
+      callback(null, { writeResults, commitTime: nowTimestamp });
+    },
   });
 
   const port = await new Promise<number>((resolve, reject) => {
@@ -302,10 +307,12 @@ describe('Commercial order status lookup high-entropy token boundary', () => {
       const validBody = (await validRes.json()) as Record<string, unknown>;
       assert.equal(validBody.status, 'PAID');
       assert.equal(validBody.sealId, 'seal_marker_1');
-      assert.equal(validBody.entitlementToken, 'tok_marker_inert_1');
+      assert.equal(validBody.entitlementToken, undefined);
+      assert.equal(typeof validBody.downloadCode, 'string');
+      assert.ok(String(validBody.downloadCode).length >= 32);
       assert.equal(
         validBody.downloadUrl,
-        '/api/commercial/artifacts/seal_marker_1/download?token=tok_marker_inert_1'
+        '/api/commercial/artifacts/seal_marker_1/download'
       );
 
       // 3. In-flight 16-hex pf_ord_ sessionId continues to work during rollout
@@ -316,7 +323,9 @@ describe('Commercial order status lookup high-entropy token boundary', () => {
       const legacyBody = (await legacyRes.json()) as Record<string, unknown>;
       assert.equal(legacyBody.status, 'PAID');
       assert.equal(legacyBody.sealId, 'seal_marker_2');
-      assert.equal(legacyBody.entitlementToken, 'tok_marker_inert_2');
+      assert.equal(legacyBody.entitlementToken, undefined);
+      assert.equal(typeof legacyBody.downloadCode, 'string');
+      assert.ok(String(legacyBody.downloadCode).length >= 32);
 
       // 4. Unmatched high-entropy token returns PENDING with no secrets
       const pendingRes = await fetch(
