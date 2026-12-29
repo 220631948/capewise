@@ -148,7 +148,7 @@ function findButtonByText(root: HTMLElement, text: string): HTMLButtonElement | 
 }
 
 describe('CommercialSnapshotCheckoutModal', () => {
-  it('keeps form inputs editable on 404 ERF_NOT_FOUND_IN_SUBURB, clears error on edit, and preserves email and tier', async () => {
+  it('completes the two-step guest flow, returns to Step 1 on 404 ERF_NOT_FOUND_IN_SUBURB, clears error on edit, and preserves email and tier', async () => {
     let lookupAttempts = 0;
     let capturedCheckoutBody: Record<string, unknown> | null = null;
 
@@ -182,20 +182,53 @@ describe('CommercialSnapshotCheckoutModal', () => {
       return new Response('{}', { status: 404 });
     }) as typeof fetch;
 
-    await withCheckoutModal({}, mockFetch, async ({ dom, rootNode }) => {
+    await withCheckoutModal({ theme: 'dark' }, mockFetch, async ({ dom, rootNode }) => {
+      // Explicit dark theme scope on portaled dialog content
+      const dialogEl = rootNode.querySelector('[role="dialog"]');
+      assert.ok(dialogEl, 'dialog must render');
+      assert.ok(dialogEl.classList.contains('dark'), 'theme="dark" must apply .dark class to dialog content');
+
+      // Step 1: Erf/Suburb inputs, compact tier cards, collapsible matrix, Continue to payment
       const erfInput = rootNode.querySelector('#checkout-erf-number') as HTMLInputElement;
       const suburbInput = rootNode.querySelector('#checkout-suburb') as HTMLInputElement;
-      const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
-      const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
       const tier2Button = findButtonByText(rootNode, 'Tier 2')!;
+      const continueBtn = findButtonByText(rootNode, 'Continue to payment')!;
 
-      assert.ok(erfInput && suburbInput && emailInput && ackCheckbox && tier2Button);
+      assert.ok(erfInput && suburbInput && tier2Button && continueBtn);
+      assert.strictEqual(rootNode.querySelector('#checkout-buyer-email'), null, 'Step 1 must not show Step 2 email input');
+      assert.strictEqual(continueBtn.disabled, true, 'Continue to payment must stay disabled without Erf number');
+
+      // Expandable comparison matrix starts collapsed and toggles open
+      const compareBtn = findButtonByText(rootNode, 'Compare tier features')!;
+      assert.ok(compareBtn, 'Compare tier features disclosure button must exist on Step 1');
+      assert.strictEqual(compareBtn.getAttribute('aria-expanded'), 'false');
+      assert.strictEqual(rootNode.querySelector('table'), null, 'comparison table must be collapsed initially');
+
+      await act(async () => {
+        compareBtn.click();
+      });
+      assert.strictEqual(compareBtn.getAttribute('aria-expanded'), 'true');
+      assert.ok(rootNode.querySelector('table'), 'comparison table must render when expanded');
 
       await act(async () => {
         setInputValue(dom, erfInput, '1029');
         setInputValue(dom, suburbInput, 'Wrong Suburb');
-        setInputValue(dom, emailInput, 'buyer@example.com');
         tier2Button.click();
+      });
+      assert.strictEqual(continueBtn.disabled, false);
+
+      // Advance to Step 2
+      await act(async () => {
+        continueBtn.click();
+      });
+
+      const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
+      const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
+      assert.ok(emailInput && ackCheckbox, 'Step 2 must render email input and acknowledgement checkbox');
+      assert.strictEqual(rootNode.querySelector('#checkout-erf-number'), null, 'Step 2 hides Step 1 Erf input behind summary');
+
+      await act(async () => {
+        setInputValue(dom, emailInput, 'buyer@example.com');
         ackCheckbox.click();
       });
 
@@ -206,6 +239,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
         submitBtn.click();
       });
 
+      // 404 ERF_NOT_FOUND_IN_SUBURB returns user to Step 1 with alert and editable inputs
       const alertEl = rootNode.querySelector('[role="alert"]');
       assert.ok(alertEl, 'inline error alert must render after 404 lookup');
       assert.match(alertEl.textContent || '', /was not found in Wrong Suburb/i);
@@ -215,13 +249,11 @@ describe('CommercialSnapshotCheckoutModal', () => {
         '404 lookup error must not render a blind Try again button'
       );
 
-      // Inputs must remain visible and editable with email and Tier 2 preserved
       const erfAfter = rootNode.querySelector('#checkout-erf-number') as HTMLInputElement | null;
       const suburbAfter = rootNode.querySelector('#checkout-suburb') as HTMLInputElement | null;
-      const emailAfter = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement | null;
       const tier2After = findButtonByText(rootNode, 'Tier 2');
-      assert.ok(erfAfter && suburbAfter && emailAfter && tier2After, 'form controls must stay rendered');
-      assert.strictEqual(emailAfter.value, 'buyer@example.com');
+      assert.ok(erfAfter && suburbAfter && tier2After, 'Step 1 controls must render after 404 lookup');
+      assert.strictEqual(erfAfter.value, '1029');
       assert.strictEqual(tier2After.getAttribute('aria-pressed'), 'true');
 
       // Editing suburb clears the inline alert
@@ -229,6 +261,18 @@ describe('CommercialSnapshotCheckoutModal', () => {
         setInputValue(dom, suburbAfter, 'Sea Point');
       });
       assert.strictEqual(rootNode.querySelector('[role="alert"]'), null, 'editing input must clear error banner');
+
+      // Continue back to Step 2 — previously entered email and acknowledgement are preserved
+      const continueAfterFix = findButtonByText(rootNode, 'Continue to payment')!;
+      await act(async () => {
+        continueAfterFix.click();
+      });
+
+      const emailPreserved = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement | null;
+      const ackPreserved = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement | null;
+      assert.ok(emailPreserved && ackPreserved);
+      assert.strictEqual(emailPreserved.value, 'buyer@example.com');
+      assert.strictEqual(ackPreserved.checked, true);
 
       // Resubmitting succeeds and includes profile=TIER_2_FEASIBILITY in cancelUrl
       const retrySubmit = findButtonByText(rootNode, 'Create Checkout Session')!;
@@ -248,7 +292,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
     });
   });
 
-  it('renders INVALID_BUYER_EMAIL visibly in role="alert" while keeping the form editable', async () => {
+  it('keeps INVALID_BUYER_EMAIL on Step 2 in role="alert" while keeping the email input editable and focused', async () => {
     const mockFetch = (async () =>
       new Response(JSON.stringify({ found: true, erfNumber: '1029', suburb: 'Sea Point' }), {
         status: 200,
@@ -257,11 +301,19 @@ describe('CommercialSnapshotCheckoutModal', () => {
 
     await withCheckoutModal({}, mockFetch, async ({ dom, rootNode }) => {
       const erfInput = rootNode.querySelector('#checkout-erf-number') as HTMLInputElement;
+      await act(async () => {
+        setInputValue(dom, erfInput, '1029');
+      });
+
+      const continueBtn = findButtonByText(rootNode, 'Continue to payment')!;
+      await act(async () => {
+        continueBtn.click();
+      });
+
       const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
       const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
 
       await act(async () => {
-        setInputValue(dom, erfInput, '1029');
         setInputValue(dom, emailInput, 'not-an-email');
         ackCheckbox.click();
       });
@@ -287,7 +339,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
         'INVALID_BUYER_EMAIL must not render a Try again button'
       );
       const emailAfter = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement | null;
-      assert.ok(emailAfter, 'email input must remain visible and editable');
+      assert.ok(emailAfter, 'email input must remain visible and editable on Step 2');
       assert.strictEqual(emailAfter.getAttribute('aria-invalid'), 'true');
       assert.strictEqual(
         dom.window.document.activeElement,
@@ -297,7 +349,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
     });
   });
 
-  it('keeps inputs editable on 404 ERF_NOT_FOUND without a blind Try again button', async () => {
+  it('unlocks parcel and returns to Step 1 on 404 ERF_NOT_FOUND without a blind Try again button', async () => {
     const mockFetch = (async () =>
       new Response(JSON.stringify({ code: 'ERF_NOT_FOUND', error: 'Erf not found' }), {
         status: 404,
@@ -305,6 +357,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
       })) as typeof fetch;
 
     await withCheckoutModal({ erfNumber: '999999', suburb: '' }, mockFetch, async ({ dom, rootNode }) => {
+      // Locked parcel starts in single-step view with email & acknowledgement directly visible
       const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
       const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
 
@@ -322,14 +375,16 @@ describe('CommercialSnapshotCheckoutModal', () => {
       assert.ok(alertEl, '404 ERF_NOT_FOUND must render inline error alert');
       assert.match(alertEl.textContent || '', /was not found in the City of Cape Town cadastre/i);
       assert.strictEqual(findButtonByText(rootNode, 'Try again'), undefined);
+      const erfAfter = rootNode.querySelector('#checkout-erf-number') as HTMLInputElement | null;
       assert.ok(
-        rootNode.querySelector('#checkout-erf-number'),
-        'erf input must unlock and remain editable after 404 ERF_NOT_FOUND'
+        erfAfter,
+        'erf input must unlock and render on Step 1 after 404 ERF_NOT_FOUND'
       );
+      assert.strictEqual(erfAfter.value, '999999');
     });
   });
 
-  it('renders Try again button for transient 503 lookup errors while keeping inputs editable', async () => {
+  it('renders Try again button for transient 503 lookup errors while keeping Step 2 controls editable', async () => {
     const mockFetch = (async () =>
       new Response(JSON.stringify({ error: 'Cadastre temporarily unavailable' }), {
         status: 503,
@@ -338,11 +393,19 @@ describe('CommercialSnapshotCheckoutModal', () => {
 
     await withCheckoutModal({}, mockFetch, async ({ dom, rootNode }) => {
       const erfInput = rootNode.querySelector('#checkout-erf-number') as HTMLInputElement;
+      await act(async () => {
+        setInputValue(dom, erfInput, '1029');
+      });
+
+      const continueBtn = findButtonByText(rootNode, 'Continue to payment')!;
+      await act(async () => {
+        continueBtn.click();
+      });
+
       const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
       const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
 
       await act(async () => {
-        setInputValue(dom, erfInput, '1029');
         setInputValue(dom, emailInput, 'buyer@example.com');
         ackCheckbox.click();
       });
@@ -359,8 +422,8 @@ describe('CommercialSnapshotCheckoutModal', () => {
         'transient 503 failure must offer a Try again button'
       );
       assert.ok(
-        rootNode.querySelector('#checkout-erf-number'),
-        'form inputs must remain rendered during transient errors'
+        rootNode.querySelector('#checkout-buyer-email'),
+        'Step 2 controls must remain rendered during transient errors'
       );
     });
   });
@@ -368,7 +431,7 @@ describe('CommercialSnapshotCheckoutModal', () => {
   it('renders profile-specific acknowledgement copy and matching aria-label without UDZ or tax advice wording', async () => {
     const mockFetch = (async () => new Response('{}', { status: 200 })) as typeof fetch;
 
-    await withCheckoutModal({}, mockFetch, async ({ rootNode }) => {
+    await withCheckoutModal({ erfNumber: '1029', suburb: 'Sea Point' }, mockFetch, async ({ rootNode }) => {
       const checkbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
       const label = rootNode.querySelector('label[for="checkout-acknowledge"]') as HTMLLabelElement;
       assert.ok(checkbox && label);

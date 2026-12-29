@@ -699,6 +699,19 @@
   --surface-800: #F1F5F9;
   --surface-900: #F8FAFC;
 
+  /* Re-pin @theme --color-surface-* aliases so scoped .dark subtrees (e.g. portaled
+     modals on public routes) do not inherit :root's light-mode resolved values. */
+  --color-surface-50: #0F172A;
+  --color-surface-100: #1E293B;
+  --color-surface-200: #334155;
+  --color-surface-300: #475569;
+  --color-surface-400: #64748B;
+  --color-surface-500: #94A3B8;
+  --color-surface-600: #CBD5E1;
+  --color-surface-700: #E2E8F0;
+  --color-surface-800: #F1F5F9;
+  --color-surface-900: #F8FAFC;
+
   /* Semantic role tokens (dark mode — preferred standard, WCAG 2.2 AA verified) */
   --bg-canvas: #0F172A;
   --bg-elevated: #1E293B;
@@ -713,6 +726,21 @@
   --fg-placeholder: #A3B2C6;
   --border-default: #334155;
   --border-control: #94A3B8;
+
+  /* Re-pin @theme semantic --color-* aliases for scoped .dark subtrees */
+  --color-canvas: #0F172A;
+  --color-elevated: #1E293B;
+  --color-muted: #334155;
+  --color-inverse: #1E293B;
+  --color-primary-fill: #56B7E4;
+  --color-primary-fill-hover: #38BDF8;
+  --color-fg-primary: #F8FAFC;
+  --color-fg-secondary: #CBD5E1;
+  --color-fg-inverse: #F8FAFC;
+  --color-fg-on-primary: #0F172A;
+  --color-fg-placeholder: #A3B2C6;
+  --color-border-default: #334155;
+  --color-border-control: #94A3B8;
 
   /*
    * Dark-mode re-pin of the zoning categorical ramp (OI-2, 2026-11-29). The
@@ -789,6 +817,27 @@
   --state-info-solid: #0369a1;
   --state-info-on-solid: #FFFFFF;
   --focus-ring: #38bdf8;
+  --color-state-success: #86efac;
+  --color-state-success-bg: rgba(134, 239, 172, 0.12);
+  --color-state-success-border: rgba(134, 239, 172, 0.28);
+  --color-state-success-solid: #15803d;
+  --color-state-success-on-solid: #FFFFFF;
+  --color-state-warning: #fde68a;
+  --color-state-warning-bg: rgba(253, 230, 138, 0.12);
+  --color-state-warning-border: rgba(253, 230, 138, 0.28);
+  --color-state-warning-solid: #9b5e07;
+  --color-state-warning-on-solid: #FFFFFF;
+  --color-state-error: #fca5a5;
+  --color-state-error-bg: rgba(252, 165, 165, 0.12);
+  --color-state-error-border: rgba(252, 165, 165, 0.28);
+  --color-state-error-solid: #b91c1c;
+  --color-state-error-on-solid: #FFFFFF;
+  --color-state-info: #7dd3fc;
+  --color-state-info-bg: rgba(125, 211, 252, 0.12);
+  --color-state-info-border: rgba(125, 211, 252, 0.28);
+  --color-state-info-solid: #0369a1;
+  --color-state-info-on-solid: #FFFFFF;
+  --color-focus-ring: #38bdf8;
 
   /* Inline prose link tokens (dark mode — WCAG 2.2 SC 1.4.1 / G183 + SC 1.4.3).
      #0689cc clears >=3.0:1 against surface-700 prose (#E2E8F0 -> 3.12:1) and fg-primary

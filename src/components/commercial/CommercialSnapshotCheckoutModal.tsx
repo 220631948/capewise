@@ -72,6 +72,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
+import { cn } from '@/lib/utils';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
 import {
@@ -89,6 +90,8 @@ import {
   CreditCard,
   Clock,
   Building2,
+  ArrowLeft,
+  ArrowRight,
 } from 'lucide-react';
 
 export type { DossierProfile };
@@ -101,6 +104,8 @@ export interface CommercialSnapshotCheckoutModalProps {
   /** Signed-in account email, when one exists. Optional: guests supply their own. */
   user?: { email?: string | null } | null;
   initialProfile?: DossierProfile;
+  /** Explicit theme scope for portaled dialog content (use "dark" on public editorial routes). */
+  theme?: 'inherit' | 'dark';
   onComplete?: (result: {
     sealId: string;
     shortCode: string;
@@ -146,10 +151,14 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   erfNumber: initialErfNumber,
   suburb,
   initialProfile = 'TIER_1_FACTUAL',
+  theme = 'inherit',
   onComplete,
 }) => {
   const [parcelUnlockedOnError, setParcelUnlockedOnError] = useState(false);
   const isParcelLocked = initialErfNumber.trim().length > 0 && !parcelUnlockedOnError;
+  const isTwoStepFlow = !isParcelLocked;
+  const isDarkTheme = theme === 'dark';
+  const [step, setStep] = useState<1 | 2>(1);
   const [state, setState] = useState<CheckoutState>('idle');
   const [erfNumber, setErfNumber] = useState<string>(initialErfNumber);
   const [buyerEmail, setBuyerEmail] = useState<string>('');
@@ -171,6 +180,9 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const [error, setError] = useState<CheckoutError | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+  const erfInputRef = React.useRef<HTMLInputElement>(null);
+  const suburbInputRef = React.useRef<HTMLInputElement>(null);
+  const step2HeadingRef = React.useRef<HTMLDivElement>(null);
   const buyerEmailInputRef = React.useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -178,6 +190,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setSelectedProfile(initialProfile);
     setSelectedSuburb(suburb);
     setParcelUnlockedOnError(false);
+    setStep(1);
   }, [initialErfNumber, initialProfile, suburb, isOpen]);
 
   // Prefill the buyer email from the signed-in account when the modal opens.
@@ -201,6 +214,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
   const handleClose = useCallback(() => {
     setState('idle');
+    setStep(1);
     setSelectedProfile(initialProfile);
     setBuyerEmail('');
     setParcelUnlockedOnError(false);
@@ -210,6 +224,24 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setError(null);
     onClose();
   }, [initialProfile, onClose]);
+
+  const handleContinueToPayment = useCallback(() => {
+    if (!erfNumberValid) {
+      erfInputRef.current?.focus();
+      return;
+    }
+    setStep(2);
+    requestAnimationFrame(() => {
+      step2HeadingRef.current?.focus();
+    });
+  }, [erfNumberValid]);
+
+  const handleBackToStep1 = useCallback(() => {
+    setStep(1);
+    requestAnimationFrame(() => {
+      erfInputRef.current?.focus();
+    });
+  }, []);
 
   // Step 2: Create checkout session (defined before handleLookup so dependency closure stays fresh)
   const handleCreateSession = useCallback(
@@ -313,12 +345,20 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 ? `Erf ${erfNumber.trim()} was not found in ${targetSuburb.trim()}. Clear the suburb or check the spelling.`
                 : `Erf ${erfNumber.trim()} was not found in the City of Cape Town cadastre. Check the erf number and try again.`;
             setParcelUnlockedOnError(true);
+            setStep(1);
             setState('idle');
             setIsLoading(false);
             setError({
               message: lookupMessage,
               code: lookupCode,
               retryable: false,
+            });
+            requestAnimationFrame(() => {
+              if (lookupCode === 'ERF_NOT_FOUND_IN_SUBURB') {
+                suburbInputRef.current?.focus();
+              } else {
+                erfInputRef.current?.focus();
+              }
             });
             return;
           }
@@ -436,6 +476,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
   if (!isOpen) return null;
 
+  const selectedTier = DOSSIER_TIERS[selectedProfile];
   const acknowledgementCopy = getDossierAcknowledgementCopy(selectedProfile);
   const pilotParams = new URLSearchParams({
     intent: 'single_dossier',
@@ -451,6 +492,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const showCheckoutForm =
     !entitlement &&
     (state === 'idle' || state === 'lookup' || state === 'session' || state === 'error');
+  const showStep1Fields = !isTwoStepFlow || step === 1;
+  const showStep2Fields = !isTwoStepFlow || step === 2;
 
   const modalContent = (
     <Dialog open={isOpen} onOpenChange={(open) => { if (!open) handleClose(); }}>
@@ -458,13 +501,27 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         size="2xl"
         hideCloseButton
         aria-label="Commercial Checkout"
-        className="max-h-[90vh] flex flex-col overflow-hidden bg-surface-100 border-surface-300 rounded-xl shadow-2xl p-0 gap-0"
+        overlayClassName={isDarkTheme ? 'dark' : undefined}
+        className={cn(
+          isDarkTheme && 'dark',
+          'max-h-[90vh] flex flex-col overflow-hidden bg-surface-100 border-surface-300 rounded-xl shadow-2xl p-0 gap-0'
+        )}
       >
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-surface-200">
-          <DialogTitle className="text-lg font-semibold text-surface-900">
-            Commercial Checkout
-          </DialogTitle>
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-surface-200">
+          <div className="flex items-center gap-3 min-w-0">
+            <DialogTitle className="text-lg font-semibold text-surface-900">
+              Commercial Checkout
+            </DialogTitle>
+            {isTwoStepFlow && showCheckoutForm && (
+              <span
+                className="inline-flex items-center rounded-full border border-surface-300 bg-surface-50 px-2.5 py-0.5 text-[11px] font-mono font-semibold text-fg-secondary"
+                aria-live="polite"
+              >
+                Step {step} of 2
+              </span>
+            )}
+          </div>
           <DialogDescription className="sr-only">
             Select a feasibility dossier tier and complete secure checkout.
           </DialogDescription>
@@ -480,7 +537,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {/* State: Error alert (rendered for any non-null error, including inline validation) */}
           {error && (
             <div
@@ -560,159 +617,215 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           {/* State: Idle / Lookup / Session / Editable Error */}
           {showCheckoutForm && (
             <div className="space-y-4">
-              {/* Erf info — locked when launched from a selected map parcel, editable for guest self-serve */}
-              {isParcelLocked ? (
-                <div className="flex items-center space-x-3 p-3 bg-surface-50 rounded-lg border border-surface-200">
-                  <Building2 className="w-5 h-5 text-surface-900 shrink-0" />
-                  <div>
-                    <p className="text-xs text-surface-900/70">ERF Number</p>
-                    <p className="text-sm font-medium text-surface-900">{erfNumber}</p>
-                  </div>
-                  <p className="text-xs text-surface-900/70">{selectedSuburb}</p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-surface-50 rounded-lg border border-surface-200">
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="checkout-erf-number"
-                      className="text-xs font-medium text-fg-secondary"
+              {/* Step 1 (or single-step when parcel is locked): Erf info + Tier selection */}
+              {showStep1Fields && (
+                <>
+                  {/* Erf info — locked when launched from a selected map parcel, editable for guest self-serve */}
+                  {isParcelLocked ? (
+                    <div className="flex items-center space-x-3 p-3 bg-surface-50 rounded-lg border border-surface-200">
+                      <Building2 className="w-5 h-5 text-surface-900 shrink-0" />
+                      <div>
+                        <p className="text-xs text-fg-secondary">ERF Number</p>
+                        <p className="text-sm font-medium text-surface-900">{erfNumber}</p>
+                      </div>
+                      <p className="text-xs text-fg-secondary">{selectedSuburb}</p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 items-end gap-3 p-3 bg-surface-50 rounded-lg border border-surface-200">
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="checkout-erf-number"
+                          className="block text-xs font-medium text-fg-secondary"
+                        >
+                          City of Cape Town Erf Number
+                        </label>
+                        <input
+                          ref={erfInputRef}
+                          type="text"
+                          id="checkout-erf-number"
+                          value={erfNumber}
+                          onChange={(e) => {
+                            setErfNumber(e.target.value);
+                            if (error) clearError();
+                          }}
+                          required
+                          aria-required="true"
+                          placeholder="e.g. 1029 or 55443"
+                          className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-100 text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="checkout-suburb"
+                          className="block text-xs font-medium text-fg-secondary"
+                        >
+                          Suburb (optional — prompted if multiple match)
+                        </label>
+                        <input
+                          ref={suburbInputRef}
+                          type="text"
+                          id="checkout-suburb"
+                          value={selectedSuburb}
+                          onChange={(e) => {
+                            setSelectedSuburb(e.target.value);
+                            if (error) clearError();
+                          }}
+                          placeholder="e.g. Claremont or Camps Bay"
+                          className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-100 text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Compact tier selector cards + expandable feature comparison matrix */}
+                  <DossierTierComparisonTable
+                    variant="full"
+                    collapsibleMatrix
+                    selectedProfile={selectedProfile}
+                    onSelectTier={(profile) => {
+                      setSelectedProfile(profile);
+                      if (error) clearError();
+                    }}
+                  />
+
+                  {isTwoStepFlow && (
+                    <Button
+                      type="button"
+                      onClick={handleContinueToPayment}
+                      disabled={isLoading || !erfNumberValid}
+                      className="w-full min-h-[44px] bg-primary-600 hover:bg-primary-700 text-white disabled:opacity-50"
                     >
-                      City of Cape Town Erf Number
-                    </label>
-                    <input
-                      type="text"
-                      id="checkout-erf-number"
-                      value={erfNumber}
-                      onChange={(e) => {
-                        setErfNumber(e.target.value);
-                        if (error) clearError();
-                      }}
-                      required
-                      aria-required="true"
-                      placeholder="e.g. 1029 or 55443"
-                      className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-100 text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="checkout-suburb"
-                      className="text-xs font-medium text-fg-secondary"
-                    >
-                      Suburb (optional — prompted if multiple match)
-                    </label>
-                    <input
-                      type="text"
-                      id="checkout-suburb"
-                      value={selectedSuburb}
-                      onChange={(e) => {
-                        setSelectedSuburb(e.target.value);
-                        if (error) clearError();
-                      }}
-                      placeholder="e.g. Claremont or Camps Bay"
-                      className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-100 text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
-                    />
-                  </div>
-                </div>
+                      <span>Continue to payment</span>
+                      <ArrowRight className="w-4 h-4 ml-2" aria-hidden="true" />
+                    </Button>
+                  )}
+                </>
               )}
 
-              {/* Interactive tier comparison matrix + selector */}
-              <DossierTierComparisonTable
-                variant="full"
-                selectedProfile={selectedProfile}
-                onSelectTier={(profile) => {
-                  setSelectedProfile(profile);
-                  if (error) clearError();
-                }}
-              />
-
-              {/* Acknowledgement gate: profile-specific dossier scope & verification notice */}
-              <div className="flex items-start gap-3 p-3 rounded-lg border border-border-default bg-elevated/50">
-                <input
-                  type="checkbox"
-                  id="checkout-acknowledge"
-                  checked={acknowledged}
-                  onChange={(e) => setAcknowledged(e.target.checked)}
-                  className="mt-1 min-h-[44px] min-w-[44px] text-primary-600 border-border-control rounded focus-visible:ring-2 focus-visible:ring-primary-500"
-                  aria-label={acknowledgementCopy}
-                />
-                <label
-                  htmlFor="checkout-acknowledge"
-                  className="text-xs leading-relaxed text-fg-secondary cursor-pointer"
-                >
-                  {acknowledgementCopy}
-                </label>
-              </div>
-
-              {/* Buyer email — required server-side (server.ts MISSING_CHECKOUT_FIELDS).
-                  Without a real address every checkout POST 400'd before a
-                  payment session was ever created. */}
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="checkout-buyer-email"
-                  className="text-xs font-medium text-fg-secondary"
-                >
-                  Email for your receipt and download link
-                </label>
-                <input
-                  ref={buyerEmailInputRef}
-                  type="email"
-                  id="checkout-buyer-email"
-                  value={buyerEmail}
-                  onChange={(e) => {
-                    setBuyerEmail(e.target.value);
-                    if (error) clearError();
-                  }}
-                  autoComplete="email"
-                  inputMode="email"
-                  required
-                  aria-required="true"
-                  aria-invalid={
-                    error?.code === 'INVALID_BUYER_EMAIL' || (buyerEmail.length > 0 && !buyerEmailValid)
-                      ? true
-                      : undefined
-                  }
-                  aria-describedby="checkout-buyer-email-help"
-                  placeholder="you@example.com"
-                  className={`w-full min-h-[44px] px-3 rounded-lg border ${
-                    error?.code === 'INVALID_BUYER_EMAIL'
-                      ? 'border-state-error'
-                      : 'border-border-control'
-                  } bg-surface-50 text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none`}
-                />
-                <p id="checkout-buyer-email-help" className="text-[11px] leading-relaxed text-fg-secondary">
-                  The payment provider sends your receipt here, and your download link is valid for 24 hours.
-                  {buyerEmail.length > 0 && !buyerEmailValid && (
-                    <span className="block font-medium text-state-error">Enter a valid email address.</span>
+              {/* Step 2 (or single-step when parcel is locked): Summary + Acknowledgement + Email + Checkout CTA */}
+              {showStep2Fields && (
+                <>
+                  {isTwoStepFlow && (
+                    <div
+                      ref={step2HeadingRef}
+                      tabIndex={-1}
+                      className="flex flex-wrap items-center justify-between gap-3 p-3 bg-surface-50 rounded-lg border border-surface-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <Building2 className="w-5 h-5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-surface-900 truncate">
+                            Erf {erfNumber.trim()}
+                            {selectedSuburb.trim() ? ` · ${selectedSuburb.trim()}` : ''}
+                          </p>
+                          <p className="text-xs text-fg-secondary truncate">
+                            {selectedTier.shortLabel} · {selectedTier.title}
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleBackToStep1}
+                        className="min-h-[44px] shrink-0"
+                      >
+                        <ArrowLeft className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                        Edit parcel &amp; tier
+                      </Button>
+                    </div>
                   )}
-                </p>
-              </div>
 
-              {/* Checkout button */}
-              <Button
-                onClick={() => {
-                  void handleLookup();
-                }}
-                disabled={isLoading || !acknowledged || !buyerEmailValid || !erfNumberValid}
-                className="w-full min-h-[44px] bg-primary-600 hover:bg-primary-700 disabled:opacity-50"
-              >
-                {isLoading ? (
-                  <Clock className="w-4 h-4 mr-2 animate-spin" />
-                ) : (
-                  <CreditCard className="w-4 h-4 mr-2" />
-                )}
-                {state === 'session' ? 'Redirecting to payment…' : 'Create Checkout Session'}
-              </Button>
+                  {/* Acknowledgement gate: profile-specific dossier scope & verification notice */}
+                  <div className="flex items-start gap-3 p-3 rounded-lg border border-border-default bg-elevated/50">
+                    <input
+                      type="checkbox"
+                      id="checkout-acknowledge"
+                      checked={acknowledged}
+                      onChange={(e) => setAcknowledged(e.target.checked)}
+                      className="mt-0.5 min-h-[44px] min-w-[44px] text-primary-600 border-border-control rounded focus-visible:ring-2 focus-visible:ring-primary-500"
+                      aria-label={acknowledgementCopy}
+                    />
+                    <label
+                      htmlFor="checkout-acknowledge"
+                      className="text-xs leading-relaxed text-fg-secondary cursor-pointer"
+                    >
+                      {acknowledgementCopy}
+                    </label>
+                  </div>
 
-              {session && (
-                <div className="p-3 bg-surface-50 rounded-lg border border-surface-200">
-                  <p className="text-xs text-surface-900/70">Checkout Session</p>
-                  <p className="text-sm font-medium text-surface-900">
-                    {session.sessionId} • R{session.amountZar}
-                  </p>
-                  <p className="text-xs text-surface-900/60">
-                    Redirecting to payment provider for {DOSSIER_TIERS[session.profile].shortLabel}…
-                  </p>
-                </div>
+                  {/* Buyer email — required server-side (server.ts MISSING_CHECKOUT_FIELDS).
+                      Without a real address every checkout POST 400'd before a
+                      payment session was ever created. */}
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="checkout-buyer-email"
+                      className="text-xs font-medium text-fg-secondary"
+                    >
+                      Email for your receipt and download link
+                    </label>
+                    <input
+                      ref={buyerEmailInputRef}
+                      type="email"
+                      id="checkout-buyer-email"
+                      value={buyerEmail}
+                      onChange={(e) => {
+                        setBuyerEmail(e.target.value);
+                        if (error) clearError();
+                      }}
+                      autoComplete="email"
+                      inputMode="email"
+                      required
+                      aria-required="true"
+                      aria-invalid={
+                        error?.code === 'INVALID_BUYER_EMAIL' || (buyerEmail.length > 0 && !buyerEmailValid)
+                          ? true
+                          : undefined
+                      }
+                      aria-describedby="checkout-buyer-email-help"
+                      placeholder="you@example.com"
+                      className={`w-full min-h-[44px] px-3 rounded-lg border ${
+                        error?.code === 'INVALID_BUYER_EMAIL'
+                          ? 'border-state-error'
+                          : 'border-border-control'
+                      } bg-surface-50 text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none`}
+                    />
+                    <p id="checkout-buyer-email-help" className="text-[11px] leading-relaxed text-fg-secondary">
+                      The payment provider sends your receipt here, and your download link is valid for 24 hours.
+                      {buyerEmail.length > 0 && !buyerEmailValid && (
+                        <span className="block font-medium text-state-error">Enter a valid email address.</span>
+                      )}
+                    </p>
+                  </div>
+
+                  {/* Checkout button */}
+                  <Button
+                    onClick={() => {
+                      void handleLookup();
+                    }}
+                    disabled={isLoading || !acknowledged || !buyerEmailValid || !erfNumberValid}
+                    className="w-full min-h-[44px] bg-primary-600 hover:bg-primary-700 text-white disabled:opacity-50"
+                  >
+                    {isLoading ? (
+                      <Clock className="w-4 h-4 mr-2 animate-spin" />
+                    ) : (
+                      <CreditCard className="w-4 h-4 mr-2" />
+                    )}
+                    {state === 'session' ? 'Redirecting to payment…' : 'Create Checkout Session'}
+                  </Button>
+
+                  {session && (
+                    <div className="p-3 bg-surface-50 rounded-lg border border-surface-200">
+                      <p className="text-xs text-fg-secondary">Checkout Session</p>
+                      <p className="text-sm font-medium text-surface-900">
+                        {session.sessionId} • R{session.amountZar}
+                      </p>
+                      <p className="text-xs text-fg-secondary">
+                        Redirecting to payment provider for {DOSSIER_TIERS[session.profile].shortLabel}…
+                      </p>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -787,8 +900,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-surface-200 bg-surface-50">
-          <p className="text-xs text-surface-900/50">
+        <div className="px-5 py-3.5 border-t border-surface-200 bg-surface-50">
+          <p className="text-xs text-fg-secondary">
             Payments processed through secure gateway. Entitlement tokens expire after 24 hours.
           </p>
         </div>

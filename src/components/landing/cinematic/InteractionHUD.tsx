@@ -41,6 +41,8 @@ export interface InteractionHUDProps {
   onTakeFlight: () => void;
   onResumeFilm: () => void;
   hudRef?: React.RefObject<HTMLDivElement | null>;
+  /** When true, renders the standard HUD bar directly for sticky container docking instead of wrapping in an absolute ViewportHudSlot. */
+  docked?: boolean;
   className?: string;
 }
 
@@ -52,9 +54,101 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
   onTakeFlight,
   onResumeFilm,
   hudRef,
+  docked = false,
   className = '',
 }) => {
   const isExploring = mode === 'USER_EXPLORING';
+
+  const hudContent = (
+    <AnimatePresence>
+      {isExploring ? (
+        /* ── Free Flight Active: Prominent 'Resume Film' pill ────────── */
+        <motion.div
+          ref={hudRef}
+          key="resume-pill"
+          initial={{ opacity: 0, y: 20, scale: 0.95 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 20, scale: 0.95 }}
+          transition={{ duration: 0.3 }}
+          className="pointer-events-auto flex items-center gap-3 rounded-full border border-primary-500/50 bg-surface-950/90 px-5 py-2.5 shadow-2xl backdrop-blur-xl"
+        >
+          <div className="flex items-center gap-2">
+            <span className="relative flex h-2.5 w-2.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent-cyan-400 opacity-75" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-accent-cyan-500" />
+            </span>
+            <span className="text-xs font-semibold uppercase tracking-wider text-primary-200">
+              Free Exploration Active
+            </span>
+          </div>
+
+          <div className="h-4 w-px bg-surface-700" />
+
+          <button
+            type="button"
+            onClick={onResumeFilm}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-primary-600 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-white shadow-lg transition-all hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            Resume Film
+          </button>
+        </motion.div>
+      ) : (
+        /* ── Standard Cinematic HUD Bar ────────────────────────────── */
+        <motion.div
+          ref={hudRef}
+          key="cinematic-hud"
+          data-overlay-id={docked ? 'landing-interaction-hud' : undefined}
+          initial={{ opacity: 0, y: 15 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 15 }}
+          transition={{ duration: 0.4 }}
+          className={`pointer-events-auto hidden sm:flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-surface-50/15 bg-surface-950/85 px-3.5 py-2 shadow-2xl backdrop-blur-lg sm:gap-6 sm:rounded-full sm:px-4 sm:py-2.5 ${docked ? className : ''}`}
+        >
+          {/* Act & Scene indicator */}
+          <div className="flex items-center gap-2.5">
+            <Compass className="h-4 w-4 text-primary-400" aria-hidden="true" />
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                {activeActLabel || 'Cape Town Film'}
+              </span>
+              <div className="flex items-center gap-2 text-xs font-mono text-surface-200">
+                <span title="WGS84 Geographic Coordinate System">EPSG:4326</span>
+                <span>·</span>
+                <span>
+                  {currentPose.lng.toFixed(4)}° E, {Math.abs(currentPose.lat).toFixed(4)}° S
+                </span>
+                <span>·</span>
+                <span>Z{currentPose.zoom.toFixed(1)}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Timeline Progress Bar */}
+          <div className="hidden h-1.5 w-28 overflow-hidden rounded-full bg-surface-800 md:block">
+            <div
+              className="h-full bg-linear-to-r from-primary-500 to-accent-cyan-400 transition-all duration-150"
+              style={{ width: `${Math.round(progress * 100)}%` }}
+            />
+          </div>
+
+          {/* Free Flight Action Button */}
+          <button
+            type="button"
+            onClick={onTakeFlight}
+            className="hidden sm:inline-flex min-h-[44px] items-center gap-2 rounded-full border border-primary-500/35 bg-primary-500/10 px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-primary-200 backdrop-blur-sm transition-all hover:bg-primary-500/20 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Take Flight</span>
+          </button>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+
+  if (docked) {
+    return hudContent;
+  }
 
   return (
     <ViewportHudSlot
@@ -62,89 +156,7 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
       dataOverlayId="landing-interaction-hud"
       className={className}
     >
-      <AnimatePresence>
-        {isExploring ? (
-          /* ── Free Flight Active: Prominent 'Resume Film' pill ────────── */
-          <motion.div
-            ref={hudRef}
-            key="resume-pill"
-            initial={{ opacity: 0, y: 20, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.95 }}
-            transition={{ duration: 0.3 }}
-            className="pointer-events-auto flex items-center gap-3 rounded-full border border-primary-500/50 bg-surface-950/90 px-5 py-2.5 shadow-2xl backdrop-blur-xl"
-          >
-            <div className="flex items-center gap-2">
-              <span className="relative flex h-2.5 w-2.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent-cyan-400 opacity-75" />
-                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-accent-cyan-500" />
-              </span>
-              <span className="text-xs font-semibold uppercase tracking-wider text-primary-200">
-                Free Exploration Active
-              </span>
-            </div>
-
-            <div className="h-4 w-px bg-surface-700" />
-
-            <button
-              type="button"
-              onClick={onResumeFilm}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-primary-600 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-white shadow-lg transition-all hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              Resume Film
-            </button>
-          </motion.div>
-        ) : (
-          /* ── Standard Cinematic HUD Bar ────────────────────────────── */
-          <motion.div
-            ref={hudRef}
-            key="cinematic-hud"
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 15 }}
-            transition={{ duration: 0.4 }}
-            className="pointer-events-auto hidden sm:flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-surface-50/15 bg-surface-950/85 px-3.5 py-2 shadow-2xl backdrop-blur-lg sm:gap-6 sm:rounded-full sm:px-4 sm:py-2.5"
-          >
-            {/* Act & Scene indicator */}
-            <div className="flex items-center gap-2.5">
-              <Compass className="h-4 w-4 text-primary-400" aria-hidden="true" />
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
-                  {activeActLabel || 'Cape Town Film'}
-                </span>
-                <div className="flex items-center gap-2 text-xs font-mono text-surface-200">
-                  <span title="WGS84 Geographic Coordinate System">EPSG:4326</span>
-                  <span>·</span>
-                  <span>
-                    {currentPose.lng.toFixed(4)}° E, {Math.abs(currentPose.lat).toFixed(4)}° S
-                  </span>
-                  <span>·</span>
-                  <span>Z{currentPose.zoom.toFixed(1)}</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Timeline Progress Bar */}
-            <div className="hidden h-1.5 w-28 overflow-hidden rounded-full bg-surface-800 md:block">
-              <div
-                className="h-full bg-linear-to-r from-primary-500 to-accent-cyan-400 transition-all duration-150"
-                style={{ width: `${Math.round(progress * 100)}%` }}
-              />
-            </div>
-
-            {/* Free Flight Action Button */}
-            <button
-              type="button"
-              onClick={onTakeFlight}
-              className="hidden sm:inline-flex min-h-[44px] items-center gap-2 rounded-full border border-primary-500/35 bg-primary-500/10 px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-primary-200 backdrop-blur-sm transition-all hover:bg-primary-500/20 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            >
-              <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Take Flight</span>
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {hudContent}
     </ViewportHudSlot>
   );
 };
