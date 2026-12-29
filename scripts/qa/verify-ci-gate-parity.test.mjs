@@ -59,6 +59,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: npm run test:discover -- --shard="1/4"
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          bash scripts/quality/security-gate.sh --range "HEAD~1..HEAD"
+      - run: bash scripts/quality/security-gate.sh --dir .
   security-compliance:
     runs-on: ubuntu-latest
     steps:
@@ -71,7 +77,7 @@ jobs:
       - run: npm --prefix functions run build
   gate:
     name: CI & Security Checks
-    needs: [lint-typecheck-build, tests, security-compliance, functions-build]
+    needs: [lint-typecheck-build, tests, secret-scan, security-compliance, functions-build]
     runs-on: ubuntu-latest
     steps:
       - run: echo ok
@@ -80,7 +86,7 @@ jobs:
 const SAMPLE_SCRIPTS = {
   'test:all': 'npm run test:discover',
   gates:
-    'npm run lint && npm run ui:tokens && npm run test:all && npm run qa:conflict-markers && node scripts/qa/verify-lazy-chunk-boundaries.mjs --if-built && npm run security:env-names && npm run qa:ci-parity && npm --prefix functions run build',
+    'npm run lint && npm run ui:tokens && npm run test:all && npm run qa:conflict-markers && node scripts/qa/verify-lazy-chunk-boundaries.mjs --if-built && npm run security:env-names && npm run security:gate && npm run qa:ci-parity && npm --prefix functions run build',
 };
 
 const SAMPLE_AGENTS_MD = `
@@ -96,6 +102,7 @@ npm run build
 npm run qa:lazy-chunks
 npm run test:discover
 npm run qa:conflict-markers
+npm run security:gate
 npm run security:env-names
 npm run qa:ci-parity
 npm --prefix functions run build
@@ -114,6 +121,7 @@ test('parseBlockingCiGates extracts npm run, direct script, run-gates, and funct
     'npm run qa:conflict-markers',
     'npm run qa:lazy-chunks',
     'npm run security:env-names',
+    'npm run security:gate',
     'npm run test:discover',
     'npm run ui:tokens',
   ]);
@@ -152,6 +160,7 @@ test('verifyCiGateParity fails closed when a blocking CI gate is missing from pa
   assert.ok(result.missingInPackageGates.includes('npm run ui:tokens'));
   assert.ok(result.missingInPackageGates.includes('npm run qa:conflict-markers'));
   assert.ok(result.missingInPackageGates.includes('npm run security:env-names'));
+  assert.ok(result.missingInPackageGates.includes('npm run security:gate'));
   assert.ok(result.missingInPackageGates.includes('npm --prefix functions run build'));
 });
 
