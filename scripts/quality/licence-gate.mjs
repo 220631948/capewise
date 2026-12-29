@@ -24,8 +24,9 @@
  */
 
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
-const REPO_ROOT = new URL('../..', import.meta.url).pathname;
+const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 
 const DEFAULT_REGISTRY = 'docs/planning/08-licence-registry.json';
 const DEFAULT_MAP_REGISTRY = 'src/registry/mapLayerRegistry.ts';
@@ -48,7 +49,7 @@ function warn(msg) {
 }
 
 function loadRegistry(relPath) {
-  const absPath = relPath.startsWith('/') ? relPath : new URL(relPath, `file://${REPO_ROOT}/`).pathname;
+  const absPath = relPath.startsWith('/') ? relPath : path.resolve(REPO_ROOT, relPath);
   try {
     const raw = readFileSync(absPath, 'utf8');
     return JSON.parse(raw);
@@ -172,7 +173,7 @@ function extractMapLayerBlocks(src) {
 function validateMapLayerParity(datasets, mapRegistryPath) {
   const absPath = mapRegistryPath.startsWith('/')
     ? mapRegistryPath
-    : new URL(mapRegistryPath, `file://${REPO_ROOT}/`).pathname;
+    : path.resolve(REPO_ROOT, mapRegistryPath);
   let src;
   try {
     src = readFileSync(absPath, 'utf8');

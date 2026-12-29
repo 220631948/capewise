@@ -57,7 +57,7 @@ import {
   registerSuburbRoutes,
 } from './suburbRoutes.ts';
 
-const REPO_ROOT = path.resolve(new URL(import.meta.url).pathname, '..', '..', '..', '..');
+const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 
 const SAMPLE_INDEX_HTML =
   '<!doctype html><html><head><title>CapeWise</title></head><body><div id="root"></div></body></html>';

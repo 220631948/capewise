@@ -25,7 +25,7 @@
  *   - Static bundle-hygiene assertions
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict, node:fs, node:path, node:url
+ *   - node:test, node:assert/strict, node:fs, node:path
  *   - pdf-lib (PDFDocument)
  *   - @/utils/feasibilityDossierBuilder
  *   - @/services/permitwise/FeasibilityDossierService
@@ -42,7 +42,6 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { PDFDocument } from 'pdf-lib';
 import {
   buildBaseFeasibilityDossierPayload,
@@ -301,7 +300,7 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
   });
 
   test('7. Bundle Hygiene: feasibilityDossierBuilder.ts has zero runtime imports of server-only or PDF modules and dossierPdfService.ts removed sha256HexBrowserSafe', () => {
-    const here = path.dirname(fileURLToPath(import.meta.url));
+    const here = import.meta.dirname;
     const stripComments = (src: string) =>
       src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
 

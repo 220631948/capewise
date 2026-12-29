@@ -21,7 +21,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import {
   SAPOA_JUDICIAL_NOTICE,
@@ -127,7 +126,7 @@ describe('municipalRatesCalculator', () => {
   });
 
   it('remains browser-safe with no forbidden server or PDF runtime imports', () => {
-    const here = path.dirname(fileURLToPath(import.meta.url));
+    const here = import.meta.dirname;
     const src = fs
       .readFileSync(path.resolve(here, '../municipalRatesCalculator.ts'), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '')

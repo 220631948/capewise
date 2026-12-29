@@ -22,7 +22,7 @@
  *   - zero-import boundary assertion for firestoreUtils.ts
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict, node:fs, node:path, node:url
+ *   - node:test, node:assert/strict, node:fs, node:path
  *   - ../firestoreUtils
  * ============================================================
  */
@@ -30,8 +30,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import {
   getFirestoreTimestampMillis,
   toFirestoreTimestampMillis,
@@ -41,8 +40,7 @@ import {
   compareByCreatedAtDesc,
 } from '../firestoreUtils';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
+const __dirname = import.meta.dirname;
 
 describe('getFirestoreTimestampMillis', () => {
   test('uses toMillis() when present on a Firestore Timestamp-like object', () => {
