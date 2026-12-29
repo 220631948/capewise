@@ -33,6 +33,9 @@
  *     CompareContext value consumed via useCompareState(); persisted to localStorage
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Updated `addToCompare` to return `AddToCompareResult`
+ *     (`'added' | 'duplicate' | 'full'`) while keeping `useCallback` reference
+ *     identity stable via `compareItemsRef`.
  *   - 2026-12-27: Extended auto-hydration to `type: 'area'` items via
  *     `hydrateComparisonDossierItem` and optional `suburbFetcher` prop while
  *     keeping polygon geometry stripped from localStorage persistence.
@@ -151,6 +154,8 @@ export type CompareItemType = 'parcel' | 'area' | 'saved-map' | 'bookmark';
 /** Maximum number of items allowed in the comparison tray. */
 export const MAX_COMPARE_ITEMS = 4;
 
+export type AddToCompareResult = 'added' | 'duplicate' | 'full';
+
 export interface CompareItem {
   id: string;
   type: CompareItemType;
@@ -165,7 +170,7 @@ interface CompareContextType {
   compareItems: CompareItem[];
   dossierEntries: Record<string, ComparisonDossierEntry>;
   hydrationStatus: Record<string, DossierHydrationStatus>;
-  addToCompare: (item: CompareItem) => void;
+  addToCompare: (item: CompareItem) => AddToCompareResult;
   updateCompareItemData: (
     id: string,
     data: Record<string, unknown>,
@@ -384,6 +389,7 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
     const handleClear = () => {
       abortAllControllers();
       inFlightRef.current.clear();
+      compareItemsRef.current = [];
       setCompareItems([]);
       setDossierEntries({});
       setHydrationStatus({});
@@ -601,25 +607,34 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
     void Promise.all(unhydrated.map((item) => hydrateItem(item.id)));
   }, [compareItems, autoHydrate, hydrateItem]);
 
-  const addToCompare = useCallback((item: CompareItem) => {
+  const addToCompare = useCallback((item: CompareItem): AddToCompareResult => {
+    const current = compareItemsRef.current;
+    if (current.some((i) => i.id === item.id)) {
+      return 'duplicate';
+    }
+    if (current.length >= MAX_COMPARE_ITEMS) {
+      return 'full';
+    }
+    const sanitizedData =
+      item.data !== undefined
+        ? (stripLargeGeometryFields(item.data) ?? item.data)
+        : undefined;
+    const nextItem =
+      sanitizedData !== undefined ? { ...item, data: sanitizedData } : item;
+    compareItemsRef.current = [...current, nextItem];
     setCompareItems((prev) => {
-      if (prev.find((i) => i.id === item.id)) return prev; // Avoid duplicates
+      if (prev.some((i) => i.id === item.id)) return prev; // Avoid duplicates
       if (prev.length >= MAX_COMPARE_ITEMS) return prev; // Max items
-      const sanitizedData =
-        item.data !== undefined
-          ? (stripLargeGeometryFields(item.data) ?? item.data)
-          : undefined;
-      return [
-        ...prev,
-        sanitizedData !== undefined ? { ...item, data: sanitizedData } : item,
-      ];
+      return [...prev, nextItem];
     });
+    return 'added';
   }, []);
 
   const removeFromCompare = useCallback(
     (id: string) => {
       abortItemController(id);
       inFlightRef.current.delete(id);
+      compareItemsRef.current = compareItemsRef.current.filter((item) => item.id !== id);
       setCompareItems((prev) => prev.filter((item) => item.id !== id));
       setDossierEntries((prev) => {
         if (!(id in prev)) return prev;
@@ -640,6 +655,7 @@ export const CompareProvider: React.FC<CompareProviderProps> = ({
   const clearCompare = useCallback(() => {
     abortAllControllers();
     inFlightRef.current.clear();
+    compareItemsRef.current = [];
     setCompareItems([]);
     setDossierEntries({});
     setHydrationStatus({});
