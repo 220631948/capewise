@@ -1,6 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateBlendedAsIsBulk, mergeParcelGeometries } from '../src/services/siteAssemblyService.ts';
+import {
+  calculateBlendedAsIsBulk,
+  calculateScenarioBulk,
+  computeScenarioComparison,
+  generateStatutoryFeasibility,
+  mergeParcelGeometries,
+} from '../src/services/siteAssemblyService.ts';
 import type { AssembledParcel } from '../src/types/siteAssembly.ts';
 
 describe('Multi-Parcel Site Assembly Feasibility (PBI-009)', () => {
@@ -75,5 +81,43 @@ describe('Multi-Parcel Site Assembly Feasibility (PBI-009)', () => {
 
     const blended = calculateBlendedAsIsBulk([mockParcel1, mockParcel2]);
     assert.equal(blended.isContiguous, true);
+  });
+
+  it('offline feasibility fallback cites CoCT MPBL Section 42(a) without Item 42(a) or DMS Section 141', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error('Gemini API unavailable');
+    }) as typeof fetch;
+
+    try {
+      const asIs = calculateScenarioBulk(1000, 'SR1');
+      const proposed = calculateScenarioBulk(1000, 'GR4');
+      const comparison = computeScenarioComparison(asIs, proposed);
+
+      const multiParcelReport = await generateStatutoryFeasibility(
+        [mockParcel1, mockParcel2],
+        asIs,
+        proposed,
+        comparison,
+      );
+      assert.equal(multiParcelReport.isOfflineFallback, true);
+      const multiRezoningHurdle = multiParcelReport.statutoryHurdles[0];
+      assert.ok(multiRezoningHurdle);
+      assert.ok(multiRezoningHurdle.byLawReference.includes('CoCT MPBL Section 42(a)'));
+      assert.ok(multiRezoningHurdle.byLawReference.includes('Section 42(f)'));
+      assert.equal(multiRezoningHurdle.byLawReference.includes('Item 42(a)'), false);
+      assert.equal(multiRezoningHurdle.byLawReference.includes('DMS Section 141'), false);
+
+      const singleParcelReport = await generateStatutoryFeasibility(
+        [mockParcel1],
+        asIs,
+        proposed,
+        comparison,
+      );
+      assert.equal(singleParcelReport.isOfflineFallback, true);
+      assert.equal(singleParcelReport.statutoryHurdles[0].byLawReference, 'CoCT MPBL Section 42(a)');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

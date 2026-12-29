@@ -52,24 +52,49 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
     },
   };
 
-  it('1. SR1 DMS Item 21 floor space bands calculate correct statutory caps', () => {
-    // <= 200m² -> 1.0 floor factor
-    assert.equal(resolveSr1Envelope(150).permissibleGfaSqm, 150);
+  it('1. SR1 DMS Item 22 bands calculate promulgated floor space, no coverage cap, height, and setbacks', () => {
+    // <= 200m² -> 1.0 floor factor, no statutory coverage limit, 8.0m wallplate / 10.0m roof
+    const env150 = resolveSr1Envelope(150);
+    assert.equal(env150.permissibleGfaSqm, 150);
+    assert.equal(env150.coverageRatio, null);
+    assert.equal(env150.maxCoverageSqm, null);
+    assert.equal(env150.wallplateHeightMeters, 8.0);
+    assert.equal(env150.maxHeightMeters, 10.0);
+
     // >200-<=350 -> 1.0 floor factor
     assert.equal(resolveSr1Envelope(300).permissibleGfaSqm, 300);
-    // >350-<=500 -> 350m² cap
-    assert.equal(resolveSr1Envelope(450).permissibleGfaSqm, 350);
-    // >500-<=650 -> 450m² cap
-    assert.equal(resolveSr1Envelope(600).permissibleGfaSqm, 450);
-    // >650-<=1000 -> 500m² cap
-    assert.equal(resolveSr1Envelope(800).permissibleGfaSqm, 500);
-    // >1000-<=2000 -> 1.0 floor factor (max 1500)
-    assert.equal(resolveSr1Envelope(1200).permissibleGfaSqm, 1200);
-    // >2000 -> capped at 1500m²
-    assert.equal(resolveSr1Envelope(2500).permissibleGfaSqm, 1500);
+
+    // >350-<=650 -> 1.0 floor factor (no fabricated 350m² or 450m² caps)
+    assert.equal(resolveSr1Envelope(450).permissibleGfaSqm, 450);
+    assert.equal(resolveSr1Envelope(600).permissibleGfaSqm, 600);
+
+    // >650-<=1000 -> 1,500m² max floor space, 9.0m wallplate / 11.0m roof
+    const env700 = resolveSr1Envelope(700);
+    assert.equal(env700.permissibleGfaSqm, 1500);
+    assert.equal(env700.coverageRatio, null);
+    assert.equal(env700.maxCoverageSqm, null);
+    assert.equal(env700.wallplateHeightMeters, 9.0);
+    assert.equal(env700.maxHeightMeters, 11.0);
+    assert.equal(resolveSr1Envelope(800).permissibleGfaSqm, 1500);
+
+    // >1000-<=2000 -> 1,500m² max floor space, 9.0m wallplate / 11.0m roof
+    const env1200 = resolveSr1Envelope(1200);
+    assert.equal(env1200.permissibleGfaSqm, 1500);
+    assert.equal(env1200.wallplateHeightMeters, 9.0);
+    assert.equal(env1200.maxHeightMeters, 11.0);
+
+    // >2000 -> 1,500m² max floor space, 6.0m street & common setbacks, 9.0m wallplate / 11.0m roof
+    const env2500 = resolveSr1Envelope(2500);
+    assert.equal(env2500.permissibleGfaSqm, 1500);
+    assert.equal(env2500.coverageRatio, null);
+    assert.equal(env2500.maxCoverageSqm, null);
+    assert.equal(env2500.wallplateHeightMeters, 9.0);
+    assert.equal(env2500.maxHeightMeters, 11.0);
+    assert.equal(env2500.streetSetbackM, 6.0);
+    assert.equal(env2500.commonSetbackM, 6.0);
   });
 
-  it('2. Mathematical bulk uplift: two 600m² SR1 erven gain +300m² (+33.3%) GFA upon consolidation', () => {
+  it('2. Mathematical bulk uplift: two 600m² SR1 erven gain +300m² (+25%) GFA upon crossing 650m² threshold', () => {
     const parcels: CadastralParcelInput[] = [
       {
         sg26: 'C01600010000100100000',
@@ -91,14 +116,56 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
 
     assert.equal(result.ok, true);
     assert.equal(result.totalParcels, 2);
-    // Individual baseline: 450 + 450 = 900 m²
-    assert.equal(result.baseline.totalPermissibleGfaSqm, 900);
-    // Consolidated: 1,200 m² extent lifts cap to 1,200 m²
+    // Individual baseline: 600 + 600 = 1,200 m²
+    assert.equal(result.baseline.totalPermissibleGfaSqm, 1200);
+    // Consolidated: 1,200 m² extent (>650m² tier) lifts cap to 1,500 m²
     assert.equal(result.consolidated.consolidatedAreaSqm, 1200);
-    assert.equal(result.consolidated.permissibleGfaSqm, 1200);
-    // Net lift: 1200 - 900 = +300 m² (+33.33%)
+    assert.equal(result.consolidated.permissibleGfaSqm, 1500);
+    assert.equal(result.consolidated.maxCoverageSqm, null);
+    assert.equal(result.consolidated.maxHeightMeters, 11.0);
+    // Net lift: 1500 - 1200 = +300 m² (+25%)
     assert.equal(result.lift.gfaLiftSqm, 300);
-    assert.equal(result.lift.gfaLiftPercent, 33.33);
+    assert.equal(result.lift.gfaLiftPercent, 25);
+    // Dwelling units under CoCT DMS Item 21(b): 3 + 3 = 6 baseline -> 3 consolidated (-3 net change)
+    assert.equal(result.baseline.totalDwellingUnits, 6);
+    assert.equal(result.consolidated.maxDwellingUnits, 3);
+    assert.equal(result.lift.dwellingUnitLift, -3);
+  });
+
+  it('2b. Two contiguous 700m² SR1 erven report 3,000m² baseline, 1,500m² consolidated, no positive lift, and no DC trigger', () => {
+    const parcels: CadastralParcelInput[] = [
+      {
+        sg26: 'C01600010000100100000',
+        erfNumber: '1001',
+        areaSqm: 700,
+        zoningCode: 'SR1',
+        geometry: parcel1Poly,
+      },
+      {
+        sg26: 'C01600010000100200000',
+        erfNumber: '1002',
+        areaSqm: 700,
+        zoningCode: 'SR1',
+        geometry: parcel2Poly,
+      },
+    ];
+
+    const result = ConsolidationYieldService.evaluateYield({ parcels });
+
+    assert.equal(result.ok, true);
+    assert.equal(result.baseline.totalPermissibleGfaSqm, 3000);
+    assert.equal(result.consolidated.permissibleGfaSqm, 1500);
+    assert.equal(result.lift.gfaLiftSqm, -1500);
+    assert.ok(result.lift.gfaLiftSqm <= 0);
+    assert.equal(result.baseline.totalDwellingUnits, 6);
+    assert.equal(result.consolidated.maxDwellingUnits, 3);
+    assert.equal(result.lift.dwellingUnitLift, -3);
+    assert.equal(result.developmentCharges.applicable, false);
+    assert.equal(result.developmentCharges.noticeCode, 'NO_ADDITIONAL_DC_TRIGGERED');
+    assert.ok(result.developmentCharges.statutoryReference.includes('SPLUMA Section 49'));
+    assert.ok(result.developmentCharges.statutoryReference.includes('CoCT MPBL Section 66'));
+    assert.ok(result.lift.advisories.some((a) => a.includes('CoCT DMS Item 21(b)')));
+    assert.ok(Number.isFinite(result.lift.footprintExpansionPercent));
   });
 
   it('3. Dissolves internal setbacks and computes buildable footprint expansion', () => {
@@ -154,10 +221,10 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
     const gr4 = result.rezoningLadder.find((r) => r.zoneCode === 'GR4');
     assert.ok(gr4);
     assert.equal(gr4.potentialGfaSqm, 1800); // 1,200 * 1.5
-    assert.equal(gr4.incrementalGfaSqm, 600); // 1800 - 1200
+    assert.equal(gr4.incrementalGfaSqm, 300); // 1800 - 1500
   });
 
-  it('5. Handles split-zoning assemblages with area-weighted envelope and advisory notice', () => {
+  it('5. Handles split-zoning assemblages with area-weighted envelope and accurate MPBL Section 42 citations', () => {
     const parcels: CadastralParcelInput[] = [
       {
         sg26: 'C01600010000100100000',
@@ -177,7 +244,11 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
 
     const result = ConsolidationYieldService.evaluateYield({ parcels });
     assert.equal(result.consolidated.isSplitZoned, true);
-    assert.ok(result.lift.advisories.some((a) => a.includes('SPLIT_ZONING_APPLICATION_REQUIRED')));
+    const splitAdvisory = result.lift.advisories.find((a) => a.includes('SPLIT_ZONING_APPLICATION_REQUIRED'));
+    assert.ok(splitAdvisory);
+    assert.ok(splitAdvisory.includes('MPBL Section 42(a)'));
+    assert.ok(splitAdvisory.includes('MPBL Section 42(f)'));
+    assert.ok(splitAdvisory.includes('MPBL Section 42(i)'));
   });
 
   it('6. Missing building footprints default to vacant with BUILT_BULK_UNVERIFIED advisory', () => {
@@ -221,17 +292,20 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
       },
     ];
 
-    // User override of 1,500m² built bulk exceeds consolidated permissible 1,200m²
+    // User override of 1,800m² built bulk exceeds consolidated permissible 1,500m²
     const result = ConsolidationYieldService.evaluateYield({
       parcels,
-      options: { customBuiltFloorSpaceSqm: 1500 },
+      options: { customBuiltFloorSpaceSqm: 1800 },
     });
 
     assert.equal(result.lift.unutilizedHeadroomSqm, 0);
-    assert.ok(result.lift.advisories.some((a) => a.includes('NON_CONFORMING_EXISTING_OVERBULK')));
+    const overbulkAdvisory = result.lift.advisories.find((a) => a.includes('NON_CONFORMING_EXISTING_OVERBULK'));
+    assert.ok(overbulkAdvisory);
+    assert.ok(overbulkAdvisory.includes('MPBL Section 37'));
+    assert.equal(overbulkAdvisory.includes('MPBL Section 38'), false);
   });
 
-  it('8. Emits qualitative Development Charges advisory citing MPBL Item 139 with delta units and GFA', () => {
+  it('8. Emits qualitative Development Charges advisory citing SPLUMA Section 49 and CoCT MPBL Section 66', () => {
     const parcels: CadastralParcelInput[] = [
       {
         sg26: 'C01600010000100100000',
@@ -254,7 +328,13 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
     assert.equal(result.developmentCharges.noticeCode, 'DEVELOPMENT_CHARGES_APPLICABLE');
     assert.equal(result.developmentCharges.assessmentBasis.netAdditionalGfaSqm, 300);
     assert.ok(result.developmentCharges.assessmentBasis.engineeringSectors.includes('BULK_POTABLE_WATER'));
-    assert.ok(result.developmentCharges.disclaimer.includes('MPBL Item 139'));
+    assert.ok(result.developmentCharges.statutoryReference.includes('SPLUMA Section 49'));
+    assert.ok(result.developmentCharges.statutoryReference.includes('CoCT MPBL Section 66'));
+    assert.ok(result.developmentCharges.statutoryReference.includes('CoCT Development Charges Policy'));
+    assert.ok(result.developmentCharges.disclaimer.includes('SPLUMA Section 49'));
+    assert.ok(result.developmentCharges.disclaimer.includes('CoCT MPBL Section 66'));
+    assert.equal(result.developmentCharges.statutoryReference.includes('MPBL Item 139'), false);
+    assert.equal(result.developmentCharges.disclaimer.includes('MPBL Item 139'), false);
   });
 
   it('9. Rejects requests with fewer than 2 parcels with fail-closed code', () => {

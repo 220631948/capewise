@@ -39,8 +39,8 @@ export interface BaselineParcelYield {
   zoningCode: string;
   permissibleGfaSqm: number;
   floorFactor: number;
-  maxCoverageSqm: number;
-  coverageRatio: number;
+  maxCoverageSqm: number | null;
+  coverageRatio: number | null;
   maxHeightMeters: number;
   maxDwellingUnits: number;
   estimatedBuiltGfaSqm: number;
@@ -54,7 +54,7 @@ export interface ConsolidatedEnvelopeYield {
   isSplitZoned: boolean;
   permissibleGfaSqm: number;
   effectiveFloorFactor: number;
-  maxCoverageSqm: number;
+  maxCoverageSqm: number | null;
   maxHeightMeters: number;
   maxDwellingUnits: number;
   internalSetbackDissolvedMeters: number;
@@ -88,7 +88,7 @@ export interface RezoningOpportunityOption {
 export interface DevelopmentChargesAdvisory {
   applicable: boolean;
   noticeCode: 'DEVELOPMENT_CHARGES_APPLICABLE' | 'NO_ADDITIONAL_DC_TRIGGERED';
-  statutoryReference: string; // e.g. "City of Cape Town MPBL Item 139"
+  statutoryReference: string; // e.g. "SPLUMA Section 49, CoCT MPBL Section 66, and CoCT Development Charges Policy"
   assessmentBasis: {
     netAdditionalGfaSqm: number;
     netAdditionalDwellingUnits: number;

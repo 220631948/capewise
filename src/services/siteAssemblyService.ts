@@ -317,10 +317,14 @@ export async function generateStatutoryFeasibility(
       ],
       statutoryHurdles: [
         {
-          title: 'CoCT Municipal Planning By-Law Section 42(a) Rezoning Application',
+          title: parcels.length > 1
+            ? 'CoCT Municipal Planning By-Law Section 42(a) Rezoning & Section 42(f) Consolidation Application'
+            : 'CoCT Municipal Planning By-Law Section 42(a) Rezoning Application',
           severity: isMajorLift ? 'MEDIUM' : 'LOW',
-          byLawReference: 'CoCT MPBL Item 42(a) & DMS Section 141',
-          description: `Formal land use departure and rezoning from ${asIs.zoningCode} to ${proposed.zoningCode} required through the Spatial Planning & Environment Directorate.`,
+          byLawReference: parcels.length > 1
+            ? 'CoCT MPBL Section 42(a) & Section 42(f)'
+            : 'CoCT MPBL Section 42(a)',
+          description: `Formal land use rezoning from ${asIs.zoningCode} to ${proposed.zoningCode}${parcels.length > 1 ? ' and parcel consolidation' : ''} required through the Spatial Planning & Environment Directorate.`,
           mitigationStrategy: 'Submit integrated Town Planning Motivation Report demonstrating transit corridor proximity and compliance with the Table Bay / Regional Spatial Development Framework (RSDF).'
         },
         {
