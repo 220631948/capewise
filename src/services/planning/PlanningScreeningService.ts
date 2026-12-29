@@ -48,73 +48,12 @@
 import { DevelopmentProposalInput, ScreeningAssessment, StatutoryRuleEvaluation, ScreeningStatus } from '@/types/planning';
 import { ErfRecord } from '@/types/spatial';
 import { HeritageService } from './HeritageService.ts';
-
-interface ZoningSchemeParameters {
-  maxFloorFactor: number;
-  maxHeightM: number;
-  maxCoveragePct: number;
-  streetSetbackM: number;
-  commonSetbackM: number;
-  minParkingBaysPerUnit: number;
-  description: string;
-}
-
-const STATUTORY_ZONING_LIMITS: Record<string, ZoningSchemeParameters> = {
-  SR1: {
-    maxFloorFactor: 1.0,
-    maxHeightM: 10.0,
-    maxCoveragePct: 50,
-    streetSetbackM: 3.5,
-    commonSetbackM: 1.5,
-    minParkingBaysPerUnit: 1.0,
-    description: 'Single Residential 1: Conventional Housing'
-  },
-  SR2: {
-    maxFloorFactor: 1.2,
-    maxHeightM: 11.0,
-    maxCoveragePct: 60,
-    streetSetbackM: 2.0,
-    commonSetbackM: 1.0,
-    minParkingBaysPerUnit: 0.5,
-    description: 'Single Residential 2: Incremental Housing'
-  },
-  GB1: {
-    maxFloorFactor: 1.5,
-    maxHeightM: 15.0,
-    maxCoveragePct: 75,
-    streetSetbackM: 0.0,
-    commonSetbackM: 0.0,
-    minParkingBaysPerUnit: 1.5,
-    description: 'General Business 1: Local Business & Commercial'
-  },
-  GB5: {
-    maxFloorFactor: 4.0,
-    maxHeightM: 25.0,
-    maxCoveragePct: 100,
-    streetSetbackM: 0.0,
-    commonSetbackM: 0.0,
-    minParkingBaysPerUnit: 1.0,
-    description: 'General Business 5: High Density Commercial / Mixed'
-  },
-  MU1: {
-    maxFloorFactor: 1.5,
-    maxHeightM: 15.0,
-    maxCoveragePct: 75,
-    streetSetbackM: 1.5,
-    commonSetbackM: 1.5,
-    minParkingBaysPerUnit: 1.0,
-    description: 'Mixed Use 1: Intermediate Density Mixed Node'
-  },
-  MU3: {
-    maxFloorFactor: 4.0,
-    maxHeightM: 38.0,
-    maxCoveragePct: 100,
-    streetSetbackM: 0.0,
-    commonSetbackM: 0.0,
-    minParkingBaysPerUnit: 1.25,
-    description: 'Mixed Use 3: High Density Urban Core'
-  }
-};
+import {
+  DMS_SCHEDULE_VERSION,
+  getDmsZoningRules,
+  normalizeDmsZoningCode,
+  resolveZoneEnvelope,
+} from '../permitwise/dms2015RulesMatrix';
 
 export class PlanningScreeningService {
   /**
@@ -126,12 +65,23 @@ export class PlanningScreeningService {
     tenantId = 'capewise-default'
   ): ScreeningAssessment {
     const assessmentId = `screen-${parcel.id || parcel.erfNumber}-${Date.now()}`;
-    const rawZoning = String(parcel.zoning || parcel.zoningCategory || 'SR1').toUpperCase();
-    const normalizedZoning = Object.keys(STATUTORY_ZONING_LIMITS).find(k => rawZoning.includes(k)) || 'SR1';
-    const limits = STATUTORY_ZONING_LIMITS[normalizedZoning] || STATUTORY_ZONING_LIMITS.SR1;
+    const rawZoning = String(parcel.zoning || parcel.zoningCategory || 'SR1');
+    const normalizedZoning = normalizeDmsZoningCode(rawZoning, { defaultToSr1: true });
+    const rules = getDmsZoningRules(normalizedZoning);
 
     const parcelAreaM2 = Number(parcel.areaSqm || (parcel.properties as any)?.['SHAPE.STArea()'] || 500);
-    const maxPermissibleFloorAreaM2 = Math.round(parcelAreaM2 * limits.maxFloorFactor);
+    const envelope = resolveZoneEnvelope(normalizedZoning, parcelAreaM2);
+    const limits = {
+      maxFloorFactor: envelope.floorFactor,
+      maxHeightM: envelope.maxHeightMeters,
+      maxCoveragePct: envelope.coveragePct,
+      streetSetbackM: envelope.streetSetbackM,
+      commonSetbackM: envelope.commonSetbackM,
+      minParkingBaysPerUnit: rules.parkingRules?.standardRatio ?? 1.0,
+      description: rules.name,
+    };
+
+    const maxPermissibleFloorAreaM2 = Math.round(envelope.permissibleGfaSqm);
 
     const ruleEvaluations: StatutoryRuleEvaluation[] = [];
 
@@ -315,6 +265,7 @@ export class PlanningScreeningService {
       evaluatedAt: new Date().toISOString(),
       datasetVersions: {
         zoning_scheme: 'CoCT-MPBL-2024.1',
+        dms_schedule_version: DMS_SCHEDULE_VERSION,
         cadastre: 'CoCT-Cadastre-2024.3',
         heritage: 'CoCT-HPOZ-2023.4'
       },
