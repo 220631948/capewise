@@ -8,7 +8,7 @@
  *
  * RESPONSIBILITIES:
  *   - Verify unauthenticated/anonymous/empty-tenant callers fail before
- *     tool.handler invocation or budget commitment for all 15 requiresAuth
+ *     tool.handler invocation or budget commitment for all 18 requiresAuth
  *     tools.
  *   - Verify all 4 requiresAuth:false tools succeed with empty userId.
  *   - Verify egress guard blocks empty egress lists, HTTP schemes, embedded
@@ -36,6 +36,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-29: Initial test suite for runtime auth and SSRF egress guards.
+ *   - 2026-12-29: Updated requiresAuth tool count from 15 to 18 after merging
+ *     valuation_estimate, site_assembly_evaluate, and parcel_mcda_compare.
  *
  * AI AGENT NOTES:
  *   - Runs fully offline without real DNS or HTTP calls.
@@ -66,12 +68,12 @@ function makeBaseDeps(overrides: Partial<AgentEngineDeps> = {}): AgentEngineDeps
 }
 
 describe('AgentEngine runtime requiresAuth enforcement', () => {
-  it('inventory matches expected 15 requiresAuth:true and 4 requiresAuth:false tools', () => {
+  it('inventory matches expected 18 requiresAuth:true and 4 requiresAuth:false tools', () => {
     const registry = createDefaultRegistry(makeBaseDeps());
     const authRequired = registry.filter((t) => t.requiresAuth).map((t) => t.name);
     const publicTools = registry.filter((t) => !t.requiresAuth).map((t) => t.name).sort();
 
-    assert.equal(authRequired.length, 15);
+    assert.equal(authRequired.length, 18);
     assert.deepEqual(publicTools, [
       'env_airquality',
       'env_solar',
@@ -86,7 +88,7 @@ describe('AgentEngine runtime requiresAuth enforcement', () => {
       .filter((t) => t.requiresAuth)
       .map((t) => t.name);
 
-    assert.equal(authGatedToolNames.length, 15);
+    assert.equal(authGatedToolNames.length, 18);
 
     const badContexts: Array<{ label: string; ctx: AgentToolContext }> = [
       {

@@ -60,6 +60,8 @@
  *   - 2026-12-29: Upgraded createDefaultRegistry per-tool egress guard to
  *     createToolEgressFetch (SSRF private-IP DNS validation via resolveHost,
  *     embedded credential rejection, and manual 3xx redirect blocking).
+ *   - 2026-12-29: Registered thin underwriting adapter pack (valuation_estimate,
+ *     site_assembly_evaluate, parcel_mcda_compare; all Tier-0, zero-cent, zero egress).
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its
@@ -89,6 +91,9 @@ import { createCctComparablesTool } from './cctComparables';
 import { floodRiskTool } from './floodRisk';
 import { createDevelopmentPrecedentTool } from './developmentPrecedent';
 import { createHeritageLookupTool } from './heritageLookup';
+import { valuationEstimateTool } from './valuationEstimate';
+import { siteAssemblyEvaluateTool } from './siteAssemblyEvaluate';
+import { parcelMcdaCompareTool } from './parcelMcdaCompare';
 
 export type {
   CapeWiseTool,
@@ -132,6 +137,9 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'flood_risk',
   'development_precedent',
   'heritage_lookup',
+  'valuation_estimate',
+  'site_assembly_evaluate',
+  'parcel_mcda_compare',
 ]);
 
 function widen<TSchema>(
@@ -305,6 +313,9 @@ export function createDefaultRegistry(
     widen(floodRiskTool),
     buildToolWithEgressGuard(createDevelopmentPrecedentTool, deps),
     buildToolWithEgressGuard(createHeritageLookupTool, deps),
+    widen(valuationEstimateTool),
+    widen(siteAssemblyEvaluateTool),
+    widen(parcelMcdaCompareTool),
   ];
 
   // Drift guard both directions. A tool built here but missing from
