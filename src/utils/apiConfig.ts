@@ -122,6 +122,7 @@ let idTokenCache: string | null = null;
 let idTokenCacheTs = 0;
 const ID_TOKEN_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 let inFlightTokenRefresh: Promise<string | null> | null = null;
+let inFlightTokenRefreshSeq = 0;
 
 export function setCachedIdToken(token: string): void {
   idTokenCache = token;
@@ -155,6 +156,7 @@ export async function refreshIdTokenSingleFlight(): Promise<string | null> {
     return inFlightTokenRefresh;
   }
 
+  const refreshSeq = ++inFlightTokenRefreshSeq;
   const refreshPromise = (async () => {
     const freshToken = await resolveApiIdToken(true);
     if (freshToken) {
@@ -169,7 +171,7 @@ export async function refreshIdTokenSingleFlight(): Promise<string | null> {
   try {
     return await refreshPromise;
   } finally {
-    if (inFlightTokenRefresh === refreshPromise) {
+    if (inFlightTokenRefreshSeq === refreshSeq) {
       inFlightTokenRefresh = null;
     }
   }
@@ -333,6 +335,7 @@ export function _resetApiFetchInterceptorForTesting(): void {
   idTokenCache = null;
   idTokenCacheTs = 0;
   inFlightTokenRefresh = null;
+  inFlightTokenRefreshSeq += 1;
   activeIdTokenResolver = defaultResolveApiIdToken;
 }
 
