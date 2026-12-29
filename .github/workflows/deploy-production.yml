@@ -12,16 +12,19 @@
 #
 # ARCHITECTURE ROLE:
 #   Release executor; reads build artifacts from npm run build.
-#   Secrets AZURE_WEBAPP_PUBLISH_PROFILE + FIREBASE_SERVICE_ACCOUNT
-#   must be provisioned or deploy jobs fail (by design, loudly).
+#   Prefers short-lived OIDC tokens bound to `environment: production`
+#   (Azure Entra ID + GCP Workload Identity Federation) with a temporary
+#   fallback to legacy static secrets (AZURE_WEBAPP_PUBLISH_PROFILE and
+#   FIREBASE_SERVICE_ACCOUNT). Fails closed if neither is configured.
 #
 # KEY ELEMENTS:
 #   - jobs.validate_and_test/deploy_azure/deploy_firebase/smoke_test
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
+#   - actions/checkout@v7, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - ./.github/actions/run-gates (ESLint + npm run typecheck)
-#   - azure/webapps-deploy@v3, FirebaseExtended/action-hosting-deploy@v0
+#   - azure/login@v3, azure/webapps-deploy@v3
+#   - google-github-actions/auth@v3, FirebaseExtended/action-hosting-deploy@v0
 #
 # DATA FLOW:
 #   Input:
@@ -39,10 +42,14 @@
 #     `npm run test:all` (which delegates to `npm run test:discover`).
 #   - 2026-12-26: validate_and_test delegates ESLint and TypeScript typecheck to
 #     `./.github/actions/run-gates` to stay aligned with `.github/workflows/ci.yml`.
+#   - 2026-12-28: adopted job-scoped OIDC authentication (azure/login +
+#     google-github-actions/auth) bound to `environment: production` with
+#     fail-closed validation and deprecated static secret fallback.
 #
 # AI AGENT NOTES:
 #   - Never add push triggers on feature branches here
-#   - Deploy secrets are settings-side; absence fails loud, not silent
+#   - Never grant id-token: write at workflow top level or on validate_and_test/smoke_test
+#   - Deploy credentials are settings-side; absence fails closed, not silent
 # ============================================================
 
 name: Production Deployment (Firebase & Azure)
@@ -99,7 +106,33 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
+    permissions:
+      contents: read
+      id-token: write
     steps:
+      - name: Resolve Azure authentication mode
+        id: azure_auth
+        shell: bash
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          HAS_PUBLISH_PROFILE: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE != '' }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$AZURE_CLIENT_ID" && -n "$AZURE_TENANT_ID" && -n "$AZURE_SUBSCRIPTION_ID" ]]; then
+            echo "mode=oidc" >> "$GITHUB_OUTPUT"
+          elif [[ -n "$AZURE_CLIENT_ID" || -n "$AZURE_TENANT_ID" || -n "$AZURE_SUBSCRIPTION_ID" ]]; then
+            echo "::error::Incomplete Azure OIDC configuration in the 'production' environment. Set all three variables (AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID) or remove partial values." >&2
+            exit 1
+          elif [[ "$HAS_PUBLISH_PROFILE" == "true" ]]; then
+            echo "::warning::Azure OIDC variables (AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID) are not configured in the 'production' environment; falling back to deprecated static secret AZURE_WEBAPP_PUBLISH_PROFILE. Migrate to Entra ID OIDC per docs/deployment/production-deployment-guide.md."
+            echo "mode=static" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::No Azure deployment credentials found. Configure OIDC variables (AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID) in the 'production' environment (recommended) or legacy secret AZURE_WEBAPP_PUBLISH_PROFILE." >&2
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -120,7 +153,24 @@ jobs:
       - name: Package Azure App Service Zip
         run: bash scripts/package-azure-artifact.sh azure-app.zip
 
-      - name: Deploy to Azure WebApp
+      - name: Authenticate to Azure via OIDC
+        if: ${{ steps.azure_auth.outputs.mode == 'oidc' }}
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy to Azure WebApp (OIDC)
+        if: ${{ steps.azure_auth.outputs.mode == 'oidc' }}
+        uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3
+        with:
+          app-name: capewise-fd-dev-api
+          resource-group-name: capewise-storage-rg
+          package: azure-app.zip
+
+      - name: Deploy to Azure WebApp (Legacy Publish Profile Fallback)
+        if: ${{ steps.azure_auth.outputs.mode == 'static' }}
         uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3
         with:
           app-name: capewise-fd-dev-api
@@ -134,7 +184,32 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
+    permissions:
+      contents: read
+      id-token: write
     steps:
+      - name: Resolve Firebase authentication mode
+        id: firebase_auth
+        shell: bash
+        env:
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          HAS_FIREBASE_SECRET: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$GCP_WORKLOAD_IDENTITY_PROVIDER" && -n "$GCP_SERVICE_ACCOUNT" ]]; then
+            echo "mode=oidc" >> "$GITHUB_OUTPUT"
+          elif [[ -n "$GCP_WORKLOAD_IDENTITY_PROVIDER" || -n "$GCP_SERVICE_ACCOUNT" ]]; then
+            echo "::error::Incomplete GCP OIDC configuration in the 'production' environment. Set both variables (GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_SERVICE_ACCOUNT) or remove partial values." >&2
+            exit 1
+          elif [[ "$HAS_FIREBASE_SECRET" == "true" ]]; then
+            echo "::warning::GCP OIDC variables (GCP_WORKLOAD_IDENTITY_PROVIDER, GCP_SERVICE_ACCOUNT) are not configured in the 'production' environment; falling back to deprecated static secret FIREBASE_SERVICE_ACCOUNT. Migrate to GCP Workload Identity Federation per docs/deployment/production-deployment-guide.md."
+            echo "mode=static" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::No Firebase deployment credentials found. Configure OIDC variables (GCP_WORKLOAD_IDENTITY_PROVIDER, GCP_SERVICE_ACCOUNT) in the 'production' environment (recommended) or legacy secret FIREBASE_SERVICE_ACCOUNT." >&2
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -150,7 +225,24 @@ jobs:
           VITE_SENTRY_RELEASE: capewise@${{ github.sha }}
         run: npm run build
 
-      - name: Deploy to Firebase Hosting
+      - name: Authenticate to Google Cloud via OIDC
+        if: ${{ steps.firebase_auth.outputs.mode == 'oidc' }}
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          project_id: capewise-fd-dev
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Deploy to Firebase Hosting (OIDC)
+        if: ${{ steps.firebase_auth.outputs.mode == 'oidc' }}
+        uses: FirebaseExtended/action-hosting-deploy@29553fc0f0df023a63adbadd02d89f8e4011932a # v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          projectId: capewise-fd-dev
+          channelId: live
+
+      - name: Deploy to Firebase Hosting (Legacy Service Account Fallback)
+        if: ${{ steps.firebase_auth.outputs.mode == 'static' }}
         uses: FirebaseExtended/action-hosting-deploy@29553fc0f0df023a63adbadd02d89f8e4011932a # v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
