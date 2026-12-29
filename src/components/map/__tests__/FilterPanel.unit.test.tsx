@@ -495,4 +495,99 @@ describe('FilterPanel watchlist saving and useMapFilters URL sync', () => {
       });
     });
   });
+
+  it('keeps Apply button accessible name, aria-busy, and hidden spinner while AI natural language query is loading', async () => {
+    await withDom(async (doc, win) => {
+      const ReactMod = await import('react');
+      const { act } = ReactMod;
+      const { createRoot } = await import('react-dom/client');
+      const { MemoryRouter } = await import('react-router');
+      const { FilterPanel } = await import('@/components/map/FilterPanel');
+      const { geminiService } = await import('@/services/geminiService');
+      const { mapFilterStore } = await import('@/store/mapFilterStore');
+      mapFilterStore.clearFilters();
+
+      let resolveParse!: (value: null) => void;
+      const originalParse = geminiService.parseSpatialQuery.bind(geminiService);
+      geminiService.parseSpatialQuery = () =>
+        new Promise((resolve) => {
+          resolveParse = resolve;
+        });
+
+      const mockWatchlistsHook: typeof useWatchlists = () => ({
+        watchlists: [],
+        matchLogs: [],
+        isLoading: false,
+        error: null,
+        retry: () => {},
+        createWatchlist: async () => 'wl-1',
+        updateWatchlist: async () => {},
+        deleteWatchlist: async () => {},
+        markMatchLogRead: async () => {},
+      });
+
+      const container = doc.getElementById('app')!;
+      const root = createRoot(container);
+
+      try {
+        await act(async () => {
+          root.render(
+            ReactMod.createElement(
+              MemoryRouter,
+              { initialEntries: ['/app/map'] },
+              ReactMod.createElement(FilterPanel, {
+                watchlistsHook: mockWatchlistsHook,
+              })
+            )
+          );
+        });
+
+        const queryInput = container.querySelector(
+          'input[aria-label="Natural language filter query"]'
+        ) as HTMLInputElement;
+        assert.ok(queryInput, 'Expected natural language filter input');
+
+        const applyButton = Array.from(container.querySelectorAll('button')).find(
+          (btn) => btn.textContent?.trim() === 'Apply'
+        ) as HTMLButtonElement | undefined;
+        assert.ok(applyButton, 'Expected Apply button');
+        assert.equal(applyButton.getAttribute('aria-busy'), null, 'Idle Apply button must omit aria-busy');
+
+        const nativeSetter = Object.getOwnPropertyDescriptor(
+          win.HTMLInputElement.prototype,
+          'value'
+        )!.set!;
+        await act(async () => {
+          nativeSetter.call(queryInput, 'commercial in Cape Town');
+          queryInput.dispatchEvent(new win.Event('input', { bubbles: true }));
+        });
+
+        await act(async () => {
+          applyButton.click();
+        });
+
+        assert.equal(applyButton.getAttribute('aria-busy'), 'true', 'Loading Apply button must set aria-busy="true"');
+        assert.equal(applyButton.disabled, true, 'Loading Apply button must be disabled');
+        const spinnerSvg = applyButton.querySelector('svg');
+        assert.ok(spinnerSvg, 'Expected spinner SVG while Apply is loading');
+        assert.equal(spinnerSvg.getAttribute('aria-hidden'), 'true', 'Spinner icon must have aria-hidden="true"');
+        const srLabel = applyButton.querySelector('.sr-only');
+        assert.equal(srLabel?.textContent?.trim(), 'Apply');
+        assert.equal(applyButton.textContent?.trim(), 'Apply');
+
+        await act(async () => {
+          resolveParse(null);
+          await Promise.resolve();
+        });
+
+        assert.equal(applyButton.getAttribute('aria-busy'), null, 'Settled Apply button must omit aria-busy');
+        assert.equal(applyButton.textContent?.trim(), 'Apply');
+      } finally {
+        geminiService.parseSpatialQuery = originalParse;
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  });
 });

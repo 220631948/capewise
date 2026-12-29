@@ -285,7 +285,6 @@ test('6. Submitting a short code (< 6 chars) shows inline error without fetching
     latestPath = loc.pathname;
     return null;
   };
-
   const container = env.dom.window.document.getElementById('app')!;
   const root = createRoot(container);
 
@@ -650,6 +649,83 @@ test('10. Non-PDF upload shows Invalid File Type heading and missing valuationZa
     assert.ok(text.includes('Invalid File Type'), 'Non-PDF upload must show Invalid File Type heading');
     assert.ok(!text.includes('Seal Not Registered'), 'Non-PDF upload must not show Seal Not Registered heading');
     assert.ok(!text.includes('Byte Mismatch'), 'Non-PDF upload must not render Byte Mismatch');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    globalThis.fetch = prevFetch;
+    env.restore();
+  }
+});
+
+test('11. Verify Certificate submit button exposes aria-busy, hidden spinner, and accessible name while loading', async () => {
+  const env = installDomGlobals('http://localhost/verify');
+  const prevFetch = globalThis.fetch;
+
+  let resolveFetch!: (res: Response) => void;
+  globalThis.fetch = (() =>
+    new Promise<Response>((resolve) => {
+      resolveFetch = resolve;
+    })) as typeof fetch;
+
+  const { createRoot } = await import('react-dom/client');
+  const container = env.dom.window.document.getElementById('app')!;
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/verify'] },
+          React.createElement(
+            Routes,
+            null,
+            React.createElement(Route, { path: '/verify', element: React.createElement(VerifyReportPage) }),
+            React.createElement(Route, { path: '/verify/:sealId', element: React.createElement(VerifyReportPage) })
+          )
+        )
+      );
+    });
+
+    const input = container.querySelector('#seal-identifier') as HTMLInputElement;
+    const form = container.querySelector('form') as HTMLFormElement;
+    const submitButton = form.querySelector('button[type="submit"]') as HTMLButtonElement;
+    assert.ok(input && form && submitButton);
+
+    assert.strictEqual(submitButton.getAttribute('aria-busy'), null, 'Idle button must omit aria-busy');
+    assert.strictEqual(submitButton.textContent?.trim(), 'Verify Certificate');
+
+    await act(async () => {
+      const nativeSetter = Object.getOwnPropertyDescriptor(env.dom.window.HTMLInputElement.prototype, 'value')?.set;
+      nativeSetter?.call(input, 'CW-A1B2C3D4');
+      input.dispatchEvent(new env.dom.window.Event('input', { bubbles: true }));
+    });
+
+    await act(async () => {
+      form.dispatchEvent(new env.dom.window.Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    assert.strictEqual(submitButton.getAttribute('aria-busy'), 'true', 'Loading button must set aria-busy="true"');
+    assert.strictEqual(submitButton.disabled, true, 'Loading button must be disabled');
+    const spinnerSvg = submitButton.querySelector('svg');
+    assert.ok(spinnerSvg, 'Expected spinner SVG while loading');
+    assert.strictEqual(spinnerSvg.getAttribute('aria-hidden'), 'true', 'Spinner icon must be aria-hidden="true"');
+    const srOnlyLabel = submitButton.querySelector('.sr-only');
+    assert.strictEqual(srOnlyLabel?.textContent?.trim(), 'Verify Certificate');
+    assert.strictEqual(submitButton.textContent?.trim(), 'Verify Certificate');
+
+    await act(async () => {
+      resolveFetch({
+        ok: false,
+        status: 404,
+        json: async () => ({ status: 'unregistered', error: 'Not found' }),
+      } as unknown as Response);
+      await Promise.resolve();
+    });
+
+    assert.strictEqual(submitButton.getAttribute('aria-busy'), null, 'Settled button must omit aria-busy');
+    assert.strictEqual(submitButton.textContent?.trim(), 'Verify Certificate');
   } finally {
     await act(async () => {
       root.unmount();

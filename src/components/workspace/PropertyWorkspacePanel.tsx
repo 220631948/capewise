@@ -1702,9 +1702,17 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             <Button 
               onClick={handleExportSheet} 
               disabled={loadingAction === 'sheets'}
+              aria-busy={loadingAction === 'sheets' || undefined}
               className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
-              {loadingAction === 'sheets' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Export spreadsheet'}
+              {loadingAction === 'sheets' ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span className="sr-only">Export spreadsheet</span>
+                </>
+              ) : (
+                'Export spreadsheet'
+              )}
             </Button>
 
             {actionSuccess.sheets?.id && (
@@ -1771,9 +1779,17 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             <Button 
               onClick={handleExportDoc} 
               disabled={loadingAction === 'docs'}
+              aria-busy={loadingAction === 'docs' || undefined}
               className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
-              {loadingAction === 'docs' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Generate written document'}
+              {loadingAction === 'docs' ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span className="sr-only">Generate written document</span>
+                </>
+              ) : (
+                'Generate written document'
+              )}
             </Button>
           </div>
         </div>
@@ -1811,9 +1827,17 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             <Button 
               onClick={handleExportSlide} 
               disabled={loadingAction === 'slides'}
+              aria-busy={loadingAction === 'slides' || undefined}
               className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
-              {loadingAction === 'slides' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Create Presentation Deck'}
+              {loadingAction === 'slides' ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span className="sr-only">Create Presentation Deck</span>
+                </>
+              ) : (
+                'Create Presentation Deck'
+              )}
             </Button>
           </div>
         </div>
@@ -1884,9 +1908,17 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             <Button 
               onClick={handleScheduleInspection} 
               disabled={loadingAction === 'calendar'}
+              aria-busy={loadingAction === 'calendar' || undefined}
               className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
-              {loadingAction === 'calendar' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Schedule audit'}
+              {loadingAction === 'calendar' ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span className="sr-only">Schedule audit</span>
+                </>
+              ) : (
+                'Schedule audit'
+              )}
             </Button>
           </div>
         </div>
@@ -1927,9 +1959,17 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             <Button 
               onClick={handleCreateInstantMeet} 
               disabled={loadingAction === 'meet'}
+              aria-busy={loadingAction === 'meet' || undefined}
               className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center font-bold"
             >
-              {loadingAction === 'meet' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Launch Live Inspection Room'}
+              {loadingAction === 'meet' ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span className="sr-only">Launch Live Inspection Room</span>
+                </>
+              ) : (
+                'Launch Live Inspection Room'
+              )}
             </Button>
           </div>
         </div>
@@ -1964,9 +2004,17 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             <Button 
               onClick={handleCreateTask} 
               disabled={loadingAction === 'tasks'}
+              aria-busy={loadingAction === 'tasks' || undefined}
               className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
-              {loadingAction === 'tasks' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Add Task follow-up'}
+              {loadingAction === 'tasks' ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span className="sr-only">Add Task follow-up</span>
+                </>
+              ) : (
+                'Add Task follow-up'
+              )}
             </Button>
           </div>
         </div>
@@ -2032,9 +2080,17 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             <Button 
               onClick={handleSendGmail} 
               disabled={loadingAction === 'gmail'}
+              aria-busy={loadingAction === 'gmail' || undefined}
               className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
-              {loadingAction === 'gmail' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Dispatch Gmail Summary'}
+              {loadingAction === 'gmail' ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span className="sr-only">Dispatch Gmail Summary</span>
+                </>
+              ) : (
+                'Dispatch Gmail Summary'
+              )}
             </Button>
           </div>
         </div>
@@ -2072,9 +2128,17 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             <Button 
               onClick={handleCreateForm} 
               disabled={loadingAction === 'forms'}
+              aria-busy={loadingAction === 'forms' || undefined}
               className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1.5 justify-center"
             >
-              {loadingAction === 'forms' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Create Survey Form'}
+              {loadingAction === 'forms' ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span className="sr-only">Create Survey Form</span>
+                </>
+              ) : (
+                'Create Survey Form'
+              )}
             </Button>
           </div>
         </div>

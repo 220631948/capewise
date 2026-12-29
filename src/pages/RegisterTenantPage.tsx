@@ -220,10 +220,14 @@ export const RegisterTenantPage: React.FC = () => {
             <button
               type="submit"
               disabled={isSubmitting || !tenantName.trim()}
+              aria-busy={isSubmitting || undefined}
               className="w-full bg-primary-fill flex items-center justify-center hover:bg-primary-fill-hover text-fg-on-primary min-h-[52px] font-bold tracking-wide text-sm rounded-xl shadow-lg shadow-primary-600/25 transition-all active:scale-[0.98] border-0 disabled:opacity-50 disabled:cursor-not-allowed group gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
             >
               {isSubmitting ? (
-                <Loader2 className="w-5 h-5 animate-spin" />
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+                  <span className="sr-only">Create Workspace</span>
+                </>
               ) : (
                 <>
                   Create Workspace

@@ -340,9 +340,17 @@ export const VerifyReportPage: React.FC = () => {
             <button
               type="submit"
               disabled={loading || !searchQuery.trim()}
+              aria-busy={loading || undefined}
               className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg bg-state-success-solid hover:bg-state-success-solid/90 disabled:bg-surface-800 disabled:text-surface-400 text-state-success-on-solid font-medium text-sm transition-colors shadow-sm"
             >
-              {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : 'Verify Certificate'}
+              {loading ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span className="sr-only">Verify Certificate</span>
+                </>
+              ) : (
+                'Verify Certificate'
+              )}
             </button>
           </form>
         </div>
