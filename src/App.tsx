@@ -152,6 +152,9 @@ const SupportPage = lazy(() =>
 const RatesCalculatorPage = lazy(() =>
   import('@/pages/RatesCalculatorPage').then(m => ({ default: m.RatesCalculatorPage }))
 );
+const StrScreenerPage = lazy(() =>
+  import('@/pages/StrScreenerPage').then(m => ({ default: m.StrScreenerPage }))
+);
 const PaiaPage = lazy(() =>
   import('@/pages/PaiaPage').then(m => ({ default: m.PaiaPage }))
 );
@@ -400,6 +403,7 @@ export default function App() {
                     <Route path="/verify" element={<VerifyReportPage />} />
                     <Route path="/verify/:sealId" element={<VerifyReportPage />} />
                     <Route path="/rates" element={<RatesCalculatorPage />} />
+                    <Route path="/str-screener" element={<StrScreenerPage />} />
                     {/* Public indexable suburb and parcel preview routes */}
                     <Route path="/suburbs" element={<PublicSuburbDirectoryPage />} />
                     <Route path="/suburbs/:suburbSlug" element={<PublicSuburbProfilePage />} />

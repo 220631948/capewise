@@ -17,6 +17,7 @@
         "/verify",
         "/verify/:sealId",
         "/rates",
+        "/str-screener",
         "/suburbs",
         "/suburbs/:suburbSlug",
         "/parcel/:parcelId",
@@ -54,6 +55,7 @@
       {"path": "/verify", "element": "VerifyReportPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
       {"path": "/verify/:sealId", "element": "VerifyReportPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
       {"path": "/rates", "element": "RatesCalculatorPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
+      {"path": "/str-screener", "element": "StrScreenerPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
       {"path": "/suburbs", "element": "PublicSuburbDirectoryPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
       {"path": "/suburbs/:suburbSlug", "element": "PublicSuburbProfilePage", "layout": "PublicLayout", "protection": "public", "lazy": true},
       {"path": "/parcel/:parcelId", "element": "PublicParcelPreviewPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
@@ -135,7 +137,7 @@
     ]
   },
   "summary": {
-    "public_routes": 21,
+    "public_routes": 22,
     "app_shell": 4,
     "app_manifest_total": 47,
     "app_public": 2,
