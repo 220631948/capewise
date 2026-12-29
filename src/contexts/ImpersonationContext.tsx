@@ -37,6 +37,9 @@
  *   - 2026-12-24: Memoized impersonateUser, stopImpersonation, and provider value
  *     (reading impersonatingAdminUid via ref) so AuthContext refreshes do not
  *     re-render consumers when impersonation state is unchanged.
+ *   - 2026-12-29: Removed 6000ms auto-dismiss setTimeout and animate-bounce on
+ *     the error InlineAlert so impersonation errors persist until manually
+ *     dismissed (WCAG 2.2 SC 2.2.1, 2.2.2, 4.1.3).
  *
  * AI AGENT NOTES:
  *   - Server must return strict JSON; HTML responses are rejected.
@@ -69,16 +72,6 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
   const [isReadOnly, setIsReadOnly] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
-
-  // Auto-dismiss toast
-  useEffect(() => {
-    if (toast) {
-      const timer = setTimeout(() => {
-        setToast(null);
-      }, 6000);
-      return () => clearTimeout(timer);
-    }
-  }, [toast]);
 
   // Check ID token on active auth session to see if we're currently impersonating
   const authUserUid = authUser?.uid;
@@ -362,7 +355,7 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
           icon={<AlertTriangle className="h-5 w-5 text-state-error-on-solid shrink-0" aria-hidden="true" />}
           onDismiss={() => setToast(null)}
           dismissLabel="Dismiss impersonation notice"
-          className="fixed bottom-6 right-6 z-50 items-center gap-3 px-4 py-3.5 text-sm font-semibold shadow-2xl animate-bounce max-w-sm"
+          className="fixed bottom-6 right-6 z-50 items-center gap-3 px-4 py-3.5 text-sm font-semibold shadow-2xl max-w-sm"
         >
           <span>{toast.message}</span>
         </InlineAlert>

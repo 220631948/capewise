@@ -1239,4 +1239,146 @@ describe('TenantSettingsPage', () => {
       globalThis.fetch = prevFetch;
     }
   });
+
+  it('renders a persistent dismissible InlineAlert on save and one-time API key creation without auto-clear timers', async () => {
+    const tenant: Tenant = {
+      id: 'tenant-1',
+      name: 'Cape Valuers',
+      ownerId: 'user-1',
+      createdAt: null,
+      maxUsers: 25,
+      currentUsers: 3,
+      status: 'active',
+      workspaceType: 'organization',
+    };
+
+    const prevFetch = globalThis.fetch;
+    const prevSetTimeout = globalThis.setTimeout;
+    const autoClearDelays: number[] = [];
+
+    globalThis.setTimeout = ((cb: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+      if (ms === 5000 || ms === 6000) {
+        autoClearDelays.push(ms);
+      }
+      return prevSetTimeout(cb, ms, ...args);
+    }) as typeof setTimeout;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const method = (init?.method || 'GET').toUpperCase();
+      if (url === '/api/keys' && method === 'GET') {
+        return new Response(JSON.stringify({ keys: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url === '/api/keys' && method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            key: {
+              id: 'key-99',
+              name: 'CI Deploy Token',
+              token: 'cw_live_secret_token_99',
+              keyPrefix: 'cw_live_',
+              last4: 'en99',
+              createdAt: '2026-12-29T10:00:00.000Z',
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      await withTenantSettingsDom(
+        tenant,
+        async ({ dom, container }) => {
+          // 1. Save general settings
+          const saveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes('Save Configurations')
+          ) as HTMLButtonElement | undefined;
+          assert.ok(saveBtn, 'Save Configurations button should be rendered');
+
+          await act(async () => {
+            saveBtn.click();
+            await flushMicrotasks();
+          });
+
+          const statusAlert = container.querySelector('[role="status"]');
+          assert.ok(statusAlert, 'Save confirmation should render in a role="status" InlineAlert');
+          assert.ok(
+            statusAlert.textContent?.includes('Workspace configurations saved successfully.'),
+            'Save confirmation message should be shown'
+          );
+
+          const dismissBtn = statusAlert.querySelector(
+            'button[aria-label="Dismiss confirmation message"]'
+          ) as HTMLButtonElement | null;
+          assert.ok(dismissBtn, 'Save confirmation InlineAlert must expose a dismiss button');
+
+          await act(async () => {
+            dismissBtn.click();
+          });
+          assert.ok(
+            !container.textContent?.includes('Workspace configurations saved successfully.'),
+            'Clicking dismiss must clear the save confirmation banner'
+          );
+        },
+        {
+          saveTenant: async () => {},
+          getIdToken: async () => 'test-id-token',
+        }
+      );
+
+      // 2. Create a new API token on the API Keys tab
+      await withTenantSettingsDom(
+        tenant,
+        async ({ dom, container }) => {
+          const keyNameInput = container.querySelector('input[type="text"]') as HTMLInputElement | null;
+          assert.ok(keyNameInput, 'API key name input should be rendered');
+
+          await act(async () => {
+            setReactInputValue(dom, keyNameInput, 'CI Deploy Token');
+          });
+
+          const form = keyNameInput.closest('form');
+          assert.ok(form, 'API key input should be inside a form');
+
+          await act(async () => {
+            form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+            await flushMicrotasks();
+          });
+
+          const tokenAlert = container.querySelector('[role="status"]');
+          assert.ok(tokenAlert, 'One-time API token warning should render in a role="status" InlineAlert');
+          assert.ok(
+            tokenAlert.textContent?.includes('Copy it now — it will not be shown again.'),
+            'One-time API token warning text must be visible'
+          );
+          const tokenDismissBtn = tokenAlert.querySelector(
+            'button[aria-label="Dismiss confirmation message"]'
+          ) as HTMLButtonElement | null;
+          assert.ok(tokenDismissBtn, 'API token InlineAlert must expose a dismiss button');
+
+          assert.deepStrictEqual(
+            autoClearDelays,
+            [],
+            'TenantSettingsPage must not schedule 5000ms or 6000ms auto-clear timers'
+          );
+        },
+        {
+          initialEntry: '/app/settings?tab=api',
+          saveTenant: async () => {},
+          getIdToken: async () => 'test-id-token',
+        }
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+      globalThis.setTimeout = prevSetTimeout;
+    }
+  });
 });

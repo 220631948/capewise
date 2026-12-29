@@ -20,8 +20,8 @@
  *
  * DEPENDENCIES:
  *   - @/lib/firebase (auth)
- *   - lucide-react (Loader2, CheckCircle2, XCircle)
- *   - motion/react (motion, AnimatePresence)
+ *   - @/components/ui/useToast (toast)
+ *   - lucide-react (Loader2)
  *
  * DATA FLOW:
  *   Input:
@@ -35,6 +35,8 @@
  *   - Added role=switch + aria-checked + aria-label for WCAG 2.1 4.1.2 compliance (Workstream E, 2026-09-04)
  *   - 2026-12-27: Migrated track to bg-primary-fill / bg-border-control and thumb to
  *     bg-fg-on-primary for WCAG 2.2 SC 1.4.11 AA contrast across light and dark modes.
+ *   - 2026-12-29: Replaced local 4000ms setTimeout and floating motion.div toast with
+ *     shared Radix Toaster via toast() from useToast.tsx (WCAG 2.2 SC 2.2.1, 4.1.3).
  *
  * AI AGENT NOTES:
  *   - Endpoint lives behind the app's backend; keep Bearer token flow intact
@@ -42,8 +44,8 @@
  */
 import React, { useState } from 'react';
 import { auth } from '@/lib/firebase';
-import { Loader2, CheckCircle2, XCircle } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { toast } from '@/components/ui/useToast';
+import { Loader2 } from 'lucide-react';
 
 interface PermissionToggleProps {
   userId: string;
@@ -62,14 +64,6 @@ export const PermissionToggle: React.FC<PermissionToggleProps> = ({
 }) => {
   const [checked, setChecked] = useState(initialState);
   const [loading, setLoading] = useState(false);
-  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
-
-  const showToast = (type: 'success' | 'error', message: string) => {
-    setToast({ type, message });
-    setTimeout(() => {
-      setToast(null);
-    }, 4000);
-  };
 
   const handleToggle = async () => {
     if (loading) return;
@@ -114,13 +108,21 @@ export const PermissionToggle: React.FC<PermissionToggleProps> = ({
       }
 
       setChecked(newValue);
-      showToast('success', `Permission successfully ${newValue ? 'granted' : 'revoked'}.`);
+      toast({
+        title: newValue ? 'Permission granted' : 'Permission revoked',
+        description: `Permission successfully ${newValue ? 'granted' : 'revoked'}.`,
+        variant: 'success',
+      });
       if (onToggleSuccess) {
         onToggleSuccess();
       }
     } catch (err: any) {
       console.error('[PermissionToggleError]', err);
-      showToast('error', err.message || 'Network request failed.');
+      toast({
+        title: 'Permission update failed',
+        description: err.message || 'Network request failed.',
+        variant: 'destructive',
+      });
     } finally {
       setLoading(false);
     }
@@ -156,29 +158,6 @@ export const PermissionToggle: React.FC<PermissionToggleProps> = ({
           )}
         </span>
       </button>
-
-      {/* Floating Mini Toast feedback specific to this item */}
-      <AnimatePresence>
-        {toast && (
-          <motion.div
-            initial={{ opacity: 0, y: 10, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.95 }}
-            transition={{ duration: 0.2 }}
-            className={`
-              absolute z-50 left-12 top-1/2 -translate-y-1/2 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium shadow-lg border whitespace-nowrap
-              ${toast.type === 'success' ? 'bg-state-success-bg text-state-success border-state-success-border' : 'bg-state-error-bg text-state-error border-state-error-border'}
-            `}
-          >
-            {toast.type === 'success' ? (
-              <CheckCircle2 className="h-3.5 w-3.5 text-state-success shrink-0" />
-            ) : (
-              <XCircle className="h-3.5 w-3.5 text-state-error shrink-0" />
-            )}
-            <span>{toast.message}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 };

@@ -949,7 +949,6 @@ export const MapPage = () => {
     showExportDialog, setShowExportDialog,
     showCollaborationPanel, setShowCollaborationPanel,
     contextMenu, setContextMenu,
-    toastMsg, setToastMsg,
     isMeasuringMode, setIsMeasuringMode,
     intersectionError, setIntersectionError,
     lassoFeedback, setLassoFeedback,
@@ -2059,13 +2058,6 @@ export const MapPage = () => {
     editingNote, setEditingNote,
   } = useDrawingAuthoring();
 
-  useEffect(() => {
-    if (toastMsg) {
-      const timer = setTimeout(() => setToastMsg(null), 3000);
-      return () => clearTimeout(timer);
-    }
-  }, [toastMsg, setToastMsg]);
-  
   // OSINT state
   const [osintPending, setOsintPending] = useState<{layerId: string, feature: any} | null>(null);
   const [osintDrawerInfo, setOsintDrawerInfo] = useState<{layerId: string, feature: any} | null>(null);
@@ -4342,7 +4334,6 @@ export const MapPage = () => {
         pendingDrawModeRef.current = 'polygon';
       }
       setLassoFeedback('Draw a polygon — intersecting features will be selected (true intersects: point/line/polygon).');
-      setTimeout(() => setLassoFeedback(null), 4000);
     } else if (m === 'box') {
       setDrawMode('square');
       if (drawRef.current) {
@@ -4353,8 +4344,8 @@ export const MapPage = () => {
         pendingDrawModeRef.current = 'square';
       }
       setLassoFeedback('Draw a rectangle — intersecting features will be selected.');
-      setTimeout(() => setLassoFeedback(null), 4000);
     } else {
+      setLassoFeedback(null);
       setDrawMode('select');
       pendingDrawModeRef.current = null;
       drawRef.current?.changeMode('simple_select');
@@ -4388,6 +4379,7 @@ export const MapPage = () => {
         // Reflect in table ad-hoc: keep selection state; also clear temp polygon from draw so it doesn't persist
         drawRef.current?.delete(feature.id);
         setIntersectionError(null);
+        setLassoFeedback(null);
         setDrawMode('select');
         drawRef.current?.changeMode('simple_select');
       } catch (e) {
@@ -4660,13 +4652,21 @@ export const MapPage = () => {
     setEditingNote(null);
     setShowAnnotationEditor(true);
     setContextMenu(null);
-    setToastMsg("Placed drawing node! Add annotation details below.");
+    toast({
+      title: "Drawing node placed",
+      description: "Add annotation details below.",
+      variant: "success",
+    });
   };
 
   const handleCopyCoordinates = (lng: number, lat: number) => {
     navigator.clipboard.writeText(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
     setContextMenu(null);
-    setToastMsg("Secured: WGS84 Coordinates copied to workspace clipboard!");
+    toast({
+      title: "Coordinates copied",
+      description: "WGS84 coordinates copied to workspace clipboard.",
+      variant: "success",
+    });
   };
 
   const handleCenterHere = (lng: number, lat: number) => {
@@ -8095,29 +8095,17 @@ export const MapPage = () => {
                 parametricBuffer.setCenter([lng, lat]);
                 setIsBufferPanelOpen(true);
                 setContextMenu(null);
-                setToastMsg("Center set — adjust distance in Buffer Tools.");
+                toast({
+                  title: "Radius search center set",
+                  description: "Adjust distance in Buffer Tools.",
+                  variant: "success",
+                });
               }}
               className="w-full text-left font-medium text-xs rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted text-fg-primary flex items-center gap-2"
             >
               <Disc3 className="h-4 w-4 text-state-error animate-spin" />
               <span>Start Radius Search</span>
             </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Real-Time Context Menu Success Toast Notification */}
-      <AnimatePresence>
-        {toastMsg && (
-          <motion.div
-            key="custom-toast"
-            initial={{ opacity: 0, y: -20, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -20, scale: 0.95 }}
-            className="absolute bottom-24 left-1/2 -translate-x-1/2 z-toast bg-surface-50/95 dark:bg-surface-100/95 border border-surface-200/80 dark:border-surface-300/80 rounded-full px-4 py-2 flex items-center gap-2 shadow-[0_12px_24px_rgba(0,0,0,0.4)] text-xs text-surface-900 font-semibold backdrop-blur-md"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-state-success" />
-            <span>{toastMsg}</span>
           </motion.div>
         )}
       </AnimatePresence>

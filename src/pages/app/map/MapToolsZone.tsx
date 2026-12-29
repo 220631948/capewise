@@ -37,6 +37,7 @@
  *   Output: Dispatches geometric actions, measurements, and buffer results
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Bound lassoFeedback mode pill to active spatialSelection.mode with role="status" (no timer; WCAG 2.2 SC 2.2.1, 4.1.3).
  *   - 2026-12-26: Converted SiteMeasurementHUD and ArcGisSpatialGeoprocessingHUD to React.lazy() inside existing local Suspense wrappers.
  *    - 2026-11-29 (unslop pass 8/9): the intersecting-parcel count is now quiet mono
  *     text with a centre-dot separator instead of a filled rounded-full pill (L4).
@@ -214,8 +215,11 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
           }}
           onShareLinkClick={onShareLinkClick}
         />
-        {lassoFeedback && (
-          <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300 max-w-full text-center">
+        {(spatialSelection.mode === 'lasso' || spatialSelection.mode === 'box') && lassoFeedback && (
+          <div
+            role="status"
+            className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300 max-w-full text-center"
+          >
             {lassoFeedback}
           </div>
         )}

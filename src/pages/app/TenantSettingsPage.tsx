@@ -54,6 +54,7 @@
  *     and preserved personal-to-organization upgrade flow and Invite Team Members CTA.
  *   - 2026-12-26: Marked fixed bottom action bar with data-fixed-bottom-bar="true" so AppLayout's scroll container applies bottom scroll-padding clearance on non-billing tabs (WCAG 2.2 SC 2.4.11).
  *   - 2026-12-26: Added brandingHydratedRef guard against Firestore/branding mount race, added Remove logo control persisting logoUrl: "", gated Custom Report Disclaimer on Enterprise + whiteLabeling, and differentiated Teal Lagoon swatch token (bg-layer-environment).
+ *   - 2026-12-29: Removed 5000ms and 6000ms auto-clear setTimeout calls on save and one-time API token banners and replaced the custom banner with persistent dismissible InlineAlert (WCAG 2.2 SC 2.2.1, 4.1.3).
  *
  * AI AGENT NOTES:
  *   - validate org name before saving; error surfaced via errorMsg state
@@ -114,6 +115,7 @@ import {
   DialogTitle,
 } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/useToast';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useAppScrollContainer } from '@/hooks/useAppScrollContainer';
@@ -554,9 +556,6 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
           payload: { tenantName: trimmedName },
         });
       }
-      setTimeout(() => {
-        if (isMountedRef.current) setSuccessMsg(null);
-      }, 5000);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Unexpected error';
       setErrorMsg('Failed to update configurations: ' + message);
@@ -687,9 +686,6 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       setApiKeys((prev) => [newKey, ...prev]);
       setNewKeyName('');
       setSuccessMsg(`Created API token: "${newKey.name}". Copy it now — it will not be shown again.`);
-      setTimeout(() => {
-        if (isMountedRef.current) setSuccessMsg(null);
-      }, 6000);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error && err.message ? err.message : 'Failed to create API key.');
     } finally {
@@ -873,10 +869,14 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       )}
 
       {successMsg && (
-        <div role="status" aria-live="polite" className="bg-state-success-bg border border-state-success-border text-state-success p-4 rounded-xl flex items-center gap-3 text-sm motion-enter-fade shadow-xs">
-          <Check aria-hidden="true" className="w-5 h-5 text-state-success shrink-0" />
+        <InlineAlert
+          variant="success"
+          onDismiss={() => setSuccessMsg(null)}
+          dismissLabel="Dismiss confirmation message"
+          className="p-4 rounded-xl items-center gap-3 text-sm motion-enter-fade shadow-xs"
+        >
           <span className="font-medium">{successMsg}</span>
-        </div>
+        </InlineAlert>
       )}
 
       {profileSyncWarning && (
