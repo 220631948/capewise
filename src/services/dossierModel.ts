@@ -174,10 +174,11 @@ function asFiniteNumber(value: unknown): number | null {
   return null;
 }
 
-function firstFiniteNumber(source: any, keys: readonly string[]): number | null {
+function firstFiniteNumber(source: unknown, keys: readonly string[]): number | null {
   if (!source || typeof source !== 'object') return null;
+  const record = source as Record<string, unknown>;
   for (const key of keys) {
-    const parsed = asFiniteNumber(source[key]);
+    const parsed = asFiniteNumber(record[key]);
     if (parsed !== null) return parsed;
   }
   return null;
@@ -189,16 +190,18 @@ function asDisplayString(value: unknown, fallback: string): string {
   return fallback;
 }
 
-function readExplicitSeries(source: any): { year: number; value: number }[] | null {
+function readExplicitSeries(source: unknown): { year: number; value: number }[] | null {
   if (!source || typeof source !== 'object') return null;
+  const record = source as Record<string, unknown>;
   for (const key of HISTORY_SERIES_KEYS) {
-    const candidate = source[key];
+    const candidate = record[key];
     if (!Array.isArray(candidate) || candidate.length === 0) continue;
     const points: { year: number; value: number }[] = [];
     for (const entry of candidate) {
       if (!entry || typeof entry !== 'object') continue;
-      const year = asFiniteNumber(entry.year);
-      const value = asFiniteNumber(entry.value);
+      const entryRecord = entry as Record<string, unknown>;
+      const year = asFiniteNumber(entryRecord.year);
+      const value = asFiniteNumber(entryRecord.value);
       if (year === null || value === null) continue;
       points.push({ year: Math.trunc(year), value });
     }
@@ -215,9 +218,10 @@ function readExplicitSeries(source: any): { year: number; value: number }[] | nu
  * an explicit null/unknown. No ERF-digit math, no hardcoded money,
  * distances, or rates anywhere on this path.
  */
-export function buildDossierModel(properties: any, lngLat: [number, number]): DossierModel {
+export function buildDossierModel(properties: unknown, lngLat: [number, number]): DossierModel {
   void lngLat;
-  const source = properties && typeof properties === 'object' ? properties : {};
+  const source: Record<string, unknown> =
+    properties && typeof properties === 'object' ? (properties as Record<string, unknown>) : {};
 
   const erfNumber = asDisplayString(
     source.erfNumber ?? source.ERF_NO ?? source.OBJECTID,
@@ -334,7 +338,7 @@ function isValidWgs84Coord(lngLat: unknown): lngLat is [number, number] {
  * throws, never invents eligibility or figures.
  */
 export function buildTaxSection(
-  properties: any,
+  properties: unknown,
   lngLat: [number, number],
 ): DossierTaxSection {
   void properties;
@@ -400,7 +404,7 @@ export interface DossierPlanningSection {
  * never throws, never invents rights or grading.
  */
 export function buildPlanningSection(
-  properties: any,
+  properties: unknown,
   lngLat: [number, number],
   options?: import('@/services/planning/HeritageService').HeritageCheckOptions,
 ): DossierPlanningSection {
@@ -413,19 +417,22 @@ export function buildPlanningSection(
     };
   }
 
+  const propRecord: Record<string, unknown> =
+    properties && typeof properties === 'object' ? (properties as Record<string, unknown>) : {};
+
   const zoningCode = String(
-    properties?.zoning ??
-      properties?.ZONING ??
-      properties?.zoningCode ??
-      properties?.LU_ZONING ??
+    propRecord.zoning ??
+      propRecord.ZONING ??
+      propRecord.zoningCode ??
+      propRecord.LU_ZONING ??
       'SR1'
   ).trim();
 
   const areaRaw =
-    properties?.SHAPE_Area ??
-    properties?.['SHAPE.STArea()'] ??
-    properties?.areaSqm ??
-    properties?.area ??
+    propRecord.SHAPE_Area ??
+    propRecord['SHAPE.STArea()'] ??
+    propRecord.areaSqm ??
+    propRecord.area ??
     500;
   const erfAreaSqm =
     typeof areaRaw === 'number' && Number.isFinite(areaRaw) && areaRaw > 0
@@ -435,9 +442,9 @@ export function buildPlanningSection(
   const yearBuiltCandidate =
     options?.yearBuilt !== undefined
       ? options.yearBuilt
-      : properties?.yearBuilt ??
-        properties?.constructionYear ??
-        properties?.YEAR_BUILT ??
+      : propRecord.yearBuilt ??
+        propRecord.constructionYear ??
+        propRecord.YEAR_BUILT ??
         null;
   const rawYearNum =
     typeof yearBuiltCandidate === 'number'
