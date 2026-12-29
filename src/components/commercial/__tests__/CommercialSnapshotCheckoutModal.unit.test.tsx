@@ -44,6 +44,7 @@ import {
   CommercialSnapshotCheckoutModal,
   getDossierAcknowledgementCopy,
 } from '@/components/commercial/CommercialSnapshotCheckoutModal';
+import { PortalContainerProvider } from '@/contexts/PortalContainerContext';
 
 interface ModalTestContext {
   dom: JSDOM;
@@ -53,7 +54,8 @@ interface ModalTestContext {
 async function withCheckoutModal(
   props: Partial<React.ComponentProps<typeof CommercialSnapshotCheckoutModal>>,
   fetchImpl: typeof fetch,
-  fn: (ctx: ModalTestContext) => Promise<void>
+  fn: (ctx: ModalTestContext) => Promise<void>,
+  options?: { wrapInPublicEditorialPortal?: boolean }
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
     url: 'http://localhost/pricing',
@@ -110,16 +112,30 @@ async function withCheckoutModal(
   const root = createRoot(container);
 
   try {
+    let editorialPortalHost: HTMLDivElement | null = null;
+    if (options?.wrapInPublicEditorialPortal) {
+      const editorialRoot = dom.window.document.createElement('div');
+      editorialRoot.className = 'dark public-editorial';
+      editorialPortalHost = dom.window.document.createElement('div');
+      editorialPortalHost.setAttribute('data-portal-host', 'public-editorial');
+      editorialRoot.appendChild(editorialPortalHost);
+      dom.window.document.body.appendChild(editorialRoot);
+    }
+
+    const modalEl = React.createElement(CommercialSnapshotCheckoutModal, {
+      isOpen: true,
+      onClose: () => {},
+      erfNumber: '',
+      suburb: '',
+      initialProfile: 'TIER_1_FACTUAL',
+      ...props,
+    });
+
     await act(async () => {
       root.render(
-        React.createElement(CommercialSnapshotCheckoutModal, {
-          isOpen: true,
-          onClose: () => {},
-          erfNumber: '',
-          suburb: '',
-          initialProfile: 'TIER_1_FACTUAL',
-          ...props,
-        })
+        editorialPortalHost
+          ? React.createElement(PortalContainerProvider, { value: editorialPortalHost }, modalEl)
+          : modalEl
       );
     });
 
@@ -485,5 +501,88 @@ describe('CommercialSnapshotCheckoutModal', () => {
         }
       }
     );
+  });
+
+  it('portals inside .dark.public-editorial via PortalContainerProvider and uses semantic role tokens', async () => {
+    const mockFetch = (async () => new Response('{}', { status: 200 })) as typeof fetch;
+
+    await withCheckoutModal(
+      {},
+      mockFetch,
+      async ({ rootNode }) => {
+        const dialog = rootNode.querySelector('[role="dialog"]') as HTMLElement | null;
+        assert.ok(dialog, 'dialog must render');
+        assert.ok(
+          dialog.closest('.dark.public-editorial'),
+          'dialog must portal inside .dark.public-editorial when PortalContainerProvider is present'
+        );
+        assert.ok(
+          dialog.className.includes('bg-elevated') &&
+            dialog.className.includes('border-border-default') &&
+            dialog.className.includes('text-fg-primary'),
+          'dialog must use semantic role tokens (bg-elevated, border-border-default, text-fg-primary)'
+        );
+        assert.ok(
+          !dialog.className.includes('bg-surface-100'),
+          'dialog must not hardcode raw bg-surface-100'
+        );
+        assert.ok(
+          !dialog.innerHTML.includes('text-surface-900/50'),
+          'modal must not use low-contrast text-surface-900/50'
+        );
+      },
+      { wrapInPublicEditorialPortal: true }
+    );
+  });
+
+  it('aligns the Erf and Suburb input grid with items-end and pins the CTA and tier price to the sticky footer', async () => {
+    const mockFetch = (async () => new Response('{}', { status: 200 })) as typeof fetch;
+
+    await withCheckoutModal({}, mockFetch, async ({ rootNode }) => {
+      const erfInput = rootNode.querySelector('#checkout-erf-number') as HTMLInputElement | null;
+      const suburbInput = rootNode.querySelector('#checkout-suburb') as HTMLInputElement | null;
+      assert.ok(erfInput && suburbInput, 'erf and suburb inputs must render');
+
+      const inputGrid = erfInput.closest('.grid');
+      assert.ok(inputGrid, 'erf and suburb inputs must share a grid container');
+      assert.ok(
+        inputGrid.className.includes('items-end'),
+        'erf and suburb input grid must use items-end so inputs share the same vertical baseline'
+      );
+
+      const stickyFooter = rootNode.querySelector(
+        '[data-testid="checkout-sticky-footer"]'
+      ) as HTMLElement | null;
+      assert.ok(stickyFooter, 'sticky footer must render');
+      assert.ok(
+        stickyFooter.className.includes('shrink-0'),
+        'sticky footer must use shrink-0 so it stays pinned below the scrollable body'
+      );
+
+      const footerCta = findButtonByText(stickyFooter, 'Create Checkout Session');
+      assert.ok(footerCta, 'Create Checkout Session button must live inside the sticky footer');
+
+      const tierPriceLabel = stickyFooter.querySelector(
+        '[data-testid="checkout-selected-tier-price"]'
+      );
+      assert.ok(tierPriceLabel, 'selected tier price label must render inside the sticky footer');
+      assert.match(tierPriceLabel.textContent || '', /Tier 1 \(R199\)/);
+
+      const disclaimer = Array.from(stickyFooter.querySelectorAll('p')).find((p) =>
+        p.textContent?.includes('Payments processed through secure gateway')
+      );
+      assert.ok(disclaimer, 'legal disclaimer must render in sticky footer');
+      assert.ok(
+        disclaimer.className.includes('text-fg-secondary'),
+        'sticky footer disclaimer must use AA text-fg-secondary token'
+      );
+
+      // Switching to Tier 2 updates the sticky footer price label
+      const tier2Button = findButtonByText(rootNode, 'Tier 2')!;
+      await act(async () => {
+        tier2Button.click();
+      });
+      assert.match(tierPriceLabel.textContent || '', /Tier 2 \(R450\)/);
+    });
   });
 });

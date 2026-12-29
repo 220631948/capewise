@@ -177,3 +177,79 @@ test('SubscriptionStore: stores gateway mandate tokens in private/mandate subcol
   assert.equal(legacyMandate?.gatewaySubscriptionToken, 'tok_legacy_team');
   assert.equal(legacyMandate?.previousGatewaySubscriptionToken, 'tok_legacy_prev');
 });
+
+test('SubscriptionStore: recordExportUsage bootstraps Free Pilot record when missing and enforces 5-export cap', async () => {
+  const fakeDb = createFakeFirestore();
+  const subStore = new SubscriptionStore({ db: fakeDb as any });
+  const start = new Date('2026-12-01T10:00:00.000Z');
+
+  // 1st export bootstraps /subscriptions/tenant-pilot-new
+  const use1 = await subStore.recordExportUsage('tenant-pilot-new', { now: start });
+  assert.equal(use1.allowed, true);
+  assert.equal(use1.remaining, 4);
+  assert.equal(use1.exportsUsed, 1);
+  assert.equal(use1.exportQuota, 5);
+  assert.equal(use1.planId, 'free');
+
+  const bootstrapped = await subStore.getSubscription('tenant-pilot-new');
+  assert.ok(bootstrapped);
+  assert.equal(bootstrapped.planId, 'free');
+  assert.equal(bootstrapped.status, 'active');
+  assert.equal(bootstrapped.exportQuota, 5);
+  assert.equal(bootstrapped.exportsUsed, 1);
+  assert.equal(bootstrapped.currentPeriodStart, '2026-12-01T10:00:00.000Z');
+  assert.equal(bootstrapped.currentPeriodEnd, '2026-12-31T10:00:00.000Z');
+
+  // Exports 2..5 succeed atomically
+  for (let i = 2; i <= 5; i++) {
+    const res = await subStore.recordExportUsage('tenant-pilot-new', {
+      now: new Date(`2026-12-0${i}T10:00:00.000Z`),
+    });
+    assert.equal(res.allowed, true);
+    assert.equal(res.exportsUsed, i);
+    assert.equal(res.remaining, 5 - i);
+  }
+
+  // 6th export is rejected (QUOTA_EXHAUSTED)
+  const use6 = await subStore.recordExportUsage('tenant-pilot-new', {
+    now: new Date('2026-12-10T10:00:00.000Z'),
+  });
+  assert.equal(use6.allowed, false);
+  assert.equal(use6.remaining, 0);
+  assert.equal(use6.exportsUsed, 5);
+  assert.equal(use6.exportQuota, 5);
+
+  const exhausted = await subStore.getSubscription('tenant-pilot-new');
+  assert.equal(exhausted?.exportsUsed, 5);
+});
+
+test('SubscriptionStore: recordExportUsage rolls over expired 30-day Free Pilot cycle', async () => {
+  const fakeDb = createFakeFirestore();
+  const subStore = new SubscriptionStore({ db: fakeDb as any });
+
+  await subStore.upsertSubscription({
+    tenantId: 'tenant-pilot-rollover',
+    planId: 'free',
+    status: 'active',
+    currentPeriodStart: '2026-11-01T00:00:00.000Z',
+    currentPeriodEnd: '2026-12-01T00:00:00.000Z',
+    exportQuota: 5,
+    exportsUsed: 5,
+    updatedAt: '2026-11-25T00:00:00.000Z',
+  });
+
+  // After currentPeriodEnd, usage resets to 0 and increments to 1 for the new 30-day window
+  const rolloverNow = new Date('2026-12-05T12:00:00.000Z');
+  const res = await subStore.recordExportUsage('tenant-pilot-rollover', { now: rolloverNow });
+  assert.equal(res.allowed, true);
+  assert.equal(res.exportsUsed, 1);
+  assert.equal(res.exportQuota, 5);
+  assert.equal(res.remaining, 4);
+  assert.equal(res.currentPeriodEnd, '2027-01-04T12:00:00.000Z');
+
+  const updated = await subStore.getSubscription('tenant-pilot-rollover');
+  assert.ok(updated);
+  assert.equal(updated.exportsUsed, 1);
+  assert.equal(updated.currentPeriodStart, '2026-12-05T12:00:00.000Z');
+  assert.equal(updated.currentPeriodEnd, '2027-01-04T12:00:00.000Z');
+});
