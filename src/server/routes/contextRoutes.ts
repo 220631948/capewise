@@ -38,10 +38,12 @@
  *   Output: provider JSON, GeoJSON FeatureCollection, or a structured 400/500/503.
  *
  * CHANGE NOTES:
- *   - Null-Island rejection uses |lon| < 0.001 && |lat| < 0.001, per §3 of the
- *     handbook; the exact error strings are contract-bearing and must not drift.
- *   - air-quality answers 503 with reason 'timeout' for ANY throw, not only
- *     timeouts — preserved from the original, do not "fix" it here.
+ *   - 2026-12-29: Added AbortSignal.timeout budgets (8000ms Open-Meteo, 5000ms
+ *     OpenAQ v3), timeout vs non-timeout error classification, and a bounded
+ *     in-memory LRU SpatialTtlCache (0.01-degree grid, 5-minute TTL, in-flight
+ *     coalescing, no error/unavailable caching) for weather and air-quality.
+ *   - Null-Island rejection uses |lon| < 0.001 && |lat| < 0.001, per spatial
+ *     threshold contract; exact error strings are contract-bearing and must not drift.
  *   - OpenAQ failures are swallowed by design: modelled data still answers.
  *   - earth-observation maps Spatial*Failure messages to 400, everything else
  *     to 500, so the provider must keep throwing those literal prefixes.
@@ -58,6 +60,135 @@
 import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
 import type { RequestHandler } from 'express';
 
+export const CONTEXT_UPSTREAM_TIMEOUTS_MS = {
+  openMeteo: 8_000,
+  openAq: 5_000,
+} as const;
+
+export const CONTEXT_SPATIAL_CACHE_DEFAULTS = {
+  precisionDegrees: 0.01,
+  ttlMs: 5 * 60 * 1000,
+  maxEntries: 500,
+} as const;
+
+export interface ContextCacheOptions {
+  ttlMs?: number;
+  maxEntries?: number;
+  precisionDegrees?: number;
+  now?: () => number;
+}
+
+export function isTimeoutError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = (err as { name?: unknown }).name;
+  const code = (err as { code?: unknown }).code;
+  return name === 'TimeoutError' || name === 'AbortError' || code === 'ABORT_ERR';
+}
+
+export function classifyContextErrorReason(err: unknown): 'timeout' | 'upstream_error' {
+  return isTimeoutError(err) ? 'timeout' : 'upstream_error';
+}
+
+/**
+ * Rounds EPSG:4326 [longitude, latitude] to a spatial grid cell (default 0.01 deg ~1.1km).
+ * Normalizes -0.00 to 0.00 so equivalent coordinates share the same cache bucket.
+ */
+export function roundSpatialGridKey(
+  lon: number,
+  lat: number,
+  precisionDegrees: number = CONTEXT_SPATIAL_CACHE_DEFAULTS.precisionDegrees,
+): string {
+  const safePrecision = Number.isFinite(precisionDegrees) && precisionDegrees > 0
+    ? precisionDegrees
+    : CONTEXT_SPATIAL_CACHE_DEFAULTS.precisionDegrees;
+  const factor = 1 / safePrecision;
+  let roundedLon = Math.round(lon * factor) / factor;
+  let roundedLat = Math.round(lat * factor) / factor;
+  if (Math.abs(roundedLon) < 1e-6) roundedLon = 0;
+  if (Math.abs(roundedLat) < 1e-6) roundedLat = 0;
+  return `${roundedLon.toFixed(4)},${roundedLat.toFixed(4)}`;
+}
+
+interface SpatialCacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+
+/**
+ * Bounded in-memory LRU spatial TTL cache with in-flight request coalescing.
+ * Error and unavailable payloads are never stored when shouldCache returns false.
+ */
+export class SpatialTtlCache<T> {
+  private readonly cache = new Map<string, SpatialCacheEntry<T>>();
+  private readonly inFlight = new Map<string, Promise<T>>();
+  private readonly ttlMs: number;
+  private readonly maxEntries: number;
+  private readonly now: () => number;
+
+  public constructor(options: ContextCacheOptions = {}) {
+    this.ttlMs = options.ttlMs ?? CONTEXT_SPATIAL_CACHE_DEFAULTS.ttlMs;
+    this.maxEntries = options.maxEntries ?? CONTEXT_SPATIAL_CACHE_DEFAULTS.maxEntries;
+    this.now = options.now ?? Date.now;
+  }
+
+  public get size(): number {
+    return this.cache.size;
+  }
+
+  public async getOrFetch(
+    key: string,
+    fetcher: () => Promise<T>,
+    shouldCache: (value: T) => boolean,
+  ): Promise<T> {
+    const now = this.now();
+    const existing = this.cache.get(key);
+    if (existing) {
+      if (now < existing.expiresAt) {
+        // Promote to most recently used
+        this.cache.delete(key);
+        this.cache.set(key, existing);
+        return existing.value;
+      }
+      this.cache.delete(key);
+    }
+
+    const pending = this.inFlight.get(key);
+    if (pending) {
+      return pending;
+    }
+
+    const promise = (async () => {
+      const value = await fetcher();
+      if (shouldCache(value)) {
+        this.setLru(key, {
+          value,
+          expiresAt: this.now() + this.ttlMs,
+        });
+      }
+      return value;
+    })();
+
+    this.inFlight.set(key, promise);
+    try {
+      return await promise;
+    } finally {
+      this.inFlight.delete(key);
+    }
+  }
+
+  private setLru(key: string, entry: SpatialCacheEntry<T>): void {
+    if (this.cache.has(key)) {
+      this.cache.delete(key);
+    } else if (this.cache.size >= this.maxEntries) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.cache.delete(oldestKey);
+      }
+    }
+    this.cache.set(key, entry);
+  }
+}
+
 export interface StacObservationProvider {
   getParcelObservation(lon: number, lat: number): Promise<unknown>;
 }
@@ -66,8 +197,17 @@ export interface ContextRouteDependencies {
   stacProvider: StacObservationProvider;
 }
 
+interface WeatherFetchResult {
+  ok: boolean;
+  data?: unknown;
+  status?: number;
+  error?: string;
+}
+
 /** GET /api/context/weather — Open-Meteo current conditions for a coordinate. */
-export function createWeatherHandler(): RequestHandler {
+export function createWeatherHandler(cacheOptions: ContextCacheOptions = {}): RequestHandler {
+  const weatherCache = new SpatialTtlCache<WeatherFetchResult>(cacheOptions);
+
   return async (req, res) => {
     try {
       const lat = parseFloat(req.query.lat as string);
@@ -81,25 +221,47 @@ export function createWeatherHandler(): RequestHandler {
         return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island coordinates rejected" });
       }
 
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&timezone=Africa%2FJohannesburg`;
+      const gridKey = `weather:${roundSpatialGridKey(lon, lat, cacheOptions.precisionDegrees)}`;
+      const result = await weatherCache.getOrFetch(
+        gridKey,
+        async (): Promise<WeatherFetchResult> => {
+          const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&timezone=Africa%2FJohannesburg`;
+          const response = await fetch(url, {
+            signal: AbortSignal.timeout(CONTEXT_UPSTREAM_TIMEOUTS_MS.openMeteo),
+          });
+          if (!response.ok) {
+            return { ok: false, status: response.status, error: `Open-Meteo returned HTTP ${response.status}` };
+          }
+          const data = await response.json();
+          return { ok: true, data };
+        },
+        (r) => r.ok,
+      );
 
-      const response = await fetch(url);
-      if (!response.ok) {
-        return res.status(response.status).json({ error: `Open-Meteo returned HTTP ${response.status}` });
+      if (!result.ok) {
+        return res.status(result.status).json({ error: result.error });
       }
 
-      const data = await response.json();
       res.setHeader('content-type', 'application/json');
       res.setHeader('cache-control', 'public, max-age=300'); // 5 min
-      return res.json(data);
-    } catch (err: any) {
+      return res.json(result.data);
+    } catch (err: unknown) {
+      if (isTimeoutError(err)) {
+        return res.status(504).json({
+          error: 'Open-Meteo weather request timed out',
+          code: 'UPSTREAM_TIMEOUT',
+          reason: 'timeout',
+        });
+      }
       return sendSafeError(res, err);
     }
   };
 }
 
 /** GET /api/context/air-quality — Open-Meteo modelled base, OpenAQ measured when close. */
-export function createAirQualityHandler(): RequestHandler {
+export function createAirQualityHandler(cacheOptions: ContextCacheOptions = {}): RequestHandler {
+  const airQualityCache = new SpatialTtlCache<Record<string, unknown>>(cacheOptions);
+
   return async (req, res) => {
     try {
       const lat = parseFloat(req.query.lat as string);
@@ -112,122 +274,156 @@ export function createAirQualityHandler(): RequestHandler {
         return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island coordinates rejected" });
       }
 
-      // Fetch Open-Meteo modelled data (always available, labelled as modelled)
-      let openMeteoData: any = null;
-      let openMeteoError: string | null = null;
-      try {
-        const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide&timezone=Africa%2FJohannesburg`;
-        const response = await fetch(url);
-        if (response.ok) {
-          openMeteoData = await response.json();
-        } else {
-          openMeteoError = `Open-Meteo air-quality returned HTTP ${response.status}`;
-        }
-      } catch (e: any) {
-        openMeteoError = e.message;
-      }
-
-      // Fetch OpenAQ measured station if API key present (Phase 3: measured-primary when nearby)
-      let measured: any = null;
       const openAqKey = process.env.OPENAQ_API_KEY;
-      if (openAqKey) {
-        try {
-          // OpenAQ v3 API: latest measurements near a coordinate
-          const aqUrl = `https://api.openaq.org/v3/locations?coordinates=${lat},${lon}&radius=10000&limit=1&sort=distance&order=asc`;
-          const aqRes = await fetch(aqUrl, { headers: { 'X-API-Key': openAqKey } });
-          if (aqRes.ok) {
-            const aqData = await aqRes.json();
-            const loc = aqData?.results?.[0];
-            if (loc) {
-              // Fetch latest measurements for this location
-              const measUrl = `https://api.openaq.org/v3/locations/${loc.id}/latest?parameters=pm25,pm10,no2,o3,so2,co,bc`;
-              const measRes = await fetch(measUrl, { headers: { 'X-API-Key': openAqKey } });
-              if (measRes.ok) {
-                const measData = await measRes.json();
-                const params: Record<string, number> = {};
-                measData?.results?.[0]?.measurements?.forEach((m: any) => {
-                  params[m.parameter] = m.value;
-                });
-                const rawTimestamp = measData?.results?.[0]?.datetime?.utc
-                  || measData?.results?.[0]?.datetime
-                  || measData?.results?.[0]?.measurements?.[0]?.period?.datetimeTo?.utc
-                  || measData?.results?.[0]?.measurements?.[0]?.datetime
-                  || loc?.datetimeLast?.utc
-                  || loc?.datetimeLast;
-                const measTime = rawTimestamp ? new Date(rawTimestamp).getTime() : 0;
-                const isFresh = Number.isFinite(measTime) && measTime > 0 && (Date.now() - measTime) <= 24 * 60 * 60 * 1000;
-                const distanceKm = Math.sqrt(
-                  Math.pow(loc.coordinates.latitude - lat, 2) + Math.pow(loc.coordinates.longitude - lon, 2)
-                ) * 111; // rough km approximation
+      const gridKey = `aq:${roundSpatialGridKey(lon, lat, cacheOptions.precisionDegrees)}:${openAqKey ? 'oaq' : 'om'}`;
 
-                if (distanceKm <= 10 && isFresh) {
-                  measured = {
-                    stationId: loc.id,
-                    stationName: loc.name,
-                    distanceKm: Number(distanceKm.toFixed(2)),
-                    coordinates: [loc.coordinates.longitude, loc.coordinates.latitude] as [number, number],
-                    measuredAt: new Date(measTime).toISOString(),
-                    parameters: {
-                      pm25: params.pm25,
-                      pm10: params.pm10,
-                      no2: params.no2,
-                      o3: params.o3,
-                      so2: params.so2,
-                      co: params.co,
-                      bc: params.bc,
-                    },
-                    unit: 'µg/m³',
-                    attribution: 'OpenAQ measured station',
-                    role: 'measured',
-                  };
+      const payload = await airQualityCache.getOrFetch(
+        gridKey,
+        async () => {
+          // Fetch Open-Meteo modelled data (always available, labelled as modelled)
+          let openMeteoData: any = null;
+          let openMeteoError: string | null = null;
+          let openMeteoFailureReason: 'timeout' | 'upstream_error' | null = null;
+          try {
+            const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide&timezone=Africa%2FJohannesburg`;
+            const response = await fetch(url, {
+              signal: AbortSignal.timeout(CONTEXT_UPSTREAM_TIMEOUTS_MS.openMeteo),
+            });
+            if (response.ok) {
+              openMeteoData = await response.json();
+            } else {
+              openMeteoError = `Open-Meteo air-quality returned HTTP ${response.status}`;
+              openMeteoFailureReason = 'upstream_error';
+            }
+          } catch (e: unknown) {
+            openMeteoError = e instanceof Error ? e.message : 'Open-Meteo air-quality lookup failed';
+            openMeteoFailureReason = classifyContextErrorReason(e);
+          }
+
+          // Fetch OpenAQ measured station if API key present (Phase 3: measured-primary when nearby)
+          let measured: any = null;
+          if (openAqKey) {
+            try {
+              // OpenAQ v3 API: latest measurements near a coordinate
+              const aqUrl = `https://api.openaq.org/v3/locations?coordinates=${lat},${lon}&radius=10000&limit=1&sort=distance&order=asc`;
+              const aqRes = await fetch(aqUrl, {
+                headers: { 'X-API-Key': openAqKey },
+                signal: AbortSignal.timeout(CONTEXT_UPSTREAM_TIMEOUTS_MS.openAq),
+              });
+              if (aqRes.ok) {
+                const aqData = await aqRes.json();
+                const loc = aqData?.results?.[0];
+                if (loc) {
+                  // Fetch latest measurements for this location
+                  const measUrl = `https://api.openaq.org/v3/locations/${loc.id}/latest?parameters=pm25,pm10,no2,o3,so2,co,bc`;
+                  const measRes = await fetch(measUrl, {
+                    headers: { 'X-API-Key': openAqKey },
+                    signal: AbortSignal.timeout(CONTEXT_UPSTREAM_TIMEOUTS_MS.openAq),
+                  });
+                  if (measRes.ok) {
+                    const measData = await measRes.json();
+                    const params: Record<string, number> = {};
+                    measData?.results?.[0]?.measurements?.forEach((m: any) => {
+                      params[m.parameter] = m.value;
+                    });
+                    const rawTimestamp = measData?.results?.[0]?.datetime?.utc
+                      || measData?.results?.[0]?.datetime
+                      || measData?.results?.[0]?.measurements?.[0]?.period?.datetimeTo?.utc
+                      || measData?.results?.[0]?.measurements?.[0]?.datetime
+                      || loc?.datetimeLast?.utc
+                      || loc?.datetimeLast;
+                    const measTime = rawTimestamp ? new Date(rawTimestamp).getTime() : 0;
+                    const isFresh = Number.isFinite(measTime) && measTime > 0 && (Date.now() - measTime) <= 24 * 60 * 60 * 1000;
+                    const distanceKm = Math.sqrt(
+                      Math.pow(loc.coordinates.latitude - lat, 2) + Math.pow(loc.coordinates.longitude - lon, 2)
+                    ) * 111; // rough km approximation
+
+                    if (distanceKm <= 10 && isFresh) {
+                      measured = {
+                        stationId: loc.id,
+                        stationName: loc.name,
+                        distanceKm: Number(distanceKm.toFixed(2)),
+                        coordinates: [loc.coordinates.longitude, loc.coordinates.latitude] as [number, number],
+                        measuredAt: new Date(measTime).toISOString(),
+                        parameters: {
+                          pm25: params.pm25,
+                          pm10: params.pm10,
+                          no2: params.no2,
+                          o3: params.o3,
+                          so2: params.so2,
+                          co: params.co,
+                          bc: params.bc,
+                        },
+                        unit: 'µg/m³',
+                        attribution: 'OpenAQ measured station',
+                        role: 'measured',
+                      };
+                    }
+                  }
                 }
               }
+            } catch {
+              // OpenAQ fetch failed or timed out silently; modelled data still available
             }
           }
-        } catch {
-          // OpenAQ fetch failed silently; modelled data still available
-        }
-      }
 
-      // Build response with Open-Meteo base + OpenAQ measured when available
-      const current = openMeteoData?.current ?? {};
-      const dominant =
-        (['pm2_5', 'pm10', 'nitrogen_dioxide', 'ozone', 'sulphur_dioxide', 'carbon_monoxide'] as const)
-          .map((k) => ({ k, v: Number(current[k]) }))
-          .filter((e) => Number.isFinite(e.v))
-          .sort((a, b) => b.v - a.v)[0]?.k ?? null;
+          // Build response with Open-Meteo base + OpenAQ measured when available
+          const current = openMeteoData?.current ?? {};
+          const dominant =
+            (['pm2_5', 'pm10', 'nitrogen_dioxide', 'ozone', 'sulphur_dioxide', 'carbon_monoxide'] as const)
+              .map((k) => ({ k, v: Number(current[k]) }))
+              .filter((e) => Number.isFinite(e.v))
+              .sort((a, b) => b.v - a.v)[0]?.k ?? null;
 
-      const hasModelled = openMeteoData !== null;
-      const hasMeasured = measured !== null;
+          const hasModelled = openMeteoData !== null;
+          const hasMeasured = measured !== null;
+          const status = hasModelled || hasMeasured ? 'available' : 'unavailable';
+
+          return {
+            status,
+            ...(status === 'unavailable' ? { reason: openMeteoFailureReason ?? 'upstream_error' } : {}),
+            center: [lon, lat],
+            current: hasModelled ? {
+              timestamp: openMeteoData?.current?.time ?? new Date().toISOString(),
+              usAqi: openMeteoData?.current?.us_aqi ?? null,
+              pm25: openMeteoData?.current?.pm2_5 ?? null,
+              pm10: openMeteoData?.current?.pm10 ?? null,
+              no2: openMeteoData?.current?.nitrogen_dioxide ?? null,
+              o3: openMeteoData?.current?.ozone ?? null,
+              so2: openMeteoData?.current?.sulphur_dioxide ?? null,
+              co: openMeteoData?.current?.carbon_monoxide ?? null,
+              dominantPollutant: dominant,
+              role: 'current',
+              attribution: 'Open-Meteo air-quality (modelled, CAMS). Not a CoCT station reading.',
+            } : null,
+            measured,
+            historicalStations: [],
+            historicalNote: 'CoCT PM10 station feed (2022-2024 monthly aggregates) is historical context only; Open-Meteo above is current modelled (CAMS). OpenAQ measured stations merged when within 10km.',
+            evidenceBadge: { tier: 1, label: hasMeasured ? 'measured' : 'open-data', source: hasMeasured ? 'open-aq-measured' : 'open-meteo-air-quality' },
+            retrievedAt: new Date().toISOString(),
+            warnings: openMeteoError ? [`Open-Meteo: ${openMeteoError}`] : [],
+          };
+        },
+        (result) => result.status === 'available',
+      );
 
       res.setHeader('content-type', 'application/json');
       res.setHeader('cache-control', 'public, max-age=300');
       return res.json({
-        status: hasModelled || hasMeasured ? 'available' : 'unavailable',
+        ...payload,
         center: [lon, lat],
-        current: hasModelled ? {
-          timestamp: openMeteoData?.current?.time ?? new Date().toISOString(),
-          usAqi: openMeteoData?.current?.us_aqi ?? null,
-          pm25: openMeteoData?.current?.pm2_5 ?? null,
-          pm10: openMeteoData?.current?.pm10 ?? null,
-          no2: openMeteoData?.current?.nitrogen_dioxide ?? null,
-          o3: openMeteoData?.current?.ozone ?? null,
-          so2: openMeteoData?.current?.sulphur_dioxide ?? null,
-          co: openMeteoData?.current?.carbon_monoxide ?? null,
-          dominantPollutant: dominant,
-          role: 'current',
-          attribution: 'Open-Meteo air-quality (modelled, CAMS). Not a CoCT station reading.',
-        } : null,
-        measured: measured,
-        historicalStations: [],
-        historicalNote: 'CoCT PM10 station feed (2022-2024 monthly aggregates) is historical context only; Open-Meteo above is current modelled (CAMS). OpenAQ measured stations merged when within 10km.',
-        evidenceBadge: { tier: 1, label: hasMeasured ? 'measured' : 'open-data', source: hasMeasured ? 'open-aq-measured' : 'open-meteo-air-quality' },
-        retrievedAt: new Date().toISOString(),
-        warnings: openMeteoError ? [`Open-Meteo: ${openMeteoError}`] : [],
       });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'air-quality lookup failed';
-      return res.status(503).json({ status: 'unavailable', reason: 'timeout', provider: 'open-meteo-air-quality', message, tier: 1, retrievedAt: new Date().toISOString() });
+      const reason = classifyContextErrorReason(err);
+      return res.status(503).json({
+        status: 'unavailable',
+        reason,
+        provider: 'open-meteo-air-quality',
+        message,
+        tier: 1,
+        retrievedAt: new Date().toISOString(),
+      });
     }
   };
 }

@@ -35,6 +35,8 @@
  *     GovernedResponse<OpenMeteoWeatherObservation> with temperature, wind, and rain
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added 8000ms AbortSignal.timeout to checkHealth and
+ *     getObservation fetches with graceful timeout error handling.
  *   - Adapted from GEV regionalBrief.js and weatherEffectsMath.js
  *   - Stripped synthetic shader dependencies; focused on property risk analytics
  *   - Keyless provider with zero commercial restrictions (CC BY 4.0)
@@ -71,6 +73,15 @@ export interface OpenMeteoWeatherObservation {
   stationCoordinates: [number, number]; // [lon, lat]
 }
 
+export const OPEN_METEO_TIMEOUT_MS = 8_000;
+
+function isTimeoutError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = (err as { name?: unknown }).name;
+  const code = (err as { code?: unknown }).code;
+  return name === 'TimeoutError' || name === 'AbortError' || code === 'ABORT_ERR';
+}
+
 export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
   public readonly id = 'open-meteo-weather-provider';
   public readonly name = 'Open-Meteo Weather Intelligence';
@@ -83,7 +94,9 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
     try {
       // Probe with Cape Town City Bowl coordinates [-18.4241, -33.9249]
       const url = 'https://api.open-meteo.com/v1/forecast?latitude=-33.9249&longitude=18.4241&current=temperature_2m';
-      const response = await fetch(url);
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(OPEN_METEO_TIMEOUT_MS),
+      });
       if (!response.ok) {
         return {
           status: 'degraded',
@@ -101,7 +114,9 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
     } catch (err: unknown) {
       return {
         status: 'offline',
-        message: (err as Error)?.message || 'Network failure reaching Open-Meteo API',
+        message: isTimeoutError(err)
+          ? `Open-Meteo health check timed out after ${OPEN_METEO_TIMEOUT_MS}ms`
+          : ((err as Error)?.message || 'Network failure reaching Open-Meteo API'),
         lastChecked: new Date().toISOString(),
         latencyMs: Date.now() - start
       };
@@ -170,7 +185,17 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
       async () => {
         const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&timezone=Africa%2FJohannesburg`;
 
-        const res = await fetch(url);
+        let res: Response;
+        try {
+          res = await fetch(url, {
+            signal: AbortSignal.timeout(OPEN_METEO_TIMEOUT_MS),
+          });
+        } catch (err: unknown) {
+          if (isTimeoutError(err)) {
+            throw new Error(`Open-Meteo observation timed out after ${OPEN_METEO_TIMEOUT_MS}ms`);
+          }
+          throw err;
+        }
         if (!res.ok) {
           throw new Error(`Open-Meteo HTTP ${res.status}: ${res.statusText}`);
         }
