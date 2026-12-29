@@ -34,13 +34,14 @@
  *
  * AI AGENT NOTES:
  *   - The NULL_ISLAND error string and code are contract-bearing.
- *   - Never assert a hardcoded rate: call coctFY2025() in the expectation too.
+ *   - Never assert a hardcoded rate: call computeCoctRates() in the expectation too.
  * ============================================================
  */
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
+import { PDFDocument, PDFRawStream } from 'pdf-lib';
 import express from 'express';
 import type { Server } from 'node:http';
 import { createValuationAppealPacketHandler } from './valuationAppealPacket.ts';
@@ -48,28 +49,30 @@ import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { computeCoctRates } from '../../services/SpatialComputationService.ts';
 import { computeCanonicalPayloadDigest } from '../../services/reports/ReportSealEngine.ts';
 
-function extractPdfText(pdfBase64: string): string {
+async function extractPdfText(pdfBase64: string): Promise<string> {
   const buf = Buffer.from(pdfBase64, 'base64');
-  const latin1 = buf.toString('latin1');
-  let rawText = latin1;
-  const streamRegex = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
-  let match: RegExpExecArray | null;
-  while ((match = streamRegex.exec(latin1)) !== null) {
-    try {
-      const rawStream = Buffer.from(match[1], 'latin1');
-      rawText += '\n' + inflateSync(rawStream).toString('latin1');
-    } catch {
-      // Non-FlateDecode stream; skip
+  const doc = await PDFDocument.load(buf);
+  const parts: string[] = [buf.toString('latin1')];
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+    if (obj instanceof PDFRawStream) {
+      let decoded: Buffer = Buffer.from(obj.contents);
+      try {
+        decoded = inflateSync(decoded);
+      } catch {
+        // Non-FlateDecode stream; keep raw bytes
+      }
+      const streamText = decoded.toString('latin1');
+      parts.push(streamText);
+      const hexLiteralRegex = /<([0-9A-Fa-f]{4,})>/g;
+      let match: RegExpExecArray | null;
+      while ((match = hexLiteralRegex.exec(streamText)) !== null) {
+        if (match[1].length % 2 === 0) {
+          parts.push(Buffer.from(match[1], 'hex').toString('latin1'));
+        }
+      }
     }
   }
-  const decodedHex: string[] = [];
-  const hexLiteralRegex = /<([0-9A-Fa-f]{4,})>/g;
-  while ((match = hexLiteralRegex.exec(rawText)) !== null) {
-    if (match[1].length % 2 === 0) {
-      decodedHex.push(Buffer.from(match[1], 'hex').toString('latin1'));
-    }
-  }
-  return rawText + '\n' + decodedHex.join('\n');
+  return parts.join('\n');
 }
 
 const realFetch = globalThis.fetch;
@@ -183,7 +186,7 @@ test('generate-packet delegates statutory rates to FY2026/27 computeCoctRates (r
   assert.equal(json.summary.projectedAnnualSavingsZar, expectedAnnualSavings);
   assert.equal(json.summary.projectedFiveYearSavingsZar, expectedAnnualSavings * 5);
 
-  const resPdfText = extractPdfText(json.pdfBase64);
+  const resPdfText = await extractPdfText(json.pdfBase64);
   assert.ok(resPdfText.includes('FORM A: RESIDENTIAL'), 'PDF must render Form A header');
   assert.ok(resPdfText.includes('FY2026/27'), 'PDF must reference FY2026/27 tariffs');
   assert.ok(!/FY2025/i.test(resPdfText), 'PDF must not reference legacy FY2025 tariffs');
@@ -217,7 +220,7 @@ test('generate-packet delegates statutory rates to FY2026/27 computeCoctRates (r
   assert.equal(commJson.formType, 'FORM_B_COMMERCIAL');
   assert.equal(commJson.summary.currentMonthlyRatesZar, commCurrent.monthlyRatesZar);
   assert.equal(commJson.summary.proposedMonthlyRatesZar, commProposed.monthlyRatesZar);
-  assert.ok(extractPdfText(commJson.pdfBase64).includes('FORM B: NON-RESIDENTIAL'));
+  assert.ok((await extractPdfText(commJson.pdfBase64)).includes('FORM B: NON-RESIDENTIAL'));
 });
 
 test('generate-packet supports Form C Sectional Title (Residential & Commercial) and fails closed on Agricultural', async () => {
@@ -237,7 +240,7 @@ test('generate-packet supports Form C Sectional Title (Residential & Commercial)
   assert.equal(sectResJson.formCSubtype, 'SECTIONAL_TITLE_RESIDENTIAL');
   assert.equal(sectResJson.tariffVerificationStatus, 'VERIFIED_FY2026_27');
   assert.equal(sectResJson.summary.currentMonthlyRatesZar, sectResExpected.monthlyRatesZar);
-  assert.ok(extractPdfText(sectResJson.pdfBase64).includes('FORM C: SECTIONAL TITLE (RESIDENTIAL)'));
+  assert.ok((await extractPdfText(sectResJson.pdfBase64)).includes('FORM C: SECTIONAL TITLE (RESIDENTIAL)'));
 
   // Form C Sectional Title (Commercial)
   const sectCommExpected = computeCoctRates({ marketValueZar: 7_500_000, category: 'commercial' });
@@ -253,7 +256,7 @@ test('generate-packet supports Form C Sectional Title (Residential & Commercial)
   const sectCommJson: any = await sectComm.json();
   assert.equal(sectCommJson.formCSubtype, 'SECTIONAL_TITLE_COMMERCIAL');
   assert.equal(sectCommJson.summary.currentMonthlyRatesZar, sectCommExpected.monthlyRatesZar);
-  assert.ok(extractPdfText(sectCommJson.pdfBase64).includes('FORM C: SECTIONAL TITLE (COMMERCIAL)'));
+  assert.ok((await extractPdfText(sectCommJson.pdfBase64)).includes('FORM C: SECTIONAL TITLE (COMMERCIAL)'));
 
   // Form C Agricultural (fail-closed, no crash, no invented tariff)
   const agri = await post({
@@ -275,7 +278,7 @@ test('generate-packet supports Form C Sectional Title (Residential & Commercial)
   assert.equal(agriJson.summary.projectedMonthlySavingsZar, null);
   assert.equal(agriJson.summary.projectedAnnualSavingsZar, null);
   assert.equal(agriJson.summary.projectedFiveYearSavingsZar, null);
-  const agriPdfText = extractPdfText(agriJson.pdfBase64);
+  const agriPdfText = await extractPdfText(agriJson.pdfBase64);
   assert.ok(agriPdfText.includes('FORM C: AGRICULTURAL'), 'PDF must render Form C Agricultural header');
   assert.ok(agriPdfText.includes('AGRICULTURAL TARIFF PENDING VERIFICATION'), 'PDF must render tariff verification notice');
 });
