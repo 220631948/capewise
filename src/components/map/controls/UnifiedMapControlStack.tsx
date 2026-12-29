@@ -71,7 +71,11 @@
  * CHANGE NOTES:
  *   - 2026-12-28: Re-anchored basemap-flyout and viewpoints-3d-flyout to bottom-0
  *     right-full with responsive viewport-bounded max-height and mobile width
- *     constraints, and wired both flyouts into useOverlayRegistry exclusivity.
+ *     constraints, and wired basemap, viewpoints, and camera-pad flyouts into
+ *     useOverlayRegistry exclusivity.
+ *   - 2026-12-28: Mounted collapsible Camera navigation popover (MapCameraPadPanel)
+ *     with mutual exclusion against Layers and Viewpoints flyouts, Escape focus
+ *     restoration, and single-pointer pan/rotate/pitch controls.
  *    - 2026-11-29 (unslop pass 8/9): quota status dot no longer pulses on threshold
  *     state alone - useQuotaMonitor exposes no in-flight probe, so a persistent
  *     pulse read as live work that was not happening (L1). Flyout section labels
@@ -112,7 +116,7 @@
  * ============================================================
  */
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useId, useCallback } from 'react';
 import { MapRef } from 'react-map-gl/maplibre';
 import {
   ZoomIn,
@@ -132,6 +136,7 @@ import {
   Gauge,
   Globe,
   Navigation,
+  Move,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
@@ -141,6 +146,12 @@ import { MapPresetSelector } from '@/components/map/MapPresetSelector';
 import { useOptionalMapWorkspace } from '@/pages/app/map/MapWorkspaceContext';
 import { CAPE_TOWN_VIEWPOINTS, type Viewpoint } from '@/pages/app/map/capeTownViewpoints';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
+import {
+  MapCameraPadPanel,
+  clampPitch,
+  normalizeBearing,
+} from '@/components/map/controls/MapCameraPad';
 
 // Re-export HeatmapMode for consumers migrating from FloatingMapFAB
 export type { HeatmapMode } from '@/types/spatial';
@@ -158,8 +169,16 @@ export interface UnifiedMapControlStackProps {
   onToggle3D: () => void;
   /** Reset compass / pitch / bearing */
   onResetNorth: () => void;
+  /** Pan map by pixel offset [dx, dy] */
+  onPanBy?: (offset: [number, number]) => void;
+  /** Rotate map bearing incrementally by deltaDegrees */
+  onRotateBy?: (deltaDegrees: number) => void;
+  /** Adjust 3D map pitch incrementally by deltaDegrees */
+  onPitchBy?: (deltaDegrees: number) => void;
   /** Current compass bearing */
   bearing?: number;
+  /** Current 3D pitch angle in degrees */
+  pitch?: number;
   /** Current base map style */
   currentBaseMap: UnifiedBaseStyle;
   /** Select base map style */
@@ -232,7 +251,11 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
   is3D,
   onToggle3D,
   onResetNorth,
+  onPanBy,
+  onRotateBy,
+  onPitchBy,
   bearing = 0,
+  pitch = 0,
   currentBaseMap,
   onSelectBaseMap,
   activeHeatmap = 'none',
@@ -258,9 +281,80 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
   const setActiveControlFlyout = useOverlayRegistry((s) => s.setActiveControlFlyout);
   const layersMenuOpen = activeControlFlyout === 'basemap-flyout';
   const viewpointsMenuOpen = is3D && activeControlFlyout === 'viewpoints-3d-flyout';
+  const cameraPadOpen = activeControlFlyout === 'camera-pad-flyout';
   const [quotaExpanded, setQuotaExpanded] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const cameraTriggerRef = useRef<HTMLButtonElement>(null);
+  const cameraPadOpenRef = useRef(cameraPadOpen);
+  cameraPadOpenRef.current = cameraPadOpen;
+  const cameraPadId = useId();
+  const { isMotionReduced } = useMotionPreference();
   const { apiCallsCount, quotaLimit, isNearingLimit, isExceeded, recordApiCall } = useQuotaMonitor();
+
+  const closeCameraPadAndFocus = useCallback(() => {
+    setActiveControlFlyout('none');
+    cameraTriggerRef.current?.focus();
+  }, [setActiveControlFlyout]);
+
+  const handleCameraPanBy = useCallback(
+    (offset: [number, number]) => {
+      if (onPanBy) {
+        onPanBy(offset);
+        return;
+      }
+      const instance = (mapRef.current as unknown as {
+        panBy?: (o: [number, number], opts?: Record<string, unknown>) => void;
+        getMap?: () => { panBy?: (o: [number, number], opts?: Record<string, unknown>) => void } | null;
+      } | null);
+      const target = typeof instance?.panBy === 'function' ? instance : instance?.getMap?.();
+      target?.panBy?.(offset, { duration: isMotionReduced ? 0 : 250, essential: true });
+    },
+    [onPanBy, mapRef, isMotionReduced]
+  );
+
+  const handleCameraRotateBy = useCallback(
+    (deltaDegrees: number) => {
+      if (onRotateBy) {
+        onRotateBy(deltaDegrees);
+        return;
+      }
+      const instance = (mapRef.current as unknown as {
+        getBearing?: () => number;
+        easeTo?: (opts: Record<string, unknown>) => void;
+        getMap?: () => { getBearing?: () => number; easeTo?: (opts: Record<string, unknown>) => void } | null;
+      } | null);
+      const target = typeof instance?.easeTo === 'function' ? instance : instance?.getMap?.();
+      const currentBearing = typeof target?.getBearing === 'function' ? target.getBearing() : bearing;
+      target?.easeTo?.({
+        bearing: normalizeBearing(currentBearing + deltaDegrees),
+        duration: isMotionReduced ? 0 : 250,
+        essential: true,
+      });
+    },
+    [onRotateBy, mapRef, bearing, isMotionReduced]
+  );
+
+  const handleCameraPitchBy = useCallback(
+    (deltaDegrees: number) => {
+      if (onPitchBy) {
+        onPitchBy(deltaDegrees);
+        return;
+      }
+      const instance = (mapRef.current as unknown as {
+        getPitch?: () => number;
+        easeTo?: (opts: Record<string, unknown>) => void;
+        getMap?: () => { getPitch?: () => number; easeTo?: (opts: Record<string, unknown>) => void } | null;
+      } | null);
+      const target = typeof instance?.easeTo === 'function' ? instance : instance?.getMap?.();
+      const currentPitch = typeof target?.getPitch === 'function' ? target.getPitch() : pitch;
+      target?.easeTo?.({
+        pitch: clampPitch(currentPitch + deltaDegrees),
+        duration: isMotionReduced ? 0 : 250,
+        essential: true,
+      });
+    },
+    [onPitchBy, mapRef, pitch, isMotionReduced]
+  );
 
   useEffect(() => {
     if (!is3D && activeControlFlyout === 'viewpoints-3d-flyout') {
@@ -280,8 +374,13 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       if (e.key === 'Escape') {
+        const wasCameraPadOpen = cameraPadOpenRef.current;
         setActiveControlFlyout('none');
         setQuotaExpanded(false);
+        if (wasCameraPadOpen) {
+          e.preventDefault();
+          cameraTriggerRef.current?.focus();
+        }
       }
     };
     const handleClickOutside = (e: MouseEvent) => {
@@ -563,6 +662,30 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         )}
       </AnimatePresence>
 
+      {/* Camera Navigation Pad Flyout Popover */}
+      <AnimatePresence>
+        {cameraPadOpen && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            transition={{ duration: isMotionReduced ? 0 : 0.15 }}
+            className="absolute bottom-0 right-full mr-2 sm:mr-3 z-drawer"
+          >
+            <MapCameraPadPanel
+              id={cameraPadId}
+              bearing={bearing}
+              pitch={pitch}
+              onPanBy={handleCameraPanBy}
+              onRotateBy={handleCameraRotateBy}
+              onPitchBy={handleCameraPitchBy}
+              onResetNorth={onResetNorth}
+              onClose={closeCameraPadAndFocus}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Quota Monitor (collapsible pill) */}
       <div className="flex flex-col items-end gap-1">
         <button
@@ -667,9 +790,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
         {is3D && (
           <button
             type="button"
-            onClick={() => {
-              setActiveControlFlyout(viewpointsMenuOpen ? 'none' : 'viewpoints-3d-flyout');
-            }}
+            onClick={() => setActiveControlFlyout(viewpointsMenuOpen ? 'none' : 'viewpoints-3d-flyout')}
             aria-expanded={viewpointsMenuOpen}
             aria-label="3D Viewpoints"
             title="3D Landmark Viewpoints"
@@ -682,6 +803,24 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             <Globe className="w-4 h-4" aria-hidden="true" />
           </button>
         )}
+
+        {/* Camera Navigation Pad Trigger */}
+        <button
+          ref={cameraTriggerRef}
+          type="button"
+          onClick={() => setActiveControlFlyout(cameraPadOpen ? 'none' : 'camera-pad-flyout')}
+          aria-expanded={cameraPadOpen}
+          aria-controls={cameraPadId}
+          aria-label="Camera navigation"
+          title="Camera navigation (pan, rotate, tilt)"
+          className={cn(
+            'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+            cameraPadOpen && 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
+          )}
+        >
+          <Move className="w-4 h-4" aria-hidden="true" />
+        </button>
 
         {/* Reset North / Compass */}
         <button

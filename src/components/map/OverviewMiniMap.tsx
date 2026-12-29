@@ -164,7 +164,8 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
       source === 'fab-menu' ||
       source === 'time-series' ||
       source === 'basemap-flyout' ||
-      source === 'viewpoints-3d-flyout'
+      source === 'viewpoints-3d-flyout' ||
+      source === 'camera-pad-flyout'
     ) {
       setIsOpen(false);
     }

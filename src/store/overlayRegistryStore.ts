@@ -73,9 +73,14 @@ export type HudExclusiveExpandSource =
   | 'map-controller'
   | 'fab-menu'
   | 'basemap-flyout'
-  | 'viewpoints-3d-flyout';
+  | 'viewpoints-3d-flyout'
+  | 'camera-pad-flyout';
 
-export type ControlFlyoutId = 'none' | 'basemap-flyout' | 'viewpoints-3d-flyout';
+export type ControlFlyoutId =
+  | 'none'
+  | 'basemap-flyout'
+  | 'viewpoints-3d-flyout'
+  | 'camera-pad-flyout';
 
 export interface HudExclusiveExpandRecord {
   source: string;
@@ -322,6 +327,7 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
       },
       ...(normalizedSource !== 'basemap-flyout' &&
       normalizedSource !== 'viewpoints-3d-flyout' &&
+      normalizedSource !== 'camera-pad-flyout' &&
       state.activeControlFlyout !== 'none'
         ? { activeControlFlyout: 'none' as ControlFlyoutId }
         : {}),
