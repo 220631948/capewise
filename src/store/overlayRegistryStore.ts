@@ -93,6 +93,7 @@ export type MajorOverlayId =
   | 'valuation-appeal'
   | 'geoprocessing'
   | 'market-chat'
+  | 'collaboration-panel'
   | 'none';
 
 export type PrimaryToolId =
