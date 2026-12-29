@@ -36,6 +36,13 @@
  *   Output: Interactive statutory land-use rights exploration and signup triggers
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Wired STR hospitality synonym search (airbnb, short-term rental, holiday let,
+ *     serviced apartment, self-catering) to resolve to Bed and breakfast establishment, Guest house,
+ *     and Hotel while preserving the guest paywall for additional and consent use schedules.
+ *   - 2026-12-28: Enabled unauthenticated guest prerequisite preview via tiered
+ *     /prerequisite-eval, failed closed on missing/unmapped zoning codes without
+ *     fabricating SR1 rights, deduplicated verdict rendering blocks, and added a
+ *     lazy-loaded R450 TIER_2_FEASIBILITY checkout CTA alongside sign-in.
  *   - 2026-10-14: Created for PBI-026 / FEAT-PERM-001 PermitWise Permitting Rights Matrix.
  *
  * AI AGENT NOTES:
@@ -44,13 +51,16 @@
  * ============================================================
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, lazy, Suspense } from 'react';
 import { useNavigate } from 'react-router';
 import { ErfRecord } from '@/types/spatial';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   getDmsZoningRules,
   matchLandUseIntent,
+  isStrHospitalityQuery,
+  matchHospitalityIntents,
+  HOSPITALITY_STATUTORY_USES,
   type DmsUseEntry,
 } from '@/services/permitwise/dms2015RulesMatrix';
 import {
@@ -72,7 +82,14 @@ import {
   Loader2,
   RotateCcw,
   WifiOff,
+  FileText,
 } from 'lucide-react';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
 
 export interface PermitRightsMatrixViewProps {
   feature: ErfRecord;
@@ -101,17 +118,36 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
   } | null>(null);
   const [retryTrigger, setRetryTrigger] = useState(0);
   const [showChecklist, setShowChecklist] = useState(false);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
 
-  // Resolve base zoning rules
-  const rawZoning =
+  // Resolve base zoning rules (fail closed: never fabricate SR1 when zoning is missing)
+  const rawZoning = String(
     feature.zoning ||
-    (feature.properties as any)?.zoning ||
-    (feature.properties as any)?.ZONING ||
-    'SR1';
+      (feature.properties as any)?.zoning ||
+      (feature.properties as any)?.ZONING ||
+      ''
+  ).trim();
 
   const zoneRules = useMemo(() => {
     return getDmsZoningRules(rawZoning);
   }, [rawZoning]);
+
+  const hasVerifiedZoning = Boolean(rawZoning) && zoneRules.category !== 'OTHER';
+
+  const parcelErfNumber = String(
+    feature.erfNumber ||
+      (feature.properties as any)?.erfNumber ||
+      (feature.properties as any)?.ERF_NO ||
+      ''
+  ).trim();
+
+  const parcelSuburb = String(
+    feature.suburb ||
+      feature.allotmentArea ||
+      (feature.properties as any)?.suburb ||
+      (feature.properties as any)?.SUBURB ||
+      ''
+  ).trim();
 
   const sg26 =
     feature.id ||
@@ -119,9 +155,9 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
     (feature.properties as any)?.sg26 ||
     '';
 
-  // Debounced server-side prerequisite evaluation for authenticated users
+  // Debounced server-side prerequisite evaluation (tiered guest preview & full authenticated view)
   useEffect(() => {
-    if (!isAuthenticated || !searchQuery.trim() || !sg26) {
+    if (!searchQuery.trim() || !sg26) {
       setEvalResult(null);
       setEvalError(null);
       setIsEvaluating(false);
@@ -144,7 +180,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
       }, 3000);
 
       try {
-        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
           if (isSubscribed) {
             setEvalError({
               code: 'OFFLINE',
@@ -169,7 +205,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             },
             body: JSON.stringify({
               intentQuery: searchQuery.trim(),
-              zoning: zoneRules.code,
+              ...(rawZoning ? { zoning: zoneRules.code } : {}),
               scale: parsedScale,
             }),
           }
@@ -210,7 +246,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
         }
       } catch (_err) {
         if (isSubscribed) {
-          if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
             setEvalError({
               code: 'OFFLINE',
               message: 'Offline mode: displaying local statutory rights matrix',
@@ -237,47 +273,59 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
       clearTimeout(timer);
       if (slowTimer) clearTimeout(slowTimer);
     };
-  }, [searchQuery, isAuthenticated, sg26, zoneRules.code, user, retryTrigger]);
+  }, [searchQuery, isAuthenticated, sg26, rawZoning, zoneRules.code, user, retryTrigger]);
 
-  // Intent match for the current search query (offline / guest fallback)
+  // Intent match for the current search query (offline / guest fallback, fail closed on unverified zoning)
   const intentMatch = useMemo(() => {
-    if (!searchQuery.trim()) return null;
+    if (!searchQuery.trim() || !hasVerifiedZoning) return null;
     return matchLandUseIntent(searchQuery, zoneRules.code);
-  }, [searchQuery, zoneRules.code]);
+  }, [searchQuery, hasVerifiedZoning, zoneRules.code]);
+
+  const isHospitalityQuery = useMemo(
+    () => isStrHospitalityQuery(searchQuery),
+    [searchQuery]
+  );
+
+  const hospitalityMatches = useMemo(() => {
+    if (!isHospitalityQuery || !hasVerifiedZoning) return [];
+    return matchHospitalityIntents(searchQuery, zoneRules.code);
+  }, [isHospitalityQuery, hasVerifiedZoning, searchQuery, zoneRules.code]);
+
+  const matchesUseSearch = (u: DmsUseEntry, q: string, hospitalitySearch: boolean): boolean => {
+    if (
+      u.useName.toLowerCase().includes(q) ||
+      (u.description && u.description.toLowerCase().includes(q))
+    ) {
+      return true;
+    }
+    if (hospitalitySearch) {
+      const lower = u.useName.toLowerCase();
+      return HOSPITALITY_STATUTORY_USES.some((h) => lower === h.toLowerCase());
+    }
+    return false;
+  };
 
   // Filtered uses
   const filteredPrimary = useMemo(() => {
     if (selectedFilter !== 'ALL' && selectedFilter !== 'PRIMARY') return [];
     if (!searchQuery.trim()) return zoneRules.primaryUses;
     const q = searchQuery.toLowerCase();
-    return zoneRules.primaryUses.filter(
-      (u) =>
-        u.useName.toLowerCase().includes(q) ||
-        (u.description && u.description.toLowerCase().includes(q))
-    );
-  }, [zoneRules.primaryUses, selectedFilter, searchQuery]);
+    return zoneRules.primaryUses.filter((u) => matchesUseSearch(u, q, isHospitalityQuery));
+  }, [zoneRules.primaryUses, selectedFilter, searchQuery, isHospitalityQuery]);
 
   const filteredAdditional = useMemo(() => {
     if (selectedFilter !== 'ALL' && selectedFilter !== 'ADDITIONAL') return [];
     if (!searchQuery.trim()) return zoneRules.additionalUses;
     const q = searchQuery.toLowerCase();
-    return zoneRules.additionalUses.filter(
-      (u) =>
-        u.useName.toLowerCase().includes(q) ||
-        (u.description && u.description.toLowerCase().includes(q))
-    );
-  }, [zoneRules.additionalUses, selectedFilter, searchQuery]);
+    return zoneRules.additionalUses.filter((u) => matchesUseSearch(u, q, isHospitalityQuery));
+  }, [zoneRules.additionalUses, selectedFilter, searchQuery, isHospitalityQuery]);
 
   const filteredConsent = useMemo(() => {
     if (selectedFilter !== 'ALL' && selectedFilter !== 'CONSENT') return [];
     if (!searchQuery.trim()) return zoneRules.consentUses;
     const q = searchQuery.toLowerCase();
-    return zoneRules.consentUses.filter(
-      (u) =>
-        u.useName.toLowerCase().includes(q) ||
-        (u.description && u.description.toLowerCase().includes(q))
-    );
-  }, [zoneRules.consentUses, selectedFilter, searchQuery]);
+    return zoneRules.consentUses.filter((u) => matchesUseSearch(u, q, isHospitalityQuery));
+  }, [zoneRules.consentUses, selectedFilter, searchQuery, isHospitalityQuery]);
 
   // For unauthenticated guests, only expose top 3 primary uses openly
   const visiblePrimary = isAuthenticated
@@ -359,22 +407,27 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
           <div>
             <span className="block text-surface-500 text-[10px]">Max Floor Factor</span>
             <span className="font-semibold font-mono text-fg-primary">
-              {zoneRules.maxFloorFactor ?? 1.0}
+              {hasVerifiedZoning && zoneRules.maxFloorFactor != null ? zoneRules.maxFloorFactor : '—'}
             </span>
           </div>
           <div>
             <span className="block text-surface-500 text-[10px]">Max Coverage</span>
             <span className="font-semibold font-mono text-fg-primary">
-              {zoneRules.maxCoveragePct ? `${zoneRules.maxCoveragePct}%` : '50%'}
+              {hasVerifiedZoning && zoneRules.maxCoveragePct != null ? `${zoneRules.maxCoveragePct}%` : '—'}
             </span>
           </div>
           <div>
             <span className="block text-surface-500 text-[10px]">Max Height</span>
             <span className="font-semibold font-mono text-fg-primary">
-              {zoneRules.maxHeightM ? `${zoneRules.maxHeightM}m` : '10.0m'}
+              {hasVerifiedZoning && zoneRules.maxHeightM != null ? `${zoneRules.maxHeightM}m` : '—'}
             </span>
           </div>
         </div>
+        {!hasVerifiedZoning && (
+          <p className="mt-2.5 text-[11px] text-state-warning bg-state-warning/10 border border-state-warning/25 rounded-lg p-2">
+            Verified DMS 2015 zoning code is unavailable for this parcel. Statutory rights are withheld to avoid inaccurate assumptions.
+          </p>
+        )}
       </div>
 
       {/* 2. Land Use Intent Search & Filter Bar */}
@@ -385,7 +438,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder='Search proposed use (e.g. "daycare", "guest house 6 rooms", "restaurant")...'
+            placeholder='Search proposed use (e.g. "airbnb", "short-term rental", "guest house 6 rooms", "daycare")...'
             className="w-full pl-9 pr-9 py-2 min-h-[44px] text-xs rounded-lg border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           />
           {isEvaluating && (
@@ -453,7 +506,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 size="sm"
                 variant="default"
                 onClick={() => navigate('/signin')}
-                className="text-[11px] h-7 px-3 bg-primary-500 hover:bg-primary-600 text-white shrink-0 cursor-pointer"
+                className="text-[11px] min-h-[44px] px-3 bg-primary-500 hover:bg-primary-600 text-surface-50 shrink-0 cursor-pointer"
               >
                 Sign In
               </Button>
@@ -461,45 +514,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               <button
                 type="button"
                 onClick={() => setRetryTrigger((prev) => prev + 1)}
-                className="flex items-center gap-1 min-h-6 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" /> Retry
-              </button>
-            )}
-          </div>
-          {isSlowHint && (
-            <span className="text-[10px] font-mono text-surface-500 shrink-0">Slow response hint</span>
-          )}
-        </div>
-      )}
-
-      {evalError && (
-        <div className="p-3 rounded-xl border border-state-warning/30 bg-state-warning/10 text-xs text-state-warning space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 font-medium">
-              {evalError.isOffline ? (
-                <WifiOff className="w-4 h-4 text-state-warning shrink-0" />
-              ) : evalError.isUnauthorized ? (
-                <Lock className="w-4 h-4 text-state-warning shrink-0" />
-              ) : (
-                <AlertTriangle className="w-4 h-4 text-state-warning shrink-0" />
-              )}
-              <span>{evalError.message}</span>
-            </div>
-            {evalError.isUnauthorized ? (
-              <Button
-                size="sm"
-                variant="default"
-                onClick={() => navigate('/signin')}
-                className="text-[11px] h-7 px-3 bg-primary-500 hover:bg-primary-600 text-white shrink-0 cursor-pointer"
-              >
-                Sign In
-              </Button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setRetryTrigger((prev) => prev + 1)}
-                className="flex items-center gap-1 min-h-6 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
+                className="flex items-center gap-1 min-h-[44px] px-2 text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline shrink-0 cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" /> Retry
               </button>
@@ -525,17 +540,42 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             </p>
           </div>
         ) : (
-          /* Success State with Pathways */
+          /* Success State with Pathways (Tiered Guest Preview or Full Authenticated View) */
           <div className="p-3.5 rounded-xl border border-primary-500/30 bg-primary-500/5 dark:bg-primary-500/10 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-primary-500 shrink-0" />
                 <span className="text-xs font-bold text-fg-primary">
                   Statutory Match: &quot;{evalResult.concept.resolvedStatutoryUse || evalResult.concept.inputQuery}&quot;
                 </span>
               </div>
-              {getStatusBadge(evalResult.primaryVerdict)}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {getStatusBadge(evalResult.primaryVerdict)}
+                {evalResult.conditionAssessment && (
+                  <span
+                    className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
+                      evalResult.conditionAssessment === 'EXCEEDED'
+                        ? 'bg-state-error/10 text-state-error border-state-error/25'
+                        : evalResult.conditionAssessment === 'SATISFIED'
+                        ? 'bg-state-success/10 text-state-success border-state-success/25'
+                        : 'bg-state-warning/10 text-state-warning border-state-warning/25'
+                    }`}
+                  >
+                    {evalResult.conditionAssessment === 'EXCEEDED'
+                      ? 'Scale limit exceeded'
+                      : evalResult.conditionAssessment === 'SATISFIED'
+                      ? 'Within scale limit'
+                      : 'Scale threshold check needed'}
+                  </span>
+                )}
+              </div>
             </div>
+
+            {evalResult.headlineCitation && (
+              <div className="text-[11px] font-mono text-fg-secondary bg-elevated border border-border-default rounded-lg px-2.5 py-1.5">
+                Citation: {evalResult.headlineCitation}
+              </div>
+            )}
 
             {/* Ambiguity or Scale Details */}
             {evalResult.status === 'AMBIGUOUS' && evalResult.ambiguity && (
@@ -606,193 +646,59 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               </div>
             )}
 
-            {/* Partial Failure Notice: when a formal application verdict lacks checklist */}
-            {['CONSENT_REQUIRED', 'REZONING_REQUIRED', 'DEPARTURE_REQUIRED'].includes(evalResult.primaryVerdict) &&
-              (!evalResult.checklist || evalResult.checklist.length === 0) && (
-                <div className="p-2 rounded bg-state-warning/10 border border-state-warning/25 text-[10px] text-state-warning font-medium">
-                  Advisory note: Submission checklist currently unavailable for this category; feasibility classification is retained.
-                </div>
-              )}
-
-            {/* Curated Submission Checklist Accordion */}
-            {evalResult.checklist && evalResult.checklist.length > 0 && (
-              <div className="pt-2 border-t border-border-default">
-                <button
-                  type="button"
-                  onClick={() => setShowChecklist(!showChecklist)}
-                  className="flex items-center justify-between w-full text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer py-1"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <FileCheck className="w-3.5 h-3.5" />
-                    Submission Checklist ({evalResult.checklist.length} items)
-                  </span>
-                  {showChecklist ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                </button>
-                {showChecklist && (
-                  <div className="mt-2 space-y-1.5 pl-2 border-l-2 border-primary-500/30">
-                    {evalResult.checklist.map((item) => (
-                      <div
-                        key={item.id}
-                        className="text-[11px] py-1 border-b border-border-default last:border-b-0 space-y-0.5"
-                      >
-                        <div className="font-semibold text-fg-primary flex items-center justify-between gap-2">
-                          <span>{item.label}</span>
-                          {item.required && (
-                            <span className="text-caption font-mono text-state-error uppercase font-bold">Required</span>
-                          )}
-                        </div>
-                        <p className="text-[10px] text-surface-500">{item.description}</p>
-                        {item.citation && (
-                          <span className="text-caption font-mono text-surface-400 block">
-                            Citation: {item.citation.citation}
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )
-      ) : (
-        intentMatch && !isEvaluating && (
-          <div className="p-3.5 rounded-xl border border-primary-500/30 bg-primary-500/5 dark:bg-primary-500/10 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-primary-500" />
-                <span className="text-xs font-bold text-fg-primary">
-                  Statutory Match: &quot;{intentMatch.statutoryUseName}&quot;
-                </span>
-              </div>
-              {getStatusBadge(intentMatch.regulatoryStatus)}
-            </div>
-            <p className="text-[11px] text-fg-secondary">
-              {intentMatch.explanation}
-            </p>
-            <div className="text-[10px] font-mono text-surface-400 flex items-center gap-2">
-              <span>By-law: {intentMatch.policyReference}</span>
-              {intentMatch.applicationType && (
-                <span>• Application: {intentMatch.applicationType}</span>
-              )}
-            </div>
-          </div>
-        )
-      )}
-
-      {evalResult ? (
-        evalResult.status === 'INSUFFICIENT_EVIDENCE' || (!evalResult.pathways || evalResult.pathways.length === 0) ? (
-          /* Empty / Unassessed State */
-          <div className="p-3.5 rounded-xl border border-border-default bg-elevated text-xs space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 font-bold text-fg-primary">
-                <Info className="w-4 h-4 text-surface-400" />
-                <span>Statutory Pre-Screen: &quot;{evalResult.concept.inputQuery || searchQuery}&quot;</span>
-              </div>
-              {getStatusBadge(evalResult.primaryVerdict)}
-            </div>
-            <p className="text-[11px] text-surface-500">
-              {evalResult.ambiguity?.details ||
-                'No statutory pathways identified. Proposed use or zoning is unassessed under the verified scheme.'}
-            </p>
-          </div>
-        ) : (
-          /* Success State with Pathways */
-          <div className="p-3.5 rounded-xl border border-primary-500/30 bg-primary-500/5 dark:bg-primary-500/10 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-primary-500 shrink-0" />
-                <span className="text-xs font-bold text-fg-primary">
-                  Statutory Match: &quot;{evalResult.concept.resolvedStatutoryUse || evalResult.concept.inputQuery}&quot;
-                </span>
-              </div>
-              {getStatusBadge(evalResult.primaryVerdict)}
-            </div>
-
-            {/* Ambiguity or Scale Details */}
-            {evalResult.status === 'AMBIGUOUS' && evalResult.ambiguity && (
-              <div className="p-2.5 rounded-lg bg-state-warning/10 border border-state-warning/25 text-[11px] text-state-warning space-y-1.5">
-                <p className="font-medium">{evalResult.ambiguity.details}</p>
-                {evalResult.ambiguity.conditionalBreakdown && evalResult.ambiguity.conditionalBreakdown.length > 0 && (
-                  <div className="space-y-1 pt-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
-                      Scale Condition Breakdown
+            {/* Guest Preview Locked Checklist Callout */}
+            {evalResult.accessTier === 'GUEST_PREVIEW' &&
+              evalResult.requiresAuthForChecklist &&
+              (evalResult.lockedChecklistCount ?? 0) > 0 && (
+                <div className="p-2.5 rounded-lg bg-muted border border-primary-500/30 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-fg-primary">
+                      <Lock className="w-3.5 h-3.5 text-primary-500 shrink-0" />
+                      MPBL Submission Checklist ({evalResult.lockedChecklistCount} items locked)
                     </span>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      {evalResult.ambiguity.conditionalBreakdown.map((item, idx) => (
-                        <div
-                          key={idx}
-                          className="p-1.5 rounded bg-elevated border border-border-default text-[10px]"
-                        >
-                          <span className="font-bold text-fg-primary block">{item.condition}</span>
-                          <span className="text-state-warning font-semibold">{item.verdict.replace(/_/g, ' ')}</span>
-                        </div>
-                      ))}
-                    </div>
+                    <span className="text-[10px] font-mono text-fg-secondary">Guest Preview</span>
                   </div>
-                )}
-              </div>
-            )}
-
-            {/* Dual-Citation Pathways */}
-            {evalResult.pathways && evalResult.pathways.length > 0 && (
-              <div className="space-y-1.5 pt-1">
-                {evalResult.pathways.map((pathway, pIdx) => (
-                  <div
-                    key={pIdx}
-                    className="p-2.5 rounded-lg border border-border-default bg-elevated text-xs space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-fg-primary">
-                        {pathway.basis === 'USE_SCALE_CEILING' ? 'Scale Ceiling Departure' : 'Statutory Entitlement Pathway'}
-                      </span>
-                      {getStatusBadge(pathway.verdict)}
-                    </div>
-                    {pathway.notes && (
-                      <p className="text-[11px] text-fg-secondary">{pathway.notes}</p>
-                    )}
-
-                    {/* Dual Citations Display */}
-                    <div className="pt-1.5 border-t border-border-default space-y-1 text-[11px]">
-                      {pathway.applicationType && (
-                        <div className="flex items-start gap-1.5">
-                          <span className="text-[10px] font-mono font-bold text-primary-600 dark:text-primary-400 bg-primary-500/10 px-1.5 py-0.5 rounded shrink-0">
-                            MPBL Application
-                          </span>
-                          <span className="text-fg-secondary font-medium">
-                            {pathway.applicationType.citation}
-                          </span>
-                        </div>
-                      )}
-                      <div className="flex items-start gap-1.5">
-                        <span className="text-[10px] font-mono font-bold text-state-info bg-state-info/10 px-1.5 py-0.5 rounded shrink-0">
-                          Scheme Right
-                        </span>
-                        <span className="text-fg-secondary font-medium">
-                          {pathway.schemeReference.citation}
-                        </span>
-                      </div>
-                    </div>
+                  <p className="text-[11px] text-fg-secondary">
+                    Get the full sealed R450 Feasibility Dossier for this parcel or sign in to view step-by-step submission requirements.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="default"
+                      onClick={() => setIsCheckoutOpen(true)}
+                      className="text-xs font-semibold min-h-[44px] px-4 bg-primary-500 hover:bg-primary-600 text-surface-50 cursor-pointer"
+                    >
+                      <FileText className="w-3.5 h-3.5 mr-1.5" />
+                      Get R450 Feasibility Dossier
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => navigate('/signin')}
+                      className="text-xs font-semibold min-h-[44px] px-4 border-border-default text-fg-primary cursor-pointer"
+                    >
+                      Sign in
+                    </Button>
                   </div>
-                ))}
-              </div>
-            )}
+                </div>
+              )}
 
-            {/* Partial Failure Notice: when a formal application verdict lacks checklist */}
-            {['CONSENT_REQUIRED', 'REZONING_REQUIRED', 'DEPARTURE_REQUIRED'].includes(evalResult.primaryVerdict) &&
+            {/* Partial Failure Notice: when an authenticated formal application verdict lacks checklist */}
+            {evalResult.accessTier !== 'GUEST_PREVIEW' &&
+              ['CONSENT_REQUIRED', 'REZONING_REQUIRED', 'DEPARTURE_REQUIRED'].includes(evalResult.primaryVerdict) &&
               (!evalResult.checklist || evalResult.checklist.length === 0) && (
                 <div className="p-2 rounded bg-state-warning/10 border border-state-warning/25 text-[10px] text-state-warning font-medium">
                   Advisory note: Submission checklist currently unavailable for this category; feasibility classification is retained.
                 </div>
               )}
 
-            {/* Curated Submission Checklist Accordion */}
+            {/* Curated Submission Checklist Accordion (Authenticated Users) */}
             {evalResult.checklist && evalResult.checklist.length > 0 && (
               <div className="pt-2 border-t border-border-default">
                 <button
                   type="button"
                   onClick={() => setShowChecklist(!showChecklist)}
-                  className="flex items-center justify-between w-full text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer py-1"
+                  className="flex items-center justify-between w-full min-h-[44px] text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer py-1"
                 >
                   <span className="flex items-center gap-1.5">
                     <FileCheck className="w-3.5 h-3.5" />
@@ -848,178 +754,32 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 <span>• Application: {intentMatch.applicationType}</span>
               )}
             </div>
-          </div>
-        )
-      )}
-
-      {evalResult ? (
-        evalResult.status === 'INSUFFICIENT_EVIDENCE' || (!evalResult.pathways || evalResult.pathways.length === 0) ? (
-          /* Empty / Unassessed State */
-          <div className="p-3.5 rounded-xl border border-border-default bg-elevated text-xs space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 font-bold text-fg-primary">
-                <Info className="w-4 h-4 text-surface-400" />
-                <span>Statutory Pre-Screen: &quot;{evalResult.concept.inputQuery || searchQuery}&quot;</span>
-              </div>
-              {getStatusBadge(evalResult.primaryVerdict)}
-            </div>
-            <p className="text-[11px] text-surface-500">
-              {evalResult.ambiguity?.details ||
-                'No statutory pathways identified. Proposed use or zoning is unassessed under the verified scheme.'}
-            </p>
-          </div>
-        ) : (
-          /* Success State with Pathways */
-          <div className="p-3.5 rounded-xl border border-primary-500/30 bg-primary-500/5 dark:bg-primary-500/10 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-primary-500 shrink-0" />
-                <span className="text-xs font-bold text-fg-primary">
-                  Statutory Match: &quot;{evalResult.concept.resolvedStatutoryUse || evalResult.concept.inputQuery}&quot;
-                </span>
-              </div>
-              {getStatusBadge(evalResult.primaryVerdict)}
-            </div>
-
-            {/* Ambiguity or Scale Details */}
-            {evalResult.status === 'AMBIGUOUS' && evalResult.ambiguity && (
-              <div className="p-2.5 rounded-lg bg-state-warning/10 border border-state-warning/25 text-[11px] text-state-warning space-y-1.5">
-                <p className="font-medium">{evalResult.ambiguity.details}</p>
-                {evalResult.ambiguity.conditionalBreakdown && evalResult.ambiguity.conditionalBreakdown.length > 0 && (
-                  <div className="space-y-1 pt-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
-                      Scale Condition Breakdown
-                    </span>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      {evalResult.ambiguity.conditionalBreakdown.map((item, idx) => (
-                        <div
-                          key={idx}
-                          className="p-1.5 rounded bg-elevated border border-border-default text-[10px]"
-                        >
-                          <span className="font-bold text-fg-primary block">{item.condition}</span>
-                          <span className="text-state-warning font-semibold">{item.verdict.replace(/_/g, ' ')}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Dual-Citation Pathways */}
-            {evalResult.pathways && evalResult.pathways.length > 0 && (
-              <div className="space-y-1.5 pt-1">
-                {evalResult.pathways.map((pathway, pIdx) => (
-                  <div
-                    key={pIdx}
-                    className="p-2.5 rounded-lg border border-border-default bg-elevated text-xs space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-fg-primary">
-                        {pathway.basis === 'USE_SCALE_CEILING' ? 'Scale Ceiling Departure' : 'Statutory Entitlement Pathway'}
+            {hospitalityMatches.length > 0 && (
+              <div className="pt-2 border-t border-border-default space-y-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+                  DMS 2015 Hospitality Use Categories ({zoneRules.code})
+                </p>
+                <div className="space-y-1">
+                  {hospitalityMatches.map((hm) => (
+                    <div
+                      key={hm.statutoryUseName}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border-default bg-elevated px-2.5 py-1.5 text-[11px]"
+                    >
+                      <span className="font-semibold text-fg-primary">
+                        {hm.statutoryUseName}
                       </span>
-                      {getStatusBadge(pathway.verdict)}
-                    </div>
-                    {pathway.notes && (
-                      <p className="text-[11px] text-fg-secondary">{pathway.notes}</p>
-                    )}
-
-                    {/* Dual Citations Display */}
-                    <div className="pt-1.5 border-t border-border-default space-y-1 text-[11px]">
-                      {pathway.applicationType && (
-                        <div className="flex items-start gap-1.5">
-                          <span className="text-[10px] font-mono font-bold text-primary-600 dark:text-primary-400 bg-primary-500/10 px-1.5 py-0.5 rounded shrink-0">
-                            MPBL Application
-                          </span>
-                          <span className="text-fg-secondary font-medium">
-                            {pathway.applicationType.citation}
-                          </span>
-                        </div>
+                      {isAuthenticated || hm.regulatoryStatus === 'PRIMARY_RIGHT' ? (
+                        getStatusBadge(hm.regulatoryStatus)
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-surface-500">
+                          <Lock className="w-3 h-3" /> Sign in for conditions
+                        </span>
                       )}
-                      <div className="flex items-start gap-1.5">
-                        <span className="text-[10px] font-mono font-bold text-state-info bg-state-info/10 px-1.5 py-0.5 rounded shrink-0">
-                          Scheme Right
-                        </span>
-                        <span className="text-fg-secondary font-medium">
-                          {pathway.schemeReference.citation}
-                        </span>
-                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Partial Failure Notice: when a formal application verdict lacks checklist */}
-            {['CONSENT_REQUIRED', 'REZONING_REQUIRED', 'DEPARTURE_REQUIRED'].includes(evalResult.primaryVerdict) &&
-              (!evalResult.checklist || evalResult.checklist.length === 0) && (
-                <div className="p-2 rounded bg-state-warning/10 border border-state-warning/25 text-[10px] text-state-warning font-medium">
-                  Advisory note: Submission checklist currently unavailable for this category; feasibility classification is retained.
+                  ))}
                 </div>
-              )}
-
-            {/* Curated Submission Checklist Accordion */}
-            {evalResult.checklist && evalResult.checklist.length > 0 && (
-              <div className="pt-2 border-t border-border-default">
-                <button
-                  type="button"
-                  onClick={() => setShowChecklist(!showChecklist)}
-                  className="flex items-center justify-between w-full text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer py-1"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <FileCheck className="w-3.5 h-3.5" />
-                    Submission Checklist ({evalResult.checklist.length} items)
-                  </span>
-                  {showChecklist ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                </button>
-                {showChecklist && (
-                  <div className="mt-2 space-y-1.5 pl-2 border-l-2 border-primary-500/30">
-                    {evalResult.checklist.map((item) => (
-                      <div
-                        key={item.id}
-                        className="text-[11px] py-1 border-b border-border-default last:border-b-0 space-y-0.5"
-                      >
-                        <div className="font-semibold text-fg-primary flex items-center justify-between gap-2">
-                          <span>{item.label}</span>
-                          {item.required && (
-                            <span className="text-caption font-mono text-state-error uppercase font-bold">Required</span>
-                          )}
-                        </div>
-                        <p className="text-[10px] text-surface-500">{item.description}</p>
-                        {item.citation && (
-                          <span className="text-caption font-mono text-surface-400 block">
-                            Citation: {item.citation.citation}
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             )}
-          </div>
-        )
-      ) : (
-        intentMatch && !isEvaluating && (
-          <div className="p-3.5 rounded-xl border border-primary-500/30 bg-primary-500/5 dark:bg-primary-500/10 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-primary-500" />
-                <span className="text-xs font-bold text-fg-primary">
-                  Statutory Match: &quot;{intentMatch.statutoryUseName}&quot;
-                </span>
-              </div>
-              {getStatusBadge(intentMatch.regulatoryStatus)}
-            </div>
-            <p className="text-[11px] text-fg-secondary">
-              {intentMatch.explanation}
-            </p>
-            <div className="text-[10px] font-mono text-surface-400 flex items-center gap-2">
-              <span>By-law: {intentMatch.policyReference}</span>
-              {intentMatch.applicationType && (
-                <span>• Application: {intentMatch.applicationType}</span>
-              )}
-            </div>
           </div>
         )
       )}
@@ -1157,24 +917,35 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
           </div>
 
           {/* Frosted Glass Foreground CTA Card */}
-          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-surface-900/60 backdrop-blur-md">
+          <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center bg-surface-900/75 backdrop-blur-md">
             <div className="w-9 h-9 rounded-full bg-primary-500/20 border border-primary-500/30 flex items-center justify-center mb-2">
               <Lock className="w-4 h-4 text-primary-400" />
             </div>
-            <h4 className="text-xs font-bold text-white mb-1">
+            <h4 className="text-xs font-bold text-surface-50 mb-1">
               Unlock Full Land Use & Consent Matrix
             </h4>
-            <p className="text-[11px] text-surface-300 max-w-xs mb-3">
-              Sign in to unlock full statutory additional and consent use matrix with departure delta evaluation.
+            <p className="text-[11px] text-surface-200 max-w-xs mb-3">
+              Order an instant R450 Feasibility Dossier for this parcel or sign in to unlock the full statutory matrix and MPBL checklists.
             </p>
-            <Button
-              size="sm"
-              variant="default"
-              onClick={() => navigate('/signin')}
-              className="text-xs font-semibold min-h-[44px] px-5 bg-primary-500 hover:bg-primary-600 text-white cursor-pointer"
-            >
-              Sign in to unlock full matrix
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button
+                size="sm"
+                variant="default"
+                onClick={() => setIsCheckoutOpen(true)}
+                className="text-xs font-semibold min-h-[44px] px-4 bg-primary-500 hover:bg-primary-600 text-surface-50 cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5 mr-1.5" />
+                Get R450 Feasibility Dossier
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => navigate('/signin')}
+                className="text-xs font-semibold min-h-[44px] px-4 border-surface-400/50 bg-surface-800/80 text-surface-50 hover:bg-surface-700 cursor-pointer"
+              >
+                Sign in to unlock full matrix
+              </Button>
+            </div>
           </div>
         </div>
       )}
@@ -1189,6 +960,20 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
           CapeWise Feasibility Dossiers provide indicative statutory intelligence based on CoCT DMS 2015 and do not constitute formal municipal zoning certificates or town planning consulting advice.
         </p>
       </div>
+
+      {/* Lazy-loaded R450 Tier 2 Feasibility Dossier Checkout Modal */}
+      {isCheckoutOpen && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={isCheckoutOpen}
+            onClose={() => setIsCheckoutOpen(false)}
+            erfNumber={parcelErfNumber}
+            suburb={parcelSuburb}
+            user={user}
+            initialProfile="TIER_2_FEASIBILITY"
+          />
+        </Suspense>
+      )}
     </div>
   );
 };
