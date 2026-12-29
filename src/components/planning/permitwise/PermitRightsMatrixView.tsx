@@ -36,6 +36,9 @@
  *   Output: Interactive statutory land-use rights exploration and signup triggers
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Wired STR hospitality synonym search (airbnb, short-term rental, holiday let,
+ *     serviced apartment, self-catering) to resolve to Bed and breakfast establishment, Guest house,
+ *     and Hotel while preserving the guest paywall for additional and consent use schedules.
  *   - 2026-12-28: Enabled unauthenticated guest prerequisite preview via tiered
  *     /prerequisite-eval, failed closed on missing/unmapped zoning codes without
  *     fabricating SR1 rights, deduplicated verdict rendering blocks, and added a
@@ -55,6 +58,9 @@ import { useAuth } from '@/contexts/AuthContext';
 import {
   getDmsZoningRules,
   matchLandUseIntent,
+  isStrHospitalityQuery,
+  matchHospitalityIntents,
+  HOSPITALITY_STATUTORY_USES,
   type DmsUseEntry,
 } from '@/services/permitwise/dms2015RulesMatrix';
 import {
@@ -275,39 +281,51 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
     return matchLandUseIntent(searchQuery, zoneRules.code);
   }, [searchQuery, hasVerifiedZoning, zoneRules.code]);
 
+  const isHospitalityQuery = useMemo(
+    () => isStrHospitalityQuery(searchQuery),
+    [searchQuery]
+  );
+
+  const hospitalityMatches = useMemo(() => {
+    if (!isHospitalityQuery || !hasVerifiedZoning) return [];
+    return matchHospitalityIntents(searchQuery, zoneRules.code);
+  }, [isHospitalityQuery, hasVerifiedZoning, searchQuery, zoneRules.code]);
+
+  const matchesUseSearch = (u: DmsUseEntry, q: string, hospitalitySearch: boolean): boolean => {
+    if (
+      u.useName.toLowerCase().includes(q) ||
+      (u.description && u.description.toLowerCase().includes(q))
+    ) {
+      return true;
+    }
+    if (hospitalitySearch) {
+      const lower = u.useName.toLowerCase();
+      return HOSPITALITY_STATUTORY_USES.some((h) => lower === h.toLowerCase());
+    }
+    return false;
+  };
+
   // Filtered uses
   const filteredPrimary = useMemo(() => {
     if (selectedFilter !== 'ALL' && selectedFilter !== 'PRIMARY') return [];
     if (!searchQuery.trim()) return zoneRules.primaryUses;
     const q = searchQuery.toLowerCase();
-    return zoneRules.primaryUses.filter(
-      (u) =>
-        u.useName.toLowerCase().includes(q) ||
-        (u.description && u.description.toLowerCase().includes(q))
-    );
-  }, [zoneRules.primaryUses, selectedFilter, searchQuery]);
+    return zoneRules.primaryUses.filter((u) => matchesUseSearch(u, q, isHospitalityQuery));
+  }, [zoneRules.primaryUses, selectedFilter, searchQuery, isHospitalityQuery]);
 
   const filteredAdditional = useMemo(() => {
     if (selectedFilter !== 'ALL' && selectedFilter !== 'ADDITIONAL') return [];
     if (!searchQuery.trim()) return zoneRules.additionalUses;
     const q = searchQuery.toLowerCase();
-    return zoneRules.additionalUses.filter(
-      (u) =>
-        u.useName.toLowerCase().includes(q) ||
-        (u.description && u.description.toLowerCase().includes(q))
-    );
-  }, [zoneRules.additionalUses, selectedFilter, searchQuery]);
+    return zoneRules.additionalUses.filter((u) => matchesUseSearch(u, q, isHospitalityQuery));
+  }, [zoneRules.additionalUses, selectedFilter, searchQuery, isHospitalityQuery]);
 
   const filteredConsent = useMemo(() => {
     if (selectedFilter !== 'ALL' && selectedFilter !== 'CONSENT') return [];
     if (!searchQuery.trim()) return zoneRules.consentUses;
     const q = searchQuery.toLowerCase();
-    return zoneRules.consentUses.filter(
-      (u) =>
-        u.useName.toLowerCase().includes(q) ||
-        (u.description && u.description.toLowerCase().includes(q))
-    );
-  }, [zoneRules.consentUses, selectedFilter, searchQuery]);
+    return zoneRules.consentUses.filter((u) => matchesUseSearch(u, q, isHospitalityQuery));
+  }, [zoneRules.consentUses, selectedFilter, searchQuery, isHospitalityQuery]);
 
   // For unauthenticated guests, only expose top 3 primary uses openly
   const visiblePrimary = isAuthenticated
@@ -420,7 +438,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder='Search proposed use (e.g. "daycare", "guest house 6 rooms", "restaurant")...'
+            placeholder='Search proposed use (e.g. "airbnb", "short-term rental", "guest house 6 rooms", "daycare")...'
             className="w-full pl-9 pr-9 py-2 min-h-[44px] text-xs rounded-lg border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           />
           {isEvaluating && (
@@ -736,6 +754,32 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 <span>• Application: {intentMatch.applicationType}</span>
               )}
             </div>
+            {hospitalityMatches.length > 0 && (
+              <div className="pt-2 border-t border-border-default space-y-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+                  DMS 2015 Hospitality Use Categories ({zoneRules.code})
+                </p>
+                <div className="space-y-1">
+                  {hospitalityMatches.map((hm) => (
+                    <div
+                      key={hm.statutoryUseName}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border-default bg-elevated px-2.5 py-1.5 text-[11px]"
+                    >
+                      <span className="font-semibold text-fg-primary">
+                        {hm.statutoryUseName}
+                      </span>
+                      {isAuthenticated || hm.regulatoryStatus === 'PRIMARY_RIGHT' ? (
+                        getStatusBadge(hm.regulatoryStatus)
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-surface-500">
+                          <Lock className="w-3 h-3" /> Sign in for conditions
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )
       )}
@@ -878,7 +922,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               <Lock className="w-4 h-4 text-primary-400" />
             </div>
             <h4 className="text-xs font-bold text-surface-50 mb-1">
-              Unlock Full Land Use &amp; Consent Matrix
+              Unlock Full Land Use & Consent Matrix
             </h4>
             <p className="text-[11px] text-surface-200 max-w-xs mb-3">
               Order an instant R450 Feasibility Dossier for this parcel or sign in to unlock the full statutory matrix and MPBL checklists.
