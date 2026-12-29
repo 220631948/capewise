@@ -36,6 +36,7 @@
  *     DiscoveredGeospatialLayer descriptors and EPSG:4326 GeoJSON features
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Migrated fallback cadastre layer URL and checkHealth() probe from retired /server/ to live /server2/rest/services.
  *   - Extensible provider architecture implementation for Western Cape Government
  *   - Strict Hartebeesthoek94 to standard WGS84 EPSG:4326 enforcement
  *   - Rejection of Null-Island [0,0] coordinates
@@ -126,7 +127,7 @@ export class WesternCapeProvider implements GeospatialDataProvider {
       geometryKind: 'polygon',
       renderType: 'vector_geojson',
       metadata,
-      serviceUrl: 'https://gis.westerncape.gov.za/server/rest/services',
+      serviceUrl: 'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/2',
       isConfigured: true,
       featureCountEstimate: '1,200,000 features',
       featured: false
@@ -174,7 +175,7 @@ export class WesternCapeProvider implements GeospatialDataProvider {
   async checkHealth(): Promise<ProviderHealthStatus> {
     const startTime = Date.now();
     try {
-      const testUrl = 'https://gis.westerncape.gov.za/server/rest/services?f=json';
+      const testUrl = 'https://gis.westerncape.gov.za/server2/rest/services?f=json';
       const proxyUrl = `/api/proxy?url=${encodeURIComponent(testUrl)}`;
       const res = await fetch(proxyUrl);
       const latencyMs = Date.now() - startTime;
