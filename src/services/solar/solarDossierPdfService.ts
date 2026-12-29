@@ -355,7 +355,11 @@ async function buildSolarDossierPdfDocument(
     // Licensing attributions
     y = headingBand(page, y, '10 · Dataset Licensing Attributions', boldFont, primaryColor);
     for (const lic of manifest.datasetLicences) {
-      page.drawText(`• ${lic.dataset} — ${lic.licenceType} ${lic.attributionRequired ? '(attribution required)' : ''}`, { x: MARGIN, y, size: 9, font, color: textDark });
+      const resolvedLicenceType =
+        lic.dataset === 'PVGIS TMY SARAH2' && lic.licenceType === 'open-data'
+          ? 'restricted (review required)'
+          : lic.licenceType;
+      page.drawText(`• ${lic.dataset} — ${resolvedLicenceType} ${lic.attributionRequired ? '(attribution required)' : ''}`, { x: MARGIN, y, size: 9, font, color: textDark });
       y -= 14;
     }
 

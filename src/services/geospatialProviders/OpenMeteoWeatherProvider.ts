@@ -5,7 +5,8 @@
  *   Live hyper-local weather and atmospheric observation provider for CapeWise.
  *   Supplies real-time temperature, wind velocity, precipitation rates, and
  *   flood-risk indicators for any Cape Town property parcel or viewport coordinate.
- *   Adapted from God's Eye View open-data architecture (CC BY 4.0 license).
+ *   Adapted from God's Eye View architecture; uses Open-Meteo Non-Commercial API
+ *   (commercial licence required) gated behind ENABLE_OPEN_METEO_NONCOMMERCIAL.
  *
  * RESPONSIBILITIES:
  *   - Fetch current atmospheric observations from Open-Meteo API
@@ -37,7 +38,7 @@
  * CHANGE NOTES:
  *   - Adapted from GEV regionalBrief.js and weatherEffectsMath.js
  *   - Stripped synthetic shader dependencies; focused on property risk analytics
- *   - Keyless provider with zero commercial restrictions (CC BY 4.0)
+ *   - Open-Meteo Non-Commercial API (commercial licence required); fail-closed behind ENABLE_OPEN_METEO_NONCOMMERCIAL
  *   - Enforces Number.isFinite coordinate validation preventing NaN bypass
  *
  * AI AGENT NOTES:
@@ -54,6 +55,10 @@ import type {
   ProviderHealthStatus
 } from '@/types/geospatialProvider';
 import { dataGovernor } from '@/services/DataGovernor';
+import {
+  LICENCE_FEATURE_DISABLED_CODE,
+  isOpenMeteoNonCommercialEnabled,
+} from '@/config/complianceFlags';
 import { findDiscoveredLayerMetadata } from './providerLayerHelpers';
 
 export interface OpenMeteoWeatherObservation {
@@ -76,10 +81,18 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
   public readonly name = 'Open-Meteo Weather Intelligence';
   public readonly sourceType = 'open_meteo' as const;
   public readonly description = 'Real-time hyper-local atmospheric conditions and flood-risk precipitation indicators.';
-  public readonly defaultAttribution = 'Weather data by Open-Meteo.com (CC BY 4.0)';
+  public readonly defaultAttribution = 'Weather data by Open-Meteo.com — Open-Meteo Non-Commercial API (commercial licence required)';
 
   public async checkHealth(): Promise<ProviderHealthStatus> {
     const start = Date.now();
+    if (!isOpenMeteoNonCommercialEnabled()) {
+      return {
+        status: 'offline',
+        message: 'Open-Meteo Non-Commercial API disabled pending commercial licence (ENABLE_OPEN_METEO_NONCOMMERCIAL=false)',
+        lastChecked: new Date().toISOString(),
+        latencyMs: Date.now() - start
+      };
+    }
     try {
       // Probe with Cape Town City Bowl coordinates [-18.4241, -33.9249]
       const url = 'https://api.open-meteo.com/v1/forecast?latitude=-33.9249&longitude=18.4241&current=temperature_2m';
@@ -116,7 +129,7 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
       source: 'open_meteo',
       provenance: 'live_external_layer',
       attribution: this.defaultAttribution,
-      license: 'CC BY 4.0',
+      license: 'Open-Meteo Non-Commercial API (commercial licence required)',
       crs: 'EPSG:4326',
       geometryKind: 'point',
       renderType: 'vector_geojson',
@@ -138,7 +151,7 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
         geometryKind: 'point',
         renderType: 'vector_geojson',
         metadata: meta,
-        isConfigured: true,
+        isConfigured: isOpenMeteoNonCommercialEnabled(),
         featured: true
       }
     ];
@@ -161,6 +174,12 @@ export class OpenMeteoWeatherProvider implements GeospatialDataProvider {
     }
     if (lon < -180 || lon > 180 || lat < -90 || lat > 90) {
       throw new Error(`SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude must be in [-180, 180], Latitude in [-90, 90].`);
+    }
+
+    if (!isOpenMeteoNonCommercialEnabled()) {
+      throw new Error(
+        `${LICENCE_FEATURE_DISABLED_CODE}: Open-Meteo Non-Commercial API (commercial licence required) is disabled. Set ENABLE_OPEN_METEO_NONCOMMERCIAL=true only in non-commercial environments.`
+      );
     }
 
     const gridKey = `weather_${dataGovernor.roundCoordinateGrid(lon, lat, 0.01)}`;

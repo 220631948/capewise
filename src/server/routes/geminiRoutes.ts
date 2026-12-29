@@ -74,6 +74,11 @@ import {
   recordTenantQuotaCall,
   QUOTA_RESPONSES,
 } from '../quota/tenantQuotaGuard.ts';
+import {
+  LICENCE_FEATURE_DISABLED_CODE,
+  isGoogleSolarRoutesEnabled,
+  isOpenMeteoNonCommercialEnabled,
+} from '../../config/complianceFlags.ts';
 
 export interface GeminiRouteDependencies {
   adminAuth?: Auth | null;
@@ -415,6 +420,16 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         };
 
         const fetchGoogleSolar = async (): Promise<any> => {
+          if (!isGoogleSolarRoutesEnabled()) {
+            return {
+              status: 'unavailable',
+              reason: 'licence-feature-disabled',
+              code: LICENCE_FEATURE_DISABLED_CODE,
+              provider: 'google-solar',
+              tier: 1,
+              retrievedAt: new Date().toISOString(),
+            };
+          }
           // Solar: resolved through the shared provider key (PBI-045)
           const solarKeyResolution = resolveSolarProviderKey(process.env);
           const solarKey = solarKeyResolution.key;
@@ -448,6 +463,9 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         };
 
         const fetchAirQuality = async (): Promise<any> => {
+          if (!isOpenMeteoNonCommercialEnabled()) {
+            return null;
+          }
           // AQ: inline Open-Meteo CAMS (same logic as GET /api/context/air-quality)
           const aqUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide&timezone=Africa%2FJohannesburg`;
           const aqRes = await fetch(aqUrl, {

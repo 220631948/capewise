@@ -44,7 +44,7 @@
  * ============================================================
  */
 
-import { test, describe } from 'node:test';
+import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
@@ -107,6 +107,21 @@ const PLAIN_BODY = {
 };
 
 describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
+  let prevPvgisFlag: string | undefined;
+
+  beforeEach(() => {
+    prevPvgisFlag = process.env.ENABLE_PVGIS_SOLAR_ROUTES;
+    process.env.ENABLE_PVGIS_SOLAR_ROUTES = 'true';
+  });
+
+  afterEach(() => {
+    if (prevPvgisFlag === undefined) {
+      delete process.env.ENABLE_PVGIS_SOLAR_ROUTES;
+    } else {
+      process.env.ENABLE_PVGIS_SOLAR_ROUTES = prevPvgisFlag;
+    }
+  });
+
   test('missing siteId returns 400 MISSING_SITE_ID', async () => {
     const handler = createSolarDossierHandler({ errorHandler });
     const { res, captured } = createFakeRes();

@@ -57,6 +57,11 @@
 
 import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
 import type { RequestHandler } from 'express';
+import {
+  COMPLIANCE_FLAG_NAMES,
+  buildLicenceFeatureDisabledPayload,
+  isOpenMeteoNonCommercialEnabled,
+} from '../../config/complianceFlags.ts';
 
 export interface StacObservationProvider {
   getParcelObservation(lon: number, lat: number): Promise<unknown>;
@@ -79,6 +84,15 @@ export function createWeatherHandler(): RequestHandler {
 
       if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
         return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island coordinates rejected" });
+      }
+
+      if (!isOpenMeteoNonCommercialEnabled()) {
+        return res.status(503).json(
+          buildLicenceFeatureDisabledPayload(
+            'Open-Meteo Weather API (non-commercial)',
+            COMPLIANCE_FLAG_NAMES.OPEN_METEO_NONCOMMERCIAL,
+          ),
+        );
       }
 
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&timezone=Africa%2FJohannesburg`;
@@ -112,19 +126,24 @@ export function createAirQualityHandler(): RequestHandler {
         return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island coordinates rejected" });
       }
 
-      // Fetch Open-Meteo modelled data (always available, labelled as modelled)
+      // Fetch Open-Meteo modelled data only when non-commercial API flag is explicitly enabled
       let openMeteoData: any = null;
       let openMeteoError: string | null = null;
-      try {
-        const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide&timezone=Africa%2FJohannesburg`;
-        const response = await fetch(url);
-        if (response.ok) {
-          openMeteoData = await response.json();
-        } else {
-          openMeteoError = `Open-Meteo air-quality returned HTTP ${response.status}`;
+      if (isOpenMeteoNonCommercialEnabled()) {
+        try {
+          const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide&timezone=Africa%2FJohannesburg`;
+          const response = await fetch(url);
+          if (response.ok) {
+            openMeteoData = await response.json();
+          } else {
+            openMeteoError = `Open-Meteo air-quality returned HTTP ${response.status}`;
+          }
+        } catch (e: any) {
+          openMeteoError = e.message;
         }
-      } catch (e: any) {
-        openMeteoError = e.message;
+      } else {
+        openMeteoError =
+          'Open-Meteo non-commercial API disabled pending commercial licence (ENABLE_OPEN_METEO_NONCOMMERCIAL=false)';
       }
 
       // Fetch OpenAQ measured station if API key present (Phase 3: measured-primary when nearby)

@@ -74,20 +74,30 @@ describe('Solar Screening Metrics Cache & GET /api/solar/screening', () => {
   });
 
   test('GET /api/solar/screening returns 200 with metrics and validates ?metric query', async () => {
-    const { res, captured } = createMockRes();
-    await handleGetScreeningMetricsRequest({ query: {} } as unknown as Request, res);
-    assert.equal(captured.status, 200);
-    assert.equal(captured.body.status, 'ok');
-    assert.ok(Array.isArray(captured.body.metrics) && captured.body.metrics.length >= 32);
+    const prevFlag = process.env.ENABLE_PVGIS_SOLAR_ROUTES;
+    process.env.ENABLE_PVGIS_SOLAR_ROUTES = 'true';
+    try {
+      const { res, captured } = createMockRes();
+      await handleGetScreeningMetricsRequest({ query: {} } as unknown as Request, res);
+      assert.equal(captured.status, 200);
+      assert.equal(captured.body.status, 'ok');
+      assert.ok(Array.isArray(captured.body.metrics) && captured.body.metrics.length >= 32);
 
-    const filtered = createMockRes();
-    await handleGetScreeningMetricsRequest({ query: { metric: 'co2' } } as unknown as Request, filtered.res);
-    assert.equal(filtered.captured.status, 200);
-    assert.ok(filtered.captured.body.metrics.every((m: any) => m.metric === 'co2'));
+      const filtered = createMockRes();
+      await handleGetScreeningMetricsRequest({ query: { metric: 'co2' } } as unknown as Request, filtered.res);
+      assert.equal(filtered.captured.status, 200);
+      assert.ok(filtered.captured.body.metrics.every((m: any) => m.metric === 'co2'));
 
-    const invalid = createMockRes();
-    await handleGetScreeningMetricsRequest({ query: { metric: 'invalid_metric' } } as unknown as Request, invalid.res);
-    assert.equal(invalid.captured.status, 400);
-    assert.equal(invalid.captured.body.code, 'INVALID_METRIC');
+      const invalid = createMockRes();
+      await handleGetScreeningMetricsRequest({ query: { metric: 'invalid_metric' } } as unknown as Request, invalid.res);
+      assert.equal(invalid.captured.status, 400);
+      assert.equal(invalid.captured.body.code, 'INVALID_METRIC');
+    } finally {
+      if (prevFlag === undefined) {
+        delete process.env.ENABLE_PVGIS_SOLAR_ROUTES;
+      } else {
+        process.env.ENABLE_PVGIS_SOLAR_ROUTES = prevFlag;
+      }
+    }
   });
 });

@@ -41,6 +41,11 @@ import { fetchPvgisTmy, type TmyDataset } from './pvgisAdapter';
 import { TARIFF_PLANS_REGISTRY } from './tariffPlanStore';
 import { resolveSolarProviderKey } from './solarProviderKey';
 import { safeErrorMessage } from '../../server/http/sendSafeError.ts';
+import {
+  COMPLIANCE_FLAG_NAMES,
+  buildLicenceFeatureDisabledPayload,
+  isPvgisSolarRoutesEnabled,
+} from '../../config/complianceFlags.ts';
 
 export type ScreeningMetricType = 'roi' | 'capacity' | 'payback' | 'co2';
 
@@ -367,6 +372,16 @@ export async function handleGetScreeningMetricsRequest(
   req: express.Request,
   res: express.Response
 ): Promise<void> {
+  if (!isPvgisSolarRoutesEnabled()) {
+    res.status(503).json(
+      buildLicenceFeatureDisabledPayload(
+        'DATA-016 (PVGIS v6 Solar Screening)',
+        COMPLIANCE_FLAG_NAMES.PVGIS_SOLAR_ROUTES,
+      ),
+    );
+    return;
+  }
+
   try {
     const rawMetric = req.query?.metric;
     let metricFilter: ScreeningMetricType | undefined;

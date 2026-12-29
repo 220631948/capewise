@@ -40,6 +40,7 @@
  * ============================================================
  */
 import type { AgentToolContext, CapeWiseTool, ToolResult } from '../types';
+import { isOpenMeteoNonCommercialEnabled } from '../../config/complianceFlags';
 
 export interface EnvAirQualityInput {
   center: [number, number];
@@ -47,7 +48,7 @@ export interface EnvAirQualityInput {
 
 export const envAirQualityTool: CapeWiseTool<EnvAirQualityInput> = {
   name: 'env_airquality',
-  description: 'Parcel air quality via Open-Meteo modelled plus OpenAQ measured, with CoCT historical context.',
+  description: 'Parcel air quality via Open-Meteo modelled (when enabled) plus OpenAQ measured, with CoCT historical context.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -58,7 +59,11 @@ export const envAirQualityTool: CapeWiseTool<EnvAirQualityInput> = {
   tier: 'spatial',
   costEstimateCent: 0,
   requiresAuth: false,
-  egress: ['air-quality-api.open-meteo.com', 'api.openaq.org'],
+  get egress(): string[] {
+    return isOpenMeteoNonCommercialEnabled()
+      ? ['air-quality-api.open-meteo.com', 'api.openaq.org']
+      : ['api.openaq.org'];
+  },
   handler: async (input, _ctx: AgentToolContext): Promise<ToolResult> => {
     const [lon, lat] = input.center;
     if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
@@ -67,18 +72,25 @@ export const envAirQualityTool: CapeWiseTool<EnvAirQualityInput> = {
     if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
       throw new Error('SpatialThresholdFailure: Null-Island rejected.');
     }
+    const openMeteoEnabled = isOpenMeteoNonCommercialEnabled();
     return {
       content: [{ type: 'json', data: { center: [lon, lat], note: 'Resolve via GET /api/context/air-quality at runtime.' } }],
       evidence: [{
         id: `env-aq-${lon.toFixed(4)}-${lat.toFixed(4)}`,
-        source: 'open-meteo-air-quality',
-        sourceUrl: 'https://open-meteo.com/en/docs/air-quality-api',
+        source: openMeteoEnabled ? 'open-meteo-air-quality' : 'open-aq-measured',
+        sourceUrl: openMeteoEnabled
+          ? 'https://open-meteo.com/en/docs/air-quality-api'
+          : 'https://api.openaq.org',
         toolName: 'env_airquality',
         capturedAt: new Date().toISOString(),
         geometryType: 'point',
         confidence: 'medium',
         tier: 1,
-        assertions: ['Current modelled AQI via Open-Meteo; CoCT PM10 is historical context only.'],
+        assertions: [
+          openMeteoEnabled
+            ? 'Current modelled AQI via Open-Meteo; CoCT PM10 is historical context only.'
+            : 'OpenAQ measured AQI when OPENAQ_API_KEY is configured; Open-Meteo non-commercial API is disabled.',
+        ],
       }],
     };
   },

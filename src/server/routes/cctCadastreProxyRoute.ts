@@ -49,6 +49,12 @@
  */
 
 import type { RequestHandler } from 'express';
+import {
+  COMPLIANCE_FLAG_NAMES,
+  buildLicenceFeatureDisabledPayload,
+  isWcgProvincialCadastreEnabled,
+  type ComplianceEnv,
+} from '../../config/complianceFlags.ts';
 
 export const CCT_UPSTREAMS: Readonly<Record<string, string>> = Object.freeze({
   parcels:
@@ -65,6 +71,7 @@ const DEFAULT_TIMEOUT_MS = 6000;
 export interface CctCadastreProxyDeps {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  env?: ComplianceEnv;
 }
 
 export interface ResolveTargetResult {
@@ -248,6 +255,17 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
     if (!resolved.ok || !resolved.targetUrl) {
       return res.status(resolved.status ?? 400).json({
         error: resolved.error ?? 'Invalid cadastre proxy request.',
+        features: [],
+        fallback: true,
+      });
+    }
+
+    if (resolved.upstreamKey === 'provincial' && !isWcgProvincialCadastreEnabled(deps.env)) {
+      return res.status(503).json({
+        ...buildLicenceFeatureDisabledPayload(
+          'DATA-028 (WCG Provincial Cadastre)',
+          COMPLIANCE_FLAG_NAMES.WCG_PROVINCIAL_CADASTRE,
+        ),
         features: [],
         fallback: true,
       });

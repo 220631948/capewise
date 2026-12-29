@@ -84,6 +84,11 @@ import {
   SOLAR_DEMO_FIXTURE,
   SOLAR_DEMO_FIXTURE_NOTICE,
 } from './solarReportDefaults';
+import {
+  COMPLIANCE_FLAG_NAMES,
+  buildLicenceFeatureDisabledPayload,
+  isPvgisSolarRoutesEnabled,
+} from '../../config/complianceFlags';
 
 export interface SolarReportHandlerDeps {
   /**
@@ -109,6 +114,16 @@ export function createSolarDossierHandler(
 ): (req: any, res: any) => Promise<void> {
   return async (req: any, res: any): Promise<void> => {
     try {
+      if (!isPvgisSolarRoutesEnabled()) {
+        res.status(503).json(
+          buildLicenceFeatureDisabledPayload(
+            'DATA-016 (PVGIS TMY Solar Dossier)',
+            COMPLIANCE_FLAG_NAMES.PVGIS_SOLAR_ROUTES,
+          ),
+        );
+        return;
+      }
+
       const { siteId, intervals, pv, battery, tariffClass, seed, tier = 'PLAIN' } = req.body || {};
       // Attribution comes from the verified token, never from the request body.
       const generatedByUserId = req.auth?.decodedToken?.uid;
@@ -178,7 +193,7 @@ export function createSolarDossierHandler(
         },
         simulationHash,
         datasetLicences: [
-          { dataset: 'PVGIS TMY SARAH2', licenceType: 'open-data', attributionRequired: true },
+          { dataset: 'PVGIS TMY SARAH2', licenceType: 'restricted (review required)', attributionRequired: true },
         ],
       });
 

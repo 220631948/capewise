@@ -52,7 +52,7 @@
  * ============================================================
  */
 
-import { test, afterEach } from 'node:test';
+import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import http from 'node:http';
@@ -107,10 +107,22 @@ function jsonClient(path: string, body: unknown) {
   });
 }
 
+let prevOpenMeteoFlag: string | undefined;
+
+beforeEach(() => {
+  prevOpenMeteoFlag = process.env.ENABLE_OPEN_METEO_NONCOMMERCIAL;
+  process.env.ENABLE_OPEN_METEO_NONCOMMERCIAL = 'true';
+});
+
 afterEach(() => {
   globalThis.fetch = realFetch;
   server?.close();
   server = undefined;
+  if (prevOpenMeteoFlag === undefined) {
+    delete process.env.ENABLE_OPEN_METEO_NONCOMMERCIAL;
+  } else {
+    process.env.ENABLE_OPEN_METEO_NONCOMMERCIAL = prevOpenMeteoFlag;
+  }
 });
 
 /**

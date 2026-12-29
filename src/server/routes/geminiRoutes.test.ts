@@ -547,9 +547,13 @@ async function withCustomAreaSummaryServer(
 ) {
   const prevKey = process.env.GEMINI_API_KEY;
   const prevSolarKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+  const prevGoogleSolarFlag = process.env.ENABLE_GOOGLE_SOLAR_ROUTES;
+  const prevOpenMeteoFlag = process.env.ENABLE_OPEN_METEO_NONCOMMERCIAL;
   const prevFetch = globalThis.fetch;
   process.env.GEMINI_API_KEY = 'offline-test-key';
   process.env.GOOGLE_MAPS_PLATFORM_KEY = 'offline-solar-key';
+  process.env.ENABLE_GOOGLE_SOLAR_ROUTES = 'true';
+  process.env.ENABLE_OPEN_METEO_NONCOMMERCIAL = 'true';
 
   const tokenMap = opts.tokens ?? {
     'valid-token': { uid: 'test-user', tenantId: 'tenant-1' },
@@ -607,6 +611,10 @@ async function withCustomAreaSummaryServer(
     else process.env.GEMINI_API_KEY = prevKey;
     if (prevSolarKey === undefined) delete process.env.GOOGLE_MAPS_PLATFORM_KEY;
     else process.env.GOOGLE_MAPS_PLATFORM_KEY = prevSolarKey;
+    if (prevGoogleSolarFlag === undefined) delete process.env.ENABLE_GOOGLE_SOLAR_ROUTES;
+    else process.env.ENABLE_GOOGLE_SOLAR_ROUTES = prevGoogleSolarFlag;
+    if (prevOpenMeteoFlag === undefined) delete process.env.ENABLE_OPEN_METEO_NONCOMMERCIAL;
+    else process.env.ENABLE_OPEN_METEO_NONCOMMERCIAL = prevOpenMeteoFlag;
   }
 }
 
