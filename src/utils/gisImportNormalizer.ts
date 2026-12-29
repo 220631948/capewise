@@ -39,6 +39,7 @@
  * DEPENDENCIES:
  *   - @turf/point-on-feature, @turf/centroid, @turf/rewind
  *   - ./coordinateGuards (NULL_ISLAND_EPSILON_EXACT, isNullIsland, isWithinWgs84Bounds)
+ *   - ./gisGeometryPrimitives (format detection, WKT parsing, ring closure, coordinate mapping)
  *   - ./csvImportUtils (CsvRow, autoDetectColumnMapping)
  *
  * DATA FLOW:
@@ -48,6 +49,8 @@
  * CHANGE NOTES:
  *   - 2026-12-26: Initial implementation for browser-side GIS normalization
  *     across /app/import and map overlay uploaders.
+ *   - 2026-12-28: Delegated format detection, WKT parsing, ring closure, and
+ *     GeoJSON coordinate mapping to ./gisGeometryPrimitives.
  *
  * AI AGENT NOTES:
  *   - Always import per-module @turf/* subpackages (never @turf/turf barrel).
@@ -65,8 +68,17 @@ import {
   isWithinWgs84Bounds,
 } from './coordinateGuards';
 import { autoDetectColumnMapping, type CsvRow } from './csvImportUtils';
+import {
+  type GisFileFormat,
+  getFileExtension,
+  detectGisFileFormat,
+  extractWktParam,
+  extractWktPrimaryName,
+  ensureClosedRing,
+  mapGeometryCoordinates,
+} from './gisGeometryPrimitives';
 
-export type GisFileFormat = 'geojson' | 'kml' | 'kmz' | 'shapefile';
+export { type GisFileFormat, getFileExtension, detectGisFileFormat };
 
 export const GIS_MAX_FEATURES = 500;
 export const GIS_MAX_COLUMNS = 100;
@@ -114,21 +126,6 @@ export interface NormalizedGisOverlayResult {
 export interface NormalizedGisBulkResult extends NormalizedGisOverlayResult {
   headers: string[];
   rows: CsvRow[];
-}
-
-export function getFileExtension(fileName: string): string {
-  const clean = fileName.trim().toLowerCase();
-  const dot = clean.lastIndexOf('.');
-  return dot >= 0 ? clean.slice(dot) : '';
-}
-
-export function detectGisFileFormat(fileName: string): GisFileFormat | null {
-  const ext = getFileExtension(fileName);
-  if (ext === '.geojson' || ext === '.json') return 'geojson';
-  if (ext === '.kml') return 'kml';
-  if (ext === '.kmz') return 'kmz';
-  if (ext === '.zip') return 'shapefile';
-  return null;
 }
 
 export function stripGisExtension(fileName: string): string {
@@ -310,23 +307,6 @@ const WGS84_A = 6378137.0;
 const WGS84_F = 1 / 298.257223563;
 const WGS84_E2 = 2 * WGS84_F - WGS84_F * WGS84_F;
 const WGS84_EP2 = WGS84_E2 / (1 - WGS84_E2);
-
-function extractWktParam(wkt: string, paramName: string): number | null {
-  const escaped = paramName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`PARAMETER\\s*\\[\\s*["']${escaped}["']\\s*,\\s*([+-]?\\d+(?:\\.\\d+)?)`, 'i');
-  const match = wkt.match(re);
-  if (!match) return null;
-  const val = Number(match[1]);
-  return Number.isFinite(val) ? val : null;
-}
-
-function extractWktPrimaryName(wkt: string): string {
-  const projMatch = wkt.match(/PROJCS\s*\[\s*["']([^"']+)["']/i);
-  if (projMatch) return projMatch[1];
-  const gcsMatch = wkt.match(/GEOGCS\s*\[\s*["']([^"']+)["']/i);
-  if (gcsMatch) return gcsMatch[1];
-  return 'Unknown CRS';
-}
 
 /**
  * Inspect an ESRI WKT `.prj` definition and classify whether it is WGS84,
@@ -529,47 +509,6 @@ export function reprojectCoordinateToWgs84(
     'UNSUPPORTED_CRS',
     `Unsupported projection "${crs.label}". Export the Shapefile in WGS84 (EPSG:4326) or Hartebeesthoek94 Lo19 (EPSG:2048) from QGIS or ArcGIS and retry.`,
   );
-}
-
-function mapGeometryCoordinates(
-  geom: GeoJSON.Geometry,
-  fn: (coord: [number, number]) => [number, number],
-): GeoJSON.Geometry {
-  const transformPos = (pos: number[]): number[] => {
-    const [lng, lat] = fn([pos[0], pos[1]]);
-    return [lng, lat];
-  };
-
-  switch (geom.type) {
-    case 'Point':
-      return { type: 'Point', coordinates: transformPos(geom.coordinates) };
-    case 'MultiPoint':
-      return { type: 'MultiPoint', coordinates: geom.coordinates.map(transformPos) };
-    case 'LineString':
-      return { type: 'LineString', coordinates: geom.coordinates.map(transformPos) };
-    case 'MultiLineString':
-      return {
-        type: 'MultiLineString',
-        coordinates: geom.coordinates.map((line) => line.map(transformPos)),
-      };
-    case 'Polygon':
-      return {
-        type: 'Polygon',
-        coordinates: geom.coordinates.map((ring) => ring.map(transformPos)),
-      };
-    case 'MultiPolygon':
-      return {
-        type: 'MultiPolygon',
-        coordinates: geom.coordinates.map((poly) => poly.map((ring) => ring.map(transformPos))),
-      };
-    case 'GeometryCollection':
-      return {
-        type: 'GeometryCollection',
-        geometries: geom.geometries.map((child) => mapGeometryCoordinates(child, fn)),
-      };
-    default:
-      return geom;
-  }
 }
 
 // ============================================================================
@@ -929,16 +868,6 @@ function parseKmlCoordinates(coordText: string): [number, number][] {
     coords.push([lng, lat]);
   }
   return coords;
-}
-
-function ensureClosedRing(ring: [number, number][]): [number, number][] {
-  if (ring.length < 3) return ring;
-  const first = ring[0];
-  const last = ring[ring.length - 1];
-  if (first[0] !== last[0] || first[1] !== last[1]) {
-    return [...ring, [first[0], first[1]]];
-  }
-  return ring;
 }
 
 function parseKmlGeometry(node: SimpleXmlNode): GeoJSON.Geometry | null {

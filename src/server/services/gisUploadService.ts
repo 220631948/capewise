@@ -39,6 +39,7 @@
  *   - fast-xml-parser (XXE-disabled KML XML parsing)
  *   - ../../services/SpatialComputationService.ts (topology validation)
  *   - ../../utils/coordinateGuards.ts (Null Island & WGS84 bounds)
+ *   - ../../utils/gisGeometryPrimitives.ts (format detection, WKT parsing, ring closure, coordinate mapping)
  *   - ../../utils/csvImportUtils.ts (autoDetectColumnMapping)
  *
  * DATA FLOW:
@@ -49,6 +50,8 @@
  * CHANGE NOTES:
  *   - 2026-12-26: Initial implementation of server-side multi-format GIS
  *     upload, security validation, and South African CRS reprojection.
+ *   - 2026-12-28: Delegated format detection, WKT parsing, ring closure, and
+ *     GeoJSON coordinate mapping to ../../utils/gisGeometryPrimitives.ts.
  *
  * AI AGENT NOTES:
  *   - Always reject Null Island [0,0], out-of-range WGS84 coords, and
@@ -69,8 +72,16 @@ import {
   isValidLngLat,
 } from '../../utils/coordinateGuards.ts';
 import { autoDetectColumnMapping, type ColumnMapping } from '../../utils/csvImportUtils.ts';
+import {
+  type GisFileFormat,
+  detectGisFileFormat,
+  extractWktParam,
+  extractWktPrimaryName,
+  ensureClosedRing,
+  mapGeometryCoordinates,
+} from '../../utils/gisGeometryPrimitives.ts';
 
-export type SupportedGisFormat = 'geojson' | 'kml' | 'kmz' | 'shapefile';
+export type SupportedGisFormat = GisFileFormat;
 
 export const MAX_COMPRESSED_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
 export const MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024; // 100 MB
@@ -142,12 +153,7 @@ export class GisUploadValidationError extends Error {
 }
 
 export function detectGisFormat(fileName: string): SupportedGisFormat | null {
-  const lower = fileName.trim().toLowerCase();
-  if (lower.endsWith('.geojson') || lower.endsWith('.json')) return 'geojson';
-  if (lower.endsWith('.kml')) return 'kml';
-  if (lower.endsWith('.kmz')) return 'kmz';
-  if (lower.endsWith('.zip')) return 'shapefile';
-  return null;
+  return detectGisFileFormat(fileName);
 }
 
 /**
@@ -319,16 +325,6 @@ function parseKmlCoordinatesString(raw: unknown): number[][] {
     }
   }
   return coords;
-}
-
-function ensureClosedRing(ring: number[][]): number[][] {
-  if (ring.length < 3) return ring;
-  const first = ring[0];
-  const last = ring[ring.length - 1];
-  if (first[0] !== last[0] || first[1] !== last[1]) {
-    return [...ring, [first[0], first[1]]];
-  }
-  return ring;
 }
 
 function extractKmlGeometry(node: Record<string, unknown>): GeoJSON.Geometry | null {
@@ -518,19 +514,6 @@ interface CrsTransformer {
   transform: (coord: number[]) => [number, number];
 }
 
-function extractWktParam(prjText: string, paramName: string): number | null {
-  const regex = new RegExp(`PARAMETER\\s*\\[\\s*"${paramName}"\\s*,\\s*([-+]?\\d+(?:\\.\\d+)?)`, 'i');
-  const match = prjText.match(regex);
-  if (!match) return null;
-  const num = Number(match[1]);
-  return Number.isFinite(num) ? num : null;
-}
-
-function extractWktName(prjText: string): string {
-  const match = prjText.match(/(?:PROJCS|GEOGCS)\s*\[\s*"([^"]+)"/i);
-  return match?.[1]?.trim() || 'Unknown CRS';
-}
-
 function extractWktEpsg(prjText: string): string | null {
   const matches = [...prjText.matchAll(/AUTHORITY\s*\[\s*"EPSG"\s*,\s*"(\d+)"\s*\]/gi)];
   if (matches.length === 0) return null;
@@ -554,7 +537,7 @@ export function detectAndCreateCrsTransformer(prjText: string | null | undefined
   }
 
   const trimmed = prjText.trim();
-  const crsName = extractWktName(trimmed);
+  const crsName = extractWktPrimaryName(trimmed, { allowSingleQuotes: false, trim: true });
   const epsg = extractWktEpsg(trimmed);
 
   // Already geographic WGS84 / Hartebeesthoek94 geographic degrees (EPSG:4326 / EPSG:4148)
@@ -582,17 +565,18 @@ export function detectAndCreateCrsTransformer(prjText: string | null | undefined
     (epsg !== null && /^EPSG:20(4[6-9]|5[0-5])$/.test(epsg));
 
   if (isSouthOriented) {
-    const lon0 = extractWktParam(trimmed, 'Central_Meridian') ??
-      extractWktParam(trimmed, 'central_meridian') ??
+    const wktParamOptions = { allowSingleQuotes: false };
+    const lon0 = extractWktParam(trimmed, 'Central_Meridian', wktParamOptions) ??
+      extractWktParam(trimmed, 'central_meridian', wktParamOptions) ??
       inferLoCentralMeridian(crsName, epsg);
-    const lat0 = extractWktParam(trimmed, 'Latitude_Of_Origin') ??
-      extractWktParam(trimmed, 'latitude_of_origin') ?? 0;
-    const k0 = extractWktParam(trimmed, 'Scale_Factor') ??
-      extractWktParam(trimmed, 'scale_factor') ?? 1;
-    const x0 = extractWktParam(trimmed, 'False_Easting') ??
-      extractWktParam(trimmed, 'false_easting') ?? 0;
-    const y0 = extractWktParam(trimmed, 'False_Northing') ??
-      extractWktParam(trimmed, 'false_northing') ?? 0;
+    const lat0 = extractWktParam(trimmed, 'Latitude_Of_Origin', wktParamOptions) ??
+      extractWktParam(trimmed, 'latitude_of_origin', wktParamOptions) ?? 0;
+    const k0 = extractWktParam(trimmed, 'Scale_Factor', wktParamOptions) ??
+      extractWktParam(trimmed, 'scale_factor', wktParamOptions) ?? 1;
+    const x0 = extractWktParam(trimmed, 'False_Easting', wktParamOptions) ??
+      extractWktParam(trimmed, 'false_easting', wktParamOptions) ?? 0;
+    const y0 = extractWktParam(trimmed, 'False_Northing', wktParamOptions) ??
+      extractWktParam(trimmed, 'false_northing', wktParamOptions) ?? 0;
 
     if (lon0 !== null) {
       const tmercDef = `+proj=tmerc +lat_0=${lat0} +lon_0=${lon0} +k=${k0} +x_0=${x0} +y_0=${y0} +ellps=WGS84 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs`;
@@ -667,46 +651,6 @@ function inferLoCentralMeridian(crsName: string, epsg: string | null): number | 
     if (epsgMap[epsg] !== undefined) return epsgMap[epsg];
   }
   return null;
-}
-
-function transformGeometryCoords(
-  geometry: GeoJSON.Geometry,
-  transform: (coord: number[]) => [number, number],
-): GeoJSON.Geometry {
-  const mapCoord = (c: number[]): [number, number] => transform(c);
-
-  switch (geometry.type) {
-    case 'Point':
-      return { type: 'Point', coordinates: mapCoord(geometry.coordinates) };
-    case 'MultiPoint':
-      return { type: 'MultiPoint', coordinates: geometry.coordinates.map(mapCoord) };
-    case 'LineString':
-      return { type: 'LineString', coordinates: geometry.coordinates.map(mapCoord) };
-    case 'MultiLineString':
-      return {
-        type: 'MultiLineString',
-        coordinates: geometry.coordinates.map((line) => line.map(mapCoord)),
-      };
-    case 'Polygon':
-      return {
-        type: 'Polygon',
-        coordinates: geometry.coordinates.map((ring) => ring.map(mapCoord)),
-      };
-    case 'MultiPolygon':
-      return {
-        type: 'MultiPolygon',
-        coordinates: geometry.coordinates.map((poly) =>
-          poly.map((ring) => ring.map(mapCoord)),
-        ),
-      };
-    case 'GeometryCollection':
-      return {
-        type: 'GeometryCollection',
-        geometries: geometry.geometries.map((g) => transformGeometryCoords(g, transform)),
-      };
-    default:
-      return geometry;
-  }
 }
 
 function hasAllValidWgs84Coords(geometry: GeoJSON.Geometry): boolean {
@@ -981,7 +925,7 @@ export async function parseAndNormalizeGisUpload(
 
     let normalizedGeom: GeoJSON.Geometry;
     try {
-      normalizedGeom = transformGeometryCoords(rawFeature.geometry, transform);
+      normalizedGeom = mapGeometryCoordinates(rawFeature.geometry, transform);
     } catch (err: unknown) {
       const detail = err instanceof Error ? err.message : 'Projection error';
       invalidFeatures.push({ index: featureIndex, reason: `CRS reprojection failed: ${detail}` });

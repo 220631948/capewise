@@ -49,6 +49,7 @@
  *     initial MapPage bundle)
  *   - @/types/domain (LngLatTuple, isValidLngLat, assertValidLngLat)
  *   - @/services/SpatialComputationService (validateGeometry)
+ *   - @/utils/gisGeometryPrimitives (mapGeometryCoordinates)
  *   - @/fixtures/mockParcelFixtures (optional dev seam)
  *
  * DATA FLOW:
@@ -87,6 +88,9 @@
  *     `geometriesEqual`) for direct untagged callers bypassing ingestion.
  *     Layer-scoped ingestion IDs do not deduplicate identical untagged
  *     geometries across two different layers.
+ *   - 2026-12-28: Delegated recursive GeoJSON coordinate mapping in
+ *     getBufferPolygon to @/utils/gisGeometryPrimitives (mapGeometryCoordinates
+ *     with preserveExtraProperties: true).
  *
  * AI AGENT NOTES:
  *   - Callers must pass coordinates as [lng, lat]; swapping silently corrupts
@@ -131,6 +135,7 @@ import {
   isWithinWgs84Bounds,
   isValidLngLat as isValidLngLatGuard,
 } from '@/utils/coordinateGuards';
+import { mapGeometryCoordinates } from '@/utils/gisGeometryPrimitives';
 
 export interface SpatialQueryResult {
   category: string;
@@ -418,10 +423,14 @@ export function getBufferPolygon(
 
     // 3. Reproject every coordinate of the result back to EPSG:4326 [lng, lat].
     const reprojected = turf.feature(
-      transformGeometryCoords(buffered.geometry as GeoJSON.Geometry, ([x, y]: [number, number]) => {
-        const [lng, lat] = SpatialComputationService.toEPSG4326(x, y);
-        return [lng, lat];
-      }),
+      mapGeometryCoordinates(
+        buffered.geometry as GeoJSON.Geometry,
+        ([x, y]: [number, number]) => {
+          const [lng, lat] = SpatialComputationService.toEPSG4326(x, y);
+          return [lng, lat];
+        },
+        { preserveExtraProperties: true },
+      ),
       buffered.properties
     ) as GeoJSON.Feature<GeoJSON.Polygon>;
 
@@ -436,51 +445,6 @@ export function getBufferPolygon(
     const msg = e instanceof Error ? e.message : String(e);
     throw new Error(`[Buffer] ${msg}`, { cause: e });
   }
-}
-
-/**
- * Walks every coordinate position in a GeoJSON geometry and applies a
- * [x, y] -> [x, y] transform, returning a new geometry with the same type
- * and structure. Supports Point, MultiPoint, LineString, MultiLineString,
- * Polygon, MultiPolygon, and GeometryCollection.
- */
-function transformGeometryCoords(
-  geom: GeoJSON.Geometry,
-  fn: (coord: [number, number]) => [number, number]
-): GeoJSON.Geometry {
-  const type = geom.type;
-  const coords = (geom as any).coordinates;
-
-  const transformPoint = (p: number[]): [number, number] => fn(p as [number, number]);
-
-  if (type === 'Point') {
-    return { ...geom, coordinates: transformPoint(coords) };
-  }
-  if (type === 'MultiPoint') {
-    return { ...geom, coordinates: coords.map(transformPoint) };
-  }
-  if (type === 'LineString') {
-    return { ...geom, coordinates: coords.map(transformPoint) };
-  }
-  if (type === 'MultiLineString') {
-    return { ...geom, coordinates: coords.map((line: number[][]) => line.map(transformPoint)) };
-  }
-  if (type === 'Polygon') {
-    return { ...geom, coordinates: coords.map((ring: number[][]) => ring.map(transformPoint)) };
-  }
-  if (type === 'MultiPolygon') {
-    return {
-      ...geom,
-      coordinates: coords.map((poly) => poly.map((ring) => ring.map(transformPoint))),
-    };
-  }
-  if (type === 'GeometryCollection') {
-    return {
-      ...geom,
-      geometries: (geom.geometries as GeoJSON.Geometry[]).map((g) => transformGeometryCoords(g, fn)),
-    };
-  }
-  return geom;
 }
 
 export interface ParametricBufferResult {
