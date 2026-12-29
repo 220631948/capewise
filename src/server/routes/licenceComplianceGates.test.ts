@@ -418,6 +418,12 @@ describe('Licence compliance fail-closed env flags & label hygiene', () => {
                 id: 'openaq-cpt-1',
                 name: 'Cape Town CBD',
                 coordinates: { latitude: -33.92, longitude: 18.42 },
+                sensors: [
+                  {
+                    id: 101,
+                    parameter: { name: 'pm25', units: 'µg/m³' },
+                  },
+                ],
                 datetimeLast: { utc: nowIso },
               },
             ],
@@ -429,8 +435,9 @@ describe('Licence compliance fail-closed env flags & label hygiene', () => {
         JSON.stringify({
           results: [
             {
+              sensorsId: 101,
+              value: 9.4,
               datetime: { utc: nowIso },
-              measurements: [{ parameter: 'pm25', value: 9.4 }],
             },
           ],
         }),
