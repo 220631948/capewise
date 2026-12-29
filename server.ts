@@ -526,6 +526,7 @@ import {
   resolvePaymentSecretKey,
   type DossierProfile,
 } from './src/services/commercial/PaymentGatewayService.ts';
+import { verifyTier1UpgradeEligibility } from './src/server/commercial/tierUpgradeVerification.ts';
 import { TransactionLedger } from './src/services/billing/TransactionLedger.ts';
 import {
   PLAN_CATALOG,
@@ -7316,7 +7317,59 @@ async function startServer() {
   // 4b. Commercial checkout session — creates payment session for Profile A or B.
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
-      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26 } = req.body || {};
+      const {
+        profile,
+        erfNumber,
+        suburb,
+        returnUrl,
+        cancelUrl,
+        sg26,
+        priorOrderReference,
+        priorEntitlementToken,
+      } = req.body || {};
+      let buyerEmail = req.body?.buyerEmail;
+      let effectiveSg26 = sg26 ? String(sg26) : undefined;
+      let verifiedPriorPaidAmountZar: number | undefined;
+
+      const hasPriorUpgradeFields =
+        priorOrderReference !== undefined || priorEntitlementToken !== undefined;
+
+      const gateway = getPaymentGateway();
+      if (hasPriorUpgradeFields) {
+        if (!gateway) {
+          return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
+        }
+        const db = getDb();
+        if (!db) {
+          return res.status(503).json({ error: 'Order store unavailable', code: 'ORDER_STORE_UNAVAILABLE' });
+        }
+
+        const upgradeVerification = await verifyTier1UpgradeEligibility({
+          profile,
+          erfNumber,
+          suburb,
+          sg26: effectiveSg26,
+          priorOrderReference,
+          priorEntitlementToken,
+          gateway,
+          db,
+        });
+        if (upgradeVerification.ok === false) {
+          return res.status(upgradeVerification.status).json({
+            error: upgradeVerification.error,
+            code: upgradeVerification.code,
+          });
+        }
+
+        verifiedPriorPaidAmountZar = upgradeVerification.priorPaidAmountZar;
+        if (!buyerEmail || !String(buyerEmail).trim()) {
+          buyerEmail = upgradeVerification.buyerEmail;
+        }
+        if (!effectiveSg26 && upgradeVerification.sg26) {
+          effectiveSg26 = upgradeVerification.sg26;
+        }
+      }
+
       if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
         return res.status(400).json({
           error: 'Missing required checkout fields',
@@ -7340,7 +7393,6 @@ async function startServer() {
         });
       }
 
-      const gateway = getPaymentGateway();
       if (!gateway) {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
       }
@@ -7355,7 +7407,8 @@ async function startServer() {
         returnUrl: validatedReturnUrl.url,
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
-        sg26: sg26 ? String(sg26) : undefined,
+        sg26: effectiveSg26,
+        priorPaidAmountZar: verifiedPriorPaidAmountZar,
       });
 
       res.json(session);

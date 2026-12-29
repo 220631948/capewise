@@ -29,6 +29,8 @@
  *   Output: assertions on fetch count, active intervals, and rendered recovery controls
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added unit tests for purchased tier display, contextual /app/map?erf= link,
+ *     guest /sign-up state handoff, signed-in buyer view, and one-click R251 Tier 2 upgrade flow.
  *   - 2026-12-26: Created unit test suite for CommercialSuccessPage bounded polling and terminal statuses.
  * ============================================================
  */
@@ -36,13 +38,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
 import {
   CommercialSuccessPage,
   MAX_POLL_ATTEMPTS,
   POLL_INTERVAL_MS,
 } from '@/pages/CommercialSuccessPage';
+import { AuthContext } from '@/contexts/AuthContext';
 
 interface IntervalHarness {
   activeCount: () => number;
@@ -50,10 +53,26 @@ interface IntervalHarness {
   tick: () => Promise<void>;
 }
 
+interface HarnessOptions {
+  user?: { uid: string; email?: string | null } | null;
+  onRedirect?: (url: string) => void;
+}
+
+const SignUpProbe: React.FC = () => {
+  const location = useLocation();
+  const state = (location.state as { from?: string } | null) || null;
+  return React.createElement(
+    'div',
+    { 'data-testid': 'signup-probe', 'data-from': state?.from || '' },
+    `SignUp target: ${state?.from || 'none'}`
+  );
+};
+
 async function withSuccessPageDom(
   initialEntry: string,
   fetchImpl: typeof fetch,
-  fn: (ctx: { dom: JSDOM; container: HTMLElement; intervals: IntervalHarness }) => Promise<void>
+  fn: (ctx: { dom: JSDOM; container: HTMLElement; intervals: IntervalHarness }) => Promise<void>,
+  options: HarnessOptions = {}
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: `http://localhost${initialEntry}`,
@@ -109,15 +128,25 @@ async function withSuccessPageDom(
     await act(async () => {
       root.render(
         React.createElement(
-          MemoryRouter,
-          { initialEntries: [initialEntry] },
+          AuthContext.Provider,
+          { value: { user: options.user ?? null } as never },
           React.createElement(
-            Routes,
-            null,
-            React.createElement(Route, {
-              path: '/commercial/success',
-              element: React.createElement(CommercialSuccessPage),
-            })
+            MemoryRouter,
+            { initialEntries: [initialEntry] },
+            React.createElement(
+              Routes,
+              null,
+              React.createElement(Route, {
+                path: '/commercial/success',
+                element: React.createElement(CommercialSuccessPage, {
+                  onRedirect: options.onRedirect,
+                }),
+              }),
+              React.createElement(Route, {
+                path: '/sign-up',
+                element: React.createElement(SignUpProbe),
+              })
+            )
           )
         )
       );
@@ -230,5 +259,200 @@ describe('CommercialSuccessPage', () => {
         'error state must include Support link'
       );
     });
+  });
+
+  it('renders Tier 1 label, contextual map return link, guest /sign-up state handoff, and R251 Tier 2 upgrade card', async () => {
+    const orderRef = 'pf_ord_0123456789abcdef0123456789abcdef';
+    const mockFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          status: 'PAID',
+          sealId: 'seal-tier1-1029',
+          shortCode: 'CW-TIER1029',
+          entitlementToken: 'claim-tier1-download-value',
+          erfNumber: '1029',
+          suburb: 'Sea Point',
+          profile: 'TIER_1_FACTUAL',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    await withSuccessPageDom(`/commercial/success?session_id=${orderRef}`, mockFetch, async ({ container }) => {
+      const text = container.textContent || '';
+      assert.match(text, /Tier 1 \(R199\)/);
+      assert.match(text, /Tier 1 — Official Property & Valuation Fact Pack/);
+      assert.match(text, /R251/);
+
+      const mapLink = container.querySelector('a[href="/app/map?erf=1029"]');
+      assert.ok(mapLink, 'must link back to /app/map?erf=1029');
+
+      const signUpLink = container.querySelector('a[href="/sign-up"]') as HTMLAnchorElement | null;
+      assert.ok(signUpLink, 'guest buyer must see a /sign-up link');
+
+      const upgradeBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Upgrade to Tier 2 for R251')
+      );
+      assert.ok(upgradeBtn, 'eligible Tier 1 buyer must see R251 upgrade button');
+
+      // Clicking /sign-up preserves router state { from: '/app/map?erf=1029' }
+      await act(async () => {
+        signUpLink.click();
+        await Promise.resolve();
+      });
+      const probe = container.querySelector('[data-testid="signup-probe"]');
+      assert.ok(probe, 'navigating to /sign-up should mount SignUp route');
+      assert.strictEqual(probe.getAttribute('data-from'), '/app/map?erf=1029');
+    });
+  });
+
+  it('submits verified one-click Tier 2 upgrade payload and redirects to checkoutUrl', async () => {
+    const orderRef = 'pf_ord_abcdef0123456789abcdef0123456789';
+    let capturedCheckoutBody: Record<string, unknown> | null = null;
+    let redirectedTo = '';
+
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/commercial/orders/')) {
+        return new Response(
+          JSON.stringify({
+            status: 'PAID',
+            sealId: 'seal-tier1-upgrade',
+            shortCode: 'CW-UPGRADE1',
+            entitlementToken: 'claim-upgrade-entitlement',
+            erfNumber: '1029',
+            suburb: 'Sea Point',
+            profile: 'TIER_1_FACTUAL',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/commercial/checkout/snapshot')) {
+        capturedCheckoutBody = JSON.parse(String(init?.body || '{}'));
+        return new Response(
+          JSON.stringify({
+            sessionId: 'pf_ord_99999999999999999999999999999999',
+            checkoutUrl: 'https://sandbox.payfast.co.za/eng/process?amount=251',
+            amountZar: 251,
+            isUpgrade: true,
+            profile: 'TIER_2_FEASIBILITY',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ error: 'unexpected url' }), { status: 404 });
+    }) as typeof fetch;
+
+    await withSuccessPageDom(
+      `/commercial/success?session_id=${orderRef}`,
+      mockFetch,
+      async ({ container }) => {
+        const upgradeBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Upgrade to Tier 2 for R251')
+        );
+        assert.ok(upgradeBtn, 'upgrade button must be present');
+
+        await act(async () => {
+          upgradeBtn.click();
+          await Promise.resolve();
+        });
+
+        assert.ok(capturedCheckoutBody, 'upgrade click must POST to /api/commercial/checkout/snapshot');
+        assert.strictEqual(capturedCheckoutBody.profile, 'TIER_2_FEASIBILITY');
+        assert.strictEqual(capturedCheckoutBody.erfNumber, '1029');
+        assert.strictEqual(capturedCheckoutBody.suburb, 'Sea Point');
+        assert.strictEqual(capturedCheckoutBody.priorOrderReference, orderRef);
+        assert.strictEqual(capturedCheckoutBody.priorEntitlementToken, 'claim-upgrade-entitlement');
+        assert.strictEqual(capturedCheckoutBody.returnUrl, 'http://localhost/commercial/success');
+        assert.match(
+          String(capturedCheckoutBody.cancelUrl),
+          /^http:\/\/localhost\/commercial\/cancel\?.*erfNumber=1029.*suburb=Sea\+Point.*profile=TIER_2_FEASIBILITY/
+        );
+        assert.strictEqual(redirectedTo, 'https://sandbox.payfast.co.za/eng/process?amount=251');
+      },
+      {
+        onRedirect: (url) => {
+          redirectedTo = url;
+        },
+      }
+    );
+  });
+
+  it('shows inline error alert if one-click Tier 2 upgrade request fails', async () => {
+    const orderRef = 'pf_ord_1234567890abcdef1234567890abcdef';
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/commercial/orders/')) {
+        return new Response(
+          JSON.stringify({
+            status: 'PAID',
+            sealId: 'seal-tier1-err',
+            shortCode: 'CW-ERR00001',
+            entitlementToken: 'claim-upgrade-err',
+            erfNumber: '1029',
+            suburb: 'Sea Point',
+            profile: 'TIER_1_FACTUAL',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ error: 'Prior entitlement token has expired.', code: 'PRIOR_TOKEN_EXPIRED' }),
+        { status: 403, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    await withSuccessPageDom(`/commercial/success?session_id=${orderRef}`, mockFetch, async ({ container }) => {
+      const upgradeBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Upgrade to Tier 2 for R251')
+      );
+      assert.ok(upgradeBtn);
+
+      await act(async () => {
+        upgradeBtn.click();
+        await Promise.resolve();
+      });
+
+      const alertEl = container.querySelector('[role="alert"]');
+      assert.ok(alertEl, 'failed upgrade must render an inline error alert');
+      assert.match(alertEl.textContent || '', /Prior entitlement token has expired/i);
+    });
+  });
+
+  it('displays Tier 2 label, hides upgrade card on Tier 2 order, and hides /sign-up for signed-in buyer', async () => {
+    const orderRef = 'pf_ord_fedcba9876543210fedcba9876543210';
+    const mockFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          status: 'PAID',
+          sealId: 'seal-tier2-2048',
+          shortCode: 'CW-TIER2048',
+          entitlementToken: 'claim-tier2-download-value',
+          erfNumber: '2048',
+          suburb: 'Claremont',
+          profile: 'TIER_2_FEASIBILITY',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    await withSuccessPageDom(
+      `/commercial/success?session_id=${orderRef}`,
+      mockFetch,
+      async ({ container }) => {
+        const text = container.textContent || '';
+        assert.match(text, /Tier 2 \(R450\)/);
+        assert.match(text, /Tier 2 — PermitWise Development Feasibility & Sealed Report/);
+        assert.doesNotMatch(text, /Upgrade to Tier 2/);
+        assert.ok(
+          container.querySelector('a[href="/app/map?erf=2048"]'),
+          'Tier 2 buyer must see contextual /app/map?erf=2048 link'
+        );
+        assert.strictEqual(
+          container.querySelector('a[href="/sign-up"]'),
+          null,
+          'signed-in buyer must not see /sign-up prompt'
+        );
+      },
+      { user: { uid: 'user-signed-in-1', email: 'planner@example.co.za' } }
+    );
   });
 });
