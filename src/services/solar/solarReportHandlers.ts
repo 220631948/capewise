@@ -62,6 +62,9 @@
  *     caller-supplied `coordinates` ([lng, lat]) and `systemCapexZar`, restricted
  *     SOLAR_DEMO_FIXTURE fallback to PLAIN previews only, and emitted DEMO_FIXTURE
  *     / SOLAR_DEMO_FIXTURE_NOTICE only when demo defaults were actually used.
+ *   - 2026-12-29: replaced explicit `any` annotations on handler request,
+ *     response, error, and dossier types with strict TypeScript interfaces to
+ *     eliminate `@typescript-eslint/no-explicit-any` warnings.
  *
  * AI AGENT NOTES:
  *   - Do not change status codes or `code` strings without updating
@@ -78,6 +81,7 @@
 import crypto from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { TwoBranchComparisonService } from './twoBranchComparisonService';
+import type { CompareBranchesOptions } from './twoBranchComparisonService';
 import { SolarFinancingEngine } from './solarFinancingEngine';
 import { generateManifest } from './solarManifestGenerator';
 import { assessPermissions } from './solarPermissionsService';
@@ -85,6 +89,7 @@ import { checkTariffStaleness } from './tariffStalenessMonitor';
 import { generateDossierPdf } from './solarDossierPdfService';
 import type { SolarDossierPdfOptions } from './solarDossierPdfService';
 import type { ResolvedEntitlementResult } from '../billing/BillingEntitlementResolver';
+import type { SolarScreeningDossier } from '../../types/solarReport';
 import { resolveServerTenantBranding } from '../branding/enterpriseEligibility';
 import {
   DEFAULT_SIMULATION_SEED,
@@ -100,7 +105,49 @@ export interface SolarEntitlementCheckInput {
   isSuperAdmin?: boolean;
 }
 
-export interface SolarReportHandlerDeps {
+export interface SolarReportResponse {
+  status(code: number): SolarReportResponse;
+  json(body: unknown): unknown;
+}
+
+export interface SolarReportRequest {
+  body?: Record<string, unknown>;
+  query?: Record<string, unknown>;
+  auth?: {
+    email?: string;
+    decodedToken?: { uid?: string };
+    identity?: {
+      uid?: string;
+      email?: string;
+      tenantId?: string;
+      role?: string;
+      isSuperAdmin?: boolean;
+    };
+  };
+}
+
+export type SolarReportError = Error & { status?: number; code?: string };
+
+type SolarDossierPvInput = CompareBranchesOptions['pv'] & {
+  azimuthDegrees?: number;
+  tiltDegrees?: number;
+  moduleAreaM2?: number;
+  provenance?: 'USER_AUTHORED' | 'MODELLED';
+};
+
+function toSolarReportError(err: unknown): SolarReportError {
+  if (err instanceof Error) {
+    return err as SolarReportError;
+  }
+  if (typeof err === 'object' && err !== null) {
+    return err as SolarReportError;
+  }
+  return new Error(String(err));
+}
+
+export interface SolarReportHandlerDeps<
+  TRes extends SolarReportResponse = SolarReportResponse,
+> {
   /**
    * Supplies the Firestore handle used by ReportSealStore for SEALED tier.
    * server.ts passes its Admin SDK `getDb`; tests pass a capturing stub.
@@ -126,7 +173,7 @@ export interface SolarReportHandlerDeps {
    * Express-compatible error responder. server.ts passes its `planningError`,
    * preserving the `{ success: false, error, code }` contract exactly.
    */
-  errorHandler: (res: any, err: any) => void;
+  errorHandler: (res: TRes, err: SolarReportError) => void;
 }
 
 function validateCoordinates(raw: unknown): [number, number] | null {
@@ -161,12 +208,14 @@ function validateSystemCapexZar(raw: unknown): number | null {
 /**
  * Express handler adapter for POST /api/solar/reports/dossier.
  */
-export function createSolarDossierHandler(
-  deps: SolarReportHandlerDeps
-): (req: any, res: any) => Promise<void> {
+export function createSolarDossierHandler<
+  TRes extends SolarReportResponse = SolarReportResponse,
+>(
+  deps: SolarReportHandlerDeps<TRes>
+): (req: SolarReportRequest, res: TRes) => Promise<void> {
   const runGeneratePdf = deps.generatePdf ?? generateDossierPdf;
 
-  return async (req: any, res: any): Promise<void> => {
+  return async (req: SolarReportRequest, res: TRes): Promise<void> => {
     try {
       const {
         siteId,
@@ -187,10 +236,15 @@ export function createSolarDossierHandler(
         res.status(400).json({ error: 'siteId string is required.', code: 'MISSING_SITE_ID' });
         return;
       }
-      if (!pv || typeof pv !== 'object' || typeof pv.systemCapacityKwp !== 'number') {
+      if (
+        !pv ||
+        typeof pv !== 'object' ||
+        typeof (pv as Record<string, unknown>).systemCapacityKwp !== 'number'
+      ) {
         res.status(400).json({ error: 'Valid pv specification is required.', code: 'INVALID_PV_SPEC' });
         return;
       }
+      const pvSpec = pv as SolarDossierPvInput;
       if (tier !== 'PLAIN' && tier !== 'SEALED') {
         res.status(400).json({ error: "tier must be 'PLAIN' or 'SEALED'.", code: 'INVALID_TIER' });
         return;
@@ -313,15 +367,15 @@ export function createSolarDossierHandler(
         validatedCapexZar ?? DEFAULT_SYSTEM_CAPEX_ZAR;
 
       const inputIntervals = Array.isArray(intervals) && intervals.length > 0
-        ? intervals
+        ? (intervals as CompareBranchesOptions['intervals'])
         : TwoBranchComparisonService.generateSyntheticAnnualSeries();
 
       const comparison = TwoBranchComparisonService.compareBranches({
         siteId,
         intervals: inputIntervals,
-        pv,
-        battery,
-        tariffClass,
+        pv: pvSpec,
+        battery: battery as CompareBranchesOptions['battery'],
+        tariffClass: tariffClass as CompareBranchesOptions['tariffClass'],
         seed: typeof seed === 'number' ? seed : DEFAULT_SIMULATION_SEED,
       });
 
@@ -350,11 +404,11 @@ export function createSolarDossierHandler(
         projectedCrs: 'EPSG:32734',
         createdAt: new Date().toISOString(),
         pvSystem: {
-          capacityKwp: pv.systemCapacityKwp,
-          azimuthDegrees: pv.azimuthDegrees ?? 180,
-          tiltDegrees: pv.tiltDegrees ?? 30,
-          moduleAreaM2: pv.moduleAreaM2 ?? 25.0,
-          provenance: pv.provenance ?? 'USER_AUTHORED',
+          capacityKwp: pvSpec.systemCapacityKwp,
+          azimuthDegrees: pvSpec.azimuthDegrees ?? 180,
+          tiltDegrees: pvSpec.tiltDegrees ?? 30,
+          moduleAreaM2: pvSpec.moduleAreaM2 ?? 25.0,
+          provenance: pvSpec.provenance ?? 'USER_AUTHORED',
         },
         weatherSource: {
           datasetRange: '2005-2020',
@@ -377,7 +431,7 @@ export function createSolarDossierHandler(
       const permissions = assessPermissions({
         siteId,
         suburb: 'unknown',
-        inverterCapacityKva: pv.systemCapacityKwp,
+        inverterCapacityKva: pvSpec.systemCapacityKwp,
         mainCircuitBreakerRatingKva: SOLAR_DEMO_FIXTURE.mainCircuitBreakerRatingKva,
         exportIntended: coctPlan.exportTariffZarPerKwh > 0,
         offGrid: false,
@@ -385,7 +439,7 @@ export function createSolarDossierHandler(
         distributor: coctPlan.distributor,
       });
 
-      const dossier: any = {
+      const dossier: SolarScreeningDossier = {
         dossierId: `dossier-${siteId}`,
         manifest,
         twoBranchComparison: comparison,
@@ -445,8 +499,8 @@ export function createSolarDossierHandler(
               },
             },
       });
-    } catch (err: any) {
-      deps.errorHandler(res, err);
+    } catch (err: unknown) {
+      deps.errorHandler(res, toSolarReportError(err));
     }
   };
 }
@@ -454,12 +508,14 @@ export function createSolarDossierHandler(
 /**
  * Express handler adapter for GET /api/solar/tariffs/staleness.
  */
-export function createTariffStalenessHandler(
-  deps: Pick<SolarReportHandlerDeps, 'errorHandler'>
-): (req: any, res: any) => Promise<void> {
-  return async (req: any, res: any): Promise<void> => {
+export function createTariffStalenessHandler<
+  TRes extends SolarReportResponse = SolarReportResponse,
+>(
+  deps: Pick<SolarReportHandlerDeps<TRes>, 'errorHandler'>
+): (req: SolarReportRequest, res: TRes) => Promise<void> {
+  return async (req: SolarReportRequest, res: TRes): Promise<void> => {
     try {
-      const nowParam = req.query.now as string | undefined;
+      const nowParam = req.query?.now as string | undefined;
       const nowMs = nowParam ? new Date(nowParam).getTime() : Date.now();
       if (!Number.isFinite(nowMs)) {
         res.status(400).json({ error: 'Invalid now parameter (ISO 8601).', code: 'INVALID_NOW' });
@@ -472,8 +528,8 @@ export function createTariffStalenessHandler(
         warnings,
         warningCount: warnings.length,
       });
-    } catch (err: any) {
-      deps.errorHandler(res, err);
+    } catch (err: unknown) {
+      deps.errorHandler(res, toSolarReportError(err));
     }
   };
 }
