@@ -37,6 +37,9 @@
  *   Output: Dispatches geometric actions, measurements, and buffer results
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Updated SiteMeasurementHUD onClear to delete drawn features from
+ *     DrawControl (via onClearMeasurement) and reset liveMeasurement, and onClose to
+ *     clear isMeasuringMode + liveMeasurement while returning to select mode.
  *   - 2026-12-26: Converted SiteMeasurementHUD and ArcGisSpatialGeoprocessingHUD to React.lazy() inside existing local Suspense wrappers.
  *    - 2026-11-29 (unslop pass 8/9): the intersecting-parcel count is now quiet mono
  *     text with a centre-dot separator instead of a filled rounded-full pill (L4).
@@ -105,6 +108,8 @@ export interface MapToolsZoneProps {
   setSimilarParcelsState: (state: any) => void;
   liveMeasurement: any;
   setLiveMeasurement: (m: any) => void;
+  /** Deletes drawn measurement features from DrawControl and resets live measurement state. */
+  onClearMeasurement?: () => void;
   selectedErf: any;
   showGeoprocessing: boolean;
   setShowGeoprocessing: (show: boolean) => void;
@@ -145,6 +150,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   setSimilarParcelsState,
   liveMeasurement,
   setLiveMeasurement,
+  onClearMeasurement,
   selectedErf,
   showGeoprocessing,
   setShowGeoprocessing,
@@ -417,8 +423,15 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               onModeChange={(mode) => setDrawMode(mode)}
               measurement={liveMeasurement}
               selectedErfArea={selectedErf?.areaSqm}
-              onClear={() => setLiveMeasurement(null)}
-              onClose={() => setIsMeasuringMode(false)}
+              onClear={() => {
+                onClearMeasurement?.();
+                setLiveMeasurement(null);
+              }}
+              onClose={() => {
+                setIsMeasuringMode(false);
+                setLiveMeasurement(null);
+                setDrawMode('select');
+              }}
             />
           </Suspense>
         </div>
