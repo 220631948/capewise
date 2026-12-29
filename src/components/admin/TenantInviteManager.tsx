@@ -10,7 +10,7 @@
  *     and optional email lock.
  *   - Display tabular list of active and revoked invites with usage counts.
  *   - Provide one-click clipboard copy of invite codes.
- *   - Support instant revocation of unused invitations.
+ *   - Support confirmed revocation of unused invitations via ConfirmDialog.
  *
  * ARCHITECTURE ROLE:
  *   Admin UI component mounted in TenantUsersPage and administrative views.
@@ -27,9 +27,13 @@
  *   - @/lib/firebase (auth)
  *   - @/contexts/useProfile
  *   - @/components/ui/Button
+ *   - @/components/ui/ConfirmDialog
  *   - @/components/ui/useToast
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Guarded invite revocation behind destructive ConfirmDialog
+ *     with invite code, role, and email details plus post-close focus
+ *     restoration (WCAG 2.2 SC 3.3.4 / G168).
  *   - 2026-11-29 Wave 3 token sweep (case 2): the four form controls and the
  *     invite-table card moved from bg-white to bg-surface-50 to satisfy the
  *     surface token contract. The table card sits on a bg-surface-50 wrapper,
@@ -38,7 +42,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { 
   UserPlus, 
   Copy, 
@@ -52,6 +56,7 @@ import {
 import { auth } from '@/lib/firebase';
 import { useProfile } from '@/contexts/useProfile';
 import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { IconButton } from '@/components/ui/IconButton';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
@@ -81,8 +86,11 @@ export const TenantInviteManager: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [revokingCode, setRevokingCode] = useState<string | null>(null);
+  const [inviteToRevoke, setInviteToRevoke] = useState<TenantInviteItem | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const revokeTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const inviteTableContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Create form state
   const [role, setRole] = useState<'standard_user' | 'tenant_admin' | 'super_admin'>('standard_user');
@@ -217,6 +225,12 @@ export const TenantInviteManager: React.FC = () => {
       });
 
       await fetchInvites();
+      if (
+        (!revokeTriggerRef.current || !revokeTriggerRef.current.isConnected) &&
+        (!document.activeElement || document.activeElement === document.body)
+      ) {
+        inviteTableContainerRef.current?.focus({ preventScroll: true });
+      }
     } catch (err: any) {
       toast({
         title: 'Revocation Failed',
@@ -226,6 +240,13 @@ export const TenantInviteManager: React.FC = () => {
     } finally {
       setRevokingCode(null);
     }
+  };
+
+  const handleConfirmRevoke = () => {
+    if (!inviteToRevoke) return;
+    const code = inviteToRevoke.code;
+    setInviteToRevoke(null);
+    void handleRevoke(code);
   };
 
   const handleCopy = async (code: string) => {
@@ -388,7 +409,11 @@ export const TenantInviteManager: React.FC = () => {
       </div>
 
       {/* Invites List Table */}
-      <div className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm overflow-hidden">
+      <div
+        ref={inviteTableContainerRef}
+        tabIndex={-1}
+        className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+      >
         <div className="p-4 border-b border-surface-200 flex items-center justify-between">
           <h3 className="text-xs font-bold uppercase tracking-wider text-surface-600 flex items-center gap-2">
             <Users className="w-4 h-4 text-surface-500" />
@@ -507,7 +532,10 @@ export const TenantInviteManager: React.FC = () => {
                               icon={Trash2}
                               label={`Revoke invitation ${inv.code}`}
                               title="Revoke invitation"
-                              onClick={() => handleRevoke(inv.code)}
+                              onClick={(e) => {
+                                revokeTriggerRef.current = e.currentTarget;
+                                setInviteToRevoke(inv);
+                              }}
                               disabled={revokingCode === inv.code}
                               className="hover:bg-state-error/15 text-state-error"
                             />
@@ -522,6 +550,34 @@ export const TenantInviteManager: React.FC = () => {
           </table>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={inviteToRevoke !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setInviteToRevoke(null);
+          }
+        }}
+        variant="destructive"
+        title="Revoke Invitation"
+        description={
+          inviteToRevoke
+            ? `Permanently revoke invitation ${inviteToRevoke.code} (${inviteToRevoke.role.replace(/_/g, ' ')}, ${inviteToRevoke.targetEmail || inviteToRevoke.email || 'open to any email'})? Anyone using this code will no longer be able to join the organization, and this action cannot be undone.`
+            : undefined
+        }
+        confirmText="Revoke"
+        cancelText="Cancel"
+        onConfirm={handleConfirmRevoke}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const trigger = revokeTriggerRef.current;
+          if (trigger?.isConnected && !trigger.disabled) {
+            trigger.focus({ preventScroll: true });
+          } else {
+            inviteTableContainerRef.current?.focus({ preventScroll: true });
+          }
+        }}
+      />
     </div>
   );
 };
