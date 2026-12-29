@@ -111,16 +111,41 @@ export function mapRegistryCategoryToDxfLayer(category: string | undefined | nul
       return 'ZONING_OVERLAY';
   }
 }
-export function convertGeoJsonToCsv(geojson: any): string {
-  if (!geojson || !geojson.features || geojson.features.length === 0) {
+interface GeoJsonGeometryLike {
+  type?: string;
+  coordinates?: unknown;
+  geometries?: GeoJsonGeometryLike[];
+}
+
+interface GeoJsonFeatureLike {
+  id?: string | number;
+  geometry?: GeoJsonGeometryLike | null;
+  properties?: Record<string, unknown> | null;
+}
+
+type GeoJsonExportInput =
+  | {
+      features?: GeoJsonFeatureLike[];
+      geometry?: GeoJsonGeometryLike | null;
+      properties?: Record<string, unknown> | null;
+      id?: string | number;
+    }
+  | GeoJsonFeatureLike
+  | null
+  | undefined;
+
+export function convertGeoJsonToCsv(geojson: GeoJsonExportInput): string {
+  const features =
+    geojson && 'features' in geojson && Array.isArray(geojson.features)
+      ? geojson.features
+      : [];
+  if (features.length === 0) {
     return 'id,latitude,longitude,properties\n';
   }
-  
-  const features = geojson.features;
-  
+
   // Collect all unique property keys
   const propKeysSet = new Set<string>();
-  features.forEach((f: any) => {
+  features.forEach((f: GeoJsonFeatureLike) => {
     if (f.properties) {
       Object.keys(f.properties).forEach(k => propKeysSet.add(k));
     }
@@ -130,20 +155,23 @@ export function convertGeoJsonToCsv(geojson: any): string {
   // Headers: id, latitude, longitude, and then the property keys
   const headers = ['id', 'latitude', 'longitude', ...propKeys];
   
-  const rows = features.map((f: any) => {
+  const rows = features.map((f: GeoJsonFeatureLike) => {
     let lat = '';
     let lng = '';
     
     if (f.geometry) {
       if (f.geometry.type === 'Point') {
-        lng = String(f.geometry.coordinates[0]);
-        lat = String(f.geometry.coordinates[1]);
+        const coords = f.geometry.coordinates as number[] | undefined;
+        if (coords) {
+          lng = String(coords[0]);
+          lat = String(coords[1]);
+        }
       } else if (f.geometry.type === 'Polygon' || f.geometry.type === 'MultiPolygon') {
         // Compute approximate centroid from first ring coord boundary for CSV plotting
         try {
           const coords = f.geometry.type === 'Polygon' 
-            ? f.geometry.coordinates[0][0]
-            : f.geometry.coordinates[0][0][0];
+            ? (f.geometry.coordinates as number[][][])[0][0]
+            : (f.geometry.coordinates as number[][][][])[0][0][0];
           if (coords) {
             lng = String(coords[0]);
             lat = String(coords[1]);
@@ -153,7 +181,7 @@ export function convertGeoJsonToCsv(geojson: any): string {
         }
       } else if (f.geometry.type === 'LineString' || f.geometry.type === 'MultiPoint') {
         try {
-          const coords = f.geometry.coordinates[0];
+          const coords = (f.geometry.coordinates as number[][])[0];
           if (coords) {
             lng = String(coords[0]);
             lat = String(coords[1]);
@@ -163,7 +191,7 @@ export function convertGeoJsonToCsv(geojson: any): string {
         }
       } else if (f.geometry.type === 'MultiLineString') {
         try {
-          const coords = f.geometry.coordinates[0]?.[0];
+          const coords = (f.geometry.coordinates as number[][][])[0]?.[0];
           if (coords) {
             lng = String(coords[0]);
             lat = String(coords[1]);
@@ -244,7 +272,7 @@ function serializeKmlPolygon(rings: number[][][], indent: string): string {
   return xml;
 }
 
-function serializeKmlGeometry(geometry: any, indent: string): string {
+function serializeKmlGeometry(geometry: GeoJsonGeometryLike | null | undefined, indent: string): string {
   if (!geometry || typeof geometry !== 'object') return '';
   const type = geometry.type;
   const coords = geometry.coordinates;
@@ -252,7 +280,7 @@ function serializeKmlGeometry(geometry: any, indent: string): string {
   if (type === 'Point' && Array.isArray(coords) && coords.length >= 2) {
     return (
       `${indent}<Point>\n` +
-      `${indent}  <coordinates>${formatKmlCoordinate(coords)}</coordinates>\n` +
+      `${indent}  <coordinates>${formatKmlCoordinate(coords as number[])}</coordinates>\n` +
       `${indent}</Point>\n`
     );
   }
@@ -261,7 +289,7 @@ function serializeKmlGeometry(geometry: any, indent: string): string {
     let xml = `${indent}<LineString>\n`;
     xml += `${indent}  <tessellate>1</tessellate>\n`;
     xml += `${indent}  <coordinates>\n`;
-    coords.forEach((coord: number[]) => {
+    (coords as number[][]).forEach((coord: number[]) => {
       if (Array.isArray(coord) && coord.length >= 2) {
         xml += `${indent}    ${formatKmlCoordinate(coord)}\n`;
       }
@@ -272,12 +300,12 @@ function serializeKmlGeometry(geometry: any, indent: string): string {
   }
 
   if (type === 'Polygon' && Array.isArray(coords)) {
-    return serializeKmlPolygon(coords, indent);
+    return serializeKmlPolygon(coords as number[][][], indent);
   }
 
   if (type === 'MultiPoint' && Array.isArray(coords)) {
     let xml = `${indent}<MultiGeometry>\n`;
-    coords.forEach((coord: number[]) => {
+    (coords as number[][]).forEach((coord: number[]) => {
       if (Array.isArray(coord) && coord.length >= 2) {
         xml += `${indent}  <Point>\n`;
         xml += `${indent}    <coordinates>${formatKmlCoordinate(coord)}</coordinates>\n`;
@@ -290,7 +318,7 @@ function serializeKmlGeometry(geometry: any, indent: string): string {
 
   if (type === 'MultiLineString' && Array.isArray(coords)) {
     let xml = `${indent}<MultiGeometry>\n`;
-    coords.forEach((lineCoords: number[][]) => {
+    (coords as number[][][]).forEach((lineCoords: number[][]) => {
       if (Array.isArray(lineCoords) && lineCoords.length > 0) {
         xml += `${indent}  <LineString>\n`;
         xml += `${indent}    <tessellate>1</tessellate>\n`;
@@ -310,7 +338,7 @@ function serializeKmlGeometry(geometry: any, indent: string): string {
 
   if (type === 'MultiPolygon' && Array.isArray(coords)) {
     let xml = `${indent}<MultiGeometry>\n`;
-    coords.forEach((polygonCoords: number[][][]) => {
+    (coords as number[][][][]).forEach((polygonCoords: number[][][]) => {
       xml += serializeKmlPolygon(polygonCoords, `${indent}  `);
     });
     xml += `${indent}</MultiGeometry>\n`;
@@ -319,7 +347,7 @@ function serializeKmlGeometry(geometry: any, indent: string): string {
 
   if (type === 'GeometryCollection' && Array.isArray(geometry.geometries)) {
     let xml = `${indent}<MultiGeometry>\n`;
-    geometry.geometries.forEach((child: any) => {
+    geometry.geometries.forEach((child: GeoJsonGeometryLike) => {
       xml += serializeKmlGeometry(child, `${indent}  `);
     });
     xml += `${indent}</MultiGeometry>\n`;
@@ -329,16 +357,21 @@ function serializeKmlGeometry(geometry: any, indent: string): string {
   return '';
 }
 
-export function convertGeoJsonToKml(geojson: any): string {
+export function convertGeoJsonToKml(geojson: GeoJsonExportInput): string {
   let kml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
   kml += `<kml xmlns="http://www.opengis.net/kml/2.2">\n`;
   kml += `  <Document>\n`;
   kml += `    <name>CapeWise Exported Property Boundaries</name>\n`;
   kml += `    <description>Exported boundaries and drawings from CapeWise Urban Property Intelligence GIS</description>\n`;
 
-  const features = geojson?.features || (geojson ? [geojson] : []);
+  const features: GeoJsonFeatureLike[] =
+    geojson && 'features' in geojson && Array.isArray(geojson.features)
+      ? geojson.features
+      : geojson
+        ? [geojson as GeoJsonFeatureLike]
+        : [];
 
-  features.forEach((f: any, idx: number) => {
+  features.forEach((f: GeoJsonFeatureLike, idx: number) => {
     const rawName = f.properties?.title || f.properties?.erfNumber || f.properties?.name || f.id || `Feature_${idx + 1}`;
     const desc = Object.entries(f.properties || {})
       .map(([k, v]) => {

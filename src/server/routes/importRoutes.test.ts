@@ -40,18 +40,64 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { Server } from 'node:http';
 import express from 'express';
+import type { App as FirebaseAdminApp } from 'firebase-admin/app';
 import { createImportRouter } from './importRoutes.ts';
 import {
   GisStagingStore,
   type GisStagingBlobStore,
 } from '../services/gisStagingStore.ts';
 
-
+type ImportRouterDeps = Parameters<typeof createImportRouter>[0];
+type TestFirestoreDb = ReturnType<NonNullable<ImportRouterDeps['getDb']>>;
+type AuthedRequest = express.Request & {
+  auth?: { identity: { uid: string; tenantId: string } };
+};
+interface TestEnrichedRow {
+  status: string;
+  erfNumber?: string | null;
+  suburb?: string | null;
+  zoningCode?: string | null;
+  valuationZar?: number | null;
+  provenance: string;
+  verificationStatus: string;
+  geometry: GeoJSON.Geometry | null;
+}
+interface TestImportResponse {
+  jobId: string;
+  status: string;
+  rowCount: number;
+  processedRows: number;
+  matchedCount: number;
+  ambiguousCount: number;
+  failedCount: number;
+  errorRows: unknown[];
+  enrichedRows: TestEnrichedRow[];
+  resultLayerId: string | null;
+  columnMapping?: Record<string, string>;
+  layerId?: string;
+  format?: string;
+  layerName?: string;
+  validFeatureCount?: number;
+  error?: { code: string; message?: string };
+}
+interface TestPreviewResponse {
+  uploadId: string;
+  format: string;
+  totalFeatureCount: number;
+  validFeatureCount: number;
+}
+interface TestMockBatchRef {
+  __colName: string;
+  __docId: string;
+  __subName: string;
+  __subDocId: string;
+}
 
 const stubDeps = {
   getDb: () => null,
-  getAdminApp: () => ({ name: 'test', options: {} } as any),
+  getAdminApp: () => ({ name: 'test', options: {} } as unknown as FirebaseAdminApp),
   enrichmentDeps: {
     queryParcelsByPoint: async () => [],
     queryZoningByPoint: async () => null,
@@ -63,14 +109,14 @@ function mountApp() {
   app.use(express.json());
   // Stub auth identity (normally provided by requireAuth() in server.ts).
   app.use((req, _res, next) => {
-    (req as any).auth = { identity: { uid: 'user-1', tenantId: 'tenant-1' } };
+    (req as AuthedRequest).auth = { identity: { uid: 'user-1', tenantId: 'tenant-1' } };
     next();
   });
   app.use(createImportRouter(stubDeps));
   return app;
 }
 
-let server: any;
+let server: Server;
 let baseUrl = '';
 
 async function startServer(): Promise<string> {
@@ -80,7 +126,7 @@ async function startServer(): Promise<string> {
   srv.listen(0);
   await new Promise<void>((resolve) => srv.once('listening', resolve));
   const addr = srv.address() as { port: number };
-  server = srv as any;
+  server = srv;
   baseUrl = `http://127.0.0.1:${addr.port}`;
   return baseUrl;
 }
@@ -197,13 +243,13 @@ test('GET /api/import/:jobId/status returns 404 for unknown job', async () => {
 
 test('POST /api/import/csv commits features subcollection BEFORE marking parent imported_geojson doc ready', async () => {
   const opLog: string[] = [];
-  let parentPayload: Record<string, any> | null = null;
-  const writtenFeatures: Array<{ docId: string; data: Record<string, any> }> = [];
+  let parentPayload: Record<string, unknown> | null = null;
+  const writtenFeatures: Array<{ docId: string; data: Record<string, unknown> }> = [];
 
   const mockDb = {
     collection: (name: string) => ({
       doc: (docId: string) => ({
-        set: async (data: Record<string, any>) => {
+        set: async (data: Record<string, unknown>) => {
           if (name === 'imported_geojson') {
             opLog.push(`parent:set:${name}/${docId}`);
             parentPayload = data;
@@ -219,9 +265,9 @@ test('POST /api/import/csv commits features subcollection BEFORE marking parent 
       }),
     }),
     batch: () => {
-      const ops: Array<{ colName: string; docId: string; data: Record<string, any> }> = [];
+      const ops: Array<{ colName: string; docId: string; data: Record<string, unknown> }> = [];
       return {
-        set: (ref: { __colName: string; __subDocId: string }, data: Record<string, any>) => {
+        set: (ref: { __colName: string; __subDocId: string }, data: Record<string, unknown>) => {
           ops.push({ colName: ref.__colName, docId: ref.__subDocId, data });
         },
         commit: async () => {
@@ -238,12 +284,12 @@ test('POST /api/import/csv commits features subcollection BEFORE marking parent 
   const persistApp = express();
   persistApp.use(express.json());
   persistApp.use((r, _res, next) => {
-    (r as any).auth = { identity: { uid: 'user-1', tenantId: 'tenant-1' } };
+    (r as AuthedRequest).auth = { identity: { uid: 'user-1', tenantId: 'tenant-1' } };
     next();
   });
   persistApp.use(
     createImportRouter({
-      getDb: () => mockDb as any,
+      getDb: () => mockDb as unknown as TestFirestoreDb,
       getAdminApp: stubDeps.getAdminApp,
     }),
   );
@@ -291,7 +337,7 @@ test('POST /api/import/csv commits features subcollection BEFORE marking parent 
 });
 
 test('teardown: stop test server', async () => {
-  await new Promise<void>((resolve) => server.close(resolve));
+  await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
 // ============================================================================
@@ -415,7 +461,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
   app.use((req, _res, next) => {
     const tenantHeader = req.headers['x-test-tenant'] as string | undefined;
     const uidHeader = req.headers['x-test-uid'] as string | undefined;
-    (req as any).auth = {
+    (req as AuthedRequest).auth = {
       identity: { uid: uidHeader || 'user-enrich', tenantId: tenantHeader || 'tenant-alpha' },
     };
     next();
@@ -423,7 +469,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
 
   app.use(
     createImportRouter({
-      getDb: () => fakeFs.db as any,
+      getDb: () => fakeFs.db as unknown as TestFirestoreDb,
       getAdminApp: stubDeps.getAdminApp,
       enrichmentDeps: {
         maxConcurrency: 3,
@@ -525,7 +571,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
     });
 
     assert.strictEqual(res.status, 200);
-    const body = (await res.json()) as any;
+    const body = (await res.json()) as TestImportResponse;
     assert.strictEqual(body.status, 'completed');
     assert.strictEqual(body.rowCount, 6);
     assert.strictEqual(body.processedRows, 6);
@@ -542,10 +588,10 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
     assert.strictEqual(addrRow.zoningCode, 'GR4');
     assert.strictEqual(addrRow.valuationZar, null, 'valuation must remain null when absent from CoCT register');
     assert.match(addrRow.provenance, /City of Cape Town Property FeatureServer/i);
-    assert.strictEqual(addrRow.geometry.type, 'Polygon');
+    assert.strictEqual(addrRow.geometry?.type, 'Polygon');
 
     // Verify Firestore layer tenant scoping
-    const persistedLayer = fakeFs.writtenLayers[body.resultLayerId] as any;
+    const persistedLayer = fakeFs.writtenLayers[body.resultLayerId] as Record<string, unknown>;
     assert.strictEqual(persistedLayer.tenantId, 'tenant-alpha');
     assert.strictEqual(persistedLayer.ownerId, 'user-enrich');
     assert.strictEqual(fakeFs.writtenFeatures.length, 3);
@@ -573,17 +619,18 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
       body: JSON.stringify({ rows: fiftyRows, async: true }),
     });
     assert.strictEqual(asyncRes.status, 202);
-    const asyncBody = (await asyncRes.json()) as any;
+    const asyncBody = (await asyncRes.json()) as TestImportResponse;
     assert.ok(asyncBody.jobId);
 
     // Poll until completed
-    let finalStatus: any = null;
+    let finalStatus: TestImportResponse | null = null;
     for (let attempt = 0; attempt < 40; attempt++) {
       const pollRes = await fetch(`${url}/api/import/${asyncBody.jobId}/status`);
-      finalStatus = await pollRes.json();
+      finalStatus = (await pollRes.json()) as TestImportResponse;
       if (finalStatus.status === 'completed' || finalStatus.status === 'failed') break;
       await new Promise((r) => setTimeout(r, 25));
     }
+    assert.ok(finalStatus);
     assert.strictEqual(finalStatus.status, 'completed');
     assert.strictEqual(finalStatus.processedRows, 50);
     assert.strictEqual(finalStatus.matchedCount, 45);
@@ -616,7 +663,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
       }),
     });
     assert.strictEqual(gisRes.status, 200);
-    const gisBody = (await gisRes.json()) as any;
+    const gisBody = (await gisRes.json()) as TestImportResponse;
     assert.strictEqual(gisBody.matchedCount, 2);
     assert.strictEqual(gisBody.failedCount, 0);
 
@@ -631,7 +678,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
     assert.strictEqual(gisBody.enrichedRows[1].verificationStatus, 'user-supplied');
     assert.strictEqual(gisBody.enrichedRows[1].zoningCode, null);
     assert.strictEqual(gisBody.enrichedRows[1].valuationZar, null);
-    assert.strictEqual(gisBody.enrichedRows[1].geometry.type, 'Polygon');
+    assert.strictEqual(gisBody.enrichedRows[1].geometry?.type, 'Polygon');
     assert.match(gisBody.enrichedRows[1].provenance, /outside CoCT cadastre coverage/i);
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
@@ -648,7 +695,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
       const tenantHeader = r.headers['x-test-tenant'] as string | undefined;
       const uidHeader = r.headers['x-test-uid'] as string | undefined;
       if (uidHeader !== 'UNAUTHENTICATED') {
-        (r as any).auth = {
+        (r as AuthedRequest).auth = {
           identity: { uid: uidHeader || 'user-alpha', tenantId: tenantHeader || 'tenant-alpha' },
         };
       }
@@ -656,7 +703,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
     });
     app.use(
       createImportRouter({
-        getDb: () => fakeFs.db as any,
+        getDb: () => fakeFs.db as unknown as TestFirestoreDb,
         getAdminApp: stubDeps.getAdminApp,
       }),
     );
@@ -690,7 +737,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
       }),
     });
     assert.strictEqual(res1.status, 200);
-    const body1 = (await res1.json()) as any;
+    const body1 = (await res1.json()) as TestImportResponse;
     alphaJob1Id = body1.jobId;
 
     // Verify chunked rows subcollection (65 rows with 50/chunk => 2 chunks)
@@ -712,7 +759,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
       }),
     });
     assert.strictEqual(res2.status, 200);
-    alphaJob2Id = ((await res2.json()) as any).jobId;
+    alphaJob2Id = ((await res2.json()) as TestImportResponse).jobId;
 
     const resBeta = await fetch(`${first.url}/api/import/csv`, {
       method: 'POST',
@@ -727,7 +774,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
       }),
     });
     assert.strictEqual(resBeta.status, 200);
-    betaJobId = ((await resBeta.json()) as any).jobId;
+    betaJobId = ((await resBeta.json()) as TestImportResponse).jobId;
   } finally {
     await new Promise<void>((resolve) => first.srv.close(() => resolve()));
   }
@@ -753,7 +800,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
     // Status fallback after restart reconstructs all 65 chunked enrichedRows + columnMapping
     const statusRes = await fetch(`${restarted.url}/api/import/${alphaJob1Id}/status`);
     assert.strictEqual(statusRes.status, 200);
-    const hydrated = (await statusRes.json()) as any;
+    const hydrated = (await statusRes.json()) as TestImportResponse;
     assert.strictEqual(hydrated.jobId, alphaJob1Id);
     assert.strictEqual(hydrated.enrichedRows.length, 65);
     assert.strictEqual(hydrated.enrichedRows[0].erfNumber, '1000');
@@ -771,15 +818,15 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
 
 test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 features via chunked persistence without erfNumber attribute', async () => {
   const layerBatchSizes: number[] = [];
-  let layerParentDoc: Record<string, any> | null = null;
-  const jobDocs = new Map<string, Record<string, any>>();
-  const stagedDocs = new Map<string, Record<string, any>>();
+  let layerParentDoc: Record<string, unknown> | null = null;
+  const jobDocs = new Map<string, Record<string, unknown>>();
+  const stagedDocs = new Map<string, Record<string, unknown>>();
   const jobChunkDocs: Array<{ docId: string; rowCount: number }> = [];
 
   const mockDb = {
     collection: (name: string) => ({
       doc: (docId: string) => ({
-        set: async (data: Record<string, any>) => {
+        set: async (data: Record<string, unknown>) => {
           if (name === 'imported_geojson') {
             layerParentDoc = data;
           } else if (name === 'import_jobs') {
@@ -811,9 +858,9 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
       }),
     }),
     batch: () => {
-      const ops: Array<{ colName: string; subName: string; subDocId: string; data: Record<string, any> }> = [];
+      const ops: Array<{ colName: string; subName: string; subDocId: string; data: Record<string, unknown> }> = [];
       return {
-        set: (ref: { __colName: string; __subName: string; __subDocId: string }, data: Record<string, any>) => {
+        set: (ref: { __colName: string; __subName: string; __subDocId: string }, data: Record<string, unknown>) => {
           ops.push({ colName: ref.__colName, subName: ref.__subName, subDocId: ref.__subDocId, data });
         },
         commit: async () => {
@@ -836,12 +883,12 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
   app.use((r, _res, next) => {
     const tenant = (r.headers['x-test-tenant'] as string) || 'tenant-gis';
     const uid = (r.headers['x-test-uid'] as string) || 'user-gis';
-    (r as any).auth = { identity: { uid, tenantId: tenant } };
+    (r as AuthedRequest).auth = { identity: { uid, tenantId: tenant } };
     next();
   });
   app.use(
     createImportRouter({
-      getDb: () => mockDb as any,
+      getDb: () => mockDb as unknown as TestFirestoreDb,
       getAdminApp: stubDeps.getAdminApp,
       enrichmentDeps: {
         maxConcurrency: 16,
@@ -866,7 +913,7 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
         queryZoningByPoint: async () => ({
           type: 'Feature',
           properties: { INT_ZONE_CODE: 'GR4', INT_ZONE_DESC: 'General Residential 4 (GR4)' },
-          geometry: null as any,
+          geometry: null as unknown as GeoJSON.Geometry,
         }),
       },
     }),
@@ -903,7 +950,7 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
 
     const previewRes = await fetch(`${url}/api/import/gis/preview`, { method: 'POST', body: form });
     assert.strictEqual(previewRes.status, 200);
-    const preview = (await previewRes.json()) as any;
+    const preview = (await previewRes.json()) as TestPreviewResponse;
     assert.ok(preview.uploadId);
     assert.strictEqual(preview.format, 'geojson');
     assert.strictEqual(preview.totalFeatureCount, 600);
@@ -916,7 +963,7 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
       body: JSON.stringify({ uploadId: preview.uploadId, async: false }),
     });
     assert.strictEqual(enrichRes.status, 200);
-    const job = (await enrichRes.json()) as any;
+    const job = (await enrichRes.json()) as TestImportResponse;
     assert.strictEqual(job.status, 'completed');
     assert.strictEqual(job.rowCount, 600);
     assert.strictEqual(job.matchedCount, 600);
@@ -930,9 +977,9 @@ test('POST /api/import/gis/preview + /api/import/gis/enrich processes >500 featu
     // Verify chunked Firestore persistence (>400 features split into 400 + 200 batches)
     assert.deepEqual(layerBatchSizes, [400, 200]);
     assert.ok(layerParentDoc);
-    assert.strictEqual((layerParentDoc as any).tenantId, 'tenant-gis');
-    assert.strictEqual((layerParentDoc as any).featuresReady, true);
-    assert.strictEqual((layerParentDoc as any).featureCount, 600);
+    assert.strictEqual((layerParentDoc as Record<string, unknown>).tenantId, 'tenant-gis');
+    assert.strictEqual((layerParentDoc as Record<string, unknown>).featuresReady, true);
+    assert.strictEqual((layerParentDoc as Record<string, unknown>).featureCount, 600);
     assert.strictEqual(jobChunkDocs.reduce((sum, c) => sum + c.rowCount, 0), 600);
 
     // Verify tenant-scoped status polling
@@ -953,7 +1000,7 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
   app.use((r, _res, next) => {
     const tenant = (r.headers['x-test-tenant'] as string) || 'tenant-a';
     const uid = (r.headers['x-test-uid'] as string) || 'user-a';
-    (r as any).auth = { identity: { uid, tenantId: tenant } };
+    (r as AuthedRequest).auth = { identity: { uid, tenantId: tenant } };
     next();
   });
   app.use(
@@ -984,7 +1031,7 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
 
     const res1 = await fetch(`${url}/api/import/gis/normalize`, { method: 'POST', body: form1 });
     assert.strictEqual(res1.status, 201);
-    const body1 = (await res1.json()) as any;
+    const body1 = (await res1.json()) as TestImportResponse;
     assert.strictEqual(body1.format, 'kml');
     assert.strictEqual(body1.layerName, 'My KML Overlay');
     assert.strictEqual(body1.validFeatureCount, 1);
@@ -996,7 +1043,7 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
     form2.append('file', new Blob([xxeKml], { type: 'application/xml' }), 'evil.kml');
     const res2 = await fetch(`${url}/api/import/gis/normalize`, { method: 'POST', body: form2 });
     assert.strictEqual(res2.status, 400);
-    const body2 = (await res2.json()) as any;
+    const body2 = (await res2.json()) as { error: { code: string } };
     assert.strictEqual(body2.error.code, 'UNSAFE_XML_ENTITY');
 
     // Third request from tenant-a hits per-tenant rate limit (429)
@@ -1021,8 +1068,8 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
 
 function createSharedMockObjectAndFirestore() {
   const blobs = new Map<string, { payload: Buffer; metadata: Record<string, string> }>();
-  const collections = new Map<string, Map<string, Record<string, any>>>();
-  const subcollections = new Map<string, Map<string, Record<string, any>>>();
+  const collections = new Map<string, Map<string, Record<string, unknown>>>();
+  const subcollections = new Map<string, Map<string, Record<string, unknown>>>();
 
   const ensureCol = (name: string) => {
     let col = collections.get(name);
@@ -1069,7 +1116,7 @@ function createSharedMockObjectAndFirestore() {
   const db = {
     collection: (colName: string) => ({
       doc: (docId: string) => ({
-        set: async (data: Record<string, any>, opts?: { merge?: boolean }) => {
+        set: async (data: Record<string, unknown>, opts?: { merge?: boolean }) => {
           const col = ensureCol(colName);
           if (opts?.merge && col.has(docId)) {
             col.set(docId, { ...col.get(docId)!, ...data });
@@ -1107,14 +1154,16 @@ function createSharedMockObjectAndFirestore() {
           },
         }),
       }),
-      where: (field: string, op: string, value: any) => ({
+      where: (field: string, op: string, value: unknown) => ({
         limit: (n: number) => ({
           get: async () => {
             const col = ensureCol(colName);
             const matched = Array.from(col.entries())
               .filter(([, data]) => {
                 if (op === '==') return data[field] === value;
-                if (op === '<=') return typeof data[field] === 'number' && data[field] <= value;
+                if (op === '<=') {
+                  return typeof value === 'number' && typeof data[field] === 'number' && data[field] <= value;
+                }
                 return false;
               })
               .slice(0, n);
@@ -1140,9 +1189,9 @@ function createSharedMockObjectAndFirestore() {
       }),
     }),
     batch: () => {
-      const ops: Array<{ ref: any; data: Record<string, any> }> = [];
+      const ops: Array<{ ref: TestMockBatchRef; data: Record<string, unknown> }> = [];
       return {
-        set: (ref: any, data: Record<string, any>) => {
+        set: (ref: TestMockBatchRef, data: Record<string, unknown>) => {
           ops.push({ ref, data });
         },
         commit: async () => {
@@ -1179,7 +1228,7 @@ test('Durable object-storage staging confirms cleanly across separate server ins
     queryZoningByPoint: async () => ({
       type: 'Feature' as const,
       properties: { INT_ZONE_CODE: 'GR2', INT_ZONE_DESC: 'General Residential 2 (GR2)' },
-      geometry: null as any,
+      geometry: null as unknown as GeoJSON.Geometry,
     }),
   };
 
@@ -1189,14 +1238,14 @@ test('Durable object-storage staging confirms cleanly across separate server ins
     app.use((r, _res, next) => {
       const tenant = (r.headers['x-test-tenant'] as string) || 'tenant-alpha';
       const uid = (r.headers['x-test-uid'] as string) || 'user-alpha';
-      (r as any).auth = { identity: { uid, tenantId: tenant } };
+      (r as AuthedRequest).auth = { identity: { uid, tenantId: tenant } };
       next();
     });
     app.use(
       createImportRouter({
-        getDb: () => shared.db as any,
+        getDb: () => shared.db as unknown as TestFirestoreDb,
         getAdminApp: () => null,
-        adminApp: { name: '[DEFAULT]' } as any,
+        adminApp: { name: '[DEFAULT]' } as unknown as FirebaseAdminApp,
         enrichmentDeps,
         stagingBlobStore: shared.blobStore,
         stagedUploadTtlMs: ttlMs,
@@ -1235,7 +1284,7 @@ test('Durable object-storage staging confirms cleanly across separate server ins
 
     const previewRes = await fetch(`${urlA}/api/import/gis/preview`, { method: 'POST', body: form });
     assert.strictEqual(previewRes.status, 200);
-    const preview = (await previewRes.json()) as any;
+    const preview = (await previewRes.json()) as TestPreviewResponse;
     assert.ok(preview.uploadId);
 
     // Verify durable object storage blob is tenant-isolated and Firestore metadata has expireAt
@@ -1266,7 +1315,7 @@ test('Durable object-storage staging confirms cleanly across separate server ins
       body: JSON.stringify({ uploadId: preview.uploadId, async: false }),
     });
     assert.strictEqual(enrichRes.status, 200);
-    const job = (await enrichRes.json()) as any;
+    const job = (await enrichRes.json()) as TestImportResponse;
     assert.strictEqual(job.status, 'completed');
     assert.strictEqual(job.matchedCount, 1);
     assert.ok(job.resultLayerId);
@@ -1278,14 +1327,14 @@ test('Durable object-storage staging confirms cleanly across separate server ins
     // Instance A can poll job status written by Instance B via Firestore
     const statusOnA = await fetch(`${urlA}/api/import/${job.jobId}/status`);
     assert.strictEqual(statusOnA.status, 200);
-    const statusJson = (await statusOnA.json()) as any;
+    const statusJson = (await statusOnA.json()) as TestImportResponse;
     assert.strictEqual(statusJson.jobId, job.jobId);
     assert.strictEqual(statusJson.status, 'completed');
 
     // 4. TTL cleanup removes expired staged objects in both object storage and Firestore
     const stagingStore = new GisStagingStore({
       blobStore: shared.blobStore,
-      getDb: () => shared.db as any,
+      getDb: () => shared.db as unknown as TestFirestoreDb,
       hasPersistence: () => true,
       ttlMs: 1000,
     });
@@ -1321,15 +1370,15 @@ test('POST /api/import/gis/normalize with enrichWithCoct=true and deps.adminApp 
   const app = express();
   app.use(express.json());
   app.use((r, _res, next) => {
-    (r as any).auth = { identity: { uid: 'user-canonical', tenantId: 'tenant-canonical' } };
+    (r as AuthedRequest).auth = { identity: { uid: 'user-canonical', tenantId: 'tenant-canonical' } };
     next();
   });
   app.use(
     createImportRouter({
-      getDb: () => shared.db as any,
+      getDb: () => shared.db as unknown as TestFirestoreDb,
       // Explicitly verify deps.adminApp fallback works when getAdminApp() returns null
       getAdminApp: () => null,
-      adminApp: { name: '[DEFAULT]' } as any,
+      adminApp: { name: '[DEFAULT]' } as unknown as FirebaseAdminApp,
       stagingBlobStore: shared.blobStore,
       enableCleanupTimer: false,
       enrichmentDeps: {
@@ -1348,7 +1397,7 @@ test('POST /api/import/gis/normalize with enrichWithCoct=true and deps.adminApp 
         queryZoningByPoint: async () => ({
           type: 'Feature',
           properties: { INT_ZONE_CODE: 'GB5', INT_ZONE_DESC: 'General Business 5 (GB5)' },
-          geometry: null as any,
+          geometry: null as unknown as GeoJSON.Geometry,
         }),
       },
     }),
@@ -1369,16 +1418,16 @@ test('POST /api/import/gis/normalize with enrichWithCoct=true and deps.adminApp 
 
     const res = await fetch(`${url}/api/import/gis/normalize`, { method: 'POST', body: form });
     assert.strictEqual(res.status, 201);
-    const body = (await res.json()) as any;
+    const body = (await res.json()) as TestImportResponse;
     assert.ok(typeof body.layerId === 'string' && body.layerId.startsWith('overlay-'));
     assert.ok(typeof body.jobId === 'string' && body.jobId.startsWith('import-'));
 
     // Poll job status until background enrichment finishes
-    let finalJob: any = null;
+    let finalJob: TestImportResponse | null = null;
     for (let attempt = 0; attempt < 40; attempt++) {
       const statusRes = await fetch(`${url}/api/import/${body.jobId}/status`);
       if (statusRes.status === 200) {
-        finalJob = (await statusRes.json()) as any;
+        finalJob = (await statusRes.json()) as TestImportResponse;
         if (finalJob.status === 'completed' || finalJob.status === 'failed') break;
       }
       await new Promise((r) => setTimeout(r, 25));
