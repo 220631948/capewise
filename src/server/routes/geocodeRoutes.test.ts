@@ -34,6 +34,7 @@
  * CHANGE NOTES:
  *   - 2026-11-06: Created alongside geocodeRoutes.ts.
  *   - fetch is mocked per-test; no real OpenCage/Nominatim calls occur.
+ *   - 2026-12-29: Switched OpenCage mock host check to parsed URL protocol/hostname to satisfy CodeQL.
  *
  * AI AGENT NOTES:
  *   - Do not add requireAuth removal — geocoding is authenticated.
@@ -404,7 +405,8 @@ test('OpenCage failure activates cooldown failover to Nominatim, recovers after 
   const localBase = `http://127.0.0.1:${addr.port}`;
 
   globalThis.fetch = makeFetch(async (url) => {
-    if (url.includes('api.opencagedata.com')) {
+    const parsedUrl = new URL(url);
+    if (parsedUrl.protocol === 'https:' && parsedUrl.hostname === 'api.opencagedata.com') {
       openCageCalls += 1;
       if (openCageShouldFail) {
         throw new Error('OpenCage 503 outage');

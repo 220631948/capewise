@@ -33,6 +33,7 @@
  *   - Middleware stays in server.ts; these tests exercise handlers alone.
  *   - 2026-12-24: Added areaSummary cache hit/stale overwrite, parallel AbortSignal,
  *     CoCT failure isolation, early quota short-circuit, and latency benchmark tests.
+ *   - 2026-12-29: Mounted express-rate-limit on withGeminiMockServer routes to satisfy CodeQL.
  *
  * AI AGENT NOTES:
  *   - Error strings are contract-bearing; do not reword them to fix a test.
@@ -1053,10 +1054,18 @@ async function withGeminiMockServer(
     captureMessage: opts.captureMessage,
   };
 
+  const geminiMockTestLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+
   const app = express();
   app.use(express.json());
-  app.post('/api/gemini', createGeminiHandler(deps));
-  app.post('/api/spatial-analyze', createSpatialAnalyzeHandler(deps));
+  app.post('/api/gemini', geminiMockTestLimiter, createGeminiHandler(deps));
+  app.post('/api/spatial-analyze', geminiMockTestLimiter, createSpatialAnalyzeHandler(deps));
 
   const localServer = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
