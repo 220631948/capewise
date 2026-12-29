@@ -330,6 +330,7 @@ import {
 } from './src/server/mcpSessionOwnership.ts';
 import {
   lookupLiveCoctErf,
+  searchLiveCoctAddresses,
   CoctCadastreUnavailableError,
 } from './src/server/commercial/coctErfLookupService.ts';
 import {
@@ -7389,6 +7390,32 @@ async function startServer() {
         coordinates: parcel.coordinates,
         source: parcel.source,
       });
+    } catch (err) {
+      if (err instanceof CoctCadastreUnavailableError) {
+        return res.status(503).json({
+          error: 'City of Cape Town cadastre service is temporarily unavailable. Please try again shortly.',
+          code: err.code,
+        });
+      }
+      planningError(res, err);
+    }
+  });
+
+  // 4a-ii. Pre-payment street-address autocomplete — live City of Cape Town ArcGIS cadastre query.
+  // Public and rate-limited via planningLimiter; fails closed with 503 when upstream cadastre fails.
+  app.get('/api/commercial/lookup/address', planningLimiter, async (req, res) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      const suburb = typeof req.query.suburb === 'string' ? req.query.suburb.trim() : '';
+      if (q.length < 3 || q.length > 120 || suburb.length > 80) {
+        return res.status(400).json({
+          error: 'Address query must be between 3 and 120 characters.',
+          code: 'INVALID_ADDRESS_QUERY',
+        });
+      }
+
+      const results = await searchLiveCoctAddresses(q, suburb || undefined);
+      return res.json({ results });
     } catch (err) {
       if (err instanceof CoctCadastreUnavailableError) {
         return res.status(503).json({
