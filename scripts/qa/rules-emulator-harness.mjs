@@ -70,11 +70,9 @@
 import { spawn } from 'node:child_process';
 import net from 'node:net';
 import { writeFileSync, rmSync, readFileSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 
-const SELF = fileURLToPath(import.meta.url);
-const REPO_ROOT = resolve(dirname(SELF), '..', '..');
+const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const TMP_CONFIG = resolve(REPO_ROOT, '.rules-emulator.firebase.json');
 const EXIT = { PASS: 0, FAIL: 1, BLOCKED: 2 };
 
@@ -120,7 +118,7 @@ async function runOuter() {
     return EXIT.BLOCKED;
   }
 
-  const innerWrapper = resolve(dirname(SELF), 'rules-emulator-harness.cjs');
+  const innerWrapper = resolve(import.meta.dirname, 'rules-emulator-harness.cjs');
   const cmd = `firebase emulators:exec -c "${TMP_CONFIG}" --only firestore --project ${project} "node \\"${innerWrapper}\\" --inner"`;
   return new Promise((res) => {
     const child = spawn(cmd, { cwd: REPO_ROOT, stdio: 'inherit', shell: true });

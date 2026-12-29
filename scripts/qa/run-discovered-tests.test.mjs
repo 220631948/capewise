@@ -47,8 +47,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 import {
   appendStepSummary,
   discoverTestFiles,
@@ -63,7 +62,7 @@ import {
   writeStepSummary,
 } from './run-discovered-tests.mjs';
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 
 /**
  * Ratchet ceiling for quarantined CI-safe test suites.

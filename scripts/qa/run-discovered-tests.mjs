@@ -85,11 +85,9 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 
-const __filename = fileURLToPath(import.meta.url);
-const REPO_ROOT = resolve(dirname(__filename), '..', '..');
+const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 
 /**
  * Legacy-named CI-safe test scripts from `package.json` `test:quality` that do
@@ -693,7 +691,7 @@ function main() {
 }
 
 const isDirectRun =
-  process.argv[1] && resolve(process.argv[1]) === resolve(__filename);
+  process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);
 
 if (isDirectRun) {
   main();

@@ -63,7 +63,6 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 export const ENTRY_POINTS = [
@@ -365,7 +364,7 @@ export function checkReachability(rootDir = process.cwd(), allowlist = ALLOWLIST
 }
 
 const isMain =
-  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
 
 if (isMain) {
   const result = checkReachability(process.cwd());

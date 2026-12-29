@@ -41,10 +41,9 @@
  */
 
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { resolve, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve, join } from 'node:path';
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const SPRITES_ROOT = join(REPO_ROOT, 'public', 'assets', 'sprites');
 const SRC_ROOT = join(REPO_ROOT, 'src');
 

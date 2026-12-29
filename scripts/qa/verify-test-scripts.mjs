@@ -47,10 +47,9 @@
  */
 
 import { readFileSync, statSync } from 'node:fs';
-import { dirname, posix, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { posix, resolve } from 'node:path';
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 
 const RUNNER_BINARIES = new Set(['tsx', 'node']);
 const ENV_ASSIGNMENT_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
@@ -290,6 +289,6 @@ function main() {
   process.exit(1);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+if (process.argv[1] && import.meta.filename === resolve(process.argv[1])) {
   main();
 }

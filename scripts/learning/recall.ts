@@ -33,7 +33,6 @@
 
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { DECK, validateDeck, type Domain, type LearningCard, type OptionId } from './deck';
 import { normalizePaths, selectCards } from './select';
 import { isDue, nextProgress } from './schedule';
@@ -518,7 +517,7 @@ export function runCli(argv: string[], ctx: CliContext): number {
 }
 
 const invokedPath = process.argv[1] ? resolve(process.argv[1]) : '';
-if (invokedPath === fileURLToPath(import.meta.url)) {
+if (invokedPath === import.meta.filename) {
   process.exitCode = runCli(process.argv.slice(2), {
     cwd: process.cwd(),
     now: new Date(),

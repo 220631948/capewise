@@ -55,15 +55,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { Linter } from 'eslint';
 import tsParser from '@typescript-eslint/parser';
 
 const require = createRequire(import.meta.url);
 const noNestedMainLandmarkRule = require('../../eslint-rules/no-nested-main-landmark.cjs');
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const ROOT = resolve(import.meta.dirname, '../..');
 
 /** Explicit allowlist of top-level shells permitted to own <main>. */
 const ALLOWED_MAIN_SHELLS = new Set([

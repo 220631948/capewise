@@ -23,7 +23,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { PDFDocument, StandardFonts, rgb, degrees } from 'pdf-lib';
 import { computeCoctRates } from '../src/services/SpatialComputationService';
 import { DOSSIER_STATUTORY_DISCLAIMER } from '../src/services/dossierPdfService';
@@ -305,7 +304,7 @@ export async function buildSampleSeaPointPdfBytes(): Promise<Uint8Array> {
   return await pdfDoc.save();
 }
 
-const currentFile = fs.realpathSync(fileURLToPath(import.meta.url));
+const currentFile = fs.realpathSync(import.meta.filename);
 if (process.argv[1] && fs.realpathSync(path.resolve(process.argv[1])) === currentFile) {
   buildSampleSeaPointPdfBytes()
     .then((bytes) => {

@@ -58,6 +58,10 @@
  *     their named imports via no-restricted-syntax for src/ TS/TSX files.
  *   - 2026-12-25: blocked deprecated React 19 forwardRef (React.forwardRef and
  *     named forwardRef imports from react) via no-restricted-syntax for src/ TS/TSX files.
+ *   - 2026-12-28: blocked legacy fileURLToPath(import.meta.url) and raw
+ *     new URL(..., import.meta.url).pathname helpers via no-restricted-syntax
+ *     across linted ESM blocks (with src/services/solar/pvgisAdapter.ts exempted
+ *     while it enters the CJS server bundle).
  *
  * AI AGENT NOTES:
  *   - Keep custom-rules registration intact; do not re-enable no-unused-vars.
@@ -86,6 +90,52 @@ const jsxA11yLegacyWarnRules = Object.fromEntries(
     return [rule, 'warn'];
   })
 );
+
+const react19RestrictedSyntax = [
+  {
+    selector: "TSQualifiedName[left.name='React'][right.name='ElementRef']",
+    message: 'React.ElementRef is deprecated in React 19. Use React.ComponentRef instead.',
+  },
+  {
+    selector: "TSQualifiedName[left.name='React'][right.name='FormEvent']",
+    message:
+      'React.FormEvent is deprecated in React 19. Use React.SubmitEvent, React.ChangeEvent, React.InputEvent, or React.SyntheticEvent instead.',
+  },
+  {
+    selector: "ImportDeclaration[source.value='react'] ImportSpecifier[imported.name='ElementRef']",
+    message: 'ElementRef is deprecated in React 19. Import ComponentRef from "react" instead.',
+  },
+  {
+    selector: "ImportDeclaration[source.value='react'] ImportSpecifier[imported.name='FormEvent']",
+    message:
+      'FormEvent is deprecated in React 19. Import SubmitEvent, ChangeEvent, InputEvent, or SyntheticEvent from "react" instead.',
+  },
+  {
+    selector: "MemberExpression[object.name='React'][property.name='forwardRef']",
+    message:
+      'React.forwardRef is deprecated in React 19. Accept ref as a regular prop on the function component instead.',
+  },
+  {
+    selector: "ImportDeclaration[source.value='react'] ImportSpecifier[imported.name='forwardRef']",
+    message:
+      'forwardRef is deprecated in React 19. Accept ref as a regular prop on the function component instead.',
+  },
+];
+
+const esmModulePathRestrictedSyntax = [
+  {
+    selector:
+      "CallExpression[callee.name='fileURLToPath']:has(MemberExpression[object.type='MetaProperty'][object.meta.name='import'][object.property.name='meta'][property.name='url'])",
+    message:
+      'Use native import.meta.dirname or import.meta.filename instead of fileURLToPath(import.meta.url) (Node 24+ pure ESM).',
+  },
+  {
+    selector:
+      "MemberExpression[property.name='pathname'][object.type='NewExpression'][object.callee.name='URL']:has(MemberExpression[object.type='MetaProperty'][object.meta.name='import'][object.property.name='meta'][property.name='url'])",
+    message:
+      'Use path.resolve(import.meta.dirname, ...) instead of new URL(..., import.meta.url).pathname to avoid percent-encoding bugs on paths with spaces.',
+  },
+];
 
 export default defineConfig(
   globalIgnores(['dist', 'functions/lib']),
@@ -136,34 +186,8 @@ export default defineConfig(
       ],
       'no-restricted-syntax': [
         'error',
-        {
-          selector: "TSQualifiedName[left.name='React'][right.name='ElementRef']",
-          message: 'React.ElementRef is deprecated in React 19. Use React.ComponentRef instead.',
-        },
-        {
-          selector: "TSQualifiedName[left.name='React'][right.name='FormEvent']",
-          message:
-            'React.FormEvent is deprecated in React 19. Use React.SubmitEvent, React.ChangeEvent, React.InputEvent, or React.SyntheticEvent instead.',
-        },
-        {
-          selector: "ImportDeclaration[source.value='react'] ImportSpecifier[imported.name='ElementRef']",
-          message: 'ElementRef is deprecated in React 19. Import ComponentRef from "react" instead.',
-        },
-        {
-          selector: "ImportDeclaration[source.value='react'] ImportSpecifier[imported.name='FormEvent']",
-          message:
-            'FormEvent is deprecated in React 19. Import SubmitEvent, ChangeEvent, InputEvent, or SyntheticEvent from "react" instead.',
-        },
-        {
-          selector: "MemberExpression[object.name='React'][property.name='forwardRef']",
-          message:
-            'React.forwardRef is deprecated in React 19. Accept ref as a regular prop on the function component instead.',
-        },
-        {
-          selector: "ImportDeclaration[source.value='react'] ImportSpecifier[imported.name='forwardRef']",
-          message:
-            'forwardRef is deprecated in React 19. Accept ref as a regular prop on the function component instead.',
-        },
+        ...react19RestrictedSyntax,
+        ...esmModulePathRestrictedSyntax,
       ],
       'custom-rules/no-raw-firestore-writes': 'error',
       'custom-rules/no-undefined-firestore-payload': 'error',
@@ -173,6 +197,14 @@ export default defineConfig(
       'custom-rules/no-raw-fixed-overlay': 'error',
       'custom-rules/no-undersized-custom-controls': 'error',
       'custom-rules/require-accessible-table': 'error',
+    },
+  },
+  {
+    // pvgisAdapter.ts enters the CJS server bundle (dist/server.cjs) via
+    // server.ts -> screeningTileService.ts where esbuild shims import.meta to {}.
+    files: ['src/services/solar/pvgisAdapter.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', ...react19RestrictedSyntax],
     },
   },
   {
@@ -224,6 +256,7 @@ export default defineConfig(
       'no-undefined': 'off',
       '@typescript-eslint/no-explicit-any': 'warn',
       'no-unsafe-optional-chaining': 'error',
+      'no-restricted-syntax': ['error', ...esmModulePathRestrictedSyntax],
     },
   },
   {
@@ -246,6 +279,7 @@ export default defineConfig(
       'no-undefined': 'off',
       '@typescript-eslint/no-explicit-any': 'warn',
       'no-unsafe-optional-chaining': 'error',
+      'no-restricted-syntax': ['error', ...esmModulePathRestrictedSyntax],
     },
   },
   {

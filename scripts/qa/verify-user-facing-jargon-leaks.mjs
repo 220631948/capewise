@@ -49,11 +49,11 @@
  */
 
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
-import { resolve, dirname, join, basename } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { resolve, join, basename } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 
 export const EXIT = { PASS: 0, FAIL: 1, BLOCKED: 2, SKIPPED: 3, NOT_APPLICABLE: 4 };
 

@@ -47,9 +47,8 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const OUTPUT_PATH = resolve(__dirname, '../../public/data/suburb-choropleth.geojson');
 // Run-specific cache dir: a failed run must not leak stale pages into the next run,
 // which could combine pages from two different upstream snapshots into one artifact.
@@ -319,7 +318,7 @@ async function main() {
   );
 }
 
-const isDirectRun = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const isDirectRun = process.argv[1] && resolve(process.argv[1]) === import.meta.filename;
 if (isDirectRun) {
   main().catch((error) => {
     console.error(error.message);

@@ -44,14 +44,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import {
   PRODUCTION_CONTENT_SECURITY_POLICY,
   contentSecurityPolicyForMode,
 } from '../../src/server/contentSecurityPolicy.ts';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const ROOT = resolve(import.meta.dirname, '../..');
 
 function hostedPolicy() {
   const config = JSON.parse(readFileSync(resolve(ROOT, 'firebase.json'), 'utf8'));

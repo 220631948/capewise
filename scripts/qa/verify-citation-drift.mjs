@@ -65,10 +65,9 @@
 
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 
 /** Adapters whose sections were renumbered away. Heading citation is now the contract. */
 const ADAPTERS = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md'];

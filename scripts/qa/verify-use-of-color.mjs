@@ -51,11 +51,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-const __filename = fileURLToPath(import.meta.url);
-const REPO_ROOT = path.resolve(path.dirname(__filename), '..', '..');
+const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 
 export const REMEDIATED_TARGET_FILES = [
   'src/pages/SignInPage.tsx',
@@ -373,7 +371,7 @@ function main() {
 }
 
 const isDirectRun =
-  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename);
 if (isDirectRun) {
   main();
 }

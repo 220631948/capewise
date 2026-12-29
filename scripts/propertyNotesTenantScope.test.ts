@@ -34,12 +34,11 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 // Resolve from this file, not process.cwd(): test:quality runs every suite in
 // one process and a sibling suite that changes cwd would otherwise break these
 // reads.
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const root = path.resolve(import.meta.dirname, '..');
 const ops = fs.readFileSync(path.resolve(root, 'src/db/operations.ts'), 'utf8');
 const rules = fs.readFileSync(path.resolve(root, 'firestore.rules'), 'utf8');
 

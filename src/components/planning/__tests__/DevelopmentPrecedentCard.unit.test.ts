@@ -11,7 +11,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import React from 'react';
 import { DevelopmentPrecedentCard } from '../DevelopmentPrecedentCard';
 import type { DevelopmentPrecedentResult } from '@/types/developmentPrecedent';
@@ -22,7 +22,7 @@ import type { DevelopmentPrecedentResult } from '@/types/developmentPrecedent';
  * conditional rendering.
  */
 const CARD_SOURCE = readFileSync(
-  fileURLToPath(new URL('../DevelopmentPrecedentCard.tsx', import.meta.url)),
+  resolve(import.meta.dirname, '../DevelopmentPrecedentCard.tsx'),
   'utf8',
 );
 

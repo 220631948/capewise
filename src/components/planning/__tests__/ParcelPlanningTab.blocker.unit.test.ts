@@ -18,7 +18,6 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import React, { act } from 'react';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
@@ -27,8 +26,7 @@ import type { ErfRecord } from '@/types/spatial';
 import { StatutoryHardBlockerService } from '@/services/permitwise/StatutoryHardBlockerService';
 import { ParcelPlanningTab } from '../ParcelPlanningTab';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __dirname = import.meta.dirname;
 
 type AuthContextValue = NonNullable<React.ComponentProps<typeof AuthContext.Provider>['value']>;
 

@@ -13,8 +13,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, rmSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 
 import {
   computeParameterHash,
@@ -31,7 +30,7 @@ import {
   PROVENANCE_TAG,
 } from '../src/services/solar/pvgisAdapter.ts';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const FIXTURES_DIR = resolve(__dirname, '../fixtures/pvgis');
 
 describe('PBI-047: Deterministic Parameter Hash Generation', () => {

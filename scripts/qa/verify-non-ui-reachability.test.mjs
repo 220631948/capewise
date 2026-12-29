@@ -39,16 +39,14 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   ENTRY_POINTS,
   UI_ALLOWLIST,
   checkReachability,
 } from './verify-non-ui-reachability.mjs';
 
-const __filename = fileURLToPath(import.meta.url);
-const REPO_ROOT = path.resolve(path.dirname(__filename), '..', '..');
-const SCRIPT_PATH = path.resolve(path.dirname(__filename), 'verify-non-ui-reachability.mjs');
+const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
+const SCRIPT_PATH = path.resolve(import.meta.dirname, 'verify-non-ui-reachability.mjs');
 
 /**
  * Shrinking upper-bound ratchet for UI_ALLOWLIST.

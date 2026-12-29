@@ -42,7 +42,6 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 export const REQUIRED_STANDALONE_CHUNKS = [
   'PropertyTab',
@@ -309,7 +308,7 @@ function main() {
 }
 
 const isDirectRun =
-  process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+  process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);
 if (isDirectRun) {
   main();
 }

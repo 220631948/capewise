@@ -21,7 +21,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   resolveSolarProviderKey,
   buildSolarInsightsUrl,
@@ -32,7 +32,7 @@ import { envSolarTool } from '@/agent-core/tools/envSolar';
 import { solarBadgeLabel } from '@/components/env/SolarPotentialPanel';
 import { EVIDENCE_CLASS_TTL_MS } from '@/types/environmental';
 
-const REPO_ROOT = join(new URL(import.meta.url).pathname, '..', '..');
+const REPO_ROOT = resolve(import.meta.dirname, '..');
 const readText = (rel: string) => readFileSync(join(REPO_ROOT, rel), 'utf8');
 
 const SERVER = readText('server.ts');

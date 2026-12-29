@@ -53,7 +53,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, unlinkSync, readdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
 import type { SolarCoverageBoundary } from '../src/types/environmental';
 
@@ -357,10 +357,8 @@ async function main(): Promise<void> {
       `rio=${tooling.rio}, pmtiles=${tooling.pmtiles}, gdalRasterConvert=${tooling.gdalRasterConvert}`
   );
 
-  const solarDataDir = new URL('./output/solar/', import.meta.url);
+  const dirPath = resolve(import.meta.dirname, 'output/solar');
   try {
-
-    const dirPath = fileURLToPath(solarDataDir);
 
     if (existsSync(dirPath)) {
       const files = readdirSync(dirPath) as string[];
