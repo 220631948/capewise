@@ -30,6 +30,7 @@
  *   - react (useState, useEffect, useCallback, useRef)
  *   - react-router (useSearchParams)
  *   - @/lib/firebase (auth)
+ *   - @/utils/apiConfig (isAbortError)
  *   - @/types/planning (PlanningWorkspaceResponse, AutomatedPlanningReport, ...)
  *
  * DATA FLOW:
@@ -37,6 +38,7 @@
  *   Output: workspace payload, loading/error states, retry(), suburb/erf setters, mutation handlers
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced private isAbortError helper with shared import from @/utils/apiConfig.
  *   - 2026-12-27: Initial creation replacing PlanningPage multi-step useEffect waterfall.
  *
  * AI AGENT NOTES:
@@ -49,6 +51,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router';
 import { auth } from '@/lib/firebase';
+import { isAbortError } from '@/utils/apiConfig';
 import type {
   AutomatedPlanningReport,
   CivicFeedbackCategory,
@@ -97,15 +100,6 @@ export interface UsePlanningWorkspaceResult {
     reportType: AutomatedPlanningReport['reportType'],
     signal?: AbortSignal,
   ) => Promise<AutomatedPlanningReport>;
-}
-
-function isAbortError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const name = (err as { name?: unknown }).name;
-  return (
-    name === 'AbortError' ||
-    (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError')
-  );
 }
 
 async function defaultGetIdToken(): Promise<string | null> {
