@@ -71,17 +71,11 @@ import { ArrowRight } from 'lucide-react';
 import { KanbanColumn } from './KanbanColumn';
 import { KanbanCard } from './KanbanCard';
 import type { PipelineStageConfig } from '@/pages/app/DealsPage';
-import type { DealPriority, DealRecord, DealStage } from '@/types/domain';
+import type { EnrichedDealRecord } from '@/components/deals/dealZoningUtils';
+import type { DealRecord, DealStage } from '@/types/domain';
 import { formatZar } from '@/utils/formatters';
 
-type EnrichedDeal = DealRecord & {
-  zoning: string;
-  floorFactor: number;
-  capRate: number;
-  monthlyRatesZar: number;
-  netAnnualYield: number;
-  priority: DealPriority;
-};
+type EnrichedDeal = EnrichedDealRecord;
 
 interface KanbanBoardProps {
   stages: PipelineStageConfig[];

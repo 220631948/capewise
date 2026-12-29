@@ -10,7 +10,8 @@
  * RESPONSIBILITIES:
  *   - Normalize structured zoning codes from evidenceDossier.zoningEnvelope or DealRecord.zoningCode
  *   - Build ZoningEnvelopeSnapshot records from explicit COCT DMS 2015 selections (returning undefined when unverified)
- *   - Enrich DealRecord items with deterministic floorFactor, capRate, CoCT FY2025 rates, and netAnnualYield
+ *   - Enrich DealRecord items with deterministic floorFactor, CoCT FY2025 rates, and fail-closed nullable capRate/netAnnualYield
+ *   - Provide deterministic nullable yield sorting and average calculation helpers for pipeline views
  *   - Resolve fail-closed dossier zoning info for DealDossierDrawer and DealMemoPDFReport
  *
  * ARCHITECTURE ROLE:
@@ -23,10 +24,11 @@
  *   - normalizeStructuredZoningCode()
  *   - buildZoningEnvelopeFromCode()
  *   - enrichDealWithStructuredZoning()
+ *   - compareNullableYields(), computeAverageDealYield()
  *   - resolveDossierZoningInfo()
  *
  * DEPENDENCIES:
- *   - @/types/domain (DealPriority, DealRecord, ZoningEnvelopeSnapshot)
+ *   - @/types/domain (DealPriority, DealRecord, DealYieldBasis, ZoningEnvelopeSnapshot)
  *   - @/types/confidence (DataConfidenceTier)
  *   - @/utils/zoningLookup (COCT_DMS_ZONING_OPTIONS, getZoningDetails)
  *   - @/services/SpatialComputationService (SpatialComputationService)
@@ -38,44 +40,43 @@
  *     Structured ZoningEnvelopeSnapshot, enriched deal metrics, or fail-closed DossierZoningInfo
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Removed hardcoded zoning cap-rate table (6.5%-10.4%) and 8.2% UNVERIFIED
+ *     fallback; fail closed to capRate: null and netAnnualYield: null when verified/comparable
+ *     rental income is absent. Added compareNullableYields and computeAverageDealYield.
  *   - 2026-12-27: Created to replace unanchored deal.notes substring matching and hardcoded GR4 fallbacks.
  *
  * AI AGENT NOTES:
  *   - Never read deal.notes to infer zoning, floorFactor, capRate, or CoCT tariff class.
+ *   - Never fabricate cap rates, rental income, or synthetic operating expense percentages.
  *   - Never fabricate GR4 height (15m), coverage (60%), or permitted uses when zoningEnvelope is absent.
  * ============================================================
  */
 
 import { DataConfidenceTier } from '@/types/confidence';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
-import type { DealPriority, DealRecord, ZoningEnvelopeSnapshot } from '@/types/domain';
+import type { DealPriority, DealRecord, DealYieldBasis, ZoningEnvelopeSnapshot } from '@/types/domain';
 import { COCT_DMS_ZONING_OPTIONS, getZoningDetails } from '@/utils/zoningLookup';
 
 export const UNVERIFIED_ZONING_CODE = 'UNVERIFIED';
 
 const KNOWN_DMS_CODES = new Set(COCT_DMS_ZONING_OPTIONS.map((opt) => opt.code.toUpperCase()));
 
-interface StructuredZoningMetrics {
-  floorFactor: number;
-  capRate: number;
-}
-
-const STRUCTURED_ZONING_METRICS: Record<string, StructuredZoningMetrics> = {
-  SR1: { floorFactor: 1.0, capRate: 8.2 },
-  SR2: { floorFactor: 1.0, capRate: 8.2 },
-  GR1: { floorFactor: 0.9, capRate: 8.8 },
-  GR2: { floorFactor: 1.0, capRate: 8.8 },
-  GR4: { floorFactor: 1.5, capRate: 8.8 },
-  GB1: { floorFactor: 1.5, capRate: 9.8 },
-  GB3: { floorFactor: 3.0, capRate: 9.8 },
-  GB5: { floorFactor: 4.0, capRate: 9.8 },
-  MU1: { floorFactor: 2.0, capRate: 10.4 },
-  MU2: { floorFactor: 2.5, capRate: 10.4 },
-  LB1: { floorFactor: 1.0, capRate: 9.8 },
-  CO1: { floorFactor: 1.2, capRate: 8.2 },
-  OS1: { floorFactor: 0.05, capRate: 6.5 },
-  GI1: { floorFactor: 2.0, capRate: 9.8 },
-  AG: { floorFactor: 0.2, capRate: 6.5 },
+const STRUCTURED_ZONING_FLOOR_FACTORS: Record<string, number> = {
+  SR1: 1.0,
+  SR2: 1.0,
+  GR1: 0.9,
+  GR2: 1.0,
+  GR4: 1.5,
+  GB1: 1.5,
+  GB3: 3.0,
+  GB5: 4.0,
+  MU1: 2.0,
+  MU2: 2.5,
+  LB1: 1.0,
+  CO1: 1.2,
+  OS1: 0.05,
+  GI1: 2.0,
+  AG: 0.2,
 };
 
 function parseLeadingNumber(raw?: string): number | undefined {
@@ -84,6 +85,13 @@ function parseLeadingNumber(raw?: string): number | undefined {
   if (!match) return undefined;
   const parsed = Number.parseFloat(match[0]);
   return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function toPositiveFiniteNumber(raw: unknown): number | null {
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) {
+    return null;
+  }
+  return raw;
 }
 
 /**
@@ -120,51 +128,52 @@ export function buildZoningEnvelopeFromCode(rawCode?: string | null): ZoningEnve
     };
   }
 
-  const metrics = STRUCTURED_ZONING_METRICS[code];
+  const floorFactor = STRUCTURED_ZONING_FLOOR_FACTORS[code];
   return {
     zoningCode: code,
-    floorFactor: metrics?.floorFactor,
+    floorFactor,
     riskTier: DataConfidenceTier.ESTIMATED,
   };
 }
 
-function getStructuredMetrics(code: string, envelopeFloorFactor?: number): StructuredZoningMetrics {
-  const known = STRUCTURED_ZONING_METRICS[code];
-  const fallbackCapRate =
-    code.startsWith('MU')
-      ? 10.4
-      : code.startsWith('GB') || code.startsWith('LB') || code.startsWith('GI')
-        ? 9.8
-        : code.startsWith('GR')
-          ? 8.8
-          : code === 'AG' || code.startsWith('OS')
-            ? 6.5
-            : 8.2;
+function getStructuredFloorFactor(code: string, envelopeFloorFactor?: number): number {
+  if (typeof envelopeFloorFactor === 'number' && Number.isFinite(envelopeFloorFactor)) {
+    return envelopeFloorFactor;
+  }
+  return STRUCTURED_ZONING_FLOOR_FACTORS[code] ?? 0;
+}
 
-  const floorFactor =
-    typeof envelopeFloorFactor === 'number' && Number.isFinite(envelopeFloorFactor)
-      ? envelopeFloorFactor
-      : known?.floorFactor ?? 0;
+function resolveExplicitGrossAnnualRentZar(deal: DealRecord): number | null {
+  const annual = toPositiveFiniteNumber(deal.verifiedAnnualRentZar);
+  if (annual !== null) return annual;
 
-  return {
-    floorFactor,
-    capRate: known?.capRate ?? fallbackCapRate,
-  };
+  const verifiedMonthly = toPositiveFiniteNumber(deal.verifiedMonthlyRentZar);
+  if (verifiedMonthly !== null) return verifiedMonthly * 12;
+
+  const comparableMonthly = toPositiveFiniteNumber(deal.comparableMonthlyRentZar);
+  if (comparableMonthly !== null) return comparableMonthly * 12;
+
+  return null;
 }
 
 export type EnrichedDealRecord = DealRecord & {
   zoning: string;
   floorFactor: number;
-  capRate: number;
+  capRate: number | null;
   monthlyRatesZar: number;
   priority: DealPriority;
-  netAnnualYield: number;
+  netAnnualYield: number | null;
+  yieldBasis: DealYieldBasis;
 };
 
 /**
  * Enriches a DealRecord using ONLY structured zoning fields
  * (evidenceDossier.zoningEnvelope.zoningCode -> deal.zoningCode -> UNVERIFIED)
  * and canonical SpatialComputationService.computeValuationMatrix FY2025 rates.
+ *
+ * Fail-closed yield underwriting: never fabricates cap rates or rental income
+ * from zoning codes. Returns capRate: null and netAnnualYield: null when no
+ * verified or comparable rental income (or explicit user-supplied yield) exists.
  */
 export function enrichDealWithStructuredZoning(deal: DealRecord): EnrichedDealRecord {
   const structuredCode =
@@ -172,27 +181,82 @@ export function enrichDealWithStructuredZoning(deal: DealRecord): EnrichedDealRe
     normalizeStructuredZoningCode(deal.zoningCode);
 
   const zoning = structuredCode || UNVERIFIED_ZONING_CODE;
-  const metrics = structuredCode
-    ? getStructuredMetrics(structuredCode, deal.evidenceDossier?.zoningEnvelope?.floorFactor)
-    : { floorFactor: 0, capRate: 8.2 };
+  const floorFactor = structuredCode
+    ? getStructuredFloorFactor(structuredCode, deal.evidenceDossier?.zoningEnvelope?.floorFactor)
+    : 0;
 
   const coct = SpatialComputationService.computeValuationMatrix(deal.value || 0, zoning, '2025');
   const monthlyRatesZar = coct.monthlyPropertyRatesZar;
-  const estimatedGrossAnnualRent = Math.round((deal.value || 0) * (metrics.capRate / 100));
-  const netAnnualYield =
-    (deal.value || 0) > 0
-      ? ((estimatedGrossAnnualRent - monthlyRatesZar * 12) / deal.value) * 100
-      : 0;
+
+  const explicitGrossAnnualRent = resolveExplicitGrossAnnualRentZar(deal);
+  let capRate: number | null = null;
+  let netAnnualYield: number | null = null;
+  let yieldBasis: DealYieldBasis = 'unavailable';
+
+  if (explicitGrossAnnualRent !== null && (deal.value || 0) > 0) {
+    capRate = Number.parseFloat(((explicitGrossAnnualRent / deal.value) * 100).toFixed(1));
+    const indicativeNet = ((explicitGrossAnnualRent - monthlyRatesZar * 12) / deal.value) * 100;
+    netAnnualYield = Number.parseFloat(indicativeNet.toFixed(1));
+    yieldBasis = 'indicative_rates_only';
+  } else if (
+    deal.yieldBasis === 'user_supplied' &&
+    typeof deal.netAnnualYield === 'number' &&
+    Number.isFinite(deal.netAnnualYield)
+  ) {
+    capRate =
+      typeof deal.capRate === 'number' && Number.isFinite(deal.capRate)
+        ? Number.parseFloat(deal.capRate.toFixed(1))
+        : null;
+    netAnnualYield = Number.parseFloat(deal.netAnnualYield.toFixed(1));
+    yieldBasis = 'user_supplied';
+  }
 
   return {
     ...deal,
     zoning,
-    floorFactor: metrics.floorFactor,
-    capRate: metrics.capRate,
+    floorFactor,
+    capRate,
     monthlyRatesZar,
     priority: ((deal as unknown as { priority?: DealPriority }).priority || 'Medium') as DealPriority,
-    netAnnualYield: Number.parseFloat(Number(netAnnualYield).toFixed(1)),
+    netAnnualYield,
+    yieldBasis,
   };
+}
+
+/**
+ * Deterministic comparator for nullable yields: always places null/undefined
+ * yields at the bottom regardless of sort direction.
+ */
+export function compareNullableYields(
+  a: number | null | undefined,
+  b: number | null | undefined,
+  sortOrder: 'asc' | 'desc',
+): number {
+  const aValid = typeof a === 'number' && Number.isFinite(a);
+  const bValid = typeof b === 'number' && Number.isFinite(b);
+  if (!aValid && !bValid) return 0;
+  if (!aValid) return 1;
+  if (!bValid) return -1;
+  return sortOrder === 'asc' ? a - b : b - a;
+}
+
+/**
+ * Computes the mean yield across deals that have a non-null finite yield.
+ * Returns null when no deals have an available yield.
+ */
+export function computeAverageDealYield(
+  deals: ReadonlyArray<{ netAnnualYield?: number | null }>,
+): string | null {
+  let sum = 0;
+  let count = 0;
+  for (const deal of deals) {
+    if (typeof deal.netAnnualYield === 'number' && Number.isFinite(deal.netAnnualYield)) {
+      sum += deal.netAnnualYield;
+      count += 1;
+    }
+  }
+  if (count === 0) return null;
+  return (sum / count).toFixed(1);
 }
 
 export interface ResolvedDossierZoningInfo {

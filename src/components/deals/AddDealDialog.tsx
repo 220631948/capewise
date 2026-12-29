@@ -424,7 +424,6 @@ const AddDealDialogInner: React.FC<
       monthlyRatesZar: statutoryUnderwriting.totalMonthlyMunicipalCostZar,
       notes: notes.trim(),
       expectedCloseDate: targetDate || undefined,
-      capRate: 8.5,
       evidenceDossier,
     };
 
@@ -723,7 +722,7 @@ const AddDealDialogInner: React.FC<
                 <div className="p-2 rounded bg-state-warning/10 border border-state-warning/20 text-[10px] text-state-warning flex items-start gap-1.5">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-state-warning" />
                   <span>
-                    Saving this deal will freeze these spatial findings, statutory rates, and due-diligence items into an audit-proof investment dossier on the CRM board.
+                    Saving this deal will freeze these spatial findings, statutory rates, and due-diligence items into a frozen investment dossier snapshot on the CRM board.
                   </span>
                 </div>
               </div>
@@ -747,7 +746,7 @@ const AddDealDialogInner: React.FC<
           {/* Statutory Compliance Footer Banner */}
           <div className="flex items-center gap-2 p-2 rounded-lg bg-surface-900/60 border border-surface-800 text-[10px] text-surface-400">
             <ShieldCheck className="w-3.5 h-3.5 text-primary-400 shrink-0" />
-            <span>Automated GV2025 rates overhead and yield are computed strictly via City of Cape Town sliding-tier formulas.</span>
+            <span>Automated GV2025 rates overhead is computed strictly via City of Cape Town sliding-tier formulas.</span>
           </div>
 
           {/* Inline Save Error Alert */}

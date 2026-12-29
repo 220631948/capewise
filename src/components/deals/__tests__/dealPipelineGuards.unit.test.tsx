@@ -51,10 +51,13 @@ import { AddDealDialog } from '../AddDealDialog';
 import { DealDossierDrawer } from '../dossier/DealDossierDrawer';
 import { DealMemoPDFReport } from '../dossier/DealMemoPDFReport';
 import {
+  compareNullableYields,
+  computeAverageDealYield,
   enrichDealWithStructuredZoning,
   resolveDossierZoningInfo,
   UNVERIFIED_ZONING_CODE,
 } from '../dealZoningUtils';
+import { buildDealsCsvContent, buildDealsGeoJson } from '@/services/cadastreExportService';
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
 import { PIPELINE_STAGES, PipelineFunnel } from '@/pages/app/DealsPage';
 import { AuthContext } from '@/contexts/AuthContext';
@@ -206,6 +209,9 @@ test('enrichDealWithStructuredZoning falls back to UNVERIFIED for legacy deals w
   const legacyEnriched = enrichDealWithStructuredZoning(legacyDeal);
   assert.equal(legacyEnriched.zoning, UNVERIFIED_ZONING_CODE);
   assert.equal(legacyEnriched.floorFactor, 0);
+  assert.equal(legacyEnriched.capRate, null);
+  assert.equal(legacyEnriched.netAnnualYield, null);
+  assert.equal(legacyEnriched.yieldBasis, 'unavailable');
 
   const gb1Deal: DealRecord = {
     ...legacyDeal,
@@ -219,6 +225,89 @@ test('enrichDealWithStructuredZoning falls back to UNVERIFIED for legacy deals w
   assert.equal(gb1Enriched.floorFactor, 1.5);
   assert.equal(expectedGb1Coct.isCommercial, true);
   assert.equal(gb1Enriched.monthlyRatesZar, expectedGb1Coct.monthlyPropertyRatesZar);
+  assert.equal(gb1Enriched.capRate, null);
+  assert.equal(gb1Enriched.netAnnualYield, null);
+});
+
+test('enrichDealWithStructuredZoning returns null capRate and netAnnualYield for UNVERIFIED R10M deal without rental data and computes indicative rates-only yield when rental comparables exist', () => {
+  const unverified10MDeal: DealRecord = {
+    id: 'deal-unverified-10m',
+    parcelId: 'Erf 1000',
+    projectName: 'Unverified 10M Acquisition',
+    stage: 'valuation',
+    priority: 'High',
+    value: 10_000_000,
+    capRate: 8.5, // Legacy hardcoded capRate without rental inputs must not fabricate yield
+    ownerUid: 'u1',
+    createdAt: '2026-12-28T00:00:00.000Z',
+    updatedAt: '2026-12-28T00:00:00.000Z',
+  };
+
+  const enrichedUnverified = enrichDealWithStructuredZoning(unverified10MDeal);
+  assert.equal(enrichedUnverified.zoning, UNVERIFIED_ZONING_CODE);
+  assert.equal(enrichedUnverified.capRate, null);
+  assert.equal(enrichedUnverified.netAnnualYield, null);
+  assert.equal(enrichedUnverified.yieldBasis, 'unavailable');
+
+  const withComparableRent: DealRecord = {
+    ...unverified10MDeal,
+    id: 'deal-with-rent',
+    zoningCode: 'GR4',
+    comparableMonthlyRentZar: 65_000,
+  };
+  const enrichedIndicative = enrichDealWithStructuredZoning(withComparableRent);
+  assert.equal(enrichedIndicative.yieldBasis, 'indicative_rates_only');
+  assert.equal(enrichedIndicative.capRate, 7.8);
+  assert.ok(typeof enrichedIndicative.netAnnualYield === 'number' && enrichedIndicative.netAnnualYield < 7.8);
+});
+
+test('compareNullableYields sorts nulls to the bottom and computeAverageDealYield excludes null yields', () => {
+  const deals: Array<{ id: string; netAnnualYield?: number | null }> = [
+    { id: 'a', netAnnualYield: null },
+    { id: 'b', netAnnualYield: 6.2 },
+    { id: 'c' },
+    { id: 'd', netAnnualYield: 8.4 },
+  ];
+
+  const descSorted = [...deals].sort((x, y) => compareNullableYields(x.netAnnualYield, y.netAnnualYield, 'desc'));
+  assert.deepEqual(descSorted.map((d) => d.id), ['d', 'b', 'a', 'c']);
+
+  const ascSorted = [...deals].sort((x, y) => compareNullableYields(x.netAnnualYield, y.netAnnualYield, 'asc'));
+  assert.deepEqual(ascSorted.map((d) => d.id), ['b', 'd', 'a', 'c']);
+
+  assert.equal(computeAverageDealYield(deals), '7.3');
+  assert.equal(computeAverageDealYield([{ netAnnualYield: null }, {}]), null);
+
+  // CSV and GeoJSON exports emit empty cell / null for null yields
+  const csv = buildDealsCsvContent([
+    {
+      id: 'd1',
+      parcelId: 'Erf 10',
+      projectName: 'Null Yield Deal',
+      stage: 'lead',
+      value: 5_000_000,
+      monthlyRatesZar: 2000,
+      netAnnualYield: null,
+    },
+  ]);
+  const dataRow = csv.split('\r\n')[1];
+  assert.equal(dataRow.split(',')[7], '');
+
+  const geojson = buildDealsGeoJson(
+    [
+      {
+        id: 'd1',
+        parcelId: 'Erf 10',
+        projectName: 'Null Yield Deal',
+        stage: 'lead',
+        value: 5_000_000,
+        monthlyRatesZar: 2000,
+        netAnnualYield: null,
+      },
+    ],
+    'full',
+  );
+  assert.equal((geojson.features[0].properties as Record<string, unknown>).netAnnualYield, null);
 });
 
 test('AddDealDialog saves structured zoningCode and sets zoningEnvelope undefined only when Unverified', async () => {
@@ -277,6 +366,7 @@ test('AddDealDialog saves structured zoningCode and sets zoningEnvelope undefine
 
     assert.equal(capturedPayloads.length, 1);
     assert.equal(capturedPayloads[0].zoningCode, 'SR1');
+    assert.equal(capturedPayloads[0].capRate, undefined, 'AddDealDialog must not persist hardcoded capRate: 8.5');
     const firstDossier = capturedPayloads[0].evidenceDossier as DealEvidenceDossier | undefined;
     assert.ok(firstDossier?.zoningEnvelope, 'verified selection should persist zoningEnvelope');
     assert.equal(firstDossier?.zoningEnvelope?.zoningCode, 'SR1');
@@ -344,8 +434,10 @@ test('DealDossierDrawer and DealMemoPDFReport show unverified zoning notice and 
     assert.doesNotMatch(memoText, /General Residential 4/);
     assert.doesNotMatch(memoText, /\b15m\b/);
     assert.doesNotMatch(memoText, /\b60%\b/);
+    assert.doesNotMatch(memoText, /8\.5%/, 'DealMemoPDFReport must never default missing yield to 8.5%');
+    assert.doesNotMatch(memoText, /audit-proof/i, 'DealMemoPDFReport must never emit Audit-Proof');
 
-    // 2. Check DealDossierDrawer Zoning & Rights tab
+    // 2. Check DealDossierDrawer Underwriting & Zoning tabs
     await act(async () => {
       root.render(
         React.createElement(
@@ -361,6 +453,10 @@ test('DealDossierDrawer and DealMemoPDFReport show unverified zoning notice and 
     });
 
     const doc = dom.window.document;
+    const underwritingText = doc.body.textContent ?? '';
+    assert.match(underwritingText, /Unavailable/);
+    assert.doesNotMatch(underwritingText, /8\.5%/, 'DealDossierDrawer must never default missing yield to 8.5%');
+    assert.doesNotMatch(underwritingText, /audit-proof/i, 'DealDossierDrawer must never emit Audit-Proof');
     const tabs = Array.from(doc.querySelectorAll('[role="tab"]')) as HTMLButtonElement[];
     const zoningTab = tabs.find((el) => /Zoning & Rights/i.test(el.textContent ?? ''));
     assert.ok(zoningTab, 'Zoning & Rights tab should render');
@@ -376,6 +472,53 @@ test('DealDossierDrawer and DealMemoPDFReport show unverified zoning notice and 
     assert.doesNotMatch(drawerText, /General Residential 4/);
     assert.doesNotMatch(drawerText, /\b15m\b/);
     assert.doesNotMatch(drawerText, /\b60%\b/);
+
+    // 3. Check DealMemoPDFReport with all checklist items marked verified + indicative yield
+    const checkedDeal: DealRecord = {
+      ...dealWithoutEnvelope,
+      id: 'deal-all-attested',
+      netAnnualYield: 7.4,
+      yieldBasis: 'indicative_rates_only',
+      comparableMonthlyRentZar: 45_000,
+      evidenceDossier: {
+        snapshotVersion: '1.0',
+        capturedAt: '2026-12-28T09:00:00.000Z',
+        capturedByUid: 'analyst-1',
+        parcelId: 'Erf 777',
+        statutoryUnderwriting: {
+          valuationZar: 6_200_000,
+          valuationTier: 'VERIFIED' as never,
+          rateFactor: 0.007154,
+          taxableValuationZar: 5_750_000,
+          rebateDeductionZar: 450_000,
+          monthlyRatesZar: 3_427.96,
+          fixedWaterTariffZar: 185,
+          fixedElectricityServiceZar: 412,
+          fixedRefuseChargeZar: 298,
+          totalMonthlyMunicipalCostZar: 4_322.96,
+          formulaReference: 'CoCT MPRA FY2025',
+          fiscalYear: 'FY2025',
+        },
+        spatialFindings: [],
+        dueDiligenceChecklist: [
+          { id: 'dd-1', title: 'Title Deed Check', category: 'legal', status: 'verified' },
+          { id: 'dd-2', title: 'Zoning Cert Check', category: 'statutory', status: 'verified' },
+        ],
+      },
+    };
+
+    await act(async () => {
+      root.render(React.createElement(DealMemoPDFReport, { deal: checkedDeal }));
+    });
+    const checkedMemoText = container.textContent ?? '';
+    assert.match(checkedMemoText, /Snapshot v1\.0 \(Frozen Record\)/);
+    assert.match(checkedMemoText, /INTERNAL CHECKLIST COMPLETE \(USER-ATTESTED\)/);
+    assert.match(checkedMemoText, /Deeds Registries Act 47 of 1937/);
+    assert.doesNotMatch(checkedMemoText, /audit-proof/i);
+    assert.doesNotMatch(checkedMemoText, /verified against City of Cape Town records/i);
+    assert.match(checkedMemoText, /Indicative Yield \(Rates Only\)/);
+    assert.match(checkedMemoText, /7\.4%/);
+    assert.match(checkedMemoText, /levies, insurance, repairs, management fees, and vacancy/i);
   } finally {
     await act(async () => {
       root.unmount();

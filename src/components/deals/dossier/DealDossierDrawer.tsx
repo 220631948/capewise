@@ -46,6 +46,9 @@
  *     Slide-over JSX, deal updates, stage moves, print dialog trigger
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Removed hardcoded 8.5% yield fallback and "audit-proof" copy;
+ *     delegated yield display and user-attested due-diligence banner to
+ *     dealDossierDerivations.ts.
  *   - 2026-09-25: Created for Task 02 of evidence-to-decision-pipeline campaign.
  *     Implements slide-over DealDossierDrawer with advisory DD banner,
  *     coctFY2025 rates breakdown, and 1-click IC memo print.
@@ -79,7 +82,9 @@ import { useAsyncAction } from '@/hooks/useAsyncAction';
 import {
   DEAL_DOSSIER_ZAR_OPTIONS,
   deriveDealRatesData,
+  deriveDealYieldDisplay,
   deriveDealZoningInfo,
+  deriveDueDiligenceBanner,
   deriveDueDiligenceSummary,
   type DossierDealRecord,
 } from '@/components/deals/dossier/dealDossierDerivations';
@@ -191,8 +196,10 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
 
   if (!isOpen || !deal || !ratesData || !zoningInfo) return null;
 
-  const { spatialFindings, dueDiligenceList, verifiedCount, isAllVerified } =
-    deriveDueDiligenceSummary(dossier);
+  const dueDiligenceSummary = deriveDueDiligenceSummary(dossier);
+  const { spatialFindings, dueDiligenceList, verifiedCount, isAllUserAttested } = dueDiligenceSummary;
+  const dueDiligenceBanner = deriveDueDiligenceBanner(dueDiligenceSummary);
+  const yieldDisplay = deriveDealYieldDisplay(deal);
 
   const handleToggleChecklistItem = async (itemId: string) => {
     if (!dossier || !onUpdateDeal) return;
@@ -357,25 +364,23 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
         {/* Due Diligence Advisory / Audit Banner */}
         <div className={cn(
           'px-4 py-2.5 border-b text-xs flex items-center justify-between gap-3',
-          isAllVerified
-            ? 'bg-state-success-bg border-state-success-border text-state-success'
+          isAllUserAttested
+            ? 'bg-state-info-bg border-state-info-border text-state-info'
             : 'bg-state-warning-bg border-state-warning-border text-state-warning'
         )}>
           <div className="flex items-center gap-2 min-w-0">
-            {isAllVerified ? (
-              <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
+            {isAllUserAttested ? (
+              <CheckCircle2 className="w-4 h-4 text-state-info shrink-0" />
             ) : (
               <AlertTriangle className="w-4 h-4 text-state-warning shrink-0" />
             )}
-            <span className="truncate text-[11px]">
-              {isAllVerified
-                ? 'All statutory due diligence items verified. Ready for Investment Committee submission.'
-                : `Advisory Notice: ${dueDiligenceList.length - verifiedCount} due diligence items pending verification.`}
+            <span className="truncate text-[11px]" title={dueDiligenceBanner.drawerSummary}>
+              {dueDiligenceBanner.drawerSummary}
             </span>
           </div>
 
           <div className="font-mono text-[10px] font-bold shrink-0 bg-surface-900/60 px-2 py-0.5 rounded border border-surface-800">
-            {verifiedCount}/{dueDiligenceList.length} Verified
+            {dueDiligenceBanner.badgeLabel}
           </div>
         </div>
 
@@ -409,7 +414,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               {dueDiligenceList.length > 0 && (
                 <span className={cn(
                   'text-[10px] px-1.5 py-0.2 rounded-full',
-                  isAllVerified ? 'bg-state-success/20 text-state-success' : 'bg-state-warning/20 text-state-warning'
+                  isAllUserAttested ? 'bg-state-info/20 text-state-info' : 'bg-state-warning/20 text-state-warning'
                 )}>
                   {dueDiligenceList.length - verifiedCount} open
                 </span>
@@ -437,9 +442,12 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Net Yield</span>
-                  <span className="text-base font-bold text-state-warning font-mono">
-                    {deal.netAnnualYield ?? 8.5}%
+                  <span className="text-[10px] text-surface-400 block uppercase font-mono">{yieldDisplay.label}</span>
+                  <span className={cn(
+                    'text-base font-bold font-mono',
+                    yieldDisplay.isAvailable ? 'text-state-warning' : 'text-surface-400'
+                  )}>
+                    {yieldDisplay.formattedValue}
                   </span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
@@ -455,6 +463,10 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                   </span>
                 </div>
               </div>
+
+              <p className="text-[11px] text-surface-400 font-sans">
+                {yieldDisplay.footnote}
+              </p>
 
               {/* Statutory Rates Overhead Detailed Breakdown */}
               <div className="p-4 bg-surface-900/70 border border-surface-800 rounded-xl space-y-3 font-mono text-xs">
@@ -505,7 +517,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 <ShieldCheck className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-semibold text-surface-300">Statutory Citation & Compliance</div>
-                  <p className="mt-0.5">{ratesData.formulaRef}. Underwriting values are preserved as frozen audit-proof snapshots upon deal creation.</p>
+                  <p className="mt-0.5">{ratesData.formulaRef}. Underwriting values are preserved as frozen record snapshots upon deal creation.</p>
                 </div>
               </div>
               </div>
@@ -644,7 +656,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                   <div
                     className={cn(
                       'h-full transition-all duration-300',
-                      isAllVerified ? 'bg-state-success' : 'bg-primary-500'
+                      isAllUserAttested ? 'bg-state-info' : 'bg-primary-500'
                     )}
                     style={{
                       width: `${dueDiligenceList.length > 0 ? (verifiedCount / dueDiligenceList.length) * 100 : 100}%`,

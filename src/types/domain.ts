@@ -51,6 +51,9 @@
  *     MapPage persistence (userPreferences/{uid}), and layer registry.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added optional fail-closed yield and verified/comparable rental
+ *     input fields (DealYieldBasis, verifiedAnnualRentZar, verifiedMonthlyRentZar,
+ *     comparableMonthlyRentZar, capRate, netAnnualYield, yieldBasis) to DealRecord.
  *   - 2026-12-26: Centralized DEAL_STAGE_NEXT_ACTIONS and nextActionForStage
  *     alongside DEAL_STAGE_LABELS for DealsPage, ParcelNextActionPanel, and KanbanCard.
  *   - 2026-09-11 (Boost P0): Added optional sg26Code to ParcelRecord and formatSyntheticSg26
@@ -341,6 +344,8 @@ export type DealStage =
 
 export type DealPriority = 'High' | 'Medium' | 'Low';
 
+export type DealYieldBasis = 'unavailable' | 'indicative_rates_only' | 'user_supplied';
+
 export const DEAL_STAGES_ORDERED: readonly DealStage[] = [
   'lead',
   'qualified',
@@ -473,6 +478,12 @@ export interface DealRecord {
   value: number;
   estimatedValue?: number;
   offerAmount?: number;
+  capRate?: number | null;
+  netAnnualYield?: number | null;
+  yieldBasis?: DealYieldBasis;
+  verifiedAnnualRentZar?: number | null;
+  verifiedMonthlyRentZar?: number | null;
+  comparableMonthlyRentZar?: number | null;
   notes?: string;
   tags?: string[];
   assignedTo?: string[];

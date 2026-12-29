@@ -45,8 +45,13 @@ import test from 'node:test';
 import {
   DEAL_DOSSIER_ZAR_OPTIONS,
   deriveDealRatesData,
+  deriveDealYieldDisplay,
   deriveDealZoningInfo,
+  deriveDueDiligenceBanner,
   deriveDueDiligenceSummary,
+  formatDossierSnapshotLabel,
+  INDICATIVE_YIELD_EXCLUDED_OPEX_FOOTNOTE,
+  UNAVAILABLE_YIELD_FOOTNOTE,
   type DossierDealRecord,
 } from '../dossier/dealDossierDerivations';
 import { coctFY2025 } from '@/services/SpatialComputationService';
@@ -246,11 +251,13 @@ test('deriveDealZoningInfo fails closed without fabricating GR4 defaults when zo
   });
 });
 
-test('deriveDueDiligenceSummary handles missing dossiers, empty checklists, partial, and fully verified states', () => {
+test('deriveDueDiligenceSummary handles missing dossiers, empty checklists, partial, and user-attested complete states', () => {
   assert.deepEqual(deriveDueDiligenceSummary(null), {
     spatialFindings: [],
     dueDiligenceList: [],
     verifiedCount: 0,
+    checklistCompletionMode: 'user_attested',
+    isAllUserAttested: false,
     isAllVerified: false,
   });
 
@@ -262,6 +269,8 @@ test('deriveDueDiligenceSummary handles missing dossiers, empty checklists, part
     spatialFindings: [],
     dueDiligenceList: [],
     verifiedCount: 0,
+    checklistCompletionMode: 'user_attested',
+    isAllUserAttested: false,
     isAllVerified: false,
   });
 
@@ -270,6 +279,8 @@ test('deriveDueDiligenceSummary handles missing dossiers, empty checklists, part
   assert.equal(partialSummary.spatialFindings.length, 1);
   assert.equal(partialSummary.dueDiligenceList.length, 2);
   assert.equal(partialSummary.verifiedCount, 1);
+  assert.equal(partialSummary.checklistCompletionMode, 'user_attested');
+  assert.equal(partialSummary.isAllUserAttested, false);
   assert.equal(partialSummary.isAllVerified, false);
 
   const allVerifiedDossier = makeFrozenDossier({
@@ -280,6 +291,8 @@ test('deriveDueDiligenceSummary handles missing dossiers, empty checklists, part
   });
   const verifiedSummary = deriveDueDiligenceSummary(allVerifiedDossier);
   assert.equal(verifiedSummary.verifiedCount, 2);
+  assert.equal(verifiedSummary.checklistCompletionMode, 'user_attested');
+  assert.equal(verifiedSummary.isAllUserAttested, true);
   assert.equal(verifiedSummary.isAllVerified, true);
 
   const waivedDossier = makeFrozenDossier({
@@ -290,5 +303,49 @@ test('deriveDueDiligenceSummary handles missing dossiers, empty checklists, part
   });
   const waivedSummary = deriveDueDiligenceSummary(waivedDossier);
   assert.equal(waivedSummary.verifiedCount, 1);
+  assert.equal(waivedSummary.isAllUserAttested, false);
   assert.equal(waivedSummary.isAllVerified, false);
+});
+
+test('formatDossierSnapshotLabel and deriveDueDiligenceBanner emit fail-closed user-attested copy without Audit-Proof claims', () => {
+  const dossier = makeFrozenDossier({
+    dueDiligenceChecklist: [
+      { id: 'dd-1', title: 'Title deed', category: 'legal', status: 'verified' },
+      { id: 'dd-2', title: 'Zoning cert', category: 'statutory', status: 'verified' },
+    ],
+  });
+
+  assert.equal(formatDossierSnapshotLabel(dossier), 'Snapshot v1.0 (Frozen Record)');
+  assert.equal(formatDossierSnapshotLabel(null), 'Live Draft');
+
+  const completeBanner = deriveDueDiligenceBanner(deriveDueDiligenceSummary(dossier));
+  assert.equal(completeBanner.title, 'INTERNAL CHECKLIST COMPLETE (USER-ATTESTED)');
+  assert.doesNotMatch(completeBanner.title, /audit-proof/i);
+  assert.doesNotMatch(completeBanner.detail, /audit-proof/i);
+  assert.match(completeBanner.detail, /Deeds Registries Act 47 of 1937/i);
+  assert.match(completeBanner.detail, /City of Cape Town zoning certificate/i);
+  assert.match(completeBanner.detail, /require external verification/i);
+});
+
+test('deriveDealYieldDisplay fails closed to Unavailable and labels indicative rates-only yields explicitly', () => {
+  const missingYield = deriveDealYieldDisplay(makeBaseDeal({ netAnnualYield: null }));
+  assert.equal(missingYield.isAvailable, false);
+  assert.equal(missingYield.formattedValue, 'Unavailable');
+  assert.equal(missingYield.footnote, UNAVAILABLE_YIELD_FOOTNOTE);
+  assert.doesNotMatch(missingYield.formattedValue, /8\.5/);
+
+  const indicativeYield = deriveDealYieldDisplay(
+    makeBaseDeal({
+      netAnnualYield: 7.4,
+      yieldBasis: 'indicative_rates_only',
+      comparableMonthlyRentZar: 68_000,
+    }),
+  );
+  assert.equal(indicativeYield.isAvailable, true);
+  assert.equal(indicativeYield.isIndicativeRatesOnly, true);
+  assert.equal(indicativeYield.label, 'Indicative Yield (Rates Only)');
+  assert.equal(indicativeYield.pdfLabel, 'INDICATIVE YIELD (RATES ONLY)');
+  assert.equal(indicativeYield.formattedValue, '7.4%');
+  assert.equal(indicativeYield.footnote, INDICATIVE_YIELD_EXCLUDED_OPEX_FOOTNOTE);
+  assert.match(indicativeYield.footnote, /levies, insurance, repairs, management fees, and vacancy/i);
 });

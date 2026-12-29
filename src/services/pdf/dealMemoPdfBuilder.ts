@@ -46,6 +46,9 @@
  *   Output: Uint8Array containing deterministic A4 vector PDF bytes
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Sourced snapshot label, user-attested due-diligence banner, and
+ *     fail-closed yield display from dealDossierDerivations.ts; removed "(Audit-Proof)",
+ *     false CoCT title-deed verification claims, and hardcoded 8.5% yield fallback.
  *   - 2026-12-27: Created shared pdf-lib pipeline for DealMemoPDFReport to
  *     eliminate dark-mode badge leakage and mid-block pagination splits.
  *
@@ -54,16 +57,21 @@
  *   - Never hardcode municipal valuation rates — always delegate to coctFY2025()
  *     when frozen statutoryUnderwriting is absent.
  *   - Never fabricate General Residential 4, 15m, or 60% when zoningEnvelope is absent.
+ *   - Never claim Audit-Proof status or default missing yields to 8.5%.
  * ============================================================
  */
 
-import type { DealRecord } from '@/types/domain';
 import { DEAL_STAGE_LABELS } from '@/types/domain';
-import { coctFY2025 } from '@/services/SpatialComputationService';
 import {
-  resolveDossierZoningInfo,
-  UNVERIFIED_ZONING_CODE,
-} from '@/components/deals/dealZoningUtils';
+  DEAL_DOSSIER_ZAR_OPTIONS,
+  deriveDealRatesData,
+  deriveDealYieldDisplay,
+  deriveDealZoningInfo,
+  deriveDueDiligenceBanner,
+  deriveDueDiligenceSummary,
+  formatDossierSnapshotLabel,
+  type DossierDealRecord,
+} from '@/components/deals/dossier/dealDossierDerivations';
 import { resolvePdfBranding } from '@/services/branding/pdfBrandingAdapter';
 import type {
   BrandingResolutionInput,
@@ -85,13 +93,7 @@ import {
 } from '@/services/pdf/pdfLayoutPrimitives';
 import { formatZar } from '@/utils/formatters';
 
-export type DealMemoPdfDeal = DealRecord & {
-  zoning?: string;
-  floorFactor?: number;
-  capRate?: number;
-  monthlyRatesZar?: number;
-  netAnnualYield?: number;
-};
+export type DealMemoPdfDeal = DossierDealRecord;
 
 export interface DealMemoPdfOptions {
   deal: DealMemoPdfDeal;
@@ -99,7 +101,7 @@ export interface DealMemoPdfOptions {
   generatedAt?: Date | string;
 }
 
-const DEAL_MEMO_ZAR_OPTIONS = { fallback: 'R 0' } as const;
+const DEAL_MEMO_ZAR_OPTIONS = DEAL_DOSSIER_ZAR_OPTIONS;
 
 function formatDateLabel(isoString?: string | Date | null): string {
   const date =
@@ -152,54 +154,14 @@ export async function buildDealMemoPdfBytes(
   const resolvedBranding = resolvePdfBranding(options.branding ?? null);
   const palette = createPdfPalette(rgb, resolvedBranding);
 
-  // Resolve statutory rates math: frozen dossier underwriting or canonical coctFY2025()
-  const ratesData = (() => {
-    if (dossier?.statutoryUnderwriting) {
-      return {
-        valuationZar: dossier.statutoryUnderwriting.valuationZar,
-        taxableValuationZar: dossier.statutoryUnderwriting.taxableValuationZar,
-        rebateDeductionZar: dossier.statutoryUnderwriting.rebateDeductionZar,
-        rateFactor: dossier.statutoryUnderwriting.rateFactor,
-        monthlyRatesZar: dossier.statutoryUnderwriting.monthlyRatesZar,
-        waterCharge: dossier.statutoryUnderwriting.fixedWaterTariffZar,
-        electricityCharge: dossier.statutoryUnderwriting.fixedElectricityServiceZar,
-        refuseCharge: dossier.statutoryUnderwriting.fixedRefuseChargeZar,
-        totalMonthlyOverhead: dossier.statutoryUnderwriting.totalMonthlyMunicipalCostZar,
-        formulaRef: dossier.statutoryUnderwriting.formulaReference,
-        fiscalYear: dossier.statutoryUnderwriting.fiscalYear,
-      };
-    }
-
-    const structuredZoning =
-      dossier?.zoningEnvelope?.zoningCode ||
-      deal.zoningCode ||
-      deal.zoning ||
-      UNVERIFIED_ZONING_CODE;
-    const matrix = coctFY2025(deal.value || 0, structuredZoning);
-    const factor = matrix.isCommercial
-      ? matrix.band.commercialRateFactor
-      : matrix.band.residentialRateFactor;
-
-    return {
-      valuationZar: deal.value || 0,
-      taxableValuationZar: matrix.taxableValueZar,
-      rebateDeductionZar: matrix.exemptValueZar,
-      rateFactor: factor,
-      monthlyRatesZar: matrix.monthlyPropertyRatesZar,
-      waterCharge: matrix.monthlyWaterBaseZar,
-      electricityCharge: matrix.monthlyElectricityBaseZar,
-      refuseCharge: matrix.monthlyRefuseBaseZar,
-      totalMonthlyOverhead: matrix.totalMonthlyUtilityEstimateZar,
-      formulaRef: `CoCT MPRA FY2025 (${matrix.band.tier})`,
-      fiscalYear: 'FY2025',
-    };
-  })();
-
-  const zoningInfo = resolveDossierZoningInfo(deal);
-  const spatialFindings = dossier?.spatialFindings ?? [];
-  const dueDiligenceList = dossier?.dueDiligenceChecklist ?? [];
-  const verifiedCount = dueDiligenceList.filter((item) => item.status === 'verified').length;
-  const isAllVerified = dueDiligenceList.length > 0 && verifiedCount === dueDiligenceList.length;
+  // Resolve statutory rates, fail-closed zoning, user-attested checklist, and yield display
+  const ratesData = deriveDealRatesData(deal);
+  const zoningInfo = deriveDealZoningInfo(deal);
+  const dueDiligenceSummary = deriveDueDiligenceSummary(dossier);
+  const { spatialFindings, dueDiligenceList } = dueDiligenceSummary;
+  const dueDiligenceBanner = deriveDueDiligenceBanner(dueDiligenceSummary);
+  const yieldDisplay = deriveDealYieldDisplay(deal);
+  const snapshotLabel = formatDossierSnapshotLabel(dossier);
 
   const generatedDate =
     options.generatedAt instanceof Date
@@ -246,20 +208,16 @@ export async function buildDealMemoPdfBytes(
     subtitle: 'INVESTMENT COMMITTEE ACQUISITION MEMO | CONFIDENTIAL',
     rightLines: [
       { text: `DEAL ID: ${deal.id.slice(0, 8)} | ${ratesData.fiscalYear}`, bold: true },
-      { text: `SNAPSHOT: ${dossier ? `v${dossier.snapshotVersion} (Audit-Proof)` : 'Live Draft'}` },
+      { text: snapshotLabel },
       { text: `GENERATED: ${formatDateLabel(safeDate)}` },
     ],
   });
 
-  // Compliance / Due Diligence Status Banner
-  const bannerTone: PdfStatusTone = isAllVerified ? 'success' : 'warning';
+  // Compliance / Due Diligence Status Banner (user-attested, never registry-verified)
+  const bannerTone: PdfStatusTone = dueDiligenceBanner.tone;
   const bannerColors = resolveStatusPillColors(palette, bannerTone);
-  const bannerTitle = isAllVerified
-    ? 'STATUTORY DUE DILIGENCE: FULLY VERIFIED & AUDIT-PROOF'
-    : `STATUTORY DUE DILIGENCE: ADVISORY NOTICE (${dueDiligenceList.length - verifiedCount} PENDING VERIFICATION)`;
-  const bannerDetail = isAllVerified
-    ? 'All mandatory cadastral title deeds, zoning certificates, and statutory valuations have been verified against City of Cape Town records.'
-    : 'This acquisition memo contains unverified cadastral or statutory items. Review Section 5 for outstanding due-diligence requirements before final commitment.';
+  const bannerTitle = dueDiligenceBanner.title;
+  const bannerDetail = dueDiligenceBanner.detail;
   const bannerDetailLines = wrapPdfTextByWidth(bannerDetail, fontRegular, 7.1, cursor.contentWidth - 115);
   const bannerHeight = Math.max(36, 22 + bannerDetailLines.length * 9.5);
   ensurePageSpace(cursor, bannerHeight + 10);
@@ -293,9 +251,9 @@ export async function buildDealMemoPdfBytes(
   drawStatusPill(cursor.page, fontBold, palette, {
     x: cursor.marginX + cursor.contentWidth - 96,
     y: bannerBottomY + (bannerHeight - 15) / 2,
-    label: `${verifiedCount} / ${dueDiligenceList.length} VERIFIED`,
+    label: dueDiligenceBanner.pdfBadgeLabel,
     tone: bannerTone,
-    fontSize: 6.6,
+    fontSize: 6.4,
     height: 15,
     maxWidth: 88,
   });
@@ -374,9 +332,9 @@ export async function buildDealMemoPdfBytes(
       color: palette.successGreenText,
     },
     {
-      label: 'TARGET NET YIELD',
-      value: `${deal.netAnnualYield ?? 8.5}%`,
-      color: palette.alertAmberText,
+      label: yieldDisplay.pdfLabel,
+      value: yieldDisplay.formattedValue,
+      color: yieldDisplay.isAvailable ? palette.alertAmberText : palette.textMuted,
     },
     {
       label: 'PIPELINE STAGE',
@@ -403,10 +361,10 @@ export async function buildDealMemoPdfBytes(
       borderColor: palette.dividerColor,
       borderWidth: 0.5,
     });
-    cursor.page.drawText(card.label, {
+    cursor.page.drawText(sanitizePdfText(card.label), {
       x: cx + 6,
       y: cy + miniH - 10,
-      size: 5.8,
+      size: card.label.length > 22 ? 5.2 : 5.8,
       font: fontBold,
       color: palette.textMuted,
     });
@@ -419,7 +377,25 @@ export async function buildDealMemoPdfBytes(
     });
   });
 
-  cursor.y = execBottomY - 14;
+  cursor.y = execBottomY - 8;
+
+  const yieldFootnoteLines = wrapPdfTextByWidth(
+    yieldDisplay.footnote,
+    fontRegular,
+    6.7,
+    cursor.contentWidth
+  );
+  ensurePageSpace(cursor, yieldFootnoteLines.length * 8.5 + 8);
+  yieldFootnoteLines.forEach((line, idx) => {
+    cursor.page.drawText(line, {
+      x: cursor.marginX,
+      y: cursor.y - idx * 8.5,
+      size: 6.7,
+      font: fontRegular,
+      color: palette.textMuted,
+    });
+  });
+  cursor.y -= yieldFootnoteLines.length * 8.5 + 8;
 
   // =========================================================================
   // SECTION 2: STATUTORY RATES & MUNICIPAL UTILITY OVERHEAD
@@ -666,11 +642,11 @@ export async function buildDealMemoPdfBytes(
   }
 
   // =========================================================================
-  // SECTION 5: DUE DILIGENCE VERIFICATION AUDIT TRAIL
+  // SECTION 5: INTERNAL DUE DILIGENCE CHECKLIST (USER-ATTESTED)
   // =========================================================================
   drawSectionHeading(
     cursor,
-    `5. DUE DILIGENCE VERIFICATION AUDIT TRAIL (${verifiedCount}/${dueDiligenceList.length} VERIFIED)`,
+    dueDiligenceBanner.sectionHeading,
     undefined,
     60
   );

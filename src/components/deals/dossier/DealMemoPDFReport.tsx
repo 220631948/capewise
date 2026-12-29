@@ -6,7 +6,9 @@
  *   document for CapeWise property opportunities. Combines deal
  *   commercial terms with frozen statutory underwriting (coctFY2025),
  *   DMS 2015 zoning massing envelope, spatial evidence findings with
- *   provenance confidence tiers, and an audit-proof due-diligence trail.
+ *   provenance confidence tiers, and a user-attested due-diligence checklist.
+ *
+ * token-exempt-file: printable A4 dossier — paper is theme-independent (slate ink) and retains 9px print-density micro-labels for A4 layout fit (LPD-005 does not apply)
  *
  * RESPONSIBILITIES:
  *   - Render institutional-grade, printable A4 acquisition memo
@@ -42,6 +44,9 @@
  *     Clean A4 printable DOM element for browser PDF print dialog
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Synchronized snapshot label, user-attested due-diligence banner,
+ *     and fail-closed yield display with dealDossierDerivations.ts; removed
+ *     "(Audit-Proof)", false CoCT title-deed claims, and hardcoded 8.5% fallback.
  *   - 2026-09-25: Created for Task 03 of evidence-to-decision-pipeline campaign.
  *     Implements 1-click Investment Committee Deal Memo export with
  *     coctFY2025 single-source rates math and due diligence checklist audit.
@@ -55,8 +60,6 @@
  *
  *   - 2026-12-27: Retained explicit token-exempt-file print-density rationale for
  *     9px A4 dossier micro-labels after reviewing print layout fit.
- *
- * token-exempt-file: printable A4 dossier — paper is theme-independent (slate ink) and retains 9px print-density micro-labels for A4 layout fit (LPD-005 does not apply)
  *
  * AI AGENT NOTES:
  *   - Never use Recharts in this printable container (prevents React 19 infinite render loop)
@@ -76,8 +79,11 @@ import type { BrandingResolutionInput, ResolvedPdfBranding } from '@/services/br
 import {
   DEAL_DOSSIER_ZAR_OPTIONS,
   deriveDealRatesData,
+  deriveDealYieldDisplay,
   deriveDealZoningInfo,
+  deriveDueDiligenceBanner,
   deriveDueDiligenceSummary,
+  formatDossierSnapshotLabel,
   type DossierDealRecord,
 } from '@/components/deals/dossier/dealDossierDerivations';
 
@@ -110,8 +116,11 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
 
   const zoningInfo = React.useMemo(() => deriveDealZoningInfo(deal), [deal]);
 
-  const { spatialFindings, dueDiligenceList, verifiedCount, isAllVerified } =
-    deriveDueDiligenceSummary(dossier);
+  const dueDiligenceSummary = deriveDueDiligenceSummary(dossier);
+  const { spatialFindings, dueDiligenceList, isAllUserAttested } = dueDiligenceSummary;
+  const dueDiligenceBanner = deriveDueDiligenceBanner(dueDiligenceSummary);
+  const yieldDisplay = React.useMemo(() => deriveDealYieldDisplay(deal), [deal]);
+  const snapshotLabel = formatDossierSnapshotLabel(dossier);
 
   return (
     <div
@@ -154,7 +163,7 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
           </div>
           <div className="text-right font-mono text-[10px] text-slate-600 space-y-0.5">
             <div><span className="font-semibold">Date Generated:</span> {formatDate(dossier?.capturedAt)}</div>
-            <div><span className="font-semibold">Snapshot:</span> {dossier ? `v${dossier.snapshotVersion} (Audit-Proof)` : 'Live Draft'}</div>
+            <div><span className="font-semibold">Record:</span> {snapshotLabel}</div>
             <div><span className="font-semibold">Deal ID:</span> <span className="text-slate-800">{deal.id.slice(0, 8)}</span></div>
             <div><span className="font-semibold">Fiscal Roll:</span> {ratesData.fiscalYear}</div>
           </div>
@@ -163,31 +172,27 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
 
       {/* Compliance / Due Diligence Status Banner */}
       <div className={`p-3 rounded-lg mb-6 border flex items-center justify-between ${
-        isAllVerified
-          ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+        isAllUserAttested
+          ? 'bg-sky-50 border-sky-300 text-sky-900'
           : 'bg-amber-50 border-amber-300 text-amber-900'
       }`}>
         <div className="flex items-center gap-2">
-          {isAllVerified ? (
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+          {isAllUserAttested ? (
+            <CheckCircle2 className="w-5 h-5 text-sky-600 shrink-0" />
           ) : (
             <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
           )}
           <div>
             <div className="font-bold text-xs uppercase tracking-wide">
-              {isAllVerified
-                ? 'Statutory Due Diligence: Fully Verified & Audit-Proof'
-                : `Statutory Due Diligence: Advisory Notice (${dueDiligenceList.length - verifiedCount} Pending Verification)`}
+              {dueDiligenceBanner.title}
             </div>
             <p className="text-[10px] opacity-90">
-              {isAllVerified
-                ? 'All mandatory cadastral title deeds, zoning certificates, and statutory valuations have been verified against City of Cape Town records.'
-                : 'This acquisition memo contains unverified cadastral or statutory items. Review Section 5 for outstanding due-diligence requirements before final commitment.'}
+              {dueDiligenceBanner.detail}
             </p>
           </div>
         </div>
         <div className="font-mono text-xs font-bold shrink-0 ml-4">
-          {verifiedCount} / {dueDiligenceList.length} Verified
+          {dueDiligenceBanner.badgeLabel}
         </div>
       </div>
 
@@ -223,8 +228,10 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
               <span className="text-sm font-bold text-emerald-700 font-mono">{formatZar(deal.value, DEAL_DOSSIER_ZAR_OPTIONS)}</span>
             </div>
             <div className="bg-white p-2 rounded border border-slate-200">
-              <span className="text-[9px] text-slate-500 uppercase font-mono block">Target Net Yield</span>
-              <span className="text-sm font-bold text-amber-700 font-mono">{deal.netAnnualYield ?? 8.5}%</span>
+              <span className="text-[9px] text-slate-500 uppercase font-mono block">{yieldDisplay.label}</span>
+              <span className={`text-sm font-bold font-mono ${yieldDisplay.isAvailable ? 'text-amber-700' : 'text-slate-500'}`}>
+                {yieldDisplay.formattedValue}
+              </span>
             </div>
             <div className="bg-white p-2 rounded border border-slate-200">
               <span className="text-[9px] text-slate-500 uppercase font-mono block">Pipeline Stage</span>
@@ -236,6 +243,9 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
             </div>
           </div>
         </div>
+        <p className="mt-1.5 text-[10px] text-slate-500 font-sans">
+          {yieldDisplay.footnote}
+        </p>
       </div>
 
       {/* Section 2: Statutory Municipal Rates & Utilities Underwriting */}
@@ -397,7 +407,7 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
       <div className="mb-8">
         <h2 id="deal-memo-diligence-heading" className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2.5 flex items-center gap-1.5 font-mono">
           <CheckCircle2 className="w-3.5 h-3.5 text-sky-700" />
-          5. Due Diligence Verification Audit Trail ({verifiedCount}/{dueDiligenceList.length} Verified)
+          {dueDiligenceBanner.sectionHeading}
         </h2>
         {dueDiligenceList.length === 0 ? (
           <div className="p-3 bg-slate-50 border border-dashed border-slate-300 rounded text-center text-slate-500 text-[11px]">

@@ -114,7 +114,7 @@ export interface DealExportRecord {
   priority?: string;
   value: number;
   monthlyRatesZar?: number;
-  netAnnualYield?: number;
+  netAnnualYield?: number | null;
   ownerUid?: string;
   assignedTo?: string[];
   createdAt?: unknown;
@@ -607,7 +607,9 @@ export function buildDealsCsvContent(records: DealExportRecord[]): string {
       toCsvCellDeals(d.priority ?? 'Medium', false),
       String(d.value ?? ''),
       String(d.monthlyRatesZar ?? ''),
-      String(d.netAnnualYield ?? ''),
+      typeof d.netAnnualYield === 'number' && Number.isFinite(d.netAnnualYield)
+        ? String(d.netAnnualYield)
+        : '',
       toCsvCellDeals(d.ownerUid ?? '', false),
       toCsvCellDeals((d.assignedTo ?? []).join(';'), true),
       toCsvCellDeals(d.createdAt != null ? String(d.createdAt) : '', false),
@@ -653,7 +655,10 @@ export function buildDealsGeoJson(
         priority: d.priority ?? 'Medium',
         valueZar: d.value,
         monthlyRatesZar: d.monthlyRatesZar ?? null,
-        netAnnualYield: d.netAnnualYield ?? null,
+        netAnnualYield:
+          typeof d.netAnnualYield === 'number' && Number.isFinite(d.netAnnualYield)
+            ? d.netAnnualYield
+            : null,
         zoning: d.zoning ?? null,
         selectionMode: mode,
         exportedAt: new Date().toISOString(),

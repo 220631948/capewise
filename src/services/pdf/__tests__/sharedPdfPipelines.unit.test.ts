@@ -279,6 +279,10 @@ describe('Shared pdf-lib Vector Report Pipelines', () => {
     // Fail-closed unverified zoning notice must appear since zoningEnvelope was omitted
     assert.match(fullText, /UNVERIFIED ZONING ENVELOPE/);
     assert.doesNotMatch(fullText, /General Residential 4/);
+    assert.doesNotMatch(fullText, /AUDIT-PROOF/i);
+    assert.doesNotMatch(fullText, /8\.5%/);
+    assert.match(fullText, /Snapshot v1\.0 \(Frozen Record\)/);
+    assert.match(fullText, /Unavailable/);
 
     // Verify Investment Committee Sign-off block is UNSPLIT on a single page
     const signOffPageIdx = pageTexts.findIndex((txt) =>
@@ -292,6 +296,75 @@ describe('Shared pdf-lib Vector Report Pipelines', () => {
         signOffPageText.includes('Legal & Conveyancing Counsel'),
       'All three IC sign-off blocks must remain together on the same page without splitting'
     );
+  });
+
+  test('3b. DealMemoPDFReport builder emits fail-closed user-attested copy when all checklist items are marked verified and labels indicative yields', async () => {
+    const allCheckedDeal: DealRecord = {
+      id: 'deal-ic-checked',
+      projectName: 'Claremont Retail Block',
+      parcelId: 'ERF-4040',
+      address: '12 Main Road, Claremont',
+      stage: 'offer',
+      priority: 'High',
+      value: 10_000_000,
+      netAnnualYield: 7.4,
+      yieldBasis: 'indicative_rates_only',
+      comparableMonthlyRentZar: 68_000,
+      ownerUid: 'user-1',
+      tenantId: 'tenant-1',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-28T00:00:00.000Z',
+      evidenceDossier: {
+        snapshotVersion: '1.0',
+        capturedAt: '2026-12-28T09:00:00.000Z',
+        capturedByUid: 'user-1',
+        parcelId: 'ERF-4040',
+        statutoryUnderwriting: {
+          valuationZar: 10_000_000,
+          valuationTier: DataConfidenceTier.VERIFIED,
+          rateFactor: 0.01213,
+          taxableValuationZar: 10_000_000,
+          rebateDeductionZar: 0,
+          monthlyRatesZar: 10_108.33,
+          fixedWaterTariffZar: 185,
+          fixedElectricityServiceZar: 412,
+          fixedRefuseChargeZar: 298,
+          totalMonthlyMunicipalCostZar: 11_003.33,
+          formulaReference: 'CoCT Commercial FY2025/26',
+          fiscalYear: 'FY2025/26',
+        },
+        spatialFindings: [],
+        dueDiligenceChecklist: [
+          {
+            id: 'dd-1',
+            category: 'legal',
+            title: 'Title Deed Review',
+            status: 'verified',
+          },
+          {
+            id: 'dd-2',
+            category: 'statutory',
+            title: 'Zoning Certificate Review',
+            status: 'verified',
+          },
+        ],
+      },
+    };
+
+    const pdfBytes = await buildDealMemoPdfBytes({
+      deal: allCheckedDeal,
+      generatedAt: '2026-12-28T10:00:00.000Z',
+    });
+    const fullText = (await extractPageTexts(pdfBytes)).join('\n');
+
+    assert.match(fullText, /Snapshot v1\.0 \(Frozen Record\)/);
+    assert.match(fullText, /INTERNAL CHECKLIST COMPLETE \(USER-ATTESTED\)/);
+    assert.match(fullText, /Deeds Registries Act 47 of 1937/);
+    assert.doesNotMatch(fullText, /AUDIT-PROOF/i);
+    assert.doesNotMatch(fullText, /verified against City of Cape Town records/i);
+    assert.match(fullText, /INDICATIVE YIELD \(RATES ONLY\)/);
+    assert.match(fullText, /7\.4%/);
+    assert.match(fullText, /levies, insurance, repairs, management fees, and vacancy/i);
   });
 
   test('4. FeasibilityDossier PDF embeds diagonal advisory watermark when unentitled and omits it when entitled', async () => {

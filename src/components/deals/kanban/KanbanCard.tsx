@@ -65,12 +65,20 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { cn } from '@/lib/utils';
 import { nextActionForStage } from '@/types/domain';
-import type { DealPriority, DealRecord } from '@/types/domain';
+import type { DealPriority, DealRecord, DealYieldBasis } from '@/types/domain';
 import type { PipelineStageConfig } from '@/pages/app/DealsPage';
 import { formatZar } from '@/utils/formatters';
 
 interface KanbanCardProps {
-  deal: DealRecord & { zoning: string; floorFactor: number; capRate: number; monthlyRatesZar: number; netAnnualYield: number; priority: DealPriority };
+  deal: DealRecord & {
+    zoning: string;
+    floorFactor: number;
+    capRate: number | null;
+    monthlyRatesZar: number;
+    netAnnualYield: number | null;
+    yieldBasis?: DealYieldBasis;
+    priority: DealPriority;
+  };
   stageConfig: PipelineStageConfig;
   isUnsynced?: boolean;
   isSyncing?: boolean;
@@ -172,7 +180,27 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
         </div>
         <div className="flex items-baseline justify-between mb-2 gap-2">
           <div className="font-mono text-sm font-bold text-state-success">{formatZar(deal.value)}</div>
-          <div className="text-[10px] font-mono text-state-warning font-bold bg-state-warning/10 px-1.5 py-0.5 rounded shrink-0">{deal.netAnnualYield}% Yield</div>
+          {deal.netAnnualYield != null ? (
+            <div
+              className="text-[10px] font-mono text-state-warning font-bold bg-state-warning/10 px-1.5 py-0.5 rounded shrink-0"
+              title={
+                deal.yieldBasis === 'indicative_rates_only'
+                  ? 'Indicative Yield (Rates Only): excludes levies, insurance, repairs, management fees, and vacancy.'
+                  : 'User-entered net yield figure.'
+              }
+            >
+              {deal.yieldBasis === 'indicative_rates_only'
+                ? `${deal.netAnnualYield}% Indicative (Rates Only)`
+                : `${deal.netAnnualYield}% Yield`}
+            </div>
+          ) : (
+            <div
+              className="text-[10px] font-mono text-surface-400 font-semibold bg-surface-900 px-1.5 py-0.5 rounded border border-surface-700 shrink-0"
+              title="Unavailable — rental and operating expense inputs are absent."
+            >
+              Yield: Unavailable
+            </div>
+          )}
         </div>
         <div className="grid grid-cols-2 gap-1 text-[10px] font-mono text-surface-400 bg-surface-900/80 p-2 rounded-lg border border-surface-800 mb-2">
           <div>
