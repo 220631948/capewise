@@ -44,10 +44,22 @@
  */
 
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { createCapewiseMcpServer } from '../src/mcp/capewiseMcpServer.ts';
+
+// Route all console output to stderr before loading server modules so
+// transitive dependencies (e.g. Firebase/service initializers) never emit
+// non-JSON-RPC frames onto process.stdout.
+const writeStderrLog = (...args: unknown[]) => {
+  const line = args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ');
+  process.stderr.write(`${line}\n`);
+};
+console.log = writeStderrLog;
+console.info = writeStderrLog;
+console.debug = writeStderrLog;
+console.warn = writeStderrLog;
 
 async function main() {
   process.stderr.write('[capewise-mcp] Initializing CapeWise MCP Stdio Transport...\n');
+  const { createCapewiseMcpServer } = await import('../src/mcp/capewiseMcpServer.ts');
   const server = createCapewiseMcpServer();
   const transport = new StdioServerTransport();
   await server.connect(transport);

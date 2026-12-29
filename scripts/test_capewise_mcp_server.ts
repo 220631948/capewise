@@ -61,7 +61,12 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
-import { createCapewiseMcpServer, assertValidCoordinates } from '../src/mcp/capewiseMcpServer.ts';
+import {
+  createCapewiseMcpServer,
+  assertValidCoordinates,
+  type McpActorContext,
+} from '../src/mcp/capewiseMcpServer.ts';
+import { REGISTERED_TOOL_NAMES, MAX_STEPS } from '../src/agent-core/index.ts';
 
 let totalAssertions = 0;
 let passedAssertions = 0;
@@ -96,14 +101,22 @@ async function runAllTests() {
 
   const toolList = await client.listTools();
   const toolNames = toolList.tools.map((t) => t.name);
+  const expectedToolCount = 6 + REGISTERED_TOOL_NAMES.size + 1;
 
-  assert(toolList.tools.length === 6, `Registered exactly 6 tools (found ${toolList.tools.length})`);
+  assert(
+    toolList.tools.length === expectedToolCount,
+    `Registered all ${expectedToolCount} tools (6 legacy + ${REGISTERED_TOOL_NAMES.size} agent-core + run_spatial_agent; found ${toolList.tools.length})`
+  );
   assert(toolNames.includes('search_parcels'), "Includes tool 'search_parcels'");
   assert(toolNames.includes('get_property_dossier'), "Includes tool 'get_property_dossier'");
   assert(toolNames.includes('compute_zoning_envelope'), "Includes tool 'compute_zoning_envelope'");
   assert(toolNames.includes('calculate_municipal_rates'), "Includes tool 'calculate_municipal_rates'");
   assert(toolNames.includes('query_overpass_transit'), "Includes tool 'query_overpass_transit'");
   assert(toolNames.includes('get_satellite_ndvi'), "Includes tool 'get_satellite_ndvi'");
+  assert(toolNames.includes('run_spatial_agent'), "Includes tool 'run_spatial_agent'");
+  for (const coreToolName of REGISTERED_TOOL_NAMES) {
+    assert(toolNames.includes(coreToolName), `Includes bridged agent-core tool '${coreToolName}'`);
+  }
 
   // --------------------------------------------------------------------------
   // SUITE 2: Tool 1 — search_parcels (<5ms cadastre indexing & Erf 1029)
@@ -355,6 +368,156 @@ async function runAllTests() {
   });
   assert(zoningNullRes.isError === true, 'compute_zoning_envelope rejects Null-Island [0,0] with isError: true');
 
+  // --------------------------------------------------------------------------
+  // SUITE 8B: Bridged Agent-Core Public Tools, Auth-Gating, Resources & Prompts
+  // --------------------------------------------------------------------------
+  console.log('\n[Suite 8B] Bridged Agent-Core Tools, Auth-Gating, Resources & Prompts');
+
+  // Public Tier-0 tool: flood_risk succeeds unbound
+  const floodRes = await client.callTool({
+    name: 'flood_risk',
+    arguments: { center: [18.472, -34.058], includeCoastalSetback: true },
+  });
+  assert(!floodRes.isError, 'Public bridged tool flood_risk executes unbound without error');
+  const floodData = JSON.parse((floodRes.content[0] as { type: string; text: string }).text);
+  assert(floodData.success === true && floodData.tool === 'flood_risk', 'flood_risk returns structured payload');
+  assert(Array.isArray(floodData.evidence) && floodData.evidence.length > 0, 'flood_risk returns provenance evidence');
+  assert(
+    typeof floodData.statutoryDisclaimer === 'string' && floodData.statutoryDisclaimer.includes('City of Cape Town'),
+    'flood_risk includes statutory CoCT disclaimer'
+  );
+
+  // Public Tier-0 tool: flood_risk rejects Null-Island [0,0]
+  const floodNullRes = await client.callTool({
+    name: 'flood_risk',
+    arguments: { center: [0, 0] },
+  });
+  assert(floodNullRes.isError === true, 'Bridged tool flood_risk rejects Null-Island [0,0]');
+
+  // Public Tier-0 tool: tax_udz_simulator succeeds unbound
+  const udzRes = await client.callTool({
+    name: 'tax_udz_simulator',
+    arguments: { capexZar: 5000000, projectType: 'refurbishment', coord: [18.4241, -33.9249] },
+  });
+  assert(!udzRes.isError, 'Public bridged tool tax_udz_simulator executes unbound without error');
+
+  // Auth-gated tools reject unbound sessions cleanly with structured McpError
+  for (const gatedTool of ['parcel_lookup', 'heritage_lookup', 'gemini_area_summary']) {
+    const gatedArgs =
+      gatedTool === 'parcel_lookup'
+        ? { erfNo: '1029' }
+        : { center: [18.472, -34.058] };
+    const gatedRes = await client.callTool({
+      name: gatedTool,
+      arguments: gatedArgs,
+    });
+    assert(gatedRes.isError === true, `Auth-gated tool '${gatedTool}' rejects unbound session with isError: true`);
+    const gatedText = (gatedRes.content[0] as { type: string; text: string }).text;
+    assert(
+      gatedText.includes('Unauthorized') && gatedText.includes('verified'),
+      `Auth-gated tool '${gatedTool}' explains verified session requirement`
+    );
+  }
+
+  // Resources: templates & readResource
+  const resourceTemplates = await client.listResourceTemplates();
+  const templateUris = resourceTemplates.resourceTemplates.map((r) => r.uriTemplate);
+  assert(templateUris.includes('capewise://parcels/{erfNumber}'), 'Registers capewise://parcels/{erfNumber} resource template');
+  assert(templateUris.includes('capewise://dossiers/{erfNumber}'), 'Registers capewise://dossiers/{erfNumber} resource template');
+  assert(templateUris.includes('capewise://suburbs/{suburb}'), 'Registers capewise://suburbs/{suburb} resource template');
+
+  const parcelResource = await client.readResource({ uri: 'capewise://parcels/1029' });
+  const parcelResourceJson = JSON.parse((parcelResource.contents[0] as { text: string }).text);
+  assert(parcelResourceJson.parcel?.erfNumber === '1029', 'capewise://parcels/1029 returns Erf 1029');
+  assert(parcelResourceJson.parcel?.owner === undefined && parcelResourceJson.parcel?.idNumber === undefined, 'capewise://parcels/1029 scrubs PII fields');
+
+  const dossierResource = await client.readResource({ uri: 'capewise://dossiers/1029' });
+  const dossierResourceJson = JSON.parse((dossierResource.contents[0] as { text: string }).text);
+  assert(dossierResourceJson.dossier?.propertyIdentity?.erfNumber === '1029', 'capewise://dossiers/1029 returns Erf 1029 dossier');
+  assert(dossierResourceJson.dossier?.owner === undefined, 'capewise://dossiers/1029 scrubs PII fields');
+
+  const suburbResource = await client.readResource({
+    uri: `capewise://suburbs/${encodeURIComponent('Cafda Village, Retreat')}`,
+  });
+  const suburbResourceJson = JSON.parse((suburbResource.contents[0] as { text: string }).text);
+  assert(!!suburbResourceJson.suburb?.suburb, `capewise://suburbs/{suburb} returns suburb baseline (${suburbResourceJson.suburb?.suburb})`);
+
+  // Prompts: listPrompts & getPrompt
+  const promptList = await client.listPrompts();
+  const promptNames = promptList.prompts.map((p) => p.name);
+  assert(promptNames.includes('cape_town_due_diligence'), "Registers prompt 'cape_town_due_diligence'");
+  assert(promptNames.includes('cape_town_rezoning_feasibility'), "Registers prompt 'cape_town_rezoning_feasibility'");
+  assert(promptNames.includes('cape_town_rates_appeal'), "Registers prompt 'cape_town_rates_appeal'");
+
+  for (const promptName of ['cape_town_due_diligence', 'cape_town_rezoning_feasibility', 'cape_town_rates_appeal']) {
+    const promptRes = await client.getPrompt({
+      name: promptName,
+      arguments: { erfNumber: '1029', suburb: 'Cafda Village' },
+    });
+    assert(Array.isArray(promptRes.messages) && promptRes.messages.length > 0, `Prompt '${promptName}' returns structured messages`);
+    const promptText = (promptRes.messages[0].content as { type: string; text: string }).text;
+    assert(promptText.includes('1029') && promptText.includes('capewise://'), `Prompt '${promptName}' embeds erfNumber and capewise:// URI guidance`);
+  }
+
+  // Verified actor session: parcel_lookup, gemini_area_summary, and run_spatial_agent
+  console.log('\n[Suite 8C] Authenticated Session: parcel_lookup, gemini_area_summary & run_spatial_agent');
+  const verifiedActor: McpActorContext = {
+    userId: 'mcp-test-user',
+    tenantId: 'mcp-test-tenant',
+    role: 'analyst',
+    isSuperAdmin: false,
+    sessionId: 'mcp-test-session',
+  };
+  const authedServer = createCapewiseMcpServer(verifiedActor);
+  const [authedClientTransport, authedServerTransport] = InMemoryTransport.createLinkedPair();
+  await authedServer.connect(authedServerTransport);
+  const authedClient = new Client({ name: 'test-authed-harness', version: '1.0.0' }, { capabilities: {} });
+  await authedClient.connect(authedClientTransport);
+
+  const parcelLookupRes = await authedClient.callTool({
+    name: 'parcel_lookup',
+    arguments: { erfNo: '1029' },
+  });
+  assert(!parcelLookupRes.isError, 'Authenticated parcel_lookup executes cleanly');
+  const parcelLookupData = JSON.parse((parcelLookupRes.content[0] as { type: string; text: string }).text);
+  assert(parcelLookupData.success === true && parcelLookupData.content?.[0]?.data?.properties?.erfNumber === '1029', 'parcel_lookup returns Erf 1029 GeoJSON Feature');
+
+  const geminiSummaryRes = await authedClient.callTool({
+    name: 'gemini_area_summary',
+    arguments: { center: [18.472, -34.058], erfNumber: '1029' },
+  });
+  assert(!geminiSummaryRes.isError, 'Authenticated gemini_area_summary executes server-side synthesis cleanly');
+  const geminiSummaryText = (geminiSummaryRes.content[0] as { type: string; text: string }).text;
+  const geminiSummaryData = JSON.parse(geminiSummaryText);
+  assert(geminiSummaryData.synthesisMode === 'mcp-server-side', 'gemini_area_summary uses server-side synthesis mode');
+  assert(!geminiSummaryText.includes('POST /api/gemini'), 'gemini_area_summary does not return dead internal HTTP route hint');
+
+  const agentRunRes = await authedClient.callTool({
+    name: 'run_spatial_agent',
+    arguments: {
+      query: 'Check flood risk and buffer around Erf 1029',
+      center: [18.472, -34.058],
+      radiusMeters: 250,
+      erfNo: '1029',
+    },
+  });
+  assert(!agentRunRes.isError, 'run_spatial_agent executes multi-step DAG plan without error');
+  const agentRunData = JSON.parse((agentRunRes.content[0] as { type: string; text: string }).text);
+  assert(typeof agentRunData.traceId === 'string' && agentRunData.traceId.length > 0, 'run_spatial_agent returns traceId');
+  assert(Array.isArray(agentRunData.plan?.steps) && agentRunData.plan.steps.length <= MAX_STEPS, `run_spatial_agent plan bounded by MAX_STEPS (${MAX_STEPS})`);
+  assert(typeof agentRunData.answer === 'string' && agentRunData.answer.length > 0, 'run_spatial_agent returns synthesized answer');
+  assert(Array.isArray(agentRunData.evidence), 'run_spatial_agent returns evidence array');
+  assert(typeof agentRunData.totalCostCent === 'number' && Number.isInteger(agentRunData.totalCostCent), 'run_spatial_agent returns integer totalCostCent');
+  assert(Array.isArray(agentRunData.badges), 'run_spatial_agent returns badges array');
+
+  const agentNullRes = await authedClient.callTool({
+    name: 'run_spatial_agent',
+    arguments: { query: 'Check flood risk', center: [0, 0] },
+  });
+  assert(agentNullRes.isError === true, 'run_spatial_agent rejects Null-Island [0,0]');
+
+  await authedClient.close();
+
   // Close in-memory test client
   await client.close();
 
@@ -372,7 +535,10 @@ async function runAllTests() {
   assert(true, 'Connected to bin/capewise-mcp.ts via StdioClientTransport');
 
   const stdioTools = await stdioClient.listTools();
-  assert(stdioTools.tools.length === 6, `Stdio client discovered all 6 tools (found ${stdioTools.tools.length})`);
+  assert(
+    stdioTools.tools.length === expectedToolCount,
+    `Stdio client discovered all ${expectedToolCount} tools (found ${stdioTools.tools.length})`
+  );
 
   const stdioCallRes = await stdioClient.callTool({
     name: 'search_parcels',
@@ -478,7 +644,10 @@ async function runAllTests() {
     assert(!!httpClientTransport.sessionId, `Server assigned mcp-session-id (${httpClientTransport.sessionId})`);
 
     const httpTools = await httpClient.listTools();
-    assert(httpTools.tools.length === 6, `Streamable HTTP client discovered all 6 tools (found ${httpTools.tools.length})`);
+    assert(
+      httpTools.tools.length === expectedToolCount,
+      `Streamable HTTP client discovered all ${expectedToolCount} tools (found ${httpTools.tools.length})`
+    );
 
     const httpCallRes = await httpClient.callTool({
       name: 'calculate_municipal_rates',
