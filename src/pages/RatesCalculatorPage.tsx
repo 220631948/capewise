@@ -29,6 +29,8 @@
  *   Output: Rendered .public-editorial rates calculator experience
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added zoning & consent-use screening cross-link card forwarding erf/suburb
+ *     to /app/map and lazy-loaded R450 TIER_2_FEASIBILITY checkout modal when an erf is present.
  *   - 2026-12-28: Wired lazy CommercialSnapshotCheckoutModal via useOptionalAuth and
  *     onRequestDossier handoff from RatesCalculatorPanel.
  *   - 2026-11-11: Created for Slice 1A public CoCT FY2026/27 rates calculator route.
@@ -38,10 +40,11 @@
  * ============================================================
  */
 
-import React, { lazy, Suspense, useCallback, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Calculator, Link as LinkIcon } from 'lucide-react';
+import { Calculator, Link as LinkIcon, MapPin, FileText, ArrowRight } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { Button } from '@/components/ui/Button';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import {
   RatesCalculatorPanel,
@@ -70,9 +73,14 @@ export const RatesCalculatorPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const user = useOptionalAuth()?.user ?? null;
   const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [dossierTarget, setDossierTarget] = useState<{ erfNumber: string; suburb: string }>({
+  const [dossierTarget, setDossierTarget] = useState<{
+    erfNumber: string;
+    suburb: string;
+    initialProfile: 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+  }>({
     erfNumber: '',
     suburb: '',
+    initialProfile: 'TIER_1_FACTUAL',
   });
   const hasExplicitUrlParams =
     searchParams.has('val') ||
@@ -87,8 +95,13 @@ export const RatesCalculatorPage: React.FC = () => {
   const initialErf = searchParams.get('erf')?.trim() || undefined;
   const initialSuburb = searchParams.get('suburb')?.trim() || undefined;
 
+  const [activeErf, setActiveErf] = useState<string>(initialErf ?? '');
+  const [activeSuburb, setActiveSuburb] = useState<string>(initialSuburb ?? '');
+
   const handleStateChange = useCallback(
     (state: RatesCalculatorStateSnapshot) => {
+      setActiveErf((state.erfNumber ?? '').trim());
+      setActiveSuburb((state.suburb ?? '').trim());
       const nextParams = buildRatesCalculatorSearchParams({
         val: state.marketValueZar,
         cat: state.category,
@@ -109,16 +122,34 @@ export const RatesCalculatorPage: React.FC = () => {
     [setSearchParams]
   );
 
+  const mapScreenerHref = useMemo(() => {
+    const params = new URLSearchParams();
+    if (activeErf) params.set('erf', activeErf);
+    if (activeSuburb) params.set('suburb', activeSuburb);
+    params.set('tab', 'planning');
+    return `/app/map?${params.toString()}`;
+  }, [activeErf, activeSuburb]);
+
   const handleRequestDossier = useCallback(
     (context: { erfNumber: string; suburb: string }) => {
       setDossierTarget({
         erfNumber: context.erfNumber.trim(),
         suburb: context.suburb.trim(),
+        initialProfile: 'TIER_1_FACTUAL',
       });
       setCheckoutOpen(true);
     },
     []
   );
+
+  const handleOrderFeasibilityDossier = useCallback(() => {
+    setDossierTarget({
+      erfNumber: activeErf,
+      suburb: activeSuburb,
+      initialProfile: 'TIER_2_FEASIBILITY',
+    });
+    setCheckoutOpen(true);
+  }, [activeErf, activeSuburb]);
 
   return (
     <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
@@ -164,18 +195,81 @@ export const RatesCalculatorPage: React.FC = () => {
           onRequestDossier={handleRequestDossier}
         />
 
-        {checkoutOpen && (
-          <Suspense fallback={null}>
-            <CommercialSnapshotCheckoutModal
-              isOpen={checkoutOpen}
-              onClose={() => setCheckoutOpen(false)}
-              user={user}
-              erfNumber={dossierTarget.erfNumber}
-              suburb={dossierTarget.suburb}
-              initialProfile="TIER_1_FACTUAL"
-            />
-          </Suspense>
-        )}
+        <section
+          aria-labelledby="rates-zoning-crosslink-heading"
+          className="rounded-xl border border-surface-700 bg-surface-900 p-5 sm:p-6 space-y-4"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-primary-400">
+                <MapPin className="w-3.5 h-3.5" />
+                Zoning &amp; Consent-Use Screening
+              </div>
+              <h2
+                id="rates-zoning-crosslink-heading"
+                className="text-base sm:text-lg font-bold text-surface-50"
+              >
+                Checking a commercial lease, home business, or crèche?
+              </h2>
+              <p className="text-xs sm:text-sm text-surface-300 leading-relaxed max-w-2xl">
+                Verify whether your planned land use is permitted as of right or needs a City of
+                Cape Town Consent Use application on the live map, or order a sealed R450
+                Feasibility Dossier{activeErf ? ` for Erf ${activeErf}${activeSuburb ? ` (${activeSuburb})` : ''}` : ''}.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <Link
+                to={mapScreenerHref}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-surface-600 bg-surface-800 px-4 py-2 text-xs font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                Check Zoning on Live Map
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+              <Button
+                type="button"
+                size="sm"
+                variant="default"
+                disabled={!activeErf}
+                onClick={handleOrderFeasibilityDossier}
+                className="min-h-[44px] px-4 text-xs font-semibold bg-primary-500 hover:bg-primary-600 text-surface-50 disabled:opacity-50 cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5 mr-1.5" />
+                Order R450 Feasibility Dossier
+              </Button>
+            </div>
+          </div>
+          {!activeErf && (
+            <p className="text-xs text-surface-400">
+              Enter an Erf number in the calculator above to unlock direct R450 Feasibility Dossier
+              checkout for that parcel.
+            </p>
+          )}
+        </section>
+
+        <aside
+          aria-label="Short-term rental compliance screener"
+          className="rounded-xl border border-primary-500/30 bg-surface-900 p-5 flex flex-wrap items-center justify-between gap-4"
+        >
+          <div className="space-y-1 max-w-2xl">
+            <h2 className="text-sm font-bold text-surface-50">
+              Hosting on Airbnb or running a short-term rental?
+            </h2>
+            <p className="text-xs text-surface-300">
+              Screen your indicative DMS 2015 zoning pathway and see the FY2026/27
+              residential-to-commercial municipal rates shock for your property.
+            </p>
+          </div>
+          <Link
+            to={
+              initialValuationZar !== undefined
+                ? `/str-screener?val=${Math.round(initialValuationZar)}`
+                : '/str-screener'
+            }
+            className="inline-flex min-h-[44px] items-center rounded-xl bg-primary-600 hover:bg-primary-700 px-4 py-2.5 text-xs font-bold text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            Open STR Screener
+          </Link>
+        </aside>
 
         <footer className="rounded-xl border border-surface-800 bg-surface-900 p-5 text-xs text-surface-300 flex flex-wrap items-center justify-between gap-3">
           <span>
@@ -195,6 +289,19 @@ export const RatesCalculatorPage: React.FC = () => {
           </div>
         </footer>
       </div>
+
+      {checkoutOpen && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={checkoutOpen}
+            onClose={() => setCheckoutOpen(false)}
+            user={user}
+            erfNumber={dossierTarget.erfNumber}
+            suburb={dossierTarget.suburb}
+            initialProfile={dossierTarget.initialProfile}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

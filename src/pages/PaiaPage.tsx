@@ -26,6 +26,8 @@
  *   Input: none. Output: static PAIA disclosure page.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added commercial checkout, transactional email, geocoding,
+ *     and workspace integration record categories to Section 2 and Section 3.
  *   - 2026-11-11: Initial pre-launch draft created for Slice 1A legal readiness.
  *
  * AI AGENT NOTES:
@@ -131,6 +133,22 @@ export const PaiaPage: React.FC = () => {
               Publicly accessible City of Cape Town open data layers, valuation roll extracts, and
               published tariff schedules (sourced from official public portals, not held as private owner records).
             </li>
+            <li>
+              <strong className="text-surface-100">Commercial Checkout &amp; Payment Records:</strong>{' '}
+              Payment references, buyer email addresses, order metadata, and sealed dossier entitlements
+              processed through Stripe and PayFast.
+            </li>
+            <li>
+              <strong className="text-surface-100">Transactional Email &amp; Workspace Integrations:</strong>{' '}
+              Workspace invitation and commercial dossier recovery email delivery records (via Resend or
+              configured outbound webhooks) and user-initiated workspace integration requests such as
+              Google Meet space creation.
+            </li>
+            <li>
+              <strong className="text-surface-100">Geocoding &amp; Mapping Lookups:</strong>{' '}
+              Address strings, bulk CSV address enrichment queries, coordinates, and place or route
+              lookups routed to OpenCage, OpenStreetMap Nominatim, and Google Maps Platform.
+            </li>
           </ul>
         </section>
 
@@ -140,8 +158,9 @@ export const PaiaPage: React.FC = () => {
             <div className="space-y-2">
               <h2 className="text-xl font-bold text-surface-50">3. Relationship to Privacy &amp; Terms</h2>
               <p className="text-sm text-surface-300 leading-relaxed">
-                For full details on cross-border processors (POPIA Section 72), retention periods, and
-                cookie consent defaults, consult the{' '}
+                For full details on cross-border processors (POPIA Section 72) — including commercial
+                checkout, transactional email, geocoding and mapping, and workspace integration
+                providers — as well as retention periods and cookie consent defaults, consult the{' '}
                 <Link
                   to="/privacy"
                   className="text-primary-400 hover:text-primary-300 underline underline-offset-4"
