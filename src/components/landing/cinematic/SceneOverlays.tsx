@@ -22,9 +22,11 @@
  *   - EPSG:4326 verified coordinates only
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Switched Act IV Gardens demonstration rate to computeCoctRates (FY2026/27
+ *     post-SAPOA uniform schedule) via scroll-gated dynamic import of Turf-free
+ *     municipalRatesService (progress >= 0.45) with null-safe rendering.
  *   - 2026-10-28: Realigned inspect point card title to h2 (DEFECT-A11Y-001) to eliminate heading hierarchy skip under HeroCopy h1.
  *   - 2026-12-21: Adjusted mobile top/bottom safe-zone padding and desktop bottom clearance for InteractionHUD and A11yManager.
- *   - 2026-12-29: Switched Act IV rate calculation to dynamic import of Turf-free municipalRatesService gated on scroll progress >= 0.45, with null-safe rendering.
  * ============================================================
  */
 
@@ -43,7 +45,7 @@ import {
 } from 'lucide-react';
 import { HeroCopy } from '../HeroCopy';
 import { HERO_INSPECT_POINTS } from '../heroInspectPoints';
-import type { ValuationMatrixResult } from '@/types/spatial';
+import type { ComputeCoctRatesResult } from '@/services/municipalRatesService';
 import type { CinematicCameraPose } from './cinematicTypes';
 
 export interface SceneOverlaysProps {
@@ -143,19 +145,28 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
   const isAct3 = progress >= 0.4 && progress < 0.6;
   const isAct4 = progress >= 0.6 && progress <= 0.8;
 
-  // Advisory Gardens Erf 1029 rate calculation. Load the canonical Turf-free
-  // municipalRatesService dynamically only when the visitor scrolls toward
+  // Advisory Gardens Erf 1029 rate calculation using the lightweight
+  // FY2026/27 post-SAPOA uniform schedule (zero Turf bundle overhead).
+  // Load municipalRatesService dynamically only when the visitor scrolls toward
   // Act IV (progress >= 0.45) so initial / load fetches zero rate-engine or
   // Turf chunks.
-  const [gardensRate, setGardensRate] = React.useState<ValuationMatrixResult | null>(null);
+  const [gardensRate, setGardensRate] = React.useState<ComputeCoctRatesResult | null>(null);
   const shouldLoadGardensRate = progress >= 0.45;
   React.useEffect(() => {
     if (!shouldLoadGardensRate || gardensRate !== null) return;
     let cancelled = false;
-    void import('@/services/municipalRatesService').then(({ coctFY2025: coctFY2025Impl }) => {
-      if (cancelled) return;
-      setGardensRate(coctFY2025Impl(4850000, 'GR1'));
-    });
+    void import('@/services/municipalRatesService').then(
+      ({ computeCoctRates: computeCoctRatesImpl }) => {
+        if (cancelled) return;
+        setGardensRate(
+          computeCoctRatesImpl({
+            marketValueZar: 4850000,
+            category: 'residential',
+            includeFixedUtilities: false,
+          })
+        );
+      }
+    );
     return () => {
       cancelled = true;
     };
@@ -269,8 +280,9 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
                   </div>
                   <div className="text-sm text-surface-200">{activePoint.statLabel}</div>
                   <div className="mt-1 text-[11px] italic text-surface-400">
-                    Illustrative overlay on public data. Figures are advisory estimates from this
-                    product&apos;s FY2025 band table — verify against the CoCT Valuation Roll.
+                    Illustrative overlay on public data. Figures are advisory estimates modelled on
+                    the City of Cape Town FY2026/27 post-SAPOA uniform rating schedule — verify
+                    against the CoCT Valuation Roll.
                   </div>
                 </div>
                 <LiveFiguresButton pointId={activePoint.id} />
@@ -412,7 +424,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
             <p className="mt-2 text-sm leading-relaxed text-surface-200">
               The camera settles over Erf 1029 (Gardens), establishing a real 500m geodesic buffer
               to screen transport nodes, civic amenities, and municipal property rates under the
-              statutory CoCT FY2025 tariff formula.
+              City of Cape Town FY2026/27 post-SAPOA uniform rating schedule.
             </p>
 
             <div className="mt-4 rounded-2xl border border-surface-50/10 bg-surface-900/80 p-4">
@@ -430,15 +442,16 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
                 <span className="text-xs text-surface-300">Modeled Monthly Rates</span>
                 <span className="font-mono text-sm font-bold text-state-success">
                   {gardensRate
-                    ? `R ${gardensRate.monthlyPropertyRatesZar.toFixed(2)}/mo`
+                    ? `R ${gardensRate.monthlyRatesZar.toFixed(2)}/mo`
                     : 'Calculating…'}
                 </span>
               </div>
             </div>
 
             <p className="mt-3 text-[11px] italic text-surface-400">
-              Figures model CoCT FY2025 residential band tariffs. Verify against the formal City
-              Valuation Roll.
+              Figures model City of Cape Town FY2026/27 post-SAPOA uniform residential rating
+              factors (with the R 620,000 residential exemption threshold). Verify against the formal
+              City Valuation Roll.
             </p>
           </motion.div>
         )}
