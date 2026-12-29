@@ -58,6 +58,7 @@
     "smoke:pmtiles": "tsx scripts/pmtiles-smoke-test.ts",
     "test:hooks": "tsx src/hooks/__tests__/useProjectEvidence.test.ts",
     "data:suburbs": "node scripts/data/generate-suburb-choropleth.mjs",
+    "data:sitemap": "node scripts/data/generate-sitemap.mjs",
     "jargon:gate": "node scripts/qa/verify-user-facing-jargon-leaks.mjs"
   },
   "dependencies": {

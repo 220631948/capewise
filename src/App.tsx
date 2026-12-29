@@ -170,6 +170,15 @@ const CommercialCancelPage = lazy(() =>
 const ReportRecoveryPage = lazy(() =>
   import('@/pages/ReportRecoveryPage').then(m => ({ default: m.ReportRecoveryPage }))
 );
+const PublicSuburbDirectoryPage = lazy(() =>
+  import('@/pages/PublicSuburbDirectoryPage').then(m => ({ default: m.PublicSuburbDirectoryPage }))
+);
+const PublicSuburbProfilePage = lazy(() =>
+  import('@/pages/PublicSuburbProfilePage').then(m => ({ default: m.PublicSuburbProfilePage }))
+);
+const PublicParcelPreviewPage = lazy(() =>
+  import('@/pages/PublicParcelPreviewPage').then(m => ({ default: m.PublicParcelPreviewPage }))
+);
 
 const DashboardPage = lazy(() => import('@/pages/app/DashboardPage').then(m => ({ default: m.DashboardPage })));
 const MapPage = lazy(() => import('@/pages/app/MapPage').then(m => ({ default: m.MapPage })));
@@ -397,6 +406,10 @@ export default function App() {
                     <Route path="/verify" element={<VerifyReportPage />} />
                     <Route path="/verify/:sealId" element={<VerifyReportPage />} />
                     <Route path="/rates" element={<RatesCalculatorPage />} />
+                    {/* Public indexable suburb and parcel preview routes */}
+                    <Route path="/suburbs" element={<PublicSuburbDirectoryPage />} />
+                    <Route path="/suburbs/:suburbSlug" element={<PublicSuburbProfilePage />} />
+                    <Route path="/parcel/:parcelId" element={<PublicParcelPreviewPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
                     <Route path="/paia" element={<PaiaPage />} />
                     <Route path="/terms" element={<TermsPage />} />

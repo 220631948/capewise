@@ -17,6 +17,9 @@
         "/verify",
         "/verify/:sealId",
         "/rates",
+        "/suburbs",
+        "/suburbs/:suburbSlug",
+        "/parcel/:parcelId",
         "/privacy",
         "/paia",
         "/terms",
@@ -51,6 +54,9 @@
       {"path": "/verify", "element": "VerifyReportPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
       {"path": "/verify/:sealId", "element": "VerifyReportPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
       {"path": "/rates", "element": "RatesCalculatorPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
+      {"path": "/suburbs", "element": "PublicSuburbDirectoryPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
+      {"path": "/suburbs/:suburbSlug", "element": "PublicSuburbProfilePage", "layout": "PublicLayout", "protection": "public", "lazy": true},
+      {"path": "/parcel/:parcelId", "element": "PublicParcelPreviewPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
       {"path": "/privacy", "element": "PrivacyPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
       {"path": "/paia", "element": "PaiaPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
       {"path": "/terms", "element": "TermsPage", "layout": "PublicLayout", "protection": "public", "lazy": true},
@@ -132,7 +138,7 @@
     ]
   },
   "summary": {
-    "public_routes": 18,
+    "public_routes": 21,
     "app_shell": 4,
     "app_manifest_total": 50,
     "app_public": 2,
