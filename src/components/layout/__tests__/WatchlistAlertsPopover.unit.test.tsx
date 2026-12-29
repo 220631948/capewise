@@ -2,13 +2,16 @@
  * ============================================================
  * FILE: src/components/layout/__tests__/WatchlistAlertsPopover.unit.test.tsx
  * PURPOSE:
- *   Unit tests for WatchlistAlertsPopover autonomous spatial monitoring
- *   provenance rendering (register badge, changeSummary diff, retrieval
- *   timestamp) and click-to-read + /app/map navigation.
+ *   Unit tests for WatchlistAlertsPopover provenance rendering (external
+ *   register labels, autonomous spatial monitoring register badges,
+ *   changeSummary diff, retrieval timestamp) and click-to-read + /app/map
+ *   navigation.
  *
  * RESPONSIBILITIES:
  *   - Verify WatchlistAlertsPopover displays register label, changeSummary,
  *     and retrieval timestamp for scheduled spatial monitoring match_logs
+ *   - Verify WatchlistAlertsPopover renders external register labels
+ *     (`Building Plans`, `Zoning`) and `changeSummary` alongside ERF links
  *   - Verify clicking an alert marks it read and navigates to /app/map with
  *     queryErfNumber state
  *
@@ -22,8 +25,13 @@
  *   - node:test, node:assert/strict, jsdom, react, react-dom/client, react-router
  *   - @/components/layout/WatchlistAlertsPopover
  *
+ * DATA FLOW:
+ *   Input: Mocked watchlists and matchLogs with sourceRegister, changeSummary, retrievedAt
+ *   Output: Verified rendered provenance text, read-state marking, and map navigation
+ *
  * CHANGE NOTES:
- *   - 2026-12-29: Initial test suite for WatchlistAlertsPopover provenance display.
+ *   - 2026-12-29: Unified provenance unit tests covering both scheduled spatial
+ *     monitoring registers and Express bbox external registers.
  * ============================================================
  */
 
@@ -32,58 +40,101 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import type { MatchLog, Watchlist, useWatchlists } from '@/hooks/useWatchlists';
 
+function setupDomGlobals(url: string) {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url });
+  const g = globalThis as Record<string, unknown>;
+  const prev = {
+    window: g.window,
+    document: g.document,
+    HTMLElement: g.HTMLElement,
+    Element: g.Element,
+    Node: g.Node,
+    NodeFilter: g.NodeFilter,
+    EventTarget: g.EventTarget,
+    Event: g.Event,
+    CustomEvent: g.CustomEvent,
+    MouseEvent: g.MouseEvent,
+    PointerEvent: g.PointerEvent,
+    KeyboardEvent: g.KeyboardEvent,
+    MutationObserver: g.MutationObserver,
+    getComputedStyle: g.getComputedStyle,
+    ResizeObserver: g.ResizeObserver,
+    requestAnimationFrame: g.requestAnimationFrame,
+    cancelAnimationFrame: g.cancelAnimationFrame,
+    actEnv: g.IS_REACT_ACT_ENVIRONMENT,
+  };
+
+  const activeTimers = new Set<ReturnType<typeof setTimeout>>();
+  const raf = (cb: FrameRequestCallback) => {
+    const id = setTimeout(() => {
+      activeTimers.delete(id);
+      cb(Date.now());
+    }, 0);
+    activeTimers.add(id);
+    return id as unknown as number;
+  };
+  const caf = (id: number) => {
+    clearTimeout(id);
+    activeTimers.delete(id as unknown as ReturnType<typeof setTimeout>);
+  };
+
+  g.window = dom.window;
+  g.document = dom.window.document;
+  g.HTMLElement = dom.window.HTMLElement;
+  g.Element = dom.window.Element;
+  g.Node = dom.window.Node;
+  g.NodeFilter = dom.window.NodeFilter;
+  g.EventTarget = dom.window.EventTarget;
+  g.Event = dom.window.Event;
+  g.CustomEvent = dom.window.CustomEvent;
+  g.MouseEvent = dom.window.MouseEvent;
+  g.PointerEvent = dom.window.MouseEvent;
+  g.KeyboardEvent = dom.window.KeyboardEvent;
+  g.MutationObserver = dom.window.MutationObserver;
+  g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+  g.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  dom.window.requestAnimationFrame = raf;
+  dom.window.cancelAnimationFrame = caf;
+  g.requestAnimationFrame = raf;
+  g.cancelAnimationFrame = caf;
+  g.IS_REACT_ACT_ENVIRONMENT = true;
+
+  const cleanup = () => {
+    for (const t of activeTimers) clearTimeout(t);
+    activeTimers.clear();
+    Object.assign(g, {
+      window: prev.window,
+      document: prev.document,
+      HTMLElement: prev.HTMLElement,
+      Element: prev.Element,
+      Node: prev.Node,
+      NodeFilter: prev.NodeFilter,
+      EventTarget: prev.EventTarget,
+      Event: prev.Event,
+      CustomEvent: prev.CustomEvent,
+      MouseEvent: prev.MouseEvent,
+      PointerEvent: prev.PointerEvent,
+      KeyboardEvent: prev.KeyboardEvent,
+      MutationObserver: prev.MutationObserver,
+      getComputedStyle: prev.getComputedStyle,
+      ResizeObserver: prev.ResizeObserver,
+      requestAnimationFrame: prev.requestAnimationFrame,
+      cancelAnimationFrame: prev.cancelAnimationFrame,
+      IS_REACT_ACT_ENVIRONMENT: prev.actEnv,
+    });
+    dom.window.close();
+  };
+
+  return { dom, cleanup };
+}
+
 describe('WatchlistAlertsPopover', () => {
   it('displays register provenance badge, changeSummary, and navigates to /app/map on click', async () => {
-    const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
-      url: 'http://localhost/app/watchlists',
-    });
-
-    const g = globalThis as Record<string, unknown>;
-    const prev = {
-      window: g.window,
-      document: g.document,
-      HTMLElement: g.HTMLElement,
-      Element: g.Element,
-      Node: g.Node,
-      EventTarget: g.EventTarget,
-      Event: g.Event,
-      CustomEvent: g.CustomEvent,
-      MouseEvent: g.MouseEvent,
-      PointerEvent: g.PointerEvent,
-      KeyboardEvent: g.KeyboardEvent,
-      MutationObserver: g.MutationObserver,
-      getComputedStyle: g.getComputedStyle,
-      ResizeObserver: g.ResizeObserver,
-      requestAnimationFrame: g.requestAnimationFrame,
-      cancelAnimationFrame: g.cancelAnimationFrame,
-      actEnv: g.IS_REACT_ACT_ENVIRONMENT,
-    };
-
-    g.window = dom.window;
-    g.document = dom.window.document;
-    g.HTMLElement = dom.window.HTMLElement;
-    g.Element = dom.window.Element;
-    g.Node = dom.window.Node;
-    g.EventTarget = dom.window.EventTarget;
-    g.Event = dom.window.Event;
-    g.CustomEvent = dom.window.CustomEvent;
-    g.MouseEvent = dom.window.MouseEvent;
-    g.PointerEvent = dom.window.MouseEvent;
-    g.KeyboardEvent = dom.window.KeyboardEvent;
-    g.MutationObserver = dom.window.MutationObserver;
-    g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
-    g.ResizeObserver = class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    };
-    const raf = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0) as unknown as number;
-    const caf = (id: number) => clearTimeout(id);
-    dom.window.requestAnimationFrame = raf;
-    dom.window.cancelAnimationFrame = caf;
-    g.requestAnimationFrame = raf;
-    g.cancelAnimationFrame = caf;
-    g.IS_REACT_ACT_ENVIRONMENT = true;
+    const { dom, cleanup } = setupDomGlobals('http://localhost/app/watchlists');
 
     const ReactMod = await import('react');
     const { act } = ReactMod;
@@ -196,24 +247,98 @@ describe('WatchlistAlertsPopover', () => {
       await act(async () => {
         root.unmount();
       });
-      g.window = prev.window;
-      g.document = prev.document;
-      g.HTMLElement = prev.HTMLElement;
-      g.Element = prev.Element;
-      g.Node = prev.Node;
-      g.EventTarget = prev.EventTarget;
-      g.Event = prev.Event;
-      g.CustomEvent = prev.CustomEvent;
-      g.MouseEvent = prev.MouseEvent;
-      g.PointerEvent = prev.PointerEvent;
-      g.KeyboardEvent = prev.KeyboardEvent;
-      g.MutationObserver = prev.MutationObserver;
-      g.getComputedStyle = prev.getComputedStyle;
-      g.ResizeObserver = prev.ResizeObserver;
-      g.requestAnimationFrame = prev.requestAnimationFrame;
-      g.cancelAnimationFrame = prev.cancelAnimationFrame;
-      g.IS_REACT_ACT_ENVIRONMENT = prev.actEnv;
-      dom.window.close();
+      cleanup();
+    }
+  });
+
+  it('renders external register label and changeSummary alongside the parcel link', async () => {
+    const { dom, cleanup } = setupDomGlobals('http://localhost/app/map');
+
+    const ReactMod = await import('react');
+    const { act } = ReactMod;
+    const { createRoot } = await import('react-dom/client');
+    const { MemoryRouter } = await import('react-router');
+    const { WatchlistAlertsPopover } = await import('@/components/layout/WatchlistAlertsPopover');
+
+    const sampleWatchlists: Watchlist[] = [
+      {
+        id: 'wl-1',
+        ownerUid: 'user-1',
+        name: 'Camps Bay AOI',
+        filters: { bbox: [18.36, -33.97, 18.4, -33.93] },
+        alertsEnabled: true,
+      },
+    ];
+
+    const sampleLogs: MatchLog[] = [
+      {
+        id: 'log-bp',
+        watchlistId: 'wl-1',
+        ownerUid: 'user-1',
+        erfNumber: '1234',
+        allotmentArea: 'CAMPS BAY',
+        matchedAt: '2026-12-29T08:00:00.000Z',
+        read: false,
+        sourceRegister: 'building_plans',
+        changeSummary: 'New building plan (BP-2026-001): New double-storey dwelling — approved 2026-06-15',
+        retrievedAt: '2026-12-29T08:00:00.000Z',
+      },
+      {
+        id: 'log-z',
+        watchlistId: 'wl-1',
+        ownerUid: 'user-1',
+        erfNumber: '5678',
+        allotmentArea: 'CAMPS BAY',
+        matchedAt: '2026-12-29T07:30:00.000Z',
+        read: false,
+        sourceRegister: 'zoning',
+        changeSummary: 'Zoning updated to GR4 (General Residential Subzone 4)',
+        retrievedAt: '2026-12-29T07:30:00.000Z',
+      },
+    ];
+
+    const mockHook = (() => ({
+      watchlists: sampleWatchlists,
+      matchLogs: sampleLogs,
+      isLoading: false,
+      error: null,
+      retry: () => {},
+      createWatchlist: async () => 'id',
+      updateWatchlist: async () => {},
+      deleteWatchlist: async () => {},
+      markMatchLogRead: async () => {},
+    })) as unknown as typeof useWatchlists;
+
+    const container = dom.window.document.getElementById('root')!;
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          ReactMod.createElement(
+            MemoryRouter,
+            { initialEntries: ['/app/map'] },
+            ReactMod.createElement(WatchlistAlertsPopover, {
+              unreadCount: 2,
+              watchlistsHook: mockHook,
+              defaultOpen: true,
+            })
+          )
+        );
+      });
+
+      const bodyText = dom.window.document.body.textContent ?? '';
+      assert.ok(bodyText.includes('ERF 1234'), 'Expected ERF 1234 parcel link');
+      assert.ok(bodyText.includes('Building Plans'), 'Expected Building Plans register label');
+      assert.ok(bodyText.includes('BP-2026-001'), 'Expected building plan changeSummary');
+      assert.ok(bodyText.includes('ERF 5678'), 'Expected ERF 5678 parcel link');
+      assert.ok(bodyText.includes('Zoning'), 'Expected Zoning register label');
+      assert.ok(bodyText.includes('GR4 (General Residential Subzone 4)'), 'Expected zoning changeSummary');
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      cleanup();
     }
   });
 });

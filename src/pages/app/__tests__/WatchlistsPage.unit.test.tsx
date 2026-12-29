@@ -79,6 +79,7 @@ interface DomHarness {
     options?: {
       suburbFetcher?: () => Promise<string[]>;
       onMapNavigate?: (url: string) => void;
+      monitorRunner?: (watchlistId: string) => Promise<{ checkedWatchlists: number; createdMatchLogs: number }>;
     }
   ) => Promise<void>;
   unmount: () => Promise<void>;
@@ -192,6 +193,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
                     watchlistsHook: hook,
                     deleteDelayMs,
                     suburbFetcher: options?.suburbFetcher,
+                    monitorRunner: options?.monitorRunner,
                   }),
                 }),
                 ReactMod.createElement(Route, {
@@ -793,6 +795,73 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
       });
       assert.deepEqual(createdCalls[0].filters.monitoredRegisters, ['building_plans', 'hpoz_gazette']);
       assert.equal(createdCalls[0].filters.monitoringCadence, 'daily');
+    });
+  });
+
+  it('saves a watchlist with a valid EPSG:4326 bbox, rejects Null-Island bbox, and triggers manual Check Now', async () => {
+    const createdCalls: Array<{ name: string; filters: Record<string, unknown>; alertsEnabled: boolean }> = [];
+    const checkedWatchlistIds: string[] = [];
+
+    const hook = (() => ({
+      watchlists: SAMPLE_WATCHLISTS,
+      matchLogs: [],
+      isLoading: false,
+      error: null,
+      retry: () => {},
+      createWatchlist: async (name: string, filters: Record<string, unknown>, alertsEnabled = false) => {
+        createdCalls.push({ name, filters, alertsEnabled });
+        return 'wl-new';
+      },
+      updateWatchlist: async () => {},
+      deleteWatchlist: async () => {},
+      markMatchLogRead: async () => {},
+    })) as unknown as typeof useWatchlists;
+
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80, {
+        monitorRunner: async (watchlistId) => {
+          checkedWatchlistIds.push(watchlistId);
+          return { checkedWatchlists: 1, createdMatchLogs: 2 };
+        },
+      });
+
+      // Open create form
+      const newBtn = h.findButtonByText('New Watchlist');
+      assert.ok(newBtn, 'Expected New Watchlist button');
+      await h.click(newBtn);
+
+      await h.setInputValue(h.doc.querySelector('#watchlist-name'), 'Atlantic Seaboard AOI');
+
+      // Enter Null-Island bbox -> should show validation alert and NOT call createWatchlist
+      await h.setInputValue(h.doc.querySelector('#watchlist-min-lng'), '-0.00001');
+      await h.setInputValue(h.doc.querySelector('#watchlist-min-lat'), '-0.00001');
+      await h.setInputValue(h.doc.querySelector('#watchlist-max-lng'), '0.00001');
+      await h.setInputValue(h.doc.querySelector('#watchlist-max-lat'), '0.00001');
+
+      const saveBtn = h.findButtonByText('Save Watchlist');
+      assert.ok(saveBtn);
+      await h.click(saveBtn);
+
+      assert.equal(createdCalls.length, 0, 'Null-Island bbox must not be saved');
+      const alertEl = h.doc.querySelector('[role="alert"]');
+      assert.ok(alertEl?.textContent?.includes('Null-Island'), 'Expected Null-Island validation error');
+
+      // Enter valid Cape Town bbox -> saves with bbox tuple and externalRegisters
+      await h.setInputValue(h.doc.querySelector('#watchlist-min-lng'), '18.36');
+      await h.setInputValue(h.doc.querySelector('#watchlist-min-lat'), '-33.97');
+      await h.setInputValue(h.doc.querySelector('#watchlist-max-lng'), '18.40');
+      await h.setInputValue(h.doc.querySelector('#watchlist-max-lat'), '-33.93');
+      await h.click(saveBtn);
+
+      assert.equal(createdCalls.length, 1, 'Valid bbox watchlist should be saved');
+      assert.deepEqual(createdCalls[0].filters.bbox, [18.36, -33.97, 18.4, -33.93]);
+      assert.deepEqual(createdCalls[0].filters.externalRegisters, ['building_plans', 'zoning']);
+
+      // Trigger manual Check Now on first watchlist
+      const checkBtn = h.doc.querySelector('button[aria-label="Check Camps Bay Luxury now"]');
+      assert.ok(checkBtn, 'Expected Check Now button on watchlist card');
+      await h.click(checkBtn);
+      assert.deepEqual(checkedWatchlistIds, ['wl-1']);
     });
   });
 });
