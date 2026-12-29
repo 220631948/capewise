@@ -31,6 +31,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-28: Created alongside bulk Nominatim fallback removal.
+ *   - 2026-12-29: Replaced URL substring checks with strict `new URL(...).hostname` matching to satisfy CodeQL `js/incomplete-url-substring-sanitization`.
  * ============================================================
  */
 
@@ -40,6 +41,14 @@ import {
   clearEnrichmentCachesForTesting,
   enrichCsvBatch,
 } from './csvEnrichmentService.ts';
+
+function hasHostname(rawUrl: string, expectedHost: string): boolean {
+  try {
+    return new URL(rawUrl).hostname.toLowerCase() === expectedHost.toLowerCase();
+  } catch {
+    return false;
+  }
+}
 
 test('enrichCsvBatch makes zero requests to nominatim.openstreetmap.org when OPENCAGE_API_KEY is unset and surfaces an actionable error', async () => {
   const originalKey = process.env.OPENCAGE_API_KEY;
@@ -77,7 +86,7 @@ test('enrichCsvBatch makes zero requests to nominatim.openstreetmap.org when OPE
     assert.equal(results[1].status, 'matched', 'coordinate/WKT rows must still succeed when OpenCage is unconfigured');
 
     assert.equal(
-      calledUrls.filter((u) => u.includes('nominatim.openstreetmap.org')).length,
+      calledUrls.filter((u) => hasHostname(u, 'nominatim.openstreetmap.org')).length,
       0,
       'bulk CSV enrichment must NEVER call nominatim.openstreetmap.org',
     );
@@ -100,7 +109,7 @@ test('enrichCsvBatch makes zero requests to nominatim.openstreetmap.org when Ope
   (globalThis as any).fetch = async (url: string) => {
     const u = String(url);
     calledUrls.push(u);
-    if (u.includes('api.opencagedata.com')) {
+    if (hasHostname(u, 'api.opencagedata.com')) {
       return new Response(JSON.stringify({ results: [] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
@@ -122,12 +131,12 @@ test('enrichCsvBatch makes zero requests to nominatim.openstreetmap.org when Ope
     assert.equal(results.length, 1);
     assert.equal(results[0].status, 'failed');
     assert.equal(
-      calledUrls.filter((u) => u.includes('api.opencagedata.com')).length,
+      calledUrls.filter((u) => hasHostname(u, 'api.opencagedata.com')).length,
       1,
       'OpenCage should be called once',
     );
     assert.equal(
-      calledUrls.filter((u) => u.includes('nominatim.openstreetmap.org')).length,
+      calledUrls.filter((u) => hasHostname(u, 'nominatim.openstreetmap.org')).length,
       0,
       'bulk CSV enrichment must NEVER fall back to nominatim.openstreetmap.org',
     );
