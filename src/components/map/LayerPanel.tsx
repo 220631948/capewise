@@ -1228,9 +1228,9 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                   size="sm"
                   onClick={() => setIsAddLayerOpen(true)}
                   className="min-h-[44px] text-[11px] font-semibold px-2.5 border-border-control text-fg-primary hover:bg-muted"
-                  aria-label="Add external URL layer"
+                  aria-label="Add URL layer"
                 >
-                  <Plus className="h-3.5 w-3.5 mr-1" /> Add URL
+                  <Plus className="h-3.5 w-3.5 mr-1" aria-hidden="true" /> Add URL
                 </Button>
               </div>
               {filteredCustomSources.length === 0 ? (
