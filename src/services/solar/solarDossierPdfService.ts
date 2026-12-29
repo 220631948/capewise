@@ -54,6 +54,9 @@
  *     using WCAG contrast-resolved branding tokens, index-based 2-column stats
  *     grids, auto-paginating wrapped sensitivity table, cryptographic seal box,
  *     and deterministic PDF metadata timestamps for SEALED SHA-256 stability.
+ *   - 2026-12-29: Replaced Page 2 diurnal placeholder with wrapped 4-block table,
+ *     wired Page 3 Section 7 to typed dossier.sensitivityScenarios, and rendered
+ *     explicit unverified heritage advisories on Page 4.
  *
  * AI AGENT NOTES:
  *   - Deterministic output: pin PDFDocument creation/modification dates to
@@ -401,22 +404,69 @@ async function buildSolarDossierPdfDocument(
       ],
     });
 
-    engine.drawParagraphs([
-      {
-        text: 'Hourly diurnal dispatch heatmap data is available via the API payload; this report prints summary aggregates.',
-        color: textMuted,
-        size: 8.2,
-        lineHeight: 11,
-        bottomGap: 10,
-      },
-      {
-        text: '[Diurnal dispatch heatmap — rendered from simulation interval records]',
-        color: textMuted,
-        size: 8.5,
-        lineHeight: 11,
-        bottomGap: 6,
-      },
-    ]);
+    engine.drawHeadingBand({
+      text: 'Diurnal Dispatch Summary (kWh, CoCT Causal)',
+      backgroundColor: primaryColor,
+      textColor: primaryOnColor,
+      size: 11,
+      bottomGap: 8,
+    });
+
+    const diurnalBlocks = comparison.diurnalSummary ?? [];
+    if (diurnalBlocks.length > 0) {
+      const kwh = (val: number): string =>
+        val.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+      const blockColW = Math.round(engine.contentWidth * 0.28);
+      const metricColW = (engine.contentWidth - blockColW) / 6;
+
+      engine.drawWrappedTable({
+        columns: [
+          { header: 'Time Block', width: blockColW, align: 'left' },
+          { header: 'PV Yield', width: metricColW, align: 'right' },
+          { header: 'Load', width: metricColW, align: 'right' },
+          { header: 'PV to Load', width: metricColW, align: 'right' },
+          { header: 'Battery', width: metricColW, align: 'right' },
+          { header: 'Export', width: metricColW, align: 'right' },
+          { header: 'Grid Import', width: metricColW, align: 'right' },
+        ],
+        rows: diurnalBlocks.map((block) => ({
+          cells: [
+            `${block.label} (${block.hourRange})`,
+            kwh(block.pvYieldKwh),
+            kwh(block.loadKwh),
+            kwh(block.pvToLoadKwh),
+            kwh(block.batteryDischargeKwh),
+            kwh(block.pvExportKwh),
+            kwh(block.gridImportKwh),
+          ],
+        })),
+        headerBg: primaryDark,
+        headerTextColor: primaryDarkOnColor,
+        borderColor: dividerColor,
+        rowBg: white,
+        altRowBg: surfaceLight,
+        textColor: textDark,
+        mutedColor: textMuted,
+        fontSize: 7.5,
+        headerFontSize: 7.0,
+        cellPaddingX: 4,
+        cellPaddingY: 4,
+        lineHeight: 9.5,
+        headerHeight: 18,
+        uppercaseHeaders: false,
+        bottomGap: 8,
+      });
+    } else {
+      engine.drawParagraphs([
+        {
+          text: 'Diurnal time-block dispatch summary was not supplied in this comparison payload.',
+          color: textMuted,
+          size: 8.2,
+          lineHeight: 11,
+          bottomGap: 8,
+        },
+      ]);
+    }
   }
 
   // ---------- Page 3: 20-Year Cash Flows, NPV, IRR, Sensitivity ----------
@@ -472,7 +522,10 @@ async function buildSolarDossierPdfDocument(
       bottomGap: 8,
     });
 
-    const scenarios = (financing as any).sensitivityScenarios ?? [];
+    const scenarios =
+      dossier.sensitivityScenarios && dossier.sensitivityScenarios.length > 0
+        ? dossier.sensitivityScenarios
+        : ((financing as any).sensitivityScenarios ?? []);
     if (scenarios.length > 0) {
       const colW = engine.contentWidth / 6;
       engine.drawWrappedTable({
@@ -544,14 +597,21 @@ async function buildSolarDossierPdfDocument(
       bottomGap: 8,
     });
 
+    const heritageDisplayValue =
+      permissions.heritageStatus === 'UNVERIFIED'
+        ? 'Unverified (manual HPOZ / Section 34 check required)'
+        : String(permissions.heritageReviewTriggered);
     const permissionRows = [
       { label: 'SSEG Application Required', value: String(permissions.ssegApplicationRequired) },
       { label: 'SSEG Category', value: permissions.ssegCategory },
       { label: 'Requires City Approval', value: String(permissions.requiresCityApproval) },
-      { label: 'Heritage Review Triggered', value: String(permissions.heritageReviewTriggered) },
+      { label: 'Heritage Review Triggered', value: heritageDisplayValue },
     ];
     if (permissions.heritageReason) {
-      permissionRows.push({ label: 'Heritage Reason', value: permissions.heritageReason });
+      permissionRows.push({
+        label: permissions.heritageStatus === 'UNVERIFIED' ? 'Heritage Advisory' : 'Heritage Reason',
+        value: permissions.heritageReason,
+      });
     }
 
     engine.drawKeyValueRows({

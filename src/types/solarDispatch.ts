@@ -37,6 +37,7 @@
  *   - Authored for PBI-048 (FEAT-SOL-001 S3).
  *   - Supports both causal dispatch and perfect-foresight ceiling calculations.
  *   - Enforces D-24: applicableDistributor remains null when distributor is unconfirmed.
+ *   - 2026-12-29: Added DiurnalDispatchBlock and optional diurnalSummary on TwoBranchComparisonResult.
  *
  * AI AGENT NOTES:
  *   - Per-interval energy conservation must hold: total inflow == total outflow.
@@ -161,6 +162,25 @@ export interface RunDispatchSimulationInput {
   seed?: number;
 }
 
+export type DiurnalBlockId =
+  | 'NIGHT_OFF_PEAK'
+  | 'MORNING_RAMP'
+  | 'SOLAR_MIDDAY'
+  | 'EVENING_PEAK';
+
+export interface DiurnalDispatchBlock {
+  id: DiurnalBlockId;
+  label: string;
+  hourRange: string;
+  intervalCount: number;
+  pvYieldKwh: number;
+  loadKwh: number;
+  pvToLoadKwh: number;
+  batteryDischargeKwh: number;
+  pvExportKwh: number;
+  gridImportKwh: number;
+}
+
 export interface TwoBranchComparisonResult {
   siteId: string;
   assessmentTimestamp: string;
@@ -175,6 +195,7 @@ export interface TwoBranchComparisonResult {
     causalSummary: DispatchSummary;
     perfectForesightSummary: DispatchSummary;
   };
+  diurnalSummary?: DiurnalDispatchBlock[];
   applicableDistributor: null;
   provenance: 'MODELLED';
   seed: number;

@@ -37,6 +37,9 @@
  * CHANGE NOTES:
  *   - Authored for PBI-050 (FEAT-SOL-001 S5/S6, Decision D-31).
  *   - All statutory links are PROPOSED_REFERENCE — advisory, not a legal determination.
+ *   - 2026-12-29: Supported tri-state heritageProtectionZone (true | false | omitted)
+ *     so omitted heritage metadata outputs an explicit UNVERIFIED advisory instead of
+ *     silently claiming no heritage trigger.
  *
  * AI AGENT NOTES:
  *   - Never assert statutory compliance or approval; all references are PROPOSED.
@@ -46,7 +49,7 @@
  * ============================================================
  */
 
-import type { SolarPermissionsChecklist } from '../../types/solarReport';
+import type { HeritageVerificationStatus, SolarPermissionsChecklist } from '../../types/solarReport';
 
 export interface PermissionsInput {
   siteId: string;
@@ -55,7 +58,7 @@ export interface PermissionsInput {
   mainCircuitBreakerRatingKva: number;
   exportIntended: boolean;
   offGrid: boolean;
-  heritageProtectionZone: boolean; // HPOZ flag
+  heritageProtectionZone?: boolean; // Tri-state HPOZ flag: true, false, or undefined (unverified)
   structureAgeYears?: number; // undefined means unknown
   distributor: 'CITY_OF_CAPE_TOWN' | 'ESKOM_DIRECT';
 }
@@ -119,9 +122,21 @@ function isCityApprovalRequired(input: PermissionsInput): boolean {
  * Triggered when the property is in an HPOZ or the structure is over 60 years old.
  */
 function isHeritageReviewTriggered(input: PermissionsInput): boolean {
-  if (input.heritageProtectionZone) return true;
+  if (input.heritageProtectionZone === true) return true;
   if (input.structureAgeYears !== undefined && input.structureAgeYears > 60) return true;
   return false;
+}
+
+/**
+ * Resolves tri-state heritage verification status:
+ *   - TRIGGERED: HPOZ === true or structureAgeYears > 60
+ *   - NOT_TRIGGERED: HPOZ === false and structureAgeYears is not > 60
+ *   - UNVERIFIED: HPOZ omitted and structureAgeYears is not > 60
+ */
+function resolveHeritageStatus(input: PermissionsInput): HeritageVerificationStatus {
+  if (isHeritageReviewTriggered(input)) return 'TRIGGERED';
+  if (input.heritageProtectionZone === false) return 'NOT_TRIGGERED';
+  return 'UNVERIFIED';
 }
 
 /**
@@ -135,8 +150,10 @@ function buildNextSteps(input: PermissionsInput, checklist: Partial<SolarPermiss
   if (checklist.requiresCityApproval) {
     steps.push('Obtain City of Cape Town electrical compliance certificate before grid connection.');
   }
-  if (checklist.heritageReviewTriggered) {
+  if (checklist.heritageStatus === 'TRIGGERED') {
     steps.push('Submit Heritage Western Cape Section 34 notice for structures over 60 years or HPOZ properties.');
+  } else if (checklist.heritageStatus === 'UNVERIFIED') {
+    steps.push('Manually verify Heritage Protection Overlay Zone (HPOZ) status and whether the structure is over 60 years old (NHRA Section 34) before installation.');
   }
   if (input.offGrid) {
     steps.push('Off-grid systems do not require SSEG registration; confirm local fire and building bylaw compliance.');
@@ -152,7 +169,7 @@ function buildNextSteps(input: PermissionsInput, checklist: Partial<SolarPermiss
  */
 function buildOfficialReferences(input: PermissionsInput, checklist: Partial<SolarPermissionsChecklist>): SolarPermissionsChecklist['officialReferences'] {
   const refs: SolarPermissionsChecklist['officialReferences'] = [COCT_SSEG_GUIDELINES, MPBL_BYLAWS];
-  if (checklist.heritageReviewTriggered) {
+  if (checklist.heritageStatus === 'TRIGGERED' || checklist.heritageStatus === 'UNVERIFIED') {
     refs.push(HERITAGE_WESTERN_CAPE_SECTION_34);
   }
   if (checklist.ssegApplicationRequired && input.exportIntended) {
@@ -169,31 +186,40 @@ function buildOfficialReferences(input: PermissionsInput, checklist: Partial<Sol
 export function assessPermissions(input: PermissionsInput): SolarPermissionsChecklist {
   const ssegApplicationRequired = isSsegApplicationRequired(input);
   const requiresCityApproval = isCityApprovalRequired(input);
-  const heritageReviewTriggered = isHeritageReviewTriggered(input);
+  const heritageStatus = resolveHeritageStatus(input);
+  const heritageReviewTriggered = heritageStatus === 'TRIGGERED';
   const ssegCategory = classifySseCategory(input);
 
-  const checklist: Partial<SolarPermissionsChecklist> = {
+  const heritageReason =
+    heritageStatus === 'TRIGGERED'
+      ? input.heritageProtectionZone === true
+        ? 'Property is located in a Heritage Protection Overlay Zone (HPOZ).'
+        : input.structureAgeYears !== undefined && input.structureAgeYears > 60
+          ? `Structure is ${input.structureAgeYears} years old, exceeding the 60-year Section 34 threshold.`
+          : 'Heritage review trigger conditions met.'
+      : heritageStatus === 'UNVERIFIED'
+        ? 'Unverified — HPOZ overlay status and structure age (>60 years) were not supplied. Manually verify City of Cape Town HPOZ mapping and Heritage Western Cape Section 34 applicability before installation.'
+        : undefined;
+
+  const checklist: SolarPermissionsChecklist = {
     ssegApplicationRequired,
     ssegCategory,
     requiresCityApproval,
     heritageReviewTriggered,
-    heritageReason: heritageReviewTriggered
-      ? input.heritageProtectionZone
-        ? 'Property is located in a Heritage Protection Overlay Zone (HPOZ).'
-        : input.structureAgeYears !== undefined && input.structureAgeYears > 60
-        ? `Structure is ${input.structureAgeYears} years old, exceeding the 60-year Section 34 threshold.`
-        : 'Heritage review trigger conditions met.'
-      : undefined,
+    heritageStatus,
+    heritageReason,
     recommendedNextSteps: buildNextSteps(input, {
       ssegApplicationRequired,
       requiresCityApproval,
       heritageReviewTriggered,
+      heritageStatus,
     }),
     officialReferences: buildOfficialReferences(input, {
       ssegApplicationRequired,
       heritageReviewTriggered,
+      heritageStatus,
     }),
   };
 
-  return checklist as SolarPermissionsChecklist;
+  return checklist;
 }

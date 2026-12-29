@@ -44,6 +44,8 @@
  *   - Authored for PBI-050 (FEAT-SOL-001 S5/S6).
  *   - Evidence manifest and simulation inputs are cryptographically sealed
  *     with SHA-256; financial projections are labeled MODELLED.
+ *   - 2026-12-29: Added typed sensitivityScenarios on SolarScreeningDossier
+ *     and tri-state heritageStatus on SolarPermissionsChecklist.
  *
  * AI AGENT NOTES:
  *   - All coordinates must be [longitude, latitude] in EPSG:4326.
@@ -53,7 +55,7 @@
  */
 
 import type { TwoBranchComparisonResult } from './solarDispatch';
-import type { SolarFinancingMetrics } from './solarFinancing';
+import type { SensitivityMatrixCell, SolarFinancingMetrics } from './solarFinancing';
 import type { ReportSealRecord } from '../services/reports/types';
 
 export interface SolarEvidenceManifest {
@@ -94,11 +96,14 @@ export interface SolarEvidenceManifest {
   sha256Digest?: string; // SHA-256 of canonical manifest JSON (D-29)
 }
 
+export type HeritageVerificationStatus = 'TRIGGERED' | 'NOT_TRIGGERED' | 'UNVERIFIED';
+
 export interface SolarPermissionsChecklist {
   ssegApplicationRequired: boolean;
   ssegCategory: 'GRID_TIED_FEED_IN' | 'GRID_TIED_NO_FEED_IN' | 'OFF_GRID';
   requiresCityApproval: boolean;
   heritageReviewTriggered: boolean;
+  heritageStatus?: HeritageVerificationStatus;
   heritageReason?: string;
   recommendedNextSteps: string[];
   officialReferences: {
@@ -114,6 +119,7 @@ export interface SolarScreeningDossier {
   manifest: SolarEvidenceManifest;
   twoBranchComparison: TwoBranchComparisonResult;
   financingMetrics: SolarFinancingMetrics;
+  sensitivityScenarios?: SensitivityMatrixCell[];
   permissionsChecklist: SolarPermissionsChecklist;
   sealRecord?: ReportSealRecord;
   isSealed: boolean;

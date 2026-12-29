@@ -55,6 +55,11 @@
  *     of the request body (an absent body field made Firestore reject the
  *     record), and site inputs name their demo-fixture provenance in the
  *     response and PDF.
+ *   - 2026-12-29: Switched to SolarFinancingEngine.runSensitivityAnalysis to
+ *     populate all 9 sensitivityScenarios on SolarScreeningDossier; added strict
+ *     validation for optional permissions inputs (suburb, inverterCapacityKva,
+ *     mainCircuitBreakerRatingKva, exportIntended, offGrid, heritageProtectionZone,
+ *     structureAgeYears) and fail-closed tri-state heritage forwarding.
  *
  * AI AGENT NOTES:
  *   - Do not change status codes or `code` strings without updating
@@ -77,6 +82,7 @@ import { assessPermissions } from './solarPermissionsService';
 import { checkTariffStaleness } from './tariffStalenessMonitor';
 import { generateDossierPdf } from './solarDossierPdfService';
 import type { SolarDossierPdfOptions } from './solarDossierPdfService';
+import type { SolarScreeningDossier } from '../../types/solarReport';
 import { resolveServerTenantBranding } from '../branding/enterpriseEligibility';
 import {
   DEFAULT_SIMULATION_SEED,
@@ -109,7 +115,22 @@ export function createSolarDossierHandler(
 ): (req: any, res: any) => Promise<void> {
   return async (req: any, res: any): Promise<void> => {
     try {
-      const { siteId, intervals, pv, battery, tariffClass, seed, tier = 'PLAIN' } = req.body || {};
+      const {
+        siteId,
+        intervals,
+        pv,
+        battery,
+        tariffClass,
+        seed,
+        tier = 'PLAIN',
+        suburb,
+        inverterCapacityKva,
+        mainCircuitBreakerRatingKva,
+        exportIntended,
+        offGrid,
+        heritageProtectionZone,
+        structureAgeYears,
+      } = req.body || {};
       // Attribution comes from the verified token, never from the request body.
       const generatedByUserId = req.auth?.decodedToken?.uid;
       if (!siteId || typeof siteId !== 'string') {
@@ -120,6 +141,69 @@ export function createSolarDossierHandler(
         res.status(400).json({ error: 'Valid pv specification is required.', code: 'INVALID_PV_SPEC' });
         return;
       }
+
+      if (suburb !== undefined && (typeof suburb !== 'string' || suburb.trim().length === 0)) {
+        res.status(400).json({
+          error: 'suburb must be a non-empty string when provided.',
+          code: 'INVALID_PERMISSIONS_INPUT',
+        });
+        return;
+      }
+      if (
+        inverterCapacityKva !== undefined &&
+        (typeof inverterCapacityKva !== 'number' || !Number.isFinite(inverterCapacityKva) || inverterCapacityKva <= 0)
+      ) {
+        res.status(400).json({
+          error: 'inverterCapacityKva must be a finite positive number when provided.',
+          code: 'INVALID_PERMISSIONS_INPUT',
+        });
+        return;
+      }
+      if (
+        mainCircuitBreakerRatingKva !== undefined &&
+        (typeof mainCircuitBreakerRatingKva !== 'number' ||
+          !Number.isFinite(mainCircuitBreakerRatingKva) ||
+          mainCircuitBreakerRatingKva <= 0)
+      ) {
+        res.status(400).json({
+          error: 'mainCircuitBreakerRatingKva must be a finite positive number when provided.',
+          code: 'INVALID_PERMISSIONS_INPUT',
+        });
+        return;
+      }
+      if (exportIntended !== undefined && typeof exportIntended !== 'boolean') {
+        res.status(400).json({
+          error: 'exportIntended must be a boolean when provided.',
+          code: 'INVALID_PERMISSIONS_INPUT',
+        });
+        return;
+      }
+      if (offGrid !== undefined && typeof offGrid !== 'boolean') {
+        res.status(400).json({
+          error: 'offGrid must be a boolean when provided.',
+          code: 'INVALID_PERMISSIONS_INPUT',
+        });
+        return;
+      }
+      if (heritageProtectionZone !== undefined && typeof heritageProtectionZone !== 'boolean') {
+        res.status(400).json({
+          error: 'heritageProtectionZone must be a boolean when provided.',
+          code: 'INVALID_PERMISSIONS_INPUT',
+        });
+        return;
+      }
+      if (
+        structureAgeYears !== undefined &&
+        (typeof structureAgeYears !== 'number' || !Number.isFinite(structureAgeYears) || structureAgeYears < 0)
+      ) {
+        res.status(400).json({
+          error: 'structureAgeYears must be a finite non-negative number when provided.',
+          code: 'INVALID_PERMISSIONS_INPUT',
+        });
+        return;
+      }
+
+      const trimmedSuburb = typeof suburb === 'string' ? suburb.trim() : undefined;
 
       const inputIntervals = Array.isArray(intervals) && intervals.length > 0
         ? intervals
@@ -137,13 +221,14 @@ export function createSolarDossierHandler(
       const coctPlan = comparison.coctBranch.tariffPlan;
       const eskomPlan = comparison.eskomBranch.tariffPlan;
 
-      // Build financing metrics from year-1 savings (CoCT causal summary)
+      // Build financing metrics and 3x3 sensitivity grid from year-1 savings (CoCT causal summary)
       const year1Savings = Math.max(0, comparison.coctBranch.causalSummary.totalSavingsZar);
-      const financing = SolarFinancingEngine.calculateFinancingMetrics({
+      const sensitivity = SolarFinancingEngine.runSensitivityAnalysis({
         systemCapexZar: DEFAULT_SYSTEM_CAPEX_ZAR,
         year1SavingsZar: year1Savings,
         systemLifespanYears: 20,
       });
+      const financing = sensitivity.baseMetrics;
 
       // Build evidence manifest (PII-free)
       const simulationHash = crypto
@@ -155,6 +240,7 @@ export function createSolarDossierHandler(
       const manifest = generateManifest({
         manifestId: `manifest-${siteId}`,
         siteId,
+        ...(trimmedSuburb ? { suburb: trimmedSuburb } : {}),
         coordinates: SOLAR_DEMO_FIXTURE.coordinates,
         projectedCrs: 'EPSG:32734',
         createdAt: new Date().toISOString(),
@@ -182,23 +268,31 @@ export function createSolarDossierHandler(
         ],
       });
 
-      // Assess permissions (PROPOSED references only)
+      // Assess permissions (PROPOSED references only; omit heritageProtectionZone when caller omits it)
+      const resolvedOffGrid = offGrid ?? false;
+      const resolvedExportIntended =
+        exportIntended !== undefined
+          ? exportIntended
+          : !resolvedOffGrid && coctPlan.exportTariffZarPerKwh > 0;
       const permissions = assessPermissions({
         siteId,
-        suburb: 'unknown',
-        inverterCapacityKva: pv.systemCapacityKwp,
-        mainCircuitBreakerRatingKva: SOLAR_DEMO_FIXTURE.mainCircuitBreakerRatingKva,
-        exportIntended: coctPlan.exportTariffZarPerKwh > 0,
-        offGrid: false,
-        heritageProtectionZone: false,
+        suburb: trimmedSuburb ?? 'unknown',
+        inverterCapacityKva: inverterCapacityKva ?? pv.systemCapacityKwp,
+        mainCircuitBreakerRatingKva:
+          mainCircuitBreakerRatingKva ?? SOLAR_DEMO_FIXTURE.mainCircuitBreakerRatingKva,
+        exportIntended: resolvedExportIntended,
+        offGrid: resolvedOffGrid,
+        ...(heritageProtectionZone !== undefined ? { heritageProtectionZone } : {}),
+        ...(structureAgeYears !== undefined ? { structureAgeYears } : {}),
         distributor: coctPlan.distributor,
       });
 
-      const dossier: any = {
+      const dossier: SolarScreeningDossier = {
         dossierId: `dossier-${siteId}`,
         manifest,
         twoBranchComparison: comparison,
         financingMetrics: financing,
+        sensitivityScenarios: sensitivity.scenarios,
         permissionsChecklist: permissions,
         isSealed: tier === 'SEALED',
         generatedAt: new Date().toISOString(),

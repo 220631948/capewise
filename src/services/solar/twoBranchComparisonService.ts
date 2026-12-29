@@ -37,6 +37,8 @@
  * CHANGE NOTES:
  *   - Authored for PBI-048 (FEAT-SOL-001 S3).
  *   - Complies with D-22 (ceiling + causal) and D-24 (two-branch neutral comparison).
+ *   - 2026-12-29: Added structured four-block diurnal dispatch summary computed
+ *     from CoCT causal simulation interval records.
  *
  * AI AGENT NOTES:
  *   - Never silently select a winner or default applicableDistributor to CoCT.
@@ -45,7 +47,10 @@
 
 import {
   TwoBranchComparisonResult,
+  DiurnalBlockId,
+  DiurnalDispatchBlock,
   IntervalDispatchInput,
+  IntervalDispatchRecord,
   PvSystemSpec,
   BatterySpec,
   CustomerTariffClass,
@@ -124,6 +129,7 @@ export class TwoBranchComparisonService {
       seed,
     });
 
+    const diurnalSummary = this.computeDiurnalSummary(intervals, coctCausal.records);
     const duration = Date.now() - startTime;
 
     return {
@@ -140,11 +146,115 @@ export class TwoBranchComparisonService {
         causalSummary: eskomCausal.summary,
         perfectForesightSummary: eskomForesight.summary,
       },
+      diurnalSummary,
       applicableDistributor: null, // D-24: Explicitly null
       provenance: 'MODELLED',
       seed,
       computeDurationMs: duration,
     };
+  }
+
+  /**
+   * Groups causal dispatch interval records into four diurnal time-of-day blocks:
+   *   - Night Off-Peak (00:00-05:59)
+   *   - Morning Ramp   (06:00-09:59)
+   *   - Solar Midday   (10:00-15:59)
+   *   - Evening Peak   (16:00-23:59)
+   */
+  public static computeDiurnalSummary(
+    intervals: IntervalDispatchInput[],
+    records: IntervalDispatchRecord[]
+  ): DiurnalDispatchBlock[] {
+    const blocks: Record<DiurnalBlockId, DiurnalDispatchBlock> = {
+      NIGHT_OFF_PEAK: {
+        id: 'NIGHT_OFF_PEAK',
+        label: 'Night Off-Peak',
+        hourRange: '00:00-05:59',
+        intervalCount: 0,
+        pvYieldKwh: 0,
+        loadKwh: 0,
+        pvToLoadKwh: 0,
+        batteryDischargeKwh: 0,
+        pvExportKwh: 0,
+        gridImportKwh: 0,
+      },
+      MORNING_RAMP: {
+        id: 'MORNING_RAMP',
+        label: 'Morning Ramp',
+        hourRange: '06:00-09:59',
+        intervalCount: 0,
+        pvYieldKwh: 0,
+        loadKwh: 0,
+        pvToLoadKwh: 0,
+        batteryDischargeKwh: 0,
+        pvExportKwh: 0,
+        gridImportKwh: 0,
+      },
+      SOLAR_MIDDAY: {
+        id: 'SOLAR_MIDDAY',
+        label: 'Solar Midday',
+        hourRange: '10:00-15:59',
+        intervalCount: 0,
+        pvYieldKwh: 0,
+        loadKwh: 0,
+        pvToLoadKwh: 0,
+        batteryDischargeKwh: 0,
+        pvExportKwh: 0,
+        gridImportKwh: 0,
+      },
+      EVENING_PEAK: {
+        id: 'EVENING_PEAK',
+        label: 'Evening Peak',
+        hourRange: '16:00-23:59',
+        intervalCount: 0,
+        pvYieldKwh: 0,
+        loadKwh: 0,
+        pvToLoadKwh: 0,
+        batteryDischargeKwh: 0,
+        pvExportKwh: 0,
+        gridImportKwh: 0,
+      },
+    };
+
+    const count = Math.min(intervals.length, records.length);
+    for (let i = 0; i < count; i++) {
+      const hour = ((Math.floor(intervals[i].hourOfDay) % 24) + 24) % 24;
+      const rec = records[i];
+      const blockId: DiurnalBlockId =
+        hour <= 5
+          ? 'NIGHT_OFF_PEAK'
+          : hour <= 9
+            ? 'MORNING_RAMP'
+            : hour <= 15
+              ? 'SOLAR_MIDDAY'
+              : 'EVENING_PEAK';
+
+      const bucket = blocks[blockId];
+      bucket.intervalCount += 1;
+      bucket.pvYieldKwh += rec.pvYieldKwh;
+      bucket.loadKwh += rec.loadKwh;
+      bucket.pvToLoadKwh += rec.pvToLoadKwh;
+      bucket.batteryDischargeKwh += rec.batteryToLoadKwh;
+      bucket.pvExportKwh += rec.pvExportKwh;
+      bucket.gridImportKwh += rec.gridToLoadKwh;
+    }
+
+    const round2 = (val: number): number => Math.round(val * 100) / 100;
+
+    return (
+      ['NIGHT_OFF_PEAK', 'MORNING_RAMP', 'SOLAR_MIDDAY', 'EVENING_PEAK'] as DiurnalBlockId[]
+    ).map((id) => {
+      const b = blocks[id];
+      return {
+        ...b,
+        pvYieldKwh: round2(b.pvYieldKwh),
+        loadKwh: round2(b.loadKwh),
+        pvToLoadKwh: round2(b.pvToLoadKwh),
+        batteryDischargeKwh: round2(b.batteryDischargeKwh),
+        pvExportKwh: round2(b.pvExportKwh),
+        gridImportKwh: round2(b.gridImportKwh),
+      };
+    });
   }
 
   /**
