@@ -1272,25 +1272,25 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
       id: 'cape_town_pois',
       title: "Cape Town POI Count (Schools & Hospitals)",
       defaultLimit: 50,
-      sql: `SELECT\n  osm_id,\n  name,\n  amenity,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE amenity IN ('school', 'hospital')\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
+      sql: `SELECT\n  osm_id,\n  feature_type,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'amenity' LIMIT 1) AS amenity,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE EXISTS(\n  SELECT 1 FROM UNNEST(all_tags) t\n  WHERE t.key = 'amenity' AND t.value IN ('school', 'hospital')\n)\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
     },
     {
       id: 'cbd_building_footprints',
       title: "High-density Building Footprints (CBD)",
       defaultLimit: 50,
-      sql: `SELECT\n  osm_id,\n  name,\n  building,\n  ST_AREA(geometry) AS area_sqm,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE building IS NOT NULL\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 10000)\nORDER BY area_sqm DESC\nLIMIT @limit`
+      sql: `SELECT\n  osm_id,\n  feature_type,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'building' LIMIT 1) AS building,\n  ST_AREA(geometry) AS area_sqm,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE EXISTS(\n  SELECT 1 FROM UNNEST(all_tags) t\n  WHERE t.key = 'building' AND t.value IS NOT NULL\n)\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 10000)\nORDER BY area_sqm DESC\nLIMIT @limit`
     },
     {
       id: 'main_roads_transit',
       title: "Main Roads & Transit Networks",
       defaultLimit: 100,
-      sql: `SELECT\n  osm_id,\n  name,\n  highway,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE highway IN ('motorway', 'primary', 'secondary')\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
+      sql: `SELECT\n  osm_id,\n  feature_type,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'highway' LIMIT 1) AS highway,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE EXISTS(\n  SELECT 1 FROM UNNEST(all_tags) t\n  WHERE t.key = 'highway' AND t.value IN ('motorway', 'primary', 'secondary')\n)\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
     },
     {
       id: 'commercial_retail_zones',
       title: "Commercial Retail Zone Points",
       defaultLimit: 50,
-      sql: `SELECT\n  osm_id,\n  name,\n  building,\n  shop,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE shop IS NOT NULL\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
+      sql: `SELECT\n  osm_id,\n  feature_type,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'building' LIMIT 1) AS building,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'shop' LIMIT 1) AS shop,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE EXISTS(\n  SELECT 1 FROM UNNEST(all_tags) t\n  WHERE t.key = 'shop' AND t.value IS NOT NULL\n)\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
     }
   ];
 
@@ -1596,7 +1596,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               <span><strong>DEMO — static seed illustrations.</strong> Regional figures below are curated static seeds for layout and chart preview, not live Deeds or GV2025 records.</span>
               <SafeRouterLink
                 to="/app/map"
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg bg-surface-900 px-4 py-2 text-xs font-bold text-white hover:bg-surface-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-lg bg-primary-fill px-4 py-2 text-xs font-bold text-fg-on-primary hover:bg-primary-fill-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 View live parcel map
               </SafeRouterLink>
@@ -2148,19 +2148,19 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           </div>
 
           {/* Report Display Box */}
-          <div className="bg-surface-900/95 text-surface-100 rounded-xl p-5 min-h-[140px] shadow-inner font-mono text-xs leading-relaxed relative z-status border border-surface-800">
+          <div className="bg-elevated text-fg-primary rounded-xl p-5 min-h-[140px] shadow-inner font-mono text-xs leading-relaxed relative z-status border border-border-default">
             {isGenerating ? (
-              <div className="flex flex-col items-center justify-center h-48 gap-3 text-primary-300">
-                <Loader2 className="h-8 w-8 animate-spin text-primary-400" />
+              <div className="flex flex-col items-center justify-center h-48 gap-3 text-primary-600 dark:text-primary-400">
+                <Loader2 className="h-8 w-8 animate-spin text-primary-600 dark:text-primary-400" />
                 <p className="text-xs tracking-widest uppercase animate-pulse">Generating live spatial market brief...</p>
               </div>
             ) : aiReport ? (
-              <div className="prose prose-invert max-w-none text-surface-200 space-y-3">
-                <div className="font-sans whitespace-pre-wrap leading-relaxed text-sm p-2 bg-surface-900/40 rounded-lg max-h-[480px] overflow-y-auto">
+              <div className="prose dark:prose-invert max-w-none text-fg-primary space-y-3">
+                <div className="font-sans whitespace-pre-wrap leading-relaxed text-sm p-2 bg-muted/50 rounded-lg max-h-[480px] overflow-y-auto">
                   {aiReport}
                 </div>
                 {aiSummaryMeta && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-surface-800 pt-2 text-[11px] font-mono text-surface-400">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-default pt-2 text-[11px] font-mono text-fg-muted">
                     <span>
                       Bounds: [{aiSummaryMeta.bbox.map((n) => n.toFixed(4)).join(', ')}]
                     </span>
@@ -2171,8 +2171,8 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 )}
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center h-32 gap-2 text-surface-400">
-                <Info className="h-5 w-5 text-primary-500 opacity-60" />
+              <div className="flex flex-col items-center justify-center h-32 gap-2 text-fg-muted">
+                <Info className="h-5 w-5 text-primary-600 dark:text-primary-400 opacity-75" />
                 <p className="font-sans text-center max-w-md">
                   No live brief loaded. Click <strong>&quot;Generate AI Market Report&quot;</strong> to request an on-demand spatial synthesis for {spatialContext.label}. Briefs run only when requested so page loads never consume workspace quota automatically.
                 </p>
@@ -2181,9 +2181,9 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           </div>
           
           {/* Note disclosure & live data links */}
-          <div className="mt-4 flex flex-col gap-2 text-[10px] text-surface-500 relative z-status font-sans sm:flex-row sm:items-center sm:justify-between">
+          <div className="mt-4 flex flex-col gap-2 text-[10px] text-fg-secondary relative z-status font-sans sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2">
-              <Info className="h-3.5 w-3.5 text-primary-500 shrink-0" />
+              <Info className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400 shrink-0" />
               <span>
                 Live market briefs combine City of Cape Town suburb valuation roll data with on-demand spatial synthesis over the verified bounding box. Formal zoning and valuation figures must be verified with the City of Cape Town.
               </span>
@@ -2191,13 +2191,13 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
             <div className="flex items-center gap-2 shrink-0">
               <a
                 href="/app/suburbs"
-                className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-surface-200 bg-surface-50 px-3 py-1.5 text-xs font-semibold text-surface-900 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-border-default bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 Live Suburbs
               </a>
               <a
                 href="/app/areas"
-                className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-surface-200 bg-surface-50 px-3 py-1.5 text-xs font-semibold text-surface-900 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-border-default bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 Live Areas
               </a>
@@ -2245,13 +2245,13 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               </div>
 
               {/* API Access Indicator */}
-              <div className="bg-linear-to-br from-primary-900 to-surface-900 text-white rounded-xl p-5 shadow-lg border border-primary-800 space-y-3">
-                <div className="flex items-center gap-2 text-primary-300">
+              <div className="bg-primary-50 dark:bg-primary-950/40 text-fg-primary rounded-xl p-5 shadow-sm border border-primary-200 dark:border-primary-800 space-y-3">
+                <div className="flex items-center gap-2 text-primary-700 dark:text-primary-300">
                   <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M12 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM8 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM4 1a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm0 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/></svg>
                   <span className="text-[10px] font-bold tracking-wider uppercase font-mono">Integration Guide</span>
                 </div>
-                <h3 className="text-xs font-bold text-primary-100 font-sans font-sans">Zero-Configuration Sandboxing</h3>
-                <p className="text-[11px] text-primary-200 leading-relaxed font-sans font-sans">
+                <h3 className="text-xs font-bold text-fg-primary font-sans">Zero-Configuration Sandboxing</h3>
+                <p className="text-[11px] text-fg-secondary leading-relaxed font-sans">
                   To connect your real enterprise Google Cloud BigQuery datasets, configure the {''} <b>GOOGLE_APPLICATION_CREDENTIALS</b> json path or <b>BIGQUERY_PROJECT_ID</b> in your environment variables. 
                 </p>
                 <p className="text-[11px] text-state-success bg-state-success-bg p-2 rounded border border-state-success-border font-sans mt-2">
@@ -2262,13 +2262,13 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
             {/* Right Panel - Live Query Console */}
             <div className="lg:col-span-8 space-y-6">
-              <div className="bg-surface-900 border border-surface-900 rounded-xl p-5 shadow-2xl space-y-4">
+              <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="h-2 w-2 rounded-full bg-primary-500 animate-pulse" />
-                    <span className="text-[11px] font-bold text-primary-400 font-mono tracking-widest uppercase">BigQuery GIS SQL Console</span>
+                    <span className="text-[11px] font-bold text-primary-600 dark:text-primary-400 font-mono tracking-widest uppercase">BigQuery GIS SQL Console</span>
                   </div>
-                  <span className="text-[10px] font-mono border border-surface-800 text-primary-300 px-2 py-0.5 rounded uppercase font-bold bg-surface-900">
+                  <span className="text-[10px] font-mono border border-border-default text-primary-700 dark:text-primary-300 px-2 py-0.5 rounded uppercase font-bold bg-muted">
                     PROTOTYPE SANDBOX
                   </span>
                 </div>
@@ -2279,16 +2279,16 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     aria-label="Allowlisted BigQuery SQL template preview (read-only)"
                     value={activeSqlTemplate.sql}
                     readOnly
-                    className="w-full min-h-[160px] p-4 bg-surface-900 text-primary-200 font-mono text-xs rounded-lg border border-border-control focus:outline-none focus:ring-2 focus:ring-primary-500/50 transition-all leading-relaxed"
+                    className="w-full min-h-[160px] p-4 bg-muted text-fg-primary font-mono text-xs rounded-lg border border-border-control focus:outline-none focus:ring-2 focus:ring-primary-500/50 transition-all leading-relaxed"
                     spellCheck="false"
                   />
-                  <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-400 bg-surface-900/80 px-2 py-0.5 rounded border border-surface-800">
+                  <div className="absolute top-2 right-2 text-[10px] font-mono text-fg-muted bg-elevated/90 px-2 py-0.5 rounded border border-border-default">
                     READ-ONLY TEMPLATE
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-4 text-xs text-surface-300 font-sans">
-                  <label htmlFor="bq-row-limit" className="font-mono text-[11px] text-primary-300">
+                <div className="flex items-center justify-between gap-4 text-xs text-fg-secondary font-sans">
+                  <label htmlFor="bq-row-limit" className="font-mono text-[11px] text-primary-700 dark:text-primary-300">
                     @limit (1–100 rows)
                   </label>
                   <input
@@ -2306,7 +2306,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       }
                     }}
                     aria-label="BigQuery result row limit"
-                    className="w-24 px-2.5 py-1.5 bg-surface-900 text-primary-200 font-mono text-xs rounded-md border border-border-control focus:outline-none focus:ring-2 focus:ring-primary-500/50"
+                    className="w-24 px-2.5 py-1.5 bg-canvas text-fg-primary font-mono text-xs rounded-md border border-border-control focus:outline-none focus:ring-2 focus:ring-primary-500/50"
                   />
                 </div>
 
@@ -2569,13 +2569,13 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               </div>
 
               {/* API Access Indicator */}
-              <div className="bg-linear-to-br from-surface-900 to-primary-950 text-white rounded-xl p-5 shadow-lg border border-primary-950 space-y-3">
-                <div className="flex items-center gap-2 text-primary-300">
+              <div className="bg-primary-50 dark:bg-primary-950/40 text-fg-primary rounded-xl p-5 shadow-sm border border-primary-200 dark:border-primary-800 space-y-3">
+                <div className="flex items-center gap-2 text-primary-700 dark:text-primary-300">
                   <Activity className="h-4 w-4" />
                   <span className="text-[10px] font-bold tracking-wider uppercase font-mono">Local Architecture Notice</span>
                 </div>
-                <h3 className="text-xs font-bold text-primary-100 font-sans text-left">Empower Offline Spatial GIS</h3>
-                <p className="text-[11px] text-primary-200/90 leading-relaxed font-sans text-left">
+                <h3 className="text-xs font-bold text-fg-primary font-sans text-left">Empower Offline Spatial GIS</h3>
+                <p className="text-[11px] text-fg-secondary leading-relaxed font-sans text-left">
                   Raw topological analytics are best computed using open-source packages in Jupyter Notebooks. Doing so secures intellectual mapping assets, protects confidential parcel layouts, and saves major Google Maps Platform or Gemini API key quota charges.
                 </p>
                 <div className="text-[10px] text-state-success bg-state-success-bg p-2 rounded border border-state-success-border mt-1 font-sans text-left">
@@ -2586,24 +2586,24 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
             {/* Right Panel - Live Generated Python Script Preview */}
             <div className="lg:col-span-8 space-y-6">
-              <div className="bg-surface-900 border border-surface-900 rounded-xl p-5 shadow-2xl space-y-4">
-                <div className="flex items-center justify-between border-b border-surface-800 pb-3">
+              <div className="bg-elevated border border-border-default rounded-xl p-5 shadow-sm space-y-4">
+                <div className="flex items-center justify-between border-b border-border-subtle pb-3">
                   <div className="flex items-center gap-2">
-                    <Code2 className="w-4 h-4 text-primary-400" aria-hidden="true" />
-                    <span className="text-xs font-bold text-white font-sans">
+                    <Code2 className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                    <span className="text-xs font-bold text-fg-primary font-sans">
                       Generated Python Script
                     </span>
                   </div>
-                  <span className="text-[10px] font-mono border border-surface-800 text-state-success px-2 py-0.5 rounded uppercase font-bold bg-surface-900">
+                  <span className="text-[10px] font-mono border border-border-default text-state-success px-2 py-0.5 rounded uppercase font-bold bg-muted">
                     Offline Compliant (Pip)
                   </span>
                 </div>
 
                 <div className="relative">
-                  <div className="absolute top-2 right-2 text-[10px] font-mono text-surface-500 bg-surface-900/80 px-2.5 py-1 rounded border border-surface-800">
+                  <div className="absolute top-2 right-2 text-[10px] font-mono text-fg-muted bg-elevated/90 px-2.5 py-1 rounded border border-border-default">
                     python3
                   </div>
-                  <pre className="w-full max-h-[480px] overflow-y-auto p-4 bg-surface-900/80 text-state-success font-mono text-[11px] rounded-lg border border-surface-800 leading-relaxed text-left whitespace-pre">
+                  <pre className="w-full max-h-[480px] overflow-y-auto p-4 bg-muted text-fg-primary font-mono text-[11px] rounded-lg border border-border-default leading-relaxed text-left whitespace-pre">
                     <code>{getGeneratedPythonCode(pythonTemplate, bufferRadius, zoningCode, priceLimit)}</code>
                   </pre>
                 </div>
