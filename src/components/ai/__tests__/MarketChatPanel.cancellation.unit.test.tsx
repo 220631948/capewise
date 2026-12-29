@@ -25,6 +25,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-25: Initial creation covering MarketChatPanel stream cancellation.
+ *   - 2026-12-29: Added test ensuring zero-chunk non-aborted stream renders fallback copy.
  * ============================================================
  */
 
@@ -259,5 +260,44 @@ describe('MarketChatPanel stream cancellation', () => {
       abortedChunks.push(chunk);
     }
     assert.strictEqual(abortedChunks.length, 0);
+  });
+
+  it('renders a clear fallback message instead of an empty bubble when stream yields no text', async () => {
+    const origStreamMarketChat = geminiService.streamMarketChat;
+    geminiService.streamMarketChat = async function* () {
+      // Completes with zero emitted chunks and no abort
+    };
+
+    try {
+      await withDom(async ({ container, mount }) => {
+        await mount(
+          React.createElement(MarketChatPanel, {
+            onClose: () => {},
+            viewportStats: { suburb: 'Claremont' },
+          })
+        );
+
+        const input = container.querySelector('input') as HTMLInputElement;
+        const form = container.querySelector('form') as HTMLFormElement;
+        assert.ok(input && form);
+
+        await act(async () => {
+          setInputValue(input, 'What is the zoning mix?');
+        });
+        await act(async () => {
+          form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+        });
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 15));
+        });
+
+        assert.ok(
+          container.textContent?.includes('I could not generate a market analysis right now.'),
+          'Expected non-empty fallback message when stream yields zero chunks'
+        );
+      });
+    } finally {
+      geminiService.streamMarketChat = origStreamMarketChat;
+    }
   });
 });

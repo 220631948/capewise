@@ -64,6 +64,10 @@
  *     (chat/parcel) or null (text/report); parseQuery stays public.
  *   - 2026-12-25: Added optional AbortSignal parameter to streamMarketChat
  *     and streamLocalMarketChat for safe client-side cancellation.
+ *   - 2026-12-29: Aligned streamMarketChat with /api/gemini contract: sends
+ *     trimmed payload.message (<= 4000 chars), scrubs viewportStats/features
+ *     with scrubParcelData, caps payload.prompt at 8000 chars, and falls back
+ *     to streamLocalMarketChat on non-200 (except 429) or fallback/empty text.
  *
  * AI AGENT NOTES:
  *   - Never send raw owner fields to the proxy: always run scrubParcelData
@@ -327,6 +331,40 @@ export const geminiService = {
       yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
       return;
     }
+
+    const message = query.trim().slice(0, 4000);
+    if (!message) {
+      yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
+      return;
+    }
+
+    // Scrub PII fields from viewportStats and any visible feature objects before serializing into free-text prompt.
+    const scrubbedStats: Record<string, unknown> = {
+      ...(this.scrubParcelData(viewportStats as Partial<ParcelRecord>) as Record<string, unknown>),
+    };
+    if (Array.isArray(viewportStats.features)) {
+      scrubbedStats.features = viewportStats.features.map((feature: unknown) => {
+        if (!feature || typeof feature !== 'object') return feature;
+        const scrubbedFeature = this.scrubParcelData(feature as Partial<ParcelRecord>) as Record<string, unknown>;
+        if (scrubbedFeature.properties && typeof scrubbedFeature.properties === 'object') {
+          scrubbedFeature.properties = this.scrubParcelData(
+            scrubbedFeature.properties as Partial<ParcelRecord>
+          );
+        }
+        return scrubbedFeature;
+      });
+    }
+
+    const MAX_PROMPT_CHARS = 8000;
+    const contextPrefix = 'User Context & Viewport Stats: ';
+    const questionSuffix = `\n\nUser Question: ${message}`;
+    const maxContextChars = Math.max(0, MAX_PROMPT_CHARS - contextPrefix.length - questionSuffix.length);
+    const serializedContext = JSON.stringify(scrubbedStats);
+    const boundedContext = serializedContext.length > maxContextChars
+      ? `${serializedContext.slice(0, Math.max(0, maxContextChars - 3))}...`
+      : serializedContext;
+    const prompt = `${contextPrefix}${boundedContext}${questionSuffix}`.slice(0, MAX_PROMPT_CHARS);
+
     try {
       const response = await fetch('/api/gemini', {
         method: 'POST',
@@ -335,7 +373,8 @@ export const geminiService = {
         body: JSON.stringify({
           action: 'chat',
           payload: {
-            prompt: `User Context & Viewport Stats: ${JSON.stringify(viewportStats)}\n\nUser Question: ${query}`,
+            message,
+            prompt,
             systemInstruction: SYSTEM_INSTRUCTION + " Provide a short, highly analytical response regarding current market trends based ONLY on the viewport stats provided."
           }
         }),
@@ -348,15 +387,25 @@ export const geminiService = {
         yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
         return;
       }
-      const data = await response.json();
-      if (signal?.aborted) return;
-      if (response.status === 429 || data.isQuotaExceeded) {
+      if (response.status === 429) {
         yield "⚠️ **AI Quota Exceeded**: The free tier of the Gemini API has a limit of 20 requests per minute. Please wait 60 seconds and try again.";
         return;
       }
-      if (data.text) {
-        yield data.text;
+      if (!response.ok) {
+        yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
+        return;
       }
+      const data = await response.json().catch(() => null);
+      if (signal?.aborted) return;
+      if (data?.isQuotaExceeded) {
+        yield "⚠️ **AI Quota Exceeded**: The free tier of the Gemini API has a limit of 20 requests per minute. Please wait 60 seconds and try again.";
+        return;
+      }
+      if (data?.fallback || !data?.text) {
+        yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
+        return;
+      }
+      yield data.text;
     } catch (e: any) {
       if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
         return;

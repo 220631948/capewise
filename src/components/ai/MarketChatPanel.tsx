@@ -42,6 +42,8 @@
  *   - Streaming failure appends a fallback apology message.
  *   - 2026-12-25: Added AbortController and stream generation guarding on clear,
  *     close, and unmount so active streams cancel cleanly without stale chunks.
+ *   - 2026-12-29: Guarded against empty assistant bubbles when a non-aborted
+ *     stream completes with zero emitted text.
  *
  * AI AGENT NOTES:
  *   - Keep the 50-feature cap; unbounded context will bloat the prompt.
@@ -145,14 +147,26 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewp
       const stream = engine === 'gemini' 
         ? geminiService.streamMarketChat(userMessage.content, currentContext, controller.signal)
         : geminiService.streamLocalMarketChat(userMessage.content, currentContext, controller.signal);
-        
+
+      let receivedText = false;
       for await (const chunk of stream) {
         if (streamGenerationRef.current !== generation || controller.signal.aborted) {
           break;
         }
+        if (chunk.length > 0) {
+          receivedText = true;
+        }
         setMessages(prev => prev.map(msg => 
           msg.id === aiMessageId 
             ? { ...msg, content: msg.content + chunk }
+            : msg
+        ));
+      }
+
+      if (!receivedText && streamGenerationRef.current === generation && !controller.signal.aborted) {
+        setMessages(prev => prev.map(msg =>
+          msg.id === aiMessageId
+            ? { ...msg, content: 'I could not generate a market analysis right now. Please try again or switch to Local Mode.' }
             : msg
         ));
       }

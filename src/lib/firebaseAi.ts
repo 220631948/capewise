@@ -38,6 +38,9 @@
  *   - Dual-AI path preserves backward compatibility with /api/gemini proxy
  *   - 2026-09-04: Updated boot connectivity validation to log offline state
  *     as info instead of error to satisfy zero-console-issue mandate.
+ *   - 2026-12-29: Aligned generateCloudText and streamViaProxy with /api/gemini
+ *     stateless JSON contract: attaches Firebase Bearer ID token, sends action
+ *     'insights', and yields data.text from the JSON response.
  *
  * AI AGENT NOTES:
  *   - Requires VITE_FIREBASE_AI_* env vars for cloud defaults
@@ -192,9 +195,22 @@ async function* streamViaFirebaseAiSdk(
 // PATH B — Server Proxy (existing implementation, preserved verbatim)
 // ─────────────────────────────────────────────────────────────────────────────
 
+async function resolveProxyAuthHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  try {
+    const idToken = await auth.currentUser?.getIdToken();
+    if (idToken) {
+      headers['Authorization'] = `Bearer ${idToken}`;
+    }
+  } catch {
+    // Leave unauthenticated so proxy returns HTTP 401 cleanly.
+  }
+  return headers;
+}
+
 /**
  * Falls back to our secure server proxy endpoint mapped to the local env's
- * Gemini Developer API context.  This is the original implementation.
+ * Gemini Developer API context.
  */
 async function generateCloudText(
   prompt: string,
@@ -202,11 +218,12 @@ async function generateCloudText(
   model: string = 'gemini-2.5-flash',
 ): Promise<string> {
   console.log(`[FirebaseAI/Proxy] Deploying query to cloud-tier '${model}' via /api/gemini proxy...`);
+  const headers = await resolveProxyAuthHeaders();
   const response = await fetch('/api/gemini', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({
-      action: 'chat',
+      action: 'insights',
       payload: { prompt, systemInstruction, model },
     }),
   });
@@ -217,61 +234,41 @@ async function generateCloudText(
   }
 
   const data = await response.json();
-  if (!data?.text) {
-    throw new Error('Invalid output received from cloud generation endpoint.');
+  if (data?.fallback || !data?.text) {
+    throw new Error(data?.warning || 'Invalid output received from cloud generation endpoint.');
   }
   return data.text;
 }
 
 /**
- * Streaming via server proxy (SSE / line-delimited JSON).
- * Yields text chunks as they stream from /api/gemini.
+ * Yields text from the stateless JSON /api/gemini proxy response.
  */
 async function* streamViaProxy(
   prompt: string,
   systemInstruction?: string,
   model: string = 'gemini-2.5-flash',
 ): AsyncGenerator<string> {
-  console.log(`[FirebaseAI/Proxy] Streaming from /api/gemini (${model})...`);
+  console.log(`[FirebaseAI/Proxy] Requesting /api/gemini (${model})...`);
+  const headers = await resolveProxyAuthHeaders();
   const response = await fetch('/api/gemini', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({
-      action: 'chat',
-      payload: { prompt, systemInstruction, model, stream: true },
+      action: 'insights',
+      payload: { prompt, systemInstruction, model },
     }),
   });
 
-  if (!response.ok || !response.body) {
+  if (!response.ok) {
     const errObj = await response.json().catch(() => ({}));
     throw new Error(errObj.error || `Proxy stream failed with status ${response.status}`);
   }
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() ?? '';
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed === '[DONE]') continue;
-      // SSE: "data: {...}" or plain JSON line
-      const jsonStr = trimmed.startsWith('data:') ? trimmed.slice(5).trim() : trimmed;
-      try {
-        const parsed = JSON.parse(jsonStr);
-        if (parsed.text) yield parsed.text;
-        else if (parsed.chunk) yield parsed.chunk;
-      } catch {
-        // Plain text chunk
-        yield trimmed;
-      }
-    }
+  const data = await response.json();
+  if (data?.fallback || !data?.text) {
+    throw new Error(data?.warning || 'Invalid output received from cloud generation endpoint.');
   }
+  yield data.text;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

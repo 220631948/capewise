@@ -51,6 +51,9 @@
  *     HTTP calls concurrently with AbortSignal.timeout via Promise.allSettled,
  *     and unifies areaSummaries cache reads/updates/writes on `${tenantId}_${evidenceHash}`
  *     with hex `inputHash` matching and Firestore Timestamp `expiresAt`.
+ *   - 2026-12-29: chat/insights action uses `payload.prompt ?? payload.message` as
+ *     model contents and forwards optional `responseMimeType` and `responseSchema`
+ *     into the Gemini config object while keeping stateless JSON `{ text }` responses.
  *
  * AI AGENT NOTES:
  *   - Do not add auth to parseQuery here; it is intentionally public behind
@@ -211,6 +214,12 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         const config: any = {
           systemInstruction: payload.systemInstruction,
         };
+        if (typeof payload.responseMimeType === 'string' && payload.responseMimeType.trim()) {
+          config.responseMimeType = payload.responseMimeType;
+        }
+        if (payload.responseSchema && typeof payload.responseSchema === 'object') {
+          config.responseSchema = payload.responseSchema;
+        }
         
         let targetModel = payload.model || "gemini-2.5-flash";
         
@@ -228,7 +237,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
 
         const result = await ai.models.generateContent({
           model: targetModel,
-          contents: payload.prompt,
+          contents: payload.prompt ?? payload.message,
           config,
         });
 

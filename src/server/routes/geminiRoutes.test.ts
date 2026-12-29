@@ -33,6 +33,8 @@
  *   - Middleware stays in server.ts; these tests exercise handlers alone.
  *   - 2026-12-24: Added areaSummary cache hit/stale overwrite, parallel AbortSignal,
  *     CoCT failure isolation, early quota short-circuit, and latency benchmark tests.
+ *   - 2026-12-29: Added chat contents (`prompt ?? message`) and insights structured
+ *     JSON (`responseMimeType` + `responseSchema`) forwarding tests.
  *
  * AI AGENT NOTES:
  *   - Error strings are contract-bearing; do not reword them to fix a test.
@@ -1023,4 +1025,127 @@ test('areaSummary parallel upstream benchmark: cold latency tracks single longes
     },
   );
 });
+
+test('gemini chat uses payload.prompt when present and falls back to payload.message when prompt is omitted', async () => {
+  const capturedBodies: any[] = [];
+  await withCustomAreaSummaryServer(
+    {
+      fetchImpl: async (url, init) => {
+        if (url.includes('generativelanguage.googleapis.com')) {
+          capturedBodies.push(JSON.parse(String(init?.body ?? '{}')));
+          return new Response(
+            JSON.stringify({
+              candidates: [{ content: { parts: [{ text: 'Live Gemini chat reply' }] } }],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 503 });
+      },
+    },
+    async (url) => {
+      const resWithPrompt = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify({
+          action: 'chat',
+          payload: {
+            message: 'What is the zoning trend?',
+            prompt: 'User Context & Viewport Stats: {"suburb":"Claremont"}\n\nUser Question: What is the zoning trend?',
+            systemInstruction: 'Be concise.',
+          },
+        }),
+      });
+      assert.equal(resWithPrompt.status, 200);
+      assert.deepEqual(await resWithPrompt.json(), { text: 'Live Gemini chat reply' });
+
+      const resMessageOnly = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify({
+          action: 'chat',
+          payload: {
+            message: 'Fallback to message content',
+          },
+        }),
+      });
+      assert.equal(resMessageOnly.status, 200);
+      assert.deepEqual(await resMessageOnly.json(), { text: 'Live Gemini chat reply' });
+    },
+  );
+
+  assert.equal(capturedBodies.length, 2);
+  assert.match(
+    JSON.stringify(capturedBodies[0].contents),
+    /User Context & Viewport Stats/,
+    'chat with prompt must send payload.prompt as model contents',
+  );
+  assert.match(
+    JSON.stringify(capturedBodies[1].contents),
+    /Fallback to message content/,
+    'chat without prompt must fall back to payload.message as model contents',
+  );
+});
+
+test('gemini insights forwards responseMimeType and responseSchema into Gemini generationConfig', async () => {
+  let capturedBody: any = null;
+  const structuredJson = JSON.stringify({
+    overallFeasibilityScore: 88,
+    recommendationRating: 'HIGHLY_FEASIBLE',
+    summaryCommentary: 'Strong rezoning alignment.',
+    recommendedMix: [],
+    statutoryHurdles: [],
+    infrastructureImpact: {
+      waterSewerCapacity: 'Adequate',
+      electricalGridSupply: 'Adequate',
+      trafficAndAccessScore: 85,
+    },
+    estimatedTimelineMonths: 7,
+  });
+
+  await withCustomAreaSummaryServer(
+    {
+      fetchImpl: async (url, init) => {
+        if (url.includes('generativelanguage.googleapis.com')) {
+          capturedBody = JSON.parse(String(init?.body ?? '{}'));
+          return new Response(
+            JSON.stringify({
+              candidates: [{ content: { parts: [{ text: structuredJson }] } }],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 503 });
+      },
+    },
+    async (url) => {
+      const res = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify({
+          action: 'insights',
+          payload: {
+            prompt: 'Evaluate statutory feasibility for Erf 1001 in Claremont.',
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: 'OBJECT',
+              properties: {
+                overallFeasibilityScore: { type: 'INTEGER' },
+              },
+              required: ['overallFeasibilityScore'],
+            },
+          },
+        }),
+      });
+      assert.equal(res.status, 200);
+      assert.deepEqual(await res.json(), { text: structuredJson });
+    },
+  );
+
+  assert.ok(capturedBody, 'Expected Gemini upstream request body to be captured');
+  assert.equal(capturedBody.generationConfig?.responseMimeType, 'application/json');
+  assert.equal(capturedBody.generationConfig?.responseSchema?.type, 'OBJECT');
+  assert.deepEqual(capturedBody.generationConfig?.responseSchema?.required, ['overallFeasibilityScore']);
+});
+
 
