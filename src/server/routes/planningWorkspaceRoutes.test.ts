@@ -564,7 +564,9 @@ test('POST /api/planning/community validates geometry, strips POPIA PII, ignores
     }),
   });
   assert.equal(okRes.status, 201);
-  const created = (await okRes.json()) as { submission: Record<string, any> };
+  const created = (await okRes.json()) as {
+    submission: { id: string; tenantId: string; description: string };
+  };
 
   assert.equal(created.submission.tenantId, 'tenant-alpha');
   assert(!created.submission.description.includes('jane@example.com'));
@@ -680,7 +682,14 @@ test('PATCH /api/planning/change-observations/:id enforces tenant isolation and 
     }),
   });
   assert.equal(okRes.status, 200);
-  const body = (await okRes.json()) as { observation: Record<string, any> };
+  const body = (await okRes.json()) as {
+    observation: {
+      verificationStatus: string;
+      verifiedBy: string;
+      verifiedAt: string;
+      notes?: string;
+    };
+  };
   assert.equal(body.observation.verificationStatus, 'confirmed_by_planner');
   assert.equal(body.observation.verifiedBy, 'uid-alpha');
   assert.equal(body.observation.verifiedAt, FIXED_DATE.toISOString());

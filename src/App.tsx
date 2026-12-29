@@ -394,6 +394,7 @@ export default function App() {
                     <Route path="/verify" element={<VerifyReportPage />} />
                     <Route path="/verify/:sealId" element={<VerifyReportPage />} />
                     <Route path="/rates" element={<RatesCalculatorPage />} />
+                    <Route path="/pricing" element={<Navigate to="/#pricing" replace />} />
                     <Route path="/str-screener" element={<StrScreenerPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
                     <Route path="/paia" element={<PaiaPage />} />

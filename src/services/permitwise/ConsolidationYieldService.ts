@@ -161,7 +161,10 @@ export class ConsolidationYieldService {
 
     // If assemblyEvaluation is supplied but no parcels, extract from assembly
     if (assemblyEval && (!parcels || parcels.length === 0)) {
-      parcels = (assemblyEval as any).parcels ?? [];
+      const assemblyWithParcels = assemblyEval as typeof assemblyEval & {
+        parcels?: typeof parcels;
+      };
+      parcels = assemblyWithParcels.parcels ?? [];
     }
 
     if (!parcels || parcels.length < 2) {
@@ -235,12 +238,17 @@ export class ConsolidationYieldService {
       let provenance: BuiltBulkProvenance = 'PROVENANCE_ASSUMED_VACANT';
 
       // Check if user override or building polygon footprint exists
-      if (typeof (parcel as any).builtFloorSpaceSqm === 'number') {
-        estimatedBuiltGfa = (parcel as any).builtFloorSpaceSqm;
+      const parcelWithBuilt = parcel as typeof parcel & {
+        builtFloorSpaceSqm?: number;
+        buildingFootprintSqm?: number;
+        storeys?: number;
+      };
+      if (typeof parcelWithBuilt.builtFloorSpaceSqm === 'number') {
+        estimatedBuiltGfa = parcelWithBuilt.builtFloorSpaceSqm;
         provenance = 'PROVENANCE_USER_OVERRIDE';
-      } else if (typeof (parcel as any).buildingFootprintSqm === 'number') {
-        const storeys = (parcel as any).storeys ?? 1;
-        estimatedBuiltGfa = (parcel as any).buildingFootprintSqm * storeys;
+      } else if (typeof parcelWithBuilt.buildingFootprintSqm === 'number') {
+        const storeys = parcelWithBuilt.storeys ?? 1;
+        estimatedBuiltGfa = parcelWithBuilt.buildingFootprintSqm * storeys;
         provenance = 'PROVENANCE_GIS_POLYGON';
       }
 

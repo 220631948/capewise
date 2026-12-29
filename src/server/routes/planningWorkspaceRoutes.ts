@@ -462,13 +462,14 @@ function resolveSuburbCenter(suburbName: string): [number, number] {
   return CAPE_TOWN_CBD_CENTER;
 }
 
-function extractRingCentroid(geometry: any): [number, number] | null {
+function extractRingCentroid(geometry: unknown): [number, number] | null {
   if (!geometry || typeof geometry !== 'object') return null;
-  if (typeof geometry.x === 'number' && typeof geometry.y === 'number') {
-    const v = validatePlanningLngLat(geometry.x, geometry.y);
+  const geom = geometry as { x?: unknown; y?: unknown; rings?: unknown; coordinates?: unknown };
+  if (typeof geom.x === 'number' && typeof geom.y === 'number') {
+    const v = validatePlanningLngLat(geom.x, geom.y);
     return v.ok ? v.coord : null;
   }
-  const rings: unknown = geometry.rings ?? geometry.coordinates;
+  const rings: unknown = geom.rings ?? geom.coordinates;
   if (!Array.isArray(rings) || rings.length === 0) return null;
   const firstRing = Array.isArray(rings[0]?.[0]) ? rings[0] : rings;
   if (!Array.isArray(firstRing) || firstRing.length === 0) return null;
@@ -1276,7 +1277,9 @@ export function createPlanningWorkspaceGetHandler(
       const housingScores = activeParcel
         ? [
             HousingSuitabilityService.evaluateParcelSuitability(
-              activeParcel as any,
+              activeParcel as unknown as Parameters<
+                typeof HousingSuitabilityService.evaluateParcelSuitability
+              >[0],
               DEFAULT_HOUSING_WEIGHTS,
             ),
           ]
@@ -1301,7 +1304,9 @@ export function createPlanningWorkspaceGetHandler(
       // Pre-Screening: evaluate active parcel if present
       const screeningAssessment = activeParcel
         ? PlanningScreeningService.evaluateProposal(
-            activeParcel as any,
+            activeParcel as unknown as Parameters<
+              typeof PlanningScreeningService.evaluateProposal
+            >[0],
             {
               proposedLandUse: 'Residential Multi-Unit',
               estimatedFloorAreaM2: 350,
