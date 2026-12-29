@@ -332,7 +332,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.15 }}
             data-overlay-id="basemap-flyout"
-            className="absolute bottom-0 right-full mr-2 sm:mr-3 z-drawer w-[min(17rem,calc(100vw-6.75rem))] sm:w-72 max-h-[min(360px,calc(100vh-19rem))] sm:max-h-[min(460px,calc(100vh-28.5rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/85 p-3 shadow-xl backdrop-blur-md"
+            className="absolute bottom-0 right-full mr-2 sm:mr-3 z-drawer w-[min(17rem,calc(100vw-6.75rem))] sm:w-72 max-h-[min(360px,calc(100vh-19rem))] sm:max-h-[min(460px,calc(100vh-29.5rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/85 p-3 shadow-xl backdrop-blur-md"
           >
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-border-default/70">
               <span className="text-[11px] font-bold tracking-normal text-fg-primary font-display">
@@ -495,7 +495,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             data-overlay-id="viewpoints-3d-flyout"
             role="region"
             aria-label="3D Viewpoint Presets"
-            className="absolute bottom-0 right-full mr-2 sm:mr-3 z-drawer w-[min(16rem,calc(100vw-6.75rem))] sm:w-64 max-h-[min(360px,calc(100vh-19rem))] sm:max-h-[min(420px,calc(100vh-28.5rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/90 p-3 shadow-xl backdrop-blur-md"
+            className="absolute bottom-0 right-full mr-2 sm:mr-3 z-drawer w-[min(16rem,calc(100vw-6.75rem))] sm:w-64 max-h-[min(360px,calc(100vh-19rem))] sm:max-h-[min(420px,calc(100vh-29.5rem))] overflow-y-auto rounded-xl border border-border-default/70 bg-elevated/90 p-3 shadow-xl backdrop-blur-md"
           >
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-border-default/70">
               <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-normal text-fg-primary font-display">
