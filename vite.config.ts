@@ -86,6 +86,9 @@
  *   - 2026-12-23: Removed static vendor-icons manualChunk so lucide-react icons
  *     code-split per route (keeping 40+ authenticated workspace/routeManifest
  *     icons out of the eager `/` landing preload graph).
+ *   - 2026-12-29: Pinned vite/preload-helper and vite/modulepreload-polyfill to
+ *     vendor-react so Rolldown does not place them in vendor-motion and force
+ *     the root entry chunk to statically import vendor-motion.
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -171,12 +174,15 @@ function manualChunks(id: string): string | undefined {
   }
   // ── UI primitives, animations & icons (split out of legacy vendor-ui) ──────
   // Keep @radix-ui/react-slot, @radix-ui/react-compose-refs (tiny ~1.5 KiB
-  // primitives used by Button on `/`), and tslib in vendor-react so Rolldown
-  // does not absorb them into vendor-radix and force `/` to preload Dialog/Select/Tabs.
+  // primitives used by Button on `/`), tslib, and Vite's internal preload
+  // helper in vendor-react so Rolldown does not absorb them into vendor-radix
+  // or vendor-motion and force `/` to eagerly preload deferred chunks.
   if (
     id.includes('/@radix-ui/react-slot/') ||
     id.includes('/@radix-ui/react-compose-refs/') ||
-    id.includes('/node_modules/tslib/')
+    id.includes('/node_modules/tslib/') ||
+    id.includes('vite/preload-helper') ||
+    id.includes('vite/modulepreload-polyfill')
   ) {
     return 'vendor-react';
   }
@@ -251,7 +257,7 @@ export default defineConfig(() => {
             groups: [
               {
                 name: 'vendor-react',
-                test: /\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)/,
+                test: /(?:\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)|vite\/preload-helper|vite\/modulepreload-polyfill)/,
                 priority: 20,
               },
               {

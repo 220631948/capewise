@@ -5711,9 +5711,16 @@ async function startServer() {
         throw e;
       }
       const ref = await db.collection('pilot_interest').add(lead);
-      // PII discipline: log only intent, vertical, source, and record ID.
+      // PII discipline: log only intent, vertical, source, and record ID (strip CR/LF for log-injection hygiene).
+      const safeIntent = String(validation.lead.intent).replace(/[\r\n]/g, '');
+      const safeVertical = String(validation.lead.vertical ?? 'none').replace(/[\r\n]/g, '');
+      const safeSource = String(validation.lead.source).replace(/[\r\n]/g, '');
       console.log(
-        `[LEADS] pilot interest recorded intent=${validation.lead.intent} vertical=${validation.lead.vertical ?? 'none'} source=${validation.lead.source} id=${ref.id}`
+        '[LEADS] pilot interest recorded intent=%s vertical=%s source=%s id=%s',
+        safeIntent,
+        safeVertical,
+        safeSource,
+        ref.id
       );
 
       res.json({ success: true, id: ref.id });
