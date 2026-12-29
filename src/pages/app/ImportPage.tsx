@@ -99,6 +99,7 @@ import {
   type CsvRow,
   type SemanticImportField,
 } from '@/utils/csvImportUtils';
+import { detectPiiInCsvDataset } from '@/utils/csvPiiGuard';
 import {
   exportEnrichedImportCsv,
   type EnrichedImportExportRow,
@@ -270,6 +271,14 @@ export const ImportPage = ({
   const [isDragActive, setIsDragActive] = useState(false);
   const [gisSourceMeta, setGisSourceMeta] = useState<GisSourceMeta | null>(null);
   const [showSchemaGuide, setShowSchemaGuide] = useState(true);
+  const [popiaLawfulBasis, setPopiaLawfulBasis] = useState<'consent' | 'contract' | 'legitimate_interest' | 'public_record'>('legitimate_interest');
+  const [popiaRetentionDays, setPopiaRetentionDays] = useState<number>(90);
+  const [popiaAttested, setPopiaAttested] = useState(false);
+
+  const piiScreening = useMemo(
+    () => detectPiiInCsvDataset(headers, rows, columnMapping),
+    [headers, rows, columnMapping],
+  );
 
   const [jobId, setJobId] = useState<string | null>(null);
   const [status, setStatus] = useState<'idle' | 'submitting' | 'polling' | 'done' | 'error'>('idle');
@@ -734,6 +743,12 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
             rows: payloadRows,
             ...(mapping && Object.keys(mapping).length > 0 ? { columnMapping: mapping } : {}),
             ...(uploadFileName ? { fileName: uploadFileName } : {}),
+            popiaAttestation: {
+              confirmed: true,
+              lawfulBasis: popiaLawfulBasis,
+              noUnauthorizedPii: true,
+              retentionDays: popiaRetentionDays,
+            },
             async: true,
           }),
         });
@@ -784,7 +799,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         setStatus('error');
       }
     },
-    [fetchImportHistory, startPolling, stopPolling, syncJobIdToUrl],
+    [fetchImportHistory, popiaLawfulBasis, popiaRetentionDays, startPolling, stopPolling, syncJobIdToUrl],
   );
 
   const handleRetryPolling = useCallback(() => {
@@ -1470,6 +1485,91 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                     <p className="mt-2 text-sm text-surface-500">No data rows found in this CSV.</p>
                   )}
                 </div>
+
+                {/* POPIA CSV PII Screening & Uploader Attestation */}
+                <div className="rounded-lg border border-surface-200 bg-surface-50 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-surface-900">
+                      POPIA Data Minimization &amp; Uploader Attestation
+                    </h3>
+                    <Badge
+                      className={
+                        piiScreening.hasPii
+                          ? 'border border-state-warning/30 bg-state-warning/15 text-state-warning'
+                          : 'border border-state-success/30 bg-state-success/15 text-state-success'
+                      }
+                    >
+                      {piiScreening.hasPii
+                        ? `${piiScreening.piiColumns.length} PII column(s) will be stripped`
+                        : 'No PII columns detected'}
+                    </Badge>
+                  </div>
+
+                  {piiScreening.hasPii && (
+                    <div className="rounded-md border border-state-warning/30 bg-state-warning/10 p-3 text-xs text-surface-700 space-y-1">
+                      <p className="font-semibold text-surface-900">
+                        Automatic PII stripping active
+                      </p>
+                      <p>
+                        Only mapped parcel location columns are stored. Unmapped columns and detected personal information
+                        ({piiScreening.piiColumns.map((col) => col.column).join(', ')}) are stripped before persistence.
+                      </p>
+                    </div>
+                  )}
+
+                  {piiScreening.unmappedColumns.length > 0 && !piiScreening.hasPii && (
+                    <p className="text-xs text-surface-600">
+                      Unmapped columns ({piiScreening.unmappedColumns.join(', ')}) will be excluded from persisted parcel records.
+                    </p>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label htmlFor="csv-popia-basis" className="text-xs font-medium text-surface-700 block">
+                        Lawful Basis (POPIA Section 11 / 12)
+                      </label>
+                      <select
+                        id="csv-popia-basis"
+                        value={popiaLawfulBasis}
+                        onChange={(e) => setPopiaLawfulBasis(e.target.value as typeof popiaLawfulBasis)}
+                        className="w-full rounded-md border border-border-control bg-surface-50 px-2.5 py-2 text-xs text-surface-900"
+                      >
+                        <option value="legitimate_interest">Legitimate Interest (Property Parcel Analysis)</option>
+                        <option value="public_record">Public Municipal / Cadastre Record</option>
+                        <option value="contract">Contract Performance</option>
+                        <option value="consent">Data Subject Consent</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="csv-popia-retention" className="text-xs font-medium text-surface-700 block">
+                        Staging Row Retention Window
+                      </label>
+                      <select
+                        id="csv-popia-retention"
+                        value={popiaRetentionDays}
+                        onChange={(e) => setPopiaRetentionDays(Number(e.target.value))}
+                        className="w-full rounded-md border border-border-control bg-surface-50 px-2.5 py-2 text-xs text-surface-900"
+                      >
+                        <option value={30}>30 days</option>
+                        <option value={60}>60 days</option>
+                        <option value={90}>90 days (Standard)</option>
+                        <option value={180}>180 days</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <label className="flex items-start gap-2.5 text-xs text-surface-700 cursor-pointer">
+                    <Checkbox
+                      id="csv-popia-attestation"
+                      checked={popiaAttested}
+                      onCheckedChange={(checked) => setPopiaAttested(checked === true)}
+                    />
+                    <span>
+                      I attest that this dataset is lawfully sourced under POPIA, contains no unauthorized personal
+                      information, and that staging rows may be automatically purged after {popiaRetentionDays} days.
+                    </span>
+                  </label>
+                </div>
               </>
             )}
 
@@ -1482,7 +1582,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                   status === 'polling' ||
                   (uploadMode === 'gis'
                     ? !gisPreview || gisPreview.validFeatureCount === 0
-                    : !file || rows.length === 0 || !mappingValidation.valid)
+                    : !file || rows.length === 0 || !mappingValidation.valid || !popiaAttested)
                 }
                 className="bg-primary-500 hover:bg-primary-600"
               >

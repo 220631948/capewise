@@ -151,6 +151,13 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
   const [newLeadInterest, setNewLeadInterest] = useState('cold');
   const [newLeadBudget, setNewLeadBudget] = useState('');
   const [newLeadNotes, setNewLeadNotes] = useState('');
+  const [newLeadSource, setNewLeadSource] = useState<'direct_inquiry' | 'public_registry' | 'referral' | 'csv_import'>('direct_inquiry');
+  const [newLeadLawfulBasis, setNewLeadLawfulBasis] = useState<'consent' | 'contract' | 'legitimate_interest'>('consent');
+  const [newLeadS18Status, setNewLeadS18Status] = useState<'pending' | 'sent' | 'acknowledged'>('sent');
+  const [newLeadS18Confirmed, setNewLeadS18Confirmed] = useState(false);
+  const [newLeadS69OptIn, setNewLeadS69OptIn] = useState(false);
+  const [leadSubmitError, setLeadSubmitError] = useState<string | null>(null);
+  const [updatingLeadConsentId, setUpdatingLeadConsentId] = useState<string | null>(null);
 
   // Auto-sync signed-in Google user profile into relational DB
   useEffect(() => {
@@ -443,7 +450,15 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
   // Handler for CRM Leads pipeline
   const handleAddLead = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!newLeadName.trim() || !newLeadContact.trim()) return;
+    setLeadSubmitError(null);
+    if (!newLeadName.trim() || !newLeadContact.trim()) {
+      setLeadSubmitError('Investor name and contact information are required.');
+      return;
+    }
+    if (!newLeadS18Confirmed) {
+      setLeadSubmitError('Confirm POPIA Section 18 notification before saving third-party contact details.');
+      return;
+    }
 
     const propId = parcel?.erfNumber || parcel?.id || 'unknown';
     const idToken = await user?.getIdToken();
@@ -461,7 +476,12 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
           clientContact: newLeadContact.trim(),
           interestLevel: newLeadInterest,
           budgetZar: newLeadBudget ? parseInt(newLeadBudget, 10) : null,
-          notes: newLeadNotes.trim() || null
+          notes: newLeadNotes.trim() || null,
+          source: newLeadSource,
+          lawfulBasis: newLeadLawfulBasis,
+          s18NoticeStatus: newLeadS18Status,
+          s18NoticeConfirmed: true,
+          s69MarketingOptIn: newLeadS69OptIn,
         })
       });
 
@@ -471,10 +491,46 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         setNewLeadInterest('cold');
         setNewLeadBudget('');
         setNewLeadNotes('');
+        setNewLeadSource('direct_inquiry');
+        setNewLeadLawfulBasis('consent');
+        setNewLeadS18Status('sent');
+        setNewLeadS18Confirmed(false);
+        setNewLeadS69OptIn(false);
         void fetchLeads(propId, { Authorization: `Bearer ${idToken}` }, dbFetchAbortRef.current?.signal);
+      } else {
+        const errBody = await res.json().catch(() => ({}));
+        setLeadSubmitError(errBody?.error?.message || 'Unable to save lead without valid POPIA consent metadata.');
       }
     } catch (err) {
       console.error('Failed recording CRM pipeline lead:', err);
+      setLeadSubmitError('Network error while recording CRM lead.');
+    }
+  };
+
+  const handleUpdateLeadConsent = async (
+    leadId: string,
+    patch: { s18NoticeStatus?: 'pending' | 'sent' | 'acknowledged'; s69MarketingOptIn?: boolean },
+  ) => {
+    const propId = parcel?.erfNumber || parcel?.id || 'unknown';
+    const idToken = await user?.getIdToken();
+    if (!idToken) return;
+    setUpdatingLeadConsentId(leadId);
+    try {
+      const res = await fetch(`/api/db/property-leads/${encodeURIComponent(propId)}/${encodeURIComponent(leadId)}/consent`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${idToken}`,
+        },
+        body: JSON.stringify(patch),
+      });
+      if (res.ok) {
+        void fetchLeads(propId, { Authorization: `Bearer ${idToken}` }, dbFetchAbortRef.current?.signal);
+      }
+    } catch (err) {
+      console.error('Failed updating lead POPIA consent state:', err);
+    } finally {
+      setUpdatingLeadConsentId(null);
     }
   };
 
@@ -2654,11 +2710,99 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       rows={2}
                       value={newLeadNotes}
                       onChange={(e) => setNewLeadNotes(e.target.value)}
-                      className="w-full text-xs p-2 border border-border-control rounded focus:outline-primary-500 resize-none"
+                      className="w-full text-xs p-2 border border-border-control rounded focus:outline-primary-500 resize-none placeholder:text-fg-placeholder"
                     />
                   </div>
 
-                  <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1 px-3 justify-center gap-1">
+                  {/* POPIA Section 12, 18 & 69 Compliance Capture */}
+                  <div className="rounded-md border border-surface-200 bg-surface-100/60 p-2.5 space-y-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-surface-700">
+                      POPIA Compliance Capture
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <label htmlFor="lead-source" className="text-[10px] font-medium text-surface-500 block">
+                          Data Source (Section 12)
+                        </label>
+                        <select
+                          id="lead-source"
+                          value={newLeadSource}
+                          onChange={(e) => setNewLeadSource(e.target.value as typeof newLeadSource)}
+                          className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 bg-surface-50"
+                        >
+                          <option value="direct_inquiry">Direct Inquiry</option>
+                          <option value="public_registry">Public Registry</option>
+                          <option value="referral">Referral</option>
+                          <option value="csv_import">CSV Import</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <label htmlFor="lead-lawful-basis" className="text-[10px] font-medium text-surface-500 block">
+                          Lawful Basis
+                        </label>
+                        <select
+                          id="lead-lawful-basis"
+                          value={newLeadLawfulBasis}
+                          onChange={(e) => setNewLeadLawfulBasis(e.target.value as typeof newLeadLawfulBasis)}
+                          className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 bg-surface-50"
+                        >
+                          <option value="consent">Consent</option>
+                          <option value="contract">Contract Performance</option>
+                          <option value="legitimate_interest">Legitimate Interest</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label htmlFor="lead-s18-status" className="text-[10px] font-medium text-surface-500 block">
+                        Section 18 Notice Status
+                      </label>
+                      <select
+                        id="lead-s18-status"
+                        value={newLeadS18Status}
+                        onChange={(e) => setNewLeadS18Status(e.target.value as typeof newLeadS18Status)}
+                        className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 bg-surface-50"
+                      >
+                        <option value="sent">Notice Sent</option>
+                        <option value="acknowledged">Acknowledged by Contact</option>
+                        <option value="pending">Pending Notification</option>
+                      </select>
+                    </div>
+
+                    <label htmlFor="lead-s18-confirm" className="flex items-start gap-2 text-[11px] text-surface-700 cursor-pointer min-h-6">
+                      <Checkbox
+                        id="lead-s18-confirm"
+                        checked={newLeadS18Confirmed}
+                        onCheckedChange={(checked) => setNewLeadS18Confirmed(checked === true)}
+                      />
+                      <span>
+                        I confirm POPIA Section 18 notification has been provided or scheduled for this contact.
+                      </span>
+                    </label>
+
+                    <label htmlFor="lead-s69-optin" className="flex items-start gap-2 text-[11px] text-surface-700 cursor-pointer min-h-6">
+                      <Checkbox
+                        id="lead-s69-optin"
+                        checked={newLeadS69OptIn}
+                        onCheckedChange={(checked) => setNewLeadS69OptIn(checked === true)}
+                      />
+                      <span>
+                        Section 69 Direct Marketing Opt-In (off by default unless contact explicitly consented)
+                      </span>
+                    </label>
+                  </div>
+
+                  {leadSubmitError && (
+                    <p role="alert" className="text-[11px] text-state-error font-medium">
+                      {leadSubmitError}
+                    </p>
+                  )}
+
+                  <Button
+                    type="submit"
+                    disabled={!newLeadS18Confirmed || !newLeadName.trim() || !newLeadContact.trim()}
+                    className="w-full bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs py-1 px-3 justify-center gap-1 disabled:opacity-50"
+                  >
                     <Plus className="w-3.5 h-3.5" />
                     Record CRM Lead
                   </Button>
@@ -2709,8 +2853,57 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                               </p>
                             )}
 
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-surface-100">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <Badge className="bg-surface-100 text-surface-700 border border-surface-200 px-1.5 text-[10px]">
+                                  Basis: {String(lead.lawfulBasis || 'consent').replace(/_/g, ' ')}
+                                </Badge>
+                                <Badge
+                                  className={`px-1.5 text-[10px] border ${
+                                    lead.s18NoticeStatus === 'acknowledged' || lead.s18NoticeStatus === 'sent'
+                                      ? 'bg-state-success/10 text-state-success border-state-success/25'
+                                      : 'bg-state-warning/15 text-state-warning border-state-warning/30'
+                                  }`}
+                                >
+                                  Section 18: {lead.s18NoticeStatus || 'pending'}
+                                </Badge>
+                                <Badge
+                                  className={`px-1.5 text-[10px] border ${
+                                    lead.s69MarketingOptIn
+                                      ? 'bg-state-info/10 text-state-info border-state-info/25'
+                                      : 'bg-surface-100 text-surface-600 border-surface-200'
+                                  }`}
+                                >
+                                  Marketing: {lead.s69MarketingOptIn ? 'Opted In' : 'Suppressed'}
+                                </Badge>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                {lead.s18NoticeStatus === 'pending' && (
+                                  <button
+                                    type="button"
+                                    disabled={updatingLeadConsentId === String(lead.id)}
+                                    onClick={() => handleUpdateLeadConsent(String(lead.id), { s18NoticeStatus: 'sent' })}
+                                    className="min-h-6 text-[10px] font-medium px-2 py-0.5 rounded border border-border-control bg-surface-50 text-surface-700 hover:bg-surface-100 disabled:opacity-50"
+                                  >
+                                    Mark Section 18 Sent
+                                  </button>
+                                )}
+                                {lead.s69MarketingOptIn && (
+                                  <button
+                                    type="button"
+                                    disabled={updatingLeadConsentId === String(lead.id)}
+                                    onClick={() => handleUpdateLeadConsent(String(lead.id), { s69MarketingOptIn: false })}
+                                    className="min-h-6 text-[10px] font-medium px-2 py-0.5 rounded border border-state-warning/30 bg-state-warning/10 text-state-warning hover:bg-state-warning/15 disabled:opacity-50"
+                                  >
+                                    Opt-Out Marketing
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
                             <div className="text-caption text-surface-400 text-right font-medium">
                               Logged: {new Date(lead.createdAt).toLocaleDateString()} by {lead.userEmail?.split('@')[0]}
+                              {lead.retentionExpiresAt ? ` · Retains until ${new Date(lead.retentionExpiresAt).toLocaleDateString()}` : ''}
                             </div>
                           </div>
                         );

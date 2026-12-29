@@ -150,94 +150,127 @@ test('POST /api/geocode/reverse rejects out-of-range longitude', async () => {
   assert.strictEqual(status, 400);
 });
 
-test('POST /api/geocode/forward returns OpenCage results with [lng, lat]', async () => {
-  const originalKey = process.env.OPENCAGE_API_KEY;
+test('POST /api/geocode/forward routes exclusively to self-hosted Nominatim with [lng, lat] and never calls public OSM', async () => {
+  const originalUrl = process.env.SELF_HOSTED_GEOCODER_URL;
+  const originalProvider = process.env.SELF_HOSTED_GEOCODER_PROVIDER;
   const originalFetch = globalThis.fetch;
-  process.env.OPENCAGE_API_KEY = 'test-key-that-is-valid-enough';
-  (globalThis as any).fetch = makeFetch(async () => ({
-    results: [
+  const calledUrls: string[] = [];
+  process.env.SELF_HOSTED_GEOCODER_URL = 'http://geocoder.internal:8080';
+  process.env.SELF_HOSTED_GEOCODER_PROVIDER = 'nominatim';
+  (globalThis as any).fetch = makeFetch(async (url) => {
+    calledUrls.push(url);
+    return [
       {
-        formatted: '5 Retreat Road, Cafda Village, Cape Town',
-        geometry: { lat: -34.058, lng: 18.472 },
-        confidence: 9,
+        display_name: '5 Retreat Road, Cafda Village, Cape Town, South Africa',
+        lat: '-34.058',
+        lon: '18.472',
+        importance: 0.9,
       },
-    ],
-  }));
+    ];
+  });
   try {
     const { status, json } = await req('post', '/api/geocode/forward', { q: '5 Retreat Road, Cape Town' });
     assert.strictEqual(status, 200);
     const body = json as { results: Array<{ lat: number; lng: number; source: string }>; source: string };
-    assert.strictEqual(body.source, 'opencage');
+    assert.strictEqual(body.source, 'self-hosted-geocoder');
     assert.strictEqual(body.results.length, 1);
     assert.strictEqual(body.results[0].lat, -34.058);
     assert.strictEqual(body.results[0].lng, 18.472);
     assert.ok(body.results[0].lng > 0 && body.results[0].lat < 0);
+    assert.strictEqual(calledUrls.length, 1);
+    assert.ok(calledUrls[0].startsWith('http://geocoder.internal:8080/search'));
+    assert.ok(!calledUrls.some((u) => u.includes('nominatim.openstreetmap.org')));
   } finally {
-    process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalUrl === undefined) delete process.env.SELF_HOSTED_GEOCODER_URL;
+    else process.env.SELF_HOSTED_GEOCODER_URL = originalUrl;
+    if (originalProvider === undefined) delete process.env.SELF_HOSTED_GEOCODER_PROVIDER;
+    else process.env.SELF_HOSTED_GEOCODER_PROVIDER = originalProvider;
     (globalThis as any).fetch = originalFetch;
   }
 });
 
-test('POST /api/geocode/forward falls back to Nominatim when OpenCage key absent', async () => {
-  const originalKey = process.env.OPENCAGE_API_KEY;
+test('POST /api/geocode/forward supports self-hosted Pelias provider', async () => {
+  const originalUrl = process.env.SELF_HOSTED_GEOCODER_URL;
+  const originalProvider = process.env.SELF_HOSTED_GEOCODER_PROVIDER;
   const originalFetch = globalThis.fetch;
-  delete process.env.OPENCAGE_API_KEY;
-  (globalThis as any).fetch = makeFetch(async () => [
-    {
-      display_name: 'Cape Town, Western Cape, South Africa',
-      lat: '-33.9249',
-      lon: '18.4241',
-      importance: 0.9,
-    },
-  ]);
+  const calledUrls: string[] = [];
+  process.env.SELF_HOSTED_GEOCODER_URL = 'http://pelias.internal:4000';
+  process.env.SELF_HOSTED_GEOCODER_PROVIDER = 'pelias';
+  (globalThis as any).fetch = makeFetch(async (url) => {
+    calledUrls.push(url);
+    return {
+      features: [
+        {
+          geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
+          properties: { label: 'Cape Town, Western Cape, South Africa', confidence: 0.95 },
+        },
+      ],
+    };
+  });
   try {
     const { status, json } = await req('post', '/api/geocode/forward', { q: 'Cape Town' });
     assert.strictEqual(status, 200);
     const body = json as { results: Array<{ lat: number; lng: number; source: string }>; source: string };
-    assert.strictEqual(body.source, 'nominatim');
+    assert.strictEqual(body.source, 'self-hosted-geocoder');
     assert.strictEqual(body.results.length, 1);
     assert.strictEqual(body.results[0].lat, -33.9249);
     assert.strictEqual(body.results[0].lng, 18.4241);
+    assert.ok(calledUrls[0].startsWith('http://pelias.internal:4000/v1/search'));
   } finally {
-    process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalUrl === undefined) delete process.env.SELF_HOSTED_GEOCODER_URL;
+    else process.env.SELF_HOSTED_GEOCODER_URL = originalUrl;
+    if (originalProvider === undefined) delete process.env.SELF_HOSTED_GEOCODER_PROVIDER;
+    else process.env.SELF_HOSTED_GEOCODER_PROVIDER = originalProvider;
     (globalThis as any).fetch = originalFetch;
   }
 });
 
-test('POST /api/geocode/reverse returns OpenCage result', async () => {
-  const originalKey = process.env.OPENCAGE_API_KEY;
+test('POST /api/geocode/reverse returns self-hosted geocoder result', async () => {
+  const originalUrl = process.env.SELF_HOSTED_GEOCODER_URL;
+  const originalProvider = process.env.SELF_HOSTED_GEOCODER_PROVIDER;
   const originalFetch = globalThis.fetch;
-  process.env.OPENCAGE_API_KEY = 'test-key-that-is-valid-enough';
+  process.env.SELF_HOSTED_GEOCODER_URL = 'http://geocoder.internal:8080';
+  process.env.SELF_HOSTED_GEOCODER_PROVIDER = 'nominatim';
   (globalThis as any).fetch = makeFetch(async () => ({
-    results: [
-      { formatted: '5 Retreat Road, Cafda Village, Cape Town', geometry: { lat: -34.058, lng: 18.472 }, confidence: 9 },
-    ],
+    display_name: '5 Retreat Road, Cafda Village, Cape Town',
+    lat: '-34.058',
+    lon: '18.472',
   }));
   try {
     const { status, json } = await req('post', '/api/geocode/reverse', { lat: -34.058, lng: 18.472 });
     assert.strictEqual(status, 200);
     const body = json as { result: { lat: number; lng: number; source: string } | null };
     assert.ok(body.result);
-    assert.strictEqual(body.result.source, 'opencage');
+    assert.strictEqual(body.result.source, 'self-hosted-geocoder');
     assert.strictEqual(body.result.lat, -34.058);
     assert.strictEqual(body.result.lng, 18.472);
   } finally {
-    process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalUrl === undefined) delete process.env.SELF_HOSTED_GEOCODER_URL;
+    else process.env.SELF_HOSTED_GEOCODER_URL = originalUrl;
+    if (originalProvider === undefined) delete process.env.SELF_HOSTED_GEOCODER_PROVIDER;
+    else process.env.SELF_HOSTED_GEOCODER_PROVIDER = originalProvider;
     (globalThis as any).fetch = originalFetch;
   }
 });
 
-test('POST /api/geocode/forward returns 502 when all providers fail', async () => {
+test('POST /api/geocode/forward returns 502 when self-hosted geocoder fails or points to disallowed public host', async () => {
+  const originalUrl = process.env.SELF_HOSTED_GEOCODER_URL;
   const originalFetch = globalThis.fetch;
+  process.env.SELF_HOSTED_GEOCODER_URL = 'https://nominatim.openstreetmap.org';
+  let fetchCalled = false;
   (globalThis as any).fetch = makeFetch(async () => {
-    throw new Error('network down');
+    fetchCalled = true;
+    return [];
   });
   try {
     const { status, json } = await req('post', '/api/geocode/forward', { q: 'Unobtainium City, Nowhere' });
     assert.strictEqual(status, 502);
+    assert.strictEqual(fetchCalled, false, 'public nominatim host must be blocked before calling fetch');
     const body = json as { error: { code: string } };
     assert.strictEqual(body.error.code, 'UPSTREAM_UNAVAILABLE');
   } finally {
+    if (originalUrl === undefined) delete process.env.SELF_HOSTED_GEOCODER_URL;
+    else process.env.SELF_HOSTED_GEOCODER_URL = originalUrl;
     (globalThis as any).fetch = originalFetch;
   }
 });

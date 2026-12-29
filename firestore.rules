@@ -503,14 +503,14 @@ service cloud.firestore {
       allow delete: if isDocTenantMember() && (resource.data.get('ownerId', '') == request.auth.uid || isTenantAdmin(resource.data.get('tenantId', '')));
 
       match /features/{featureId} {
-        allow read: if isDocTenantMember();
+        allow read: if isDocTenantMember() && (resource.data.get('ownerId', '') == request.auth.uid || isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin());
         allow create: if isRequestTenantMatch();
         allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && isTenantAdmin(resource.data.get('tenantId', ''));
         allow delete: if isDocTenantMember() && isTenantAdmin(resource.data.get('tenantId', ''));
       }
     }
 
-    // ─── Import Jobs (tenant-scoped) ────────────────────────────────
+    // ─── Import Jobs (tenant-scoped; row chunks owner/admin-scoped) ──
     match /import_jobs/{jobId} {
       allow read: if isDocTenantMember();
       allow create: if isRequestTenantMatch();
@@ -518,7 +518,7 @@ service cloud.firestore {
       allow delete: if isDocTenantMember() && (resource.data.ownerId == request.auth.uid || isTenantAdmin(resource.data.get('tenantId', '')));
 
       match /rows/{chunkId} {
-        allow read: if isDocTenantMember();
+        allow read: if isDocTenantMember() && (resource.data.get('ownerId', '') == request.auth.uid || isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin());
         allow create: if isRequestTenantMatch();
         allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && isTenantAdmin(resource.data.get('tenantId', ''));
         allow delete: if isDocTenantMember() && isTenantAdmin(resource.data.get('tenantId', ''));
@@ -579,12 +579,20 @@ service cloud.firestore {
       allow delete: if (isDocTenantMember() && isDocOwner()) || isSuperAdmin();
     }
 
-    // ─── Property Leads (tenant-scoped) ──────────────────────────────
+    // ─── Property Leads (tenant-scoped; sensitive lead contact fields restricted to owner or tenant admin) ──
     match /property_leads/{leadId} {
-      allow read: if isDocTenantMember();
-      allow create: if isRequestTenantMatch();
-      allow update: if isDocTenantMember() && isRequestTenantMatch() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
-      allow delete: if (isDocTenantMember() && isDocOwner()) || isSuperAdmin();
+      allow read: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin());
+      allow create: if isRequestTenantMatch() && isRequestOwnerMatch();
+      allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin());
+      allow delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin());
+    }
+
+    // ─── POPIA Consent & DSAR Audit Log (immutable, tenant-admin read only) ──
+    match /popia_consent_audit/{eventId} {
+      allow read: if isDocTenantMember() && (isTenantAdmin(resource.data.get('tenantId', '')) || isSuperAdmin());
+      allow create: if false;
+      allow update: if false;
+      allow delete: if false;
     }
 
     // ─── Property Enrichment (tenant-scoped) ──────────────────────────

@@ -63,6 +63,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { useAuth } from '@/contexts/AuthContext';
+import { PopiaComplianceConsole } from '@/components/settings/PopiaComplianceConsole';
 import { auth, storage } from '@/lib/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import {
@@ -1443,6 +1444,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   </div>
                 </div>
               </HeadingSection>
+
+              {(profile?.role === 'tenant_admin' || profile?.role === 'super_admin') && (
+                <PopiaComplianceConsole />
+              )}
             </TabsContent>
 
             {/* API Keys Tab content */}

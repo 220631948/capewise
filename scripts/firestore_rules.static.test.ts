@@ -291,11 +291,10 @@ test('Firestore Rules: /erfs, /source_catalog, /propertyEnrichment, and /placeCa
   }
 });
 
-test('Firestore Rules: /property_notes, /field_observations, and /property_leads remove unscoped owner fallbacks and enforce tenant checks on create/read/update', () => {
+test('Firestore Rules: /property_notes and /field_observations remove unscoped owner fallbacks and enforce tenant checks on create/read/update', () => {
   const collections = [
     { name: '/property_notes/{noteId}', pattern: /match\s+\/property_notes\/\{noteId\}\s*\{([\s\S]*?)\n\s*\}/ },
     { name: '/field_observations/{obsId}', pattern: /match\s+\/field_observations\/\{obsId\}\s*\{([\s\S]*?)\n\s*\}/ },
-    { name: '/property_leads/{leadId}', pattern: /match\s+\/property_leads\/\{leadId\}\s*\{([\s\S]*?)\n\s*\}/ },
   ];
 
   for (const col of collections) {
@@ -325,7 +324,44 @@ test('Firestore Rules: /property_notes, /field_observations, and /property_leads
   }
 });
 
-test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant-scoped isolation and tenantId immutability matching imported_geojson', () => {
+test('Firestore Rules: /property_leads restricts reads to owner or tenant admin within tenant and requires owner+tenant on create', () => {
+  const match = rulesContent.match(/match\s+\/property_leads\/\{leadId\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(match, 'match /property_leads/{leadId} rule block must exist in firestore.rules');
+  const body = match[1];
+
+  assert.match(
+    body,
+    /allow read:\s*if\s+isDocTenantMember\(\)\s*&&\s*\(isDocOwner\(\)\s*\|\|\s*isTenantAdmin\(resource\.data\.get\('tenantId',\s*''\)\)\s*\|\|\s*isSuperAdmin\(\)\);/,
+    '/property_leads/{leadId} read must require tenant membership AND (owner or tenant admin or super admin)'
+  );
+  assert.match(
+    body,
+    /allow create:\s*if\s+isRequestTenantMatch\(\)\s*&&\s*isRequestOwnerMatch\(\);/,
+    '/property_leads/{leadId} create must require tenant match AND owner match'
+  );
+  assert.match(
+    body,
+    /allow update:\s*if\s+isDocTenantMember\(\)\s*&&\s*isRequestTenantMatch\(\)/,
+    '/property_leads/{leadId} update must enforce isDocTenantMember() && isRequestTenantMatch()'
+  );
+});
+
+test('Firestore Rules: /popia_consent_audit is append-only (server-managed) and readable only by tenant admins', () => {
+  const match = rulesContent.match(/match\s+\/popia_consent_audit\/\{eventId\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(match, 'match /popia_consent_audit/{eventId} rule block must exist in firestore.rules');
+  const body = match[1];
+
+  assert.match(
+    body,
+    /allow read:\s*if\s+isDocTenantMember\(\)\s*&&\s*\(isTenantAdmin\(resource\.data\.get\('tenantId',\s*''\)\)\s*\|\|\s*isSuperAdmin\(\)\);/,
+    '/popia_consent_audit/{eventId} read must be limited to tenant admins'
+  );
+  assert.match(body, /allow create:\s*if\s+false;/);
+  assert.match(body, /allow update:\s*if\s+false;/);
+  assert.match(body, /allow delete:\s*if\s+false;/);
+});
+
+test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant-scoped isolation and owner/admin access on row chunks', () => {
   const blockMatch = rulesContent.match(
     /match\s+\/import_jobs\/\{jobId\}\s*\{([\s\S]*?)match\s+\/rows\/\{chunkId\}\s*\{([\s\S]*?)\}\s*\}/,
   );
@@ -348,7 +384,11 @@ test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant
   assert.ok(!parentDelete.includes('isRequestTenantMatch()'), '/import_jobs/{jobId} delete must not call isRequestTenantMatch()');
   assert.ok(!parentDelete.includes('isTenantUnchanged()'), '/import_jobs/{jobId} delete must not call isTenantUnchanged()');
 
-  assert.match(rowsBody, /allow read:\s*if\s+isDocTenantMember\(\);/);
+  assert.match(
+    rowsBody,
+    /allow read:\s*if\s+isDocTenantMember\(\)\s*&&\s*\(resource\.data\.get\('ownerId',\s*''\)\s*==\s*request\.auth\.uid\s*\|\|\s*isTenantAdmin\(resource\.data\.get\('tenantId',\s*''\)\)\s*\|\|\s*isSuperAdmin\(\)\);/,
+    '/import_jobs/{jobId}/rows/{chunkId} read must require tenant membership AND (owner or tenant admin)'
+  );
   assert.match(rowsBody, /allow create:\s*if\s+isRequestTenantMatch\(\);/);
   assert.ok(!rowsBody.includes('allow update, delete:'), '/import_jobs/{jobId}/rows/{chunkId} must split update and delete into separate rules');
 

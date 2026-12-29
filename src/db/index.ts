@@ -53,6 +53,7 @@
  * ============================================================
  */
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { sql } from 'drizzle-orm';
 import pg from 'pg';
 import * as schema from './allSchemas.ts';
 
@@ -140,3 +141,22 @@ pool.on('error', (err) => {
 
 // Export Drizzle client
 export const db = drizzle(pool, { schema });
+
+let sqlHealthCache: { active: boolean; checkedAt: number } | null = null;
+const SQL_HEALTH_TTL_MS = 30_000;
+
+export async function isSqlActive(): Promise<boolean> {
+  if (!process.env.SQL_HOST) return false;
+  const now = Date.now();
+  if (sqlHealthCache && now - sqlHealthCache.checkedAt < SQL_HEALTH_TTL_MS) {
+    return sqlHealthCache.active;
+  }
+  try {
+    await db.execute(sql`SELECT 1`);
+    sqlHealthCache = { active: true, checkedAt: now };
+    return true;
+  } catch {
+    sqlHealthCache = { active: false, checkedAt: now };
+    return false;
+  }
+}

@@ -43,6 +43,13 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { createImportRouter } from './importRoutes.ts';
 
+const VALID_POPIA_ATTESTATION = {
+  confirmed: true,
+  lawfulBasis: 'legitimate_interest',
+  noUnauthorizedPii: true,
+  retentionDays: 90,
+};
+
 
 
 const stubDeps = {
@@ -117,8 +124,18 @@ test('POST /api/import/csv rejects too many rows (>500)', async () => {
   assert.strictEqual(status, 400);
 });
 
+test('POST /api/import/csv rejects missing popiaAttestation', async () => {
+  const { status, json } = await req('post', '/api/import/csv', {
+    rows: [{ erfNumber: '1029', wkt: 'POINT (18.4241 -33.9249)' }],
+  });
+  assert.strictEqual(status, 400);
+  const err = (json as { error: { code: string } }).error;
+  assert.strictEqual(err.code, 'VALIDATION_ERROR');
+});
+
 test('POST /api/import/csv enriches geometry without erfNumber and preserves user-supplied geometry outside CoCT coverage', async () => {
   const { status, json } = await req('post', '/api/import/csv', {
+    popiaAttestation: VALID_POPIA_ATTESTATION,
     rows: [
       { wkt: 'POINT (18.4241 -33.9249)' }, // no erfNumber — falls back to user-supplied geometry when no CoCT match
     ],
@@ -138,6 +155,7 @@ test('POST /api/import/csv enriches geometry without erfNumber and preserves use
 
 test('POST /api/import/csv rejects null-island [0,0]', async () => {
   const { status, json } = await req('post', '/api/import/csv', {
+    popiaAttestation: VALID_POPIA_ATTESTATION,
     rows: [
       { erfNumber: '1', wkt: 'POINT (0 0)' },
     ],
@@ -150,6 +168,7 @@ test('POST /api/import/csv rejects null-island [0,0]', async () => {
 
 test('POST /api/import/csv rejects out-of-range coordinates', async () => {
   const { status, json } = await req('post', '/api/import/csv', {
+    popiaAttestation: VALID_POPIA_ATTESTATION,
     rows: [
       { erfNumber: '1', wkt: 'POINT (200 -33.9249)' }, // lng out of range
     ],
@@ -161,6 +180,7 @@ test('POST /api/import/csv rejects out-of-range coordinates', async () => {
 
 test('POST /api/import/csv rejects missing geometry', async () => {
   const { status, json } = await req('post', '/api/import/csv', {
+    popiaAttestation: VALID_POPIA_ATTESTATION,
     rows: [
       { erfNumber: '1' }, // no wkt/geojson
     ],
@@ -174,6 +194,7 @@ test('POST /api/import/csv validates valid point row (persistence needs live db)
   // Row validation runs before the persistence check, so a valid row is
   // accepted even though persistence returns no resultLayerId (db stubbed).
   const { status, json } = await req('post', '/api/import/csv', {
+    popiaAttestation: VALID_POPIA_ATTESTATION,
     rows: [
       { erfNumber: '1029', wkt: 'POINT (18.4241 -33.9249)', suburb: 'Cafda Village' },
     ],
@@ -255,8 +276,9 @@ test('POST /api/import/csv commits features subcollection BEFORE marking parent 
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
+        popiaAttestation: VALID_POPIA_ATTESTATION,
         rows: [
-          { erfNumber: '101', wkt: 'POINT (18.4241 -33.9249)' },
+          { erfNumber: '101', wkt: 'POINT (18.4241 -33.9249)', owner_email: 'secret@owner.co.za', sa_id: '8501015009087' },
           { erfNumber: '102', wkt: 'POINT (18.4300 -33.9300)' },
         ],
       }),
@@ -267,6 +289,8 @@ test('POST /api/import/csv commits features subcollection BEFORE marking parent 
     assert.ok(body.resultLayerId);
 
     assert.strictEqual(writtenFeatures.length, 2);
+    assert.ok(!JSON.stringify(writtenFeatures).includes('secret@owner.co.za'), 'unmapped PII email must be stripped from persisted features');
+    assert.ok(!JSON.stringify(writtenFeatures).includes('8501015009087'), 'unmapped SA ID must be stripped from persisted features');
     assert.strictEqual(opLog.length, 2);
     assert.strictEqual(
       opLog[0],
@@ -502,6 +526,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
+        popiaAttestation: VALID_POPIA_ATTESTATION,
         columnMapping: {
           streetAddress: 'Site_Addr',
           erfNumber: 'Parcel_Erf',
@@ -566,7 +591,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
     const asyncRes = await fetch(`${url}/api/import/csv`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ rows: fiftyRows, async: true }),
+      body: JSON.stringify({ rows: fiftyRows, popiaAttestation: VALID_POPIA_ATTESTATION, async: true }),
     });
     assert.strictEqual(asyncRes.status, 202);
     const asyncBody = (await asyncRes.json()) as any;
@@ -604,6 +629,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         fileName: 'portfolio.geojson',
+        popiaAttestation: VALID_POPIA_ATTESTATION,
         columnMapping: { geojson: 'geojson' },
         rows: [
           { geojson: JSON.stringify(SAMPLE_POLYGON), portfolio_ref: 'CPT-01' },
@@ -681,6 +707,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         fileName: 'alpha-batch-1.csv',
+        popiaAttestation: VALID_POPIA_ATTESTATION,
         columnMapping: { erfNumber: 'erfNumber', wkt: 'wkt' },
         rows: sixtyFiveRows,
       }),
@@ -696,6 +723,8 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
     assert.strictEqual(chunks[0].data.ownerId, 'user-alpha');
     assert.strictEqual(fakeFs.writtenJobs[alphaJob1Id].rowChunkCount, 2);
     assert.strictEqual(fakeFs.writtenJobs[alphaJob1Id].fileName, 'alpha-batch-1.csv');
+    assert.ok(fakeFs.writtenJobs[alphaJob1Id].retentionExpiresAt, 'import_jobs must record retentionExpiresAt');
+    assert.ok(typeof fakeFs.writtenJobs[alphaJob1Id].retentionExpiresAtMs === 'number', 'import_jobs must record numeric retentionExpiresAtMs');
 
     await new Promise((r) => setTimeout(r, 10));
 
@@ -704,6 +733,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         fileName: 'alpha-batch-2.csv',
+        popiaAttestation: VALID_POPIA_ATTESTATION,
         rows: [{ erfNumber: '2001', wkt: 'POINT (18.42 -33.92)' }],
       }),
     });
@@ -719,6 +749,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
       },
       body: JSON.stringify({
         fileName: 'beta-secret.csv',
+        popiaAttestation: VALID_POPIA_ATTESTATION,
         rows: [{ erfNumber: '3001', wkt: 'POINT (18.43 -33.93)' }],
       }),
     });

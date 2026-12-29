@@ -1,0 +1,44 @@
+# FILE: infra/geocoder/docker-compose.yml
+# PURPOSE: Self-hosted Nominatim geocoder loaded with South Africa / Western Cape
+#          OSM data and City of Cape Town open-address points. Bound strictly to
+#          the internal network with automated replication updates and healthcheck.
+
+services:
+  nominatim-za:
+    image: mediagis/nominatim:4.4
+    container_name: capewise-nominatim-za
+    restart: unless-stopped
+    ports:
+      # Bind only to loopback / private ingress; never expose publicly
+      - "${GEOCODER_BIND_HOST:-127.0.0.1}:${GEOCODER_PORT:-8080}:8080"
+    environment:
+      # South Africa OSM extract (includes Western Cape & City of Cape Town)
+      PBF_URL: "${GEOCODER_PBF_URL:-https://download.geofabrik.de/africa/south-africa-latest.osm.pbf}"
+      REPLICATION_URL: "${GEOCODER_REPLICATION_URL:-https://download.geofabrik.de/africa/south-africa-updates/}"
+      REPLICATION_UPDATE_INTERVAL: "${GEOCODER_REPLICATION_UPDATE_INTERVAL:-86400}"
+      REPLICATION_RECHECK_INTERVAL: "${GEOCODER_REPLICATION_RECHECK_INTERVAL:-900}"
+      UPDATE_MODE: "continuous"
+      IMPORT_STYLE: "address"
+      THREADS: "${GEOCODER_IMPORT_THREADS:-4}"
+      NOMINATIM_PASSWORD: "${GEOCODER_DB_PASSWORD:?GEOCODER_DB_PASSWORD must be set}"
+      FREEZE: "false"
+    volumes:
+      - nominatim-za-data:/var/lib/postgresql/14/main
+      - ./coct-data:/nominatim/coct-data:ro
+    shm_size: 2gb
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/status | grep -q 'OK'"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    networks:
+      - capewise-internal
+
+volumes:
+  nominatim-za-data:
+
+networks:
+  capewise-internal:
+    driver: bridge
+    internal: true

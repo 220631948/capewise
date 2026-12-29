@@ -28,7 +28,8 @@
  * DEPENDENCIES:
  *   - ../types (CapeWiseTool, ToolResult, EvidenceItem, AgentToolContext,
  *     AgentEngineDeps) -- type-only imports
- *   - External service: public Nominatim (nominatim.openstreetmap.org)
+ *   - Internal service: self-hosted South African Nominatim/Pelias geocoder
+ *     configured via SELF_HOSTED_GEOCODER_URL (public OSM Nominatim disabled)
  *
  * DATA FLOW:
  *   Input:
@@ -86,10 +87,35 @@ interface NominatimResult {
   error?: string;
 }
 
-const NOMINATIM_BASE = 'https://nominatim.openstreetmap.org';
 const DEFAULT_LIMIT = 3;
 const MAX_LIMIT = 5;
 const TIMEOUT_MS = 15000;
+
+function resolveInternalGeocoderBase(): string {
+  const raw = (process.env.SELF_HOSTED_GEOCODER_URL ?? '').trim();
+  if (!raw) {
+    throw new Error(
+      'SELF_HOSTED_GEOCODER_URL is not configured. Public OSM Nominatim is disabled for POPIA compliance.',
+    );
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error(`Invalid SELF_HOSTED_GEOCODER_URL: "${raw}"`);
+  }
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+  if (
+    host === 'nominatim.openstreetmap.org' ||
+    host.endsWith('.openstreetmap.org') ||
+    host === 'api.opencagedata.com'
+  ) {
+    throw new Error(
+      `Disallowed external geocoder host "${host}". Configure an internal self-hosted geocoder URL.`,
+    );
+  }
+  return parsed.toString().replace(/\/+$/, '');
+}
 
 interface LngLatInput {
   lat: number;
@@ -147,30 +173,36 @@ export function createOsmGeocoderTool(
       );
     }
 
+    const geocoderBase = resolveInternalGeocoderBase();
     const limit = Math.min(Math.max(input.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
 
     let endpoint: string;
     let mode: 'forward' | 'reverse';
     if (hasQuery) {
-      endpoint = `${NOMINATIM_BASE}/search?format=jsonv2&limit=${limit}&q=${encodeURIComponent(query)}`;
+      endpoint = `${geocoderBase}/search?format=jsonv2&countrycodes=za&limit=${limit}&q=${encodeURIComponent(query)}`;
       mode = 'forward';
     } else {
       assertValidLngLat({ lat: input.lat as number, lon: input.lon as number });
-      endpoint = `${NOMINATIM_BASE}/reverse?format=jsonv2&lat=${input.lat}&lon=${input.lon}`;
+      endpoint = `${geocoderBase}/reverse?format=jsonv2&lat=${input.lat}&lon=${input.lon}`;
       mode = 'reverse';
+    }
+
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'User-Agent': process.env.SELF_HOSTED_GEOCODER_USER_AGENT || 'CapeWise-Internal-Geocoder-Client/1.0',
+    };
+    const token = process.env.SELF_HOSTED_GEOCODER_TOKEN?.trim();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
     }
 
     const res = await deps.fetch(endpoint, {
       method: 'GET',
-      headers: {
-        Accept: 'application/json',
-        'User-Agent': 'CapeWiseAgent/0.1 (urban-intelligence-agent)',
-        Referer: 'https://capewise-fd-dev.web.app',
-      },
+      headers,
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!res.ok) {
-      throw new Error(`Nominatim HTTP ${res.status} (${mode} geocode)`);
+      throw new Error(`Self-hosted geocoder HTTP ${res.status} (${mode} geocode)`);
     }
     const raw: NominatimResult | NominatimResult[] | { error: string } =
       mode === 'forward'
@@ -187,8 +219,8 @@ export function createOsmGeocoderTool(
     if (results.length === 0) {
       throw new Error(
         mode === 'forward'
-          ? `Nominatim found no matches for "${query}"`
-          : `Nominatim could not reverse-geocode [${input.lon}, ${input.lat}]`
+          ? `Self-hosted geocoder found no matches for "${query}"`
+          : `Self-hosted geocoder could not reverse-geocode [${input.lon}, ${input.lat}]`
       );
     }
 
@@ -197,8 +229,8 @@ export function createOsmGeocoderTool(
 
     const evidence: EvidenceItem = {
       id: `${ctx.traceId}:osm_geocoder`,
-      source: 'osm',
-      sourceUrl: `${NOMINATIM_BASE}/`,
+      source: 'self-hosted-geocoder',
+      sourceUrl: `${geocoderBase}/`,
       toolName: 'osm_geocoder',
       capturedAt: new Date().toISOString(),
       geometryType: 'point',
@@ -243,7 +275,7 @@ export function createOsmGeocoderTool(
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,
-    egress: ['nominatim.openstreetmap.org'],
+    egress: ['self-hosted-geocoder'],
     handler,
   };
 }

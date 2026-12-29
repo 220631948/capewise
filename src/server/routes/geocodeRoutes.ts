@@ -3,10 +3,10 @@
  * FILE: src/server/routes/geocodeRoutes.ts
  * PURPOSE:
  *   Server-side address <-> coordinate geocoding proxy for CapeWise.
- *   Keeps geocoder API keys off the client: forward/reverse geocoding
- *   run entirely in Express, with OpenCage as primary provider and
- *   OpenStreetMap Nominatim as automatic fallback. Results are cached
- *   server-side with a short TTL to reduce upstream calls.
+ *   Routes forward and reverse geocoding exclusively to CapeWise's
+ *   self-hosted South African geocoder (Nominatim or Pelias) so zero
+ *   user-supplied addresses leave CapeWise infrastructure. Results are
+ *   cached server-side with a short TTL.
  *
  * RESPONSIBILITIES:
  *   - Forward geocode: address text -> up to 5 [longitude, latitude] candidates (EPSG:4326).
@@ -14,38 +14,36 @@
  *   - Validate every request with Zod schemas; reject Null-Island [0,0] and out-of-range coords.
  *   - Server-side rate limiting (geocodeLimiter, mounted in server.ts).
  *   - Server-side TTL cache keyed by normalized query.
- *   - Never expose OPENCAGE_API_KEY to the browser; client calls /api/geocode/* only.
+ *   - Route exclusively through selfHostedGeocoder.ts (zero public OSM Nominatim or third-party calls).
  *
  * ARCHITECTURE ROLE:
- *   Backend boundary replacing the client-side geocodingService.ts (which read
- *   VITE_OPENCAGE_API_KEY on the client). Mounted in server.ts behind requireAuth().
+ *   Backend geocoding boundary mounted in server.ts behind requireAuth().
  *
  * KEY ELEMENTS:
  *   - createGeocodeRouter(deps): factory returning an express Router.
- *   - GeocodeRouteDependencies: getDb + getAdminApp injected from startServer scope.
+ *   - GeocodeRouteDependencies: getDb + getAdminApp + optional selfHostedGeocoderConfig.
  *   - Forward/Reverse Zod request schemas.
  *   - GeocodeResult output shape { address, lat, lng, source, confidence }.
  *
  * DEPENDENCIES:
  *   - express (Router, Request, Response)
  *   - zod (z) for request validation
- *   - native fetch with AbortController timeout for upstream providers
+ *   - ../services/selfHostedGeocoder.ts (internal South Africa geocoder client)
  *
  * DATA FLOW:
  *   Input: Bearer-authenticated HTTP POST body { q } or { lat, lng }.
  *   Output: { results: GeocodeResult[] } or { result: GeocodeResult }; 400/401/429/502 JSON errors.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Removed all public nominatim.openstreetmap.org and OpenCage
+ *     external calls; routed exclusively to self-hosted South African geocoder.
  *   - 2026-11-06: New file. Replaces client-side geocodingService.ts key exposure.
- *   - OpenCage skipped entirely when the server key is missing/placeholder; Nominatim fallback always available.
- *   - Nominatim requires a compliant User-Agent header per OSM usage policy.
- *   - Coordinates returned as EPSG:4326 [lng, lat]; clients must not reorder.
  *
  * AI AGENT NOTES:
- *   - Keep OPENCAGE_API_KEY reads inside this module only (server process env).
- *   - Never add requireAuth removal — geocoding is an authenticated, tenant-scoped operation.
- *   - Cache TTL is short (10 minutes); upstream results may change.
+ *   - Never reintroduce nominatim.openstreetmap.org or third-party geocoding fallbacks.
+ *   - Never remove requireAuth — geocoding is an authenticated, tenant-scoped operation.
  *   - Null-Island [0,0] and lng[-180,180]/lat[-90,90] are rejected before any upstream call.
+ * ============================================================
  */
 
 import { Router, Request, Response } from 'express';
@@ -53,12 +51,15 @@ import { z } from 'zod';
 import {
   NULL_ISLAND_EPSILON_EXACT,
   isValidLngLat as isValidLngLatGuard,
-} from '../../utils/coordinateGuards';
-import { getOpenCageKey, isOpenCageKeyValid } from '../services/openCageConfig';
+} from '../../utils/coordinateGuards.ts';
+import {
+  forwardGeocodeSelfHosted,
+  reverseGeocodeSelfHosted,
+  type SelfHostedGeocoderConfig,
+} from '../services/selfHostedGeocoder.ts';
 
 const MAX_RESULTS = 5;
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
-const UPSTREAM_TIMEOUT_MS = 8000;
 
 interface CachedGeocode {
   results: GeocodeResult[];
@@ -71,7 +72,7 @@ export interface GeocodeResult {
   address: string;
   lat: number;
   lng: number;
-  source: 'opencage' | 'nominatim';
+  source: 'self-hosted-geocoder';
   confidence?: number;
 }
 
@@ -94,54 +95,15 @@ const cacheSet = (key: string, results: GeocodeResult[]): void => {
   }
 };
 
-const upstreamFetchJson = async (url: string, headers: Record<string, string>): Promise<any> => {
-  const response = await fetch(url, { headers, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(`Upstream status ${response.status}`);
-  }
-  return JSON.parse(text);
-};
-
-const normalizeOpenCage = (data: any): GeocodeResult[] => {
-  const results: GeocodeResult[] = [];
-  const components = data?.results ?? [];
-  for (const r of components.slice(0, MAX_RESULTS)) {
-    const lat = r?.geometry?.lat;
-    const lng = r?.geometry?.lng;
-    if (!isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT)) continue;
-    results.push({
-      address: r.formatted || r.address || '',
-      lat,
-      lng,
-      source: 'opencage',
-      confidence: r.confidence != null ? r.confidence / 10 : undefined,
-    });
-  }
-  return results;
-};
-
-const normalizeNominatim = (data: any): GeocodeResult[] => {
-  const results: GeocodeResult[] = [];
-  const items = Array.isArray(data) ? data : data?.results ?? [];
-  for (const r of items.slice(0, MAX_RESULTS)) {
-    const lat = Number(r?.lat);
-    const lng = Number(r?.lon);
-    if (!isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT)) continue;
-    results.push({
-      address: r.display_name || r.address?.formatted || '',
-      lat,
-      lng,
-      source: 'nominatim',
-      confidence: r.importance != null ? r.importance * 10 : undefined,
-    });
-  }
-  return results;
-};
+/** Test helper: clears the server-side geocode TTL cache. */
+export function clearGeocodeRouteCacheForTesting(): void {
+  geocodeCache.clear();
+}
 
 export interface GeocodeRouteDependencies {
   getDb: () => import('firebase-admin/firestore').Firestore | null;
   getAdminApp: () => import('firebase-admin/app').App | null;
+  geocoderConfig?: Partial<SelfHostedGeocoderConfig>;
 }
 
 export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
@@ -156,7 +118,7 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
     lng: z.coerce.number().min(-180).max(180),
   });
 
-  // POST /api/geocode/forward — address text -> candidates
+  // POST /api/geocode/forward — address text -> candidates (self-hosted SA geocoder only)
   router.post('/api/geocode/forward', async (req: Request, res: Response) => {
     const parse = forwardSchema.safeParse(req.body ?? {});
     if (!parse.success) {
@@ -169,59 +131,26 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
     const key = cacheKey('forward', q.toLowerCase().trim());
     const cached = cacheGet(key);
     if (cached) {
-      return res.json({ results: cached, cached: true });
+      return res.json({ results: cached, source: 'self-hosted-geocoder', cached: true });
     }
 
-    let results: GeocodeResult[] = [];
-    let source: GeocodeResult['source'] = 'nominatim';
-
-    // Primary: OpenCage (server-side key only)
-    if (isOpenCageKeyValid()) {
-      try {
-        const key = getOpenCageKey()!; // non-null: isOpenCageKeyValid() is true
-        const url = new URL('https://api.opencagedata.com/geocode/v1/json');
-        url.searchParams.set('q', q);
-        url.searchParams.set('key', key);
-        url.searchParams.set('limit', String(MAX_RESULTS));
-        const data = await upstreamFetchJson(url.toString(), {
-          'Accept': 'application/json',
-          'User-Agent': 'CapeWise/1.0 (https://capewise-fd-dev.web.app)',
-        });
-        results = normalizeOpenCage(data);
-        if (results.length > 0) source = 'opencage';
-      } catch (err: any) {
-        console.warn('[GEOCODE_FORWARD] OpenCage failed, falling back to Nominatim:', err.message);
-      }
+    try {
+      const results = await forwardGeocodeSelfHosted(q, {
+        limit: MAX_RESULTS,
+        config: deps.geocoderConfig,
+      });
+      cacheSet(key, results);
+      return res.json({ results, source: 'self-hosted-geocoder', cached: false });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Self-hosted geocoder unavailable';
+      console.warn('[GEOCODE_FORWARD] Self-hosted geocoder failed:', message);
+      return res.status(502).json({
+        error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Self-hosted geocoding service unavailable', details: message },
+      });
     }
-
-    // Fallback: OpenStreetMap Nominatim
-    if (results.length === 0) {
-      try {
-        const url = new URL('https://nominatim.openstreetmap.org/search');
-        url.searchParams.set('q', q);
-        url.searchParams.set('format', 'json');
-        url.searchParams.set('limit', String(MAX_RESULTS));
-        url.searchParams.set('accept-language', 'en');
-        const data = await upstreamFetchJson(url.toString(), {
-          'Accept': 'application/json',
-          'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)',
-        });
-        results = normalizeNominatim(data);
-        source = 'nominatim';
-      } catch (err: any) {
-        console.warn('[GEOCODE_FORWARD] Nominatim failed:', err.message);
-        return res.status(502).json({
-          error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Geocoding providers unavailable', details: err.message },
-        });
-      }
-    }
-
-    results = results.map((r) => ({ ...r, source }));
-    cacheSet(key, results);
-    return res.json({ results, source, cached: false });
   });
 
-  // POST /api/geocode/reverse — [lng, lat] -> address
+  // POST /api/geocode/reverse — [lng, lat] -> address (self-hosted SA geocoder only)
   router.post('/api/geocode/reverse', async (req: Request, res: Response) => {
     const parse = reverseSchema.safeParse(req.body ?? {});
     if (!parse.success) {
@@ -233,7 +162,7 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
     const { lat, lng } = parse.data;
     if (!isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT)) {
       return res.status(400).json({
-        error: { code: 'VALIDATION_ERROR', message: 'Null Island [0,0] or out-of-range coordinate rejected' },
+        error: { code: 'VALIDATION_ERROR', message: 'Coordinate out of valid range' },
       });
     }
 
@@ -243,54 +172,21 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
       return res.json({ result: cached[0] ?? null, cached: true });
     }
 
-    let result: GeocodeResult | null = null;
-
-    // Primary: OpenCage reverse
-    if (isOpenCageKeyValid()) {
-      try {
-        const key = getOpenCageKey()!;
-        const url = new URL('https://api.opencagedata.com/geocode/v1/json');
-        url.searchParams.set('q', `${lat},${lng}`);
-        url.searchParams.set('key', key);
-        url.searchParams.set('limit', '1');
-        const data = await upstreamFetchJson(url.toString(), {
-          'Accept': 'application/json',
-          'User-Agent': 'CapeWise/1.0 (https://capewise-fd-dev.web.app)',
-        });
-        const results = normalizeOpenCage(data);
-        if (results.length > 0) {
-          result = { ...results[0], source: 'opencage' };
-        }
-      } catch (err: any) {
-        console.warn('[GEOCODE_REVERSE] OpenCage failed, falling back to Nominatim:', err.message);
+    try {
+      const result = await reverseGeocodeSelfHosted(lat, lng, {
+        config: deps.geocoderConfig,
+      });
+      if (result) {
+        cacheSet(key, [result]);
       }
+      return res.json({ result, cached: false });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Self-hosted geocoder unavailable';
+      console.warn('[GEOCODE_REVERSE] Self-hosted geocoder failed:', message);
+      return res.status(502).json({
+        error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Self-hosted geocoding service unavailable', details: message },
+      });
     }
-
-    // Fallback: Nominatim reverse
-    if (!result) {
-      try {
-        const url = new URL('https://nominatim.openstreetmap.org/reverse');
-        url.searchParams.set('lat', String(lat));
-        url.searchParams.set('lon', String(lng));
-        url.searchParams.set('format', 'json');
-        url.searchParams.set('accept-language', 'en');
-        const data = await upstreamFetchJson(url.toString(), {
-          'Accept': 'application/json',
-          'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)',
-        });
-        const results = normalizeNominatim(data);
-        if (results.length > 0) {
-          result = { ...results[0], source: 'nominatim' };
-        }
-      } catch (err: any) {
-        console.warn('[GEOCODE_REVERSE] Nominatim failed:', err.message);
-        return res.status(502).json({
-          error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Geocoding providers unavailable', details: err.message },
-        });
-      }
-    }
-
-    return res.json({ result, cached: false });
   });
 
   return router;

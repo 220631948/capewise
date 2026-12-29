@@ -446,28 +446,49 @@ export async function saveFieldObservation(
 }
 
 // 7. Fetch Property CRM Leads
-export async function getPropertyLeads(propertyId: string, firestoreDb: any, scope: RequesterScope) {
+export async function getPropertyLeads(
+  propertyId: string,
+  firestoreDb: any,
+  scope: RequesterScope & { tenantId?: string; isTenantAdmin?: boolean },
+) {
 
   if (await isSqlActive()) {
     try {
       const results = await sqlDb.select({
         id: sqlSchema.propertyLeads.id,
+        firestoreDocId: sqlSchema.propertyLeads.firestoreDocId,
+        tenantId: sqlSchema.propertyLeads.tenantId,
         propertyId: sqlSchema.propertyLeads.propertyId,
         clientName: sqlSchema.propertyLeads.clientName,
         clientContact: sqlSchema.propertyLeads.clientContact,
         interestLevel: sqlSchema.propertyLeads.interestLevel,
         notes: sqlSchema.propertyLeads.notes,
         budgetZar: sqlSchema.propertyLeads.budgetZar,
+        source: sqlSchema.propertyLeads.source,
+        lawfulBasis: sqlSchema.propertyLeads.lawfulBasis,
+        s18NoticeStatus: sqlSchema.propertyLeads.s18NoticeStatus,
+        s18NotifiedAt: sqlSchema.propertyLeads.s18NotifiedAt,
+        s69MarketingOptIn: sqlSchema.propertyLeads.s69MarketingOptIn,
+        s69OptOutAt: sqlSchema.propertyLeads.s69OptOutAt,
+        retentionExpiresAt: sqlSchema.propertyLeads.retentionExpiresAt,
+        erasedAt: sqlSchema.propertyLeads.erasedAt,
         createdAt: sqlSchema.propertyLeads.createdAt,
         userEmail: sqlSchema.users.email,
-        userUid: sqlSchema.users.uid
+        userUid: sqlSchema.users.uid,
       })
       .from(sqlSchema.propertyLeads)
       .innerJoin(sqlSchema.users, eq(sqlSchema.propertyLeads.userId, sqlSchema.users.id))
       .where(eq(sqlSchema.propertyLeads.propertyId, propertyId))
       .orderBy(desc(sqlSchema.propertyLeads.createdAt));
 
-      return applyRequesterScope(results, scope);
+      const filtered = results.filter((row) => {
+        if (row.erasedAt) return false;
+        if (!scope.isSuperAdmin && scope.tenantId && row.tenantId && row.tenantId !== scope.tenantId) {
+          return false;
+        }
+        return true;
+      });
+      return scope.isTenantAdmin ? filtered : applyRequesterScope(filtered, scope);
     } catch (sqlErr) {
       console.error('[DB-SQL-ERROR] Failed fetching leads from SQL, using Firestore:', sqlErr);
     }
@@ -482,29 +503,41 @@ export async function getPropertyLeads(propertyId: string, firestoreDb: any, sco
     const results: any[] = [];
     snapshot.forEach((doc: any) => {
       const data = doc.data();
+      if (data.erasedAt) return;
+      if (!scope.isSuperAdmin && scope.tenantId && data.tenantId && data.tenantId !== scope.tenantId) {
+        return;
+      }
       results.push({
         id: doc.id,
+        tenantId: data.tenantId || '',
         propertyId: data.propertyId,
         clientName: data.clientName,
         clientContact: data.clientContact,
         interestLevel: data.interestLevel,
         notes: data.notes || '',
         budgetZar: data.budgetZar || 0,
+        source: data.source || 'direct_inquiry',
+        lawfulBasis: data.lawfulBasis || 'consent',
+        s18NoticeStatus: data.s18NoticeStatus || 'pending',
+        s18NotifiedAt: data.s18NotifiedAt || null,
+        s69MarketingOptIn: Boolean(data.s69MarketingOptIn),
+        s69OptOutAt: data.s69OptOutAt || null,
+        retentionExpiresAt: data.retentionExpiresAt || null,
         createdAt: data.createdAt,
         userUid: data.userUid || '',
-        userEmail: data.userEmail || ''
+        userEmail: data.userEmail || '',
       });
     });
 
     results.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    return applyRequesterScope(results, scope);
+    return scope.isTenantAdmin ? results : applyRequesterScope(results, scope);
   } catch (fsErr) {
     console.error('[DB-FS-ERROR] Firestore fallback failed for leads:', fsErr);
     return [];
   }
 }
 
-// 8. Save Property Lead Link
+// 8. Save Property Lead Link with POPIA s12/s18/s69 metadata & immutable consent audit
 export async function savePropertyLead(
   propertyId: string,
   item: {
@@ -515,11 +548,38 @@ export async function savePropertyLead(
     interestLevel: string;
     notes?: string;
     budgetZar?: number;
+    source?: string;
+    lawfulBasis?: string;
+    s18NoticeStatus?: string;
+    s18NotifiedAt?: string | null;
+    s69MarketingOptIn?: boolean;
+    retentionExpiresAt?: string;
   },
   firestoreDb: any,
   tenantId?: string
 ) {
+  const {
+    computeSubjectFingerprint,
+    computeRetentionExpiryIso,
+    resolveLeadRetentionDays,
+    recordPopiaAuditEvent,
+  } = await import('../server/services/popiaComplianceService.ts');
+
   const now = new Date().toISOString();
+  const effectiveTenantId = (tenantId || item.userUid || '').trim();
+  const source = item.source || 'direct_inquiry';
+  const lawfulBasis = item.lawfulBasis || 'consent';
+  const s18NoticeStatus = item.s18NoticeStatus || 'pending';
+  const s18NotifiedAt =
+    item.s18NotifiedAt !== undefined
+      ? item.s18NotifiedAt
+      : s18NoticeStatus === 'sent' || s18NoticeStatus === 'acknowledged'
+        ? now
+        : null;
+  const s69MarketingOptIn = Boolean(item.s69MarketingOptIn);
+  const retentionDays = resolveLeadRetentionDays(s18NoticeStatus as any);
+  const retentionExpiresAt = item.retentionExpiresAt || computeRetentionExpiryIso(retentionDays);
+  const subjectHash = computeSubjectFingerprint(effectiveTenantId, item.clientContact || item.clientName);
 
   // Firestore saving
   let docId = '';
@@ -528,22 +588,35 @@ export async function savePropertyLead(
     docId = newDoc.id;
     await newDoc.set({
       id: docId,
+      tenantId: effectiveTenantId,
       propertyId,
+      subjectHash,
       clientName: item.clientName,
       clientContact: item.clientContact,
       interestLevel: item.interestLevel,
       notes: item.notes || '',
       budgetZar: item.budgetZar || 0,
+      source,
+      lawfulBasis,
+      s18NoticeStatus,
+      s18NotifiedAt,
+      s69MarketingOptIn,
+      s69OptOutAt: null,
+      retentionExpiresAt,
+      erasedAt: null,
       createdAt: now,
       userUid: item.userUid,
-      userEmail: item.userEmail
+      ownerId: item.userUid,
+      userEmail: item.userEmail,
     });
   } catch (fsErr) {
     console.error('[DB-FS-ERROR] CRM Lead saving failed in Firestore:', fsErr);
   }
 
   // SQL connection mapping
-  if (await isSqlActive()) {
+  let sqlLeadId: number | null = null;
+  const sqlActive = await isSqlActive();
+  if (sqlActive) {
     try {
       const userList = await sqlDb.select()
         .from(sqlSchema.users)
@@ -553,7 +626,7 @@ export async function savePropertyLead(
       let sqlUserId: number;
       if (userList.length === 0) {
         const newUser = await sqlDb.insert(sqlSchema.users)
-          .values({ uid: item.userUid, email: item.userEmail, tenantId: tenantId || null })
+          .values({ uid: item.userUid, email: item.userEmail, tenantId: effectiveTenantId || null })
           .returning();
         sqlUserId = newUser[0].id;
       } else {
@@ -563,21 +636,173 @@ export async function savePropertyLead(
       const result = await sqlDb.insert(sqlSchema.propertyLeads)
         .values({
           userId: sqlUserId,
-          tenantId: tenantId || '',
+          tenantId: effectiveTenantId,
           propertyId,
+          firestoreDocId: docId || null,
+          subjectHash,
           clientName: item.clientName,
           clientContact: item.clientContact,
           interestLevel: item.interestLevel,
           notes: item.notes || null,
-          budgetZar: item.budgetZar || null
+          budgetZar: item.budgetZar || null,
+          source,
+          lawfulBasis,
+          s18NoticeStatus,
+          s18NotifiedAt: s18NotifiedAt ? new Date(s18NotifiedAt) : null,
+          s69MarketingOptIn,
+          s69OptOutAt: null,
+          retentionExpiresAt: new Date(retentionExpiresAt),
+          erasedAt: null,
         })
         .returning();
 
-      return { id: result[0]?.id, firestoreId: docId };
+      sqlLeadId = result[0]?.id ?? null;
     } catch (sqlErr) {
       console.error('[DB-SQL-ERROR] Failed to save CRM Lead to SQL:', sqlErr);
     }
   }
 
-  return { id: docId, firestoreId: docId };
+  // Write immutable append-only consent audit entry to both Firestore and PostgreSQL
+  const auditReceipt = await recordPopiaAuditEvent(
+    {
+      tenantId: effectiveTenantId,
+      leadId: sqlLeadId,
+      firestoreLeadId: docId || null,
+      subjectHash,
+      eventType: 'lead_captured',
+      lawfulBasis,
+      source,
+      actorUid: item.userUid,
+      actorEmail: item.userEmail,
+      metadata: {
+        propertyId,
+        s18NoticeStatus,
+        s69MarketingOptIn,
+        retentionExpiresAt,
+      },
+    },
+    firestoreDb,
+    { sqlActive },
+  );
+
+  return {
+    id: sqlLeadId ?? docId,
+    firestoreId: docId,
+    tenantId: effectiveTenantId,
+    source,
+    lawfulBasis,
+    s18NoticeStatus,
+    s18NotifiedAt,
+    s69MarketingOptIn,
+    retentionExpiresAt,
+    auditReceiptId: auditReceipt.receiptId,
+  };
+}
+
+// 9. Update POPIA s18 notice or s69 marketing consent status on an existing lead
+export async function updatePropertyLeadConsent(
+  leadId: string,
+  tenantId: string,
+  patch: {
+    s18NoticeStatus?: 'pending' | 'sent' | 'acknowledged' | 'exempt';
+    s69MarketingOptIn?: boolean;
+  },
+  actor: { uid: string; email: string },
+  firestoreDb: any,
+) {
+  const {
+    computeSubjectFingerprint,
+    computeRetentionExpiryIso,
+    resolveLeadRetentionDays,
+    recordPopiaAuditEvent,
+  } = await import('../server/services/popiaComplianceService.ts');
+
+  const nowIso = new Date().toISOString();
+  let subjectHash = computeSubjectFingerprint(tenantId, leadId);
+  let eventType: 's18_notice_sent' | 's18_notice_acknowledged' | 's69_opt_in' | 's69_opt_out' = 's18_notice_sent';
+
+  if (patch.s69MarketingOptIn !== undefined) {
+    eventType = patch.s69MarketingOptIn ? 's69_opt_in' : 's69_opt_out';
+  } else if (patch.s18NoticeStatus === 'acknowledged') {
+    eventType = 's18_notice_acknowledged';
+  }
+
+  const fsPatch: Record<string, unknown> = { updatedAt: nowIso };
+  const sqlPatch: Record<string, unknown> = {};
+
+  if (patch.s18NoticeStatus !== undefined) {
+    fsPatch.s18NoticeStatus = patch.s18NoticeStatus;
+    sqlPatch.s18NoticeStatus = patch.s18NoticeStatus;
+    if (patch.s18NoticeStatus === 'sent' || patch.s18NoticeStatus === 'acknowledged') {
+      fsPatch.s18NotifiedAt = nowIso;
+      sqlPatch.s18NotifiedAt = new Date(nowIso);
+      const nextRetention = computeRetentionExpiryIso(resolveLeadRetentionDays(patch.s18NoticeStatus));
+      fsPatch.retentionExpiresAt = nextRetention;
+      sqlPatch.retentionExpiresAt = new Date(nextRetention);
+    }
+  }
+
+  if (patch.s69MarketingOptIn !== undefined) {
+    fsPatch.s69MarketingOptIn = patch.s69MarketingOptIn;
+    sqlPatch.s69MarketingOptIn = patch.s69MarketingOptIn;
+    fsPatch.s69OptOutAt = patch.s69MarketingOptIn ? null : nowIso;
+    sqlPatch.s69OptOutAt = patch.s69MarketingOptIn ? null : new Date(nowIso);
+  }
+
+  if (firestoreDb && typeof firestoreDb.collection === 'function') {
+    const docRef = firestoreDb.collection('property_leads').doc(leadId);
+    const snap = await docRef.get();
+    if (!snap.exists) {
+      throw new Error('LEAD_NOT_FOUND');
+    }
+    const existing = snap.data() ?? {};
+    if (existing.tenantId && existing.tenantId !== tenantId) {
+      throw new Error('FORBIDDEN_CROSS_TENANT');
+    }
+    if (typeof existing.subjectHash === 'string' && existing.subjectHash) {
+      subjectHash = existing.subjectHash;
+    } else if (typeof existing.clientContact === 'string' && existing.clientContact) {
+      subjectHash = computeSubjectFingerprint(tenantId, existing.clientContact);
+    }
+    await docRef.update(fsPatch);
+  }
+
+  const sqlActive = await isSqlActive();
+  if (sqlActive) {
+    try {
+      const numericId = Number(leadId);
+      const whereClause = Number.isInteger(numericId)
+        ? eq(sqlSchema.propertyLeads.id, numericId)
+        : eq(sqlSchema.propertyLeads.firestoreDocId, leadId);
+      await sqlDb
+        .update(sqlSchema.propertyLeads)
+        .set(sqlPatch)
+        .where(whereClause);
+    } catch (sqlErr) {
+      console.error('[DB-SQL-ERROR] Failed updating lead consent in SQL:', sqlErr);
+    }
+  }
+
+  const receipt = await recordPopiaAuditEvent(
+    {
+      tenantId,
+      firestoreLeadId: leadId,
+      subjectHash,
+      eventType,
+      actorUid: actor.uid,
+      actorEmail: actor.email,
+      metadata: {
+        s18NoticeStatus: patch.s18NoticeStatus ?? null,
+        s69MarketingOptIn: patch.s69MarketingOptIn ?? null,
+      },
+    },
+    firestoreDb,
+    { sqlActive },
+  );
+
+  return {
+    leadId,
+    updatedAt: nowIso,
+    receipt,
+  };
 }

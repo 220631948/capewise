@@ -83,7 +83,7 @@ export const fieldObservations = pgTable('field_observations', {
   createdAt: timestamp('created_at').defaultNow(),
 });
 
-// Define the 'property_leads' table for real estate/CRM intake
+// Define the 'property_leads' table for real estate/CRM intake with POPIA s12/s18/s69 lifecycle
 export const propertyLeads = pgTable('property_leads', {
   id: serial('id').primaryKey(),
   userId: integer('user_id')
@@ -91,12 +91,42 @@ export const propertyLeads = pgTable('property_leads', {
     .notNull(),
   tenantId: text('tenant_id').notNull(), // Tenant isolation for multi-tenant SQL access
   propertyId: text('property_id').notNull(),
+  firestoreDocId: text('firestore_doc_id'), // Cross-store correlation with Firestore property_leads
+  subjectHash: text('subject_hash').notNull().default(''), // Salted HMAC fingerprint for DSAR lookup
   clientName: text('client_name').notNull(),
   clientContact: text('client_contact').notNull(),
   interestLevel: text('interest_level').notNull(), // 'cold', 'warm', 'hot'
   notes: text('notes'),
   budgetZar: integer('budget_zar'),
+  // POPIA Section 12 source & lawful basis
+  source: text('source').notNull().default('direct_inquiry'),
+  lawfulBasis: text('lawful_basis').notNull().default('consent'),
+  // POPIA Section 18 notification tracking
+  s18NoticeStatus: text('s18_notice_status').notNull().default('pending'), // 'pending' | 'sent' | 'acknowledged' | 'exempt'
+  s18NotifiedAt: timestamp('s18_notified_at'),
+  // POPIA Section 69 direct marketing opt-in / opt-out
+  s69MarketingOptIn: boolean('s69_marketing_opt_in').notNull().default(false),
+  s69OptOutAt: timestamp('s69_opt_out_at'),
+  // Retention & DSAR erasure lifecycle
+  retentionExpiresAt: timestamp('retention_expires_at').notNull().defaultNow(),
+  erasedAt: timestamp('erased_at'),
   createdAt: timestamp('created_at').defaultNow(),
+});
+
+// Append-only POPIA consent, notice, opt-out, DSAR, and retention audit log (zero raw PII)
+export const popiaConsentEvents = pgTable('popia_consent_events', {
+  id: serial('id').primaryKey(),
+  tenantId: text('tenant_id').notNull(),
+  leadId: integer('lead_id'),
+  firestoreLeadId: text('firestore_lead_id'),
+  subjectHash: text('subject_hash').notNull(),
+  eventType: text('event_type').notNull(), // 'lead_captured' | 's18_notice_sent' | 's18_notice_acknowledged' | 's69_opt_in' | 's69_opt_out' | 'dsar_export' | 'dsar_rectify' | 'dsar_erasure' | 'csv_import_attested' | 'retention_purge'
+  lawfulBasis: text('lawful_basis'),
+  source: text('source'),
+  actorUid: text('actor_uid').notNull(),
+  actorEmail: text('actor_email'),
+  metadataJson: text('metadata_json'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
 // Define relationships for 'users'

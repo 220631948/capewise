@@ -90,6 +90,15 @@ import {
   type NormalizedGisFeature,
   type SupportedGisFormat,
 } from '../services/gisUploadService.ts';
+import {
+  sanitizeCsvRowForPersistence,
+} from '../../utils/csvPiiGuard.ts';
+import {
+  DEFAULT_IMPORT_RETENTION_DAYS,
+  POPIA_LAWFUL_BASES,
+  computeRetentionExpiryIso,
+  recordPopiaAuditEvent,
+} from '../services/popiaComplianceService.ts';
 
 const MAX_ROWS_PER_IMPORT = 500;
 const FIRESTORE_BATCH_LIMIT = 400;
@@ -108,6 +117,17 @@ interface ImportErrorRow {
   status?: 'failed' | 'ambiguous';
 }
 
+interface ImportPopiaAttestation {
+  confirmed: true;
+  lawfulBasis: (typeof POPIA_LAWFUL_BASES)[number];
+  noUnauthorizedPii: true;
+  attestedBy: string;
+  attestedAt: string;
+  retentionDays: number;
+  strippedColumnsCount: number;
+  redactedValuesCount: number;
+}
+
 interface ImportJob {
   jobId: string;
   ownerId: string;
@@ -124,6 +144,9 @@ interface ImportJob {
   warning: string | null;
   columnMapping: ImportColumnMapping | null;
   fileName: string | null;
+  retentionExpiresAt: string;
+  retentionExpiresAtMs: number;
+  popiaAttestation: ImportPopiaAttestation | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -199,11 +222,16 @@ function chunkEnrichedRows(rows: EnrichedRowResult[]): EnrichedRowResult[][] {
   return chunks;
 }
 
-function buildFeatureFromEnrichedRow(result: EnrichedRowResult): GeoJSON.Feature | null {
+function buildFeatureFromEnrichedRow(
+  result: EnrichedRowResult,
+  columnMapping?: ImportColumnMapping | null,
+): GeoJSON.Feature | null {
   if (result.status !== 'matched' || !result.geometry) return null;
 
+  // Enforce strict mapped parcel column allowlisting and PII redaction — zero raw originalRow PII persisted.
+  const { sanitizedRow } = sanitizeCsvRowForPersistence(result.originalRow, columnMapping);
   const props: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(result.originalRow)) {
+  for (const [k, v] of Object.entries(sanitizedRow)) {
     const lower = k.toLowerCase();
     if (lower === 'wkt' || lower === 'geojson' || lower === 'geometry' || lower === 'geom' || lower === 'geometry_wkt' || lower === 'wkt_geometry') {
       continue;
@@ -232,6 +260,24 @@ function buildFeatureFromEnrichedRow(result: EnrichedRowResult): GeoJSON.Feature
   };
 }
 
+function sanitizeEnrichedRowForStorage(
+  result: EnrichedRowResult,
+  columnMapping?: ImportColumnMapping | null,
+): { row: EnrichedRowResult; strippedCount: number; redactedCount: number } {
+  const { sanitizedRow, strippedColumns, redactedValuesCount } = sanitizeCsvRowForPersistence(
+    result.originalRow,
+    columnMapping,
+  );
+  return {
+    row: {
+      ...result,
+      originalRow: sanitizedRow,
+    },
+    strippedCount: strippedColumns.length,
+    redactedCount: redactedValuesCount,
+  };
+}
+
 function serializeJob(job: ImportJob) {
   return {
     jobId: job.jobId,
@@ -246,6 +292,8 @@ function serializeJob(job: ImportJob) {
     resultLayerId: job.resultLayerId,
     columnMapping: job.columnMapping,
     fileName: job.fileName,
+    retentionExpiresAt: job.retentionExpiresAt,
+    popiaAttestation: job.popiaAttestation,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
     ...(job.warning ? { warning: job.warning } : {}),
@@ -293,6 +341,14 @@ function hydrateJobFromDoc(docId: string, data: Record<string, unknown>, enriche
   const updatedAt = toFirestoreTimestampMillis(data.updatedAt, { allowString: true }) ?? createdAt;
   const errorRows = Array.isArray(data.errorRows) ? (data.errorRows as ImportErrorRow[]) : [];
 
+  const defaultRetentionIso = computeRetentionExpiryIso(DEFAULT_IMPORT_RETENTION_DAYS);
+  const retentionExpiresAt =
+    typeof data.retentionExpiresAt === 'string' ? data.retentionExpiresAt : defaultRetentionIso;
+  const retentionExpiresAtMs =
+    typeof data.retentionExpiresAtMs === 'number'
+      ? data.retentionExpiresAtMs
+      : Date.parse(retentionExpiresAt) || Date.now() + DEFAULT_IMPORT_RETENTION_DAYS * 86400 * 1000;
+
   return {
     jobId: typeof data.jobId === 'string' ? data.jobId : docId,
     ownerId: typeof data.ownerId === 'string' ? data.ownerId : '',
@@ -309,6 +365,9 @@ function hydrateJobFromDoc(docId: string, data: Record<string, unknown>, enriche
     warning: typeof data.warning === 'string' ? data.warning : null,
     columnMapping: normalizeColumnMapping(data.columnMapping as ImportColumnMapping | null | undefined),
     fileName: typeof data.fileName === 'string' ? data.fileName : null,
+    retentionExpiresAt,
+    retentionExpiresAtMs,
+    popiaAttestation: (data.popiaAttestation as ImportPopiaAttestation | null | undefined) ?? null,
     createdAt,
     updatedAt,
   };
@@ -332,6 +391,8 @@ async function persistImportJobToFirestore(
         rowCount: chunkRows.length,
         ownerId: job.ownerId,
         tenantId: job.tenantId,
+        retentionExpiresAt: job.retentionExpiresAt,
+        retentionExpiresAtMs: job.retentionExpiresAtMs,
         rowsJson: JSON.stringify(chunkRows),
         createdAt: FieldValue.serverTimestamp(),
       });
@@ -354,6 +415,10 @@ async function persistImportJobToFirestore(
     warning: job.warning ?? null,
     columnMapping: job.columnMapping ?? null,
     fileName: job.fileName ?? null,
+    retentionExpiresAt: job.retentionExpiresAt,
+    retentionExpiresAtMs: job.retentionExpiresAtMs,
+    rowsPurgedAt: null,
+    popiaAttestation: job.popiaAttestation ?? null,
     rowChunkCount: chunks.length,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
@@ -479,6 +544,13 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     }
   }, 5 * 60 * 1000).unref();
 
+  const popiaAttestationSchema = z.object({
+    confirmed: z.literal(true),
+    lawfulBasis: z.enum(POPIA_LAWFUL_BASES),
+    noUnauthorizedPii: z.literal(true),
+    retentionDays: z.number().int().min(1).max(365).optional(),
+  });
+
   const csvSchema = z.object({
     rows: z
       .array(z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])))
@@ -487,6 +559,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     columnMapping: columnMappingSchema,
     fileName: z.string().max(200).optional(),
     async: z.boolean().optional(),
+    popiaAttestation: popiaAttestationSchema,
   });
 
   async function executeImportJob(
@@ -521,10 +594,26 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
 
     // Sort errorRows by row number for deterministic reporting
     job.errorRows.sort((a, b) => a.row - b.row);
-    job.enrichedRows = enrichedResults;
 
-    const validFeatures = enrichedResults
-      .map(buildFeatureFromEnrichedRow)
+    // Enforce strict mapped parcel column allowlisting & PII redaction on all rows before persistence.
+    let totalStrippedColumns = 0;
+    let totalRedactedValues = 0;
+    const sanitizedEnrichedRows = enrichedResults.map((res) => {
+      const sanitized = sanitizeEnrichedRowForStorage(res, columnMapping);
+      totalStrippedColumns += sanitized.strippedCount;
+      totalRedactedValues += sanitized.redactedCount;
+      return sanitized.row;
+    });
+
+    if (job.popiaAttestation) {
+      job.popiaAttestation.strippedColumnsCount = totalStrippedColumns;
+      job.popiaAttestation.redactedValuesCount = totalRedactedValues;
+    }
+
+    job.enrichedRows = sanitizedEnrichedRows;
+
+    const validFeatures = sanitizedEnrichedRows
+      .map((r) => buildFeatureFromEnrichedRow(r, columnMapping))
       .filter((f): f is GeoJSON.Feature => f !== null);
 
     // ---- Phase 2: persist matched parcels (tenant-scoped Firestore layer) ----
@@ -546,6 +635,8 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
           const idx = start + offset;
           batch.set(layerDocRef.collection('features').doc(`f-${idx}`), {
             id: `f-${idx}`,
+            ownerId: job.ownerId,
+            tenantId: job.tenantId,
             type: f.type,
             geometry: f.geometry,
             properties: f.properties ?? {},
@@ -583,6 +674,27 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     // ---- Phase 3: persist tenant-scoped import job record + chunked rows ----
     try {
       await persistImportJobToFirestore(db, job);
+      if (job.popiaAttestation) {
+        await recordPopiaAuditEvent(
+          {
+            tenantId: job.tenantId,
+            subjectHash: `import:${job.jobId}`,
+            eventType: 'csv_import_attested',
+            lawfulBasis: job.popiaAttestation.lawfulBasis,
+            source: 'csv_import',
+            actorUid: job.ownerId,
+            actorEmail: null,
+            metadata: {
+              jobId: job.jobId,
+              rowCount: job.rowCount,
+              strippedColumnsCount: job.popiaAttestation.strippedColumnsCount,
+              redactedValuesCount: job.popiaAttestation.redactedValuesCount,
+              retentionExpiresAt: job.retentionExpiresAt,
+            },
+          },
+          db,
+        );
+      }
     } catch (persistErr: unknown) {
       console.error('[IMPORT_CSV] Failed to persist import job history:', persistErr instanceof Error ? persistErr.message : 'unknown');
     }
@@ -608,9 +720,12 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     const callerUid = identity.uid;
     const callerTenantId = identity.tenantId || callerUid;
 
-    const { rows, columnMapping, fileName, async: runAsync } = parse.data;
+    const { rows, columnMapping, fileName, async: runAsync, popiaAttestation } = parse.data;
     const jobId = `import-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const now = Date.now();
+    const retentionDays = popiaAttestation.retentionDays ?? DEFAULT_IMPORT_RETENTION_DAYS;
+    const retentionExpiresAt = computeRetentionExpiryIso(retentionDays, new Date(now));
+    const retentionExpiresAtMs = Date.parse(retentionExpiresAt);
     const job: ImportJob = {
       jobId,
       ownerId: callerUid,
@@ -627,6 +742,18 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       warning: null,
       columnMapping: normalizeColumnMapping(columnMapping),
       fileName: fileName?.trim() ? fileName.trim() : null,
+      retentionExpiresAt,
+      retentionExpiresAtMs,
+      popiaAttestation: {
+        confirmed: true,
+        lawfulBasis: popiaAttestation.lawfulBasis,
+        noUnauthorizedPii: true,
+        attestedBy: callerUid,
+        attestedAt: new Date(now).toISOString(),
+        retentionDays,
+        strippedColumnsCount: 0,
+        redactedValuesCount: 0,
+      },
       createdAt: now,
       updatedAt: now,
     };
@@ -687,6 +814,8 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         const idx = start + offset;
         batch.set(layerDocRef.collection('features').doc(`f-${idx}`), {
           id: `f-${idx}`,
+          ownerId: metadata.ownerId,
+          tenantId: metadata.tenantId,
           type: f.type,
           geometry: f.geometry,
           properties: f.properties ?? {},
@@ -775,7 +904,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     job.enrichedRows = enrichedResults;
 
     const validFeatures = enrichedResults
-      .map(buildFeatureFromEnrichedRow)
+      .map((result) => buildFeatureFromEnrichedRow(result, job.columnMapping ?? undefined))
       .filter((f): f is GeoJSON.Feature => f !== null);
 
     const db = deps.getDb();
@@ -928,6 +1057,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     const jobId = `import-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const now = Date.now();
     const effectiveFileName = fileName?.trim() || staged.fileName;
+    const gisRetentionIso = computeRetentionExpiryIso(DEFAULT_IMPORT_RETENTION_DAYS, new Date(now));
     const job: ImportJob = {
       jobId,
       ownerId: callerUid,
@@ -944,6 +1074,9 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       warning: null,
       columnMapping: normalizeColumnMapping(columnMapping),
       fileName: effectiveFileName,
+      retentionExpiresAt: gisRetentionIso,
+      retentionExpiresAtMs: Date.parse(gisRetentionIso),
+      popiaAttestation: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -1059,6 +1192,9 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
             warning: null,
             columnMapping: normalizeColumnMapping(parsed.suggestedMapping),
             fileName: parsed.fileName,
+            retentionExpiresAt: new Date(now + DEFAULT_IMPORT_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString(),
+            retentionExpiresAtMs: now + DEFAULT_IMPORT_RETENTION_DAYS * 24 * 60 * 60 * 1000,
+            popiaAttestation: null,
             createdAt: now,
             updatedAt: now,
           };

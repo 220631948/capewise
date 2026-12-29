@@ -418,7 +418,8 @@ import {
   getFieldObservations, 
   saveFieldObservation, 
   getPropertyLeads, 
-  savePropertyLead 
+  savePropertyLead,
+  updatePropertyLeadConsent,
 } from './src/db/operations.ts';
 import { db as sqlDb } from './src/db/index.ts';
 import { searchProperties as backendSearchProperties } from './src/backend/searchApi.ts';
@@ -632,8 +633,10 @@ import {
 import {
   createListPropertyLeadsHandler,
   createSavePropertyLeadHandler,
+  createUpdatePropertyLeadConsentHandler,
   type PropertyLeadsRouteDependencies,
 } from './src/server/routes/propertyLeadsRoutes.ts';
+import { createPopiaDsarRouter } from './src/server/routes/popiaDsarRoutes.ts';
 import { createSyncUserHandler, type SyncUserRouteDependencies } from './src/server/routes/syncUserRoutes.ts';
 import {
   createRequireAuthorizedTenant,
@@ -1141,7 +1144,6 @@ async function startServer() {
     'services6.arcgis.com',
     'esapqa.capetown.gov.za',
     'opendata.arcgis.com',
-    'nominatim.openstreetmap.org',
     'overpass-api.de',
     'overpass.kumi.systems',
     'api.opencagedata.com',
@@ -5501,9 +5503,15 @@ async function startServer() {
     getAdminApp,
     getPropertyLeads,
     savePropertyLead,
+    updatePropertyLeadConsent,
   };
   app.get('/api/db/property-leads/:propertyId', requireAuth(), createListPropertyLeadsHandler(propertyLeadsDeps));
   app.post('/api/db/property-leads/:propertyId', requireAuth(), createSavePropertyLeadHandler(propertyLeadsDeps));
+  app.patch('/api/db/property-leads/:propertyId/:leadId/consent', adminWriteLimiter, requireAuth(), createUpdatePropertyLeadConsentHandler(propertyLeadsDeps));
+
+  // POPIA DSAR, consent audit, and retention cleanup routes (strictly tenant-admin scoped)
+  app.use('/api/popia', adminWriteLimiter, requireAuth(), adminRequireRole(['tenant_admin', 'super_admin']));
+  app.use(createPopiaDsarRouter({ getDb, getAdminApp }));
 
   // Mount QField Offline Survey & Ground-Truthing Routes
   app.use(createSurveyRouter(requireAuth(), adminRequireRole));

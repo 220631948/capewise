@@ -55,8 +55,17 @@ const realFetch = globalThis.fetch;
 import {
   createListPropertyLeadsHandler,
   createSavePropertyLeadHandler,
+  createUpdatePropertyLeadConsentHandler,
   type PropertyLeadsRouteDependencies,
 } from './propertyLeadsRoutes.ts';
+
+const VALID_POPIA_CONSENT = {
+  source: 'direct_inquiry',
+  lawfulBasis: 'consent',
+  s18NoticeStatus: 'sent',
+  s18NoticeConfirmed: true,
+  s69MarketingOptIn: false,
+};
 
 type Calls = {
   getPropertyLeads: unknown[][];
@@ -79,9 +88,9 @@ function makeDeps(opts: {
       calls.getPropertyLeads.push([id, scope]);
       return opts.getPropertyLeads ? opts.getPropertyLeads(id, d, scope) : [{ id: 'l1' }];
     }) as PropertyLeadsRouteDependencies['getPropertyLeads'],
-    savePropertyLead: (async (id: unknown, item: unknown, d: any) => {
-      calls.savePropertyLead.push([id, item]);
-      return opts.savePropertyLead ? opts.savePropertyLead(id, item, d) : { id: 'saved', ...(item as any) };
+    savePropertyLead: (async (id: unknown, item: unknown, d: any, tenantId?: string) => {
+      calls.savePropertyLead.push([id, item, tenantId]);
+      return opts.savePropertyLead ? opts.savePropertyLead(id, item, d, tenantId) : { id: 'saved', ...(item as any) };
     }) as PropertyLeadsRouteDependencies['savePropertyLead'],
   };
 
@@ -112,6 +121,7 @@ async function start(deps: PropertyLeadsRouteDependencies, caller: { uid: string
   });
   app.get('/api/db/property-leads/:propertyId', createListPropertyLeadsHandler(deps));
   app.post('/api/db/property-leads/:propertyId', createSavePropertyLeadHandler(deps));
+  app.patch('/api/db/property-leads/:propertyId/:leadId/consent', createUpdatePropertyLeadConsentHandler(deps));
 
   const srv = http.createServer(app);
   srv.listen(0);
@@ -147,7 +157,7 @@ test('GET scopes reads to the caller uid and denies elevation by default', async
     const res = await get('/api/db/property-leads/PROP-1');
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), [{ id: 'l1' }]);
-    assert.deepEqual(calls.getPropertyLeads, [['PROP-1', { uid: 'u-100', isSuperAdmin: false }]]);
+    assert.deepEqual(calls.getPropertyLeads, [['PROP-1', { uid: 'u-100', tenantId: 'tenant-a', isTenantAdmin: false, isSuperAdmin: false }]]);
   } finally { stop(); }
 });
 
@@ -167,7 +177,7 @@ test('GET ignores a caller-supplied identity in the query string', async () => {
   try {
     const res = await get('/api/db/property-leads/PROP-1?uid=u-999&isSuperAdmin=true');
     assert.equal(res.status, 200);
-    assert.deepEqual((calls.getPropertyLeads[0] as any[])[1], { uid: 'u-100', isSuperAdmin: false });
+    assert.deepEqual((calls.getPropertyLeads[0] as any[])[1], { uid: 'u-100', tenantId: 'tenant-a', isTenantAdmin: false, isSuperAdmin: false });
   } finally { stop(); }
 });
 
@@ -260,13 +270,17 @@ test('POST attributes the lead to the verified token, not the body', async () =>
   try {
     const res = await post('/api/db/property-leads/PROP-1', {
       clientName: 'Acme',
+      clientContact: 'acme@example.test',
       userUid: 'attacker-uid',
       userEmail: 'attacker@evil.test',
+      ...VALID_POPIA_CONSENT,
     });
     assert.equal(res.status, 200);
     const item = (calls.savePropertyLead[0] as any[])[1];
+    const passedTenantId = (calls.savePropertyLead[0] as any[])[2];
     assert.equal(item.userUid, 'u-100');
     assert.equal(item.userEmail, 'u-100@example.test');
+    assert.equal(passedTenantId, 'tenant-a');
     assert.ok(!('attacker-uid' in item), 'body-supplied identity must not reach the service');
   } finally { stop(); }
 });
@@ -275,29 +289,48 @@ test('POST uses the header-stubbed token uid when present', async () => {
   const { deps, calls } = makeDeps();
   await start(deps, { uid: 'u-100', isSuperAdmin: false });
   try {
-    await post('/api/db/property-leads/PROP-1', { clientName: 'Acme' }, { 'X-Test-Uid': 'u-777' });
+    await post('/api/db/property-leads/PROP-1', { clientName: 'Acme', ...VALID_POPIA_CONSENT }, { 'X-Test-Uid': 'u-777' });
     const item = (calls.savePropertyLead[0] as any[])[1];
     assert.equal(item.userUid, 'u-777');
     assert.equal(item.userEmail, 'u-777@example.test');
   } finally { stop(); }
 });
 
-test('POST applies the original defaults for absent fields', async () => {
+test('POST rejects missing POPIA Section 12/18 consent metadata with 400 POPIA_CONSENT_REQUIRED', async () => {
   const { deps, calls } = makeDeps();
   await start(deps, { uid: 'u-100', isSuperAdmin: false });
   try {
-    const res = await post('/api/db/property-leads/PROP-1', {});
+    const res = await post('/api/db/property-leads/PROP-1', {
+      clientName: 'Acme',
+      clientContact: 'acme@example.test',
+    });
+    assert.equal(res.status, 400);
+    const body: any = await res.json();
+    assert.equal(body.error.code, 'POPIA_CONSENT_REQUIRED');
+    assert.deepEqual(calls.savePropertyLead, []);
+  } finally { stop(); }
+});
+
+test('POST applies defaults for absent optional fields when valid POPIA consent is supplied', async () => {
+  const { deps, calls } = makeDeps();
+  await start(deps, { uid: 'u-100', isSuperAdmin: false });
+  try {
+    const res = await post('/api/db/property-leads/PROP-1', { ...VALID_POPIA_CONSENT });
     assert.equal(res.status, 200);
-    const expected: Record<string, unknown> = {
-      userUid: 'u-100',
-      userEmail: 'u-100@example.test',
-      clientName: '',
-      clientContact: '',
-      interestLevel: 'cold',
-      notes: '',
-    };
-    expected.budgetZar = undefined;
-    assert.deepEqual((calls.savePropertyLead[0] as any[])[1], expected);
+    const item = (calls.savePropertyLead[0] as any[])[1];
+    const passedTenantId = (calls.savePropertyLead[0] as any[])[2];
+    assert.equal(item.userUid, 'u-100');
+    assert.equal(item.userEmail, 'u-100@example.test');
+    assert.equal(passedTenantId, 'tenant-a');
+    assert.equal(item.clientName, '');
+    assert.equal(item.clientContact, '');
+    assert.equal(item.interestLevel, 'cold');
+    assert.equal(item.notes, '');
+    assert.equal(item.budgetZar, undefined);
+    assert.equal(item.source, 'direct_inquiry');
+    assert.equal(item.lawfulBasis, 'consent');
+    assert.equal(item.s18NoticeStatus, 'sent');
+    assert.equal(item.s69MarketingOptIn, false);
   } finally { stop(); }
 });
 
@@ -305,7 +338,7 @@ test('POST keeps a supplied interestLevel instead of forcing cold', async () => 
   const { deps, calls } = makeDeps();
   await start(deps, { uid: 'u-100', isSuperAdmin: false });
   try {
-    await post('/api/db/property-leads/PROP-1', { interestLevel: 'hot', notes: 'visit Monday' });
+    await post('/api/db/property-leads/PROP-1', { interestLevel: 'hot', notes: 'visit Monday', ...VALID_POPIA_CONSENT });
     const item = (calls.savePropertyLead[0] as any[])[1];
     assert.equal(item.interestLevel, 'hot');
     assert.equal(item.notes, 'visit Monday');
@@ -316,7 +349,7 @@ test('POST coerces a numeric-string budgetZar with Number()', async () => {
   const { deps, calls } = makeDeps();
   await start(deps, { uid: 'u-100', isSuperAdmin: false });
   try {
-    await post('/api/db/property-leads/PROP-1', { budgetZar: '1500000' });
+    await post('/api/db/property-leads/PROP-1', { budgetZar: '1500000', ...VALID_POPIA_CONSENT });
     const item = (calls.savePropertyLead[0] as any[])[1];
     assert.equal(item.budgetZar, 1500000);
     assert.equal(typeof item.budgetZar, 'number');
@@ -327,12 +360,12 @@ test('POST drops a falsy budgetZar to undefined rather than storing 0', async ()
   const { deps, calls } = makeDeps();
   await start(deps, { uid: 'u-100', isSuperAdmin: false });
   try {
-    await post('/api/db/property-leads/PROP-1', { budgetZar: 0 });
+    await post('/api/db/property-leads/PROP-1', { budgetZar: 0, ...VALID_POPIA_CONSENT });
     const zero = (calls.savePropertyLead[0] as any[])[1];
     assert.equal('budgetZar' in zero, true);
     assert.equal(zero.budgetZar, undefined, 'the original uses a truthiness test, so 0 becomes undefined');
 
-    await post('/api/db/property-leads/PROP-1', { budgetZar: '' });
+    await post('/api/db/property-leads/PROP-1', { budgetZar: '', ...VALID_POPIA_CONSENT });
     const empty = (calls.savePropertyLead[1] as any[])[1];
     assert.equal(empty.budgetZar, undefined);
   } finally { stop(); }
@@ -342,7 +375,7 @@ test('POST forwards a non-numeric budgetZar as NaN (pre-existing, not validated)
   const { deps, calls } = makeDeps();
   await start(deps, { uid: 'u-100', isSuperAdmin: false });
   try {
-    const res = await post('/api/db/property-leads/PROP-1', { budgetZar: 'not-a-number' });
+    const res = await post('/api/db/property-leads/PROP-1', { budgetZar: 'not-a-number', ...VALID_POPIA_CONSENT });
     assert.equal(res.status, 200, 'the route performs no budgetZar validation, so the request succeeds');
     assert.ok(Number.isNaN((calls.savePropertyLead[0] as any[])[1].budgetZar));
   } finally { stop(); }
@@ -352,7 +385,7 @@ test('POST returns the success envelope with the saved lead', async () => {
   const { deps } = makeDeps({ savePropertyLead: async (_id: unknown, item: any) => ({ id: 'lead-9', ...item }) });
   await start(deps, { uid: 'u-100', isSuperAdmin: false });
   try {
-    const res = await post('/api/db/property-leads/PROP-1', { clientName: 'Acme' });
+    const res = await post('/api/db/property-leads/PROP-1', { clientName: 'Acme', ...VALID_POPIA_CONSENT });
     assert.equal(res.status, 200);
     const body: any = await res.json();
     assert.equal(body.success, true);
@@ -365,7 +398,7 @@ test('POST surfaces a service failure as 500 with the service message', async ()
   const { deps } = makeDeps({ savePropertyLead: async () => { throw new Error('write rejected'); } });
   await start(deps, { uid: 'u-100', isSuperAdmin: false });
   try {
-    const res = await post('/api/db/property-leads/PROP-1', { clientName: 'Acme' });
+    const res = await post('/api/db/property-leads/PROP-1', { clientName: 'Acme', ...VALID_POPIA_CONSENT });
     assert.equal(res.status, 500);
     assert.deepEqual(await res.json(), { error: 'write rejected', code: 'INTERNAL_ERROR' });
   } finally { stop(); }
@@ -375,34 +408,54 @@ test('POST falls back to the documented safe message when the error has none', a
   const { deps } = makeDeps({ savePropertyLead: async () => { throw {}; } });
   await start(deps, { uid: 'u-100', isSuperAdmin: false });
   try {
-    const res = await post('/api/db/property-leads/PROP-1', { clientName: 'Acme' });
+    const res = await post('/api/db/property-leads/PROP-1', { clientName: 'Acme', ...VALID_POPIA_CONSENT });
     assert.equal(res.status, 500);
     assert.deepEqual(await res.json(), { error: 'Failed to record lead.', code: 'INTERNAL_ERROR' });
   } finally { stop(); }
 });
 
-test('POST with no body at all throws before the try, preserving the original shape', async () => {
-  const { deps, calls } = makeDeps();
-  await start(deps, { uid: 'u-100', isSuperAdmin: false });
-  try {
-    const res = await realFetch(`${baseUrl}/api/db/property-leads/PROP-1`, { method: 'POST' });
-    assert.equal(res.status, 500, 'the original destructured req.body outside the try');
-    const text = await res.text();
-    assert.ok(
-      !text.includes('Failed to record lead.'),
-      'the throw happens before the try, so the JSON error contract must NOT be produced',
-    );
-    assert.deepEqual(calls.savePropertyLead, [], 'the write must not have been attempted');
-  } finally { stop(); }
-});
-
-test('POST with an explicit empty JSON body succeeds and applies defaults', async () => {
+test('POST with an empty JSON body rejects with 400 POPIA_CONSENT_REQUIRED', async () => {
   const { deps, calls } = makeDeps();
   await start(deps, { uid: 'u-100', isSuperAdmin: false });
   try {
     const res = await post('/api/db/property-leads/PROP-1', {});
+    assert.equal(res.status, 400);
+    assert.deepEqual(calls.savePropertyLead, []);
+  } finally { stop(); }
+});
+
+test('PATCH /consent updates s18NoticeStatus and s69MarketingOptIn', async () => {
+  const updatedCalls: unknown[][] = [];
+  const { deps } = makeDeps();
+  const customDeps: PropertyLeadsRouteDependencies = {
+    ...deps,
+    updatePropertyLeadConsent: async (leadId, tenantId, patch, actor) => {
+      updatedCalls.push([leadId, tenantId, patch, actor]);
+      return {
+        leadId,
+        updatedAt: new Date().toISOString(),
+        receipt: {
+          receiptId: 'evt-1',
+          tenantId,
+          eventType: 's69_opt_out',
+          subjectHash: 'hash',
+          actorUid: actor.uid,
+          recordedAt: new Date().toISOString(),
+          storesRecorded: { firestore: true, postgresql: false },
+        },
+      };
+    },
+  };
+  await start(customDeps, { uid: 'u-100', isSuperAdmin: false });
+  try {
+    const res = await realFetch(`${baseUrl}/api/db/property-leads/PROP-1/lead-9/consent`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ s18NoticeStatus: 'acknowledged', s69MarketingOptIn: false }),
+    });
     assert.equal(res.status, 200);
-    assert.equal((calls.savePropertyLead[0] as any[])[1].interestLevel, 'cold');
+    assert.equal(updatedCalls.length, 1);
+    assert.equal(updatedCalls[0][0], 'lead-9');
   } finally { stop(); }
 });
 
@@ -418,7 +471,7 @@ test('POST with an explicit empty JSON body succeeds and applies defaults', asyn
  */
 function scopeRegression(scope: unknown, callerUid: string, callerIsSuper: boolean): boolean {
   try {
-    assert.deepEqual(scope, { uid: callerUid, isSuperAdmin: callerIsSuper });
+    assert.deepEqual(scope, { uid: callerUid, tenantId: 'tenant-a', isTenantAdmin: false, isSuperAdmin: callerIsSuper });
     return false;
   } catch {
     return true;
