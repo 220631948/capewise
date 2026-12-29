@@ -152,6 +152,13 @@ test('Firestore Rules: Platform impersonation logs must be readable only by supe
     !body.includes('isAuth()'),
     'Impersonation logs create must not fall back to any authenticated caller'
   );
+
+  const sessionsMatch = rulesContent.match(/match\s+\/impersonation_sessions\/\{sessionId\}\s*\{([\s\S]*?)\}/);
+  assert.ok(sessionsMatch, 'match /impersonation_sessions/{sessionId} rule block must exist in firestore.rules');
+  assert.ok(
+    sessionsMatch[1].includes('allow read, write: if false;'),
+    'Impersonation sessions must deny all direct client reads and writes (Admin SDK only)'
+  );
 });
 
 test('Firestore Rules: /gis_reports/{reportId} has exactly one canonical match block scoped by tenant and solo-owner', () => {

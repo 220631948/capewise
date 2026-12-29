@@ -435,8 +435,10 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
     const { createRequireAuth, createRequireRole } = await import('../src/server/authGuard');
     const {
       createImpersonateHandler,
+      createStopImpersonationHandler,
       createForcePasswordResetHandler,
     } = await import('../src/server/routes/adminTargetHandlers');
+    const { validateViewAsSessionRecord } = await import('../src/server/viewAsSession');
 
     const users: Record<
       string,
@@ -484,9 +486,10 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
       },
     };
 
+    const sessions = new Map<string, any>();
     const sideEffects = {
-      impersonationLogs: [] as Array<{ adminUid: string; targetUid: string }>,
-      customTokens: [] as string[],
+      impersonationLogs: [] as any[],
+      auditEvents: [] as any[],
       revokedUids: [] as string[],
       resetLinks: [] as string[],
     };
@@ -513,8 +516,13 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
           isSuperAdmin,
         };
       },
+      resolveViewAsSession: async (token: string, adminIdentity: any) => {
+        const session = sessions.get(token);
+        return validateViewAsSessionRecord(session, adminIdentity);
+      },
     };
 
+    let fakeNow = Date.now();
     const impersonateHandler = createImpersonateHandler({
       isInitialized: () => true,
       getUser: async (uid) => {
@@ -522,14 +530,36 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
         if (!u) throw new Error('not found');
         return u;
       },
+      createSession: async (session) => {
+        sessions.set(session.sessionId, { ...session });
+      },
       logImpersonation: async (entry) => {
         sideEffects.impersonationLogs.push(entry);
       },
-      createCustomToken: async (uid) => {
-        const tok = `custom-token-for-${uid}`;
-        sideEffects.customTokens.push(tok);
-        return tok;
+      logAuditEvent: async (entry, adminRole, tenantId) => {
+        sideEffects.auditEvents.push({ entry, adminRole, tenantId });
       },
+      now: () => fakeNow,
+    });
+
+    const stopImpersonationHandler = createStopImpersonationHandler({
+      isInitialized: () => true,
+      getSession: async (sessionId) => sessions.get(sessionId) ?? null,
+      endSession: async (sessionId, endedAt, durationMs) => {
+        const s = sessions.get(sessionId);
+        if (s) {
+          s.status = 'ended';
+          s.endedAt = endedAt;
+          s.durationMs = durationMs;
+        }
+      },
+      logImpersonation: async (entry) => {
+        sideEffects.impersonationLogs.push(entry);
+      },
+      logAuditEvent: async (entry, adminRole, tenantId) => {
+        sideEffects.auditEvents.push({ entry, adminRole, tenantId });
+      },
+      now: () => fakeNow,
     });
 
     const forceResetHandler = createForcePasswordResetHandler({
@@ -553,6 +583,8 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
     app.use(express.json());
     app.post('/api/impersonate', createRequireAuth(authDeps), impersonateHandler);
     app.post('/api/auth/impersonate', createRequireAuth(authDeps), impersonateHandler);
+    app.post('/api/stop-impersonation', createRequireAuth(authDeps), stopImpersonationHandler);
+    app.post('/api/auth/stop-impersonation', createRequireAuth(authDeps), stopImpersonationHandler);
     app.post(
       '/api/admin/force-password-reset',
       createRequireRole(['tenant_admin', 'owner'], authDeps),
@@ -564,12 +596,18 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
     const addr = server.address() as { port: number };
     const baseUrl = `http://127.0.0.1:${addr.port}`;
 
-    const postJson = async (endpoint: string, token: string, body: Record<string, unknown>) => {
+    const postJson = async (
+      endpoint: string,
+      token: string,
+      body: Record<string, unknown>,
+      extraHeaders: Record<string, string> = {}
+    ) => {
       const res = await fetch(`${baseUrl}${endpoint}`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
+          ...extraHeaders,
         },
         body: JSON.stringify(body),
       });
@@ -577,13 +615,26 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
     };
 
     try {
+      // 0. Missing justification returns 400 with zero side effects
+      const noJust = await postJson('/api/impersonate', 'tenant-admin-1', {
+        targetUid: 'standard-user-1',
+      });
+      assert.equal(noJust.status, 400);
+      assert.equal(noJust.body.code, 'JUSTIFICATION_REQUIRED');
+
       // 1. tenant_admin and owner targeting same-tenant super_admin variants -> 403 on all 3 routes
       for (const caller of ['tenant-admin-1', 'owner-1']) {
         for (const target of ['super-admin-1', 'legacy-super-1', 'flag-super-1']) {
-          const imp1 = await postJson('/api/impersonate', caller, { targetUid: target });
+          const imp1 = await postJson('/api/impersonate', caller, {
+            targetUid: target,
+            justification: 'SUP-100: investigate',
+          });
           assert.equal(imp1.status, 403, `${caller} -> ${target} on /api/impersonate must be 403`);
 
-          const imp2 = await postJson('/api/auth/impersonate', caller, { targetUid: target });
+          const imp2 = await postJson('/api/auth/impersonate', caller, {
+            targetUid: target,
+            justification: 'SUP-100: investigate',
+          });
           assert.equal(imp2.status, 403, `${caller} -> ${target} on /api/auth/impersonate must be 403`);
 
           const rst = await postJson('/api/admin/force-password-reset', caller, { uid: target });
@@ -599,20 +650,50 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
 
       // Verify zero side effects occurred during all denied requests
       assert.equal(sideEffects.impersonationLogs.length, 0);
-      assert.equal(sideEffects.customTokens.length, 0);
+      assert.equal(sessions.size, 0);
       assert.equal(sideEffects.revokedUids.length, 0);
       assert.equal(sideEffects.resetLinks.length, 0);
 
-      // 3. Same-tenant standard_user targets continue to succeed for tenant_admin and owner
+      // 3. Same-tenant standard_user targets succeed for tenant_admin and owner with View-As token (no customToken)
       for (const caller of ['tenant-admin-1', 'owner-1']) {
-        const imp1 = await postJson('/api/impersonate', caller, { targetUid: 'standard-user-1' });
+        const imp1 = await postJson('/api/impersonate', caller, {
+          targetUid: 'standard-user-1',
+          justification: 'SUP-201: verify dashboard counts',
+        });
         assert.equal(imp1.status, 200);
-        assert.equal(imp1.body.customToken, 'custom-token-for-standard-user-1');
+        assert.equal(imp1.body.customToken, undefined, 'must never mint a customToken');
+        assert.ok(typeof imp1.body.viewAsToken === 'string' && imp1.body.viewAsToken.length > 0);
+        assert.ok(typeof imp1.body.expiresAt === 'string');
+        assert.equal(imp1.body.mode, 'read-only');
+
+        // Stop View-As session after 5 seconds -> marks ended, logs durationMs, never mints customToken or revokes target tokens
+        fakeNow += 5000;
+        const stopRes = await postJson(
+          '/api/auth/stop-impersonation',
+          caller,
+          {},
+          { 'X-View-As-Token': imp1.body.viewAsToken }
+        );
+        assert.equal(stopRes.status, 200);
+        assert.equal(stopRes.body.success, true);
+        assert.equal(stopRes.body.customToken, undefined, 'stop must never mint a return customToken');
+        assert.equal(stopRes.body.durationMs, 5000);
+
+        // Reusing ended token returns 401
+        const reuseRes = await postJson(
+          '/api/auth/stop-impersonation',
+          caller,
+          {},
+          { 'X-View-As-Token': imp1.body.viewAsToken }
+        );
+        assert.equal(reuseRes.status, 401);
 
         const imp2 = await postJson('/api/auth/impersonate', caller, {
           targetUid: 'standard-user-1',
+          justification: 'SUP-202: verify map layers',
         });
         assert.equal(imp2.status, 200);
+        assert.equal(imp2.body.customToken, undefined);
 
         const rst = await postJson('/api/admin/force-password-reset', caller, {
           uid: 'standard-user-1',
@@ -625,8 +706,11 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
       // 4. super_admin caller continues to succeed against any target
       const superImp = await postJson('/api/impersonate', 'super-admin-1', {
         targetUid: 'null-super-1',
+        justification: 'SUP-300: platform verification',
       });
       assert.equal(superImp.status, 200);
+      assert.equal(superImp.body.customToken, undefined);
+      assert.ok(typeof superImp.body.viewAsToken === 'string');
 
       const superRst = await postJson('/api/admin/force-password-reset', 'super-admin-1', {
         uid: 'null-super-1',
@@ -637,10 +721,13 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
     }
   });
 
-  it('server.ts wires impersonateHandler and force-password-reset through adminTargetHandlers', () => {
+  it('server.ts wires impersonateHandler, stopImpersonationHandler, and force-password-reset through adminTargetHandlers with zero custom-token minting', () => {
     const src = readRepoFile('server.ts');
     assert.match(src, /createImpersonateHandler/);
+    assert.match(src, /createStopImpersonationHandler/);
     assert.match(src, /createForcePasswordResetHandler/);
+    assert.match(src, /createViewAsSessionValidator/);
+    assert.match(src, /\/api\/view-as\/tenant-dashboard/);
   });
 });
 
