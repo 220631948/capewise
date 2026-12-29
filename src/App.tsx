@@ -403,6 +403,7 @@ export default function App() {
                     <Route path="/verify" element={<VerifyReportPage />} />
                     <Route path="/verify/:sealId" element={<VerifyReportPage />} />
                     <Route path="/rates" element={<RatesCalculatorPage />} />
+                    <Route path="/pricing" element={<Navigate to="/#pricing" replace />} />
                     <Route path="/str-screener" element={<StrScreenerPage />} />
                     {/* Public indexable suburb and parcel preview routes */}
                     <Route path="/suburbs" element={<PublicSuburbDirectoryPage />} />
