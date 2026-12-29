@@ -118,6 +118,9 @@ const Toaster = lazy(() =>
 const AppRouteShell = lazy(() =>
   import('./layouts/AppRouteShell').then(m => ({ default: m.AppRouteShell }))
 );
+const SharedDealRoomPage = lazy(() =>
+  import('@/pages/SharedDealRoomPage').then(m => ({ default: m.SharedDealRoomPage }))
+);
 const SourcesHealthLayout = lazy(() =>
   import('./layouts/SourcesHealthLayout').then(m => ({ default: m.SourcesHealthLayout }))
 );
@@ -385,6 +388,9 @@ export default function App() {
               <SeoHeroRouteGate />
               <Suspense fallback={<LoadingFallback />}>
                 <Routes>
+                  {/* Tokenized Branded External Client Deal Rooms (public, noindex, outside auth guards) */}
+                  <Route path="/share/room/:token" element={<SharedDealRoomPage />} />
+
                   {/* Public Routes */}
                   <Route element={<PublicLayout />}>
                     <Route path="/" element={<LandingPage />} />

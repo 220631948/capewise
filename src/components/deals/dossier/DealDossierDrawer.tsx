@@ -102,7 +102,10 @@ import {
   CheckSquare,
   Square,
   ExternalLink,
+  Share2,
 } from 'lucide-react';
+import { DealRoomShareDialog } from '@/components/dealRooms/DealRoomShareDialog';
+import type { DealRoomParcelSnapshot } from '@/types/dealRoom';
 import { cn } from '@/lib/utils';
 import { formatZar } from '@/utils/formatters';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
@@ -132,6 +135,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<DossierTab>('underwriting');
   const [isExportingMemo, setIsExportingMemo] = useState(false);
+  const [isShareRoomOpen, setIsShareRoomOpen] = useState(false);
 
   const { execute: executeStageChange, isPending: isStageActionPending } = useAsyncAction(
     async (dealId: string, targetStage: DealStage) => {
@@ -327,6 +331,18 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
             >
               <MapIcon className="w-3.5 h-3.5 text-primary-400" />
               <span className="hidden sm:inline">Map</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsShareRoomOpen(true)}
+              className="bg-surface-800 hover:bg-surface-700 border-surface-700 text-surface-200 text-xs gap-1.5 h-8"
+              title="Publish Branded Client Deal Room"
+            >
+              <Share2 className="w-3.5 h-3.5 text-primary-400" />
+              <span className="hidden sm:inline">Share Room</span>
             </Button>
 
             <Button
@@ -750,6 +766,38 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
           </div>
         </div>
       </SheetContent>
+      <DealRoomShareDialog
+        isOpen={isShareRoomOpen}
+        onClose={() => setIsShareRoomOpen(false)}
+        sourceType="deal"
+        sourceId={deal.id}
+        defaultTitle={`${deal.projectName} — Client Deal Room`}
+        defaultSummary={deal.notes || ''}
+        availableParcels={(() => {
+          const rawCoords = dossier?.coordinates as unknown;
+          let coords: [number, number] | null = null;
+          if (Array.isArray(rawCoords) && rawCoords.length === 2) {
+            const lng = Number(rawCoords[0]);
+            const lat = Number(rawCoords[1]);
+            if (Number.isFinite(lng) && Number.isFinite(lat) && !(lng === 0 && lat === 0)) {
+              coords = [lng, lat];
+            }
+          }
+          const parcel: DealRoomParcelSnapshot = {
+            parcelId: deal.parcelId || deal.id,
+            erfNumber: deal.parcelId || deal.id,
+            title: deal.projectName,
+            address: deal.address,
+            zoning: zoningInfo.isVerified ? zoningInfo.zoningCode : undefined,
+            valuationZar: typeof deal.value === 'number' ? deal.value : (ratesData.valuationZar ?? null),
+            monthlyRatesZar: ratesData.monthlyRatesZar ?? null,
+            stage: DEAL_STAGE_LABELS[deal.stage] ?? deal.stage,
+            priority: deal.priority,
+            coordinates: coords,
+          };
+          return [parcel];
+        })()}
+      />
     </Sheet>
   );
 };

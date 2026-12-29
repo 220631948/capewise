@@ -82,6 +82,7 @@ import {
   AlertTriangle,
   XCircle,
   ExternalLink,
+  Share2,
 } from 'lucide-react';
 import { Button, Skeleton, Card, ErrorState, CollectionStateView } from '@/components/ui';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
@@ -112,6 +113,13 @@ import {
   resolveBookmarkNavigation,
 } from '@/lib/projectVerification';
 import type { StatutoryDossierRecord } from '@/types/statutoryDossier';
+import { DealRoomShareDialog } from '@/components/dealRooms/DealRoomShareDialog';
+import { DealRoomManagementPanel } from '@/components/dealRooms/DealRoomManagementPanel';
+import type {
+  DealRoomDossierSnapshot,
+  DealRoomDrawingSnapshot,
+  DealRoomParcelSnapshot,
+} from '@/types/dealRoom';
 
 export interface ProjectDetailPageProps {
   useProjectsHook?: typeof useProjects;
@@ -181,6 +189,10 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
   const [parcelCandidate, setParcelCandidate] = useState<ResolvedStatutoryParcel | null>(null);
   const [isSavingParcel, setIsSavingParcel] = useState(false);
 
+  // Client Deal Room sharing states
+  const [isDealRoomShareOpen, setIsDealRoomShareOpen] = useState(false);
+  const [dealRoomRefreshTrigger, setDealRoomRefreshTrigger] = useState(0);
+
   const deleteInFlightRef = useRef(false);
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -237,6 +249,45 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
     () => evaluateProjectPreflight({ linkedParcel: project?.linkedParcel ?? null }, statutoryDossiers, rawEvidence),
     [project?.linkedParcel, statutoryDossiers, rawEvidence]
   );
+
+  const dealRoomParcels = useMemo<DealRoomParcelSnapshot[]>(() => {
+    const lp = project?.linkedParcel;
+    if (!lp) return [];
+    return [
+      {
+        parcelId: lp.parcelId,
+        erfNumber: lp.erfNumber,
+        title: project?.title ? `${project.title} — Erf ${lp.erfNumber}` : `Erf ${lp.erfNumber}`,
+        suburb: lp.suburb,
+        address: lp.suburb ? `${lp.suburb}, Cape Town` : 'Cape Town',
+      },
+    ];
+  }, [project?.linkedParcel, project?.title]);
+
+  const dealRoomDrawings = useMemo<DealRoomDrawingSnapshot[]>(() => {
+    return drawings
+      .filter((d) => d.geometry && typeof d.geometry === 'object')
+      .map((d) => ({
+        id: d.id,
+        title: d.title || 'Site Drawing',
+        geometryType: d.geometryType,
+        geometry: d.geometry as Record<string, unknown>,
+        style: d.style,
+        parcelId: d.parcelId,
+      }));
+  }, [drawings]);
+
+  const dealRoomDossiers = useMemo<DealRoomDossierSnapshot[]>(() => {
+    return statutoryDossiers.map((d) => ({
+      id: d.id,
+      title: `${d.dossierType.replace(/_/g, ' ')} — Erf ${d.erfNumber}`,
+      dossierType: d.dossierType,
+      erfNumber: d.erfNumber,
+      parcelId: d.parcelId,
+      status: 'persisted',
+      updatedAt: d.updatedAt,
+    }));
+  }, [statutoryDossiers]);
 
   const activeUploadError = evidenceUploadError || uploadError;
 
@@ -1417,6 +1468,16 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
                 </Button>
               )}
               <Button
+                variant="outline"
+                size="sm"
+                className="min-h-[44px] text-xs flex items-center gap-1.5"
+                disabled={dealRoomParcels.length === 0}
+                onClick={() => setIsDealRoomShareOpen(true)}
+              >
+                <Share2 className="w-4 h-4 text-primary-500" aria-hidden="true" />
+                Share Client Deal Room
+              </Button>
+              <Button
                 size="sm"
                 className="min-h-[44px] text-xs flex items-center gap-1.5"
                 disabled={!preflight.isReadyForPrint}
@@ -1492,8 +1553,30 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
               </p>
             </Card>
           )}
+
+          <DealRoomManagementPanel
+            sourceType="project"
+            sourceId={project.id}
+            refreshTrigger={dealRoomRefreshTrigger}
+            onOpenShareDialog={
+              dealRoomParcels.length > 0 ? () => setIsDealRoomShareOpen(true) : undefined
+            }
+          />
         </TabsContent>
       </div>
+
+      <DealRoomShareDialog
+        isOpen={isDealRoomShareOpen}
+        onClose={() => setIsDealRoomShareOpen(false)}
+        sourceType="project"
+        sourceId={project.id}
+        defaultTitle={`${project.title} — Client Proposal`}
+        defaultSummary={project.description || ''}
+        availableParcels={dealRoomParcels}
+        availableDrawings={dealRoomDrawings}
+        availableDossiers={dealRoomDossiers}
+        onCreated={() => setDealRoomRefreshTrigger((prev) => prev + 1)}
+      />
 
       <ConfirmDialog
         open={isDeleteOpen}

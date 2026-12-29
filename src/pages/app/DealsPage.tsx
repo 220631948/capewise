@@ -126,6 +126,16 @@ import { formatDealErrorMessage } from '@/components/deals/dealErrorUtils';
 import { runBulkStageUpdate, runDirectStageUpdate } from '@/components/deals/dealStageMutation';
 import { enrichDealWithStructuredZoning } from '@/components/deals/dealZoningUtils';
 import { DealDossierDrawer } from '@/components/deals/dossier/DealDossierDrawer';
+import { DealRoomShareDialog } from '@/components/dealRooms/DealRoomShareDialog';
+import { DealRoomManagementPanel } from '@/components/dealRooms/DealRoomManagementPanel';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/Dialog';
+import type { DealRoomParcelSnapshot } from '@/types/dealRoom';
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
 import type { ExportMode, ExportFormat, ExportConfirmOptions } from '@/components/export/ExportChoiceDialog';
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
@@ -157,6 +167,7 @@ import {
   FileText,
   GripVertical,
   Download,
+  Share2,
   ChevronUp,
   ChevronDown,
   ChevronsUpDown,
@@ -304,6 +315,9 @@ export default function DealsPage() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isExportBusy, setIsExportBusy] = useState(false);
+  const [isShareDealRoomOpen, setIsShareDealRoomOpen] = useState(false);
+  const [isManageDealRoomsOpen, setIsManageDealRoomsOpen] = useState(false);
+  const [dealRoomRefreshTrigger, setDealRoomRefreshTrigger] = useState(0);
   const [sortField, setSortField] = useState<'projectName' | 'stage' | 'value' | 'yield' | 'rates' | 'priority'>('value');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [activeDossierDeal, setActiveDossierDeal] = useState<(DealRecord & {
@@ -760,6 +774,8 @@ export default function DealsPage() {
               <button type="button" onClick={() => setViewMode('kanban')} aria-label="Switch to Kanban Board View" aria-pressed={viewMode==='kanban'} className={cn('min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', viewMode === 'kanban' ? 'bg-primary-600 text-white shadow-sm' : 'text-surface-500 hover:text-surface-900')}><LayoutGrid className="h-3.5 w-3.5" aria-hidden /> Kanban</button>
               <button type="button" onClick={() => setViewMode('table')} aria-label="Switch to Tabular Grid View" aria-pressed={viewMode==='table'} className={cn('min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', viewMode === 'table' ? 'bg-primary-600 text-white shadow-sm' : 'text-surface-500 hover:text-surface-900')}><TableIcon className="h-3.5 w-3.5" aria-hidden /> Tabular Grid</button>
             </div>
+            <Button variant="outline" onClick={() => setIsManageDealRoomsOpen(true)} className="border-surface-300 bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 text-xs min-h-[44px] px-3 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><FileText className="h-3.5 w-3.5 mr-1.5 text-primary-500" aria-hidden /> Deal Rooms</Button>
+            <Button variant="outline" onClick={() => setIsShareDealRoomOpen(true)} disabled={filteredDeals.length === 0} className="border-primary-500/40 bg-primary-500/10 text-primary-600 hover:bg-primary-500/20 text-xs font-semibold min-h-[44px] px-3 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Share2 className="h-3.5 w-3.5 mr-1.5" aria-hidden /> Share Deal Room</Button>
             <Button variant="outline" onClick={() => fetchDeals()} className="border-surface-300 bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 text-xs min-h-[44px] px-3 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><RefreshCw className={cn('h-3.5 w-3.5 mr-1.5', isLoading && 'animate-spin')} aria-hidden /> Sync</Button>
             <Button onClick={() => setShowAddModal(true)} className="bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs min-h-[44px] px-3.5 rounded-xl shadow-lg shadow-primary-600/25 cursor-pointer border-0 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"><Plus className="h-4 w-4" aria-hidden /> + New Deal</Button>
           </div>
@@ -1363,6 +1379,63 @@ export default function DealsPage() {
         isBusy={isExportBusy}
         supportedFormats={DEAL_EXPORT_FORMATS}
       />
+      <DealRoomShareDialog
+        isOpen={isShareDealRoomOpen}
+        onClose={() => setIsShareDealRoomOpen(false)}
+        sourceType="deal"
+        sourceId={
+          selectedDealIds.size === 1
+            ? Array.from(selectedDealIds)[0]
+            : `pipeline-${tenantId || 'default'}`
+        }
+        defaultTitle={
+          selectedDealIds.size > 0
+            ? `Deal Shortlist (${selectedDealIds.size} Properties)`
+            : 'Cape Town Property Deal Shortlist'
+        }
+        availableParcels={(
+          selectedDealIds.size > 0
+            ? enrichedDeals.filter((d) => selectedDealIds.has(d.id))
+            : filteredDeals.slice(0, 12)
+        ).map((d): DealRoomParcelSnapshot => ({
+          parcelId: d.parcelId || d.id,
+          erfNumber: d.parcelId || d.id,
+          title: d.projectName,
+          address: d.address,
+          zoning: typeof d.zoning === 'string' && d.zoning !== 'UNVERIFIED' ? d.zoning : undefined,
+          valuationZar: typeof d.value === 'number' ? d.value : null,
+          monthlyRatesZar: d.monthlyRatesZar ?? null,
+          stage: DEAL_STAGE_LABELS[d.stage as DealStage] ?? d.stage,
+          priority: d.priority,
+          coordinates:
+            Array.isArray(d.coordinates) &&
+            d.coordinates.length === 2 &&
+            !(Number(d.coordinates[0]) === 0 && Number(d.coordinates[1]) === 0)
+              ? [Number(d.coordinates[0]), Number(d.coordinates[1])]
+              : null,
+        }))}
+        onCreated={() => setDealRoomRefreshTrigger((prev) => prev + 1)}
+      />
+      <Dialog open={isManageDealRoomsOpen} onOpenChange={setIsManageDealRoomsOpen}>
+        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto bg-surface-50 border border-surface-200 text-surface-900">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-surface-900">
+              Published Deal Rooms
+            </DialogTitle>
+            <DialogDescription className="text-xs text-surface-600">
+              Review external investor activity, respond to Q&amp;A threads, and manage active deal-room links.
+            </DialogDescription>
+          </DialogHeader>
+          <DealRoomManagementPanel
+            sourceType="deal"
+            refreshTrigger={dealRoomRefreshTrigger}
+            onOpenShareDialog={() => {
+              setIsManageDealRoomsOpen(false);
+              setIsShareDealRoomOpen(true);
+            }}
+          />
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

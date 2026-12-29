@@ -701,6 +701,17 @@ import {
   createGetTenantBrandingHandler,
   createSaveTenantBrandingHandler,
 } from './src/server/routes/tenantBrandingRoutes.ts';
+import {
+  createCreateDealRoomHandler,
+  createListDealRoomsHandler,
+  createGetDealRoomHandler,
+  createUpdateDealRoomHandler,
+  createRevokeDealRoomHandler,
+  createTeamCommentHandler,
+  createGetPublicDealRoomHandler,
+  createClientCommentHandler,
+  createRecordTelemetryHandler,
+} from './src/server/routes/dealRoomsRoutes.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
 
 const impersonateLimiter = rateLimit({
@@ -770,6 +781,34 @@ const tenantBrandingReadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 120,
   message: { success: false, error: "Too many branding requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const dealRoomTenantReadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 180,
+  message: { success: false, error: "Too many deal room requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const dealRoomTenantWriteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  message: { success: false, error: "Too many deal room write requests, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const dealRoomPublicReadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  message: { success: false, error: "Too many requests to this deal room, try again later.", code: "RATE_LIMITED" },
+  validate: { trustProxy: false, forwardedHeader: false }
+});
+
+const dealRoomPublicWriteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: { success: false, error: "Too many submissions, please wait a moment and try again.", code: "RATE_LIMITED" },
   validate: { trustProxy: false, forwardedHeader: false }
 });
 
@@ -2220,6 +2259,62 @@ async function startServer() {
     adminWriteLimiter,
     adminRequireRole(['tenant_admin', 'owner', 'super_admin']),
     createSaveTenantBrandingHandler(tenantBrandingDeps)
+  );
+
+  // Tokenized Branded Client Deal Rooms API (authenticated tenant management + public token portal)
+  const dealRoomsDeps = { getDb, sanitizeAgentText };
+  app.post(
+    '/api/deal-rooms',
+    dealRoomTenantWriteLimiter,
+    requireAuth(),
+    createCreateDealRoomHandler(dealRoomsDeps)
+  );
+  app.get(
+    '/api/deal-rooms',
+    dealRoomTenantReadLimiter,
+    requireAuth(),
+    createListDealRoomsHandler(dealRoomsDeps)
+  );
+  app.get(
+    '/api/deal-rooms/:roomId',
+    dealRoomTenantReadLimiter,
+    requireAuth(),
+    createGetDealRoomHandler(dealRoomsDeps)
+  );
+  app.patch(
+    '/api/deal-rooms/:roomId',
+    dealRoomTenantWriteLimiter,
+    requireAuth(),
+    createUpdateDealRoomHandler(dealRoomsDeps)
+  );
+  app.post(
+    '/api/deal-rooms/:roomId/revoke',
+    dealRoomTenantWriteLimiter,
+    requireAuth(),
+    createRevokeDealRoomHandler(dealRoomsDeps)
+  );
+  app.post(
+    '/api/deal-rooms/:roomId/comments',
+    dealRoomTenantWriteLimiter,
+    requireAuth(),
+    createTeamCommentHandler(dealRoomsDeps)
+  );
+
+  // Public external client deal-room routes (fail-closed HMAC token validation, noindex/nofollow)
+  app.get(
+    '/api/share/rooms/:token',
+    dealRoomPublicReadLimiter,
+    createGetPublicDealRoomHandler(dealRoomsDeps)
+  );
+  app.post(
+    '/api/share/rooms/:token/comments',
+    dealRoomPublicWriteLimiter,
+    createClientCommentHandler(dealRoomsDeps)
+  );
+  app.post(
+    '/api/share/rooms/:token/telemetry',
+    dealRoomPublicReadLimiter,
+    createRecordTelemetryHandler(dealRoomsDeps)
   );
 
   const requireDbInitialized: express.RequestHandler = (_req, res, next) => {

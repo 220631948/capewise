@@ -114,6 +114,11 @@ export function registerProductionSpaFallbackRoute(
       return res.status(404).send('Asset not found');
     }
 
+    if (req.path.startsWith('/share/')) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      res.setHeader('Cache-Control', 'no-store, private');
+    }
+
     if (cachedIndexHtml !== null) {
       res.status(200).set('Content-Type', 'text/html; charset=utf-8').send(cachedIndexHtml);
     } else {
