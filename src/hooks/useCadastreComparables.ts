@@ -293,7 +293,7 @@ function stripCadastrePrefix(id: string): string {
 }
 
 function offlineRecordToCandidate(rec: OfflineParcelMetadata): ComparableCandidateInput | null {
-  if (rec.recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED) {
+  if (rec.recordProvenance !== OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE) {
     return null;
   }
   if (!rec.center || !isValidCapeTownCoord([rec.center.lng, rec.center.lat])) {
