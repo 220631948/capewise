@@ -346,4 +346,21 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
     assert.strictEqual((result as any).effectiveRiskScore, 100, 'Effective risk score must be pinned to 100 for fatal blocker');
   });
 
+  await t.test('14. Fail-Closed Per-Layer Sub-Screener Guard Rejects Empty Objects and UNKNOWN_COVERAGE', () => {
+    const emptySubScreeners = StatutoryHardBlockerService.evaluate('C01600070000102900000', {
+      subScreeners: {},
+      evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+    });
+    assert.strictEqual(emptySubScreeners.verdict, 'INSUFFICIENT_EVIDENCE');
+
+    const unknownCoverage = StatutoryHardBlockerService.evaluate('C01600070000102900000', {
+      subScreeners: {
+        heritageScreener: { verdict: 'UNKNOWN_COVERAGE' },
+        environmentalScreener: { verdict: 'NO_MAPPED_INTERSECTION', hazardTypes: [] },
+      },
+      evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+    });
+    assert.strictEqual(unknownCoverage.verdict, 'INSUFFICIENT_EVIDENCE');
+  });
+
 });

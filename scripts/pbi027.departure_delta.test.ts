@@ -272,9 +272,9 @@ test('DepartureDeltaService - hard blocker pre-flight gate triggers and caps fea
   assert.strictEqual(heritageBlocker.active, true);
   assert.ok(heritageBlocker.statute.includes('National Heritage Resources Act'));
 
-  // Case 2: Coastal Setback Protection Zone
+  // Case 2: High-Risk Coastal Hazard Line (fatal) vs Coastal Protection Zone (conditional)
   const coastalContext: ParcelSpatialContext = {
-    isCoastalSetbackZone: true,
+    isCoastalHazardZone: true,
   };
   const coastalResult = service.evaluateDepartures(VALID_SG26, 'SR1', compliantProposal, coastalContext);
   assert.strictEqual(coastalResult.fatalBlockerDetected, true);
@@ -283,6 +283,13 @@ test('DepartureDeltaService - hard blocker pre-flight gate triggers and caps fea
   assert.ok(coastalBlocker);
   assert.strictEqual(coastalBlocker.active, true);
   assert.ok(coastalBlocker.statute.includes('Integrated Coastal Management Act'));
+
+  // 100m Coastal Protection Zone (isCoastalSetbackZone) stays a conditional gate, not fatal
+  const cpzResult = service.evaluateDepartures(VALID_SG26, 'SR1', compliantProposal, {
+    isCoastalSetbackZone: true,
+  });
+  assert.strictEqual(cpzResult.fatalBlockerDetected, false);
+  assert.strictEqual(cpzResult.feasibilityScore, 100);
 
   // Case 3: 1:100yr Floodline Hazard Corridor
   const floodContext: ParcelSpatialContext = {
@@ -318,7 +325,7 @@ test('DepartureDeltaService - handles multiple hard blockers simultaneously', ()
   };
   const multiContext: ParcelSpatialContext = {
     isHeritageGrade1Or2: true,
-    isCoastalSetbackZone: true,
+    isCoastalHazardZone: true,
     is100YrFloodline: true,
     isRoadWideningReserve: true,
   };
