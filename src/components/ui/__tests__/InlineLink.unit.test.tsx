@@ -32,8 +32,13 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
+import { JSDOM } from 'jsdom';
 import { InlineLink } from '@/components/ui/InlineLink';
 import { InlineLink as BarrelInlineLink } from '@/components/ui';
+
+function parseHtml(html: string): Document {
+  return new JSDOM(`<!doctype html><html><body>${html}</body></html>`).window.document;
+}
 
 describe('InlineLink', () => {
   it('is re-exported from the UI barrel index', () => {
@@ -76,7 +81,7 @@ describe('InlineLink', () => {
     assert.ok(html.includes('focus-visible:ring-focus-ring'));
   });
 
-  it('renders native anchor elements when href is supplied', () => {
+  it('renders native anchor elements when href is supplied and enforces rel + new-tab cue on target="_blank"', () => {
     const html = renderToStaticMarkup(
       React.createElement(
         InlineLink,
@@ -84,11 +89,85 @@ describe('InlineLink', () => {
         'City of Cape Town'
       )
     );
-    assert.match(html, /href="https:\/\/www\.capetown\.gov\.za"/);
-    assert.ok(html.includes('target="_blank"'));
-    assert.ok(html.includes('City of Cape Town'));
+    const doc = parseHtml(html);
+    const link = doc.querySelector('a');
+    assert.ok(link);
+    assert.equal(link.getAttribute('href'), 'https://www.capetown.gov.za');
+    assert.equal(link.getAttribute('target'), '_blank');
+    const relTokens = (link.getAttribute('rel') || '').split(/\s+/);
+    assert.ok(relTokens.includes('noopener'));
+    assert.ok(relTokens.includes('noreferrer'));
+    assert.equal(link.textContent, 'City of Cape Town (opens in new tab)');
     assert.match(html, /\bunderline\b/);
     assert.match(html, /\bunderline-offset-4\b/);
     assert.ok(html.includes('focus-visible:ring-focus-ring'));
+  });
+
+  it('supports external, itemContext, showExternalIcon, and variant="plain" with prefix-preserving accessible name order', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        InlineLink,
+        {
+          href: 'https://www.capetown.gov.za/terms',
+          external: true,
+          variant: 'plain',
+          itemContext: 'City of Cape Town',
+          showExternalIcon: true,
+          externalIconClassName: 'h-3 w-3',
+          className: 'flex items-center gap-1 text-xs',
+        },
+        React.createElement('span', null, 'Terms')
+      )
+    );
+    const doc = parseHtml(html);
+    const link = doc.querySelector('a');
+    assert.ok(link);
+    assert.equal(link.getAttribute('target'), '_blank');
+    assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
+    assert.equal(link.textContent, 'Terms: City of Cape Town (opens in new tab)');
+    assert.ok(!link.className.includes('underline-offset-4'), 'plain variant must not inject prose underline-offset-4');
+    assert.ok(link.className.includes('flex items-center gap-1 text-xs'));
+
+    const svg = link.querySelector('svg');
+    assert.ok(svg, 'expected decorative ExternalLink svg');
+    assert.equal(svg.getAttribute('aria-hidden'), 'true');
+  });
+
+  it('supports itemContext on internal Router links without adding new-tab text', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(
+          InlineLink,
+          { to: '/app/map?erf=12345', variant: 'plain', itemContext: 'ERF 12345' },
+          'View on Map'
+        )
+      )
+    );
+    const doc = parseHtml(html);
+    const link = doc.querySelector('a');
+    assert.ok(link);
+    assert.equal(link.getAttribute('target'), null);
+    assert.equal(link.textContent, 'View on Map: ERF 12345');
+  });
+
+  it('appends new-tab cue to explicit aria-label instead of overridden sr-only child span', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        InlineLink,
+        {
+          href: 'https://example.com',
+          external: true,
+          'aria-label': 'Official Documentation',
+        },
+        'Official Documentation'
+      )
+    );
+    const doc = parseHtml(html);
+    const link = doc.querySelector('a');
+    assert.ok(link);
+    assert.equal(link.getAttribute('aria-label'), 'Official Documentation (opens in new tab)');
+    assert.equal(link.querySelector('span.sr-only'), null);
   });
 });

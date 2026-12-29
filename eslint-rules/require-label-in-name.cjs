@@ -26,6 +26,7 @@ const INTERACTIVE_TAGS = new Set([
   'a',
   'Button',
   'Link',
+  'InlineLink',
   'motion.button',
   'motion.a',
 ]);

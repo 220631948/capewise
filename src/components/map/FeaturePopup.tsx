@@ -59,8 +59,9 @@
  */
 import React, { useState, useMemo, useEffect, lazy, Suspense } from 'react';
 import { Popup } from "react-map-gl/maplibre";
-import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Search, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves, BadgeCheck, Map as MapIcon } from 'lucide-react';
+import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Search, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves, BadgeCheck, Map as MapIcon } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
+import { InlineLink } from '@/components/ui/InlineLink';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
@@ -822,22 +823,26 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               <Camera className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
               {imageryMode === 'streetview' ? 'Show Street View' : imageryActionLabel}
             </button>
-            <a 
+            <InlineLink
               href={`https://www.google.com/maps/search/?api=1&query=${popupInfo.lngLat[1]},${popupInfo.lngLat[0]}`}
-              target="_blank" 
-              rel="noreferrer"
-              className="min-h-[44px] px-3 text-xs text-state-success hover:bg-state-success/20 bg-state-success/10 border border-state-success/30 rounded-xl flex items-center gap-1.5 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              external
+              variant="plain"
+              showExternalIcon
+              externalIconClassName="w-3 h-3 ml-0.5"
+              className="min-h-[44px] px-3 text-xs text-state-success hover:bg-state-success/20 bg-state-success/10 border border-state-success/30 rounded-xl flex items-center gap-1.5 font-semibold transition-colors"
             >
-              Google Maps <ExternalLink className="w-3 h-3 ml-0.5" />
-            </a>
-            <a 
+              Google Maps
+            </InlineLink>
+            <InlineLink
               href={`https://www.openstreetmap.org/?mlat=${popupInfo.lngLat[1]}&mlon=${popupInfo.lngLat[0]}#map=18/${popupInfo.lngLat[1]}/${popupInfo.lngLat[0]}`}
-              target="_blank" 
-              rel="noreferrer"
-              className="min-h-[44px] px-3 text-xs text-state-success hover:bg-state-success/20 bg-state-success/10 border border-state-success/30 rounded-xl flex items-center gap-1.5 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              external
+              variant="plain"
+              showExternalIcon
+              externalIconClassName="w-3 h-3 ml-0.5"
+              className="min-h-[44px] px-3 text-xs text-state-success hover:bg-state-success/20 bg-state-success/10 border border-state-success/30 rounded-xl flex items-center gap-1.5 font-semibold transition-colors"
             >
-              OpenStreetMap <ExternalLink className="w-3 h-3 ml-0.5" />
-            </a>
+              OpenStreetMap
+            </InlineLink>
           </div>
 
           {/* General Feature Properties Grid */}
@@ -1142,14 +1147,16 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
 
               {/* External Google Maps Link */}
               <div className="flex items-center gap-2">
-                <a
+                <InlineLink
                   href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${popupInfo.lngLat[1]},${popupInfo.lngLat[0]}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="min-h-[44px] px-4 bg-primary-600 hover:bg-primary-500 active:bg-primary-700 text-white font-bold text-xs rounded-xl transition-[color,background-color,border-color,opacity,transform] shadow-md flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  external
+                  variant="plain"
+                  showExternalIcon
+                  externalIconClassName="w-3.5 h-3.5"
+                  className="min-h-[44px] px-4 bg-primary-600 hover:bg-primary-500 active:bg-primary-700 text-white font-bold text-xs rounded-xl transition-[color,background-color,border-color,opacity,transform] shadow-md flex items-center gap-1.5"
                 >
-                  Google Maps <ExternalLink className="w-3.5 h-3.5" />
-                </a>
+                  Google Maps
+                </InlineLink>
               </div>
             </div>
         </DialogContent>

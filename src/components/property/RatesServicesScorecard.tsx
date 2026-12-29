@@ -55,7 +55,6 @@ import {
   Trash2,
   Zap,
   Receipt,
-  ExternalLink,
   ShieldAlert,
   Loader2,
   CalendarCheck,
@@ -63,6 +62,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { InlineLink } from '@/components/ui/InlineLink';
 import { formatZar } from '@/utils/formatters';
 import {
   buildRatesCalculatorPath,
@@ -440,15 +440,16 @@ export const RatesServicesScorecard: React.FC<RatesServicesScorecardProps> = ({
             </Link>
           )}
 
-          <a 
-            href="https://www.capetown.gov.za/Family%20and%20home/Residential-utility-services/Residential-billing-and-payments/tariffs-and-charges" 
-            target="_blank" 
-            rel="noopener noreferrer"
+          <InlineLink
+            href="https://www.capetown.gov.za/Family%20and%20home/Residential-utility-services/Residential-billing-and-payments/tariffs-and-charges"
+            external
+            variant="plain"
+            showExternalIcon
+            externalIconClassName="w-3 h-3"
             className="px-3 py-2 min-h-[44px] bg-surface-800 hover:bg-surface-700 border border-surface-700 hover:border-surface-500 text-surface-200 hover:text-surface-50 rounded-lg text-[10px] flex items-center gap-1.5 font-bold transition-all shrink-0 cursor-pointer"
           >
             <span>City Tariffs</span>
-            <ExternalLink className="w-3 h-3" />
-          </a>
+          </InlineLink>
         </div>
       </div>
 

@@ -46,8 +46,9 @@
  */
 import React, { useState } from 'react';
 import { StreetViewCard } from './StreetViewCard';
-import { Camera, ShieldCheck, ExternalLink } from 'lucide-react';
+import { Camera, ShieldCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { InlineLink } from '@/components/ui/InlineLink';
 
 interface PropertyStreetViewFrameProps {
   location: { lat: number; lng: number } | [number, number];
@@ -158,14 +159,16 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
             <span className="text-caption font-bold text-surface-400 uppercase">Target Address</span>
             <span className="text-[10px] font-medium text-fg-secondary truncate">{address}</span>
           </div>
-          <a 
+          <InlineLink
             href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lng}`}
-            target="_blank"
-            rel="noopener noreferrer"
+            external
+            variant="plain"
+            showExternalIcon
+            externalIconClassName="w-3 h-3"
             className="p-1 px-2 hover:bg-muted rounded flex items-center gap-1 text-[10px] font-bold text-fg-secondary transition-colors min-h-[44px]"
           >
-            Maps <ExternalLink className="w-3 h-3" />
-          </a>
+            Maps
+          </InlineLink>
         </div>
       )}
     </div>

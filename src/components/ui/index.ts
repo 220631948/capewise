@@ -52,7 +52,7 @@ export { Input } from './Input';
 export { Dialog, DialogTrigger, DialogPortal, DialogClose, DialogOverlay, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription } from './Dialog';
 export { ErrorState } from './ErrorState';
 export { InlineAlert, type InlineAlertProps, type InlineAlertVariant } from './InlineAlert';
-export { InlineLink, type InlineLinkProps, type InlineLinkTone } from './InlineLink';
+export { InlineLink, type InlineLinkProps, type InlineLinkTone, type InlineLinkVariant } from './InlineLink';
 export {
   HeadingLevelContext,
   HeadingSection,

@@ -63,6 +63,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { InlineLink } from '@/components/ui/InlineLink';
 import { NonModalDrawer, NonModalDrawerTitle } from '@/components/ui/Sheet';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
@@ -421,15 +422,15 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
               </div>
 
               <div className="flex gap-2">
-                <a
+                <InlineLink
                   href={meetingUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex-1 inline-flex min-h-[44px] items-center justify-center gap-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary px-4 py-2 rounded-lg font-semibold text-sm transition-colors shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50"
+                  external
+                  variant="plain"
+                  className="flex-1 inline-flex min-h-[44px] items-center justify-center gap-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary px-4 py-2 rounded-lg font-semibold text-sm transition-colors shadow-sm focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50"
                 >
                   <ExternalLink className="w-4 h-4" aria-hidden="true" />
                   Join Now
-                </a>
+                </InlineLink>
                 <Button
                   type="button"
                   variant="outline"

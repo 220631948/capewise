@@ -28,6 +28,7 @@ import { Check, Minus, FileDown, Shield } from 'lucide-react';
 import { WD_STAT_01_NO_PI_CLEARED } from '@/config/complianceFlags';
 import { cn } from '@/lib/utils';
 import { Table, TableHead } from '@/components/ui/Table';
+import { InlineLink } from '@/components/ui/InlineLink';
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
 
@@ -224,15 +225,15 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
 
       {/* Static Redacted Sample PDF Link + WD-STAT-01 Notice */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <a
+        <InlineLink
           href={SAMPLE_SEA_POINT_PDF_HREF}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-primary-500/40 bg-primary-500/10 px-3 py-2 text-xs font-semibold text-primary-700 dark:text-primary-300 hover:bg-primary-500/20 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+          external
+          variant="plain"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-primary-500/40 bg-primary-500/10 px-3 py-2 text-xs font-semibold text-primary-700 dark:text-primary-300 hover:bg-primary-500/20 transition-colors focus-visible:ring-[var(--focus-ring)]"
         >
           <FileDown className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>View Sample PDF (Sea Point Example)</span>
-        </a>
+        </InlineLink>
       </div>
 
       <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-surface-600">

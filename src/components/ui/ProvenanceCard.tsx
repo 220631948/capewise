@@ -53,6 +53,7 @@ import { Card } from './Card';
 import { SourceRecord } from '@/hooks/useSourceCatalog';
 import { SourceBadge } from './SourceBadge';
 import { DataStatusBanner } from './DataStatusBanner';
+import { InlineLink } from './InlineLink';
 
 interface ProvenanceCardProps {
   source: SourceRecord;
@@ -93,15 +94,16 @@ export const ProvenanceCard: React.FC<ProvenanceCardProps> = ({ source, classNam
              )}
              <SourceBadge source={source} showIcon={false} />
           </h3>
-          <a 
-            href={source.websiteUrl} 
-            target="_blank" 
-            rel="noopener noreferrer" 
+          <InlineLink
+            href={source.websiteUrl}
+            external
+            variant="plain"
+            itemContext={source.name}
             className="relative z-10 text-xs text-primary-600 dark:text-primary-400 hover:underline font-medium inline-flex min-h-[28px] items-center gap-1.5 mt-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] rounded"
           >
-             <ExternalLink className="h-3.5 w-3.5" />
-             Visit Source Website
-          </a>
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            Visit Source Website
+          </InlineLink>
         </div>
       </div>
       

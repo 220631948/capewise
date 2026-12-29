@@ -70,6 +70,7 @@ import {
 } from 'lucide-react';
 import { buildSupportUrl } from '@/lib/supportTickets';
 import { Button } from '@/components/ui/Button';
+import { InlineLink } from '@/components/ui/InlineLink';
 import {
   Dialog,
   DialogContent,
@@ -809,14 +810,14 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                     asChild
                     className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
-                    <a
+                    <InlineLink
                       href={SAMPLE_SEA_POINT_PDF_HREF}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      external
+                      variant="plain"
                     >
-                      <Download className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+                      <Download className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
                       <span>View Sample PDF (Sea Point Example)</span>
-                    </a>
+                    </InlineLink>
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={handleDownloadPdf} className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
                     <Download className="h-4 w-4 text-fg-secondary" />

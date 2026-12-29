@@ -42,6 +42,7 @@
 
 import * as React from 'react';
 import { Info, X } from 'lucide-react';
+import { InlineLink } from '@/components/ui/InlineLink';
 
 export const SUBURB_TERMS_STORAGE_KEY = 'suburb-terms-acknowledged';
 export const COCT_OPEN_DATA_PORTAL_URL =
@@ -113,14 +114,13 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
             </h2>
             <p className="leading-relaxed">
               CapeWise displays property valuation data sourced from the{' '}
-              <a
+              <InlineLink
                 href={COCT_OPEN_DATA_PORTAL_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-primary-600 dark:text-primary-400 underline hover:text-primary-500 dark:hover:text-primary-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 rounded"
+                external
+                className="hover:text-primary-500 dark:hover:text-primary-300 focus-visible:ring-offset-1"
               >
                 City of Cape Town Open Data Portal
-              </a>
+              </InlineLink>
               . All statistics are derived from the official General Valuation 2025 (GV2025)
               roll published by the City of Cape Town.
             </p>
@@ -129,14 +129,13 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
               Town does not guarantee the accuracy or completeness of the data, and CapeWise is not
               the custodian of official municipal valuation records. Values reflect the published
               roll schedule rather than current market transactions.{' '}
-              <a
+              <InlineLink
                 href={COCT_OPEN_DATA_TERMS_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-primary-600 dark:text-primary-400 underline hover:text-primary-500 dark:hover:text-primary-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 rounded whitespace-nowrap"
+                external
+                className="hover:text-primary-500 dark:hover:text-primary-300 focus-visible:ring-offset-1 whitespace-nowrap"
               >
                 City of Cape Town Open Data Terms of Use
-              </a>
+              </InlineLink>
             </p>
           </div>
         </div>

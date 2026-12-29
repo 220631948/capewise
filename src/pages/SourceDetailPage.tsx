@@ -87,9 +87,9 @@
  */
 import React from 'react';
 import { useParams, useNavigate } from 'react-router';
-import { ArrowLeft, ExternalLink, ShieldCheck, Database, Calendar, Map } from 'lucide-react';
+import { ArrowLeft, ShieldCheck, Database, Calendar, Map } from 'lucide-react';
 import { useSourceCatalog } from '@/hooks/useSourceCatalog';
-import { Button, SourceBadge, DataFreshnessPill } from '@/components/ui';
+import { Button, SourceBadge, DataFreshnessPill, InlineLink } from '@/components/ui';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -139,9 +139,16 @@ export const SourceDetailPage = () => {
                      
                      <div className="pt-2 flex items-center gap-4">
                         <DataFreshnessPill isLive={source.verificationStatus === 'verified-integration'} status={source.verificationStatus} />
-                        <a href={source.websiteUrl} target="_blank" rel="noopener noreferrer" className="text-sm text-state-error hover:text-state-error font-medium flex items-center gap-1.5 transition-colors">
-                           Official Documentation <ExternalLink className="h-3.5 w-3.5" />
-                        </a>
+                        <InlineLink
+                           href={source.websiteUrl}
+                           external
+                           variant="plain"
+                           showExternalIcon
+                           externalIconClassName="h-3.5 w-3.5"
+                           className="text-sm text-state-error hover:text-state-error font-medium flex items-center gap-1.5 transition-colors rounded"
+                        >
+                           Official Documentation
+                        </InlineLink>
                      </div>
                   </div>
                </div>

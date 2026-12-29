@@ -61,7 +61,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Table, TableHead } from '@/components/ui/Table';
-import { Link, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
 import {
   AlertTriangle,
   BarChart3,
@@ -85,6 +85,7 @@ import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { InlineLink } from '@/components/ui/InlineLink';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
@@ -1741,12 +1742,14 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                     <span className="font-mono text-surface-900">{jobResult.resultLayerId}</span>
                   </span>
                 </div>
-                <Link
+                <InlineLink
                   to={buildImportLayerMapHref(jobResult.resultLayerId)}
+                  variant="plain"
+                  itemContext={jobResult.resultLayerId}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary-600 hover:text-primary-700 focus:outline-none focus:ring-2 focus:ring-focus-ring rounded px-2 py-1"
                 >
-                  <MapPin className="h-3.5 w-3.5" /> View on Map
-                </Link>
+                  <MapPin className="h-3.5 w-3.5" aria-hidden="true" /> View on Map
+                </InlineLink>
               </div>
             )}
             {/* Per-Row Enrichment Results Table */}
@@ -2027,7 +2030,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                         const isChecked = selectedRetryRows.includes(item.row);
                         return (
                           <tr key={item.row} className="border-b border-surface-100 hover:bg-surface-100/50">
-                            <td className="px-2.5 py-2 font-mono text-surface-600">
+                            <th scope="row" className="px-2.5 py-2 font-mono font-normal text-surface-600 text-left">
                               <div className="flex items-center gap-1.5">
                                 {isRetryable && (
                                   <Checkbox
@@ -2038,7 +2041,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                                 )}
                                 <span>#{item.row}</span>
                               </div>
-                            </td>
+                            </th>
                             <td className="px-2.5 py-2">
                               <Badge
                                 variant="outline"
@@ -2076,12 +2079,14 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                             </td>
                             <td className="px-2.5 py-2 text-right whitespace-nowrap">
                               {item.status === 'matched' && item.erfNumber ? (
-                                <Link
+                                <InlineLink
                                   to={buildParcelMapUrl(item.erfNumber, jobResult.resultLayerId)}
+                                  variant="plain"
+                                  itemContext={`ERF ${item.erfNumber}`}
                                   className="inline-flex items-center gap-1 text-xs font-medium text-primary-600 hover:text-primary-700 focus:outline-none focus:ring-2 focus:ring-focus-ring rounded px-1.5 py-0.5"
                                 >
-                                  <MapPin className="h-3 w-3" /> View on Map
-                                </Link>
+                                  <MapPin className="h-3 w-3" aria-hidden="true" /> View on Map
+                                </InlineLink>
                               ) : isRetryable ? (
                                 <Button
                                   type="button"

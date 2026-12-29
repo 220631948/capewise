@@ -71,6 +71,7 @@ import {
   readSuburbTermsAcknowledged,
 } from '@/components/suburb';
 import { Button } from '@/components/ui/Button';
+import { InlineLink } from '@/components/ui/InlineLink';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useSuburbDirectory } from '@/hooks/useSuburbDirectory';
 
@@ -209,14 +210,13 @@ export const SuburbIndexPage: React.FC = () => {
             <span>
               Source: City of Cape Town Open Data Portal (GV2025 roll), provided &ldquo;as-is&rdquo;.
             </span>
-            <a
+            <InlineLink
               href={COCT_OPEN_DATA_TERMS_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-primary-600 dark:text-primary-400 underline hover:text-primary-500 dark:hover:text-primary-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 rounded"
+              external
+              className="hover:text-primary-500 dark:hover:text-primary-300 focus-visible:ring-offset-1"
             >
               City of Cape Town Open Data Terms of Use
-            </a>
+            </InlineLink>
           </footer>
         </div>
       </div>

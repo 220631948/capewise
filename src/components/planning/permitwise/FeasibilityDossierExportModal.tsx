@@ -68,6 +68,7 @@ import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { InlineLink } from '@/components/ui/InlineLink';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { cn } from '@/lib/utils';
 import {
@@ -900,15 +901,15 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
           </Button>
 
           <div className="flex flex-wrap items-center gap-2">
-            <a
+            <InlineLink
               href={SAMPLE_SEA_POINT_PDF_HREF}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-surface-300 bg-surface-50 px-3 py-2 text-xs font-semibold text-surface-700 hover:bg-surface-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              external
+              variant="plain"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-surface-300 bg-surface-50 px-3 py-2 text-xs font-semibold text-surface-700 hover:bg-surface-200 transition-colors"
             >
-              <Download className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
+              <Download className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               <span>View Sample PDF (Sea Point Example)</span>
-            </a>
+            </InlineLink>
 
             <Button
               variant="outline"
@@ -918,8 +919,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               aria-busy={isPreparingPreview}
               className="min-h-[44px] text-xs flex items-center gap-1.5"
             >
-              <Printer className="w-3.5 h-3.5" />
+              <Printer className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{isPreparingPreview ? 'Preparing PDF…' : 'Print Dossier'}</span>
+              <span className="sr-only"> (opens in new tab)</span>
             </Button>
 
             {!effectiveIsEntitled ? (
@@ -998,7 +1000,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               setSealState('registered');
               setSealInfo({ shortCode: result.shortCode, verificationPath: `/verify/${result.sealId}` });
               if (result.downloadUrl) {
-                window.open(result.downloadUrl, '_blank');
+                window.open(result.downloadUrl, '_blank', 'noopener,noreferrer');
               }
             }}
           />

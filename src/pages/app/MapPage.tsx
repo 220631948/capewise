@@ -7691,11 +7691,13 @@ export const MapPage = () => {
                      Sandbox Origin: {window.location.origin}
                    </p>
                    <div className="flex gap-2 mt-3">
-                     <button 
-                       onClick={() => window.open("https://console.cloud.google.com/apis/credentials", "_blank")}
+                     <button
+                       type="button"
+                       onClick={() => window.open("https://console.cloud.google.com/apis/credentials", "_blank", "noopener,noreferrer")}
                        className="px-2.5 py-1 min-h-[44px] bg-state-error/10 hover:bg-state-error/20 dark:bg-state-error/20 dark:hover:bg-state-error/20 text-[10px] font-bold text-state-error rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                      >
                        Manage Credentials Referrer
+                       <span className="sr-only"> (opens in new tab)</span>
                      </button>
                      <button 
                        onClick={() => setMapsAuthError(false)}

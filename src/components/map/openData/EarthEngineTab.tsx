@@ -36,8 +36,9 @@
  * ============================================================
  */
 import React from 'react';
-import { AlertTriangle, CheckCircle2, ExternalLink, Layers, RefreshCw, Satellite } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Layers, RefreshCw, Satellite } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { InlineLink } from '@/components/ui/InlineLink';
 import { toast } from '@/components/ui/useToast';
 import type { ProviderHealthStatus } from '@/types/geospatialProvider';
 
@@ -98,15 +99,16 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
     </div>
 
     <div className="flex items-center gap-2 shrink-0">
-      <a
+      <InlineLink
         href="https://developers.google.com/earth-engine/guides/service_account"
-        target="_blank"
-        rel="noreferrer"
+        external
+        variant="plain"
+        showExternalIcon
+        externalIconClassName="w-3.5 h-3.5 text-surface-400"
         className="min-h-[36px] px-3 py-1.5 text-xs font-semibold bg-surface-800 hover:bg-surface-700 text-surface-200 rounded-lg flex items-center gap-1.5 border border-surface-700 transition-colors"
       >
         <span>GEE Setup Guide</span>
-        <ExternalLink className="w-3.5 h-3.5 text-surface-400" />
-      </a>
+      </InlineLink>
       <button
         type="button"
         onClick={loadEarthEngineData}

@@ -40,7 +40,6 @@ import {
   ChevronUp,
   MapPin,
   Star,
-  ExternalLink,
   GraduationCap,
   Stethoscope,
   Train,
@@ -54,6 +53,7 @@ import {
 } from 'lucide-react';
 import { CategorySummary, PlaceRecord } from '../../types/neighborhood';
 import { AmenityCategory } from '../../services/neighborhood/categoryMap';
+import { InlineLink } from '@/components/ui/InlineLink';
 
 interface AmenityCategoryCardProps {
   summary: CategorySummary;
@@ -159,15 +159,17 @@ export const AmenityCategoryCard: React.FC<AmenityCategoryCardProps> = ({
 
               {place.websiteUri && (
                 <div className="mt-2 pt-1.5 border-t border-border-default/40 flex items-center justify-between text-[10px]">
-                  <a
+                  <InlineLink
                     href={place.websiteUri}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-primary-500 hover:underline flex items-center gap-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    external
+                    variant="plain"
+                    itemContext={place.name}
+                    showExternalIcon
+                    externalIconClassName="w-2.5 h-2.5"
+                    className="text-primary-500 hover:underline flex items-center gap-1 rounded"
                   >
                     <span>Official Website</span>
-                    <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
-                  </a>
+                  </InlineLink>
                   <span className="text-surface-400 capitalize">{place.source}</span>
                 </div>
               )}

@@ -79,6 +79,8 @@ test('require-label-in-name flags literal mismatches, split phrases, and dynamic
     'const G = () => <button type="button" aria-label="Live sync — click to re-check"><span>Live sync</span><span aria-hidden="true">|</span><span className="hidden lg:inline">EPSG:4326</span></button>;',
     // Link component with omitted visible subtitle
     'const H = () => <Link to="/app/map" aria-label="CapeWise GIS — go to map"><span>CapeWise GIS</span><span>Cape Town property intelligence</span></Link>;',
+    // InlineLink component with mismatched aria-label
+    'const H2 = () => <InlineLink href="https://example.com" external aria-label="Open documentation">Official Website</InlineLink>;',
     // role="button" and role="link"
     'const I = () => <div role="button" aria-label="Activate view">Enter Interactive Mode</div>;',
     'const J = () => <span role="link" aria-label="Open documentation">Read Docs</span>;',

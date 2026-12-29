@@ -45,9 +45,10 @@
  */
 
 import React from 'react';
-import { ShieldCheck, ExternalLink, X, Info, FileText } from 'lucide-react';
+import { ShieldCheck, X, Info, FileText } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { IconButton } from '@/components/ui/IconButton';
+import { InlineLink } from '@/components/ui/InlineLink';
 
 interface DataAttributionModalProps {
   isOpen: boolean;
@@ -205,16 +206,18 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
                     </div>
                     <p className="mt-0.5 text-xs text-surface-500">{item.dataset}</p>
                   </div>
-                  <a
+                  <InlineLink
                     href={item.termsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-1 text-xs font-medium text-primary-500 hover:text-primary-600 dark:text-primary-400"
+                    external
+                    variant="plain"
+                    itemContext={item.provider}
+                    showExternalIcon
+                    externalIconClassName="h-3 w-3"
+                    className="flex items-center gap-1 text-xs font-medium text-primary-500 hover:text-primary-600 dark:text-primary-400 rounded"
                     title={`View terms for ${item.provider}`}
                   >
                     <span>Terms</span>
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
+                  </InlineLink>
                 </div>
 
                 <div className="mt-2 text-xs text-fg-secondary">

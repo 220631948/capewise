@@ -68,7 +68,6 @@ import {
   Mail, 
   FolderSync, 
   Loader2, 
-  ExternalLink,
   ChevronDown,
   Sparkles,
   Info,
@@ -86,7 +85,7 @@ import {
   Clock,
   ShieldCheck
 } from 'lucide-react';
-import { Button, Badge } from '@/components/ui';
+import { Button, Badge, InlineLink } from '@/components/ui';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { IconButton } from '@/components/ui/IconButton';
@@ -1659,9 +1658,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             {actionSuccess.sheets && (
               <div className="p-2 bg-state-success/10 text-state-success text-xs rounded border border-state-success/25">
                 <p className="font-medium mb-1">Spreadsheet Formatted!</p>
-                <a href={actionSuccess.sheets.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-state-success hover:underline">
-                  Open Tab <ExternalLink className="w-3 h-3" />
-                </a>
+                <InlineLink
+                  href={actionSuccess.sheets.url}
+                  external
+                  variant="plain"
+                  showExternalIcon
+                  externalIconClassName="w-3 h-3"
+                  className="inline-flex items-center gap-1 font-semibold text-state-success hover:underline rounded"
+                >
+                  Open Tab
+                </InlineLink>
               </div>
             )}
             {actionError.sheets && (
@@ -1728,9 +1734,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             {actionSuccess.docs && (
               <div className="p-2 bg-state-info/10 text-state-info text-xs rounded border border-state-info/25">
                 <p className="font-medium mb-1">Dossier Saved!</p>
-                <a href={actionSuccess.docs.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-state-info hover:underline">
-                  Open Document <ExternalLink className="w-3 h-3" />
-                </a>
+                <InlineLink
+                  href={actionSuccess.docs.url}
+                  external
+                  variant="plain"
+                  showExternalIcon
+                  externalIconClassName="w-3 h-3"
+                  className="inline-flex items-center gap-1 font-semibold text-state-info hover:underline rounded"
+                >
+                  Open Document
+                </InlineLink>
               </div>
             )}
             {actionError.docs && (
@@ -1768,9 +1781,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             {actionSuccess.slides && (
               <div className="p-2 bg-state-warning/10 text-state-warning text-xs rounded border border-state-warning/25">
                 <p className="font-medium mb-1">Slide Deck Created!</p>
-                <a href={actionSuccess.slides.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-state-warning hover:underline">
-                  Open Presentation <ExternalLink className="w-3 h-3" />
-                </a>
+                <InlineLink
+                  href={actionSuccess.slides.url}
+                  external
+                  variant="plain"
+                  showExternalIcon
+                  externalIconClassName="w-3 h-3"
+                  className="inline-flex items-center gap-1 font-semibold text-state-warning hover:underline rounded"
+                >
+                  Open Presentation
+                </InlineLink>
               </div>
             )}
             {actionError.slides && (
@@ -1841,9 +1861,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             {actionSuccess.calendar && (
               <div className="p-2 bg-primary-50 text-primary-800 text-xs rounded border border-primary-100">
                 <p className="font-medium mb-1">Assessment scheduled!</p>
-                <a href={actionSuccess.calendar.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary-700 hover:underline">
-                  Open Event <ExternalLink className="w-3 h-3" />
-                </a>
+                <InlineLink
+                  href={actionSuccess.calendar.url}
+                  external
+                  variant="plain"
+                  showExternalIcon
+                  externalIconClassName="w-3 h-3"
+                  className="inline-flex items-center gap-1 font-semibold text-primary-700 hover:underline rounded"
+                >
+                  Open Event
+                </InlineLink>
               </div>
             )}
             {actionError.calendar && (
@@ -1883,9 +1910,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 <p className="font-bold">Virtual Workspace Room Created</p>
                 <div className="flex items-center justify-between gap-2 p-1.5 bg-surface-50 border border-state-success/25 rounded-lg">
                   <span className="font-mono text-[10px] text-surface-900 select-all font-bold">{createdMeet?.code}</span>
-                  <a href={createdMeet?.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-xs text-state-success-on-solid bg-state-success-solid hover:bg-state-success-solid/90 px-2.5 py-1 rounded-md transition-all active:scale-95 shadow-sm">
-                    Join Call <ExternalLink className="w-2.5 h-2.5" />
-                  </a>
+                  <InlineLink
+                    href={createdMeet?.url}
+                    external
+                    variant="plain"
+                    showExternalIcon
+                    externalIconClassName="w-2.5 h-2.5"
+                    className="inline-flex items-center gap-1 font-semibold text-xs text-state-success-on-solid bg-state-success-solid hover:bg-state-success-solid/90 px-2.5 py-1 rounded-md transition-all active:scale-95 shadow-sm"
+                  >
+                    Join Call
+                  </InlineLink>
                 </div>
               </div>
             )}
@@ -2029,9 +2063,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             {actionSuccess.forms && (
               <div className="p-2 bg-primary-50 text-primary-800 text-xs rounded border border-primary-200">
                 <p className="font-medium mb-1">Checklist Form Generated!</p>
-                <a href={actionSuccess.forms.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary-700 hover:underline">
-                  Open Form Link <ExternalLink className="w-3 h-3" />
-                </a>
+                <InlineLink
+                  href={actionSuccess.forms.url}
+                  external
+                  variant="plain"
+                  showExternalIcon
+                  externalIconClassName="w-3 h-3"
+                  className="inline-flex items-center gap-1 font-semibold text-primary-700 hover:underline rounded"
+                >
+                  Open Form Link
+                </InlineLink>
               </div>
             )}
             {actionError.forms && (
@@ -2071,9 +2112,16 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                 {driveFiles.length > 0 ? (
                   driveFiles.map((f, idx) => (
                     <div key={idx} className="flex justify-between border-b border-dashed border-surface-200 pb-1 last:border-0 last:pb-0 text-surface-600">
-                      <a href={f.webViewLink} target="_blank" rel="noopener noreferrer" className="truncate max-w-[130px] hover:underline hover:text-primary-600 inline-flex items-center gap-1 font-medium">
-                        {f.name} <ExternalLink className="w-2.5 h-2.5" />
-                      </a>
+                      <InlineLink
+                        href={f.webViewLink}
+                        external
+                        variant="plain"
+                        showExternalIcon
+                        externalIconClassName="w-2.5 h-2.5"
+                        className="truncate max-w-[130px] hover:underline hover:text-primary-600 inline-flex items-center gap-1 font-medium rounded"
+                      >
+                        {f.name}
+                      </InlineLink>
                       <span className="text-caption text-surface-400">{(f.createdTime || '').split('T')[0]}</span>
                     </div>
                   ))
@@ -2106,15 +2154,15 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                             <FileText className="w-3.5 h-3.5 text-primary-600 shrink-0" />
                           )}
                           <div className="min-w-0">
-                            <a 
-                              href={att.url} 
-                              target="_blank" 
-                              rel="noreferrer" 
-                              className="text-[10px] font-medium text-primary-950 hover:underline truncate block max-w-[150px]"
+                            <InlineLink
+                              href={att.url}
+                              external
+                              variant="plain"
+                              className="text-[10px] font-medium text-primary-950 hover:underline truncate block max-w-[150px] rounded"
                               title={att.fileName}
                             >
                               {att.fileName}
-                            </a>
+                            </InlineLink>
                             <span className="text-caption text-surface-400 truncate block">by: {att.ownerEmail.split('@')[0]}</span>
                           </div>
                         </div>

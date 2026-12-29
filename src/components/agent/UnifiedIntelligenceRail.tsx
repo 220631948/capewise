@@ -71,7 +71,6 @@ import {
   Loader2,
   Sparkles,
   ShieldCheck,
-  ExternalLink,
   Trash2,
   Eye,
   EyeOff,
@@ -83,6 +82,7 @@ import {
   BookmarkPlus,
   RotateCcw,
 } from 'lucide-react';
+import { InlineLink } from '@/components/ui/InlineLink';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Badge } from '@/components/ui/Badge';
@@ -791,15 +791,17 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                       <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-surface-200/40 text-[10px] text-surface-400">
                         <span className="truncate max-w-[200px]">Source: {item.source}</span>
                         {item.sourceUrl && (
-                          <a
+                          <InlineLink
                             href={item.sourceUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex items-center gap-0.5 text-primary-600 hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                            external
+                            variant="plain"
+                            itemContext={item.source || item.toolName}
+                            showExternalIcon
+                            externalIconClassName="w-2.5 h-2.5"
+                            className="flex items-center gap-0.5 text-primary-600 hover:underline rounded"
                           >
                             <span>Link</span>
-                            <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
-                          </a>
+                          </InlineLink>
                         )}
                       </div>
                     </div>

@@ -6,6 +6,7 @@ const noBareOutlineNone = require('./no-bare-outline-none.cjs');
 const noRawFixedOverlay = require('./no-raw-fixed-overlay.cjs');
 const noUndersizedCustomControls = require('./no-undersized-custom-controls.cjs');
 const requireAccessibleTable = require('./require-accessible-table.cjs');
+const requireExternalLinkA11y = require('./require-external-link-a11y.cjs');
 
 module.exports = {
   rules: {
@@ -17,5 +18,6 @@ module.exports = {
     'no-raw-fixed-overlay': noRawFixedOverlay,
     'no-undersized-custom-controls': noUndersizedCustomControls,
     'require-accessible-table': requireAccessibleTable,
+    'require-external-link-a11y': requireExternalLinkA11y,
   },
 };
