@@ -71,7 +71,7 @@ export class SectionalTitleStore {
       name: 'THE VERGE',
       parentErfId: SEA_POINT_DEMO_ERF,
       totalSections: 42,
-      totalFloorAreaSqm: 3840.5,
+      totalFloorAreaSqm: 3605.0,
       registrationDate: '2018-06-14',
       status: 'REGISTERED',
       tenantId: 'system',
@@ -94,11 +94,12 @@ export class SectionalTitleStore {
 
     const sectionsMap = new Map<number, SectionalUnitRecord>();
     const totalSections = 42;
-    // 42 sections: base PQ = 1 / 42 = 0.023809...
-    // 41 sections with 0.0238, 1 section with 0.0242 sums exactly to 1.0000
+    // STA 95 of 1986 s32(1): 41 units @ 85.0 m² (3485.0 m²) + 1 penthouse @ 120.0 m² = 3605.0 m².
+    // Base PQs: 85 / 3605 = 0.023578 (26 units) and 0.023579 (15 units via largest-remainder reconciliation),
+    // penthouse: 120 / 3605 = 0.033287. Sum = 26*0.023578 + 15*0.023579 + 0.033287 = 1.000000.
     for (let i = 1; i <= totalSections; i++) {
       const sectionId = `section-${schemeId}-${i}`;
-      const pq = i === totalSections ? 0.0242 : 0.0238;
+      const pq = i === totalSections ? 0.033287 : i <= 26 ? 0.023578 : 0.023579;
       const euas: ExclusiveUseAreaRecord[] = [];
       if (i <= 30) {
         euas.push({
@@ -173,7 +174,7 @@ export class SectionalTitleStore {
       name: 'THE VERGE',
       parentErfId: SEA_POINT_DEMO_ERF,
       totalSections: 42,
-      totalFloorAreaSqm: 3840.5,
+      totalFloorAreaSqm: 3605.0,
       registrationDate: '2018-06-14',
       status: 'REGISTERED',
       tenantId: cleanTenant,
@@ -202,10 +203,11 @@ export class SectionalTitleStore {
     const sectionsMap = new Map<number, SectionalUnitRecord>();
     const totalSections = 42;
     const [baseLng, baseLat] = SectionalTitleStore.DEMO_UNIT_CENTER_BASE;
-    // 41 sections with 0.0238 + 1 section with 0.0242 sums exactly to 1.0000
+    // STA 95 of 1986 s32(1): 41 units @ 85.0 m² + 1 penthouse @ 120.0 m² = 3605.0 m².
+    // 26 units @ 0.023578 + 15 units @ 0.023579 + 1 penthouse @ 0.033287 = 1.000000.
     for (let i = 1; i <= totalSections; i++) {
       const sectionId = `section-${schemeId}-${i}`;
-      const pq = i === totalSections ? 0.0242 : 0.0238;
+      const pq = i === totalSections ? 0.033287 : i <= 26 ? 0.023578 : 0.023579;
       const euas: ExclusiveUseAreaRecord[] = [];
       if (i <= 30) {
         euas.push({

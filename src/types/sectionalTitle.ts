@@ -43,6 +43,8 @@ export type SectionUseType = 'residential' | 'commercial' | 'retail' | 'industri
 
 export type EuaType = 'parking' | 'storeroom' | 'garden' | 'balcony' | 'terrace' | 'yard';
 
+export type EuaStatutoryOrigin = 'NOTARIAL_DEED_OF_CESSION' | 'BODY_CORPORATE_RULE_UNRECORDED';
+
 export type RatesProvenance = 'PROVENANCE_MUNICIPAL_ROLL' | 'PROVENANCE_DERIVED_ESTIMATE' | 'PENDING';
 
 export type PqIntegrityStatus = 'BALANCED' | 'PQ_ROUNDING_DISCREPANCY' | 'PQ_SUM_INTEGRITY_VIOLATION';
@@ -69,7 +71,7 @@ export interface ExclusiveUseAreaRecord {
   euaType: EuaType;
   euaIdentifier: string; // e.g. "P12", "B4", "G1"
   floorAreaM2: number | null;
-  statutoryOrigin?: 'NOTARIAL_DEED_OF_CESSION' | 'BODY_CORPORATE_RULE_UNRECORDED';
+  statutoryOrigin?: EuaStatutoryOrigin;
   metadata?: Record<string, unknown>;
   createdAt?: string;
   updatedAt?: string;
@@ -147,6 +149,7 @@ export interface SectionalTitleIngestPayload {
         euaType: EuaType;
         euaIdentifier: string;
         floorAreaM2?: number;
+        statutoryOrigin?: EuaStatutoryOrigin;
         metadata?: Record<string, unknown>;
       }>;
     }>;

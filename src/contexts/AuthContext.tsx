@@ -247,6 +247,40 @@ const LEGACY_DEV_SESSION_KEY = 'capewise_dev_user';
  */
 const seededSectionalDemoTenants = new Set<string>();
 
+/**
+ * Returns true only when synthetic sectional-title demo seeding is explicitly
+ * authorized in a non-production environment. Production builds always return
+ * false so real tenants never receive synthetic THE VERGE (SS 124/2018) records.
+ */
+export function isSectionalDemoSeedingEnabled(
+  metaEnv?: Record<string, unknown>,
+  nodeEnv?: string
+): boolean {
+  const env = metaEnv ?? (import.meta as unknown as { env?: Record<string, unknown> })?.env;
+  const resolvedNodeEnv =
+    nodeEnv ?? (typeof process !== 'undefined' ? process.env?.NODE_ENV : undefined);
+  const isProdBuild =
+    env?.PROD === true || env?.MODE === 'production' || resolvedNodeEnv === 'production';
+
+  if (isProdBuild) {
+    return false;
+  }
+
+  if (env?.VITE_ENABLE_DEMO_SEEDS === 'true' || env?.VITE_DEMO_MODE === 'true') {
+    return true;
+  }
+  if (typeof process !== 'undefined' && process.env?.CAPEWISE_DEMO_MODE === 'true') {
+    return true;
+  }
+  if (
+    typeof window !== 'undefined' &&
+    (window as unknown as { __CAPEWISE_DEMO_MODE__?: boolean }).__CAPEWISE_DEMO_MODE__ === true
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const userRef = React.useRef<User | null>(null);
@@ -295,14 +329,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   }, []);
 
-  // PBI-015: seed this tenant's sectional-title demo fixture the first time
-  // their tenantId resolves. The shared 'system' fixture is invisible to all
-  // non-system callers, so a tenant owns no sectional data until seeded. The
-  // seed writes tenant-scoped composite keys only — it never mutates the
-  // system pre-seed or any other tenant's data.
+  // PBI-015: seed this tenant's sectional-title demo fixture only when explicit
+  // non-production demo mode is enabled. Production sign-ins never seed
+  // synthetic THE VERGE (SS 124/2018) records into tenant stores.
   useEffect(() => {
     const tenantId = claims?.tenantId;
     if (!tenantId) return;
+    if (!isSectionalDemoSeedingEnabled()) return;
     if (seededSectionalDemoTenants.has(tenantId)) return;
     seededSectionalDemoTenants.add(tenantId);
     void import('@/services/property/SectionalTitleStore')

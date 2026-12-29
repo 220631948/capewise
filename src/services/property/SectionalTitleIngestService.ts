@@ -8,7 +8,7 @@
  *
  * RESPONSIBILITIES:
  *   - Pre-flight sanitize feeds via scrubSectionalTitleFeed()
- *   - Enforce bounded Participation Quota (PQ) tolerance window [0.9990, 1.0010]
+ *   - Enforce bounded Participation Quota (PQ) rounding band [0.9999, 1.0001]
  *   - Reject out-of-tolerance batches with PQ_SUM_INTEGRITY_VIOLATION
  *   - Flag Deeds Office fractional rounding with PQ_ROUNDING_DISCREPANCY
  *   - Execute idempotent batch upserts without duplicating sections
@@ -127,11 +127,11 @@ export class SectionalTitleIngestService {
 
     const isDraft = schemeData?.status === 'DRAFT';
 
-    // Bounded PQ tolerance window: [0.9990, 1.0010]
-    if (!isDraft && (pqSum < 0.9990 || pqSum > 1.0010)) {
+    // Bounded PQ rounding band aligned with PostgreSQL trigger fn_validate_scheme_pq_sum: [0.9999, 1.0001]
+    if (!isDraft && (pqSum < 0.9999 || pqSum > 1.0001)) {
       const err = new Error(
         `PQ_SUM_INTEGRITY_VIOLATION: Scheme ${schemeNumber} sections sum to PQ ${pqSum.toFixed(4)}, ` +
-        `outside statutory tolerance window [0.9990, 1.0010] per Section 32 of Sectional Titles Act 95 of 1986`
+        `outside allowed rounding band [0.9999, 1.0001] (Section 32 of Sectional Titles Act 95 of 1986 requires participation quotas to sum to 1.0000)`
       );
       (err as any).code = 'PQ_SUM_INTEGRITY_VIOLATION';
       (err as any).pqSum = pqSum;
@@ -141,10 +141,15 @@ export class SectionalTitleIngestService {
     let pqIntegrityStatus: PqIntegrityStatus = 'BALANCED';
     const warnings: string[] = [];
 
-    if (Math.abs(pqSum - 1.0000) > 0.00005) {
+    if (pqSum < 0.9999 || pqSum > 1.0001) {
+      pqIntegrityStatus = 'PQ_SUM_INTEGRITY_VIOLATION';
+      warnings.push(
+        `Draft scheme ${schemeNumber} PQ sum ${pqSum.toFixed(4)} is outside the allowed rounding band [0.9999, 1.0001].`
+      );
+    } else if (Math.abs(pqSum - 1.0000) > 0.00005) {
       pqIntegrityStatus = 'PQ_ROUNDING_DISCREPANCY';
       warnings.push(
-        `Scheme ${schemeNumber} PQ sum ${pqSum.toFixed(4)} deviates from unity within allowable Deeds Office rounding band [0.9990, 1.0010].`
+        `Scheme ${schemeNumber} PQ sum ${pqSum.toFixed(4)} deviates from unity within allowable rounding band [0.9999, 1.0001].`
       );
     }
 
@@ -222,7 +227,10 @@ export class SectionalTitleIngestService {
         euaType: eua.euaType,
         euaIdentifier: eua.euaIdentifier,
         floorAreaM2: eua.floorAreaM2 ?? null,
-        statutoryOrigin: 'NOTARIAL_DEED_OF_CESSION',
+        statutoryOrigin:
+          eua.statutoryOrigin === 'NOTARIAL_DEED_OF_CESSION'
+            ? 'NOTARIAL_DEED_OF_CESSION'
+            : 'BODY_CORPORATE_RULE_UNRECORDED',
         metadata: eua.metadata,
         createdAt: now,
         updatedAt: now,

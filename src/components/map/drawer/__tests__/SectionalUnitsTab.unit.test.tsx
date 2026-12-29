@@ -111,13 +111,114 @@ describe('SectionalUnitsTab', () => {
     assert.ok(!html.includes('Upgrade to Pro to view roster'), 'no upgrade CTA in Pro tier');
   });
 
-  it('shows rates-unavailable advisory badge when parent valuation is null/0 (Pro tier)', () => {
-    const html = render('tenant_admin', featureWithScheme({ lastValuation: 0 }));
+  it('computes FY2025 monthly rates per unit from unit.valuationZar even when parent valuation is 0, and shows pending advisory for unvalued units', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/map',
+    });
 
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevCustomEvent = globalThis.CustomEvent;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as any },
+            React.createElement(SectionalUnitsTab, { feature: featureWithScheme({ lastValuation: 0 }) } as any),
+          ),
+        );
+      });
+
+      // Roster shows pending valuation advisory because sec-2 has valuationZar: null
+      assert.ok(
+        container.textContent?.includes('Pending municipal roll valuation for unvalued units'),
+        'must show pending advisory when some units lack valuation',
+      );
+
+      // Click Section 1 (valuationZar = 1_200_000, parent lastValuation = 0)
+      const sec1Btn = container.querySelector('button[aria-label="Select section 1"]') as HTMLButtonElement;
+      assert.ok(sec1Btn, 'select section 1 button must render');
+      await act(async () => {
+        sec1Btn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      });
+      const sec1Text = norm(container.textContent ?? '');
+      assert.ok(
+        !sec1Text.includes('Rates unavailable (no municipal roll value)'),
+        'valued unit must compute FY2025 rates even when parentVal is 0',
+      );
+      assert.ok(
+        sec1Text.includes('R '),
+        'valued unit must display formatted ZAR monthly rates',
+      );
+
+      // Go back to roster and click Section 2 (valuationZar = null)
+      const backBtn = container.querySelector('button[aria-label="Back to roster — sectional units"]') as HTMLButtonElement;
+      assert.ok(backBtn, 'back button must render');
+      await act(async () => {
+        backBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      });
+
+      const sec2Btn = container.querySelector('button[aria-label="Select section 2"]') as HTMLButtonElement;
+      assert.ok(sec2Btn, 'select section 2 button must render');
+      await act(async () => {
+        sec2Btn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      });
+      assert.ok(
+        container.textContent?.includes('Rates unavailable (no municipal roll value)'),
+        'unvalued unit must display rates-unavailable advisory in detail view',
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('displays computed pqSum percentage and pqIntegrityStatus badge instead of hardcoded 100.00%', () => {
+    const html = norm(render('tenant_admin', featureWithScheme()));
+    // scheme sections have PQs 0.0238 + 0.015 = 0.0388 => 3.88%
+    assert.ok(html.includes('3.88%'), 'must display computed pqSum percentage');
+    assert.ok(!html.includes('100.00%'), 'must not hardcode 100.00% when pqSum is 0.0388');
     assert.ok(
-      html.includes('Rates unavailable (no municipal roll value)'),
-      'must show rates-unavailable advisory badge',
+      html.includes('data-pq-integrity-status="PQ_SUM_INTEGRITY_VIOLATION"'),
+      'must render pqIntegrityStatus badge attribute',
     );
+    assert.ok(html.includes('PQ mismatch'), 'must display user-facing badge label for PQ mismatch');
+
+    const balancedFeature = {
+      ...featureWithScheme(),
+      sectionalScheme: {
+        ...scheme,
+        sections: [
+          { ...scheme.sections[0], participationQuota: 0.6 },
+          { ...scheme.sections[1], participationQuota: 0.4 },
+        ],
+      },
+    } as unknown as ParcelRecord;
+    const balancedHtml = norm(render('tenant_admin', balancedFeature));
+    assert.ok(balancedHtml.includes('100.00%'), 'balanced scheme displays 100.00%');
+    assert.ok(
+      balancedHtml.includes('data-pq-integrity-status="BALANCED"'),
+      'balanced scheme renders BALANCED status',
+    );
+    assert.ok(balancedHtml.includes('Balanced'), 'balanced scheme displays Balanced badge');
   });
 
   it('renders nothing when the feature has no sectional scheme', () => {

@@ -64,11 +64,19 @@ describe('PBI-015: Per-Tenant Demo Seeding (C-2)', () => {
     assert.equal(scheme.schemeNumber, 'SS 124/2018');
     assert.equal(scheme.parentErfId, SEA_POINT_DEMO_ERF);
     assert.equal(scheme.totalSections, 42);
+    assert.equal(scheme.totalFloorAreaSqm, 3605.0);
     assert.equal(scheme.provenance, 'DEMO_FIXTURE_CADASTRE');
     const sections = store.getSectionsBySchemeId(scheme.id);
     assert.equal(sections.length, 42);
     assert.equal(sections[0].sectionNumber, 1);
     assert.equal(sections[41].sectionNumber, 42);
+    const totalArea = sections.reduce((acc, s) => acc + s.floorAreaM2, 0);
+    assert.equal(totalArea, 3605.0);
+    assert.equal(
+      sections[41].participationQuota.toFixed(4),
+      (120.0 / 3605.0).toFixed(4),
+      'penthouse PQ must match 120.0 / 3605.0 within 4-decimal rounding'
+    );
   });
 
   it('2. PQ sum of the seeded roster is exactly 1.0000', () => {
@@ -190,6 +198,10 @@ describe('PBI-015: Live Sandbox Wiring Contract (static source checks)', () => {
     assert.ok(
       src.includes('seededSectionalDemoTenants'),
       'AuthContext must guard the seed once per tenant'
+    );
+    assert.ok(
+      src.includes('isSectionalDemoSeedingEnabled'),
+      'AuthContext must gate demo seeding behind explicit non-production demo flag'
     );
   });
 

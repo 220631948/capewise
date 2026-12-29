@@ -52,8 +52,9 @@ import { SpatialComputationService } from '@/services/SpatialComputationService'
 
 export const STSMA_EUA_DISCLAIMER =
   'Sectional title exclusive use areas (EUAs) reflect registered notarial deeds of cession filed at the Deeds Office. ' +
-  'Unregistered parking bays or storerooms may be allocated under private Body Corporate Conduct Rules ' +
-  '(Section 10 of Sectional Titles Schemes Management Act 8 of 2011) and are not certified.';
+  'Unregistered parking bays, storerooms, or other EUAs may be allocated under Body Corporate Management Rules ' +
+  '(Section 10(7)(a) of the Sectional Titles Schemes Management Act 8 of 2011) or Conduct Rules ' +
+  '(Section 10(7)(b) of the Sectional Titles Schemes Management Act 8 of 2011) and are not certified.';
 
 export interface GetUnitsOptions {
   parentValuationZar?: number | null;
@@ -99,28 +100,26 @@ export class SectionalTitleService {
     const pqSum = Number(pqSumRaw.toFixed(6));
 
     let pqIntegrityStatus: PqIntegrityStatus = 'BALANCED';
-    if (pqSum < 0.9990 || pqSum > 1.0010) {
+    if (pqSum < 0.9999 || pqSum > 1.0001) {
       pqIntegrityStatus = 'PQ_SUM_INTEGRITY_VIOLATION';
     } else if (Math.abs(pqSum - 1.0000) > 0.00005) {
       pqIntegrityStatus = 'PQ_ROUNDING_DISCREPANCY';
     }
 
     const zoning = options.zoning || 'Single Residential 1';
-    const parentValuation = options.parentValuationZar ?? null;
 
-    // Enrich units with rates calculation
+    // Enrich units with rates calculation.
+    // Under MPRA Act 6 of 2004 s10(1) and s46, municipal rates apply to each
+    // independently valued sectional title unit — never apportioned from the parent erf.
     const units: SectionalUnitRecord[] = rawUnits.map((u) => {
       const unitValuation = u.municipalValuationZar ?? u.valuationZar ?? null;
 
       let effectiveValuation: number | null = null;
       let ratesProvenance: RatesProvenance = 'PENDING';
 
-      if (unitValuation && unitValuation > 0) {
+      if (unitValuation !== null && Number.isFinite(unitValuation) && unitValuation > 0) {
         effectiveValuation = unitValuation;
         ratesProvenance = 'PROVENANCE_MUNICIPAL_ROLL';
-      } else if (parentValuation && parentValuation > 0 && u.participationQuota > 0) {
-        effectiveValuation = Math.round(parentValuation * u.participationQuota);
-        ratesProvenance = 'PROVENANCE_DERIVED_ESTIMATE';
       }
 
       let ratesEstimate: SectionalUnitRecord['ratesEstimate'] = null;
@@ -168,26 +167,34 @@ export class SectionalTitleService {
 
   /**
    * Standalone rate calculation helper delegating to canonical coctFY2025().
+   * Fail-closed under MPRA Act 6 of 2004 s10(1) and s46: requires an explicit
+   * unit municipal roll valuation and never apportions from parent erf value.
    */
   public calculateUnitRates(
-    parentValuationZar: number,
-    participationQuota: number,
+    _parentValuationZar: number,
+    _participationQuota: number,
     zoning: string = 'Single Residential 1',
     explicitUnitValuation?: number | null
   ) {
-    const safeParent = Number.isFinite(parentValuationZar) ? Math.max(0, parentValuationZar) : 0;
-    const safePq = Number.isFinite(participationQuota) ? Math.max(0, participationQuota) : 0;
-    const valuation = explicitUnitValuation && explicitUnitValuation > 0
-      ? explicitUnitValuation
-      : Math.round(safeParent * safePq);
+    if (
+      explicitUnitValuation == null ||
+      !Number.isFinite(explicitUnitValuation) ||
+      explicitUnitValuation <= 0
+    ) {
+      return {
+        valuationZar: null,
+        monthlyRatesZar: null,
+        statutoryExemptionZar: null,
+        ratesProvenance: 'PENDING' as RatesProvenance,
+        ratesEstimate: null,
+      };
+    }
 
-    const matrix = SpatialComputationService.coctFY2025(valuation, zoning);
-    const ratesProvenance: RatesProvenance = explicitUnitValuation
-      ? 'PROVENANCE_MUNICIPAL_ROLL'
-      : 'PROVENANCE_DERIVED_ESTIMATE';
+    const matrix = SpatialComputationService.coctFY2025(explicitUnitValuation, zoning);
+    const ratesProvenance: RatesProvenance = 'PROVENANCE_MUNICIPAL_ROLL';
 
     return {
-      valuationZar: valuation,
+      valuationZar: explicitUnitValuation,
       monthlyRatesZar: matrix.monthlyPropertyRatesZar,
       statutoryExemptionZar: matrix.exemptValueZar,
       ratesProvenance,
