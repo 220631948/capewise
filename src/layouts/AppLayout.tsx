@@ -147,6 +147,7 @@ import { CollapsibleSidebar } from '@/components/layout/CollapsibleSidebar';
 import { useProfile } from '@/contexts/useProfile';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
 import { motion, AnimatePresence } from 'motion/react';
+import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { DisclosureTrigger } from '@/components/ui';
 import { MotionToggle } from '@/components/MotionToggle';
@@ -307,6 +308,7 @@ export const AppLayout = () => {
   });
 
   return (
+    <MotionConfigBridge>
     <AppTitleContext.Provider value={titleContextValue}>
     <AppScrollContainerContext.Provider value={mainScrollContainerRef}>
     <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-primary-500/20 selection:text-primary-700 dark:selection:text-primary-300 transition-colors duration-200">
@@ -650,5 +652,6 @@ export const AppLayout = () => {
     </div>
     </AppScrollContainerContext.Provider>
     </AppTitleContext.Provider>
+    </MotionConfigBridge>
   );
 };
