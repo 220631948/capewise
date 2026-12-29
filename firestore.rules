@@ -476,6 +476,12 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ─── Watchlist Monitor Snapshots (server-managed; owner or super_admin read) ──
+    match /watchlist_monitor_snapshots/{snapshotId} {
+      allow read: if isDocOwner() || isSuperAdmin();
+      allow write: if false;
+    }
+
     // ─── Watchlist Monitor State (server-only writes; owner or super_admin read) ─
     match /watchlist_monitor_state/{watchlistId} {
       allow read: if isDocOwner() || isSuperAdmin();
