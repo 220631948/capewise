@@ -338,7 +338,7 @@ describe('createEgressGuardedFetch and createDefaultRegistry egress guard', () =
     const registry = createDefaultRegistry(makeDeps(mockFetch));
     const tool = findTool(registry, 'neighborhood_profile');
     const result = await tool.handler(
-      { center: [18.4241, -33.9249], radiusMeters: 1500 },
+      { center: [18.4241, -33.9249], radiusMeters: 1500, outputMode: 'google-map' },
       makeContext()
     );
 

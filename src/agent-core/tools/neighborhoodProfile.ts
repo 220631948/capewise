@@ -39,6 +39,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-13: Initial implementation for Slice 5.
+ *   - 2026-12-29: Added outputMode ('text-only' default vs 'google-map') for ToS
+ *     compliance; fall through to offline fixture on google-map fetch errors.
  *
  * AI AGENT NOTES:
  *   - Cost estimate is 0 cents (local computation / cached).
@@ -211,9 +213,7 @@ export function createNeighborhoodProfileTool(
             }
           }
         } catch {
-          // Fallback gracefully to offline open-data baseline if server fetch fails
-          rawPlaces = getFixturePlaces(input.center).map((p) => ({ ...p, source: 'osm', tier: 1 }));
-          provider = 'osm';
+          // Fall through to offline fixture fallback below if server fetch fails or is blocked by egress guard
         }
       }
 
