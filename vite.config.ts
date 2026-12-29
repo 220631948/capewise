@@ -112,8 +112,12 @@ import {defineConfig} from 'vite';
 
 /** Route a node_modules id to a named chunk, or return undefined to use default. */
 function manualChunks(id: string): string | undefined {
-  // ── React core & router (vendor-react) ─────────────────────────────────────
+  // ── React core, router & Vite preload helper (vendor-react) ───────────────
+  // Pin Vite's virtual `\0vite/preload-helper.js` into vendor-react (always
+  // eagerly loaded on `/`) so Rolldown cannot absorb it into lazy-only vendor
+  // chunks such as vendor-motion and force an eager modulepreload on index.html.
   if (
+    id.includes('vite/preload-helper') ||
     id.includes('/node_modules/react/') ||
     id.endsWith('/node_modules/react') ||
     id.includes('/node_modules/react-dom/') ||
@@ -251,7 +255,7 @@ export default defineConfig(() => {
             groups: [
               {
                 name: 'vendor-react',
-                test: /\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)/,
+                test: /(?:(?:\0|^)vite\/preload-helper\.js$|\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$))/,
                 priority: 20,
               },
               {
