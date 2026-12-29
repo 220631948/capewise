@@ -64,6 +64,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 (bounded trust proxy + limiter checks): configured Express `trust proxy`
+ *     immediately after `express()` via `resolveTrustProxySetting(process.env)` (default `1` in
+ *     production, `false` outside production, fail-fast on permissive/invalid values) and removed
+ *     express-rate-limit proxy/forwarded-header validation suppressions from all IP-keyed limiters.
  *   - 2026-12-26 (billing response sanitization): replaced inline sanitizeSubscription with shared
  *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
  *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
@@ -331,6 +335,7 @@ import {
 } from './src/server/mcpSessionOwnership.ts';
 import {
   lookupLiveCoctErf,
+  searchLiveCoctAddresses,
   CoctCadastreUnavailableError,
 } from './src/server/commercial/coctErfLookupService.ts';
 import {
@@ -577,7 +582,14 @@ import {
 import {
   createForcePasswordResetHandler,
   createImpersonateHandler,
+  createStopImpersonationHandler,
+  type ImpersonationLogEntry,
 } from './src/server/routes/adminTargetHandlers.ts';
+import { createViewAsSessionValidator } from './src/server/viewAsSession.ts';
+import {
+  createViewAsTenantDashboardHandler,
+  createViewAsUserContextHandler,
+} from './src/server/routes/viewAsRoutes.ts';
 import {
   AuditLogService,
   FirestoreAuditLogStore,
@@ -712,6 +724,7 @@ import {
 import {
   createEnrichPropertyContextHandler,
   evaluateEnrichmentTenantAccess,
+  formatEnrichmentReadResponse,
   validatePropertyEnrichmentId,
 } from './src/server/routes/propertyEnrichmentRoutes.ts';
 import {
@@ -719,25 +732,18 @@ import {
   createSaveTenantBrandingHandler,
 } from './src/server/routes/tenantBrandingRoutes.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
+import { resolveTrustProxySetting } from './src/server/http/trustProxy.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 200, // limit each IP to 200 requests per windowMs
   message: { error: "Too many impersonation requests, please try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
 });
 
 const geminiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 60, // limit each IP to 60 requests per windowMs to protect quota (TD-1)
   message: { error: "Too many Gemini AI requests, please try again later.", isQuotaExceeded: true },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
 });
 
 const proxyLimiter = rateLimit({
@@ -748,10 +754,6 @@ const proxyLimiter = rateLimit({
   // shapes load, and 300/min still bounds it.
   max: 300, // 300 requests per minute
   message: { code: "RATE_LIMITED", message: "Too many proxy requests, try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
 });
 
 // Rate limiters for previously unprotected endpoints (M7)
@@ -759,56 +761,48 @@ const cctCadastreLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 30,
   message: { success: false, error: "Too many cadastre requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const searchLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 60,
   message: { success: false, error: "Too many search requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const adminBootstrapLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,
   message: { success: false, error: "Too many bootstrap attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const adminWriteLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
   message: { success: false, error: "Too many admin write requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const tenantBrandingReadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 120,
   message: { success: false, error: "Too many branding requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const registerTenantLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 3,
   message: { success: false, error: "Too many tenant registrations, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const autoProvisionLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
   message: { success: false, error: "Too many workspace provisioning attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const invitePreviewLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 30,
   message: { valid: false, status: "invalid", error: "Too many invitation lookup attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const billingLimiter = rateLimit({
@@ -817,7 +811,6 @@ const billingLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, error: "Too many billing requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 // Public metadata only (D-051.5-A): the archive URL is public CoCT data. The
@@ -827,10 +820,6 @@ const pmtilesDescriptorLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 120,
   message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
 });
 
 let firebaseConfig: FirebaseAdminConfig | null = null;
@@ -850,6 +839,8 @@ if (typeof setInterval !== 'undefined') {
 
 async function startServer() {
   const app = express();
+  const trustProxySetting = resolveTrustProxySetting(process.env);
+  app.set('trust proxy', trustProxySetting);
   const isProduction = process.env.NODE_ENV === 'production';
   let cspNonce: string | undefined;
   let contentSecurityPolicy: string;
@@ -972,20 +963,36 @@ async function startServer() {
 
     // 1. Server-minted custom claims - the source firestore.rules trusts.
     const adminAuth = getAdminAuth();
+    let accountDisabled = false;
     if (adminAuth && token?.uid) {
       try {
         const authUser = await adminAuth.getUser(token.uid);
-        const claims = (authUser && authUser.customClaims) || {};
-        if (typeof claims.role === 'string' && claims.role) role = claims.role;
-        // An explicit tenantId key (including null for platform admins) counts as
-        // resolved so we do not resurrect a stale tenant from the profile.
-        if (claims && typeof claims === 'object' && 'tenantId' in claims) {
-          tenantId = typeof claims.tenantId === 'string' && claims.tenantId ? claims.tenantId : null;
+        if (authUser?.disabled) {
+          accountDisabled = true;
+        } else {
+          const claims = (authUser && authUser.customClaims) || {};
+          if (typeof claims.role === 'string' && claims.role) role = claims.role;
+          // An explicit tenantId key (including null for platform admins) counts as
+          // resolved so we do not resurrect a stale tenant from the profile.
+          if (claims && typeof claims === 'object' && 'tenantId' in claims) {
+            tenantId = typeof claims.tenantId === 'string' && claims.tenantId ? claims.tenantId : null;
+          }
+          claimSuperFlag = claims.isSuperAdmin === true;
         }
-        claimSuperFlag = claims.isSuperAdmin === true;
       } catch (e) {
         // Deleted/deactivated Auth accounts expose no claims; fall through.
       }
+    }
+
+    if (accountDisabled) {
+      return {
+        role: null,
+        uid: token.uid ?? null,
+        email: token.email ?? null,
+        tenantId: null,
+        isSuperAdmin: false,
+        isTenantAdmin: false,
+      };
     }
 
     // 2. Claims embedded in the ID token itself (present once a custom token
@@ -1033,6 +1040,7 @@ async function startServer() {
       const deps: AuthGuardDeps = {
         verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
+        resolveViewAsSession: createViewAsSessionValidator(getDb),
       };
       createRequireRole(roles, deps)(req, res, next);
     };
@@ -1059,6 +1067,7 @@ async function startServer() {
       const deps: AuthGuardDeps = {
         verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
+        resolveViewAsSession: createViewAsSessionValidator(getDb),
       };
       if (options.allowApiKey) {
         createRequireAuthOrApiKey(deps, { getDb }, options)(req, res, next);
@@ -1762,10 +1771,6 @@ async function startServer() {
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 100, // 100 requests per minute
     message: { error: "Too many requests to Google Maps proxy." },
-    validate: { 
-      trustProxy: false,
-      forwardedHeader: false
-    }
   });
 
   registerPlacesRoutes(app, { getDb, getAdminAuth, mapsLimiter });
@@ -1775,7 +1780,6 @@ async function startServer() {
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 60,
     message: { error: "Too many geocoding requests, please try again later.", isQuotaExceeded: true },
-    validate: { trustProxy: false, forwardedHeader: false }
   });
   app.use('/api/geocode', geocodeLimiter, requireAuth());
   app.use(createGeocodeRouter({ getDb, getAdminApp }));
@@ -1785,7 +1789,6 @@ async function startServer() {
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 30,
     message: { error: "Too many import requests, please try again later.", isQuotaExceeded: true },
-    validate: { trustProxy: false, forwardedHeader: false }
   });
   app.use('/api/import', importLimiter, requireAuth());
   app.use(createImportRouter({ getDb, getAdminApp }));
@@ -3507,6 +3510,18 @@ async function startServer() {
           });
         }
 
+        const token = existing.gatewaySubscriptionToken?.trim() || '';
+        if (existing.status === 'canceled' || (existing.cancelAtPeriodEnd && Boolean(token))) {
+          return res.status(409).json({
+            error:
+              "This subscription mandate was canceled at PayFast and cannot be resumed in place. Start a new checkout session to resubscribe.",
+            code: "SUBSCRIPTION_CANCELED_RESUBSCRIBE_REQUIRED",
+            action: "resubscribe",
+            checkoutEndpoint: "/api/billing/create-checkout-session",
+            planId: existing.planId,
+          });
+        }
+
         if (!existing.cancelAtPeriodEnd) {
           return res.status(400).json({
             error: "Auto-renewal is already active for this workspace.",
@@ -3519,41 +3534,6 @@ async function startServer() {
             error: "The current billing period has already ended. Please start a new subscription.",
             code: "PERIOD_ENDED",
           });
-        }
-
-        const token = existing.gatewaySubscriptionToken?.trim() || '';
-        if (token) {
-          const provider = resolvePaymentProvider(process.env);
-          if (!provider || typeof provider.unpauseSubscription !== 'function') {
-            return res.status(503).json({
-              error: "Payment gateway is not configured to resume recurring mandates.",
-              code: "PSP_NOT_CONFIGURED",
-            });
-          }
-
-          let pspRes;
-          try {
-            pspRes = await provider.unpauseSubscription({ token });
-          } catch (pspErr) {
-            if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
-              return res.status(503).json({
-                error: "PayFast merchant credentials are incomplete.",
-                code: "PSP_NOT_CONFIGURED",
-              });
-            }
-            console.error('[Billing] Upstream PayFast resume error:', pspErr);
-            return res.status(502).json({
-              error: "Could not reach PayFast to resume auto-renewal. Please retry.",
-              code: "PSP_RESUME_FAILED",
-            });
-          }
-
-          if (!pspRes.success) {
-            return res.status(502).json({
-              error: pspRes.message || "PayFast rejected the resume request.",
-              code: "PSP_RESUME_FAILED",
-            });
-          }
         }
 
         const updated = await subStore.resumeSubscription(tenantId);
@@ -3898,12 +3878,12 @@ async function startServer() {
       }
 
       const dossier = await propertySpatialContextService.assemblePropertyDossier({
-        erfNumber: String(erfNumber || 'UNKNOWN'),
+        erfNumber: erfNumber ? String(erfNumber) : null,
         coordinates: [numLon, numLat],
-        address,
-        suburb,
-        zoningCode,
-        marketValuationZar: marketValuationZar ? Number(marketValuationZar) : undefined
+        address: address ?? null,
+        suburb: suburb ?? null,
+        zoningCode: zoningCode ?? null,
+        marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null
       });
 
       res.setHeader('content-type', 'application/json');
@@ -4630,7 +4610,7 @@ async function startServer() {
         if (!access.allowed) {
           return res.status(access.status ?? 403).json({ error: access.error, code: access.code });
         }
-        return res.json(docData);
+        return res.json(formatEnrichmentReadResponse((docData ?? {}) as Record<string, unknown>));
       }
       res.status(404).json({ error: "Not enriched yet" });
     } catch (err) {
@@ -5045,10 +5025,6 @@ async function startServer() {
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 60, // 60 requests per minute (FEAT-DEV-001 standard limit)
     message: { error: 'Too many MCP requests. Rate limit is 60 req/min.', code: 'RATE_LIMIT_EXCEEDED' },
-    validate: {
-      trustProxy: false,
-      forwardedHeader: false
-    }
   });
 
   const extractMcpApiKeyHeader = (req: express.Request): string | undefined => {
@@ -5316,10 +5292,6 @@ async function startServer() {
     windowMs: 15 * 60 * 1000, // 15 minutes
     max: 200, // limit each IP to 200 requests per windowMs
     message: { error: 'Too many storage requests, please try again later.' },
-    validate: {
-      trustProxy: false,
-      forwardedHeader: false
-    }
   });
 
   type AzureStorageConfig = { connectionString: string; account: string; container: string };
@@ -5665,7 +5637,6 @@ async function startServer() {
     windowMs: 1 * 60 * 1000,
     max: 60,
     message: { success: false, error: "Too many planning requests, try again later.", code: "RATE_LIMITED" },
-    validate: { trustProxy: false, forwardedHeader: false }
   });
 
   const PLANNING_ID_RE = /^[A-Za-z0-9][A-Za-z0-9\-_:.]{0,127}$/;
@@ -5786,7 +5757,6 @@ async function startServer() {
       error: 'Too many support requests. Please wait a few minutes and try again.',
       code: 'RATE_LIMITED',
     },
-    validate: { trustProxy: false, forwardedHeader: false },
   });
 
   app.post('/api/support/tickets', supportLimiter, async (req, res) => {
@@ -6681,14 +6651,16 @@ async function startServer() {
 
   // ---------------------------------------------------------------------------
   // PermitWise Consent Use & Rezoning Prerequisite Engine (PBI-038 / FEAT-PERM-001)
-  // Authenticated evaluation of statutory consent and rezoning pathways, scale ceilings,
-  // and curated procedural submission checklists
+  // Tiered Public/Private Endpoint:
+  // - Unauthenticated guests: verdict, matched statutory use, scale threshold status,
+  //   headline statutory citation, and locked checklist count (no procedural instructions)
+  // - Authenticated users: full statutory pathways, scale ceilings, and curated MPBL checklists
   // ---------------------------------------------------------------------------
   app.post(
     '/api/permitwise/parcels/:sg26/prerequisite-eval',
     planningLimiter,
     (req, res, next) => {
-      if (process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED !== 'true') {
+      if (process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED === 'false') {
         res.status(503).json({
           error: 'PermitWise prerequisite engine is disabled',
           code: 'FEATURE_DISABLED',
@@ -6697,7 +6669,6 @@ async function startServer() {
       }
       next();
     },
-    requireAuth({ structuredErrors: true }),
     async (req, res) => {
       await handleConsentPrerequisiteRequest(req, res, {
         adminAuth: getAdminAuth(),
@@ -7448,6 +7419,32 @@ async function startServer() {
     }
   });
 
+  // 4a-ii. Pre-payment street-address autocomplete — live City of Cape Town ArcGIS cadastre query.
+  // Public and rate-limited via planningLimiter; fails closed with 503 when upstream cadastre fails.
+  app.get('/api/commercial/lookup/address', planningLimiter, async (req, res) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      const suburb = typeof req.query.suburb === 'string' ? req.query.suburb.trim() : '';
+      if (q.length < 3 || q.length > 120 || suburb.length > 80) {
+        return res.status(400).json({
+          error: 'Address query must be between 3 and 120 characters.',
+          code: 'INVALID_ADDRESS_QUERY',
+        });
+      }
+
+      const results = await searchLiveCoctAddresses(q, suburb || undefined);
+      return res.json({ results });
+    } catch (err) {
+      if (err instanceof CoctCadastreUnavailableError) {
+        return res.status(503).json({
+          error: 'City of Cape Town cadastre service is temporarily unavailable. Please try again shortly.',
+          code: err.code,
+        });
+      }
+      planningError(res, err);
+    }
+  });
+
   // 4b. Commercial checkout session — creates payment session for Profile A or B.
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
@@ -7906,7 +7903,6 @@ async function startServer() {
       error: 'Too many recovery requests. Please wait a few minutes and try again.',
       code: 'RATE_LIMITED',
     },
-    validate: { trustProxy: false, forwardedHeader: false },
   });
   const recoveryEmailRateLimiter = new RecoveryEmailRateLimiter({
     windowMs: 15 * 60 * 1000,
@@ -8711,32 +8707,96 @@ async function startServer() {
     }
   });
 
-  const stopImpersonationHandler = async (req: express.Request, res: express.Response) => {
-    const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+  const writeImpersonationLog = async (entry: ImpersonationLogEntry) => {
+    const db = getDb()!;
+    await db.collection('impersonation_logs').add({
+      action: entry.action,
+      adminUid: entry.adminUid,
+      targetUid: entry.targetUid,
+      sessionId: entry.sessionId,
+      justification: entry.justification,
+      ip: entry.ip,
+      userAgent: entry.userAgent,
+      durationMs: entry.durationMs,
+      extra: entry.extra,
+      timestamp: FieldValue.serverTimestamp(),
+    });
+  };
 
-    // Bearer verify handled by requireAuth (Phase 2); no identity resolution is
-    // needed here -- only the token's impersonatedBy claim matters.
+  const writeImpersonationAuditEvent = async (
+    entry: ImpersonationLogEntry,
+    adminRole: string | null,
+    tenantId: string | null
+  ) => {
     try {
-      const decodedToken = (req as AuthedRequest).auth.decodedToken;
-      const adminUid = decodedToken.impersonatedBy;
-      
-      if (!adminUid) {
-        return res.status(400).json({error: "Not currently impersonating a user"});
-      }
-
-      // Generate custom token to return to the admin user
-      const returnToken = await getAdminAuth()!.createCustomToken(adminUid as string);
-      
-      res.json({ customToken: returnToken });
-    } catch (err) {
-      console.error("STOP_IMPERSONATION_ERROR", (err as Error).stack);
-      sendSafeError(res, err);
+      await getAuditLogService().logEvent(
+        {
+          ...(tenantId ? { tenantId } : {}),
+          action: entry.action,
+          outcome: 'success',
+          actor: {
+            uid: entry.adminUid,
+            email: entry.extra.adminEmail ?? undefined,
+            role: adminRole ?? undefined,
+            rawIp: entry.ip ?? undefined,
+            userAgent: entry.userAgent ?? undefined,
+          },
+          resourceType: 'impersonation_session',
+          resourceId: entry.sessionId,
+          metadata: {
+            targetUid: entry.targetUid,
+            targetEmail: entry.extra.targetEmail,
+            justification: entry.justification,
+            mode: entry.extra.mode,
+            durationMs: entry.durationMs,
+          },
+        },
+        { strict: false },
+      );
+    } catch (auditErr) {
+      console.warn('[IMPERSONATION_AUDIT] Failed to record AuditLogService entry:', auditErr);
     }
   };
 
+  const stopImpersonationHandler = createStopImpersonationHandler({
+    isInitialized: () => Boolean(getAdminApp() && getDb()),
+    getSession: async (sessionId) => {
+      const db = getDb()!;
+      const snap = await db.collection('impersonation_sessions').doc(sessionId).get();
+      if (!snap.exists) return null;
+      const data = snap.data() as Record<string, unknown>;
+      return {
+        sessionId: snap.id,
+        adminUid: String(data.adminUid ?? ''),
+        adminEmail: typeof data.adminEmail === 'string' ? data.adminEmail : null,
+        adminRole: typeof data.adminRole === 'string' ? data.adminRole : null,
+        targetUid: String(data.targetUid ?? ''),
+        targetEmail: typeof data.targetEmail === 'string' ? data.targetEmail : null,
+        targetRole: typeof data.targetRole === 'string' ? data.targetRole : null,
+        targetTenantId: typeof data.targetTenantId === 'string' ? data.targetTenantId : null,
+        justification: typeof data.justification === 'string' ? data.justification : '',
+        mode: 'read-only',
+        createdAt: typeof data.createdAt === 'string' ? data.createdAt : '',
+        expiresAt: typeof data.expiresAt === 'string' ? data.expiresAt : '',
+        status: data.status === 'active' ? 'active' : 'ended',
+      };
+    },
+    endSession: async (sessionId, endedAt, durationMs) => {
+      const db = getDb()!;
+      await db.collection('impersonation_sessions').doc(sessionId).update({
+        status: 'ended',
+        endedAt,
+        durationMs,
+      });
+    },
+    logImpersonation: writeImpersonationLog,
+    logAuditEvent: writeImpersonationAuditEvent,
+  });
+
   app.post('/api/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
   app.post('/api/auth/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
+  app.get('/api/view-as/tenant-dashboard', impersonateLimiter, requireAuth(), createViewAsTenantDashboardHandler({ getDb }));
+  app.get('/api/view-as/user-context', impersonateLimiter, requireAuth(), createViewAsUserContextHandler({ getDb }));
 
   app.get('/api/admin/firebase-auth-users', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
     if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
@@ -9130,15 +9190,12 @@ async function startServer() {
     isInitialized: () => Boolean(getAdminApp() && getDb()),
     verifyOrProvisionUser: (targetUid) => verifyOrProvisionUser(targetUid),
     getUser: (uid) => getAdminAuth()!.getUser(uid),
-    logImpersonation: async ({ adminUid, targetUid }) => {
+    createSession: async (session) => {
       const db = getDb()!;
-      await db.collection('impersonation_logs').add({
-        adminUid,
-        targetUid,
-        timestamp: FieldValue.serverTimestamp(),
-      });
+      await db.collection('impersonation_sessions').doc(session.sessionId).set(session);
     },
-    createCustomToken: (uid, claims) => getAdminAuth()!.createCustomToken(uid, claims),
+    logImpersonation: writeImpersonationLog,
+    logAuditEvent: writeImpersonationAuditEvent,
     forbiddenRoleError: (role) => `Only administrators can impersonate. Detected role: ${role}`,
   });
 
