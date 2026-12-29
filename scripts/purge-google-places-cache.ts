@@ -20,15 +20,17 @@
  *   - src/server/services/purgeGooglePlacesCache.ts
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Fixed firebaseAdmin import to use initializeServerAdminApp + getAdminDb.
  *   - 2026-12-28: Created for Google Maps Platform ToS compliance cache purge.
  * ============================================================
  */
 
-import { getAdminFirestore } from '../src/server/firebaseAdmin.ts';
+import { getAdminDb, initializeServerAdminApp } from '../src/server/firebaseAdmin.ts';
 import { purgeGooglePlacesCache } from '../src/server/services/purgeGooglePlacesCache.ts';
 
 async function main() {
-  const db = getAdminFirestore();
+  initializeServerAdminApp();
+  const db = getAdminDb();
   if (!db) {
     console.warn('[purge-google-places-cache] Firestore is not configured; nothing to purge.');
     return;

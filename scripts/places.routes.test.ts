@@ -16,6 +16,43 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import {registerPlacesRoutes} from '../src/server/routes/placesRoutes.ts';
 
+const OVERPASS_HOSTS = ['overpass-api.de', 'overpass.kumi.systems'];
+
+function getUrlHostname(url: string): string | null {
+    try {
+        return new URL(url).hostname;
+    } catch {
+        return null;
+    }
+}
+
+async function withMockedOverpass(
+    elements: Array<Record<string, unknown>>,
+    fn: () => Promise<void>
+): Promise<void> {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const hostname = getUrlHostname(url);
+        if (hostname === 'places.googleapis.com' || hostname?.endsWith('.places.googleapis.com')) {
+            throw new Error(`Forbidden Google Places egress detected: ${url}`);
+        }
+        if (hostname && OVERPASS_HOSTS.includes(hostname)) {
+            return new Response(JSON.stringify({elements}), {
+                status: 200,
+                headers: {'content-type': 'application/json'},
+            });
+        }
+        return realFetch(input, init);
+    }) as typeof globalThis.fetch;
+
+    try {
+        await fn();
+    } finally {
+        globalThis.fetch = realFetch;
+    }
+}
+
 // Helper to simulate HTTP requests against an Express router
 async function simulateRequest(
     app: express.Express,
@@ -137,13 +174,31 @@ describe('Places Routes Characterization & Contract Tests', () => {
         }
     });
 
-    test('GET /api/places/nearby: returns empty array when API key unconfigured', async () => {
+    test('GET /api/places/nearby: serves OSM open-data places when Google API key is unconfigured', async () => {
         const origKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
         delete process.env.GOOGLE_MAPS_PLATFORM_KEY;
         try {
-            const res = await simulateRequest(app, 'GET', '/api/places/nearby?lat=-33.9249&lng=18.4241');
-            assert.equal(res.status, 200);
-            assert.deepEqual(res.body, []);
+            await withMockedOverpass(
+                [
+                    {
+                        type: 'node',
+                        id: 4242,
+                        lat: -33.9248,
+                        lon: 18.4242,
+                        tags: {name: 'Adderley Street Cafe', amenity: 'cafe'},
+                    },
+                ],
+                async () => {
+                    const res = await simulateRequest(app, 'GET', '/api/places/nearby?lat=-33.9249&lng=18.4241');
+                    assert.equal(res.status, 200);
+                    assert.equal(res.headers['x-places-provider'], 'osm');
+                    assert.ok(Array.isArray(res.body));
+                    assert.equal(res.body.length, 1);
+                    assert.equal(res.body[0].id, 'osm-node-4242');
+                    assert.equal(res.body[0].source, 'osm');
+                    assert.match(res.body[0].attribution, /OpenStreetMap/);
+                }
+            );
         } finally {
             if (origKey) process.env.GOOGLE_MAPS_PLATFORM_KEY = origKey;
         }
@@ -209,11 +264,24 @@ describe('Places Routes Characterization & Contract Tests', () => {
     // -------------------------------------------------------------------------
 
     test('GET /api/places/details/:placeId: returns OSM attribution for osm- prefix IDs', async () => {
-        const res = await simulateRequest(app, 'GET', '/api/places/details/osm-node-12345');
-        assert.equal(res.status, 200);
-        assert.equal(res.body.source, 'osm');
-        assert.equal(res.body.tier, 1);
-        assert.match(res.body.attribution, /OpenStreetMap/);
+        await withMockedOverpass(
+            [
+                {
+                    type: 'node',
+                    id: 12345,
+                    lat: -33.9249,
+                    lon: 18.4241,
+                    tags: {name: 'Cape Town Civic Library', amenity: 'library'},
+                },
+            ],
+            async () => {
+                const res = await simulateRequest(app, 'GET', '/api/places/details/osm-node-12345');
+                assert.equal(res.status, 200);
+                assert.equal(res.body.source, 'osm');
+                assert.equal(res.body.tier, 1);
+                assert.match(res.body.attribution, /OpenStreetMap/);
+            }
+        );
     });
 
     test('GET /api/places/details/:placeId: fixture mode returns matched recorded place', async () => {
@@ -226,13 +294,15 @@ describe('Places Routes Characterization & Contract Tests', () => {
         assert.equal(res.body.displayName.text, 'Cape Town High School');
     });
 
-    test('GET /api/places/details/:placeId: unconfigured API key returns 503 provider_unavailable', async () => {
+    test('GET /api/places/details/:placeId: returns 404 empty_result for legacy Google Place IDs without calling Google', async () => {
         const origKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
         delete process.env.GOOGLE_MAPS_PLATFORM_KEY;
         try {
-            const res = await simulateRequest(app, 'GET', '/api/places/details/ChIJN1t_tDeuEmsRUsoyG83frY4');
-            assert.equal(res.status, 503);
-            assert.equal(res.body.code, 'provider_unavailable');
+            await withMockedOverpass([], async () => {
+                const res = await simulateRequest(app, 'GET', '/api/places/details/ChIJN1t_tDeuEmsRUsoyG83frY4');
+                assert.equal(res.status, 404);
+                assert.equal(res.body.code, 'empty_result');
+            });
         } finally {
             if (origKey) process.env.GOOGLE_MAPS_PLATFORM_KEY = origKey;
         }

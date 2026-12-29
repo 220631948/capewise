@@ -55,6 +55,15 @@ function isOverpassUrl(url: string): boolean {
   }
 }
 
+function isGooglePlacesUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname === 'places.googleapis.com' || parsed.hostname.endsWith('.places.googleapis.com');
+  } catch {
+    return false;
+  }
+}
+
 const SAMPLE_OVERPASS_ELEMENTS = [
   {
     type: 'node',
@@ -157,7 +166,7 @@ async function withMockedOverpass(
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input.toString();
-    if (url.includes('places.googleapis.com')) {
+    if (isGooglePlacesUrl(url)) {
       throw new Error(`Forbidden Google Places egress detected: ${url}`);
     }
     if (isOverpassUrl(url)) {

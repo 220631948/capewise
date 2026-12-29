@@ -98,6 +98,14 @@ async function withTestServer(
   }
 }
 
+function getUrlHostname(url: string): string | null {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return null;
+  }
+}
+
 describe('POST /api/places/nearbySearch open-data coalescing & zero-Firestore-cache', () => {
   test('coalesces concurrent identical requests into a single Overpass query with zero Firestore reads/writes', async () => {
     const spy = createSpyFirestore();
@@ -106,10 +114,11 @@ describe('POST /api/places/nearbySearch open-data coalescing & zero-Firestore-ca
 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString();
-      if (url.includes('places.googleapis.com')) {
+      const hostname = getUrlHostname(url);
+      if (hostname === 'places.googleapis.com' || hostname?.endsWith('.places.googleapis.com')) {
         throw new Error(`Forbidden Google Places call: ${url}`);
       }
-      if (url.includes('overpass-api.de') || url.includes('overpass.kumi.systems')) {
+      if (hostname === 'overpass-api.de' || hostname === 'overpass.kumi.systems') {
         overpassCalls += 1;
         await new Promise((resolve) => setTimeout(resolve, 40));
         return new Response(
@@ -180,11 +189,12 @@ describe('POST /api/places/nearbySearch open-data coalescing & zero-Firestore-ca
 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString();
-      if (url.includes('overpass-api.de')) {
+      const hostname = getUrlHostname(url);
+      if (hostname === 'overpass-api.de') {
         hitHosts.push('overpass-api.de');
         return new Response('Service Unavailable', { status: 503 });
       }
-      if (url.includes('overpass.kumi.systems')) {
+      if (hostname === 'overpass.kumi.systems') {
         hitHosts.push('overpass.kumi.systems');
         return new Response(
           JSON.stringify({
