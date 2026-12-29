@@ -74,6 +74,69 @@ export interface DmsUseEntry {
   description?: string;
 }
 
+export type ParkingZone = 'STANDARD' | 'PT1' | 'PT2';
+
+export type ProposedLandUseClass =
+  | 'dwelling_house'
+  | 'second_dwelling'
+  | 'flats'
+  | 'office'
+  | 'retail'
+  | 'restaurant'
+  | 'industry';
+
+export type DmsParkingBasis = 'PER_UNIT' | 'PER_100SQM_GLA';
+
+export interface DmsParkingRules {
+  basis: DmsParkingBasis;
+  defaultLandUseClass: ProposedLandUseClass;
+  standardRatio: number;
+  pt1Ratio: number;
+  pt2Ratio: number;
+  smallErfThresholdSqm?: number;
+  smallErfStandardRatio?: number;
+  policyReference: string;
+}
+
+export interface DmsItem137ParkingInput {
+  landUseClass: ProposedLandUseClass;
+  parkingZone?: ParkingZone;
+  siteAreaSqm?: number;
+  glaSqm?: number;
+  units?: number;
+  zoneCode?: string;
+}
+
+export interface DmsItem137ParkingResult {
+  landUseClass: ProposedLandUseClass;
+  parkingZone: ParkingZone;
+  standardBayRequirement: number;
+  effectiveBayRequirement: number;
+  reliefFactor: number;
+  ratioFormula: string;
+  policyReference: string;
+  citation: string;
+}
+
+export const DMS_ITEM_137_CITATION = 'CoCT MPBL Schedule 3 (DMS) Chapter 15, Item 137';
+
+export const SUPPORTED_LAND_USE_CLASSES: readonly ProposedLandUseClass[] = [
+  'dwelling_house',
+  'second_dwelling',
+  'flats',
+  'office',
+  'retail',
+  'restaurant',
+  'industry',
+] as const;
+
+export const GLA_BASED_LAND_USE_CLASSES: readonly ProposedLandUseClass[] = [
+  'office',
+  'retail',
+  'restaurant',
+  'industry',
+] as const;
+
 export interface DmsZoneRules {
   code: string;
   name: string;
@@ -83,16 +146,13 @@ export interface DmsZoneRules {
   consentUses: DmsUseEntry[];
   prohibitedUses?: string[];
   statutoryNotice: string;
+  heightItemReference?: string;
   maxFloorFactor?: number;
   maxCoveragePct?: number;
   maxHeightM?: number;
   streetSetbackM?: number;
   commonSetbackM?: number;
-  parkingRules?: {
-    standardRatio?: number;
-    pt1Ratio?: number;
-    pt2Ratio?: number;
-  };
+  parkingRules?: DmsParkingRules;
 }
 
 export type RegulatoryStatus =
@@ -241,12 +301,22 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       },
     ],
     statutoryNotice: STATUTORY_DISCLAIMER,
+    heightItemReference: 'CoCT MPBL Item 22',
     maxFloorFactor: 1.0,
     maxCoveragePct: 50,
     maxHeightM: 10.0,
     streetSetbackM: 3.5,
     commonSetbackM: 3.0,
-    parkingRules: { standardRatio: 1.0, pt1Ratio: 0.5, pt2Ratio: 0.0 },
+    parkingRules: {
+      basis: 'PER_UNIT',
+      defaultLandUseClass: 'dwelling_house',
+      standardRatio: 2.0,
+      pt1Ratio: 1.0,
+      pt2Ratio: 0.0,
+      smallErfThresholdSqm: 350,
+      smallErfStandardRatio: 1.0,
+      policyReference: DMS_ITEM_137_CITATION,
+    },
   },
 
   SR2: {
@@ -287,9 +357,18 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       },
     ],
     statutoryNotice: STATUTORY_DISCLAIMER,
+    heightItemReference: 'CoCT MPBL Item 27',
     maxFloorFactor: 1.0,
     maxCoveragePct: 80,
     maxHeightM: 8.0,
+    parkingRules: {
+      basis: 'PER_UNIT',
+      defaultLandUseClass: 'dwelling_house',
+      standardRatio: 1.0,
+      pt1Ratio: 1.0,
+      pt2Ratio: 0.0,
+      policyReference: DMS_ITEM_137_CITATION,
+    },
   },
 
   GR1: {
@@ -322,9 +401,20 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       },
     ],
     statutoryNotice: STATUTORY_DISCLAIMER,
+    heightItemReference: 'CoCT MPBL Item 35',
     maxFloorFactor: 0.75,
     maxCoveragePct: 50,
     maxHeightM: 8.5,
+    parkingRules: {
+      basis: 'PER_UNIT',
+      defaultLandUseClass: 'dwelling_house',
+      standardRatio: 2.0,
+      pt1Ratio: 1.0,
+      pt2Ratio: 0.0,
+      smallErfThresholdSqm: 350,
+      smallErfStandardRatio: 1.0,
+      policyReference: DMS_ITEM_137_CITATION,
+    },
   },
 
   GR2: {
@@ -365,9 +455,18 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       },
     ],
     statutoryNotice: STATUTORY_DISCLAIMER,
+    heightItemReference: 'CoCT MPBL Item 41',
     maxFloorFactor: 1.0,
     maxCoveragePct: 60,
     maxHeightM: 15.0,
+    parkingRules: {
+      basis: 'PER_UNIT',
+      defaultLandUseClass: 'flats',
+      standardRatio: 2.0,
+      pt1Ratio: 1.25,
+      pt2Ratio: 0.0,
+      policyReference: DMS_ITEM_137_CITATION,
+    },
   },
 
   GR4: {
@@ -406,9 +505,18 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       },
     ],
     statutoryNotice: STATUTORY_DISCLAIMER,
+    heightItemReference: 'CoCT MPBL Item 41',
     maxFloorFactor: 1.5,
     maxCoveragePct: 60,
     maxHeightM: 24.0,
+    parkingRules: {
+      basis: 'PER_UNIT',
+      defaultLandUseClass: 'flats',
+      standardRatio: 2.0,
+      pt1Ratio: 1.25,
+      pt2Ratio: 0.0,
+      policyReference: DMS_ITEM_137_CITATION,
+    },
   },
 
   GB1: {
@@ -452,9 +560,18 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       },
     ],
     statutoryNotice: STATUTORY_DISCLAIMER,
+    heightItemReference: 'CoCT MPBL Item 61',
     maxFloorFactor: 1.5,
     maxCoveragePct: 100,
     maxHeightM: 15.0,
+    parkingRules: {
+      basis: 'PER_100SQM_GLA',
+      defaultLandUseClass: 'office',
+      standardRatio: 4.0,
+      pt1Ratio: 2.0,
+      pt2Ratio: 0.0,
+      policyReference: DMS_ITEM_137_CITATION,
+    },
   },
 
   GB4: {
@@ -496,9 +613,18 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       },
     ],
     statutoryNotice: STATUTORY_DISCLAIMER,
+    heightItemReference: 'CoCT MPBL Item 61',
     maxFloorFactor: 2.0,
     maxCoveragePct: 100,
     maxHeightM: 25.0,
+    parkingRules: {
+      basis: 'PER_100SQM_GLA',
+      defaultLandUseClass: 'office',
+      standardRatio: 4.0,
+      pt1Ratio: 2.0,
+      pt2Ratio: 0.0,
+      policyReference: DMS_ITEM_137_CITATION,
+    },
   },
 
   GB7: {
@@ -535,9 +661,18 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       },
     ],
     statutoryNotice: STATUTORY_DISCLAIMER,
+    heightItemReference: 'CoCT MPBL Item 61',
     maxFloorFactor: 12.0,
     maxCoveragePct: 100,
     maxHeightM: 60.0,
+    parkingRules: {
+      basis: 'PER_100SQM_GLA',
+      defaultLandUseClass: 'office',
+      standardRatio: 4.0,
+      pt1Ratio: 2.0,
+      pt2Ratio: 0.0,
+      policyReference: DMS_ITEM_137_CITATION,
+    },
   },
 
   MU1: {
@@ -573,9 +708,18 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       },
     ],
     statutoryNotice: STATUTORY_DISCLAIMER,
+    heightItemReference: 'CoCT MPBL Item 64',
     maxFloorFactor: 1.5,
     maxCoveragePct: 75,
     maxHeightM: 15.0,
+    parkingRules: {
+      basis: 'PER_100SQM_GLA',
+      defaultLandUseClass: 'office',
+      standardRatio: 4.0,
+      pt1Ratio: 2.0,
+      pt2Ratio: 0.0,
+      policyReference: DMS_ITEM_137_CITATION,
+    },
   },
 
   MU2: {
@@ -611,9 +755,18 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       },
     ],
     statutoryNotice: STATUTORY_DISCLAIMER,
+    heightItemReference: 'CoCT MPBL Item 64',
     maxFloorFactor: 4.0,
     maxCoveragePct: 100,
     maxHeightM: 25.0,
+    parkingRules: {
+      basis: 'PER_100SQM_GLA',
+      defaultLandUseClass: 'office',
+      standardRatio: 4.0,
+      pt1Ratio: 2.0,
+      pt2Ratio: 0.0,
+      policyReference: DMS_ITEM_137_CITATION,
+    },
   },
 
   GI1: {
@@ -659,9 +812,18 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       },
     ],
     statutoryNotice: STATUTORY_DISCLAIMER,
+    heightItemReference: 'CoCT MPBL Item 68',
     maxFloorFactor: 1.5,
     maxCoveragePct: 75,
     maxHeightM: 18.0,
+    parkingRules: {
+      basis: 'PER_100SQM_GLA',
+      defaultLandUseClass: 'industry',
+      standardRatio: 2.0,
+      pt1Ratio: 1.0,
+      pt2Ratio: 0.0,
+      policyReference: DMS_ITEM_137_CITATION,
+    },
   },
 
   GI2: {
@@ -701,11 +863,221 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       },
     ],
     statutoryNotice: STATUTORY_DISCLAIMER,
+    heightItemReference: 'CoCT MPBL Item 68',
     maxFloorFactor: 2.0,
     maxCoveragePct: 75,
     maxHeightM: 25.0,
+    parkingRules: {
+      basis: 'PER_100SQM_GLA',
+      defaultLandUseClass: 'industry',
+      standardRatio: 2.0,
+      pt1Ratio: 1.0,
+      pt2Ratio: 0.0,
+      policyReference: DMS_ITEM_137_CITATION,
+    },
   },
 };
+
+/**
+ * Shared CoCT MPBL Schedule 3 (DMS) Chapter 15, Item 137 (Table 13) parking calculator.
+ * Single source of truth consumed by DepartureDeltaService, OpportunityScoringService,
+ * and PlanningScreeningService.
+ */
+export function calculateDmsItem137Parking(
+  input: DmsItem137ParkingInput
+): DmsItem137ParkingResult {
+  const { landUseClass, siteAreaSqm, glaSqm, units, zoneCode } = input;
+  const parkingZone: ParkingZone = input.parkingZone ?? 'STANDARD';
+  const normalizedZone = zoneCode ? zoneCode.trim().toUpperCase() : undefined;
+
+  let standardBayRequirement: number;
+  let effectiveBayRequirement: number;
+  let reliefFactor: number;
+  let ratioFormula: string;
+  let citation: string;
+
+  switch (landUseClass) {
+    case 'dwelling_house': {
+      const unitCount = Math.max(1, Number.isFinite(units) && (units ?? 0) > 0 ? Math.floor(units as number) : 1);
+      const isSr2 = normalizedZone === 'SR2';
+      const isSmallErf = siteAreaSqm !== undefined && Number.isFinite(siteAreaSqm) && siteAreaSqm <= 350;
+      const baysPerUnit = isSr2 || isSmallErf ? 1 : 2;
+      standardBayRequirement = unitCount * baysPerUnit;
+
+      if (parkingZone === 'PT2') {
+        effectiveBayRequirement = 0;
+        reliefFactor = 0.0;
+        ratioFormula = '0 bays / dwelling unit (PT2 exempt)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (dwelling_house): PT2 zone exempts off-street parking (0 bays required vs ${standardBayRequirement} standard).`;
+      } else if (parkingZone === 'PT1') {
+        effectiveBayRequirement = Math.max(unitCount, Math.ceil(standardBayRequirement * 0.5));
+        reliefFactor = standardBayRequirement > 0 ? Math.round((effectiveBayRequirement / standardBayRequirement) * 100) / 100 : 1.0;
+        ratioFormula = '1 bay / dwelling unit (PT1)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (dwelling_house): PT1 zone requires 1 bay/dwelling (${effectiveBayRequirement} bay(s) vs ${standardBayRequirement} standard).`;
+      } else {
+        effectiveBayRequirement = standardBayRequirement;
+        reliefFactor = 1.0;
+        ratioFormula = isSr2
+          ? '1 bay / dwelling unit (SR2 incremental, Standard)'
+          : isSmallErf
+            ? '1 bay / dwelling unit (erf <= 350 m², Standard)'
+            : '2 bays / dwelling unit (erf > 350 m², Standard)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (dwelling_house): ${ratioFormula} requires ${standardBayRequirement} bay(s).`;
+      }
+      break;
+    }
+
+    case 'second_dwelling': {
+      const unitCount = Math.max(1, Number.isFinite(units) && (units ?? 0) > 0 ? Math.floor(units as number) : 1);
+      standardBayRequirement = unitCount;
+      if (parkingZone === 'PT2') {
+        effectiveBayRequirement = 0;
+        reliefFactor = 0.0;
+        ratioFormula = '0 bays / second dwelling (PT2 exempt)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (second_dwelling): PT2 zone exempts off-street parking (0 bays required vs ${standardBayRequirement} standard).`;
+      } else if (parkingZone === 'PT1') {
+        effectiveBayRequirement = unitCount;
+        reliefFactor = 1.0;
+        ratioFormula = '1 bay / second dwelling (PT1)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (second_dwelling): PT1 zone requires ${effectiveBayRequirement} bay(s).`;
+      } else {
+        effectiveBayRequirement = standardBayRequirement;
+        reliefFactor = 1.0;
+        ratioFormula = '1 bay / second dwelling (Standard)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (second_dwelling): Standard parking ratio requires ${standardBayRequirement} bay(s).`;
+      }
+      break;
+    }
+
+    case 'flats': {
+      const derivedUnits =
+        Number.isFinite(units) && (units ?? 0) > 0
+          ? Math.floor(units as number)
+          : Math.max(1, Math.floor((glaSqm ?? 0) / 80));
+      standardBayRequirement = Math.ceil(derivedUnits * 2.0);
+      if (parkingZone === 'PT2') {
+        effectiveBayRequirement = 0;
+        reliefFactor = 0.0;
+        ratioFormula = '0 bays / unit (PT2 exempt)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (flats): PT2 zone exempts off-street parking (0 bays required for ${derivedUnits} unit(s) vs ${standardBayRequirement} standard).`;
+      } else if (parkingZone === 'PT1') {
+        effectiveBayRequirement = Math.ceil(derivedUnits * 1.25);
+        reliefFactor = standardBayRequirement > 0 ? Math.round((effectiveBayRequirement / standardBayRequirement) * 100) / 100 : 0.63;
+        ratioFormula = '1.25 bays / unit (1.0 resident + 0.25 visitor, PT1)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (flats): PT1 zone reduces quota to 1.25 bays/unit (${effectiveBayRequirement} bays for ${derivedUnits} unit(s) vs ${standardBayRequirement} standard).`;
+      } else {
+        effectiveBayRequirement = standardBayRequirement;
+        reliefFactor = 1.0;
+        ratioFormula = '2.0 bays / unit (1.75 resident + 0.25 visitor, Standard)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (flats): Standard parking ratio requires 2.0 bays/unit (1.75 + 0.25 visitor; ${standardBayRequirement} bays for ${derivedUnits} unit(s)).`;
+      }
+      break;
+    }
+
+    case 'office': {
+      const area = Math.max(0, Number(glaSqm) || 0);
+      standardBayRequirement = Math.ceil((area / 100) * 4);
+      if (parkingZone === 'PT2') {
+        effectiveBayRequirement = 0;
+        reliefFactor = 0.0;
+        ratioFormula = '0 bays / 100 m² GLA (PT2 exempt)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (office): PT2 zone exempts off-street parking (0 bays required vs ${standardBayRequirement} standard).`;
+      } else if (parkingZone === 'PT1') {
+        effectiveBayRequirement = Math.ceil((area / 100) * 2);
+        reliefFactor = 0.5;
+        ratioFormula = '2 bays / 100 m² GLA (PT1)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (office): PT1 zone reduces quota to 2 bays/100m² GLA (${effectiveBayRequirement} bays vs ${standardBayRequirement} standard).`;
+      } else {
+        effectiveBayRequirement = standardBayRequirement;
+        reliefFactor = 1.0;
+        ratioFormula = '4 bays / 100 m² GLA (Standard)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (office): Standard parking ratio requires 4 bays/100m² GLA (${standardBayRequirement} bays).`;
+      }
+      break;
+    }
+
+    case 'retail': {
+      const area = Math.max(0, Number(glaSqm) || 0);
+      standardBayRequirement = Math.ceil((area / 100) * 4);
+      if (parkingZone === 'PT2') {
+        effectiveBayRequirement = 0;
+        reliefFactor = 0.0;
+        ratioFormula = '0 bays / 100 m² GLA (PT2 exempt)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (retail): PT2 zone exempts off-street parking (0 bays required vs ${standardBayRequirement} standard).`;
+      } else if (parkingZone === 'PT1') {
+        effectiveBayRequirement = Math.ceil((area / 100) * 2);
+        reliefFactor = 0.5;
+        ratioFormula = '2 bays / 100 m² GLA (PT1)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (retail): PT1 zone reduces quota to 2 bays/100m² GLA (${effectiveBayRequirement} bays vs ${standardBayRequirement} standard).`;
+      } else {
+        effectiveBayRequirement = standardBayRequirement;
+        reliefFactor = 1.0;
+        ratioFormula = '4 bays / 100 m² GLA (Standard)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (retail): Standard parking ratio requires 4 bays/100m² GLA (${standardBayRequirement} bays).`;
+      }
+      break;
+    }
+
+    case 'restaurant': {
+      const area = Math.max(0, Number(glaSqm) || 0);
+      standardBayRequirement = Math.ceil((area / 25) * 2);
+      if (parkingZone === 'PT2') {
+        effectiveBayRequirement = 0;
+        reliefFactor = 0.0;
+        ratioFormula = '0 bays / 25 m² GLA (PT2 exempt)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (restaurant): PT2 zone exempts off-street parking (0 bays required vs ${standardBayRequirement} standard).`;
+      } else if (parkingZone === 'PT1') {
+        effectiveBayRequirement = Math.ceil(area / 25);
+        reliefFactor = 0.5;
+        ratioFormula = '1 bay / 25 m² GLA (4 bays / 100 m² GLA, PT1)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (restaurant): PT1 zone reduces quota to 1 bay/25m² GLA (${effectiveBayRequirement} bays vs ${standardBayRequirement} standard).`;
+      } else {
+        effectiveBayRequirement = standardBayRequirement;
+        reliefFactor = 1.0;
+        ratioFormula = '2 bays / 25 m² GLA (8 bays / 100 m² GLA, Standard)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (restaurant): Standard parking ratio requires 2 bays/25m² GLA (8 bays/100m²; ${standardBayRequirement} bays).`;
+      }
+      break;
+    }
+
+    case 'industry': {
+      const area = Math.max(0, Number(glaSqm) || 0);
+      standardBayRequirement = Math.ceil((area / 100) * 2);
+      if (parkingZone === 'PT2') {
+        effectiveBayRequirement = 0;
+        reliefFactor = 0.0;
+        ratioFormula = '0 bays / 100 m² GLA (PT2 exempt)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (industry): PT2 zone exempts off-street parking (0 bays required vs ${standardBayRequirement} standard).`;
+      } else if (parkingZone === 'PT1') {
+        effectiveBayRequirement = Math.ceil((area / 100) * 1);
+        reliefFactor = 0.5;
+        ratioFormula = '1 bay / 100 m² GLA (PT1)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (industry): PT1 zone reduces quota to 1 bay/100m² GLA (${effectiveBayRequirement} bays vs ${standardBayRequirement} standard).`;
+      } else {
+        effectiveBayRequirement = standardBayRequirement;
+        reliefFactor = 1.0;
+        ratioFormula = '2 bays / 100 m² GLA (Standard)';
+        citation = `${DMS_ITEM_137_CITATION} / DMS Table 13 (industry): Standard parking ratio requires 2 bays/100m² GLA (${standardBayRequirement} bays).`;
+      }
+      break;
+    }
+
+    default: {
+      throw new Error(`Unsupported land use class for DMS Item 137 parking calculation: ${String(landUseClass)}`);
+    }
+  }
+
+  return {
+    landUseClass,
+    parkingZone,
+    standardBayRequirement,
+    effectiveBayRequirement,
+    reliefFactor,
+    ratioFormula,
+    policyReference: DMS_ITEM_137_CITATION,
+    citation,
+  };
+}
 
 /**
  * Resolves statutory DMS 2015 zoning rules with normalized zoning code lookup.

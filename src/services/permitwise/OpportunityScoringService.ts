@@ -64,7 +64,20 @@
  * ============================================================
  */
 
-import { DMS_2015_RULES_MATRIX } from './dms2015RulesMatrix';
+import {
+  DMS_2015_RULES_MATRIX,
+  calculateDmsItem137Parking,
+  type ParkingZone,
+  type ProposedLandUseClass,
+} from './dms2015RulesMatrix';
+import {
+  PtOverlayLookupService,
+  extractParcelCoordinates,
+  type ParkingZoneProvenance,
+  type PtOverlayLookupInput,
+  type PtOverlayLookupOptions,
+  type PtOverlayResolution,
+} from './PtOverlayLookupService';
 import { StatutoryHardBlockerService } from './StatutoryHardBlockerService';
 import { isValidSg26 as isCanonicalSg26 } from './sg26';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
@@ -81,22 +94,13 @@ export function isValidSg26(code: string): boolean {
   return isCanonicalSg26(code, { allowDemoFixtureId: true });
 }
 
-export type ParkingZone = 'STANDARD' | 'PT1' | 'PT2';
+export type { ParkingZone, ProposedLandUseClass, ParkingZoneProvenance };
 export type InfrastructureTier =
   | 'OPTIMAL'
   | 'ADEQUATE'
   | 'CONSTRAINED'
   | 'CRITICAL_MORATORIUM';
 export type SynergyTier = 'HIGH' | 'MODERATE' | 'LOW';
-
-export type ProposedLandUseClass =
-  | 'dwelling_house'
-  | 'second_dwelling'
-  | 'flats'
-  | 'office'
-  | 'retail'
-  | 'restaurant'
-  | 'industry';
 
 export type DimensionSource =
   | 'AUTHORITATIVE'
@@ -124,6 +128,8 @@ export interface OpportunityEvaluationInput {
   proposedLandUseClass?: ProposedLandUseClass;
   existingBuiltGfaSqm?: number;
   parkingZone?: ParkingZone;
+  parkingZoneProvenance?: ParkingZoneProvenance;
+  parkingAdvisoryNotice?: string;
   transitDistanceM?: number;
   infrastructureTier?: InfrastructureTier;
   slopePct?: number;
@@ -156,10 +162,13 @@ export interface StatutoryEnvelope {
 
 export interface ParkingReliefResult {
   parkingZone: ParkingZone;
+  parkingZoneProvenance: ParkingZoneProvenance;
   proposedLandUseClass?: ProposedLandUseClass;
   standardBayRequirement: number | null;
   reliefFactor: number | null;
   effectiveBayRequirement: number | null;
+  ratioFormula: string | null;
+  advisoryNotice?: string;
   subScore: number;
   citation: string;
 }
@@ -250,155 +259,40 @@ export class OpportunityScoringService {
   }
 
   /**
-   * Calculates off-street parking bay quotas under DMS Table 13 (Item 137).
+   * Calculates off-street parking bay quotas under CoCT MPBL Schedule 3 (DMS)
+   * Chapter 15, Item 137 (Table 13).
    */
   public static calculateDmsParkingRequirement(
     landUse: ProposedLandUseClass,
     siteAreaSqm: number,
     maxPermissibleGfaSqm: number,
-    parkingZone: ParkingZone = 'STANDARD'
+    parkingZone: ParkingZone = 'STANDARD',
+    units?: number,
+    zoneCode?: string
   ): {
     standardBayRequirement: number;
     reliefFactor: number;
     effectiveBayRequirement: number;
+    ratioFormula: string;
+    policyReference: string;
     citation: string;
   } {
-    let standard: number;
-    let effective: number;
-    let reliefFactor: number;
-    let citation: string;
-
-    switch (landUse) {
-      case 'dwelling_house': {
-        standard = siteAreaSqm <= 350 ? 1 : 2;
-        if (parkingZone === 'PT2') {
-          effective = 0;
-          reliefFactor = 0.0;
-          citation = `DMS Table 13 (dwelling_house): PT2 zone exempts off-street parking (0 bays required vs ${standard} standard).`;
-        } else if (parkingZone === 'PT1') {
-          effective = Math.max(1, Math.ceil(standard * 0.5));
-          reliefFactor = 0.5;
-          citation = `DMS Table 13 (dwelling_house): PT1 zone grants 50% relief (effective ${effective} bay vs ${standard} standard).`;
-        } else {
-          effective = standard;
-          reliefFactor = 1.0;
-          citation = `DMS Table 13 (dwelling_house): Standard parking ratio requires ${standard} bay(s) for site area ${siteAreaSqm}m².`;
-        }
-        break;
-      }
-      case 'second_dwelling': {
-        standard = 1;
-        if (parkingZone === 'PT2') {
-          effective = 0;
-          reliefFactor = 0.0;
-          citation = 'DMS Table 13 (second_dwelling): PT2 zone exempts off-street parking (0 bays required vs 1 standard).';
-        } else if (parkingZone === 'PT1') {
-          effective = 1;
-          reliefFactor = 1.0;
-          citation = 'DMS Table 13 (second_dwelling): PT1 zone requires 1 bay.';
-        } else {
-          effective = 1;
-          reliefFactor = 1.0;
-          citation = 'DMS Table 13 (second_dwelling): Standard parking ratio requires 1 bay.';
-        }
-        break;
-      }
-      case 'flats': {
-        const units = Math.max(1, Math.floor(maxPermissibleGfaSqm / 80));
-        standard = Math.ceil(units * 1.25);
-        if (parkingZone === 'PT2') {
-          effective = 0;
-          reliefFactor = 0.0;
-          citation = `DMS Table 13 (flats): PT2 zone exempts off-street parking (0 bays required for ${units} estimated units).`;
-        } else if (parkingZone === 'PT1') {
-          effective = units;
-          reliefFactor = Math.round((units / standard) * 100) / 100;
-          citation = `DMS Table 13 (flats): PT1 zone reduces quota to 1 bay per unit (${units} bays vs ${standard} standard).`;
-        } else {
-          effective = standard;
-          reliefFactor = 1.0;
-          citation = `DMS Table 13 (flats): Standard parking ratio requires 1.25 bays per unit (${standard} bays for ${units} units).`;
-        }
-        break;
-      }
-      case 'office': {
-        standard = Math.ceil((maxPermissibleGfaSqm / 100) * 4);
-        if (parkingZone === 'PT2') {
-          effective = 0;
-          reliefFactor = 0.0;
-          citation = `DMS Table 13 (office): PT2 zone exempts off-street parking (0 bays required vs ${standard} standard).`;
-        } else if (parkingZone === 'PT1') {
-          effective = Math.ceil((maxPermissibleGfaSqm / 100) * 2);
-          reliefFactor = 0.5;
-          citation = `DMS Table 13 (office): PT1 zone reduces quota to 2 bays/100m² GFA (${effective} bays vs ${standard} standard).`;
-        } else {
-          effective = standard;
-          reliefFactor = 1.0;
-          citation = `DMS Table 13 (office): Standard parking ratio requires 4 bays/100m² GFA (${standard} bays).`;
-        }
-        break;
-      }
-      case 'retail': {
-        standard = Math.ceil((maxPermissibleGfaSqm / 100) * 4);
-        if (parkingZone === 'PT2') {
-          effective = 0;
-          reliefFactor = 0.0;
-          citation = `DMS Table 13 (retail): PT2 zone exempts off-street parking (0 bays required vs ${standard} standard).`;
-        } else if (parkingZone === 'PT1') {
-          effective = Math.ceil((maxPermissibleGfaSqm / 100) * 2);
-          reliefFactor = 0.5;
-          citation = `DMS Table 13 (retail): PT1 zone reduces quota to 2 bays/100m² GFA (${effective} bays vs ${standard} standard).`;
-        } else {
-          effective = standard;
-          reliefFactor = 1.0;
-          citation = `DMS Table 13 (retail): Standard parking ratio requires 4 bays/100m² GFA (${standard} bays).`;
-        }
-        break;
-      }
-      case 'restaurant': {
-        standard = Math.ceil(maxPermissibleGfaSqm / 25);
-        if (parkingZone === 'PT2') {
-          effective = 0;
-          reliefFactor = 0.0;
-          citation = `DMS Table 13 (restaurant): PT2 zone exempts off-street parking (0 bays required vs ${standard} standard).`;
-        } else if (parkingZone === 'PT1') {
-          effective = Math.ceil(maxPermissibleGfaSqm / 50);
-          reliefFactor = 0.5;
-          citation = `DMS Table 13 (restaurant): PT1 zone reduces quota to 1 bay/50m² GFA (${effective} bays vs ${standard} standard).`;
-        } else {
-          effective = standard;
-          reliefFactor = 1.0;
-          citation = `DMS Table 13 (restaurant): Standard parking ratio requires 1 bay/25m² GFA (${standard} bays).`;
-        }
-        break;
-      }
-      case 'industry': {
-        standard = Math.ceil((maxPermissibleGfaSqm / 100) * 2);
-        if (parkingZone === 'PT2') {
-          effective = 0;
-          reliefFactor = 0.0;
-          citation = `DMS Table 13 (industry): PT2 zone exempts off-street parking (0 bays required vs ${standard} standard).`;
-        } else if (parkingZone === 'PT1') {
-          effective = Math.ceil((maxPermissibleGfaSqm / 100) * 1);
-          reliefFactor = 0.5;
-          citation = `DMS Table 13 (industry): PT1 zone reduces quota to 1 bay/100m² GFA (${effective} bays vs ${standard} standard).`;
-        } else {
-          effective = standard;
-          reliefFactor = 1.0;
-          citation = `DMS Table 13 (industry): Standard parking ratio requires 2 bays/100m² GFA (${standard} bays).`;
-        }
-        break;
-      }
-      default: {
-        throw new Error(`Unsupported land use class for Table 13 parking calculation: ${landUse}`);
-      }
-    }
+    const result = calculateDmsItem137Parking({
+      landUseClass: landUse,
+      siteAreaSqm,
+      glaSqm: maxPermissibleGfaSqm,
+      parkingZone,
+      units,
+      zoneCode,
+    });
 
     return {
-      standardBayRequirement: standard,
-      reliefFactor,
-      effectiveBayRequirement: effective,
-      citation,
+      standardBayRequirement: result.standardBayRequirement,
+      reliefFactor: result.reliefFactor,
+      effectiveBayRequirement: result.effectiveBayRequirement,
+      ratioFormula: result.ratioFormula,
+      policyReference: result.policyReference,
+      citation: result.citation,
     };
   }
 
@@ -410,7 +304,10 @@ export class OpportunityScoringService {
     parkingZone: ParkingZone = 'STANDARD',
     transitDistanceM?: number,
     proposedLandUseClass?: ProposedLandUseClass,
-    siteAreaSqm?: number
+    siteAreaSqm?: number,
+    parkingZoneProvenance: ParkingZoneProvenance = 'CALLER_SUPPLIED',
+    advisoryNotice?: string,
+    zoneCode?: string
   ): ParkingReliefResult {
     if (!Number.isFinite(gfaSqm) || gfaSqm < 0) {
       throw new Error('gfaSqm must be a finite nonnegative number');
@@ -432,14 +329,19 @@ export class OpportunityScoringService {
         proposedLandUseClass,
         siteAreaSqm || 0,
         gfaSqm,
-        parkingZone
+        parkingZone,
+        undefined,
+        zoneCode
       );
       return {
         parkingZone,
+        parkingZoneProvenance,
         proposedLandUseClass,
         standardBayRequirement: dms.standardBayRequirement,
         reliefFactor: dms.reliefFactor,
         effectiveBayRequirement: dms.effectiveBayRequirement,
+        ratioFormula: dms.ratioFormula,
+        ...(advisoryNotice ? { advisoryNotice } : {}),
         subScore,
         citation: dms.citation,
       };
@@ -465,9 +367,12 @@ export class OpportunityScoringService {
 
     return {
       parkingZone,
+      parkingZoneProvenance,
       standardBayRequirement,
       reliefFactor: null,
       effectiveBayRequirement: null,
+      ratioFormula: null,
+      ...(advisoryNotice ? { advisoryNotice } : {}),
       subScore,
       citation,
     };
@@ -627,12 +532,36 @@ export class OpportunityScoringService {
       input.existingBuiltGfaSqm
     );
 
+    // Authority is never self-declarable: an AUTHORITATIVE tier only survives when the
+    // route handler set it. A caller (or the browser card that imports this service
+    // directly) passing AUTHORITATIVE_CADASTRE is demoted to caller-supplied.
+    const provenance: OpportunityEvidenceStatus =
+      input.evidenceProvenance === 'AUTHORITATIVE_CADASTRE' && !input.provenanceSetByServer
+        ? 'USER_SUPPLIED_UNVERIFIED'
+        : input.evidenceProvenance ?? 'USER_SUPPLIED_UNVERIFIED';
+    const isAuthoritative = provenance === 'AUTHORITATIVE_CADASTRE';
+    const isDemoFixture = provenance === 'DEMO_FIXTURE_CADASTRE';
+
+    const parkingZoneProvenance: ParkingZoneProvenance =
+      input.parkingZoneProvenance === 'AUTHORITATIVE_OVERLAY' && !input.provenanceSetByServer
+        ? 'CALLER_SUPPLIED'
+        : input.parkingZoneProvenance ?? (isDemoFixture ? 'DEMO_FIXTURE' : 'CALLER_SUPPLIED');
+
+    const parkingAdvisoryNotice =
+      input.parkingAdvisoryNotice ??
+      (parkingZoneProvenance !== 'AUTHORITATIVE_OVERLAY'
+        ? `Parking regime (${input.parkingZone ?? 'STANDARD'}) is unverified (${parkingZoneProvenance}); confirm against the CoCT PT1/PT2 overlay.`
+        : undefined);
+
     const parking = OpportunityScoringService.calculateParkingRelief(
       envelope.maxPermissibleGfaSqm,
       input.parkingZone,
       input.transitDistanceM,
       input.proposedLandUseClass,
-      input.siteAreaSqm
+      input.siteAreaSqm,
+      parkingZoneProvenance,
+      parkingAdvisoryNotice,
+      input.baseZoningCode
     );
 
     const slopeScore = OpportunityScoringService.calculateSlopeScore(input.slopePct);
@@ -658,16 +587,6 @@ export class OpportunityScoringService {
       0.20 * subScores.transitAccessibility +
       0.15 * subScores.slopeBuildability +
       0.10 * subScores.neighborhoodSynergy;
-
-    // Authority is never self-declarable: an AUTHORITATIVE tier only survives when the
-    // route handler set it. A caller (or the browser card that imports this service
-    // directly) passing AUTHORITATIVE_CADASTRE is demoted to caller-supplied.
-    const provenance: OpportunityEvidenceStatus =
-      input.evidenceProvenance === 'AUTHORITATIVE_CADASTRE' && !input.provenanceSetByServer
-        ? 'USER_SUPPLIED_UNVERIFIED'
-        : input.evidenceProvenance ?? 'USER_SUPPLIED_UNVERIFIED';
-    const isAuthoritative = provenance === 'AUTHORITATIVE_CADASTRE';
-    const isDemoFixture = provenance === 'DEMO_FIXTURE_CADASTRE';
     // Scores are computed identically for both store-backed tiers; only the provenance
     // LABEL differs. A demo fixture must never be reported as authoritative evidence, and
     // store-resolved facts must not be labelled USER_SUPPLIED — that credits the caller for
@@ -870,6 +789,12 @@ export async function handleOpportunityEvaluationRequest(
     // is badged DEMO_FIXTURE_CADASTRE, so a synthetic fixture can never mint an
     // authoritative statutory verdict by omission.
     parcelsStoreProvenance?: OpportunityEvidenceStatus;
+    ptOverlayLookup?: (
+      input: PtOverlayLookupInput,
+      options?: PtOverlayLookupOptions
+    ) => Promise<PtOverlayResolution>;
+    fetchImpl?: typeof fetch;
+    enableLivePtLookup?: boolean;
   }
 ): Promise<void> {
   const sg26Result = validatePermitwiseSg26Param(req, res, {
@@ -906,8 +831,9 @@ export async function handleOpportunityEvaluationRequest(
   // Dual-mode resolution: Check parcelsStore if siteAreaSqm or baseZoningCode is omitted
   const siteAreaSqmWasAbsent = siteAreaSqm === undefined;
   const baseZoningWasAbsent = baseZoningCode === undefined;
+  const matchedParcel = findParcelInStore(deps?.parcelsStore, cleanSg26, 'caseInsensitiveFull');
   if (siteAreaSqm === undefined || baseZoningCode === undefined) {
-    const match = findParcelInStore(deps?.parcelsStore, cleanSg26, 'caseInsensitiveFull');
+    const match = matchedParcel;
     if (match) {
       const props = match.properties || match;
       if (siteAreaSqm === undefined) {
@@ -991,6 +917,34 @@ export async function handleOpportunityEvaluationRequest(
     return;
   }
 
+  if (body.parkingZone !== undefined && !['STANDARD', 'PT1', 'PT2'].includes(body.parkingZone)) {
+    res.status(400).json({
+      success: false,
+      code: 'INVALID_SCENARIO_INPUT',
+      error: 'parkingZone must be STANDARD, PT1, or PT2',
+    });
+    return;
+  }
+
+  const resolvePt = deps?.ptOverlayLookup ?? PtOverlayLookupService.resolve;
+  const ptResolution = await resolvePt(
+    {
+      callerParkingZone: body.parkingZone,
+      parcelRecord: matchedParcel,
+      parcelsStoreProvenance: deps?.parcelsStoreProvenance,
+      coordinates: extractParcelCoordinates(matchedParcel, body.coordinates),
+    },
+    {
+      fetchImpl: deps?.fetchImpl,
+      enableLiveLookup: deps?.enableLivePtLookup,
+    }
+  );
+
+  const effectiveParkingZone: ParkingZone | undefined =
+    body.parkingZone !== undefined || ptResolution.sourceId !== 'default_standard'
+      ? ptResolution.parkingZone
+      : undefined;
+
   let evaluation: OpportunityEvaluationResult;
   try {
     evaluation = OpportunityScoringService.evaluateOpportunity({
@@ -999,7 +953,9 @@ export async function handleOpportunityEvaluationRequest(
       baseZoningCode,
       proposedLandUseClass: body.proposedLandUseClass,
       existingBuiltGfaSqm: body.existingBuiltGfaSqm,
-      parkingZone: body.parkingZone,
+      parkingZone: effectiveParkingZone,
+      parkingZoneProvenance: ptResolution.parkingZoneProvenance,
+      parkingAdvisoryNotice: ptResolution.advisoryNotice,
       transitDistanceM: body.transitDistanceM,
       infrastructureTier: body.infrastructureTier,
       slopePct: body.slopePct,

@@ -48,6 +48,7 @@
 import { DevelopmentProposalInput, ScreeningAssessment, StatutoryRuleEvaluation, ScreeningStatus } from '@/types/planning';
 import { ErfRecord } from '@/types/spatial';
 import { HeritageService } from './HeritageService.ts';
+import { DMS_ITEM_137_CITATION } from '../permitwise/dms2015RulesMatrix.ts';
 
 interface ZoningSchemeParameters {
   maxFloorFactor: number;
@@ -207,7 +208,7 @@ export class PlanningScreeningService {
         thresholdValue: `${expectedBays} bays (${limits.minParkingBaysPerUnit} per unit)`,
         proposedValue: `${providedBays} bays`,
         message: `Provided parking shortfall of ${expectedBays - providedBays} bay(s).`,
-        policyReference: 'CoCT Parking Minimum Standards By-Law (2020 Amendment)',
+        policyReference: DMS_ITEM_137_CITATION,
         recommendedFollowUp: 'Determine if PT1 or PT2 public transport priority zone applies to permit reduced parking ratios.'
       });
     } else {
@@ -220,7 +221,7 @@ export class PlanningScreeningService {
         thresholdValue: `${expectedBays} bays`,
         proposedValue: `${providedBays} bays`,
         message: 'Parking provision meets or exceeds statutory municipal minimum.',
-        policyReference: 'CoCT Parking Minimum Standards By-Law',
+        policyReference: DMS_ITEM_137_CITATION,
         recommendedFollowUp: 'Ensure bay dimensions comply with 5.0m x 2.5m standard.'
       });
     }

@@ -53,8 +53,13 @@ import {
   DepartureEvaluationResult,
   ProposedBuildingEnvelope,
   ParcelSpatialContext,
+  type ParkingZone,
+  type ProposedLandUseClass,
 } from '@/services/permitwise/DepartureDeltaService';
-import { getDmsZoningRules } from '@/services/permitwise/dms2015RulesMatrix';
+import {
+  getDmsZoningRules,
+  GLA_BASED_LAND_USE_CLASSES,
+} from '@/services/permitwise/dms2015RulesMatrix';
 import {
   Sliders,
   AlertTriangle,
@@ -78,11 +83,20 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
   );
   const rawZoning = String(parcel.zoning || parcel.zoningCategory || 'SR1').toUpperCase();
   const zoningRules = useMemo(() => getDmsZoningRules(rawZoning), [rawZoning]);
+  const parcelAreaSqm = Number(parcel.areaSqm) > 0 ? Number(parcel.areaSqm) : 500;
+  const hasCompleteZoneRules = Boolean(
+    zoningRules.category !== 'OTHER' &&
+      zoningRules.heightItemReference &&
+      zoningRules.parkingRules &&
+      zoningRules.maxHeightM !== undefined &&
+      zoningRules.maxFloorFactor !== undefined &&
+      zoningRules.maxCoveragePct !== undefined
+  );
 
   // Initial proposal values initialized to statutory limits
-  const [proposedHeightM, setProposedHeightM] = useState<number>(() => zoningRules.maxHeightM);
-  const [proposedFloorFactor, setProposedFloorFactor] = useState<number>(() => zoningRules.maxFloorFactor);
-  const [proposedCoveragePct, setProposedCoveragePct] = useState<number>(() => zoningRules.maxCoveragePct);
+  const [proposedHeightM, setProposedHeightM] = useState<number>(() => zoningRules.maxHeightM ?? 10.0);
+  const [proposedFloorFactor, setProposedFloorFactor] = useState<number>(() => zoningRules.maxFloorFactor ?? 1.0);
+  const [proposedCoveragePct, setProposedCoveragePct] = useState<number>(() => zoningRules.maxCoveragePct ?? 50);
   const [proposedStreetSetbackM, setProposedStreetSetbackM] = useState<number>(
     () => zoningRules.streetSetbackM ?? 3.5
   );
@@ -90,7 +104,14 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
     () => zoningRules.commonSetbackM ?? 3.0
   );
   const [expectedUnits, setExpectedUnits] = useState<number>(2);
-  const [proposedParkingBays, setProposedParkingBays] = useState<number>(2);
+  const [proposedLandUseClass, setProposedLandUseClass] = useState<ProposedLandUseClass>(
+    () => zoningRules.parkingRules?.defaultLandUseClass ?? 'dwelling_house'
+  );
+  const [parkingZone, setParkingZone] = useState<ParkingZone>('STANDARD');
+  const [proposedGlaSqm, setProposedGlaSqm] = useState<number>(() =>
+    Math.round(parcelAreaSqm * (zoningRules.maxFloorFactor ?? 1.0))
+  );
+  const [proposedParkingBays, setProposedParkingBays] = useState<number>(4);
 
   // Hard blocker override toggles for simulation
   const [simHeritage, setSimHeritage] = useState<boolean>(Boolean((parcel as any)?.isHeritage));
@@ -98,15 +119,20 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
   const [simFlood, setSimFlood] = useState<boolean>(false);
   const [simRoad, setSimRoad] = useState<boolean>(false);
 
+  const isGlaBasedUse = GLA_BASED_LAND_USE_CLASSES.includes(proposedLandUseClass);
+
   // Reset to statutory defaults
   const handleResetToLimits = () => {
-    setProposedHeightM(zoningRules.maxHeightM);
-    setProposedFloorFactor(zoningRules.maxFloorFactor);
-    setProposedCoveragePct(zoningRules.maxCoveragePct);
+    setProposedHeightM(zoningRules.maxHeightM ?? 10.0);
+    setProposedFloorFactor(zoningRules.maxFloorFactor ?? 1.0);
+    setProposedCoveragePct(zoningRules.maxCoveragePct ?? 50);
     setProposedStreetSetbackM(zoningRules.streetSetbackM ?? 3.5);
     setProposedCommonSetbackM(zoningRules.commonSetbackM ?? 3.0);
     setExpectedUnits(2);
-    setProposedParkingBays(2);
+    setProposedLandUseClass(zoningRules.parkingRules?.defaultLandUseClass ?? 'dwelling_house');
+    setParkingZone('STANDARD');
+    setProposedGlaSqm(Math.round(parcelAreaSqm * (zoningRules.maxFloorFactor ?? 1.0)));
+    setProposedParkingBays(4);
     setSimCoastal(false);
     setSimFlood(false);
     setSimRoad(false);
@@ -114,7 +140,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
   };
 
   // Evaluate departures in real-time
-  const evaluation: DepartureEvaluationResult = useMemo(() => {
+  const evaluation: DepartureEvaluationResult | null = useMemo(() => {
+    if (!hasCompleteZoneRules) return null;
     const proposal: ProposedBuildingEnvelope = {
       proposedHeightM,
       proposedFloorFactor,
@@ -123,10 +150,15 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
       proposedCommonSetbackM,
       expectedUnits,
       proposedParkingBays,
+      proposedLandUseClass,
+      parkingZone,
+      ...(isGlaBasedUse ? { proposedGlaSqm } : {}),
     };
 
     const spatialContext: ParcelSpatialContext = {
-      areaSqm: Number(parcel.areaSqm) || 500,
+      areaSqm: parcelAreaSqm,
+      parkingZone,
+      parkingZoneProvenance: 'CALLER_SUPPLIED',
       isHeritage: simHeritage,
       heritageGrade: simHeritage ? 'Grade 2' : null,
       isCoastalSetback: simCoastal,
@@ -141,6 +173,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
       spatialContext
     );
   }, [
+    hasCompleteZoneRules,
     sg26,
     zoningRules,
     proposedHeightM,
@@ -150,12 +183,34 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
     proposedCommonSetbackM,
     expectedUnits,
     proposedParkingBays,
+    proposedLandUseClass,
+    parkingZone,
+    isGlaBasedUse,
+    proposedGlaSqm,
     simHeritage,
     simCoastal,
     simFlood,
     simRoad,
-    parcel.areaSqm,
+    parcelAreaSqm,
   ]);
+
+  if (!evaluation) {
+    return (
+      <div className="rounded-xl border border-border-default bg-elevated p-4 text-xs text-fg-secondary">
+        Departure evaluation is unavailable because zoning code &ldquo;{zoningRules.code}&rdquo; lacks explicit DMS 2015 height or parking rules.
+      </div>
+    );
+  }
+
+  const parkingDelta = evaluation.deltas.find((d) => d.dimension === 'PARKING');
+  const requiredParkingBays = parkingDelta?.statutoryLimit ?? 0;
+  const maxParkingSlider = Math.max(30, requiredParkingBays + 20);
+  const provenanceLabel =
+    evaluation.parkingZoneProvenance === 'AUTHORITATIVE_OVERLAY'
+      ? 'Authoritative Overlay'
+      : evaluation.parkingZoneProvenance === 'DEMO_FIXTURE'
+        ? 'Demo Fixture (Unverified)'
+        : 'Caller-Supplied (Unverified)';
 
   // Color mappings for risk score
   const getScoreBadgeColor = (score: number, fatal: boolean) => {
@@ -489,16 +544,19 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
             />
           </div>
 
-          {/* Slider 6: Parking Bays */}
+          {/* Slider 6: Parking Bays & DMS Item 137 Regime */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs font-semibold">
               <label htmlFor="input-parking" className="text-fg-primary">
-                On-Site Parking Bays ({expectedUnits} units)
+                On-Site Parking Bays ({isGlaBasedUse ? `${proposedGlaSqm} m² GLA` : `${expectedUnits} units`})
               </label>
               <div className="flex items-center gap-2">
+                <span className="text-surface-500 text-[11px]">
+                  Min: {requiredParkingBays}
+                </span>
                 <span
                   className={`font-mono font-bold px-2 py-0.5 rounded ${
-                    proposedParkingBays < expectedUnits * (zoningRules.parkingRules?.standardRatio ?? 1.0)
+                    proposedParkingBays < requiredParkingBays
                       ? 'bg-state-error/10 text-state-error'
                       : 'bg-state-success/10 text-state-success'
                   }`}
@@ -511,12 +569,78 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               id="input-parking"
               type="range"
               min="0"
-              max="30"
+              max={maxParkingSlider}
               step="1"
               value={proposedParkingBays}
               onChange={(e) => setProposedParkingBays(parseInt(e.target.value, 10))}
               className="w-full accent-primary-500 cursor-pointer"
             />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+              <div>
+                <label htmlFor="select-parking-zone" className="block text-[11px] font-medium text-fg-secondary mb-1">
+                  Parking Regime (PT Overlay)
+                </label>
+                <select
+                  id="select-parking-zone"
+                  value={parkingZone}
+                  onChange={(e) => setParkingZone(e.target.value as ParkingZone)}
+                  className="w-full rounded-lg border border-border-control bg-muted px-2.5 py-1.5 text-xs text-fg-primary focus-ring"
+                >
+                  <option value="STANDARD">STANDARD</option>
+                  <option value="PT1">PT1 (Reduced)</option>
+                  <option value="PT2">PT2 (Zero Min)</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="select-land-use" className="block text-[11px] font-medium text-fg-secondary mb-1">
+                  DMS Item 137 Land Use
+                </label>
+                <select
+                  id="select-land-use"
+                  value={proposedLandUseClass}
+                  onChange={(e) => setProposedLandUseClass(e.target.value as ProposedLandUseClass)}
+                  className="w-full rounded-lg border border-border-control bg-muted px-2.5 py-1.5 text-xs text-fg-primary focus-ring"
+                >
+                  <option value="dwelling_house">Dwelling House</option>
+                  <option value="second_dwelling">Second Dwelling</option>
+                  <option value="flats">Flats</option>
+                  <option value="office">Office</option>
+                  <option value="retail">Retail</option>
+                  <option value="restaurant">Restaurant</option>
+                  <option value="industry">Industry</option>
+                </select>
+              </div>
+            </div>
+            {isGlaBasedUse && (
+              <div className="pt-1">
+                <label htmlFor="input-proposed-gla" className="block text-[11px] font-medium text-fg-secondary mb-1">
+                  Proposed GLA (m²)
+                </label>
+                <input
+                  id="input-proposed-gla"
+                  type="number"
+                  min={25}
+                  step={25}
+                  value={proposedGlaSqm}
+                  onChange={(e) => setProposedGlaSqm(Math.max(25, Number(e.target.value) || 25))}
+                  className="w-full rounded-lg border border-border-control bg-muted px-2.5 py-1.5 text-xs text-fg-primary focus-ring"
+                />
+              </div>
+            )}
+            <div className="rounded-lg border border-border-default bg-muted/60 px-2.5 py-2 text-[11px] text-fg-secondary space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-semibold text-fg-primary">
+                  Regime: {evaluation.parkingZone}
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-state-warning/10 text-state-warning border border-state-warning/20 font-semibold">
+                  {provenanceLabel}
+                </span>
+              </div>
+              <div>
+                <span className="font-medium text-fg-primary">Formula:</span>{' '}
+                {evaluation.parkingRatioFormula}
+              </div>
+            </div>
           </div>
         </div>
 
@@ -616,9 +740,20 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 {item.recommendation}
               </p>
 
+              {item.dimension === 'PARKING' && item.ratioFormula && (
+                <div className="mt-2 rounded-lg bg-muted/60 px-2.5 py-1.5 text-[11px] text-fg-secondary space-y-0.5">
+                  <div className="font-medium text-fg-primary">
+                    {item.policyItem}
+                  </div>
+                  <div>
+                    Ratio: {item.ratioFormula} • {item.parkingZone} ({item.parkingZoneProvenance})
+                  </div>
+                </div>
+              )}
+
               {item.departureRequired && (
                 <div className="mt-2.5 pt-2 border-t border-border-default/50 flex items-center justify-between text-[11px] text-fg-secondary">
-                  <span>{item.statutoryAuthority}</span>
+                  <span>{item.policyItem}</span>
                   <span className="font-semibold text-primary-600 dark:text-primary-400">
                     Section 42(b)
                   </span>

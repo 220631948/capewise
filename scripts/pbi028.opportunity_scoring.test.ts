@@ -501,27 +501,37 @@ test('OpportunityScoringService - computes DMS Table 13 parking bay quotas acros
   assert.equal(officePt2.effectiveBayRequirement, 0);
   assert.equal(officePt2.reliefFactor, 0.0);
 
-  // Flats: 1.25 bays per unit, where units = max(1, floor(GFA / 80))
-  // 400 m² GFA -> 5 units -> ceil(5 * 1.25) = 7 standard bays
-  // PT1: 1 bay / unit -> 5 bays
-  // PT2: 0 bays
+  // Flats: 2.0 bays per unit (1.75 resident + 0.25 visitor) in STANDARD, 1.25 bays/unit in PT1, 0 in PT2
+  // 400 m² GFA -> 5 units -> ceil(5 * 2.0) = 10 standard bays, ceil(5 * 1.25) = 7 PT1 bays
   const flatsStd = OpportunityScoringService.calculateDmsParkingRequirement('flats', 600, 400, 'STANDARD');
-  assert.equal(flatsStd.standardBayRequirement, 7);
-  assert.equal(flatsStd.effectiveBayRequirement, 7);
+  assert.equal(flatsStd.standardBayRequirement, 10);
+  assert.equal(flatsStd.effectiveBayRequirement, 10);
+  assert.equal(flatsStd.policyReference, 'CoCT MPBL Schedule 3 (DMS) Chapter 15, Item 137');
 
   const flatsPt1 = OpportunityScoringService.calculateDmsParkingRequirement('flats', 600, 400, 'PT1');
-  assert.equal(flatsPt1.standardBayRequirement, 7);
-  assert.equal(flatsPt1.effectiveBayRequirement, 5);
+  assert.equal(flatsPt1.standardBayRequirement, 10);
+  assert.equal(flatsPt1.effectiveBayRequirement, 7);
 
   const flatsPt2 = OpportunityScoringService.calculateDmsParkingRequirement('flats', 600, 400, 'PT2');
   assert.equal(flatsPt2.effectiveBayRequirement, 0);
 
+  // Restaurant: 2 bays/25m² (8 bays/100m²) in STANDARD, 1 bay/25m² (4 bays/100m²) in PT1, 0 in PT2
+  const restStd = OpportunityScoringService.calculateDmsParkingRequirement('restaurant', 500, 250, 'STANDARD');
+  assert.equal(restStd.standardBayRequirement, 20);
+  assert.equal(restStd.effectiveBayRequirement, 20);
+
+  const restPt1 = OpportunityScoringService.calculateDmsParkingRequirement('restaurant', 500, 250, 'PT1');
+  assert.equal(restPt1.standardBayRequirement, 20);
+  assert.equal(restPt1.effectiveBayRequirement, 10);
+
   // calculateParkingRelief integration with proposedLandUseClass
   const parkingWithClass = OpportunityScoringService.calculateParkingRelief(1000, 'PT1', 300, 'office', 1000);
   assert.equal(parkingWithClass.proposedLandUseClass, 'office');
+  assert.equal(parkingWithClass.parkingZoneProvenance, 'CALLER_SUPPLIED');
   assert.equal(parkingWithClass.standardBayRequirement, 40);
   assert.equal(parkingWithClass.effectiveBayRequirement, 20);
   assert.equal(parkingWithClass.reliefFactor, 0.5);
+  assert.equal(parkingWithClass.ratioFormula, '2 bays / 100 m² GLA (PT1)');
   assert.equal(parkingWithClass.subScore, 75); // PT1 transit score
   assert.match(parkingWithClass.citation, /DMS Table 13 \(office\)/);
 

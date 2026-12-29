@@ -191,7 +191,7 @@ test('DepartureDeltaService - calculates dimensional variance and flags Section 
     proposedCoveragePct: 60, // 50% limit -> +10.0% (+20.0%)
     proposedStreetSetbackM: 2.0, // 3.5m limit -> 1.5m relaxation (42.9%)
     proposedCommonSetbackM: 1.5, // 3.0m limit -> 1.5m relaxation (50.0%)
-    proposedParkingBays: 1, // 2 units * 1.0 = 2 bays required -> 1 shortfall
+    proposedParkingBays: 1, // 2 dwelling units * 2 bays/unit (SR1 >350m²) = 4 bays required -> 3 shortfall
     expectedUnits: 2,
   };
 
@@ -200,6 +200,9 @@ test('DepartureDeltaService - calculates dimensional variance and flags Section 
   assert.strictEqual(result.departuresRequiredCount, 6, 'All 6 parameters exceed envelope');
   assert.strictEqual(result.riskCategory, 'HIGH');
   assert.ok(result.approvalPathway.includes('Municipal Planning Tribunal'));
+  assert.strictEqual(result.parkingZone, 'STANDARD');
+  assert.strictEqual(result.parkingZoneProvenance, 'CALLER_SUPPLIED');
+  assert.ok(result.parkingRatioFormula.includes('2 bays / dwelling unit'));
 
   // 1. Height delta
   const heightDelta = result.deltas.find((d) => d.dimension === 'HEIGHT');
@@ -240,11 +243,13 @@ test('DepartureDeltaService - calculates dimensional variance and flags Section 
   assert.strictEqual(commonSetbackDelta.deltaAbs, 1.5);
   assert.strictEqual(commonSetbackDelta.deltaPct, 50.0);
 
-  // 6. Parking shortfall delta
+  // 6. Parking shortfall delta (DMS Chapter 15, Item 137)
   const parkingDelta = result.deltas.find((d) => d.dimension === 'PARKING');
   assert.ok(parkingDelta);
   assert.strictEqual(parkingDelta.departureRequired, true);
-  assert.strictEqual(parkingDelta.deltaAbs, 1.0);
+  assert.strictEqual(parkingDelta.statutoryLimit, 4);
+  assert.strictEqual(parkingDelta.deltaAbs, 3);
+  assert.strictEqual(parkingDelta.policyItem, 'CoCT MPBL Schedule 3 (DMS) Chapter 15, Item 137');
 });
 
 test('DepartureDeltaService - hard blocker pre-flight gate triggers and caps feasibility <= 25', () => {
@@ -607,5 +612,22 @@ test('departure evaluation refuses to score a zone the DMS schedule does not car
       assert.equal(res.statusCode, 400);
       assert.equal(res.body.code, 'INVALID_SCENARIO_INPUT');
     });
+  }
+});
+
+test('departure evaluation fails closed with 400 MISSING_PARCEL_FACTS when GB1/MU1/GI1 omits GLA and parcel area', async () => {
+  for (const zoneCode of ['GB1', 'MU1', 'GI1']) {
+    const res = responseCapture();
+    await handleDepartureEvaluationRequest(
+      {
+        params: { sg26: VALID_SG26 },
+        body: { zoneCode, proposal: { proposedHeightM: 12 } },
+        auth: { decodedToken: { uid: 'verified-principal' }, identity: { role: 'standard_user' } },
+      } as any,
+      res,
+      { parcelsStore: [] }
+    );
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.code, 'MISSING_PARCEL_FACTS');
   }
 });

@@ -6649,6 +6649,8 @@ async function startServer() {
     await handleDepartureEvaluationRequest(req, res, {
       adminAuth: getAdminAuth(),
       parcelsStore: CADASTRE_PARCELS_STORE,
+      parcelsStoreProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+      enableLivePtLookup: true,
     });
   });
 
@@ -6727,6 +6729,7 @@ async function startServer() {
       adminAuth: getAdminAuth(),
       parcelsStore: CADASTRE_PARCELS_STORE,
       parcelsStoreProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+      enableLivePtLookup: true,
     });
   });
 

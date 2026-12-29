@@ -60,7 +60,24 @@
  * ============================================================
  */
 
-import { getDmsZoningRules, DmsZoneRules } from './dms2015RulesMatrix';
+import {
+  getDmsZoningRules,
+  DmsZoneRules,
+  ParkingZone,
+  ProposedLandUseClass,
+  DMS_ITEM_137_CITATION,
+  SUPPORTED_LAND_USE_CLASSES,
+  GLA_BASED_LAND_USE_CLASSES,
+  calculateDmsItem137Parking,
+} from './dms2015RulesMatrix';
+import {
+  PtOverlayLookupService,
+  extractParcelCoordinates,
+  type ParkingZoneProvenance,
+  type PtOverlayLookupInput,
+  type PtOverlayLookupOptions,
+  type PtOverlayResolution,
+} from './PtOverlayLookupService';
 import { isValidSg26 } from './sg26';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
 import {
@@ -70,6 +87,23 @@ import {
 } from './permitwiseRouteHelpers';
 import { StatutoryHardBlockerService } from './StatutoryHardBlockerService';
 export { isValidSg26 };
+export type { ParkingZone, ProposedLandUseClass, ParkingZoneProvenance };
+
+export class MissingParcelFactsError extends Error {
+  public readonly code = 'MISSING_PARCEL_FACTS' as const;
+  constructor(message: string) {
+    super(message);
+    this.name = 'MissingParcelFactsError';
+  }
+}
+
+export class InvalidScenarioInputError extends Error {
+  public readonly code = 'INVALID_SCENARIO_INPUT' as const;
+  constructor(message: string) {
+    super(message);
+    this.name = 'InvalidScenarioInputError';
+  }
+}
 
 export interface ProposedBuildingEnvelope {
   proposedHeightM: number;
@@ -79,10 +113,18 @@ export interface ProposedBuildingEnvelope {
   proposedCommonSetbackM: number;
   proposedParkingBays?: number;
   expectedUnits?: number;
+  proposedGlaSqm?: number;
+  proposedLandUseClass?: ProposedLandUseClass;
+  parkingZone?: ParkingZone;
 }
 
 export interface ParcelSpatialContext {
   areaSqm?: number;
+  coordinates?: [number, number] | null;
+  parkingZone?: ParkingZone;
+  parkingZoneProvenance?: ParkingZoneProvenance;
+  parkingAdvisoryNotice?: string;
+  provenanceSetByServer?: boolean;
   isHeritage?: boolean;
   heritageGrade?: string | null;
   isCoastalSetback?: boolean;
@@ -114,6 +156,9 @@ export interface DepartureDeltaItem {
   statutoryAuthority: string;
   policyItem: string;
   recommendation: string;
+  ratioFormula?: string;
+  parkingZone?: ParkingZone;
+  parkingZoneProvenance?: ParkingZoneProvenance;
 }
 
 export type HardBlockerKey =
@@ -144,6 +189,10 @@ export interface DepartureEvaluationResult {
   zoneCode: string;
   zoneName: string;
   proposedEnvelope: ProposedBuildingEnvelope;
+  parkingZone: ParkingZone;
+  parkingZoneProvenance: ParkingZoneProvenance;
+  parkingRatioFormula: string;
+  parkingAdvisoryNotice?: string;
   deltas: DepartureDeltaItem[];
   departuresRequiredCount: number;
   hardBlockers: HardBlockerFinding[];
@@ -191,6 +240,21 @@ export class DepartureDeltaService {
   ): DepartureEvaluationResult {
     const rules: DmsZoneRules = getDmsZoningRules(zoneCode);
 
+    // Fail closed if the zone lacks explicit DMS 2015 height or parking rules
+    if (
+      !rules ||
+      rules.category === 'OTHER' ||
+      !rules.heightItemReference ||
+      !rules.parkingRules ||
+      rules.maxHeightM === undefined ||
+      rules.maxFloorFactor === undefined ||
+      rules.maxCoveragePct === undefined
+    ) {
+      throw new InvalidScenarioInputError(
+        `Zoning code "${zoneCode}" lacks explicit DMS 2015 heightItemReference or parkingRules and cannot be evaluated.`
+      );
+    }
+
     // 1. Calculate dimension-by-dimension deltas
     const deltas: DepartureDeltaItem[] = [];
 
@@ -214,7 +278,7 @@ export class DepartureDeltaService {
       deltaPct: heightDeltaPct,
       departureRequired: heightDeparture,
       statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
-      policyItem: `CoCT MPBL Item ${rules.code === 'SR1' ? '22' : '61'} Height Regulations`,
+      policyItem: `${rules.heightItemReference} Height Regulations`,
       recommendation: heightDeparture
         ? `Exceeds statutory height by ${heightDeltaAbs}m (+${heightDeltaPct}%). Requires Section 42(b) permanent departure.`
         : 'Compliant within statutory height limit.',
@@ -332,13 +396,80 @@ export class DepartureDeltaService {
         : 'Common boundary setback complies with statutory requirements.',
     });
 
-    // Dimension F: On-Site Parking Provision
-    const units = Math.max(
-      1,
-      Number(proposal.expectedUnits ?? (proposal as any).proposedUnitsCount) || 1
-    );
-    const minRatio = rules.parkingRules?.standardRatio ?? 1.0;
-    const statParking = Math.ceil(units * minRatio);
+    // Dimension F: On-Site Parking Provision (CoCT MPBL Schedule 3 (DMS) Chapter 15, Item 137)
+    const landUseClass: ProposedLandUseClass =
+      proposal.proposedLandUseClass ?? rules.parkingRules.defaultLandUseClass;
+    if (!SUPPORTED_LAND_USE_CLASSES.includes(landUseClass)) {
+      throw new InvalidScenarioInputError(
+        `Unsupported proposedLandUseClass "${String(landUseClass)}" for DMS Item 137 parking calculation.`
+      );
+    }
+
+    const parkingZone: ParkingZone =
+      proposal.parkingZone ?? spatialContext?.parkingZone ?? 'STANDARD';
+    if (!['STANDARD', 'PT1', 'PT2'].includes(parkingZone)) {
+      throw new InvalidScenarioInputError(
+        `Unsupported parkingZone "${String(parkingZone)}". Expected STANDARD, PT1, or PT2.`
+      );
+    }
+
+    // Authority is never self-declarable by direct callers without server verification
+    const parkingZoneProvenance: ParkingZoneProvenance =
+      spatialContext?.parkingZoneProvenance === 'AUTHORITATIVE_OVERLAY' &&
+      !spatialContext?.provenanceSetByServer
+        ? 'CALLER_SUPPLIED'
+        : spatialContext?.parkingZoneProvenance ?? 'CALLER_SUPPLIED';
+
+    const parkingAdvisoryNotice =
+      spatialContext?.parkingAdvisoryNotice ??
+      (parkingZoneProvenance !== 'AUTHORITATIVE_OVERLAY'
+        ? `Parking regime (${parkingZone}) is unverified (${parkingZoneProvenance}); confirm against the CoCT PT1/PT2 overlay.`
+        : undefined);
+
+    const requiresGlaInput =
+      GLA_BASED_LAND_USE_CLASSES.includes(landUseClass) &&
+      (rules.category === 'COMMERCIAL' ||
+        rules.category === 'MIXED_USE' ||
+        rules.category === 'INDUSTRIAL' ||
+        proposal.proposedLandUseClass !== undefined);
+
+    let effectiveGlaSqm: number | undefined;
+    if (
+      proposal.proposedGlaSqm !== undefined &&
+      Number.isFinite(proposal.proposedGlaSqm) &&
+      proposal.proposedGlaSqm > 0
+    ) {
+      effectiveGlaSqm = Number(proposal.proposedGlaSqm);
+    } else if (
+      spatialContext?.areaSqm !== undefined &&
+      Number.isFinite(spatialContext.areaSqm) &&
+      spatialContext.areaSqm > 0
+    ) {
+      effectiveGlaSqm = Number(spatialContext.areaSqm) * propFAR;
+    }
+
+    if (requiresGlaInput && effectiveGlaSqm === undefined) {
+      throw new MissingParcelFactsError(
+        `Cannot compute DMS Chapter 15 Item 137 parking for ${rules.code} (${landUseClass}): supply proposedGlaSqm or parcel areaSqm.`
+      );
+    }
+
+    const rawUnits = proposal.expectedUnits ?? (proposal as any).proposedUnitsCount;
+    const units =
+      rawUnits !== undefined && Number.isFinite(Number(rawUnits)) && Number(rawUnits) > 0
+        ? Math.floor(Number(rawUnits))
+        : 1;
+
+    const dmsParking = calculateDmsItem137Parking({
+      landUseClass,
+      parkingZone,
+      siteAreaSqm: spatialContext?.areaSqm,
+      glaSqm: effectiveGlaSqm,
+      units,
+      zoneCode: rules.code,
+    });
+
+    const statParking = dmsParking.effectiveBayRequirement;
     const propParking =
       proposal.proposedParkingBays !== undefined
         ? Number(proposal.proposedParkingBays)
@@ -360,10 +491,13 @@ export class DepartureDeltaService {
       deltaPct: parkingDeltaPct,
       departureRequired: parkingDeparture,
       statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
-      policyItem: 'CoCT Parking Minimum Standards By-Law',
+      policyItem: DMS_ITEM_137_CITATION,
+      ratioFormula: dmsParking.ratioFormula,
+      parkingZone,
+      parkingZoneProvenance,
       recommendation: parkingDeparture
-        ? `Shortfall of ${parkingShortfall} bay(s) (${parkingDeltaPct}% deficit). Requires Section 42(b) parking departure or PT1/PT2 overlay verification.`
-        : 'On-site parking provision meets or exceeds municipal requirement.',
+        ? `Shortfall of ${parkingShortfall} bay(s) (${parkingDeltaPct}% deficit) under ${dmsParking.ratioFormula} [${parkingZone} · ${parkingZoneProvenance}]. Requires Section 42(b) parking departure or verified PT1/PT2 overlay relief.`
+        : `On-site parking provision meets or exceeds municipal requirement (${dmsParking.ratioFormula}; ${parkingZone} · ${parkingZoneProvenance}).`,
     });
 
     const departuresRequiredCount = deltas.filter(
@@ -430,6 +564,10 @@ export class DepartureDeltaService {
       zoneCode: rules.code,
       zoneName: rules.name,
       proposedEnvelope: proposal,
+      parkingZone,
+      parkingZoneProvenance,
+      parkingRatioFormula: dmsParking.ratioFormula,
+      ...(parkingAdvisoryNotice ? { parkingAdvisoryNotice } : {}),
       deltas,
       departuresRequiredCount,
       hardBlockers,
@@ -484,6 +622,13 @@ export interface DepartureRouteDeps {
   verifyToken?: (token: string) => Promise<any>;
   adminAuth?: Auth | null;
   parcelsStore?: any[];
+  parcelsStoreProvenance?: 'AUTHORITATIVE_CADASTRE' | 'DEMO_FIXTURE_CADASTRE' | 'USER_SUPPLIED_UNVERIFIED';
+  ptOverlayLookup?: (
+    input: PtOverlayLookupInput,
+    options?: PtOverlayLookupOptions
+  ) => Promise<PtOverlayResolution>;
+  fetchImpl?: typeof fetch;
+  enableLivePtLookup?: boolean;
 }
 
 /**
@@ -527,14 +672,28 @@ export async function handleDepartureEvaluationRequest(
       if (!zoningCode) {
         zoningCode = asZone(match.zoning) || asZone(match.zoningCategory);
       }
+      const matchArea =
+        match.areaSqm !== undefined
+          ? Number(match.areaSqm)
+          : match.extentM2 !== undefined
+            ? Number(match.extentM2)
+            : undefined;
       spatialContext = {
-        areaSqm: match.areaSqm ? Number(match.areaSqm) : spatialContext.areaSqm,
+        ...spatialContext,
+        areaSqm: matchArea !== undefined && Number.isFinite(matchArea) && matchArea > 0 ? matchArea : spatialContext.areaSqm,
         isHeritage: match.isHeritage !== undefined ? match.isHeritage : spatialContext.isHeritage,
         heritageGrade: match.heritageGrade || spatialContext.heritageGrade,
         isCoastalSetback: match.isCoastalSetback !== undefined ? match.isCoastalSetback : spatialContext.isCoastalSetback,
         isFloodline100Yr: match.isFloodline100Yr !== undefined ? match.isFloodline100Yr : spatialContext.isFloodline100Yr,
         hasRoadReservation: match.hasRoadReservation !== undefined ? match.hasRoadReservation : spatialContext.hasRoadReservation,
       };
+    }
+
+    if (spatialContext.areaSqm === undefined) {
+      const bodyArea = body.areaSqm ?? body.siteAreaSqm;
+      if (bodyArea !== undefined && Number.isFinite(Number(bodyArea)) && Number(bodyArea) > 0) {
+        spatialContext = { ...spatialContext, areaSqm: Number(bodyArea) };
+      }
     }
 
     if (!zoningCode) {
@@ -545,17 +704,49 @@ export async function handleDepartureEvaluationRequest(
       return;
     }
 
-    // A zone the DMS matrix does not carry would otherwise be scored against the
-    // matrix's synthetic fallback envelope (25 m height, 75 % coverage), reporting
-    // variances against limits that do not exist. Refuse rather than invent them.
-    if (getDmsZoningRules(zoningCode).category === 'OTHER') {
+    // A zone the DMS matrix does not carry, or one lacking explicit height or parking
+    // rules, must fail closed rather than score against synthetic fallback limits.
+    const resolvedRules = getDmsZoningRules(zoningCode);
+    if (
+      resolvedRules.category === 'OTHER' ||
+      !resolvedRules.heightItemReference ||
+      !resolvedRules.parkingRules
+    ) {
       res.status(400).json({
         success: false,
         code: 'INVALID_SCENARIO_INPUT',
-        error: `Zoning code "${zoningCode}" is not recognised in the CoCT DMS 2015 scheme schedule and cannot be evaluated. Confirm the zone on the municipal scheme map.`,
+        error: `Zoning code "${zoningCode}" is not recognised in the CoCT DMS 2015 scheme schedule or lacks explicit height/parking rules and cannot be evaluated. Confirm the zone on the municipal scheme map.`,
       });
       return;
     }
+
+    const rawParkingZone = rawProposal.parkingZone ?? body.parkingZone ?? spatialContext.parkingZone;
+    if (rawParkingZone !== undefined && !['STANDARD', 'PT1', 'PT2'].includes(String(rawParkingZone).toUpperCase())) {
+      res.status(400).json({
+        success: false,
+        code: 'INVALID_SCENARIO_INPUT',
+        error: `Unsupported parkingZone "${String(rawParkingZone)}". Expected STANDARD, PT1, or PT2.`,
+      });
+      return;
+    }
+
+    const resolvePt = deps?.ptOverlayLookup ?? PtOverlayLookupService.resolve;
+    const ptResolution = await resolvePt(
+      {
+        callerParkingZone:
+          rawParkingZone !== undefined ? (String(rawParkingZone).toUpperCase() as ParkingZone) : undefined,
+        parcelRecord: match,
+        parcelsStoreProvenance: deps?.parcelsStoreProvenance,
+        coordinates: extractParcelCoordinates(match, body.coordinates ?? spatialContext.coordinates),
+      },
+      {
+        fetchImpl: deps?.fetchImpl,
+        enableLiveLookup: deps?.enableLivePtLookup,
+      }
+    );
+
+    const rawGla = rawProposal.proposedGlaSqm ?? body.proposedGlaSqm;
+    const rawLandUse = rawProposal.proposedLandUseClass ?? body.proposedLandUseClass;
 
     const proposal: ProposedBuildingEnvelope = {
       proposedHeightM: Number(rawProposal.proposedHeightM) || 0,
@@ -565,13 +756,22 @@ export async function handleDepartureEvaluationRequest(
       proposedCommonSetbackM: Number(rawProposal.proposedCommonSetbackM) || 0,
       proposedParkingBays: rawProposal.proposedParkingBays !== undefined ? Number(rawProposal.proposedParkingBays) : undefined,
       expectedUnits: rawProposal.expectedUnits !== undefined ? Number(rawProposal.expectedUnits) : undefined,
+      proposedGlaSqm: rawGla !== undefined ? Number(rawGla) : undefined,
+      proposedLandUseClass: rawLandUse !== undefined ? (rawLandUse as ProposedLandUseClass) : undefined,
+      parkingZone: ptResolution.parkingZone,
     };
 
     const evaluation = DepartureDeltaService.evaluateDepartures(
       cleanSg26,
       zoningCode,
       proposal,
-      spatialContext
+      {
+        ...spatialContext,
+        parkingZone: ptResolution.parkingZone,
+        parkingZoneProvenance: ptResolution.parkingZoneProvenance,
+        parkingAdvisoryNotice: ptResolution.advisoryNotice,
+        provenanceSetByServer: true,
+      }
     );
 
     res.json({
@@ -579,6 +779,18 @@ export async function handleDepartureEvaluationRequest(
       data: evaluation,
     });
   } catch (err: any) {
+    if (err instanceof MissingParcelFactsError) {
+      sendMissingParcelFactsResponse(res, err.message);
+      return;
+    }
+    if (err instanceof InvalidScenarioInputError) {
+      res.status(400).json({
+        success: false,
+        code: 'INVALID_SCENARIO_INPUT',
+        error: err.message,
+      });
+      return;
+    }
     res.status(500).json({
       success: false,
       error: err?.message || 'Departure evaluation failed',
