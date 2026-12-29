@@ -544,6 +544,117 @@ describe('HeritagePage screening deduplication, failure toast gating, and PDF ex
       URL.revokeObjectURL = origRevokeObjectURL;
     }
   });
+
+  it('renders all five live ODP_SPLIT_3 fields, individual-erf grading, UDZ refurbishment schedule, and HWC workflow panel', async () => {
+    const origCheckLive = HeritageService.checkHeritageStatusLive;
+
+    HeritageService.checkHeritageStatusLive = async () =>
+      buildMockAssessment({
+        managementLevel: 'Local Heritage Management Level 1',
+        statementOfSignificance: 'Victorian commercial terrace with intact cast-iron verandah.',
+        specialProvisions: 'Retain primary streetscape facade and lime plaster finishes.',
+        planNumber: 'TPZ-9901',
+        fileNumber: 'HWC/2026/1423',
+        erfGrading: {
+          status: 'MATCHED',
+          grade: 'Grade IIIA',
+          rawGrade: '3A',
+          siteName: 'Wale Street Corner House',
+          nhraStatus: 'Local',
+          statementOfSignificance: 'High local significance.',
+          datasetId: 'DATA-031',
+          dataSource: 'cct-odp-split3-inventory-live',
+          retrievedAt: '2026-12-28T00:00:00.000Z',
+          unavailableReason: null,
+          advisoryNotice: 'Matched CoCT Heritage Inventory Grade IIIA (Wale Street Corner House).',
+        },
+      });
+
+    try {
+      await withDomEnv('/app/heritage', async ({ container, renderInRouter }) => {
+        await renderInRouter(React.createElement(HeritagePage));
+        await waitForCondition(() => container.textContent?.includes('TPZ-9901') ?? false);
+
+        const text = container.textContent ?? '';
+        assert.ok(text.includes('Local Heritage Management Level 1'), 'renders managementLevel');
+        assert.ok(text.includes('Victorian commercial terrace'), 'renders statementOfSignificance');
+        assert.ok(text.includes('Retain primary streetscape facade'), 'renders specialProvisions');
+        assert.ok(text.includes('TPZ-9901'), 'renders planNumber');
+        assert.ok(text.includes('HWC/2026/1423'), 'renders fileNumber');
+        assert.ok(text.includes('Grade IIIA'), 'renders individual-erf Grade IIIA');
+        assert.ok(text.includes('20% / yr'), 'renders 5-year 20%/yr UDZ refurbishment schedule');
+        assert.ok(text.includes('HWC Submission Package'), 'renders HWC workflow panel');
+        assert.ok(text.includes('Export Heritage Impact Brief'), 'renders Heritage Impact Brief export button');
+      });
+    } finally {
+      HeritageService.checkHeritageStatusLive = origCheckLive;
+    }
+  });
+
+  it('displays explicit unverified notice when individual-erf grading service is unavailable and dynamically updates NHRA Section 38 triggers', async () => {
+    const origCheckLive = HeritageService.checkHeritageStatusLive;
+
+    HeritageService.checkHeritageStatusLive = async () =>
+      buildMockAssessment({
+        verdict: 'OUTSIDE_MAPPED_EXTENT',
+        status: 'clear',
+        zoneId: null,
+        zoneName: null,
+        grade: null,
+        erfGrading: {
+          status: 'UNAVAILABLE',
+          grade: null,
+          rawGrade: null,
+          siteName: null,
+          nhraStatus: null,
+          statementOfSignificance: null,
+          datasetId: 'DATA-031',
+          dataSource: 'unavailable',
+          retrievedAt: '2026-12-28T00:00:00.000Z',
+          unavailableReason: 'Heritage Inventory upstream HTTP 503',
+          advisoryNotice:
+            'Individual-erf CoCT Heritage Inventory Grading could not be verified because the live service is currently unavailable.',
+        },
+      });
+
+    try {
+      await withDomEnv('/app/heritage', async ({ dom, container, renderInRouter }) => {
+        await renderInRouter(React.createElement(HeritagePage));
+        await waitForCondition(() =>
+          (container.textContent ?? '').includes('Unverified (Service Unavailable)')
+        );
+
+        assert.ok(
+          (container.textContent ?? '').includes('Unverified (Service Unavailable)'),
+          'must show explicit unverified notice when erf grading is unavailable'
+        );
+
+        // Trigger NHRA Section 38(1)(a) linear development > 300m
+        const linearInput = container.querySelector('input[placeholder="e.g. 350"]') as HTMLInputElement | null;
+        assert.ok(linearInput, 'linear development input must be present');
+
+        await act(async () => {
+          const nativeSetter = Object.getOwnPropertyDescriptor(
+            dom.window.HTMLInputElement.prototype,
+            'value'
+          )?.set;
+          nativeSetter?.call(linearInput, '450');
+          linearInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+          linearInput.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+        });
+
+        await waitForCondition(() =>
+          (container.textContent ?? '').includes('NID Required (1 Trigger)')
+        );
+        assert.ok(
+          (container.textContent ?? '').includes('NHRA Section 38(1)(a)'),
+          'Required Approvals must dynamically include triggered Section 38(1)(a) NID action'
+        );
+      });
+    } finally {
+      HeritageService.checkHeritageStatusLive = origCheckLive;
+    }
+  });
 });
 
 describe('Statutory PDF export static guardrails', () => {

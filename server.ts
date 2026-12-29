@@ -620,6 +620,12 @@ import {
   type StatutoryDossiersRouteDependencies,
 } from './src/server/routes/statutoryDossiersRoutes.ts';
 import {
+  createListHeritageSubmissionsHandler,
+  createGetHeritageSubmissionHandler,
+  createSaveHeritageSubmissionHandler,
+  type HeritageSubmissionsRouteDependencies,
+} from './src/server/routes/heritageSubmissionsRoutes.ts';
+import {
   createListFieldObservationsHandler,
   createSaveFieldObservationHandler,
   type FieldObservationsRouteDependencies
@@ -5932,6 +5938,36 @@ async function startServer() {
     planningLimiter,
     requireAuth(),
     createSaveStatutoryDossierHandler(statutoryDossiersDeps)
+  );
+
+  // Project-scoped HWC heritage submission checklists & conservation-body consultation logs
+  const heritageSubmissionsDeps: HeritageSubmissionsRouteDependencies = {
+    getDb,
+    getAdminApp,
+  };
+  app.get(
+    '/api/projects/:projectId/heritage-submissions',
+    planningLimiter,
+    requireAuth(),
+    createListHeritageSubmissionsHandler(heritageSubmissionsDeps)
+  );
+  app.get(
+    '/api/projects/:projectId/heritage-submissions/:submissionId',
+    planningLimiter,
+    requireAuth(),
+    createGetHeritageSubmissionHandler(heritageSubmissionsDeps)
+  );
+  app.post(
+    '/api/projects/:projectId/heritage-submissions',
+    planningLimiter,
+    requireAuth(),
+    createSaveHeritageSubmissionHandler(heritageSubmissionsDeps)
+  );
+  app.patch(
+    '/api/projects/:projectId/heritage-submissions/:submissionId',
+    planningLimiter,
+    requireAuth(),
+    createSaveHeritageSubmissionHandler(heritageSubmissionsDeps)
   );
 
   // Environmental Flood & Coastal Setback Screener API (PBI-016 / FEAT-SPAT-002)

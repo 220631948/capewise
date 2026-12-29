@@ -81,10 +81,21 @@ import {
   type HpozLiveDeps,
   type StructureAgeEvaluation,
 } from './hpozLiveAdapter';
+import {
+  evaluateErfHeritageGradingLive,
+  type CoctHeritageGrade,
+  type ErfHeritageGradingResult,
+  type ErfHeritageGradingStatus,
+  type HeritageInventoryDeps,
+} from './heritageInventoryAdapter';
 
 export type {
+  CoctHeritageGrade,
+  ErfHeritageGradingResult,
+  ErfHeritageGradingStatus,
   HeritageCheckOptions,
   HeritageDataSource,
+  HeritageInventoryDeps,
   HeritageStatusResult,
   HeritageVerdict,
   HpozLiveDeps,
@@ -130,14 +141,40 @@ export class HeritageService {
 
   /**
    * Async live evaluation against CoCT ODP_SPLIT_3 / FeatureServer / 3 (DATA-022)
-   * with bounded TTL cache and honest fallback to static promulgated boundaries.
+   * and individual-erf Heritage Inventory Grading ODP_SPLIT_3 / FeatureServer / 2 (DATA-031)
+   * with bounded TTL cache and honest fallback to static promulgated boundaries / unavailable grading.
    */
   public static async checkHeritageStatusLive(
     lngLat: [number, number] | { lat: number; lng: number } | null | undefined,
     options?: HeritageCheckOptions,
-    deps?: HpozLiveDeps
+    deps?: HpozLiveDeps & { inventoryDeps?: HeritageInventoryDeps }
   ): Promise<HeritageStatusResult> {
-    return evaluateHeritageLive(lngLat, options, deps);
+    const [hpozResult, erfGrading] = await Promise.all([
+      evaluateHeritageLive(lngLat, options, deps),
+      evaluateErfHeritageGradingLive(lngLat, {
+        fetchImpl: deps?.inventoryDeps?.fetchImpl ?? deps?.fetchImpl,
+        now: deps?.inventoryDeps?.now ?? deps?.now,
+        timeoutMs: deps?.inventoryDeps?.timeoutMs ?? deps?.timeoutMs,
+        endpoint: deps?.inventoryDeps?.endpoint,
+        bypassCache: deps?.inventoryDeps?.bypassCache ?? deps?.bypassCache,
+      }),
+    ]);
+
+    return {
+      ...hpozResult,
+      erfGrading,
+    };
+  }
+
+  /**
+   * Async live evaluation of individual-erf CoCT Heritage Inventory Grading
+   * (Grade I, II, IIIA, IIIB, IIIC) from ODP_SPLIT_3 / FeatureServer / 2 (DATA-031).
+   */
+  public static async checkErfGradingLive(
+    lngLat: [number, number] | { lat: number; lng: number } | null | undefined,
+    deps?: HeritageInventoryDeps
+  ): Promise<ErfHeritageGradingResult> {
+    return evaluateErfHeritageGradingLive(lngLat, deps);
   }
 
   /**

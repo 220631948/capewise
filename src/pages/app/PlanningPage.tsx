@@ -60,7 +60,7 @@
  */
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/useToast';
@@ -179,11 +179,14 @@ export const PlanningPage: React.FC = () => {
   useRouteMeta({ title: 'Urban Planning Intelligence — CapeWise GIS' });
   const location = useLocation();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { toast } = useToast();
 
-  const incomingErf = (location.state as { selectedErf?: ParcelRecord } | null)?.selectedErf;
+  const navState = location.state as { selectedErf?: ParcelRecord; initialTab?: StudioTab } | null;
+  const incomingErf = navState?.selectedErf;
+  const requestedTab = (searchParams.get('tab') as StudioTab | null) || navState?.initialTab || null;
 
-  const [activeTab, setActiveTab] = useState<StudioTab>('observatory');
+  const [activeTab, setActiveTab] = useState<StudioTab>(requestedTab || 'observatory');
   const [infraUnitsInput, setInfraUnitsInput] = useState<number>(120);
   const [appliedInfraUnits, setAppliedInfraUnits] = useState<number>(120);
   const [housingWeights, setHousingWeights] = useState<HousingSuitabilityWeights>(DEFAULT_HOUSING_WEIGHTS);

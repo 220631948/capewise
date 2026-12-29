@@ -2,32 +2,37 @@
  * ============================================================
  * FILE: src/pages/app/HeritagePage.tsx
  * PURPOSE:
- *   Statutory Heritage Protection Overlay Zone (HPOZ) screener and
- *   National Heritage Resources Act (NHRA Act 25 of 1999) compliance console.
- *   Resolves live and Tier-2 parcels via `useResolvedStatutoryParcel`, evaluates
- *   live HPOZ overlays via GET /api/planning/heritage/:parcelId and
- *   `HeritageService.checkHeritageStatusLive`, persists screenings to the active
- *   project, and exports branded vector PDF summaries.
+ *   Full Cape Town Heritage Adaptive Reuse & Heritage Western Cape (HWC)
+ *   compliance workbench. Resolves live and fixture parcels via
+ *   `useResolvedStatutoryParcel`, evaluates live CoCT ODP_SPLIT_3 HPOZ
+ *   precincts (DATA-022) and individual-erf Heritage Inventory Gradings
+ *   (DATA-031), evaluates all NHRA Section 34 and Section 38(1)(a)-(d)
+ *   triggers, manages HWC NID / Section 34 submission checklists and
+ *   conservation-body consultations, integrates `UdzTaxService` SARS
+ *   Section 13quat refurbishment schedules, and exports branded PDFs.
  *
  * RESPONSIBILITIES:
- *   - Resolve Cape Town parcels via shared `useResolvedStatutoryParcel` (`?erf=`).
- *   - Screen parcels against live CoCT ODP_SPLIT_3 HPOZ polygons via Express API
- *     with honest fallback to static promulgated boundaries.
- *   - Evaluate NHRA Section 34 (60-year structure rule via optional user-entered
- *     construction year) and Section 38 (NID threshold > 5000m²).
- *   - Surface verified provenance (`live-cadastre`, `DEMO_FIXTURE_CADASTRE`,
- *     `cct-odp-split3-live`, `cct-hpoz-static-seed`) without fabricating lineage.
+ *   - Render all five live ODP_SPLIT_3 HPOZ fields (managementLevel,
+ *     statementOfSignificance, specialProvisions, planNumber, fileNumber)
+ *     in the UI and PDF exports.
+ *   - Display individual-erf CoCT Heritage Inventory Grading (Grade I-IIIC)
+ *     outside HPOZ boundaries with honest unavailable/unverified fallback.
+ *   - Evaluate all NHRA Section 38(1)(a)-(d) triggers dynamically and update
+ *     required approvals in real time.
+ *   - Persist and reload versioned HWC submission packages and conservation-body
+ *     consultation logs under `/api/projects/:projectId/heritage-submissions`.
+ *   - Integrate `UdzTaxService.checkEligibility` and `calculateAmortization`
+ *     (5-year 20%/yr refurbishment schedule) with direct navigation to
+ *     `UdzTaxSimulatorStudio` and `cct-udz-boundary` map layer activation.
  *   - Never label any parcel as heritage-clear.
- *   - Persist screenings to `/api/projects/:projectId/statutory-dossiers` and
- *     reopen saved dossiers via `?dossierId=&projectId=`.
  *
  * ARCHITECTURE ROLE:
- *   Specialized heritage intelligence page mounted at /app/heritage.
+ *   Specialized heritage adaptive reuse & HWC workbench mounted at /app/heritage.
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback, useContext, useId } from 'react';
-import { useSearchParams } from 'react-router';
+import React, { useState, useEffect, useCallback, useContext, useId, useMemo } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
 import {
   Landmark,
   ShieldAlert,
@@ -38,6 +43,7 @@ import {
   Save,
   Download,
   FolderOpen,
+  Scale,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
@@ -48,10 +54,33 @@ import { WorkspaceContext } from '@/contexts/WorkspaceContext';
 import type { HeritageStatusResult } from '@/services/planning/HeritageService';
 import type { ResolvedStatutoryParcel } from '@/source_connectors/cctOpenDataClient';
 import {
+  evaluateNhraSection38,
+  deriveRequiredHeritageApprovals,
+  type NhraSection38Evaluation,
+  type NhraSection38Input,
+} from '@/services/planning/nhraSection38Evaluator';
+import {
   fetchLiveHeritageScreening,
   getStatutoryDossier,
   saveStatutoryDossier,
 } from '@/services/statutoryDossierClient';
+import {
+  listHeritageSubmissions,
+  saveHeritageSubmission,
+} from '@/services/heritageSubmissionClient';
+import {
+  createDefaultHwcChecklist,
+  type ConservationBodyConsultation,
+  type ConservationConsultationStatus,
+  type HwcChecklistItem,
+  type HwcSubmissionRecord,
+  type HwcSubmissionStatus,
+  type HwcSubmissionType,
+} from '@/types/heritageSubmission';
+import { UdzTaxService } from '@/services/tax/UdzTaxService';
+import type { UdzAmortizationResult, UdzEligibilityResult } from '@/types/tax';
+import { HwcSubmissionPanel } from '@/components/heritage/HwcSubmissionPanel';
+import { HeritageUdzPanel } from '@/components/heritage/HeritageUdzPanel';
 import { downloadPdfBytes } from '@/utils/blobDownload';
 
 export interface HeritageScreeningResult {
@@ -63,40 +92,35 @@ export interface HeritageScreeningResult {
   parcelProvenance: 'live-cadastre' | 'DEMO_FIXTURE_CADASTRE';
   assessment: HeritageStatusResult;
   section38Trigger: boolean;
+  section38Evaluation: NhraSection38Evaluation;
   requiredApprovals: string[];
 }
 
 export const HERITAGE_STATUTORY_DISCLAIMER =
-  'STATUTORY ADVISORY: Heritage screenings are non-authoritative indicators compiled from published City of Cape Town HPOZ GIS layers. Outside a mapped HPOZ does NOT mean a parcel is heritage-clear — alteration, demolition, or development affecting any structure older than 60 years requires formal permit application to Heritage Western Cape (HWC) under Section 34 of the NHRA (Act 25 of 1999). Work within an HPOZ requires City of Cape Town Environmental & Heritage Management (E&HM) approval.';
+  'STATUTORY ADVISORY: Heritage screenings are non-authoritative indicators compiled from published City of Cape Town HPOZ and Heritage Inventory GIS layers. Outside a mapped HPOZ or unlisted in the inventory does NOT mean a parcel is heritage-clear — alteration, demolition, or development affecting any structure older than 60 years requires formal permit application to Heritage Western Cape (HWC) under Section 34 of the NHRA (Act 25 of 1999). Work within an HPOZ requires City of Cape Town Environmental & Heritage Management (E&HM) approval.';
 
-function deriveRequiredApprovals(
+export function deriveRequiredApprovals(
   assessment: HeritageStatusResult,
-  section38Trigger: boolean
+  section38: boolean | NhraSection38Evaluation
 ): string[] {
-  const approvals: string[] = [];
-  if (assessment.verdict === 'INSIDE_MAPPED_HPOZ') {
-    approvals.push('City of Cape Town Environmental & Heritage Management (E&HM) HPOZ consent under MPBL');
-    approvals.push('Heritage Western Cape (HWC) consultation / permit review for heritage precinct works');
-  } else if (assessment.verdict === 'WITHIN_50M_BUFFER') {
-    approvals.push('Visual impact advisory review for works within 50m of a promulgated HPOZ boundary');
+  if (typeof section38 === 'boolean') {
+    const syntheticEval = evaluateNhraSection38({ siteExtentM2: section38 ? 5001 : 0 });
+    return deriveRequiredHeritageApprovals(assessment, syntheticEval);
   }
-  if (assessment.section34.section34Triggered) {
-    approvals.push('Heritage Western Cape (HWC) Section 34 Alteration / Demolition Permit (structure >= 60 years)');
-  } else if (assessment.section34.source === 'unverified') {
-    approvals.push('Verify structure construction date prior to alteration or demolition (NHRA Section 34 applies province-wide)');
-  }
-  if (section38Trigger) {
-    approvals.push('Notice of Intent to Develop (NID) to Heritage Western Cape under NHRA Section 38 (>5,000 m² site extent)');
-  }
-  if (approvals.length === 0) {
-    approvals.push('Standard National Building Regulations (NBR) submission — confirm structure age under NHRA Section 34');
-  }
-  return approvals;
+  return deriveRequiredHeritageApprovals(assessment, section38);
+}
+
+function parseOptionalNumber(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  return Number.isFinite(num) && num >= 0 ? num : null;
 }
 
 export const HeritagePage: React.FC = () => {
-  useRouteMeta({ title: 'Heritage Overlay Screener — CapeWise GIS' });
+  useRouteMeta({ title: 'Heritage Adaptive Reuse & HWC Workbench — CapeWise GIS' });
   const { toast } = useToast();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const workspace = useContext(WorkspaceContext);
   const { projects } = useProjects();
@@ -104,6 +128,10 @@ export const HeritagePage: React.FC = () => {
   const erfInputId = useId();
   const yearBuiltInputId = useId();
   const projectSelectId = useId();
+  const linearInputId = useId();
+  const bridgeInputId = useId();
+  const ervenCountInputId = useId();
+  const rezoningExtentInputId = useId();
 
   const urlProjectId = searchParams.get('projectId')?.trim() || '';
   const urlDossierId = searchParams.get('dossierId')?.trim() || '';
@@ -114,17 +142,93 @@ export const HeritagePage: React.FC = () => {
   const [savedDossierId, setSavedDossierId] = useState<string | null>(urlDossierId || null);
   const [savedVersion, setSavedVersion] = useState<number>(1);
   const [yearBuiltInput, setYearBuiltInput] = useState<string>('');
+
+  // NHRA Section 38(1)(a)-(d) project scope inputs
+  const [linearMetersInput, setLinearMetersInput] = useState<string>('');
+  const [bridgeMetersInput, setBridgeMetersInput] = useState<string>('');
+  const [ervenCountInput, setErvenCountInput] = useState<string>('');
+  const [isRezoningScope, setIsRezoningScope] = useState<boolean>(false);
+  const [rezoningExtentInput, setRezoningExtentInput] = useState<string>('');
+  const [scheduledCategoryD, setScheduledCategoryD] = useState<boolean>(false);
+
+  // Screening & statutory dossier state
   const [screeningLoading, setScreeningLoading] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
   const [exportingPdf, setExportingPdf] = useState<boolean>(false);
+  const [exportingBrief, setExportingBrief] = useState<boolean>(false);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
   const [result, setResult] = useState<HeritageScreeningResult | null>(null);
+
+  // HWC submission workflow state
+  const [hwcSubmissionId, setHwcSubmissionId] = useState<string | null>(null);
+  const [hwcSubmissionVersion, setHwcSubmissionVersion] = useState<number>(1);
+  const [hwcSubmissionType, setHwcSubmissionType] = useState<HwcSubmissionType>('section_34');
+  const [hwcSubmissionStatus, setHwcSubmissionStatus] = useState<HwcSubmissionStatus>('draft');
+  const [hwcChecklist, setHwcChecklist] = useState<HwcChecklistItem[]>(() =>
+    createDefaultHwcChecklist('section_34')
+  );
+  const [hwcConsultations, setHwcConsultations] = useState<ConservationBodyConsultation[]>([]);
+  const [savedHwcSubmissions, setSavedHwcSubmissions] = useState<HwcSubmissionRecord[]>([]);
+  const [savingHwc, setSavingHwc] = useState<boolean>(false);
+  const [loadingHwcList, setLoadingHwcList] = useState<boolean>(false);
+  const [hwcError, setHwcError] = useState<string | null>(null);
+
+  // UDZ refurbishment CapEx input
+  const [udzCapexZar, setUdzCapexZar] = useState<number>(5_000_000);
 
   useEffect(() => {
     if (!urlProjectId && workspace?.activeProject?.id) {
       setSelectedProjectId(workspace.activeProject.id);
     }
   }, [urlProjectId, workspace?.activeProject?.id]);
+
+  // Live NHRA Section 38(1)(a)-(d) evaluation recomputed synchronously on scope or parcel change
+  const liveSection38Evaluation = useMemo<NhraSection38Evaluation>(() => {
+    const scopeInput: NhraSection38Input = {
+      siteExtentM2: result?.extentM2 ?? null,
+      linearDevelopmentMeters: parseOptionalNumber(linearMetersInput),
+      bridgeLengthMeters: parseOptionalNumber(bridgeMetersInput),
+      ervenCount: parseOptionalNumber(ervenCountInput),
+      isRezoning: isRezoningScope,
+      rezoningExtentM2: parseOptionalNumber(rezoningExtentInput),
+      involvesScheduledHeritageActivity: scheduledCategoryD,
+    };
+    return evaluateNhraSection38(scopeInput);
+  }, [
+    result?.extentM2,
+    linearMetersInput,
+    bridgeMetersInput,
+    ervenCountInput,
+    isRezoningScope,
+    rezoningExtentInput,
+    scheduledCategoryD,
+  ]);
+
+  const liveRequiredApprovals = useMemo<string[]>(() => {
+    if (!result) return [];
+    return deriveRequiredApprovals(result.assessment, liveSection38Evaluation);
+  }, [result, liveSection38Evaluation]);
+
+  // Live UDZ eligibility & 5-year 20%/yr refurbishment schedule
+  const udzEligibility = useMemo<UdzEligibilityResult | null>(() => {
+    if (!result?.coordinates) return null;
+    try {
+      return UdzTaxService.checkEligibility(result.coordinates);
+    } catch {
+      return null;
+    }
+  }, [result?.coordinates]);
+
+  const udzAmortization = useMemo<UdzAmortizationResult | null>(() => {
+    if (!udzEligibility) return null;
+    return UdzTaxService.calculateAmortization({
+      capexZar: udzCapexZar,
+      projectType: 'refurbishment',
+      marginalTaxRatePercent: 27,
+      discountRatePercent: 10,
+      acquisitionMode: 'direct_cost',
+    });
+  }, [udzEligibility, udzCapexZar]);
 
   const runHeritageScreening = useCallback(
     async (resolvedParcel: ResolvedStatutoryParcel, yearBuiltStr: string) => {
@@ -143,8 +247,9 @@ export const HeritagePage: React.FC = () => {
           yearBuilt !== undefined ? { yearBuilt, source: 'user-entered' } : undefined
         );
 
-        const section38Trigger =
-          resolvedParcel.extentM2 !== null && resolvedParcel.extentM2 > 5000;
+        const initialSection38 = evaluateNhraSection38({
+          siteExtentM2: resolvedParcel.extentM2,
+        });
 
         setResult({
           parcelId: resolvedParcel.parcelId,
@@ -154,8 +259,9 @@ export const HeritagePage: React.FC = () => {
           coordinates: resolvedParcel.coordinates,
           parcelProvenance: resolvedParcel.provenance,
           assessment,
-          section38Trigger,
-          requiredApprovals: deriveRequiredApprovals(assessment, section38Trigger),
+          section38Trigger: initialSection38.nidRequired,
+          section38Evaluation: initialSection38,
+          requiredApprovals: deriveRequiredApprovals(assessment, initialSection38),
         });
       } finally {
         setScreeningLoading(false);
@@ -180,7 +286,7 @@ export const HeritagePage: React.FC = () => {
         trigger === 'manual'
           ? {
               title: 'Heritage Screening Complete',
-              description: `Evaluated Erf ${resolved.erfNumber} (${resolved.suburb}) via live HPOZ engine.`,
+              description: `Evaluated Erf ${resolved.erfNumber} (${resolved.suburb}) via live HPOZ & Heritage Inventory engines.`,
             }
           : null,
       notFound: (query) => ({
@@ -208,7 +314,13 @@ export const HeritagePage: React.FC = () => {
         setSavedVersion(record.version);
         if (record.payload?.erfNumber) {
           setErfInput(record.payload.erfNumber);
-          setResult(record.payload);
+          const hydratedSection38 =
+            record.payload.section38Evaluation ??
+            evaluateNhraSection38({ siteExtentM2: record.payload.extentM2 ?? null });
+          setResult({
+            ...record.payload,
+            section38Evaluation: hydratedSection38,
+          });
           const yr = record.payload.assessment?.section34?.yearBuilt;
           if (yr) setYearBuiltInput(String(yr));
         }
@@ -236,6 +348,12 @@ export const HeritagePage: React.FC = () => {
     setSaving(true);
     setPersistenceError(null);
     try {
+      const payloadToSave: HeritageScreeningResult = {
+        ...result,
+        section38Trigger: liveSection38Evaluation.nidRequired,
+        section38Evaluation: liveSection38Evaluation,
+        requiredApprovals: liveRequiredApprovals,
+      };
       const saved = await saveStatutoryDossier<HeritageScreeningResult>(selectedProjectId, {
         dossierId: savedDossierId,
         dossierType: 'heritage',
@@ -249,7 +367,7 @@ export const HeritagePage: React.FC = () => {
           datasetId: result.assessment.datasetId,
           retrievedAt: result.assessment.retrievedAt,
         },
-        payload: result,
+        payload: payloadToSave,
       });
       setSavedDossierId(saved.id);
       setSavedVersion(saved.version);
@@ -268,6 +386,153 @@ export const HeritagePage: React.FC = () => {
     } finally {
       setSaving(false);
     }
+  };
+
+  const buildHeritagePdfSections = (includeHwcWorkflow: boolean) => {
+    if (!result) return [];
+    const erfGrading = result.assessment.erfGrading;
+    const sections = [
+      {
+        heading: 'HPOZ Spatial Verdict & Precinct Metadata (ODP_SPLIT_3)',
+        rows: [
+          { label: 'Canonical Verdict', value: result.assessment.verdict },
+          {
+            label: 'HPOZ Precinct',
+            value: result.assessment.zoneName || 'Outside mapped HPOZ extent (not heritage-clear)',
+          },
+          {
+            label: 'Precinct Grading',
+            value: result.assessment.grade || 'Not graded in mapped HPOZ layer',
+          },
+          {
+            label: 'Protection Tier',
+            value: result.assessment.protectionTier || 'General NHRA Section 34',
+          },
+          {
+            label: 'Management Level',
+            value: result.assessment.managementLevel || 'Not specified in current source',
+          },
+          {
+            label: 'Plan Number',
+            value: result.assessment.planNumber || 'Not specified in current source',
+          },
+          {
+            label: 'File Number',
+            value: result.assessment.fileNumber || 'Not specified in current source',
+          },
+          {
+            label: 'Statement of Significance',
+            value: result.assessment.statementOfSignificance || 'Not specified in current source',
+          },
+          {
+            label: 'Special Provisions',
+            value: result.assessment.specialProvisions || 'Not specified in current source',
+          },
+          {
+            label: 'Distance to HPOZ',
+            value:
+              result.assessment.distanceMeters >= 0
+                ? `${result.assessment.distanceMeters} m`
+                : 'Unavailable',
+          },
+          { label: 'Gazette Reference', value: result.assessment.proclamationGazette || 'N/A' },
+        ],
+      },
+      {
+        heading: 'Individual-Erf CoCT Heritage Inventory Grading (DATA-031)',
+        rows: [
+          {
+            label: 'Inventory Status',
+            value: erfGrading?.status ?? 'UNAVAILABLE',
+          },
+          {
+            label: 'Individual Erf Grade',
+            value:
+              erfGrading?.status === 'MATCHED' && erfGrading.grade
+                ? erfGrading.grade
+                : erfGrading?.status === 'NOT_LISTED'
+                  ? 'Not listed in CoCT Heritage Inventory (not heritage-clear)'
+                  : 'Unverified — live CoCT Heritage Inventory service unavailable',
+          },
+          {
+            label: 'Inventory Advisory',
+            value:
+              erfGrading?.advisoryNotice ??
+              'Individual-erf grading not verified. Confirm with CoCT E&HM.',
+          },
+        ],
+      },
+      {
+        heading: 'NHRA Statutory Triggers (Section 34 & Section 38(1)(a)-(d))',
+        rows: [
+          {
+            label: 'Section 34 (60-Year Rule)',
+            value: result.assessment.section34.advisoryNotice,
+          },
+          {
+            label: 'Section 38 NID Verdict',
+            value: liveSection38Evaluation.summary,
+          },
+          ...liveSection38Evaluation.allCriteria.map((c) => ({
+            label: `Section ${c.clause}`,
+            value: `${c.triggered ? 'TRIGGERED' : 'Not triggered'} — ${c.label} (${c.observedValue}; threshold ${c.threshold})`,
+          })),
+          {
+            label: 'Required Approvals',
+            value: liveRequiredApprovals.join('; '),
+          },
+        ],
+      },
+    ];
+
+    if (udzEligibility && udzAmortization) {
+      sections.push({
+        heading: 'Adaptive Reuse UDZ Tax Incentive (SARS Section 13quat)',
+        rows: [
+          {
+            label: 'UDZ Spatial Eligibility',
+            value: udzEligibility.isEligible
+              ? `Eligible — ${udzEligibility.zoneName}`
+              : `Outside indicative UDZ (${udzEligibility.distanceMeters.toLocaleString()} m from ${udzEligibility.nearestZoneName})`,
+          },
+          {
+            label: 'Refurbishment Schedule',
+            value: `5-Year 20%/yr on R ${udzCapexZar.toLocaleString('en-ZA')} CapEx — Total Tax Savings R ${udzAmortization.totalTaxSavingsZar.toLocaleString('en-ZA')} (NPV R ${udzAmortization.npvTaxSavingsZar.toLocaleString('en-ZA')})`,
+          },
+        ],
+      });
+    }
+
+    if (includeHwcWorkflow) {
+      const completedCount = hwcChecklist.filter((i) => i.completed).length;
+      sections.push({
+        heading: `HWC Submission Package (${hwcSubmissionType === 'nid' ? 'NID — Section 38' : 'Section 34 Permit'})`,
+        rows: [
+          { label: 'Workflow Status', value: `${hwcSubmissionStatus} (v${hwcSubmissionVersion})` },
+          {
+            label: 'Checklist Completion',
+            value: `${completedCount} of ${hwcChecklist.length} items completed`,
+          },
+          ...hwcChecklist.map((item) => ({
+            label: `[${item.completed ? 'DONE' : 'OPEN'}] ${item.statutoryRef}`,
+            value: `${item.label}${item.notes ? ` — ${item.notes}` : ''}`,
+          })),
+        ],
+      });
+
+      sections.push({
+        heading: 'Registered Conservation-Body Consultation Log',
+        rows:
+          hwcConsultations.length === 0
+            ? [{ label: 'Consultations Logged', value: 'None recorded yet (30-day statutory comment period required before HWC submission).' }]
+            : hwcConsultations.map((c) => ({
+                label: c.bodyName,
+                value: `Notice: ${c.noticeDate || 'N/A'} | 30-Day Deadline: ${c.commentDeadlineDate || 'N/A'} | Status: ${c.responseStatus}${c.responseSummary ? ` | ${c.responseSummary}` : ''}`,
+              })),
+      });
+    }
+
+    return sections;
   };
 
   const handleExportPdf = async () => {
@@ -291,41 +556,7 @@ export const HeritagePage: React.FC = () => {
           datasetId: result.assessment.datasetId,
           retrievedAt: result.assessment.retrievedAt,
         },
-        sections: [
-          {
-            heading: 'HPOZ Spatial Verdict',
-            rows: [
-              { label: 'Canonical Verdict', value: result.assessment.verdict },
-              { label: 'HPOZ Precinct', value: result.assessment.zoneName || 'Outside mapped HPOZ extent (not heritage-clear)' },
-              { label: 'Heritage Grading', value: result.assessment.grade || 'Not graded in mapped HPOZ layer' },
-              { label: 'Protection Tier', value: result.assessment.protectionTier || 'General NHRA Section 34' },
-              { label: 'Distance to HPOZ', value: result.assessment.distanceMeters >= 0 ? `${result.assessment.distanceMeters} m` : 'Unavailable' },
-              { label: 'Gazette Reference', value: result.assessment.proclamationGazette || 'N/A' },
-            ],
-          },
-          {
-            heading: 'NHRA Statutory Triggers',
-            rows: [
-              {
-                label: 'Section 34 (60-Year Rule)',
-                value: result.assessment.section34.advisoryNotice,
-              },
-              {
-                label: 'Section 38 (NID >5,000 m²)',
-                value:
-                  result.extentM2 === null
-                    ? 'Site extent not available from cadastre'
-                    : result.section38Trigger
-                      ? `Triggered (${result.extentM2.toLocaleString()} m²)`
-                      : `Below 5,000 m² threshold (${result.extentM2.toLocaleString()} m²)`,
-              },
-              {
-                label: 'Required Approvals',
-                value: result.requiredApprovals.join('; '),
-              },
-            ],
-          },
-        ],
+        sections: buildHeritagePdfSections(false),
         narrative: result.assessment.provenanceNote,
         disclaimer: HERITAGE_STATUTORY_DISCLAIMER,
       });
@@ -350,8 +581,180 @@ export const HeritagePage: React.FC = () => {
     }
   };
 
+  const handleExportHeritageImpactBrief = async () => {
+    if (!result) return;
+    setExportingBrief(true);
+    try {
+      const { buildStatutorySummaryPdf } = await import('@/services/dossierPdfService');
+      const bytes = await buildStatutorySummaryPdf({
+        dossierType: 'heritage',
+        title: `Heritage Impact Brief & HWC ${hwcSubmissionType === 'nid' ? 'NID' : 'Section 34'} Package`,
+        erfNumber: result.erfNumber,
+        parcelId: result.parcelId,
+        suburb: result.suburb,
+        projectId: selectedProjectId,
+        dossierId: hwcSubmissionId ?? savedDossierId,
+        version: hwcSubmissionVersion,
+        coordinates: result.coordinates,
+        provenance: {
+          parcelSource: result.parcelProvenance,
+          heritageSource: result.assessment.dataSource ?? 'cct-hpoz-static-seed',
+          datasetId: result.assessment.datasetId,
+          retrievedAt: result.assessment.retrievedAt,
+        },
+        sections: buildHeritagePdfSections(true),
+        narrative: [
+          result.assessment.provenanceNote,
+          result.assessment.statementOfSignificance
+            ? `Statement of Significance: ${result.assessment.statementOfSignificance}`
+            : null,
+          result.assessment.specialProvisions
+            ? `Special Provisions: ${result.assessment.specialProvisions}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+        disclaimer: HERITAGE_STATUTORY_DISCLAIMER,
+      });
+
+      downloadPdfBytes(
+        bytes,
+        `capewise-hwc-impact-brief-erf-${result.erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`
+      );
+      toast({
+        title: 'Heritage Impact Brief Exported',
+        description: `Downloaded structured HWC brief for Erf ${result.erfNumber}.`,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to export Heritage Impact Brief.';
+      toast({
+        title: 'Brief Export Failed',
+        description: msg,
+        variant: 'destructive',
+      });
+    } finally {
+      setExportingBrief(false);
+    }
+  };
+
+  // HWC submission handlers
+  const handleChangeHwcType = (nextType: HwcSubmissionType) => {
+    setHwcSubmissionType(nextType);
+    setHwcSubmissionId(null);
+    setHwcSubmissionVersion(1);
+    setHwcChecklist(createDefaultHwcChecklist(nextType));
+  };
+
+  const handleToggleChecklistItem = (itemId: string) => {
+    const nowIso = new Date().toISOString();
+    setHwcChecklist((prev) =>
+      prev.map((item) =>
+        item.id === itemId
+          ? { ...item, completed: !item.completed, updatedAt: nowIso }
+          : item
+      )
+    );
+  };
+
+  const handleUpdateChecklistNotes = (itemId: string, notes: string) => {
+    setHwcChecklist((prev) =>
+      prev.map((item) => (item.id === itemId ? { ...item, notes } : item))
+    );
+  };
+
+  const handleAddConsultation = (entry: ConservationBodyConsultation) => {
+    setHwcConsultations((prev) => [...prev, entry]);
+  };
+
+  const handleUpdateConsultationStatus = (
+    id: string,
+    status: ConservationConsultationStatus,
+    summary: string
+  ) => {
+    setHwcConsultations((prev) =>
+      prev.map((c) =>
+        c.id === id ? { ...c, responseStatus: status, responseSummary: summary } : c
+      )
+    );
+  };
+
+  const handleRemoveConsultation = (id: string) => {
+    setHwcConsultations((prev) => prev.filter((c) => c.id !== id));
+  };
+
+  const handleRefreshHwcSubmissions = async () => {
+    if (!result) return;
+    setLoadingHwcList(true);
+    setHwcError(null);
+    try {
+      const records = await listHeritageSubmissions(selectedProjectId, {
+        erfNumber: result.erfNumber,
+      });
+      setSavedHwcSubmissions(records);
+      if (records.length === 0) {
+        toast({
+          title: 'No Saved HWC Packages',
+          description: `No HWC submission packages found for Erf ${result.erfNumber} in project ${selectedProjectId}.`,
+        });
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to load saved HWC submissions.';
+      setHwcError(msg);
+    } finally {
+      setLoadingHwcList(false);
+    }
+  };
+
+  const handleLoadHwcSubmission = (record: HwcSubmissionRecord) => {
+    setHwcSubmissionId(record.id);
+    setHwcSubmissionVersion(record.version);
+    setHwcSubmissionType(record.submissionType);
+    setHwcSubmissionStatus(record.status);
+    setHwcChecklist(record.checklist);
+    setHwcConsultations(record.consultations);
+    setHwcError(null);
+  };
+
+  const handleSaveHwcSubmission = async () => {
+    if (!result) return;
+    setSavingHwc(true);
+    setHwcError(null);
+    try {
+      const saved = await saveHeritageSubmission(selectedProjectId, {
+        submissionId: hwcSubmissionId,
+        erfNumber: result.erfNumber,
+        parcelId: result.parcelId,
+        suburb: result.suburb,
+        submissionType: hwcSubmissionType,
+        status: hwcSubmissionStatus,
+        title: `HWC ${hwcSubmissionType === 'nid' ? 'NID' : 'Section 34'} Package — Erf ${result.erfNumber} (${result.suburb})`,
+        checklist: hwcChecklist,
+        consultations: hwcConsultations,
+        notes: liveSection38Evaluation.summary,
+      });
+      setHwcSubmissionId(saved.id);
+      setHwcSubmissionVersion(saved.version);
+      setSavedHwcSubmissions((prev) => [saved, ...prev.filter((p) => p.id !== saved.id)]);
+      toast({
+        title: 'HWC Submission Package Saved',
+        description: `Saved v${saved.version} to project ${selectedProjectId}.`,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to save HWC submission package.';
+      setHwcError(msg);
+      toast({
+        title: 'HWC Save Failed',
+        description: msg,
+        variant: 'destructive',
+      });
+    } finally {
+      setSavingHwc(false);
+    }
+  };
+
   const isLoading = resolvingParcel || screeningLoading;
   const verdict = result?.assessment.verdict ?? null;
+  const erfGrading = result?.assessment.erfGrading ?? null;
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
@@ -361,11 +764,11 @@ export const HeritagePage: React.FC = () => {
           <div className="flex items-center gap-2 mb-1">
             <Landmark className="w-6 h-6 text-primary-600" aria-hidden="true" />
             <h1 className="text-2xl font-bold tracking-tight text-fg-primary font-display">
-              Heritage Overlay &amp; NHRA Compliance Screener
+              Heritage Adaptive Reuse &amp; HWC Workbench
             </h1>
           </div>
           <p className="text-sm text-fg-secondary">
-            Live CoCT HPOZ spatial screening (ODP_SPLIT_3), NHRA Section 34/38 triggers, and project-linked due-diligence persistence.
+            Live CoCT HPOZ precincts (ODP_SPLIT_3), individual-erf heritage grading, NHRA Section 34/38 screening, HWC submission prep, and SARS Section 13quat UDZ refurbishment modeling.
           </p>
         </div>
 
@@ -381,6 +784,7 @@ export const HeritagePage: React.FC = () => {
               onChange={(e) => {
                 setSelectedProjectId(e.target.value);
                 setSavedDossierId(null);
+                setHwcSubmissionId(null);
               }}
               className="rounded-lg border border-border-control bg-elevated px-2.5 py-2 text-xs text-fg-primary min-h-[44px]"
             >
@@ -430,14 +834,14 @@ export const HeritagePage: React.FC = () => {
               value={erfInput}
               onChange={(e) => setErfInput(e.target.value)}
               placeholder="Enter Erf number (e.g. 1423, 2045)..."
-              className="w-full pl-9 pr-4 py-2.5 text-sm rounded-xl border border-border-control bg-elevated text-fg-primary focus:outline-none focus:ring-2 focus:ring-focus-ring shadow-2xs"
+              className="w-full pl-9 pr-4 py-2.5 text-sm rounded-xl border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder focus:outline-none focus:ring-2 focus:ring-focus-ring shadow-2xs"
             />
           </div>
         </div>
 
         <div className="md:col-span-4 space-y-1">
           <label htmlFor={yearBuiltInputId} className="text-xs font-semibold text-fg-secondary">
-            Structure Construction Year (Optional, NHRA §34)
+            Structure Construction Year (Optional, NHRA Section 34)
           </label>
           <input
             id={yearBuiltInputId}
@@ -446,8 +850,8 @@ export const HeritagePage: React.FC = () => {
             max={new Date().getFullYear()}
             value={yearBuiltInput}
             onChange={(e) => setYearBuiltInput(e.target.value)}
-            placeholder="e.g. 1954 (leave blank if unknown)"
-            className="w-full px-3 py-2.5 text-sm rounded-xl border border-border-control bg-elevated text-fg-primary focus:outline-none focus:ring-2 focus:ring-focus-ring shadow-2xs"
+            placeholder="e.g. 1924 (leave blank if unknown)"
+            className="w-full px-3 py-2.5 text-sm rounded-xl border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder focus:outline-none focus:ring-2 focus:ring-focus-ring shadow-2xs"
           />
         </div>
 
@@ -488,6 +892,15 @@ export const HeritagePage: React.FC = () => {
           </span>
           <span className="inline-flex items-center rounded-full px-2.5 py-1 font-semibold bg-muted text-fg-secondary">
             HPOZ Source: {result.assessment.dataSource || 'cct-hpoz-static-seed'}
+          </span>
+          <span
+            className={`inline-flex items-center rounded-full px-2.5 py-1 font-semibold ${
+              erfGrading?.status === 'UNAVAILABLE'
+                ? 'bg-state-warning/15 text-state-warning'
+                : 'bg-muted text-fg-secondary'
+            }`}
+          >
+            Erf Inventory: {erfGrading?.dataSource ?? 'unavailable'}
           </span>
           <span className="inline-flex items-center rounded-full px-2.5 py-1 font-mono bg-muted text-fg-secondary">
             EPSG:4326 [{result.coordinates[0].toFixed(5)}, {result.coordinates[1].toFixed(5)}]
@@ -542,20 +955,59 @@ export const HeritagePage: React.FC = () => {
             </div>
           </div>
 
-          {/* Screening Breakdown Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* Screening Breakdown Cards (4 cards: HPOZ Precinct, Individual-Erf Grading, Section 34, Section 38) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="p-4 rounded-xl border border-border-default bg-elevated space-y-2">
               <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">
-                HPOZ Grading &amp; Tier
+                HPOZ Precinct Grading
               </span>
               <span className="text-xl font-bold text-fg-primary block">
-                {result.assessment.grade || 'Unlisted in Mapped HPOZ'}
+                {result.assessment.grade || 'Outside Mapped HPOZ'}
               </span>
               <p className="text-xs text-surface-500">
                 {result.assessment.protectionTier
                   ? `Protection Tier: ${result.assessment.protectionTier}`
-                  : 'No HPOZ precinct grading matched at centroid.'}
+                  : 'No HPOZ precinct matched at centroid.'}
               </p>
+              {result.assessment.managementLevel && (
+                <p className="text-xs text-fg-secondary">
+                  <strong>Management Level:</strong> {result.assessment.managementLevel}
+                </p>
+              )}
+            </div>
+
+            <div className="p-4 rounded-xl border border-border-default bg-elevated space-y-2">
+              <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">
+                Individual-Erf Grading (DATA-031)
+              </span>
+              {erfGrading?.status === 'MATCHED' && erfGrading.grade ? (
+                <>
+                  <span className="text-xl font-bold text-state-warning block">
+                    {erfGrading.grade}
+                  </span>
+                  <p className="text-xs text-fg-secondary">
+                    {erfGrading.siteName ? `${erfGrading.siteName} — ` : ''}
+                    {erfGrading.advisoryNotice}
+                  </p>
+                </>
+              ) : erfGrading?.status === 'NOT_LISTED' ? (
+                <>
+                  <span className="text-sm font-bold text-fg-primary block">
+                    Unlisted in CoCT Inventory
+                  </span>
+                  <p className="text-xs text-surface-500">{erfGrading.advisoryNotice}</p>
+                </>
+              ) : (
+                <>
+                  <span className="inline-flex items-center gap-1 text-state-warning font-bold text-sm">
+                    <AlertTriangle className="w-4 h-4" aria-hidden="true" /> Unverified (Service Unavailable)
+                  </span>
+                  <p className="text-xs text-surface-500">
+                    {erfGrading?.advisoryNotice ||
+                      'Individual-erf grading could not be verified — do not treat parcel as heritage-clear.'}
+                  </p>
+                </>
+              )}
             </div>
 
             <div className="p-4 rounded-xl border border-border-default bg-elevated space-y-2">
@@ -584,27 +1036,215 @@ export const HeritagePage: React.FC = () => {
 
             <div className="p-4 rounded-xl border border-border-default bg-elevated space-y-2">
               <span className="text-xs font-semibold text-surface-500 uppercase tracking-wider block">
-                NHRA Section 38 (NID)
+                NHRA Section 38 (NID Triggers)
               </span>
               <div className="flex items-center gap-1.5">
-                {result.section38Trigger ? (
+                {liveSection38Evaluation.nidRequired ? (
                   <span className="inline-flex items-center gap-1 text-state-warning font-bold text-sm">
-                    <AlertTriangle className="w-4 h-4" aria-hidden="true" /> NID Threshold Exceeded (&gt;5,000 m²)
+                    <AlertTriangle className="w-4 h-4" aria-hidden="true" /> NID Required ({liveSection38Evaluation.triggeredClauses.length} Trigger{liveSection38Evaluation.triggeredClauses.length === 1 ? '' : 's'})
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-fg-primary font-bold text-sm">
                     <Info className="w-4 h-4" aria-hidden="true" />
                     {result.extentM2 !== null
-                      ? `Extent ${result.extentM2.toLocaleString()} m² (<=5,000 m²)`
+                      ? `No Triggers (${result.extentM2.toLocaleString()} m²)`
                       : 'Site Extent Not Available'}
                   </span>
                 )}
               </div>
               <p className="text-xs text-surface-500">
-                Notice of Intent to Develop threshold assessment under NHRA Section 38(1).
+                {liveSection38Evaluation.summary}
               </p>
             </div>
           </div>
+
+          {/* Live ODP_SPLIT_3 Statutory Precinct Metadata Card */}
+          {(result.assessment.managementLevel ||
+            result.assessment.statementOfSignificance ||
+            result.assessment.specialProvisions ||
+            result.assessment.planNumber ||
+            result.assessment.fileNumber) && (
+            <section
+              aria-label="HPOZ Precinct Statutory Metadata"
+              className="p-5 rounded-2xl border border-border-default bg-elevated space-y-3"
+            >
+              <div className="flex items-center gap-2">
+                <Landmark className="w-4 h-4 text-primary-600" aria-hidden="true" />
+                <h3 className="text-sm font-bold text-fg-primary">
+                  CoCT HPOZ Statutory Metadata (ODP_SPLIT_3)
+                </h3>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div className="p-3 rounded-xl border border-border-default bg-muted/30 space-y-0.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-surface-500 block">
+                    Management Level
+                  </span>
+                  <span className="font-semibold text-fg-primary">
+                    {result.assessment.managementLevel || 'Not specified'}
+                  </span>
+                </div>
+                <div className="p-3 rounded-xl border border-border-default bg-muted/30 space-y-0.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-surface-500 block">
+                    Plan Number
+                  </span>
+                  <span className="font-mono font-semibold text-fg-primary">
+                    {result.assessment.planNumber || 'Not specified'}
+                  </span>
+                </div>
+                <div className="p-3 rounded-xl border border-border-default bg-muted/30 space-y-0.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-surface-500 block">
+                    File Number
+                  </span>
+                  <span className="font-mono font-semibold text-fg-primary">
+                    {result.assessment.fileNumber || 'Not specified'}
+                  </span>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="p-3 rounded-xl border border-border-default bg-muted/30 space-y-1">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-surface-500 block">
+                    Statement of Significance
+                  </span>
+                  <p className="text-fg-secondary leading-relaxed">
+                    {result.assessment.statementOfSignificance || 'No statement of significance recorded in current feed.'}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl border border-border-default bg-muted/30 space-y-1">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-surface-500 block">
+                    Special Provisions
+                  </span>
+                  <p className="text-fg-secondary leading-relaxed">
+                    {result.assessment.specialProvisions || 'No special provisions recorded in current feed.'}
+                  </p>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* NHRA Section 38(1)(a)-(d) Project Scope & Trigger Evaluator */}
+          <section
+            aria-label="NHRA Section 38 Project Scope Evaluator"
+            className="p-5 rounded-2xl border border-border-default bg-elevated space-y-4"
+          >
+            <div className="flex items-center gap-2">
+              <Scale className="w-4 h-4 text-primary-600" aria-hidden="true" />
+              <h3 className="text-sm font-bold text-fg-primary">
+                NHRA Section 38(1)(a)-(d) Development Scope Evaluator
+              </h3>
+            </div>
+            <p className="text-xs text-fg-secondary">
+              Enter proposed project parameters to evaluate all statutory Notice of Intent to Develop (NID) triggers dynamically.
+            </p>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div className="space-y-1">
+                <label htmlFor={linearInputId} className="text-xs font-semibold text-fg-secondary block">
+                  Linear Dev Length (m) [&gt;300m]
+                </label>
+                <input
+                  id={linearInputId}
+                  type="number"
+                  min={0}
+                  value={linearMetersInput}
+                  onChange={(e) => setLinearMetersInput(e.target.value)}
+                  placeholder="e.g. 350"
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor={bridgeInputId} className="text-xs font-semibold text-fg-secondary block">
+                  Bridge Structure Length (m) [&gt;50m]
+                </label>
+                <input
+                  id={bridgeInputId}
+                  type="number"
+                  min={0}
+                  value={bridgeMetersInput}
+                  onChange={(e) => setBridgeMetersInput(e.target.value)}
+                  placeholder="e.g. 60"
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor={ervenCountInputId} className="text-xs font-semibold text-fg-secondary block">
+                  Consolidation / Subdivision Erven [&gt;=3]
+                </label>
+                <input
+                  id={ervenCountInputId}
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={ervenCountInput}
+                  onChange={(e) => setErvenCountInput(e.target.value)}
+                  placeholder="e.g. 3"
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor={rezoningExtentInputId} className="text-xs font-semibold text-fg-secondary block">
+                  Rezoning Extent (m²) [&gt;10,000m²]
+                </label>
+                <input
+                  id={rezoningExtentInputId}
+                  type="number"
+                  min={0}
+                  value={rezoningExtentInput}
+                  onChange={(e) => setRezoningExtentInput(e.target.value)}
+                  placeholder={result.extentM2 ? `Site: ${result.extentM2}` : 'e.g. 12000'}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 text-xs">
+              <label className="inline-flex items-center gap-2 cursor-pointer min-h-[32px]">
+                <input
+                  type="checkbox"
+                  checked={isRezoningScope}
+                  onChange={(e) => setIsRezoningScope(e.target.checked)}
+                  className="h-4 w-4 rounded border border-border-control text-primary-600 focus:ring-2 focus:ring-focus-ring"
+                />
+                <span className="text-fg-primary font-medium">Project includes rezoning (Section 38(1)(c)(iii))</span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 cursor-pointer min-h-[32px]">
+                <input
+                  type="checkbox"
+                  checked={scheduledCategoryD}
+                  onChange={(e) => setScheduledCategoryD(e.target.checked)}
+                  className="h-4 w-4 rounded border border-border-control text-primary-600 focus:ring-2 focus:ring-focus-ring"
+                />
+                <span className="text-fg-primary font-medium">Scheduled heritage-affecting category (Section 38(1)(d))</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+              {liveSection38Evaluation.allCriteria.map((criterion) => (
+                <div
+                  key={criterion.clause}
+                  className={`p-3 rounded-xl border space-y-1 ${
+                    criterion.triggered
+                      ? 'border-state-warning/40 bg-state-warning/10 text-state-warning'
+                      : 'border-border-default bg-muted/30 text-fg-secondary'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-bold">Section {criterion.clause}</span>
+                    <span className="text-[11px] font-semibold">
+                      {criterion.triggered ? 'TRIGGERED' : 'Clear of threshold'}
+                    </span>
+                  </div>
+                  <p className="font-semibold text-fg-primary">{criterion.label}</p>
+                  <p className="text-[11px] opacity-90">
+                    Observed: {criterion.observedValue} · Threshold: {criterion.threshold}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
 
           {/* Required Approvals & Verified Provenance */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -616,7 +1256,7 @@ export const HeritagePage: React.FC = () => {
                 </h3>
               </div>
               <ul className="space-y-2 text-xs text-fg-secondary">
-                {result.requiredApprovals.map((app, i) => (
+                {liveRequiredApprovals.map((app, i) => (
                   <li key={i} className="flex items-start gap-2">
                     <span className="w-1.5 h-1.5 rounded-full bg-primary-600 mt-1.5 shrink-0" />
                     <span>{app}</span>
@@ -642,14 +1282,105 @@ export const HeritagePage: React.FC = () => {
                 {result.assessment.proclamationGazette && (
                   <p><strong>Gazette Ref:</strong> {result.assessment.proclamationGazette}</p>
                 )}
+                {result.assessment.planNumber && (
+                  <p><strong>Plan Number:</strong> <span className="font-mono">{result.assessment.planNumber}</span></p>
+                )}
+                {result.assessment.fileNumber && (
+                  <p><strong>File Number:</strong> <span className="font-mono">{result.assessment.fileNumber}</span></p>
+                )}
+                {result.assessment.managementLevel && (
+                  <p><strong>Management Level:</strong> {result.assessment.managementLevel}</p>
+                )}
+                {erfGrading && (
+                  <p>
+                    <strong>Erf Grading Source:</strong>{' '}
+                    <span className="font-mono">{erfGrading.dataSource}</span> ({erfGrading.datasetId})
+                  </p>
+                )}
                 {result.assessment.liveFallbackReason && (
                   <p className="text-state-warning">
                     <strong>Fallback Note:</strong> Live ODP_SPLIT_3 unavailable ({result.assessment.liveFallbackReason}); evaluated against promulgated static HPOZ boundaries.
                   </p>
                 )}
+                {erfGrading?.status === 'UNAVAILABLE' && erfGrading.unavailableReason && (
+                  <p className="text-state-warning">
+                    <strong>Erf Grading Fallback:</strong> Live CoCT Heritage Inventory unavailable ({erfGrading.unavailableReason}); individual-erf grading is unverified.
+                  </p>
+                )}
               </div>
             </div>
           </div>
+
+          {/* Adaptive Reuse UDZ Tax Incentive Preview */}
+          <HeritageUdzPanel
+            parcelId={result.parcelId}
+            erfNumber={result.erfNumber}
+            suburb={result.suburb}
+            eligibility={udzEligibility}
+            amortization={udzAmortization}
+            capexZar={udzCapexZar}
+            onChangeCapexZar={setUdzCapexZar}
+            onOpenParcelUdzStudio={() =>
+              navigate(`/app/parcel/${encodeURIComponent(result.parcelId)}?tab=tax_udz`, {
+                state: { initialTab: 'tax_udz', erfNumber: result.erfNumber },
+              })
+            }
+            onOpenPlanningUdzStudio={() =>
+              navigate('/app/planning?tab=tax_udz', {
+                state: {
+                  initialTab: 'tax_udz',
+                  selectedErf: {
+                    id: result.parcelId,
+                    erfNumber: result.erfNumber,
+                    suburb: result.suburb,
+                    allotmentArea: result.suburb,
+                    center: { lng: result.coordinates[0], lat: result.coordinates[1] },
+                    extentM2: result.extentM2 ?? undefined,
+                  },
+                },
+              })
+            }
+            onActivateUdzMapLayer={() =>
+              navigate('/app/map', {
+                state: {
+                  activateLayers: [
+                    'cct-udz-boundary',
+                    'heritage_protection',
+                    'heritage_inventory_grading',
+                  ],
+                },
+              })
+            }
+          />
+
+          {/* HWC Submission Package & Conservation-Body Workflow */}
+          <HwcSubmissionPanel
+            erfNumber={result.erfNumber}
+            suburb={result.suburb}
+            projectId={selectedProjectId}
+            submissionId={hwcSubmissionId}
+            submissionVersion={hwcSubmissionVersion}
+            submissionType={hwcSubmissionType}
+            submissionStatus={hwcSubmissionStatus}
+            checklist={hwcChecklist}
+            consultations={hwcConsultations}
+            savedSubmissions={savedHwcSubmissions}
+            saving={savingHwc}
+            loadingList={loadingHwcList}
+            exportingBrief={exportingBrief}
+            errorMessage={hwcError}
+            onChangeType={handleChangeHwcType}
+            onChangeStatus={setHwcSubmissionStatus}
+            onToggleChecklistItem={handleToggleChecklistItem}
+            onUpdateChecklistNotes={handleUpdateChecklistNotes}
+            onAddConsultation={handleAddConsultation}
+            onUpdateConsultationStatus={handleUpdateConsultationStatus}
+            onRemoveConsultation={handleRemoveConsultation}
+            onSaveSubmission={handleSaveHwcSubmission}
+            onLoadSubmission={handleLoadHwcSubmission}
+            onRefreshSaved={handleRefreshHwcSubmissions}
+            onExportBriefPdf={handleExportHeritageImpactBrief}
+          />
 
           {/* Statutory Disclaimer */}
           <div className="p-4 rounded-xl border border-border-default bg-muted/60 text-xs text-fg-secondary space-y-1">

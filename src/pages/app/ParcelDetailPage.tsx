@@ -78,7 +78,7 @@
  * ============================================================
  */
 import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
-import { useParams, Link, useNavigate } from 'react-router';
+import { useParams, Link, useNavigate, useLocation, useSearchParams } from 'react-router';
 import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
 import {
@@ -216,8 +216,14 @@ const ParcelDetailPageContent = () => {
     retry,
   } = useParcelDetail();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
   const { toast } = useToast();
-  const [activeTab, setActiveTab] = useState('summary');
+  const initialTabFromNav =
+    searchParams.get('tab') ||
+    (location.state as { initialTab?: string } | null)?.initialTab ||
+    'summary';
+  const [activeTab, setActiveTab] = useState(initialTabFromNav);
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [linkDialogMode, setLinkDialogMode] = useState<LinkProjectMode>('existing');

@@ -235,6 +235,19 @@
       "commercialUse": "unverified",
       "attribution": "Required — ESA Copernicus Sentinel-2",
       "notes": "Added 2026-12-06 during Beyond Limits Cycle 2 mapLayerRegistry parity wiring. Backs sentinel2_ndvi."
+    },
+    "DATA-031": {
+      "id": "DATA-031",
+      "provider": "City of Cape Town",
+      "dataset": "Heritage Inventory Grading (ODP_SPLIT_3 / FeatureServer / 2)",
+      "commercialRights": "Published on the City of Cape Town Open Data Portal under City of Cape Town Open Data Terms of Use; provides individual-erf Grade I, II, IIIA, IIIB, and IIIC heritage inventory gradings.",
+      "redistribution": "Viewing and rendering permitted under the open-data terms with statutory safe-harbor disclaimer; redistribution of a derived extract is not asserted by this row.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required — City of Cape Town Open Data Portal (Environmental & Heritage Management)",
+      "notes": "Added 2026-12-28 for individual-erf heritage grading outside promulgated HPOZ precincts. Backs heritage_inventory_grading in mapLayerRegistry.ts and heritageInventoryAdapter.ts."
     }
   },
   "gateRules": {

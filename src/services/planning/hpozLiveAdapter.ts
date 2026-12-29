@@ -53,6 +53,7 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
 } from '../../utils/coordinateGuards';
+import type { ErfHeritageGradingResult } from './heritageInventoryAdapter';
 
 export const ODP_SPLIT_3_HPOZ_URL =
   'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query';
@@ -119,6 +120,8 @@ export interface HeritageStatusResult {
   planNumber?: string | null;
   fileNumber?: string | null;
   liveFallbackReason?: string | null;
+  /** Individual-erf CoCT Heritage Inventory Grading (ODP_SPLIT_3/2, DATA-031) */
+  erfGrading?: ErfHeritageGradingResult | null;
 }
 
 export interface NormalizedHpozProperties {
