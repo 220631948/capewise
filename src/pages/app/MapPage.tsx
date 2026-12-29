@@ -453,7 +453,6 @@ import {
   useOverlayRegistry,
   forwardHudExclusiveExpandWindowEvent,
 } from "@/store/overlayRegistryStore";
-import { GuestMapTip } from "@/components/map/GuestMapTip";
 
 // Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
 const SuburbBoundaryLayer = lazy(() => import("@/components/map/SuburbBoundaryLayer"));
@@ -627,7 +626,7 @@ import { MapWorkspaceProvider } from './map/MapWorkspaceContext';
 import { MapSearchZone } from './map/MapSearchZone';
 import { MapWorkbenchActions } from './map/MapWorkbenchActions';
 import { MapToolsZone } from './map/MapToolsZone';
-import { MapStatusZone } from './map/MapStatusZone';
+import { MapStatusZone, MapTopLeftHud } from './map/MapStatusZone';
 import {
   deriveDefaultBaseMap,
   hasPersistedLocalBaseMap,
@@ -5898,6 +5897,22 @@ export const MapPage = () => {
                 }}
                 getSelectionFeatures={() => collectAllVectorFeatures({ importedLayers, drawings })}
                 onShareLinkClick={handleShareMapLink}
+                topLeftHudSlot={
+                  <MapTopLeftHud
+                    viewState={viewState}
+                    activeLayers={activeLayers}
+                    setActiveLayers={setActiveLayers}
+                  />
+                }
+                statusOverlaySlot={
+                  <Suspense fallback={null}>
+                    <MapCanvasStatusOverlay
+                      layout="flow"
+                      activeLayers={sourceManagerActiveLayers}
+                      hasSelection={Boolean(selectedErf) || showSpatialBuilder}
+                    />
+                  </Suspense>
+                }
               />
             
             {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
@@ -7415,9 +7430,6 @@ export const MapPage = () => {
             </Viewport>
                     </Suspense>
           )}
-          <Suspense fallback={null}>
-            <MapCanvasStatusOverlay activeLayers={sourceManagerActiveLayers} hasSelection={Boolean(selectedErf) || showSpatialBuilder} />
-          </Suspense>
 
             {/* Crosshair Overlay */}
             {showCrosshair && (
@@ -7492,8 +7504,6 @@ export const MapPage = () => {
               onSelectViewpoint={handleSelectViewpoint}
               activeViewpoint={activeViewpoint}
             />
-
-            <GuestMapTip />
 
             {/* MapController + FloatingMapFAB consolidated into UnifiedMapControlStack (below) */}
 
