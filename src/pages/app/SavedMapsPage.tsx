@@ -74,7 +74,7 @@ import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { useSavedMaps, type SavedMap } from '@/hooks/useSavedMaps';
 import { useProjects } from '@/hooks/useProjects';
 import { Link, useNavigate } from 'react-router';
-import { MAX_COMPARE_ITEMS, useCompareState } from '@/contexts/CompareContext';
+import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 import { buildMapShareUrl } from '@/pages/app/map/useMapSessionBinding';
@@ -312,7 +312,7 @@ export const SavedMapsPage = ({
       if (result === 'full') {
         toast({
           title: 'Comparison tray is full',
-          description: `The tray already holds ${MAX_COMPARE_ITEMS} items. Remove one before adding more items.`,
+          description: `The tray already holds ${MAX_COMPARE_ITEMS} items. Remove one before adding another saved map.`,
           variant: 'destructive',
         });
       }

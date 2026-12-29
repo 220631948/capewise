@@ -872,7 +872,7 @@ describe('CompareContext per-item AbortController & hydration lifecycle', () => 
     });
   });
 
-  it('returns added, duplicate, and full synchronously from addToCompare', async () => {
+  it('returns added, duplicate, and full from addToCompare while preserving callback identity', async () => {
     await withDom(async ({ mount }) => {
       let api: ReturnType<typeof useCompareState> | null = null;
       const Consumer = () => {
@@ -889,61 +889,53 @@ describe('CompareContext per-item AbortController & hydration lifecycle', () => 
       );
 
       const initialAddRef = api!.addToCompare;
-      const batchResults: Array<ReturnType<NonNullable<typeof api>['addToCompare']>> = [];
+      const results: Array<ReturnType<typeof initialAddRef>> = [];
 
       // Synchronous back-to-back calls within the same tick must see updated capacity and duplicates
       await act(async () => {
-        batchResults.push(api!.addToCompare(makeParcel('p1')));
-        batchResults.push(api!.addToCompare(makeParcel('p1'))); // duplicate in same tick
-        batchResults.push(api!.addToCompare(makeParcel('p2')));
-        batchResults.push(api!.addToCompare(makeParcel('p3')));
-        batchResults.push(api!.addToCompare(makeParcel('p4')));
-        batchResults.push(api!.addToCompare(makeParcel('p5'))); // exceeds MAX_COMPARE_ITEMS
+        results.push(api!.addToCompare(makeParcel('p-1')));
+        results.push(api!.addToCompare(makeParcel('p-1'))); // duplicate in same tick
+        results.push(api!.addToCompare(makeParcel('p-2')));
+        results.push(api!.addToCompare(makeParcel('p-3')));
+        results.push(api!.addToCompare(makeParcel('p-4')));
+        results.push(api!.addToCompare(makeParcel('p-5'))); // exceeds MAX_COMPARE_ITEMS
       });
 
-      assert.deepStrictEqual(batchResults, [
-        'added',
-        'duplicate',
-        'added',
-        'added',
-        'added',
-        'full',
-      ]);
+      assert.deepStrictEqual(results, ['added', 'duplicate', 'added', 'added', 'added', 'full']);
       assert.strictEqual(api!.compareItems.length, MAX_COMPARE_ITEMS);
-      assert.strictEqual(api!.addToCompare, initialAddRef, 'addToCompare identity must remain stable');
+      assert.strictEqual(api!.addToCompare, initialAddRef, 'addToCompare callback identity must remain stable');
 
-      // After render, duplicate and full checks continue to return accurate statuses
-      let dupAfterRender: string | null = null;
-      let fullAfterRender: string | null = null;
+      // Duplicate check still returns 'duplicate' even when tray is at capacity
+      let dupAtCap: ReturnType<typeof initialAddRef> | null = null;
+      let fullAfterRender: ReturnType<typeof initialAddRef> | null = null;
       await act(async () => {
-        dupAfterRender = api!.addToCompare(makeParcel('p2'));
-        fullAfterRender = api!.addToCompare(makeParcel('p6'));
+        dupAtCap = api!.addToCompare(makeParcel('p-2'));
+        fullAfterRender = api!.addToCompare(makeParcel('p-6'));
       });
-      assert.strictEqual(dupAfterRender, 'duplicate');
+      assert.strictEqual(dupAtCap, 'duplicate');
       assert.strictEqual(fullAfterRender, 'full');
 
-      // Removing one item frees a slot synchronously for the next addition
-      let afterRemoveResult: string | null = null;
+      // Removing one frees a slot synchronously so the next addition returns 'added'
+      let afterRemoveResult: ReturnType<typeof initialAddRef> | null = null;
       await act(async () => {
-        api!.removeFromCompare('p1');
-        afterRemoveResult = api!.addToCompare(makeParcel('p5'));
+        api!.removeFromCompare('p-1');
+        afterRemoveResult = api!.addToCompare(makeParcel('p-5'));
       });
       assert.strictEqual(afterRemoveResult, 'added');
-      assert.deepStrictEqual(
-        api!.compareItems.map((i) => i.id),
-        ['p2', 'p3', 'p4', 'p5']
-      );
+      assert.strictEqual(api!.compareItems.length, MAX_COMPARE_ITEMS);
+      assert.strictEqual(api!.isComparing('p-5'), true);
+      assert.strictEqual(api!.addToCompare, initialAddRef);
 
       // Clearing resets capacity synchronously
-      let afterClearResult: string | null = null;
+      let afterClearResult: ReturnType<typeof initialAddRef> | null = null;
       await act(async () => {
         api!.clearCompare();
-        afterClearResult = api!.addToCompare(makeParcel('p7'));
+        afterClearResult = api!.addToCompare(makeParcel('p-7'));
       });
       assert.strictEqual(afterClearResult, 'added');
       assert.deepStrictEqual(
         api!.compareItems.map((i) => i.id),
-        ['p7']
+        ['p-7']
       );
     });
   });

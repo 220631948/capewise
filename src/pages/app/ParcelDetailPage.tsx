@@ -96,7 +96,7 @@ import { calculatePropertyValuation } from '@/services/valuationService';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import type { LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
-import { MAX_COMPARE_ITEMS, useCompareState } from '@/contexts/CompareContext';
+import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { ParcelDetailProvider, useParcelDetail } from '@/contexts/ParcelDetailContext';
 import { normalizeCompareParcelRecord } from '@/utils/compareParcelData';
 import { useBookmarks } from '@/hooks/useBookmarks';
@@ -415,7 +415,7 @@ const ParcelDetailPageContent = () => {
       if (result === 'full') {
         toast({
           title: 'Comparison tray is full',
-          description: `The tray already holds ${MAX_COMPARE_ITEMS} items. Remove one before adding more parcels.`,
+          description: `The tray already holds ${MAX_COMPARE_ITEMS} items. Remove one before adding another parcel.`,
           variant: 'destructive',
         });
       }

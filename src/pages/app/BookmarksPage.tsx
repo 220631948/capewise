@@ -70,7 +70,7 @@ import {
    useToast,
 } from '@/components/ui';
 import { Link } from 'react-router';
-import { MAX_COMPARE_ITEMS, useCompareState } from '@/contexts/CompareContext';
+import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { getLiveErfRecord } from '@/source_connectors/cctOpenDataClient';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -463,7 +463,7 @@ export const BookmarksPage = ({
          if (result === 'full') {
             toast({
                title: 'Comparison tray is full',
-               description: `The tray already holds ${MAX_COMPARE_ITEMS} items. Remove one before adding more items.`,
+               description: `The tray already holds ${MAX_COMPARE_ITEMS} items. Remove one before adding another bookmark.`,
                variant: 'destructive',
             });
          }

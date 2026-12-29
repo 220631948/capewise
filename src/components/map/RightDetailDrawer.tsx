@@ -85,7 +85,7 @@ import { useToast } from '@/components/ui/useToast';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useAnnotations, type Annotation } from '@/hooks/useAnnotations';
 import { useProjects } from '@/hooks/useProjects';
-import { MAX_COMPARE_ITEMS, useCompareState } from '@/contexts/CompareContext';
+import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { auth } from '@/lib/firebase';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
 import { coctFY2025 } from '@/services/SpatialComputationService';
@@ -533,17 +533,17 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
         projectId: null,
         data: feature as any,
       });
-      if (result === 'added') {
+      if (result === 'full') {
+        toast({
+          title: "Comparison tray is full",
+          description: `The tray already holds ${MAX_COMPARE_ITEMS} items. Remove one before adding another parcel.`,
+          variant: "destructive",
+        });
+      } else if (result === 'added') {
         toast({
           title: "Added to comparison",
           description: `ERF ${feature.erfNumber || feature.id} added to comparison tray.`,
           variant: "default",
-        });
-      } else if (result === 'full') {
-        toast({
-          title: "Comparison tray is full",
-          description: `The tray already holds ${MAX_COMPARE_ITEMS} items. Remove one before adding more parcels.`,
-          variant: "destructive",
         });
       }
     }

@@ -33,6 +33,9 @@
  *     CompareContext value consumed via useCompareState(); persisted to localStorage
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Updated `addToCompare` to return `AddToCompareResult`
+ *     (`'added' | 'duplicate' | 'full'`) while keeping `useCallback` reference
+ *     identity stable via `compareItemsRef`.
  *   - 2026-12-27: Extended auto-hydration to `type: 'area'` items via
  *     `hydrateComparisonDossierItem` and optional `suburbFetcher` prop while
  *     keeping polygon geometry stripped from localStorage persistence.
@@ -148,10 +151,10 @@ export function stripLargeGeometryFields(
 
 export type CompareItemType = 'parcel' | 'area' | 'saved-map' | 'bookmark';
 
-export type AddToCompareResult = 'added' | 'duplicate' | 'full';
-
 /** Maximum number of items allowed in the comparison tray. */
 export const MAX_COMPARE_ITEMS = 4;
+
+export type AddToCompareResult = 'added' | 'duplicate' | 'full';
 
 export interface CompareItem {
   id: string;
