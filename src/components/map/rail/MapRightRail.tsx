@@ -40,6 +40,9 @@
  *   - 2026-11-08: Replaced both `<Suspense fallback={null}>` boundaries with a dimension-matched
  *     `RailPanelSkeleton` (role="status" + aria-busy) so a lazy panel load reports a Loading state
  *     and holds the rail height instead of collapsing and shifting content on resolve.
+ *   - 2026-12-28: Migrated to shared NonModalDrawer (@radix-ui/react-dialog, modal={false},
+ *     portal={false}, showOverlay={false}) with sr-only NonModalDrawerTitle for WCAG 2.2
+ *     SC 2.4.3 focus restoration and SC 2.1.1 Escape dismissal.
  *
  * AI AGENT NOTES:
  *   - Design tokens only (primary-*, surface-*).
@@ -50,6 +53,7 @@ import React, { lazy, Suspense } from 'react';
 import { Bot, MessageSquare, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { NonModalDrawer, NonModalDrawerTitle } from '@/components/ui/Sheet';
 import { useHudExclusiveExpandSubscription } from '@/store/overlayRegistryStore';
 
 export type RightRailTab = 'agent' | 'chat';
@@ -130,8 +134,6 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
   });
 
   const isVisible = showGisAgent || showMarketChat;
-  if (!isVisible) return null;
-
   const showTabs = true;
 
   const TABS: RightRailTab[] = ['agent', 'chat'];
@@ -145,7 +147,13 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
   };
 
   return (
-    <div
+    <NonModalDrawer
+      open={isVisible}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      portal={false}
+      showOverlay={false}
       data-overlay-id="map-right-rail"
       className={cn(
         'absolute top-16 md:top-16 bottom-0 md:bottom-6 right-0 md:right-4 z-[var(--z-rail,30)]',
@@ -154,6 +162,9 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
         'md:rounded-2xl shadow-2xl overflow-hidden pointer-events-auto'
       )}
     >
+      <NonModalDrawerTitle className="sr-only">
+        {activeTab === 'chat' ? 'Market Chat' : 'GIS Agent'}
+      </NonModalDrawerTitle>
       {/* Drag handle (mobile only) */}
       <button
         type="button"
@@ -255,7 +266,7 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
           </div>
         )}
       </div>
-    </div>
+    </NonModalDrawer>
   );
 });
 
