@@ -116,7 +116,10 @@ import {defineConfig} from 'vite';
 
 /** Route a node_modules id to a named chunk, or return undefined to use default. */
 function manualChunks(id: string): string | undefined {
-  // ── React core & router (vendor-react) ─────────────────────────────────────
+  // ── React core, router & Vite preload helper (vendor-react) ────────────────
+  // Keep `\0vite/preload-helper.js` pinned in vendor-react so Rolldown does not
+  // absorb it into vendor-motion (which also uses dynamic import()) and force
+  // `index-*.js` to statically import / eagerly preload vendor-motion on `/`.
   if (
     id.includes('vite/preload-helper') ||
     id.includes('/node_modules/react/') ||
