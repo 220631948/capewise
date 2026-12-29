@@ -711,7 +711,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
             />
             <div className="flex-1 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm font-semibold text-surface-900">
+                <p className="text-sm font-semibold text-fg-primary">
                   Tariff Schedule Staleness Alert ({activeStalenessWarnings.length})
                 </p>
                 <Badge
@@ -725,7 +725,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                   {hasExpiredTariff ? 'STALE_EXPIRED' : 'STALE_SOON'}
                 </Badge>
               </div>
-              <ul className="space-y-1 text-xs text-surface-700 list-disc pl-4">
+              <ul className="space-y-1 text-xs text-fg-secondary list-disc pl-4">
                 {activeStalenessWarnings.map((warning) => (
                   <li key={warning.tariffPlanId}>
                     <span className="font-semibold">{warning.severity}</span>: {warning.message}
@@ -758,7 +758,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
       <Card className="bg-surface-100 border-surface-200 shadow-sm">
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle className="text-lg text-surface-900 font-bold">Assessment Configuration</CardTitle>
+            <CardTitle className="text-lg text-fg-primary font-bold">Assessment Configuration</CardTitle>
             {(!selectedSiteId || !parsedLoad) && (
               <Badge
                 variant="outline"
@@ -771,9 +771,9 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
         </CardHeader>
         <CardContent className="space-y-4">
           {/* Site Selection & Tariff Class Row */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pb-3 border-b border-surface-200">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pb-3 border-b border-border-default">
             <div className="space-y-2">
-              <label htmlFor="insights-site-select" className="text-xs font-semibold text-surface-600 uppercase tracking-wider flex items-center gap-1.5">
+              <label htmlFor="insights-site-select" className="text-xs font-semibold text-fg-secondary uppercase tracking-wider flex items-center gap-1.5">
                 <Building2 className="h-3.5 w-3.5 text-primary-600" aria-hidden="true" />
                 Saved Roof Site
               </label>
@@ -782,7 +782,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                 value={selectedSiteId}
                 onChange={(e) => handleSiteChange(e.target.value)}
                 disabled={sitesLoading && availableSites.length === 0}
-                className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full p-2 bg-muted border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <option value="">Ad-hoc screening (synthetic estimate, no saved site)</option>
                 {availableSites.map((site) => (
@@ -792,7 +792,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                   </option>
                 ))}
               </select>
-              <p className="text-xs text-surface-500">
+              <p className="text-xs text-fg-secondary">
                 {activeSite
                   ? `Linked to saved site ${activeSite.name} (${activeSite.id}). Roof azimuth and tilt pre-filled from primary plane.`
                   : 'No saved site selected. Dispatch will run as a synthetic ad-hoc estimate.'}
@@ -800,7 +800,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
             </div>
 
             <div className="space-y-2">
-              <span className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+              <span className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                 Customer Tariff Class
               </span>
               <div className="flex gap-2" role="group" aria-label="Tariff class selection">
@@ -823,7 +823,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                 ))}
               </div>
               {matchingPlans.length > 0 && (
-                <p className="text-xs text-surface-500">
+                <p className="text-xs text-fg-secondary">
                   Active schedules:{' '}
                   {matchingPlans.map((plan) => `${plan.tariffName} (${plan.effectiveFiscalYear})`).join(' · ')}
                 </p>
@@ -921,11 +921,11 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
 
           {/* Battery Replacement Schedule (when battery capacity > 0) */}
           {config.batteryKwh > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-surface-200">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-border-default">
               <div className="space-y-1.5">
                 <label
                   htmlFor="insights-battery-replacement-year"
-                  className="text-xs font-semibold text-surface-600 uppercase tracking-wider"
+                  className="text-xs font-semibold text-fg-secondary uppercase tracking-wider"
                 >
                   Battery Replacement Year
                 </label>
@@ -943,15 +943,15 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                         batteryReplacementYear: Math.max(1, Math.min(20, Number(e.target.value) || DEFAULT_BATTERY_REPLACEMENT_YEAR)),
                       })
                     }
-                    className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="w-full p-2 bg-muted border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   />
-                  <span className="text-xs text-surface-500">yr</span>
+                  <span className="text-xs text-fg-secondary">yr</span>
                 </div>
               </div>
               <div className="space-y-1.5">
                 <label
                   htmlFor="insights-battery-replacement-cost"
-                  className="text-xs font-semibold text-surface-600 uppercase tracking-wider"
+                  className="text-xs font-semibold text-fg-secondary uppercase tracking-wider"
                 >
                   Battery Replacement Cost (ZAR)
                 </label>
@@ -969,34 +969,34 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                         batteryReplacementCostZar: Math.max(0, Number(e.target.value) || 0),
                       });
                     }}
-                    className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="w-full p-2 bg-muted border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   />
-                  <span className="text-xs text-surface-500">ZAR</span>
+                  <span className="text-xs text-fg-secondary">ZAR</span>
                 </div>
               </div>
             </div>
           )}
 
           {/* Customer Meter CSV Load Import */}
-          <div className="pt-3 border-t border-surface-200 space-y-3">
+          <div className="pt-3 border-t border-border-default space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-xs font-semibold text-surface-700 uppercase tracking-wider">
+                <h3 className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                   Customer Meter Load CSV (Optional)
                 </h3>
-                <p className="text-xs text-surface-500">
+                <p className="text-xs text-fg-secondary">
                   Upload hourly or sub-hourly meter readings for privacy-preserving in-memory load derivation. Raw CSV bytes are never stored.
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <label htmlFor="insights-csv-unit" className="text-xs font-medium text-surface-600">
+                <label htmlFor="insights-csv-unit" className="text-xs font-medium text-fg-secondary">
                   Unit
                 </label>
                 <select
                   id="insights-csv-unit"
                   value={intervalUnit}
                   onChange={(e) => setIntervalUnit(e.target.value === 'KW' ? 'KW' : 'KWH')}
-                  className="px-2.5 py-1.5 bg-surface-50 border border-border-control rounded-lg text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="px-2.5 py-1.5 bg-muted border border-border-control rounded-lg text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   <option value="KWH">kWh (Energy)</option>
                   <option value="KW">kW (Demand)</option>
@@ -1011,11 +1011,11 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                 const dropped = e.dataTransfer?.files?.[0] ?? null;
                 void handleCsvFile(dropped);
               }}
-              className="p-3 rounded-lg border border-dashed border-border-control bg-surface-50 flex flex-wrap items-center justify-between gap-3"
+              className="p-3 rounded-lg border border-dashed border-border-control bg-muted flex flex-wrap items-center justify-between gap-3"
             >
-              <div className="flex items-center gap-2 text-xs text-surface-600">
+              <div className="flex items-center gap-2 text-xs text-fg-secondary">
                 <Upload className="h-4 w-4 text-primary-600 shrink-0" aria-hidden="true" />
-                <label htmlFor="insights-load-csv-input" className="cursor-pointer font-medium text-surface-800 hover:underline">
+                <label htmlFor="insights-load-csv-input" className="cursor-pointer font-medium text-fg-primary hover:underline">
                   {csvParsing
                     ? 'Parsing meter CSV…'
                     : csvFileName
@@ -1063,7 +1063,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
             {parsedLoad && (
               <div className="p-3 rounded-lg bg-state-success-bg border border-state-success-border space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-surface-900">
+                  <span className="text-xs font-semibold text-fg-primary">
                     Derived Customer Load Ready ({parsedLoad.fileName})
                   </span>
                   <Badge
@@ -1074,27 +1074,27 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                   </Badge>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                  <div className="p-2 rounded bg-surface-50 border border-surface-200">
-                    <div className="text-surface-500">Total Annual kWh</div>
-                    <div className="font-bold font-mono text-surface-900">
+                  <div className="p-2 rounded bg-muted border border-border-default">
+                    <div className="text-fg-secondary">Total Annual kWh</div>
+                    <div className="font-bold font-mono text-fg-primary">
                       {parsedLoad.summary.totalAnnualConsumptionKwh.toLocaleString()} kWh
                     </div>
                   </div>
-                  <div className="p-2 rounded bg-surface-50 border border-surface-200">
-                    <div className="text-surface-500">Peak Demand</div>
-                    <div className="font-bold font-mono text-surface-900">
+                  <div className="p-2 rounded bg-muted border border-border-default">
+                    <div className="text-fg-secondary">Peak Demand</div>
+                    <div className="font-bold font-mono text-fg-primary">
                       {parsedLoad.summary.peakDemandKw.toFixed(2)} kW
                     </div>
                   </div>
-                  <div className="p-2 rounded bg-surface-50 border border-surface-200">
-                    <div className="text-surface-500">Intervals</div>
-                    <div className="font-bold font-mono text-surface-900">
+                  <div className="p-2 rounded bg-muted border border-border-default">
+                    <div className="text-fg-secondary">Intervals</div>
+                    <div className="font-bold font-mono text-fg-primary">
                       {parsedLoad.summary.intervalCount.toLocaleString()}
                     </div>
                   </div>
-                  <div className="p-2 rounded bg-surface-50 border border-surface-200">
-                    <div className="text-surface-500">Resolution</div>
-                    <div className="font-bold font-mono text-surface-900">
+                  <div className="p-2 rounded bg-muted border border-border-default">
+                    <div className="text-fg-secondary">Resolution</div>
+                    <div className="font-bold font-mono text-fg-primary">
                       {parsedLoad.summary.intervalResolutionMinutes} min ({parsedLoad.intervalUnit})
                     </div>
                   </div>
@@ -1112,10 +1112,10 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                   <span>Meter CSV validation failed — fix or clear the file before running dispatch</span>
                 </div>
                 {csvRequestError && (
-                  <p className="text-xs text-surface-800">{csvRequestError}</p>
+                  <p className="text-xs text-fg-primary">{csvRequestError}</p>
                 )}
                 {csvErrors.length > 0 && (
-                  <ul className="text-xs text-surface-800 list-disc pl-5 space-y-0.5">
+                  <ul className="text-xs text-fg-primary list-disc pl-5 space-y-0.5">
                     {csvErrors.slice(0, 10).map((err, idx) => (
                       <li key={`${err.row}-${err.field}-${idx}`}>
                         Row {err.row} ({err.field}): {err.reason}
@@ -1298,15 +1298,15 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                           {formatZar(assessmentResult.coctFinancing.baseMetrics.netPresentValueZar)}
                         </span>
                       </div>
-                      <div className="flex justify-between text-xs text-surface-600">
+                      <div className="flex justify-between text-xs text-fg-secondary">
                         <span>20-Year IRR</span>
-                        <span className="font-bold text-surface-900 font-mono">
+                        <span className="font-bold text-fg-primary font-mono">
                           {formatIrr(assessmentResult.coctFinancing.baseMetrics.internalRateOfReturnPercent)}
                         </span>
                       </div>
-                      <div className="flex justify-between text-xs text-surface-600">
+                      <div className="flex justify-between text-xs text-fg-secondary">
                         <span>Battery Replacement</span>
-                        <span className="font-bold text-surface-900 font-mono">
+                        <span className="font-bold text-fg-primary font-mono">
                           {assessmentResult.coctFinancing.baseMetrics.assumptions.batteryReplacementIncluded && assessmentResult.batteryReplacement
                             ? `Yr ${assessmentResult.batteryReplacement.replacementYear} (${formatZar(assessmentResult.batteryReplacement.replacementCostZar)})`
                             : 'Not configured'}
@@ -1381,15 +1381,15 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
                           {formatZar(assessmentResult.eskomFinancing.baseMetrics.netPresentValueZar)}
                         </span>
                       </div>
-                      <div className="flex justify-between text-xs text-surface-600">
+                      <div className="flex justify-between text-xs text-fg-secondary">
                         <span>20-Year IRR</span>
-                        <span className="font-bold text-surface-900 font-mono">
+                        <span className="font-bold text-fg-primary font-mono">
                           {formatIrr(assessmentResult.eskomFinancing.baseMetrics.internalRateOfReturnPercent)}
                         </span>
                       </div>
-                      <div className="flex justify-between text-xs text-surface-600">
+                      <div className="flex justify-between text-xs text-fg-secondary">
                         <span>Battery Replacement</span>
-                        <span className="font-bold text-surface-900 font-mono">
+                        <span className="font-bold text-fg-primary font-mono">
                           {assessmentResult.eskomFinancing.baseMetrics.assumptions.batteryReplacementIncluded && assessmentResult.batteryReplacement
                             ? `Yr ${assessmentResult.batteryReplacement.replacementYear} (${formatZar(assessmentResult.batteryReplacement.replacementCostZar)})`
                             : 'Not configured'}
