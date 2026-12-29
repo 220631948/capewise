@@ -38,6 +38,9 @@
  *   Output: provider JSON, GeoJSON FeatureCollection, or a structured 400/500/503.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: createFiresHandler now returns HTTP 503 on missing FIRMS_MAP_KEY or
+ *     upstream NASA FIRMS failure, and both createFiresHandler and createSeismicHandler
+ *     attach AbortSignal.timeout to upstream fetches.
  *   - Null-Island rejection uses |lon| < 0.001 && |lat| < 0.001, per §3 of the
  *     handbook; the exact error strings are contract-bearing and must not drift.
  *   - air-quality answers 503 with reason 'timeout' for ANY throw, not only
@@ -238,23 +241,29 @@ export function createFiresHandler(): RequestHandler {
     try {
       const firmsKey = process.env.FIRMS_MAP_KEY;
       if (!firmsKey) {
-        // Return structured keyless monitoring payload (no active fires reported without key)
-        return res.json({
-          type: "FeatureCollection",
+        return res.status(503).json({
+          error: 'NASA FIRMS live fire feed is unconfigured (FIRMS_MAP_KEY missing)',
+          status: 'unavailable',
+          reason: 'unconfigured',
           features: [],
           provenance: {
-            source: "NASA EOSDIS FIRMS",
-            status: "keyless_baseline_monitoring",
-            note: "Provide FIRMS_MAP_KEY in server environment for live NRT satellite thermal stream."
+            source: 'NASA EOSDIS FIRMS',
+            status: 'unconfigured',
+            note: 'Provide FIRMS_MAP_KEY in server environment for live NRT satellite thermal stream.'
           }
         });
       }
 
       // Western Cape bounding box [17.5, -35.0, 24.5, -30.5]
       const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${firmsKey}/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/1`;
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
       if (!response.ok) {
-        return res.json({ type: "FeatureCollection", features: [] });
+        return res.status(503).json({
+          error: `NASA FIRMS upstream returned HTTP ${response.status}`,
+          status: 'unavailable',
+          reason: 'upstream_error',
+          features: []
+        });
       }
 
       const csvText = await response.text();
@@ -297,7 +306,12 @@ export function createFiresHandler(): RequestHandler {
       res.setHeader('cache-control', 'public, max-age=1800'); // 30 min
       return res.json({ type: "FeatureCollection", features });
     } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err), features: [] });
+      return res.status(503).json({
+        error: safeErrorMessage(err),
+        status: 'unavailable',
+        reason: 'upstream_error',
+        features: []
+      });
     }
   };
 }
@@ -307,7 +321,7 @@ export function createSeismicHandler(): RequestHandler {
   return async (_req, res) => {
     try {
       const url = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.geojson';
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
       if (!response.ok) {
         return res.status(response.status).json({ error: "USGS feed unreachable", features: [] });
       }

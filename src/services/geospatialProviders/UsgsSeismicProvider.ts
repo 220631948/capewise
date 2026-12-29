@@ -34,6 +34,9 @@
  *     PropertySeismicRiskSummary with nearest event, magnitude, and fault context
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Refactored fetchRegionalEvents to use dataGovernor.governedFetchJson
+ *     with fail-loud error propagation, added AbortSignal.timeout in checkHealth(),
+ *     and fixed 0-km epicenter distance truthiness check.
  *   - Adapted from GEV earthquakes.js
  *   - Added South African regional fault context (Milnerton fault zone, Ceres 1969)
  *   - Public domain feed with zero auth requirements
@@ -90,7 +93,9 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
   public async checkHealth(): Promise<ProviderHealthStatus> {
     const start = Date.now();
     try {
-      const res = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson');
+      const res = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson', {
+        signal: AbortSignal.timeout(5000)
+      });
       if (!res.ok) {
         return {
           status: 'degraded',
@@ -158,7 +163,11 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
   /**
    * Evaluates seismic proximity and fault zone context for a given property coordinate.
    */
-  public async getPropertySeismicRisk(lon: number, lat: number) {
+  public async getPropertySeismicRisk(
+    lon: number,
+    lat: number,
+    options?: { forceFresh?: boolean }
+  ) {
     if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
       throw new Error(`SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude and latitude must be finite numbers.`);
     }
@@ -201,7 +210,7 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
         const nearestFaultKm = Math.round(Math.min(milnertonFaultDist, ceresFaultDist));
 
         let tier: 'VERY_LOW' | 'LOW' | 'MODERATE' | 'NOTABLE' = 'VERY_LOW';
-        if (nearest && nearest.distanceKmToParcel && nearest.distanceKmToParcel < 50) {
+        if (nearest && nearest.distanceKmToParcel !== undefined && nearest.distanceKmToParcel < 50) {
           tier = nearest.magnitude >= 4.0 ? 'NOTABLE' : 'MODERATE';
         } else if (nearestFaultKm < 15) {
           tier = 'LOW';
@@ -221,40 +230,44 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
       {
         ttlMs: 60 * 60 * 1000, // 1 hour TTL
         staleWhileRevalidateMs: 24 * 60 * 60 * 1000, // 24 hours stale grace
-        sourceAttribution: this.defaultAttribution
+        sourceAttribution: this.defaultAttribution,
+        providerId: this.id,
+        forceFresh: options?.forceFresh
       }
     );
   }
 
   private async fetchRegionalEvents(): Promise<SeismicEventRecord[]> {
-    try {
-      const url = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.geojson';
-      const res = await fetch(url);
-      if (!res.ok) return [];
+    const url = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.geojson';
+    const [minLon, minLat, maxLon, maxLat] = this.REGION_BBOX;
 
-      const data = await res.json();
-      if (!Array.isArray(data.features)) return [];
+    return dataGovernor.governedFetchJson<SeismicEventRecord[]>(url, {
+      timeoutMs: 10_000,
+      providerName: 'UsgsSeismicProvider',
+      validate: (raw: unknown) => {
+        const data = raw as { features?: unknown } | null;
+        if (!data || !Array.isArray(data.features)) {
+          throw new Error('[UsgsSeismicProvider] Invalid USGS GeoJSON payload: missing features array.');
+        }
 
-      const [minLon, minLat, maxLon, maxLat] = this.REGION_BBOX;
-
-      return data.features
-        .filter((f: any) => {
-          const coords = f.geometry?.coordinates;
-          if (!coords || coords.length < 2) return false;
-          const lon = coords[0];
-          const lat = coords[1];
-          return lon >= minLon && lon <= maxLon && lat >= minLat && lat <= maxLat;
-        })
-        .map((f: any) => ({
-          id: f.id,
-          title: f.properties?.title || 'Seismic Event',
-          magnitude: f.properties?.mag || 0,
-          depthKm: f.geometry?.coordinates[2] || 10,
-          coordinates: [f.geometry.coordinates[0], f.geometry.coordinates[1]] as [number, number],
-          timestamp: new Date(f.properties?.time || Date.now()).toISOString()
-        }));
-    } catch {
-      return [];
-    }
+        return data.features
+          .filter((f: any) => {
+            const coords = f?.geometry?.coordinates;
+            if (!Array.isArray(coords) || coords.length < 2) return false;
+            const lon = coords[0];
+            const lat = coords[1];
+            if (!Number.isFinite(lon) || !Number.isFinite(lat)) return false;
+            return lon >= minLon && lon <= maxLon && lat >= minLat && lat <= maxLat;
+          })
+          .map((f: any) => ({
+            id: f.id,
+            title: f.properties?.title || 'Seismic Event',
+            magnitude: f.properties?.mag || 0,
+            depthKm: f.geometry?.coordinates[2] || 10,
+            coordinates: [f.geometry.coordinates[0], f.geometry.coordinates[1]] as [number, number],
+            timestamp: new Date(f.properties?.time || Date.now()).toISOString()
+          }));
+      }
+    });
   }
 }
