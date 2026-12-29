@@ -49,6 +49,9 @@
  *     ValuationAnomalyAnalysis model, calculated property rates savings, downloadable MPRA packet
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added explicit historical-schedule notice explaining that appeal
+ *     simulations still use FY2025 band math (R 300,000 exemption) for GV2025 objection
+ *     packet compatibility while /rates models FY2026/27 post-SAPOA uniform factors.
  *   - 2026-12-24: Added URL `erf` query parameter support so ParcelDetailPage's
  *     "Request Valuation Audit" action pre-loads the parcel automatically.
  *   - 2026-10-27: Created to remediate DEFECT-M2-001 (orphan /app/appeals quick-jump link).
@@ -697,6 +700,35 @@ export const ValuationAppealsPage: React.FC = () => {
           </div>
         </div>
 
+        {/* Historical Tariff Schedule Disclosure */}
+        <div
+          role="note"
+          aria-label="Historical FY2025 Rate Schedule Notice"
+          data-testid="appeals-fy2025-schedule-notice"
+          className="mb-6 flex items-start gap-3 rounded-xl border border-state-warning/40 bg-state-warning/10 p-4 text-sm text-surface-800"
+        >
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-state-warning" aria-hidden="true" />
+          <div>
+            <p className="font-semibold text-surface-900">
+              Historical FY2025 Band Math Active for GV2025 Objection Packets
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-surface-700">
+              Rate impact simulations on this page intentionally use historical City of Cape Town
+              FY2025 band math (including the R 300,000 residential exemption) to preserve
+              compatibility with existing GV2025 MPRA Section 49 objection packets. To model current
+              FY2026/27 post-SAPOA uniform rating factors (with the R 620,000 residential exemption
+              threshold), use the{' '}
+              <Link
+                to="/rates"
+                className="font-semibold text-primary-700 underline underline-offset-2 hover:text-primary-600 dark:text-primary-300 dark:hover:text-primary-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                FY2026/27 Rates Calculator (/rates)
+              </Link>
+              .
+            </p>
+          </div>
+        </div>
+
         {/* Parcel Selector & Quick Jump */}
         <section
           aria-labelledby="parcel-search-heading"
@@ -1163,7 +1195,15 @@ export const ValuationAppealsPage: React.FC = () => {
                 Proposed Valuation & Rate Impact Simulation
               </h2>
               <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
-                Adjust proposed market valuation to simulate City of Cape Town FY2025 statutory rates.
+                Adjust proposed market valuation to simulate City of Cape Town historical FY2025
+                band rates (for FY2026/27 post-SAPOA uniform factors, use{' '}
+                <Link
+                  to="/rates"
+                  className="font-medium text-primary-700 underline underline-offset-2 hover:text-primary-600 dark:text-primary-300 dark:hover:text-primary-200"
+                >
+                  /rates
+                </Link>
+                ).
               </p>
 
               <div className="mt-4 space-y-4">
