@@ -501,6 +501,10 @@ import {
 import { handleGetScreeningMetricsRequest } from './src/services/solar/screeningTileService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
+import {
+  PermitWiseScreeningOrchestrator,
+  createStoreParcelEvidenceAdapter,
+} from './src/services/permitwise/PermitWiseScreeningOrchestrator.ts';
 import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
 import { handleConsolidationYieldRequest } from './src/services/permitwise/ConsolidationYieldService.ts';
 import {
@@ -6699,13 +6703,21 @@ async function startServer() {
   );
 
   // ---------------------------------------------------------------------------
+  // PermitWise Unified Spatial Screening Orchestrator
+  // Resolves parcel evidence with fail-closed provenance and live sub-screeners
+  // ---------------------------------------------------------------------------
+  const permitWiseScreeningOrchestrator = new PermitWiseScreeningOrchestrator({
+    adapter: createStoreParcelEvidenceAdapter(CADASTRE_PARCELS_STORE),
+  });
+
+  // ---------------------------------------------------------------------------
   // PermitWise Planning Departure Delta & Hard Blocker Rules Engine (PBI-027 / FEAT-PERM-002)
   // Computes Section 42(b) permanent departure variances and enforces fatal blocker gates
   // ---------------------------------------------------------------------------
   app.post('/api/permitwise/parcels/:sg26/departure-eval', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await handleDepartureEvaluationRequest(req, res, {
       adminAuth: getAdminAuth(),
-      parcelsStore: CADASTRE_PARCELS_STORE,
+      orchestrator: permitWiseScreeningOrchestrator,
     });
   });
 
@@ -6716,7 +6728,7 @@ async function startServer() {
   app.post('/api/permitwise/parcels/:sg26/blockers', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await handleStatutoryBlockerRequest(req, res, {
       adminAuth: getAdminAuth(),
-      parcelsStore: CADASTRE_PARCELS_STORE,
+      orchestrator: permitWiseScreeningOrchestrator,
     });
   });
 
