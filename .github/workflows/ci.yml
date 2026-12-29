@@ -19,7 +19,7 @@
 #   - jobs.lint-typecheck-build (ESLint, tsc --noEmit, UI design token check, production build)
 #   - jobs.tests (4-leg parallel sharded test:discover matrix: shard 1/4..4/4)
 #   - jobs.tests-quarantine (non-blocking quarantined test suites with $GITHUB_STEP_SUMMARY reporting)
-#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint)
+#   - jobs.security-compliance (Gitleaks, compliance, conflict markers, doc links, specs, mermaid, reachability, env-names, governance, security gate, workflow lint, shell script lint)
 #   - jobs.a11y-audit (Accessibility Audit via Playwright + @axe-core/playwright across 14 public/guest routes)
 #   - jobs.functions-build (Cloud Functions git-tracking guard, firebase.json predeploy check, npm ci + TypeScript build for functions/)
 #   - jobs.gate (CI & Security Checks aggregator)
@@ -71,6 +71,8 @@
 #     on the test run, excluded from `jobs.gate.needs`) running `npm run test:quarantine` to report
 #     per-suite quarantine status and promotion candidates in `$GITHUB_STEP_SUMMARY` without
 #     emitting a failed check run for expected quarantined suite failures.
+#   - 2026-12-28: added blocking shell script lint step (npm run qa:shell -> bash -n +
+#     shellcheck -S warning) to security-compliance so shell defects cannot reach master.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -283,6 +285,11 @@ jobs:
           else
             pipx run --spec zizmor==1.33.1 zizmor --no-online-audits .github/workflows/ .github/actions/
           fi
+
+      # Shell script syntax & static analysis linting (bash -n + shellcheck -S warning).
+      # Fails closed on syntax errors, ShellCheck warnings, or missing tools.
+      - name: Lint shell scripts (bash -n + shellcheck)
+        run: npm run qa:shell
 
   a11y-audit:
     name: Accessibility Audit (Playwright + axe)

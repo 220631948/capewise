@@ -51,6 +51,7 @@ npm run qa:conflict-markers
 npm run qa:test-scripts
 npm run qa:reachability
 npm run qa:ci-parity
+npm run qa:shell
 npm run governance:gate -- --dir .
 npm run jargon:gate -- --dir .
 npm run docs:links
@@ -107,7 +108,7 @@ Verified against `package.json` (2026-11-29) — the scripts that **exist**:
 `ui:hud`, `learn:*`, `security:scan`, `security:protect`, `security:env-names`,
 `security:gate`, `compliance:check`, `docs:links`, `docs:specs`, `docs:mermaid`,
 `governance:gate`, `prepare`, `deploy:*`, `smoke`, `smoke:pmtiles`, `data:suburbs`,
-`qa:conflict-markers`.
+`qa:conflict-markers`, `qa:shell`.
 
 The scripts that **DO NOT EXIST** (phantom — a bug if cited in docs or run in CI):
 `test`, `test:security`, `test:cct`, `test:planning`, `docs:specs` exists, but
@@ -123,7 +124,7 @@ name in governance, docs, or a commit message.
 `test:all` (`test:discover`) + `qa:conflict-markers` + `qa:test-scripts` +
 `verify-lazy-chunk-boundaries.mjs --if-built` + `qa:reachability` + `security:env-names` +
 `security:gate` + `compliance:check` + `docs:links` + `citations:gate` + `docs:specs` +
-`docs:mermaid` + `governance:gate` + `jargon:gate` + `qa:ci-parity` + `npm --prefix functions run build`.
+`docs:mermaid` + `governance:gate` + `jargon:gate` + `qa:ci-parity` + `npm --prefix functions run build` + `qa:shell`.
 It does NOT run `security:scan` (gitleaks over history), `a11y-audit` (Playwright), or `actionlint`/`zizmor` — add those by hand.
 
 Use `npm run gates` for the full sweep; use the per-gate list above when you want a
@@ -139,10 +140,9 @@ Do not run the whole stack for a docs-only change. Match gates to the surface:
 | `docs/**`, `*.md` | 6 only |
 | `.claude/rules/**` | 6 only (rules are docs) |
 | `server.ts`, `src/server/**` | 1, 2, 3, 4, 6, 7 |
-| scripts / shell | above + `bash -n <file>` + `shellcheck <file>` |
+| scripts / shell | above + `npm run qa:shell` (`bash -n` + `shellcheck -S warning`) |
 
-Shell scripts also need `bash -n` and shellcheck — a syntax error is invisible until
-runtime otherwise.
+Shell scripts are verified by `npm run qa:shell` (running `bash -n` and `shellcheck -S warning` across tracked `*.sh` and `.githooks/*` scripts) — a syntax error or static analysis bug is invisible until runtime otherwise.
 
 ## Reporting
 

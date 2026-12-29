@@ -4,9 +4,10 @@
 
 set -euo pipefail
 
-OUTPUT="${{1:-/dev/stdout}}"
+OUTPUT="${1:-}"
 
-cat > "$OUTPUT" << 'CHECKLIST'
+emit_checklist() {
+  cat << 'CHECKLIST'
 # Security Review Checklist
 
 ## Authentication & Authorization
@@ -26,5 +27,12 @@ cat > "$OUTPUT" << 'CHECKLIST'
 
 ## TODO: Add domain-specific security checks
 CHECKLIST
+}
 
-echo "Checklist generated: $OUTPUT" >&2
+if [ -n "$OUTPUT" ]; then
+  emit_checklist > "$OUTPUT"
+  echo "Checklist generated: $OUTPUT" >&2
+else
+  emit_checklist
+  echo "Checklist generated: /dev/stdout" >&2
+fi

@@ -30,8 +30,8 @@ ZIP_PATH=".deploy/azure/azure-app.zip"
 NO_BUILD=false
 SKIP_SMOKE=false
 
-for arg in "$@"; do
-  case $arg in
+while [ "$#" -gt 0 ]; do
+  case "$1" in
     --no-build)
       NO_BUILD=true
       shift
@@ -39,6 +39,11 @@ for arg in "$@"; do
     --skip-smoke)
       SKIP_SMOKE=true
       shift
+      ;;
+    *)
+      echo "ERROR: Unknown option: $1" >&2
+      echo "Usage: ./scripts/deploy-azure.sh [--no-build] [--skip-smoke]" >&2
+      exit 1
       ;;
   esac
 done

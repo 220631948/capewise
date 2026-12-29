@@ -1147,6 +1147,10 @@ async function main(): Promise<void> {
         path.join(tmp, 'scripts/qa/verify-citation-drift.mjs'),
       );
       fs.copyFileSync(
+        path.resolve(process.cwd(), 'scripts/qa/verify-shell-scripts.mjs'),
+        path.join(tmp, 'scripts/qa/verify-shell-scripts.mjs'),
+      );
+      fs.copyFileSync(
         path.resolve(process.cwd(), 'package.json'),
         path.join(tmp, 'package.json'),
       );

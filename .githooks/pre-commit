@@ -13,12 +13,14 @@
 #   - Reject staged files that still contain unresolved git conflict markers
 #   - Run ESLint on staged files inside configured lint targets (fail-closed when ESLint cannot run)
 #   - Run citation-drift verification when Markdown or adapter files are staged (fail-closed)
+#   - Run shell syntax and ShellCheck verification on staged *.sh and .githooks/* files (fail-closed)
 #
 # DEPENDENCIES:
 #   - scripts/quality/security-gate.sh + gitleaks (fail-closed when absent)
 #   - git
 #   - node + the `typescript` package (AST classification, stages 3 and 3b)
 #   - npx + local eslint binary (stage 5)
+#   - bash + shellcheck (stage 7, via scripts/qa/verify-shell-scripts.mjs --staged)
 #
 # CHANGE NOTES:
 #   - 2026-11-04: stage 4 added. Merge 0a781224 shipped 13 marker-bearing files to a
@@ -28,6 +30,8 @@
 #     targets so hook-dependency and lint errors fail immediately at commit time.
 #   - 2026-12-25: stages 3b and 6 added. Enforce staged user-facing jargon-leak
 #     containment and citation-drift checks when Markdown/adapter files are staged.
+#   - 2026-12-28: stage 7 added. Runs bash -n and shellcheck -S warning on staged
+#     *.sh and .githooks/* files via scripts/qa/verify-shell-scripts.mjs --staged.
 # ============================================================
 set -euo pipefail
 
@@ -217,5 +221,32 @@ else
       exit "$CITE_RC" ;;
   esac
 fi
+
+# 7. Shell script lint gate (bash -n + shellcheck -S warning).
+# Keeps non-shell commits fast (exit 3 skips cleanly when zero .sh or .githooks/*
+# files are staged) while failing closed on findings (exit 1) or missing tools (exit 2).
+if [ ! -f scripts/qa/verify-shell-scripts.mjs ]; then
+  echo "⚠️  [Shell Gate] BLOCKED — scripts/qa/verify-shell-scripts.mjs is missing."
+  exit 2
+fi
+SHELL_RC=0
+node scripts/qa/verify-shell-scripts.mjs --staged || SHELL_RC=$?
+case "$SHELL_RC" in
+  0)
+    echo "✅ [Shell Gate] Staged shell script check passed." ;;
+  1)
+    echo "❌ [Shell Gate Error] Shell syntax or ShellCheck findings detected in staged script(s)!"
+    echo "Fix all bash -n and shellcheck -S warning findings and re-stage."
+    exit 1 ;;
+  2)
+    echo "⛔ [Shell Gate] BLOCKED — bash or shellcheck is unavailable. This is NOT a pass:"
+    echo "install shellcheck and ensure bash is on PATH, then re-commit."
+    exit 2 ;;
+  3)
+    echo "ℹ️  [Shell Gate] No staged shell scripts (*.sh or .githooks/*) — skipping shell lint." ;;
+  *)
+    echo "⚠️  [Shell Gate] Unexpected exit $SHELL_RC — treat as BLOCKED, not as a pass."
+    exit "$SHELL_RC" ;;
+esac
 
 exit 0
