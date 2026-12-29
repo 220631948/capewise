@@ -93,3 +93,20 @@ export interface OpenDatasetFeaturePayload {
   color: string;
   joinCoverage?: OpenDatasetJoinCoverage;
 }
+
+export type OpenDatasetTableRow = Record<string, unknown>;
+
+export interface OpenDatasetTablePayload {
+  datasetId: string;
+  datasetTitle: string;
+  rows: OpenDatasetTableRow[];
+  fetchedAt: string;
+  recordCount: number;
+  geometryType: 'table';
+  color: string;
+  attribution: string;
+  license: string;
+  sourcePortal: OpenDatasetItem['sourcePortal'];
+  exceededTransferLimit?: boolean;
+}
+

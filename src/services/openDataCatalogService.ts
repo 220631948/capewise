@@ -45,7 +45,13 @@
  * ============================================================
  */
 
-import type { OpenDatasetItem, OpenDatasetFeaturePayload, OpenDatasetCategory } from '@/types/openData';
+import type {
+  OpenDatasetItem,
+  OpenDatasetFeaturePayload,
+  OpenDatasetCategory,
+  OpenDatasetTablePayload,
+  OpenDatasetTableRow,
+} from '@/types/openData';
 import type { Feature } from 'geojson';
 import { downloadBlob } from '@/utils/blobDownload';
 
@@ -359,6 +365,163 @@ export interface QueryDatasetOptions {
   limit?: number;
   bbox?: [number, number, number, number]; // [minLng, minLat, maxLng, maxLat]
   where?: string;
+  signal?: AbortSignal;
+  throwOnError?: boolean;
+  fetchFn?: typeof fetch;
+}
+
+export interface QueryDatasetTableOptions {
+  limit?: number;
+  where?: string;
+  offset?: number;
+  orderByFields?: string;
+  signal?: AbortSignal;
+  fetchFn?: typeof fetch;
+}
+
+export class OpenDataQueryError extends Error {
+  public readonly status?: number;
+  public readonly datasetId: string;
+
+  constructor(datasetId: string, message: string, status?: number) {
+    super(message);
+    this.name = 'OpenDataQueryError';
+    this.datasetId = datasetId;
+    this.status = status;
+  }
+}
+
+/**
+ * Queries a non-spatial tabular Open Data FeatureServer endpoint (geometryType: 'table')
+ * via the backend /api/proxy using ArcGIS JSON (f=json) so attribute rows are returned
+ * intact without dropping records that lack geometry.
+ */
+export async function queryOpenDatasetTable(
+  dataset: OpenDatasetItem,
+  options: QueryDatasetTableOptions = {}
+): Promise<OpenDatasetTablePayload> {
+  const limit = Math.max(1, Math.min(2000, Math.round(options.limit ?? 250)));
+  const whereClause = options.where?.trim() || '1=1';
+
+  const queryParams = new URLSearchParams({
+    where: whereClause,
+    outFields: '*',
+    returnGeometry: 'false',
+    f: 'json',
+    resultRecordCount: String(limit),
+  });
+
+  if (typeof options.offset === 'number' && options.offset > 0) {
+    queryParams.append('resultOffset', String(Math.floor(options.offset)));
+  }
+
+  if (options.orderByFields?.trim()) {
+    queryParams.append('orderByFields', options.orderByFields.trim());
+  }
+
+  const endpoint = `${dataset.serviceUrl}/${dataset.layerId}/query?${queryParams.toString()}`;
+  const proxyUrl = `/api/proxy?url=${encodeURIComponent(endpoint)}`;
+  const fetchImpl = options.fetchFn ?? fetch;
+
+  const res = await fetchImpl(proxyUrl, { signal: options.signal });
+  if (!res.ok) {
+    throw new OpenDataQueryError(
+      dataset.id,
+      `Municipal open data request failed (HTTP ${res.status}${res.statusText ? `: ${res.statusText}` : ''})`,
+      res.status
+    );
+  }
+
+  const data = await res.json();
+  if (data && typeof data === 'object' && 'error' in data && data.error) {
+    const errObj = data.error as { code?: number; message?: string };
+    throw new OpenDataQueryError(
+      dataset.id,
+      errObj.message || `ArcGIS table query error for ${dataset.id}`,
+      typeof errObj.code === 'number' ? errObj.code : undefined
+    );
+  }
+
+  const rawFeatures = Array.isArray(data?.features) ? data.features : [];
+  const rows: OpenDatasetTableRow[] = [];
+
+  for (const item of rawFeatures) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as { attributes?: unknown; properties?: unknown };
+    if (rec.attributes && typeof rec.attributes === 'object' && !Array.isArray(rec.attributes)) {
+      rows.push(rec.attributes as OpenDatasetTableRow);
+    } else if (rec.properties && typeof rec.properties === 'object' && !Array.isArray(rec.properties)) {
+      rows.push(rec.properties as OpenDatasetTableRow);
+    }
+  }
+
+  return {
+    datasetId: dataset.id,
+    datasetTitle: dataset.title,
+    rows,
+    fetchedAt: new Date().toISOString(),
+    recordCount: rows.length,
+    geometryType: 'table',
+    color: dataset.color,
+    attribution: dataset.attribution,
+    license: dataset.license,
+    sourcePortal: dataset.sourcePortal,
+    exceededTransferLimit: Boolean(data?.exceededTransferLimit),
+  };
+}
+
+/**
+ * Wraps a tabular OpenDatasetTablePayload into an OpenDatasetFeaturePayload for
+ * attribute preview tables, Spreadsheet Workbench, and CSV exports.
+ */
+export function tablePayloadToFeaturePayload(
+  tablePayload: OpenDatasetTablePayload
+): OpenDatasetFeaturePayload {
+  return {
+    datasetId: tablePayload.datasetId,
+    datasetTitle: tablePayload.datasetTitle,
+    featureCollection: {
+      type: 'FeatureCollection',
+      features: tablePayload.rows.map((row, idx) => ({
+        type: 'Feature',
+        id:
+          typeof row.OBJECTID === 'number' || typeof row.OBJECTID === 'string'
+            ? row.OBJECTID
+            : idx + 1,
+        geometry: null as unknown as Feature['geometry'],
+        properties: row,
+      })),
+    },
+    fetchedAt: tablePayload.fetchedAt,
+    recordCount: tablePayload.recordCount,
+    geometryType: 'table',
+    color: tablePayload.color,
+  };
+}
+
+function filterValidFeatures(
+  features: Feature[],
+  geometryType: OpenDatasetItem['geometryType']
+): Feature[] {
+  if (geometryType === 'table') {
+    return features.map((f: Feature) => ({
+      type: 'Feature' as const,
+      id: f.id,
+      geometry: null as unknown as Feature['geometry'],
+      properties: f.properties ?? {}
+    }));
+  }
+
+  return features.filter((f: Feature) => {
+    if (!f.geometry) return false;
+    if (f.geometry.type === 'Point') {
+      const [lng, lat] = f.geometry.coordinates;
+      if (Math.abs(lng) < 0.001 && Math.abs(lat) < 0.001) return false; // Null Island
+      // South Africa / Western Cape bounds roughly [16..21, -36..-30]
+      return lng >= 16 && lng <= 21 && lat >= -36 && lat <= -30;
+    }
+    return true;
+  });
 }
 
 /**
@@ -375,6 +538,7 @@ export async function queryOpenDatasetGeoJson(
 ): Promise<OpenDatasetFeaturePayload> {
   const limit = options.limit || 50;
   const whereClause = options.where || '1=1';
+  const fetchImpl = options.fetchFn ?? fetch;
 
   const isCurated = OPEN_DATASETS_BY_ID.has(dataset.id);
   if (isCurated) {
@@ -389,7 +553,7 @@ export async function queryOpenDatasetGeoJson(
     }
 
     const catalogUrl = `/api/open-data/datasets/${encodeURIComponent(dataset.id)}/query?${params.toString()}`;
-    const res = await fetch(catalogUrl);
+    const res = await fetchImpl(catalogUrl, { signal: options.signal });
 
     if (!res.ok) {
       let detail = `Failed to load ${dataset.title} (HTTP ${res.status})`;
@@ -401,15 +565,40 @@ export async function queryOpenDatasetGeoJson(
       } catch {
         // Non-JSON error body; keep redacted default message.
       }
-      throw new Error(detail);
+      throw new OpenDataQueryError(dataset.id, detail, res.status);
     }
 
-    const payload = await res.json() as OpenDatasetFeaturePayload;
-    if (!payload || !payload.featureCollection || !Array.isArray(payload.featureCollection.features)) {
-      throw new Error(`Invalid dataset payload returned for ${dataset.title}.`);
+    const data = await res.json();
+    if (
+      data &&
+      typeof data === 'object' &&
+      'featureCollection' in data &&
+      data.featureCollection &&
+      Array.isArray(data.featureCollection.features)
+    ) {
+      return data as OpenDatasetFeaturePayload;
     }
 
-    return payload;
+    if (data && data.type === 'FeatureCollection' && Array.isArray(data.features)) {
+      const validFeatures = filterValidFeatures(data.features as Feature[], dataset.geometryType);
+      return {
+        datasetId: dataset.id,
+        datasetTitle: dataset.title,
+        featureCollection: {
+          type: 'FeatureCollection',
+          features: validFeatures
+        },
+        fetchedAt: new Date().toISOString(),
+        recordCount: validFeatures.length,
+        geometryType: dataset.geometryType,
+        color: dataset.color
+      };
+    }
+
+    throw new OpenDataQueryError(
+      dataset.id,
+      `Invalid dataset payload returned for ${dataset.title}.`
+    );
   }
 
   // Fallback for dynamic/unlisted ArcGIS Hub search items via /api/proxy
@@ -432,36 +621,31 @@ export async function queryOpenDatasetGeoJson(
   const endpoint = `${dataset.serviceUrl}/${dataset.layerId}/query?${queryParams.toString()}`;
   const proxyUrl = `/api/proxy?url=${encodeURIComponent(endpoint)}`;
 
-  const res = await fetch(proxyUrl);
+  const res = await fetchImpl(proxyUrl, { signal: options.signal });
   if (!res.ok) {
-    throw new Error(`Failed to load ${dataset.title} (HTTP ${res.status})`);
+    throw new OpenDataQueryError(
+      dataset.id,
+      `Failed to load ${dataset.title} (HTTP ${res.status})`,
+      res.status
+    );
   }
 
   const data = await res.json();
   if (data?.error) {
-    throw new Error(`Upstream dataset service rejected the query for ${dataset.title}.`);
+    throw new OpenDataQueryError(
+      dataset.id,
+      `Upstream dataset service rejected the query for ${dataset.title}.`
+    );
   }
 
   if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
-    throw new Error(`Invalid GeoJSON response returned for ${dataset.title}.`);
+    throw new OpenDataQueryError(
+      dataset.id,
+      `Invalid GeoJSON response returned for ${dataset.title}.`
+    );
   }
 
-  const validFeatures: Feature[] = dataset.geometryType === 'table'
-    ? (data.features as Feature[]).map((f: Feature) => ({
-        type: 'Feature' as const,
-        id: f.id,
-        geometry: null as unknown as Feature['geometry'],
-        properties: f.properties ?? {}
-      }))
-    : (data.features as Feature[]).filter((f: Feature) => {
-        if (!f.geometry) return false;
-        if (f.geometry.type === 'Point') {
-          const [lng, lat] = f.geometry.coordinates;
-          if (Math.abs(lng) < 0.001 && Math.abs(lat) < 0.001) return false;
-          return lng >= 16 && lng <= 21 && lat >= -36 && lat <= -30;
-        }
-        return true;
-      });
+  const validFeatures = filterValidFeatures(data.features as Feature[], dataset.geometryType);
 
   return {
     datasetId: dataset.id,
