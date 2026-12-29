@@ -223,6 +223,11 @@ jobs:
       - name: Verify citation integrity
         run: npm run citations:gate
 
+      # Statutory citation integrity. Fails on out-of-range or unallowlisted MPBL
+      # section references and banned statutory claims in PermitWise services.
+      - name: Verify PermitWise statutory citations
+        run: npm run citations:statutory
+
       - name: Verify specification suite
         run: npm run docs:specs
 
