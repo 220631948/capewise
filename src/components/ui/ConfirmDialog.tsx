@@ -40,6 +40,9 @@
  *     text-surface-50 / hover:bg-state-error/90 so it uses only sanctioned
  *     design tokens and flips correctly in dark mode.
  *   - 2026-12-21: Destructive action text migrated to semantic text-fg-on-primary.
+ *   - 2026-12-28: Distinguish controlled isLoading callers so async confirmations
+ *     stay open displaying the spinner, block dismissal while loading, and call
+ *     event.preventDefault() on AlertDialogAction to avoid premature/duplicate closes.
  *
  * AI AGENT NOTES:
  *   - Prefer this component over window.confirm() in new code
@@ -81,17 +84,29 @@ export function ConfirmDialog({
   confirmText = "Continue",
   cancelText = "Cancel",
   variant = "default",
-  isLoading = false,
+  isLoading,
   onConfirm,
   onCancel,
   onCloseAutoFocus,
 }: ConfirmDialogProps) {
+  const hasControlledLoading = isLoading !== undefined;
+  const loading = isLoading ?? false;
   const openerRef = React.useRef<HTMLElement | null>(null);
 
+  const handleOpenChange = React.useCallback(
+    (nextOpen: boolean) => {
+      if (!nextOpen && loading) {
+        return;
+      }
+      onOpenChange(nextOpen);
+    },
+    [loading, onOpenChange]
+  );
+
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
+    <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent
-        aria-busy={isLoading}
+        aria-busy={loading}
         onOpenAutoFocus={() => {
           const active = document.activeElement;
           openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
@@ -113,9 +128,10 @@ export function ConfirmDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel
-            disabled={isLoading}
-            onClick={() => {
-              if (isLoading) return;
+            disabled={loading}
+            onClick={(e) => {
+              e.preventDefault();
+              if (loading) return;
               onCancel?.();
               onOpenChange(false);
             }}
@@ -123,22 +139,22 @@ export function ConfirmDialog({
             {cancelText}
           </AlertDialogCancel>
           <AlertDialogAction
-            disabled={isLoading}
+            disabled={loading}
             className={variant === "destructive" ? "bg-state-error-solid text-state-error-on-solid hover:bg-state-error-solid/90" : undefined}
             onClick={(e) => {
-              if (isLoading) {
-                e.preventDefault();
+              e.preventDefault();
+              if (loading) {
                 return;
               }
               onConfirm();
-              // If not controlled by external isLoading state, close the dialog immediately.
-              // When isLoading is true, the dialog remains open displaying the spinner until loading completes.
-              if (!isLoading) {
+              // Close immediately only when the caller does not control loading state.
+              // Callers passing isLoading close the dialog once their async action settles.
+              if (!hasControlledLoading) {
                 onOpenChange(false);
               }
             }}
           >
-            {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin shrink-0" aria-hidden="true" />}
+            {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin shrink-0" aria-hidden="true" />}
             {confirmText}
           </AlertDialogAction>
         </AlertDialogFooter>

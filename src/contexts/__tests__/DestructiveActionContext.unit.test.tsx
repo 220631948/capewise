@@ -33,6 +33,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Initial unit test suite for DestructiveActionContext.
+ *   - 2026-12-28: Set JSDOM EventTarget global for Radix aria-hidden compatibility
+ *     and added async confirmAction loading-state coverage.
  * ============================================================
  */
 
@@ -68,7 +70,7 @@ async function withHarness(
     onCommit?: (id: string) => Promise<void>;
     onUndo?: (id: string) => void;
     onError?: (id: string, err: unknown) => void;
-    onBulkConfirm?: () => void;
+    onBulkConfirm?: () => void | Promise<void>;
     onBulkCancel?: () => void;
   },
   fn: (h: Harness) => Promise<void>,
@@ -86,6 +88,7 @@ async function withHarness(
     Node: g.Node,
     Event: g.Event,
     CustomEvent: g.CustomEvent,
+    EventTarget: g.EventTarget,
     MouseEvent: g.MouseEvent,
     KeyboardEvent: g.KeyboardEvent,
     MutationObserver: g.MutationObserver,
@@ -104,6 +107,7 @@ async function withHarness(
   g.Node = dom.window.Node;
   g.Event = dom.window.Event;
   g.CustomEvent = dom.window.CustomEvent;
+  g.EventTarget = dom.window.EventTarget;
   g.MouseEvent = dom.window.MouseEvent;
   g.KeyboardEvent = dom.window.KeyboardEvent;
   g.MutationObserver = dom.window.MutationObserver;
@@ -247,6 +251,7 @@ async function withHarness(
     g.Node = prev.Node;
     g.Event = prev.Event;
     g.CustomEvent = prev.CustomEvent;
+    g.EventTarget = prev.EventTarget;
     g.MouseEvent = prev.MouseEvent;
     g.KeyboardEvent = prev.KeyboardEvent;
     g.MutationObserver = prev.MutationObserver;
@@ -410,6 +415,56 @@ describe('DestructiveActionContext', () => {
         await h.click(h.findButtonByText('Trigger Clear All'));
         await h.click(h.findButtonByText('Clear All'));
         assert.equal(confirmed, 1);
+      },
+    );
+  });
+
+  it('keeps ConfirmDialog open with loading spinner until async confirmAction settles', async () => {
+    let resolveConfirm: (() => void) | null = null;
+    let started = 0;
+
+    await withHarness(
+      {
+        onBulkConfirm: () => {
+          started += 1;
+          return new Promise<void>((resolve) => {
+            resolveConfirm = resolve;
+          });
+        },
+      },
+      async (h) => {
+        await h.click(h.findButtonByText('Trigger Clear All'));
+        assert.ok(h.doc.body.querySelector('[role="alertdialog"]'), 'ConfirmDialog should open');
+
+        await h.click(h.findButtonByText('Clear All'));
+        assert.equal(started, 1, 'Async onConfirm should start');
+
+        const dialogWhilePending = h.doc.body.querySelector('[role="alertdialog"]');
+        assert.ok(dialogWhilePending, 'ConfirmDialog must stay open while async confirmation is pending');
+        assert.equal(
+          dialogWhilePending.getAttribute('aria-busy'),
+          'true',
+          'ConfirmDialog must expose aria-busy="true" while async confirmation is pending',
+        );
+
+        const confirmBtn = h.findButtonByText('Clear All');
+        const cancelBtn = h.findButtonByText('Cancel');
+        assert.ok(confirmBtn?.disabled, 'Confirm button must be disabled while async confirmation is pending');
+        assert.ok(cancelBtn?.disabled, 'Cancel button must be disabled while async confirmation is pending');
+        assert.ok(
+          confirmBtn?.querySelector('svg.animate-spin'),
+          'Loading spinner must render while async confirmation is pending',
+        );
+
+        // Settle the async promise and confirm the dialog closes cleanly
+        resolveConfirm?.();
+        await h.wait(20);
+
+        assert.equal(
+          h.doc.body.querySelector('[role="alertdialog"]'),
+          null,
+          'ConfirmDialog must close once async confirmation resolves',
+        );
       },
     );
   });

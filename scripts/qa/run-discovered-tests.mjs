@@ -165,10 +165,6 @@ export const QUARANTINED_TESTS = new Map([
     'Pre-existing failure on master (Radix aria-hidden.ts throws ERR_INVALID_THIS EventTarget in Node 24 JSDOM when opening StreetViewCard dialog); tracked for dedicated JSDOM harness remediation.',
   ],
   [
-    'src/contexts/__tests__/DestructiveActionContext.unit.test.tsx',
-    'Pre-existing failure on master (Radix toast aria-hidden.ts throws ERR_INVALID_THIS EventTarget in Node 24 JSDOM); tracked for dedicated JSDOM harness remediation.',
-  ],
-  [
     'src/hooks/__tests__/mapFilterEngine.unit.test.ts',
     'Pre-existing failure on master (URL search-param round-trip returns [] instead of [Commercial, Industrial]); tracked for dedicated filter-engine remediation.',
   ],

@@ -71,7 +71,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
  * promoted back into blocking CI, remove it from `QUARANTINED_TESTS` and
  * decrement `MAX_QUARANTINED_TESTS` in the same PR.
  */
-const MAX_QUARANTINED_TESTS = 13;
+const MAX_QUARANTINED_TESTS = 12;
 
 /**
  * Locked set of environment-blocked suites that cannot run on stateless GitHub
@@ -438,7 +438,7 @@ test('writeStepSummary writes quarantine banner on unsharded runs and shard 1 on
     );
 
     const unshardedContent = readFileSync(unshardedPath, 'utf8');
-    assert.match(unshardedContent, /Quarantined failing suites \(13\)/);
+    assert.match(unshardedContent, /Quarantined failing suites \(12\)/);
     assert.match(unshardedContent, /Environment-excluded suites \(3\)/);
     for (const file of QUARANTINED_TESTS.keys()) {
       assert.ok(
