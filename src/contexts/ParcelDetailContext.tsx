@@ -53,6 +53,10 @@ import React, {
   type ReactNode,
 } from 'react';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
+import {
+  resolveProvincialFarmByKeyOrName,
+  toParcelDetailRecord,
+} from '@/services/provincialFarmService';
 import type { ParcelRecordProvenance } from '@/types/domain';
 
 export interface ParcelDetailProperties {
@@ -193,6 +197,20 @@ export const ParcelDetailProvider: React.FC<ParcelDetailProviderProps> = ({
 
     const runLookup = async () => {
       try {
+        const isExplicitProvincialId =
+          /^wcgp-/i.test(parcelId) ||
+          /^farm-/i.test(parcelId) ||
+          /^[A-Z0-9]{21,26}$/i.test(lookupId);
+
+        if (isExplicitProvincialId) {
+          const farmRecord = await resolveProvincialFarmByKeyOrName(parcelId);
+          if (cancelled) return;
+          if (farmRecord) {
+            setParcel(toParcelDetailRecord(farmRecord));
+            return;
+          }
+        }
+
         const lookupPromise = fetchParcelByIdRef.current(lookupId, {
           allowFallback: false,
           signal: controller.signal,
@@ -200,6 +218,12 @@ export const ParcelDetailProvider: React.FC<ParcelDetailProviderProps> = ({
         const data = await Promise.race([lookupPromise, deadline]);
         if (cancelled) return;
         if (!data) {
+          const farmFallback = await resolveProvincialFarmByKeyOrName(parcelId);
+          if (cancelled) return;
+          if (farmFallback) {
+            setParcel(toParcelDetailRecord(farmFallback));
+            return;
+          }
           setParcel(null);
           setError(
             'The requested parcel record could not be found in the live cadastre registry.'
