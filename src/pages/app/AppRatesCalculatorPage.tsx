@@ -20,6 +20,7 @@
  * DEPENDENCIES:
  *   - react, react-router (Link, useSearchParams)
  *   - lucide-react
+ *   - @/hooks/useRouteMeta
  *   - @/components/rates/RatesCalculatorPanel
  *   - @/utils/ratesCalculatorUrl
  *
@@ -28,6 +29,7 @@
  *   Output: Workspace rates calculator experience with URL sync and snapshot saving
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added useRouteMeta({ title }) for WCAG 2.2 SC 2.4.2 route-title coverage.
  *   - 2026-12-28: Created authenticated /app/rates workspace route to eliminate
  *     the /rates sign-in save loop and support direct /app/map?erf= handoff.
  *
@@ -40,6 +42,7 @@
 import React, { useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Calculator } from 'lucide-react';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
 import {
   RatesCalculatorPanel,
   type RatesCalculatorStateSnapshot,
@@ -52,6 +55,8 @@ import {
 } from '@/utils/ratesCalculatorUrl';
 
 export const AppRatesCalculatorPage: React.FC = () => {
+  useRouteMeta({ title: 'Rates Calculator — CapeWise GIS' });
+
   const [searchParams, setSearchParams] = useSearchParams();
   const hasExplicitUrlParams =
     searchParams.has('val') ||
