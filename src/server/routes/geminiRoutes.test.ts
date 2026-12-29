@@ -46,8 +46,27 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { Server } from 'node:http';
-import { Timestamp } from 'firebase-admin/firestore';
+import type { Auth } from 'firebase-admin/auth';
+import type { App } from 'firebase-admin/app';
+import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 import { createGeminiHandler, createSpatialAnalyzeHandler } from './geminiRoutes.ts';
+
+type InMemoryFirestoreDoc = Record<string, unknown>;
+
+function hasNumericOperand(value: unknown): value is { operand: number } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'operand' in value &&
+    typeof (value as { operand?: unknown }).operand === 'number'
+  );
+}
+
+function getRequestUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.toString();
+  return input.url;
+}
 
 const realFetch = globalThis.fetch;
 const originalKey = process.env.GEMINI_API_KEY;
@@ -59,7 +78,7 @@ const adminAuth = {
     if (token !== 'valid-token') throw new Error('invalid token');
     return { uid: 'test-user' };
   },
-} as any;
+} as unknown as Auth;
 
 before(async () => {
   delete process.env.GEMINI_API_KEY;
@@ -178,7 +197,13 @@ test('spatial-analyze validates userPrompt before any model call', async () => {
 });
 
 test('VQ-001: gemini handler scrubs PII fields from payload before processing', async () => {
-  let capturedBody: any = null;
+  let capturedBody: {
+    payload: {
+      message: string;
+      nested: Record<string, unknown>;
+      [key: string]: unknown;
+    };
+  } | null = null;
   const app = express();
   app.use(express.json());
   app.post(
@@ -219,6 +244,7 @@ test('VQ-001: gemini handler scrubs PII fields from payload before processing', 
       }),
     });
     assert.equal(res.status, 200);
+    assert.ok(capturedBody);
     assert.equal(capturedBody.payload.message, 'Summarise zoning for Erf 1042');
     assert.equal(capturedBody.payload.nested.erfNumber, '1042');
     assert.equal(capturedBody.payload.nested.suburb, 'Retreat');
@@ -235,7 +261,7 @@ test('VQ-001: gemini handler scrubs PII fields from payload before processing', 
 
 async function withAreaSummaryServer(
   opts: {
-    getDb?: () => any;
+    getDb?: () => unknown;
     geminiFetchHandler?: () => Response;
   },
   run: (url: string) => Promise<void>,
@@ -249,10 +275,10 @@ async function withAreaSummaryServer(
       if (token !== 'valid-token') throw new Error('invalid token');
       return { uid: 'test-user', tenantId: 'tenant-1' };
     },
-  } as any;
+  } as unknown as Auth;
 
-  globalThis.fetch = (async (input: any) => {
-    const url = typeof input === 'string' ? input : input?.url ?? '';
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = getRequestUrl(input);
     if (url.includes('generativelanguage.googleapis.com') && opts.geminiFetchHandler) {
       return opts.geminiFetchHandler();
     }
@@ -261,7 +287,13 @@ async function withAreaSummaryServer(
 
   const app = express();
   app.use(express.json());
-  app.post('/api/gemini', createGeminiHandler({ getAdminAuth: () => stubAdminAuth, getDb: opts.getDb }));
+  app.post(
+    '/api/gemini',
+    createGeminiHandler({
+      getAdminAuth: () => stubAdminAuth,
+      getDb: opts.getDb ? () => (opts.getDb?.() as Firestore | null) : undefined,
+    }),
+  );
   const localServer = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -455,8 +487,8 @@ function createValidGeminiAreaSummaryResponse(facts = 'Parcel 1042 verified.') {
 }
 
 function createInMemoryFirestore() {
-  const collections = new Map<string, Map<string, Record<string, any>>>();
-  const updateCalls: Array<{ collection: string; docId: string; data: Record<string, any> }> = [];
+  const collections = new Map<string, Map<string, InMemoryFirestoreDoc>>();
+  const updateCalls: Array<{ collection: string; docId: string; data: InMemoryFirestoreDoc }> = [];
   const getCollection = (name: string) => {
     let col = collections.get(name);
     if (!col) {
@@ -475,24 +507,24 @@ function createInMemoryFirestore() {
             ? { exists: true, data: () => data }
             : { exists: false, data: () => undefined };
         },
-        set: async (data: Record<string, any>, opts?: { merge?: boolean }) => {
+        set: async (data: InMemoryFirestoreDoc, opts?: { merge?: boolean }) => {
           const col = getCollection(name);
           if (opts?.merge && col.has(id)) {
             const existing = col.get(id)!;
-            const merged = { ...existing };
+            const merged: InMemoryFirestoreDoc = { ...existing };
             for (const [k, v] of Object.entries(data)) {
-              if (v && typeof v === 'object' && typeof (v as any).operand === 'number') {
-                merged[k] = Number(existing[k] ?? 0) + (v as any).operand;
+              if (hasNumericOperand(v)) {
+                merged[k] = Number(existing[k] ?? 0) + v.operand;
               } else {
                 merged[k] = v;
               }
             }
             col.set(id, merged);
           } else {
-            const normalized: Record<string, any> = {};
+            const normalized: InMemoryFirestoreDoc = {};
             for (const [k, v] of Object.entries(data)) {
-              if (v && typeof v === 'object' && typeof (v as any).operand === 'number') {
-                normalized[k] = (v as any).operand;
+              if (hasNumericOperand(v)) {
+                normalized[k] = v.operand;
               } else {
                 normalized[k] = v;
               }
@@ -500,15 +532,15 @@ function createInMemoryFirestore() {
             col.set(id, normalized);
           }
         },
-        update: async (data: Record<string, any>) => {
+        update: async (data: InMemoryFirestoreDoc) => {
           updateCalls.push({ collection: name, docId: id, data });
           const col = getCollection(name);
           const existing = col.get(id);
           if (!existing) throw new Error(`Document ${name}/${id} not found`);
-          const updated = { ...existing };
+          const updated: InMemoryFirestoreDoc = { ...existing };
           for (const [k, v] of Object.entries(data)) {
-            if (v && typeof v === 'object' && typeof (v as any).operand === 'number') {
-              updated[k] = Number(existing[k] ?? 0) + (v as any).operand;
+            if (hasNumericOperand(v)) {
+              updated[k] = Number(existing[k] ?? 0) + v.operand;
             } else {
               updated[k] = v;
             }
@@ -517,7 +549,7 @@ function createInMemoryFirestore() {
         },
       }),
     }),
-  };
+  } as unknown as Firestore;
 
   return { db, collections, getCollection, updateCalls };
 }
@@ -538,8 +570,8 @@ async function computeExpectedEvidenceHash(references: {
 
 async function withCustomAreaSummaryServer(
   opts: {
-    getDb?: () => any;
-    adminFirestore?: () => any;
+    getDb?: () => unknown;
+    adminFirestore?: () => unknown;
     fetchImpl: (url: string, init?: RequestInit) => Promise<Response>;
     tokens?: Record<string, { uid: string; tenantId?: string }>;
   },
@@ -569,8 +601,8 @@ async function withCustomAreaSummaryServer(
     }),
   };
 
-  globalThis.fetch = (async (input: any, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input?.url ?? '';
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = getRequestUrl(input);
     return opts.fetchImpl(url, init);
   }) as typeof fetch;
 
@@ -587,9 +619,9 @@ async function withCustomAreaSummaryServer(
     '/api/gemini',
     areaSummaryTestLimiter,
     createGeminiHandler({
-      getAdminAuth: () => stubAdminApp.auth() as any,
-      getAdminApp: () => stubAdminApp as any,
-      getDb: opts.getDb,
+      getAdminAuth: () => stubAdminApp.auth() as unknown as Auth,
+      getAdminApp: () => stubAdminApp as unknown as App,
+      getDb: opts.getDb ? () => (opts.getDb?.() as Firestore | null) : undefined,
     }),
   );
   const localServer = await new Promise<Server>((resolve) => {
@@ -701,7 +733,7 @@ test('areaSummary cache hit returns cache: true with 0 upstream and 0 Gemini cal
       assert.notEqual(cachedDoc.inputHash, cachedDoc.evidenceHash);
       assert.equal(cachedDoc.accessCount, 1);
       assert.ok(cachedDoc.expiresAt instanceof Timestamp, 'expiresAt must be a Firestore Timestamp');
-      const expectedExpiryMs = new Date(cachedDoc.createdAt).getTime() + 30 * 60 * 1000;
+      const expectedExpiryMs = new Date(String(cachedDoc.createdAt)).getTime() + 30 * 60 * 1000;
       assert.equal(cachedDoc.expiresAt.toMillis(), expectedExpiryMs);
 
       // 2. Second identical request by same tenant hits cache with 0 upstream & 0 Gemini calls
@@ -884,13 +916,21 @@ test('areaSummary isolates CoCT Property failure so CoCT Zoning and remaining 3 
       });
       assert.equal(res.status, 200);
       const cached = store.getCollection('areaSummaries').get(expectedKey);
-      assert.ok(cached?.evidencePack);
-      assert.equal(cached.evidencePack.parcel.erfNumber, '1042');
-      assert.equal(cached.evidencePack.parcel.suburb, 'unknown');
-      assert.equal(cached.evidencePack.zoning.INT_ZONE_CODE, 'GR2');
-      assert.equal(cached.evidencePack.osm.amenities.length, 1);
-      assert.equal(cached.evidencePack.environmental.solar.status, 'available');
-      assert.equal(cached.evidencePack.environmental.airQuality.status, 'available');
+      const evidencePack = cached?.evidencePack as
+        | {
+            parcel: { erfNumber: string; suburb: string };
+            zoning: { INT_ZONE_CODE: string };
+            osm: { amenities: unknown[] };
+            environmental: { solar: { status: string }; airQuality: { status: string } };
+          }
+        | undefined;
+      assert.ok(evidencePack);
+      assert.equal(evidencePack.parcel.erfNumber, '1042');
+      assert.equal(evidencePack.parcel.suburb, 'unknown');
+      assert.equal(evidencePack.zoning.INT_ZONE_CODE, 'GR2');
+      assert.equal(evidencePack.osm.amenities.length, 1);
+      assert.equal(evidencePack.environmental.solar.status, 'available');
+      assert.equal(evidencePack.environmental.airQuality.status, 'available');
     },
   );
 });
