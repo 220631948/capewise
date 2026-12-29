@@ -74,7 +74,6 @@ const surveyImportLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many survey import requests, please try again later.' },
-  validate: { trustProxy: false, forwardedHeader: false },
 });
 
 const surveyApiLimiter = rateLimit({
@@ -83,7 +82,6 @@ const surveyApiLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many survey requests, please try again later.' },
-  validate: { trustProxy: false, forwardedHeader: false },
 });
 
 // Ensure uploads directory exists
