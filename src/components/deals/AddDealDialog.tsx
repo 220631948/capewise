@@ -29,7 +29,7 @@
  *   - React (useState, useEffect)
  *   - react-router (useNavigate)
  *   - @/hooks/useDeals (useDeals)
- *   - @/services/SpatialComputationService (coctFY2025 — canonical AGENTS.md §5 single source of truth)
+ *   - @/services/municipalRatesService (coctFY2025 — canonical municipal valuation single source of truth)
  *   - @/types/domain (DealRecord, DealStage, DealPriority, DEAL_STAGES_ORDERED, DEAL_STAGE_LABELS, isValidLngLat, DealEvidenceDossier, StatutoryUnderwritingSnapshot, ZoningEnvelopeSnapshot, SpatialFindingSnapshot, UnderwritingChecklistItem, LngLatTuple)
  *   - @/types/confidence (DataConfidenceTier)
  *   - @/components/ui/ConfidenceBadge (ConfidenceBadge)
@@ -50,6 +50,7 @@
  *   - Deterministic CoCT statutory rates underwriting with live commercial/residential tariff calculation via canonical coctFY2025()
  *   - 2026-09-25: Added DealEvidenceDossier comprehensive capture, automated due-diligence gap checklist compilation, expandable evidence preview, and WCAG AA surface token contrast fixes.
  *   - 2026-12-25: Replaced fake "Deal staged locally" fallback with useAsyncAction mutation guard, structured DealMutationResult ('persisted', 'staged_locally', 'failed') handling, inline error alert, preserved form state on failure, and in-flight close lock.
+ *   - 2026-12-28: Switched coctFY2025 import to Turf-free @/services/municipalRatesService.
  *   - 2026-12-27: Added structured DMS 2015 zoning selector (COCT_DMS_ZONING_OPTIONS + Unverified), removed free-text notes from coctFY2025() liveUnderwriting, persisted zoningCode + conditional zoningEnvelope (undefined only when unverified), and removed fabricated GR4 preview fallback.
  *
  * AI AGENT NOTES:
@@ -62,7 +63,7 @@ import React, { useState, useEffect, useId } from 'react';
 import { useNavigate } from 'react-router';
 import { useDeals, type DealMutationResult } from '@/hooks/useDeals';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import { coctFY2025 } from '@/services/municipalRatesService';
 import { COCT_DMS_ZONING_OPTIONS } from '@/utils/zoningLookup';
 import {
   buildZoningEnvelopeFromCode,
