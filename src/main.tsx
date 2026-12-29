@@ -2,12 +2,12 @@
  * ============================================================
  * FILE: src/main.tsx
  * PURPOSE:
- *   React entry point. Mounts the App into the DOM root, registers
- *   the service worker, installs a top-level error boundary.
+ *   React entry point. Mounts the App into the DOM root, retires any legacy
+ *   service worker registrations/caches, and installs a top-level error boundary.
  *
  * RESPONSIBILITIES:
  *   - createRoot + StrictMode render of <App />
- *   - Register the /sw.js service worker
+ *   - Unregister legacy /sw.js service workers and clear legacy CacheStorage buckets
  *   - Global ErrorBoundary (swallows benign HMR websocket errors)
  *
  * ARCHITECTURE ROLE:
@@ -50,6 +50,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { installApiFetchInterceptor } from './utils/apiConfig';
+import { retireLegacyServiceWorkers } from './utils/retireServiceWorker';
 import { initAnalytics } from './services/analytics/ga4AnalyticsHelper';
 import { initSentry, reactErrorHandler } from './lib/sentry';
 import { installChunkErrorRecovery } from './lib/chunkErrorRecovery';
@@ -86,17 +87,14 @@ window.addEventListener('error', (event) => {
   }
 });
 
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').then(
-      (registration) => {
-        console.log('ServiceWorker registration successful with scope: ', registration.scope);
-      },
-      (err) => {
-        console.log('ServiceWorker registration failed: ', err);
-      }
-    );
-  });
+if (typeof window !== 'undefined' && ('serviceWorker' in navigator || 'caches' in window)) {
+  window.addEventListener(
+    'load',
+    () => {
+      void retireLegacyServiceWorkers();
+    },
+    { once: true },
+  );
 }
 
 const container = document.getElementById('root')!;

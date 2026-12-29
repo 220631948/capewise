@@ -64,6 +64,7 @@ import { getStorage, connectStorageEmulator } from 'firebase/storage';
 import { setDoc } from '@/lib/safeFirestore';
 import { getDoc } from '@/lib/safeFirestore';
 import { isAdminEmail } from './adminEmails';
+import { clearApiIdTokenCache } from '@/utils/apiConfig';
 import firebaseAppletConfig from '../../firebase-applet-config.json';
 
 const getEnv = (key: string): string | undefined => {
@@ -199,6 +200,7 @@ export function getCurrentIdToken(): string | null {
 if (isBrowser) {
   try {
     auth.onIdTokenChanged(async (user) => {
+      clearApiIdTokenCache();
       if (user) {
         try {
           cachedFirebaseIdToken = await user.getIdToken();
@@ -304,8 +306,16 @@ export function signInWithGoogle() {
 }
 
 export async function signOutUser() {
-  await signOut(auth);
   cachedGoogleAccessToken = null;
+  cachedFirebaseIdToken = null;
+  clearApiIdTokenCache();
+  try {
+    await signOut(auth);
+  } finally {
+    cachedGoogleAccessToken = null;
+    cachedFirebaseIdToken = null;
+    clearApiIdTokenCache();
+  }
 }
 
 export async function ensureUserDocuments(user: User) {

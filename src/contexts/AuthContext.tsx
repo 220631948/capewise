@@ -849,8 +849,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
       purgeCapewiseStorage(storages);
     }
+    const { clearApiIdTokenCache } = await import('@/utils/apiConfig');
+    clearApiIdTokenCache();
     const { signOutUser } = await loadFirebaseModule();
     await signOutUser();
+    clearApiIdTokenCache();
     userRef.current = null;
     claimsRef.current = null;
     googleAccessTokenRef.current = null;

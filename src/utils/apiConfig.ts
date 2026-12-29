@@ -1,8 +1,13 @@
 /*
  * FILE: src/utils/apiConfig.ts
  * PURPOSE: Central API base URL resolver and fetch/XHR interceptor for dev/prod routing.
- * LAST-VERIFIED: 2026-10-31
+ * LAST-VERIFIED: 2026-12-28
  * CHANGE NOTES:
+ *   - 2026-12-28: Removed the uninvalidated 5-minute module-level idTokenCache and now
+ *     resolve bearer tokens directly from Firebase Auth (auth.currentUser.getIdToken).
+ *     Fixed fetchWithAuthRetry({ forceRefresh: true }) to eagerly attach a force-refreshed
+ *     token on the first attempt, and fixed installApiFetchInterceptor Request handling so
+ *     Request instances are cloned properly instead of object-spread into bodyless GETs.
  *   - 2026-12-21: installApiFetchInterceptor now wraps window.fetch even when apiBase is empty
  *     (same-origin deployments) so /api/* requests always attach the Firebase Bearer token, while
  *     preserving any caller-supplied Authorization header (such as a refreshed token from fetchWithAuthRetry).
@@ -10,11 +15,8 @@
  *     server-minted custom claim (e.g. super_admin) carries no role, so the identity
  *     resolver returns role=null -> HTTP 403. Firebase only re-reads claims on a forced
  *     refresh, so this helper force-refreshes exactly once and retries once, and only when
- *     the first response is 401/403. A successful forced refresh is also written back into
- *     the shared idTokenCache, otherwise the stale token keeps replaying for the rest of
- *     its 5-minute TTL and each subsequent admin call repeats the 403/retry round trip.
- *     Never call getIdToken() directly for /api/admin/*. Characterised by
- *     scripts/fetchWithAuthRetry.test.ts (needs --experimental-test-module-mocks).
+ *     the first response is 401/403. Never call getIdToken() directly for /api/admin/*.
+ *     Characterised by scripts/fetchWithAuthRetry.test.ts and src/utils/__tests__/apiConfig.unit.test.ts.
  *   - 2026-11-27: (ADM-001) SSR/non-browser branch no longer falls back to
  *     'http://localhost:5000'. It returns VITE_API_BASE_URL or '' — a missing base
  *     yields relative paths resolved against the caller's own origin instead of
@@ -88,43 +90,44 @@ function getCachedApiConfig() {
   };
 }
 
+type ApiIdTokenResolver = (forceRefresh: boolean) => Promise<string | null>;
+
+let customIdTokenResolverForTests: ApiIdTokenResolver | null = null;
+
+/**
+ * Clears any local ID-token cache/override state on sign-out or auth token change.
+ * Bearer tokens are resolved directly from Firebase Auth (`auth.currentUser.getIdToken`),
+ * which manages per-user token caching and invalidation on sign-out/account switch.
+ */
+export function clearApiIdTokenCache(): void {
+  // No module-level token string is cached anymore; this hook remains exported
+  // so sign-out and onIdTokenChanged paths have a single invalidation seam.
+}
+
+/**
+ * Test-only seam allowing unit tests running without `--experimental-test-module-mocks`
+ * to inject a deterministic Firebase ID token resolver.
+ */
+export function setApiIdTokenResolverForTests(resolver: ApiIdTokenResolver | null): void {
+  customIdTokenResolverForTests = resolver;
+}
+
 // Lazy ID-token resolver for authenticated /api/* calls to the Azure backend.
 // Dynamic import avoids any module-load ordering issues with firebase.ts.
 async function resolveApiIdToken(forceRefresh = false): Promise<string | null> {
+  if (customIdTokenResolverForTests) {
+    try {
+      return await customIdTokenResolverForTests(forceRefresh);
+    } catch {
+      return null;
+    }
+  }
   try {
     const { auth } = await import('@/lib/firebase');
     return (await auth.currentUser?.getIdToken(forceRefresh)) ?? null;
   } catch {
     return null;
   }
-}
-
-// Add the Firebase ID token as a Bearer token on authenticated /api/* calls.
-function withAuthHeader(init?: RequestInit): RequestInit {
-  const headers = new Headers(init?.headers);
-  if (idTokenCache) headers.set('Authorization', `Bearer ${idTokenCache}`);
-  return { ...init, headers };
-}
-
-// Cache the ID token briefly to avoid repeated getIdToken() calls within a session.
-let idTokenCache: string | null = null;
-let idTokenCacheTs = 0;
-const ID_TOKEN_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
-
-function setCachedIdToken(token: string): void {
-  idTokenCache = token;
-  idTokenCacheTs = Date.now();
-}
-
-async function getCachedIdToken(): Promise<string | null> {
-  const now = Date.now();
-  if (idTokenCache && now - idTokenCacheTs < ID_TOKEN_CACHE_TTL_MS) {
-    return idTokenCache;
-  }
-  const token = await resolveApiIdToken();
-  idTokenCache = token;
-  idTokenCacheTs = now;
-  return token;
 }
 
 /**
@@ -143,34 +146,29 @@ async function getCachedIdToken(): Promise<string | null> {
  * costs an extra token round-trip only on the failure path. A genuine
  * authorization failure still surfaces, because the retry also fails.
  *
- * `forceRefresh` exists so callers that already hold a token (query params,
- * non-Header transports) can force one explicitly.
+ * `forceRefresh` eagerly fetches a force-refreshed token via Firebase Auth and
+ * attaches it on the first request.
  */
 export async function fetchWithAuthRetry(
   input: string,
   init?: RequestInit & { forceRefresh?: boolean },
 ): Promise<Response> {
-  const { forceRefresh, ...requestInit } = init ?? {};
+  const { forceRefresh = false, ...requestInit } = init ?? {};
   const buildHeaders = (token: string | null): Headers => {
     const headers = new Headers(requestInit.headers);
     if (token) headers.set('Authorization', `Bearer ${token}`);
     return headers;
   };
 
-  const firstToken = forceRefresh ? null : await getCachedIdToken();
+  const firstToken = await resolveApiIdToken(forceRefresh);
   let response = await fetch(input, { ...requestInit, headers: buildHeaders(firstToken) });
 
   // A 401/403 is the only signal we treat as a stale-claim candidate. Anything
   // else (5xx, offline, malformed body) is a real failure and must not be masked
   // by a token refresh that cannot help it.
-  if (response.status === 401 || response.status === 403) {
+  if (!forceRefresh && (response.status === 401 || response.status === 403)) {
     const freshToken = await resolveApiIdToken(true);
     if (freshToken && freshToken !== firstToken) {
-      // The forced token is now the credential we hold; write it back into the
-      // shared cache. Without this the next ordinary getCachedIdToken() replays
-      // the stale token inside its 5-minute TTL, so every subsequent admin call
-      // pays its own 403-and-retry round trip.
-      setCachedIdToken(freshToken);
       // Re-issue the request with the refreshed credential. Body streams cannot
       // be reused, so re-send from the original init each time.
       response = await fetch(input, { ...requestInit, headers: buildHeaders(freshToken) });
@@ -178,6 +176,43 @@ export async function fetchWithAuthRetry(
   }
 
   return response;
+}
+
+async function cloneRequestWithUrlAndHeaders(
+  input: Request,
+  targetUrl: string,
+  headers: Headers,
+  init?: RequestInit,
+): Promise<Request> {
+  if (targetUrl === input.url) {
+    return new Request(input, { ...init, headers });
+  }
+
+  const method = (init?.method ?? input.method).toUpperCase();
+  const mode = init?.mode ?? (input.mode === 'navigate' ? 'same-origin' : input.mode);
+  const requestInit: RequestInit = {
+    method,
+    headers,
+    cache: init?.cache ?? input.cache,
+    credentials: init?.credentials ?? input.credentials,
+    integrity: init?.integrity ?? input.integrity,
+    keepalive: init?.keepalive ?? input.keepalive,
+    mode,
+    redirect: init?.redirect ?? input.redirect,
+    referrer: init?.referrer ?? input.referrer,
+    referrerPolicy: init?.referrerPolicy ?? input.referrerPolicy,
+    signal: init?.signal ?? input.signal,
+  };
+
+  if (method !== 'GET' && method !== 'HEAD') {
+    if (init?.body !== undefined) {
+      requestInit.body = init.body;
+    } else if (input.body !== null) {
+      requestInit.body = await input.clone().arrayBuffer();
+    }
+  }
+
+  return new Request(targetUrl, requestInit);
 }
 
 // Install fetch/XHR interceptor to rewrite /api/* calls to backend and attach Bearer auth
@@ -192,7 +227,7 @@ export function installApiFetchInterceptor() {
   const attachBearerIfMissing = async (baseHeaders?: HeadersInit): Promise<Headers> => {
     const headers = new Headers(baseHeaders);
     if (!headers.has('Authorization')) {
-      const token = await getCachedIdToken();
+      const token = await resolveApiIdToken(false);
       if (token) headers.set('Authorization', `Bearer ${token}`);
     }
     return headers;
@@ -232,13 +267,20 @@ export function installApiFetchInterceptor() {
         if (url.startsWith('/api/')) {
           return (async () => {
             const headers = await attachBearerIfMissing(init?.headers ?? input.headers);
-            return originalFetch(new Request(resolveApiUrl(url), { ...input, headers }), init);
+            const rewritten = await cloneRequestWithUrlAndHeaders(input, resolveApiUrl(url), headers, init);
+            return originalFetch(rewritten);
           })();
         }
         if (apiOriginPrefix && url.startsWith(apiOriginPrefix)) {
           return (async () => {
             const headers = await attachBearerIfMissing(init?.headers ?? input.headers);
-            return originalFetch(new Request(resolveApiUrl(url.substring(apiOrigin!.length)), { ...input, headers }), init);
+            const rewritten = await cloneRequestWithUrlAndHeaders(
+              input,
+              resolveApiUrl(url.substring(apiOrigin!.length)),
+              headers,
+              init,
+            );
+            return originalFetch(rewritten);
           })();
         }
         return originalFetch(input, init);

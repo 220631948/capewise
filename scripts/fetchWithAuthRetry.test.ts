@@ -12,8 +12,9 @@
  *   - Assert 401 is treated identically to 403
  *   - Assert a non-401/403 status (5xx) is never retried
  *   - Assert a forced token identical to the cached one produces no retry
- *   - Assert the forceRefresh option suppresses the header on the first attempt
- *   - Assert a successful retry refreshes the shared ID-token cache
+ *   - Assert the forceRefresh option eagerly fetches and sends a force-refreshed token on attempt one
+ *   - Assert sign-out clears client token state and subsequent calls send no Authorization header
+ *   - Assert a successful retry refreshes the Firebase Auth token used by subsequent calls
  *
  * ARCHITECTURE ROLE:
  *   Runs under Node's built-in runner WITH the module-mock flag:
@@ -66,16 +67,26 @@ type TokenCall = { forceRefresh: boolean };
 let tokenCalls: TokenCall[] = [];
 let cachedToken = 'token-cached';
 let forcedToken = 'token-forced';
+let activeToken = cachedToken;
+let signedIn = true;
 
-mock.module('@/lib/firebase', {
+const firebaseModuleUrl = new URL('../src/lib/firebase.ts', import.meta.url).href;
+
+mock.module(firebaseModuleUrl, {
   exports: {
     db: {},
     auth: {
-      currentUser: {
-        getIdToken: async (forceRefresh = false) => {
-          tokenCalls.push({ forceRefresh });
-          return forceRefresh ? forcedToken : cachedToken;
-        },
+      get currentUser() {
+        if (!signedIn) return null;
+        return {
+          getIdToken: async (forceRefresh = false) => {
+            tokenCalls.push({ forceRefresh });
+            if (forceRefresh) {
+              activeToken = forcedToken;
+            }
+            return activeToken;
+          },
+        };
       },
     },
   },
@@ -106,7 +117,16 @@ type ApiConfigModule = typeof import('@/utils/apiConfig');
  */
 async function loadFreshRetry(): Promise<ApiConfigModule> {
   caseCounter += 1;
-  return (await import(`@/utils/apiConfig?case=${caseCounter}`)) as ApiConfigModule;
+  const mod = (await import(`@/utils/apiConfig?case=${caseCounter}`)) as ApiConfigModule;
+  mod.setApiIdTokenResolverForTests(async (forceRefresh = false) => {
+    if (!signedIn) return null;
+    tokenCalls.push({ forceRefresh });
+    if (forceRefresh) {
+      activeToken = forcedToken;
+    }
+    return activeToken;
+  });
+  return mod;
 }
 
 // --- Helpers --------------------------------------------------------------
@@ -120,6 +140,8 @@ function resetFakes(): void {
   tokenCalls = [];
   fetchCalls = [];
   responseQueue = [];
+  activeToken = cachedToken;
+  signedIn = true;
 }
 
 function forcedRefreshCount(): number {
@@ -214,7 +236,7 @@ test('ADM-002: a forced token identical to the cached one does not retry', async
   }
 });
 
-test('ADM-002: the forceRefresh option suppresses the header on the first attempt', async () => {
+test('ADM-002: the forceRefresh option fetches and sends a refreshed token on the first attempt', async () => {
   resetFakes();
   queueResponses(ok());
   const { fetchWithAuthRetry } = await loadFreshRetry();
@@ -225,15 +247,15 @@ test('ADM-002: the forceRefresh option suppresses the header on the first attemp
   assert.equal(fetchCalls.length, 1);
   assert.equal(
     fetchCalls[0].hasHeader,
-    false,
-    'firstToken is null when forceRefresh is set, so no stale Bearer is sent',
+    true,
+    'forceRefresh eagerly attaches a refreshed Bearer token on attempt one',
   );
-  assert.equal(fetchCalls[0].authorization, null);
-  assert.equal(cachedReadCount(), 0, 'the option is the caller forcing, not the helper retrying');
-  assert.equal(forcedRefreshCount(), 0);
+  assert.equal(fetchCalls[0].authorization, `Bearer ${forcedToken}`);
+  assert.equal(cachedReadCount(), 0, 'forceRefresh must not read the stale token first');
+  assert.equal(forcedRefreshCount(), 1, 'forceRefresh must call getIdToken(true) once');
 });
 
-test('ADM-002: a successful retry refreshes the shared ID-token cache', async () => {
+test('ADM-002: a successful retry refreshes the Firebase Auth token used by subsequent calls', async () => {
   resetFakes();
   queueResponses(status(403), ok());
   const { fetchWithAuthRetry } = await loadFreshRetry();
@@ -242,14 +264,32 @@ test('ADM-002: a successful retry refreshes the shared ID-token cache', async ()
   assert.equal(fetchCalls.length, 2);
   assert.equal(forcedRefreshCount(), 1);
 
-  // Same module instance, ordinary call. Without the cache write-back the second
-  // call replays the stale token inside its 5-minute TTL and pays another 403.
-  resetFakes();
+  // Same module instance, ordinary call. Firebase Auth now serves the refreshed
+  // token from getIdToken(false) so no second 403 recovery round-trip is needed.
+  tokenCalls = [];
+  fetchCalls = [];
   queueResponses(ok());
   await fetchWithAuthRetry('/api/admin/sync-user-roles', { method: 'POST' });
 
   assert.equal(fetchCalls.length, 1, 'no second recovery needed');
   assert.equal(fetchCalls[0].authorization, `Bearer ${forcedToken}`);
-  assert.equal(cachedReadCount(), 0, 'the warm cache already holds the refreshed token');
+  assert.equal(cachedReadCount(), 1, 'delegates directly to Firebase Auth getIdToken(false)');
   assert.equal(forcedRefreshCount(), 0);
+});
+
+test('sign-out clears client token state and subsequent calls send no Authorization header', async () => {
+  resetFakes();
+  queueResponses(ok(), ok());
+  const { fetchWithAuthRetry, clearApiIdTokenCache } = await loadFreshRetry();
+
+  await fetchWithAuthRetry(ENDPOINT);
+  assert.equal(fetchCalls[0].authorization, `Bearer ${cachedToken}`);
+
+  signedIn = false;
+  clearApiIdTokenCache();
+  await fetchWithAuthRetry(ENDPOINT);
+
+  assert.equal(fetchCalls.length, 2);
+  assert.equal(fetchCalls[1].hasHeader, false, 'signed-out request must not replay prior user token');
+  assert.equal(fetchCalls[1].authorization, null);
 });

@@ -1500,6 +1500,7 @@ async function startServer() {
     // Public path = anonymous, or authenticated without a tenant scope and
     // without super_admin authority. It must never surface tenant docs.
     const isPublicSearch = !requester || (!requester.isSuperAdmin && !tenantId);
+    res.vary('Authorization');
     if (tenantId) res.setHeader('Cache-Control', 'private, max-age=60');
     const lat = req.query.lat as string;
     const lng = req.query.lng as string;
@@ -4637,6 +4638,7 @@ async function startServer() {
       return docTenantId === callerTenant;
     };
     void allowedTenant;
+    res.vary('Authorization');
     res.setHeader('Cache-Control', 'private, max-age=300'); // tenant-scoped, not shared
     return propertiesTileFallbackHandler(req, res, next);
   });
@@ -4709,6 +4711,7 @@ async function startServer() {
     const isSuper = identity.isSuperAdmin;
 
     // Set cache headers
+    res.vary('Authorization');
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.setHeader('Content-Type', 'application/x-protobuf');
     
