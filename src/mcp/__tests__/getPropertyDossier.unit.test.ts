@@ -41,9 +41,11 @@
  *   - 2026-12-29: Replaced URL substring checks in createProviderMockFetch with
  *     parsed URL hostname allowlist matching to satisfy CodeQL
  *     js/incomplete-url-substring-sanitization.
+ *   - 2026-12-29: Added customer-api.open-meteo.com to OPEN_METEO_HOSTS and
+ *     scoped OPEN_METEO_API_KEY in beforeEach/afterEach for commercial routing.
  *
  * AI AGENT NOTES:
- *   - Always restore globalThis.fetch and clear dataGovernor cache after each test.
+ *   - Always restore globalThis.fetch, OPEN_METEO_API_KEY, and clear dataGovernor cache after each test.
  * ============================================================
  */
 
@@ -58,6 +60,7 @@ import {
 import { dataGovernor } from '@/services/DataGovernor';
 
 const ORIGINAL_FETCH = globalThis.fetch;
+const ORIGINAL_OPEN_METEO_API_KEY = process.env.OPEN_METEO_API_KEY;
 
 async function connectTestMcpClient(deps?: CapewiseMcpServerDeps) {
   const server = createCapewiseMcpServerWithDeps(null, deps);
@@ -75,7 +78,11 @@ async function connectTestMcpClient(deps?: CapewiseMcpServerDeps) {
   };
 }
 
-const OPEN_METEO_HOSTS = new Set(['api.open-meteo.com', 'open-meteo.com']);
+const OPEN_METEO_HOSTS = new Set([
+  'customer-api.open-meteo.com',
+  'api.open-meteo.com',
+  'open-meteo.com',
+]);
 const USGS_HOSTS = new Set(['earthquake.usgs.gov']);
 const OVERPASS_HOSTS = new Set(['overpass-api.de', 'overpass.kumi.systems']);
 const STAC_HOSTS = new Set([
@@ -149,11 +156,17 @@ function createProviderMockFetch(options: { seismicFails?: boolean; precipitatio
 }
 
 beforeEach(() => {
+  process.env.OPEN_METEO_API_KEY = 'test-open-meteo-commercial-key';
   dataGovernor.clear();
 });
 
 afterEach(() => {
   globalThis.fetch = ORIGINAL_FETCH;
+  if (ORIGINAL_OPEN_METEO_API_KEY === undefined) {
+    delete process.env.OPEN_METEO_API_KEY;
+  } else {
+    process.env.OPEN_METEO_API_KEY = ORIGINAL_OPEN_METEO_API_KEY;
+  }
   dataGovernor.clear();
 });
 

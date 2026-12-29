@@ -122,7 +122,7 @@ afterEach(() => {
 function stubHandlerFetch(responses: Array<{ ok?: boolean; status?: number; json?: unknown; text?: string }>) {
   const calls: string[] = [];
   let i = 0;
-  globalThis.fetch = (async (url: any) => {
+  globalThis.fetch = (async (url: RequestInfo | URL) => {
     calls.push(String(url));
     const r = responses[Math.min(i, responses.length - 1)];
     i += 1;
@@ -230,7 +230,12 @@ test('weather fails closed with 503 and zero upstream calls when OPEN_METEO_API_
 
   const res = await client('/api/context/weather?lat=-33.92&lon=18.42');
   assert.equal(res.status, 503);
-  const body: any = await res.json();
+  const body = (await res.json()) as {
+    status: string;
+    reason: string;
+    code: string;
+    datasetId: string;
+  };
   assert.equal(body.status, 'unavailable');
   assert.equal(body.reason, 'missing-open-meteo-api-key');
   assert.equal(body.code, 'OPEN_METEO_COMMERCIAL_KEY_REQUIRED');
@@ -302,7 +307,12 @@ test('air-quality fails closed on Open-Meteo when key is unset but still serves 
 
     const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
     assert.equal(res.status, 200);
-    const body: any = await res.json();
+    const body = (await res.json()) as {
+      status: string;
+      current: null;
+      measured: { stationId: string };
+      evidenceBadge: { tier: number; label: string; source: string };
+    };
     assert.equal(body.status, 'available');
     assert.equal(body.current, null);
     assert.equal(body.measured.stationId, 'loc-only-1');
@@ -338,7 +348,14 @@ test('air-quality answers modelled tier-1 evidence via commercial host with [lon
   assert.match(calls[0], /^https:\/\/customer-air-quality-api\.open-meteo\.com\/v1\/air-quality\?/);
   assert.match(calls[0], /apikey=TEST_OM_KEY/);
 
-  const body: any = await res.json();
+  const body = (await res.json()) as {
+    status: string;
+    center: [number, number];
+    measured: null;
+    current: { dominantPollutant: string; attribution: string };
+    evidenceBadge: { tier: number; label: string; source: string };
+    warnings: string[];
+  };
   assert.equal(body.status, 'available');
   assert.deepEqual(body.center, [18.42, -33.92], 'center must be EPSG:4326 [longitude, latitude]');
   assert.equal(body.measured, null, 'no OpenAQ key means no measured station');
@@ -356,7 +373,7 @@ test('air-quality warns when the modelled upstream fails and degrades to unavail
 
   const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
   assert.equal(res.status, 200);
-  const body: any = await res.json();
+  const body = (await res.json()) as { status: string; current: null; warnings: string[] };
   assert.equal(body.status, 'unavailable');
   assert.equal(body.current, null);
   assert.deepEqual(body.warnings, ['Open-Meteo: Open-Meteo air-quality returned HTTP 500']);
@@ -376,7 +393,7 @@ test('air-quality swallows an upstream throw into a warning and still answers 20
   // 503/reason:'timeout' branch is NOT reachable from a fetch throw.
   const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
   assert.equal(res.status, 200);
-  const body: any = await res.json();
+  const body = (await res.json()) as { status: string; current: null; warnings: string[] };
   assert.equal(body.status, 'unavailable');
   assert.equal(body.current, null);
   assert.deepEqual(body.warnings, ['Open-Meteo: network blown']);
@@ -436,7 +453,21 @@ test('air-quality merges a fresh OpenAQ station within 10km and promotes the bad
 
     const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
     assert.equal(res.status, 200);
-    const body: any = await res.json();
+    const body = (await res.json()) as {
+      status: string;
+      measured: {
+        stationId: string;
+        stationName: string;
+        distanceKm: number;
+        coordinates: [number, number];
+        parameters: Record<string, number | undefined>;
+        unit: string;
+        role: string;
+        attribution: string;
+      };
+      evidenceBadge: { tier: number; label: string; source: string };
+      current: { role: string; usAqi: number };
+    };
 
     assert.equal(body.status, 'available');
     assert.equal(body.measured.stationId, 'loc-1');
@@ -474,7 +505,11 @@ test('air-quality drops an OpenAQ station beyond the 10km merge radius', async (
     stubAirQualityUpstream({ stationLat: -34.05, stationLon: 18.42, ageMs: 60 * 60 * 1000 });
 
     const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
-    const body: any = await res.json();
+    const body = (await res.json()) as {
+      measured: null;
+      evidenceBadge: { tier: number; label: string; source: string };
+      current: { role: string };
+    };
     assert.equal(body.measured, null, 'a station past 10km must not be merged');
     assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'commercial-modelled', source: 'open-meteo-air-quality' });
     assert.equal(body.current.role, 'current', 'modelled data still answers');
@@ -491,7 +526,10 @@ test('air-quality drops a stale OpenAQ station past the 24h freshness cut-off', 
     stubAirQualityUpstream({ stationLat: -33.92, stationLon: 18.42, ageMs: 25 * 60 * 60 * 1000 });
 
     const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
-    const body: any = await res.json();
+    const body = (await res.json()) as {
+      measured: null;
+      evidenceBadge: { tier: number; label: string; source: string };
+    };
     assert.equal(body.measured, null, 'a station older than 24h must not be merged');
     assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'commercial-modelled', source: 'open-meteo-air-quality' });
   } finally {
@@ -505,7 +543,7 @@ test('air-quality still answers modelled data when the OpenAQ lookup itself fail
   try {
     await start(unusedProvider);
     let n = 0;
-    globalThis.fetch = (async (url: any) => {
+    globalThis.fetch = (async (_url: RequestInfo | URL) => {
       n += 1;
       if (n === 1) {
         return {
@@ -521,7 +559,12 @@ test('air-quality still answers modelled data when the OpenAQ lookup itself fail
 
     const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
     assert.equal(res.status, 200, 'an OpenAQ outage must not fail the endpoint');
-    const body: any = await res.json();
+    const body = (await res.json()) as {
+      status: string;
+      measured: null;
+      current: { usAqi: number };
+      warnings: string[];
+    };
     assert.equal(body.status, 'available');
     assert.equal(body.measured, null);
     assert.equal(body.current.usAqi, 41);
@@ -542,7 +585,13 @@ test('fires returns HTTP 503 with structured unavailable provenance when FIRMS_M
 
   const res = await client('/api/context/fires');
   assert.equal(res.status, 503);
-  const body: any = await res.json();
+  const body = (await res.json()) as {
+    status: string;
+    reason: string;
+    type: string;
+    features: unknown[];
+    provenance: { source: string; status: string; reason: string };
+  };
   assert.equal(body.status, 'unavailable');
   assert.equal(body.reason, 'missing_api_key');
   assert.equal(body.type, 'FeatureCollection');
@@ -565,7 +614,7 @@ test('fires parses VIIRS CSV into Point features with [lon, lat] order and attac
     ].join('\n');
     const calls: string[] = [];
     let sawSignal = false;
-    globalThis.fetch = (async (url: any, init?: RequestInit) => {
+    globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
       calls.push(String(url));
       if (init?.signal) sawSignal = true;
       return {
@@ -584,7 +633,12 @@ test('fires parses VIIRS CSV into Point features with [lon, lat] order and attac
       'https://firms.modaps.eosdis.nasa.gov/api/area/csv/TESTKEY/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/1',
     );
 
-    const body: any = await res.json();
+    const body = (await res.json()) as {
+      features: Array<{
+        geometry: { coordinates: [number, number] };
+        properties: { brightness: number; confidence: string; satellite: string };
+      }>;
+    };
     assert.equal(body.features.length, 2, 'the malformed row must be skipped');
     assert.deepEqual(body.features[0].geometry.coordinates, [18.40, -33.90], 'Point coordinates must be [lon, lat]');
     assert.equal(body.features[0].properties.brightness, 305.2);
@@ -602,7 +656,14 @@ test('fires returns HTTP 503 with structured unavailable provenance when NASA FI
     stubHandlerFetch([{ status: 403, text: 'forbidden' }]);
     const res = await client('/api/context/fires');
     assert.equal(res.status, 503);
-    const body: any = await res.json();
+    const body = (await res.json()) as {
+      status: string;
+      reason: string;
+      upstreamStatus: number;
+      type: string;
+      features: unknown[];
+      provenance: { source: string; status: string; reason: string };
+    };
     assert.equal(body.status, 'unavailable');
     assert.equal(body.reason, 'upstream_error');
     assert.equal(body.upstreamStatus, 403);
@@ -623,7 +684,7 @@ test('fires returns HTTP 503 with structured unavailable provenance when NASA FI
 test('seismic clips the USGS feed to the Southern Africa envelope, attaches AbortSignal, and reports the count', async () => {
   await start(unusedProvider);
   let sawSignal = false;
-  globalThis.fetch = (async (_url: any, init?: RequestInit) => {
+  globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
     if (init?.signal) sawSignal = true;
     return {
       ok: true,
@@ -644,7 +705,11 @@ test('seismic clips the USGS feed to the Southern Africa envelope, attaches Abor
   assert.equal(res.status, 200);
   assert.equal(sawSignal, true, 'USGS seismic upstream fetch must attach AbortSignal timeout');
   assert.equal(res.headers.get('cache-control'), 'public, max-age=900');
-  const body: any = await res.json();
+  const body = (await res.json()) as {
+    type: string;
+    features: unknown[];
+    metadata: { source: string; count: number };
+  };
   assert.equal(body.type, 'FeatureCollection');
   assert.equal(body.features.length, 2);
   assert.equal(body.metadata.source, 'USGS Earthquake Hazards Program');
