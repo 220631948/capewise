@@ -2916,7 +2916,7 @@ export const MapPage = () => {
     planningIsochronesGeoJSON,
     planningFloodlinesGeoJSON,
     planningHotspotsGeoJSON,
-  } = usePlanningOverlays({ activeLayers, selectedErf, toast });
+  } = usePlanningOverlays({ activeLayers, selectedErf, toast, viewportBBox });
 
   const handleOpacityChange = useCallback((layerId: string, opacity: number) => {
     setLayerOpacities(prev => ({ ...prev, [layerId]: opacity }));
@@ -6857,24 +6857,62 @@ export const MapPage = () => {
                 </Source>
               )}
 
-              {/* === Catchment Floodlines (1:100 Year) & Coastal Setbacks Overlay (PBI-016) === */}
+              {/* === Catchment Floodlines (1:100 Year), Coastal Setbacks & Live CoCT ODP Overlays (PBI-016) === */}
               {(activeLayers.includes('planning_floodlines') || activeLayers.includes('environmental_hazards')) && planningFloodlinesGeoJSON && (
                 <Source id="planning-floodlines-src" type="geojson" data={planningFloodlinesGeoJSON}>
                   <Layer
                     id="planning-floodlines-fill"
                     type="fill"
+                    filter={['in', ['geometry-type'], ['literal', ['Polygon', 'MultiPolygon']]]}
                     paint={{
-                      'fill-color': '#06b6d4',
-                      'fill-opacity': (layerOpacities['environmental_hazards'] ?? layerOpacities['planning_floodlines'] ?? 0.4) * 0.5
+                      'fill-color': [
+                        'match',
+                        ['get', 'hazardType'],
+                        'flood_1_100', '#0284c7',
+                        'flood_1_50', '#0ea5e9',
+                        'coastal_setback_25yr', '#dc2626',
+                        'coastal_setback_100yr', '#ea580c',
+                        'hwm_buffer_100m', '#f59e0b',
+                        'wetland_indicative', '#14b8a6',
+                        '#06b6d4',
+                      ],
+                      'fill-opacity': [
+                        'case',
+                        ['==', ['get', 'hazardType'], 'wetland_indicative'],
+                        (layerOpacities['environmental_hazards'] ?? layerOpacities['planning_floodlines'] ?? 0.4) * 0.4,
+                        (layerOpacities['environmental_hazards'] ?? layerOpacities['planning_floodlines'] ?? 0.4) * 0.55,
+                      ],
                     }}
                   />
                   <Layer
                     id="planning-floodlines-line"
                     type="line"
+                    filter={['in', ['geometry-type'], ['literal', ['Polygon', 'MultiPolygon']]]}
                     paint={{
-                      'line-color': '#0284c7',
-                      'line-width': 2.5,
-                      'line-dasharray': [4, 2]
+                      'line-color': [
+                        'match',
+                        ['get', 'hazardType'],
+                        'flood_1_100', '#0369a1',
+                        'flood_1_50', '#0284c7',
+                        'coastal_setback_25yr', '#b91c1c',
+                        'coastal_setback_100yr', '#c2410c',
+                        'hwm_buffer_100m', '#d97706',
+                        'wetland_indicative', '#0f766e',
+                        '#0284c7',
+                      ],
+                      'line-width': 2,
+                      'line-dasharray': [4, 2],
+                    }}
+                  />
+                  <Layer
+                    id="planning-coastal-edge-line"
+                    type="line"
+                    filter={['in', ['geometry-type'], ['literal', ['LineString', 'MultiLineString']]]}
+                    paint={{
+                      'line-color': '#7c3aed',
+                      'line-width': 3,
+                      'line-dasharray': [6, 3],
+                      'line-opacity': Math.min(1, (layerOpacities['environmental_hazards'] ?? layerOpacities['planning_floodlines'] ?? 0.4) + 0.45),
                     }}
                   />
                 </Source>

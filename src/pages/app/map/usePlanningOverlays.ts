@@ -43,21 +43,31 @@
  * ============================================================
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { loadPlanningOverlayServices } from './planningOverlayLoader';
 
 interface UsePlanningOverlaysDeps {
   activeLayers: string[];
   selectedErf: any;
   toast: (opts: any) => void;
+  viewportBBox?: [number, number, number, number] | null;
 }
 
-export function usePlanningOverlays({ activeLayers, selectedErf, toast }: UsePlanningOverlaysDeps) {
+export function usePlanningOverlays({ activeLayers, selectedErf, toast, viewportBBox = null }: UsePlanningOverlaysDeps) {
   const [planningIsochronesGeoJSON, setPlanningIsochronesGeoJSON] = useState<any>(null);
   const [planningFloodlinesGeoJSON, setPlanningFloodlinesGeoJSON] = useState<any>(null);
   const [planningHotspotsGeoJSON, setPlanningHotspotsGeoJSON] = useState<any>(null);
   const [planningOverlayError, setPlanningOverlayError] = useState<string | null>(null);
   const [planningOverlayLoading, setPlanningOverlayLoading] = useState(false);
+  const lastDegradedNoticeRef = useRef<string | null>(null);
+  const lastFloodlinesQueryKeyRef = useRef<string | null>(null);
+
+  const floodlinesActive =
+    activeLayers.includes('planning_floodlines') || activeLayers.includes('environmental_hazards');
+  const quantizedViewportKey =
+    viewportBBox && viewportBBox.length === 4 && viewportBBox.every((n) => Number.isFinite(n))
+      ? viewportBBox.map((n) => n.toFixed(3)).join(',')
+      : 'no-bbox';
 
   // Load dynamic planning overlays GeoJSON data when activated in LayerPanel
   const selectedCenterStr = selectedErf?.center ? (Array.isArray(selectedErf.center) ? selectedErf.center.join(',') : `${(selectedErf.center as any).lng},${(selectedErf.center as any).lat}`) : '';
@@ -99,26 +109,47 @@ export function usePlanningOverlays({ activeLayers, selectedErf, toast }: UsePla
 
   useEffect(() => {
     let cancelled = false;
-    if ((activeLayers.includes('planning_floodlines') || activeLayers.includes('environmental_hazards')) && !planningFloodlinesGeoJSON) {
-      setPlanningOverlayLoading(true);
-      setPlanningOverlayError(null);
-      loadPlanningOverlayServices()
-        .then(({ ClimateResilienceService }) => ClimateResilienceService.getFloodlinesGeoJSON())
-        .then((geojson) => {
-          if (cancelled) return;
-          setPlanningFloodlinesGeoJSON(geojson);
-          setPlanningOverlayLoading(false);
-        })
-        .catch(err => {
-          if (cancelled) return;
-          setPlanningOverlayError(err instanceof Error ? err.message : 'Floodline overlay failed to load.');
-          setPlanningOverlayLoading(false);
-        });
+    if (!floodlinesActive) {
+      lastFloodlinesQueryKeyRef.current = null;
+      lastDegradedNoticeRef.current = null;
+      return;
     }
+
+    if (planningFloodlinesGeoJSON && lastFloodlinesQueryKeyRef.current === quantizedViewportKey) {
+      return;
+    }
+
+    lastFloodlinesQueryKeyRef.current = quantizedViewportKey;
+    setPlanningOverlayLoading(true);
+    setPlanningOverlayError(null);
+    loadPlanningOverlayServices()
+      .then(({ ClimateResilienceService }) =>
+        ClimateResilienceService.getFloodlinesGeoJSON(viewportBBox)
+      )
+      .then((geojson) => {
+        if (cancelled) return;
+        setPlanningFloodlinesGeoJSON(geojson);
+        setPlanningOverlayLoading(false);
+        const notice = geojson?.metadata?.degraded ? geojson.metadata.notice : null;
+        if (notice && lastDegradedNoticeRef.current !== notice) {
+          lastDegradedNoticeRef.current = notice;
+          toast({
+            title: 'Live coastal overlays temporarily unavailable',
+            description: notice,
+          });
+        } else if (!geojson?.metadata?.degraded) {
+          lastDegradedNoticeRef.current = null;
+        }
+      })
+      .catch(err => {
+        if (cancelled) return;
+        setPlanningOverlayError(err instanceof Error ? err.message : 'Floodline overlay failed to load.');
+        setPlanningOverlayLoading(false);
+      });
     return () => {
       cancelled = true;
     };
-  }, [activeLayers, planningFloodlinesGeoJSON]);
+  }, [floodlinesActive, quantizedViewportKey, viewportBBox, planningFloodlinesGeoJSON, toast]);
 
   useEffect(() => {
     let cancelled = false;
@@ -145,6 +176,8 @@ export function usePlanningOverlays({ activeLayers, selectedErf, toast }: UsePla
 
   const handleRetryPlanningOverlays = useCallback(() => {
     setPlanningOverlayError(null);
+    lastFloodlinesQueryKeyRef.current = null;
+    lastDegradedNoticeRef.current = null;
     setPlanningFloodlinesGeoJSON(null);
     setPlanningHotspotsGeoJSON(null);
     setPlanningIsochronesGeoJSON(null);

@@ -582,6 +582,8 @@ import { propertySpatialContextService } from './src/services/PropertySpatialCon
 import { coctFY2025 } from './src/services/SpatialComputationService.ts';
 import { CAPE_TOWN_RECORDED_PLACES } from './src/services/neighborhood/fixtures.ts';
 import { COCT_UDZ_GEOJSON } from './src/data/coctUdzBoundaries.ts';
+import { COCT_ENVIRONMENTAL_HAZARDS } from './src/data/coctEnvironmentalHazards.ts';
+import { createEnvironmentalHazardsLayerHandler } from './src/server/routes/environmentalHazardsLayerRoute.ts';
 import { renderMapShell, warmMapShellCache } from './src/entry-server.tsx';
 import {
   preloadProductionIndexHtml,
@@ -4751,6 +4753,11 @@ async function startServer() {
           geojson = COCT_UDZ_GEOJSON;
         }
 
+        // Fallback for promulgated CoCT Environmental Hazards (floodlines & coastal setbacks)
+        if (!geojson && (layerId === 'environmental_hazards' || layerId === 'coct-environmental-hazards')) {
+          geojson = COCT_ENVIRONMENTAL_HAZARDS;
+        }
+
         if (!geojson) {
           // Return 204 No Content for unpopulated layers so MapLibre does not record 404 network errors
           return res.status(204).end();
@@ -4778,6 +4785,9 @@ async function startServer() {
     res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
     return res.json(COCT_UDZ_GEOJSON);
   });
+
+  // Viewport-scoped CoCT ODP Wetlands + Coastal Urban Edge proxy merged with promulgated statutory COCT_ENVIRONMENTAL_HAZARDS
+  app.get('/api/layers/environmental-hazards', mapsLimiter, createEnvironmentalHazardsLayerHandler());
 
   app.post('/api/gisAgent', mapsLimiter, requireAuth(), async (req, res) => {
     const db = getDb();

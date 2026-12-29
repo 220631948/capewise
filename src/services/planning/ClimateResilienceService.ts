@@ -45,6 +45,7 @@
 
 import { ParcelClimateResilienceProfile, HazardRiskFactor } from '@/types/planning';
 import { ErfRecord } from '@/types/spatial';
+import { resolveApiUrl } from '@/utils/apiConfig';
 import { DatasetAdapterService } from './DatasetAdapterService';
 
 export class ClimateResilienceService {
@@ -151,37 +152,67 @@ export class ClimateResilienceService {
   }
 
   /**
-   * Returns statutory 1:100-year flood lines and wetland buffers as GeoJSON.
-   * Leverages live CoCT spatial query with zero-downtime offline fallback to COCT_ENVIRONMENTAL_HAZARDS (DATA-007).
+   * Returns merged promulgated statutory floodlines/coastal setbacks and
+   * viewport-scoped indicative CoCT Open Data Portal wetlands & coastal urban edge.
+   * Consumes GET /api/layers/environmental-hazards with offline fallback to
+   * COCT_ENVIRONMENTAL_HAZARDS.
    */
-  public static async getFloodlinesGeoJSON(): Promise<GeoJSON.FeatureCollection> {
+  public static async getFloodlinesGeoJSON(
+    bbox?: [number, number, number, number] | null,
+    fetchImpl: typeof fetch = fetch
+  ): Promise<
+    GeoJSON.FeatureCollection & {
+      metadata?: {
+        status?: string;
+        degraded?: boolean;
+        notice?: string | null;
+      };
+    }
+  > {
     try {
-      const rawFeatures = await DatasetAdapterService.queryFeatures('coct_flood_zones');
-      if (rawFeatures && rawFeatures.length > 0) {
-        const features: GeoJSON.Feature[] = rawFeatures.map(rf => ({
-          type: 'Feature',
-          id: rf.id,
-          properties: {
-            ...rf.properties,
-            color: '#06b6d4',
-            outlineColor: '#0284c7'
-          },
-          geometry: {
-            type: rf.geometryType as 'Polygon',
-            coordinates: rf.coordinates as any
-          }
-        }));
+      const basePath = '/api/layers/environmental-hazards';
+      const query =
+        bbox && bbox.length === 4 && bbox.every((n) => Number.isFinite(n))
+          ? `?bbox=${bbox.map((n) => Number(n.toFixed(5))).join(',')}`
+          : '';
+      const url = resolveApiUrl(`${basePath}${query}`);
+      const response = await fetchImpl(url, {
+        method: 'GET',
+        headers: { Accept: 'application/geo+json, application/json' },
+      });
 
-        return {
-          type: 'FeatureCollection',
-          features
+      if (response.ok) {
+        const data = (await response.json()) as GeoJSON.FeatureCollection & {
+          metadata?: {
+            status?: string;
+            degraded?: boolean;
+            notice?: string | null;
+          };
         };
+        if (data && data.type === 'FeatureCollection' && Array.isArray(data.features) && data.features.length > 0) {
+          const degradedHeader = response.headers.get('x-capewise-degraded') === 'true';
+          return {
+            ...data,
+            metadata: {
+              ...(data.metadata ?? {}),
+              degraded: data.metadata?.degraded ?? degradedHeader,
+            },
+          };
+        }
       }
     } catch {
-      // Degrade gracefully to promulgated offline seed
+      // Degrade gracefully to promulgated offline statutory seed
     }
 
     const { COCT_ENVIRONMENTAL_HAZARDS } = await import('@/data/coctEnvironmentalHazards');
-    return COCT_ENVIRONMENTAL_HAZARDS as unknown as GeoJSON.FeatureCollection;
+    return {
+      ...(COCT_ENVIRONMENTAL_HAZARDS as unknown as GeoJSON.FeatureCollection),
+      metadata: {
+        status: 'degraded',
+        degraded: true,
+        notice:
+          'Live City of Cape Town Open Data Portal overlays are temporarily unavailable; showing promulgated statutory hazard zones.',
+      },
+    };
   }
 }
