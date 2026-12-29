@@ -64,6 +64,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-28 (bounded trust proxy + limiter checks): configured Express `trust proxy`
+ *     immediately after `express()` via `resolveTrustProxySetting(process.env)` (default `1` in
+ *     production, `false` outside production, fail-fast on permissive/invalid values) and removed
+ *     express-rate-limit proxy/forwarded-header validation suppressions from all IP-keyed limiters.
  *   - 2026-12-26 (billing response sanitization): replaced inline sanitizeSubscription with shared
  *     sanitizeSubscriptionForClient across GET /api/billing/subscription and applied it to
  *     POST /api/billing/subscription/cancel, /resume, /change-plan, and /create-customer-portal
@@ -714,25 +718,18 @@ import {
   createSaveTenantBrandingHandler,
 } from './src/server/routes/tenantBrandingRoutes.ts';
 import { sanitizeAgentText } from './src/server/text/sanitizeAgentText.ts';
+import { resolveTrustProxySetting } from './src/server/http/trustProxy.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 200, // limit each IP to 200 requests per windowMs
   message: { error: "Too many impersonation requests, please try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
 });
 
 const geminiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 60, // limit each IP to 60 requests per windowMs to protect quota (TD-1)
   message: { error: "Too many Gemini AI requests, please try again later.", isQuotaExceeded: true },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
 });
 
 const proxyLimiter = rateLimit({
@@ -743,10 +740,6 @@ const proxyLimiter = rateLimit({
   // shapes load, and 300/min still bounds it.
   max: 300, // 300 requests per minute
   message: { code: "RATE_LIMITED", message: "Too many proxy requests, try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
 });
 
 // Rate limiters for previously unprotected endpoints (M7)
@@ -754,56 +747,48 @@ const cctCadastreLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 30,
   message: { success: false, error: "Too many cadastre requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const searchLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 60,
   message: { success: false, error: "Too many search requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const adminBootstrapLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,
   message: { success: false, error: "Too many bootstrap attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const adminWriteLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
   message: { success: false, error: "Too many admin write requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const tenantBrandingReadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 120,
   message: { success: false, error: "Too many branding requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const registerTenantLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 3,
   message: { success: false, error: "Too many tenant registrations, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const autoProvisionLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
   message: { success: false, error: "Too many workspace provisioning attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const invitePreviewLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 30,
   message: { valid: false, status: "invalid", error: "Too many invitation lookup attempts, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 const billingLimiter = rateLimit({
@@ -812,7 +797,6 @@ const billingLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, error: "Too many billing requests, try again later.", code: "RATE_LIMITED" },
-  validate: { trustProxy: false, forwardedHeader: false }
 });
 
 // Public metadata only (D-051.5-A): the archive URL is public CoCT data. The
@@ -822,10 +806,6 @@ const pmtilesDescriptorLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 120,
   message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
-  validate: {
-    trustProxy: false,
-    forwardedHeader: false
-  }
 });
 
 let firebaseConfig: FirebaseAdminConfig | null = null;
@@ -845,6 +825,8 @@ if (typeof setInterval !== 'undefined') {
 
 async function startServer() {
   const app = express();
+  const trustProxySetting = resolveTrustProxySetting(process.env);
+  app.set('trust proxy', trustProxySetting);
   const isProduction = process.env.NODE_ENV === 'production';
   let cspNonce: string | undefined;
   let contentSecurityPolicy: string;
@@ -1758,10 +1740,6 @@ async function startServer() {
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 100, // 100 requests per minute
     message: { error: "Too many requests to Google Maps proxy." },
-    validate: { 
-      trustProxy: false,
-      forwardedHeader: false
-    }
   });
 
   registerPlacesRoutes(app, { getDb, getAdminAuth, mapsLimiter });
@@ -1771,7 +1749,6 @@ async function startServer() {
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 60,
     message: { error: "Too many geocoding requests, please try again later.", isQuotaExceeded: true },
-    validate: { trustProxy: false, forwardedHeader: false }
   });
   app.use('/api/geocode', geocodeLimiter, requireAuth());
   app.use(createGeocodeRouter({ getDb, getAdminApp }));
@@ -1781,7 +1758,6 @@ async function startServer() {
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 30,
     message: { error: "Too many import requests, please try again later.", isQuotaExceeded: true },
-    validate: { trustProxy: false, forwardedHeader: false }
   });
   app.use('/api/import', importLimiter, requireAuth());
   app.use(createImportRouter({ getDb, getAdminApp }));
@@ -5030,10 +5006,6 @@ async function startServer() {
     windowMs: 1 * 60 * 1000, // 1 minute
     max: 60, // 60 requests per minute (FEAT-DEV-001 standard limit)
     message: { error: 'Too many MCP requests. Rate limit is 60 req/min.', code: 'RATE_LIMIT_EXCEEDED' },
-    validate: {
-      trustProxy: false,
-      forwardedHeader: false
-    }
   });
 
   const extractMcpApiKeyHeader = (req: express.Request): string | undefined => {
@@ -5301,10 +5273,6 @@ async function startServer() {
     windowMs: 15 * 60 * 1000, // 15 minutes
     max: 200, // limit each IP to 200 requests per windowMs
     message: { error: 'Too many storage requests, please try again later.' },
-    validate: {
-      trustProxy: false,
-      forwardedHeader: false
-    }
   });
 
   type AzureStorageConfig = { connectionString: string; account: string; container: string };
@@ -5650,7 +5618,6 @@ async function startServer() {
     windowMs: 1 * 60 * 1000,
     max: 60,
     message: { success: false, error: "Too many planning requests, try again later.", code: "RATE_LIMITED" },
-    validate: { trustProxy: false, forwardedHeader: false }
   });
 
   const PLANNING_ID_RE = /^[A-Za-z0-9][A-Za-z0-9\-_:.]{0,127}$/;
@@ -5771,7 +5738,6 @@ async function startServer() {
       error: 'Too many support requests. Please wait a few minutes and try again.',
       code: 'RATE_LIMITED',
     },
-    validate: { trustProxy: false, forwardedHeader: false },
   });
 
   app.post('/api/support/tickets', supportLimiter, async (req, res) => {
@@ -7891,7 +7857,6 @@ async function startServer() {
       error: 'Too many recovery requests. Please wait a few minutes and try again.',
       code: 'RATE_LIMITED',
     },
-    validate: { trustProxy: false, forwardedHeader: false },
   });
   const recoveryEmailRateLimiter = new RecoveryEmailRateLimiter({
     windowMs: 15 * 60 * 1000,
