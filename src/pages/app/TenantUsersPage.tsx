@@ -35,6 +35,10 @@
  *     Team directory UI; impersonation; member removal
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Aligned /app/roles link with canManageTeamMembers (matching
+ *     TenantRolesPage and firestore.rules), gated client member edit/removal
+ *     controls behind canManageRoles (super_admin only) to match firestore.rules
+ *     /users/{uid} rules, and added an inline read-only notice for tenant_admin.
  *   - Removal feedback via ConfirmDialog + useToast (no native confirm()/alert()).
  *   - 2026-09-04 UI/UX: users table gains caption/scope/tabular-nums; invalid
  *     text-2xs thead fixed to 11px.
@@ -78,6 +82,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ActionItemContext } from '@/components/ui/ActionItemContext';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { RBACGuard } from '@/components/auth/RBACGuard';
 import { cn } from '@/lib/utils';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -87,10 +92,20 @@ import { normalizeRole, roleBadgeTone, canManageTeamMembers, canManageRoles } fr
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 
-export const TenantUsersPage: React.FC = () => {
+export interface TenantUsersPageProps {
+  loadTenant?: (tenantId: string) => Promise<Tenant | null>;
+  loadUsers?: (tenantId?: string | null) => Promise<any[]>;
+  removeMember?: (tenantId: string, userId: string) => Promise<void>;
+}
+
+export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
+  loadTenant = getTenant,
+  loadUsers = getTenantUsers,
+  removeMember = removeMemberFromTenant,
+}) => {
   useRouteMeta({ title: 'Team Directory — CapeWise GIS' });
   const navigate = useNavigate();
-  const { profile, isSuperAdmin, isTenantAdmin } = useProfile();
+  const { profile, isSuperAdmin } = useProfile();
   const { impersonateUser, isImpersonating } = useImpersonation();
   const [users, setUsers] = useState<any[]>([]);
   const [tenant, setTenant] = useState<Partial<Tenant> | null>(null);
@@ -106,6 +121,7 @@ export const TenantUsersPage: React.FC = () => {
   const [selectedRoleFilter, setSelectedRoleFilter] = useState('all');
 
   const canManage = canManageTeamMembers(profile?.role);
+  const canEditMembers = canManageRoles(profile?.role);
 
   const handleImpersonateClick = (targetUid: string, targetLabel: string) => {
     if (!profile || isImpersonating) return;
@@ -136,11 +152,12 @@ export const TenantUsersPage: React.FC = () => {
   };
 
   const handleRemoveUserConfirm = async () => {
-    if (!profile?.tenantId || !userToRemove || !canManageTeamMembers(profile?.role)) return;
+    const targetTenantId = userToRemove?.tenantId || profile?.tenantId;
+    if (!targetTenantId || !userToRemove || !canEditMembers) return;
 
     try {
-      await removeMemberFromTenant(profile.tenantId, userToRemove.uid);
-      const u = await getTenantUsers(profile.tenantId);
+      await removeMember(targetTenantId, userToRemove.uid);
+      const u = await loadUsers(canEditMembers ? null : profile?.tenantId);
       setUsers(u);
       toast({
         title: "User Removed",
@@ -160,14 +177,14 @@ export const TenantUsersPage: React.FC = () => {
 
   useEffect(() => {
     async function loadData() {
-      if (profile?.role === 'super_admin' || profile?.role === 'superadmin') {
-         const u = await getTenantUsers(null);
+      if (canManageRoles(profile?.role)) {
+         const u = await loadUsers(null);
          setTenant({ name: "SuperAdmin Global View" } as Partial<Tenant>);
          setUsers(u);
       } else if (profile?.tenantId) {
         const [t, u] = await Promise.all([
-          getTenant(profile.tenantId),
-          getTenantUsers(profile.tenantId)
+          loadTenant(profile.tenantId),
+          loadUsers(profile.tenantId)
         ]);
         setTenant(t);
         setUsers(u);
@@ -175,7 +192,7 @@ export const TenantUsersPage: React.FC = () => {
       setLoading(false);
     }
     loadData();
-  }, [profile]);
+  }, [profile, loadTenant, loadUsers]);
 
   // Handle Search and Filter transformations
   const filteredUsers = users.filter(user => {
@@ -332,6 +349,13 @@ export const TenantUsersPage: React.FC = () => {
             />
           </div>
 
+          {/* Read-only member mutation notice for tenant admins */}
+          {canManage && !canEditMembers && (
+            <InlineAlert variant="info" title="Member Role Changes Restricted" className="text-xs">
+              Member role reassignment and account removal are restricted to Super Admins. You can still invite new members, define custom roles, and inspect workspace access.
+            </InlineAlert>
+          )}
+
           {/* Members Table */}
           <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
             <div className="px-6 py-4 bg-surface-50 border-b border-surface-200 flex flex-col sm:flex-row gap-2 justify-between items-start sm:items-center">
@@ -340,8 +364,9 @@ export const TenantUsersPage: React.FC = () => {
                   Interactive Records ({filteredUsers.length} listed)
                 </h2>
               </div>
-              {(canManageRoles(profile?.role)) && (
+              {canManage && (
                 <button 
+                  type="button"
                   onClick={() => navigate('/app/roles')}
                   className="min-h-6 text-xs font-bold tracking-tight text-primary-600 hover:text-primary-700 cursor-pointer flex items-center gap-1 bg-transparent border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 rounded"
                 >
@@ -428,8 +453,9 @@ export const TenantUsersPage: React.FC = () => {
                                   <ActionItemContext itemName={userLabel} />
                                 </button>
                               )}
-                              {u.uid !== profile?.uid && (
+                              {canEditMembers && u.uid !== profile?.uid && (
                                 <button 
+                                  type="button"
                                   onClick={() => navigate('/app/team/' + u.uid + '/edit')}
                                   disabled={isImpersonating}
                                   aria-labelledby={editAction.labelledBy}
@@ -440,8 +466,9 @@ export const TenantUsersPage: React.FC = () => {
                                   <ActionItemContext itemName={userLabel} />
                                 </button>
                               )}
-                              {u.uid !== profile?.uid && (
+                              {canEditMembers && u.uid !== profile?.uid && (
                                 <button 
+                                  type="button"
                                   onClick={() => handleRemoveUser(u)}
                                   disabled={isImpersonating}
                                   aria-labelledby={deleteAction.labelledBy}
