@@ -7,6 +7,9 @@
  *   vector tile cache in server.ts.
  *
  * RESPONSIBILITIES:
+ *   - Validate single-segment layer IDs before Firestore document lookups
+ *     or tile cache key construction
+ *   - Enforce fail-closed tenant/owner authorization on imported_geojson layers
  *   - Isolate super_admin vector tile cache buckets from non-admin
  *     tenant and public buckets (prevents cross-tenant cache poisoning)
  *   - Prefix non-admin tenant buckets with `tenant_` so no tenant ID
@@ -19,6 +22,57 @@
  */
 
 export const TILE_CACHE_TTL_MS = 15 * 60 * 1000;
+
+export const LAYER_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * Validates that a layerId is a strict single-segment identifier suitable for
+ * Firestore `imported_geojson/{layerId}` lookups and tile cache keys.
+ * Rejects path separators (`/`), dots (`.`), whitespace, empty/oversized
+ * strings, and non-string values.
+ */
+export function isValidLayerId(layerId: unknown): layerId is string {
+  return typeof layerId === 'string' && LAYER_ID_PATTERN.test(layerId);
+}
+
+export interface ImportedLayerCaller {
+  isSuperAdmin: boolean;
+  tenantId: string | null;
+  uid: string | null;
+}
+
+/**
+ * Fail-closed authorization check for an `imported_geojson` layer document.
+ *
+ * - `super_admin` callers are always authorized.
+ * - If the document carries a non-empty `tenantId`, the caller's `tenantId`
+ *   must strictly match it.
+ * - If the document's `tenantId` is absent, `null`, empty, or non-string,
+ *   access is denied unless the document carries a non-empty `ownerId` that
+ *   strictly matches the caller's `uid` (supporting legacy solo-user layers).
+ */
+export function isAuthorizedForImportedLayer(
+  layerData: Record<string, unknown> | null | undefined,
+  caller: ImportedLayerCaller,
+): boolean {
+  if (caller.isSuperAdmin) return true;
+
+  const docTenantId =
+    typeof layerData?.tenantId === 'string' && layerData.tenantId.trim().length > 0
+      ? layerData.tenantId
+      : null;
+
+  if (docTenantId !== null) {
+    return typeof caller.tenantId === 'string' && caller.tenantId.length > 0 && docTenantId === caller.tenantId;
+  }
+
+  const docOwnerId =
+    typeof layerData?.ownerId === 'string' && layerData.ownerId.trim().length > 0
+      ? layerData.ownerId
+      : null;
+
+  return docOwnerId !== null && typeof caller.uid === 'string' && caller.uid.length > 0 && docOwnerId === caller.uid;
+}
 
 const cacheTimers = new WeakMap<Record<string, unknown>, Map<string, NodeJS.Timeout>>();
 

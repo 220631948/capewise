@@ -384,6 +384,8 @@ import {
   invalidateLayerTileCache,
   buildLayerTileCacheKey,
   setTileCacheEntry,
+  isValidLayerId,
+  isAuthorizedForImportedLayer,
 } from './src/server/http/tileCache.ts';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
@@ -1367,13 +1369,16 @@ async function startServer() {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
-    const { layerId, geojson, tenantId } = req.body;
+    const { layerId, geojson, tenantId } = req.body ?? {};
 
     if (!layerId || !geojson) return res.status(400).json({error: "Missing required fields"});
+    if (!isValidLayerId(layerId)) {
+      return res.status(400).json({ error: 'Invalid layerId', code: 'INVALID_LAYER_ID' });
+    }
 
     try {
       // Bearer verify + identity resolution handled by requireAuth (Phase 2).
-      const { isSuperAdmin: isSuper, tenantId: callerTenantId } = (req as AuthedRequest).auth.identity;
+      const { isSuperAdmin: isSuper, tenantId: callerTenantId, uid: callerUid } = (req as AuthedRequest).auth.identity;
 
       // Require explicit tenantId for non-super callers to prevent cross-tenant mutation
       if (!isSuper) {
@@ -1387,11 +1392,16 @@ async function startServer() {
 
       const layerRef = db.collection('imported_geojson').doc(layerId);
       const layerSnap = await layerRef.get();
-      if (layerSnap.exists) {
-        const layerData = layerSnap.data();
-        if (!isSuper && layerData?.tenantId && layerData.tenantId !== callerTenantId) {
-          return res.status(403).json({ error: 'Forbidden: Cannot process GeoJSON for another tenant' });
-        }
+      if (!layerSnap.exists) {
+        return res.status(404).json({ error: 'Imported layer not found', code: 'LAYER_NOT_FOUND' });
+      }
+      const layerData = layerSnap.data();
+      if (!isAuthorizedForImportedLayer(layerData, {
+        isSuperAdmin: isSuper,
+        tenantId: callerTenantId ?? null,
+        uid: callerUid ?? null,
+      })) {
+        return res.status(403).json({ error: 'Forbidden: Cannot process GeoJSON for another tenant', code: 'TENANT_MISMATCH' });
       }
 
       console.log(`Processing GeoJSON for layer ${layerId}...`);
@@ -4704,8 +4714,12 @@ async function startServer() {
     // requireAuth() in the chain widens Express's route-param inference to string | string[];
     // this route has no wildcard segment, so every param is always a plain string.
     const { layerId, z, x, y } = req.params as Record<string, string>;
+    if (!isValidLayerId(layerId)) {
+      return res.status(400).json({ error: 'Invalid layerId', code: 'INVALID_LAYER_ID' });
+    }
     const { identity } = (req as AuthedRequest).auth;
     const callerTenant = identity.tenantId || null;
+    const callerUid = identity.uid || null;
     const isSuper = identity.isSuperAdmin;
 
     // Set cache headers
@@ -4720,16 +4734,25 @@ async function startServer() {
       let tileIndex = tileCache[cacheKey];
       if (!tileIndex) {
         let geojson: unknown = null;
+        let isOwnerOnlyLayer = false;
         const db = getDb();
         if (db) {
           try {
             const doc = await db.collection('imported_geojson').doc(layerId).get();
             if (doc.exists) {
               const data = doc.data();
-              // Tenant ownership check: only the owning tenant (or super_admin)
+              // Fail-closed tenant/owner authorization: only the owning tenant,
+              // explicit owner (for legacy tenantless layers), or super_admin
               // can render an imported layer's vector tiles.
-              if (!isSuper && data?.tenantId && data.tenantId !== callerTenant) {
+              if (!isAuthorizedForImportedLayer(data, {
+                isSuperAdmin: isSuper,
+                tenantId: callerTenant,
+                uid: callerUid,
+              })) {
                 return res.status(403).json({ error: 'Forbidden: Tenant mismatch for imported layer', code: 'TENANT_MISMATCH' });
+              }
+              if (!isSuper && !(typeof data?.tenantId === 'string' && data.tenantId.trim().length > 0)) {
+                isOwnerOnlyLayer = true;
               }
               geojson = data?.geojson;
               if (!geojson && data?.features) {
@@ -4757,7 +4780,9 @@ async function startServer() {
         }
         
         tileIndex = new geojsonvt(geojson as GeoJSON.FeatureCollection, { maxZoom: 20, indexMaxZoom: 7 });
-        setTileCacheEntry(tileCache, cacheKey, tileIndex);
+        if (!isOwnerOnlyLayer) {
+          setTileCacheEntry(tileCache, cacheKey, tileIndex);
+        }
       }
       
       const tile = tileIndex.getTile(Number(z), Number(x), Number(y));
