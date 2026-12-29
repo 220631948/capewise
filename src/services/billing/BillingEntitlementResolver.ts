@@ -31,12 +31,18 @@
  *   Output: ResolvedEntitlementResult indicating grant source, plan, and quota usage
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Honored currentPeriodEnd grace period for canceled subscriptions with cancelAtPeriodEnd=true.
  *   - 2026-12-24: Initial unified entitlement resolver bridging per-parcel and workspace subscription access.
  * ============================================================
  */
 
 import { PLAN_CATALOG } from './planCatalog.js';
-import { isPlanTier, type PlanTier, type SubscriptionRecord } from './types.js';
+import {
+  isPlanTier,
+  isSubscriptionEntitledForPeriod,
+  type PlanTier,
+  type SubscriptionRecord,
+} from './types.js';
 import { isFreePlanPeriodExpired } from './SubscriptionStore.js';
 import {
   doesEntitlementTokenMatchRequest,
@@ -86,7 +92,7 @@ export interface BillingEntitlementResolverDeps {
     profile: DossierProfile;
   }) => Promise<{ entitled: boolean; token?: string; expiresAt?: string; orderId?: string }>;
   getSubscription: (tenantId: string) => Promise<SubscriptionRecord | null>;
-  now?: () => Date;
+  now?: () => Date | number;
 }
 
 export class BillingEntitlementResolver {
@@ -182,7 +188,8 @@ export class BillingEntitlementResolver {
     }
 
     const plan = PLAN_CATALOG[subscription.planId];
-    const nowMs = (this.deps.now ? this.deps.now() : new Date()).getTime();
+    const nowValue = this.deps.now ? this.deps.now() : Date.now();
+    const nowMs = nowValue instanceof Date ? nowValue.getTime() : nowValue;
     const isFreePeriodExpired =
       subscription.planId === 'free' &&
       subscription.status === 'active' &&
@@ -190,7 +197,7 @@ export class BillingEntitlementResolver {
     const exportsUsed = isFreePeriodExpired ? 0 : Number(subscription.exportsUsed || 0);
     const exportQuota = Number(subscription.exportQuota ?? plan.exportQuota);
 
-    if (subscription.status !== 'active') {
+    if (!isSubscriptionEntitledForPeriod(subscription, nowMs)) {
       return {
         entitled: false,
         entitlementSource: 'subscription',
