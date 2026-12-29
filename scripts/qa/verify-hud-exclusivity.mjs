@@ -12,7 +12,7 @@
  *   - open the GIS agent rail via the app's own capewise:open-gis-agent event,
  *     assert the rail's data-overlay-id node in DOM
  *   - emit the studio's exclusive-expand event, assert rail removed
- *   - open the studio via capewise:open-suitability-studio, assert region
+ *   - open the studio via capewise:open-suitability-studio, assert studio dialog
  *   - emit the rail's gis-agent exclusive-expand, assert studio removed
  * ARCHITECTURE ROLE: browser-side regression gate; run via `npm run ui:hud`.
  * KEY ELEMENTS: check() assertions, launch()
@@ -20,6 +20,9 @@
  *               CHROME_PATH (default /usr/bin/google-chrome — system Chrome by repo convention)
  * DATA FLOW: Input: running dev server. Output: stdout verdicts; exit 1 on any fail.
  * CHANGE NOTES:
+ *   - 2026-12-29: Switched studio drawer query from stale aria-label selector to semantic
+ *     dialog role (`getByRole('dialog', { name: /Spatial Suitability Studio/i })`) and guarded
+ *     rail/studio dismissal checks against vacuous passes by requiring mount count > 0.
  *   - 2026-12-28: Expanded viewport and mode matrix to cover 1280x800, 1024x768,
  *     768x1024, 480x844, and 390x844 across 2D, 3D, 3D+viewpoints-flyout, and
  *     3D+basemap-flyout states with full pairwise non-overlap assertions across
@@ -40,7 +43,6 @@ import { chromium } from 'playwright';
 
 const BASE = process.env.QA_BASE_URL || 'http://localhost:3002';
 const RAIL_SELECTOR = '[data-overlay-id="map-right-rail"]';
-const STUDIO_SELECTOR = '[aria-label^="Spatial Suitability Studio"]';
 
 let failures = 0;
 const check = (name, ok, extra = '') => {
@@ -84,7 +86,7 @@ await page.evaluate(() => {
 });
 await page.waitForTimeout(800);
 const railAfterStudio = await page.locator(RAIL_SELECTOR).count();
-check('rail closes when Suitability Studio expands', railAfterStudio === 0, `matches=${railAfterStudio}`);
+check('rail closes when Suitability Studio expands', railOpen1 > 0 && railAfterStudio === 0, `before=${railOpen1} after=${railAfterStudio}`);
 
 // 3. open the studio directly, then the rail expands → studio must close
 const studioOpened = await page.evaluate(() => {
@@ -94,15 +96,15 @@ const studioOpened = await page.evaluate(() => {
   return true;
 });
 await page.waitForTimeout(1200);
-const studioCount = await page.locator(STUDIO_SELECTOR).count();
-check('studio region mounts on open event', studioOpened && studioCount > 0, `matches=${studioCount}`);
+const studioCount = await page.getByRole('dialog', { name: /Spatial Suitability Studio/i }).count();
+check('studio dialog mounts on open event', studioOpened && studioCount > 0, `matches=${studioCount}`);
 
 await page.evaluate(() => {
   window.dispatchEvent(new CustomEvent('capewise:hud:exclusive-expand', { detail: { source: 'gis-agent' } }));
 });
 await page.waitForTimeout(800);
-const studioAfterRail = await page.locator(STUDIO_SELECTOR).count();
-check('studio closes when agent/chat rail expands', studioAfterRail === 0, `matches=${studioAfterRail}`);
+const studioAfterRail = await page.getByRole('dialog', { name: /Spatial Suitability Studio/i }).count();
+check('studio closes when agent/chat rail expands', studioCount > 0 && studioAfterRail === 0, `before=${studioCount} after=${studioAfterRail}`);
 
 await page.close();
 
