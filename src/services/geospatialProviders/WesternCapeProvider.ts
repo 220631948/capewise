@@ -179,10 +179,64 @@ export class WesternCapeProvider implements GeospatialDataProvider {
       const res = await fetch(proxyUrl);
       const latencyMs = Date.now() - startTime;
 
+      let payload: Record<string, unknown> | null = null;
+      try {
+        const parsed: unknown = await res.json();
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          payload = parsed as Record<string, unknown>;
+        }
+      } catch {
+        payload = null;
+      }
+
       if (!res.ok) {
+        const detail =
+          typeof payload?.error === 'string' && payload.error.trim().length > 0
+            ? payload.error
+            : `Western Cape GIS proxy returned HTTP ${res.status}`;
+        return {
+          status: res.status === 503 || res.status === 504 ? 'offline' : 'degraded',
+          message: detail,
+          lastChecked: new Date().toISOString(),
+          latencyMs
+        };
+      }
+
+      if (!payload) {
         return {
           status: 'degraded',
-          message: `Western Cape GIS proxy returned HTTP ${res.status}`,
+          message: 'Western Cape GIS health check returned non-JSON payload',
+          lastChecked: new Date().toISOString(),
+          latencyMs
+        };
+      }
+
+      if (payload.fallback === true) {
+        const detail =
+          typeof payload.error === 'string' && payload.error.trim().length > 0
+            ? payload.error
+            : 'Western Cape GIS proxy returned fallback payload';
+        return {
+          status: 'degraded',
+          message: detail,
+          lastChecked: new Date().toISOString(),
+          latencyMs
+        };
+      }
+
+      if (payload.error) {
+        const errObj = payload.error as { message?: unknown; description?: unknown; code?: unknown };
+        const detail =
+          typeof payload.error === 'string'
+            ? payload.error
+            : typeof errObj.message === 'string'
+              ? errObj.message
+              : typeof errObj.description === 'string'
+                ? errObj.description
+                : 'Western Cape GIS service returned an error payload';
+        return {
+          status: 'degraded',
+          message: detail,
           lastChecked: new Date().toISOString(),
           latencyMs
         };
