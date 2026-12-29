@@ -1,7 +1,13 @@
-# Dependabot configuration for CapeWise GIS platform
+# ============================================================
+# FILE: .github/dependabot.yml
+# PURPOSE:
+#   Dependabot v2 configuration for CapeWise GIS platform covering
+#   root npm dependencies, Cloud Functions (/functions) npm
+#   dependencies, and GitHub Actions workflows.
+# ============================================================
 version: 2
 updates:
-  # Maintain dependencies for npm
+  # Maintain dependencies for root npm workspace
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
@@ -15,6 +21,26 @@ updates:
       - "security"
     groups:
       patch-and-minor:
+        patterns:
+          - "*"
+        update-types:
+          - "patch"
+          - "minor"
+
+  # Maintain dependencies for Cloud Functions (npm)
+  - package-ecosystem: "npm"
+    directory: "/functions"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    labels:
+      - "dependencies"
+      - "security"
+    groups:
+      functions-patch-and-minor:
         patterns:
           - "*"
         update-types:
