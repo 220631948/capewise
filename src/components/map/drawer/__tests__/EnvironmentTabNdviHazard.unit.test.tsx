@@ -526,7 +526,10 @@ test('ParcelPlanningTab renders partial-coverage disclosure and CoCT wetland scr
     const dossierTab = allButtons.find((b) => b.textContent?.trim() === 'Dossier');
     assert.ok(dossierTab, 'Feasibility Dossier subtab button must exist in ParcelPlanningTab');
     await act(async () => {
-      dossierTab.click();
+      // Radix Tabs activates on mousedown (button 0); dispatching click alone does not switch tabs.
+      dossierTab.dispatchEvent(
+        new globalThis.window.MouseEvent('mousedown', { bubbles: true, button: 0 })
+      );
     });
 
     const partialNotice = container.querySelector('[data-testid="hazard-partial-coverage-notice"]')?.textContent ?? '';
