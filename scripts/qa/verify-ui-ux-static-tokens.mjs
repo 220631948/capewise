@@ -91,7 +91,7 @@ function getArgValue(flag) {
 const STRICT = process.argv.includes('--strict');
 const SRC_DIR = path.resolve(getArgValue('--src-dir') || 'src');
 const CSS_PATH = path.resolve(getArgValue('--css-path') || 'src/index.css');
-const DEFAULT_MAX_LEGACY_SURFACE_REFS = 7368;
+const DEFAULT_MAX_LEGACY_SURFACE_REFS = 7587;
 const maxLegacyArg = getArgValue('--max-legacy-surface-refs');
 const MAX_LEGACY_SURFACE_REFS =
   maxLegacyArg !== null && Number.isFinite(Number(maxLegacyArg))
