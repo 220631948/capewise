@@ -113,7 +113,7 @@ export class SubscriptionWebhookProcessor {
     const tenantRef = this.deps.db.collection('tenants').doc(tenantId);
 
     if (input.status === 'CANCELLED') {
-      return this.deps.db.runTransaction(async (transaction: any) => {
+      return this.deps.db.runTransaction(async (transaction) => {
         const subSnap = await transaction.get(subRef);
         const existingSub = subSnap.exists ? (subSnap.data() as SubscriptionRecord) : null;
         if (!existingSub) {
@@ -145,7 +145,7 @@ export class SubscriptionWebhookProcessor {
 
     let priorTokenToCancel: string | null = null;
 
-    const txResult = await this.deps.db.runTransaction(async (transaction: any) => {
+    const txResult = await this.deps.db.runTransaction(async (transaction) => {
       // 1. Atomic idempotency check by deterministic ledger doc ID
       const existingTxSnap = await transaction.get(txRef);
       if (existingTxSnap.exists) {
@@ -261,11 +261,12 @@ export class SubscriptionWebhookProcessor {
           priorTokenCanceled: cancelRes.success,
           ...(cancelRes.success ? {} : { priorTokenCancelError: cancelRes.message || 'PRIOR_TOKEN_CANCEL_FAILED' }),
         };
-      } catch (cancelErr: any) {
+      } catch (cancelErr: unknown) {
         return {
           ...txResult,
           priorTokenCanceled: false,
-          priorTokenCancelError: cancelErr?.message || 'PRIOR_TOKEN_CANCEL_FAILED',
+          priorTokenCancelError:
+            cancelErr instanceof Error ? cancelErr.message : 'PRIOR_TOKEN_CANCEL_FAILED',
         };
       }
     }
