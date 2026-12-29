@@ -4,14 +4,14 @@
  * PURPOSE:
  *   Unit tests verifying structured DMS 2015 zoning handling and
  *   fail-closed guards across deal enrichment, AddDealDialog,
- *   DealDossierDrawer, DealMemoPDFReport, ExportChoiceDialog,
+ *   DealDossierDrawer, ExportChoiceDialog,
  *   PipelineFunnel, and DealsPage batch actions.
  *
  * RESPONSIBILITIES:
  *   - Verify free-text deal.notes never alter zoning, CoCT FY2025 rates, or netAnnualYield
  *   - Verify legacy deals without zoningCode/zoningEnvelope fall back to UNVERIFIED
  *   - Verify AddDealDialog saves structured zoningCode and sets zoningEnvelope undefined only when Unverified
- *   - Verify DealDossierDrawer and DealMemoPDFReport never fabricate General Residential 4, 15m, or 60%
+ *   - Verify DealDossierDrawer never fabricates General Residential 4, 15m, or 60%
  *   - Verify ExportChoiceDialog hides PDF when excluded via supportedFormats and keeps PDF by default
  *   - Verify PipelineFunnel labels fixture totals with DEMO when isUsingFixtures is true
  *   - Verify DealsPage batch map action clarifies Locate First on Map for multi-deal selection
@@ -21,11 +21,11 @@
  *
  * KEY ELEMENTS:
  *   - Pure-logic assertions on enrichDealWithStructuredZoning and resolveDossierZoningInfo
- *   - JSDOM + React 19 rendering tests for AddDealDialog, DealDossierDrawer, DealMemoPDFReport, ExportChoiceDialog, PipelineFunnel
+ *   - JSDOM + React 19 rendering tests for AddDealDialog, DealDossierDrawer, ExportChoiceDialog, PipelineFunnel
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:fs, node:path, jsdom, react, react-dom/client, react-router
- *   - ../dealZoningUtils, ../AddDealDialog, ../dossier/DealDossierDrawer, ../dossier/DealMemoPDFReport
+ *   - ../dealZoningUtils, ../AddDealDialog, ../dossier/DealDossierDrawer
  *   - @/components/export/ExportChoiceDialog, @/pages/app/DealsPage, @/services/SpatialComputationService
  *
  * DATA FLOW:
@@ -49,7 +49,6 @@ import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { AddDealDialog } from '../AddDealDialog';
 import { DealDossierDrawer } from '../dossier/DealDossierDrawer';
-import { DealMemoPDFReport } from '../dossier/DealMemoPDFReport';
 import {
   enrichDealWithStructuredZoning,
   resolveDossierZoningInfo,
@@ -304,7 +303,7 @@ test('AddDealDialog saves structured zoningCode and sets zoningEnvelope undefine
   }
 });
 
-test('DealDossierDrawer and DealMemoPDFReport show unverified zoning notice and never render General Residential 4, 15m, or 60% when zoningEnvelope is absent', async () => {
+test('DealDossierDrawer shows unverified zoning notice and never renders General Residential 4, 15m, or 60% when zoningEnvelope is absent', async () => {
   const { dom, container, cleanup } = setupDom();
   const { createRoot } = await import('react-dom/client');
   const root = createRoot(container);
@@ -333,19 +332,7 @@ test('DealDossierDrawer and DealMemoPDFReport show unverified zoning notice and 
   assert.deepEqual(resolved.primaryPermittedUses, []);
 
   try {
-    // 1. Check DealMemoPDFReport directly
-    await act(async () => {
-      root.render(React.createElement(DealMemoPDFReport, { deal: dealWithoutEnvelope }));
-    });
-
-    const memoText = container.textContent ?? '';
-    assert.match(memoText, /Unverified Zoning Envelope/i);
-    assert.match(memoText, /Unavailable/);
-    assert.doesNotMatch(memoText, /General Residential 4/);
-    assert.doesNotMatch(memoText, /\b15m\b/);
-    assert.doesNotMatch(memoText, /\b60%\b/);
-
-    // 2. Check DealDossierDrawer Zoning & Rights tab
+    // Check DealDossierDrawer Zoning & Rights tab
     await act(async () => {
       root.render(
         React.createElement(

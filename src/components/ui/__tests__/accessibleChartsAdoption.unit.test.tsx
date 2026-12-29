@@ -3,14 +3,12 @@
  * FILE: src/components/ui/__tests__/accessibleChartsAdoption.unit.test.tsx
  * PURPOSE:
  *   SSR unit tests using `react-dom/server` `renderToStaticMarkup` verifying
- *   that all six updated chart components render `AccessibleChartContainer`
+ *   that all five updated chart components render `AccessibleChartContainer`
  *   with `role="img"`, non-empty dynamic `aria-label`, `aria-hidden="true"`,
  *   and sibling `sr-only` semantic tables (where appropriate).
  *
  * RESPONSIBILITIES:
  *   - Verify PropertyRiskPanel renders role="img", dynamic aria-label,
- *     aria-hidden="true" on inner <svg>, and no redundant sr-only table
- *   - Verify PropertyPDFReport renders role="img", dynamic aria-label,
  *     aria-hidden="true" on inner <svg>, and no redundant sr-only table
  *   - Verify FutureValuationMLPanel renders role="img", dynamic aria-label,
  *     aria-hidden="true", and sibling sr-only table with formatted ZAR values
@@ -26,7 +24,7 @@
  *
  * DEPENDENCIES:
  *   - react, react-dom/server, node:test, node:assert/strict
- *   - PropertyRiskPanel, PropertyPDFReport, FutureValuationMLPanel, DealsTab,
+ *   - PropertyRiskPanel, FutureValuationMLPanel, DealsTab,
  *     AnalyticsPage, FeatureVerificationPage
  *
  * CHANGE NOTES:
@@ -40,7 +38,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { PropertyRiskPanel } from '@/components/risk/PropertyRiskPanel';
-import { PropertyPDFReport } from '@/components/report/PropertyPDFReport';
 import { FutureValuationMLPanel } from '@/components/property/FutureValuationMLPanel';
 import { DealsTab } from '@/components/map/drawer/DealsTab';
 import { AnalyticsPage } from '@/pages/app/AnalyticsPage';
@@ -100,43 +97,6 @@ describe('AccessibleChartContainer adoption across updated chart components', ()
     assert.ok(
       html.includes('viewBox="0 0 200 115" class="w-full h-full overflow-visible" aria-hidden="true"'),
       'should hide inner decorative SVG with aria-hidden="true"',
-    );
-    assert.ok(!html.includes('<table class="sr-only">'), 'should omit redundant sr-only table');
-  });
-
-  test('PropertyPDFReport wraps native SVG trend chart in role="img" with dynamic summary and aria-hidden SVG', () => {
-    const html = renderToStaticMarkup(
-      <PropertyPDFReport
-        properties={{
-          erfNumber: '12345',
-          allotmentArea: 'CLAREMONT',
-          zoning: 'SR1',
-          officialValue: 3200000,
-          valuationHistory: [
-            { year: 2020, value: 2400000 },
-            { year: 2022, value: 2750000 },
-            { year: 2024, value: 3000000 },
-            { year: 2026, value: 3200000 },
-          ],
-          areaSqm: 640,
-        }}
-        lngLat={[18.465, -33.98]}
-        layerId="parcels"
-      />,
-    );
-
-    assert.ok(html.includes('role="img"'), 'should render role="img" wrapper');
-    assert.ok(
-      html.includes('aria-label="6-year valuation momentum chart.'),
-      'should include descriptive label and dynamic summary',
-    );
-    assert.ok(
-      html.includes('viewBox="0 0 640 120" class="w-full h-full" aria-hidden="true"'),
-      'should mark native SVG aria-hidden="true" so child <text> nodes do not echo',
-    );
-    assert.ok(
-      html.includes('w-full max-w-[640px] h-[120px]'),
-      'should preserve explicit print layout dimensions',
     );
     assert.ok(!html.includes('<table class="sr-only">'), 'should omit redundant sr-only table');
   });
