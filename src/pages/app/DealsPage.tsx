@@ -136,6 +136,7 @@ import {
   exportDealsJson,
   DEAL_CSV_HEADERS,
 } from '@/services/cadastreExportService';
+import { auditService } from '@/services/AuditService';
 import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -568,27 +569,27 @@ export default function DealsPage() {
   };
 
   // Legacy shims — now single-source via cadastreExportService (dialog is the P0 path)
-  const handleExportDealsCsv = (): void => {
+  const handleExportDealsCsv = async (): Promise<void> => {
     try {
-      const filename = exportDealsCsv(filteredDeals as unknown as never, 'filtered');
+      const filename = await exportDealsCsv(filteredDeals as unknown as never, 'filtered', { tenantId });
       toast({ title: 'Deals CSV exported', description: `${filename} — ${filteredDeals.length} deals.` });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       toast({ title: 'Export failed', description: msg, variant: 'destructive' });
     }
   };
-  const handleExportDealsJson = (): void => {
+  const handleExportDealsJson = async (): Promise<void> => {
     try {
-      const filename = exportDealsJson(filteredDeals as unknown as never, 'filtered');
+      const filename = await exportDealsJson(filteredDeals as unknown as never, 'filtered', { tenantId });
       toast({ title: 'Deals JSON exported', description: filename });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       toast({ title: 'Export failed', description: msg, variant: 'destructive' });
     }
   };
-  const handleExportDealsGeoJson = (): void => {
+  const handleExportDealsGeoJson = async (): Promise<void> => {
     try {
-      const filename = exportDealsGeoJson(filteredDeals as unknown as never, 'filtered', { tenantId });
+      const filename = await exportDealsGeoJson(filteredDeals as unknown as never, 'filtered', { tenantId });
       toast({ title: 'Deals GeoJSON exported', description: `${filename} — EPSG:4326.` });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -699,8 +700,8 @@ export default function DealsPage() {
     setIsExportBusy(true);
     try {
       let filename = '';
-      if (format === 'csv') filename = exportDealsCsv(rows as unknown as never, mode);
-      else if (format === 'geojson') filename = exportDealsGeoJson(rows as unknown as never, mode, { tenantId });
+      if (format === 'csv') filename = await exportDealsCsv(rows as unknown as never, mode, { tenantId });
+      else if (format === 'geojson') filename = await exportDealsGeoJson(rows as unknown as never, mode, { tenantId });
       else if (format === 'dxf') {
         const crs = options?.dxfCrs ?? 'lo19';
         const features = rows
@@ -713,16 +714,30 @@ export default function DealsPage() {
               dxfLayer: 'ERF_BOUNDARY',
               erfNumber: d.parcelId,
               title: d.projectName,
+              attribution: 'CapeWise Tenant Deal Pipeline',
+              license: 'Tenant-owned workspace data — internal use only',
             },
           }));
         const dxfText = convertGeoJsonToDxf({ type: 'FeatureCollection', features }, { crs, title: `CapeWise Deals DXF (${mode})` });
         const dateStr = new Date().toISOString().slice(0, 10);
         const suffix = mode === 'full' ? '' : `_${mode}`;
         filename = `capewise_deals_${dateStr}${suffix}.dxf`;
+        await auditService.logAction({
+          action: 'data_export',
+          targetId: filename,
+          targetTenant: tenantId ?? '',
+          metadata: {
+            scope: `deals:${mode}`,
+            format: 'dxf',
+            layerIds: ['deals'],
+            recordCount: features.length,
+            filename,
+          },
+        });
         const blob = new Blob([dxfText], { type: 'application/dxf;charset=utf-8;' });
         downloadBlob(blob, filename);
       }
-      else if (format === 'json') filename = exportDealsJson(rows as unknown as never, mode);
+      else if (format === 'json') filename = await exportDealsJson(rows as unknown as never, mode, { tenantId });
       else if (format === 'pdf') {
         toast({
           title: 'PDF export unavailable for deal tables',

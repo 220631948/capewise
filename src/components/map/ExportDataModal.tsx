@@ -95,6 +95,7 @@ import {
 } from '@/utils/liveLayerExport';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/useToast';
+import { auditService } from '@/services/AuditService';
 
 export interface ExportMapContext {
   map?: QueryableMapLike | null;
@@ -130,7 +131,6 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
   const [isExporting, setIsExporting] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [selectedLayerIds, setSelectedLayerIds] = useState<string[]>([]);
-  const [allowRestrictedOverride, setAllowRestrictedOverride] = useState(false);
   const { toast } = useToast();
 
   const layerSnapshots = useMemo<RenderedLayerSnapshot[]>(() => {
@@ -150,13 +150,12 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
     [selectedFeatures, selectedErf],
   );
 
-  // Reset per-layer selection and rights override whenever modal opens or active layer snapshots refresh
+  // Reset per-layer selection whenever modal opens or active layer snapshots refresh
   useEffect(() => {
     if (!isOpen) return;
-    setAllowRestrictedOverride(false);
     setSelectedLayerIds(
       layerSnapshots
-        .filter((snap) => !snap.isRasterOnly && !snap.isRestricted && snap.featureCount > 0)
+        .filter((snap) => !snap.isRasterOnly && !snap.isRestricted && snap.rights === 'approved' && snap.featureCount > 0)
         .map((snap) => snap.id),
     );
   }, [isOpen, layerSnapshots]);
@@ -197,141 +196,149 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
     );
   };
 
-  const handleToggleRestrictedOverride = (checked: boolean) => {
-    setSuccessMsg(null);
-    setAllowRestrictedOverride(checked);
-    if (checked) {
-      const restrictedWithFeatures = restrictedSnapshots
-        .filter((snap) => !snap.isRasterOnly && snap.featureCount > 0)
-        .map((snap) => snap.id);
-      setSelectedLayerIds((prev) => Array.from(new Set([...prev, ...restrictedWithFeatures])));
-    } else {
-      const restrictedIdSet = new Set(restrictedSnapshots.map((snap) => snap.id));
-      setSelectedLayerIds((prev) => prev.filter((id) => !restrictedIdSet.has(id)));
-    }
-  };
-
-  const handleStartExport = () => {
+  const handleStartExport = async () => {
     setIsExporting(true);
     setSuccessMsg(null);
 
-    setTimeout(() => {
-      try {
-        let exportData: GeoJSON.FeatureCollection | null = null;
-        let filename = 'export';
+    try {
+      let exportData: GeoJSON.FeatureCollection | null = null;
+      let filename = 'export';
+      let exportedLayerIds: string[] = [];
 
-        if (exportScope === 'drawings') {
-          filename = 'map_drawings_annotations';
-          const built = buildDrawingsExportCollection(drawings, annotations);
-          if (built.featureCount === 0) {
-            toast({
-              title: 'No Drawings Available',
-              description: 'Draw a polygon, line, or place an annotation with valid coordinates before exporting.',
-              variant: 'warning',
-            });
-            setIsExporting(false);
-            return;
-          }
-          exportData = built.featureCollection;
-        } else if (exportScope === 'selected-parcel') {
-          const built = buildParcelExportCollection(selectedFeatures, selectedErf);
-          if (built.parcelCount === 0) {
-            toast({
-              title: 'No Parcel Selected',
-              description: 'Please select one or more erven on the map before exporting.',
-              variant: 'warning',
-            });
-            setIsExporting(false);
-            return;
-          }
-          filename = built.suggestedFilename;
-          exportData = built.featureCollection;
-        } else if (exportScope === 'active-layers') {
-          filename = 'active_map_layers';
-          const built = buildActiveLayersExportCollection(
-            layerSnapshots,
-            selectedLayerIds,
-            allowRestrictedOverride,
-          );
-
-          if (built.totalFeatureCount === 0) {
-            let description = 'No rendered vector features are selected for export.';
-            if (layerSnapshots.length === 0) {
-              description = 'No active map layers are toggled on. Enable a vector layer from the Layers panel first.';
-            } else if (allActiveAreRasterOnly) {
-              description = 'Active layers are raster-only overlays. Toggle a vector layer to export GIS geometry.';
-            } else if (totalRenderedVectorFeatures === 0 && zoomGatedMinZoom !== null) {
-              description = `Zoom in to level ${zoomGatedMinZoom}+ so active vector layers render in the viewport before exporting.`;
-            } else if (totalRenderedVectorFeatures === 0) {
-              description = 'Active vector layers have zero rendered features in the current viewport. Zoom in or pan to layer coverage.';
-            } else if (built.skippedRestrictedLayers.length > 0 || (restrictedSnapshots.length > 0 && !allowRestrictedOverride)) {
-              description = 'Selected layer has restricted redistribution rights. Confirm written publisher permission override or choose an approved vector layer.';
-            } else if (selectedLayerIds.length === 0) {
-              description = 'Select at least one active vector layer with rendered features from the checklist above.';
-            }
-
-            toast({
-              title: 'Nothing to Export',
-              description,
-              variant: 'warning',
-            });
-            setIsExporting(false);
-            return;
-          }
-
-          exportData = built.featureCollection;
+      if (exportScope === 'drawings') {
+        filename = 'map_drawings_annotations';
+        const built = buildDrawingsExportCollection(drawings, annotations);
+        if (built.featureCount === 0) {
+          toast({
+            title: 'No Drawings Available',
+            description: 'Draw a polygon, line, or place an annotation with valid coordinates before exporting.',
+            variant: 'warning',
+          });
+          return;
         }
+        exportData = built.featureCollection;
+        exportedLayerIds = ['drawings'];
+      } else if (exportScope === 'selected-parcel') {
+        const built = buildParcelExportCollection(selectedFeatures, selectedErf);
+        if (built.parcelCount === 0) {
+          toast({
+            title: 'No Parcel Selected',
+            description:
+              (built.skippedRestrictedCount ?? 0) > 0
+                ? 'Selected parcel layer does not have approved redistribution rights for export.'
+                : 'Please select one or more erven on the map before exporting.',
+            variant: 'warning',
+          });
+          return;
+        }
+        filename = built.suggestedFilename;
+        exportData = built.featureCollection;
+        const parcelLayerIds = new Set<string>();
+        for (const feat of exportData.features) {
+          const lid = (feat.properties as Record<string, unknown> | null)?.layerId;
+          if (typeof lid === 'string' && lid.trim()) parcelLayerIds.add(lid.trim());
+        }
+        exportedLayerIds = parcelLayerIds.size > 0 ? Array.from(parcelLayerIds) : ['erf_boundaries'];
+      } else if (exportScope === 'active-layers') {
+        filename = 'active_map_layers';
+        const built = buildActiveLayersExportCollection(layerSnapshots, selectedLayerIds);
 
-        if (!exportData) {
-          setIsExporting(false);
+        if (built.totalFeatureCount === 0) {
+          let description = 'No rendered vector features are selected for export.';
+          if (layerSnapshots.length === 0) {
+            description = 'No active map layers are toggled on. Enable a vector layer from the Layers panel first.';
+          } else if (allActiveAreRasterOnly) {
+            description = 'Active layers are raster-only overlays. Toggle a vector layer to export GIS geometry.';
+          } else if (totalRenderedVectorFeatures === 0 && zoomGatedMinZoom !== null) {
+            description = `Zoom in to level ${zoomGatedMinZoom}+ so active vector layers render in the viewport before exporting.`;
+          } else if (totalRenderedVectorFeatures === 0) {
+            description = 'Active vector layers have zero rendered features in the current viewport. Zoom in or pan to layer coverage.';
+          } else if (built.skippedRestrictedLayers.length > 0 || restrictedSnapshots.length > 0) {
+            description = 'Selected layers do not have approved redistribution rights. Choose an approved vector layer to export.';
+          } else if (selectedLayerIds.length === 0) {
+            description = 'Select at least one approved vector layer with rendered features from the checklist above.';
+          }
+
+          toast({
+            title: 'Nothing to Export',
+            description,
+            variant: 'warning',
+          });
           return;
         }
 
-        let outputString = '';
-        let mimeType = 'text/plain';
-        let extension = 'txt';
-
-        if (exportFormat === 'geojson') {
-          outputString = JSON.stringify(exportData, null, 2);
-          mimeType = 'application/geo+json';
-          extension = 'geojson';
-        } else if (exportFormat === 'kml') {
-          outputString = convertGeoJsonToKml(exportData);
-          mimeType = 'application/vnd.google-earth.kml+xml';
-          extension = 'kml';
-        } else if (exportFormat === 'dxf') {
-          outputString = convertGeoJsonToDxf(exportData, {
-            crs: dxfCrs,
-            includeLabels: true,
-            title: `CapeWise Spatial Export (${exportScope})`,
-          });
-          mimeType = 'application/dxf';
-          extension = 'dxf';
-        } else {
-          outputString = convertGeoJsonToCsv(exportData);
-          mimeType = 'text/csv';
-          extension = 'csv';
+        exportData = built.featureCollection;
+        const activeIds = new Set<string>();
+        for (const feat of exportData.features) {
+          const lid = (feat.properties as Record<string, unknown> | null)?.layerId;
+          if (typeof lid === 'string' && lid.trim()) activeIds.add(lid.trim());
         }
-
-        const blob = new Blob([outputString], { type: `${mimeType};charset=utf-8` });
-        downloadBlob(blob, `${filename}_${Date.now()}.${extension}`);
-
-        const exportedCount = exportData.features.length;
-        setSuccessMsg(
-          `Successfully exported ${exportedCount} ${exportedCount === 1 ? 'feature' : 'features'} (${exportScope.replace('-', ' ')}) as ${exportFormat.toUpperCase()}`,
-        );
-      } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : 'Unexpected export error';
-        console.error('Export Error:', err);
-        toast({
-          title: 'Export Failed',
-          description: `Failed to complete compilation of file: ${message}`,
-          variant: 'destructive',
-        });
-      } finally {
-        setIsExporting(false);
+        exportedLayerIds = Array.from(activeIds);
       }
-    }, 150);
+
+      if (!exportData) {
+        return;
+      }
+
+      let outputString = '';
+      let mimeType = 'text/plain';
+      let extension = 'txt';
+
+      if (exportFormat === 'geojson') {
+        outputString = JSON.stringify(exportData, null, 2);
+        mimeType = 'application/geo+json';
+        extension = 'geojson';
+      } else if (exportFormat === 'kml') {
+        outputString = convertGeoJsonToKml(exportData);
+        mimeType = 'application/vnd.google-earth.kml+xml';
+        extension = 'kml';
+      } else if (exportFormat === 'dxf') {
+        outputString = convertGeoJsonToDxf(exportData, {
+          crs: dxfCrs,
+          includeLabels: true,
+          title: `CapeWise Spatial Export (${exportScope})`,
+        });
+        mimeType = 'application/dxf';
+        extension = 'dxf';
+      } else {
+        outputString = convertGeoJsonToCsv(exportData);
+        mimeType = 'text/csv';
+        extension = 'csv';
+      }
+
+      const exportedCount = exportData.features.length;
+      const downloadFilename = `${filename}_${Date.now()}.${extension}`;
+
+      await auditService.logAction({
+        action: 'data_export',
+        targetId: downloadFilename,
+        targetTenant: '',
+        metadata: {
+          scope: exportScope,
+          format: exportFormat,
+          layerIds: exportedLayerIds,
+          recordCount: exportedCount,
+          filename: downloadFilename,
+        },
+      });
+
+      const blob = new Blob([outputString], { type: `${mimeType};charset=utf-8` });
+      downloadBlob(blob, downloadFilename);
+
+      setSuccessMsg(
+        `Successfully exported ${exportedCount} ${exportedCount === 1 ? 'feature' : 'features'} (${exportScope.replace('-', ' ')}) as ${exportFormat.toUpperCase()}`,
+      );
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Unexpected export error';
+      console.error('Export Error:', err);
+      toast({
+        title: 'Export Failed',
+        description: `Export aborted: ${message}`,
+        variant: 'destructive',
+      });
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const singleSelectedParcelLabel =
@@ -471,7 +478,7 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
               ) : (
                 <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
                   {layerSnapshots.map((snap) => {
-                    const isLocked = snap.isRestricted && !allowRestrictedOverride;
+                    const isLocked = snap.isRestricted || snap.rights !== 'approved';
                     const isDisabled = snap.isRasterOnly || snap.featureCount === 0 || isLocked;
                     const isChecked = selectedLayerIds.includes(snap.id) && !isDisabled;
 
@@ -519,11 +526,11 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                             </p>
                           )}
 
-                          {snap.isRestricted && (
+                          {isLocked && (
                             <p className="text-caption text-state-warning mt-0.5 leading-snug">
-                              {isLocked
+                              {snap.rights === 'restricted'
                                 ? `Locked (restricted rights): ${snap.license || 'Written publisher permission required before export.'}`
-                                : 'Restricted rights override enabled for this export.'}
+                                : 'Locked (unverified rights): Export disabled until redistribution rights are approved.'}
                             </p>
                           )}
 
@@ -558,20 +565,6 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
                         : 'No rendered vector features are visible in the current viewport. Zoom in or pan to layer coverage before exporting.'}
                   </p>
                 </div>
-              )}
-
-              {restrictedSnapshots.length > 0 && (
-                <label className="flex items-start gap-2.5 p-2.5 rounded-xl border border-state-warning-border bg-state-warning-bg cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={allowRestrictedOverride}
-                    onChange={(e) => handleToggleRestrictedOverride(e.target.checked)}
-                    className="mt-0.5 h-3.5 w-3.5 accent-primary-600 focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  />
-                  <span className="text-[10px] text-surface-800 leading-snug">
-                    <strong>Rights override:</strong> Include restricted layers ({restrictedSnapshots.map((s) => s.name).join(', ')}). I confirm written publisher permission is on file.
-                  </span>
-                </label>
               )}
 
               <div className="bg-surface-50 border border-surface-200 p-3 rounded-xl flex gap-2 items-start">

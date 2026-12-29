@@ -111,20 +111,66 @@ export function mapRegistryCategoryToDxfLayer(category: string | undefined | nul
       return 'ZONING_OVERLAY';
   }
 }
+const DEFAULT_EXPORT_ATTRIBUTION = 'CapeWise Urban Property Intelligence';
+const DEFAULT_EXPORT_LICENSE = 'Subject to applicable City of Cape Town Open Data Terms of Use and CapeWise workspace terms';
+
+function escapeXmlText(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function collectDatasetMetadata(geojson: unknown): { attributions: string[]; licenses: string[] } {
+  const attributionSet = new Set<string>();
+  const licenseSet = new Set<string>();
+
+  const raw = geojson as {
+    properties?: Record<string, unknown>;
+    features?: Array<{ properties?: Record<string, unknown> | null }>;
+  } | null | undefined;
+
+  const inspectProps = (props: Record<string, unknown> | null | undefined): void => {
+    if (!props || typeof props !== 'object') return;
+    if (typeof props.attribution === 'string' && props.attribution.trim()) {
+      attributionSet.add(props.attribution.trim());
+    }
+    if (typeof props.license === 'string' && props.license.trim()) {
+      licenseSet.add(props.license.trim());
+    }
+  };
+
+  inspectProps(raw?.properties);
+  const features = Array.isArray(raw?.features) ? raw.features : [];
+  for (const f of features) {
+    inspectProps(f?.properties);
+  }
+
+  return {
+    attributions: attributionSet.size > 0 ? Array.from(attributionSet) : [DEFAULT_EXPORT_ATTRIBUTION],
+    licenses: licenseSet.size > 0 ? Array.from(licenseSet) : [DEFAULT_EXPORT_LICENSE],
+  };
+}
+
 export function convertGeoJsonToCsv(geojson: any): string {
   if (!geojson || !geojson.features || geojson.features.length === 0) {
-    return 'id,latitude,longitude,properties\n';
+    return 'id,latitude,longitude,attribution,license\n';
   }
   
   const features = geojson.features;
+  const { attributions, licenses } = collectDatasetMetadata(geojson);
+  const fallbackAttribution = attributions.join('; ');
+  const fallbackLicense = licenses.join('; ');
   
-  // Collect all unique property keys
+  // Collect all unique property keys and guarantee attribution/license columns
   const propKeysSet = new Set<string>();
   features.forEach((f: any) => {
     if (f.properties) {
       Object.keys(f.properties).forEach(k => propKeysSet.add(k));
     }
   });
+  propKeysSet.add('attribution');
+  propKeysSet.add('license');
   const propKeys = Array.from(propKeysSet);
   
   // Headers: id, latitude, longitude, and then the property keys
@@ -179,7 +225,15 @@ export function convertGeoJsonToCsv(geojson: any): string {
       lat,
       lng,
       ...propKeys.map(k => {
-        const val = f.properties?.[k];
+        const rawVal = f.properties?.[k];
+        const val =
+          rawVal !== undefined && rawVal !== null
+            ? rawVal
+            : k === 'attribution'
+              ? fallbackAttribution
+              : k === 'license'
+                ? fallbackLicense
+                : undefined;
         if (val === undefined || val === null) return '';
         if (typeof val === 'object') return `"${JSON.stringify(val).replace(/"/g, '""')}"`;
         return `"${String(val).replace(/"/g, '""')}"`;
@@ -193,11 +247,18 @@ export function convertGeoJsonToCsv(geojson: any): string {
 }
 
 export function convertGeoJsonToKml(geojson: any): string {
+  const { attributions, licenses } = collectDatasetMetadata(geojson);
+  const docDescription = [
+    'Exported boundaries and drawings from CapeWise Urban Property Intelligence GIS',
+    `Attribution: ${attributions.join('; ')}`,
+    `License: ${licenses.join('; ')}`,
+  ].join(' | ');
+
   let kml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
   kml += `<kml xmlns="http://www.opengis.net/kml/2.2">\n`;
   kml += `  <Document>\n`;
   kml += `    <name>CapeWise Exported Property Boundaries</name>\n`;
-  kml += `    <description>Exported boundaries and drawings from CapeWise Urban Property Intelligence GIS</description>\n`;
+  kml += `    <description>${escapeXmlText(docDescription)}</description>\n`;
 
   const features = geojson?.features || (geojson ? [geojson] : []);
 
@@ -619,7 +680,8 @@ export function convertGeoJsonToDxf(geojson: unknown, options: DxfExportOptions 
   let handleCounter = 0x100;
   const nextHandle = (): string => (handleCounter++).toString(16).toUpperCase();
 
-  // ── 999 Comment Header with CRS Metadata
+  // ── 999 Comment Header with CRS, Attribution, and License Metadata
+  const { attributions, licenses } = collectDatasetMetadata(geojson);
   push(999, sanitizeDxfText(options.title ?? 'CapeWise Urban Property Intelligence — CAD DXF Export'));
   if (crs === 'lo19') {
     push(999, 'CRS: EPSG:2048 Hartebeesthoek94 Lo19 (Metres) — CAD Easting=-Y(Westing), Northing=-X(Southing)');
@@ -630,6 +692,12 @@ export function convertGeoJsonToDxf(geojson: unknown, options: DxfExportOptions 
     );
   } else {
     push(999, 'CRS: EPSG:4326 WGS84 (Decimal Degrees) — X=Longitude, Y=Latitude');
+  }
+  for (const attr of attributions) {
+    push(999, `Attribution: ${sanitizeDxfText(attr)}`);
+  }
+  for (const lic of licenses) {
+    push(999, `License: ${sanitizeDxfText(lic)}`);
   }
   push(999, `ExportedAt: ${new Date().toISOString()}`);
 

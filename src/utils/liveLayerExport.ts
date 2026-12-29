@@ -16,9 +16,10 @@
  *   - Deduplicate features across vector tiles and fill/line layer pairs
  *   - Reject missing, non-finite, out-of-range, or Null Island [0, 0]
  *     coordinates before serialization
- *   - Enforce layerDataRights ('restricted') unless explicitly overridden
+ *   - Enforce fail-closed layerDataRights === 'approved' across active layers and
+ *     parcel selections (blocking restricted and unverified layers)
  *   - Build multi-parcel export FeatureCollections from spatialSelection with
- *     fallback to single selectedErf
+ *     explicit cadastral property allowlisting and fallback to single selectedErf
  *
  * ARCHITECTURE ROLE:
  *   Data preparation layer between MapPage/MapLibre viewport state and
@@ -119,6 +120,7 @@ export interface ParcelExportBuildResult {
   featureCollection: GeoJSON.FeatureCollection;
   parcelCount: number;
   skippedInvalidCount: number;
+  skippedRestrictedCount?: number;
   source: 'multi-selection' | 'single-erf' | 'none';
   suggestedFilename: string;
 }
@@ -377,7 +379,7 @@ export function extractRenderedLayerSnapshots(
     const sourceType: RegistrySourceType = layerDef?.sourceType ?? 'vector';
     const dxfLayer = mapRegistryCategoryToDxfLayer(category);
     const rights = layerDataRights(canonicalId);
-    const isRestricted = rights === 'restricted';
+    const isRestricted = rights !== 'approved';
     const isRasterOnly = sourceType === 'raster';
     const isVectorTileLayer =
       sourceType === 'tiles' ||
@@ -450,6 +452,7 @@ export function extractRenderedLayerSnapshots(
           layerName: layerDef?.name ?? rawId,
           layerCategory: category,
           ...(layerDef?.attribution ? { attribution: layerDef.attribution } : {}),
+          ...(layerDef?.license ? { license: layerDef.license } : {}),
         },
         geometry,
       };
@@ -486,13 +489,11 @@ export function extractRenderedLayerSnapshots(
 
 /**
  * Builds the combined GeoJSON FeatureCollection for selected active layers,
- * blocking layers marked `rights: 'restricted'` unless `allowRestrictedOverride`
- * is explicitly true.
+ * failing closed by blocking any layer without `rights: 'approved'`.
  */
 export function buildActiveLayersExportCollection(
   snapshots: RenderedLayerSnapshot[],
   selectedLayerIds: string[],
-  allowRestrictedOverride = false,
 ): ActiveLayersExportBuildResult {
   const selectedSet = new Set(selectedLayerIds.map((id) => resolveCanonicalId(id)));
   const features: GeoJSON.Feature[] = [];
@@ -502,7 +503,7 @@ export function buildActiveLayersExportCollection(
   for (const snap of snapshots) {
     if (!selectedSet.has(snap.id)) continue;
     if (snap.isRasterOnly) continue;
-    if (snap.isRestricted && !allowRestrictedOverride) {
+    if (snap.isRestricted || snap.rights !== 'approved') {
       skippedRestrictedLayers.push(snap);
       continue;
     }
@@ -540,10 +541,28 @@ function resolveSingleErfGeometry(selectedErf: Record<string, unknown>): GeoJSON
   return null;
 }
 
+function resolveParcelSourceLayerId(sourceId: unknown): string {
+  if (typeof sourceId !== 'string' || sourceId.trim() === '') {
+    return 'erf_boundaries';
+  }
+  const stripped = sourceId
+    .trim()
+    .replace(/^layer-/, '')
+    .replace(/-(?:tenant-overlay-(?:fill|line|point)|unclustered-point|fill|line)$/, '');
+  return resolveCanonicalId(stripped || 'erf_boundaries');
+}
+
+function toFinitePositiveNumber(value: unknown): number | null {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 /**
  * Builds a validated GeoJSON FeatureCollection for the parcel export scope.
- * Uses `spatialSelection.selectedFeatures` when present (supporting multi-parcel
- * export), falling back to the single `selectedErf` when no spatial selection
+ * Enforces fail-closed `layerDataRights` checks on the parcel source layer
+ * and serializes only an explicit allowlist of cadastral fields (never raw
+ * unallowlisted properties). Uses `spatialSelection.selectedFeatures` when
+ * present, falling back to the single `selectedErf` when no spatial selection
  * is active.
  */
 export function buildParcelExportCollection(
@@ -555,8 +574,15 @@ export function buildParcelExportCollection(
   if (hasMultiSelection) {
     const dedupMap = new Map<string, GeoJSON.Feature>();
     let skippedInvalidCount = 0;
+    let skippedRestrictedCount = 0;
 
     for (const sel of selectedFeatures) {
+      const sourceLayerId = resolveParcelSourceLayerId(sel.sourceId);
+      if (layerDataRights(sourceLayerId) !== 'approved') {
+        skippedRestrictedCount += 1;
+        continue;
+      }
+
       const geometry = sel.geometry ?? sel.feature?.geometry ?? null;
       if (!hasValidExportGeometry(geometry)) {
         skippedInvalidCount += 1;
@@ -567,23 +593,44 @@ export function buildParcelExportCollection(
         ...((sel.feature?.properties ?? {}) as Record<string, unknown>),
         ...(sel.properties ?? {}),
       };
+      const layerDef = getLayer(sourceLayerId);
       const erfNumber = String(rawProps.erfNumber ?? rawProps.ERF_NO ?? sel.id ?? '');
       const sg26Code = String(rawProps.sg26Code ?? rawProps.SG26_CODE ?? '');
       const suburb = String(rawProps.suburb ?? rawProps.SUBURB ?? rawProps.allotmentArea ?? '');
+      const municipality = String(rawProps.municipality ?? rawProps.MUNICIPALITY ?? '');
+      const allotmentArea = String(rawProps.allotmentArea ?? rawProps.ALLOTMENT_AREA ?? '');
       const zoningCode = String(rawProps.zoningCode ?? rawProps.ZONING_CODE ?? rawProps.ZONING ?? rawProps.zoning ?? '');
-      const areaSqm = Number(rawProps.areaSqm ?? rawProps.extentM2 ?? rawProps.extentSqm ?? rawProps.EXTENT ?? rawProps.extent ?? 0);
+      const zoningDescription = String(rawProps.zoningDescription ?? rawProps.ZONING_DESC ?? '');
+      const areaSqm = toFinitePositiveNumber(
+        rawProps.areaSqm ?? rawProps.extentM2 ?? rawProps.extentSqm ?? rawProps.EXTENT ?? rawProps.extent,
+      );
+      const municipalValuation = toFinitePositiveNumber(
+        rawProps.municipalValuation ?? rawProps.valuationZar ?? rawProps.VALUATION_ZAR,
+      );
+      const ratesEstimateMonthly = toFinitePositiveNumber(
+        rawProps.ratesEstimateMonthly ?? rawProps.monthlyRatesZar,
+      );
+      const marketValuation = toFinitePositiveNumber(rawProps.marketValuation);
 
       const feature: GeoJSON.Feature = {
         type: 'Feature',
         id: sel.id,
         properties: {
-          ...rawProps,
           dxfLayer: 'ERF_BOUNDARY',
+          layerId: sourceLayerId,
           erfNumber,
           sg26Code,
           ...(suburb ? { suburb } : {}),
+          ...(municipality ? { municipality } : {}),
+          ...(allotmentArea ? { allotmentArea } : {}),
           ...(zoningCode ? { zoningCode } : {}),
-          ...(Number.isFinite(areaSqm) && areaSqm > 0 ? { areaSqm } : {}),
+          ...(zoningDescription ? { zoningDescription } : {}),
+          ...(areaSqm !== null ? { areaSqm } : {}),
+          ...(municipalValuation !== null ? { municipalValuation } : {}),
+          ...(ratesEstimateMonthly !== null ? { ratesEstimateMonthly } : {}),
+          ...(marketValuation !== null ? { marketValuation } : {}),
+          ...(layerDef?.attribution ? { attribution: layerDef.attribution } : {}),
+          ...(layerDef?.license ? { license: layerDef.license } : {}),
         },
         geometry,
       };
@@ -607,6 +654,7 @@ export function buildParcelExportCollection(
       },
       parcelCount: features.length,
       skippedInvalidCount,
+      skippedRestrictedCount,
       source: 'multi-selection',
       suggestedFilename:
         features.length === 1 && singleErfId
@@ -616,23 +664,38 @@ export function buildParcelExportCollection(
   }
 
   if (selectedErf) {
+    const sourceLayerId = resolveParcelSourceLayerId(selectedErf.sourceId ?? selectedErf.layerId);
+    if (layerDataRights(sourceLayerId) !== 'approved') {
+      return {
+        featureCollection: { type: 'FeatureCollection', features: [] },
+        parcelCount: 0,
+        skippedInvalidCount: 0,
+        skippedRestrictedCount: 1,
+        source: 'single-erf',
+        suggestedFilename: `erf_${String(selectedErf.erfNumber || selectedErf.id || 'parcel')}`,
+      };
+    }
+
     const resolvedGeometry = resolveSingleErfGeometry(selectedErf);
     if (!hasValidExportGeometry(resolvedGeometry)) {
       return {
         featureCollection: { type: 'FeatureCollection', features: [] },
         parcelCount: 0,
         skippedInvalidCount: 1,
+        skippedRestrictedCount: 0,
         source: 'single-erf',
         suggestedFilename: `erf_${String(selectedErf.erfNumber || selectedErf.id || 'parcel')}`,
       };
     }
 
+    const layerDef = getLayer(sourceLayerId);
     const nestedProps = (selectedErf.properties ?? {}) as Record<string, unknown>;
     const feature: GeoJSON.Feature = {
       type: 'Feature',
-      id: (selectedErf.id as string | number | undefined) ?? undefined,
+      ...(selectedErf.id !== undefined && selectedErf.id !== null ? { id: selectedErf.id as string | number } : {}),
       properties: {
         dxfLayer: 'ERF_BOUNDARY',
+        layerId: sourceLayerId,
         erfNumber: String(selectedErf.erfNumber || ''),
         sg26Code: String(selectedErf.sg26Code || selectedErf.SG26_CODE || nestedProps.SG26_CODE || ''),
         areaSqm: Number(selectedErf.areaSqm || selectedErf.extent || selectedErf.extentM2 || 0),
@@ -641,6 +704,8 @@ export function buildParcelExportCollection(
         municipalValuation: Number(selectedErf.valuationZar || selectedErf.municipalValuation || 0),
         ratesEstimateMonthly: Number(selectedErf.ratesEstimateMonthly || 0),
         marketValuation: Number(selectedErf.marketValuation || 0),
+        ...(layerDef?.attribution ? { attribution: layerDef.attribution } : {}),
+        ...(layerDef?.license ? { license: layerDef.license } : {}),
       },
       geometry: resolvedGeometry,
     };
@@ -652,6 +717,7 @@ export function buildParcelExportCollection(
       },
       parcelCount: 1,
       skippedInvalidCount: 0,
+      skippedRestrictedCount: 0,
       source: 'single-erf',
       suggestedFilename: `erf_${String(selectedErf.erfNumber || selectedErf.id || 'parcel')}`,
     };
@@ -661,6 +727,7 @@ export function buildParcelExportCollection(
     featureCollection: { type: 'FeatureCollection', features: [] },
     parcelCount: 0,
     skippedInvalidCount: 0,
+    skippedRestrictedCount: 0,
     source: 'none',
     suggestedFilename: 'selected_parcels',
   };
@@ -701,6 +768,8 @@ export function buildDrawingsExportCollection(
         title: d.title || 'Untitled Drawing',
         type: d.geometryType,
         color: d.style?.fillColor || d.style?.strokeColor || '#3b82f6',
+        attribution: 'CapeWise User Drawings & Annotations',
+        license: 'Tenant-owned workspace content — internal use',
         exportedAt: new Date().toISOString(),
       },
       geometry: parsedGeom,
@@ -720,6 +789,8 @@ export function buildDrawingsExportCollection(
         title: a.title || 'Annotation Marker',
         text: a.body || '',
         color: '#ec4899',
+        attribution: 'CapeWise User Drawings & Annotations',
+        license: 'Tenant-owned workspace content — internal use',
       },
       geometry: a.geometry as GeoJSON.Geometry,
     });

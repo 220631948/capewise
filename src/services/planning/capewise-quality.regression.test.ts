@@ -100,6 +100,7 @@ import { formatSg26Code } from '../../types/domain';
 import { generateSyntheticErfRecord } from '../../utils/capeTownMunicipalSearch';
 import { reprojectLoToWgs84 } from '../../source_connectors/cctOpenDataClient';
 import { exportCadastreJson } from '../cadastreExportService';
+import { auditService } from '../AuditService';
 
 const RETREAT_LNG = 18.4877;
 const RETREAT_LAT = -34.0547;
@@ -1096,12 +1097,14 @@ async function main(): Promise<void> {
   await check('valuation/export-formula-includes-band-rebate', async () => {
     const anchor = { href: '', style: { display: '' }, setAttribute() {}, click() {} };
     const originalDocument = globalThis.document;
+    const originalLogAction = auditService.logAction.bind(auditService);
+    auditService.logAction = async () => ({ success: true, id: 'audit-regression-stub' });
     globalThis.document = {
       createElement: () => anchor,
       body: { appendChild() {}, removeChild() {} },
     } as unknown as Document;
     try {
-      exportCadastreJson([{
+      await exportCadastreJson([{
         id: 'demo', erfNumber: '1', address: '', suburb: '', municipality: '',
         allotmentArea: '', zoningCode: 'SR1', zoningDescription: '', extentM2: 500,
         valuationZar: 1_000_000, center: { lng: 18.4, lat: -33.9 },
@@ -1122,6 +1125,7 @@ async function main(): Promise<void> {
       assert.match(readRepo('src/services/cadastreExportService.ts'), /monthly base[^\n]*band rebate/i);
       assert.match(readRepo('src/components/export/ExportChoiceDialog.tsx'), /band rates include the applicable rebate/i);
     } finally {
+      auditService.logAction = originalLogAction;
       globalThis.document = originalDocument;
       if (anchor.href) URL.revokeObjectURL(anchor.href);
     }
