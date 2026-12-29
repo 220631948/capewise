@@ -790,6 +790,7 @@ function buildInfrastructureScenario(
       confidenceScore: suburbStats ? 85 : 65,
     },
     implementationYear: 2026,
+    ...(suburbStats?.propertyCount ? { suburbPropertyCount: suburbStats.propertyCount } : {}),
   };
 
   const result = InfrastructureDemandService.simulateDemand(input, tenantId, nowIso);

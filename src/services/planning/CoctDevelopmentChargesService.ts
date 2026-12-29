@@ -179,6 +179,8 @@ export interface DevelopmentChargeResult {
   zoningCode?: string;
   deltaSummary: DevelopmentChargeDeltaSummary;
   services: DevelopmentChargeServiceLineItem[];
+  /** Compatibility alias of `services` (6 statutory CoCT engineering services). */
+  items: DevelopmentChargeServiceLineItem[];
   grossChargeZar: number;
   exemptions: DevelopmentChargeExemptionLine[];
   totalExemptionDeductionZar: number;
@@ -728,6 +730,7 @@ export class CoctDevelopmentChargesService {
         zeroDeltaFloored,
       },
       services,
+      items: services,
       grossChargeZar,
       exemptions,
       totalExemptionDeductionZar,

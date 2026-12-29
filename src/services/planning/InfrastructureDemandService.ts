@@ -41,7 +41,7 @@
  *     demand, bottlenecks, and six-service CoCT Development Charges breakdown
  *
  * CHANGE NOTES:
- *   - 2026-12-28: Removed all hardcoded Retreat/Cafda Village baselines and
+ *   - 2026-12-28: Removed all hardcoded suburb baselines and
  *     bottleneck strings; added non-residential GLA physical demand coefficients
  *     and wired canonical six-service CoctDevelopmentChargesService output.
  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
@@ -62,6 +62,9 @@ import {
   DEFAULT_DC_FINANCIAL_YEAR,
   type DevelopmentChargeInput,
 } from './CoctDevelopmentChargesService';
+import { DevelopmentChargesService } from './DevelopmentChargesService';
+
+export const CAPE_TOWN_METRO_BASELINE_LABEL = 'City of Cape Town (Metro)';
 
 export const DEFAULT_UTILITY_COEFFICIENTS: UtilityDemandCoefficients = {
   potableWaterLpdPerCapita: 160,       // Litres per person per day (CoCT Level 1 water target)
@@ -106,12 +109,14 @@ export class InfrastructureDemandService {
       ...(input.coefficients || {}),
     };
 
-    const resolvedSuburb = input.targetSuburbOrDistrict?.trim() || 'Cape Town Metro';
+    const resolvedSuburb = input.targetSuburbOrDistrict?.trim() || CAPE_TOWN_METRO_BASELINE_LABEL;
     const newUnits = Math.max(0, Math.round(toNonNegativeNumber(input.projectedNewUnits, 0)));
+    const baselineUnits = Math.max(0, Math.round(toNonNegativeNumber(input.baselineUnits, 0)));
+    const netUnits = Math.max(0, newUnits - baselineUnits);
     const newPop =
       input.projectedNewPopulation !== undefined && Number(input.projectedNewPopulation) >= 0
         ? Math.round(Number(input.projectedNewPopulation))
-        : Math.round(newUnits * 3.4);
+        : Math.round(netUnits * 3.4);
 
     // Aggregate non-residential GLA (m²) across specific categories or legacy commercialFloorAreaM2
     const retailGlaM2 = toNonNegativeNumber(input.retailGlaM2, 0);
@@ -123,7 +128,8 @@ export class InfrastructureDemandService {
     const categorizedGla = retailGlaM2 + officeGlaM2 + industrialGlaM2 + warehouseGlaM2 + communityGlaM2;
     const legacyCommercialGla = categorizedGla === 0 ? toNonNegativeNumber(input.commercialFloorAreaM2, 0) : 0;
     const totalNonResGlaM2 = categorizedGla + legacyCommercialGla;
-    const nonResPer100 = totalNonResGlaM2 / 100;
+    // Physical utility demand adds categorized GLA; legacy commercialFloorAreaM2 is reflected in DC calculations
+    const nonResPer100 = categorizedGla / 100;
 
     // 1. Water Demand Calculation (Kilolitres / day)
     const waterDailyKl = Number(
@@ -137,20 +143,20 @@ export class InfrastructureDemandService {
 
     // 3. Peak Electricity Grid Load (MVA)
     const totalKva =
-      newUnits * coeff.electricityPeakKvaPerUnit +
+      netUnits * coeff.electricityPeakKvaPerUnit +
       nonResPer100 * NON_RESIDENTIAL_UTILITY_COEFFICIENTS.powerKvaPer100M2;
     const peakPowerMva = Number((totalKva / 1000).toFixed(2));
 
     // 4. Solid Waste (Tonnes / week)
     const weeklyWasteKg =
-      newUnits * coeff.solidWasteKgPerWeekPerHousehold +
+      netUnits * coeff.solidWasteKgPerWeekPerHousehold +
       nonResPer100 * NON_RESIDENTIAL_UTILITY_COEFFICIENTS.solidWasteKgWeekPer100M2;
     const weeklyWasteTonnes = Number((weeklyWasteKg / 1000).toFixed(2));
 
     // 5. Social Amenities (Classrooms and Clinic Hours)
     const requiredSchoolClassrooms =
-      newUnits > 0
-        ? Math.ceil((newUnits * (coeff.schoolSeatsPer100Households / 100)) / 35)
+      netUnits > 0
+        ? Math.ceil((netUnits * (coeff.schoolSeatsPer100Households / 100)) / 35)
         : 0;
     const weeklyClinicHours =
       newPop > 0
@@ -162,13 +168,19 @@ export class InfrastructureDemandService {
       input.suburbBaseline !== undefined &&
       typeof input.suburbBaseline.existingUnits === 'number' &&
       input.suburbBaseline.existingUnits > 0;
+    const hasSuburbCount =
+      typeof input.suburbPropertyCount === 'number' &&
+      Number.isFinite(input.suburbPropertyCount) &&
+      input.suburbPropertyCount > 0;
 
     const existingUnits = Math.max(
       100,
       Math.round(
         hasSuburbBaseline
           ? input.suburbBaseline!.existingUnits!
-          : METRO_FALLBACK_EXISTING_UNITS,
+          : hasSuburbCount
+            ? input.suburbPropertyCount!
+            : METRO_FALLBACK_EXISTING_UNITS,
       ),
     );
     const existingPopulation = Math.max(
@@ -187,10 +199,13 @@ export class InfrastructureDemandService {
     );
     const baselineProvenance =
       input.suburbBaseline?.provenance ||
-      (hasSuburbBaseline
+      (hasSuburbBaseline || hasSuburbCount
         ? `Scaled to ${existingUnits.toLocaleString()} registered properties in ${resolvedSuburb}.`
         : 'Cape Town Metro fallback baseline (suburb valuation roll count unavailable).');
-
+    const baselineSource =
+      hasSuburbBaseline || hasSuburbCount
+        ? `${resolvedSuburb} property count baseline (${existingUnits.toLocaleString()} properties)`
+        : `${CAPE_TOWN_METRO_BASELINE_LABEL} average baseline`;
     const baseline = {
       existingPopulation,
       existingUnits,
@@ -252,9 +267,13 @@ export class InfrastructureDemandService {
     }
 
     // Canonical six-service CoCT Development Charges calculation
-    const resCategory = input.residentialCategory ?? 'general_residential';
-    const baselineUnits = Math.max(0, Math.round(toNonNegativeNumber(input.baselineUnits, 0)));
-    const baselineCommercialGlaM2 = toNonNegativeNumber(input.baselineCommercialGlaM2, 0);
+    const resCategory =
+      input.residentialCategory ??
+      (input.landUseCategory === 'single_residential' ? 'single_residential' : 'general_residential');
+    const baselineCommercialGlaM2 = toNonNegativeNumber(
+      input.baselineCommercialGlaM2 ?? input.baselineCommercialFloorAreaM2,
+      0,
+    );
 
     const dcInput: DevelopmentChargeInput = {
       financialYear: input.financialYear ?? DEFAULT_DC_FINANCIAL_YEAR,
@@ -278,7 +297,9 @@ export class InfrastructureDemandService {
               }
             : undefined,
       },
-      exemptions: input.exemptions,
+      exemptions:
+        input.exemptions ??
+        (input.ssruOrAffordableExemption ? { ssruExemption: true } : undefined),
     };
 
     const developmentCharges = CoctDevelopmentChargesService.calculate(dcInput, nowIso);
@@ -287,6 +308,19 @@ export class InfrastructureDemandService {
       undefined,
       nowIso,
     );
+    const developmentChargesEstimate = DevelopmentChargesService.estimate({
+      landUseCategory: input.landUseCategory,
+      baselineUnits,
+      proposedUnits: newUnits,
+      baselineCommercialFloorAreaM2: baselineCommercialGlaM2,
+      proposedCommercialFloorAreaM2: totalNonResGlaM2,
+      ssruOrAffordableExemption: Boolean(
+        input.ssruOrAffordableExemption ||
+          input.exemptions?.ssruExemption ||
+          input.exemptions?.affordableHousing ||
+          input.exemptions?.subsidizedHousing,
+      ),
+    });
 
     const glaFragment =
       totalNonResGlaM2 > 0 ? ` and +${Math.round(totalNonResGlaM2).toLocaleString()} m² non-residential GLA` : '';
@@ -298,6 +332,7 @@ export class InfrastructureDemandService {
         targetSuburbOrDistrict: resolvedSuburb,
       },
       baseline,
+      baselineSource,
       projected: {
         waterDailyDemandKilolitres: waterDailyKl,
         waterBaselineComparisonDeltaPct: waterDeltaPct,
@@ -310,8 +345,9 @@ export class InfrastructureDemandService {
         bottlenecksIdentified: bottlenecks,
       },
       developmentCharges,
+      developmentChargesEstimate,
       nextYearEscalation,
-      differenceSummary: `Scenario '${input.scenarioName}' for ${resolvedSuburb} adds +${newUnits} units (+${newPop} people)${glaFragment}, increasing water load by +${waterDailyKl} kL/day (+${waterDeltaPct}%), grid load by +${peakPowerMva} MVA, and estimated CoCT Development Charges of R ${Math.round(developmentCharges.netPayableZar).toLocaleString('en-ZA')}.`,
+      differenceSummary: `Scenario '${input.scenarioName}' for ${resolvedSuburb} adds +${netUnits} units (+${newPop} people)${glaFragment}, increasing water load by +${waterDailyKl} kL/day (+${waterDeltaPct}%), grid load by +${peakPowerMva} MVA, and estimated CoCT Development Charges of R ${Math.round(developmentCharges.netPayableZar).toLocaleString('en-ZA')}.`,
       confidenceScore: input.suburbBaseline?.confidenceScore ?? 88,
       generatedAt: nowIso,
       tenantId,

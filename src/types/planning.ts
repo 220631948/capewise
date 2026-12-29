@@ -299,6 +299,56 @@ export interface InfrastructureSuburbBaselineInput {
   confidenceScore?: number;
 }
 
+export type DcLandUseCategory =
+  | 'single_residential'
+  | 'general_residential'
+  | 'commercial_office'
+  | 'commercial_retail'
+  | 'industrial'
+  | 'mixed_use';
+
+export type DcEngineeringServiceId =
+  | 'roads'
+  | 'stormwater'
+  | 'water'
+  | 'sewerage'
+  | 'solid_waste'
+  | 'public_transport_community';
+
+export interface DevelopmentChargeLineItem {
+  serviceId: DcEngineeringServiceId;
+  serviceLabel: string;
+  demandDriver: string;
+  unitRateZar: number;
+  grossChargeZar: number;
+  exemptionDiscountZar: number;
+  netChargeZar: number;
+}
+
+export interface DevelopmentChargesEstimate {
+  landUseCategory: DcLandUseCategory;
+  baselineUnits: number;
+  proposedUnits: number;
+  netAdditionalUnits: number;
+  baselineCommercialFloorAreaM2: number;
+  proposedCommercialFloorAreaM2: number;
+  netAdditionalCommercialFloorAreaM2: number;
+  ssruOrAffordableExemption: boolean;
+  exemptionReason: string | null;
+  items: DevelopmentChargeLineItem[];
+  grossTotalZar: number;
+  exemptionDiscountZar: number;
+  netPayableZar: number;
+  vatRatePct: number;
+  estimatedVatZar: number;
+  netPayableInclVatZar: number;
+  tariffEffectiveDate: string;
+  financialYear: string;
+  tariffScheduleVersion: string;
+  statutoryReference: string;
+  disclaimer: string;
+}
+
 export interface InfrastructureScenarioInput {
   scenarioName: string;
   targetSuburbOrDistrict: string;
@@ -314,6 +364,10 @@ export interface InfrastructureScenarioInput {
   residentialCategory?: ResidentialLandUseCategory;
   baselineUnits?: number;
   baselineCommercialGlaM2?: number;
+  baselineCommercialFloorAreaM2?: number;
+  landUseCategory?: DcLandUseCategory;
+  ssruOrAffordableExemption?: boolean;
+  suburbPropertyCount?: number;
   financialYear?: DevelopmentChargeFinancialYear;
   exemptions?: DevelopmentChargeExemptionsInput;
   suburbBaseline?: InfrastructureSuburbBaselineInput;
@@ -348,8 +402,10 @@ export interface InfrastructureScenarioResult {
     existingPowerMva: number;
     provenance?: string;
   };
+  baselineSource?: string;
   projected: InfrastructureDemandMetrics;
   developmentCharges?: DevelopmentChargeResult;
+  developmentChargesEstimate?: DevelopmentChargesEstimate;
   nextYearEscalation?: DevelopmentChargeEscalationComparison;
   differenceSummary: string;
   confidenceScore: number;

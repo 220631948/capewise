@@ -433,7 +433,12 @@ import { FifteenMinuteCityService } from './src/services/planning/FifteenMinuteC
 import { ClimateResilienceService } from './src/services/planning/ClimateResilienceService.ts';
 import { ServiceHotspotService } from './src/services/planning/ServiceHotspotService.ts';
 import { UrbanChangeDetectionService } from './src/services/planning/UrbanChangeDetectionService.ts';
-import { InfrastructureDemandService } from './src/services/planning/InfrastructureDemandService.ts';
+import {
+  InfrastructureDemandService,
+  CAPE_TOWN_METRO_BASELINE_LABEL,
+} from './src/services/planning/InfrastructureDemandService.ts';
+import { VALID_DC_LAND_USE_CATEGORIES } from './src/services/planning/DevelopmentChargesService.ts';
+import type { DcLandUseCategory } from './src/types/planning.ts';
 import {
   resolveSolarProviderKey,
   buildSolarInsightsUrl,
@@ -6235,11 +6240,27 @@ async function startServer() {
         'flats',
         'second_third_dwelling',
       ]);
+      const projectedNewUnits = clampInt(b.projectedNewUnits, 120, 0, 50000);
+      const baselineUnits = clampInt(b.baselineUnits, 0, 0, 50000);
+      const netUnits = Math.max(0, projectedNewUnits - baselineUnits);
+      const defaultPop = Math.round(netUnits * 3.4);
+      const rawLandUse = typeof b.landUseCategory === 'string' ? b.landUseCategory.trim() : '';
+      const landUseCategory = VALID_DC_LAND_USE_CATEGORIES.includes(rawLandUse as DcLandUseCategory)
+        ? (rawLandUse as DcLandUseCategory)
+        : undefined;
+      const rawSuburbCount = b.suburbPropertyCount !== undefined ? clampInt(b.suburbPropertyCount, 0, 0, 500000) : 0;
+
       const input = {
         scenarioName: sanitizeAgentText(b.scenarioName || 'Infill Densification Scenario', 120),
-        targetSuburbOrDistrict: sanitizeAgentText(b.targetSuburbOrDistrict || 'Cape Town Metro', 120),
-        projectedNewUnits: clampInt(b.projectedNewUnits, 120, 0, 50000),
-        projectedNewPopulation: clampInt(b.projectedNewPopulation, 400, 0, 500000),
+        targetSuburbOrDistrict: sanitizeAgentText(
+          b.targetSuburbOrDistrict || CAPE_TOWN_METRO_BASELINE_LABEL,
+          120,
+        ),
+        projectedNewUnits,
+        projectedNewPopulation:
+          b.projectedNewPopulation !== undefined
+            ? clampInt(b.projectedNewPopulation, defaultPop, 0, 500000)
+            : defaultPop,
         targetDensityUnitsPerHa: clampInt(b.targetDensityUnitsPerHa, 45, 1, 2000),
         commercialFloorAreaM2: clampInt(b.commercialFloorAreaM2, 0, 0, 500000),
         retailGlaM2: clampInt(b.retailGlaM2, 0, 0, 500000),
@@ -6247,9 +6268,13 @@ async function startServer() {
         industrialGlaM2: clampInt(b.industrialGlaM2, 0, 0, 500000),
         warehouseGlaM2: clampInt(b.warehouseGlaM2, 0, 0, 500000),
         communityGlaM2: clampInt(b.communityGlaM2, 0, 0, 500000),
-        baselineUnits: clampInt(b.baselineUnits, 0, 0, 50000),
+        baselineUnits,
         baselineCommercialGlaM2: clampInt(b.baselineCommercialGlaM2, 0, 0, 500000),
+        baselineCommercialFloorAreaM2: clampInt(b.baselineCommercialFloorAreaM2, 0, 0, 500000),
         residentialCategory: validResCats.has(b.residentialCategory) ? b.residentialCategory : undefined,
+        ...(landUseCategory ? { landUseCategory } : {}),
+        ssruOrAffordableExemption: Boolean(b.ssruOrAffordableExemption),
+        ...(rawSuburbCount > 0 ? { suburbPropertyCount: rawSuburbCount } : {}),
         financialYear: validFinancialYears.has(b.financialYear) ? b.financialYear : undefined,
         exemptions:
           b.exemptions && typeof b.exemptions === 'object'
