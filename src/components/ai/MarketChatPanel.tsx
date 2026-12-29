@@ -26,7 +26,7 @@
  *     `getVisibleFeatures?: () => Feature[]`.
  *
  * DEPENDENCIES:
- *   - react, lucide-react (Bot, Send, X, Loader2, Trash2)
+ *   - react, lucide-react (Bot, Send, Square, X, Trash2)
  *   - Card/Input/Button from '@/components/ui/...', `cn`
  *   - `geminiService` from '@/services/geminiService'; react-markdown
  *
@@ -35,13 +35,15 @@
  *     User message; `viewportStats`; visible feature properties.
  *   Output:
  *     Streaming assistant reply appended to chat; scroll-to-bottom;
- *     clear-chat / close actions.
+ *     clear-chat / close / stop-stream actions.
  *
  * CHANGE NOTES:
  *   - Feature list is sliced to 50 items to bound prompt size.
  *   - Streaming failure appends a fallback apology message.
  *   - 2026-12-25: Added AbortController and stream generation guarding on clear,
  *     close, and unmount so active streams cancel cleanly without stale chunks.
+ *   - 2026-12-29: Replaced disabled spinner submit button with active Stop
+ *     button bound to cancelActiveStream while streaming, preserving partial text.
  *
  * AI AGENT NOTES:
  *   - Keep the 50-feature cap; unbounded context will bloat the prompt.
@@ -49,7 +51,7 @@
  */
 
 import React, { useState, useRef, useEffect } from 'react';
-import { Bot, Send, X, Loader2, Trash2 } from 'lucide-react';
+import { Bot, Send, Square, X, Trash2 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
@@ -95,6 +97,11 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewp
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
+    setMessages(prev =>
+      prev.some(msg => msg.isStreaming)
+        ? prev.map(msg => (msg.isStreaming ? { ...msg, isStreaming: false } : msg))
+        : prev
+    );
     setIsTyping(false);
   };
 
@@ -136,9 +143,13 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewp
     setMessages(prev => [...prev, { id: aiMessageId, role: 'ai', content: '', isStreaming: true }]);
 
     try {
+      const rawVisibleFeatures = getVisibleFeatures ? getVisibleFeatures().slice(0, 50) : [];
+      const scrubbedFeatures = rawVisibleFeatures.map((feature) =>
+        geminiService.scrubParcelData(feature)
+      );
       const currentContext = {
         ...viewportStats,
-        features: getVisibleFeatures ? getVisibleFeatures().slice(0, 50) : [], // limit to 50 for context size
+        features: scrubbedFeatures, // limit to 50 for context size
         note: "Top 50 feature properties visible on map",
         chatHistory: messages.slice(-5).map(m => `${m.role}: ${m.content}`).join('\n') // Context history
       };
@@ -250,15 +261,29 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({ onClose, viewp
             className="flex-1 bg-surface-50 text-sm h-9"
             disabled={isTyping}
           />
-          <Button
-            type="submit"
-            size="icon"
-            disabled={!input.trim() || isTyping}
-            className="h-9 w-9 bg-primary-600 hover:bg-primary-700"
-            aria-label={isTyping ? "Sending message..." : "Send message"}
-          >
-            {isTyping ? <Loader2 className="h-4 w-4 animate-spin text-white" /> : <Send className="h-4 w-4 text-white" />}
-          </Button>
+          {isTyping ? (
+            <Button
+              type="button"
+              variant="destructive"
+              size="icon"
+              onClick={cancelActiveStream}
+              className="h-9 w-9"
+              title="Stop generating"
+              aria-label="Stop generating response"
+            >
+              <Square className="h-3.5 w-3.5 fill-current" />
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              size="icon"
+              disabled={!input.trim()}
+              className="h-9 w-9 bg-primary-600 hover:bg-primary-700"
+              aria-label="Send message"
+            >
+              <Send className="h-4 w-4 text-white" />
+            </Button>
+          )}
         </form>
       </CardContent>
     </Card>

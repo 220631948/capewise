@@ -243,6 +243,103 @@ describe('MarketChatPanel stream cancellation', () => {
     }
   });
 
+  it('aborts active stream on Stop click, preserves partial content, and re-enables submission', async () => {
+    const capturedSignals: Array<AbortSignal | undefined> = [];
+    let releaseFirstStream!: () => void;
+    const firstStreamGate = new Promise<void>((resolve) => {
+      releaseFirstStream = resolve;
+    });
+    let callCount = 0;
+
+    const origStreamMarketChat = geminiService.streamMarketChat;
+    geminiService.streamMarketChat = async function* (
+      query: string,
+      _viewportStats: Record<string, unknown>,
+      signal?: AbortSignal
+    ) {
+      callCount += 1;
+      capturedSignals.push(signal);
+      if (callCount === 1) {
+        yield 'Partial market insight ';
+        await firstStreamGate;
+        yield 'SHOULD NOT APPEAR AFTER STOP';
+      } else {
+        yield `Follow-up answer for: ${query}`;
+      }
+    };
+
+    try {
+      await withDom(async ({ container, mount }) => {
+        await mount(
+          React.createElement(MarketChatPanel, {
+            onClose: () => {},
+            viewportStats: { visibleParcelCount: 4 },
+          })
+        );
+
+        const input = container.querySelector('input') as HTMLInputElement;
+        const form = container.querySelector('form') as HTMLFormElement;
+        assert.ok(input && form);
+
+        await act(async () => {
+          setInputValue(input, 'Summarize valuations');
+        });
+        await act(async () => {
+          form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+        });
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 10));
+        });
+
+        assert.strictEqual(input.disabled, true, 'Input should be disabled while streaming');
+        assert.ok(container.textContent?.includes('Partial market insight'));
+
+        const stopBtn = container.querySelector(
+          'button[aria-label="Stop generating response"]'
+        ) as HTMLButtonElement;
+        assert.ok(stopBtn, 'Expected active Stop button while streaming');
+        assert.strictEqual(stopBtn.disabled, false);
+
+        await act(async () => {
+          stopBtn.click();
+        });
+
+        assert.strictEqual(capturedSignals[0]?.aborted, true, 'Stop button must abort active signal');
+        assert.strictEqual(input.disabled, false, 'Input must unlock immediately after Stop');
+        assert.ok(container.textContent?.includes('Partial market insight'), 'Partial content must be preserved');
+
+        // Release blocked generator and ensure late chunk is ignored
+        releaseFirstStream();
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 15));
+        });
+        assert.ok(!container.textContent?.includes('SHOULD NOT APPEAR AFTER STOP'));
+
+        // Verify user can submit a follow-up question right after stopping
+        await act(async () => {
+          setInputValue(input, 'Check zoning breakdown');
+        });
+        const sendBtn = container.querySelector(
+          'button[aria-label="Send message"]'
+        ) as HTMLButtonElement;
+        assert.ok(sendBtn, 'Send button should reappear after stopping');
+        assert.strictEqual(sendBtn.disabled, false);
+
+        await act(async () => {
+          form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+        });
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 15));
+        });
+
+        assert.strictEqual(callCount, 2);
+        assert.ok(container.textContent?.includes('Follow-up answer for: Check zoning breakdown'));
+      });
+    } finally {
+      geminiService.streamMarketChat = origStreamMarketChat;
+    }
+  });
+
   it('geminiService.streamMarketChat preserves guest local fallback and honors AbortSignal', async () => {
     // Unauthenticated guest path falls back to local deterministic engine
     const chunks: string[] = [];
