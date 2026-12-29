@@ -57,7 +57,7 @@
  * ============================================================
  */
 
-import type { PDFDocument, PDFFont, PDFImage, PDFPage, RGB } from 'pdf-lib';
+import type { PDFDocument, PDFFont, PDFImage, PDFPage, RGB, Rotation } from 'pdf-lib';
 import {
   sanitizePdfText as sanitizeSharedPdfText,
   truncateText as truncateSharedPdfText,
@@ -170,14 +170,17 @@ export interface HeaderBarBlock {
   titleColor: RGB;
   /** WCAG AA contrast-resolved secondary ink color (never hardcoded white). */
   subtitleColor: RGB;
-  title: string;
+  title?: string;
   subtitle?: string;
   titleSize?: number;
   subtitleSize?: number;
+  subtitleMaxLines?: number;
   minHeight?: number;
   bottomGap?: number;
   logo?: { image: PDFImage; width: number; height: number } | null;
   metaLines?: HeaderMetaLine[];
+  accentStripColor?: RGB;
+  accentStripHeight?: number;
 }
 
 export interface SectionHeadingBlock {
@@ -185,8 +188,145 @@ export interface SectionHeadingBlock {
   color: RGB;
   dividerColor: RGB;
   size?: number;
+  subtitle?: string;
+  subtitleColor?: RGB;
+  subtitleSize?: number;
   /** Minimum height below heading to keep together on the same page. */
   keepWithNextHeight?: number;
+  bottomGap?: number;
+}
+
+export interface HeadingBandBlock {
+  text: string;
+  backgroundColor: RGB;
+  /** WCAG AA contrast-resolved foreground ink (never hardcoded white). */
+  textColor: RGB;
+  size?: number;
+  paddingX?: number;
+  paddingY?: number;
+  keepWithNextHeight?: number;
+  bottomGap?: number;
+}
+
+export interface StatusPillColors {
+  bg: RGB;
+  border: RGB;
+  text: RGB;
+}
+
+export interface StatusPillBlock {
+  label: string;
+  colors: StatusPillColors;
+  fontSize?: number;
+  paddingX?: number;
+  height?: number;
+  maxWidth?: number;
+  /** Optional explicit coordinates; when omitted, draws at current flow cursor and advances cursor. */
+  x?: number;
+  y?: number;
+  page?: PDFPage;
+  pageIndex?: number;
+  bottomGap?: number;
+}
+
+export interface WrappedTableColumn {
+  header: string;
+  width: number;
+  align?: 'left' | 'right' | 'center';
+}
+
+export interface WrappedTableCell {
+  text: string;
+  bold?: boolean;
+  muted?: boolean;
+  color?: RGB;
+  pillColors?: StatusPillColors;
+}
+
+export interface WrappedTableRow {
+  cells: Array<string | WrappedTableCell>;
+  highlightBg?: RGB;
+  isSummaryRow?: boolean;
+}
+
+export interface WrappedTableBlock {
+  columns: WrappedTableColumn[];
+  rows: WrappedTableRow[];
+  headerBg: RGB;
+  headerTextColor: RGB;
+  borderColor: RGB;
+  summaryBorderColor?: RGB;
+  rowBg: RGB;
+  altRowBg?: RGB;
+  summaryBg?: RGB;
+  textColor: RGB;
+  mutedColor: RGB;
+  fontSize?: number;
+  headerFontSize?: number;
+  cellPaddingX?: number;
+  cellPaddingY?: number;
+  lineHeight?: number;
+  headerHeight?: number;
+  uppercaseHeaders?: boolean;
+  bottomGap?: number;
+}
+
+export interface StatsGridEntry {
+  label: string;
+  value: string;
+  valueBold?: boolean;
+  valueColor?: RGB;
+}
+
+export interface StatsGridBlock {
+  rows: ReadonlyArray<StatsGridEntry | readonly [string, string]>;
+  columns?: number;
+  labelColor: RGB;
+  valueColor: RGB;
+  labelSize?: number;
+  valueSize?: number;
+  /** When 'stacked', label renders above value; when 'inline', label and value share a row. Default: 'inline'. */
+  layout?: 'inline' | 'stacked';
+  labelWidth?: number;
+  columnGap?: number;
+  rowGap?: number;
+  bottomGap?: number;
+}
+
+export interface SealBoxLine {
+  text: string;
+  bold?: boolean;
+  color?: RGB;
+  size?: number;
+}
+
+export interface SealBoxBlock {
+  title: string;
+  leftLines: SealBoxLine[];
+  rightLines?: SealBoxLine[];
+  caption?: string;
+  backgroundColor: RGB;
+  accentColor: RGB;
+  borderColor?: RGB;
+  titleColor: RGB;
+  defaultTextColor: RGB;
+  captionColor?: RGB;
+  paddingX?: number;
+  paddingY?: number;
+  bottomGap?: number;
+}
+
+export interface SignatureColumnSpec {
+  label: string;
+  lines?: string[];
+}
+
+export interface SignatureRowBlock {
+  columns: SignatureColumnSpec[];
+  lineColor: RGB;
+  labelColor: RGB;
+  detailColor: RGB;
+  gap?: number;
   bottomGap?: number;
 }
 
@@ -334,6 +474,13 @@ export interface FooterSpec {
   pageNumberColor: RGB;
   noticeSize?: number;
   verificationSize?: number;
+  /** Optional final-page multi-line disclaimer stamped cleanly above the footer divider. */
+  customDisclaimer?: string;
+  disclaimerColor?: RGB;
+  disclaimerSize?: number;
+  disclaimerMaxLines?: number;
+  /** Optional dark full-bleed footer bar background (used on statutory forms). */
+  barColor?: RGB;
 }
 
 /**
@@ -421,6 +568,139 @@ export class PdfDocumentEngine {
 
   advanceCursor(delta: number): void {
     this.currentY -= delta;
+  }
+
+  /**
+   * Synchronizes the engine's active page and Y cursor with an external caller
+   * (such as `PdfLayoutCursor` in `pdfLayoutPrimitives.ts`).
+   */
+  syncCursor(page: PDFPage, y: number): void {
+    let idx = this.pages.indexOf(page);
+    if (idx < 0) {
+      this.pages.push(page);
+      idx = this.pages.length - 1;
+    }
+    this.currentPageIndex = idx;
+    this.currentY = y;
+  }
+
+  /**
+   * Adopts all pages currently present on `this.pdfDoc` when an engine wraps a
+   * document whose pages were created externally.
+   */
+  adoptExistingPages(finalPageY?: number): void {
+    const docPages = this.pdfDoc.getPages();
+    this.pages = [...docPages];
+    if (this.pages.length > 0) {
+      this.currentPageIndex = this.pages.length - 1;
+      this.currentY = finalPageY ?? this.reservedFooterHeight;
+    }
+  }
+
+  /**
+   * Standalone width-clamped status pill helper usable both by `PdfDocumentEngine`
+   * instances and legacy page-scoped callers (`pdfLayoutPrimitives.drawStatusPill`).
+   */
+  static drawStatusPillOnPage(params: {
+    page: PDFPage;
+    fontBold: PDFFont;
+    x: number;
+    y: number;
+    label: string;
+    colors: StatusPillColors;
+    fontSize?: number;
+    paddingX?: number;
+    height?: number;
+    maxWidth?: number;
+    marginX?: number;
+    pageWidth?: number;
+    onDrawRecord?: (record: Omit<PdfDrawRecord, 'pageIndex'>) => void;
+  }): number {
+    const fontSize = params.fontSize ?? 6.8;
+    const paddingX = params.paddingX ?? 6;
+    const height = params.height ?? 14;
+    const marginX = params.marginX ?? DEFAULT_MARGIN_X;
+    const pageWidth = params.pageWidth ?? params.page.getSize().width;
+    const contentRight = pageWidth - marginX;
+    const clampedX = Math.max(marginX, params.x);
+    const maxAvailWidth = Math.max(paddingX * 2 + 4, contentRight - clampedX);
+    const maxPillWidth = Math.min(params.maxWidth ?? 160, maxAvailWidth);
+    const maxLabelWidth = Math.max(0, maxPillWidth - paddingX * 2);
+
+    const safeLabel = truncateTextToWidth(
+      params.label.toUpperCase(),
+      params.fontBold,
+      fontSize,
+      maxLabelWidth
+    );
+    const measuredWidth = safeLabel ? params.fontBold.widthOfTextAtSize(safeLabel, fontSize) : 0;
+    const pillWidth = Math.min(maxPillWidth, measuredWidth + paddingX * 2);
+
+    params.page.drawRectangle({
+      x: clampedX,
+      y: params.y,
+      width: pillWidth,
+      height,
+      color: params.colors.bg,
+      borderColor: params.colors.border,
+      borderWidth: 0.6,
+    });
+
+    if (safeLabel) {
+      const textX = clampedX + paddingX;
+      const textY = params.y + (height - fontSize) / 2 + 1;
+      params.page.drawText(safeLabel, {
+        x: textX,
+        y: textY,
+        size: fontSize,
+        font: params.fontBold,
+        color: params.colors.text,
+      });
+      params.onDrawRecord?.({
+        zone: 'body',
+        text: safeLabel,
+        x: textX,
+        y: textY,
+        width: measuredWidth,
+        size: fontSize,
+      });
+    }
+
+    return pillWidth;
+  }
+
+  /**
+   * Standalone sanitized diagonal advisory watermark helper.
+   */
+  static drawDiagonalWatermarkOnPage(params: {
+    page: PDFPage;
+    fontBold: PDFFont;
+    text: string;
+    color: RGB;
+    rotate: Rotation;
+    fontSize?: number;
+    opacity?: number;
+  }): void {
+    const { width, height } = params.page.getSize();
+    const label = sanitizePdfText(params.text.toUpperCase());
+    if (!label) return;
+    const fontSize = params.fontSize ?? 30;
+    const textWidth = params.fontBold.widthOfTextAtSize(label, fontSize);
+    const angleRad = (45 * Math.PI) / 180;
+    const centerX = width / 2;
+    const centerY = height / 2;
+    const startX = centerX - (textWidth / 2) * Math.cos(angleRad);
+    const startY = centerY - (textWidth / 2) * Math.sin(angleRad);
+
+    params.page.drawText(label, {
+      x: startX,
+      y: startY,
+      size: fontSize,
+      font: params.fontBold,
+      color: params.color,
+      opacity: params.opacity ?? 0.14,
+      rotate: params.rotate,
+    });
   }
 
   /**
@@ -515,9 +795,15 @@ export class PdfDocumentEngine {
         ? Math.max(120, this.contentRight - cappedMetaWidth - columnGap - leftX)
         : Math.max(120, this.contentRight - leftX);
 
-    const titleLines = wrapTextToWidth(spec.title, this.fontBold, titleSize, leftMaxWidth, 2);
+    const titleLines = wrapTextToWidth(spec.title ?? '', this.fontBold, titleSize, leftMaxWidth, 2);
     const subtitleLines = spec.subtitle
-      ? wrapTextToWidth(spec.subtitle, this.fontRegular, subtitleSize, leftMaxWidth, 2)
+      ? wrapTextToWidth(
+          spec.subtitle,
+          this.fontRegular,
+          subtitleSize,
+          leftMaxWidth,
+          spec.subtitleMaxLines ?? 2
+        )
       : [];
 
     const titleLineHeight = titleSize + 2.5;
@@ -541,6 +827,17 @@ export class PdfDocumentEngine {
       height: bannerHeight,
       color: spec.backgroundColor,
     });
+
+    if (spec.accentStripColor) {
+      const stripH = spec.accentStripHeight ?? 3;
+      page.drawRectangle({
+        x: 0,
+        y: topY - bannerHeight - stripH,
+        width: this.pageWidth,
+        height: stripH,
+        color: spec.accentStripColor,
+      });
+    }
 
     if (spec.logo) {
       page.drawImage(spec.logo.image, {
@@ -613,21 +910,29 @@ export class PdfDocumentEngine {
       }
     }
 
-    this.currentY = topY - bannerHeight - bottomGap;
+    const stripOffset = spec.accentStripColor ? (spec.accentStripHeight ?? 3) : 0;
+    this.currentY = topY - bannerHeight - stripOffset - bottomGap;
   }
 
   /**
-   * Section heading with horizontal divider line and orphan-prevention space guard.
+   * Section heading with horizontal divider line, optional wrapped subtitle,
+   * and orphan-prevention space guard.
    */
   drawSectionHeading(spec: SectionHeadingBlock): void {
     const size = spec.size ?? 9.5;
     const lineHeight = size + 3;
     const wrapped = wrapTextToWidth(spec.text, this.fontBold, size, this.contentWidth);
     const headingHeight = wrapped.length * lineHeight + 6;
+    const subtitleSize = spec.subtitleSize ?? 7.2;
+    const subtitleLineHeight = subtitleSize + 3;
+    const wrappedSubtitle = spec.subtitle
+      ? wrapTextToWidth(spec.subtitle, this.fontBold, subtitleSize, this.contentWidth)
+      : [];
+    const subtitleHeight = wrappedSubtitle.length > 0 ? wrappedSubtitle.length * subtitleLineHeight + 4 : 0;
     const bottomGap = spec.bottomGap ?? 10;
     const keepWithNext = spec.keepWithNextHeight ?? 28;
 
-    const page = this.ensureSpace(headingHeight + bottomGap + keepWithNext);
+    const page = this.ensureSpace(headingHeight + subtitleHeight + bottomGap + keepWithNext);
 
     let y = this.currentY - size;
     for (const line of wrapped) {
@@ -653,7 +958,623 @@ export class PdfDocumentEngine {
       color: spec.dividerColor,
     });
 
-    this.currentY = dividerY - bottomGap;
+    let nextY = dividerY - (wrappedSubtitle.length > 0 ? 4 : bottomGap);
+    if (wrappedSubtitle.length > 0) {
+      let subY = nextY - subtitleSize;
+      for (const subLine of wrappedSubtitle) {
+        this.drawSafeText({
+          page,
+          zone: 'body',
+          text: subLine,
+          x: this.marginX,
+          y: subY,
+          maxWidth: this.contentWidth,
+          font: this.fontBold,
+          size: subtitleSize,
+          color: spec.subtitleColor ?? spec.color,
+        });
+        subY -= subtitleLineHeight;
+      }
+      nextY = subY + subtitleLineHeight - bottomGap;
+    }
+
+    this.currentY = nextY;
+  }
+
+  /**
+   * Full-width colored section heading band with WCAG contrast-resolved ink,
+   * automatic wrapping, and orphan-prevention guard.
+   */
+  drawHeadingBand(spec: HeadingBandBlock): void {
+    const size = spec.size ?? 11.5;
+    const padX = spec.paddingX ?? 10;
+    const padY = spec.paddingY ?? 5;
+    const lineHeight = size + 3;
+    const innerWidth = Math.max(60, this.contentWidth - padX * 2);
+    const lines = wrapTextToWidth(spec.text, this.fontBold, size, innerWidth, 2);
+    const bandHeight = Math.max(22, lines.length * lineHeight + padY * 2);
+    const bottomGap = spec.bottomGap ?? 10;
+    const keepWithNext = spec.keepWithNextHeight ?? 28;
+
+    const page = this.ensureSpace(bandHeight + bottomGap + keepWithNext);
+    const bandTopY = this.currentY;
+    const bandBottomY = bandTopY - bandHeight;
+
+    page.drawRectangle({
+      x: this.marginX,
+      y: bandBottomY,
+      width: this.contentWidth,
+      height: bandHeight,
+      color: spec.backgroundColor,
+    });
+
+    const textBlockHeight = lines.length * lineHeight;
+    let textY = bandTopY - (bandHeight - textBlockHeight) / 2 - size + 2;
+    for (const line of lines) {
+      this.drawSafeText({
+        page,
+        zone: 'body',
+        text: line,
+        x: this.marginX + padX,
+        y: textY,
+        maxWidth: innerWidth,
+        font: this.fontBold,
+        size,
+        color: spec.textColor,
+      });
+      textY -= lineHeight;
+    }
+
+    this.currentY = bandBottomY - bottomGap;
+  }
+
+  /**
+   * Width-clamped status pill. When `x` and `y` are omitted, places the pill
+   * at the left margin on the current flow cursor and advances `currentY`.
+   */
+  drawStatusPill(spec: StatusPillBlock): number {
+    const height = spec.height ?? 14;
+    const isFlow = spec.x === undefined || spec.y === undefined;
+    const page = isFlow ? this.ensureSpace(height + 4) : (spec.page ?? this.currentPage);
+    const pageIndex = spec.pageIndex ?? Math.max(0, this.pages.indexOf(page));
+    const x = spec.x ?? this.marginX;
+    const y = spec.y ?? this.currentY - height;
+
+    const pillWidth = PdfDocumentEngine.drawStatusPillOnPage({
+      page,
+      fontBold: this.fontBold,
+      x,
+      y,
+      label: spec.label,
+      colors: spec.colors,
+      fontSize: spec.fontSize,
+      paddingX: spec.paddingX,
+      height,
+      maxWidth: spec.maxWidth,
+      marginX: this.marginX,
+      pageWidth: this.pageWidth,
+      onDrawRecord: (rec) => {
+        this.drawRecords.push({
+          ...rec,
+          pageIndex,
+        });
+      },
+    });
+
+    if (isFlow) {
+      this.currentY = y - (spec.bottomGap ?? 8);
+    }
+
+    return pillWidth;
+  }
+
+  /**
+   * Multi-column wrapped auto-paginating table that repeats its header row on
+   * continuation pages, clamps column widths to `contentWidth`, and routes all
+   * text and status pills through width-clamped `drawSafeText` / `drawStatusPill`.
+   */
+  drawWrappedTable(spec: WrappedTableBlock): void {
+    if (spec.columns.length === 0) return;
+
+    const fontSize = spec.fontSize ?? 7.4;
+    const headerFontSize = spec.headerFontSize ?? 7.0;
+    const padX = spec.cellPaddingX ?? 6;
+    const padY = spec.cellPaddingY ?? 5;
+    const lineHeight = spec.lineHeight ?? 9.5;
+    const headerHeight = spec.headerHeight ?? 19;
+    const uppercaseHeaders = spec.uppercaseHeaders ?? true;
+    const bottomGap = spec.bottomGap ?? 10;
+
+    const rawTotalWidth = spec.columns.reduce((sum, col) => sum + Math.max(12, col.width), 0);
+    const scale = rawTotalWidth > this.contentWidth ? this.contentWidth / rawTotalWidth : 1;
+    const columns = spec.columns.map((col) => ({
+      ...col,
+      width: Math.max(12, col.width * scale),
+    }));
+    const totalWidth = Math.min(
+      this.contentWidth,
+      columns.reduce((sum, col) => sum + col.width, 0)
+    );
+
+    const drawHeaderRow = (page: PDFPage) => {
+      const headerBottomY = this.currentY - headerHeight;
+      page.drawRectangle({
+        x: this.marginX,
+        y: headerBottomY,
+        width: totalWidth,
+        height: headerHeight,
+        color: spec.headerBg,
+        borderColor: spec.borderColor,
+        borderWidth: 0.5,
+      });
+
+      let colX = this.marginX;
+      for (const col of columns) {
+        const rawHeader = uppercaseHeaders ? col.header.toUpperCase() : col.header;
+        const innerW = Math.max(8, col.width - padX * 2);
+        this.drawSafeText({
+          page,
+          zone: 'body',
+          text: rawHeader,
+          x: colX + padX,
+          y: headerBottomY + Math.max(4, (headerHeight - headerFontSize) / 2),
+          maxWidth: innerW,
+          font: this.fontBold,
+          size: headerFontSize,
+          color: spec.headerTextColor,
+          align: col.align ?? 'left',
+        });
+        colX += col.width;
+      }
+
+      this.currentY = headerBottomY;
+    };
+
+    const page0 = this.ensureSpace(headerHeight + 22);
+    drawHeaderRow(page0);
+
+    spec.rows.forEach((row, rowIdx) => {
+      const normalizedCells: WrappedTableCell[] = row.cells.map((cell) =>
+        typeof cell === 'string' ? { text: cell } : cell
+      );
+
+      const wrappedPerCol = columns.map((col, colIdx) => {
+        const cell = normalizedCells[colIdx] ?? { text: '' };
+        if (cell.pillColors) {
+          return [sanitizePdfText(cell.text)];
+        }
+        const font = cell.bold || row.isSummaryRow ? this.fontBold : this.fontRegular;
+        const innerW = Math.max(8, col.width - padX * 2);
+        const lines = wrapTextToWidth(cell.text, font, fontSize, innerW);
+        return lines.length > 0 ? lines : [''];
+      });
+
+      const maxLines = Math.max(1, ...wrappedPerCol.map((lines) => lines.length));
+      const rowHeight = Math.max(18, maxLines * lineHeight + padY * 2);
+
+      const prevPageIdx = this.currentPageIndex;
+      const page = this.ensureSpace(rowHeight + 4);
+      if (this.currentPageIndex !== prevPageIdx) {
+        drawHeaderRow(page);
+      }
+
+      const rowBottomY = this.currentY - rowHeight;
+      const defaultRowBg =
+        rowIdx % 2 === 1 && spec.altRowBg ? spec.altRowBg : spec.rowBg;
+      const fillColor =
+        row.highlightBg ??
+        (row.isSummaryRow ? (spec.summaryBg ?? spec.rowBg) : defaultRowBg);
+
+      page.drawRectangle({
+        x: this.marginX,
+        y: rowBottomY,
+        width: totalWidth,
+        height: rowHeight,
+        color: fillColor,
+        borderColor: row.isSummaryRow
+          ? (spec.summaryBorderColor ?? spec.borderColor)
+          : spec.borderColor,
+        borderWidth: row.isSummaryRow ? 0.7 : 0.4,
+      });
+
+      let colX = this.marginX;
+      columns.forEach((col, colIdx) => {
+        const cell = normalizedCells[colIdx] ?? { text: '' };
+        if (cell.pillColors) {
+          const pillMaxW = Math.max(16, col.width - 6);
+          const safePillText = truncateTextToWidth(
+            cell.text.toUpperCase(),
+            this.fontBold,
+            6.4,
+            Math.max(4, pillMaxW - 10)
+          );
+          const pillW = Math.min(
+            pillMaxW,
+            (safePillText ? this.fontBold.widthOfTextAtSize(safePillText, 6.4) : 0) + 10
+          );
+          const pillX =
+            col.align === 'center'
+              ? colX + (col.width - pillW) / 2
+              : col.align === 'right'
+                ? colX + col.width - padX - pillW
+                : colX + padX;
+          this.drawStatusPill({
+            page,
+            pageIndex: this.currentPageIndex,
+            x: Math.max(colX + 2, pillX),
+            y: rowBottomY + (rowHeight - 13) / 2,
+            label: cell.text,
+            colors: cell.pillColors,
+            fontSize: 6.4,
+            paddingX: 5,
+            height: 13,
+            maxWidth: pillMaxW,
+          });
+        } else {
+          const lines = wrappedPerCol[colIdx];
+          const font = cell.bold || row.isSummaryRow ? this.fontBold : this.fontRegular;
+          const color = cell.color ?? (cell.muted ? spec.mutedColor : spec.textColor);
+          const innerW = Math.max(8, col.width - padX * 2);
+          lines.forEach((line, lineIdx) => {
+            if (!line) return;
+            this.drawSafeText({
+              page,
+              zone: 'body',
+              text: line,
+              x: colX + padX,
+              y: this.currentY - padY - fontSize - lineIdx * lineHeight,
+              maxWidth: innerW,
+              font,
+              size: fontSize,
+              color,
+              align: col.align ?? 'left',
+            });
+          });
+        }
+        colX += col.width;
+      });
+
+      this.currentY = rowBottomY;
+    });
+
+    this.currentY -= bottomGap;
+  }
+
+  /**
+   * Balanced multi-column key-value stats grid indexed by `idx % columns`
+   * (immune to array-reference equality bugs) with wrapping and auto-pagination.
+   */
+  drawStatsGrid(spec: StatsGridBlock): void {
+    const columns = Math.max(1, spec.columns ?? 2);
+    const columnGap = spec.columnGap ?? 14;
+    const rowGap = spec.rowGap ?? 5;
+    const bottomGap = spec.bottomGap ?? 10;
+    const layout = spec.layout ?? 'inline';
+    const labelSize = spec.labelSize ?? (layout === 'stacked' ? 6.2 : 8.5);
+    const valueSize = spec.valueSize ?? (layout === 'stacked' ? 8.2 : 8.5);
+    const colWidth = (this.contentWidth - columnGap * (columns - 1)) / columns;
+
+    const normalized: StatsGridEntry[] = spec.rows.map((entry) =>
+      Array.isArray(entry)
+        ? { label: String(entry[0]), value: String(entry[1]) }
+        : (entry as StatsGridEntry)
+    );
+
+    const totalRows = Math.ceil(normalized.length / columns);
+    for (let rowIdx = 0; rowIdx < totalRows; rowIdx += 1) {
+      const rowItems = normalized.slice(rowIdx * columns, (rowIdx + 1) * columns);
+
+      if (layout === 'stacked') {
+        const labelLH = labelSize + 2;
+        const valueLH = valueSize + 2.5;
+        const measured = rowItems.map((item) => {
+          const labelLines = wrapTextToWidth(item.label, this.fontBold, labelSize, colWidth, 2);
+          const valueFont = item.valueBold ? this.fontBold : this.fontRegular;
+          const valueLines = wrapTextToWidth(item.value, valueFont, valueSize, colWidth, 3);
+          const h =
+            Math.max(1, labelLines.length) * labelLH +
+            Math.max(1, valueLines.length) * valueLH +
+            rowGap;
+          return { item, labelLines, valueLines, valueFont, h };
+        });
+        const rowHeight = Math.max(20, ...measured.map((m) => m.h));
+        const page = this.ensureSpace(rowHeight);
+        const startY = this.currentY;
+
+        measured.forEach((cell, colIdx) => {
+          const colX = this.marginX + colIdx * (colWidth + columnGap);
+          let y = startY - labelSize;
+          for (const lLine of cell.labelLines) {
+            this.drawSafeText({
+              page,
+              zone: 'body',
+              text: lLine,
+              x: colX,
+              y,
+              maxWidth: colWidth,
+              font: this.fontBold,
+              size: labelSize,
+              color: spec.labelColor,
+            });
+            y -= labelLH;
+          }
+          let valY = startY - Math.max(1, cell.labelLines.length) * labelLH - valueSize;
+          for (const vLine of cell.valueLines) {
+            this.drawSafeText({
+              page,
+              zone: 'body',
+              text: vLine,
+              x: colX,
+              y: valY,
+              maxWidth: colWidth,
+              font: cell.valueFont,
+              size: valueSize,
+              color: cell.item.valueColor ?? spec.valueColor,
+            });
+            valY -= valueLH;
+          }
+        });
+
+        this.currentY = startY - rowHeight;
+      } else {
+        const labelW = Math.min(spec.labelWidth ?? Math.floor(colWidth * 0.48), colWidth - 40);
+        const valueW = Math.max(36, colWidth - labelW - 6);
+        const lineHeight = Math.max(labelSize, valueSize) + 3;
+
+        const measured = rowItems.map((item) => {
+          const labelLines = wrapTextToWidth(item.label, this.fontRegular, labelSize, labelW, 2);
+          const valueFont = item.valueBold ? this.fontBold : this.fontRegular;
+          const valueLines = wrapTextToWidth(item.value, valueFont, valueSize, valueW, 3);
+          const lines = Math.max(1, labelLines.length, valueLines.length);
+          return { item, labelLines, valueLines, valueFont, h: lines * lineHeight + rowGap };
+        });
+        const rowHeight = Math.max(15, ...measured.map((m) => m.h));
+        const page = this.ensureSpace(rowHeight);
+        const startY = this.currentY - Math.max(labelSize, valueSize);
+
+        measured.forEach((cell, colIdx) => {
+          const colX = this.marginX + colIdx * (colWidth + columnGap);
+          cell.labelLines.forEach((line, lIdx) => {
+            this.drawSafeText({
+              page,
+              zone: 'body',
+              text: line,
+              x: colX,
+              y: startY - lIdx * lineHeight,
+              maxWidth: labelW,
+              font: this.fontRegular,
+              size: labelSize,
+              color: spec.labelColor,
+            });
+          });
+          cell.valueLines.forEach((line, vIdx) => {
+            this.drawSafeText({
+              page,
+              zone: 'body',
+              text: line,
+              x: colX + labelW + 6,
+              y: startY - vIdx * lineHeight,
+              maxWidth: valueW,
+              font: cell.valueFont,
+              size: valueSize,
+              color: cell.item.valueColor ?? spec.valueColor,
+            });
+          });
+        });
+
+        this.currentY -= rowHeight;
+      }
+    }
+
+    this.currentY -= bottomGap;
+  }
+
+  /**
+   * Cryptographic seal stamp box with left accent bar, wrapped metadata lines,
+   * optional right-aligned seal code column with strict gutter, and auto-sizing.
+   */
+  drawSealBox(spec: SealBoxBlock): void {
+    const padX = spec.paddingX ?? 12;
+    const padY = spec.paddingY ?? 9;
+    const bottomGap = spec.bottomGap ?? 10;
+    const accentWidth = 4;
+    const columnGap = 12;
+    const leftStartX = this.marginX + accentWidth + padX;
+    const rightLines = spec.rightLines ?? [];
+    const hasRight = rightLines.length > 0;
+
+    let rightMaxWidth = 0;
+    for (const rl of rightLines) {
+      const f = rl.bold ? this.fontBold : this.fontRegular;
+      const s = rl.size ?? 8;
+      const w = f.widthOfTextAtSize(sanitizePdfText(rl.text), s);
+      if (w > rightMaxWidth) rightMaxWidth = w;
+    }
+    const cappedRightWidth = hasRight ? Math.min(Math.max(rightMaxWidth, 100), 175) : 0;
+    const leftWidth = hasRight
+      ? Math.max(140, this.contentRight - padX - cappedRightWidth - columnGap - leftStartX)
+      : Math.max(140, this.contentRight - padX - leftStartX);
+
+    const titleSize = 9;
+    const titleLines = wrapTextToWidth(spec.title, this.fontBold, titleSize, leftWidth, 2);
+
+    const measuredLeft: Array<{ lines: string[]; font: PDFFont; size: number; color: RGB; lh: number }> = [];
+    let leftHeight = titleLines.length * (titleSize + 3) + 3;
+    for (const item of spec.leftLines) {
+      const size = item.size ?? 8;
+      const lh = size + 3;
+      const font = item.bold ? this.fontBold : this.fontRegular;
+      const lines = wrapTextToWidth(item.text, font, size, leftWidth);
+      measuredLeft.push({ lines, font, size, color: item.color ?? spec.defaultTextColor, lh });
+      leftHeight += Math.max(1, lines.length) * lh;
+    }
+
+    const measuredRight: Array<{ lines: string[]; font: PDFFont; size: number; color: RGB; lh: number }> = [];
+    let rightHeight = 0;
+    for (const item of rightLines) {
+      const size = item.size ?? 8;
+      const lh = size + 3.5;
+      const font = item.bold ? this.fontBold : this.fontRegular;
+      const lines = wrapTextToWidth(item.text, font, size, cappedRightWidth, 2);
+      measuredRight.push({ lines, font, size, color: item.color ?? spec.defaultTextColor, lh });
+      rightHeight += Math.max(1, lines.length) * lh;
+    }
+
+    const captionSize = 7;
+    const fullInnerWidth = Math.max(120, this.contentRight - padX - leftStartX);
+    const captionLines = spec.caption
+      ? wrapTextToWidth(spec.caption, this.fontRegular, captionSize, fullInnerWidth)
+      : [];
+    const captionHeight = captionLines.length > 0 ? 4 + captionLines.length * (captionSize + 2.5) : 0;
+
+    const boxHeight = padY + Math.max(leftHeight, rightHeight) + captionHeight + padY;
+    const page = this.ensureSpace(boxHeight);
+    const topY = this.currentY;
+    const bottomY = topY - boxHeight;
+
+    page.drawRectangle({
+      x: this.marginX,
+      y: bottomY,
+      width: this.contentWidth,
+      height: boxHeight,
+      color: spec.backgroundColor,
+      borderColor: spec.borderColor,
+      borderWidth: spec.borderColor ? 0.5 : 0,
+    });
+    page.drawRectangle({
+      x: this.marginX,
+      y: bottomY,
+      width: accentWidth,
+      height: boxHeight,
+      color: spec.accentColor,
+    });
+
+    let leftY = topY - padY - titleSize;
+    for (const tLine of titleLines) {
+      this.drawSafeText({
+        page,
+        zone: 'body',
+        text: tLine,
+        x: leftStartX,
+        y: leftY,
+        maxWidth: leftWidth,
+        font: this.fontBold,
+        size: titleSize,
+        color: spec.titleColor,
+      });
+      leftY -= titleSize + 3;
+    }
+    leftY -= 3;
+
+    for (const item of measuredLeft) {
+      for (const line of item.lines) {
+        this.drawSafeText({
+          page,
+          zone: 'body',
+          text: line,
+          x: leftStartX,
+          y: leftY,
+          maxWidth: leftWidth,
+          font: item.font,
+          size: item.size,
+          color: item.color,
+        });
+        leftY -= item.lh;
+      }
+    }
+
+    if (hasRight) {
+      const rightX = this.contentRight - padX - cappedRightWidth;
+      let rightY = topY - padY - (rightLines[0]?.size ?? 8);
+      for (const item of measuredRight) {
+        for (const line of item.lines) {
+          this.drawSafeText({
+            page,
+            zone: 'body',
+            text: line,
+            x: rightX,
+            y: rightY,
+            maxWidth: cappedRightWidth,
+            font: item.font,
+            size: item.size,
+            color: item.color,
+            align: 'right',
+          });
+          rightY -= item.lh;
+        }
+      }
+    }
+
+    if (captionLines.length > 0) {
+      let capY = bottomY + padY + (captionLines.length - 1) * (captionSize + 2.5);
+      for (const cLine of captionLines) {
+        this.drawSafeText({
+          page,
+          zone: 'body',
+          text: cLine,
+          x: leftStartX,
+          y: capY,
+          maxWidth: fullInnerWidth,
+          font: this.fontRegular,
+          size: captionSize,
+          color: spec.captionColor ?? spec.defaultTextColor,
+        });
+        capY -= captionSize + 2.5;
+      }
+    }
+
+    this.currentY = bottomY - bottomGap;
+  }
+
+  /**
+   * Unsplit multi-column signature row (e.g. Statutory Declaration / IC Sign-Off).
+   */
+  drawSignatureRow(spec: SignatureRowBlock): void {
+    if (spec.columns.length === 0) return;
+    const gap = spec.gap ?? 18;
+    const bottomGap = spec.bottomGap ?? 10;
+    const colWidth = (this.contentWidth - gap * (spec.columns.length - 1)) / spec.columns.length;
+    const maxDetailLines = Math.max(0, ...spec.columns.map((c) => c.lines?.length ?? 0));
+    const blockHeight = 22 + 12 + maxDetailLines * 12;
+
+    const page = this.ensureSpace(blockHeight);
+    const lineY = this.currentY - 18;
+
+    spec.columns.forEach((col, idx) => {
+      const colX = this.marginX + idx * (colWidth + gap);
+      page.drawLine({
+        start: { x: colX, y: lineY },
+        end: { x: colX + colWidth, y: lineY },
+        thickness: 0.8,
+        color: spec.lineColor,
+      });
+      this.drawSafeText({
+        page,
+        zone: 'body',
+        text: col.label,
+        x: colX,
+        y: lineY - 10,
+        maxWidth: colWidth,
+        font: this.fontBold,
+        size: 6.5,
+        color: spec.labelColor,
+      });
+      (col.lines ?? []).forEach((detail, dIdx) => {
+        this.drawSafeText({
+          page,
+          zone: 'body',
+          text: detail,
+          x: colX,
+          y: lineY - 22 - dIdx * 12,
+          maxWidth: colWidth,
+          font: this.fontRegular,
+          size: 6.5,
+          color: spec.detailColor,
+        });
+      });
+    });
+
+    this.currentY -= blockHeight + bottomGap;
   }
 
   /**
@@ -1375,13 +2296,20 @@ export class PdfDocumentEngine {
   /**
    * Metric-wrapped multi-line paragraphs with line-by-line auto-pagination.
    */
-  drawParagraphs(spec: ParagraphBlock): void {
-    const size = spec.size ?? 7.5;
-    const lineHeight = spec.lineHeight ?? size + 3;
-    const indentX = spec.indentX ?? 0;
-    const bottomGap = spec.bottomGap ?? 8;
+  drawParagraphs(spec: ParagraphBlock | readonly ParagraphBlock[]): void {
+    if (Array.isArray(spec)) {
+      for (const item of spec) {
+        this.drawParagraphs(item);
+      }
+      return;
+    }
+    const block = spec as ParagraphBlock;
+    const size = block.size ?? 7.5;
+    const lineHeight = block.lineHeight ?? size + 3;
+    const indentX = block.indentX ?? 0;
+    const bottomGap = block.bottomGap ?? 8;
     const maxWidth = Math.max(80, this.contentWidth - indentX);
-    const lines = wrapTextToWidth(spec.text, this.fontRegular, size, maxWidth);
+    const lines = wrapTextToWidth(block.text, this.fontRegular, size, maxWidth);
 
     lines.forEach((line, idx) => {
       const page = this.ensureSpace(lineHeight);
@@ -1393,9 +2321,9 @@ export class PdfDocumentEngine {
           x: this.marginX + indentX,
           y: this.currentY - size,
           maxWidth,
-          font: idx === 0 && spec.boldFirstLine ? this.fontBold : this.fontRegular,
+          font: idx === 0 && block.boldFirstLine ? this.fontBold : this.fontRegular,
           size,
-          color: spec.color,
+          color: block.color,
         });
       }
       this.currentY -= lineHeight;
@@ -1431,55 +2359,123 @@ export class PdfDocumentEngine {
 
   /**
    * Stamps standardized footers with accurate `Page X of Y` numbering across all
-   * generated pages inside the reserved footer band (below `reservedFooterHeight`).
+   * generated pages inside the reserved footer band. When `customDisclaimer` is
+   * provided, dynamically computes its vertical clearance above the footer divider
+   * and appends an overflow page if the final page's body content would otherwise
+   * collide with the multi-line disclaimer.
    */
   finalizeFooters(spec: FooterSpec): void {
-    const totalPages = this.pages.length;
     const footerY = 24;
     const dividerY = footerY + 22;
     const noticeSize = spec.noticeSize ?? 6.3;
     const verificationSize = spec.verificationSize ?? 6.3;
     const pageNumSize = 7;
 
+    const disclaimerSize = spec.disclaimerSize ?? 6.5;
+    const disclaimerLineHeight = disclaimerSize + 2;
+    const disclaimerMaxLines = spec.disclaimerMaxLines ?? 3;
+    const disclaimerLines = spec.customDisclaimer
+      ? wrapTextToWidth(
+          spec.customDisclaimer,
+          this.fontRegular,
+          disclaimerSize,
+          this.contentWidth,
+          disclaimerMaxLines
+        )
+      : [];
+
+    if (disclaimerLines.length > 0 && this.pages.length > 0) {
+      const lastPageIndex = this.pages.length - 1;
+      const disclaimerBaseY = dividerY + 6;
+      const disclaimerTopY =
+        disclaimerBaseY + (disclaimerLines.length - 1) * disclaimerLineHeight + disclaimerSize;
+      const requiredClearance = disclaimerTopY + 6;
+
+      let lowestBodyY = this.currentY;
+      for (const rec of this.drawRecords) {
+        if (rec.pageIndex === lastPageIndex && rec.zone === 'body') {
+          if (rec.y < lowestBodyY) lowestBodyY = rec.y;
+        }
+      }
+
+      if (lowestBodyY < requiredClearance) {
+        this.addPage();
+      }
+    }
+
+    const totalPages = this.pages.length;
+
     for (let i = 0; i < totalPages; i += 1) {
       const page = this.pages[i];
 
-      page.drawLine({
-        start: { x: this.marginX, y: dividerY },
-        end: { x: this.contentRight, y: dividerY },
-        thickness: 0.5,
-        color: spec.dividerColor,
-      });
+      if (disclaimerLines.length > 0 && i === totalPages - 1) {
+        const disclaimerBaseY = dividerY + 6;
+        disclaimerLines.forEach((line, idx) => {
+          this.drawSafeText({
+            page,
+            pageIndex: i,
+            zone: 'footer',
+            text: line,
+            x: this.marginX,
+            y: disclaimerBaseY + (disclaimerLines.length - 1 - idx) * disclaimerLineHeight,
+            maxWidth: this.contentWidth,
+            font: this.fontRegular,
+            size: disclaimerSize,
+            color: spec.disclaimerColor ?? spec.noticeColor,
+          });
+        });
+      }
 
-      this.drawSafeText({
-        page,
-        pageIndex: i,
-        zone: 'footer',
-        text: spec.noticeText,
-        x: this.marginX,
-        y: footerY + 12,
-        maxWidth: this.contentWidth,
-        font: this.fontRegular,
-        size: noticeSize,
-        color: spec.noticeColor,
-      });
+      if (spec.barColor) {
+        page.drawRectangle({
+          x: 0,
+          y: 0,
+          width: this.pageWidth,
+          height: dividerY,
+          color: spec.barColor,
+        });
+      } else {
+        page.drawLine({
+          start: { x: this.marginX, y: dividerY },
+          end: { x: this.contentRight, y: dividerY },
+          thickness: 0.5,
+          color: spec.dividerColor,
+        });
+      }
 
       const pageLabel = `Page ${i + 1} of ${totalPages}`;
       const pageLabelWidth = this.fontRegular.widthOfTextAtSize(pageLabel, pageNumSize) + 8;
-      const verificationMaxWidth = Math.max(120, this.contentWidth - pageLabelWidth - 8);
+      const leftMaxWidth = Math.max(120, this.contentWidth - pageLabelWidth - 8);
 
-      this.drawSafeText({
-        page,
-        pageIndex: i,
-        zone: 'footer',
-        text: spec.verificationText,
-        x: this.marginX,
-        y: footerY + 2,
-        maxWidth: verificationMaxWidth,
-        font: this.fontBold,
-        size: verificationSize,
-        color: spec.verificationColor,
-      });
+      if (spec.noticeText) {
+        this.drawSafeText({
+          page,
+          pageIndex: i,
+          zone: 'footer',
+          text: spec.noticeText,
+          x: this.marginX,
+          y: footerY + 12,
+          maxWidth: this.contentWidth,
+          font: this.fontRegular,
+          size: noticeSize,
+          color: spec.noticeColor,
+        });
+      }
+
+      if (spec.verificationText) {
+        this.drawSafeText({
+          page,
+          pageIndex: i,
+          zone: 'footer',
+          text: spec.verificationText,
+          x: this.marginX,
+          y: footerY + 2,
+          maxWidth: leftMaxWidth,
+          font: this.fontBold,
+          size: verificationSize,
+          color: spec.verificationColor,
+        });
+      }
 
       this.drawSafeText({
         page,
