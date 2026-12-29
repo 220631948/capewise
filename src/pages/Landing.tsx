@@ -15,6 +15,7 @@
  *   scrubbing, and strict WCAG 2.2 AA accessibility.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added hash-scroll effect so /pricing -> /#pricing redirects scroll to #pricing.
  *   - 2026-11-09: Gate the cinematic canvas on isWebGL2Available() and wrap it in
  *     MapErrorBoundary. Non-WebGL2 environments keep the static SVG instead of
  *     letting `new maplibregl.Map` throw and take down the landing route.
@@ -23,6 +24,7 @@
  */
 
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router";
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
@@ -150,6 +152,19 @@ export const LandingPage: React.FC = () => {
   });
 
   const { isMotionReduced: isReducedMotion } = useMotionPreference();
+  const { hash } = useLocation();
+
+  useEffect(() => {
+    if (!hash) return;
+    const targetId = hash.slice(1);
+    const target = document.getElementById(targetId);
+    if (target && typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({
+        behavior: isReducedMotion ? "auto" : "smooth",
+        block: "start",
+      });
+    }
+  }, [hash, isReducedMotion]);
 
   // Cinematic State
   const [timelineProgress, setTimelineProgress] = useState<number>(0);
