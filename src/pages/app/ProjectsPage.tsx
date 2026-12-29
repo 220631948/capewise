@@ -202,7 +202,7 @@ export const ProjectsPage = ({
                   disabled={!newTitle.trim()}
                   loading={isCreating}
                   itemContext="Project"
-                  className="shrink-0 bg-surface-900 text-white hover:bg-surface-800"
+                  className="shrink-0 bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover"
                >
                   {!isCreating && <Plus className="h-4 w-4 mr-2" aria-hidden="true" />}
                   {isCreating ? 'Creating...' : 'Create'}

@@ -722,6 +722,85 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
     });
   });
 
+  it('creates a watchlist with a radius AOI, monitored registers, and daily cadence, and rejects [0, 0] coordinates before persistence', async () => {
+    const createdCalls: Array<{
+      name: string;
+      filters: Watchlist['filters'];
+      alertsEnabled: boolean;
+      monitoringOptions?: unknown;
+    }> = [];
+
+    const hook = (() => ({
+      watchlists: [],
+      matchLogs: [],
+      isLoading: false,
+      error: null,
+      retry: () => {},
+      createWatchlist: async (
+        name: string,
+        filters: Watchlist['filters'],
+        alertsEnabled = false,
+        monitoringOptions?: unknown
+      ) => {
+        createdCalls.push({ name, filters, alertsEnabled, monitoringOptions });
+        return 'wl-new-spatial';
+      },
+      updateWatchlist: async () => {},
+      deleteWatchlist: async () => {},
+      markMatchLogRead: async () => {},
+    })) as unknown as typeof useWatchlists;
+
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80);
+
+      await h.click(h.findButtonByText('New Watchlist'));
+
+      const nameInput = h.doc.querySelector('#watchlist-name') as HTMLInputElement;
+      const aoiModeSelect = h.doc.querySelector('#watchlist-aoi-mode') as HTMLSelectElement;
+      const cadenceSelect = h.doc.querySelector('#watchlist-cadence') as HTMLSelectElement;
+
+      await h.setInputValue(nameInput, 'Camps Bay Corridor Agent');
+      await h.setInputValue(aoiModeSelect, 'radius');
+      await h.setInputValue(cadenceSelect, 'daily');
+
+      const lngInput = h.doc.querySelector('#watchlist-aoi-lng') as HTMLInputElement;
+      const latInput = h.doc.querySelector('#watchlist-aoi-lat') as HTMLInputElement;
+      const radiusInput = h.doc.querySelector('#watchlist-aoi-radius') as HTMLInputElement;
+
+      // Attempt to save with [0, 0] Null Island -> must be rejected before persistence
+      await h.setInputValue(lngInput, '0');
+      await h.setInputValue(latInput, '0');
+      await h.setInputValue(radiusInput, '600');
+      await h.click(h.findButtonByText('Save Watchlist'));
+
+      assert.equal(createdCalls.length, 0, 'Invalid [0, 0] AOI must be rejected before persistence');
+      const alertEl = h.doc.querySelector('[role="alert"]');
+      assert.ok(alertEl, 'Expected inline validation alert for invalid [0, 0] coordinates');
+
+      // Enter valid Cape Town WGS84 coordinates and select registers
+      await h.setInputValue(lngInput, '18.378');
+      await h.setInputValue(latInput, '-33.952');
+      await h.setInputValue(radiusInput, '750');
+
+      const bpCheckbox = h.doc.querySelector('#watchlist-register-building_plans') as HTMLInputElement;
+      const hpozCheckbox = h.doc.querySelector('#watchlist-register-hpoz_gazette') as HTMLInputElement;
+      await h.click(bpCheckbox);
+      await h.click(hpozCheckbox);
+
+      await h.click(h.findButtonByText('Save Watchlist'));
+
+      assert.equal(createdCalls.length, 1);
+      assert.equal(createdCalls[0].name, 'Camps Bay Corridor Agent');
+      assert.deepEqual(createdCalls[0].filters.spatialAoi, {
+        type: 'radius',
+        center: [18.378, -33.952],
+        radiusMeters: 750,
+      });
+      assert.deepEqual(createdCalls[0].filters.monitoredRegisters, ['building_plans', 'hpoz_gazette']);
+      assert.equal(createdCalls[0].filters.monitoringCadence, 'daily');
+    });
+  });
+
   it('saves a watchlist with a valid EPSG:4326 bbox, rejects Null-Island bbox, and triggers manual Check Now', async () => {
     const createdCalls: Array<{ name: string; filters: Record<string, unknown>; alertsEnabled: boolean }> = [];
     const checkedWatchlistIds: string[] = [];
