@@ -22,6 +22,7 @@
  *
  * KEY ELEMENTS:
  *   - PropertyWorkspacePanel (React.FC component)
+ *   - encodeUtf8Base64Url (UTF-8 TextEncoder base64url helper for Gmail payloads)
  *   - confirmDialog state (ConfirmDialog integration)
  *   - Relational DB fetch/write helpers (fetchDbData and handlers)
  *
@@ -48,6 +49,8 @@
  *   - 2026-12-27: Parallelized /api/db/* slice fetches with AbortController
  *     keyed on propId/user, fixed isLoadingDbData cleanup, and scoped
  *     post-write refreshes to the modified domain slice.
+ *   - 2026-12-28: Replaced deprecated global unescape() in handleSendGmail
+ *     with chunked TextEncoder + btoa base64url helper (encodeUtf8Base64Url).
  *
  * AI AGENT NOTES:
  *   - The property ID used for relational lookups is
@@ -105,6 +108,25 @@ function isAbortError(err: unknown): boolean {
     (err instanceof Error && err.name === 'AbortError') ||
     (typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError')
   );
+}
+
+const BASE64_BINARY_CHUNK_SIZE = 0x2000;
+
+/**
+ * Encodes a UTF-8 string into an unpadded base64url string for Gmail API
+ * `raw` message payloads, converting bytes in fixed-size chunks to avoid
+ * call-stack limits on large HTML emails.
+ */
+export function encodeUtf8Base64Url(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  const chunks: string[] = [];
+  for (let i = 0; i < bytes.length; i += BASE64_BINARY_CHUNK_SIZE) {
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + BASE64_BINARY_CHUNK_SIZE)));
+  }
+  return btoa(chunks.join(''))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
 }
 
 export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: PropertyWorkspacePanelProps) => {
@@ -1433,10 +1455,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         emailHtml
       ].join('\r\n');
 
-      const raw = btoa(unescape(encodeURIComponent(rfc)))
-        .replace(/\+/g, '-')
-        .replace(/\//g, '_')
-        .replace(/=+$/, '');
+      const raw = encodeUtf8Base64Url(rfc);
 
       const gmailRes = await fetch('https://gmail.googleapis.com/v1/users/me/messages/send', {
         method: 'POST',
