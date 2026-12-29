@@ -734,10 +734,9 @@ export class PropertySpatialContextService {
         };
 
     // 4. Spatial Floodline & Wetlands Screening (fail-closed when official 1:50/1:100yr floodlines are absent)
-    let floodIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' | 'UNVERIFIED' = 'UNVERIFIED';
-    let floodlineStatus: FloodlineScreeningSummary['status'] = 'DATA_NOT_RELEASED';
-    let floodlineDisclaimer =
-      'Official 1:50/1:100-year municipal floodline layers are not published in the City of Cape Town Open Data Portal — site-specific hydrological engineering assessment is required.';
+    let floodIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' | 'UNVERIFIED';
+    let floodlineStatus: FloodlineScreeningSummary['status'];
+    let floodlineDisclaimer: string;
     let floodlineProvenance: FieldProvenanceEnvelope;
 
     if (officialFloodlineResult.configured && officialFloodlineResult.reachable) {
