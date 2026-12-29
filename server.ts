@@ -2495,6 +2495,8 @@ async function startServer() {
       isSuperAdmin: SUPER_ADMIN_ROLES.includes(role)
     });
 
+    const safeTargetUid = String(targetUid).replace(/[\r\n]/g, '');
+
     // 3. Ensure record exists in SQL users table if configured
     if (process.env.SQL_HOST) {
       try {
@@ -2514,7 +2516,7 @@ async function startServer() {
             });
         }
       } catch (sqlErr) {
-        console.warn(`[verifyOrProvisionUser] SQL sync notice for '${targetUid}':`, sqlErr.message);
+        console.warn("[verifyOrProvisionUser] SQL sync notice for '%s':", safeTargetUid, sqlErr.message);
       }
     }
 
@@ -2545,7 +2547,7 @@ async function startServer() {
           await db.collection('user_profiles').doc(targetUid).set({ ...userProfile, uid: authUser.uid, aliasFor: authUser.uid }, { merge: true });
         }
       } catch (fsErr) {
-        console.warn(`[verifyOrProvisionUser] Firestore profile notice for '${targetUid}':`, fsErr.message);
+        console.warn("[verifyOrProvisionUser] Firestore profile notice for '%s':", safeTargetUid, fsErr.message);
       }
     }
 
