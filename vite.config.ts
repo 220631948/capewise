@@ -86,6 +86,10 @@
  *   - 2026-12-23: Removed static vendor-icons manualChunk so lucide-react icons
  *     code-split per route (keeping 40+ authenticated workspace/routeManifest
  *     icons out of the eager `/` landing preload graph).
+ *   - 2026-12-29: Pinned `\0vite/preload-helper.js` into `vendor-react`
+ *     (priority 20) so Rolldown 1.5.1 does not absorb the shared preload helper
+ *     into `vendor-motion`, which otherwise caused `index-*.js` to statically
+ *     import `vendor-motion-*.js` and eagerly preload it on `/`.
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -250,8 +254,11 @@ export default defineConfig(() => {
           codeSplitting: {
             groups: [
               {
+                // Pin React core + Vite's virtual preload helper in vendor-react so
+                // Rolldown cannot absorb `\0vite/preload-helper.js` into a lazy chunk
+                // like `vendor-motion` and pull it into the eager `/` import graph.
                 name: 'vendor-react',
-                test: /\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)/,
+                test: /(?:^|\0)vite\/preload-helper\.js$|\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)/,
                 priority: 20,
               },
               {
