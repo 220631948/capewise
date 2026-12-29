@@ -30,7 +30,7 @@
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:fs, node:http, node:path, node:zlib
- *   - express, pdf-lib
+ *   - express, express-rate-limit, pdf-lib
  *   - src/config/complianceFlags.ts
  *   - src/services/solar/screeningTileService.ts
  *   - src/services/solar/solarReportHandlers.ts
@@ -52,7 +52,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
-import type { Request, Response } from 'express';
+import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { PDFDocument, PDFRawStream } from 'pdf-lib';
 import {
   COMPLIANCE_FLAG_NAMES,
@@ -111,21 +112,39 @@ function restoreFlags(): void {
   savedEnv.clear();
 }
 
-function createMockRes(): { res: Response; captured: { status: number; body: any } } {
-  const captured = { status: 200, body: undefined as any };
+function getUrlHostname(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+function isOpenMeteoHost(hostname: string): boolean {
+  return hostname === 'open-meteo.com' || hostname.endsWith('.open-meteo.com');
+}
+
+function createMockRes(): {
+  res: ExpressResponse;
+  captured: { status: number; body: Record<string, unknown> | null };
+} {
+  const captured: { status: number; body: Record<string, unknown> | null } = {
+    status: 200,
+    body: null,
+  };
   const res = {
     status(code: number) {
       captured.status = code;
       return this;
     },
-    json(payload: any) {
+    json(payload: Record<string, unknown>) {
       captured.body = payload;
       return this;
     },
     setHeader() {
       return this;
     },
-  } as unknown as Response;
+  } as unknown as ExpressResponse;
   return { res, captured };
 }
 
@@ -205,12 +224,12 @@ describe('Licence compliance fail-closed env flags & label hygiene', () => {
     }) as typeof fetch;
 
     const { res, captured } = createMockRes();
-    await handleGetScreeningMetricsRequest({ query: {} } as unknown as Request, res);
+    await handleGetScreeningMetricsRequest({ query: {} } as unknown as ExpressRequest, res);
 
     assert.equal(captured.status, 503);
-    assert.equal(captured.body.status, 'unavailable');
-    assert.equal(captured.body.code, LICENCE_FEATURE_DISABLED_CODE);
-    assert.equal(captured.body.flag, COMPLIANCE_FLAG_NAMES.PVGIS_SOLAR_ROUTES);
+    assert.equal(captured.body?.status, 'unavailable');
+    assert.equal(captured.body?.code, LICENCE_FEATURE_DISABLED_CODE);
+    assert.equal(captured.body?.flag, COMPLIANCE_FLAG_NAMES.PVGIS_SOLAR_ROUTES);
     assert.equal(fetchCalls, 0);
   });
 
@@ -225,8 +244,8 @@ describe('Licence compliance fail-closed env flags & label hygiene', () => {
       disabled.res,
     );
     assert.equal(disabled.captured.status, 503);
-    assert.equal(disabled.captured.body.code, LICENCE_FEATURE_DISABLED_CODE);
-    assert.equal(disabled.captured.body.flag, COMPLIANCE_FLAG_NAMES.PVGIS_SOLAR_ROUTES);
+    assert.equal(disabled.captured.body?.code, LICENCE_FEATURE_DISABLED_CODE);
+    assert.equal(disabled.captured.body?.flag, COMPLIANCE_FLAG_NAMES.PVGIS_SOLAR_ROUTES);
 
     // When explicitly enabled in non-commercial environment, generated PDF must never label PVGIS as open-data
     process.env.ENABLE_PVGIS_SOLAR_ROUTES = 'true';
@@ -236,7 +255,7 @@ describe('Licence compliance fail-closed env flags & label hygiene', () => {
       enabled.res,
     );
     assert.equal(enabled.captured.status, 200);
-    const pdfBytes = Buffer.from(enabled.captured.body.pdfBase64, 'base64');
+    const pdfBytes = Buffer.from(String(enabled.captured.body?.pdfBase64 ?? ''), 'base64');
     const loadedDoc = await PDFDocument.load(pdfBytes);
     const pdfText = extractDecompressedPdfText(loadedDoc);
     assert.ok(pdfText.includes('PVGIS TMY SARAH2'), 'PDF should list PVGIS TMY SARAH2');
@@ -324,7 +343,7 @@ describe('Licence compliance fail-closed env flags & label hygiene', () => {
     const requestedUrls: string[] = [];
     const mockFetch: typeof fetch = async (input) => {
       requestedUrls.push(String(input));
-      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+      return new globalThis.Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       });
@@ -342,7 +361,7 @@ describe('Licence compliance fail-closed env flags & label hygiene', () => {
           `${baseUrl}/api/cct-cadastre/query?upstream=provincial&where=1%3D1&f=json`,
         );
         assert.equal(provRes.status, 503);
-        const provBody = (await provRes.json()) as any;
+        const provBody = (await provRes.json()) as Record<string, unknown>;
         assert.equal(provBody.code, LICENCE_FEATURE_DISABLED_CODE);
         assert.equal(provBody.flag, COMPLIANCE_FLAG_NAMES.WCG_PROVINCIAL_CADASTRE);
         assert.equal(requestedUrls.length, 0, 'provincial upstream must make zero upstream fetches');
@@ -352,7 +371,7 @@ describe('Licence compliance fail-closed env flags & label hygiene', () => {
         );
         assert.equal(parcelsRes.status, 200);
         assert.equal(requestedUrls.length, 1, 'CoCT parcels upstream must remain unaffected');
-        assert.ok(requestedUrls[0].includes('services6.arcgis.com'));
+        assert.equal(getUrlHostname(requestedUrls[0]), 'services6.arcgis.com');
       },
     );
   });
@@ -371,7 +390,7 @@ describe('Licence compliance fail-closed env flags & label hygiene', () => {
       async (baseUrl) => {
         const res = await realFetch(`${baseUrl}/api/context/weather?lat=-33.92&lon=18.42`);
         assert.equal(res.status, 503);
-        const body = (await res.json()) as any;
+        const body = (await res.json()) as Record<string, unknown>;
         assert.equal(body.status, 'unavailable');
         assert.equal(body.code, LICENCE_FEATURE_DISABLED_CODE);
         assert.equal(body.flag, COMPLIANCE_FLAG_NAMES.OPEN_METEO_NONCOMMERCIAL);
@@ -385,14 +404,14 @@ describe('Licence compliance fail-closed env flags & label hygiene', () => {
     const fetchedUrls: string[] = [];
     const nowIso = new Date().toISOString();
 
-    globalThis.fetch = (async (input: any) => {
-      const url = String(input);
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       fetchedUrls.push(url);
-      if (url.includes('open-meteo.com')) {
+      if (isOpenMeteoHost(getUrlHostname(url))) {
         throw new Error('Open-Meteo air-quality must not be called when ENABLE_OPEN_METEO_NONCOMMERCIAL is unset');
       }
       if (url.includes('/v3/locations?')) {
-        return new Response(
+        return new globalThis.Response(
           JSON.stringify({
             results: [
               {
@@ -406,7 +425,7 @@ describe('Licence compliance fail-closed env flags & label hygiene', () => {
           { status: 200, headers: { 'content-type': 'application/json' } },
         );
       }
-      return new Response(
+      return new globalThis.Response(
         JSON.stringify({
           results: [
             {
@@ -426,13 +445,18 @@ describe('Licence compliance fail-closed env flags & label hygiene', () => {
       async (baseUrl) => {
         const res = await realFetch(`${baseUrl}/api/context/air-quality?lat=-33.92&lon=18.42`);
         assert.equal(res.status, 200);
-        const body = (await res.json()) as any;
+        const body = (await res.json()) as {
+          status?: string;
+          current?: unknown;
+          measured?: { stationId?: string; parameters?: { pm25?: number } };
+          evidenceBadge?: { source?: string };
+        };
         assert.equal(body.status, 'available');
         assert.equal(body.current, null);
         assert.equal(body.measured?.stationId, 'openaq-cpt-1');
         assert.equal(body.measured?.parameters?.pm25, 9.4);
         assert.equal(body.evidenceBadge?.source, 'open-aq-measured');
-        assert.ok(fetchedUrls.every((u) => !u.includes('open-meteo.com')));
+        assert.ok(fetchedUrls.every((u) => !isOpenMeteoHost(getUrlHostname(u))));
         assert.equal(fetchedUrls.length, 2);
       },
     );
@@ -443,31 +467,32 @@ describe('Licence compliance fail-closed env flags & label hygiene', () => {
     process.env.GOOGLE_MAPS_PLATFORM_KEY = 'test-maps-key';
     const fetchedUrls: string[] = [];
 
-    globalThis.fetch = (async (input: any) => {
-      const url = typeof input === 'string' ? input : input?.url ?? '';
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const host = getUrlHostname(url);
       fetchedUrls.push(url);
-      if (url.includes('solar.googleapis.com') || url.includes('air-quality-api.open-meteo.com')) {
+      if (host === 'solar.googleapis.com' || host === 'air-quality-api.open-meteo.com') {
         throw new Error(`Gated upstream must not be called: ${url}`);
       }
       if (url.includes('/Property/FeatureServer/0/query')) {
-        return new Response(
+        return new globalThis.Response(
           JSON.stringify({ features: [{ properties: { PRTY_NMBR: '1042', OFC_SBRB_NAME: 'RETREAT', WARD_NAME: 'Ward 71' } }] }),
           { status: 200, headers: { 'content-type': 'application/json' } },
         );
       }
       if (url.includes('/Zoning/FeatureServer/0/query')) {
-        return new Response(
+        return new globalThis.Response(
           JSON.stringify({ features: [{ properties: { INT_ZONE_CODE: 'SR1' } }] }),
           { status: 200, headers: { 'content-type': 'application/json' } },
         );
       }
-      if (url.includes('overpass-api.de')) {
-        return new Response(JSON.stringify({ elements: [] }), {
+      if (host === 'overpass-api.de') {
+        return new globalThis.Response(JSON.stringify({ elements: [] }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
         });
       }
-      return new Response(
+      return new globalThis.Response(
         JSON.stringify({
           candidates: [
             {
@@ -491,25 +516,25 @@ describe('Licence compliance fail-closed env flags & label hygiene', () => {
       );
     }) as typeof fetch;
 
-    const fakeDocs = new Map<string, any>();
-    const fakeDb: any = {
+    const fakeDocs = new Map<string, Record<string, unknown>>();
+    const fakeDb = {
       collection: (col: string) => ({
         doc: (id: string) => ({
           get: async () => {
             const key = `${col}/${id}`;
             return { exists: fakeDocs.has(key), data: () => fakeDocs.get(key) };
           },
-          set: async (data: any) => {
+          set: async (data: Record<string, unknown>) => {
             fakeDocs.set(`${col}/${id}`, data);
           },
-          update: async (data: any) => {
+          update: async (data: Record<string, unknown>) => {
             const key = `${col}/${id}`;
             fakeDocs.set(key, { ...(fakeDocs.get(key) ?? {}), ...data });
           },
         }),
       }),
     };
-    const stubAdminApp: any = {
+    const stubAdminApp = {
       auth: () => ({
         verifyIdToken: async () => ({
           uid: 'user-1',
@@ -520,14 +545,25 @@ describe('Licence compliance fail-closed env flags & label hygiene', () => {
       }),
     };
 
+    const geminiTestLimiter = rateLimit({
+      windowMs: 60 * 1000,
+      max: 1000,
+      standardHeaders: false,
+      legacyHeaders: false,
+      validate: { trustProxy: false, forwardedHeader: false },
+    });
+
+    type GeminiHandlerDeps = NonNullable<Parameters<typeof createGeminiHandler>[0]>;
+
     await withExpressServer(
       (app) => {
         app.post(
           '/api/gemini',
+          geminiTestLimiter,
           createGeminiHandler({
-            getAdminAuth: () => stubAdminApp.auth(),
-            getAdminApp: () => stubAdminApp,
-            getDb: () => fakeDb,
+            getAdminAuth: () => stubAdminApp.auth() as unknown as ReturnType<NonNullable<GeminiHandlerDeps['getAdminAuth']>>,
+            getAdminApp: () => stubAdminApp as unknown as ReturnType<NonNullable<GeminiHandlerDeps['getAdminApp']>>,
+            getDb: () => fakeDb as unknown as ReturnType<NonNullable<GeminiHandlerDeps['getDb']>>,
           }),
         );
       },
@@ -548,12 +584,17 @@ describe('Licence compliance fail-closed env flags & label hygiene', () => {
         assert.equal(res.status, 200);
         const savedEntries = [...fakeDocs.entries()].filter(([k]) => k.startsWith('areaSummaries/'));
         assert.equal(savedEntries.length, 1, 'areaSummary must cache one evidencePack doc');
-        const evidencePack = savedEntries[0][1].evidencePack;
+        const evidencePack = savedEntries[0][1].evidencePack as {
+          environmental?: {
+            solar?: { status?: string; code?: string };
+            airQuality?: { status?: string };
+          };
+        };
         assert.equal(evidencePack?.environmental?.solar?.status, 'unavailable');
         assert.equal(evidencePack?.environmental?.solar?.code, LICENCE_FEATURE_DISABLED_CODE);
         assert.equal(evidencePack?.environmental?.airQuality?.status, 'unavailable');
-        assert.ok(fetchedUrls.every((u) => !u.includes('solar.googleapis.com')));
-        assert.ok(fetchedUrls.every((u) => !u.includes('air-quality-api.open-meteo.com')));
+        assert.ok(fetchedUrls.every((u) => getUrlHostname(u) !== 'solar.googleapis.com'));
+        assert.ok(fetchedUrls.every((u) => getUrlHostname(u) !== 'air-quality-api.open-meteo.com'));
       },
     );
   });
