@@ -66,6 +66,7 @@
  * ============================================================
  */
 import type { AgentEngineDeps, CapeWiseTool } from '../types';
+import { createToolEgressFetch } from '../security/egressGuard';
 import { spatialBufferTool } from './spatialBuffer';
 import { spatialIntersectionTool } from './spatialIntersection';
 import { createCctFeatureTools } from './cctFeatureTools';
@@ -134,27 +135,100 @@ function widen<TSchema>(
   return tool as unknown as CapeWiseTool;
 }
 
+function buildToolWithEgressGuard<TSchema>(
+  build: (scopedDeps: AgentEngineDeps) => CapeWiseTool<TSchema>,
+  baseDeps: AgentEngineDeps
+): CapeWiseTool {
+  let boundFetch: typeof fetch | null = null;
+  const lazyFetch = ((
+    input: Parameters<typeof fetch>[0],
+    init?: Parameters<typeof fetch>[1]
+  ) => {
+    if (!boundFetch) {
+      throw new Error('Egress fetch guard accessed before tool initialization completed');
+    }
+    return boundFetch(input, init);
+  }) as typeof fetch;
+
+  const tool = build({
+    ...baseDeps,
+    fetch: lazyFetch,
+  });
+
+  boundFetch = createToolEgressFetch({
+    toolName: tool.name,
+    allowedHosts: tool.egress,
+    baseFetch: baseDeps.fetch,
+    resolveHost: baseDeps.resolveHost,
+  });
+
+  return widen(tool);
+}
+
+function buildToolsWithSharedEgressGuard(
+  build: (scopedFetch: typeof fetch) => CapeWiseTool[],
+  baseDeps: AgentEngineDeps
+): CapeWiseTool[] {
+  let boundFetch: typeof fetch | null = null;
+  const lazyFetch = ((
+    input: Parameters<typeof fetch>[0],
+    init?: Parameters<typeof fetch>[1]
+  ) => {
+    if (!boundFetch) {
+      throw new Error('Egress fetch guard accessed before tool group initialization completed');
+    }
+    return boundFetch(input, init);
+  }) as typeof fetch;
+
+  const tools = build(lazyFetch);
+  if (tools.length === 0) {
+    return tools;
+  }
+
+  const canonicalEgress = [...tools[0].egress].map((h) => h.trim().toLowerCase()).sort();
+  for (const tool of tools.slice(1)) {
+    const candidateEgress = [...tool.egress].map((h) => h.trim().toLowerCase()).sort();
+    if (
+      candidateEgress.length !== canonicalEgress.length ||
+      candidateEgress.some((host, idx) => host !== canonicalEgress[idx])
+    ) {
+      throw new Error(
+        `agent registry egress mismatch: grouped tool "${tool.name}" declares different egress hosts than "${tools[0].name}"`
+      );
+    }
+  }
+
+  boundFetch = createToolEgressFetch({
+    toolName: tools.map((t) => t.name).join('/'),
+    allowedHosts: tools[0].egress,
+    baseFetch: baseDeps.fetch,
+    resolveHost: baseDeps.resolveHost,
+  });
+
+  return tools;
+}
+
 export function createDefaultRegistry(
   deps: AgentEngineDeps
 ): CapeWiseTool[] {
   const registry: CapeWiseTool[] = [
     widen(spatialBufferTool),
     widen(spatialIntersectionTool),
-    ...createCctFeatureTools(deps.fetch),
-    widen(createParcelLookupTool(deps)),
-    widen(createOsmQueryTool(deps)),
-    widen(createOsmGeocoderTool(deps)),
-    widen(createStacSentinelNdviTool(deps)),
+    ...buildToolsWithSharedEgressGuard(createCctFeatureTools, deps),
+    buildToolWithEgressGuard(createParcelLookupTool, deps),
+    buildToolWithEgressGuard(createOsmQueryTool, deps),
+    buildToolWithEgressGuard(createOsmGeocoderTool, deps),
+    buildToolWithEgressGuard(createStacSentinelNdviTool, deps),
     widen(envSolarTool),
     widen(envAirQualityTool),
     widen(geminiAreaSummaryTool),
-    widen(createNeighborhoodProfileTool(deps)),
-    widen(createTaxUdzSimulatorTool(deps)),
+    buildToolWithEgressGuard(createNeighborhoodProfileTool, deps),
+    buildToolWithEgressGuard(createTaxUdzSimulatorTool, deps),
     widen(evidenceCompileTool),
-    widen(createCctComparablesTool(deps.fetch)),
+    buildToolWithEgressGuard((scopedDeps) => createCctComparablesTool(scopedDeps.fetch), deps),
     widen(floodRiskTool),
-    widen(createDevelopmentPrecedentTool(deps)),
-    widen(createHeritageLookupTool(deps)),
+    buildToolWithEgressGuard(createDevelopmentPrecedentTool, deps),
+    buildToolWithEgressGuard(createHeritageLookupTool, deps),
   ];
 
   // Drift guard both directions. A tool built here but missing from

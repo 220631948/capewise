@@ -153,8 +153,27 @@ export class AgentEngine {
         });
 
         try {
-          const resolvedInput = this.resolveInput(step, stepResults);
           const tool = findTool(this.registry, toolName);
+
+          // Runtime auth contract enforcement: gate requiresAuth tools before
+          // resolving inputs, reserving budget, or invoking tool.handler.
+          if (tool.requiresAuth) {
+            const normalizedUserId =
+              typeof ctx.userId === 'string' ? ctx.userId.trim() : '';
+            const normalizedTenantId =
+              typeof ctx.tenantId === 'string' ? ctx.tenantId.trim() : '';
+            if (
+              !normalizedUserId ||
+              normalizedUserId.toLowerCase() === 'anonymous' ||
+              !normalizedTenantId
+            ) {
+              throw new Error(
+                `AUTH_REQUIRED: Tool "${tool.name}" requires an authenticated userId and tenantId`
+              );
+            }
+          }
+
+          const resolvedInput = this.resolveInput(step, stepResults);
 
           // Pre-flight budget verification
           const stepCheck = governor.checkStep(stepResults.length, tool.costEstimateCent);
