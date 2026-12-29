@@ -40,12 +40,38 @@
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { inflateSync } from 'node:zlib';
 import express from 'express';
 import type { Server } from 'node:http';
 import { createValuationAppealPacketHandler } from './valuationAppealPacket.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
-import { computeCanonicalPayloadDigest } from '../../services/reports/ReportSealEngine.ts';
+import {
+  computeArtifactDigest,
+  computeCanonicalPayloadDigest,
+} from '../../services/reports/ReportSealEngine.ts';
+import { handleArtifactVerification } from '../../services/reports/ReportVerificationService.ts';
+
+function extractPdfTextContent(pdfBuffer: Buffer): string {
+  const raw = pdfBuffer.toString('latin1');
+  const chunks: string[] = [raw];
+  const streamRegex = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+  let match: RegExpExecArray | null;
+  while ((match = streamRegex.exec(raw)) !== null) {
+    try {
+      const inflated = inflateSync(Buffer.from(match[1], 'latin1')).toString('latin1');
+      chunks.push(inflated);
+      // pdf-lib encodes StandardFonts text as hex strings: <4452414654...> Tj
+      const hexMatches = inflated.matchAll(/<([0-9A-Fa-f]+)>\s*Tj/g);
+      for (const hm of hexMatches) {
+        chunks.push(Buffer.from(hm[1], 'hex').toString('latin1'));
+      }
+    } catch {
+      // Not a FlateDecode stream; skip
+    }
+  }
+  return chunks.join('\n');
+}
 
 const realFetch = globalThis.fetch;
 let server: Server | undefined;
@@ -121,21 +147,61 @@ async function post(body: unknown, extraHeaders: Record<string, string> = {}) {
 
 after(() => server?.close());
 
-test('generate-packet returns a valid PDF and unchanged success shape', async () => {
+test('generate-packet returns a draft preparation PDF with watermark, CW-DRAFT ref, and non-lodgement disclaimer', async () => {
   await start();
   const res = await post({ erfNumber: '1042', suburb: 'Retreat' });
   assert.equal(res.status, 200);
   const json: any = await res.json();
   assert.equal(json.success, true);
   assert.match(json.packetId, /^mpra-obj-/);
-  assert.match(json.objectionNumber, /^COCT-OB-2025-1042-/);
+  assert.match(json.objectionNumber, /^CW-DRAFT-1042-[A-Z0-9]{6}$/);
   assert.equal(json.formType, 'FORM_A_RESIDENTIAL');
   assert.equal(json.summary.erfNumber, '1042');
   assert.ok(json.seal.hash && json.seal.shortCode);
 
-  const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
+  const pdfBuffer = Buffer.from(json.pdfBase64, 'base64');
+  const pdf = pdfBuffer.toString('latin1');
   assert.ok(pdf.startsWith('%PDF-'), 'payload must be a real PDF');
   assert.ok(pdf.length > 2000, 'PDF must not be empty');
+
+  const extracted = extractPdfTextContent(pdfBuffer);
+  assert.ok(
+    extracted.includes('DRAFT PREPARATION PACKET - NOT LODGED WITH CITY OF CAPE TOWN'),
+    'PDF must contain draft preparation watermark'
+  );
+  assert.ok(
+    extracted.includes(`CAPEWISE DRAFT REFERENCE: ${json.objectionNumber}`),
+    'PDF must display CW-DRAFT reference'
+  );
+  assert.ok(extracted.includes('DRAFT GENERATED:'), 'PDF must display DRAFT GENERATED label');
+  assert.ok(
+    extracted.includes('STATUS: NOT LODGED - SUBMIT VIA CITY OF CAPE TOWN'),
+    'PDF must display unlodged status'
+  );
+  assert.ok(
+    extracted.includes('NON-LODGEMENT NOTICE'),
+    'PDF must include mandatory default non-lodgement disclaimer on page 2'
+  );
+  assert.equal(
+    extracted.includes('CITY OF CAPE TOWN - VALUATION SERVICES DIRECTORATE'),
+    false,
+    'PDF must not contain City of Cape Town letterhead'
+  );
+  assert.equal(
+    extracted.includes('PENDING ADJUDICATION'),
+    false,
+    'PDF must not contain PENDING ADJUDICATION status'
+  );
+  assert.equal(
+    extracted.includes('COCT-OB-2025-'),
+    false,
+    'PDF must not contain fabricated COCT-OB-2025 reference'
+  );
+  assert.equal(
+    extracted.includes('CITY OF CAPE TOWN MPRA OBJECTION DOSSIER'),
+    false,
+    'PDF footers must not contain CITY OF CAPE TOWN MPRA OBJECTION DOSSIER'
+  );
 });
 
 test('generate-packet delegates statutory rates to coctFY2025', async () => {
@@ -260,9 +326,27 @@ test('generate-packet ignores spoofed x-tenant-id header and seals/charges verif
 
     assert.equal(json.seal.hash, expectedTenantADigest, 'seal hash must bind to verified tenant-a');
     assert.notEqual(json.seal.hash, forgedTenantBDigest, 'seal hash must not bind to spoofed tenant-b');
-    assert.equal(store.report_seals[expectedTenantADigest]?.tenantId, 'tenant-a');
+    const savedSeal = store.report_seals[expectedTenantADigest];
+    assert.equal(savedSeal?.tenantId, 'tenant-a');
+    const expectedPdfSha = computeArtifactDigest(Buffer.from(json.pdfBase64, 'base64'));
+    assert.equal(savedSeal?.pdfBinarySha256, expectedPdfSha, 'saved seal must persist pdfBinarySha256');
     assert.equal(store.subscriptions['tenant-a'].exportsUsed, 1, 'tenant-a quota must increment');
     assert.equal(store.subscriptions['tenant-b'].exportsUsed, 0, 'tenant-b quota must remain untouched');
+
+    // Unmodified PDF must verify via handleArtifactVerification
+    let verifyStatus = 200;
+    let verifyBody: any = null;
+    await handleArtifactVerification(
+      { params: { sealId: json.seal.shortCode }, body: { pdfBase64: json.pdfBase64 } } as any,
+      {
+        status(code: number) { verifyStatus = code; return this; },
+        json(payload: any) { verifyBody = payload; return this; },
+      } as any,
+      { getSeal: async () => savedSeal }
+    );
+    assert.equal(verifyStatus, 200);
+    assert.equal(verifyBody?.status, 'verified');
+    assert.equal(verifyBody?.artifactVerified, true);
   } finally {
     await new Promise<void>((resolve) => started.server.close(() => resolve()));
   }

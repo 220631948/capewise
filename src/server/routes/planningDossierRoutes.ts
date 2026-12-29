@@ -68,7 +68,7 @@ import {
 } from '../../services/branding/pdfBrandingAdapter.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
-import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
+import { computeArtifactDigest, deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
 import {
   FeasibilityDossierService,
   type DossierProfile,
@@ -306,6 +306,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         try {
           const sealStore = new ReportSealStore({ db });
           const shortCode = deriveShortCode(sha256Digest);
+          const pdfBinarySha256 = computeArtifactDigest(pdfBytes);
           await sealStore.saveSeal({
             id: sha256Digest.toLowerCase(),
             shortCode,
@@ -322,6 +323,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             expiresAt: null,
             reportType: "due_diligence_dossier",
             canonicalJson,
+            pdfBinarySha256,
           });
 
           // Deduct subscription quota once unless super_admin or unlocked via per-parcel token
@@ -356,7 +358,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           status: 'valid',
           verifiedAt: new Date().toISOString(),
           payloadFingerprint: sha256Digest.slice(0, 16),
-          attestationText: 'Cryptographically registered and verified in CapeWise Ledger'
+          attestationText: 'SHA-256 digest registered in CapeWise Integrity Ledger (hash-based integrity check; not a cryptographic signature or ECTA Section 13 electronic signature)'
         },
         metadata: canonicalObject,
         suitabilityScore: score,

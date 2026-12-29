@@ -164,10 +164,22 @@ test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) =
     // Profile type derived from dossier payload
     assert.strictEqual(sanitized.profileType, 'TIER_2_FEASIBILITY');
 
-    // Decoupled 4 claims present
+    // Decoupled 4 claims present (scoped to SHA-256 ledger integrity, no cryptographic signature claim)
     assert.ok(sanitized.claims, 'Claims container must exist');
     assert.ok(sanitized.claims.integrityClaim.includes('SHA-256'), 'Integrity claim mentions byte hash');
-    assert.ok(sanitized.claims.issuerAuthenticityClaim.includes('CapeWise ReportSealEngine'), 'Issuer authenticity stated');
+    assert.ok(
+      sanitized.claims.issuerAuthenticityClaim.includes('CapeWise SHA-256 integrity ledger'),
+      'Provenance claim must describe CapeWise SHA-256 integrity ledger'
+    );
+    assert.ok(
+      sanitized.claims.issuerAuthenticityClaim.includes('ECTA Section 13'),
+      'Provenance claim must explicitly disclaim ECTA Section 13 advanced electronic signature'
+    );
+    assert.equal(
+      sanitized.claims.issuerAuthenticityClaim.includes('Seal issued by CapeWise ReportSealEngine'),
+      false,
+      'Must not assert cryptographic issuer authenticity'
+    );
     assert.ok(sanitized.claims.sourceTruthClaim.includes('CoCT'), 'Source truth citations stated');
     assert.ok(sanitized.claims.professionalApprovalClaim.includes('SACPLAN'), 'SACPLAN disclaimer mandatory');
   });
@@ -311,6 +323,42 @@ test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) =
     assert.strictEqual(responseBody.status, 'verified');
     assert.strictEqual(responseBody.artifactVerified, true);
     assert.strictEqual(responseBody.shortCode, 'CW-A1B2C3D4');
+  });
+
+  await t.test('9.5. Legacy Seal Missing pdfBinarySha256 Returns unregistered (Not tampered)', async () => {
+    const legacyRecord: ReportSealRecord = { ...MOCK_SEAL_RECORD };
+    delete legacyRecord.pdfBinarySha256;
+
+    // POST /api/reports/verify/:sealId/artifact
+    let postStatus = 200;
+    let postBody: any = null;
+    await handleArtifactVerification(
+      { params: { sealId: 'CW-A1B2C3D4' }, body: { artifactSha256: SAMPLE_PDF_SHA256 } } as any,
+      {
+        status(code: number) { postStatus = code; return this; },
+        json(body: any) { postBody = body; return this; },
+      } as any,
+      { getSeal: async () => legacyRecord }
+    );
+    assert.strictEqual(postStatus, 200);
+    assert.strictEqual(postBody.status, 'unregistered', 'Legacy seal without pdfBinarySha256 must not be marked tampered');
+    assert.strictEqual(postBody.artifactVerified, undefined);
+    assert.ok(postBody.attestationText.includes('unavailable'));
+
+    // GET /api/reports/verify/:sealId?artifactSha256=...
+    let getStatus = 200;
+    let getBody: any = null;
+    await handleReportVerification(
+      { params: { sealId: 'CW-A1B2C3D4' }, query: { artifactSha256: SAMPLE_PDF_SHA256 } } as any,
+      {
+        status(code: number) { getStatus = code; return this; },
+        json(body: any) { getBody = body; return this; },
+      } as any,
+      { getSeal: async () => legacyRecord }
+    );
+    assert.strictEqual(getStatus, 200);
+    assert.strictEqual(getBody.status, 'unregistered', 'GET ?artifactSha256 on legacy seal must not return tampered');
+    assert.strictEqual(getBody.artifactVerified, undefined);
   });
 
   await t.test('10. server.ts Route Mounting & Security Contracts', () => {

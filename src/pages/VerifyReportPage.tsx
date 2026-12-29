@@ -71,7 +71,7 @@ export const VerifyReportPage: React.FC = () => {
   const [fileComputing, setFileComputing] = useState(false);
   const [computedFileSha, setComputedFileSha] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
-  const [fileVerificationStatus, setFileVerificationStatus] = useState<'idle' | 'match' | 'tampered'>('idle');
+  const [fileVerificationStatus, setFileVerificationStatus] = useState<'idle' | 'match' | 'tampered' | 'unavailable'>('idle');
 
   const inflightFetchCache = useRef<Map<string, Promise<SanitizedPublicVerification | null>>>(new Map());
 
@@ -108,7 +108,7 @@ export const VerifyReportPage: React.FC = () => {
 
         if (!res.ok) {
           if (res.status === 404) {
-            setError(data.attestationText || 'Digest or shortcode not registered in CapeWise cryptographic registry.');
+            setError(data.attestationText || 'Digest or shortcode not registered in the CapeWise SHA-256 integrity ledger.');
             setVerification(null);
             return null;
           } else {
@@ -200,6 +200,9 @@ export const VerifyReportPage: React.FC = () => {
         if (postRes.ok && postData.status === 'verified') {
           setFileVerificationStatus('match');
           setVerification(postData);
+        } else if (postRes.ok && postData.status === 'unregistered') {
+          setFileVerificationStatus('unavailable');
+          setVerification(postData);
         } else {
           setFileVerificationStatus('tampered');
           if (postData.status) {
@@ -224,14 +227,14 @@ export const VerifyReportPage: React.FC = () => {
         <div className="text-center space-y-3">
           <Badge variant="success" className="gap-2 px-3 py-1.5 text-xs font-semibold tracking-wide uppercase">
             <ShieldCheck className="w-4 h-4" />
-            Official Trust Verification Portal
+            SHA-256 Ledger Integrity Portal
           </Badge>
           <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
-            Cryptographic Dossier Verification
+            SHA-256 Ledger Integrity Verification
           </h1>
           <p className="max-w-2xl mx-auto text-sm sm:text-base text-surface-300">
-            Verify the mathematical integrity, statutory date currency, and municipal source provenance
-            of any CapeWise feasibility dossier or due diligence report.
+            Verify the SHA-256 file integrity, statutory date currency, and municipal source provenance
+            of any CapeWise report against the CapeWise integrity ledger.
           </p>
         </div>
 
@@ -313,10 +316,10 @@ export const VerifyReportPage: React.FC = () => {
                 <div>
                   <div className="flex items-center gap-2">
                     <SectionHeading className="text-xl font-bold text-surface-50">
-                      {verification.status === 'verified' && verification.artifactVerified === true && 'Cryptographically Verified'}
+                      {verification.status === 'verified' && verification.artifactVerified === true && 'SHA-256 Digest Matched'}
                       {verification.status === 'verified' && verification.artifactVerified !== true && 'Registered — Artifact Bytes Not Checked'}
                       {verification.status === 'tampered' && 'Integrity Mismatch Detected'}
-                      {verification.status === 'unregistered' && 'Unregistered Digest'}
+                      {verification.status === 'unregistered' && 'Artifact Digest Unavailable'}
                     </SectionHeading>
                     <Badge
                       variant={
@@ -328,19 +331,27 @@ export const VerifyReportPage: React.FC = () => {
                       }
                       className="font-semibold uppercase tracking-wider"
                     >
-                      {verification.status === 'verified' && verification.artifactVerified === true ? 'byte-verified' : verification.status === 'verified' ? 'registered-not-checked' : verification.status}
+                      {verification.status === 'verified' && verification.artifactVerified === true
+                        ? 'byte-matched'
+                        : verification.status === 'verified'
+                        ? 'registered-not-checked'
+                        : verification.status === 'unregistered'
+                        ? 'artifact-unregistered'
+                        : verification.status}
                     </Badge>
                   </div>
                   <p className="text-xs text-surface-400 pt-0.5">
                     {verification.status === 'verified' && verification.artifactVerified === true
                       ? verifiedTimestampLabel
-                        ? `PDF bytes matched the sealed record digest at ${verifiedTimestampLabel}`
-                        : 'PDF bytes matched the sealed record digest'
+                        ? `PDF bytes matched the CapeWise SHA-256 ledger record at ${verifiedTimestampLabel}`
+                        : 'PDF bytes matched the CapeWise SHA-256 ledger record'
                       : verification.status === 'verified'
-                      ? 'Metadata registered in CapeWise trust ledger; PDF bytes were not compared.'
+                      ? 'Metadata registered in CapeWise SHA-256 integrity ledger; PDF bytes were not compared.'
+                      : verification.status === 'unregistered'
+                      ? verification.attestationText || 'Artifact byte verification is unavailable for this legacy ledger record.'
                       : verifiedTimestampLabel
-                      ? `Evaluation against CapeWise immutable trust ledger at ${verifiedTimestampLabel}`
-                      : 'Evaluation against CapeWise immutable trust ledger'}
+                      ? `Evaluation against CapeWise SHA-256 integrity ledger at ${verifiedTimestampLabel}`
+                      : 'Evaluation against CapeWise SHA-256 integrity ledger'}
                   </p>
                 </div>
               </div>
@@ -394,19 +405,25 @@ export const VerifyReportPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Decoupled Statutory Claims */}
+            {/* Decoupled Ledger Integrity & Statutory Claims */}
             <HeadingSection>
             <div className="space-y-3">
-              <SectionHeading className="text-sm font-semibold text-surface-300 uppercase tracking-wider flex items-center gap-2">
-                <Scale className="w-4 h-4 text-state-success" />
-                Decoupled Statutory & Authenticity Claims
-              </SectionHeading>
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <SectionHeading className="text-sm font-semibold text-surface-300 uppercase tracking-wider flex items-center gap-2">
+                  <Scale className="w-4 h-4 text-state-success" />
+                  Decoupled Ledger Integrity & Statutory Claims
+                </SectionHeading>
+                <Badge variant="warning" className="gap-1.5 text-xs font-medium self-start sm:self-auto">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  SHA-256 Integrity Check Only — Not an ECTA Section 13 Electronic Signature
+                </Badge>
+              </div>
               
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="p-3.5 rounded-xl bg-surface-950 border border-surface-800 space-y-1">
                   <span className="text-xs font-medium text-state-success flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    1. Mathematical Byte Integrity
+                    1. SHA-256 Byte Integrity
                   </span>
                   <p className="text-xs text-surface-300 leading-relaxed">
                     {verification.claims?.integrityClaim}
@@ -414,9 +431,9 @@ export const VerifyReportPage: React.FC = () => {
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-surface-950 border border-surface-800 space-y-1">
-                  <span className="text-xs font-medium text-state-success flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    2. Issuer Authenticity
+                  <span className="text-xs font-medium text-state-warning flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    2. Ledger Record Provenance
                   </span>
                   <p className="text-xs text-surface-300 leading-relaxed">
                     {verification.claims?.issuerAuthenticityClaim}
@@ -460,7 +477,12 @@ export const VerifyReportPage: React.FC = () => {
                 </div>
                 {fileVerificationStatus === 'match' && (
                   <Badge variant="success" emphasis="solid" className="gap-1 px-3 py-1 font-semibold">
-                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" /> PDF Verified Intact
+                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" /> PDF Bytes Matched
+                  </Badge>
+                )}
+                {fileVerificationStatus === 'unavailable' && (
+                  <Badge variant="warning" emphasis="solid" className="gap-1 px-3 py-1 font-semibold">
+                    <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" /> Artifact Digest Unavailable
                   </Badge>
                 )}
                 {fileVerificationStatus === 'tampered' && (
@@ -489,7 +511,7 @@ export const VerifyReportPage: React.FC = () => {
                 >
                   <UploadCloud className="w-8 h-8 text-surface-300 mx-auto mb-2" aria-hidden="true" />
                   <span className="text-xs font-medium text-surface-200 block">
-                    {fileComputing ? 'Computing cryptographic SHA-256...' : fileName ? fileName : 'Click to select or drag PDF file here'}
+                    {fileComputing ? 'Computing SHA-256 digest...' : fileName ? fileName : 'Click to select or drag PDF file here'}
                   </span>
                   <span className="text-xs text-surface-300 block pt-1">
                     Files are hashed privately in your browser and never transmitted unencrypted.

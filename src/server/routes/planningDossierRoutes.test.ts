@@ -48,6 +48,8 @@ import {
 } from './planningDossierRoutes.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
+import { computeArtifactDigest } from '../../services/reports/ReportSealEngine.ts';
+import { handleArtifactVerification } from '../../services/reports/ReportVerificationService.ts';
 
 const realFetch = globalThis.fetch;
 let server: Server | undefined;
@@ -329,6 +331,90 @@ test('dossier generate applies Enterprise white-label branding and falls back cl
     assert.match(json.sha256Digest, /^[0-9a-f]{64}$/);
     const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
     assert.ok(pdf.startsWith('%PDF-'), 'branded PDF must still generate when logo URL is unreachable');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('dossier generate persists pdfBinarySha256 in report_seals and passes artifact verification', async () => {
+  const savedSeals: Record<string, any> = {};
+  const sealDb = {
+    collection: (col: string) => ({
+      doc: (id: string) => ({
+        get: async () => ({
+          exists: col === 'report_seals' && Boolean(savedSeals[id]),
+          data: () => (col === 'report_seals' ? savedSeals[id] : undefined),
+        }),
+        set: async (data: any) => {
+          if (col === 'report_seals') {
+            savedSeals[id] = data;
+          }
+        },
+      }),
+      where: () => ({ limit: () => ({ get: async () => ({ empty: true, docs: [] }) }) }),
+    }),
+    runTransaction: async <T>(fn: (tx: any) => Promise<T>): Promise<T> => {
+      const tx = {
+        get: async () => ({ exists: false, data: () => undefined }),
+        update: () => {},
+      };
+      return fn(tx);
+    },
+  };
+
+  const appWithDb = express();
+  appWithDb.use(express.json());
+  appWithDb.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => sealDb,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'seal-test-tenant' }),
+    verificationLedger: new Map<string, any>(),
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = appWithDb.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ erfNumber: '3099', suburb: 'Claremont', zoningCode: 'SR1', valuationZar: 4500000 }),
+    });
+    assert.equal(res.status, 200);
+    const json: any = await res.json();
+    const saved = savedSeals[json.sha256Digest.toLowerCase()];
+    assert.ok(saved, 'seal record must be persisted to report_seals');
+    const expectedPdfSha = computeArtifactDigest(Buffer.from(json.pdfBase64, 'base64'));
+    assert.equal(saved.pdfBinarySha256, expectedPdfSha, 'persisted seal must include pdfBinarySha256');
+
+    let verifyStatus = 200;
+    let verifyBody: any = null;
+    await handleArtifactVerification(
+      { params: { sealId: saved.id }, body: { pdfBase64: json.pdfBase64 } } as any,
+      {
+        status(code: number) { verifyStatus = code; return this; },
+        json(payload: any) { verifyBody = payload; return this; },
+      } as any,
+      { getSeal: async () => saved }
+    );
+    assert.equal(verifyStatus, 200);
+    assert.equal(verifyBody?.status, 'verified');
+    assert.equal(verifyBody?.artifactVerified, true);
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }

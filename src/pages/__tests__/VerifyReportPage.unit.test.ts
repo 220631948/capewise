@@ -204,13 +204,87 @@ test('5. Verification card with missing/invalid verifiedAt and scheme warning re
     });
 
     const text = container.textContent || '';
-    assert.ok(text.includes('Evaluation against CapeWise immutable trust ledger'), 'Expected fallback trust ledger copy');
+    assert.ok(text.includes('Evaluation against CapeWise SHA-256 integrity ledger'), 'Expected fallback integrity ledger copy');
     assert.ok(text.includes('Statutory Scheme Amendment Notice'), 'Expected clean scheme amendment notice heading');
-    assert.ok(text.includes('Decoupled Statutory & Authenticity Claims'), 'Expected clean decoupled claims heading');
+    assert.ok(text.includes('Decoupled Ledger Integrity & Statutory Claims'), 'Expected clean decoupled claims heading');
+    assert.ok(text.includes('2. Ledger Record Provenance'), 'Card 2 must be renamed to Ledger Record Provenance');
+    assert.ok(!text.includes('2. Issuer Authenticity'), 'Must not render Issuer Authenticity heading');
+    assert.ok(
+      text.includes('SHA-256 Integrity Check Only') && text.includes('ECTA Section 13'),
+      'Must display advisory badge clarifying SHA-256 integrity vs ECTA Section 13 electronic signature'
+    );
     assert.ok(!text.includes('Invalid Date'), 'Must never render Invalid Date');
     assert.ok(!text.includes('ADR-0022'), 'Must not expose ADR-0022');
     assert.ok(!text.includes('PBI-042'), 'Must not expose PBI-042');
     assert.ok(!/\b(?:PBI|ADR|SPEC)-\d+/i.test(text), 'Must not expose any PBI-/ADR-/SPEC- token');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    globalThis.fetch = prevFetch;
+    env.restore();
+  }
+});
+
+test('6. Legacy unregistered artifact status renders Artifact Digest Unavailable rather than tampered', async () => {
+  const env = installDomGlobals('http://localhost/verify/CW-LEGACY01');
+  const prevFetch = globalThis.fetch;
+
+  globalThis.fetch = (async () =>
+    ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        status: 'unregistered',
+        sealId: 'b'.repeat(64),
+        shortCode: 'CW-LEGACY01',
+        erfNumber: '1042',
+        allotmentArea: 'Retreat',
+        zoningCode: 'SR1',
+        valuationZar: 3950000,
+        verifiedAt: '2026-06-15T10:00:00.000Z',
+        attestationText: 'Artifact byte verification unavailable — this legacy ledger record has no registered PDF SHA-256 digest.',
+        profileType: 'TIER_2_FEASIBILITY',
+        claims: {
+          integrityClaim: 'No pdfBinarySha256 on record for this legacy seal — byte-level integrity cannot be evaluated',
+          issuerAuthenticityClaim: 'Legacy record in the CapeWise SHA-256 integrity ledger without a registered PDF byte digest. Hash-based ledger lookup only — not a cryptographic signature or an ECTA Section 13 advanced electronic signature.',
+          sourceTruthClaim: 'CoCT DMS 2015',
+          professionalApprovalClaim: 'Advisory only',
+        },
+        statutoryCurrency: {
+          schemeCurrent: true,
+          statutoryEffectiveDate: '2026-03-01T00:00:00.000Z',
+        },
+      }),
+    }) as unknown as Response) as typeof fetch;
+
+  const { createRoot } = await import('react-dom/client');
+  const container = env.dom.window.document.getElementById('app')!;
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/verify/CW-LEGACY01'] },
+          React.createElement(
+            Routes,
+            null,
+            React.createElement(Route, { path: '/verify/:sealId', element: React.createElement(VerifyReportPage) })
+          )
+        )
+      );
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const text = container.textContent || '';
+    assert.ok(text.includes('Artifact Digest Unavailable'), 'Expected Artifact Digest Unavailable heading');
+    assert.ok(text.includes('artifact-unregistered'), 'Expected artifact-unregistered status badge');
+    assert.ok(!text.includes('Integrity Mismatch Detected'), 'Legacy unregistered seal must not show tampered heading');
   } finally {
     await act(async () => {
       root.unmount();

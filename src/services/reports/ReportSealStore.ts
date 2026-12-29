@@ -175,11 +175,11 @@ export function verifyArtifactIntegrity(
       sealId: record.id,
       shortCode: record.shortCode,
       verifiedAt: now,
-      attestationText: 'Seal record has no artefact digest — artefact-bound verification unavailable',
-      integrityClaim: 'No pdfBinarySha256 on record — artefact integrity cannot be verified',
-      issuerAuthenticityClaim: 'Seal exists but was issued before artefact binding (pre-PBI-042)',
+      attestationText: 'Artifact byte verification unavailable — this legacy ledger record has no registered PDF SHA-256 digest.',
+      integrityClaim: 'No pdfBinarySha256 on record — byte-level integrity cannot be evaluated',
+      issuerAuthenticityClaim: 'Legacy record in the CapeWise SHA-256 integrity ledger without a registered PDF byte digest. Hash-based ledger lookup only — not a cryptographic signature or an ECTA Section 13 advanced electronic signature.',
       sourceTruthClaim: 'Cannot confirm — no artefact digest on record',
-      professionalApprovalClaim: 'Not applicable — artefact-bound seal not present',
+      professionalApprovalClaim: 'Not applicable — artefact-bound digest not present',
     };
   }
 
@@ -195,9 +195,9 @@ export function verifyArtifactIntegrity(
       zoningCode: record.zoningCode,
       generatedAt: record.generatedAt,
       verifiedAt: now,
-      attestationText: 'Artefact digest matches sealed record — document intact',
-      integrityClaim: `SHA-256 of PDF bytes (${computedDigest.slice(0, 16)}…) matches sealed record digest`,
-      issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
+      attestationText: 'PDF bytes match the SHA-256 digest recorded in the CapeWise integrity ledger. Hash-based integrity check only — not a cryptographic signature or ECTA Section 13 advanced electronic signature.',
+      integrityClaim: `SHA-256 of PDF bytes (${computedDigest.slice(0, 16)}…) matches the ledger-recorded digest`,
+      issuerAuthenticityClaim: 'Recorded in the CapeWise SHA-256 integrity ledger at export time. Hash-based ledger lookup only — not a cryptographic signature or an ECTA Section 13 advanced electronic signature.',
       sourceTruthClaim: 'Data sourced from CoCT DMS 2015 and GV2025 roll',
       professionalApprovalClaim: 'Not a substitute for SACPLAN-registered professional advice',
     };
@@ -208,10 +208,10 @@ export function verifyArtifactIntegrity(
     sealId: record.id,
     shortCode: record.shortCode,
     verifiedAt: now,
-    attestationText: 'PDF bytes differ from sealed digest — document may have been altered',
-    integrityClaim: `SHA-256 of supplied PDF bytes (${computedDigest.slice(0, 16)}…) does NOT match sealed record digest (${storedDigest.slice(0, 16)}…)`,
-    issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042) but artefact integrity failed',
-    sourceTruthClaim: 'Cannot confirm source truth — artefact bytes have been modified post-seal',
+    attestationText: 'PDF bytes do NOT match the SHA-256 digest recorded in the CapeWise integrity ledger — file may have been altered.',
+    integrityClaim: `SHA-256 of supplied PDF bytes (${computedDigest.slice(0, 16)}…) does NOT match the ledger-recorded digest (${storedDigest.slice(0, 16)}…)`,
+    issuerAuthenticityClaim: 'Record exists in the CapeWise SHA-256 integrity ledger, but submitted PDF bytes do not match the stored digest. Not a cryptographic signature or an ECTA Section 13 advanced electronic signature.',
+    sourceTruthClaim: 'Cannot confirm source truth — artefact bytes do not match the recorded digest',
     professionalApprovalClaim: 'Not applicable — artefact integrity failed, professional approval void',
   };
 }

@@ -166,7 +166,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
         currentAnalysis.statutoryGrounds.filter(g => g.selected).map(g => g.code)
       );
       setMotivationText(
-        `Formal Objection under Section 49 of the Local Government: Municipal Property Rates Act (Act 6 of 2004). The GV2025 certified valuation of R ${currentAnalysis.currentRoll.marketValueZar.toLocaleString()} represents an unjustified spike of +${currentAnalysis.percentageChange}% over the previous roll cycle, exceeding the suburb median growth of +${currentAnalysis.suburbMedianPercentageChange}%. Verified comparable sales within the catchment demonstrate that fair arm's length market value as of 1 July 2025 does not exceed R ${(currentProposedValue || currentAnalysis.fairMarketEstimateZar).toLocaleString()}.`
+        `Draft objection prepared under Section 49 of the Local Government: Municipal Property Rates Act (Act 6 of 2004). The GV2025 certified valuation of R ${currentAnalysis.currentRoll.marketValueZar.toLocaleString()} represents an unjustified spike of +${currentAnalysis.percentageChange}% over the previous roll cycle, exceeding the suburb median growth of +${currentAnalysis.suburbMedianPercentageChange}%. Verified comparable sales within the catchment demonstrate that fair arm's length market value as of 1 July 2025 does not exceed R ${(currentProposedValue || currentAnalysis.fairMarketEstimateZar).toLocaleString()}.`
       );
       // Auto-set commercial form if zoning is commercial
       if (currentAnalysis.currentRoll.isCommercial) {
@@ -233,8 +233,8 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
       setGeneratedPacket(result);
 
       toast({
-        title: 'MPRA Objection Packet Assembled',
-        description: `Ref: ${result.objectionNumber} · Projected 5-yr savings: R ${result.summary.projectedFiveYearSavingsZar.toLocaleString()}`,
+        title: 'MPRA Draft Preparation Packet Ready',
+        description: `Draft Ref: ${result.objectionNumber} (Not lodged) · Review and submit via official City of Cape Town channels.`,
         variant: 'default'
       });
     } catch (err: any) {
@@ -608,7 +608,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     className="w-full flex items-center justify-center gap-2"
                     onClick={() => setActiveTab('packet')}
                   >
-                    <span>Proceed to Generate MPRA Form</span>
+                    <span>Proceed to Prepare Draft MPRA Packet</span>
                     <ChevronRight className="w-4 h-4" />
                   </Button>
                 </div>
@@ -686,12 +686,12 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     {isGenerating ? (
                       <>
                         <RefreshCw className="w-4 h-4 animate-spin" />
-                        <span>Synthesizing Certified MPRA PDF...</span>
+                        <span>Generating Draft Preparation PDF...</span>
                       </>
                     ) : (
                       <>
                         <FileCheck2 className="w-4 h-4" />
-                        <span>Assemble Official Section 49 Packet (PDF)</span>
+                        <span>Generate Draft Section 49 Preparation Packet (PDF)</span>
                       </>
                     )}
                   </Button>
@@ -703,18 +703,18 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       animate={{ opacity: 1, y: 0 }}
                       className="p-4 rounded-xl border border-state-success-border bg-state-success-bg space-y-3"
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-state-success flex items-center gap-1.5">
                           <Check className="w-4 h-4 text-state-success" />
-                          Objection Dossier Ready
+                          Draft Preparation Packet Ready (Not Lodged)
                         </span>
                         <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-state-success-border bg-state-success-bg text-state-success">
-                          {generatedPacket.objectionNumber}
+                          Draft Ref: {generatedPacket.objectionNumber}
                         </span>
                       </div>
 
                       <p className="text-[11px] text-state-success/90 dark:text-state-success">
-                        2-page certified MPRA Section 49 Objection notice generated with comparative sales schedule, statutory ground citations, and signature schedule.
+                        2-page unlodged MPRA Section 49 draft preparation packet generated with comparable sales schedule, statutory ground citations, and signature block. CapeWise does not lodge objections on your behalf — review, sign, and submit via official City of Cape Town e-Services or Valuation Services channels.
                       </p>
 
                       <Button
@@ -723,7 +723,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         onClick={handleDownloadPdf}
                       >
                         <Download className="w-4 h-4" />
-                        <span>Download Certified Objection Form (PDF)</span>
+                        <span>Download Draft Preparation Packet (PDF)</span>
                       </Button>
                     </motion.div>
                   )}

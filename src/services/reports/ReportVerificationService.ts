@@ -143,7 +143,7 @@ export function evaluateStatutoryCurrency(generatedAtIso?: string): StatutoryCur
     return {
       schemeCurrent: false,
       statutoryEffectiveDate: effectiveDate,
-      advisoryNotice: 'City of Cape Town Municipal Planning By-Law amended since report generation. Cryptographic byte integrity intact; verify current statutory provisions against latest scheme.',
+      advisoryNotice: 'City of Cape Town Municipal Planning By-Law amended since report generation. SHA-256 ledger integrity check unaffected; verify current statutory provisions against latest scheme.',
     };
   }
 
@@ -180,22 +180,22 @@ export function sanitizePublicVerification(
   // Determine artifact verification status if artifact digest was evaluated
   let artifactVerified: boolean | undefined = undefined;
   if (options?.artifactSha256) {
-    const cleanArtifactSha = options.artifactSha256.toLowerCase().trim();
-    artifactVerified = Boolean(
-      record.pdfBinarySha256 &&
-      record.pdfBinarySha256.toLowerCase() === cleanArtifactSha
-    );
+    if (record.pdfBinarySha256) {
+      const cleanArtifactSha = options.artifactSha256.toLowerCase().trim();
+      artifactVerified = record.pdfBinarySha256.toLowerCase() === cleanArtifactSha;
+    }
   } else if (verification.status === 'tampered') {
     artifactVerified = false;
   }
-  // Metadata-only lookups never claim byte verification: artifactVerified
-  // stays undefined unless bytes were actually compared against pdfBinarySha256.
+  // Metadata-only lookups and legacy records without pdfBinarySha256 never claim
+  // byte verification: artifactVerified stays undefined unless bytes were compared
+  // against a stored pdfBinarySha256.
 
   const claims: DecoupledClaims = {
     integrityClaim: verification.integrityClaim || (record.pdfBinarySha256
-      ? `SHA-256 of artefact digest (${record.pdfBinarySha256.slice(0, 16)}…) registered in CapeWise trust ledger`
-      : 'Metadata only: artifact bytes not registered'),
-    issuerAuthenticityClaim: verification.issuerAuthenticityClaim || 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
+      ? `SHA-256 artifact digest (${record.pdfBinarySha256.slice(0, 16)}…) recorded in CapeWise integrity ledger`
+      : 'Metadata only: PDF byte digest not registered on this legacy ledger record'),
+    issuerAuthenticityClaim: verification.issuerAuthenticityClaim || 'Recorded in the CapeWise SHA-256 integrity ledger at export time. Hash-based ledger lookup only — not a cryptographic signature or an ECTA Section 13 advanced electronic signature.',
     sourceTruthClaim: verification.sourceTruthClaim || 'Data sourced from City of Cape Town DMS 2015 and GV2025 General Valuation Roll',
     professionalApprovalClaim: verification.professionalApprovalClaim || 'Advisory pre-feasibility insight only. Not a substitute for statutory approval or SACPLAN-registered professional town planner certificate (Planning Profession Act 36 of 2002).',
   };
@@ -212,7 +212,7 @@ export function sanitizePublicVerification(
     coordinates: record.coordinates,
     generatedAt: record.generatedAt,
     verifiedAt: verification.verifiedAt || new Date().toISOString(),
-    attestationText: verification.attestationText || 'Cryptographically verified against the CapeWise immutable trust ledger',
+    attestationText: verification.attestationText || 'SHA-256 integrity lookup against the CapeWise ledger (not a cryptographic signature or ECTA Section 13 advanced electronic signature)',
     profileType,
     artifactVerified,
     claims,
@@ -260,7 +260,7 @@ export async function handleReportVerification(
         status: 'unregistered',
         sealId: normalized.value,
         verifiedAt: new Date().toISOString(),
-        attestationText: 'Digest or shortcode not registered in CapeWise cryptographic registry.',
+        attestationText: 'Digest or shortcode not registered in the CapeWise SHA-256 integrity ledger.',
         code: 'SEAL_NOT_FOUND',
         guidance: 'Check that the shortcode matches the document footer or request an authoritative export from the issuer.',
       });
@@ -274,30 +274,46 @@ export async function handleReportVerification(
     if (queryArtifactSha && queryArtifactSha.length === 64) {
       // Evaluate artifact SHA query directly
       const cleanSha = queryArtifactSha.toLowerCase();
-      const matches = Boolean(record.pdfBinarySha256 && record.pdfBinarySha256.toLowerCase() === cleanSha);
-      verification = {
-        status: matches ? 'verified' : 'tampered',
-        sealId: record.id,
-        shortCode: record.shortCode,
-        verifiedAt: new Date().toISOString(),
-        attestationText: matches
-          ? 'Artefact digest matches sealed record — document intact'
-          : 'Artefact digest does NOT match sealed record — document may have been altered',
-        integrityClaim: matches
-          ? `SHA-256 of PDF bytes (${cleanSha.slice(0, 16)}…) matches sealed record digest`
-          : `SHA-256 of queried bytes (${cleanSha.slice(0, 16)}…) does NOT match sealed record digest`,
-        issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
-        sourceTruthClaim: matches
-          ? 'Data sourced from CoCT DMS 2015 and GV2025 roll'
-          : 'Cannot confirm source truth — artefact bytes have been modified post-seal',
-        professionalApprovalClaim: matches
-          ? 'Not a substitute for SACPLAN-registered professional advice'
-          : 'Not applicable — artefact integrity failed, professional approval void',
-      };
+      if (!record.pdfBinarySha256) {
+        verification = {
+          status: 'unregistered',
+          sealId: record.id,
+          shortCode: record.shortCode,
+          verifiedAt: new Date().toISOString(),
+          attestationText: 'Artifact byte verification unavailable — this legacy ledger record has no registered PDF SHA-256 digest.',
+          integrityClaim: 'No pdfBinarySha256 on record for this legacy seal — byte-level integrity cannot be evaluated',
+          issuerAuthenticityClaim: 'Legacy record in the CapeWise SHA-256 integrity ledger without a registered PDF byte digest. Hash-based ledger lookup only — not a cryptographic signature or an ECTA Section 13 advanced electronic signature.',
+          sourceTruthClaim: 'Data sourced from CoCT DMS 2015 and GV2025 roll (metadata record only)',
+          professionalApprovalClaim: 'Not a substitute for SACPLAN-registered professional advice',
+        };
+      } else {
+        const matches = record.pdfBinarySha256.toLowerCase() === cleanSha;
+        verification = {
+          status: matches ? 'verified' : 'tampered',
+          sealId: record.id,
+          shortCode: record.shortCode,
+          verifiedAt: new Date().toISOString(),
+          attestationText: matches
+            ? 'PDF bytes match the SHA-256 digest recorded in the CapeWise integrity ledger. Hash-based integrity check only — not a cryptographic signature or ECTA Section 13 advanced electronic signature.'
+            : 'PDF bytes do NOT match the SHA-256 digest recorded in the CapeWise integrity ledger — file may have been altered.',
+          integrityClaim: matches
+            ? `SHA-256 of PDF bytes (${cleanSha.slice(0, 16)}…) matches the ledger-recorded digest`
+            : `SHA-256 of queried bytes (${cleanSha.slice(0, 16)}…) does NOT match the ledger-recorded digest`,
+          issuerAuthenticityClaim: matches
+            ? 'Recorded in the CapeWise SHA-256 integrity ledger at export time. Hash-based ledger lookup only — not a cryptographic signature or an ECTA Section 13 advanced electronic signature.'
+            : 'Record exists in the CapeWise SHA-256 integrity ledger, but submitted PDF bytes do not match the stored digest. Not a cryptographic signature or an ECTA Section 13 advanced electronic signature.',
+          sourceTruthClaim: matches
+            ? 'Data sourced from CoCT DMS 2015 and GV2025 roll'
+            : 'Cannot confirm source truth — artefact bytes do not match the recorded digest',
+          professionalApprovalClaim: matches
+            ? 'Not a substitute for SACPLAN-registered professional advice'
+            : 'Not applicable — artefact integrity failed, professional approval void',
+        };
+      }
 
       const sanitized = sanitizePublicVerification(record, verification, {
         artifactSha256: cleanSha,
-        artifactMatches: matches,
+        artifactMatches: verification.status === 'verified',
       });
       res.json(sanitized);
       return;
@@ -309,11 +325,11 @@ export async function handleReportVerification(
       sealId: record.id,
       shortCode: record.shortCode,
       verifiedAt: new Date().toISOString(),
-      attestationText: 'Cryptographically registered and verified in CapeWise Trust Ledger',
+      attestationText: 'Record found in CapeWise SHA-256 integrity ledger (metadata only; submit PDF bytes for file integrity check). Not a cryptographic signature or ECTA Section 13 advanced electronic signature.',
       integrityClaim: record.pdfBinarySha256
-        ? `Sealed artefact digest on record: ${record.pdfBinarySha256.slice(0, 16)}… Submit document bytes for full verification.`
-        : 'Metadata registered on CapeWise ledger (pre-PBI-042 format)',
-      issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine',
+        ? `Recorded PDF SHA-256 digest on ledger: ${record.pdfBinarySha256.slice(0, 16)}… Submit document bytes for file integrity check.`
+        : 'Metadata registered on CapeWise integrity ledger (legacy record without PDF byte digest)',
+      issuerAuthenticityClaim: 'Recorded in the CapeWise SHA-256 integrity ledger at export time. Hash-based ledger lookup only — not a cryptographic signature or an ECTA Section 13 advanced electronic signature.',
       sourceTruthClaim: 'Data sourced from City of Cape Town DMS 2015 and GV2025 roll',
       professionalApprovalClaim: 'Not a substitute for SACPLAN-registered professional advice',
     };
@@ -366,7 +382,7 @@ export async function handleArtifactVerification(
         status: 'unregistered',
         sealId: normalized.value,
         verifiedAt: new Date().toISOString(),
-        attestationText: 'Seal identifier not found in CapeWise cryptographic registry.',
+        attestationText: 'Seal identifier not found in the CapeWise SHA-256 integrity ledger.',
         code: 'SEAL_NOT_FOUND',
       });
       return;
@@ -411,31 +427,49 @@ export async function handleArtifactVerification(
       return;
     }
 
-    const matches = Boolean(record.pdfBinarySha256 && record.pdfBinarySha256.toLowerCase() === artifactDigest);
+    let verification: PublicVerificationResult;
 
-    const verification: PublicVerificationResult = {
-      status: matches ? 'verified' : 'tampered',
-      sealId: record.id,
-      shortCode: record.shortCode,
-      verifiedAt: new Date().toISOString(),
-      attestationText: matches
-        ? 'Artefact digest matches sealed record — document intact'
-        : 'Artefact digest does NOT match sealed record — document may have been altered',
-      integrityClaim: matches
-        ? `SHA-256 of PDF bytes (${artifactDigest.slice(0, 16)}…) matches sealed record digest`
-        : `SHA-256 of submitted bytes (${artifactDigest.slice(0, 16)}…) does NOT match sealed record digest`,
-      issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
-      sourceTruthClaim: matches
-        ? 'Data sourced from CoCT DMS 2015 and GV2025 roll'
-        : 'Cannot confirm source truth — artefact bytes have been modified post-seal',
-      professionalApprovalClaim: matches
-        ? 'Not a substitute for SACPLAN-registered professional advice'
-        : 'Not applicable — artefact integrity failed, professional approval void',
-    };
+    if (!record.pdfBinarySha256) {
+      verification = {
+        status: 'unregistered',
+        sealId: record.id,
+        shortCode: record.shortCode,
+        verifiedAt: new Date().toISOString(),
+        attestationText: 'Artifact byte verification unavailable — this legacy ledger record has no registered PDF SHA-256 digest.',
+        integrityClaim: 'No pdfBinarySha256 on record for this legacy seal — byte-level integrity cannot be evaluated',
+        issuerAuthenticityClaim: 'Legacy record in the CapeWise SHA-256 integrity ledger without a registered PDF byte digest. Hash-based ledger lookup only — not a cryptographic signature or an ECTA Section 13 advanced electronic signature.',
+        sourceTruthClaim: 'Data sourced from CoCT DMS 2015 and GV2025 roll (metadata record only)',
+        professionalApprovalClaim: 'Not a substitute for SACPLAN-registered professional advice',
+      };
+    } else {
+      const matches = record.pdfBinarySha256.toLowerCase() === artifactDigest;
+
+      verification = {
+        status: matches ? 'verified' : 'tampered',
+        sealId: record.id,
+        shortCode: record.shortCode,
+        verifiedAt: new Date().toISOString(),
+        attestationText: matches
+          ? 'PDF bytes match the SHA-256 digest recorded in the CapeWise integrity ledger. Hash-based integrity check only — not a cryptographic signature or ECTA Section 13 advanced electronic signature.'
+          : 'PDF bytes do NOT match the SHA-256 digest recorded in the CapeWise integrity ledger — file may have been altered.',
+        integrityClaim: matches
+          ? `SHA-256 of PDF bytes (${artifactDigest.slice(0, 16)}…) matches the ledger-recorded digest`
+          : `SHA-256 of submitted bytes (${artifactDigest.slice(0, 16)}…) does NOT match the ledger-recorded digest`,
+        issuerAuthenticityClaim: matches
+          ? 'Recorded in the CapeWise SHA-256 integrity ledger at export time. Hash-based ledger lookup only — not a cryptographic signature or an ECTA Section 13 advanced electronic signature.'
+          : 'Record exists in the CapeWise SHA-256 integrity ledger, but submitted PDF bytes do not match the stored digest. Not a cryptographic signature or an ECTA Section 13 advanced electronic signature.',
+        sourceTruthClaim: matches
+          ? 'Data sourced from CoCT DMS 2015 and GV2025 roll'
+          : 'Cannot confirm source truth — artefact bytes do not match the recorded digest',
+        professionalApprovalClaim: matches
+          ? 'Not a substitute for SACPLAN-registered professional advice'
+          : 'Not applicable — artefact integrity failed, professional approval void',
+      };
+    }
 
     const sanitized = sanitizePublicVerification(record, verification, {
       artifactSha256: artifactDigest,
-      artifactMatches: matches,
+      artifactMatches: verification.status === 'verified',
     });
 
     res.json(sanitized);
