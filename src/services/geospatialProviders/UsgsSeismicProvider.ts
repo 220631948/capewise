@@ -272,8 +272,18 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
 
     const [minLon, minLat, maxLon, maxLat] = this.REGION_BBOX;
 
-    return features
-      .filter((f: any) => {
+    interface RawSeismicFeature {
+      id?: string;
+      geometry?: { coordinates?: unknown };
+      properties?: {
+        title?: string;
+        mag?: number;
+        time?: number;
+      };
+    }
+
+    return (features as RawSeismicFeature[])
+      .filter((f): f is RawSeismicFeature & { geometry: { coordinates: [number, number, ...number[]] } } => {
         const coords = f?.geometry?.coordinates;
         if (!Array.isArray(coords) || coords.length < 2) return false;
         const lon = coords[0];
@@ -289,11 +299,11 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
           lat <= maxLat
         );
       })
-      .map((f: any) => ({
-        id: f.id,
+      .map((f) => ({
+        id: f.id ?? '',
         title: f.properties?.title || 'Seismic Event',
         magnitude: f.properties?.mag ?? 0,
-        depthKm: f.geometry?.coordinates[2] ?? 10,
+        depthKm: f.geometry.coordinates[2] ?? 10,
         coordinates: [f.geometry.coordinates[0], f.geometry.coordinates[1]] as [number, number],
         timestamp: new Date(f.properties?.time || Date.now()).toISOString()
       }));

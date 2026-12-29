@@ -272,25 +272,37 @@ export function installApiFetchInterceptor() {
   // Patch XHR URL rewriting only when an explicit cross-origin apiBase is configured
   if (!apiBase) return;
 
-  const originalOpen = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function(method: string, url: string | URL, ...rest: any[]) {
+  type XhrOpen = (
+    this: XMLHttpRequest,
+    method: string,
+    url: string | URL,
+    async?: boolean,
+    username?: string | null,
+    password?: string | null,
+  ) => void;
+  const originalOpen = XMLHttpRequest.prototype.open as XhrOpen;
+  XMLHttpRequest.prototype.open = function(
+    method: string,
+    url: string | URL,
+    ...rest: [async?: boolean, username?: string | null, password?: string | null]
+  ) {
     try {
       if (typeof url === 'string') {
         if (url.startsWith('/api/')) {
-          return originalOpen.apply(this, [method, resolveApiUrl(url), ...rest] as any);
+          return originalOpen.call(this, method, resolveApiUrl(url), ...rest);
         }
         if (apiOriginPrefix && url.startsWith(apiOriginPrefix)) {
-          return originalOpen.apply(this, [method, resolveApiUrl(url.substring(apiOrigin!.length)), ...rest] as any);
+          return originalOpen.call(this, method, resolveApiUrl(url.substring(apiOrigin!.length)), ...rest);
         }
       } else if (url instanceof URL) {
         if (apiOrigin && url.origin === apiOrigin && url.pathname.startsWith('/api/')) {
           const relative = url.pathname + url.search + url.hash;
-          return originalOpen.apply(this, [method, resolveApiUrl(relative), ...rest] as any);
+          return originalOpen.call(this, method, resolveApiUrl(relative), ...rest);
         }
       }
-    } catch (e) {
+    } catch {
       // Fall through
     }
-    return originalOpen.apply(this, [method, url, ...rest] as any);
+    return originalOpen.call(this, method, url, ...rest);
   };
 }
