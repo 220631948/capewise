@@ -109,6 +109,7 @@ import React, { useState, useEffect, useRef, useId, useCallback, useMemo } from 
 import { useNavigate, useLocation } from 'react-router';
 import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
+import { resolveInternalReturnDestination } from '@/utils/returnPath';
 import type { ParcelRecord } from '@/types/domain';
 import {
   Search,
@@ -557,6 +558,9 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     googleResults,
     erfResults,
     erfAuthNotice,
+    erfRateLimitNotice,
+    placesAuthNotice,
+    placesRateLimitNotice,
     isSearching,
     isGoogleSearching,
   } = useOmniSearchController({
@@ -568,7 +572,24 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     biasCenter,
     normalizeAndGuard,
     onSearchError: handleSearchError,
+    isAuthenticated: Boolean(user),
   });
+
+  const activeAuthNotice = filterMode === 'places' ? placesAuthNotice : erfAuthNotice;
+  const activeRateLimitNotice = filterMode === 'places' ? placesRateLimitNotice : erfRateLimitNotice;
+
+  const handleSignInRedirect = useCallback(() => {
+    const returnTarget = resolveInternalReturnDestination(
+      {
+        pathname: location.pathname,
+        search: location.search,
+        hash: location.hash,
+      },
+      '/app/map',
+    );
+    setIsOpen(false);
+    navigate('/sign-in', { state: { from: returnTarget } });
+  }, [location.hash, location.pathname, location.search, navigate]);
 
   // Merge erfResults into display when supplementing
   const erfHitsNormalized = (erfResults || []).map((r: any) => {
@@ -1021,6 +1042,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       !totalSearching &&
       !isAiProcessing &&
       filterMode !== 'ai' &&
+      !(filterMode === 'places' && placesAuthNotice) &&
+      !activeRateLimitNotice &&
       matchingPages.length === 0 &&
       matchingSuburbs.length === 0 &&
       combinedAddressResults.length === 0 &&
@@ -1031,6 +1054,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     if (isListening) return 'Listening for voice search.';
     if (isAiProcessing) return 'Processing AI spatial query.';
     if (totalSearching) return 'Searching results.';
+    if (activeRateLimitNotice) return activeRateLimitNotice;
+    if (filterMode === 'places' && placesAuthNotice) return placesAuthNotice;
     if (hasEmptySearchState) return `No results found for "${trimmedQuery}".`;
     if (filterMode === 'layers' && matchingLayers.length > 0) {
       return `${matchingLayers.length} map ${matchingLayers.length === 1 ? 'layer' : 'layers'} available.`;
@@ -1044,6 +1069,8 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     isListening,
     isAiProcessing,
     totalSearching,
+    activeRateLimitNotice,
+    placesAuthNotice,
     hasEmptySearchState,
     trimmedQuery,
     filterMode,
@@ -1766,8 +1793,56 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                 </div>
               )}
 
+              {/* Places Sign-In Notice (independent of ERF state; visible immediately when guests select Places) */}
+              {filterMode === 'places' && placesAuthNotice && (
+                <div className="p-3">
+                  <InlineAlert
+                    variant="info"
+                    title="Sign in for Google Places search"
+                    role="status"
+                  >
+                    <p className="text-xs text-fg-secondary">{placesAuthNotice}</p>
+                    <div className="mt-2.5">
+                      <button
+                        type="button"
+                        onClick={handleSignInRedirect}
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-semibold text-fg-on-accent hover:bg-primary-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        Sign in to continue
+                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </InlineAlert>
+                </div>
+              )}
+
+              {/* Rate-Limit Notice (HTTP 429 from guest geocoding or Places) */}
+              {activeRateLimitNotice && (
+                <div className="p-3">
+                  <InlineAlert
+                    variant="warning"
+                    title="Search rate limit reached"
+                    role="status"
+                  >
+                    <p className="text-xs text-fg-secondary">{activeRateLimitNotice}</p>
+                    {!user && (
+                      <div className="mt-2.5">
+                        <button
+                          type="button"
+                          onClick={handleSignInRedirect}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-semibold text-fg-on-accent hover:bg-primary-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        >
+                          Sign in for higher limits
+                          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    )}
+                  </InlineAlert>
+                </div>
+              )}
+
               {/* Empty search state */}
-              {query && !totalSearching && !isAiProcessing && matchingPages.length === 0 && matchingSuburbs.length === 0 && combinedAddressResults.length === 0 && matchingLayers.length === 0 && (
+              {query && !totalSearching && !isAiProcessing && !(filterMode === 'places' && placesAuthNotice) && !activeRateLimitNotice && matchingPages.length === 0 && matchingSuburbs.length === 0 && combinedAddressResults.length === 0 && matchingLayers.length === 0 && (
                 <div className="py-8 text-center flex flex-col items-center justify-center gap-2">
                   <Search className="w-8 h-8 text-surface-300 dark:text-surface-600" />
                   <p className="text-xs font-semibold text-fg-secondary">
@@ -1776,13 +1851,13 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                   <p className="text-[11px] text-surface-400 max-w-xs">
                     Try switching filter modes or asking an AI spatial query like "Find SR1 properties in Rondebosch".
                   </p>
-                  {erfAuthNotice && (
+                  {activeAuthNotice && (
                     <button
                       type="button"
-                      onClick={() => navigate('/sign-in')}
-                      className="mt-1 min-h-6 text-[11px] font-semibold text-primary-600 hover:text-primary-700 underline"
+                      onClick={handleSignInRedirect}
+                      className="mt-1 inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-semibold text-fg-on-accent hover:bg-primary-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
-                      {erfAuthNotice}
+                      {activeAuthNotice}
                     </button>
                   )}
                 </div>

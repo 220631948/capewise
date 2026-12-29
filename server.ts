@@ -607,7 +607,7 @@ import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
-import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
+import { createGeocodeRouter, createPublicGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
 import { createImportRouter } from './src/server/routes/importRoutes.ts';
 import {
   createWeatherHandler,
@@ -1781,6 +1781,26 @@ async function startServer() {
   });
 
   registerPlacesRoutes(app, { getDb, getAdminAuth, mapsLimiter });
+
+  // Public guest forward geocoding — strict per-IP rate limit, Nominatim-only, Western Cape bounded.
+  // Mounted before /api/geocode requireAuth() so unauthenticated visitors on /app/map can geocode
+  // while paid OpenCage (/api/geocode/forward, /api/geocode/reverse) stays authenticated.
+  const publicGeocodeLimiter = rateLimit({
+    windowMs: 1 * 60 * 1000, // 1 minute
+    max: 15, // strict per-IP limit for unauthenticated Nominatim usage
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+      error: {
+        code: 'RATE_LIMITED',
+        message: 'Guest geocoding rate limit reached. Please wait a moment and try again, or sign in for higher limits.',
+      },
+      isQuotaExceeded: true,
+    },
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+  app.use('/api/geocode/public', publicGeocodeLimiter);
+  app.use(createPublicGeocodeRouter());
 
   // Geocoding proxy — authenticated, rate-limited, server-side keys only.
   const geocodeLimiter = rateLimit({

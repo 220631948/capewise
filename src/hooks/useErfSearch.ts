@@ -80,7 +80,12 @@ import { db } from '@/lib/firebase';
 import centroid from '@turf/centroid';
 
 const turf = { centroid };
-import { searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import {
+  searchCCTParcels,
+  searchCctStreetAddresses,
+  getLiveErfRecordById,
+  CADASTRE_PARCELS_STORE,
+} from '@/source_connectors/cctOpenDataClient';
 import { appCacheService } from '@/services/appCacheService';
 import {
   searchOfflineCadastre,
@@ -276,6 +281,7 @@ export function useErfSearch() {
   // which is authenticated by design (geocodeRoutes.ts). Tell them which half of
   // search they lost instead of silently dropping address matches.
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [rateLimitNotice, setRateLimitNotice] = useState<string | null>(null);
   const { user } = useAuth();
   const lastMapCenterRef = useRef<{ lat: number; lng: number } | null>(null);
   const suggestionsSeqRef = useRef(0);
@@ -546,6 +552,7 @@ export function useErfSearch() {
     if (searchTerm.length < 2) {
       setResults((prev) => (prev.length === 0 ? prev : []));
       setAuthNotice((prev) => (prev === null ? prev : null));
+      setRateLimitNotice((prev) => (prev === null ? prev : null));
       setIsSearching((prev) => (prev === false ? prev : false));
       return;
     }
@@ -554,6 +561,8 @@ export function useErfSearch() {
 
     setIsSearching(true);
     setError(null);
+    setAuthNotice((prev) => (prev === null ? prev : null));
+    setRateLimitNotice((prev) => (prev === null ? prev : null));
 
     try {
       const coordinateMatch = parseCoordinateQuery(searchTerm);
@@ -569,11 +578,16 @@ export function useErfSearch() {
       const online = isBrowserOnline();
       const erfQueryMatch = parseErfQuery(searchTerm);
 
-      // 1. Live CCT open data parcel lookup runs FIRST when online
+      // 1. Live CCT open data parcel & street address lookup runs FIRST when online
       if (online) {
         try {
-          const liveData = await searchCCTParcels(searchTerm);
+          const [liveDataResult, streetAddressResult] = await Promise.allSettled([
+            searchCCTParcels(searchTerm),
+            searchCctStreetAddresses(searchTerm, { signal, limit: 8 }),
+          ]);
           if (isStale()) return;
+
+          const liveData = liveDataResult.status === 'fulfilled' ? liveDataResult.value : null;
           if (liveData && liveData.features && liveData.features.length > 0) {
             const liveSeeds = geoJsonFeaturesToCadastreSeeds(liveData.features);
             if (liveSeeds.length > 0) {
@@ -641,6 +655,46 @@ export function useErfSearch() {
               };
             }).filter(Boolean) as ParcelRecord[]);
             parsed = [...parsed, ...cctParsed];
+          }
+
+          const streetRecords =
+            streetAddressResult.status === 'fulfilled' ? streetAddressResult.value : [];
+          if (streetRecords.length > 0) {
+            const streetParsed = streetRecords
+              .map((rec) => {
+                const valid = toValidGeoPoint(rec.center.lng, rec.center.lat);
+                if (!valid) return null;
+                const housePrefix = [rec.adrNoPrf, rec.adrNo != null ? String(rec.adrNo) : null, rec.adrNoSfx]
+                  .filter(Boolean)
+                  .join('');
+                const fallbackAddress = [housePrefix, rec.strName].filter(Boolean).join(' ').trim();
+                const suburbName = rec.ofcSbrbName || 'Cape Town';
+                const displayAddress = rec.fullAdr?.trim()
+                  || (fallbackAddress ? `${fallbackAddress}${rec.ofcSbrbName ? `, ${rec.ofcSbrbName}` : ''}` : suburbName);
+                return {
+                  id: `cct-addr-${rec.objectId}`,
+                  erfNumber: '',
+                  allotmentArea: suburbName,
+                  suburb: suburbName,
+                  address: displayAddress,
+                  center: valid,
+                  status: 'live' as const,
+                  municipality: 'City of Cape Town',
+                  properties: {
+                    OBJECTID: rec.objectId,
+                    ADR_NO: rec.adrNo,
+                    STR_NAME: rec.strName,
+                    FULL_ADR: rec.fullAdr,
+                    OFC_SBRB_NAME: rec.ofcSbrbName,
+                    source: rec.source,
+                    provenance: rec.provenance,
+                    retrievedAt: rec.retrievedAt,
+                  },
+                  geometry: { type: 'Point', coordinates: [valid.lng, valid.lat] },
+                } as ParcelRecord;
+              })
+              .filter(Boolean) as ParcelRecord[];
+            parsed = [...parsed, ...streetParsed];
           }
         } catch (cctErr) {
           if (isAbortError(cctErr) || isStale()) return;
@@ -788,31 +842,41 @@ export function useErfSearch() {
 
       // If no local parcel results or few results, try geocoding (EPSG:4326 guarded)
       if (parsed.length < 3) {
-        if (!user) {
-          setAuthNotice('Sign in to search addresses and places by name.');
-        } else {
-          setAuthNotice(null);
-        }
         try {
-          const { geocodeAddress } = await import('@/services/geocodingService');
+          const { geocodeAddressWithStatus } = await import('@/services/geocodingService');
           if (isStale()) return;
-          const geocodeResults = await geocodeAddress(searchTerm);
+          const lookup = await geocodeAddressWithStatus(searchTerm, {
+            isGuest: !user,
+            signal,
+          });
           if (isStale()) return;
-          
-          if (geocodeResults && geocodeResults.length > 0) {
-            const geocodeErfRecords = (geocodeResults.map((r, i) => {
+
+          if (lookup.rateLimited) {
+            setRateLimitNotice(lookup.notice);
+          } else {
+            setRateLimitNotice(null);
+          }
+
+          if (lookup.authRequired) {
+            setAuthNotice(lookup.notice);
+          } else {
+            setAuthNotice(null);
+          }
+
+          if (lookup.results && lookup.results.length > 0) {
+            const geocodeErfRecords = (lookup.results.map((r, i) => {
               const valid = toValidGeoPoint(r.lng, r.lat);
               if (!valid) return null;
               return {
                 id: `geocode-${r.source}-${i}`,
-                erfNumber: 'Address Match',
+                erfNumber: '',
                 allotmentArea: r.formattedAddress || 'Location Match',
                 address: r.address || r.formattedAddress,
                 center: valid,
                 status: 'geocode'
               };
             }).filter(Boolean) as ParcelRecord[]);
-            
+
             // Append geocoded results
             parsed = [...parsed, ...geocodeErfRecords];
           }
@@ -829,14 +893,19 @@ export function useErfSearch() {
         return isValidLngLat([r.center.lng, r.center.lat] as LngLatTuple);
       });
 
-      // Deduplicate by ID and Erf number preserving highest priority hits
+      // Deduplicate by ID and real Erf number preserving highest priority hits
       const seenIds = new Set<string>();
       const seenErfs = new Set<string>();
       parsed = parsed.filter(r => {
         if (!r.id || seenIds.has(r.id)) return false;
-        if (r.erfNumber && seenErfs.has(r.erfNumber.toLowerCase())) return false;
+        const normalizedErf = r.erfNumber ? r.erfNumber.trim().toLowerCase() : '';
+        if (normalizedErf && normalizedErf !== 'address match' && seenErfs.has(normalizedErf)) {
+          return false;
+        }
         seenIds.add(r.id);
-        if (r.erfNumber) seenErfs.add(r.erfNumber.toLowerCase());
+        if (normalizedErf && normalizedErf !== 'address match') {
+          seenErfs.add(normalizedErf);
+        }
         return true;
       });
 
@@ -887,8 +956,19 @@ export function useErfSearch() {
     suggestionsSeqRef.current += 1;
     setResults((prev) => (prev.length === 0 ? prev : []));
     setAuthNotice((prev) => (prev === null ? prev : null));
+    setRateLimitNotice((prev) => (prev === null ? prev : null));
     setIsSearching((prev) => (prev === false ? prev : false));
   }, []);
 
-  return { results, isSearching, error, authNotice, searchByErfNumber, searchSuggestions, clearResults, fetchErfDetails };
+  return {
+    results,
+    isSearching,
+    error,
+    authNotice,
+    rateLimitNotice,
+    searchByErfNumber,
+    searchSuggestions,
+    clearResults,
+    fetchErfDetails,
+  };
 }

@@ -862,3 +862,181 @@ test('useErfSearch.searchSuggestions ignores aborted AbortSignal and superseded 
     cleanup();
   }
 });
+
+test('switching filterMode to places as a guest preserves placesAuthNotice independently of ERF clearResults', async () => {
+  const { container, cleanup } = setupDom();
+  const root = createRoot(container);
+
+  let erfClearCount = 0;
+  let placesFetchCount = 0;
+  let latest!: UseOmniSearchControllerResult;
+
+  const overrides: OmniSearchControllerTestOverrides = {
+    googleDebounceMs: 10,
+    fetchPlaces: async () => {
+      placesFetchCount += 1;
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
+    },
+    erfSearch: {
+      results: [],
+      authNotice: null,
+      rateLimitNotice: null,
+      searchSuggestions: async () => {},
+      clearResults: () => {
+        erfClearCount += 1;
+      },
+    },
+  };
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          AuthContext.Provider,
+          { value: { user: null, claims: null, loading: false } as never },
+          React.createElement(ControllerHarness, {
+            isOpen: true,
+            query: 'V&A Waterfront',
+            filterMode: 'places',
+            tenantId: null,
+            overrides,
+            onState: (s) => {
+              latest = s;
+            },
+          }),
+        ),
+      );
+    });
+    await flush(30);
+
+    assert.ok(erfClearCount >= 1, 'places mode clears ERF state');
+    assert.ok(
+      latest.placesAuthNotice && latest.placesAuthNotice.includes('Google Places'),
+      'guest places mode must preserve dedicated placesAuthNotice',
+    );
+    assert.equal(latest.placesRateLimitNotice, null);
+    assert.equal(placesFetchCount, 0, 'guest places mode must not fire doomed 401 requests');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('places mode surfaces HTTP 401 and HTTP 429 notices explicitly when authenticated request fails', async () => {
+  const { container, cleanup } = setupDom();
+  const root = createRoot(container);
+
+  let nextStatus = 401;
+  let latest!: UseOmniSearchControllerResult;
+
+  const overrides: OmniSearchControllerTestOverrides = {
+    googleDebounceMs: 10,
+    fetchPlaces: async () =>
+      new Response(JSON.stringify({ error: 'status error' }), {
+        status: nextStatus,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    erfSearch: {
+      results: [],
+      authNotice: null,
+      rateLimitNotice: null,
+      searchSuggestions: async () => {},
+      clearResults: () => {},
+    },
+  };
+
+  try {
+    await act(async () => {
+      root.render(
+        wrapWithAuth(
+          React.createElement(ControllerHarness, {
+            isOpen: true,
+            query: 'Table Mountain',
+            filterMode: 'places',
+            tenantId: 'tenant-a',
+            overrides,
+            onState: (s) => {
+              latest = s;
+            },
+          }),
+        ),
+      );
+    });
+    await flush(35);
+
+    assert.ok(latest.placesAuthNotice, 'HTTP 401 must populate placesAuthNotice');
+    assert.equal(latest.placesRateLimitNotice, null);
+
+    // Next query hits HTTP 429
+    nextStatus = 429;
+    await act(async () => {
+      root.render(
+        wrapWithAuth(
+          React.createElement(ControllerHarness, {
+            isOpen: true,
+            query: 'Kirstenbosch Gardens',
+            filterMode: 'places',
+            tenantId: 'tenant-a',
+            overrides,
+            onState: (s) => {
+              latest = s;
+            },
+          }),
+        ),
+      );
+    });
+    await flush(35);
+
+    assert.equal(latest.placesAuthNotice, null);
+    assert.ok(latest.placesRateLimitNotice, 'HTTP 429 must populate placesRateLimitNotice');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('geocodeAddressWithStatus routes guests to /api/geocode/public/forward and surfaces HTTP 429 cleanly', async () => {
+  const { geocodeAddressWithStatus } = await import('@/services/geocodingService');
+  const originalFetch = globalThis.fetch;
+  const calledUrls: string[] = [];
+
+  try {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calledUrls.push(String(input));
+      return new Response(
+        JSON.stringify({
+          results: [
+            { address: '15 Kloof Street, Gardens', lat: -33.9295, lng: 18.4125, source: 'nominatim' },
+            { address: 'Null Island', lat: 0, lng: 0, source: 'nominatim' },
+          ],
+          source: 'nominatim',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as typeof fetch;
+
+    const okRes = await geocodeAddressWithStatus('15 Kloof Street, Gardens', { isGuest: true });
+    assert.equal(calledUrls[0], '/api/geocode/public/forward');
+    assert.equal(okRes.rateLimited, false);
+    assert.equal(okRes.authRequired, false);
+    assert.equal(okRes.results.length, 1);
+    assert.equal(okRes.results[0].lng, 18.4125);
+
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ error: { code: 'RATE_LIMITED' } }), {
+        status: 429,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+
+    const limitedRes = await geocodeAddressWithStatus('15 Kloof Street, Gardens', { isGuest: true });
+    assert.equal(limitedRes.rateLimited, true);
+    assert.equal(limitedRes.results.length, 0);
+    assert.ok(limitedRes.notice && limitedRes.notice.toLowerCase().includes('rate limit'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

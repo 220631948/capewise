@@ -41,7 +41,11 @@
  *   - Keep User-Agent concerns server-side (Nominatim policy handled in route).
  */
 
-import { fetchJson } from '../lib/robustFetch';
+import { robustFetch } from '../lib/robustFetch';
+import {
+  NULL_ISLAND_EPSILON_EXACT,
+  isValidLngLat,
+} from '../utils/coordinateGuards';
 
 export interface GeocodeResult {
   address: string;
@@ -52,26 +56,102 @@ export interface GeocodeResult {
   confidence?: number;
 }
 
+export interface GeocodeAddressOptions {
+  /** When true, uses the public rate-limited Nominatim endpoint instead of the authenticated OpenCage route. */
+  isGuest?: boolean;
+  signal?: AbortSignal;
+}
+
+export interface GeocodeLookupResult {
+  results: GeocodeResult[];
+  rateLimited: boolean;
+  authRequired: boolean;
+  notice: string | null;
+}
+
+export const GUEST_GEOCODE_RATE_LIMIT_NOTICE =
+  'Guest address lookup rate limit reached. Please wait a moment and try again, or sign in for higher limits.';
+
+export const AUTH_GEOCODE_REQUIRED_NOTICE =
+  'Sign in to search addresses and places by name.';
+
+/**
+ * Geocode an address to coordinates via the server-side geocoding proxy,
+ * returning structured status for HTTP 429 (rate limit) and HTTP 401 (auth).
+ */
+export async function geocodeAddressWithStatus(
+  address: string,
+  options: GeocodeAddressOptions = {},
+): Promise<GeocodeLookupResult> {
+  const trimmed = address ? address.trim() : '';
+  if (trimmed.length === 0) {
+    return { results: [], rateLimited: false, authRequired: false, notice: null };
+  }
+
+  const endpoint = options.isGuest ? '/api/geocode/public/forward' : '/api/geocode/forward';
+
+  try {
+    const response = await robustFetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ q: trimmed }),
+      signal: options.signal,
+    });
+
+    if (response.status === 429) {
+      return {
+        results: [],
+        rateLimited: true,
+        authRequired: false,
+        notice: GUEST_GEOCODE_RATE_LIMIT_NOTICE,
+      };
+    }
+
+    if (response.status === 401) {
+      return {
+        results: [],
+        rateLimited: false,
+        authRequired: true,
+        notice: AUTH_GEOCODE_REQUIRED_NOTICE,
+      };
+    }
+
+    if (!response.ok) {
+      return { results: [], rateLimited: false, authRequired: false, notice: null };
+    }
+
+    const data = (await response.json()) as {
+      results?: GeocodeResult[];
+      source?: string;
+      cached?: boolean;
+    };
+    const rawResults = Array.isArray(data?.results) ? data.results : [];
+    const validResults = rawResults.filter(
+      (r) => r && isValidLngLat(Number(r.lng), Number(r.lat), NULL_ISLAND_EPSILON_EXACT),
+    );
+
+    return {
+      results: validResults,
+      rateLimited: false,
+      authRequired: false,
+      notice: null,
+    };
+  } catch (e) {
+    if (e instanceof Error && e.name === 'AbortError') {
+      throw e;
+    }
+    console.warn('Forward geocoding failed', e);
+    return { results: [], rateLimited: false, authRequired: false, notice: null };
+  }
+}
+
 /**
  * Geocode an address to coordinates via the server-side geocoding proxy.
  */
-export async function geocodeAddress(address: string): Promise<GeocodeResult[]> {
-  if (!address || address.trim().length === 0) {
-    return [];
-  }
-
-  try {
-    const data = await fetchJson<{ results: GeocodeResult[]; source?: string; cached?: boolean }>(
-      '/api/geocode/forward',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ q: address.trim() }),
-      },
-    );
-    return data?.results ?? [];
-  } catch (e) {
-    console.warn('Forward geocoding failed', e);
-    return [];
-  }
+export async function geocodeAddress(
+  address: string,
+  options: GeocodeAddressOptions = {},
+): Promise<GeocodeResult[]> {
+  const { results } = await geocodeAddressWithStatus(address, options);
+  return results;
 }

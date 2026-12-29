@@ -45,7 +45,7 @@ import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 import React, { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
 
 after(async () => {
@@ -164,39 +164,62 @@ async function flush(ms = 25) {
   });
 }
 
-async function mountPalette(container: HTMLElement): Promise<{ root: Root; unmount: () => void }> {
+async function mountPalette(
+  container: HTMLElement,
+  options: { guest?: boolean; initialPath?: string; onLocation?: (loc: { pathname: string; state: unknown }) => void } = {},
+): Promise<{ root: Root; unmount: () => void }> {
   const [{ createRoot }, { OmniSearchPalette }, { AuthContext }, { ProfileContext }] = await Promise.all([
     import('react-dom/client'),
     import('../OmniSearchPalette'),
     import('@/contexts/AuthContext'),
     import('@/contexts/useProfile'),
   ]);
+
+  function LocationObserver() {
+    const loc = useLocation();
+    options.onLocation?.({ pathname: loc.pathname, state: loc.state });
+    return null;
+  }
+
+  const initialPath = options.initialPath ?? '/app/map3d';
   const root = createRoot(container);
   await act(async () => {
     root.render(
       React.createElement(
         AuthContext.Provider,
         {
-          value: {
-            user: { uid: 'test-user', email: 'analyst@capewise.test' },
-            claims: { role: 'standard_user', tenantId: 'tenant-test' },
-            loading: false,
-          } as never,
+          value: options.guest
+            ? ({ user: null, claims: null, loading: false } as never)
+            : ({
+                user: { uid: 'test-user', email: 'analyst@capewise.test' },
+                claims: { role: 'standard_user', tenantId: 'tenant-test' },
+                loading: false,
+              } as never),
         },
         React.createElement(
           ProfileContext.Provider,
           {
-            value: {
-              profile: { tenantId: 'tenant-test', role: 'standard_user' },
-              loading: false,
-              isSuperAdmin: false,
-              isTenantAdmin: false,
-            } as never,
+            value: options.guest
+              ? ({ profile: null, loading: false, isSuperAdmin: false, isTenantAdmin: false } as never)
+              : ({
+                  profile: { tenantId: 'tenant-test', role: 'standard_user' },
+                  loading: false,
+                  isSuperAdmin: false,
+                  isTenantAdmin: false,
+                } as never),
           },
           React.createElement(
             MemoryRouter,
-            { initialEntries: ['/app/map3d'] },
-            React.createElement(OmniSearchPalette, { activeLayers: [] }),
+            { initialEntries: [initialPath] },
+            React.createElement(LocationObserver),
+            React.createElement(
+              Routes,
+              null,
+              React.createElement(Route, {
+                path: '*',
+                element: React.createElement(OmniSearchPalette, { activeLayers: [] }),
+              }),
+            ),
           ),
         ),
       ),
@@ -701,6 +724,109 @@ test('OmniSearchPalette clears stale ERF results when query clears or palette cl
 
     dialog = await openPaletteDialog(dom.window.document);
     assert.equal(dialog.textContent?.includes('99402'), false, 'closing palette must clear stale ERF hits');
+  } finally {
+    unmount();
+    globalThis.fetch = originalFetch;
+    cleanup();
+  }
+});
+
+test('OmniSearchPalette guest Places tab renders sign-in CTA preserving /app/map return path', async () => {
+  const { dom, container, cleanup } = setupDom();
+  const originalFetch = globalThis.fetch;
+  let lastLocation: { pathname: string; state: unknown } = { pathname: '/app/map', state: null };
+
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ suburbs: [], hits: [], suggestions: [], features: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })) as typeof fetch;
+
+  const { unmount } = await mountPalette(container, {
+    guest: true,
+    initialPath: '/app/map',
+    onLocation: (loc) => {
+      lastLocation = loc;
+    },
+  });
+
+  try {
+    const dialog = await openPaletteDialog(dom.window.document);
+    const placesBtn = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('Places'),
+    );
+    assert.ok(placesBtn, 'expected Places mode button');
+
+    await act(async () => {
+      placesBtn.click();
+    });
+    await flush(30);
+
+    assert.ok(
+      dialog.textContent?.includes('Sign in for Google Places search'),
+      'expected inline Places sign-in notice for guest',
+    );
+    const signInBtn = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('Sign in to continue'),
+    );
+    assert.ok(signInBtn, 'expected actionable Sign in CTA button');
+
+    await act(async () => {
+      signInBtn.click();
+    });
+    await flush(20);
+
+    assert.equal(lastLocation.pathname, '/sign-in');
+    const stateObj = lastLocation.state as { from?: { pathname?: string } } | null;
+    assert.equal(stateObj?.from?.pathname, '/app/map');
+  } finally {
+    unmount();
+    globalThis.fetch = originalFetch;
+    cleanup();
+  }
+});
+
+test('OmniSearchPalette renders clear rate-limit notice when guest geocoding returns HTTP 429', async () => {
+  const { dom, container, cleanup } = setupDom();
+  const originalFetch = globalThis.fetch;
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/api/geocode/public/forward')) {
+      return new Response(
+        JSON.stringify({ error: { code: 'RATE_LIMITED', message: 'Too many requests' } }),
+        { status: 429, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return new Response(JSON.stringify({ suburbs: [], hits: [], suggestions: [], features: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  const { unmount } = await mountPalette(container, {
+    guest: true,
+    initialPath: '/app/map',
+  });
+
+  try {
+    const dialog = await openPaletteDialog(dom.window.document);
+    const input = dialog.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+
+    await act(async () => {
+      setNativeInputValue(input, '99 Unknown Lane, Cape Town');
+    });
+    await flush(350);
+
+    assert.ok(
+      dialog.textContent?.includes('Search rate limit reached'),
+      'expected clear rate-limit notice on HTTP 429',
+    );
+    assert.equal(
+      dialog.textContent?.includes('No results found for'),
+      false,
+      'must not show generic No results found when rate-limited',
+    );
   } finally {
     unmount();
     globalThis.fetch = originalFetch;

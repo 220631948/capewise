@@ -45,7 +45,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { createGeocodeRouter } from './geocodeRoutes.ts';
+import { rateLimit } from 'express-rate-limit';
+import { createGeocodeRouter, createPublicGeocodeRouter } from './geocodeRoutes.ts';
 
 const stubDeps = {
   getDb: () => null,
@@ -55,6 +56,7 @@ const stubDeps = {
 function mountApp() {
   const app = express();
   app.use(express.json());
+  app.use(createPublicGeocodeRouter());
   app.use(createGeocodeRouter(stubDeps));
   return app;
 }
@@ -239,6 +241,120 @@ test('POST /api/geocode/forward returns 502 when all providers fail', async () =
     assert.strictEqual(body.error.code, 'UPSTREAM_UNAVAILABLE');
   } finally {
     (globalThis as any).fetch = originalFetch;
+  }
+});
+
+test('POST /api/geocode/public/forward rejects missing or too-short query', async () => {
+  const empty = await req('post', '/api/geocode/public/forward', {});
+  assert.strictEqual(empty.status, 400);
+  const short = await req('post', '/api/geocode/public/forward', { q: 'a' });
+  assert.strictEqual(short.status, 400);
+});
+
+test('POST /api/geocode/public/forward uses Nominatim only (even when OPENCAGE_API_KEY is set) and enforces Western Cape bounds + Null Island rejection + TTL cache', async () => {
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalFetch = globalThis.fetch;
+  process.env.OPENCAGE_API_KEY = 'test-key-that-is-valid-enough';
+  const fetchedUrls: string[] = [];
+  (globalThis as any).fetch = makeFetch(async (url) => {
+    fetchedUrls.push(url);
+    return [
+      // Valid Cape Town match (inside Western Cape bounds)
+      {
+        display_name: '15 Kloof Street, Gardens, Cape Town, South Africa',
+        lat: '-33.9295',
+        lon: '18.4125',
+        importance: 0.85,
+      },
+      // Null Island — must be rejected
+      {
+        display_name: 'Null Island',
+        lat: '0',
+        lon: '0',
+        importance: 0.5,
+      },
+      // Outside Western Cape (Johannesburg) — must be rejected
+      {
+        display_name: '15 Kloof Street, Johannesburg, Gauteng, South Africa',
+        lat: '-26.2041',
+        lon: '28.0473',
+        importance: 0.8,
+      },
+    ];
+  });
+  try {
+    const first = await req('post', '/api/geocode/public/forward', { q: '15 Kloof Street, Gardens' });
+    assert.strictEqual(first.status, 200);
+    const body1 = first.json as { results: Array<{ lat: number; lng: number; source: string; address: string }>; source: string; cached: boolean };
+    assert.strictEqual(body1.source, 'nominatim');
+    assert.strictEqual(body1.cached, false);
+    assert.strictEqual(body1.results.length, 1);
+    assert.strictEqual(body1.results[0].lng, 18.4125);
+    assert.strictEqual(body1.results[0].lat, -33.9295);
+    assert.strictEqual(body1.results[0].source, 'nominatim');
+
+    assert.strictEqual(fetchedUrls.length, 1);
+    assert.ok(fetchedUrls[0].startsWith('https://nominatim.openstreetmap.org/search'), 'public route must call Nominatim, never OpenCage');
+    assert.ok(fetchedUrls[0].includes('bounded=1'), 'public route must set bounded=1');
+    assert.ok(fetchedUrls[0].includes('countrycodes=za'), 'public route must set countrycodes=za');
+
+    // Second identical request should hit server-side TTL cache without upstream call
+    const second = await req('post', '/api/geocode/public/forward', { q: '  15 KLOOF STREET, GARDENS  ' });
+    assert.strictEqual(second.status, 200);
+    const body2 = second.json as { results: unknown[]; source: string; cached: boolean };
+    assert.strictEqual(body2.cached, true);
+    assert.strictEqual(body2.results.length, 1);
+    assert.strictEqual(fetchedUrls.length, 1, 'cached public geocode must not trigger a second upstream fetch');
+  } finally {
+    process.env.OPENCAGE_API_KEY = originalKey;
+    (globalThis as any).fetch = originalFetch;
+  }
+});
+
+test('POST /api/geocode/public/forward returns 429 when rate limit is exceeded', async () => {
+  const limitedApp = express();
+  limitedApp.use(express.json());
+  limitedApp.use(
+    '/api/geocode/public',
+    rateLimit({
+      windowMs: 60_000,
+      max: 1,
+      message: { error: { code: 'RATE_LIMITED', message: 'Guest geocoding rate limit reached.' }, isQuotaExceeded: true },
+      validate: { trustProxy: false, forwardedHeader: false },
+    }),
+  );
+  limitedApp.use(createPublicGeocodeRouter());
+
+  const http = await import('node:http');
+  const limitedSrv = http.createServer(limitedApp);
+  limitedSrv.listen(0);
+  await new Promise<void>((resolve) => limitedSrv.once('listening', resolve));
+  const addr = limitedSrv.address() as { port: number };
+  const limitedBase = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    // First call hits cache from previous test -> 200
+    const res1 = await fetch(`${limitedBase}/api/geocode/public/forward`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ q: '15 Kloof Street, Gardens' }),
+    });
+    assert.strictEqual(res1.status, 200);
+
+    // Second call exceeds max: 1 -> 429
+    const res2 = await fetch(`${limitedBase}/api/geocode/public/forward`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ q: '15 Kloof Street, Gardens' }),
+    });
+    assert.strictEqual(res2.status, 429);
+    const body = (await res2.json()) as { error?: { code?: string }; isQuotaExceeded?: boolean };
+    assert.strictEqual(body.error?.code, 'RATE_LIMITED');
+    assert.strictEqual(body.isQuotaExceeded, true);
+  } finally {
+    await new Promise<void>((resolve) => {
+      limitedSrv.close(() => resolve());
+    });
   }
 });
 

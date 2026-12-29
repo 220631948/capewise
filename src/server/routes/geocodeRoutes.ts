@@ -60,6 +60,22 @@ const MAX_RESULTS = 5;
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const UPSTREAM_TIMEOUT_MS = 8000;
 
+export const WESTERN_CAPE_BOUNDS = {
+  minLng: 16.0,
+  maxLng: 19.5,
+  minLat: -35.0,
+  maxLat: -33.0,
+} as const;
+
+export function isWithinWesternCapeBounds(lng: number, lat: number): boolean {
+  return (
+    lng >= WESTERN_CAPE_BOUNDS.minLng &&
+    lng <= WESTERN_CAPE_BOUNDS.maxLng &&
+    lat >= WESTERN_CAPE_BOUNDS.minLat &&
+    lat <= WESTERN_CAPE_BOUNDS.maxLat
+  );
+}
+
 interface CachedGeocode {
   results: GeocodeResult[];
   expiresAt: number;
@@ -75,7 +91,7 @@ export interface GeocodeResult {
   confidence?: number;
 }
 
-const cacheKey = (kind: 'forward' | 'reverse', payload: string): string => `${kind}:${payload}`;
+const cacheKey = (kind: 'forward' | 'reverse' | 'public-forward', payload: string): string => `${kind}:${payload}`;
 
 const cacheGet = (key: string): GeocodeResult[] | null => {
   const entry = geocodeCache.get(key);
@@ -121,13 +137,15 @@ const normalizeOpenCage = (data: any): GeocodeResult[] => {
   return results;
 };
 
-const normalizeNominatim = (data: any): GeocodeResult[] => {
+const normalizeNominatim = (data: any, options?: { westernCapeOnly?: boolean }): GeocodeResult[] => {
   const results: GeocodeResult[] = [];
   const items = Array.isArray(data) ? data : data?.results ?? [];
-  for (const r of items.slice(0, MAX_RESULTS)) {
+  for (const r of items) {
+    if (results.length >= MAX_RESULTS) break;
     const lat = Number(r?.lat);
     const lng = Number(r?.lon);
     if (!isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT)) continue;
+    if (options?.westernCapeOnly && !isWithinWesternCapeBounds(lng, lat)) continue;
     results.push({
       address: r.display_name || r.address?.formatted || '',
       lat,
@@ -291,6 +309,66 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
     }
 
     return res.json({ result, cached: false });
+  });
+
+  return router;
+}
+
+/**
+ * Public guest forward-geocoding router backed strictly by OpenStreetMap
+ * Nominatim (never invokes paid OpenCage), bounded to the Western Cape,
+ * with server-side TTL caching. Mounted in server.ts behind publicGeocodeLimiter.
+ */
+export function createPublicGeocodeRouter(): Router {
+  const router = Router();
+
+  const forwardSchema = z.object({
+    q: z.string().trim().min(2, 'Query is required').max(200, 'Query too long'),
+  });
+
+  // POST /api/geocode/public/forward — guest address text -> Western Cape Nominatim candidates
+  router.post('/api/geocode/public/forward', async (req: Request, res: Response) => {
+    const parse = forwardSchema.safeParse(req.body ?? {});
+    if (!parse.success) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid forward geocode request', details: parse.error.issues },
+      });
+    }
+
+    const { q } = parse.data;
+    const key = cacheKey('public-forward', q.toLowerCase());
+    const cached = cacheGet(key);
+    if (cached) {
+      return res.json({ results: cached, source: 'nominatim', cached: true });
+    }
+
+    try {
+      const url = new URL('https://nominatim.openstreetmap.org/search');
+      url.searchParams.set('q', q);
+      url.searchParams.set('format', 'json');
+      url.searchParams.set('limit', String(MAX_RESULTS));
+      url.searchParams.set('accept-language', 'en');
+      url.searchParams.set('countrycodes', 'za');
+      // Nominatim viewbox order: left(minLng), top(maxLat), right(maxLng), bottom(minLat)
+      url.searchParams.set(
+        'viewbox',
+        `${WESTERN_CAPE_BOUNDS.minLng},${WESTERN_CAPE_BOUNDS.maxLat},${WESTERN_CAPE_BOUNDS.maxLng},${WESTERN_CAPE_BOUNDS.minLat}`,
+      );
+      url.searchParams.set('bounded', '1');
+
+      const data = await upstreamFetchJson(url.toString(), {
+        'Accept': 'application/json',
+        'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)',
+      });
+      const results = normalizeNominatim(data, { westernCapeOnly: true });
+      cacheSet(key, results);
+      return res.json({ results, source: 'nominatim', cached: false });
+    } catch (err: any) {
+      console.warn('[GEOCODE_PUBLIC_FORWARD] Nominatim failed:', err.message);
+      return res.status(502).json({
+        error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Public geocoding provider unavailable', details: err.message },
+      });
+    }
   });
 
   return router;

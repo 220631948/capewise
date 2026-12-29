@@ -687,6 +687,113 @@ export async function queryCctStreetAddressNumbers(
   }
 }
 
+const STREET_TYPE_SUFFIX_REGEX =
+  /\s+(STREET|ST|ROAD|RD|AVENUE|AVE|DRIVE|DR|LANE|LN|WAY|CLOSE|CL|CRESCENT|CRES|PLACE|PL|TERRACE|TCE|COURT|CT|BOULEVARD|BLVD|WALK|CIRCLE|CIR|GROVE|GR|HIGHWAY|HWY|MAIN)$/i;
+
+/** Escape single quotes for ArcGIS REST SQL WHERE string literals. */
+export function escapeArcGisSqlString(value: string): string {
+  return value.replace(/'/g, "''");
+}
+
+/**
+ * Build an ArcGIS REST WHERE clause for searching City of Cape Town street
+ * address records (ODP_SPLIT_6 / layer 1) by house number, street name, and
+ * optional suburb. Returns null for empty or pure ERF-number queries.
+ */
+export function buildCctStreetAddressWhereClause(searchTerm: string): string | null {
+  const clean = searchTerm.trim().replace(/\s+/g, ' ');
+  if (clean.length < 2) return null;
+  if (/^\d+$/.test(clean) || /^erf\s+\d+$/i.test(clean)) return null;
+
+  const [primarySegmentRaw, suburbSegmentRaw] = clean.split(',').map((s) => s.trim());
+  const primarySegment = primarySegmentRaw || '';
+  if (primarySegment.length < 2) return null;
+
+  const suburbUpper = suburbSegmentRaw ? escapeArcGisSqlString(suburbSegmentRaw.toUpperCase()) : null;
+  const suburbClause = suburbUpper ? ` AND UPPER(OFC_SBRB_NAME) LIKE '${suburbUpper}%'` : '';
+
+  const houseStreetMatch = /^(\d{1,6})\s+(.+)$/.exec(primarySegment);
+  if (houseStreetMatch) {
+    const adrNo = Number(houseStreetMatch[1]);
+    const streetRaw = houseStreetMatch[2].trim();
+    if (!Number.isInteger(adrNo) || adrNo <= 0 || streetRaw.length < 2) return null;
+
+    const streetUpper = escapeArcGisSqlString(streetRaw.toUpperCase());
+    const streetCoreRaw = streetRaw.replace(STREET_TYPE_SUFFIX_REGEX, '').trim() || streetRaw;
+    const streetCoreUpper = escapeArcGisSqlString(streetCoreRaw.toUpperCase());
+
+    return `((ADR_NO = ${adrNo} AND UPPER(STR_NAME) LIKE '${streetCoreUpper}%') OR UPPER(FULL_ADR) LIKE '${adrNo} ${streetUpper}%')${suburbClause}`;
+  }
+
+  const streetUpper = escapeArcGisSqlString(primarySegment.toUpperCase());
+  const streetCoreRaw = primarySegment.replace(STREET_TYPE_SUFFIX_REGEX, '').trim() || primarySegment;
+  const streetCoreUpper = escapeArcGisSqlString(streetCoreRaw.toUpperCase());
+
+  return `(UPPER(STR_NAME) LIKE '${streetCoreUpper}%' OR UPPER(FULL_ADR) LIKE '%${streetUpper}%')${suburbClause}`;
+}
+
+/**
+ * Search live City of Cape Town street address points (ODP_SPLIT_6 / layer 1)
+ * by street name, optional house number, and optional suburb via public /api/proxy.
+ * Rejects Null Island and out-of-Western-Cape coordinates before returning.
+ */
+export async function searchCctStreetAddresses(
+  searchTerm: string,
+  options: { signal?: AbortSignal; limit?: number } = {},
+): Promise<CctAddressRecord[]> {
+  const cleanTerm = searchTerm.trim();
+  const where = buildCctStreetAddressWhereClause(cleanTerm);
+  if (!where) return [];
+
+  const limit = Math.min(Math.max(1, Math.floor(options.limit ?? 10)), 25);
+  const cacheKey = `search_street_${cleanTerm.toLowerCase()}_${limit}`;
+  const cached = geoJsonQueryCache.get(cacheKey);
+  if (Array.isArray(cached)) {
+    return cached as CctAddressRecord[];
+  }
+
+  const retrievedAt = new Date().toISOString();
+  const url = `${STREET_ADDRESS_NUMBERS_ENDPOINT}/query?f=geojson&where=${encodeURIComponent(where)}&outSR=4326&outFields=${STREET_ADDRESS_OUT_FIELDS}&returnGeometry=true&resultRecordCount=${limit}`;
+
+  try {
+    const data = await proxiedFetch(url, { signal: options.signal });
+    const features = Array.isArray(data?.features) ? data.features : [];
+    const records: CctAddressRecord[] = [];
+
+    for (const f of features) {
+      const coords = f?.geometry?.type === 'Point' && Array.isArray(f?.geometry?.coordinates)
+        ? f.geometry.coordinates
+        : null;
+      if (!coords || coords.length < 2) continue;
+      const lng = Number(coords[0]);
+      const lat = Number(coords[1]);
+      if (!isValidWgs84(lng, lat) || !isWithinWesternCapeBounds(lng, lat)) continue;
+
+      const props = f?.properties ?? {};
+      records.push({
+        objectId: Number(props.OBJECTID ?? props.objectid ?? 0),
+        adrNo: props.ADR_NO != null ? Number(props.ADR_NO) : null,
+        adrNoPrf: props.ADR_NO_PRF ?? null,
+        adrNoSfx: props.ADR_NO_SFX ?? null,
+        strName: props.STR_NAME ?? null,
+        fullAdr: props.FULL_ADR ?? null,
+        ofcSbrbName: props.OFC_SBRB_NAME ?? null,
+        luAdrStsKey: props.LU_ADR_STS_KEY != null ? Number(props.LU_ADR_STS_KEY) : null,
+        luAdrTypeKey: props.LU_ADR_TYPE_KEY != null ? Number(props.LU_ADR_TYPE_KEY) : null,
+        center: { lng, lat },
+        source: 'cct-odp-street-address-numbers',
+        retrievedAt,
+        provenance: 'cct-odp-street-address-numbers',
+      });
+    }
+
+    geoJsonQueryCache.set(cacheKey, records);
+    return records;
+  } catch {
+    return [];
+  }
+}
+
 // ============================================================
 // TIER 3 EXTENSION: CCT SUBURB WARDS (ODP_SPLIT_5 / layer 6)
 // ============================================================
