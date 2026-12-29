@@ -14,7 +14,7 @@
  *   - Verify LandingMiniMap has no static @turf/* imports and dynamically computes
  *     buffer metrics only when onMetrics is provided
  *   - Verify SceneOverlays uses municipalRatesService (never SpatialComputationService)
- *     and renders canonical coctFY2025(4850000, 'GR1') in Act IV
+ *     and renders canonical FY2026/27 computeCoctRates(4850000, residential) in Act IV
  * ============================================================
  */
 
@@ -27,7 +27,7 @@ import { JSDOM } from 'jsdom';
 import { DeferredSection } from '@/pages/Landing';
 import { LandingMiniMap } from '@/components/landing/LandingMiniMap';
 import { SceneOverlays } from '@/components/landing/cinematic/SceneOverlays';
-import { coctFY2025 } from '@/services/municipalRatesService';
+import { computeCoctRates } from '@/services/municipalRatesService';
 
 interface MockObserverRecord {
   callback: IntersectionObserverCallback;
@@ -378,11 +378,15 @@ describe('Landing deferred sections and Turf removal', () => {
     });
   });
 
-  it('SceneOverlays renders canonical coctFY2025(4850000, GR1) rate figure in Act IV', async () => {
+  it('SceneOverlays renders canonical FY2026/27 computeCoctRates rate figure in Act IV', async () => {
     await withDom(async ({ container }) => {
       const { createRoot } = await import('react-dom/client');
       const root = createRoot(container);
-      const expected = coctFY2025(4850000, 'GR1').monthlyPropertyRatesZar.toFixed(2);
+      const expected = computeCoctRates({
+        marketValueZar: 4850000,
+        category: 'residential',
+        includeFixedUtilities: false,
+      }).monthlyRatesZar.toFixed(2);
 
       try {
         await act(async () => {
