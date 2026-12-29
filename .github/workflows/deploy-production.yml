@@ -12,20 +12,23 @@
 #
 # ARCHITECTURE ROLE:
 #   Release executor; reads build artifacts from npm run build.
-#   Secrets AZURE_WEBAPP_PUBLISH_PROFILE + FIREBASE_SERVICE_ACCOUNT
+#   OIDC environment variables (AZURE_CLIENT_ID, AZURE_TENANT_ID,
+#   AZURE_SUBSCRIPTION_ID, GCP_WORKLOAD_IDENTITY_PROVIDER,
+#   GCP_SERVICE_ACCOUNT) in the `production` GitHub environment
 #   must be provisioned or deploy jobs fail (by design, loudly).
 #
 # KEY ELEMENTS:
 #   - jobs.validate_and_test/deploy_azure/deploy_firebase/smoke_test
 #
 # DEPENDENCIES:
-#   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
+#   - actions/checkout@v7.0.1, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - ./.github/actions/run-gates (ESLint + npm run typecheck)
-#   - azure/webapps-deploy@v3, FirebaseExtended/action-hosting-deploy@v0
+#   - azure/login@v3.1.1, azure/webapps-deploy@v3
+#   - google-github-actions/auth@v3.1.0, FirebaseExtended/action-hosting-deploy@v0
 #
 # DATA FLOW:
 #   Input:
-#     Trunk push or workflow_dispatch (target, skip_tests)
+#     workflow_dispatch (target, skip_tests)
 #   Output:
 #     Live Azure API + Firebase SPA, verified by smoke test
 #
@@ -39,10 +42,13 @@
 #     `npm run test:all` (which delegates to `npm run test:discover`).
 #   - 2026-12-26: validate_and_test delegates ESLint and TypeScript typecheck to
 #     `./.github/actions/run-gates` to stay aligned with `.github/workflows/ci.yml`.
+#   - 2026-12-28: cut over Azure and Firebase deploys to OIDC with job-scoped
+#     `id-token: write` and retired static publish-profile / JSON key secrets.
 #
 # AI AGENT NOTES:
 #   - Never add push triggers on feature branches here
-#   - Deploy secrets are settings-side; absence fails loud, not silent
+#   - Keep `id-token: write` scoped strictly to deploy_azure and deploy_firebase
+#   - OIDC variables live in the `production` environment; absence fails loud, not silent
 # ============================================================
 
 name: Production Deployment (Firebase & Azure)
@@ -99,6 +105,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -120,11 +129,18 @@ jobs:
       - name: Package Azure App Service Zip
         run: bash scripts/package-azure-artifact.sh azure-app.zip
 
+      - name: Azure Login (OIDC)
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
       - name: Deploy to Azure WebApp
         uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3
         with:
           app-name: capewise-fd-dev-api
-          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          resource-group-name: capewise-storage-rg
           package: azure-app.zip
 
   deploy_firebase:
@@ -134,6 +150,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -150,11 +169,16 @@ jobs:
           VITE_SENTRY_RELEASE: capewise@${{ github.sha }}
         run: npm run build
 
+      - name: Authenticate to Google Cloud (OIDC)
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
       - name: Deploy to Firebase Hosting
         uses: FirebaseExtended/action-hosting-deploy@29553fc0f0df023a63adbadd02d89f8e4011932a # v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
-          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           projectId: capewise-fd-dev
           channelId: live
 

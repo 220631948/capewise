@@ -561,7 +561,7 @@ See `src/services/SpatialComputationService.ts` for current bands:
 ### Production
 - Frontend (production host): Firebase Hosting — static SPA only
   - Deploy with `npm run build` then `firebase deploy --only hosting`
-  - `firebase-hosting-merge.yml` is inert until the `FIREBASE_SERVICE_ACCOUNT` secret is provisioned
+  - Automated deployments run via `.github/workflows/deploy-production.yml` (`target: all` or `firebase-only`) using OIDC (`google-github-actions/auth`)
 - API: Express (`server.ts`, `/api/*`) on Azure App Service at `https://capewise-fd-dev-api.azurewebsites.net`
   - Dev runs `tsx server.ts`; production bundles to `dist/server.cjs`
   - Health probe: `/api/health` returns 200

@@ -34,7 +34,10 @@ CHANGE NOTES:
   - Section 5 must mirror smoke-test assertions exactly: health
     asserts status ok + ISO timestamp (no mode field); Null-Island
     accepts spatial_threshold_failure OR invalid_coordinates
-  - Endpoint/secret changes must stay in sync with the workflow file
+  - Endpoint/auth changes must stay in sync with the workflow file
+  - 2026-12-28: replaced static deploy secrets with OIDC environment
+    variables, Entra ID & GCP Workload Identity Federation setup, and
+    static secret revocation steps.
 
 AI AGENT NOTES:
   - Never commit Azure connection strings or publish profiles here
@@ -44,7 +47,7 @@ AI AGENT NOTES:
 
 # CapeWise Production Deployment Guide & Runbook
 
-**Last Updated:** 2026-09-13  
+**Last Updated:** 2026-12-28  
 **Status:** Active Production  
 **Governing Architecture:** Dual-Cloud Split Topology (Firebase Hosting SPA + Azure App Service API + Azure Blob Storage)
 
@@ -102,24 +105,137 @@ Continuous deployment is orchestrated via **`.github/workflows/deploy-production
    - Compiles TypeScript (`npx tsc --noEmit`).
    - Runs ESLint on `src/` (`npx eslint "src/" --quiet`).
    - Runs automated test suites (`test-neighborhood-slice1.ts`, `test-neighborhood-slice2.ts`, `test-neighborhood-slice5.ts`, `test-neighborhood-tenant-cache.ts`).
-2. **`deploy_azure`**:
+2. **`deploy_azure`** (`environment: production`, job-scoped `id-token: write`):
    - Builds production bundle (`npm run build`).
-   - Packages `dist/server.cjs`, `package.json`, and `firebase-applet-config.json` into a deployable zip archive.
-   - Deploys to `capewise-fd-dev-api` using `azure/webapps-deploy@v3`.
-3. **`deploy_firebase`**:
+   - Packages `dist/server.cjs`, `package.json`, `public/data/suburb-choropleth.geojson`, and optional `firebase-applet-config.json` into a deployable zip archive via `scripts/package-azure-artifact.sh`.
+   - Authenticates via Azure Entra ID OIDC (`azure/login@v3.1.1`) using `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID`.
+   - Deploys to `capewise-fd-dev-api` (`capewise-storage-rg`) using `azure/webapps-deploy@v3` with the active Azure session.
+3. **`deploy_firebase`** (`environment: production`, job-scoped `id-token: write`):
    - Builds static SPA (`npm run build`).
-   - Deploys `dist/` to `capewise-fd-dev` using `FirebaseExtended/action-hosting-deploy@v0`.
+   - Authenticates via GCP Workload Identity Federation (`google-github-actions/auth@v3.1.0`) using `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_SERVICE_ACCOUNT`.
+   - Deploys `dist/` to `capewise-fd-dev` (`live` channel) using `FirebaseExtended/action-hosting-deploy@v0` authenticated via `GOOGLE_APPLICATION_CREDENTIALS`.
 4. **`smoke_test`**:
    - Executes `scripts/smoke-test-deployment.ts` to assert that live API and SPA endpoints are healthy, responsive, and serving expected responses.
 
-### Required GitHub Repository Secrets
+### Required GitHub Environment Variables (OIDC)
 
-Configure the following secrets under **GitHub Repo → Settings → Secrets and variables → Actions**:
+Production deploys authenticate exclusively via short-lived OIDC tokens scoped to the GitHub **`production`** environment (`repo:220631948/capewise:environment:production`). Static publish profiles and service account JSON keys are no longer used.
 
-| Secret Name | Description | Source |
+Configure the following variables under **GitHub Repo → Settings → Environments → `production` → Environment variables**:
+
+| Variable Name | Description | Example / Source |
 |---|---|---|
-| `FIREBASE_SERVICE_ACCOUNT` | Firebase Hosting deployment service account JSON | Generated via `firebase init hosting:github` or Google Cloud Console (Role: *Firebase Hosting Admin*). |
-| `AZURE_WEBAPP_PUBLISH_PROFILE` | Azure App Service XML Publish Profile | Exported via Azure Portal (**App Service → Get publish profile**) or `az webapp deployment list-publishing-profiles`. |
+| `AZURE_CLIENT_ID` | Application (client) ID of the Entra ID app registration for GitHub OIDC | Output of `az ad app create` (`appId`) |
+| `AZURE_TENANT_ID` | Microsoft Entra ID directory (tenant) ID | Output of `az account show --query tenantId -o tsv` |
+| `AZURE_SUBSCRIPTION_ID` | Azure subscription ID hosting `capewise-fd-dev-api` | `8257a4f5-94fd-452d-8e84-f26f82e50bfc` |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | Full resource name of the GCP Workload Identity Provider for GitHub OIDC | `projects/<PROJECT_NUMBER>/locations/global/workloadIdentityPools/github-actions/providers/github-oidc` |
+| `GCP_SERVICE_ACCOUNT` | Email of the GCP service account holding *Firebase Hosting Admin* on `capewise-fd-dev` | `github-hosting-deployer@capewise-fd-dev.iam.gserviceaccount.com` |
+
+> **Fail-loud guarantee:** Missing or misconfigured OIDC variables will fail `deploy_azure` or `deploy_firebase` immediately. Provision both cloud IAM federations before triggering a production deploy.
+
+### Azure Entra ID Federated Credential Setup
+
+1. Create an Entra ID application registration and service principal, and assign the **Website Contributor** role scoped to `capewise-fd-dev-api`:
+   ```bash
+   SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
+   TENANT_ID="$(az account show --query tenantId -o tsv)"
+   APP_ID="$(az ad app create --display-name "capewise-github-actions-prod" --query appId -o tsv)"
+   az ad sp create --id "$APP_ID"
+
+   az role assignment create \
+     --assignee "$APP_ID" \
+     --role "Website Contributor" \
+     --scope "/subscriptions/${SUBSCRIPTION_ID}/resourceGroups/capewise-storage-rg/providers/Microsoft.Web/sites/capewise-fd-dev-api"
+   ```
+2. Add a federated identity credential restricted strictly to the `production` GitHub environment:
+   ```bash
+   az ad app federated-credential create --id "$APP_ID" --parameters '{
+     "name": "capewise-production-env",
+     "issuer": "https://token.actions.githubusercontent.com",
+     "subject": "repo:220631948/capewise:environment:production",
+     "description": "GitHub Actions OIDC for CapeWise production deploys",
+     "audiences": ["api://AzureADTokenExchange"]
+   }'
+   ```
+3. Store `AZURE_CLIENT_ID` (`$APP_ID`), `AZURE_TENANT_ID` (`$TENANT_ID`), and `AZURE_SUBSCRIPTION_ID` (`$SUBSCRIPTION_ID`) in the GitHub `production` environment variables.
+
+### GCP Workload Identity Federation Setup
+
+1. Enable required APIs and create a Workload Identity Pool and OIDC Provider in project `capewise-fd-dev`:
+   ```bash
+   PROJECT_ID="capewise-fd-dev"
+   PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+
+   gcloud services enable iamcredentials.googleapis.com sts.googleapis.com --project="$PROJECT_ID"
+
+   gcloud iam workload-identity-pools create "github-actions" \
+     --project="$PROJECT_ID" \
+     --location="global" \
+     --display-name="GitHub Actions Pool"
+
+   gcloud iam workload-identity-pools providers create-oidc "github-oidc" \
+     --project="$PROJECT_ID" \
+     --location="global" \
+     --workload-identity-pool="github-actions" \
+     --display-name="GitHub Actions OIDC Provider" \
+     --issuer-uri="https://token.actions.githubusercontent.com" \
+     --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.environment=assertion.environment" \
+     --attribute-condition="assertion.sub == 'repo:220631948/capewise:environment:production'"
+   ```
+2. Create (or reuse) a dedicated deployment service account with **Firebase Hosting Admin** and bind it to the `production` environment subject:
+   ```bash
+   SA_EMAIL="github-hosting-deployer@${PROJECT_ID}.iam.gserviceaccount.com"
+
+   gcloud iam service-accounts create "github-hosting-deployer" \
+     --project="$PROJECT_ID" \
+     --display-name="GitHub Actions Firebase Hosting Deployer"
+
+   gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+     --member="serviceAccount:${SA_EMAIL}" \
+     --role="roles/firebasehosting.admin"
+
+   gcloud iam service-accounts add-iam-policy-binding "$SA_EMAIL" \
+     --project="$PROJECT_ID" \
+     --role="roles/iam.workloadIdentityUser" \
+     --member="principal://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/github-actions/subject/repo:220631948/capewise:environment:production"
+   ```
+3. Store the following in the GitHub `production` environment variables:
+   - `GCP_WORKLOAD_IDENTITY_PROVIDER`: `projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/github-actions/providers/github-oidc`
+   - `GCP_SERVICE_ACCOUNT`: `${SA_EMAIL}`
+
+### Revoking Legacy Static Secrets
+
+Once an OIDC production deploy succeeds and passes `smoke_test`, retire and revoke the legacy static credentials:
+
+1. **Delete GitHub Actions secrets** (both repository-level and `production` environment-level if present):
+   ```bash
+   gh secret delete AZURE_WEBAPP_PUBLISH_PROFILE --repo 220631948/capewise
+   gh secret delete FIREBASE_SERVICE_ACCOUNT --repo 220631948/capewise
+   ```
+2. **Invalidate the Azure App Service publish profile** (and optionally disable Basic Auth publishing):
+   ```bash
+   az webapp deployment list-publishing-profiles \
+     --resource-group capewise-storage-rg \
+     --name capewise-fd-dev-api >/dev/null # verify access before reset
+   az resource invoke-action \
+     --action newpassword \
+     --resource-group capewise-storage-rg \
+     --name capewise-fd-dev-api \
+     --resource-type Microsoft.Web/sites
+   ```
+3. **Delete the legacy GCP service account JSON key**:
+   ```bash
+   # List existing user-managed keys on the legacy deployment service account
+   gcloud iam service-accounts keys list \
+     --iam-account="<LEGACY_FIREBASE_SA_EMAIL>" \
+     --managed-by=user \
+     --project="capewise-fd-dev"
+
+   # Delete each exported JSON key
+   gcloud iam service-accounts keys delete "<KEY_ID>" \
+     --iam-account="<LEGACY_FIREBASE_SA_EMAIL>" \
+     --project="capewise-fd-dev"
+   ```
 
 ---
 
