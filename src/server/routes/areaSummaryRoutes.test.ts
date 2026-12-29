@@ -248,6 +248,9 @@ test('passes maximumBytesBilled, useLegacySql: false, and parameterMode: NAMED t
   assert.equal(capturedQueries[0].maximumBytesBilled, BIGQUERY_MAX_BYTES_BILLED);
   assert.equal(capturedQueries[0].useLegacySql, false);
   assert.equal(capturedQueries[0].parameterMode, 'NAMED');
+  assert.match(capturedQueries[0].query, /\bfeature_type\b/);
+  assert.match(capturedQueries[0].query, /UNNEST\(all_tags\)/);
+  assert.doesNotMatch(capturedQueries[0].query, /string_agg\(\s*type\b/i);
   assert.deepEqual(capturedQueries[0].params, {
     minLng: 18.35,
     minLat: -34.05,

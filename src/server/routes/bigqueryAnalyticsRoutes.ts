@@ -35,6 +35,9 @@
  * CHANGE NOTES:
  *   - 2026-12-21: Created to replace free-form req.body.query execution in server.ts
  *     with allowlisted parameterized templates and maximumBytesBilled enforcement.
+ *   - 2026-12-29: Rewrote planet_features SQL templates to extract OSM tags via
+ *     UNNEST(all_tags) and return HTTP 502 on live query failures instead of
+ *     silent HTTP 200 simulated fallback rows.
  *
  * AI AGENT NOTES:
  *   - Never accept raw SQL strings from the client on this endpoint.
@@ -73,11 +76,15 @@ export const BIGQUERY_ANALYTICS_TEMPLATES: Readonly<Record<BigQueryTemplateId, B
     sql: [
       'SELECT',
       '  osm_id,',
-      '  name,',
-      '  amenity,',
+      '  feature_type,',
+      "  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,",
+      "  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'amenity' LIMIT 1) AS amenity,",
       '  ST_ASTEXT(geometry) AS geom',
       'FROM `bigquery-public-data.geo_openstreetmap.planet_features`',
-      "WHERE amenity IN ('school', 'hospital')",
+      'WHERE EXISTS(',
+      '  SELECT 1 FROM UNNEST(all_tags) t',
+      "  WHERE t.key = 'amenity' AND t.value IN ('school', 'hospital')",
+      ')',
       '  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)',
       'LIMIT @limit',
     ].join('\n'),
@@ -90,12 +97,16 @@ export const BIGQUERY_ANALYTICS_TEMPLATES: Readonly<Record<BigQueryTemplateId, B
     sql: [
       'SELECT',
       '  osm_id,',
-      '  name,',
-      '  building,',
+      '  feature_type,',
+      "  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,",
+      "  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'building' LIMIT 1) AS building,",
       '  ST_AREA(geometry) AS area_sqm,',
       '  ST_ASTEXT(geometry) AS geom',
       'FROM `bigquery-public-data.geo_openstreetmap.planet_features`',
-      'WHERE building IS NOT NULL',
+      'WHERE EXISTS(',
+      '  SELECT 1 FROM UNNEST(all_tags) t',
+      "  WHERE t.key = 'building' AND t.value IS NOT NULL",
+      ')',
       '  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 10000)',
       'ORDER BY area_sqm DESC',
       'LIMIT @limit',
@@ -109,11 +120,15 @@ export const BIGQUERY_ANALYTICS_TEMPLATES: Readonly<Record<BigQueryTemplateId, B
     sql: [
       'SELECT',
       '  osm_id,',
-      '  name,',
-      '  highway,',
+      '  feature_type,',
+      "  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,",
+      "  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'highway' LIMIT 1) AS highway,",
       '  ST_ASTEXT(geometry) AS geom',
       'FROM `bigquery-public-data.geo_openstreetmap.planet_features`',
-      "WHERE highway IN ('motorway', 'primary', 'secondary')",
+      'WHERE EXISTS(',
+      '  SELECT 1 FROM UNNEST(all_tags) t',
+      "  WHERE t.key = 'highway' AND t.value IN ('motorway', 'primary', 'secondary')",
+      ')',
       '  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)',
       'LIMIT @limit',
     ].join('\n'),
@@ -126,12 +141,16 @@ export const BIGQUERY_ANALYTICS_TEMPLATES: Readonly<Record<BigQueryTemplateId, B
     sql: [
       'SELECT',
       '  osm_id,',
-      '  name,',
-      '  building,',
-      '  shop,',
+      '  feature_type,',
+      "  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,",
+      "  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'building' LIMIT 1) AS building,",
+      "  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'shop' LIMIT 1) AS shop,",
       '  ST_ASTEXT(geometry) AS geom',
       'FROM `bigquery-public-data.geo_openstreetmap.planet_features`',
-      'WHERE shop IS NOT NULL',
+      'WHERE EXISTS(',
+      '  SELECT 1 FROM UNNEST(all_tags) t',
+      "  WHERE t.key = 'shop' AND t.value IS NOT NULL",
+      ')',
       '  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)',
       'LIMIT @limit',
     ].join('\n'),
@@ -429,17 +448,15 @@ export function createBigQueryAnalyticsHandler(
       const [job] = await client.createQueryJob(options);
       const [rows] = await job.getQueryResults();
       return res.json({ rows, templateId: template.id, simulated: false });
-    } catch (err: any) {
-      console.error('BigQuery error, falling back to mock results:', err);
-      return res.json({
-        rows: getSimulatedRowsForTemplate(template.id, Math.min(params.limit, 2)),
+    } catch (err: unknown) {
+      console.error('[BigQuery] Query execution failed:', err);
+      return res.status(502).json({
+        rows: [],
         templateId: template.id,
-        error: 'BigQuery query failed; showing Cape Town OSM preview fallback.',
-        upstreamDetailLogged: true,
-        simulated: true,
+        simulated: false,
         queryFailed: true,
-        message:
-          'Your BigQuery client is instantiated, but the query failed. Showing Cape Town OSM preview fallback.',
+        upstreamDetailLogged: true,
+        error: 'Unable to execute BigQuery analytics query. Please try again later.',
       });
     }
   };
