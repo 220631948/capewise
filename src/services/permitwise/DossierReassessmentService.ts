@@ -38,8 +38,11 @@ export class DossierReassessmentService {
    */
   static async handleReassessment(
     sealId: string,
-    user: { uid: string; tenantId?: string; isSuperAdmin?: boolean },
-    deps?: { sealStore?: ReportSealStore },
+    user: { uid: string; tenantId?: string | null; isSuperAdmin?: boolean; isTokenEntitled?: boolean },
+    deps?: {
+      sealStore?: ReportSealStore;
+      recordExportUsage?: (tenantId: string) => Promise<{ allowed: boolean; remaining: number }>;
+    },
   ): Promise<ReassessmentResult> {
     const store = deps?.sealStore || new ReportSealStore({ db: db as any });
     const cleanSealId = sealId.trim();
@@ -82,7 +85,18 @@ export class DossierReassessmentService {
       throw new Error('TENANT_REQUIRED: A valid tenant context is required to enqueue dossier reassessment.');
     }
 
-    // 5. Enqueue assessment job with supersedesSealId metadata
+    // 5. Verify and deduct export quota for subscription-entitled non-super-admin callers before enqueuing
+    const isTokenEntitled = user.isTokenEntitled === true;
+    if (!isSuperAdmin && !isTokenEntitled && deps?.recordExportUsage) {
+      const usage = await deps.recordExportUsage(effectiveTenantId);
+      if (!usage.allowed) {
+        throw new Error(
+          'QUOTA_EXHAUSTED: Monthly dossier export quota has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.'
+        );
+      }
+    }
+
+    // 6. Enqueue assessment job with supersedesSealId metadata
     const jobResult = await PermitwiseJobService.enqueueJob({
       tenantId: effectiveTenantId,
       userId: user.uid,
@@ -107,21 +121,25 @@ export class DossierReassessmentService {
 
 export interface DossierReassessmentRouteDeps {
   sealStore?: ReportSealStore;
+  recordExportUsage?: (tenantId: string) => Promise<{ allowed: boolean; remaining: number }>;
 }
 
 /**
  * Express handler for POST /api/permitwise/dossiers/:sealId/reassess.
- * Guarded behind planningLimiter and requireAuth() in server.ts.
+ * Guarded behind planningLimiter, requireAuth(), and dossierEntitlementMiddleware in server.ts.
  */
 export async function handleDossierReassessmentRequest(
   req: {
     params: { sealId?: string };
+    isTokenEntitled?: unknown;
+    entitlementSource?: unknown;
     auth?: {
       decodedToken?: { uid?: unknown; tenantId?: unknown };
       identity?: {
         uid?: unknown;
         tenantId?: unknown;
         isSuperAdmin?: unknown;
+        role?: unknown;
       };
     };
   },
@@ -131,7 +149,13 @@ export async function handleDossierReassessmentRequest(
   },
   deps?: DossierReassessmentRouteDeps | ReportSealStore,
 ): Promise<void> {
-  const sealStore = deps && 'sealStore' in deps ? deps.sealStore : (deps as ReportSealStore | undefined);
+  const isDepsObject = Boolean(deps && ('sealStore' in deps || 'recordExportUsage' in deps));
+  const sealStore = isDepsObject
+    ? (deps as DossierReassessmentRouteDeps).sealStore
+    : (deps as ReportSealStore | undefined);
+  const recordExportUsage = isDepsObject
+    ? (deps as DossierReassessmentRouteDeps).recordExportUsage
+    : undefined;
   const identityUid = typeof req.auth?.identity?.uid === 'string' ? req.auth.identity.uid.trim() : '';
   const tokenUid = typeof req.auth?.decodedToken?.uid === 'string' ? req.auth.decodedToken.uid.trim() : '';
   const uid = identityUid || tokenUid;
@@ -144,7 +168,10 @@ export async function handleDossierReassessmentRequest(
     return;
   }
 
-  const isSuperAdmin = req.auth?.identity?.isSuperAdmin === true;
+  const isSuperAdmin = req.auth?.identity?.isSuperAdmin === true || req.auth?.identity?.role === 'super_admin';
+  const isTokenEntitled = Boolean(
+    req.isTokenEntitled === true || req.entitlementSource === 'per_parcel_token'
+  );
   const rawTenantId = req.auth?.identity?.tenantId;
   const tenantId = typeof rawTenantId === 'string' ? rawTenantId.trim() : '';
   if (!isSuperAdmin && !tenantId) {
@@ -169,8 +196,8 @@ export async function handleDossierReassessmentRequest(
   try {
     const result = await DossierReassessmentService.handleReassessment(
       sealId,
-      { uid, tenantId: tenantId || undefined, isSuperAdmin },
-      { sealStore },
+      { uid, tenantId: tenantId || null, isSuperAdmin, isTokenEntitled },
+      { sealStore, recordExportUsage },
     );
 
     if (result.status === 'ALREADY_SUPERSEDED') {
@@ -208,6 +235,15 @@ export async function handleDossierReassessmentRequest(
         success: false,
         code: 'TENANT_REQUIRED',
         error: message,
+      });
+      return;
+    }
+    if (message.startsWith('QUOTA_EXHAUSTED')) {
+      res.status(402).json({
+        success: false,
+        code: 'QUOTA_EXHAUSTED',
+        error: message,
+        upgradeUrl: '/app/settings?tab=billing',
       });
       return;
     }

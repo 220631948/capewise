@@ -518,6 +518,11 @@ import {
   type ReportVerificationDeps,
 } from './src/services/reports/ReportVerificationService.ts';
 import { createAutoProvisionWorkspaceHandler } from './src/server/routes/workspaceProvisioningRoutes.ts';
+import {
+  extractDossierEntitlementTarget,
+  createConditionalSolarEntitlementMiddleware,
+  consumeSubscriptionExportQuota,
+} from './src/server/dossierEntitlementHelpers.ts';
 import { handleOpportunityEvaluationRequest } from './src/services/permitwise/OpportunityScoringService.ts';
 import { PermitwiseJobService } from './src/services/permitwise/PermitwiseJobService.ts';
 import { mapDossierToSealPayload, isSealMappingFailure } from './src/services/permitwise/dossierSealMapping.ts';
@@ -6443,8 +6448,7 @@ async function startServer() {
     const isSuperAdmin = Boolean(identity.isSuperAdmin || identity.role === 'super_admin');
     const rawToken = req.headers['x-capewise-entitlement-token'] ?? req.body?.entitlementToken;
     const token = typeof rawToken === 'string' ? rawToken.trim() : '';
-    const requestedSg26 = typeof req.body?.sg26 === 'string' ? req.body.sg26 : undefined;
-    const requestedProfile = (req.body?.profile || req.body?.dossierProfile || 'TIER_1_FACTUAL') as DossierProfile;
+    const { sg26: requestedSg26, profile: requestedProfile } = extractDossierEntitlementTarget(req);
 
     const paymentService = getPaymentGatewayService(db);
     const subStore = new SubscriptionStore({ db });
@@ -6751,10 +6755,13 @@ async function startServer() {
     handleListSchemeVersionsRequest(req, res, {});
   });
 
-  app.post('/api/permitwise/dossiers/:sealId/reassess', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/permitwise/dossiers/:sealId/reassess', planningLimiter, requireAuth({ structuredErrors: true }), dossierEntitlementMiddleware, async (req, res) => {
     const db = getDb();
     const sealStore = db ? new ReportSealStore({ db }) : undefined;
-    await handleDossierReassessmentRequest(req as any, res, { sealStore });
+    const recordExportUsage = db
+      ? (tId: string) => new SubscriptionStore({ db }).recordExportUsage(tId)
+      : undefined;
+    await handleDossierReassessmentRequest(req as any, res, { sealStore, recordExportUsage });
   });
 
   // ---------------------------------------------------------------------------
@@ -6793,7 +6800,7 @@ async function startServer() {
   // dossier into the cryptographic seal ledger so /api/reports/verify/:sealId
   // can resolve it. The payload is VALIDATED here, never re-derived (the client
   // dossier owns coctFY2025 math); the ledger write fails closed with 503.
-  app.post('/api/permitwise/parcels/:sg26/dossier', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/permitwise/parcels/:sg26/dossier', planningLimiter, requireAuth({ structuredErrors: true }), dossierEntitlementMiddleware, async (req, res) => {
     try {
       const sg26 = String(req.params.sg26 || '').trim().toUpperCase();
       const raw = req.body || {};
@@ -6844,6 +6851,29 @@ async function startServer() {
           valuationZar: declaredValuation,
           zoningCode: declaredZoning,
           fiscalYear: '2025',
+        });
+      }
+      const isSuperAdmin = Boolean(
+        (req as any).auth?.identity?.isSuperAdmin === true || (req as any).auth?.identity?.role === 'super_admin'
+      );
+      const isTokenEntitled = Boolean(
+        (req as any).isTokenEntitled || (req as any).entitlementSource === 'per_parcel_token'
+      );
+      const verifiedIdentityTenantId =
+        typeof (req as any).auth?.identity?.tenantId === 'string' && (req as any).auth.identity.tenantId.trim()
+          ? (req as any).auth.identity.tenantId.trim()
+          : tenantId;
+      const quotaResult = await consumeSubscriptionExportQuota({
+        isSuperAdmin,
+        isTokenEntitled,
+        tenantId: verifiedIdentityTenantId,
+        recordExportUsage: (tId: string) => new SubscriptionStore({ db }).recordExportUsage(tId),
+      });
+      if (!quotaResult.allowed) {
+        return res.status(402).json({
+          error: 'Monthly dossier export quota has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.',
+          code: 'QUOTA_EXHAUSTED',
+          upgradeUrl: '/app/settings?tab=billing',
         });
       }
       const sealRecord = createReportSealRecord(mapped.canonical, {
@@ -6976,13 +7006,23 @@ async function startServer() {
   // behaviour is exercised in-process by pbi050.solarReportRoutes.test.ts.
   const handleSolarDossierRequest = createSolarDossierHandler({
     getSealStoreDb: getDb,
+    recordExportUsage: async (tenantId: string) => {
+      const db = getDb();
+      if (!db) {
+        return { allowed: false, remaining: 0 };
+      }
+      return new SubscriptionStore({ db }).recordExportUsage(tenantId);
+    },
     errorHandler: planningError,
   });
   const handleTariffStalenessRequest = createTariffStalenessHandler({
     errorHandler: planningError,
   });
+  const solarDossierEntitlementMiddleware = createConditionalSolarEntitlementMiddleware(
+    dossierEntitlementMiddleware
+  );
 
-  app.post('/api/solar/reports/dossier', planningLimiter, requireAuth({ structuredErrors: true }), handleSolarDossierRequest);
+  app.post('/api/solar/reports/dossier', planningLimiter, requireAuth({ structuredErrors: true }), solarDossierEntitlementMiddleware, handleSolarDossierRequest);
 
   app.get('/api/solar/tariffs/staleness', planningLimiter, requireAuth({ structuredErrors: true }), handleTariffStalenessRequest);
 
@@ -7953,7 +7993,10 @@ async function startServer() {
   const objectionPackEntitlementMiddleware: express.RequestHandler = (req, res, next) => {
     const db = getDb();
     if (!db) {
-      return next();
+      return res.status(503).json({
+        error: 'Entitlement service unavailable',
+        code: 'ENTITLEMENT_SERVICE_UNAVAILABLE',
+      });
     }
     const subStore = new SubscriptionStore({ db });
     createRequireEntitlement({ getSubscription: (tId) => subStore.getSubscription(tId) }, "objection-pack", { enforceQuota: true })(req, res, next);

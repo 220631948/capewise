@@ -78,6 +78,8 @@ import { checkTariffStaleness } from './tariffStalenessMonitor';
 import { generateDossierPdf } from './solarDossierPdfService';
 import type { SolarDossierPdfOptions } from './solarDossierPdfService';
 import { resolveServerTenantBranding } from '../branding/enterpriseEligibility';
+import { SubscriptionStore } from '../billing/SubscriptionStore';
+import { normalizeSolarDossierTier } from '../../server/dossierEntitlementHelpers';
 import {
   DEFAULT_SIMULATION_SEED,
   DEFAULT_SYSTEM_CAPEX_ZAR,
@@ -95,6 +97,11 @@ export interface SolarReportHandlerDeps {
    */
   getSealStoreDb?: () => SolarDossierPdfOptions['sealStoreDb'] | null;
   /**
+   * Atomically deducts one export credit from the tenant's subscription quota
+   * for SEALED exports by subscription-entitled non-super-admin callers.
+   */
+  recordExportUsage?: (tenantId: string) => Promise<{ allowed: boolean; remaining: number }>;
+  /**
    * Express-compatible error responder. server.ts passes its `planningError`,
    * preserving the `{ success: false, error, code }` contract exactly.
    */
@@ -110,6 +117,7 @@ export function createSolarDossierHandler(
   return async (req: any, res: any): Promise<void> => {
     try {
       const { siteId, intervals, pv, battery, tariffClass, seed, tier = 'PLAIN' } = req.body || {};
+      const resolvedTier = normalizeSolarDossierTier(tier);
       // Attribution comes from the verified token, never from the request body.
       const generatedByUserId = req.auth?.decodedToken?.uid;
       if (!siteId || typeof siteId !== 'string') {
@@ -118,6 +126,22 @@ export function createSolarDossierHandler(
       }
       if (!pv || typeof pv !== 'object' || typeof pv.systemCapacityKwp !== 'number') {
         res.status(400).json({ error: 'Valid pv specification is required.', code: 'INVALID_PV_SPEC' });
+        return;
+      }
+
+      const isSuperAdmin = Boolean(
+        req.auth?.identity?.isSuperAdmin === true || req.auth?.identity?.role === 'super_admin'
+      );
+      const tenantId =
+        typeof req.auth?.identity?.tenantId === 'string' && req.auth.identity.tenantId.trim()
+          ? req.auth.identity.tenantId.trim()
+          : null;
+
+      if (resolvedTier === 'SEALED' && !isSuperAdmin && !tenantId) {
+        res.status(403).json({
+          error: 'Tenant context is required to generate a sealed solar dossier.',
+          code: 'TENANT_REQUIRED',
+        });
         return;
       }
 
@@ -200,25 +224,47 @@ export function createSolarDossierHandler(
         twoBranchComparison: comparison,
         financingMetrics: financing,
         permissionsChecklist: permissions,
-        isSealed: tier === 'SEALED',
+        isSealed: resolvedTier === 'SEALED',
         generatedAt: new Date().toISOString(),
         provenance: 'MODELLED',
       };
 
       const sealDb = deps.getSealStoreDb?.() ?? null;
-      const tenantId =
-        typeof req.auth?.identity?.tenantId === 'string' && req.auth.identity.tenantId.trim()
-          ? req.auth.identity.tenantId.trim()
-          : null;
+      const isTokenEntitled = Boolean(
+        req.isTokenEntitled || req.entitlementSource === 'per_parcel_token'
+      );
+
+      if (resolvedTier === 'SEALED' && !isSuperAdmin && !isTokenEntitled && tenantId) {
+        const deductQuota =
+          deps.recordExportUsage ??
+          (sealDb && typeof (sealDb as any).runTransaction === 'function'
+            ? (tId: string) => new SubscriptionStore({ db: sealDb as any }).recordExportUsage(tId)
+            : null);
+        if (deductQuota) {
+          const usage = await deductQuota(tenantId);
+          if (!usage.allowed) {
+            res.status(402).json({
+              error: 'Monthly dossier export quota has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.',
+              code: 'QUOTA_EXHAUSTED',
+              upgradeUrl: '/app/settings?tab=billing',
+            });
+            return;
+          }
+        }
+      }
+
       const resolvedBranding =
         sealDb && tenantId
           ? await resolveServerTenantBranding(sealDb, tenantId)
           : null;
 
+      const sealTenantId = tenantId ?? (isSuperAdmin ? 'super_admin' : '');
+
       const result = await generateDossierPdf(dossier, {
-        tier: tier as 'PLAIN' | 'SEALED',
+        tier: resolvedTier,
         ...(sealDb ? { sealStoreDb: sealDb } : {}),
         generatedByUserId,
+        tenantId: sealTenantId,
         assumptionsNotice: SOLAR_DEMO_FIXTURE_NOTICE,
         ...(resolvedBranding ? { branding: resolvedBranding } : {}),
       });

@@ -165,11 +165,16 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(store.saved.length, 0, 'PLAIN tier must not persist a seal');
   });
 
-  test('SEALED request seals the exact returned PDF bytes', async () => {
+  test('SEALED request seals the exact returned PDF bytes with verified tenantId', async () => {
     const store = createCapturingSealStore();
+    const quotaCalls: string[] = [];
     const handler = createSolarDossierHandler({
       errorHandler,
       getSealStoreDb: () => store.db as any,
+      recordExportUsage: async (tenantId: string) => {
+        quotaCalls.push(tenantId);
+        return { allowed: true, remaining: 4 };
+      },
     });
     const { res, captured } = createFakeRes();
 
@@ -177,7 +182,10 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
       {
         body: { ...PLAIN_BODY, tier: 'SEALED', generatedByUserId: 'spoofed-body-user' },
         query: {},
-        auth: { decodedToken: { uid: 'verified-principal-1' } },
+        auth: {
+          decodedToken: { uid: 'verified-principal-1' },
+          identity: { uid: 'verified-principal-1', tenantId: 'tenant-solar-verified', isSuperAdmin: false },
+        },
       },
       res
     );
@@ -192,6 +200,17 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
       'verified-principal-1',
       'attribution must come from the verified principal, never the request body'
     );
+    assert.equal(
+      store.saved[0].tenantId,
+      'tenant-solar-verified',
+      'seal tenantId must come from verified identity, never manifest.siteId'
+    );
+    assert.equal(
+      store.saved[0].parcelId,
+      'route-site-1',
+      'manifest.siteId must remain intact on parcelId'
+    );
+    assert.deepEqual(quotaCalls, ['tenant-solar-verified'], 'SEALED export must deduct quota once');
     assert.ok(
       Object.values(store.saved[0]).every((value) => value !== undefined),
       'Firestore rejects undefined document values'
@@ -204,6 +223,96 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(store.saved[0].id, captured.body.sealRecord.id);
     assert.equal(store.saved[0].pdfBinarySha256, expectedDigest);
     assert.equal(captured.body.sealRecord.pdfBinarySha256, expectedDigest);
+  });
+
+  test('SEALED request without verified tenantId returns 403 TENANT_REQUIRED for non-super-admin', async () => {
+    const store = createCapturingSealStore();
+    let quotaCalled = false;
+    const handler = createSolarDossierHandler({
+      errorHandler,
+      getSealStoreDb: () => store.db as any,
+      recordExportUsage: async () => {
+        quotaCalled = true;
+        return { allowed: true, remaining: 1 };
+      },
+    });
+    const { res, captured } = createFakeRes();
+
+    await handler(
+      {
+        body: { ...PLAIN_BODY, tier: 'SEALED' },
+        query: {},
+        auth: {
+          decodedToken: { uid: 'solo-user-1' },
+          identity: { uid: 'solo-user-1', tenantId: null, isSuperAdmin: false },
+        },
+      },
+      res
+    );
+
+    assert.equal(captured.status, 403);
+    assert.equal(captured.body.code, 'TENANT_REQUIRED');
+    assert.equal(quotaCalled, false);
+    assert.equal(store.saved.length, 0, 'must not persist a seal when tenantId is missing');
+  });
+
+  test('SEALED request returns 402 QUOTA_EXHAUSTED and skips sealing when quota deduction fails', async () => {
+    const store = createCapturingSealStore();
+    const handler = createSolarDossierHandler({
+      errorHandler,
+      getSealStoreDb: () => store.db as any,
+      recordExportUsage: async () => ({ allowed: false, remaining: 0 }),
+    });
+    const { res, captured } = createFakeRes();
+
+    await handler(
+      {
+        body: { ...PLAIN_BODY, tier: 'SEALED' },
+        query: {},
+        auth: {
+          decodedToken: { uid: 'user-exhausted' },
+          identity: { uid: 'user-exhausted', tenantId: 'tenant-exhausted', isSuperAdmin: false },
+        },
+      },
+      res
+    );
+
+    assert.equal(captured.status, 402);
+    assert.equal(captured.body.code, 'QUOTA_EXHAUSTED');
+    assert.equal(store.saved.length, 0, 'must not persist a seal when export quota is exhausted');
+  });
+
+  test('SEALED request by super_admin without tenantId succeeds without deducting quota or forging siteId as tenantId', async () => {
+    const store = createCapturingSealStore();
+    let quotaCalled = false;
+    const handler = createSolarDossierHandler({
+      errorHandler,
+      getSealStoreDb: () => store.db as any,
+      recordExportUsage: async () => {
+        quotaCalled = true;
+        return { allowed: false, remaining: 0 };
+      },
+    });
+    const { res, captured } = createFakeRes();
+
+    await handler(
+      {
+        body: { ...PLAIN_BODY, tier: 'SEALED' },
+        query: {},
+        auth: {
+          decodedToken: { uid: 'admin-1' },
+          identity: { uid: 'admin-1', tenantId: null, isSuperAdmin: true },
+        },
+      },
+      res
+    );
+
+    assert.equal(captured.status, 200);
+    assert.equal(quotaCalled, false);
+    assert.equal(store.saved.length, 1);
+    assert.equal(store.saved[0].tenantId, 'super_admin');
+    assert.notEqual(store.saved[0].tenantId, PLAIN_BODY.siteId);
+    assert.equal(store.saved[0].parcelId, PLAIN_BODY.siteId);
   });
 });
 

@@ -107,6 +107,8 @@ export interface SolarDossierPdfOptions {
     };
   };
   generatedByUserId?: string;
+  /** Verified authenticated tenant identifier persisted on SEALED ReportSealRecords. */
+  tenantId?: string | null;
   /** Optional data-quality notice drawn beside the site coordinates. */
   assumptionsNotice?: string;
   /** Optional tenant white-label branding configuration. */
@@ -707,6 +709,11 @@ async function sealPdfArtifact(
 ): Promise<{ sealRecord: any; pdfBytes: Uint8Array }> {
   const manifest = dossier.manifest;
 
+  const resolvedTenantId =
+    typeof options.tenantId === 'string' && options.tenantId.trim()
+      ? options.tenantId.trim()
+      : '';
+
   const payload = {
     erfNumber: manifest.erfNumber ?? 'UNKNOWN',
     allotmentArea: manifest.suburb ?? 'UNKNOWN',
@@ -715,7 +722,7 @@ async function sealPdfArtifact(
     zoningCode: 'SOLAR_SCREENING',
     coordinates: manifest.coordinates,
     generatedAt: dossier.generatedAt,
-    tenantId: manifest.siteId,
+    tenantId: resolvedTenantId,
   };
 
   const sealOptions = {
