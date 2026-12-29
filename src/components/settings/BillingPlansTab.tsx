@@ -67,6 +67,7 @@ import { Table, TableHead } from '@/components/ui/Table';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
+import { useCommercialCapabilities } from '@/hooks/useCommercialCapabilities';
 import {
   listPublicPlans,
   type PaidPlanTier,
@@ -117,6 +118,7 @@ export interface BillingPlansTabProps {
   tenantName?: string;
   canManageBilling: boolean;
   billingReturnStatus?: 'success' | 'cancelled' | null;
+  requestedPlan?: PaidPlanTier | null;
   onSubscriptionChanged?: () => void;
   getIdTokenOverride?: () => Promise<string>;
 }
@@ -161,10 +163,12 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   tenantName,
   canManageBilling,
   billingReturnStatus,
+  requestedPlan = null,
   onSubscriptionChanged,
   getIdTokenOverride,
 }) => {
   const { toast } = useToast();
+  const { checkoutEnabled, fallbackRoute } = useCommercialCapabilities();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [invoicesLoading, setInvoicesLoading] = useState(true);
@@ -455,6 +459,8 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const exportPct = exportQuota > 0 ? Math.min(100, Math.round((exportsUsed / exportQuota) * 100)) : 0;
   const seatPct = seatUsage.maxUsers > 0 ? Math.min(100, Math.round((seatUsage.currentUsers / seatUsage.maxUsers) * 100)) : 0;
   const isPaidActive = activePlanId !== 'free' && subscription?.status === 'active';
+  const isCheckoutAvailable = pspConfigured && checkoutEnabled;
+  const prelaunchWorkspaceHref = `${fallbackRoute}?intent=team_workspace&source=billing_plans`;
 
   return (
     <div className="space-y-8" data-testid="billing-plans-tab">
@@ -516,12 +522,28 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         </div>
       )}
 
-      {canManageBilling && !pspConfigured && (
-        <div className="p-4 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning flex items-start gap-3 text-xs">
-          <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
-          <span>
-            PayFast checkout is currently in fail-closed mode because merchant credentials are not configured on this server. Plan upgrades require active PayFast credentials.
-          </span>
+      {canManageBilling && !isCheckoutAvailable && (
+        <div
+          className="p-4 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+          data-testid="billing-prelaunch-banner"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-1">
+              <p className="font-semibold">Online workspace checkout is currently in pre-launch mode.</p>
+              <p>
+                Self-serve PayFast upgrades are not active yet. Request workspace activation and we will follow up by email.
+              </p>
+            </div>
+          </div>
+          <a
+            href={prelaunchWorkspaceHref}
+            data-testid="billing-prelaunch-pilot-link"
+            className="inline-flex items-center justify-center shrink-0 min-h-[44px] px-4 rounded-xl border border-state-warning-border bg-surface-50 text-xs font-semibold text-surface-900 hover:bg-surface-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            Request workspace plan
+            <ArrowUpRight className="w-3.5 h-3.5 ml-1.5" aria-hidden="true" />
+          </a>
         </div>
       )}
 
@@ -665,6 +687,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           {plans.map((plan) => {
             const isCurrent = plan.id === activePlanId;
+            const isRequested = Boolean(requestedPlan && plan.id === requestedPlan);
             const isPaid = plan.id !== 'free';
             const isLoadingThis = upgradingPlan === plan.id;
 
@@ -672,27 +695,40 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               <div
                 key={plan.id}
                 data-testid={`plan-card-${plan.id}`}
+                data-requested-plan={isRequested ? 'true' : undefined}
                 className={`rounded-2xl border p-5 flex flex-col justify-between space-y-5 transition ${
                   isCurrent
                     ? 'border-primary-500 bg-primary-50/40 ring-1 ring-primary-500'
-                    : plan.popular
-                      ? 'border-primary-300 bg-surface-50 shadow-sm'
-                      : 'border-surface-200 bg-surface-50'
+                    : isRequested
+                      ? 'border-primary-500 bg-primary-50/30 ring-2 ring-primary-500/60 shadow-md'
+                      : plan.popular
+                        ? 'border-primary-300 bg-surface-50 shadow-sm'
+                        : 'border-surface-200 bg-surface-50'
                 }`}
               >
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="text-sm font-bold text-surface-900">{plan.name}</h4>
-                    {plan.popular && !isCurrent && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary-100 text-primary-700">
-                        Popular
-                      </span>
-                    )}
-                    {isCurrent && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-state-success-bg text-state-success">
-                        Active
-                      </span>
-                    )}
+                    <div className="flex items-center gap-1.5">
+                      {isRequested && !isCurrent && (
+                        <span
+                          data-testid={`plan-requested-badge-${plan.id}`}
+                          className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary-100 text-primary-700 border border-primary-200"
+                        >
+                          Selected
+                        </span>
+                      )}
+                      {plan.popular && !isCurrent && !isRequested && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary-100 text-primary-700">
+                          Popular
+                        </span>
+                      )}
+                      {isCurrent && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-state-success-bg text-state-success">
+                          Active
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div>

@@ -65,8 +65,10 @@ import {
   GeoBadge,
 } from "@/components/landing/spatial/SpatialPrimitives";
 import { useOptionalAuth } from "@/contexts/AuthContext";
+import { useCommercialCapabilities } from "@/hooks/useCommercialCapabilities";
 import { canManageBilling } from "@/lib/roles";
 import {
+  isPaidPlanTier,
   listPublicPlans,
   type SubscriptionPlanDefinition,
 } from "@/services/billing/planCatalog";
@@ -77,9 +79,16 @@ const CommercialSnapshotCheckoutModal = lazy(() =>
   }))
 );
 
-const GUEST_DOSSIER_FEATURES = [
+const GUEST_DOSSIER_FEATURES_LIVE = [
   "Live City of Cape Town cadastral and zoning lookup with suburb disambiguation",
   "Instant statutory feasibility dossier from R199 per parcel via PayFast checkout",
+  "SHA-256 cryptographic seal verifiable publicly at /verify",
+  "No account or subscription required for single-parcel reports",
+] as const;
+
+const GUEST_DOSSIER_FEATURES_PRELAUNCH = [
+  "Live City of Cape Town cadastral and zoning lookup with suburb disambiguation",
+  "Single-parcel statutory feasibility dossier from R199 per parcel on request",
   "SHA-256 cryptographic seal verifiable publicly at /verify",
   "No account or subscription required for single-parcel reports",
 ] as const;
@@ -97,13 +106,19 @@ export interface SubscriptionPlanCta {
 
 export function resolveSubscriptionPlanCta(
   plan: SubscriptionPlanDefinition,
-  options: { isAuthenticated: boolean; isBillingAdmin: boolean }
+  options: { isAuthenticated: boolean; isBillingAdmin: boolean; checkoutEnabled?: boolean }
 ): SubscriptionPlanCta {
+  const isPaid = isPaidPlanTier(plan.id);
+  const checkoutEnabled = options.checkoutEnabled ?? true;
+
   if (options.isBillingAdmin) {
     return {
-      to: "/app/settings?tab=billing",
+      to: isPaid ? `/app/settings?tab=billing&plan=${plan.id}` : "/app/settings?tab=billing",
       label: plan.monthlyPriceZar === 0 ? "Manage in Billing" : `Choose ${plan.name}`,
-      note: "Self-serve PayFast checkout and VAT receipts in Settings > Billing.",
+      note:
+        isPaid && !checkoutEnabled
+          ? "Review plan limits or request pre-launch workspace activation in Settings > Billing."
+          : "Self-serve PayFast checkout and VAT receipts in Settings > Billing.",
     };
   }
 
@@ -116,12 +131,14 @@ export function resolveSubscriptionPlanCta(
   }
 
   return {
-    to: "/sign-up",
+    to: isPaid ? `/sign-up?plan=${plan.id}` : "/sign-up",
     label: plan.monthlyPriceZar === 0 ? "Start free pilot" : `Start with ${plan.name}`,
     note:
       plan.monthlyPriceZar === 0
         ? "Free self-serve workspace onboarding — no card required."
-        : "Create a workspace, then activate self-serve billing with PayFast.",
+        : !checkoutEnabled
+          ? "Create a workspace to review plan limits or request pre-launch activation in Settings > Billing."
+          : "Create a workspace, then activate self-serve billing with PayFast.",
   };
 }
 
@@ -151,7 +168,12 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
     hasPermission("manage_billing");
 
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const { checkoutEnabled, fallbackRoute } = useCommercialCapabilities();
   const publicPlans = listPublicPlans();
+  const guestDossierFeatures = checkoutEnabled
+    ? GUEST_DOSSIER_FEATURES_LIVE
+    : GUEST_DOSSIER_FEATURES_PRELAUNCH;
+  const prelaunchDossierHref = `${fallbackRoute}?intent=single_dossier&source=pricing_section`;
 
   return (
     <section
@@ -189,19 +211,26 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
                 <h3 className="font-display text-xl font-bold text-surface-50">
                   Explore &amp; Instant Reports
                 </h3>
-                <span className="rounded border border-primary-500/40 bg-primary-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-primary-300">
-                  Guest · Pay-per-dossier
+                <span
+                  className={
+                    checkoutEnabled
+                      ? "rounded border border-primary-500/40 bg-primary-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-primary-300"
+                      : "rounded border border-state-warning/40 bg-state-warning-bg px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-state-warning"
+                  }
+                >
+                  {checkoutEnabled ? "Guest · Pay-per-dossier" : "Pre-launch · Request dossier"}
                 </span>
                 <span className="font-mono text-sm font-bold text-primary-400">
                   From R199 / parcel
                 </span>
               </div>
               <p className="mb-4 text-xs leading-relaxed text-surface-300">
-                Enter any City of Cape Town erf number, pay online with PayFast, and download a
-                cryptographically sealed PDF dossier immediately.
+                {checkoutEnabled
+                  ? "Enter any City of Cape Town erf number, pay online with PayFast, and download a cryptographically sealed PDF dossier immediately."
+                  : "Online checkout is currently in pre-launch mode. Submit any City of Cape Town erf number to request a cryptographically sealed PDF dossier by email."}
               </p>
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {GUEST_DOSSIER_FEATURES.map((feat, fIdx) => (
+                {guestDossierFeatures.map((feat, fIdx) => (
                   <div
                     key={fIdx}
                     className="flex items-start gap-2 text-xs text-surface-200"
@@ -217,17 +246,29 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
             </div>
 
             <div className="lg:col-span-4 flex flex-col justify-center">
-              <button
-                type="button"
-                onClick={() => setCheckoutOpen(true)}
-                className="inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 py-3.5 text-sm font-bold text-surface-50 shadow-lg shadow-primary-600/20 transition-all hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              >
-                Buy instant dossier
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </button>
+              {checkoutEnabled ? (
+                <button
+                  type="button"
+                  onClick={() => setCheckoutOpen(true)}
+                  className="inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 py-3.5 text-sm font-bold text-surface-50 shadow-lg shadow-primary-600/20 transition-all hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  Buy instant dossier
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              ) : (
+                <Link
+                  to={prelaunchDossierHref}
+                  data-testid="pricing-prelaunch-dossier-link"
+                  className="inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 py-3.5 text-sm font-bold text-surface-50 shadow-lg shadow-primary-600/20 transition-all hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  Request feasibility dossier
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              )}
               <p className="mt-3 text-center text-[11px] leading-relaxed text-surface-300">
-                Report generation is advisory; confirm statutory figures with the City of Cape Town.
-                Download links remain valid for 24 hours.
+                {checkoutEnabled
+                  ? "Report generation is advisory; confirm statutory figures with the City of Cape Town. Download links remain valid for 24 hours."
+                  : "Online checkout is currently in pre-launch mode. Requests are confirmed by email; report generation is advisory."}
               </p>
             </div>
           </div>
@@ -242,6 +283,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
             const cta = resolveSubscriptionPlanCta(plan, {
               isAuthenticated,
               isBillingAdmin,
+              checkoutEnabled,
             });
             const isPopular = Boolean(plan.popular);
 

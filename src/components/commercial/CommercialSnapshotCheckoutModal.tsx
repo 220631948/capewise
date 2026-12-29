@@ -242,6 +242,17 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
+          if (errorData?.code === 'PSP_NOT_CONFIGURED') {
+            setState('error');
+            setError({
+              message:
+                'Online checkout is currently unavailable. Submit your parcel details through our dossier request form instead.',
+              code: 'PSP_NOT_CONFIGURED',
+              retryable: false,
+            });
+            setIsLoading(false);
+            return;
+          }
           throw new Error(errorData.error || `Checkout failed: ${response.status}`);
         }
 
@@ -426,6 +437,14 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   if (!isOpen) return null;
 
   const acknowledgementCopy = getDossierAcknowledgementCopy(selectedProfile);
+  const pilotParams = new URLSearchParams({
+    intent: 'single_dossier',
+    source: 'checkout_modal',
+  });
+  if (erfNumber.trim()) {
+    pilotParams.set('erf', erfNumber.trim());
+  }
+  const pilotFallbackHref = `/pilot?${pilotParams.toString()}`;
   const showTryAgainButton =
     Boolean(error?.retryable) &&
     Boolean(error && !INPUT_EDITABLE_ERROR_CODES.has(error.code));
@@ -472,7 +491,15 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 <AlertCircle className="w-5 h-5 text-state-error shrink-0" />
                 <div>
                   <h3 className="text-sm font-semibold text-state-error">{error.message}</h3>
-                  {error.code === 'TOKEN_EXPIRED' || error.code === 'TOKEN_INVALID_OR_EXPIRED' ? (
+                  {error.code === 'PSP_NOT_CONFIGURED' ? (
+                    <a
+                      href={pilotFallbackHref}
+                      data-testid="checkout-pilot-fallback-link"
+                      className="inline-flex items-center min-h-[44px] mt-2 px-3 rounded-lg border border-surface-300 bg-surface-50 text-xs font-semibold text-primary-600 hover:bg-surface-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    >
+                      Request dossier instead
+                    </a>
+                  ) : error.code === 'TOKEN_EXPIRED' || error.code === 'TOKEN_INVALID_OR_EXPIRED' ? (
                     <a
                       href={`/support/report-recovery${entitlement?.sealId ? `?sealId=${encodeURIComponent(entitlement.sealId)}&reason=TOKEN_EXPIRED` : '?reason=TOKEN_EXPIRED'}`}
                       className="inline-flex items-center min-h-[44px] mt-2 px-3 rounded-lg border border-surface-300 bg-surface-50 text-xs font-semibold text-primary-600 hover:bg-surface-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"

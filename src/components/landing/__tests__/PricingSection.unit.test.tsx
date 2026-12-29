@@ -17,18 +17,22 @@ import { MemoryRouter } from 'react-router';
 import type { User } from 'firebase/auth';
 import { JSDOM } from 'jsdom';
 import { listPublicPlans } from '@/services/billing/planCatalog';
+import { resetCommercialCapabilitiesCache } from '@/hooks/useCommercialCapabilities';
 import type { PricingSectionProps } from '@/components/landing/PricingSection';
 
 async function withPricingDom(
   props: PricingSectionProps,
-  fn: (ctx: { dom: JSDOM; container: HTMLElement }) => Promise<void>
+  fn: (ctx: { dom: JSDOM; container: HTMLElement }) => Promise<void>,
+  fetchImpl?: typeof fetch
 ): Promise<void> {
+  resetCommercialCapabilitiesCache();
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: 'http://localhost/',
   });
 
   const prevWindow = globalThis.window;
   const prevDocument = globalThis.document;
+  const prevFetch = globalThis.fetch;
   const prevHTMLElement = globalThis.HTMLElement;
   const prevElement = globalThis.Element;
   const prevNode = globalThis.Node;
@@ -71,6 +75,9 @@ async function withPricingDom(
     setTimeout(() => cb(Date.now()), 0) as unknown as number;
   (globalThis as Record<string, unknown>).cancelAnimationFrame = (id: number) => clearTimeout(id);
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+  if (fetchImpl) {
+    globalThis.fetch = fetchImpl;
+  }
 
   const { createRoot } = await import('react-dom/client');
   const { PricingSection } = await import('@/components/landing/PricingSection');
@@ -87,12 +94,18 @@ async function withPricingDom(
         )
       );
     });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
 
     await fn({ dom, container });
   } finally {
     await act(async () => {
       root.unmount();
     });
+    resetCommercialCapabilitiesCache();
+    globalThis.fetch = prevFetch;
     (globalThis as Record<string, unknown>).window = prevWindow;
     (globalThis as Record<string, unknown>).document = prevDocument;
     (globalThis as Record<string, unknown>).HTMLElement = prevHTMLElement;
@@ -143,23 +156,21 @@ describe('PricingSection', () => {
         assert.ok(enterpriseCard?.textContent?.includes('R1,990'), 'Enterprise card must display R1,990');
         assert.ok(enterpriseCard?.textContent?.includes('/mo'), 'Enterprise card must display /mo');
 
-        // All 4 subscription CTA links route logged-out visitors to /sign-up
+        // Subscription CTA links carry validated ?plan=<tier> for paid plans and bare /sign-up for free
         const planLinks = Array.from(
           container.querySelectorAll('[data-testid="zar-plan-grid"] a[href]')
         ) as HTMLAnchorElement[];
         assert.strictEqual(planLinks.length, 4, 'all four ZAR plan cards must render a link CTA');
-        for (const link of planLinks) {
-          assert.strictEqual(
-            link.getAttribute('href'),
-            '/sign-up',
-            'logged-out subscription card CTA must route to /sign-up'
-          );
-        }
+        assert.deepEqual(
+          planLinks.map((link) => link.getAttribute('href')),
+          ['/sign-up', '/sign-up?plan=pro', '/sign-up?plan=team', '/sign-up?plan=enterprise'],
+          'logged-out paid plan CTAs must carry ?plan=<tier> to /sign-up'
+        );
       }
     );
   });
 
-  it('routes subscription card CTAs to /app/settings?tab=billing for billing admins', async () => {
+  it('routes subscription card CTAs to /app/settings?tab=billing with ?plan=<tier> for billing admins', async () => {
     const fakeAdminUser = { uid: 'admin-1', email: 'admin@firm.co.za' } as unknown as User;
     await withPricingDom(
       {
@@ -174,14 +185,48 @@ describe('PricingSection', () => {
           container.querySelectorAll('[data-testid="zar-plan-grid"] a[href]')
         ) as HTMLAnchorElement[];
         assert.strictEqual(planLinks.length, 4, 'all four ZAR plan cards must render a link CTA');
-        for (const link of planLinks) {
-          assert.strictEqual(
-            link.getAttribute('href'),
+        assert.deepEqual(
+          planLinks.map((link) => link.getAttribute('href')),
+          [
             '/app/settings?tab=billing',
-            'billing admin subscription card CTA must route to /app/settings?tab=billing'
-          );
-        }
+            '/app/settings?tab=billing&plan=pro',
+            '/app/settings?tab=billing&plan=team',
+            '/app/settings?tab=billing&plan=enterprise',
+          ],
+          'billing admin paid plan CTAs must carry ?plan=<tier> to /app/settings?tab=billing'
+        );
       }
+    );
+  });
+
+  it('switches the guest dossier card to a pre-launch /pilot link when checkoutEnabled is false', async () => {
+    const mockFetch: typeof fetch = async (input) => {
+      if (String(input).includes('/api/commercial/capabilities')) {
+        return new Response(
+          JSON.stringify({ checkoutEnabled: false, fallbackRoute: '/pilot' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await withPricingDom(
+      { authOverride: { user: null, role: null } },
+      async ({ container }) => {
+        const pilotLink = container.querySelector(
+          '[data-testid="pricing-prelaunch-dossier-link"]'
+        ) as HTMLAnchorElement | null;
+        assert.ok(pilotLink, 'pre-launch dossier link must render when checkoutEnabled is false');
+        assert.strictEqual(
+          pilotLink.getAttribute('href'),
+          '/pilot?intent=single_dossier&source=pricing_section'
+        );
+        assert.ok(
+          !(container.textContent ?? '').includes('Buy instant dossier'),
+          'instant checkout button must be replaced in pre-launch mode'
+        );
+      },
+      mockFetch
     );
   });
 });

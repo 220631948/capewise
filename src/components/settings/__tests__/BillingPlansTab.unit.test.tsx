@@ -14,6 +14,7 @@ import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { auth } from '@/lib/firebase';
 import { BillingPlansTab, type BillingPlansTabProps } from '@/components/settings/BillingPlansTab';
+import { resetCommercialCapabilitiesCache } from '@/hooks/useCommercialCapabilities';
 import { listPublicPlans } from '@/services/billing/planCatalog';
 
 async function withBillingTabDom(
@@ -21,6 +22,7 @@ async function withBillingTabDom(
   fetchImpl: typeof fetch,
   fn: (ctx: { dom: JSDOM; container: HTMLElement }) => Promise<void>
 ): Promise<void> {
+  resetCommercialCapabilitiesCache();
   await auth.authStateReady();
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: 'http://localhost/app/settings?tab=billing',
@@ -68,6 +70,7 @@ async function withBillingTabDom(
     await act(async () => {
       root.unmount();
     });
+    resetCommercialCapabilitiesCache();
     globalThis.fetch = prevFetch;
     (auth as any).currentUser = prevUser;
     (globalThis as Record<string, unknown>).window = prevWindow;
@@ -327,6 +330,74 @@ describe('BillingPlansTab UI states', () => {
         for (const th of headers) {
           assert.equal(th.getAttribute('scope'), 'col', `Header "${th.textContent}" must declare scope="col"`);
         }
+      }
+    );
+  });
+
+  it('highlights the requested plan card and shows a pre-launch /pilot link when checkoutEnabled is false', async () => {
+    const mockFetch: typeof fetch = async (input: any) => {
+      const url = String(input);
+      if (url.includes('/api/commercial/capabilities')) {
+        return new Response(
+          JSON.stringify({ checkoutEnabled: false, fallbackRoute: '/pilot' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'free',
+              status: 'active',
+              currentPeriodStart: null,
+              currentPeriodEnd: null,
+              exportQuota: 5,
+              exportsUsed: 1,
+              maxUsers: 2,
+              monthlyPriceZar: 0,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 1, maxUsers: 2 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await withBillingTabDom(
+      {
+        tenantId: 'tenant-1',
+        tenantName: 'Alpha',
+        canManageBilling: true,
+        requestedPlan: 'team',
+      },
+      mockFetch,
+      async ({ container }) => {
+        const teamCard = container.querySelector('[data-testid="plan-card-team"]');
+        const teamBadge = container.querySelector('[data-testid="plan-requested-badge-team"]');
+        const proCard = container.querySelector('[data-testid="plan-card-pro"]');
+        const prelaunchBanner = container.querySelector('[data-testid="billing-prelaunch-banner"]');
+        const pilotLink = container.querySelector(
+          '[data-testid="billing-prelaunch-pilot-link"]'
+        ) as HTMLAnchorElement | null;
+
+        assert.ok(teamCard, 'Team plan card must render');
+        assert.equal(teamCard.getAttribute('data-requested-plan'), 'true');
+        assert.ok(teamBadge, 'Requested plan card must show Selected badge');
+        assert.equal(proCard?.getAttribute('data-requested-plan'), null);
+        assert.ok(prelaunchBanner, 'Pre-launch banner must render when checkoutEnabled is false');
+        assert.ok(pilotLink, 'Pre-launch banner must include a /pilot link');
+        assert.equal(
+          pilotLink.getAttribute('href'),
+          '/pilot?intent=team_workspace&source=billing_plans'
+        );
       }
     );
   });

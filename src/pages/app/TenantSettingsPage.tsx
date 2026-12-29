@@ -73,6 +73,7 @@ import {
   type Tenant,
 } from '@/lib/tenancy';
 import { resolveAccentColorHex } from '@/services/branding/pdfBrandingAdapter';
+import { isPaidPlanTier, type PaidPlanTier } from '@/services/billing/planCatalog';
 import { invalidateTenantBrandingCache } from '@/services/branding/clientBranding';
 import { canManageBilling } from '@/lib/roles';
 import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
@@ -175,6 +176,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     hasPermission('manage_billing');
 
   const requestedTab = searchParams.get('tab');
+  const rawRequestedPlan = searchParams.get('plan')?.trim().toLowerCase() ?? '';
+  const requestedPlan: PaidPlanTier | null = isPaidPlanTier(rawRequestedPlan)
+    ? rawRequestedPlan
+    : null;
   const billingReturnParam = searchParams.get('billing');
   const billingReturnStatus: 'success' | 'cancelled' | null =
     billingReturnParam === 'success' || billingReturnParam === 'cancelled'
@@ -1758,6 +1763,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 tenantName={tenant?.name || orgName}
                 canManageBilling={hasBillingAccess}
                 billingReturnStatus={billingReturnStatus}
+                requestedPlan={requestedPlan}
                 onSubscriptionChanged={async () => {
                   if (profile?.tenantId) {
                     const refreshed = await loadTenant(profile.tenantId);

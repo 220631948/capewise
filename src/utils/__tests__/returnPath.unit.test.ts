@@ -37,9 +37,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildAuthSwitchPath,
+  buildBillingPlanReturnPath,
   isInviteJoinReturnDestination,
   isSafeInternalPath,
+  resolveAuthReturnDestination,
   resolveInternalReturnDestination,
+  resolveSelectedPaidPlan,
 } from '../returnPath.ts';
 
 test('isSafeInternalPath accepts single-slash internal paths and rejects open redirects', () => {
@@ -131,4 +135,58 @@ test('isInviteJoinReturnDestination detects safe /join?invite= targets and rejec
     false,
   );
   assert.equal(isInviteJoinReturnDestination(null), false);
+});
+
+test('resolveSelectedPaidPlan validates paid tiers and rejects free or invalid values', () => {
+  assert.equal(resolveSelectedPaidPlan('?plan=pro'), 'pro');
+  assert.equal(resolveSelectedPaidPlan('?plan=TEAM'), 'team');
+  assert.equal(resolveSelectedPaidPlan('?foo=1&plan=enterprise'), 'enterprise');
+  assert.equal(resolveSelectedPaidPlan('?plan=free'), null);
+  assert.equal(resolveSelectedPaidPlan('?plan=//evil.com'), null);
+  assert.equal(resolveSelectedPaidPlan(''), null);
+  assert.equal(resolveSelectedPaidPlan(null), null);
+});
+
+test('resolveAuthReturnDestination routes paid ?plan=<tier> to billing settings while preserving location.state.from precedence and open-redirect protection', () => {
+  assert.equal(
+    resolveAuthReturnDestination(undefined, '?plan=pro'),
+    buildBillingPlanReturnPath('pro'),
+  );
+  assert.equal(
+    resolveAuthReturnDestination(null, '?plan=team'),
+    '/app/settings?tab=billing&plan=team',
+  );
+  assert.equal(
+    resolveAuthReturnDestination(undefined, '?plan=enterprise'),
+    '/app/settings?tab=billing&plan=enterprise',
+  );
+  assert.equal(
+    resolveAuthReturnDestination(undefined, '?plan=free'),
+    '/app/map',
+  );
+  // Workspace invite in location.state.from takes precedence over ?plan=
+  assert.deepEqual(
+    resolveAuthReturnDestination(
+      { pathname: '/join', search: '?invite=INV-1234567890AB', hash: '' },
+      '?plan=pro',
+    ),
+    { pathname: '/join', search: '?invite=INV-1234567890AB', hash: '' },
+  );
+  // Unsafe open-redirect in location.state.from is rejected and falls back cleanly to ?plan=
+  assert.equal(
+    resolveAuthReturnDestination({ pathname: '//evil.com' }, '?plan=team'),
+    '/app/settings?tab=billing&plan=team',
+  );
+  assert.equal(
+    resolveAuthReturnDestination('//evil.com', '?plan=invalid'),
+    '/app/map',
+  );
+});
+
+test('buildAuthSwitchPath preserves validated ?plan=<tier> across /sign-in and /sign-up', () => {
+  assert.equal(buildAuthSwitchPath('/sign-in', '?plan=pro'), '/sign-in?plan=pro');
+  assert.equal(buildAuthSwitchPath('/sign-up', '?plan=enterprise'), '/sign-up?plan=enterprise');
+  assert.equal(buildAuthSwitchPath('/sign-in', '?plan=free'), '/sign-in');
+  assert.equal(buildAuthSwitchPath('/sign-up', '?plan=invalid'), '/sign-up');
+  assert.equal(buildAuthSwitchPath('/sign-in', ''), '/sign-in');
 });
