@@ -311,12 +311,27 @@ test('air-quality swallows an upstream throw into a warning and still answers 20
 
 const STATION_ISO = (offsetMs: number) => new Date(Date.now() - offsetMs).toISOString();
 
-/** Canned triple: Open-Meteo modelled, OpenAQ location lookup, OpenAQ latest. */
+/** Canned triple: Open-Meteo modelled, OpenAQ v3 location lookup, OpenAQ v3 latest. */
 function stubAirQualityUpstream(opts: {
   stationLat: number;
   stationLon: number;
   ageMs: number;
+  sensors?: Array<{ id: number | string; parameter: { name: string; units?: string } }>;
+  latestResults?: Array<{
+    sensorsId: number | string;
+    value: number | null;
+    datetime?: { utc: string };
+  }>;
 }) {
+  const iso = STATION_ISO(opts.ageMs);
+  const sensors = opts.sensors ?? [
+    { id: 3916, parameter: { name: 'pm25', units: 'µg/m³' } },
+    { id: 3917, parameter: { name: 'no2', units: 'µg/m³' } },
+  ];
+  const latestResults = opts.latestResults ?? [
+    { sensorsId: 3916, value: 11.3, datetime: { utc: iso } },
+    { sensorsId: 3917, value: 14.0, datetime: { utc: iso } },
+  ];
   return stubHandlerFetch([
     {
       json: {
@@ -332,19 +347,14 @@ function stubAirQualityUpstream(opts: {
           id: 'loc-1',
           name: 'Cape Town Station',
           coordinates: { latitude: opts.stationLat, longitude: opts.stationLon },
-          datetimeLast: { utc: STATION_ISO(opts.ageMs) },
+          sensors,
+          datetimeLast: { utc: iso },
         }],
       },
     },
     {
       json: {
-        results: [{
-          datetime: { utc: STATION_ISO(opts.ageMs) },
-          measurements: [
-            { parameter: 'pm25', value: 11.3 },
-            { parameter: 'no2', value: 14.0 },
-          ],
-        }],
+        results: latestResults,
       },
     },
   ]);
@@ -414,6 +424,155 @@ test('air-quality drops a stale OpenAQ station past the 24h freshness cut-off', 
     const body: any = await res.json();
     assert.equal(body.measured, null, 'a station older than 24h must not be merged');
     assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+test('air-quality maps all seven OpenAQ v3 pollutants via sensorsId and computes Haversine distance', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+    const iso = STATION_ISO(30 * 60 * 1000);
+    // 0.10 deg longitude offset at -33.92 lat is ~9.23 km via Haversine (<= 10 km),
+    // whereas naive degree scaling (0.10 * 111 = 11.1 km) would wrongly drop it.
+    stubAirQualityUpstream({
+      stationLat: -33.92,
+      stationLon: 18.52,
+      ageMs: 30 * 60 * 1000,
+      sensors: [
+        { id: 1, parameter: { name: 'pm25' } },
+        { id: 2, parameter: { name: 'pm10' } },
+        { id: 3, parameter: { name: 'no2' } },
+        { id: 4, parameter: { name: 'o3' } },
+        { id: 5, parameter: { name: 'so2' } },
+        { id: 6, parameter: { name: 'co' } },
+        { id: 7, parameter: { name: 'bc' } },
+        { id: 8, parameter: { name: 'temperature' } },
+      ],
+      latestResults: [
+        { sensorsId: 1, value: 9.5, datetime: { utc: iso } },
+        { sensorsId: 2, value: 18.2, datetime: { utc: iso } },
+        { sensorsId: 3, value: 12.1, datetime: { utc: iso } },
+        { sensorsId: 4, value: 44.0, datetime: { utc: iso } },
+        { sensorsId: 5, value: 3.4, datetime: { utc: iso } },
+        { sensorsId: 6, value: 180.5, datetime: { utc: iso } },
+        { sensorsId: 7, value: 0.8, datetime: { utc: iso } },
+        { sensorsId: 8, value: 22.0, datetime: { utc: iso } },
+      ],
+    });
+
+    const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as {
+      measured: { distanceKm: number; parameters: Record<string, number | undefined> } | null;
+      evidenceBadge: { tier: number; label: string; source: string };
+    };
+
+    assert.ok(body.measured, 'station ~9.23 km away via Haversine must be merged');
+    assert.ok(
+      body.measured.distanceKm > 9.0 && body.measured.distanceKm < 9.5,
+      `expected Haversine distance ~9.23 km, got ${body.measured.distanceKm}`,
+    );
+    assert.deepEqual(body.measured.parameters, {
+      pm25: 9.5,
+      pm10: 18.2,
+      no2: 12.1,
+      o3: 44.0,
+      so2: 3.4,
+      co: 180.5,
+      bc: 0.8,
+    });
+    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'measured', source: 'open-aq-measured' });
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+test('air-quality keeps measured null and open-data badge when OpenAQ returns no finite pollutant values', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+    const iso = STATION_ISO(30 * 60 * 1000);
+    stubAirQualityUpstream({
+      stationLat: -33.92,
+      stationLon: 18.42,
+      ageMs: 30 * 60 * 1000,
+      sensors: [
+        { id: 3916, parameter: { name: 'pm25' } },
+        { id: 9999, parameter: { name: 'temperature' } },
+      ],
+      latestResults: [
+        { sensorsId: 3916, value: null, datetime: { utc: iso } },
+        { sensorsId: 9999, value: 21.5, datetime: { utc: iso } },
+        { sensorsId: 7777, value: 15.0, datetime: { utc: iso } },
+      ],
+    });
+
+    const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as {
+      status: string;
+      measured: unknown;
+      evidenceBadge: { tier: number; label: string; source: string };
+      current: { usAqi: number };
+    };
+
+    assert.equal(body.status, 'available');
+    assert.equal(body.measured, null, 'empty/non-finite pollutant readings must not create measured object');
+    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
+    assert.equal(body.current.usAqi, 41, 'modelled Open-Meteo fallback remains available');
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+test('air-quality rejects v2-style nested measurements payload via Zod and falls back to modelled data', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+    const iso = STATION_ISO(30 * 60 * 1000);
+    stubHandlerFetch([
+      {
+        json: {
+          current: {
+            time: '2026-11-06T06:00', us_aqi: 41, pm2_5: 8.2, pm10: 12.1,
+            nitrogen_dioxide: 5.0, ozone: 60.4, sulphur_dioxide: 1.1, carbon_monoxide: 220,
+          },
+        },
+      },
+      {
+        json: {
+          results: [{
+            id: 'loc-1',
+            name: 'Cape Town Station',
+            coordinates: { latitude: -33.92, longitude: 18.42 },
+            sensors: [{ id: 3916, parameter: { name: 'pm25' } }],
+            datetimeLast: { utc: iso },
+          }],
+        },
+      },
+      {
+        json: {
+          results: [{
+            datetime: { utc: iso },
+            measurements: [{ parameter: 'pm25', value: 11.3 }],
+          }],
+        },
+      },
+    ]);
+
+    const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as {
+      measured: unknown;
+      evidenceBadge: { tier: number; label: string; source: string };
+      current: { usAqi: number };
+    };
+
+    assert.equal(body.measured, null, 'v2 nested measurements payload must not pass v3 Zod validation');
+    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
+    assert.equal(body.current.usAqi, 41);
   } finally {
     delete process.env.OPENAQ_API_KEY;
   }
