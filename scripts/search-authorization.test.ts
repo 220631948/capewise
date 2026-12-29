@@ -36,6 +36,8 @@
  *   - Run: npx tsx --test scripts/search-authorization.test.ts
  *   - Local gate only; CI has no security-tests step (see the headers
  *     of scripts/auth-guard.test.ts).
+ *   - 2026-12-29: Updated Firestore stub in getPropertyNotes test to support
+ *     chainable .where(), .orderBy(), and .limit() query pushdown calls.
  *
  * AI AGENT NOTES:
  *   - Never weaken a gate to make a case pass; fix the implementation.
@@ -199,8 +201,14 @@ describe('RequesterScope ownership', () => {
       { id: 'n1', data: () => ({ propertyId: 'P1', title: 'mine', content: 'c', userUid: 'uid-1', userEmail: 'a@x' }) },
       { id: 'n2', data: () => ({ propertyId: 'P1', title: 'theirs', content: 'c', userUid: 'uid-2', userEmail: 'b@x' }) },
     ];
+    const query = {
+      where: () => query,
+      orderBy: () => query,
+      limit: () => query,
+      get: async () => ({ forEach: (cb: (d: unknown) => void) => docs.forEach(cb) }),
+    };
     const stubDb = {
-      collection: () => ({ where: () => ({ get: async () => ({ forEach: (cb: (d: unknown) => void) => docs.forEach(cb) }) }) }),
+      collection: () => query,
     };
     const mine = await getPropertyNotes('P1', stubDb, { uid: 'uid-1', isSuperAdmin: false });
     assert.equal(mine.length, 1);
