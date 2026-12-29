@@ -26,7 +26,7 @@
  *
  * DEPENDENCIES:
  *   - @/types/domain (DealRecord, DealEvidenceDossier, DealYieldBasis, SpatialFindingSnapshot, UnderwritingChecklistItem)
- *   - @/services/SpatialComputationService (coctFY2025)
+ *   - @/services/municipalRatesService (coctFY2025)
  *   - ../dealZoningUtils (resolveDossierZoningInfo, ResolvedDossierZoningInfo, UNVERIFIED_ZONING_CODE)
  *
  * DATA FLOW:
@@ -40,6 +40,7 @@
  *   - 2026-12-28: Added checklistCompletionMode: 'user_attested' and isAllUserAttested,
  *     plus shared formatDossierSnapshotLabel, deriveDueDiligenceBanner, and deriveDealYieldDisplay
  *     to remove false Audit-Proof / CoCT title-deed claims and hardcoded 8.5% yield fallbacks.
+ *   - 2026-12-28: Switched coctFY2025 import to Turf-free @/services/municipalRatesService.
  *   - 2026-12-27: Extracted shared derivations from DealDossierDrawer.tsx and
  *     DealMemoPDFReport.tsx to eliminate duplicate underwriting and zoning logic.
  *   - 2026-12-27: Aligned with master's fail-closed dealZoningUtils (removed GR4
@@ -60,7 +61,7 @@ import type {
   SpatialFindingSnapshot,
   UnderwritingChecklistItem,
 } from '@/types/domain';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import { coctFY2025 } from '@/services/municipalRatesService';
 import {
   resolveDossierZoningInfo,
   UNVERIFIED_ZONING_CODE,

@@ -17,7 +17,7 @@
  * ARCHITECTURE ROLE:
  *   Shared pure-logic module consumed by DealsPage, AddDealDialog,
  *   DealDossierDrawer, and DealMemoPDFReport. Delegates all municipal
- *   rate calculations to SpatialComputationService.computeValuationMatrix.
+ *   rate calculations to computeValuationMatrix in municipalRatesService.
  *
  * KEY ELEMENTS:
  *   - UNVERIFIED_ZONING_CODE
@@ -31,7 +31,7 @@
  *   - @/types/domain (DealPriority, DealRecord, DealYieldBasis, ZoningEnvelopeSnapshot)
  *   - @/types/confidence (DataConfidenceTier)
  *   - @/utils/zoningLookup (COCT_DMS_ZONING_OPTIONS, getZoningDetails)
- *   - @/services/SpatialComputationService (SpatialComputationService)
+ *   - @/services/municipalRatesService (computeValuationMatrix)
  *
  * DATA FLOW:
  *   Input:
@@ -43,6 +43,7 @@
  *   - 2026-12-28: Removed hardcoded zoning cap-rate table (6.5%-10.4%) and 8.2% UNVERIFIED
  *     fallback; fail closed to capRate: null and netAnnualYield: null when verified/comparable
  *     rental income is absent. Added compareNullableYields and computeAverageDealYield.
+ *   - 2026-12-28: Switched FY2025 tariff import to Turf-free @/services/municipalRatesService.
  *   - 2026-12-27: Created to replace unanchored deal.notes substring matching and hardcoded GR4 fallbacks.
  *
  * AI AGENT NOTES:
@@ -53,7 +54,7 @@
  */
 
 import { DataConfidenceTier } from '@/types/confidence';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { computeValuationMatrix } from '@/services/municipalRatesService';
 import type { DealPriority, DealRecord, DealYieldBasis, ZoningEnvelopeSnapshot } from '@/types/domain';
 import { COCT_DMS_ZONING_OPTIONS, getZoningDetails } from '@/utils/zoningLookup';
 
@@ -169,7 +170,7 @@ export type EnrichedDealRecord = DealRecord & {
 /**
  * Enriches a DealRecord using ONLY structured zoning fields
  * (evidenceDossier.zoningEnvelope.zoningCode -> deal.zoningCode -> UNVERIFIED)
- * and canonical SpatialComputationService.computeValuationMatrix FY2025 rates.
+ * and canonical municipalRatesService.computeValuationMatrix FY2025 rates.
  *
  * Fail-closed yield underwriting: never fabricates cap rates or rental income
  * from zoning codes. Returns capRate: null and netAnnualYield: null when no
@@ -185,7 +186,7 @@ export function enrichDealWithStructuredZoning(deal: DealRecord): EnrichedDealRe
     ? getStructuredFloorFactor(structuredCode, deal.evidenceDossier?.zoningEnvelope?.floorFactor)
     : 0;
 
-  const coct = SpatialComputationService.computeValuationMatrix(deal.value || 0, zoning, '2025');
+  const coct = computeValuationMatrix(deal.value || 0, zoning, '2025');
   const monthlyRatesZar = coct.monthlyPropertyRatesZar;
 
   const explicitGrossAnnualRent = resolveExplicitGrossAnnualRentZar(deal);
