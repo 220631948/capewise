@@ -221,20 +221,57 @@ describe('BillingEntitlementResolver', () => {
 });
 
 describe('PayFastPaymentProvider Subscriptions API', () => {
-  test('signs Subscriptions API v1 requests alphabetically with passphrase and sends exact HTTP payloads', async () => {
+  test('signs Subscriptions API v1 requests alphabetically with passphrase and enforces stateful token transitions', async () => {
     const capturedCalls: Array<{ url: string; method: string; headers: Record<string, string>; body?: string }> = [];
+    const tokenStates = new Map<string, 'active' | 'paused' | 'canceled'>([['pf_test_000001', 'active']]);
 
     const mockFetch: typeof fetch = async (input: any, init?: any) => {
+      const url = String(input);
+      const method = init?.method || 'GET';
       capturedCalls.push({
-        url: String(input),
-        method: init?.method || 'GET',
+        url,
+        method,
         headers: (init?.headers || {}) as Record<string, string>,
         body: init?.body ? String(init.body) : undefined,
       });
-      return new Response(JSON.stringify({ code: 200, status: 'success', data: { response: true } }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
+
+      const match = new URL(url).pathname.match(/^\/subscriptions\/([^/]+)\/(update|cancel|pause|unpause)$/);
+      assert.ok(match, `Unexpected PayFast URL: ${url}`);
+      const token = decodeURIComponent(match[1]);
+      const action = match[2];
+      const state = tokenStates.get(token) ?? 'active';
+
+      const fail = (message: string) =>
+        new Response(JSON.stringify({ code: 400, status: 'failed', data: { response: message } }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      const ok = () =>
+        new Response(JSON.stringify({ code: 200, status: 'success', data: { response: true } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+
+      if (action === 'update') {
+        if (state !== 'active') return fail(`Cannot update ${state} token`);
+        return ok();
+      }
+      if (action === 'pause') {
+        if (state !== 'active') return fail(`Cannot pause ${state} token`);
+        tokenStates.set(token, 'paused');
+        return ok();
+      }
+      if (action === 'unpause') {
+        if (state !== 'paused') return fail(`Cannot unpause ${state} token`);
+        tokenStates.set(token, 'active');
+        return ok();
+      }
+      if (action === 'cancel') {
+        if (state === 'canceled') return fail('Token already canceled');
+        tokenStates.set(token, 'canceled');
+        return ok();
+      }
+      return fail('Unknown action');
     };
 
     const provider = new PayFastPaymentProvider({
@@ -257,7 +294,7 @@ describe('PayFastPaymentProvider Subscriptions API', () => {
     const expectedSig = crypto.createHash('md5').update(expectedString).digest('hex');
     assert.equal(sig, expectedSig);
 
-    // 1. updateSubscriptionAmount
+    // 1. updateSubscriptionAmount on active token -> succeeds
     const updateRes = await provider.updateSubscriptionAmount({
       token: 'pf_test_000001',
       amountZar: 660,
@@ -273,23 +310,78 @@ describe('PayFastPaymentProvider Subscriptions API', () => {
     assert.ok(capturedCalls[0].headers['signature']);
     assert.deepEqual(JSON.parse(capturedCalls[0].body || '{}'), { amount: 66000 });
 
-    // 2. cancelSubscription
-    const cancelRes = await provider.cancelSubscription({ token: 'pf_test_000001' });
-    assert.equal(cancelRes.success, true);
+    // 2. pauseSubscription on active token -> transitions to paused
+    const pauseRes = await provider.pauseSubscription({ token: 'pf_test_000001' });
+    assert.equal(pauseRes.success, true);
     assert.equal(capturedCalls[1].method, 'PUT');
     assert.equal(
       capturedCalls[1].url,
-      'https://api.payfast.co.za/subscriptions/pf_test_000001/cancel?testing=true'
+      'https://api.payfast.co.za/subscriptions/pf_test_000001/pause?testing=true'
     );
+    assert.equal(tokenStates.get('pf_test_000001'), 'paused');
 
-    // 3. unpauseSubscription
+    // 3. updateSubscriptionAmount on paused token -> rejected
+    const updatePausedRes = await provider.updateSubscriptionAmount({
+      token: 'pf_test_000001',
+      amountZar: 299,
+    });
+    assert.equal(updatePausedRes.success, false);
+    assert.equal(updatePausedRes.statusCode, 400);
+
+    // 4. unpauseSubscription on paused token -> transitions back to active
     const resumeRes = await provider.unpauseSubscription({ token: 'pf_test_000001' });
     assert.equal(resumeRes.success, true);
-    assert.equal(capturedCalls[2].method, 'PUT');
+    assert.equal(capturedCalls[3].method, 'PUT');
     assert.equal(
-      capturedCalls[2].url,
+      capturedCalls[3].url,
       'https://api.payfast.co.za/subscriptions/pf_test_000001/unpause?testing=true'
     );
+    assert.equal(tokenStates.get('pf_test_000001'), 'active');
+
+    // 5. cancelSubscription permanently transitions token to canceled
+    const cancelRes = await provider.cancelSubscription({ token: 'pf_test_000001' });
+    assert.equal(cancelRes.success, true);
+    assert.equal(capturedCalls[4].method, 'PUT');
+    assert.equal(
+      capturedCalls[4].url,
+      'https://api.payfast.co.za/subscriptions/pf_test_000001/cancel?testing=true'
+    );
+    assert.equal(tokenStates.get('pf_test_000001'), 'canceled');
+
+    // 6. unpause and update on permanently canceled token -> both rejected
+    const unpauseCanceledRes = await provider.unpauseSubscription({ token: 'pf_test_000001' });
+    assert.equal(unpauseCanceledRes.success, false);
+    assert.equal(unpauseCanceledRes.statusCode, 400);
+
+    const updateCanceledRes = await provider.updateSubscriptionAmount({
+      token: 'pf_test_000001',
+      amountZar: 1990,
+    });
+    assert.equal(updateCanceledRes.success, false);
+    assert.equal(updateCanceledRes.statusCode, 400);
+  });
+
+  test('MockPaymentProvider enforces stateful active/paused/canceled token transitions', async () => {
+    const mock = new MockPaymentProvider();
+    const token = 'mock-sub-001';
+
+    assert.equal(mock.getSubscriptionState(token), 'active');
+    assert.equal((await mock.updateSubscriptionAmount({ token, amountZar: 660 })).success, true);
+    assert.equal((await mock.unpauseSubscription({ token })).success, false);
+
+    assert.equal((await mock.pauseSubscription({ token })).success, true);
+    assert.equal(mock.getSubscriptionState(token), 'paused');
+    assert.equal((await mock.updateSubscriptionAmount({ token, amountZar: 299 })).success, false);
+    assert.equal((await mock.pauseSubscription({ token })).success, false);
+
+    assert.equal((await mock.unpauseSubscription({ token })).success, true);
+    assert.equal(mock.getSubscriptionState(token), 'active');
+
+    assert.equal((await mock.cancelSubscription({ token })).success, true);
+    assert.equal(mock.getSubscriptionState(token), 'canceled');
+    assert.equal((await mock.unpauseSubscription({ token })).success, false);
+    assert.equal((await mock.updateSubscriptionAmount({ token, amountZar: 1990 })).success, false);
+    assert.equal((await mock.pauseSubscription({ token })).success, false);
   });
 
   test('fails closed with PSP_NOT_CONFIGURED when passphrase or merchant credentials are missing', async () => {
@@ -411,6 +503,49 @@ describe('SubscriptionWebhookProcessor prior-token cleanup & SubscriptionStore l
     assert.equal(downgraded?.monthlyPriceZar, 299);
 
     const tenantSnap = await fakeDb.collection('tenants').doc('tenant-life').get();
+    assert.equal(tenantSnap.data()?.maxUsers, 5);
+    assert.equal(tenantSnap.data()?.tier, 'standard');
+  });
+
+  test('same-mandate renewal ITN does NOT escalate entitlements for an abandoned Path B upgrade', async () => {
+    const fakeDb = createFakeFirestore();
+    const subStore = new SubscriptionStore({ db: fakeDb as any });
+
+    await subStore.upsertSubscription({
+      tenantId: 'tenant-abandoned-upgrade',
+      planId: 'pro',
+      status: 'active',
+      currentPeriodStart: '2026-11-01T00:00:00.000Z',
+      currentPeriodEnd: '2026-12-01T00:00:00.000Z',
+      exportQuota: 50,
+      exportsUsed: 10,
+      maxUsers: 5,
+      monthlyPriceZar: 299,
+      gatewaySubscriptionToken: 'pf-pro-mandate-1',
+      updatedAt: '2026-11-01T00:00:00.000Z',
+    });
+    // User started Path B upgrade to enterprise, then abandoned checkout
+    await subStore.recordPendingPlanReplacement('tenant-abandoned-upgrade', 'enterprise', 'pf-pro-mandate-1');
+
+    const processor = new SubscriptionWebhookProcessor({ db: fakeDb as any });
+    const renewal = await processor.process({
+      tenantId: 'tenant-abandoned-upgrade',
+      planId: 'pro',
+      gatewayPaymentId: 'pf_pro_renewal_1',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      amountZar: 299,
+      subscriptionToken: 'pf-pro-mandate-1',
+      now: new Date('2026-12-01T00:05:00.000Z'),
+    });
+
+    assert.equal(renewal.success, true);
+    assert.equal(renewal.subscription?.planId, 'pro');
+    assert.equal(renewal.subscription?.exportQuota, 50);
+    assert.equal(renewal.subscription?.maxUsers, 5);
+    assert.equal(renewal.subscription?.pendingPlanId, null);
+    assert.equal(renewal.subscription?.previousGatewaySubscriptionToken, null);
+    const tenantSnap = await fakeDb.collection('tenants').doc('tenant-abandoned-upgrade').get();
     assert.equal(tenantSnap.data()?.maxUsers, 5);
     assert.equal(tenantSnap.data()?.tier, 'standard');
   });
