@@ -595,3 +595,79 @@ export function computeCoctRates(input: ComputeCoctRatesInput): ComputeCoctRates
     disclaimers,
   };
 }
+
+export type MunicipalRatesSafeCategory = CoctRatesCategory | 'agricultural';
+
+export interface ComputeMunicipalRatesSafeInput {
+  marketValueZar?: number | null;
+  category: MunicipalRatesSafeCategory;
+  municipality?: string | null;
+  isProvincialFarm?: boolean;
+  meterSizeMm?: CoctWaterMeterSizeMm;
+  includeFixedUtilities?: boolean;
+  annexure6FixedVerified?: boolean;
+  taxYear?: '2026_27_POST_SAPOA';
+}
+
+export type ComputeMunicipalRatesSafeResult =
+  | {
+      status: 'computed';
+      category: CoctRatesCategory;
+      result: ComputeCoctRatesResult;
+    }
+  | {
+      status: 'pending_verification';
+      category: 'agricultural';
+      municipality: string;
+      monthlyRatesZar: null;
+      annualRatesZar: null;
+      message: string;
+      disclaimer: string;
+    };
+
+/**
+ * Fail-closed wrapper around computeCoctRates() for farm and multi-municipality views.
+ * Returns a structured pending-verification status for agricultural or non-CoCT parcels
+ * instead of throwing an unhandled error, while delegating verified urban CoCT categories
+ * directly to the canonical computeCoctRates() boundary.
+ */
+export function computeMunicipalRatesSafe(
+  input: ComputeMunicipalRatesSafeInput
+): ComputeMunicipalRatesSafeResult {
+  const municipality = (input.municipality ?? '').trim();
+  const isNonCoctMunicipality =
+    municipality.length > 0 && !/city of cape town|cape town metro/i.test(municipality);
+
+  if (input.category === 'agricultural' || input.isProvincialFarm || isNonCoctMunicipality) {
+    const targetMunicipality = municipality || 'Local Western Cape Municipality';
+    return {
+      status: 'pending_verification',
+      category: 'agricultural',
+      municipality: targetMunicipality,
+      monthlyRatesZar: null,
+      annualRatesZar: null,
+      message: `Agricultural property rates for ${targetMunicipality} are gated pending manual municipal tariff confirmation.`,
+      disclaimer:
+        'Agricultural rating ratios (MPRA 1:0.25 cap and local municipal rebates) and provincial valuation rolls require direct confirmation with the local municipality.',
+    };
+  }
+
+  const marketValueZar = input.marketValueZar;
+  if (typeof marketValueZar !== 'number' || !Number.isFinite(marketValueZar) || marketValueZar < 0) {
+    throw new RangeError('Market valuation must be a non-negative finite ZAR amount.');
+  }
+
+  return {
+    status: 'computed',
+    category: input.category,
+    result: computeCoctRates({
+      marketValueZar,
+      category: input.category,
+      meterSizeMm: input.meterSizeMm,
+      includeFixedUtilities: input.includeFixedUtilities,
+      annexure6FixedVerified: input.annexure6FixedVerified,
+      taxYear: input.taxYear,
+    }),
+  };
+}
+

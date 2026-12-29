@@ -111,6 +111,13 @@ import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
+import { isProvincialFarmProperties } from '@/services/provincialFarmService';
+
+const ProvincialFarmComplianceCard = lazy(() =>
+  import('@/components/property/ProvincialFarmComplianceCard').then((m) => ({
+    default: m.ProvincialFarmComplianceCard,
+  }))
+);
 
 const AIZoningPanel = lazy(() =>
   import('@/components/property/AIZoningPanel').then((m) => ({ default: m.AIZoningPanel }))
@@ -344,47 +351,76 @@ const ParcelDetailPageContent = () => {
     navigate(`/app/appeals?erf=${encodeURIComponent(erf)}`);
   };
 
+  const isProvincialFarm = useMemo(
+    () => Boolean(parcelData && isProvincialFarmProperties(parcelData)),
+    [parcelData]
+  );
+
   const handleDownloadFeasibilityDossier = async () => {
     if (isParcelActionDisabled || isDownloadingDossier) return;
     setIsDownloadingDossier(true);
     try {
       const erfNumber = String(parcelData?.erfNumber || parcelId || 'Unknown');
-      const suburb = String(parcelData?.allotmentArea || 'Cape Town');
+      const suburb = String(
+        parcelData?.allotmentArea || (isProvincialFarm ? 'Western Cape Province' : 'Cape Town')
+      );
       const hasValidCenter = isValidCoordinate(parcelData?.center?.lat, parcelData?.center?.lng);
       const coordinates: [number, number] = hasValidCenter
         ? [parcelData.center.lng, parcelData.center.lat]
         : [18.4241, -33.9249];
 
-      const [resolvedBranding, { buildDossierPdfDocument }] = await Promise.all([
+      const [resolvedBranding, dossierPdfModule] = await Promise.all([
         fetchActiveTenantBranding(),
         import('@/services/dossierPdfService'),
       ]);
-      const pdfBytes = await buildDossierPdfDocument({
-        erfNumber,
-        suburb,
-        coordinates,
-        zoningCode: parcelData?.zoning || undefined,
-        extentM2: parcelData?.properties?.SHAPE_Area ?? null,
-        municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
-        marketEstimateZar: valuation?.estimatedValue ?? null,
-        branding: resolvedBranding,
-      });
+
+      const pdfBytes = isProvincialFarm
+        ? await dossierPdfModule.buildProvincialFarmDossierPdf({
+            properties: {
+              ...(parcelData?.properties ?? {}),
+              erfNumber,
+              allotmentArea: suburb,
+              municipality: parcelData?.municipality,
+              zoning: parcelData?.zoning,
+              jurisdictionMode: 'provincial_farm',
+              isProvincialFarm: true,
+            },
+            coordinates,
+            branding: resolvedBranding,
+          })
+        : await dossierPdfModule.buildDossierPdfDocument({
+            erfNumber,
+            suburb,
+            coordinates,
+            zoningCode: parcelData?.zoning || undefined,
+            extentM2: parcelData?.properties?.SHAPE_Area ?? null,
+            municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
+            marketEstimateZar: valuation?.estimatedValue ?? null,
+            branding: resolvedBranding,
+          });
 
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
       const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const baseSlug = isProvincialFarm
+        ? `provincial-farm-dossier-${safeErf}.pdf`
+        : `feasibility-dossier-erf-${safeErf}.pdf`;
       const filename = buildBrandedFilename(
         resolvedBranding,
-        `feasibility-dossier-erf-${safeErf}.pdf`,
+        baseSlug,
         {
-          defaultFilename: `capewise-feasibility-dossier-erf-${safeErf}.pdf`,
+          defaultFilename: `capewise-${baseSlug}`,
           lowercase: true,
         }
       );
       downloadBlob(blob, filename);
 
       toast({
-        title: 'Feasibility Dossier Downloaded',
-        description: `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
+        title: isProvincialFarm
+          ? 'Provincial Farm Dossier Downloaded'
+          : 'Feasibility Dossier Downloaded',
+        description: isProvincialFarm
+          ? `Generated Western Cape agricultural due-diligence PDF for ${String(parcelData?.properties?.FARM_NAME ?? erfNumber)}.`
+          : `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
       });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Unable to generate PDF dossier.';
@@ -694,6 +730,16 @@ const ParcelDetailPageContent = () => {
           ) : (
             <>
             <TabsContent value="summary" className="mt-0 space-y-6">
+              {parcelData && isProvincialFarm && (
+                <Suspense fallback={<TabPanelSkeleton heightClass="h-48" />}>
+                  <ProvincialFarmComplianceCard
+                    parcel={parcelData}
+                    onSelectFarm={(farm) => {
+                      navigate(`/app/parcel/${encodeURIComponent(farm.id)}`);
+                    }}
+                  />
+                </Suspense>
+              )}
               {parcelData && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <InsightPanel 
