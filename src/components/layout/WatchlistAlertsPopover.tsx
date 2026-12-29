@@ -49,7 +49,12 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Bell, Check, CheckCheck, ExternalLink, MapPin } from 'lucide-react';
-import { useWatchlists, type MatchLog } from '@/hooks/useWatchlists';
+import {
+  useWatchlists,
+  MONITORED_REGISTER_LABELS,
+  type MatchLog,
+  type MonitoredRegister,
+} from '@/hooks/useWatchlists';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -63,6 +68,13 @@ import { cn } from '@/lib/utils';
 export interface WatchlistAlertsPopoverProps {
   /** Unread count from useNotifications, reconciled with live matchLogs */
   unreadCount?: number;
+  /** Optional hook override for unit testing */
+  watchlistsHook?: typeof useWatchlists;
+}
+
+function getRegisterBadgeLabel(register?: string): string | null {
+  if (!register) return null;
+  return MONITORED_REGISTER_LABELS[register as MonitoredRegister] ?? register;
 }
 
 const MATCHED_TIMESTAMP_FORMATTER = new Intl.DateTimeFormat('en-ZA', {
@@ -85,10 +97,11 @@ function formatMatchedTimestamp(iso?: string): string {
 
 export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
   unreadCount = 0,
+  watchlistsHook = useWatchlists,
 }) => {
   const navigate = useNavigate();
   const { toast } = useToast();
-  const { watchlists, matchLogs, isLoading, markMatchLogRead } = useWatchlists();
+  const { watchlists, matchLogs, isLoading, markMatchLogRead } = watchlistsHook();
   const [open, setOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -258,18 +271,30 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
                       )}
                     />
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <MapPin className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
                         <span className="text-xs font-semibold text-surface-900 truncate">
                           ERF {log.erfNumber}
                         </span>
+                        {getRegisterBadgeLabel(log.sourceRegister) && (
+                          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-primary-500/15 text-primary-700 dark:text-primary-400 shrink-0">
+                            {getRegisterBadgeLabel(log.sourceRegister)}
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-surface-600 truncate mt-0.5">
                         {log.allotmentArea || 'Cape Town'}
                         {watchlistName ? ` · ${watchlistName}` : ''}
                       </p>
+                      {log.changeSummary && (
+                        <p className="text-[11px] text-surface-700 line-clamp-2 mt-0.5">
+                          {log.changeSummary}
+                        </p>
+                      )}
                       <p className="text-[10px] font-mono text-surface-500 mt-0.5">
-                        {formatMatchedTimestamp(log.matchedAt)}
+                        {log.retrievedAt
+                          ? `Retrieved ${formatMatchedTimestamp(log.retrievedAt)}`
+                          : formatMatchedTimestamp(log.matchedAt)}
                       </p>
                     </div>
                   </DropdownMenuItem>
