@@ -89,6 +89,7 @@ import type { HousingSuitabilityScore } from '../../types/planning.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
+import { buildAndSealProvincialFarmDossier } from '../../services/reports/provincialFarmDossierSeal.ts';
 import {
   FeasibilityDossierService,
   type DossierProfile,
@@ -424,6 +425,98 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
       if (coordLng === 0 && coordLat === 0) {
         return res.status(400).json({ success: false, error: 'Spatial operations cannot be anchored on Null Island [0,0]', code: 'NULL_ISLAND' });
+      }
+
+      const isProvincialFarmRequest =
+        raw.jurisdictionMode === 'provincial_farm' ||
+        raw.isProvincialFarm === true ||
+        Boolean(raw.PRCL_KEY || raw.prclKey || raw.FARM_NAME || raw.farmName);
+
+      if (isProvincialFarmRequest) {
+        const timestamp = new Date().toISOString();
+        const farmProperties: Record<string, unknown> = {
+          ...(raw.properties && typeof raw.properties === 'object' ? raw.properties : {}),
+          PRCL_KEY: raw.PRCL_KEY ?? raw.prclKey ?? raw.parcelId,
+          FARM_NAME: raw.FARM_NAME ?? raw.farmName,
+          PORTION_NO: raw.PORTION_NO ?? raw.portionNo ?? erfNumber,
+          RD_name: raw.RD_name ?? raw.rdName,
+          DISTRICT: raw.DISTRICT ?? raw.district,
+          MUNICNAME: raw.MUNICNAME ?? raw.municipality ?? raw.suburb,
+          CSG_link: raw.CSG_link ?? raw.csgLink,
+          AREA_M2: raw.AREA_M2 ?? raw.areaM2 ?? extentM2,
+          ZONING: raw.zoningCode ?? raw.zoning ?? 'Agricultural',
+          isProvincialFarm: true,
+          jurisdictionMode: 'provincial_farm',
+        };
+
+        const sealed = await buildAndSealProvincialFarmDossier(
+          {
+            properties: farmProperties,
+            coordinates: [coordLng, coordLat],
+            ndvi: raw.ndvi ?? null,
+            wildfire: raw.wildfire ?? null,
+            generatedAt: timestamp,
+          },
+          {
+            tenantId,
+            generatedByUserId: (req as any).auth?.identity?.uid,
+          },
+        );
+
+        const db = getDb();
+        if (db) {
+          try {
+            const sealStore = new ReportSealStore({ db });
+            await sealStore.saveSeal(sealed.sealRecord);
+            if ((req as any).auth?.identity?.role !== 'super_admin' && !(req as any).isTokenEntitled) {
+              const subStore = new SubscriptionStore({ db });
+              await subStore.recordExportUsage(tenantId);
+            }
+          } catch (sealErr) {
+            console.warn('[SEAL] Failed to persist provincial farm report seal to Firestore:', sealErr);
+          }
+        }
+
+        const dossierId = `CW-FARM-${sealed.sealRecord.shortCode}`;
+        const safeFarmSlug = (sealed.model.farmMetadata?.prclKey || erfNumber || 'farm')
+          .replace(/[^a-zA-Z0-9_-]/g, '_');
+        const filename = `CapeWise_Provincial_Farm_Dossier_${safeFarmSlug}.pdf`;
+        const pdfBase64 = Buffer.from(sealed.pdfBytes).toString('base64');
+
+        verificationLedger.set(sealed.sealRecord.id.toLowerCase(), {
+          dossierId,
+          sha256Digest: sealed.sealRecord.id.toUpperCase(),
+          canonicalPayload: sealed.sealRecord.canonicalJson,
+          metadata: {
+            jurisdictionMode: 'provincial_farm',
+            prclKey: sealed.model.farmMetadata?.prclKey ?? null,
+            farmName: sealed.model.farmMetadata?.farmName ?? null,
+            pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+          },
+          createdAt: timestamp,
+          tenantId,
+        });
+
+        return res.json({
+          success: true,
+          jurisdictionMode: 'provincial_farm',
+          dossierId,
+          sha256Digest: sealed.sealRecord.id.toUpperCase(),
+          pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+          shortCode: sealed.sealRecord.shortCode,
+          filename,
+          certificate: {
+            sha256Digest: sealed.sealRecord.id.toUpperCase(),
+            pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+            dossierId,
+            shortCode: sealed.sealRecord.shortCode,
+            status: 'valid',
+            verifiedAt: timestamp,
+            payloadFingerprint: sealed.sealRecord.id.slice(0, 16).toUpperCase(),
+            attestationText: 'Cryptographically registered and verified in CapeWise Ledger',
+          },
+          pdfBase64,
+        });
       }
 
       const mergedWeights = {
