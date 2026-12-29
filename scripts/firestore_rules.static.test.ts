@@ -502,6 +502,23 @@ test('Firestore Rules: /subscriptions/{tenantId}/private/mandate and /commercial
   );
 });
 
+test('Firestore Rules: /watchlist_monitor_snapshots/{snapshotId} denies client writes and restricts reads to owner or super_admin', () => {
+  const snapMatch = rulesContent.match(
+    /match\s+\/watchlist_monitor_snapshots\/\{snapshotId\}\s*\{([\s\S]*?)\n\s*\}/
+  );
+  assert.ok(snapMatch, 'match /watchlist_monitor_snapshots/{snapshotId} rule block must exist in firestore.rules');
+  const body = snapMatch[1];
+
+  assert.ok(
+    body.includes('allow read: if isDocOwner() || isSuperAdmin();'),
+    'watchlist_monitor_snapshots must restrict reads to isDocOwner() || isSuperAdmin()'
+  );
+  assert.ok(
+    body.includes('allow write: if false;'),
+    'watchlist_monitor_snapshots must deny all client writes (server Admin SDK only)'
+  );
+});
+
 test('Firestore Rules: /watchlist_monitor_state/{watchlistId} allows owner/super_admin read and denies all client writes', () => {
   const stateMatch = rulesContent.match(/match\s+\/watchlist_monitor_state\/\{watchlistId\}\s*\{([\s\S]*?)\}/);
   assert.ok(stateMatch, 'match /watchlist_monitor_state/{watchlistId} rule block must exist in firestore.rules');
