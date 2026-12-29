@@ -177,8 +177,8 @@ function finalizeSuggestions(
       const aLive = a.status === 'live' ? 1 : 0;
       const bLive = b.status === 'live' ? 1 : 0;
       if (aLive !== bLive) return bLive - aLive;
-      const aInstant = (a as any)._isInstantCadastre ? 1 : 0;
-      const bInstant = (b as any)._isInstantCadastre ? 1 : 0;
+      const aInstant = (a as ParcelRecord & { _isInstantCadastre?: boolean })._isInstantCadastre ? 1 : 0;
+      const bInstant = (b as ParcelRecord & { _isInstantCadastre?: boolean })._isInstantCadastre ? 1 : 0;
       if (aInstant !== bInstant) return bInstant - aInstant;
       // Preserve relative score ranking for instant cadastre records
       if (aInstant === 1 && bInstant === 1) return 0;
@@ -207,7 +207,7 @@ function buildOfflineParcelRecord(
   }
   const isStale = isOfflineRecordStale(offlineRecord);
   const geomType = offlineGeom?.type || 'Polygon';
-  const coordinates = (offlineGeom?.coordinates as any) || [[
+  const coordinates = (offlineGeom?.coordinates as unknown) || [[
     [offlineRecord.center.lng - 0.0003, offlineRecord.center.lat - 0.0003],
     [offlineRecord.center.lng + 0.0003, offlineRecord.center.lat - 0.0003],
     [offlineRecord.center.lng + 0.0003, offlineRecord.center.lat + 0.0003],
@@ -229,7 +229,7 @@ function buildOfflineParcelRecord(
     zoning: offlineRecord.zoningDescription || offlineRecord.zoningCode,
     lastValuation: offlineRecord.valuationZar,
     areaSqm: offlineRecord.extentM2,
-    geometry: { type: geomType, coordinates } as any,
+    geometry: { type: geomType, coordinates } as unknown as ParcelRecord['geometry'],
     parcelFeature: {
       type: 'Feature',
       id: offlineRecord.objectId || offlineRecord.id,
@@ -259,7 +259,7 @@ function buildOfflineParcelRecord(
     isStale,
     _isInstantCadastre: isLiveSynced,
     isOffline: true
-  } as any;
+  } as unknown as ParcelRecord;
 }
 
 function parcelRecordToLiveSeed(record: ParcelRecord): CadastreSeedInput | null {
@@ -494,9 +494,10 @@ export function useErfSearch() {
       }
 
       return null;
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Fetch details failed:", err);
-      setError(err.message || "Failed to load ERF details.");
+      const message = err instanceof Error ? err.message : undefined;
+      setError(message || "Failed to load ERF details.");
       return null;
     } finally {
       setIsSearching(false);
@@ -516,8 +517,8 @@ export function useErfSearch() {
        // Prioritize live open data layer search
        const liveData = await searchCCTParcels(erfNumber);
        if (liveData && liveData.features) {
-          const parsed = (liveData.features.map((f: any) => {
-             const props = f.properties;
+          const parsed = (liveData.features.map((f) => {
+             const props = (f.properties ?? {}) as Record<string, unknown>;
              let lat = 0, lng = 0;
              const centroid = f.geometry ? turf.centroid(f) : null;
              if (centroid) {
@@ -531,13 +532,13 @@ export function useErfSearch() {
              const valid = toValidGeoPoint(lng, lat);
              if (!valid) return null;
              return {
-                id: `cct-${props.OBJECTID}`,
-                erfNumber: props.ERF_NMBR || props.PRTY_NMBR || 'Unknown',
-                allotmentArea: props.ALLOTMENT_AREA || 'City of Cape Town',
-                address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB}` : null,
+                id: `cct-${String(props.OBJECTID ?? '')}`,
+                erfNumber: String(props.ERF_NMBR || props.PRTY_NMBR || 'Unknown'),
+                allotmentArea: String(props.ALLOTMENT_AREA || 'City of Cape Town'),
+                address: props.ADRS_STRT_NAME ? `${String(props.ADRS_STRT_NO ?? '')} ${String(props.ADRS_STRT_NAME)}, ${String(props.ADRS_SBRB ?? '')}` : null,
                 center: valid,
                 status: 'live',
-                zoning: props.ZONING || 'Not available from source',
+                zoning: String(props.ZONING || 'Not available from source'),
                 geometry: f.geometry,
                 parcelFeature: f
              };
@@ -563,9 +564,10 @@ export function useErfSearch() {
       const snap = await getDocs(q);
       const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as ParcelRecord));
       setResults(data);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Search failed:", err);
-      setError(err.message || "Search operation failed.");
+      const message = err instanceof Error ? err.message : undefined;
+      setError(message || "Search operation failed.");
     } finally {
       setIsSearching(false);
     }
@@ -647,8 +649,8 @@ export function useErfSearch() {
                   void hydrateLiveCadastreRecords(liveSeeds, { shardKey: 'search-suggestions' }).catch(() => {});
                 }
                 return liveData.features
-                  .map((f: any) => {
-                    const props = f.properties;
+                  .map((f) => {
+                    const props = (f.properties ?? {}) as Record<string, unknown>;
                     let lat = 0, lng = 0;
                     const centroid = f.geometry ? turf.centroid(f) : null;
                     if (centroid) {
@@ -667,25 +669,26 @@ export function useErfSearch() {
                     // Robust address formatting without "undefined"
                     let formattedAddress: string | null = null;
                     if (props.ADRS_STRT_NAME) {
-                      if (props.ADRS_STRT_NAME.includes(',')) {
-                        formattedAddress = props.ADRS_STRT_NAME;
+                      const strtName = String(props.ADRS_STRT_NAME);
+                      if (strtName.includes(',')) {
+                        formattedAddress = strtName;
                       } else {
-                        const num = props.ADRS_STRT_NO ? `${props.ADRS_STRT_NO} ` : '';
-                        const suburb = props.ADRS_SBRB ? `, ${props.ADRS_SBRB}` : '';
-                        formattedAddress = `${num}${props.ADRS_STRT_NAME}${suburb}`.trim();
+                        const num = props.ADRS_STRT_NO ? `${String(props.ADRS_STRT_NO)} ` : '';
+                        const suburb = props.ADRS_SBRB ? `, ${String(props.ADRS_SBRB)}` : '';
+                        formattedAddress = `${num}${strtName}${suburb}`.trim();
                       }
                     } else if (props.address) {
-                      formattedAddress = props.address;
+                      formattedAddress = String(props.address);
                     } else if (props.STR_NAME) {
-                      const num = props.ADR_NO ? `${props.ADR_NO} ` : '';
-                      const type = props.LU_STR_NAME_TYPE ? ` ${props.LU_STR_NAME_TYPE}` : '';
-                      const suburb = props.OFC_SBRB_NAME ? `, ${props.OFC_SBRB_NAME}` : '';
-                      formattedAddress = `${num}${props.STR_NAME}${type}${suburb}`.trim();
+                      const num = props.ADR_NO ? `${String(props.ADR_NO)} ` : '';
+                      const type = props.LU_STR_NAME_TYPE ? ` ${String(props.LU_STR_NAME_TYPE)}` : '';
+                      const suburb = props.OFC_SBRB_NAME ? `, ${String(props.OFC_SBRB_NAME)}` : '';
+                      formattedAddress = `${num}${String(props.STR_NAME)}${type}${suburb}`.trim();
                     }
 
                     const fallbackErf = erfQueryMatch?.erfNum || (props.OBJECTID ? String(props.OBJECTID) : 'Unknown');
-                    const erfNumber = props.TAG_VALUE || props.ERF_NO || props.ERF_NMBR || props.PRTY_NMBR || props.erf_number || fallbackErf;
-                    const suburbName = props.ADRS_SBRB || props.OFC_SBRB_NAME || props.Town_name || props.ALLOTMENT_AREA || 'Cape Town';
+                    const erfNumber = String(props.TAG_VALUE || props.ERF_NO || props.ERF_NMBR || props.PRTY_NMBR || props.erf_number || fallbackErf);
+                    const suburbName = String(props.ADRS_SBRB || props.OFC_SBRB_NAME || props.Town_name || props.ALLOTMENT_AREA || 'Cape Town');
 
                     const rawSg26 = props.SG26_CODE;
                     const isValidSg26 = typeof rawSg26 === 'string' && rawSg26.length === 26;
@@ -694,14 +697,14 @@ export function useErfSearch() {
                       : (erfNumber && erfNumber !== 'Unknown' ? formatSg26Code(erfNumber, suburbName) : undefined);
 
                     return {
-                      id: `cct-${props.OBJECTID}`,
+                      id: `cct-${String(props.OBJECTID ?? '')}`,
                       erfNumber,
-                      allotmentArea: props.Town_name || props.ALLOTMENT_AREA || props.OFC_SBRB_NAME || props.ADRS_SBRB || props.MUNICNAME || 'City of Cape Town',
+                      allotmentArea: String(props.Town_name || props.ALLOTMENT_AREA || props.OFC_SBRB_NAME || props.ADRS_SBRB || props.MUNICNAME || 'City of Cape Town'),
                       suburb: suburbName,
                       address: formattedAddress,
                       center: valid,
                       status: 'live',
-                      zoning: props.ZONING || props.zoning || 'Not available from source',
+                      zoning: String(props.ZONING || props.zoning || 'Not available from source'),
                       sg26Code: cctSg26,
                       properties: props,
                       geometry: f.geometry,
@@ -766,7 +769,7 @@ export function useErfSearch() {
               isStale: isStaleRecord,
               _isInstantCadastre: isLiveSynced,
               isOffline: true
-            } as any;
+            } as unknown as ParcelRecord;
           }).filter(Boolean) as ParcelRecord[];
 
           localRecords = [...localRecords, ...offlineRecords];
@@ -854,7 +857,7 @@ export function useErfSearch() {
                   recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
                 }
               }
-            } as any;
+            } as unknown as ParcelRecord;
           }).filter(Boolean) as ParcelRecord[]);
           localRecords = [...localRecords, ...tier2Records];
         }
