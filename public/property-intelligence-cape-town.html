@@ -28,10 +28,11 @@
   a{color:var(--primary);text-decoration:none} a:hover{text-decoration:underline}
   .container{max-width:720px;margin:0 auto;padding:0 1.5rem}
   header{background:var(--surface-900);border-bottom:1px solid var(--surface-800);position:sticky;top:0;z-index:10}
-  header .container{display:flex;align-items:center;justify-content:space-between;padding:1rem 0}
+  header .container{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;padding:1rem 1.5rem}
   .brand{font-weight:800;font-size:1.25rem;letter-spacing:-0.02em}
   .brand span{color:var(--primary)}
-  nav a{margin-left:1.25rem;font-size:0.9rem;color:var(--surface-400);font-weight:600}
+  nav{display:flex;flex-wrap:wrap;gap:0.5rem 1.1rem}
+  nav a{font-size:0.9rem;color:var(--surface-400);font-weight:600}
   nav a:hover{color:var(--text)}
   main{padding:3rem 0}
   h1{font-size:2rem;font-weight:800;line-height:1.2;letter-spacing:-0.02em;margin:0 0 1rem}
@@ -54,7 +55,10 @@
     <a href="/" class="brand">Cape<span>Wise</span></a>
     <nav>
       <a href="/">Home</a>
-      <a href="/sources">Data Catalog</a>
+      <a href="/rates">Rates</a>
+      <a href="/verify">Verify</a>
+      <a href="/pilot">Pilot</a>
+      <a href="/sources">Sources</a>
       <a href="/app/map">Live Map</a>
     </nav>
   </div>
@@ -69,7 +73,7 @@
     <ul>
       <li><strong>3D cadastral mapping</strong> &mdash; parcel layers with building extrusions on a MapLibre canvas.</li>
       <li><strong>Zoning screening</strong> &mdash; DMS 2015 scheme codes (SR1, SR2, GB1, GB5, MU1, MU3).</li>
-      <li><strong>Rates modelling</strong> &mdash; FY2025 sliding-tier monthly rates via coctFY2025().</li>
+      <li><strong>Rates modelling</strong> &mdash; FY2025 sliding-tier monthly property rates via the <a href="/rates">Cape Town rates calculator</a>.</li>
       <li><strong>Feasibility &amp; acquisition</strong> &mdash; 10-stage deal pipeline and pre-feasibility scoring (sign-in).</li>
       <li><strong>Due diligence</strong> &mdash; SHA-256 report fingerprints and cryptographic dossier seals.</li>
     </ul>
@@ -98,7 +102,10 @@
   <a href="/app/map" class="cta">Open the property intelligence map</a>
 </main>
 <footer class="container">
-  CapeWise &middot; <a href="/cadastral-mapping-cape-town">Cadastral mapping</a> &middot;
+  CapeWise &middot; <a href="/rates">Rates calculator</a> &middot;
+  <a href="/verify">Verify report</a> &middot;
+  <a href="/pilot">Join pilot</a> &middot;
+  <a href="/cadastral-mapping-cape-town">Cadastral mapping</a> &middot;
   <a href="/zoning-screening-cape-town">Zoning screening</a> &middot;
   <a href="/municipal-rates-modelling-cape-town">Municipal rates modelling</a>
 </footer>

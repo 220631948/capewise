@@ -3,6 +3,9 @@ User-agent: *
 Allow: /
 Allow: /sources
 Allow: /sources/*
+Allow: /rates
+Allow: /pilot
+Allow: /verify
 Allow: /sign-in
 Allow: /sign-up
 Allow: /register-tenant

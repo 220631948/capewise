@@ -117,7 +117,25 @@
         ]
       },
       {
-        "source": "/app/**",
+        "source": "/app",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "noindex, nofollow"
+          }
+        ]
+      },
+      {
+        "source": "/app/!(map)",
+        "headers": [
+          {
+            "key": "X-Robots-Tag",
+            "value": "noindex, nofollow"
+          }
+        ]
+      },
+      {
+        "source": "/app/!(map)/**",
         "headers": [
           {
             "key": "X-Robots-Tag",
