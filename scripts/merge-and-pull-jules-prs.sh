@@ -37,6 +37,9 @@
 #     feature branch to prevent disrupting uncommitted work.
 #   - Guarded merge: never bypasses branch protection (--admin omitted).
 #   - Rebase conflicts abort cleanly; blocked PRs skipped with notice.
+#   - 2026-12-29: added batch cap (MAX_BRANCH_UPDATES=5) and GitHub Actions
+#     queue-depth backpressure guard (MAX_QUEUED_RUNS=20) before calling
+#     `gh pr update-branch`, plus `no-automerge` blocking label check.
 #
 # AI AGENT NOTES:
 #   - Remote trunk default is master (origin/HEAD).
@@ -51,12 +54,15 @@ BASE_BRANCH="${BASE_BRANCH:-master}"
 JULES_PATTERN="${JULES_PATTERN:-^jules}"
 JULES_AUTHORS="${JULES_AUTHORS:-jules}"
 MAX_SCAN="${MAX_SCAN:-50}"
+MAX_BRANCH_UPDATES="${MAX_BRANCH_UPDATES:-5}"
+MAX_QUEUED_RUNS="${MAX_QUEUED_RUNS:-20}"
 LOG_DIR="${LOG_DIR:-$REPO_ROOT/.logs}"
 LOG_FILE="${LOG_FILE:-$LOG_DIR/jules-merge.log}"
 
 LIST_ONLY=0
 DRY_RUN=0
 SKIP_LOCAL_SYNC=0
+UPDATED_BRANCH_COUNT=0
 PR_ARGS=()
 
 usage() {
@@ -77,7 +83,7 @@ Options:
   --base BR       Override target trunk branch (default: $BASE_BRANCH)
   -h, --help      Show this help message
 
-Env: BASE_BRANCH JULES_PATTERN JULES_AUTHORS MAX_SCAN LOG_DIR LOG_FILE
+Env: BASE_BRANCH JULES_PATTERN JULES_AUTHORS MAX_SCAN MAX_BRANCH_UPDATES MAX_QUEUED_RUNS LOG_DIR LOG_FILE
 EOF
 }
 
@@ -109,8 +115,24 @@ cd "$REPO_ROOT"
 git rev-parse --is-inside-work-tree >/dev/null || die "Not inside a git work tree"
 command -v gh >/dev/null || die "gh CLI not found"
 command -v jq >/dev/null || die "jq not found"
+[[ "$MAX_BRANCH_UPDATES" =~ ^[0-9]+$ ]] || die "MAX_BRANCH_UPDATES must be a non-negative integer (got '$MAX_BRANCH_UPDATES')"
+[[ "$MAX_QUEUED_RUNS" =~ ^[0-9]+$ ]] || die "MAX_QUEUED_RUNS must be a non-negative integer (got '$MAX_QUEUED_RUNS')"
 gh api user >/dev/null 2>&1 || die "gh not authenticated (run: gh auth login)"
 mkdir -p "$LOG_DIR"
+
+check_actions_queue_depth() {
+  local queued
+  queued="$(gh api "repos/{owner}/{repo}/actions/runs?status=queued&per_page=1" --jq '.total_count' 2>>"$LOG_FILE" || true)"
+  if [[ ! "$queued" =~ ^[0-9]+$ ]]; then
+    log "  WARNING: failed to query queued GitHub Actions runs; failing closed and skipping branch update."
+    return 1
+  fi
+  if (( queued > MAX_QUEUED_RUNS )); then
+    log "  Actions queue backpressure active ($queued queued runs > limit $MAX_QUEUED_RUNS); skipping branch update."
+    return 2
+  fi
+  return 0
+}
 
 list_jules_prs() {
   gh pr list --state open --base "$BASE_BRANCH" --limit "$MAX_SCAN" \
@@ -140,10 +162,10 @@ evaluate_and_merge_pr() {
   local merge_state
   merge_state="$(echo "$pr_json" | jq -r '.mergeStateStatus // "UNKNOWN"')"
   local has_blocking_label
-  has_blocking_label="$(echo "$pr_json" | jq -r '[.labels[].name | select(. == "do-not-merge" or . == "manual-review")] | length')"
+  has_blocking_label="$(echo "$pr_json" | jq -r '[.labels[].name | select(. == "do-not-merge" or . == "manual-review" or . == "no-automerge")] | length')"
 
   if [ "$has_blocking_label" -gt 0 ]; then
-    log "  PR #$num has blocking label (do-not-merge or manual-review): skipping."
+    log "  PR #$num has blocking label (do-not-merge, manual-review, or no-automerge): skipping."
     return 4
   fi
 
@@ -154,12 +176,28 @@ evaluate_and_merge_pr() {
   fi
 
   if [ "$merge_state" = "BEHIND" ]; then
+    local has_no_autoupdate
+    has_no_autoupdate="$(echo "$pr_json" | jq -r '[.labels[].name | select(. == "no-autoupdate")] | length')"
+    if [ "$has_no_autoupdate" -gt 0 ]; then
+      log "  PR #$num has no-autoupdate label: skipping branch update."
+      return 6
+    fi
+    if (( UPDATED_BRANCH_COUNT >= MAX_BRANCH_UPDATES )); then
+      log "  PR #$num: batch cap reached ($UPDATED_BRANCH_COUNT/$MAX_BRANCH_UPDATES branch updates). Skipping branch update."
+      return 6
+    fi
+    if ! check_actions_queue_depth; then
+      log "  PR #$num: skipping branch update due to Actions queue-depth backpressure."
+      return 6
+    fi
     log "  PR #$num branch is behind $BASE_BRANCH. Attempting remote rebase update..."
     if [ "$DRY_RUN" = 1 ]; then
       log "  [DRY-RUN] Would run: gh pr update-branch $num --rebase"
+      UPDATED_BRANCH_COUNT=$((UPDATED_BRANCH_COUNT + 1))
     else
       if gh pr update-branch "$num" --rebase >>"$LOG_FILE" 2>&1; then
         log "  PR #$num branch rebased successfully onto $BASE_BRANCH."
+        UPDATED_BRANCH_COUNT=$((UPDATED_BRANCH_COUNT + 1))
       else
         log "  PR #$num remote rebase update failed (conflicts or lock). Skipping."
         return 5
@@ -220,16 +258,16 @@ sync_local_master() {
 log "=== jules-merge start (base=$BASE_BRANCH pattern=$JULES_PATTERN) ==="
 
 TARGETS=()
-while IFS= read -r line; do
-  [ -n "$line" ] && TARGETS+=("$line")
-done < <(list_jules_prs)
-
 if [ "${#PR_ARGS[@]}" -gt 0 ]; then
   for n in "${PR_ARGS[@]}"; do
     pr_info="$(gh pr view "$n" --json number,headRefName,url,isDraft,mergeable,title \
       --jq '"\(.number)\t\(.headRefName)\t\(.url)\t\(.isDraft)\t\(.mergeable)\t\(.title)"' 2>/dev/null || true)"
     [ -n "$pr_info" ] && TARGETS+=("$pr_info")
   done
+else
+  while IFS= read -r line; do
+    [ -n "$line" ] && TARGETS+=("$line")
+  done < <(list_jules_prs)
 fi
 
 if [ "${#TARGETS[@]}" -eq 0 ]; then
@@ -262,7 +300,7 @@ for line in "${TARGETS[@]}"; do
   evaluate_and_merge_pr "$n" "$h" "$u" "$d" "$m" "$t" || rc=$?
   case "$rc" in
     0) SUCCESS_COUNT=$((SUCCESS_COUNT + 1)) ;;
-    2|3|4) SKIP_COUNT=$((SKIP_COUNT + 1)) ;;
+    2|3|4|6) SKIP_COUNT=$((SKIP_COUNT + 1)) ;;
     *) FAIL_COUNT=$((FAIL_COUNT + 1)) ;;
   esac
 done

@@ -8,22 +8,21 @@
 #   or matching `.github/sensitive-paths.txt`).
 #
 # RESPONSIBILITIES:
-#   - On `push` to `master`, `schedule`, or `workflow_dispatch`:
+#   - On `schedule` or `workflow_dispatch`:
 #     iterate over open PRs targeting `master`, disarm ineligible
-#     native auto-merge requests, and update clean, non-conflicting
-#     PR branches via `gh pr update-branch`
-#   - On `pull_request` targeting `master`:
+#     native auto-merge requests, and update up to 5 clean,
+#     non-conflicting `auto-merge` PR branches via `gh pr update-branch`
+#     when GitHub Actions queued runs are within the backpressure limit (<=20)
+#   - On `pull_request` targeting `master` (only when `auto_merge != null`):
 #     evaluate any PR with `autoMergeRequest` enabled against
 #     blocking labels, opt-in `auto-merge` label, and
 #     `.github/scripts/check-sensitive-paths.sh` (checked out from
 #     the default branch) and call `gh pr merge --disable-auto`
 #     whenever ineligible (fail-closed)
 #   - Skip branch updates for draft PRs, conflicting/dirty PRs,
-#     cross-repository fork PRs, and PRs carrying branch-update
-#     opt-out labels (`do-not-merge`, `no-autoupdate`)
-#   - Keep `manual-review` and `no-automerge` PRs up to date via
-#     `gh pr update-branch` while ensuring native auto-merge is
-#     disabled
+#     cross-repository fork PRs, PRs missing the `auto-merge` label,
+#     and PRs carrying blocking/opt-out labels (`manual-review`,
+#     `no-automerge`, `do-not-merge`, `no-autoupdate`)
 #   - Isolate per-PR update/disarm errors so one failing PR never
 #     aborts processing the remaining PRs
 #
@@ -36,10 +35,10 @@
 #   - Does NOT use `--admin` bypass
 #
 # TRIGGER:
-#   - `push` to `master`
 #   - `pull_request` targeting `master` (opened, reopened,
 #     synchronize, ready_for_review, labeled, unlabeled)
-#   - `schedule`: every 6 hours to catch drift
+#   - `schedule`: every 6 hours to catch drift, disarm ineligible
+#     auto-merge, and update eligible `auto-merge` branches
 #   - `workflow_dispatch`: on demand (all open PRs or single PR)
 #
 # DEPENDENCIES:
@@ -86,6 +85,14 @@
 #     added default-branch checkout and fail-closed sensitive-path
 #     evaluation (`.github/scripts/check-sensitive-paths.sh`) to disarm
 #     ineligible `autoMergeRequest` PRs via `gh pr merge --disable-auto`.
+#   - 2026-12-29: removed `push` on `master` trigger to stop post-merge
+#     branch-sync storms (Merge Queue handles trunk validation), restricted
+#     automated branch updates to non-draft, conflict-free `auto-merge` PRs
+#     (skipping `manual-review` and `no-automerge`), enforced a batch cap of
+#     5 updates per sweep and an Actions queue-depth backpressure guard
+#     (`status=queued` <= 20), and gated `disarm-ineligible-automerge` on
+#     `github.event.pull_request.auto_merge != null` to avoid allocating
+#     runners for unarmed PRs.
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
@@ -97,9 +104,6 @@
 name: Auto-Update PR Branches and Auto-Merge
 
 on:
-  push:
-    branches:
-      - master
   pull_request:
     branches:
       - master
@@ -111,7 +115,7 @@ on:
       - labeled
       - unlabeled
   schedule:
-    # Every 6 hours to catch drift, update clean branches, and disarm ineligible auto-merge
+    # Every 6 hours to catch drift, disarm ineligible auto-merge, and update up to 5 clean auto-merge branches
     - cron: '0 */6 * * *'
   workflow_dispatch:
     inputs:
@@ -136,12 +140,12 @@ jobs:
   update-pr-branches:
     name: Update clean PR branches with master
     if: >-
-      github.event_name == 'push' ||
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: write
       pull-requests: write
 
@@ -189,11 +193,43 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
+          ACTIONS_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HAS_APP_TOKEN: ${{ steps.app_token.outputs.token != '' }}
           REPO: ${{ github.repository }}
           TARGET_PR_NUMBER: ${{ github.event.inputs.pr_number }}
         run: |
           set -euo pipefail
+
+          MAX_BRANCH_UPDATES=5
+          MAX_QUEUED_RUNS=20
+          QUEUE_BACKPRESSURE="false"
+          QUEUE_BACKPRESSURE_REASON=""
+          QUEUED_RUNS="unknown"
+
+          check_actions_queue_depth() {
+            local count_exit=0
+            local count_out
+            count_out=$(GH_TOKEN="$ACTIONS_READ_TOKEN" gh api \
+              "repos/$REPO/actions/runs?status=queued&per_page=1" \
+              --jq '.total_count' 2>&1) || count_exit=$?
+            if [[ $count_exit -ne 0 || ! "$count_out" =~ ^[0-9]+$ ]]; then
+              echo "::warning::Failed to query queued Actions runs (exit $count_exit): $count_out; failing closed and skipping branch updates."
+              QUEUED_RUNS="unknown"
+              QUEUE_BACKPRESSURE="true"
+              QUEUE_BACKPRESSURE_REASON="queue-depth check failed (fail-closed)"
+              return 1
+            fi
+            QUEUED_RUNS="$count_out"
+            if (( QUEUED_RUNS > MAX_QUEUED_RUNS )); then
+              echo "::warning::Actions queue backpressure active: $QUEUED_RUNS queued runs exceeds limit of $MAX_QUEUED_RUNS. Skipping branch updates."
+              QUEUE_BACKPRESSURE="true"
+              QUEUE_BACKPRESSURE_REASON="queue backpressure (${QUEUED_RUNS} queued > ${MAX_QUEUED_RUNS})"
+              return 2
+            fi
+            QUEUE_BACKPRESSURE="false"
+            QUEUE_BACKPRESSURE_REASON=""
+            return 0
+          }
 
           disable_auto_merge() {
             local pr_num="$1"
@@ -216,11 +252,20 @@ jobs:
             fi
           }
 
+          check_actions_queue_depth || true
+
           {
             echo "## PR Branch Update & Auto-Merge Guard Sweep — $(date -u '+%Y-%m-%d %H:%M UTC')"
             echo ""
+            echo "- Batch cap: **${MAX_BRANCH_UPDATES}** branch updates per sweep"
+            echo "- Queued Actions runs at start: **${QUEUED_RUNS}** (backpressure threshold: **${MAX_QUEUED_RUNS}**)"
+            echo ""
             if [[ "$HAS_APP_TOKEN" != "true" ]]; then
               echo "> ⚠️ **Branch updates skipped (missing App token):** GitHub App installation token is unavailable. \`gh pr update-branch\` will not run with \`GITHUB_TOKEN\` to prevent \`action_required\` CI deadlocks. Read-only inspection and disarming ineligible auto-merge requests remain enabled. See \`docs/operations/github-automation-app.md\`."
+              echo ""
+            fi
+            if [[ "$QUEUE_BACKPRESSURE" == "true" ]]; then
+              echo "> ⚠️ **Branch updates skipped (${QUEUE_BACKPRESSURE_REASON}):** Fail-closed auto-merge disarming remains active."
               echo ""
             fi
             echo "| PR | Branch | Branch Update | Auto-Merge |"
@@ -322,15 +367,19 @@ jobs:
               fi
             fi
 
-            # 2. Branch update check (clean, non-conflicting PRs targeting master)
+            # 2. Branch update check (clean, non-conflicting auto-merge PRs targeting master, bounded by batch cap & queue depth)
             UPDATE_STATUS=""
             if [[ "$IS_DRAFT" != "false" ]]; then
               echo "PR #$PR_NUM: skipping branch update for draft PR."
               UPDATE_STATUS="Skipped (draft)"
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
-            elif printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "no-autoupdate")' > /dev/null; then
-              echo "PR #$PR_NUM: skipping branch update due to opt-out label (do-not-merge / no-autoupdate)."
-              UPDATE_STATUS="Skipped (do-not-merge / no-autoupdate)"
+            elif printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "manual-review" or .name == "no-automerge" or .name == "do-not-merge" or .name == "no-autoupdate")' > /dev/null; then
+              echo "PR #$PR_NUM: skipping branch update due to blocking/opt-out label (manual-review / no-automerge / do-not-merge / no-autoupdate)."
+              UPDATE_STATUS="Skipped (manual-review / no-automerge / opt-out)"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+            elif ! printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "auto-merge")' > /dev/null; then
+              echo "PR #$PR_NUM: skipping branch update because auto-merge label is absent."
+              UPDATE_STATUS="Skipped (no auto-merge label)"
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
             elif [[ "$IS_CROSS_REPO" != "false" ]]; then
               echo "PR #$PR_NUM: skipping branch update for cross-repository fork PR."
@@ -339,6 +388,14 @@ jobs:
             elif [[ "$MERGEABLE" == "CONFLICTING" || "$MERGE_STATE" == "DIRTY" ]]; then
               echo "::warning::PR #$PR_NUM has merge conflicts (mergeable=$MERGEABLE, mergeStateStatus=$MERGE_STATE). Skipping branch update."
               UPDATE_STATUS="Skipped (merge conflict / dirty)"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+            elif [[ "$QUEUE_BACKPRESSURE" == "true" ]]; then
+              echo "PR #$PR_NUM: skipping branch update due to ${QUEUE_BACKPRESSURE_REASON}."
+              UPDATE_STATUS="Skipped (${QUEUE_BACKPRESSURE_REASON})"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+            elif (( UPDATED_COUNT >= MAX_BRANCH_UPDATES )); then
+              echo "PR #$PR_NUM: skipping branch update because sweep batch cap (${MAX_BRANCH_UPDATES}) was reached."
+              UPDATE_STATUS="Skipped (batch cap ${MAX_BRANCH_UPDATES} reached)"
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
             else
               # Determine whether master has commits not yet in the PR branch.
@@ -357,23 +414,32 @@ jobs:
                 MISSING_TOKEN_SKIP_COUNT=$((MISSING_TOKEN_SKIP_COUNT + 1))
                 SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
               else
-                echo "PR #$PR_NUM: updating branch with master (behind_by=${BEHIND_BY:-unknown})..."
-                UPDATE_EXIT=0
-                UPDATE_OUTPUT=$(gh pr update-branch "$PR_NUM" --repo "$REPO" 2>&1) || UPDATE_EXIT=$?
-
-                if [[ $UPDATE_EXIT -eq 0 ]]; then
-                  if printf '%s\n' "$UPDATE_OUTPUT" | grep -qiE "already up-to-date|nothing to update"; then
-                    UPDATE_STATUS="Already up-to-date"
-                    UP_TO_DATE_COUNT=$((UP_TO_DATE_COUNT + 1))
-                  else
-                    UPDATE_STATUS="Updated with master"
-                    UPDATED_COUNT=$((UPDATED_COUNT + 1))
-                    sleep 2
-                  fi
+                if (( UPDATED_COUNT > 0 )); then
+                  check_actions_queue_depth || true
+                fi
+                if [[ "$QUEUE_BACKPRESSURE" == "true" ]]; then
+                  echo "PR #$PR_NUM: skipping branch update due to ${QUEUE_BACKPRESSURE_REASON}."
+                  UPDATE_STATUS="Skipped (${QUEUE_BACKPRESSURE_REASON})"
+                  SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
                 else
-                  echo "::warning::PR #$PR_NUM: failed to update branch: $UPDATE_OUTPUT"
-                  UPDATE_STATUS="Update failed (see logs)"
-                  ERROR_COUNT=$((ERROR_COUNT + 1))
+                  echo "PR #$PR_NUM: updating branch with master (behind_by=${BEHIND_BY:-unknown})..."
+                  UPDATE_EXIT=0
+                  UPDATE_OUTPUT=$(gh pr update-branch "$PR_NUM" --repo "$REPO" 2>&1) || UPDATE_EXIT=$?
+
+                  if [[ $UPDATE_EXIT -eq 0 ]]; then
+                    if printf '%s\n' "$UPDATE_OUTPUT" | grep -qiE "already up-to-date|nothing to update"; then
+                      UPDATE_STATUS="Already up-to-date"
+                      UP_TO_DATE_COUNT=$((UP_TO_DATE_COUNT + 1))
+                    else
+                      UPDATE_STATUS="Updated with master"
+                      UPDATED_COUNT=$((UPDATED_COUNT + 1))
+                      sleep 2
+                    fi
+                  else
+                    echo "::warning::PR #$PR_NUM: failed to update branch: $UPDATE_OUTPUT"
+                    UPDATE_STATUS="Update failed (see logs)"
+                    ERROR_COUNT=$((ERROR_COUNT + 1))
+                  fi
                 fi
               fi
             fi
@@ -389,7 +455,7 @@ jobs:
             echo "- Ineligible auto-merge disarmed: $AUTOMERGE_DISARMED_COUNT"
             echo "- Eligible auto-merge preserved: $AUTOMERGE_ARMED_ELIGIBLE_COUNT"
             echo "- Branch update skipped (missing App token): $MISSING_TOKEN_SKIP_COUNT"
-            echo "- Branch update skipped (total: draft / fork / do-not-merge / no-autoupdate / conflict / missing App token): $SKIPPED_COUNT"
+            echo "- Branch update skipped (total: draft / fork / missing auto-merge / manual-review / no-automerge / opt-out / conflict / batch cap / queue backpressure / missing App token): $SKIPPED_COUNT"
             echo "- Per-PR errors: $ERROR_COUNT"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -397,7 +463,8 @@ jobs:
     name: Guard auto-merge eligibility on PR
     if: >-
       github.event_name == 'pull_request' &&
-      github.event.pull_request.base.ref == 'master'
+      github.event.pull_request.base.ref == 'master' &&
+      github.event.pull_request.auto_merge != null
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

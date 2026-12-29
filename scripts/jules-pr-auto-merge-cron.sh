@@ -22,9 +22,10 @@
 #   Operator-side scheduler. It deliberately contains NO merge
 #   logic of its own. GitHub Actions already reconciles every
 #   30 minutes (jules-pr-reconcile.yml + auto-merge-jules.yml)
-#   and updates stale branches on push to master and every 6 hours
-#   with a merge update (auto-rebase-and-merge.yml). This wrapper
-#   exists only as a workstation fallback and as the rebase-strategy path.
+#   and updates stale `auto-merge` branches every 6 hours with a
+#   bounded batch cap and queue-depth guard (auto-rebase-and-merge.yml).
+#   This wrapper exists only as a workstation fallback and enforces
+#   the same batch cap and queue-depth backpressure guard.
 #
 # KEY ELEMENTS:
 #   - preflight, resolve_authorised_prs, run_inner, print_cron
@@ -49,6 +50,10 @@
 #     inner runner may stash/pull in that mode.
 #   - A held lock is a normal exit 0: cron must not mail failures
 #     for overlapping ticks.
+#   - 2026-12-29: enforced batch cap (MAX_BRANCH_UPDATES=5) and GitHub
+#     Actions queue-depth backpressure guard (MAX_QUEUED_RUNS=20) before
+#     and during sweeps, and filtered out drafts / blocking labels in
+#     `resolve_authorised_prs`.
 #
 # AI AGENT NOTES:
 #   - Do not add merge logic here; extend the inner runner instead.
@@ -70,8 +75,11 @@ LOG_FILE="${JULES_CRON_LOG:-$CACHE_ROOT/logs/jules-cron.log}"
 LABEL="auto-merge"
 LABEL_SET=0
 BASE_BRANCH="${BASE_BRANCH:-master}"
+MAX_BRANCH_UPDATES="${MAX_BRANCH_UPDATES:-5}"
+MAX_QUEUED_RUNS="${MAX_QUEUED_RUNS:-20}"
 SYNC=0
 FORCE_SYNC=0
+LIST_ONLY=0
 TIMEOUT_SECS="${JULES_CRON_TIMEOUT:-900}"
 PASSTHRU=()
 PRINT_CRON=0
@@ -94,7 +102,7 @@ Options:
   --print-cron      Print a crontab line for this script and exit
   -h, --help        Show this help
 
-Env: BASE_BRANCH JULES_CRON_LOG JULES_CRON_TIMEOUT XDG_CACHE_HOME
+Env: BASE_BRANCH MAX_BRANCH_UPDATES MAX_QUEUED_RUNS JULES_CRON_LOG JULES_CRON_TIMEOUT XDG_CACHE_HOME
 EOF
 }
 
@@ -124,6 +132,18 @@ preflight() {
     log "PREFLIGHT_FAIL: gh not on PATH"
     return 1
   fi
+  if ! command -v jq >/dev/null 2>&1; then
+    log "PREFLIGHT_FAIL: jq not on PATH"
+    return 1
+  fi
+  if [[ ! "$MAX_BRANCH_UPDATES" =~ ^[0-9]+$ ]]; then
+    log "PREFLIGHT_FAIL: MAX_BRANCH_UPDATES must be a non-negative integer (got '$MAX_BRANCH_UPDATES')"
+    return 1
+  fi
+  if [[ ! "$MAX_QUEUED_RUNS" =~ ^[0-9]+$ ]]; then
+    log "PREFLIGHT_FAIL: MAX_QUEUED_RUNS must be a non-negative integer (got '$MAX_QUEUED_RUNS')"
+    return 1
+  fi
   if ! gh auth status >/dev/null 2>&1; then
     log "PREFLIGHT_FAIL: gh is not authenticated"
     return 1
@@ -150,15 +170,35 @@ preflight() {
   return 0
 }
 
+# --- queue-depth backpressure ----------------------------------------------
+check_actions_queue_depth() {
+  local queued
+  queued="$(gh api "repos/{owner}/{repo}/actions/runs?status=queued&per_page=1" --jq '.total_count' 2>>"$LOG_FILE" || true)"
+  if [[ ! "$queued" =~ ^[0-9]+$ ]]; then
+    log "SKIPPED_QUEUE_CHECK_FAILED: unable to query queued Actions runs; failing closed."
+    return 1
+  fi
+  if (( queued > MAX_QUEUED_RUNS )); then
+    log "SKIPPED_QUEUE_BACKPRESSURE: $queued queued Actions runs exceeds limit of $MAX_QUEUED_RUNS."
+    return 2
+  fi
+  return 0
+}
+
 # --- PR resolution ---------------------------------------------------------
 # PRs are selected by authorisation label only. Jules PRs share the owner
 # GitHub identity, so an identity filter would match nothing and hide them.
+# Drafts and blocking labels are filtered out before applying the batch cap.
 resolve_authorised_prs() {
   local label_args=() l
   for l in $LABEL; do label_args+=(--label "$l"); done
-  gh pr list --state open --limit 50 "${label_args[@]}" \
-    --json number,title,headRefName \
-    --jq '.[] | "\(.number)\t\(.headRefName)\t\(.title)"' 2>>"$LOG_FILE"
+  gh pr list --state open --base "$BASE_BRANCH" --limit 50 "${label_args[@]}" \
+    --json number,title,headRefName,isDraft,labels 2>>"$LOG_FILE" \
+    | jq -r --argjson max "$MAX_BRANCH_UPDATES" \
+      '[.[] | select(.isDraft == false and ((.labels // []) | all(.name != "manual-review" and .name != "do-not-merge" and .name != "no-automerge")))]
+       | .[:$max]
+       | .[]
+       | "\(.number)\t\(.headRefName)\t\(.title)"'
 }
 
 run_inner() {
@@ -168,7 +208,8 @@ run_inner() {
   if [ "${#PASSTHRU[@]}" -gt 0 ]; then args+=("${PASSTHRU[@]}"); fi
 
   log "RUN inner: merge-and-pull-jules-prs.sh ${args[*]}"
-  timeout "$TIMEOUT_SECS" "$INNER" "${args[@]}" >>"$LOG_FILE" 2>&1 || rc=$?
+  MAX_BRANCH_UPDATES=1 MAX_QUEUED_RUNS="$MAX_QUEUED_RUNS" \
+    timeout "$TIMEOUT_SECS" "$INNER" "${args[@]}" >>"$LOG_FILE" 2>&1 || rc=$?
   if [ "$rc" -eq 124 ]; then
     log "TIMEOUT PR #$pr after ${TIMEOUT_SECS}s"
   elif [ "$rc" -ne 0 ]; then
@@ -196,7 +237,7 @@ while [ "$#" -gt 0 ]; do
       LABEL="${LABEL:+$LABEL }$2"; shift 2 ;;
     --base)       BASE_BRANCH="$2"; shift 2 ;;
     --dry-run)    PASSTHRU+=(--dry-run); shift ;;
-    --list-only)  PASSTHRU+=(--list-only); shift ;;
+    --list-only)  LIST_ONLY=1; PASSTHRU+=(--list-only); shift ;;
     --sync)       SYNC=1; shift ;;
     --force-sync) FORCE_SYNC=1; shift ;;
     --timeout)    TIMEOUT_SECS="$2"; shift 2 ;;
@@ -209,8 +250,15 @@ done
 if [ "$PRINT_CRON" = 1 ]; then print_cron; exit 0; fi
 
 acquire_lease
-log "=== jules-cron start (label=${LABEL} base=$BASE_BRANCH sync=$SYNC) ==="
+log "=== jules-cron start (label=${LABEL} base=$BASE_BRANCH sync=$SYNC max_batch=$MAX_BRANCH_UPDATES max_queued=$MAX_QUEUED_RUNS) ==="
 preflight || { log "=== jules-cron abort: preflight failed ==="; exit 1; }
+
+if [ "$LIST_ONLY" = 0 ]; then
+  if ! check_actions_queue_depth; then
+    log "=== jules-cron done: skipped due to Actions queue-depth guard ==="
+    exit 0
+  fi
+fi
 
 mapfile -t PRS < <(resolve_authorised_prs || true)
 if [ "${#PRS[@]}" -eq 0 ]; then
@@ -219,14 +267,22 @@ if [ "${#PRS[@]}" -eq 0 ]; then
   exit 0
 fi
 
-log "Matched ${#PRS[@]} authorised PR(s)."
+log "Matched ${#PRS[@]} authorised PR(s) (batch cap: $MAX_BRANCH_UPDATES)."
 failed=0
+processed=0
 while IFS=$'\t' read -r num branch title; do
   [ -n "${num:-}" ] || continue
+  if [ "$LIST_ONLY" = 0 ] && (( processed > 0 )); then
+    if ! check_actions_queue_depth; then
+      log "Stopping remaining sweep after $processed PR(s) due to Actions queue-depth guard."
+      break
+    fi
+  fi
   log "PR #$num [$branch] ${title}"
   run_inner "$num" || failed=$((failed + 1))
+  processed=$((processed + 1))
 done < <(printf '%s\n' "${PRS[@]}")
 
-log "=== jules-cron done: ${#PRS[@]} PRs, $failed failure(s) ==="
+log "=== jules-cron done: $processed/${#PRS[@]} PRs processed, $failed failure(s) ==="
 [ "$failed" -eq 0 ] || exit 1
 exit 0

@@ -75,6 +75,10 @@
 #     `gh pr merge --disable-auto` (idempotently) whenever `do-not-merge`,
 #     `manual-review`, `no-automerge`, missing `auto-merge`, or `HIGH_RISK`
 #     is detected so armed PRs are immediately disarmed.
+#   - 2026-12-29: removed `synchronize` trigger to avoid redundant queue runs
+#     immediately after CI invalidation; `pr-labeler.yml` and
+#     `disarm-ineligible-automerge` handle sensitive-path disarming on new
+#     commits, while `jules-pr-reconcile.yml` and label events arm `auto-merge`.
 #
 # AI AGENT NOTES:
 #   - Never widen security-sensitive path patterns without a PR review
@@ -89,7 +93,6 @@ on:
     types:
       - opened
       - reopened
-      - synchronize
       - ready_for_review
       - labeled
       - unlabeled
@@ -420,7 +423,7 @@ jobs:
 
           echo "✓ PR promoted to ready-for-review. CI will now run."
           echo "::notice::PR #$PR_NUMBER promoted to ready-for-review. Auto-merge will be enabled after CI passes."
-          # Exit here — let CI run first, then the synchronize event will re-trigger this workflow
+          # Exit here — let CI run first; ready_for_review / jules-pr-reconcile.yml will arm auto-merge once CI passes
           exit 0
 
       - name: Gate — PR must not be draft at this point
