@@ -272,6 +272,7 @@ export interface DrawerTabContext {
   onRemoveAssembledParcel?: (id: string) => void;
   onClearAssembly?: () => void;
   onAddCurrentFeatureToAssembly?: () => void;
+  onLoadAssembledParcels?: (parcels: AssembledParcel[]) => void;
 
   /** 3D envelope */
   onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;
