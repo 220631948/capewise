@@ -182,7 +182,7 @@ describe('BillingEntitlementResolver', () => {
     assert.equal(result.sealId, 'seal_123');
   });
 
-  test('denies free-tier and inactive subscriptions so per-parcel checkout remains intact', async () => {
+  test('honors Free Pilot monthly quota for active/missing subscriptions while keeping inactive paid and unauthenticated requests blocked', async () => {
     const fakeDb = createFakeFirestore();
     const subStore = new SubscriptionStore({ db: fakeDb as any });
     await subStore.upsertSubscription({
@@ -196,6 +196,26 @@ describe('BillingEntitlementResolver', () => {
       updatedAt: '2026-12-01T00:00:00.000Z',
     });
     await subStore.upsertSubscription({
+      tenantId: 'tenant-free-exhausted',
+      planId: 'free',
+      status: 'active',
+      currentPeriodStart: '2026-12-01T00:00:00.000Z',
+      currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+      exportQuota: 5,
+      exportsUsed: 5,
+      updatedAt: '2026-12-15T00:00:00.000Z',
+    });
+    await subStore.upsertSubscription({
+      tenantId: 'tenant-free-expired',
+      planId: 'free',
+      status: 'active',
+      currentPeriodStart: '2026-11-01T00:00:00.000Z',
+      currentPeriodEnd: '2026-12-01T00:00:00.000Z',
+      exportQuota: 5,
+      exportsUsed: 5,
+      updatedAt: '2026-11-20T00:00:00.000Z',
+    });
+    await subStore.upsertSubscription({
       tenantId: 'tenant-past-due',
       planId: 'team',
       status: 'past_due',
@@ -206,17 +226,93 @@ describe('BillingEntitlementResolver', () => {
       updatedAt: '2026-12-01T00:00:00.000Z',
     });
 
-    const resolver = new BillingEntitlementResolver({
-      getSubscription: (tId) => subStore.getSubscription(tId),
+    const gateway = new PaymentGatewayService({
+      db: fakeDb as any,
+      provider: new MockPaymentProvider(),
+      secretKey: 'test-hmac-000000',
     });
 
-    const freeRes = await resolver.resolve({ uid: 'u1', tenantId: 'tenant-free', sg26: 'P1' });
-    assert.equal(freeRes.entitled, false);
-    assert.equal(freeRes.reason, 'SUBSCRIPTION_REQUIRED');
+    const resolver = new BillingEntitlementResolver({
+      verifyEntitlementToken: (t) => gateway.verifyEntitlementToken(t),
+      getSubscription: (tId) => subStore.getSubscription(tId),
+      now: () => new Date('2026-12-20T00:00:00.000Z'),
+    });
 
+    // Active Free Pilot subscription with 0/5 used
+    const freeRes = await resolver.resolve({ uid: 'u1', tenantId: 'tenant-free', sg26: 'P1' });
+    assert.equal(freeRes.entitled, true);
+    assert.equal(freeRes.entitlementSource, 'subscription');
+    assert.equal(freeRes.planId, 'free');
+    assert.equal(freeRes.exportsUsed, 0);
+    assert.equal(freeRes.exportQuota, 5);
+    assert.equal(freeRes.quotaExhausted, false);
+
+    // Missing /subscriptions/{tenantId} doc synthesizes active Free Pilot with 0/5
+    const missingSubRes = await resolver.resolve({ uid: 'u-new', tenantId: 'tenant-brand-new', sg26: 'P1' });
+    assert.equal(missingSubRes.entitled, true);
+    assert.equal(missingSubRes.entitlementSource, 'subscription');
+    assert.equal(missingSubRes.planId, 'free');
+    assert.equal(missingSubRes.exportsUsed, 0);
+    assert.equal(missingSubRes.exportQuota, 5);
+    assert.equal(missingSubRes.quotaExhausted, false);
+
+    // Exhausted Free Pilot subscription (5/5) returns QUOTA_EXHAUSTED
+    const exhaustedFreeRes = await resolver.resolve({
+      uid: 'u3',
+      tenantId: 'tenant-free-exhausted',
+      sg26: 'P1',
+    });
+    assert.equal(exhaustedFreeRes.entitled, false);
+    assert.equal(exhaustedFreeRes.entitlementSource, 'subscription');
+    assert.equal(exhaustedFreeRes.planId, 'free');
+    assert.equal(exhaustedFreeRes.exportsUsed, 5);
+    assert.equal(exhaustedFreeRes.exportQuota, 5);
+    assert.equal(exhaustedFreeRes.quotaExhausted, true);
+    assert.equal(exhaustedFreeRes.reason, 'QUOTA_EXHAUSTED');
+
+    // Bound per-parcel HMAC token still unlocks when Free Pilot quota is at 5/5
+    const token = gateway.issueEntitlementToken({
+      sealId: 'seal_free_override',
+      buyerEmail: 'pilot@firm.co.za',
+      uid: 'u3',
+      sg26: 'P1',
+      profile: 'TIER_1_FACTUAL',
+      durationHours: 24,
+    });
+    const tokenOverrideRes = await resolver.resolve({
+      uid: 'u3',
+      buyerEmail: 'pilot@firm.co.za',
+      tenantId: 'tenant-free-exhausted',
+      sg26: 'P1',
+      profile: 'TIER_1_FACTUAL',
+      token,
+    });
+    assert.equal(tokenOverrideRes.entitled, true);
+    assert.equal(tokenOverrideRes.entitlementSource, 'per_parcel_token');
+    assert.equal(tokenOverrideRes.sealId, 'seal_free_override');
+
+    // Expired Free Pilot 30-day cycle rolls over to 0/5
+    const rolledOverRes = await resolver.resolve({
+      uid: 'u4',
+      tenantId: 'tenant-free-expired',
+      sg26: 'P1',
+    });
+    assert.equal(rolledOverRes.entitled, true);
+    assert.equal(rolledOverRes.entitlementSource, 'subscription');
+    assert.equal(rolledOverRes.planId, 'free');
+    assert.equal(rolledOverRes.exportsUsed, 0);
+    assert.equal(rolledOverRes.exportQuota, 5);
+    assert.equal(rolledOverRes.quotaExhausted, false);
+
+    // Paid past_due subscription stays SUBSCRIPTION_INACTIVE
     const pastDueRes = await resolver.resolve({ uid: 'u2', tenantId: 'tenant-past-due', sg26: 'P1' });
     assert.equal(pastDueRes.entitled, false);
     assert.equal(pastDueRes.reason, 'SUBSCRIPTION_INACTIVE');
+
+    // Missing tenantId (unauthenticated / no tenant context) stays SUBSCRIPTION_REQUIRED
+    const noTenantRes = await resolver.resolve({ uid: 'u5', sg26: 'P1' });
+    assert.equal(noTenantRes.entitled, false);
+    assert.equal(noTenantRes.reason, 'SUBSCRIPTION_REQUIRED');
   });
 });
 
