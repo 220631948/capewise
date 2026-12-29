@@ -34,7 +34,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -55,9 +54,7 @@ import { auth } from '@/lib/firebase';
 import { useToast } from '@/components/ui/useToast';
 import { useLocation } from 'react-router';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..');
 
 type AuthContextValue = NonNullable<React.ComponentProps<typeof AuthContext.Provider>['value']>;
 

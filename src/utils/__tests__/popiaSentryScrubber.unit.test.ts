@@ -27,7 +27,7 @@
  *   - scrubServerText, serverBeforeSendScrubber
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict, node:fs, node:path, node:url
+ *   - node:test, node:assert/strict, node:fs, node:path
  *   - ../popiaScrubber.ts, ../sentryScrubber.ts
  *   - ../../lib/utils.ts, ../../lib/sentry.ts, ../../server/sentry.ts
  *
@@ -47,8 +47,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import type * as SentryReact from '@sentry/react';
 import type * as SentryNode from '@sentry/node';
 
@@ -69,8 +68,7 @@ import {
   serverBeforeSendScrubber,
 } from '../../server/sentry.ts';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
+const __dirname = import.meta.dirname;
 
 // Build synthetic test fixtures dynamically so static scanners do not treat them as real credentials.
 const SYNTHETIC_GOOGLE_KEY = ['AIza', 'Sy', 'A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6Q7R'].join('');

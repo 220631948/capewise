@@ -12,11 +12,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '@/config/complianceFlags';
 
-const REPO_ROOT = join(new URL(import.meta.url).pathname, '..', '..');
+const REPO_ROOT = resolve(import.meta.dirname, '..');
 
 function readRepoFile(relPath: string): string {
   const fullPath = join(REPO_ROOT, relPath);

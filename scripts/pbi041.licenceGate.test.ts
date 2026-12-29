@@ -18,9 +18,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
-const REPO_ROOT = join(new URL(import.meta.url).pathname, '..', '..');
+const REPO_ROOT = resolve(import.meta.dirname, '..');
 
 // ---------------------------------------------------------------------------
 // Helpers

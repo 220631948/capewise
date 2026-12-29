@@ -16,7 +16,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   lookupLiveCoctErf,
   CoctCadastreUnavailableError,
@@ -36,7 +36,7 @@ import {
 } from '../src/services/commercial/PaymentGatewayService.ts';
 import { ReportSealStore } from '../src/services/reports/ReportSealStore.ts';
 
-const REPO_ROOT = join(new URL(import.meta.url).pathname, '..', '..');
+const REPO_ROOT = resolve(import.meta.dirname, '..');
 
 function createInMemorySealDb() {
   const docs = new Map<string, Record<string, any>>();

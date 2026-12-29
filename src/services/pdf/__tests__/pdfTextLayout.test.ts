@@ -27,7 +27,7 @@
  *   - Direct tests against sanitizePdfText, truncateText, wrapTextLines
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict, node:fs, node:path, node:url
+ *   - node:test, node:assert/strict, node:fs, node:path
  *   - pdf-lib (PDFDocument, StandardFonts, rgb)
  *   - @/services/pdf/pdfTextLayout
  *
@@ -44,7 +44,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import {
   sanitizePdfText,
@@ -282,7 +281,7 @@ describe('pdfTextLayout — wrapTextLines', () => {
 
 describe('pdfTextLayout — Lazy-chunk import hygiene', () => {
   it('keeps pdf-lib imports strictly type-only in pdfTextLayout.ts', () => {
-    const currentDir = path.dirname(fileURLToPath(import.meta.url));
+    const currentDir = import.meta.dirname;
     const sourcePath = path.resolve(currentDir, '../pdfTextLayout.ts');
     const source = fs.readFileSync(sourcePath, 'utf8');
 

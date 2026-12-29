@@ -22,7 +22,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import geojsonvt from 'geojson-vt';
@@ -38,7 +37,7 @@ import {
   isAuthorizedForImportedLayer,
 } from './tileCache.ts';
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const repoRoot = path.resolve(import.meta.dirname, '../../..');
 const serverSource = fs.readFileSync(path.join(repoRoot, 'server.ts'), 'utf8');
 
 function httpRequest(

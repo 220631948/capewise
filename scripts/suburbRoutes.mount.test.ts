@@ -34,7 +34,7 @@ import express from 'express';
 import { registerSuburbRoutes } from '../src/server/routes/suburbRoutes.ts';
 import { resetSuburbListCache } from '../src/services/suburbRegistryService.ts';
 
-const REPO_ROOT = resolve(new URL(import.meta.url).pathname, '..', '..');
+const REPO_ROOT = resolve(import.meta.dirname, '..');
 
 const MOCK_ROLL_RESPONSE = {
   features: [

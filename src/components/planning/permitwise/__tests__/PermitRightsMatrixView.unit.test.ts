@@ -32,7 +32,6 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   PermitRightsMatrixView,
 } from '../PermitRightsMatrixView';
@@ -46,8 +45,7 @@ import {
 } from '@/services/permitwise/ConsentPrerequisiteService';
 import type { ErfRecord } from '@/types/spatial';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __dirname = import.meta.dirname;
 
 const mockFeature: ErfRecord = {
   id: 'C01600070000102900000',
