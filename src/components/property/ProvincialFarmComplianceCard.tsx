@@ -59,6 +59,7 @@ import {
   type ProvincialFarmRecord,
 } from '@/services/provincialFarmService';
 import type { ParcelDetailRecord } from '@/contexts/ParcelDetailContext';
+import { InlineLink } from '@/components/ui/InlineLink';
 import { cn } from '@/lib/utils';
 
 export interface ProvincialFarmComplianceCardProps {
@@ -130,15 +131,15 @@ export const ProvincialFarmComplianceCard: React.FC<ProvincialFarmComplianceCard
             </h2>
           </div>
           {csgLink && (
-            <a
+            <InlineLink
               href={csgLink}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-primary-500/30 bg-primary-500/10 text-primary-700 text-xs font-semibold hover:bg-primary-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              external
+              variant="plain"
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-primary-500/30 bg-primary-500/10 text-primary-700 text-xs font-semibold hover:bg-primary-500/15"
             >
               <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
               Chief Surveyor-General Diagram
-            </a>
+            </InlineLink>
           )}
         </div>
 
