@@ -42,6 +42,8 @@
  * CHANGE NOTES:
  *   - 2026-12-26: Extracted from server.ts to enforce bounding box span caps,
  *     BigQuery maximumBytesBilled guardrails, and fail-closed tenant quota checks.
+ *   - 2026-12-29: Rewrote planet_features query to select feature_type and
+ *     UNNEST(all_tags) summaries instead of the nonexistent type column.
  *
  * AI AGENT NOTES:
  *   - Keep bounding box validation ahead of quota, BigQuery, and Gemini calls so
@@ -100,7 +102,12 @@ export interface AreaSummaryBigQueryQueryOptions {
 }
 
 export interface AreaSummaryBigQueryClientLike {
-  query(options: AreaSummaryBigQueryQueryOptions): Promise<[Array<{ feature_count?: unknown; types?: unknown }>]>;
+  query(options: AreaSummaryBigQueryQueryOptions): Promise<[Array<{
+    feature_count?: unknown;
+    types?: unknown;
+    amenity_count?: unknown;
+    building_count?: unknown;
+  }>]>;
 }
 
 export interface AreaSummaryRouteDependencies {
@@ -483,7 +490,11 @@ export function createAreaSummaryHandler(deps: AreaSummaryRouteDependencies): Re
           deps.setBigQueryClient(client);
         }
         const query = `
-          SELECT count(*) as feature_count, string_agg(type, ', ' LIMIT 5) as types
+          SELECT
+            COUNT(*) AS feature_count,
+            STRING_AGG(DISTINCT feature_type, ', ' LIMIT 5) AS types,
+            COUNTIF(EXISTS(SELECT 1 FROM UNNEST(all_tags) t WHERE t.key = 'amenity')) AS amenity_count,
+            COUNTIF(EXISTS(SELECT 1 FROM UNNEST(all_tags) t WHERE t.key = 'building')) AS building_count
           FROM \`bigquery-public-data.geo_openstreetmap.planet_features\`
           WHERE ST_INTERSECTS(
             geometry,
@@ -503,7 +514,21 @@ export function createAreaSummaryHandler(deps: AreaSummaryRouteDependencies): Re
           useLegacySql: false,
           maximumBytesBilled: BIGQUERY_MAX_BYTES_BILLED,
         });
-        bqResults = `Found ${rows[0]?.feature_count || 0} OpenStreetMap features in this area. Types include: ${rows[0]?.types || 'None'}.`;
+        const firstRow = rows[0];
+        const featureCount = Number(firstRow?.feature_count) || 0;
+        const typesSummary =
+          typeof firstRow?.types === 'string' && firstRow.types.trim().length > 0
+            ? firstRow.types
+            : 'None';
+        const tagCounts: string[] = [];
+        if (firstRow?.amenity_count !== undefined && Number.isFinite(Number(firstRow.amenity_count))) {
+          tagCounts.push(`${Number(firstRow.amenity_count)} amenities`);
+        }
+        if (firstRow?.building_count !== undefined && Number.isFinite(Number(firstRow.building_count))) {
+          tagCounts.push(`${Number(firstRow.building_count)} buildings`);
+        }
+        const tagSuffix = tagCounts.length > 0 ? ` Tag summary: ${tagCounts.join(', ')}.` : '';
+        bqResults = `Found ${featureCount} OpenStreetMap features in this area. Types include: ${typesSummary}.${tagSuffix}`;
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
         if (message.includes('BigQuery API has not been used in project') || message.includes('disabled')) {
