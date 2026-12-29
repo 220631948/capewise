@@ -75,7 +75,18 @@ export interface FloodWaterTableRiskCardProps {
   /** Pre-evaluated flood & water table risk result */
   risk?: FloodAndWaterTableRiskResult | null;
   /** Selected property feature (used if risk is not directly passed) */
-  feature?: any;
+  feature?: Record<string, unknown> & {
+    suburb?: string | null;
+    allotmentArea?: string | null;
+    allotment?: string | null;
+    municipality?: string | null;
+    district?: string | null;
+    elevation?: number | null;
+    elevationM?: number | null;
+    floodHazardArea?: boolean;
+    center?: { lng?: number; lat?: number } | [number, number] | null;
+    properties?: Record<string, unknown> | null;
+  } | null;
   /** Elevation in metres above sea level */
   elevationM?: number | null;
   /** Additional CSS container classes */
@@ -104,8 +115,11 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
       (featAny.properties as Record<string, unknown> | undefined)?.FLOOD_HAZARD
     );
 
-    const lng = feature.center?.lng ?? (featAny.centroidLng as number | undefined) ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[0] : undefined);
-    const lat = feature.center?.lat ?? (featAny.centroidLat as number | undefined) ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[1] : undefined);
+    const centerObj =
+      feature.center && !Array.isArray(feature.center) ? feature.center : null;
+    const centerArr = Array.isArray(feature.center) ? feature.center : null;
+    const lng = centerObj?.lng ?? centerArr?.[0] ?? (featAny.centroidLng as number | undefined) ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[0] : undefined);
+    const lat = centerObj?.lat ?? centerArr?.[1] ?? (featAny.centroidLat as number | undefined) ?? (Array.isArray(featAny.lngLat) ? featAny.lngLat[1] : undefined);
     const coords: [number, number] | null = (typeof lng === 'number' && typeof lat === 'number' && Number.isFinite(lng) && Number.isFinite(lat))
       ? [lng, lat]
       : null;

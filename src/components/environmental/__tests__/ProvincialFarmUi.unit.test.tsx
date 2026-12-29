@@ -83,7 +83,7 @@ describe('WildfireRiskCard regional generalization & WUI unavailable contract', 
             tier: 'Tier 1',
             retrievedAt: '2026-09-15T08:00:00Z',
           },
-        } as any,
+        } as unknown as React.ComponentProps<typeof WildfireRiskCard>['assessment'],
       }),
     );
 

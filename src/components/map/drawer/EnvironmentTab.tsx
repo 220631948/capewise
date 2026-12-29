@@ -79,11 +79,19 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   isSavingBuffer,
   className,
 }) => {
+  const featureRecord = feature as unknown as {
+    centroidLng?: number;
+    centroidLat?: number;
+    properties?: Record<string, unknown>;
+  };
+
   // PBI-016: Quad-state environmental hazard evaluation (Floodlines & Coastal Setback)
   const hazardAssessment = useMemo<EnvironmentalHazardResult>(() => {
     if (feature?.geometry && (feature.geometry.type === 'Polygon' || feature.geometry.type === 'MultiPolygon')) {
       try {
-        return EnvironmentalHazardService.evaluateParcelGeometry(feature as any);
+        return EnvironmentalHazardService.evaluateParcelGeometry(
+          feature as unknown as Parameters<typeof EnvironmentalHazardService.evaluateParcelGeometry>[0],
+        );
       } catch {
         // Fall back to coordinate evaluation
       }
@@ -93,18 +101,23 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       ? (Array.isArray(feature.center)
           ? [feature.center[0], feature.center[1]]
           : [feature.center.lng, feature.center.lat])
-      : (feature as any)?.centroidLng && (feature as any)?.centroidLat
-      ? [(feature as any).centroidLng, (feature as any).centroidLat]
+      : typeof featureRecord?.centroidLng === 'number' && typeof featureRecord?.centroidLat === 'number'
+      ? [featureRecord.centroidLng, featureRecord.centroidLat]
       : null;
 
     return EnvironmentalHazardService.evaluateCoordinate(coords);
-  }, [feature]);
+  }, [feature, featureRecord?.centroidLat, featureRecord?.centroidLng]);
 
-  const sg26Code = feature.sg26 || (feature.properties as any)?.sg26 || feature.id;
+  const sg26Code = String(
+    feature.sg26 ||
+      (typeof featureRecord?.properties?.sg26 === 'string' ? featureRecord.properties.sg26 : undefined) ||
+      feature.id ||
+      '',
+  );
 
   const featureCenter = feature?.center;
-  const centroidLng = (feature as any)?.centroidLng as number | undefined;
-  const centroidLat = (feature as any)?.centroidLat as number | undefined;
+  const centroidLng = featureRecord?.centroidLng;
+  const centroidLat = featureRecord?.centroidLat;
 
   const wildfireCoords = useMemo<[number, number] | null>(() => {
     const raw: [number, number] | null = featureCenter
@@ -135,7 +148,11 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   const [ndviRetryTick, setNdviRetryTick] = useState(0);
 
   const ndviBbox = useMemo(
-    () => computeFeatureBboxLngLat(feature?.geometry as any, wildfireCoords),
+    () =>
+      computeFeatureBboxLngLat(
+        feature?.geometry as Parameters<typeof computeFeatureBboxLngLat>[0],
+        wildfireCoords,
+      ),
     [feature?.geometry, wildfireCoords]
   );
   const ndviBboxParam = ndviBbox ? ndviBbox.map((n) => n.toFixed(6)).join(',') : null;

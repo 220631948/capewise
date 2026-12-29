@@ -138,12 +138,25 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
     valuationResult.valuationMethod !== 'Pending Calibration';
   const isProvincialFarm = React.useMemo(() => isProvincialFarmProperties(feature), [feature]);
   const ratesCategory = resolveCategoryFromZoning(feature.zoning);
+  const featureExt = feature as unknown as {
+    municipality?: string;
+    suburb?: string;
+    areaSqm?: number;
+    extentSqm?: number;
+    properties?: Record<string, unknown>;
+  };
   const safeRatesOutcome = React.useMemo(() => {
     if (isProvincialFarm || ratesCategory === 'agricultural') {
+      const municipalityValue =
+        typeof featureExt.municipality === 'string'
+          ? featureExt.municipality
+          : typeof featureExt.properties?.MUNICNAME === 'string'
+          ? featureExt.properties.MUNICNAME
+          : null;
       return computeMunicipalRatesSafe({
         marketValueZar: rawValuationZar,
         category: 'agricultural',
-        municipality: (feature as Record<string, any>).municipality ?? (feature as Record<string, any>).properties?.MUNICNAME ?? null,
+        municipality: municipalityValue,
         isProvincialFarm,
       });
     }
@@ -159,7 +172,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
     } catch {
       return null;
     }
-  }, [rawValuationZar, ratesCategory, isProvincialFarm, feature]);
+  }, [rawValuationZar, ratesCategory, isProvincialFarm, featureExt.municipality, featureExt.properties]);
   const postSapoaRates =
     safeRatesOutcome?.status === 'computed' ? safeRatesOutcome.result : null;
   const agriculturalRatesPending =
@@ -167,16 +180,15 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
 
   const subjectCoordinates = React.useMemo(() => extractParcelLngLat(feature), [feature]);
   const subjectAreaSqm = React.useMemo(() => {
-    const featAny = feature as Record<string, any>;
     const raw =
-      featAny.areaSqm ??
-      featAny.extentSqm ??
-      featAny.properties?.['SHAPE.STArea()'] ??
-      featAny.properties?.SHAPE_Area ??
-      featAny.properties?.OFC_AREA;
+      featureExt.areaSqm ??
+      featureExt.extentSqm ??
+      featureExt.properties?.['SHAPE.STArea()'] ??
+      featureExt.properties?.SHAPE_Area ??
+      featureExt.properties?.OFC_AREA;
     const num = Number(raw);
     return Number.isFinite(num) && num > 0 ? num : null;
-  }, [feature]);
+  }, [featureExt.areaSqm, featureExt.extentSqm, featureExt.properties]);
 
   const subjectParcelInput = React.useMemo(
     () => ({
@@ -185,13 +197,13 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
       coordinates: subjectCoordinates,
       areaSqm: subjectAreaSqm,
       zoning: feature.zoning,
-      suburb: (feature as Record<string, any>).suburb || feature.allotmentArea || null,
+      suburb: featureExt.suburb || feature.allotmentArea || null,
       municipalValuationZar:
         typeof rawValuationZar === 'number' && Number.isFinite(rawValuationZar) && rawValuationZar > 0
           ? rawValuationZar
           : null,
     }),
-    [feature, subjectCoordinates, subjectAreaSqm, rawValuationZar]
+    [feature.id, feature.erfNumber, feature.zoning, feature.allotmentArea, featureExt.suburb, subjectCoordinates, subjectAreaSqm, rawValuationZar]
   );
 
   const {
@@ -345,7 +357,9 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
 
           {/* Estimated Value & Rental Analysis */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <EstimatedValuePanel valuation={valuationResult as any} />
+            <EstimatedValuePanel
+              valuation={valuationResult as unknown as React.ComponentProps<typeof EstimatedValuePanel>['valuation']}
+            />
             {rentalEstimate && <RentalEstimatePanel estimate={rentalEstimate} />}
           </div>
         </>
