@@ -180,7 +180,7 @@ test('PermitFeasibilityService - evaluates full feasibility response for authent
   assert.ok(response.statutoryNotice.includes('DMS 2015'), 'Notice must cite DMS 2015');
 });
 
-test('filterForGuestView - restricts response for unauthenticated callers with sign-up call to action', () => {
+test('filterForGuestView - restricts response for unauthenticated callers with bounded SR1 Second dwelling preview', () => {
   const service = new PermitFeasibilityService();
   const fullResponse = service.evaluateZoningFeasibility({
     sg26: 'C01600070000102900000',
@@ -193,10 +193,34 @@ test('filterForGuestView - restricts response for unauthenticated callers with s
 
   assert.strictEqual(guestView.sg26, 'C01600070000102900000');
   assert.strictEqual(guestView.primaryUses.length, 3, 'Guest view must cap primary uses to 3');
-  assert.strictEqual(guestView.additionalUses.length, 0, 'Guest view must omit additional uses');
+  assert.strictEqual(guestView.additionalUses.length, 1, 'SR1 guest view must include bounded Second dwelling additional use');
+  assert.strictEqual(guestView.additionalUses[0].useName, 'Second dwelling');
   assert.strictEqual(guestView.consentUses.length, 0, 'Guest view must omit consent uses');
   assert.strictEqual(guestView.requiresAuthForFullMatrix, true);
   assert.ok(guestView.signUpCtaMessage?.includes('Sign in'), 'Guest view must have signup CTA');
+
+  // SR2 keeps Second dwelling in top 3 primary uses and omits non-second-dwelling additional uses
+  const sr2Full = service.evaluateZoningFeasibility({
+    sg26: 'C01600070000103000000',
+    zoningCode: 'SR2',
+  });
+  const sr2Guest = filterForGuestView(sr2Full);
+  assert.strictEqual(sr2Guest.primaryUses.length, 3);
+  assert.ok(sr2Guest.primaryUses.some((u) => u.useName === 'Second dwelling'));
+  assert.strictEqual(sr2Guest.additionalUses.length, 0, 'SR2 guest view must omit House shop and Home child care');
+  assert.strictEqual(sr2Guest.consentUses.length, 0);
+  assert.strictEqual(sr2Guest.requiresAuthForFullMatrix, true);
+
+  // Non-SR1/SR2 zones omit all additionalUses and consentUses
+  const gb1Full = service.evaluateZoningFeasibility({
+    sg26: 'C01600070000103100000',
+    zoningCode: 'GB1',
+  });
+  const gb1Guest = filterForGuestView(gb1Full);
+  assert.strictEqual(gb1Guest.primaryUses.length, 3);
+  assert.strictEqual(gb1Guest.additionalUses.length, 0, 'Non-SR1/SR2 guest view must omit all additional uses');
+  assert.strictEqual(gb1Guest.consentUses.length, 0);
+  assert.strictEqual(gb1Guest.requiresAuthForFullMatrix, true);
 });
 
 test('isValidSg26 - validates South African cadastre SG26 identifiers', () => {
@@ -226,7 +250,8 @@ test('handleZoningFeasibilityRequest - returns guest view for unauthenticated re
   assert.strictEqual(body.success, true);
   assert.strictEqual(body.baseZone.code, 'SR1');
   assert.strictEqual(body.primaryUses.length, 3, 'Guest view must cap primary uses to 3');
-  assert.strictEqual(body.additionalUses.length, 0);
+  assert.strictEqual(body.additionalUses.length, 1, 'SR1 guest view returns bounded Second dwelling additional use');
+  assert.strictEqual(body.additionalUses[0].useName, 'Second dwelling');
   assert.strictEqual(body.consentUses.length, 0);
   assert.strictEqual(body.requiresAuthForFullMatrix, true);
   assert.ok(body.statutoryNotice.includes('DMS 2015'));
