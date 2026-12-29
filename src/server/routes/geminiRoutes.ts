@@ -51,6 +51,9 @@
  *     HTTP calls concurrently with AbortSignal.timeout via Promise.allSettled,
  *     and unifies areaSummaries cache reads/updates/writes on `${tenantId}_${evidenceHash}`
  *     with hex `inputHash` matching and Firestore Timestamp `expiresAt`.
+ *   - 2026-12-29: Unified chat/insights contract to derive model input from
+ *     payload.prompt ?? payload.message, forward optional responseMimeType and
+ *     responseSchema, and stream SSE frames when payload.stream === true.
  *
  * AI AGENT NOTES:
  *   - Do not add auth to parseQuery here; it is intentionally public behind
@@ -208,7 +211,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         });
         return res.json({ text: result.text });
       } else if (action === 'chat' || action === 'insights') {
-        const config: any = {
+        const config: Record<string, unknown> = {
           systemInstruction: payload.systemInstruction,
         };
         
@@ -226,9 +229,61 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           delete config.maxOutputTokens;
         }
 
+        if (typeof payload.responseMimeType === 'string' && payload.responseMimeType.trim()) {
+          config.responseMimeType = payload.responseMimeType.trim();
+        }
+
+        if (payload.responseSchema && typeof payload.responseSchema === 'object') {
+          config.responseSchema = payload.responseSchema;
+          if (!config.responseMimeType) {
+            config.responseMimeType = 'application/json';
+          }
+        }
+
+        const contents =
+          typeof payload.prompt === 'string' && payload.prompt.length > 0
+            ? payload.prompt
+            : payload.message;
+
+        if (payload.stream === true) {
+          const streamResult = await ai.models.generateContentStream({
+            model: targetModel,
+            contents,
+            config,
+          });
+
+          let clientDisconnected = false;
+          const onClose = () => {
+            clientDisconnected = true;
+          };
+          req.on('close', onClose);
+
+          res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache, no-transform');
+          res.setHeader('Connection', 'keep-alive');
+          res.flushHeaders?.();
+
+          try {
+            for await (const chunk of streamResult) {
+              if (clientDisconnected || res.writableEnded) break;
+              const chunkText = typeof chunk?.text === 'string' ? chunk.text : '';
+              if (chunkText) {
+                res.write(`data: ${JSON.stringify({ text: chunkText })}\n\n`);
+              }
+            }
+            if (!clientDisconnected && !res.writableEnded) {
+              res.write('data: [DONE]\n\n');
+              res.end();
+            }
+          } finally {
+            req.off?.('close', onClose);
+          }
+          return;
+        }
+
         const result = await ai.models.generateContent({
           model: targetModel,
-          contents: payload.prompt,
+          contents,
           config,
         });
 
@@ -691,13 +746,22 @@ Return JSON only.`;
       // the upstream error JSON verbatim, in `error` as well as `details`.
       // Clients read only text/fallback/error/isQuotaExceeded/isUnavailable;
       // the detail belongs in the server log above.
-      res.status(statusCode).json({
+      const errorPayload = {
         text: null,
         fallback: true,
         error: errorMessage,
         isQuotaExceeded: isQuotaError,
         isUnavailable: isUnavailableError,
-      });
+      };
+      if (res.headersSent) {
+        if (!res.writableEnded) {
+          res.write(`data: ${JSON.stringify(errorPayload)}\n\n`);
+          res.write('data: [DONE]\n\n');
+          res.end();
+        }
+        return;
+      }
+      res.status(statusCode).json(errorPayload);
     }
   };
 }

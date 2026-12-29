@@ -38,6 +38,9 @@
  *   - Dual-AI path preserves backward compatibility with /api/gemini proxy
  *   - 2026-09-04: Updated boot connectivity validation to log offline state
  *     as info instead of error to satisfy zero-console-issue mandate.
+ *   - 2026-12-29: Updated proxy path (generateCloudText / streamViaProxy) to
+ *     use shared authenticated postGeminiProxy / streamGeminiProxy helpers with
+ *     valid typed chat payloads, SSE/JSON parsing, and trailing buffer flush.
  *
  * AI AGENT NOTES:
  *   - Requires VITE_FIREBASE_AI_* env vars for cloud defaults
@@ -47,6 +50,8 @@
 import { app, auth, db } from '@/lib/firebase';
 import { doc, getDocFromServer } from 'firebase/firestore';
 import { setDoc } from '@/lib/safeFirestore';
+import { postGeminiProxy, streamGeminiProxy } from '@/services/geminiService';
+import { GEMINI_MAX_MESSAGE_CHARS, GEMINI_MAX_PROMPT_CHARS } from '@/types/geminiProxy';
 import {
   getAI,
   getGenerativeModel,
@@ -189,12 +194,12 @@ async function* streamViaFirebaseAiSdk(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PATH B — Server Proxy (existing implementation, preserved verbatim)
+// PATH B — Server Proxy (unified typed contract + Bearer ID token + SSE)
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Falls back to our secure server proxy endpoint mapped to the local env's
- * Gemini Developer API context.  This is the original implementation.
+ * Gemini Developer API context.
  */
 async function generateCloudText(
   prompt: string,
@@ -202,30 +207,33 @@ async function generateCloudText(
   model: string = 'gemini-2.5-flash',
 ): Promise<string> {
   console.log(`[FirebaseAI/Proxy] Deploying query to cloud-tier '${model}' via /api/gemini proxy...`);
-  const response = await fetch('/api/gemini', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      action: 'chat',
-      payload: { prompt, systemInstruction, model },
-    }),
+  const result = await postGeminiProxy({
+    action: 'chat',
+    payload: {
+      message: prompt.slice(0, GEMINI_MAX_MESSAGE_CHARS),
+      prompt: prompt.slice(0, GEMINI_MAX_PROMPT_CHARS),
+      systemInstruction,
+      model,
+    },
   });
 
-  if (!response.ok) {
-    const errObj = await response.json().catch(() => ({}));
-    throw new Error(errObj.error || `Upstream cloud model failed with status ${response.status}`);
+  if (!result.ok || !result.text) {
+    if (result.reason === 'unauthenticated' || result.reason === 'unauthorized') {
+      throw new Error(result.error || 'Authentication required for cloud AI generation.');
+    }
+    throw new Error(
+      result.error ||
+        result.warning ||
+        `Upstream cloud model failed (${result.status ?? result.reason})`,
+    );
   }
 
-  const data = await response.json();
-  if (!data?.text) {
-    throw new Error('Invalid output received from cloud generation endpoint.');
-  }
-  return data.text;
+  return result.text;
 }
 
 /**
- * Streaming via server proxy (SSE / line-delimited JSON).
- * Yields text chunks as they stream from /api/gemini.
+ * Streaming via server proxy (SSE or JSON fallback).
+ * Yields text chunks as they stream from /api/gemini, including trailing buffer bytes.
  */
 async function* streamViaProxy(
   prompt: string,
@@ -233,44 +241,35 @@ async function* streamViaProxy(
   model: string = 'gemini-2.5-flash',
 ): AsyncGenerator<string> {
   console.log(`[FirebaseAI/Proxy] Streaming from /api/gemini (${model})...`);
-  const response = await fetch('/api/gemini', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      action: 'chat',
-      payload: { prompt, systemInstruction, model, stream: true },
-    }),
-  });
+  let yieldedAny = false;
+  for await (const event of streamGeminiProxy({
+    action: 'chat',
+    payload: {
+      message: prompt.slice(0, GEMINI_MAX_MESSAGE_CHARS),
+      prompt: prompt.slice(0, GEMINI_MAX_PROMPT_CHARS),
+      systemInstruction,
+      model,
+      stream: true,
+    },
+  })) {
+    if (event.type === 'chunk') {
+      yieldedAny = true;
+      yield event.text;
+      continue;
+    }
 
-  if (!response.ok || !response.body) {
-    const errObj = await response.json().catch(() => ({}));
-    throw new Error(errObj.error || `Proxy stream failed with status ${response.status}`);
+    if (event.reason === 'unauthenticated' || event.reason === 'unauthorized') {
+      throw new Error(event.error || 'Authentication required for cloud AI streaming.');
+    }
+    throw new Error(
+      event.error ||
+        event.warning ||
+        `Proxy stream failed (${event.status ?? event.reason})`,
+    );
   }
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() ?? '';
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed === '[DONE]') continue;
-      // SSE: "data: {...}" or plain JSON line
-      const jsonStr = trimmed.startsWith('data:') ? trimmed.slice(5).trim() : trimmed;
-      try {
-        const parsed = JSON.parse(jsonStr);
-        if (parsed.text) yield parsed.text;
-        else if (parsed.chunk) yield parsed.chunk;
-      } catch {
-        // Plain text chunk
-        yield trimmed;
-      }
-    }
+  if (!yieldedAny) {
+    throw new Error('Proxy stream completed with no output.');
   }
 }
 

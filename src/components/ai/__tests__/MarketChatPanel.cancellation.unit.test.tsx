@@ -260,4 +260,43 @@ describe('MarketChatPanel stream cancellation', () => {
     }
     assert.strictEqual(abortedChunks.length, 0);
   });
+
+  it('never leaves an empty assistant bubble when streamMarketChat completes with zero chunks', async () => {
+    const origStreamMarketChat = geminiService.streamMarketChat;
+    geminiService.streamMarketChat = async function* () {
+      // Simulate a stream that yields nothing without aborting
+    };
+
+    try {
+      await withDom(async ({ container, mount }) => {
+        await mount(
+          React.createElement(MarketChatPanel, {
+            onClose: () => {},
+            viewportStats: { suburb: 'Claremont' },
+          })
+        );
+
+        const input = container.querySelector('input') as HTMLInputElement;
+        const form = container.querySelector('form') as HTMLFormElement;
+        assert.ok(input && form);
+
+        await act(async () => {
+          setInputValue(input, 'Any market updates?');
+        });
+        await act(async () => {
+          form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+        });
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 20));
+        });
+
+        assert.ok(
+          container.textContent?.includes('Unable to generate a market response right now'),
+          'Assistant bubble must show a non-empty fallback message instead of remaining blank'
+        );
+      });
+    } finally {
+      geminiService.streamMarketChat = origStreamMarketChat;
+    }
+  });
 });

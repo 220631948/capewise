@@ -1024,3 +1024,195 @@ test('areaSummary parallel upstream benchmark: cold latency tracks single longes
   );
 });
 
+test('chat derives model input from payload.prompt ?? payload.message and keeps JSON default when stream is omitted', async () => {
+  const capturedBodies: Array<Record<string, any>> = [];
+  await withCustomAreaSummaryServer(
+    {
+      fetchImpl: async (url, init) => {
+        if (url.includes('generativelanguage.googleapis.com')) {
+          capturedBodies.push(JSON.parse(String(init?.body ?? '{}')));
+          return new Response(
+            JSON.stringify({
+              candidates: [
+                {
+                  content: {
+                    role: 'model',
+                    parts: [{ text: 'Live chat reply' }],
+                  },
+                  finishReason: 'STOP',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 404 });
+      },
+    },
+    async (url) => {
+      // 1. message only (no prompt) -> model receives payload.message
+      const msgOnlyRes = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify({
+          action: 'chat',
+          payload: { message: 'Explain Sea Point zoning' },
+        }),
+      });
+      assert.equal(msgOnlyRes.status, 200);
+      assert.deepEqual(await msgOnlyRes.json(), { text: 'Live chat reply' });
+      assert.equal(capturedBodies.length, 1);
+      assert.match(JSON.stringify(capturedBodies[0].contents), /Explain Sea Point zoning/);
+
+      // 2. both message and prompt -> model receives payload.prompt
+      const promptRes = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify({
+          action: 'chat',
+          payload: {
+            message: 'Short question',
+            prompt: 'Viewport Context: {"suburb":"Claremont"}\n\nUser Question: Short question',
+          },
+        }),
+      });
+      assert.equal(promptRes.status, 200);
+      assert.deepEqual(await promptRes.json(), { text: 'Live chat reply' });
+      assert.equal(capturedBodies.length, 2);
+      assert.match(JSON.stringify(capturedBodies[1].contents), /Viewport Context/);
+    },
+  );
+});
+
+test('insights forwards responseMimeType and responseSchema to Gemini generateContent', async () => {
+  let capturedRequest: Record<string, any> | null = null;
+  const feasibilityJson = JSON.stringify({
+    overallFeasibilityScore: 88,
+    recommendationRating: 'HIGHLY_FEASIBLE',
+    summaryCommentary: 'Strong alignment with CoCT transit corridor policy.',
+    recommendedMix: [{ category: 'Residential', percentage: 70, allocatedGlaSqm: 2100 }],
+    statutoryHurdles: [],
+    infrastructureImpact: {
+      waterSewerCapacity: 'Adequate',
+      electricalGridSupply: 'Adequate',
+      trafficAndAccessScore: 85,
+    },
+    estimatedTimelineMonths: 7,
+  });
+
+  await withCustomAreaSummaryServer(
+    {
+      fetchImpl: async (url, init) => {
+        if (url.includes('generativelanguage.googleapis.com')) {
+          capturedRequest = JSON.parse(String(init?.body ?? '{}'));
+          return new Response(
+            JSON.stringify({
+              candidates: [
+                {
+                  content: {
+                    role: 'model',
+                    parts: [{ text: feasibilityJson }],
+                  },
+                  finishReason: 'STOP',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 404 });
+      },
+    },
+    async (url) => {
+      const schema = {
+        type: 'OBJECT',
+        properties: {
+          overallFeasibilityScore: { type: 'INTEGER' },
+          recommendationRating: { type: 'STRING' },
+        },
+        required: ['overallFeasibilityScore', 'recommendationRating'],
+      };
+      const res = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify({
+          action: 'insights',
+          payload: {
+            prompt: 'Evaluate statutory feasibility for Erf 1001 & 1002.',
+            responseMimeType: 'application/json',
+            responseSchema: schema,
+          },
+        }),
+      });
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.deepEqual(JSON.parse(body.text).overallFeasibilityScore, 88);
+      assert.ok(capturedRequest, 'Expected upstream Gemini request to be captured');
+      assert.equal(capturedRequest.generationConfig?.responseMimeType, 'application/json');
+      assert.ok(capturedRequest.generationConfig?.responseSchema, 'Expected responseSchema to be forwarded');
+    },
+  );
+});
+
+test('chat and insights stream SSE frames and terminal [DONE] when payload.stream === true', async () => {
+  await withCustomAreaSummaryServer(
+    {
+      fetchImpl: async (url) => {
+        if (url.includes('streamGenerateContent')) {
+          const encoder = new TextEncoder();
+          const sseBody = new ReadableStream({
+            start(controller) {
+              const frame1 = JSON.stringify({
+                candidates: [{ content: { role: 'model', parts: [{ text: 'Sea Point ' }] } }],
+              });
+              const frame2 = JSON.stringify({
+                candidates: [{ content: { role: 'model', parts: [{ text: 'yields +12%.' }] }, finishReason: 'STOP' }],
+              });
+              controller.enqueue(encoder.encode(`data: ${frame1}\n\n`));
+              controller.enqueue(encoder.encode(`data: ${frame2}\n\n`));
+              controller.close();
+            },
+          });
+          return new Response(sseBody, {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          });
+        }
+        return new Response(JSON.stringify({}), { status: 404 });
+      },
+    },
+    async (url) => {
+      for (const reqBody of [
+        {
+          action: 'chat',
+          payload: {
+            message: 'Price trend?',
+            prompt: 'Context\n\nUser Question: Price trend?',
+            stream: true,
+          },
+        },
+        {
+          action: 'insights',
+          payload: {
+            prompt: 'Summarize Sea Point parcel insights.',
+            stream: true,
+          },
+        },
+      ]) {
+        const res = await realFetch(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+          body: JSON.stringify(reqBody),
+        });
+        assert.equal(res.status, 200);
+        assert.match(res.headers.get('content-type') ?? '', /text\/event-stream/i);
+        const rawText = await res.text();
+        assert.ok(rawText.includes('data: {"text":"Sea Point "}\n\n'), `Expected first SSE chunk in: ${rawText}`);
+        assert.ok(rawText.includes('data: {"text":"yields +12%."}\n\n'), `Expected second SSE chunk in: ${rawText}`);
+        assert.ok(rawText.includes('data: [DONE]\n\n'), `Expected terminal [DONE] frame in: ${rawText}`);
+      }
+    },
+  );
+});
+
+
