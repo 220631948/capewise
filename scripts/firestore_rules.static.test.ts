@@ -152,6 +152,13 @@ test('Firestore Rules: Platform impersonation logs must be readable only by supe
     !body.includes('isAuth()'),
     'Impersonation logs create must not fall back to any authenticated caller'
   );
+
+  const sessionsMatch = rulesContent.match(/match\s+\/impersonation_sessions\/\{sessionId\}\s*\{([\s\S]*?)\}/);
+  assert.ok(sessionsMatch, 'match /impersonation_sessions/{sessionId} rule block must exist in firestore.rules');
+  assert.ok(
+    sessionsMatch[1].includes('allow read, write: if false;'),
+    'Impersonation sessions must deny all direct client reads and writes (Admin SDK only)'
+  );
 });
 
 test('Firestore Rules: /gis_reports/{reportId} has exactly one canonical match block scoped by tenant and solo-owner', () => {
@@ -473,5 +480,22 @@ test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and 
     assert.ok(!deleteRule.includes('isRequestOwnerMatch()'), `${col.name} delete must not call isRequestOwnerMatch()`);
     assert.ok(!deleteRule.includes('isOwnerUnchanged()'), `${col.name} delete must not call isOwnerUnchanged()`);
   }
+});
+
+test('Firestore Rules: /watchlist_monitor_state/{watchlistId} allows owner/super_admin read and denies all client writes', () => {
+  const stateMatch = rulesContent.match(/match\s+\/watchlist_monitor_state\/\{watchlistId\}\s*\{([\s\S]*?)\}/);
+  assert.ok(stateMatch, 'match /watchlist_monitor_state/{watchlistId} rule block must exist in firestore.rules');
+  const body = stateMatch[1];
+
+  assert.match(
+    body,
+    /allow read:\s*if\s+isDocOwner\(\)\s*\|\|\s*isSuperAdmin\(\);/,
+    '/watchlist_monitor_state/{watchlistId} must restrict read to isDocOwner() || isSuperAdmin()'
+  );
+  assert.match(
+    body,
+    /allow write:\s*if\s+false;/,
+    '/watchlist_monitor_state/{watchlistId} must deny all client writes'
+  );
 });
 
