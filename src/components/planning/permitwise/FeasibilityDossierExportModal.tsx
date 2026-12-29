@@ -11,7 +11,7 @@
  *       * Profile A (TIER_1_FACTUAL): Factual snapshot, base rights, GV valuation, §41 safe harbor.
  *       * Profile B (TIER_2_FEASIBILITY): Full pre-feasibility, 3D envelope, departures, MCDA score.
  *   - Provide real Vector PDF binary generation & download via dossierPdfService (pdf-lib)
- *   - Provide 1-click Browser Print fallback
+ *   - Gate Print Dossier on entitlement and server seal registration before vector PDF preview
  *   - Display verifiable cryptographic SHA-256 seal & legal disclaimers (Act 36 of 2002 & SAPOA notice)
  *   - Register the dossier seal in the server ledger (PBI-032) with Bearer token authentication
  *   - Enforce guest-state guards and inline sign-in CTA for official ledger registration
@@ -34,6 +34,9 @@
  *   - lucide-react
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Gated Print Dossier (handlePrint and footer button) on entitlement
+ *     and server ledger seal registration, matching handleDownloadVectorPdf, and passed
+ *     sealRegistered: true to buildDossierPdfFromPayload after registration succeeds.
  *   - 2026-12-25: Moved dossier compilation to POST /api/permitwise/parcels/:sg26/dossier/compile
  *     with AbortController cancellation, stale-dossier clearing on switch, and ErrorState retry UI.
  *   - 2026-12-24: Deferred dossierPdfService import to handleDownloadVectorPdf and
@@ -254,23 +257,46 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
   const handlePrint = async () => {
     if (!dossier || isPreparingPreview) return;
+
+    if (!auth.currentUser && !effectiveToken) {
+      setIsCommercialCheckoutOpen(true);
+      return;
+    }
+
+    if (!effectiveIsEntitled) {
+      if (!auth.currentUser) {
+        setIsCommercialCheckoutOpen(true);
+        return;
+      }
+      const unlocked = await startCheckout();
+      if (!unlocked) return;
+    }
+
     setIsPreparingPreview(true);
     setPdfError(null);
 
     try {
+      // Auto-register seal if not yet registered. Block print export until
+      // registration succeeds so every printed official PDF carries a registered seal.
+      if (sealState !== 'registered') {
+        const registered = await handleRegisterSeal();
+        if (!registered) {
+          setPdfError('Seal registration failed — print blocked until the seal is registered. Please retry.');
+          return;
+        }
+      }
+
       const brandingPromise = fetchActiveTenantBranding();
       const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
       const resolvedBranding = await brandingPromise;
       const pdfBytes = await buildDossierPdfFromPayload(dossier, {
         branding: resolvedBranding,
-        advisoryWatermark: !effectiveIsEntitled,
+        sealRegistered: true,
       });
 
       const erf = dossier.property.erfNumber || 'Parcel';
       const suburb = dossier.property.suburb.replace(/\s+/g, '-') || 'CapeTown';
-      const suffix = effectiveIsEntitled
-        ? `Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}.pdf`
-        : `Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}-Preview.pdf`;
+      const suffix = `Dossier-${suburb}-Erf${erf}-${dossier.dossierProfile}.pdf`;
       const filename = buildBrandedFilename(resolvedBranding, suffix, {
         defaultFilename: `CapeWise-${suffix}`,
       });
@@ -383,7 +409,10 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       const brandingPromise = fetchActiveTenantBranding();
       const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
       const resolvedBranding = await brandingPromise;
-      const pdfBytes = await buildDossierPdfFromPayload(dossier, { branding: resolvedBranding });
+      const pdfBytes = await buildDossierPdfFromPayload(dossier, {
+        branding: resolvedBranding,
+        sealRegistered: true,
+      });
 
       // Trigger browser download
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
@@ -914,7 +943,14 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               variant="outline"
               size="sm"
               onClick={() => void handlePrint()}
-              disabled={isGenerating || Boolean(generationError) || !dossier || isPreparingPreview}
+              disabled={
+                isGenerating ||
+                Boolean(generationError) ||
+                !dossier ||
+                isPreparingPreview ||
+                !effectiveIsEntitled
+              }
+              title={!effectiveIsEntitled ? 'Unlock PDF to print official sealed dossier' : undefined}
               aria-busy={isPreparingPreview}
               className="min-h-[44px] text-xs flex items-center gap-1.5"
             >

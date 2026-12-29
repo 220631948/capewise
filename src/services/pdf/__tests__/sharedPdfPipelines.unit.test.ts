@@ -54,6 +54,7 @@ import { buildDealMemoPdfBytes } from '@/services/pdf/dealMemoPdfBuilder';
 import {
   buildDossierPdfFromPayload,
   DEFAULT_ADVISORY_WATERMARK_TEXT,
+  UNREGISTERED_PREVIEW_FOOTER_NOTICE,
 } from '@/services/dossierPdfService';
 import { FeasibilityDossierService } from '@/services/permitwise/FeasibilityDossierService';
 import { resolvePdfBranding } from '@/services/branding/pdfBrandingAdapter';
@@ -330,7 +331,89 @@ describe('Shared pdf-lib Vector Report Pipelines', () => {
     }
   });
 
-  test('5. Bundle & Print Hygiene: zero eager pdf-lib imports, zero react-to-print, zero window.print in report workflows', () => {
+  test('5. FeasibilityDossier PDF omits verification URL when sealRegistered is false or advisoryWatermark is truthy', async () => {
+    const payload = await FeasibilityDossierService.generateDossier(MOCK_ERF, {
+      profile: 'TIER_2_FEASIBILITY',
+      opportunityScore: 82,
+      departuresCount: 1,
+      fixedTimestamp: '2026-12-27T10:00:00.000Z',
+    });
+    const expectedVerifyUrl = `https://capewise.io/verify/${payload.legalAndProvenance.shortCode}`;
+
+    const unregisteredPdf = await buildDossierPdfFromPayload(payload, {
+      branding: ENTERPRISE_BRANDING,
+      sealRegistered: false,
+    });
+    const unregisteredPages = await extractPageTexts(unregisteredPdf);
+    assert.ok(unregisteredPages.length >= 2);
+    for (let i = 0; i < unregisteredPages.length; i++) {
+      assert.equal(
+        unregisteredPages[i].includes('https://capewise.io/verify/'),
+        false,
+        `Page ${i + 1} of unregistered PDF must omit public verification URL`
+      );
+      assert.ok(
+        unregisteredPages[i].includes(UNREGISTERED_PREVIEW_FOOTER_NOTICE),
+        `Page ${i + 1} of unregistered PDF must stamp unregistered preview footer notice`
+      );
+      assert.equal(
+        unregisteredPages[i].includes(DEFAULT_ADVISORY_WATERMARK_TEXT),
+        false,
+        `Page ${i + 1} with sealRegistered: false only must not add diagonal watermark`
+      );
+    }
+
+    const watermarkedPdf = await buildDossierPdfFromPayload(payload, {
+      branding: ENTERPRISE_BRANDING,
+      sealRegistered: true,
+      advisoryWatermark: true,
+    });
+    const watermarkedPages = await extractPageTexts(watermarkedPdf);
+    for (let i = 0; i < watermarkedPages.length; i++) {
+      assert.equal(
+        watermarkedPages[i].includes('https://capewise.io/verify/'),
+        false,
+        `Page ${i + 1} of watermarked preview PDF must omit public verification URL`
+      );
+      assert.ok(
+        watermarkedPages[i].includes(UNREGISTERED_PREVIEW_FOOTER_NOTICE),
+        `Page ${i + 1} of watermarked preview PDF must stamp unregistered preview footer notice`
+      );
+      assert.ok(
+        watermarkedPages[i].includes(DEFAULT_ADVISORY_WATERMARK_TEXT),
+        `Page ${i + 1} of watermarked preview PDF must carry advisory watermark`
+      );
+    }
+
+    const registeredPdf = await buildDossierPdfFromPayload(payload, {
+      branding: ENTERPRISE_BRANDING,
+      sealRegistered: true,
+      advisoryWatermark: false,
+    });
+    const registeredPages = await extractPageTexts(registeredPdf);
+    for (let i = 0; i < registeredPages.length; i++) {
+      assert.ok(
+        registeredPages[i].includes(expectedVerifyUrl),
+        `Page ${i + 1} of registered PDF must include verification URL`
+      );
+      assert.equal(
+        registeredPages[i].includes(UNREGISTERED_PREVIEW_FOOTER_NOTICE),
+        false,
+        `Page ${i + 1} of registered PDF must omit unregistered preview notice`
+      );
+    }
+
+    const defaultServerPdf = await buildDossierPdfFromPayload(payload);
+    const defaultServerPages = await extractPageTexts(defaultServerPdf);
+    for (let i = 0; i < defaultServerPages.length; i++) {
+      assert.ok(
+        defaultServerPages[i].includes(expectedVerifyUrl),
+        `Page ${i + 1} of default server PDF must preserve verification URL`
+      );
+    }
+  });
+
+  test('6. Bundle & Print Hygiene: zero eager pdf-lib imports, zero react-to-print, zero window.print in report workflows', () => {
     const here = path.dirname(fileURLToPath(import.meta.url));
     const repoRoot = path.resolve(here, '../../../..');
     const stripComments = (src: string) =>

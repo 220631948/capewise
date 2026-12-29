@@ -37,6 +37,9 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added optional sealRegistered flag to DossierPdfOptions and omitted
+ *     public verification URLs from page footers when sealRegistered is false or
+ *     advisoryWatermark is active, replacing them with an unregistered preview notice.
  *   - 2026-12-27: Migrated buildDossierPdfFromPayload and buildStatutorySummaryPdf
  *     to the declarative block-flow PdfDocumentEngine with auto-pagination,
  *     consolidated WinAnsi sanitization, WCAG 2.1 banner contrast tokens,
@@ -83,6 +86,8 @@ import { drawDiagonalWatermark } from '@/services/pdf/pdfLayoutPrimitives';
 
 export { DOSSIER_STATUTORY_DISCLAIMER };
 export const DEFAULT_ADVISORY_WATERMARK_TEXT = 'ADVISORY PREVIEW - NOT CERTIFIED';
+export const UNREGISTERED_PREVIEW_FOOTER_NOTICE =
+  'UNREGISTERED PREVIEW - NOT AN OFFICIAL SEALED DOSSIER';
 
 export interface DossierPdfReportOptions {
   erfNumber: string;
@@ -110,6 +115,13 @@ export interface DossierPdfOptions {
    * or a non-empty string (used for unentitled feasibility preview/print flows).
    */
   advisoryWatermark?: boolean | string;
+  /**
+   * Indicates whether the dossier short code has been registered on the server
+   * verification ledger. When explicitly false (or when advisoryWatermark is
+   * truthy), page footers omit the verification URL and display an unregistered
+   * preview notice instead.
+   */
+  sealRegistered?: boolean;
 }
 
 type RgbFactory = (red: number, green: number, blue: number) => RGB;
@@ -556,20 +568,25 @@ export async function buildDossierPdfFromPayload(
     });
   }
 
+  const hasAdvisoryWatermark = Boolean(options?.advisoryWatermark);
+  const includeVerificationUrl = options?.sealRegistered !== false && !hasAdvisoryWatermark;
+
   // Stamp standardized footers across all generated pages with accurate Page X of Y
   engine.finalizeFooters({
     dividerColor: palette.dividerColor,
     noticeText:
       'STATUTORY NOTICE: Automated spatial intelligence under CoCT Policy 27781. Not a formal s42 zoning certificate or SACPLAN advice.',
     noticeColor: palette.textMuted,
-    verificationText: `VERIFICATION: https://capewise.io/verify/${payload.legalAndProvenance.shortCode}   |   SEAL: ${payload.legalAndProvenance.cryptographicSealSha256.slice(0, 16)}...`,
-    verificationColor: palette.primaryDark,
+    verificationText: includeVerificationUrl
+      ? `VERIFICATION: https://capewise.io/verify/${payload.legalAndProvenance.shortCode}   |   SEAL: ${payload.legalAndProvenance.cryptographicSealSha256.slice(0, 16)}...`
+      : UNREGISTERED_PREVIEW_FOOTER_NOTICE,
+    verificationColor: includeVerificationUrl ? palette.primaryDark : palette.textMuted,
     pageNumberColor: palette.textMuted,
     noticeSize: 6.5,
     verificationSize: 6.5,
   });
 
-  if (options?.advisoryWatermark) {
+  if (hasAdvisoryWatermark) {
     const watermarkLabel =
       typeof options.advisoryWatermark === 'string' && options.advisoryWatermark.trim().length > 0
         ? options.advisoryWatermark.trim()

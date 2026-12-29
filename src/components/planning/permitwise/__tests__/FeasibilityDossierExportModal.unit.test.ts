@@ -29,6 +29,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
 import { FeasibilityDossierExportModal } from '../FeasibilityDossierExportModal';
+import { auth } from '@/lib/firebase';
 import { FeasibilityDossierService } from '@/services/permitwise/FeasibilityDossierService';
 import { buildDossierPdfFromPayload } from '@/services/dossierPdfService';
 import { mapDossierToSealPayload } from '@/services/permitwise/dossierSealMapping';
@@ -501,7 +502,11 @@ test('11. Modal renders ErrorState with error subtitle and recovers when Retry s
           (document.body.textContent || '').includes(serverDossier.legalAndProvenance.cryptographicSealSha256),
           'compiled SHA-256 seal must render after recovery'
         );
-        assert.equal(findButtonByText(document, 'Print Dossier')?.disabled, false, 'Print button must enable after recovery');
+        assert.equal(
+          findButtonByText(document, 'Print Dossier')?.disabled,
+          true,
+          'Print button must remain disabled while user is unentitled'
+        );
         assert.equal(findButtonByText(document, 'Unlock PDF')?.disabled, false, 'Unlock PDF button must enable after recovery');
       } finally {
         await act(async () => {
@@ -683,5 +688,439 @@ test('13. Rapid profile switching aborts superseded request via AbortController 
     });
   } finally {
     globalThis.fetch = origFetch;
+  }
+});
+
+async function withMockCurrentUser<T>(
+  user: { uid: string; email?: string; getIdToken: () => Promise<string> } | null,
+  fn: () => Promise<T>
+): Promise<T> {
+  const descriptor = Object.getOwnPropertyDescriptor(auth, 'currentUser');
+  Object.defineProperty(auth, 'currentUser', {
+    value: user,
+    configurable: true,
+    writable: true,
+  });
+  try {
+    return await fn();
+  } finally {
+    if (descriptor) {
+      Object.defineProperty(auth, 'currentUser', descriptor);
+    } else {
+      delete (auth as unknown as Record<string, unknown>).currentUser;
+    }
+  }
+}
+
+function invokeReactClick(el: HTMLElement): void {
+  const propsKey = Object.keys(el).find((k) => k.startsWith('__reactProps$'));
+  const props = propsKey ? (el as unknown as Record<string, { onClick?: () => void }>)[propsKey] : undefined;
+  assert.ok(typeof props?.onClick === 'function', 'Element must expose React onClick handler');
+  props.onClick();
+}
+
+test('14. Unpaid Print Dossier gating: disables button and blocks PDF preview for unauthenticated and unentitled users', async () => {
+  const serverDossier = await FeasibilityDossierService.generateDossier(mockFeature, {
+    profile: 'TIER_2_FEASIBILITY',
+    opportunityScore: 84,
+    departuresCount: 1,
+  });
+
+  const origFetch = globalThis.fetch;
+  const origCreateObjectURL = URL.createObjectURL;
+  const origRevokeObjectURL = URL.revokeObjectURL;
+  let sealPostCalls = 0;
+  let checkoutSessionCalls = 0;
+  let createObjectUrlCalls = 0;
+  let windowOpenCalls = 0;
+
+  URL.createObjectURL = (() => {
+    createObjectUrlCalls += 1;
+    return 'blob:http://localhost/unexpected-unpaid-pdf';
+  }) as typeof URL.createObjectURL;
+  URL.revokeObjectURL = (() => {}) as typeof URL.revokeObjectURL;
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/dossier/compile')) {
+      return new Response(JSON.stringify(serverDossier), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (url.includes('/api/billing/entitlements/status')) {
+      return new Response(JSON.stringify({ isEntitled: false }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (url.includes('/api/billing/create-checkout-session')) {
+      checkoutSessionCalls += 1;
+      return new Response(JSON.stringify({ error: 'Checkout cancelled in test' }), {
+        status: 400,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (url.includes('/dossier') && (init?.method || 'GET').toUpperCase() === 'POST') {
+      sealPostCalls += 1;
+      return new Response(JSON.stringify({ shortCode: 'CW-SHOULDNOTCALL' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({}), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    // Part A: Unauthenticated guest user
+    await withMockCurrentUser(null, async () => {
+      await withModalDom(async ({ container, document, window }) => {
+        window.open = (() => {
+          windowOpenCalls += 1;
+          return null;
+        }) as typeof window.open;
+
+        const root = createRoot(container);
+        try {
+          await act(async () => {
+            root.render(
+              React.createElement(FeasibilityDossierExportModal, {
+                isOpen: true,
+                onClose: () => {},
+                feature: mockFeature,
+              })
+            );
+          });
+          await flushMicrotasks();
+
+          const printBtn = findButtonByText(document, 'Print Dossier');
+          assert.ok(printBtn, 'Print Dossier button must render');
+          assert.equal(printBtn.disabled, true, 'Print Dossier must be disabled for unauthenticated users');
+
+          // Defense-in-depth: even if handlePrint is invoked directly, it must gate and never build/open PDF
+          await act(async () => {
+            invokeReactClick(printBtn);
+          });
+          await flushMicrotasks();
+
+          assert.equal(sealPostCalls, 0, 'Unauthenticated print attempt must not call seal registration');
+          assert.equal(createObjectUrlCalls, 0, 'Unauthenticated print attempt must not generate PDF blob URL');
+          assert.equal(windowOpenCalls, 0, 'Unauthenticated print attempt must not open preview tab');
+        } finally {
+          await act(async () => {
+            root.unmount();
+          });
+        }
+      });
+    });
+
+    // Part B: Signed-in but unentitled user
+    await withMockCurrentUser(
+      {
+        uid: 'user-unpaid',
+        email: 'unpaid@example.com',
+        getIdToken: async () => 'test-id-token',
+      },
+      async () => {
+        await withModalDom(async ({ container, document, window }) => {
+          window.open = (() => {
+            windowOpenCalls += 1;
+            return null;
+          }) as typeof window.open;
+
+          const root = createRoot(container);
+          try {
+            await act(async () => {
+              root.render(
+                React.createElement(FeasibilityDossierExportModal, {
+                  isOpen: true,
+                  onClose: () => {},
+                  feature: mockFeature,
+                })
+              );
+            });
+            await flushMicrotasks();
+
+            const printBtn = findButtonByText(document, 'Print Dossier');
+            assert.ok(printBtn, 'Print Dossier button must render');
+            assert.equal(printBtn.disabled, true, 'Print Dossier must be disabled for unentitled signed-in users');
+
+            // Defense-in-depth: invoking handlePrint directly routes to checkout and aborts when not unlocked
+            await act(async () => {
+              invokeReactClick(printBtn);
+            });
+            await flushMicrotasks();
+
+            assert.equal(
+              checkoutSessionCalls,
+              1,
+              'Signed-in unentitled print attempt must initiate PayFast checkout'
+            );
+            assert.equal(sealPostCalls, 0, 'Unentitled print attempt must not register seal when checkout fails');
+            assert.equal(createObjectUrlCalls, 0, 'Unentitled print attempt must not generate PDF blob URL');
+            assert.equal(windowOpenCalls, 0, 'Unentitled print attempt must not open preview tab');
+          } finally {
+            await act(async () => {
+              root.unmount();
+            });
+          }
+        });
+      }
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
+  }
+});
+
+test('15. Entitled Print Dossier registers ledger seal before generating and opening official vector PDF preview', async () => {
+  const serverDossier = await FeasibilityDossierService.generateDossier(mockFeature, {
+    profile: 'TIER_2_FEASIBILITY',
+    opportunityScore: 86,
+    departuresCount: 1,
+  });
+
+  const origFetch = globalThis.fetch;
+  const origCreateObjectURL = URL.createObjectURL;
+  const origRevokeObjectURL = URL.revokeObjectURL;
+  const origSetTimeout = globalThis.setTimeout;
+  const events: string[] = [];
+  let sealAuthHeader = '';
+  let capturedBlob: Blob | null = null;
+  let openedUrl = '';
+
+  globalThis.setTimeout = ((
+    handler: TimerHandler,
+    timeout?: number,
+    ...args: unknown[]
+  ) => {
+    const handle = origSetTimeout(handler, timeout, ...args);
+    if (typeof timeout === 'number' && timeout >= 10_000 && typeof handle === 'object' && handle && 'unref' in handle) {
+      (handle as NodeJS.Timeout).unref();
+    }
+    return handle;
+  }) as typeof setTimeout;
+
+  URL.createObjectURL = ((blob: Blob) => {
+    events.push('createObjectURL');
+    capturedBlob = blob;
+    return 'blob:http://localhost/official-sealed-pdf';
+  }) as typeof URL.createObjectURL;
+  URL.revokeObjectURL = (() => {}) as typeof URL.revokeObjectURL;
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/dossier/compile')) {
+      return new Response(JSON.stringify(serverDossier), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (url.includes('/api/billing/entitlements/status')) {
+      return new Response(
+        JSON.stringify({
+          entitled: true,
+          entitlementSource: 'per_parcel_token',
+          token: 'test-entitlement',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    if (url.includes('/dossier') && (init?.method || 'GET').toUpperCase() === 'POST') {
+      events.push('registerSeal');
+      const headers = new Headers(init?.headers);
+      sealAuthHeader = headers.get('Authorization') || '';
+      return new Response(
+        JSON.stringify({
+          shortCode: 'CW-SEALED99',
+          verificationPath: '/api/reports/verify/CW-SEALED99',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    return new Response(JSON.stringify({}), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    await withMockCurrentUser(
+      {
+        uid: 'user-entitled',
+        email: 'entitled@example.com',
+        getIdToken: async () => 'test-id-token',
+      },
+      async () => {
+        await withModalDom(async ({ container, document, window }) => {
+          window.open = ((url?: string | URL) => {
+            events.push('windowOpen');
+            openedUrl = String(url || '');
+            return {} as Window;
+          }) as typeof window.open;
+
+          const root = createRoot(container);
+          try {
+            await act(async () => {
+              root.render(
+                React.createElement(FeasibilityDossierExportModal, {
+                  isOpen: true,
+                  onClose: () => {},
+                  feature: mockFeature,
+                })
+              );
+            });
+            await flushMicrotasks(10);
+
+            const printBtn = findButtonByText(document, 'Print Dossier');
+            assert.ok(printBtn, 'Print Dossier button must render');
+            assert.equal(printBtn.disabled, false, 'Print Dossier must be enabled for entitled users');
+
+            await act(async () => {
+              printBtn.click();
+            });
+            await flushMicrotasks(15);
+
+            assert.deepEqual(
+              events,
+              ['registerSeal', 'createObjectURL', 'windowOpen'],
+              'Seal registration must complete before PDF generation and preview opening'
+            );
+            assert.equal(sealAuthHeader, 'Bearer test-id-token', 'Seal registration must send Bearer token');
+            assert.equal(openedUrl, 'blob:http://localhost/official-sealed-pdf');
+            assert.ok(capturedBlob !== null, 'PDF Blob must be created for preview');
+            assert.equal((capturedBlob as Blob).type, 'application/pdf');
+            assert.ok(
+              (document.body.textContent || '').includes('CW-SEALED99'),
+              'Registered seal shortCode must update in modal UI'
+            );
+          } finally {
+            await act(async () => {
+              root.unmount();
+            });
+          }
+        });
+      }
+    );
+  } finally {
+    globalThis.setTimeout = origSetTimeout;
+    globalThis.fetch = origFetch;
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
+  }
+});
+
+test('16. Failed seal registration blocks Print Dossier, sets pdfError, and never opens or downloads PDF', async () => {
+  const serverDossier = await FeasibilityDossierService.generateDossier(mockFeature, {
+    profile: 'TIER_2_FEASIBILITY',
+    opportunityScore: 86,
+    departuresCount: 1,
+  });
+
+  const origFetch = globalThis.fetch;
+  const origCreateObjectURL = URL.createObjectURL;
+  const origRevokeObjectURL = URL.revokeObjectURL;
+  let sealPostCalls = 0;
+  let createObjectUrlCalls = 0;
+  let windowOpenCalls = 0;
+
+  URL.createObjectURL = (() => {
+    createObjectUrlCalls += 1;
+    return 'blob:http://localhost/should-never-open';
+  }) as typeof URL.createObjectURL;
+  URL.revokeObjectURL = (() => {}) as typeof URL.revokeObjectURL;
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/dossier/compile')) {
+      return new Response(JSON.stringify(serverDossier), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (url.includes('/api/billing/entitlements/status')) {
+      return new Response(
+        JSON.stringify({
+          entitled: true,
+          entitlementSource: 'per_parcel_token',
+          token: 'test-entitlement',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    if (url.includes('/dossier') && (init?.method || 'GET').toUpperCase() === 'POST') {
+      sealPostCalls += 1;
+      return new Response(JSON.stringify({ error: 'Ledger unavailable' }), {
+        status: 500,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({}), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    await withMockCurrentUser(
+      {
+        uid: 'user-entitled',
+        email: 'entitled@example.com',
+        getIdToken: async () => 'test-id-token',
+      },
+      async () => {
+        await withModalDom(async ({ container, document, window }) => {
+          window.open = (() => {
+            windowOpenCalls += 1;
+            return null;
+          }) as typeof window.open;
+
+          const root = createRoot(container);
+          try {
+            await act(async () => {
+              root.render(
+                React.createElement(FeasibilityDossierExportModal, {
+                  isOpen: true,
+                  onClose: () => {},
+                  feature: mockFeature,
+                })
+              );
+            });
+            await flushMicrotasks(10);
+
+            const printBtn = findButtonByText(document, 'Print Dossier');
+            assert.ok(printBtn, 'Print Dossier button must render');
+            assert.equal(printBtn.disabled, false, 'Print Dossier must be enabled for entitled users');
+
+            await act(async () => {
+              printBtn.click();
+            });
+            await flushMicrotasks(10);
+
+            assert.equal(sealPostCalls, 1, 'Print Dossier must attempt seal registration');
+            assert.equal(createObjectUrlCalls, 0, 'Failed seal registration must abort before generating PDF');
+            assert.equal(windowOpenCalls, 0, 'Failed seal registration must never open preview tab');
+            assert.ok(
+              (document.body.textContent || '').includes(
+                'Seal registration failed — print blocked until the seal is registered. Please retry.'
+              ),
+              'Modal must display pdfError message when seal registration fails'
+            );
+          } finally {
+            await act(async () => {
+              root.unmount();
+            });
+          }
+        });
+      }
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
   }
 });
