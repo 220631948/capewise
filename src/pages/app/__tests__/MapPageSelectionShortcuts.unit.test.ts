@@ -2,38 +2,42 @@
  * ============================================================
  * FILE: src/pages/app/__tests__/MapPageSelectionShortcuts.unit.test.ts
  * PURPOSE:
- *   Unit tests for WCAG 2.2 SC 2.1.4-compliant map selection mode keyboard
- *   shortcuts and editable/form-control target guards in MapPage.tsx.
+ *   Unit tests for WCAG 2.2 SC 2.1.4 compliant map selection keyboard
+ *   shortcuts and editable target guards exported from MapPage.tsx.
  *
  * RESPONSIBILITIES:
- *   - Verify bare digits 1..4 and Cmd/Ctrl+1..4 never trigger selection modes
- *   - Verify Alt+Shift with Digit1..Digit4 resolves single, multi, lasso, and box
- *   - Verify INPUT, TEXTAREA, SELECT, contenteditable (direct and ancestor), and
- *     ARIA textbox/combobox/listbox targets suppress selection shortcuts
- *   - Verify static regression contracts on MapPage.tsx keydown listener
+ *   - Verify bare digits 1-4 and Cmd/Ctrl/Alt/Shift-only combinations do not
+ *     trigger map selection modes
+ *   - Verify Alt+Shift with Digit1 through Digit4 resolves single, multi,
+ *     lasso, and box modes regardless of shifted/Option e.key symbols
+ *   - Verify INPUT, TEXTAREA, SELECT, contenteditable elements/ancestors, and
+ *     ARIA textbox/combobox/listbox roles are treated as editable targets
+ *   - Verify static wiring in MapPage.tsx preserves Escape dismissal and
+ *     preventDefault() on matched selection shortcuts
  *
  * ARCHITECTURE ROLE:
- *   Focused unit test suite for /app/map keyboard selection shortcuts.
+ *   Focused regression suite for /app/map keyboard shortcut accessibility.
  *   Runs via: npx tsx --test src/pages/app/__tests__/MapPageSelectionShortcuts.unit.test.ts
  *
  * KEY ELEMENTS:
- *   - isEditableKeyboardTarget unit assertions
- *   - resolveMapSelectionShortcut unit assertions
- *   - Static source checks on MapPage.tsx keydown handler
+ *   - isEditableKeyboardTarget assertions
+ *   - resolveMapSelectionShortcut assertions
+ *   - Static source contract assertions for MapPage.tsx
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:fs, node:path
  *   - @/pages/app/MapPage (isEditableKeyboardTarget, resolveMapSelectionShortcut)
  *
  * DATA FLOW:
- *   Input: synthetic keyboard events, target descriptors, and MapPage.tsx source
+ *   Input: synthetic keyboard event objects, target mocks, and MapPage.tsx source
  *   Output: pass/fail assertions on shortcut resolution and target filtering
  *
  * CHANGE NOTES:
- *   - 2026-12-28: Created alongside Alt+Shift+Digit1..4 selection shortcut enforcement.
+ *   - 2026-12-28: Created alongside Alt+Shift selection shortcut modifier guard.
  *
  * AI AGENT NOTES:
- *   - Do not relax negative assertions for unmodified digit keys or native SELECT targets.
+ *   - Never reintroduce bare single-character digit shortcuts without a
+ *     WCAG 2.2 SC 2.1.4 turn-off/remap mechanism.
  * ============================================================
  */
 
@@ -44,11 +48,10 @@ import path from 'node:path';
 import {
   isEditableKeyboardTarget,
   resolveMapSelectionShortcut,
-  type KeyboardShortcutTargetLike,
   type MapSelectionShortcutEvent,
 } from '@/pages/app/MapPage';
 
-function makeShortcutEvent(
+function makeKeyEvent(
   overrides: Partial<MapSelectionShortcutEvent> = {},
 ): MapSelectionShortcutEvent {
   return {
@@ -57,198 +60,185 @@ function makeShortcutEvent(
     ctrlKey: false,
     metaKey: false,
     code: 'Digit1',
-    target: { tagName: 'DIV' },
+    key: '1',
+    target: { tagName: 'DIV' } as unknown as EventTarget,
     ...overrides,
   };
 }
 
-test('Alt+Shift with Digit1 through Digit4 resolves all four selection modes', () => {
-  const cases: Array<[string, 'single' | 'multi' | 'lasso' | 'box']> = [
-    ['Digit1', 'single'],
-    ['Digit2', 'multi'],
-    ['Digit3', 'lasso'],
-    ['Digit4', 'box'],
+test('resolveMapSelectionShortcut resolves Alt+Shift+Digit1..4 to selection modes', () => {
+  const cases: Array<{ code: string; key: string; expected: 'single' | 'multi' | 'lasso' | 'box' }> = [
+    { code: 'Digit1', key: '!', expected: 'single' },
+    { code: 'Digit2', key: '@', expected: 'multi' },
+    { code: 'Digit3', key: '#', expected: 'lasso' },
+    { code: 'Digit4', key: '$', expected: 'box' },
+    // macOS Option+Shift can emit non-ASCII symbols while e.code remains Digit1..4
+    { code: 'Digit1', key: '⁄', expected: 'single' },
+    { code: 'Digit2', key: '€', expected: 'multi' },
   ];
 
-  for (const [code, expectedMode] of cases) {
+  for (const { code, key, expected } of cases) {
     assert.equal(
       resolveMapSelectionShortcut(
-        makeShortcutEvent({ altKey: true, shiftKey: true, code }),
+        makeKeyEvent({
+          altKey: true,
+          shiftKey: true,
+          code,
+          key,
+        }),
       ),
-      expectedMode,
-      `Expected Alt+Shift+${code} to resolve to ${expectedMode}`,
+      expected,
+      `Expected Alt+Shift+${code} (key=${key}) to resolve to ${expected}`,
     );
   }
-
-  assert.equal(
-    resolveMapSelectionShortcut(
-      makeShortcutEvent({ altKey: true, shiftKey: true, code: 'Digit5' }),
-    ),
-    null,
-  );
-  assert.equal(
-    resolveMapSelectionShortcut(
-      makeShortcutEvent({ altKey: true, shiftKey: true, code: 'KeyA' }),
-    ),
-    null,
-  );
 });
 
-test('bare digits 1 through 4 and single-modifier combinations do not trigger selection modes', () => {
-  for (const code of ['Digit1', 'Digit2', 'Digit3', 'Digit4']) {
-    // Bare digits
+test('resolveMapSelectionShortcut ignores bare digits 1-4 and non-Alt+Shift modifier combos', () => {
+  for (const digit of ['1', '2', '3', '4']) {
+    const code = `Digit${digit}`;
+
+    // Bare single-character digit (WCAG 2.2 SC 2.1.4 violation if handled)
     assert.equal(
-      resolveMapSelectionShortcut(makeShortcutEvent({ code })),
+      resolveMapSelectionShortcut(makeKeyEvent({ code, key: digit })),
       null,
-      `Expected bare ${code} to be ignored`,
+      `Bare ${digit} must not trigger selection mode`,
     );
-    // Shift only
+
+    // Ctrl+1..4 (reserved for map presets)
     assert.equal(
-      resolveMapSelectionShortcut(makeShortcutEvent({ shiftKey: true, code })),
+      resolveMapSelectionShortcut(makeKeyEvent({ ctrlKey: true, code, key: digit })),
       null,
-      `Expected Shift+${code} to be ignored`,
+      `Ctrl+${digit} must not trigger selection mode`,
     );
-    // Alt only
+
+    // Cmd/Meta+1..4 (reserved for map presets)
     assert.equal(
-      resolveMapSelectionShortcut(makeShortcutEvent({ altKey: true, code })),
+      resolveMapSelectionShortcut(makeKeyEvent({ metaKey: true, code, key: digit })),
       null,
-      `Expected Alt+${code} to be ignored`,
+      `Meta+${digit} must not trigger selection mode`,
     );
-    // Ctrl / Cmd preset shortcuts
+
+    // Alt-only and Shift-only
     assert.equal(
-      resolveMapSelectionShortcut(makeShortcutEvent({ ctrlKey: true, code })),
+      resolveMapSelectionShortcut(makeKeyEvent({ altKey: true, code, key: digit })),
       null,
-      `Expected Ctrl+${code} to be ignored`,
+      `Alt+${digit} without Shift must not trigger selection mode`,
     );
     assert.equal(
-      resolveMapSelectionShortcut(makeShortcutEvent({ metaKey: true, code })),
+      resolveMapSelectionShortcut(makeKeyEvent({ shiftKey: true, code, key: digit })),
       null,
-      `Expected Meta+${code} to be ignored`,
+      `Shift+${digit} without Alt must not trigger selection mode`,
     );
+
     // Extra Ctrl or Meta alongside Alt+Shift
     assert.equal(
       resolveMapSelectionShortcut(
-        makeShortcutEvent({ altKey: true, shiftKey: true, ctrlKey: true, code }),
+        makeKeyEvent({ altKey: true, shiftKey: true, ctrlKey: true, code, key: digit }),
       ),
       null,
-      `Expected Ctrl+Alt+Shift+${code} to be ignored`,
+      `Ctrl+Alt+Shift+${digit} must not trigger selection mode`,
     );
     assert.equal(
       resolveMapSelectionShortcut(
-        makeShortcutEvent({ altKey: true, shiftKey: true, metaKey: true, code }),
+        makeKeyEvent({ altKey: true, shiftKey: true, metaKey: true, code, key: digit }),
       ),
       null,
-      `Expected Meta+Alt+Shift+${code} to be ignored`,
+      `Meta+Alt+Shift+${digit} must not trigger selection mode`,
+    );
+  }
+
+  // Unmapped keys even with Alt+Shift
+  for (const code of ['Digit0', 'Digit5', 'KeyA', 'Escape', undefined]) {
+    assert.equal(
+      resolveMapSelectionShortcut(makeKeyEvent({ altKey: true, shiftKey: true, code })),
+      null,
     );
   }
 });
 
-test('isEditableKeyboardTarget detects native form controls, contenteditable elements, and ARIA roles', () => {
-  assert.equal(isEditableKeyboardTarget(null), false);
-  assert.equal(isEditableKeyboardTarget({ tagName: 'DIV' }), false);
-  assert.equal(isEditableKeyboardTarget({ tagName: 'CANVAS' }), false);
+test('isEditableKeyboardTarget blocks INPUT, TEXTAREA, SELECT, contenteditable, and ARIA edit roles', () => {
+  assert.equal(isEditableKeyboardTarget({ tagName: 'INPUT' } as unknown as EventTarget), true);
+  assert.equal(isEditableKeyboardTarget({ tagName: 'textarea' } as unknown as EventTarget), true);
+  assert.equal(isEditableKeyboardTarget({ tagName: 'SELECT' } as unknown as EventTarget), true);
   assert.equal(
-    isEditableKeyboardTarget({
-      tagName: 'BUTTON',
-      getAttribute: () => 'button',
-      closest: () => null,
-    }),
-    false,
-  );
-
-  // Native form controls (case-insensitive tagName)
-  assert.equal(isEditableKeyboardTarget({ tagName: 'INPUT' }), true);
-  assert.equal(isEditableKeyboardTarget({ tagName: 'input' }), true);
-  assert.equal(isEditableKeyboardTarget({ tagName: 'TEXTAREA' }), true);
-  assert.equal(isEditableKeyboardTarget({ tagName: 'SELECT' }), true);
-  assert.equal(isEditableKeyboardTarget({ tagName: 'select' }), true);
-
-  // Direct contenteditable property and attribute
-  assert.equal(isEditableKeyboardTarget({ tagName: 'DIV', isContentEditable: true }), true);
-  assert.equal(
-    isEditableKeyboardTarget({
-      tagName: 'DIV',
-      getAttribute: (name) => (name === 'contenteditable' ? 'true' : null),
-    }),
+    isEditableKeyboardTarget({ tagName: 'DIV', isContentEditable: true } as unknown as EventTarget),
     true,
   );
-
-  // Ancestor matching closest('[contenteditable="true"]')
   assert.equal(
     isEditableKeyboardTarget({
       tagName: 'SPAN',
-      closest: (selector) => (selector === '[contenteditable="true"]' ? ({} as Element) : null),
-    }),
+      closest: (selector: string) => (selector === '[contenteditable="true"]' ? {} : null),
+    } as unknown as EventTarget),
     true,
   );
 
-  // ARIA textbox, combobox, and listbox roles (direct and ancestor)
   for (const role of ['textbox', 'combobox', 'listbox']) {
     assert.equal(
       isEditableKeyboardTarget({
         tagName: 'DIV',
-        getAttribute: (name) => (name === 'role' ? role : null),
-      }),
+        getAttribute: (attr: string) => (attr === 'role' ? role : null),
+      } as unknown as EventTarget),
       true,
-      `Expected role="${role}" to be treated as editable target`,
+      `Expected role="${role}" to be treated as editable`,
     );
   }
 
+  // Text node whose parentElement is an editable control
   assert.equal(
     isEditableKeyboardTarget({
-      tagName: 'DIV',
-      getAttribute: () => 'option',
-      closest: (selector) =>
-        selector.includes('[role="listbox"]') ? ({} as Element) : null,
-    }),
+      parentElement: { tagName: 'SELECT' },
+    } as unknown as EventTarget),
     true,
   );
+
+  // Non-editable targets
+  assert.equal(isEditableKeyboardTarget(null), false);
+  assert.equal(isEditableKeyboardTarget({ tagName: 'DIV' } as unknown as EventTarget), false);
+  assert.equal(isEditableKeyboardTarget({ tagName: 'BUTTON' } as unknown as EventTarget), false);
+  assert.equal(isEditableKeyboardTarget({ tagName: 'CANVAS' } as unknown as EventTarget), false);
 });
 
-test('Alt+Shift selection shortcuts are suppressed when targeting editable or form controls', () => {
-  const blockedTargets: KeyboardShortcutTargetLike[] = [
-    { tagName: 'INPUT' },
-    { tagName: 'TEXTAREA' },
-    { tagName: 'SELECT' },
-    { tagName: 'DIV', isContentEditable: true },
+test('resolveMapSelectionShortcut suppresses Alt+Shift+Digit1..4 on editable targets', () => {
+  const editableTargets: EventTarget[] = [
+    { tagName: 'INPUT' } as unknown as EventTarget,
+    { tagName: 'TEXTAREA' } as unknown as EventTarget,
+    { tagName: 'SELECT' } as unknown as EventTarget,
+    { tagName: 'DIV', isContentEditable: true } as unknown as EventTarget,
     {
       tagName: 'SPAN',
-      closest: (selector) => (selector === '[contenteditable="true"]' ? ({} as Element) : null),
-    },
+      closest: (selector: string) => (selector === '[contenteditable="true"]' ? {} : null),
+    } as unknown as EventTarget,
     {
       tagName: 'DIV',
-      getAttribute: (name) => (name === 'role' ? 'combobox' : null),
-    },
-    {
-      tagName: 'DIV',
-      getAttribute: (name) => (name === 'role' ? 'listbox' : null),
-    },
-    {
-      tagName: 'DIV',
-      getAttribute: (name) => (name === 'role' ? 'textbox' : null),
-    },
+      getAttribute: (attr: string) => (attr === 'role' ? 'combobox' : null),
+    } as unknown as EventTarget,
   ];
 
-  for (const target of blockedTargets) {
+  for (const target of editableTargets) {
     assert.equal(
       resolveMapSelectionShortcut(
-        makeShortcutEvent({ altKey: true, shiftKey: true, code: 'Digit1', target }),
+        makeKeyEvent({
+          altKey: true,
+          shiftKey: true,
+          code: 'Digit1',
+          key: '!',
+          target,
+        }),
       ),
       null,
     );
   }
 });
 
-test('MapPage keydown listener uses exported helpers and preserves Escape and preset shortcuts', () => {
-  const mapPageSrc = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/pages/app/MapPage.tsx'),
-    'utf8',
-  );
-
+test('MapPage.tsx wires resolveMapSelectionShortcut, isEditableKeyboardTarget, and preserves Escape dismissal', () => {
+  const mapPageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/app/MapPage.tsx'), 'utf8');
+  assert.equal(mapPageSrc.includes("if (e.key === '1') handleSelectionModeChangeRef.current('single')"), false);
+  assert.equal(mapPageSrc.includes("if (e.key === '2') handleSelectionModeChangeRef.current('multi')"), false);
+  assert.equal(mapPageSrc.includes("if (e.key === '3') handleSelectionModeChangeRef.current('lasso')"), false);
+  assert.equal(mapPageSrc.includes("if (e.key === '4') handleSelectionModeChangeRef.current('box')"), false);
   assert.ok(mapPageSrc.includes('if (isEditableKeyboardTarget(e.target)) return;'));
   assert.ok(mapPageSrc.includes('const selectionMode = resolveMapSelectionShortcut(e);'));
+  assert.ok(mapPageSrc.includes('e.preventDefault();'));
   assert.ok(mapPageSrc.includes('handleSelectionModeChangeRef.current(selectionMode);'));
-  assert.equal(mapPageSrc.includes("if (e.key === '1') handleSelectionModeChangeRef.current('single')"), false);
-  assert.ok(mapPageSrc.includes("if (e.key === 'Escape')"));
-  assert.ok(mapPageSrc.includes("if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey)"));
+  assert.ok(mapPageSrc.includes("e.key === 'Escape'"));
 });

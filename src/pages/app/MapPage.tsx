@@ -29,8 +29,8 @@
  *   - buildDrawingAnnotationMarkers / DrawingAnnotationInput (module-scope, pure, exported):
  *     the annotation marker anchor contract, kept testable without mounting the page
  *   - isEditableKeyboardTarget / resolveMapSelectionShortcut (module-scope, pure, exported):
- *     WCAG 2.2 SC 2.1.4-compliant Alt+Shift+Digit1..4 selection mode shortcut resolver and
- *     editable/form-control keyboard target guard
+ *     WCAG 2.2 SC 2.1.4 compliant Alt+Shift+Digit1..4 selection mode shortcut resolver and
+ *     editable form-control target guard
  *   - deferredMapChrome: the four map overlays now behind lazy() boundaries (MapLegend,
  *     ParcelHoverTooltip, SpatialDiagnosticsOverlay, MapRightRail)
  *   - loadPlanningOverlayServices / peekPlanningOverlayServices: activation-gated loader for
@@ -77,9 +77,10 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
- *   - 2026-12-28: Required Alt+Shift modifier (Digit1..Digit4) for global map selection mode
- *     shortcuts and expanded editable/form-control target guards (SELECT, contenteditable
- *     ancestors, ARIA textbox/combobox/listbox) to comply with WCAG 2.2 SC 2.1.4.
+ *   - 2026-12-28: Required Alt+Shift modifier (Digit1..Digit4) for map selection mode shortcuts
+ *     and hardened editable target filtering (SELECT, contenteditable ancestors, ARIA
+ *     textbox/combobox/listbox roles) via exported helpers `isEditableKeyboardTarget` and
+ *     `resolveMapSelectionShortcut` to satisfy WCAG 2.2 SC 2.1.4.
  *   - 2026-12-27: Added dedicated HUD overlay portal root (z-drawer) inside the map viewport
  *     host, exposed its ref/node via MapWorkspaceProvider, portaled critical alerts
  *     (ParcelLookupErrorAlert and utility buffer proximity alerts) into it, and migrated
@@ -724,42 +725,43 @@ export function resolveFocusErfHandoff(focusErf: unknown): FocusErfHandoffResolu
   return { kind: 'focusErf', parcel: enrichedErf };
 }
 
-export interface KeyboardShortcutTargetLike {
-  tagName?: string;
-  isContentEditable?: boolean;
-  getAttribute?: (name: string) => string | null;
-  closest?: (selector: string) => Element | null;
-}
-
-export interface MapSelectionShortcutEvent {
-  altKey: boolean;
-  shiftKey: boolean;
-  ctrlKey: boolean;
-  metaKey: boolean;
-  code: string;
-  target?: EventTarget | KeyboardShortcutTargetLike | null;
-}
+type EditableKeyboardTargetCandidate = {
+  tagName?: unknown;
+  isContentEditable?: unknown;
+  getAttribute?: (qualifiedName: string) => string | null;
+  closest?: (selector: string) => unknown;
+  parentElement?: unknown;
+};
 
 const EDITABLE_ARIA_ROLES = new Set(['textbox', 'combobox', 'listbox']);
 
-export function isEditableKeyboardTarget(
-  target: EventTarget | KeyboardShortcutTargetLike | null,
-): boolean {
-  if (!target || typeof target !== 'object') return false;
-
-  const candidate = target as KeyboardShortcutTargetLike;
-  const tagName = typeof candidate.tagName === 'string' ? candidate.tagName.toUpperCase() : '';
-  if (tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT') {
-    return true;
+export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') {
+    return false;
   }
 
-  if (candidate.isContentEditable) {
+  const candidate = target as EditableKeyboardTargetCandidate;
+
+  if (typeof candidate.tagName === 'string') {
+    const tagName = candidate.tagName.toUpperCase();
+    if (tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT') {
+      return true;
+    }
+  } else if (candidate.parentElement && typeof candidate.parentElement === 'object') {
+    return isEditableKeyboardTarget(candidate.parentElement as EventTarget);
+  }
+
+  if (candidate.isContentEditable === true) {
     return true;
   }
 
   if (typeof candidate.getAttribute === 'function') {
-    const contentEditableAttr = candidate.getAttribute('contenteditable');
-    if (contentEditableAttr === '' || contentEditableAttr?.toLowerCase() === 'true') {
+    const contentEditable = candidate.getAttribute('contenteditable');
+    if (
+      contentEditable === '' ||
+      contentEditable?.toLowerCase() === 'true' ||
+      contentEditable?.toLowerCase() === 'plaintext-only'
+    ) {
       return true;
     }
 
@@ -770,10 +772,12 @@ export function isEditableKeyboardTarget(
   }
 
   if (typeof candidate.closest === 'function') {
-    if (candidate.closest('[contenteditable="true"]')) {
-      return true;
-    }
-    if (candidate.closest('[role="textbox"], [role="combobox"], [role="listbox"]')) {
+    if (
+      candidate.closest('[contenteditable="true"]') ||
+      candidate.closest('[contenteditable=""]') ||
+      candidate.closest('[contenteditable="plaintext-only"]') ||
+      candidate.closest('[role="textbox"], [role="combobox"], [role="listbox"]')
+    ) {
       return true;
     }
   }
@@ -781,13 +785,28 @@ export function isEditableKeyboardTarget(
   return false;
 }
 
-export function resolveMapSelectionShortcut(
-  e: MapSelectionShortcutEvent,
-): SelectionMode | null {
-  if (isEditableKeyboardTarget(e.target ?? null)) return null;
-  if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return null;
+export type MapSelectionShortcutEvent = {
+  altKey: boolean;
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  code?: string;
+  key?: string;
+  target?: EventTarget | null;
+};
 
-  switch (e.code) {
+export function resolveMapSelectionShortcut(
+  event: MapSelectionShortcutEvent,
+): SelectionMode | null {
+  if (isEditableKeyboardTarget(event.target ?? null)) {
+    return null;
+  }
+
+  if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) {
+    return null;
+  }
+
+  switch (event.code) {
     case 'Digit1':
       return 'single';
     case 'Digit2':
@@ -4479,7 +4498,7 @@ export const MapPage = () => {
   const handleSelectionModeChangeRef = useRef(handleSelectionModeChange);
   handleSelectionModeChangeRef.current = handleSelectionModeChange;
 
-  // Keyboard shortcuts for selection modes (Alt+Shift+1..4) and Escape dismissal when not typing
+  // Keyboard shortcuts for selection modes (Alt+Shift+1..4) and Escape dismissal when not editing
   React.useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (isEditableKeyboardTarget(e.target)) return;
@@ -4489,8 +4508,7 @@ export const MapPage = () => {
         handleSelectionModeChangeRef.current(selectionMode);
         return;
       }
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === 'Escape') {
+      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key === 'Escape') {
         if (e.defaultPrevented) {
           return;
         }
