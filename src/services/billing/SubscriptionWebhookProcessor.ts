@@ -29,6 +29,7 @@
  *   Output: Atomic Firestore writes across transactions, subscriptions, and tenants collections
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Preserved currentPeriodEnd and original canceledAt timestamp on CANCELLED ITN for grace-period checks.
  *   - 2026-12-21: Initial atomic subscription ITN processor with idempotency guard.
  * ============================================================
  */
@@ -130,7 +131,7 @@ export class SubscriptionWebhookProcessor {
           ...existingSub,
           status: 'canceled',
           cancelAtPeriodEnd: true,
-          canceledAt: nowIso,
+          canceledAt: existingSub.canceledAt || nowIso,
           updatedAt: nowIso,
         };
         transaction.set(subRef, updatedSub, { merge: true });

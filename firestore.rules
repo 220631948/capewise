@@ -285,6 +285,11 @@ service cloud.firestore {
       allow update, delete: if false; // Strictly immutable audit trail
     }
 
+    // ─── Server-Managed View-As Sessions (Server Admin SDK only; no client access) ────
+    match /impersonation_sessions/{sessionId} {
+      allow read, write: if false; // Server Admin SDK only; never expose session tokens to clients
+    }
+
     // ─── Tenant Organization Invitations (Server Admin SDK transactional access only) ────
     match /tenant_invites/{code} {
       allow read, write: if false; // Server Admin SDK transactional redemption only

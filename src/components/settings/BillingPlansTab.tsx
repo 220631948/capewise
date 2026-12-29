@@ -35,6 +35,8 @@
  *   Output: Live billing API calls, PayFast redirect, VAT receipt download
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced broken Resume Auto-Renewal action with Resubscribe checkout flow,
+ *     added period-end grace status banner, and clarified cancel confirmation copy.
  *   - 2026-12-24: Tracked invoice fetch errors separately from subscription errors and
  *     rendered payment history through CollectionStateView with an invoice retry handler.
  *   - 2026-12-21: Initial self-serve Billing & Plans tab with PayFast recurring checkout,
@@ -120,6 +122,7 @@ export interface BillingPlansTabProps {
   billingReturnStatus?: 'success' | 'cancelled' | null;
   onSubscriptionChanged?: () => void;
   getIdTokenOverride?: () => Promise<string>;
+  onCheckoutRedirect?: (checkoutUrl: string) => void;
 }
 
 function formatDate(iso?: string | null): string {
@@ -131,6 +134,13 @@ function formatDate(iso?: string | null): string {
     month: 'short',
     day: 'numeric',
   });
+}
+
+export function buildCancelConfirmationDescription(
+  planName: string,
+  currentPeriodEnd?: string | null
+): string {
+  return `Recurring PayFast billing will stop immediately so you will not be billed again. Your ${planName} paid access continues until ${formatDate(currentPeriodEnd)}. Reactivating your subscription later requires starting a new PayFast checkout.`;
 }
 
 function downloadVatReceipt(invoice: InvoiceRecord, tenantName: string): void {
@@ -164,6 +174,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   billingReturnStatus,
   onSubscriptionChanged,
   getIdTokenOverride,
+  onCheckoutRedirect,
 }) => {
   const { toast } = useToast();
   const [loading, setLoading] = useState(true);
@@ -182,7 +193,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const [upgradingPlan, setUpgradingPlan] = useState<PaidPlanTier | null>(null);
   const [pendingPlanChange, setPendingPlanChange] = useState<SubscriptionPlanDefinition | null>(null);
   const [canceling, setCanceling] = useState(false);
-  const [resuming, setResuming] = useState(false);
+  const [resubscribing, setResubscribing] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
 
   const resolveAuthHeaders = useCallback(async () => {
@@ -279,17 +290,16 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     if (!pendingPlanChange) return;
     const planId = pendingPlanChange.id as PaidPlanTier;
     const isPaidToPaid = Boolean(
-      subscription && subscription.planId !== 'free' && subscription.status === 'active'
+      subscription &&
+        subscription.planId !== 'free' &&
+        subscription.status === 'active' &&
+        !subscription.cancelAtPeriodEnd
     );
     setPendingPlanChange(null);
     setCheckoutError(null);
     setUpgradingPlan(planId);
     try {
-      const currentUser = auth.currentUser;
-      if (!currentUser) {
-        throw new Error('Authentication required to change plans.');
-      }
-      const idToken = await currentUser.getIdToken();
+      const authHeaders = await resolveAuthHeaders();
       const origin = window.location.origin;
 
       const endpoint = isPaidToPaid
@@ -300,7 +310,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
+          ...authHeaders,
         },
         body: JSON.stringify({
           planId,
@@ -338,6 +348,8 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       if (payload?.checkoutUrl) {
         if (payload?.checkoutMethod === 'POST' && payload?.checkoutFormFields) {
           submitCheckoutPostForm(payload.checkoutUrl, payload.checkoutFormFields);
+        } else if (onCheckoutRedirect) {
+          onCheckoutRedirect(payload.checkoutUrl);
         } else {
           window.location.assign(payload.checkoutUrl);
         }
@@ -351,40 +363,53 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     }
   };
 
-  const handleResumeAutoRenewal = async () => {
-    setResuming(true);
+  const handleResubscribe = async () => {
+    const planId = subscription?.planId;
+    if (!planId || planId === 'free') return;
+
+    setResubscribing(true);
     setCheckoutError(null);
     try {
-      const currentUser = auth.currentUser;
-      if (!currentUser) {
-        throw new Error('Authentication required to resume subscription.');
-      }
-      const idToken = await currentUser.getIdToken();
-      const res = await fetch('/api/billing/subscription/resume', {
+      const authHeaders = await resolveAuthHeaders();
+      const origin = window.location.origin;
+      const res = await fetch('/api/billing/create-checkout-session', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
+          ...authHeaders,
         },
+        body: JSON.stringify({
+          planId,
+          returnUrl: `${origin}/app/settings?tab=billing&billing=success`,
+          cancelUrl: `${origin}/app/settings?tab=billing&billing=cancelled`,
+        }),
       });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(payload?.error || 'Failed to resume auto-renewal.');
+        if (payload?.code === 'PSP_NOT_CONFIGURED') {
+          setCheckoutError(
+            'PayFast merchant credentials are not configured on this server yet. Contact your platform administrator to enable live checkout.'
+          );
+          return;
+        }
+        throw new Error(payload?.error || 'Unable to start a new checkout session.');
       }
 
-      if (payload.subscription) {
-        setSubscription(payload.subscription);
+      if (payload?.checkoutUrl) {
+        if (payload?.checkoutMethod === 'POST' && payload?.checkoutFormFields) {
+          submitCheckoutPostForm(payload.checkoutUrl, payload.checkoutFormFields);
+        } else if (onCheckoutRedirect) {
+          onCheckoutRedirect(payload.checkoutUrl);
+        } else {
+          window.location.assign(payload.checkoutUrl);
+        }
+      } else {
+        throw new Error('Checkout session did not return a redirect URL.');
       }
-      toast({
-        title: 'Auto-Renewal Resumed',
-        description: payload.message || 'Your workspace plan will renew automatically.',
-        variant: 'success',
-      });
-      onSubscriptionChanged?.();
     } catch (err: any) {
-      setCheckoutError(err?.message || 'Unable to resume auto-renewal.');
+      setCheckoutError(err?.message || 'Unable to start a new checkout session.');
     } finally {
-      setResuming(false);
+      setResubscribing(false);
     }
   };
 
@@ -459,7 +484,17 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const exportsUsed = subscription?.exportsUsed ?? 0;
   const exportPct = exportQuota > 0 ? Math.min(100, Math.round((exportsUsed / exportQuota) * 100)) : 0;
   const seatPct = seatUsage.maxUsers > 0 ? Math.min(100, Math.round((seatUsage.currentUsers / seatUsage.maxUsers) * 100)) : 0;
-  const isPaidActive = activePlanId !== 'free' && subscription?.status === 'active';
+  const isPaidPlan = activePlanId !== 'free';
+  const isPaidActive = isPaidPlan && subscription?.status === 'active';
+  const isCanceled = Boolean(
+    isPaidPlan && (subscription?.status === 'canceled' || subscription?.cancelAtPeriodEnd)
+  );
+  const periodEndMs = subscription?.currentPeriodEnd
+    ? Date.parse(subscription.currentPeriodEnd)
+    : Number.NaN;
+  const hasUnexpiredGracePeriod = Boolean(
+    isCanceled && Number.isFinite(periodEndMs) && periodEndMs > Date.now()
+  );
 
   return (
     <div className="space-y-8" data-testid="billing-plans-tab">
@@ -547,12 +582,16 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               </span>
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                  subscription?.cancelAtPeriodEnd
+                  isCanceled
                     ? 'bg-state-warning-bg text-state-warning border border-state-warning-border'
                     : 'bg-state-success-bg text-state-success border border-state-success-border'
                 }`}
               >
-                {subscription?.cancelAtPeriodEnd ? 'Cancels at period end' : subscription?.status || 'active'}
+                {isCanceled
+                  ? hasUnexpiredGracePeriod
+                    ? 'Cancels at period end'
+                    : 'Canceled'
+                  : subscription?.status || 'active'}
               </span>
             </div>
             <p className="text-sm font-bold text-surface-900">
@@ -565,10 +604,12 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2 text-xs text-surface-600 bg-surface-50 px-3 py-2 rounded-xl border border-surface-200">
               <Calendar className="w-4 h-4 text-primary-600 shrink-0" />
-              <span>
+              <span data-testid="billing-period-date">
                 {subscription?.currentPeriodEnd
-                  ? subscription.cancelAtPeriodEnd
-                    ? `Active until ${formatDate(subscription.currentPeriodEnd)}`
+                  ? isCanceled
+                    ? hasUnexpiredGracePeriod
+                      ? `Active until ${formatDate(subscription.currentPeriodEnd)}`
+                      : `Ended ${formatDate(subscription.currentPeriodEnd)}`
                     : `Renews ${formatDate(subscription.currentPeriodEnd)}`
                   : 'No recurring renewal scheduled'}
               </span>
@@ -589,22 +630,38 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               </Button>
             )}
 
-            {canManageBilling && isPaidActive && subscription?.cancelAtPeriodEnd && (
+            {canManageBilling && isCanceled && (
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
-                onClick={handleResumeAutoRenewal}
-                disabled={resuming}
-                data-testid="resume-auto-renewal-btn"
-                className="text-xs text-primary-700 border-primary-300 hover:bg-primary-50"
+                variant="primary"
+                onClick={handleResubscribe}
+                disabled={resubscribing}
+                data-testid="resubscribe-btn"
+                className="text-xs font-semibold"
               >
-                <RotateCcw className={`w-3.5 h-3.5 mr-1.5 ${resuming ? 'animate-spin' : ''}`} />
-                {resuming ? 'Resuming...' : 'Resume Auto-Renewal'}
+                <RotateCcw className={`w-3.5 h-3.5 mr-1.5 ${resubscribing ? 'animate-spin' : ''}`} />
+                {resubscribing ? 'Starting checkout...' : 'Resubscribe'}
               </Button>
             )}
           </div>
         </div>
+
+        {isCanceled && (
+          <div
+            className="p-3.5 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning flex items-start gap-3 text-xs"
+            data-testid="billing-canceled-banner"
+          >
+            <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
+            <p className="leading-relaxed">
+              {hasUnexpiredGracePeriod
+                ? `Auto-renewal is canceled. Your ${activePlan.name} paid access and monthly export quota continue until ${formatDate(subscription?.currentPeriodEnd)}. Reactivating your subscription requires starting a new PayFast checkout via Resubscribe.`
+                : subscription?.currentPeriodEnd
+                  ? `Your ${activePlan.name} subscription ended on ${formatDate(subscription.currentPeriodEnd)}. Start a new PayFast checkout via Resubscribe to restore paid access.`
+                  : `Your ${activePlan.name} subscription is canceled. Start a new PayFast checkout via Resubscribe to restore paid access.`}
+            </p>
+          </div>
+        )}
 
         {/* Live Seat & Export Quota Meters */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -899,7 +956,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         onOpenChange={setShowCancelConfirm}
         onConfirm={handleConfirmCancel}
         title="Cancel Recurring Auto-Renewal"
-        description={`Your ${activePlan.name} subscription will remain active until ${formatDate(subscription?.currentPeriodEnd)}. You will not be billed again after the current period ends.`}
+        description={buildCancelConfirmationDescription(activePlan.name, subscription?.currentPeriodEnd)}
         confirmText="Cancel Renewal"
         variant="destructive"
       />
