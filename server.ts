@@ -456,6 +456,7 @@ import { LoadImportService } from './src/services/solar/loadImportService.ts';
 import { SolarFinancingEngine } from './src/services/solar/solarFinancingEngine.ts';
 import {
   createSolarDossierHandler,
+  createSolarPermissionsHandler,
   createTariffStalenessHandler,
 } from './src/services/solar/solarReportHandlers.ts';
 import { createCadastrePmtilesDescriptorHandler } from './src/services/tiles/pmtilesDescriptor.ts';
@@ -6942,8 +6943,13 @@ async function startServer() {
   const handleTariffStalenessRequest = createTariffStalenessHandler({
     errorHandler: planningError,
   });
+  const handleSolarPermissionsRequest = createSolarPermissionsHandler({
+    errorHandler: planningError,
+  });
 
   app.post('/api/solar/reports/dossier', planningLimiter, requireAuth({ structuredErrors: true }), handleSolarDossierRequest);
+
+  app.post('/api/solar/permissions/assess', planningLimiter, requireAuth({ structuredErrors: true }), handleSolarPermissionsRequest);
 
   app.get('/api/solar/tariffs/staleness', planningLimiter, requireAuth({ structuredErrors: true }), handleTariffStalenessRequest);
 

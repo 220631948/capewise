@@ -49,6 +49,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
   createSolarDossierHandler,
+  createSolarPermissionsHandler,
   createTariffStalenessHandler,
 } from '../src/services/solar/solarReportHandlers';
 
@@ -204,6 +205,137 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(store.saved[0].id, captured.body.sealRecord.id);
     assert.equal(store.saved[0].pdfBinarySha256, expectedDigest);
     assert.equal(captured.body.sealRecord.pdfBinarySha256, expectedDigest);
+  });
+
+  test('propagates installer-supplied permissionsInput into dossier permissionsChecklist', async () => {
+    const handler = createSolarDossierHandler({ errorHandler });
+    const { res, captured } = createFakeRes();
+
+    await handler(
+      {
+        body: {
+          ...PLAIN_BODY,
+          siteId: 'site-heritage-commercial-1',
+          tariffClass: 'COMMERCIAL_SMALL',
+          permissionsInput: {
+            suburb: 'Gardens',
+            inverterCapacityKva: 15,
+            mainCircuitBreakerRatingKva: 25,
+            exportIntended: false,
+            offGrid: false,
+            heritageProtectionZone: true,
+            structureAgeYears: 75,
+            distributor: 'CITY_OF_CAPE_TOWN',
+          },
+        },
+        query: {},
+      },
+      res
+    );
+
+    assert.equal(captured.status, 200);
+    assert.ok(captured.body.permissionsChecklist, 'dossier response must include permissionsChecklist');
+    assert.equal(captured.body.permissionsChecklist.ssegCategory, 'GRID_TIED_NO_FEED_IN');
+    assert.equal(captured.body.permissionsChecklist.ssegApplicationRequired, true);
+    assert.equal(captured.body.permissionsChecklist.requiresCityApproval, true);
+    assert.equal(captured.body.permissionsChecklist.heritageReviewTriggered, true);
+    assert.ok(
+      captured.body.permissionsChecklist.officialReferences.every(
+        (ref: any) => ref.status === 'PROPOSED_REFERENCE'
+      ),
+      'all dossier permission references must remain PROPOSED_REFERENCE'
+    );
+  });
+});
+
+describe('Solar permissions route: POST /api/solar/permissions/assess', () => {
+  test('rejects missing siteId, invalid inverter/breaker ratings, invalid distributor, and negative age', async () => {
+    const handler = createSolarPermissionsHandler({ errorHandler });
+
+    const missingSite = createFakeRes();
+    await handler({ body: { inverterCapacityKva: 5, mainCircuitBreakerRatingKva: 13.8, distributor: 'CITY_OF_CAPE_TOWN' } }, missingSite.res);
+    assert.equal(missingSite.captured.status, 400);
+    assert.equal(missingSite.captured.body.code, 'MISSING_SITE_ID');
+
+    const badInverter = createFakeRes();
+    await handler({ body: { siteId: 's1', inverterCapacityKva: 0, mainCircuitBreakerRatingKva: 13.8, distributor: 'CITY_OF_CAPE_TOWN' } }, badInverter.res);
+    assert.equal(badInverter.captured.status, 400);
+    assert.equal(badInverter.captured.body.code, 'INVALID_INVERTER_CAPACITY');
+
+    const badBreaker = createFakeRes();
+    await handler({ body: { siteId: 's1', inverterCapacityKva: 5, mainCircuitBreakerRatingKva: -1, distributor: 'CITY_OF_CAPE_TOWN' } }, badBreaker.res);
+    assert.equal(badBreaker.captured.status, 400);
+    assert.equal(badBreaker.captured.body.code, 'INVALID_BREAKER_RATING');
+
+    const badDist = createFakeRes();
+    await handler({ body: { siteId: 's1', inverterCapacityKva: 5, mainCircuitBreakerRatingKva: 13.8, distributor: 'OTHER' } }, badDist.res);
+    assert.equal(badDist.captured.status, 400);
+    assert.equal(badDist.captured.body.code, 'INVALID_DISTRIBUTOR');
+
+    const badAge = createFakeRes();
+    await handler({ body: { siteId: 's1', inverterCapacityKva: 5, mainCircuitBreakerRatingKva: 13.8, distributor: 'CITY_OF_CAPE_TOWN', structureAgeYears: -5 } }, badAge.res);
+    assert.equal(badAge.captured.status, 400);
+    assert.equal(badAge.captured.body.code, 'INVALID_STRUCTURE_AGE');
+  });
+
+  test('assesses CoCT grid-tied feed-in with HPOZ and returns PROPOSED_REFERENCE links', async () => {
+    const handler = createSolarPermissionsHandler({ errorHandler });
+    const { res, captured } = createFakeRes();
+
+    await handler(
+      {
+        body: {
+          siteId: 'site-coct-1',
+          suburb: 'Bo-Kaap',
+          inverterCapacityKva: 10,
+          mainCircuitBreakerRatingKva: 13.8,
+          exportIntended: true,
+          offGrid: false,
+          heritageProtectionZone: true,
+          structureAgeYears: 80,
+          distributor: 'CITY_OF_CAPE_TOWN',
+        },
+      },
+      res
+    );
+
+    assert.equal(captured.status, 200);
+    assert.equal(captured.body.status, 'ok');
+    assert.equal(captured.body.siteId, 'site-coct-1');
+    assert.equal(captured.body.checklist.ssegCategory, 'GRID_TIED_FEED_IN');
+    assert.equal(captured.body.checklist.ssegApplicationRequired, true);
+    assert.equal(captured.body.checklist.requiresCityApproval, true);
+    assert.equal(captured.body.checklist.heritageReviewTriggered, true);
+    assert.ok(captured.body.checklist.officialReferences.length >= 3);
+    assert.ok(
+      captured.body.checklist.officialReferences.every((r: any) => r.status === 'PROPOSED_REFERENCE')
+    );
+  });
+
+  test('assesses Eskom off-grid without triggering CoCT approval or heritage review', async () => {
+    const handler = createSolarPermissionsHandler({ errorHandler });
+    const { res, captured } = createFakeRes();
+
+    await handler(
+      {
+        body: {
+          siteId: 'site-eskom-1',
+          inverterCapacityKva: 8,
+          mainCircuitBreakerRatingKva: 13.8,
+          exportIntended: false,
+          offGrid: true,
+          heritageProtectionZone: false,
+          distributor: 'ESKOM_DIRECT',
+        },
+      },
+      res
+    );
+
+    assert.equal(captured.status, 200);
+    assert.equal(captured.body.checklist.ssegCategory, 'OFF_GRID');
+    assert.equal(captured.body.checklist.ssegApplicationRequired, false);
+    assert.equal(captured.body.checklist.requiresCityApproval, false);
+    assert.equal(captured.body.checklist.heritageReviewTriggered, false);
   });
 });
 

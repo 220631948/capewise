@@ -18,7 +18,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Sun,
   Layers,
@@ -31,6 +31,7 @@ import {
   AlertCircle,
   RefreshCw,
   Loader2,
+  ArrowRight,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Button } from '@/components/ui';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
@@ -349,13 +350,36 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
   );
 };
 
-export const SitesTab: React.FC = () => {
+export interface SitesTabProps {
+  selectedSiteId?: string | null;
+  onSelectSite?: (site: SolarSite | null) => void;
+  onSitesChange?: (sites: SolarSite[]) => void;
+  onAnalyzeInInsights?: (site: SolarSite) => void;
+}
+
+export const SitesTab: React.FC<SitesTabProps> = ({
+  selectedSiteId: controlledSiteId = null,
+  onSelectSite,
+  onSitesChange,
+  onAnalyzeInInsights,
+}) => {
   const [sites, setSites] = useState<SolarSite[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedSiteId, setSelectedSiteId] = useState<string>('');
+  const [selectedSiteId, setSelectedSiteId] = useState<string>(controlledSiteId ?? '');
   const [activeRoofId, setActiveRoofId] = useState<string>('');
   const [captureDialogOpen, setCaptureDialogOpen] = useState(false);
+
+  const controlledSiteIdRef = useRef<string | null>(controlledSiteId);
+  const selectedSiteIdRef = useRef<string>(selectedSiteId);
+  controlledSiteIdRef.current = controlledSiteId;
+  selectedSiteIdRef.current = selectedSiteId;
+
+  useEffect(() => {
+    if (controlledSiteId && controlledSiteId !== selectedSiteIdRef.current) {
+      setSelectedSiteId(controlledSiteId);
+    }
+  }, [controlledSiteId]);
 
   const loadSites = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -378,10 +402,19 @@ export const SitesTab: React.FC = () => {
 
       const list = Array.isArray(payload?.sites) ? (payload.sites as SolarSite[]) : [];
       setSites(list);
-      setSelectedSiteId((prev) => {
-        if (prev && list.some((s) => s.id === prev)) return prev;
-        return list[0]?.id ?? '';
-      });
+      onSitesChange?.(list);
+
+      const preferredId = controlledSiteIdRef.current;
+      const prevId = selectedSiteIdRef.current;
+      const nextId =
+        preferredId && list.some((s) => s.id === preferredId)
+          ? preferredId
+          : prevId && list.some((s) => s.id === prevId)
+            ? prevId
+            : list[0]?.id ?? '';
+      setSelectedSiteId(nextId);
+      const matched = list.find((s) => s.id === nextId) ?? null;
+      onSelectSite?.(matched);
     } catch (err: unknown) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         return;
@@ -392,7 +425,7 @@ export const SitesTab: React.FC = () => {
         setLoading(false);
       }
     }
-  }, []);
+  }, [onSelectSite, onSitesChange]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -408,9 +441,14 @@ export const SitesTab: React.FC = () => {
     : undefined;
 
   const handleSiteCreated = (newSite: SolarSite) => {
-    setSites((prev) => [newSite, ...prev]);
+    setSites((prev) => {
+      const next = [newSite, ...prev];
+      onSitesChange?.(next);
+      return next;
+    });
     setSelectedSiteId(newSite.id);
     setActiveRoofId(newSite.roofCaptures[0]?.id ?? '');
+    onSelectSite?.(newSite);
   };
 
   return (
@@ -500,6 +538,7 @@ export const SitesTab: React.FC = () => {
                   onClick={() => {
                     setSelectedSiteId(site.id);
                     setActiveRoofId(site.roofCaptures[0]?.id ?? '');
+                    onSelectSite?.(site);
                   }}
                   className="text-xs"
                 >
@@ -527,11 +566,24 @@ export const SitesTab: React.FC = () => {
                       <span>{selectedSite.erfNumber || 'Cadastral Parcel'}</span>
                     </CardDescription>
                   </div>
-                  <div className="text-right">
-                    <div className="text-xs text-surface-500">Cumulative Roof Area</div>
-                    <div className="text-xl font-extrabold text-surface-900">
-                      {selectedSite.totalRoofAreaM2.toLocaleString()} m²
+                  <div className="flex items-center gap-4">
+                    <div className="text-right">
+                      <div className="text-xs text-surface-500">Cumulative Roof Area</div>
+                      <div className="text-xl font-extrabold text-surface-900">
+                        {selectedSite.totalRoofAreaM2.toLocaleString()} m²
+                      </div>
                     </div>
+                    {onAnalyzeInInsights && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => onAnalyzeInInsights(selectedSite)}
+                        className="gap-1.5"
+                      >
+                        <span>Analyze in Insights</span>
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                    )}
                   </div>
                 </div>
               </CardHeader>
