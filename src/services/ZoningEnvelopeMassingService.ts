@@ -26,7 +26,8 @@
  * KEY ELEMENTS:
  *   - DmsBaseZoneParams, StatutoryBulkEnvelope, ZoningEnvelopeFeature interfaces
  *   - DMS_ZONING_DATABASE record containing all statutory base zone parameters
- *   - getDmsZoningParams(zoningRaw): Resolves statutory parameters from zoning codes
+ *   - getDmsZoningParams(zoningRaw): Resolves statutory parameters from zoning codes (with SR1 fallback)
+ *   - findExactDmsZoningParams(zoningRaw): Exact-match lookup over DMS_ZONING_DATABASE returning null for unmapped codes
  *   - calculateStatutoryBulk(options): Deterministic bulk and GFA calculator
  *   - createZoningEnvelopeFeature(parcel): Assembles 3D MapLibre fill-extrusion GeoJSON
  *   - SpatialThresholdFailure, SpatialBoundaryFailure, ZoningEnvelopeGeometryError
@@ -44,6 +45,7 @@
  * CHANGE NOTES:
  *   - 2026-09-10: Initial implementation modeling City of Cape Town DMS 2015 rights
  *   - 2026-09-22: Added statutory setback offsets and buildable footprint extrusion to createZoningEnvelopeFeature
+ *   - 2026-12-29: Added findExactDmsZoningParams exact-match lookup helper to distinguish mapped vs unmapped DMS codes
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -685,6 +687,73 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
 const BASE_ZONE_REGEX_MAP = new Map<string, RegExp>(
   Object.keys(DMS_ZONING_DATABASE).map(k => [k, new RegExp(`(^|[^A-Z0-9])${k}([^A-Z0-9]|$)`, 'i')])
 );
+
+// Pre-compiled exact-name patterns for full statutory zone designations (e.g. "Single Residential 1", "SR-1")
+const EXACT_ZONE_NAME_PATTERNS: Array<{ code: keyof typeof DMS_ZONING_DATABASE; pattern: RegExp }> = [
+  ...Object.keys(DMS_ZONING_DATABASE).map((code) => {
+    const match = code.match(/^([A-Z]+)(\d+)$/);
+    const prefix = match?.[1] ?? code;
+    const num = match?.[2] ?? '';
+    return {
+      code,
+      pattern: new RegExp(`(^|[^A-Z0-9])${prefix}[\\s-]${num}([^A-Z0-9]|$)`, 'i'),
+    };
+  }),
+  { code: 'SR1', pattern: /\bSINGLE\s+RESIDENTIAL\s+1\b/i },
+  { code: 'SR2', pattern: /\bSINGLE\s+RESIDENTIAL\s+2\b/i },
+  { code: 'GR1', pattern: /\bGENERAL\s+RESIDENTIAL\s+1\b/i },
+  { code: 'GR2', pattern: /\bGENERAL\s+RESIDENTIAL\s+2\b/i },
+  { code: 'GR3', pattern: /\bGENERAL\s+RESIDENTIAL\s+3\b/i },
+  { code: 'GR4', pattern: /\bGENERAL\s+RESIDENTIAL\s+4\b/i },
+  { code: 'GR5', pattern: /\bGENERAL\s+RESIDENTIAL\s+5\b/i },
+  { code: 'GR6', pattern: /\bGENERAL\s+RESIDENTIAL\s+6\b/i },
+  { code: 'GB1', pattern: /\bGENERAL\s+BUSINESS\s+1\b/i },
+  { code: 'GB2', pattern: /\bGENERAL\s+BUSINESS\s+2\b/i },
+  { code: 'GB3', pattern: /\bGENERAL\s+BUSINESS\s+3\b/i },
+  { code: 'GB4', pattern: /\bGENERAL\s+BUSINESS\s+4\b/i },
+  { code: 'GB5', pattern: /\bGENERAL\s+BUSINESS\s+5\b/i },
+  { code: 'GB6', pattern: /\bGENERAL\s+BUSINESS\s+6\b/i },
+  { code: 'GB7', pattern: /\bGENERAL\s+BUSINESS\s+7\b/i },
+  { code: 'MU1', pattern: /\bMIXED[\s-]+USE\s+1\b/i },
+  { code: 'MU2', pattern: /\bMIXED[\s-]+USE\s+2\b/i },
+  { code: 'MU3', pattern: /\bMIXED[\s-]+USE\s+3\b/i },
+  { code: 'GI1', pattern: /\bGENERAL\s+INDUSTRIAL\s+1\b/i },
+  { code: 'GI2', pattern: /\bGENERAL\s+INDUSTRIAL\s+2\b/i },
+];
+
+/**
+ * Performs an exact-match lookup against DMS_ZONING_DATABASE without falling
+ * back to SR1 or broad category heuristics. Returns null for unmapped codes
+ * such as CO1, OS1, AG, TR1, or unknown designations so callers can fail closed.
+ */
+export function findExactDmsZoningParams(zoningRaw?: string): DmsBaseZoneParams | null {
+  if (!zoningRaw || typeof zoningRaw !== 'string') {
+    return null;
+  }
+
+  const raw = zoningRaw.toUpperCase().trim();
+  if (!raw) {
+    return null;
+  }
+
+  if (DMS_ZONING_DATABASE[raw]) {
+    return DMS_ZONING_DATABASE[raw];
+  }
+
+  for (const [k, regex] of BASE_ZONE_REGEX_MAP.entries()) {
+    if (regex.test(raw)) {
+      return DMS_ZONING_DATABASE[k];
+    }
+  }
+
+  for (const { code, pattern } of EXACT_ZONE_NAME_PATTERNS) {
+    if (pattern.test(raw)) {
+      return DMS_ZONING_DATABASE[code];
+    }
+  }
+
+  return null;
+}
 
 // Performance Optimization: Bounded cache for resolved zoning strings to achieve O(1) lookups
 const DYNAMIC_ZONING_LOOKUP_CACHE = new Map<string, DmsBaseZoneParams>();

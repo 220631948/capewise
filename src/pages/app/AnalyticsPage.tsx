@@ -40,12 +40,13 @@
  *   - 2026-09-04 UI/UX: BigQuery results table gains caption/scope/tabular-nums.
  *   - 2026-12-25: Migrated deprecated Recharts Cell usages to Sector/Rectangle shape props.
  *   - 2026-12-26: Wrapped all four Recharts visualizations in AccessibleChartContainer with dynamic summaries and sr-only data tables for tooltip-only charts.
+ *   - 2026-12-29: Added SEED DATA — DEMO labeling and /app/suburbs + /app/areas links to the Embedded AI Analyst card, added AbortController cancellation on region switches, and replaced Settings API key error copy with accurate sign-in, quota, and proxy messages.
  *
  * AI AGENT NOTES:
  *   - When wiring live data, preserve the AnalyticsData shape used by chart components
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useProfile } from '@/contexts/useProfile';
 import { downloadBlob } from '@/utils/blobDownload';
 import {
@@ -96,7 +97,7 @@ import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContain
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/useToast';
-import { geminiService } from '@/services/geminiService';
+import { geminiService, type GenerateTextFailureReason } from '@/services/geminiService';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { formatZar } from '@/utils/formatters';
 
@@ -112,6 +113,17 @@ export const renderPropertyTypeBarShape = (props: BarShapeProps) => (
 export const renderSubAreaPriceBarShape = (props: BarShapeProps) => (
   <Rectangle {...props} fill={props.index === 0 ? CHART_COLORS.series2 : CHART_COLORS.series1} />
 );
+
+export function formatAnalyticsAiError(reason: GenerateTextFailureReason | null, err?: unknown): string {
+  if (reason === 'unauthorized') {
+    return 'Sign in required to generate an AI market brief. Please sign in to your account and try again.';
+  }
+  if (reason === 'quota') {
+    return 'AI brief generation quota temporarily exceeded. Please wait a minute and try again.';
+  }
+  const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+  return `Unable to reach the server-side AI service right now${detail}. Please try again shortly.`;
+}
 
 interface AnalyticsData {
   regionName: string;
@@ -457,7 +469,6 @@ export const AnalyticsPage: React.FC = () => {
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [isFetching, setIsFetching] = useState<boolean>(false);
-  const [reportGeneratedFor, setReportGeneratedFor] = useState<string>('');
 
   // ----------------------------------------------------
   // BigQuery Spatial SQL States & Templates
@@ -968,6 +979,8 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
   // ----------------------------------------------------
 
   const currentData = REGIONAL_MARKET_DATA[selectedRegion] || REGIONAL_MARKET_DATA['Atlantic Seaboard'];
+  const aiAbortControllerRef = useRef<AbortController | null>(null);
+  const aiRequestSeqRef = useRef<number>(0);
 
   // Simulate remote database fetch on region select
   useEffect(() => {
@@ -978,13 +991,37 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
     return () => clearTimeout(timer);
   }, [selectedRegion]);
 
-  // Handle AI Report Generation based on Segment stats and Gemini Service
+  // Abort any in-flight AI brief on region switch or unmount and clear stale briefs
+  useEffect(() => {
+    aiAbortControllerRef.current?.abort();
+    aiAbortControllerRef.current = null;
+    aiRequestSeqRef.current += 1;
+    setIsGenerating(false);
+    setAiReport('');
+
+    return () => {
+      aiAbortControllerRef.current?.abort();
+      aiAbortControllerRef.current = null;
+      aiRequestSeqRef.current += 1;
+    };
+  }, [selectedRegion]);
+
+  // Handle AI Report Generation based on static regional demo seed stats via server Gemini proxy
   const handleGenerateAiReport = async () => {
+    aiAbortControllerRef.current?.abort();
+    const controller = new AbortController();
+    aiAbortControllerRef.current = controller;
+    const requestId = ++aiRequestSeqRef.current;
+    const targetRegion = selectedRegion;
+
     setIsGenerating(true);
     setAiReport('');
+    let failureReason: GenerateTextFailureReason | null = null;
+
     try {
       const regionDataString = JSON.stringify({
-        region: selectedRegion,
+        datasetType: 'STATIC_DEMO_SEED',
+        region: targetRegion,
         metrics: currentData.metrics,
         propertyTypes: currentData.propertyTypeDistribution.map(p => ({ type: p.name, share: `${p.value}%` })),
         subAreas: currentData.averagePriceBySubArea,
@@ -994,32 +1031,57 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
       });
 
       const prompt = `
-        You are a senior spatial urban economist and real estate data analyst specializing in Cape Town, South South Africa.
-        Analyze this property intelligence market data for the "${selectedRegion}" sub-market:
+        You are a senior spatial urban economist and real estate data analyst specializing in Cape Town, South Africa.
+        Summarize this illustrative static demo seed dataset for the "${targetRegion}" sub-market (do not claim it represents live Deeds Office or GV2022/GV2025 records):
         
         ${regionDataString}
         
-        Write an executive urban intelligence brief. Your brief must include:
-        1. **Market Characterization**: A narrative breakdown of the profile, spatial attributes, and primary real estate drivers.
-        2. **Valuation Trajectory**: Interpret the valuation trend line index from 2020 to 2025.
-        3. **Zoning & Density Assessment**: Analyze the zoning distribution constraints and municipal redevelopment options.
-        4. **Strategic Investment Outlook**: Practical planning outlook recommendations.
+        Write an illustrative demo market brief. Your brief must include:
+        1. **Market Characterization**: A narrative breakdown of the demo profile, spatial attributes, and primary real estate drivers.
+        2. **Valuation Trajectory**: Interpret the demo valuation trend index from 2020 to 2025.
+        3. **Zoning & Density Assessment**: Analyze the demo zoning distribution and municipal redevelopment options.
+        4. **Strategic Investment Outlook**: Practical planning outlook considerations based on these illustrative figures.
         
         Use clean Markdown with bold headers and tables. Keep the tone professional and practical.
       `;
 
-      const result = await geminiService.generateText(prompt);
-      if (result) {
-        setAiReport(result);
-        setReportGeneratedFor(selectedRegion);
-      } else {
-        setAiReport("Failed to load live AI insights. Please check your Gemini API key in Settings.");
+      const result = await geminiService.generateText(
+        prompt,
+        undefined,
+        controller.signal,
+        {
+          onErrorStatus: (reason) => {
+            failureReason = reason;
+          },
+        }
+      );
+
+      if (controller.signal.aborted || aiRequestSeqRef.current !== requestId) {
+        return;
       }
-    } catch (e: any) {
+
+      if (result && failureReason !== 'quota') {
+        setAiReport(result);
+      } else {
+        setAiReport(formatAnalyticsAiError(failureReason));
+      }
+    } catch (e: unknown) {
+      if (
+        controller.signal.aborted ||
+        aiRequestSeqRef.current !== requestId ||
+        (e instanceof Error && e.name === 'AbortError')
+      ) {
+        return;
+      }
       console.error("AI Report generation error:", e);
-      setAiReport("Error connecting to Gemini API proxy: " + e.message);
+      setAiReport(formatAnalyticsAiError('unavailable', e));
     } finally {
-      setIsGenerating(false);
+      if (aiAbortControllerRef.current === controller) {
+        aiAbortControllerRef.current = null;
+      }
+      if (aiRequestSeqRef.current === requestId) {
+        setIsGenerating(false);
+      }
     }
   };
 
@@ -1061,11 +1123,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
     }, 600);
   };
 
-  useEffect(() => {
-    if (reportGeneratedFor && reportGeneratedFor !== selectedRegion) {
-      setAiReport('');
-    }
-  }, [selectedRegion, reportGeneratedFor]);
+  // Keep reportGeneratedFor cleared when region changes (handled in abort effect above)
 
   // Reusable Skeletons for simulated fetches
   const KpiSkeleton = () => (
@@ -1593,11 +1651,11 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 <Sparkles className="h-5 w-5" />
               </div>
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-lg font-bold text-surface-900 tracking-tight font-display">Embedded AI Analyst</h3>
-                  <span className="bg-primary-100 text-primary-700 text-[10px] uppercase font-mono px-2 py-0.5 rounded-sm font-bold tracking-wider">Gemini Pro Agent</span>
+                  <span className="text-state-warning bg-state-warning-bg border border-state-warning-border text-[10px] font-mono py-0.5 px-2 rounded-sm font-bold flex items-center gap-1">● SEED DATA — DEMO</span>
                 </div>
-                <p className="text-xs text-surface-500 mt-0.5">Request a customized high-context urban planner & value prediction outlook brief for {selectedRegion}.</p>
+                <p className="text-xs text-surface-600 mt-0.5">Summarize the static regional demo seed figures for {selectedRegion}. For live municipal records, open Suburbs or Areas below.</p>
               </div>
             </div>
 
@@ -1616,7 +1674,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
             {isGenerating ? (
               <div className="flex flex-col items-center justify-center h-48 gap-3 text-primary-300">
                 <Loader2 className="h-8 w-8 animate-spin text-primary-400" />
-                <p className="text-xs tracking-widest uppercase animate-pulse">Consulting Gemini Property Analytics Brain...</p>
+                <p className="text-xs tracking-widest uppercase animate-pulse">Generating Demo Market Brief...</p>
               </div>
             ) : aiReport ? (
               <div className="prose prose-invert max-w-none text-surface-200">
@@ -1625,17 +1683,33 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </div>
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center h-32 gap-2 text-surface-500">
-                <Info className="h-5 w-5 text-primary-500 opacity-60" />
-                <p className="font-sans text-center max-w-sm">No report loaded. Click <strong>"Generate AI Market Report"</strong> to trigger real-time Cape Town property insights using the server-side Gemini API.</p>
+              <div className="flex flex-col items-center justify-center h-32 gap-2 text-surface-400">
+                <Info className="h-5 w-5 text-primary-400 opacity-80" />
+                <p className="font-sans text-center max-w-md">No demo brief loaded. Click <strong>"Generate AI Market Report"</strong> to summarize the static regional demo seed figures for {selectedRegion} via the server-side Gemini service.</p>
               </div>
             )}
           </div>
           
-          {/* Note disclosure */}
-          <div className="flex items-center gap-2 mt-4 text-[10px] text-surface-400 relative z-status font-sans">
-            <Info className="h-3.5 w-3.5 text-primary-400 shrink-0" />
-            <span>AI Analyst insights are synthesized using combined deeds registers, general valuations (GV2022 dataset), and spatial indicators. Verification remains the client's agency.</span>
+          {/* Note disclosure & live data links */}
+          <div className="mt-4 flex flex-col gap-2 rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs text-state-warning relative z-status font-sans sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2">
+              <Info className="h-3.5 w-3.5 text-state-warning shrink-0 mt-0.5" />
+              <span><strong>DEMO — static seed illustrations.</strong> This AI brief summarizes curated static regional demo seeds, not live Deeds or municipal valuation records.</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <a
+                href="/app/suburbs"
+                className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-state-warning-border bg-surface-50 px-3 py-1.5 text-xs font-semibold text-surface-900 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                Live Suburbs
+              </a>
+              <a
+                href="/app/areas"
+                className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-state-warning-border bg-surface-50 px-3 py-1.5 text-xs font-semibold text-surface-900 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                Live Areas
+              </a>
+            </div>
           </div>
         </div>
           </TabsContent>

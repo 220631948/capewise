@@ -64,6 +64,9 @@
  *     (chat/parcel) or null (text/report); parseQuery stays public.
  *   - 2026-12-25: Added optional AbortSignal parameter to streamMarketChat
  *     and streamLocalMarketChat for safe client-side cancellation.
+ *   - 2026-12-29: Added optional onErrorStatus callback to generateText so
+ *     callers can distinguish 401/auth, 429/quota, and proxy unavailability
+ *     while preserving null-return semantics.
  *
  * AI AGENT NOTES:
  *   - Never send raw owner fields to the proxy: always run scrubParcelData
@@ -104,6 +107,12 @@ function authHeaders(idToken: string | null): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
   return headers;
+}
+
+export type GenerateTextFailureReason = 'unauthorized' | 'quota' | 'unavailable' | 'aborted';
+
+export interface GenerateTextOptions {
+  onErrorStatus?: (reason: GenerateTextFailureReason, httpStatus?: number) => void;
 }
 
 export interface SpatialQueryFilters {
@@ -372,12 +381,23 @@ export const geminiService = {
   async generateText(
     prompt: string,
     systemInstruction: string = SYSTEM_INSTRUCTION,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: GenerateTextOptions
   ): Promise<string | null> {
-    if (signal?.aborted) return null;
+    if (signal?.aborted) {
+      options?.onErrorStatus?.('aborted');
+      return null;
+    }
     // Guests (no ID token) see unavailable (null); callers already null-handle.
     const idToken = await resolveIdToken();
-    if (!idToken || signal?.aborted) return null;
+    if (signal?.aborted) {
+      options?.onErrorStatus?.('aborted');
+      return null;
+    }
+    if (!idToken) {
+      options?.onErrorStatus?.('unauthorized', 401);
+      return null;
+    }
     try {
       const response = await fetch('/api/gemini', {
         method: 'POST',
@@ -389,19 +409,35 @@ export const geminiService = {
         })
       });
 
-      if (signal?.aborted) return null;
-      if (response.status === 401) return null;
-      const data = await response.json();
-      if (signal?.aborted) return null;
-      if (response.status === 429 || data.isQuotaExceeded) {
-        return data.error;
+      if (signal?.aborted) {
+        options?.onErrorStatus?.('aborted');
+        return null;
       }
-      return data.text || null;
+      if (response.status === 401) {
+        options?.onErrorStatus?.('unauthorized', 401);
+        return null;
+      }
+      const data = await response.json().catch(() => null);
+      if (signal?.aborted) {
+        options?.onErrorStatus?.('aborted');
+        return null;
+      }
+      if (response.status === 429 || data?.isQuotaExceeded) {
+        options?.onErrorStatus?.('quota', response.status);
+        return data?.error || null;
+      }
+      if (!response.ok || !data?.text) {
+        options?.onErrorStatus?.('unavailable', response.status);
+        return null;
+      }
+      return data.text;
     } catch (e: any) {
       if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
+        options?.onErrorStatus?.('aborted');
         return null;
       }
       console.error("Failed to generate text:", e);
+      options?.onErrorStatus?.('unavailable');
       return null;
     }
   },
