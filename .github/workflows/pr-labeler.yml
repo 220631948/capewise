@@ -54,6 +54,9 @@
 #     fallback) so applying `auto-merge` triggers `pull_request: labeled` on
 #     `auto-merge-jules.yml`; added fail-closed `gh pr merge --disable-auto`
 #     for sensitive-path matches and `manual-review`/`do-not-merge`/`no-automerge` PRs.
+#   - 2026-12-29: added `auto_merge_enabled` to `on.pull_request.types` and
+#     replaced fixed `--limit 200` backfill query with paginated GraphQL
+#     enumeration so sweeps cover all 285+ open PRs.
 #
 # AI AGENT NOTES:
 #   - When adding repo areas, update .github/labeler.yml
@@ -63,7 +66,7 @@ name: PR Labeler
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, auto_merge_enabled]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -286,12 +289,29 @@ jobs:
             fi
             classify_pr "$PR_NUMBER_INPUT"
           elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            OPEN_PRS=$(gh pr list \
-              --repo "$REPO" \
-              --state open \
-              --limit 200 \
-              --json number,isDraft,baseRefName \
-              2>&1)
+            REPO_OWNER="${REPO%%/*}"
+            REPO_NAME="${REPO#*/}"
+            # shellcheck disable=SC2016
+            OPEN_PRS=$(gh api graphql --paginate \
+              -f owner="$REPO_OWNER" \
+              -f name="$REPO_NAME" \
+              -f query='
+                query($owner: String!, $name: String!, $endCursor: String) {
+                  repository(owner: $owner, name: $name) {
+                    pullRequests(states: OPEN, first: 100, after: $endCursor) {
+                      pageInfo {
+                        hasNextPage
+                        endCursor
+                      }
+                      nodes {
+                        number
+                        isDraft
+                        baseRefName
+                      }
+                    }
+                  }
+                }
+              ' 2>&1 | jq -s '[.[].data.repository.pullRequests.nodes[]]' 2>&1)
 
             if ! printf '%s\n' "$OPEN_PRS" | jq -e 'type == "array"' > /dev/null 2>&1; then
               echo "::error::Failed to list open PRs for backfill: $OPEN_PRS"

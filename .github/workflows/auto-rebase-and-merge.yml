@@ -38,7 +38,8 @@
 # TRIGGER:
 #   - `push` to `master`
 #   - `pull_request` targeting `master` (opened, reopened,
-#     synchronize, ready_for_review, labeled, unlabeled)
+#     synchronize, ready_for_review, labeled, unlabeled,
+#     auto_merge_enabled)
 #   - `schedule`: every 6 hours to catch drift
 #   - `workflow_dispatch`: on demand (all open PRs or single PR)
 #
@@ -86,6 +87,10 @@
 #     added default-branch checkout and fail-closed sensitive-path
 #     evaluation (`.github/scripts/check-sensitive-paths.sh`) to disarm
 #     ineligible `autoMergeRequest` PRs via `gh pr merge --disable-auto`.
+#   - 2026-12-29: added `auto_merge_enabled` trigger, replaced fixed
+#     `--limit 100` with paginated GraphQL open-PR enumeration covering
+#     all 285+ open PRs, added optional `disarm_only` dispatch input,
+#     and added review guidance comment on `auto_merge_enabled` disarms.
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
@@ -110,6 +115,7 @@ on:
       - ready_for_review
       - labeled
       - unlabeled
+      - auto_merge_enabled
   schedule:
     # Every 6 hours to catch drift, update clean branches, and disarm ineligible auto-merge
     - cron: '0 */6 * * *'
@@ -119,6 +125,11 @@ on:
         description: Optional PR number to process (leave empty to sweep all open PRs targeting master)
         required: false
         type: string
+      disarm_only:
+        description: Disarm ineligible auto-merge requests without updating PR branches
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -192,6 +203,7 @@ jobs:
           HAS_APP_TOKEN: ${{ steps.app_token.outputs.token != '' }}
           REPO: ${{ github.repository }}
           TARGET_PR_NUMBER: ${{ github.event.inputs.pr_number }}
+          DISARM_ONLY: ${{ github.event.inputs.disarm_only || 'false' }}
         run: |
           set -euo pipefail
 
@@ -237,13 +249,48 @@ jobs:
               --json number,state,isDraft,isCrossRepository,maintainerCanModify,mergeable,mergeStateStatus,labels,headRefName,baseRefName,headRefOid,autoMergeRequest)
             PRS_JSON=$(printf '%s\n' "$SINGLE_PR" | jq -c '[.]')
           else
-            PRS_JSON=$(gh pr list \
-              --repo "$REPO" \
-              --state open \
-              --base master \
-              --limit 100 \
-              --json number,state,isDraft,isCrossRepository,maintainerCanModify,mergeable,mergeStateStatus,labels,headRefName,baseRefName,headRefOid,autoMergeRequest)
+            REPO_OWNER="${REPO%%/*}"
+            REPO_NAME="${REPO#*/}"
+            # shellcheck disable=SC2016
+            PRS_JSON=$(gh api graphql --paginate \
+              -f owner="$REPO_OWNER" \
+              -f name="$REPO_NAME" \
+              -f query='
+                query($owner: String!, $name: String!, $endCursor: String) {
+                  repository(owner: $owner, name: $name) {
+                    pullRequests(states: OPEN, baseRefName: "master", first: 100, after: $endCursor) {
+                      pageInfo {
+                        hasNextPage
+                        endCursor
+                      }
+                      nodes {
+                        number
+                        state
+                        isDraft
+                        isCrossRepository
+                        maintainerCanModify
+                        mergeable
+                        mergeStateStatus
+                        headRefName
+                        baseRefName
+                        headRefOid
+                        labels(first: 100) {
+                          nodes {
+                            name
+                          }
+                        }
+                        autoMergeRequest {
+                          mergeMethod
+                        }
+                      }
+                    }
+                  }
+                }
+              ' | jq -s '[.[].data.repository.pullRequests.nodes[] | .labels = (.labels.nodes // [])]')
           fi
+
+          TOTAL_PRS_SCANNED=$(printf '%s\n' "$PRS_JSON" | jq 'length')
+          echo "Scanned $TOTAL_PRS_SCANNED open PR(s) targeting master."
 
           UPDATED_COUNT=0
           UP_TO_DATE_COUNT=0
@@ -324,7 +371,10 @@ jobs:
 
             # 2. Branch update check (clean, non-conflicting PRs targeting master)
             UPDATE_STATUS=""
-            if [[ "$IS_DRAFT" != "false" ]]; then
+            if [[ "$DISARM_ONLY" == "true" ]]; then
+              UPDATE_STATUS="Skipped (disarm_only)"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+            elif [[ "$IS_DRAFT" != "false" ]]; then
               echo "PR #$PR_NUM: skipping branch update for draft PR."
               UPDATE_STATUS="Skipped (draft)"
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
@@ -384,6 +434,7 @@ jobs:
           {
             echo ""
             echo "### Summary"
+            echo "- Open PRs scanned (paginated): $TOTAL_PRS_SCANNED"
             echo "- Branches updated: $UPDATED_COUNT"
             echo "- Already up-to-date: $UP_TO_DATE_COUNT"
             echo "- Ineligible auto-merge disarmed: $AUTOMERGE_DISARMED_COUNT"
@@ -417,6 +468,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          EVENT_ACTION: ${{ github.event.action }}
         run: |
           set -euo pipefail
 
@@ -500,7 +552,15 @@ jobs:
           fi
 
           if [[ -n "$DISARM_REASON" ]]; then
-            disable_auto_merge "$PR_NUMBER" "$DISARM_REASON"
+            if disable_auto_merge "$PR_NUMBER" "$DISARM_REASON"; then
+              if [[ "$EVENT_ACTION" == "auto_merge_enabled" ]]; then
+                DISARM_COMMENT="🛡️ **Native auto-merge disabled — review gate required**"$'\n\n'"Auto-merge was disarmed because this PR is not eligible for automatic merge (\`$DISARM_REASON\`)."$'\n\n'"To merge a \`manual-review\` or security-sensitive PR:"$'\n'"1. Obtain a non-author \`APPROVED\` review on the current head commit, **or**"$'\n'"2. As sole maintainer, inspect the diff and apply the \`manual-review-approved\` label after the latest commit so \`Merge Eligibility Gate\` passes."
+                gh pr comment "$PR_NUMBER" \
+                  --repo "$REPO" \
+                  --body "$DISARM_COMMENT" \
+                  2>&1 || true
+              fi
+            fi
           else
             echo "PR #$PR_NUMBER carries 'auto-merge', has no blocking labels, and passed sensitive-path checks. Leaving native auto-merge intact."
           fi

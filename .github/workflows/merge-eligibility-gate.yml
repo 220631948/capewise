@@ -1,0 +1,120 @@
+# ============================================================
+# FILE: .github/workflows/merge-eligibility-gate.yml
+# PURPOSE:
+#   Synchronous required status check (`Merge Eligibility Gate`)
+#   for pull requests targeting `master`. Fails closed on
+#   `do-not-merge`, `no-automerge` (when auto-merge is armed),
+#   `manual-review`, and security-sensitive path changes unless
+#   explicit human approval exists for the current head SHA.
+#
+# RESPONSIBILITIES:
+#   - Check out `master` (never untrusted PR branch code) so PR
+#     branches cannot weaken `.github/sensitive-paths.txt` or
+#     `.github/scripts/check-sensitive-paths.sh`
+#   - Automatically clear `manual-review-approved` on
+#     `pull_request: synchronize` when new commits arrive
+#   - Fail closed on `do-not-merge`, or `no-automerge` when
+#     `autoMergeRequest` is enabled
+#   - Fail closed on `manual-review` or sensitive-path matches
+#     unless either a non-author human `APPROVED` review exists
+#     for the current head SHA or a human-applied
+#     `manual-review-approved` label was recorded after the
+#     latest head commit
+#   - Pass clean, non-sensitive PRs immediately so `auto-merge`
+#     PRs continue squash-merging without friction
+#
+# ARCHITECTURE ROLE:
+#   Required status check registered in Ruleset `22940676`
+#   (`Protect Default Branch (master & main)`) alongside
+#   `CI & Security Checks`. Kept separate from `ci.yml` so label
+#   and review events re-evaluate in seconds without re-running
+#   4 test shards and Playwright accessibility audits.
+#
+# KEY ELEMENTS:
+#   - jobs.merge-eligibility-gate (`name: Merge Eligibility Gate`)
+#   - .github/scripts/check-merge-eligibility.sh
+#   - .github/scripts/check-sensitive-paths.sh
+#   - .github/sensitive-paths.txt
+#
+# SAFETY:
+#   - Uses `pull_request` and `pull_request_review` (never
+#     `pull_request_target`)
+#   - Read-only on repository code (`contents: read`); checks out
+#     `master` with `persist-credentials: false`
+#   - Passes all GitHub context values via step `env:` (no
+#     template interpolation in `run:` scripts)
+#   - Never uses `--admin` bypasses
+#
+# CHANGE NOTES:
+#   - 2026-12-29: created to block unreviewed merges of
+#     security-sensitive and `manual-review` PRs into `master`.
+#
+# AI AGENT NOTES:
+#   - Do not rename job `Merge Eligibility Gate` (matched by
+#     Ruleset `22940676` required status checks)
+#   - Never check out PR head code in this workflow
+# ============================================================
+
+name: Merge Eligibility Gate
+
+on:
+  pull_request:
+    branches:
+      - master
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+      - labeled
+      - unlabeled
+      - auto_merge_enabled
+  pull_request_review:
+    types:
+      - submitted
+      - dismissed
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  merge-eligibility-gate:
+    name: Merge Eligibility Gate
+    if: github.event.pull_request.base.ref == 'master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout master for canonical security rules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          persist-credentials: false
+
+      - name: Evaluate merge eligibility (fail-closed)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f .github/scripts/check-merge-eligibility.sh ]]; then
+            echo "::error::.github/scripts/check-merge-eligibility.sh not yet present on master (fail-closed)." >&2
+            exit 1
+          fi
+          bash .github/scripts/check-merge-eligibility.sh \
+            --pr "$PR_NUMBER" \
+            --repo "$REPO" \
+            --event-name "$EVENT_NAME" \
+            --event-action "$EVENT_ACTION"
