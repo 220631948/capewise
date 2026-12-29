@@ -150,35 +150,42 @@ describe('liveLayerExport Unit Tests', () => {
     const built = buildActiveLayersExportCollection(
       snapshots,
       snapshots.map((s) => s.id),
-      false,
     );
-    assert.strictEqual(built.exportedLayerCount, 6);
-    assert.strictEqual(built.totalFeatureCount, 6);
+    // Only rights:'approved' layers (erf_boundaries, split_zoning) may export;
+    // unverified layers (heritage_protection, odp_libraries, odp_myciti_stops, odp_parks) are locked.
+    assert.strictEqual(built.exportedLayerCount, 2);
+    assert.strictEqual(built.totalFeatureCount, 2);
+    assert.strictEqual(built.skippedRestrictedLayers.length, 4);
 
-    // Verify all 4 output formats
+    // Verify all 4 output formats include approved features plus attribution and license
     const geojsonStr = JSON.stringify(built.featureCollection);
-    assert.ok(geojsonStr.includes('Bo-Kaap HPOZ'));
-    assert.ok(geojsonStr.includes('Central Library'));
+    assert.ok(geojsonStr.includes('MU2'));
+    assert.ok(!geojsonStr.includes('Bo-Kaap HPOZ'), 'Unverified layer must be excluded from GeoJSON export');
+    assert.ok(geojsonStr.includes('attribution'));
+    assert.ok(geojsonStr.includes('license'));
 
     const kml = convertGeoJsonToKml(built.featureCollection);
     assert.ok(kml.includes('<kml '));
-    assert.ok(kml.includes('Bo-Kaap HPOZ'));
-    assert.ok(kml.includes('Central Library'));
+    assert.ok(kml.includes('Attribution:'));
+    assert.ok(kml.includes('License:'));
+    assert.ok(kml.includes('MU2'));
+    assert.ok(!kml.includes('Bo-Kaap HPOZ'));
 
     const csv = convertGeoJsonToCsv(built.featureCollection);
     assert.ok(csv.includes('layerName'));
-    assert.ok(csv.includes('Bo-Kaap HPOZ'));
+    assert.ok(csv.includes('attribution'));
+    assert.ok(csv.includes('license'));
+    assert.ok(csv.includes('MU2'));
+    assert.ok(!csv.includes('Bo-Kaap HPOZ'));
 
     for (const crs of ['lo19', 'local', 'wgs84'] as const) {
       const dxf = convertGeoJsonToDxf(built.featureCollection, { crs });
       for (const layer of DXF_LAYERS) {
         assert.ok(dxf.includes(`2\n${layer.name}\n`), `DXF LAYER table must declare ${layer.name}`);
       }
+      assert.ok(dxf.includes('999\nAttribution: '), 'DXF 999 header must embed Attribution');
+      assert.ok(dxf.includes('999\nLicense: '), 'DXF 999 header must embed License');
       assert.ok(dxf.includes('8\nERF_BOUNDARY\n'));
-      assert.ok(dxf.includes('8\nLAND_USE\n'));
-      assert.ok(dxf.includes('8\nENVIRONMENT\n'));
-      assert.ok(dxf.includes('8\nINFRASTRUCTURE\n'));
-      assert.ok(dxf.includes('8\nTRANSPORT\n'));
       assert.ok(dxf.includes('8\nZONING_OVERLAY\n'));
     }
   });
@@ -287,7 +294,7 @@ describe('liveLayerExport Unit Tests', () => {
     assert.strictEqual((snap.features[0].properties as Record<string, unknown>).NAME, 'Sea Point Library');
   });
 
-  test('4. Blocks rights:restricted layers (zoning_dms) by default and allows export with explicit override', () => {
+  test('4. Fails closed on restricted (zoning_dms) and unverified (heritage_protection) layers with no override', () => {
     const mockMap = createMockMap({
       'layer-zoning_dms-fill': [
         {
@@ -305,39 +312,44 @@ describe('liveLayerExport Unit Tests', () => {
           geometry: { type: 'Polygon', coordinates: [RING_B] },
         },
       ],
+      'layer-erf_boundaries-fill': [
+        {
+          type: 'Feature',
+          id: 'erf-99',
+          properties: { ERF_NO: '99' },
+          geometry: { type: 'Polygon', coordinates: [RING_A] },
+        },
+      ],
     });
 
     const snapshots = extractRenderedLayerSnapshots(mockMap, {
-      activeLayerIds: ['zoning_dms', 'heritage_protection'],
+      activeLayerIds: ['zoning_dms', 'heritage_protection', 'erf_boundaries'],
       currentZoom: 15,
     });
 
     const zoningSnap = snapshots.find((s) => s.id === 'zoning_dms');
-    assert.ok(zoningSnap);
+    const heritageSnap = snapshots.find((s) => s.id === 'heritage_protection');
+    const erfSnap = snapshots.find((s) => s.id === 'erf_boundaries');
+    assert.ok(zoningSnap && heritageSnap && erfSnap);
     assert.strictEqual(zoningSnap.rights, 'restricted');
     assert.strictEqual(zoningSnap.isRestricted, true);
-    assert.strictEqual(zoningSnap.featureCount, 1);
+    assert.strictEqual(heritageSnap.rights, 'unverified');
+    assert.strictEqual(heritageSnap.isRestricted, true);
+    assert.strictEqual(erfSnap.rights, 'approved');
+    assert.strictEqual(erfSnap.isRestricted, false);
 
-    // Without override, zoning_dms must be blocked and reported in skippedRestrictedLayers
-    const blocked = buildActiveLayersExportCollection(
+    // Only approved layers export; restricted and unverified layers are blocked with no override
+    const built = buildActiveLayersExportCollection(
       snapshots,
-      ['zoning_dms', 'heritage_protection'],
-      false,
+      ['zoning_dms', 'heritage_protection', 'erf_boundaries'],
     );
-    assert.strictEqual(blocked.exportedLayerCount, 1);
-    assert.strictEqual(blocked.totalFeatureCount, 1);
-    assert.strictEqual(blocked.skippedRestrictedLayers.length, 1);
-    assert.strictEqual(blocked.skippedRestrictedLayers[0].id, 'zoning_dms');
-
-    // With explicit override, zoning_dms exports cleanly
-    const overridden = buildActiveLayersExportCollection(
-      snapshots,
-      ['zoning_dms', 'heritage_protection'],
-      true,
+    assert.strictEqual(built.exportedLayerCount, 1);
+    assert.strictEqual(built.totalFeatureCount, 1);
+    assert.strictEqual(built.skippedRestrictedLayers.length, 2);
+    assert.deepStrictEqual(
+      built.skippedRestrictedLayers.map((s) => s.id).sort(),
+      ['heritage_protection', 'zoning_dms'],
     );
-    assert.strictEqual(overridden.exportedLayerCount, 2);
-    assert.strictEqual(overridden.totalFeatureCount, 2);
-    assert.strictEqual(overridden.skippedRestrictedLayers.length, 0);
   });
 
   test('5. Reports zoom-gated and raster-only layers accurately', () => {
@@ -368,10 +380,23 @@ describe('liveLayerExport Unit Tests', () => {
         feature: {
           type: 'Feature',
           id: 'erf-1001',
-          properties: { ERF_NO: '1001', SG26_CODE: 'C01600070000100100000', SUBURB: 'Gardens' },
+          properties: {
+            ERF_NO: '1001',
+            SG26_CODE: 'C01600070000100100000',
+            SUBURB: 'Gardens',
+            ownerUid: 'uid-secret-1',
+            ownerName: 'Jane Doe',
+            notes: 'Private seller note',
+          },
           geometry: { type: 'Polygon', coordinates: [RING_A] },
         },
-        properties: { ERF_NO: '1001', SG26_CODE: 'C01600070000100100000', SUBURB: 'Gardens' },
+        properties: {
+          ERF_NO: '1001',
+          SG26_CODE: 'C01600070000100100000',
+          SUBURB: 'Gardens',
+          ownerUid: 'uid-secret-1',
+          assignedTo: ['agent-1'],
+        },
         geometry: { type: 'Polygon', coordinates: [RING_A] },
       },
       {
@@ -384,6 +409,19 @@ describe('liveLayerExport Unit Tests', () => {
           geometry: { type: 'Polygon', coordinates: [RING_B] },
         },
         properties: { ERF_NO: '1002', SG26_CODE: 'C01600070000100200000', SUBURB: 'Gardens' },
+        geometry: { type: 'Polygon', coordinates: [RING_B] },
+      },
+      // Restricted source layer must be skipped
+      {
+        id: 'zoning-restricted-1',
+        sourceId: 'layer-zoning_dms-fill',
+        feature: {
+          type: 'Feature',
+          id: 'zoning-restricted-1',
+          properties: { ERF_NO: '9999' },
+          geometry: { type: 'Polygon', coordinates: [RING_B] },
+        },
+        properties: { ERF_NO: '9999' },
         geometry: { type: 'Polygon', coordinates: [RING_B] },
       },
       // Invalid Null Island parcel should be skipped cleanly
@@ -405,7 +443,17 @@ describe('liveLayerExport Unit Tests', () => {
     assert.strictEqual(multiBuilt.source, 'multi-selection');
     assert.strictEqual(multiBuilt.parcelCount, 2);
     assert.strictEqual(multiBuilt.skippedInvalidCount, 1);
+    assert.strictEqual(multiBuilt.skippedRestrictedCount, 1);
     assert.strictEqual(multiBuilt.suggestedFilename, 'selected_parcels_2');
+
+    // Verify PII / unallowlisted raw properties are stripped and attribution/license attached
+    const firstProps = multiBuilt.featureCollection.features[0].properties as Record<string, unknown>;
+    assert.strictEqual(firstProps.ownerUid, undefined);
+    assert.strictEqual(firstProps.ownerName, undefined);
+    assert.strictEqual(firstProps.notes, undefined);
+    assert.strictEqual(firstProps.assignedTo, undefined);
+    assert.ok(typeof firstProps.attribution === 'string' && firstProps.attribution.length > 0);
+    assert.ok(typeof firstProps.license === 'string' && firstProps.license.length > 0);
 
     // Serialize multi-parcel selection to DXF, KML, CSV, GeoJSON
     const dxf = convertGeoJsonToDxf(multiBuilt.featureCollection, { crs: 'lo19' });
@@ -462,7 +510,7 @@ describe('liveLayerExport Unit Tests', () => {
     assert.strictEqual(built.skippedInvalidCount, 2);
   });
 
-  test('8. ExportDataModal contains zero hardcoded synthetic active-layer stubs', () => {
+  test('8. ExportDataModal removes restricted override, contains zero synthetic stubs, and audits data_export', () => {
     const modalSource = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/map/ExportDataModal.tsx'),
       'utf8',
@@ -471,5 +519,8 @@ describe('liveLayerExport Unit Tests', () => {
     assert.ok(!modalSource.includes('infrastructure_overlay'), 'infrastructure_overlay stub must be removed');
     assert.ok(!modalSource.includes('Green Point Commercial'), 'Hardcoded synthetic feature must be removed');
     assert.ok(!modalSource.includes('Roggebaai Station'), 'Hardcoded synthetic feature must be removed');
+    assert.ok(!modalSource.includes('allowRestrictedOverride'), 'allowRestrictedOverride must be removed');
+    assert.ok(!modalSource.includes('Rights override'), 'Rights override checkbox copy must be removed');
+    assert.match(modalSource, /await\s+auditService\.logAction\(\s*\{[\s\S]*?action:\s*['"]data_export['"]/);
   });
 });

@@ -671,9 +671,9 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
   }, [selectedParcelForDeal, selectedFiltered]);
 
   // Legacy shims — now single-source through cadastreExportService (preserved for a11y test hooks, keyboard, and deep-links)
-  const handleExportSelectedCsv = (): void => {
+  const handleExportSelectedCsv = async (): Promise<void> => {
     try {
-      const filename = exportCadastreCsv(exportTargets as unknown as never, selectedFiltered.length > 0 ? 'selected' : 'filtered');
+      const filename = await exportCadastreCsv(exportTargets as unknown as never, selectedFiltered.length > 0 ? 'selected' : 'filtered', { tenantId });
       toast({ title: 'CSV exported', description: formatExportToastSummary('csv', exportTargets.length, filename) });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -681,9 +681,9 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
     }
   };
 
-  const handleExportCsv = (): void => {
+  const handleExportCsv = async (): Promise<void> => {
     try {
-      const filename = exportCadastreCsv(sortedData as unknown as never, 'filtered');
+      const filename = await exportCadastreCsv(sortedData as unknown as never, 'filtered', { tenantId });
       toast({ title: 'CSV exported', description: formatExportToastSummary('csv', sortedData.length, filename) });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -691,9 +691,9 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
     }
   };
 
-  const handleExportGeoJson = (): void => {
+  const handleExportGeoJson = async (): Promise<void> => {
     try {
-      const filename = exportCadastreGeoJson(sortedData as unknown as never, { mode: 'filtered', selectedIds: effectiveSelectedIds, tenantId });
+      const filename = await exportCadastreGeoJson(sortedData as unknown as never, { mode: 'filtered', selectedIds: effectiveSelectedIds, tenantId });
       toast({ title: 'GeoJSON exported', description: formatExportToastSummary('geojson', sortedData.length, filename) });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -701,9 +701,9 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
     }
   };
 
-  const handleExportJson = (): void => {
+  const handleExportJson = async (): Promise<void> => {
     try {
-      const filename = exportCadastreJson(sortedData as unknown as never, 'filtered', { tenantId, selectedIds: effectiveSelectedIds });
+      const filename = await exportCadastreJson(sortedData as unknown as never, 'filtered', { tenantId, selectedIds: effectiveSelectedIds });
       toast({ title: 'JSON exported', description: filename });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -743,16 +743,16 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
     setIsExportBusy(true);
     try {
       let filename = '';
-      if (format === 'csv') filename = exportCadastreCsv(byMode as unknown as never, mode);
-      else if (format === 'geojson') filename = exportCadastreGeoJson(byMode as unknown as never, { mode, selectedIds: effectiveSelectedIds, tenantId });
+      if (format === 'csv') filename = await exportCadastreCsv(byMode as unknown as never, mode, { tenantId });
+      else if (format === 'geojson') filename = await exportCadastreGeoJson(byMode as unknown as never, { mode, selectedIds: effectiveSelectedIds, tenantId });
       else if (format === 'dxf') {
         const crs = options?.dxfCrs ?? 'lo19';
-        filename = exportCadastreDxf(byMode as unknown as never, { mode, crs, tenantId });
+        filename = await exportCadastreDxf(byMode as unknown as never, { mode, crs, tenantId });
         toast({ title: 'DXF exported', description: `${filename} — ${byMode.length} parcels · ${mode} · ${crs.toUpperCase()}.` });
         setIsExportDialogOpen(false);
         return;
       }
-      else if (format === 'json') filename = exportCadastreJson(byMode as unknown as never, mode, { tenantId, selectedIds: effectiveSelectedIds });
+      else if (format === 'json') filename = await exportCadastreJson(byMode as unknown as never, mode, { tenantId, selectedIds: effectiveSelectedIds });
       else if (format === 'pdf') {
         const mapSnapshotDataUrl = onCaptureMapSnapshot?.() ?? null;
         filename = await generateCadastreGisPdf(byMode as unknown as never, {

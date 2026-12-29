@@ -890,14 +890,14 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     });
   };
 
-  const handleExportEnriched = (errorsOnly = false) => {
+  const handleExportEnriched = async (errorsOnly = false): Promise<void> => {
     if (!jobResult?.enrichedRows?.length) return;
     const exportHeaders =
       headers.length > 0
         ? headers
         : Object.keys(jobResult.enrichedRows[0]?.originalRow ?? {});
     try {
-      const filename = exportEnrichedImportCsv(jobResult.enrichedRows, exportHeaders, { errorsOnly });
+      const filename = await exportEnrichedImportCsv(jobResult.enrichedRows, exportHeaders, { errorsOnly });
       toast({
         title: errorsOnly ? 'Error report exported' : 'Enriched CSV exported',
         description: `Downloaded ${filename}, ready to open in Excel or any spreadsheet app.`,

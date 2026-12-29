@@ -75,6 +75,39 @@ import {
   isNullIsland as isNullIslandGuard,
 } from '@/utils/coordinateGuards';
 import { formatZar, formatNumberZa } from '@/utils/formatters';
+import { auditService } from '@/services/AuditService';
+import { getLayer } from '@/registry/mapLayerRegistry';
+
+const CADASTRE_LAYER_META = getLayer('erf_boundaries');
+const CADASTRE_EXPORT_ATTRIBUTION =
+  CADASTRE_LAYER_META?.attribution ?? 'City of Cape Town / Western Cape Government';
+const CADASTRE_EXPORT_LICENSE =
+  CADASTRE_LAYER_META?.license ??
+  'City of Cape Town Open Data Terms of Use (capetown.gov.za/General/Terms-of-use-open-data)';
+const DEALS_EXPORT_ATTRIBUTION = 'CapeWise Tenant Deal Pipeline';
+const DEALS_EXPORT_LICENSE = 'Tenant-owned workspace data — internal use only';
+
+async function logDataExportAudit(params: {
+  scope: string;
+  format: string;
+  layerIds: string[];
+  recordCount: number;
+  filename: string;
+  tenantId?: string | null;
+}): Promise<void> {
+  await auditService.logAction({
+    action: 'data_export',
+    targetId: params.filename,
+    targetTenant: params.tenantId ?? '',
+    metadata: {
+      scope: params.scope,
+      format: params.format,
+      layerIds: params.layerIds,
+      recordCount: params.recordCount,
+      filename: params.filename,
+    },
+  });
+}
 
 export type { DxfCoordinateMode } from '@/utils/geoExport';
 
@@ -175,15 +208,167 @@ export const DEAL_CSV_HEADERS = [
   'Value ZAR',
   'MonthlyRates ZAR',
   'NetYield %',
-  'Owner',
-  'AssignedTo',
   'CreatedAt',
   'UpdatedAt',
   'TargetClose',
-  'Notes',
   'Zoning',
   'FAR',
 ] as const;
+
+/**
+ * Explicit allowlist of non-PII original CSV columns permitted to pass through
+ * enriched bulk-import exports by default (POPIA data minimization).
+ */
+export const ALLOWED_IMPORT_ORIGINAL_HEADERS = new Set<string>([
+  'client_ref',
+  'ref',
+  'reference',
+  'external_id',
+  'id',
+  'parcel_id',
+  'parcelid',
+  'erf',
+  'erf_no',
+  'erfno',
+  'erf_number',
+  'erfnumber',
+  'erf_nmbr',
+  'prty_nmbr',
+  'sg_no',
+  'sg26',
+  'sg26_code',
+  'sg_code',
+  'address',
+  'street_address',
+  'streetaddress',
+  'full_address',
+  'fulladdress',
+  'full_addr',
+  'addr',
+  'property_address',
+  'site_address',
+  'location',
+  'street',
+  'suburb',
+  'suburb_name',
+  'ofc_sbrb_name',
+  'town',
+  'town_name',
+  'allotment',
+  'allotment_area',
+  'municipality',
+  'city',
+  'province',
+  'postal_code',
+  'zoning',
+  'zoning_code',
+  'extent',
+  'extent_m2',
+  'area',
+  'area_sqm',
+  'valuation',
+  'valuation_zar',
+  'lat',
+  'latitude',
+  'coord_lat',
+  'y_coord',
+  'lng',
+  'lon',
+  'long',
+  'longitude',
+  'coord_lng',
+  'coord_lon',
+  'x_coord',
+  'wkt',
+  'geometry',
+  'geojson',
+]);
+
+function isAllowedImportOriginalHeader(header: string): boolean {
+  const normalized = header.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  return ALLOWED_IMPORT_ORIGINAL_HEADERS.has(normalized);
+}
+
+export interface SanitizedCadastreExportRecord {
+  id: string;
+  erfNumber: string;
+  address: string;
+  suburb: string;
+  municipality: string;
+  allotmentArea: string;
+  zoningCode: string;
+  zoningDescription: string;
+  zoningScheme: string;
+  extentM2: number;
+  valuationZar: number;
+  monthlyRatesZar: number | null;
+  utilityEstimateZar: number | null;
+  center: { lng: number; lat: number };
+  coordinates: number[][][] | [number, number][][] | null;
+  tenantId: string | null;
+}
+
+export interface SanitizedDealExportRecord {
+  id: string;
+  parcelId: string;
+  projectName: string;
+  address: string | null;
+  stage: string;
+  priority: string;
+  value: number;
+  monthlyRatesZar: number | null;
+  netAnnualYield: number | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  expectedCloseDate: string | null;
+  zoning: string | null;
+  floorFactor: number | null;
+  coordinates: [number, number] | null;
+  tenantId: string | null;
+}
+
+export function sanitizeCadastreForExport(p: CadastreExportRecord): SanitizedCadastreExportRecord {
+  const { lng, lat } = resolveLngLat(p.center);
+  return {
+    id: p.id,
+    erfNumber: p.erfNumber,
+    address: p.address,
+    suburb: p.suburb,
+    municipality: p.municipality,
+    allotmentArea: p.allotmentArea,
+    zoningCode: p.zoningCode,
+    zoningDescription: p.zoningDescription,
+    zoningScheme: p.zoningScheme ?? 'DMS 2015',
+    extentM2: p.extentM2,
+    valuationZar: p.valuationZar,
+    monthlyRatesZar: p.monthlyRatesZar ?? null,
+    utilityEstimateZar: p.utilityEstimateZar ?? null,
+    center: { lng, lat },
+    coordinates: p.coordinates ?? null,
+    tenantId: p.tenantId ?? null,
+  };
+}
+
+export function sanitizeDealForExport(d: DealExportRecord): SanitizedDealExportRecord {
+  return {
+    id: d.id,
+    parcelId: d.parcelId,
+    projectName: d.projectName,
+    address: d.address ?? null,
+    stage: d.stage,
+    priority: d.priority ?? 'Medium',
+    value: d.value,
+    monthlyRatesZar: d.monthlyRatesZar ?? null,
+    netAnnualYield: d.netAnnualYield ?? null,
+    createdAt: d.createdAt != null ? String(d.createdAt) : null,
+    updatedAt: d.updatedAt != null ? String(d.updatedAt) : null,
+    expectedCloseDate: d.expectedCloseDate ?? null,
+    zoning: d.zoning ?? null,
+    floorFactor: d.floorFactor ?? null,
+    coordinates: Array.isArray(d.coordinates) && d.coordinates.length === 2 ? d.coordinates : null,
+    tenantId: d.tenantId ?? null,
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Formatting helpers — CoCT-intelligent, deterministic
@@ -272,15 +457,23 @@ export function buildCadastreCsvContent(records: CadastreExportRecord[]): string
   return BOM + [headerRow, ...rows].join('\r\n');
 }
 
-export function exportCadastreCsv(
+export async function exportCadastreCsv(
   records: CadastreExportRecord[],
   mode: ExportMode,
-  opts?: { dateStr?: string },
-): string {
+  opts?: { dateStr?: string; tenantId?: string | null },
+): Promise<string> {
   if (records.length === 0) throw new Error('No records to export.');
   const content = buildCadastreCsvContent(records);
   const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
   const filename = getExportFilename('csv', mode, opts?.dateStr ?? isoDate());
+  await logDataExportAudit({
+    scope: `cadastre:${mode}`,
+    format: 'csv',
+    layerIds: ['erf_boundaries'],
+    recordCount: records.length,
+    filename,
+    tenantId: opts?.tenantId ?? null,
+  });
   downloadBlob(blob, filename);
   return filename;
 }
@@ -335,11 +528,12 @@ export function buildEnrichedImportCsvContent(
 ): string {
   const BOM = '\uFEFF';
   const filtered = opts?.errorsOnly ? rows.filter((r) => r.status !== 'matched') : rows;
-  const allHeaders = [...originalHeaders, ...ENRICHED_IMPORT_CSV_HEADERS];
+  const allowlistedHeaders = originalHeaders.filter(isAllowedImportOriginalHeader);
+  const allHeaders = [...allowlistedHeaders, ...ENRICHED_IMPORT_CSV_HEADERS];
   const headerRow = allHeaders.map(escapeCsvCell).join(',');
 
   const lines = filtered.map((item) => {
-    const origCells = originalHeaders.map((h) => escapeCsvCell(item.originalRow?.[h] ?? ''));
+    const origCells = allowlistedHeaders.map((h) => escapeCsvCell(item.originalRow?.[h] ?? ''));
     const hasValidCoord =
       typeof item.lng === 'number' &&
       typeof item.lat === 'number' &&
@@ -381,11 +575,11 @@ export function buildEnrichedImportCsvContent(
   return BOM + [headerRow, ...lines].join('\r\n');
 }
 
-export function exportEnrichedImportCsv(
+export async function exportEnrichedImportCsv(
   rows: EnrichedImportExportRow[],
   originalHeaders: string[],
-  opts?: { dateStr?: string; errorsOnly?: boolean },
-): string {
+  opts?: { dateStr?: string; errorsOnly?: boolean; tenantId?: string | null },
+): Promise<string> {
   const filtered = opts?.errorsOnly ? rows.filter((r) => r.status !== 'matched') : rows;
   if (filtered.length === 0) throw new Error('No rows to export.');
   const content = buildEnrichedImportCsvContent(rows, originalHeaders, opts);
@@ -393,6 +587,14 @@ export function exportEnrichedImportCsv(
   const dateStr = opts?.dateStr ?? isoDate();
   const suffix = opts?.errorsOnly ? 'errors' : 'enriched';
   const filename = `capewise_import_${dateStr}_${suffix}.csv`;
+  await logDataExportAudit({
+    scope: opts?.errorsOnly ? 'import:errors' : 'import:enriched',
+    format: 'csv',
+    layerIds: ['erf_boundaries'],
+    recordCount: filtered.length,
+    filename,
+    tenantId: opts?.tenantId ?? null,
+  });
   downloadBlob(blob, filename);
   return filename;
 }
@@ -445,6 +647,8 @@ export function buildCadastreGeoJson(
         selection: isSelected ? 'selected' : opts.mode,
         datum: 'WGS84 / EPSG:4326',
         provenance: 'City of Cape Town Open Data Cadastre (GV2025)',
+        attribution: CADASTRE_EXPORT_ATTRIBUTION,
+        license: CADASTRE_EXPORT_LICENSE,
         tenantId: opts.tenantId ?? null,
         exportedAt: new Date().toISOString(),
       },
@@ -457,10 +661,10 @@ export function buildCadastreGeoJson(
   } as GeoJSON.FeatureCollection;
 }
 
-export function exportCadastreGeoJson(
+export async function exportCadastreGeoJson(
   records: CadastreExportRecord[],
   opts: CadastreGeoJsonOptions & { dateStr?: string },
-): string {
+): Promise<string> {
   if (records.length === 0) throw new Error('No records to export.');
   const fc = buildCadastreGeoJson(records, opts);
   // Annotate collection-level provenance (non-standard but useful for QGIS/ArcGIS readers)
@@ -470,6 +674,8 @@ export function exportCadastreGeoJson(
       name: 'CapeWise Cadastre Export',
       crs: 'EPSG:4326',
       datum: 'WGS84',
+      attribution: CADASTRE_EXPORT_ATTRIBUTION,
+      license: CADASTRE_EXPORT_LICENSE,
       exportedAt: new Date().toISOString(),
       mode: opts.mode,
       recordCount: records.length,
@@ -478,6 +684,14 @@ export function exportCadastreGeoJson(
   };
   const blob = new Blob([JSON.stringify(enriched, null, 2)], { type: 'application/geo+json;charset=utf-8;' });
   const filename = getExportFilename('geojson', opts.mode, opts.dateStr ?? isoDate());
+  await logDataExportAudit({
+    scope: `cadastre:${opts.mode}`,
+    format: 'geojson',
+    layerIds: ['erf_boundaries'],
+    recordCount: records.length,
+    filename,
+    tenantId: opts.tenantId ?? null,
+  });
   downloadBlob(blob, filename);
   return filename;
 }
@@ -533,6 +747,8 @@ export function buildCadastreDxfContent(
         areaSqm: p.extentM2,
         suburb: p.suburb,
         zoningCode: p.zoningCode,
+        attribution: CADASTRE_EXPORT_ATTRIBUTION,
+        license: CADASTRE_EXPORT_LICENSE,
       },
     });
   }
@@ -548,38 +764,64 @@ export function buildCadastreDxfContent(
   );
 }
 
-export function exportCadastreDxf(
+export async function exportCadastreDxf(
   records: CadastreExportRecord[],
   opts: CadastreDxfOptions,
-): string {
+): Promise<string> {
   const dxfText = buildCadastreDxfContent(records, { crs: opts.crs, mode: opts.mode });
   const blob = new Blob([dxfText], { type: 'application/dxf;charset=utf-8;' });
   const filename = getExportFilename('dxf', opts.mode, opts.dateStr ?? isoDate());
+  await logDataExportAudit({
+    scope: `cadastre:${opts.mode}`,
+    format: 'dxf',
+    layerIds: ['erf_boundaries'],
+    recordCount: records.length,
+    filename,
+    tenantId: opts.tenantId ?? null,
+  });
   downloadBlob(blob, filename);
   return filename;
 }
 
-export function exportCadastreJson(
+export function buildCadastreJsonPayload(
   records: CadastreExportRecord[],
   mode: ExportMode,
-  opts?: { dateStr?: string; tenantId?: string | null; selectedIds?: Set<string> },
-): string {
-  if (records.length === 0) throw new Error('No records to export.');
-  const dataset = {
+  opts?: { tenantId?: string | null; selectedIds?: Set<string> },
+) {
+  return {
     title: 'CapeWise Cadastre & Valuation Roll Dataset',
     exportedAt: new Date().toISOString(),
     exportMode: mode,
     recordCount: records.length,
     spatialReference: 'EPSG:4326 (WGS84)',
     provenance: 'City of Cape Town General Valuation (GV2025) & WCG Surveyor-General',
+    attribution: CADASTRE_EXPORT_ATTRIBUTION,
+    license: CADASTRE_EXPORT_LICENSE,
     rateFormula: `Monthly estimate = round((taxable value * applicable band factor / 12) * (1 - band rebate / 100)). Residential taxable value excludes R300,000; commercial taxable value does not. FY2025 standard factors: residential ${COCT_FY2025_STANDARD_FACTORS.residential}, commercial ${COCT_FY2025_STANDARD_FACTORS.commercial}. Tariff applicability remains unverified.`,
     datum: 'WGS84 / EPSG:4326',
     tenantId: opts?.tenantId ?? null,
-    selection: opts?.selectedIds ? `${opts.selectedIds.size} selected` : undefined,
-    parcels: records,
+    ...(opts?.selectedIds ? { selection: `${opts.selectedIds.size} selected` } : {}),
+    parcels: records.map(sanitizeCadastreForExport),
   };
+}
+
+export async function exportCadastreJson(
+  records: CadastreExportRecord[],
+  mode: ExportMode,
+  opts?: { dateStr?: string; tenantId?: string | null; selectedIds?: Set<string> },
+): Promise<string> {
+  if (records.length === 0) throw new Error('No records to export.');
+  const dataset = buildCadastreJsonPayload(records, mode, opts);
   const blob = new Blob([JSON.stringify(dataset, null, 2)], { type: 'application/json;charset=utf-8;' });
   const filename = getExportFilename('json', mode, opts?.dateStr ?? isoDate());
+  await logDataExportAudit({
+    scope: `cadastre:${mode}`,
+    format: 'json',
+    layerIds: ['erf_boundaries'],
+    recordCount: records.length,
+    filename,
+    tenantId: opts?.tenantId ?? null,
+  });
   downloadBlob(blob, filename);
   return filename;
 }
@@ -599,34 +841,44 @@ export function buildDealsCsvContent(records: DealExportRecord[]): string {
   const BOM = '\uFEFF';
   const headerRow = (DEAL_CSV_HEADERS as readonly string[]).map(escapeCsvCell).join(',');
   const rows = records.map((d) => {
+    const safe = sanitizeDealForExport(d);
     const cells = [
-      toCsvCellDeals(d.projectName, true),
-      toCsvCellDeals(d.parcelId, false),
-      toCsvCellDeals(d.address ?? '', true),
-      toCsvCellDeals(d.stage, false),
-      toCsvCellDeals(d.priority ?? 'Medium', false),
-      String(d.value ?? ''),
-      String(d.monthlyRatesZar ?? ''),
-      String(d.netAnnualYield ?? ''),
-      toCsvCellDeals(d.ownerUid ?? '', false),
-      toCsvCellDeals((d.assignedTo ?? []).join(';'), true),
-      toCsvCellDeals(d.createdAt != null ? String(d.createdAt) : '', false),
-      toCsvCellDeals(d.updatedAt != null ? String(d.updatedAt) : '', false),
-      toCsvCellDeals(d.expectedCloseDate ?? '', false),
-      toCsvCellDeals(d.notes ?? '', true),
-      toCsvCellDeals(d.zoning ?? '', false),
-      String(d.floorFactor ?? ''),
+      toCsvCellDeals(safe.projectName, true),
+      toCsvCellDeals(safe.parcelId, false),
+      toCsvCellDeals(safe.address ?? '', true),
+      toCsvCellDeals(safe.stage, false),
+      toCsvCellDeals(safe.priority, false),
+      String(safe.value ?? ''),
+      String(safe.monthlyRatesZar ?? ''),
+      String(safe.netAnnualYield ?? ''),
+      toCsvCellDeals(safe.createdAt ?? '', false),
+      toCsvCellDeals(safe.updatedAt ?? '', false),
+      toCsvCellDeals(safe.expectedCloseDate ?? '', false),
+      toCsvCellDeals(safe.zoning ?? '', false),
+      String(safe.floorFactor ?? ''),
     ];
     return cells.join(',');
   });
   return BOM + [headerRow, ...rows].join('\r\n');
 }
 
-export function exportDealsCsv(records: DealExportRecord[], mode: ExportMode | 'filtered', opts?: { dateStr?: string }): string {
+export async function exportDealsCsv(
+  records: DealExportRecord[],
+  mode: ExportMode | 'filtered',
+  opts?: { dateStr?: string; tenantId?: string | null },
+): Promise<string> {
   if (records.length === 0) throw new Error('No deals to export.');
   const content = buildDealsCsvContent(records);
   const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
   const filename = getDealExportFilename('csv', mode, opts?.dateStr ?? isoDate());
+  await logDataExportAudit({
+    scope: `deals:${mode}`,
+    format: 'csv',
+    layerIds: ['deals'],
+    recordCount: records.length,
+    filename,
+    tenantId: opts?.tenantId ?? null,
+  });
   downloadBlob(blob, filename);
   return filename;
 }
@@ -637,28 +889,31 @@ export function buildDealsGeoJson(
   opts?: { tenantId?: string | null },
 ): GeoJSON.FeatureCollection {
   const features: GeoJSON.Feature[] = records.map((d) => {
-    const hasCoords = Array.isArray(d.coordinates) && d.coordinates.length === 2;
+    const safe = sanitizeDealForExport(d);
+    const hasCoords = Array.isArray(safe.coordinates) && safe.coordinates.length === 2;
     const geometry: GeoJSON.Geometry | null = hasCoords
-      ? ({ type: 'Point', coordinates: d.coordinates as [number, number] } as GeoJSON.Point)
+      ? ({ type: 'Point', coordinates: safe.coordinates as [number, number] } as GeoJSON.Point)
       : null;
     return {
       type: 'Feature',
-      id: d.id,
+      id: safe.id,
       geometry,
       properties: {
-        parcelId: d.parcelId,
-        projectName: d.projectName,
-        address: d.address ?? null,
-        stage: d.stage,
-        priority: d.priority ?? 'Medium',
-        valueZar: d.value,
-        monthlyRatesZar: d.monthlyRatesZar ?? null,
-        netAnnualYield: d.netAnnualYield ?? null,
-        zoning: d.zoning ?? null,
+        parcelId: safe.parcelId,
+        projectName: safe.projectName,
+        address: safe.address,
+        stage: safe.stage,
+        priority: safe.priority,
+        valueZar: safe.value,
+        monthlyRatesZar: safe.monthlyRatesZar,
+        netAnnualYield: safe.netAnnualYield,
+        zoning: safe.zoning,
         selectionMode: mode,
         exportedAt: new Date().toISOString(),
+        attribution: DEALS_EXPORT_ATTRIBUTION,
+        license: DEALS_EXPORT_LICENSE,
         // P1 additive tenant isolation: per-feature tenantId (null when unscoped).
-        tenantId: opts?.tenantId ?? (d.tenantId as string | undefined) ?? null,
+        tenantId: opts?.tenantId ?? safe.tenantId ?? null,
         datum: 'WGS84 / EPSG:4326',
       },
     } as unknown as GeoJSON.Feature;
@@ -666,11 +921,11 @@ export function buildDealsGeoJson(
   return { type: 'FeatureCollection', features } as GeoJSON.FeatureCollection;
 }
 
-export function exportDealsGeoJson(
+export async function exportDealsGeoJson(
   records: DealExportRecord[],
   mode: ExportMode | 'filtered',
   opts?: { dateStr?: string; tenantId?: string | null },
-): string {
+): Promise<string> {
   if (records.length === 0) throw new Error('No deals to export.');
   const fc = buildDealsGeoJson(records, mode, { tenantId: opts?.tenantId ?? null });
   const enriched = {
@@ -678,6 +933,8 @@ export function exportDealsGeoJson(
     properties: {
       name: 'CapeWise Deals Export',
       crs: 'EPSG:4326',
+      attribution: DEALS_EXPORT_ATTRIBUTION,
+      license: DEALS_EXPORT_LICENSE,
       exportedAt: new Date().toISOString(),
       mode,
       recordCount: records.length,
@@ -686,20 +943,49 @@ export function exportDealsGeoJson(
   };
   const blob = new Blob([JSON.stringify(enriched, null, 2)], { type: 'application/geo+json;charset=utf-8;' });
   const filename = getDealExportFilename('geojson', mode, opts?.dateStr ?? isoDate());
+  await logDataExportAudit({
+    scope: `deals:${mode}`,
+    format: 'geojson',
+    layerIds: ['deals'],
+    recordCount: records.length,
+    filename,
+    tenantId: opts?.tenantId ?? null,
+  });
   downloadBlob(blob, filename);
   return filename;
 }
 
-export function exportDealsJson(
+export function buildDealsJsonPayload(
   records: DealExportRecord[],
   mode: ExportMode | 'filtered',
-  opts?: { dateStr?: string },
-): string {
-  const blob = new Blob(
-    [JSON.stringify({ exportedAt: new Date().toISOString(), mode, count: records.length, deals: records }, null, 2)],
-    { type: 'application/json;charset=utf-8;' },
-  );
+) {
+  return {
+    exportedAt: new Date().toISOString(),
+    mode,
+    count: records.length,
+    attribution: DEALS_EXPORT_ATTRIBUTION,
+    license: DEALS_EXPORT_LICENSE,
+    deals: records.map(sanitizeDealForExport),
+  };
+}
+
+export async function exportDealsJson(
+  records: DealExportRecord[],
+  mode: ExportMode | 'filtered',
+  opts?: { dateStr?: string; tenantId?: string | null },
+): Promise<string> {
+  if (records.length === 0) throw new Error('No deals to export.');
+  const payload = buildDealsJsonPayload(records, mode);
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8;' });
   const filename = getDealExportFilename('json', mode, opts?.dateStr ?? isoDate());
+  await logDataExportAudit({
+    scope: `deals:${mode}`,
+    format: 'json',
+    layerIds: ['deals'],
+    recordCount: records.length,
+    filename,
+    tenantId: opts?.tenantId ?? null,
+  });
   downloadBlob(blob, filename);
   return filename;
 }
@@ -1002,13 +1288,11 @@ export async function generateCadastreGisPdf(
   const dateStr = opts.dateStr ?? isoDate();
   const filename = getExportFilename('pdf', opts.mode, dateStr);
 
+  let bytes: Uint8Array;
   try {
-    const bytes = await buildCadastreGisPdfBytes(records, { ...opts, dateStr });
-    const blob = new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' });
-    downloadBlob(blob, filename);
-    return filename;
+    bytes = await buildCadastreGisPdfBytes(records, { ...opts, dateStr });
   } catch (err) {
-    // Graceful fallback: attempt print
+    // Graceful fallback: attempt print only when PDF serialization itself fails
     console.warn('[cadastreExportService] PDF generation failed, falling back to print', err);
     try {
       window.print();
@@ -1017,4 +1301,17 @@ export async function generateCadastreGisPdf(
     }
     throw err;
   }
+
+  await logDataExportAudit({
+    scope: `cadastre:${opts.mode}`,
+    format: 'pdf',
+    layerIds: ['erf_boundaries'],
+    recordCount: records.length,
+    filename,
+    tenantId: opts.tenantId ?? null,
+  });
+
+  const blob = new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' });
+  downloadBlob(blob, filename);
+  return filename;
 }
