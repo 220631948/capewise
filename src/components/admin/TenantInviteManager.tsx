@@ -117,11 +117,12 @@ export const TenantInviteManager: React.FC = () => {
 
       const data = await res.json();
       setInvites(data.invites || []);
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Error fetching invitations');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : '';
+      setErrorMessage(message || 'Error fetching invitations');
       toast({
         title: 'Error loading invites',
-        description: err.message || 'Network error fetching invitations',
+        description: message || 'Network error fetching invitations',
         variant: 'destructive',
       });
     } finally {
@@ -142,7 +143,7 @@ export const TenantInviteManager: React.FC = () => {
       const token = await auth.currentUser?.getIdToken();
       if (!token) throw new Error('Authentication required');
 
-      const payload: Record<string, any> = {
+      const payload: Record<string, unknown> = {
         role,
         maxUses: Number(maxUses),
         expiresInHours: Number(expiresInHours),
@@ -181,11 +182,12 @@ export const TenantInviteManager: React.FC = () => {
       setMaxUses(1);
       setRole('standard_user');
       await fetchInvites();
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to create invite');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to create invite';
+      setErrorMessage(message);
       toast({
         title: 'Invite Creation Failed',
-        description: err.message,
+        description: message,
         variant: 'destructive'
       });
     } finally {
@@ -238,10 +240,10 @@ export const TenantInviteManager: React.FC = () => {
 
       focusAfterInviteRevoke(code);
       await fetchInvites();
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast({
         title: 'Revocation Failed',
-        description: err.message,
+        description: err instanceof Error ? err.message : 'Failed to revoke invite',
         variant: 'destructive'
       });
     } finally {

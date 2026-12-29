@@ -110,10 +110,10 @@ export const TenantRolesPage: React.FC = () => {
         description: `Custom role "${target.name}" has been successfully deleted.`,
         variant: "success",
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast({
         title: "Failed to delete role",
-        description: err.message,
+        description: err instanceof Error ? err.message : "Failed to delete role",
         variant: "destructive",
       });
     } finally {
