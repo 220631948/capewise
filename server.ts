@@ -543,6 +543,7 @@ import { sectionalTitleService } from './src/services/property/SectionalTitleSer
 import { sectionalTitleStore } from './src/services/property/SectionalTitleStore.ts';
 import { DurableSpatialMirrorDb } from './src/services/mirror/durableSpatialMirrorDb.ts';
 import { setSpatialMirrorBackend } from './src/services/mirror/spatialMirrorStore.ts';
+import { startSpatialMirrorScheduler } from './src/services/mirror/spatialMirrorSyncWorker.ts';
 import { handleSchemeByCoordinateRequest } from './src/server/routes/schemeCoordinateRoute.ts';
 import { sectionalTitleIngestService } from './src/services/property/SectionalTitleIngestService.ts';
 import {
@@ -7057,6 +7058,13 @@ async function startServer() {
   const spatialMirrorDb = new DurableSpatialMirrorDb();
   setSpatialMirrorBackend(spatialMirrorDb);
   sectionalTitleStore.attachPersistence(spatialMirrorDb);
+  if (process.env.CAPEWISE_MIRROR_SYNC_ENABLED === 'true') {
+    const syncIntervalMs = Number(process.env.CAPEWISE_MIRROR_SYNC_INTERVAL_MS || 0);
+    startSpatialMirrorScheduler(spatialMirrorDb, {
+      intervalMs: Number.isFinite(syncIntervalMs) && syncIntervalMs > 0 ? syncIntervalMs : undefined,
+      runImmediately: process.env.CAPEWISE_MIRROR_SYNC_ON_STARTUP === 'true',
+    });
+  }
 
   app.get('/api/schemes/by-coordinate', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
