@@ -74,6 +74,7 @@ import { TwoBranchComparisonService } from './twoBranchComparisonService';
 import { SolarFinancingEngine } from './solarFinancingEngine';
 import { generateManifest } from './solarManifestGenerator';
 import { assessPermissions } from './solarPermissionsService';
+import type { PermissionsInput } from './solarPermissionsService';
 import { checkTariffStaleness } from './tariffStalenessMonitor';
 import { generateDossierPdf } from './solarDossierPdfService';
 import type { SolarDossierPdfOptions } from './solarDossierPdfService';
@@ -109,7 +110,16 @@ export function createSolarDossierHandler(
 ): (req: any, res: any) => Promise<void> {
   return async (req: any, res: any): Promise<void> => {
     try {
-      const { siteId, intervals, pv, battery, tariffClass, seed, tier = 'PLAIN' } = req.body || {};
+      const {
+        siteId,
+        intervals,
+        pv,
+        battery,
+        tariffClass,
+        seed,
+        tier = 'PLAIN',
+        permissionsInput,
+      } = req.body || {};
       // Attribution comes from the verified token, never from the request body.
       const generatedByUserId = req.auth?.decodedToken?.uid;
       if (!siteId || typeof siteId !== 'string') {
@@ -182,16 +192,56 @@ export function createSolarDossierHandler(
         ],
       });
 
-      // Assess permissions (PROPOSED references only)
+      // Assess permissions (PROPOSED references only), honoring installer-supplied inputs when provided
+      const rawPerms =
+        permissionsInput && typeof permissionsInput === 'object' ? permissionsInput : null;
+      const resolvedSuburb =
+        typeof rawPerms?.suburb === 'string' && rawPerms.suburb.trim().length > 0
+          ? rawPerms.suburb.trim()
+          : 'unknown';
+      const resolvedInverterKva =
+        typeof rawPerms?.inverterCapacityKva === 'number' &&
+        Number.isFinite(rawPerms.inverterCapacityKva) &&
+        rawPerms.inverterCapacityKva > 0
+          ? rawPerms.inverterCapacityKva
+          : pv.systemCapacityKwp;
+      const resolvedBreakerKva =
+        typeof rawPerms?.mainCircuitBreakerRatingKva === 'number' &&
+        Number.isFinite(rawPerms.mainCircuitBreakerRatingKva) &&
+        rawPerms.mainCircuitBreakerRatingKva > 0
+          ? rawPerms.mainCircuitBreakerRatingKva
+          : SOLAR_DEMO_FIXTURE.mainCircuitBreakerRatingKva;
+      const resolvedExportIntended =
+        typeof rawPerms?.exportIntended === 'boolean'
+          ? rawPerms.exportIntended
+          : coctPlan.exportTariffZarPerKwh > 0;
+      const resolvedOffGrid =
+        typeof rawPerms?.offGrid === 'boolean' ? rawPerms.offGrid : false;
+      const resolvedHpoz =
+        typeof rawPerms?.heritageProtectionZone === 'boolean'
+          ? rawPerms.heritageProtectionZone
+          : false;
+      const resolvedStructureAge =
+        typeof rawPerms?.structureAgeYears === 'number' &&
+        Number.isFinite(rawPerms.structureAgeYears) &&
+        rawPerms.structureAgeYears >= 0
+          ? rawPerms.structureAgeYears
+          : undefined;
+      const resolvedDistributor: PermissionsInput['distributor'] =
+        rawPerms?.distributor === 'ESKOM_DIRECT' || rawPerms?.distributor === 'CITY_OF_CAPE_TOWN'
+          ? rawPerms.distributor
+          : coctPlan.distributor;
+
       const permissions = assessPermissions({
         siteId,
-        suburb: 'unknown',
-        inverterCapacityKva: pv.systemCapacityKwp,
-        mainCircuitBreakerRatingKva: SOLAR_DEMO_FIXTURE.mainCircuitBreakerRatingKva,
-        exportIntended: coctPlan.exportTariffZarPerKwh > 0,
-        offGrid: false,
-        heritageProtectionZone: false,
-        distributor: coctPlan.distributor,
+        suburb: resolvedSuburb,
+        inverterCapacityKva: resolvedInverterKva,
+        mainCircuitBreakerRatingKva: resolvedBreakerKva,
+        exportIntended: resolvedExportIntended,
+        offGrid: resolvedOffGrid,
+        heritageProtectionZone: resolvedHpoz,
+        ...(resolvedStructureAge !== undefined ? { structureAgeYears: resolvedStructureAge } : {}),
+        distributor: resolvedDistributor,
       });
 
       const dossier: any = {
@@ -233,6 +283,7 @@ export function createSolarDossierHandler(
         sealRecord: result.sealRecord ?? null,
         pdfBase64: Buffer.from(result.pdfBytes).toString('base64'),
         generatedAt: dossier.generatedAt,
+        permissionsChecklist: permissions,
         dataQuality: {
           status: 'DEMO_FIXTURE',
           notice: SOLAR_DEMO_FIXTURE_NOTICE,
@@ -265,6 +316,93 @@ export function createTariffStalenessHandler(
         checkedAt: new Date(nowMs).toISOString(),
         warnings,
         warningCount: warnings.length,
+      });
+    } catch (err: any) {
+      deps.errorHandler(res, err);
+    }
+  };
+}
+
+/**
+ * Express handler adapter for POST /api/solar/permissions/assess.
+ * Evaluates SSEG application requirements and heritage triggers using
+ * installer-supplied site inputs and returns PROPOSED_REFERENCE advisory notices.
+ */
+export function createSolarPermissionsHandler(
+  deps: Pick<SolarReportHandlerDeps, 'errorHandler'>
+): (req: any, res: any) => Promise<void> {
+  return async (req: any, res: any): Promise<void> => {
+    try {
+      const body = req.body || {};
+      const siteId = typeof body.siteId === 'string' ? body.siteId.trim() : '';
+      if (!siteId) {
+        res.status(400).json({ error: 'siteId string is required.', code: 'MISSING_SITE_ID' });
+        return;
+      }
+
+      const inverterCapacityKva = Number(body.inverterCapacityKva);
+      if (!Number.isFinite(inverterCapacityKva) || inverterCapacityKva <= 0) {
+        res.status(400).json({
+          error: 'inverterCapacityKva must be a positive number.',
+          code: 'INVALID_INVERTER_CAPACITY',
+        });
+        return;
+      }
+
+      const mainCircuitBreakerRatingKva = Number(body.mainCircuitBreakerRatingKva);
+      if (!Number.isFinite(mainCircuitBreakerRatingKva) || mainCircuitBreakerRatingKva <= 0) {
+        res.status(400).json({
+          error: 'mainCircuitBreakerRatingKva must be a positive number.',
+          code: 'INVALID_BREAKER_RATING',
+        });
+        return;
+      }
+
+      const distributor = body.distributor;
+      if (distributor !== 'CITY_OF_CAPE_TOWN' && distributor !== 'ESKOM_DIRECT') {
+        res.status(400).json({
+          error: 'distributor must be CITY_OF_CAPE_TOWN or ESKOM_DIRECT.',
+          code: 'INVALID_DISTRIBUTOR',
+        });
+        return;
+      }
+
+      let structureAgeYears: number | undefined;
+      if (body.structureAgeYears !== undefined && body.structureAgeYears !== null && body.structureAgeYears !== '') {
+        const parsedAge = Number(body.structureAgeYears);
+        if (!Number.isFinite(parsedAge) || parsedAge < 0) {
+          res.status(400).json({
+            error: 'structureAgeYears must be a non-negative number when provided.',
+            code: 'INVALID_STRUCTURE_AGE',
+          });
+          return;
+        }
+        structureAgeYears = parsedAge;
+      }
+
+      const suburb =
+        typeof body.suburb === 'string' && body.suburb.trim().length > 0
+          ? body.suburb.trim()
+          : 'unspecified';
+
+      const checklist = assessPermissions({
+        siteId,
+        suburb,
+        inverterCapacityKva,
+        mainCircuitBreakerRatingKva,
+        exportIntended: Boolean(body.exportIntended),
+        offGrid: Boolean(body.offGrid),
+        heritageProtectionZone: Boolean(body.heritageProtectionZone),
+        ...(structureAgeYears !== undefined ? { structureAgeYears } : {}),
+        distributor,
+      });
+
+      res.json({
+        status: 'ok',
+        siteId,
+        checklist,
+        advisoryNotice:
+          'Advisory reference only — all regulatory references are tagged PROPOSED_REFERENCE and do not constitute statutory compliance or legal determination.',
       });
     } catch (err: any) {
       deps.errorHandler(res, err);
