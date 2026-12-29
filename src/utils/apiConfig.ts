@@ -3,6 +3,7 @@
  * PURPOSE: Central API base URL resolver and fetch/XHR interceptor for dev/prod routing.
  * LAST-VERIFIED: 2026-10-31
  * CHANGE NOTES:
+ *   - 2026-12-29: Replaced explicit any casts in XMLHttpRequest.prototype.open interceptor with typed XhrOpenRest tuple forwarding.
  *   - 2026-12-28: Exported shared isAbortError(err: unknown) helper so frontend hooks and
  *     workspace components reuse one canonical AbortError check without extra top-level imports.
  *   - 2026-12-21: installApiFetchInterceptor now wraps window.fetch even when apiBase is empty
@@ -273,24 +274,37 @@ export function installApiFetchInterceptor() {
   if (!apiBase) return;
 
   const originalOpen = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function(method: string, url: string | URL, ...rest: any[]) {
+  type XhrOpenRest = [async?: boolean, username?: string | null, password?: string | null];
+  const invokeOriginalOpen = (
+    xhr: XMLHttpRequest,
+    method: string,
+    targetUrl: string | URL,
+    rest: XhrOpenRest,
+  ): void => {
+    originalOpen.call(xhr, method, targetUrl, rest[0] ?? true, rest[1], rest[2]);
+  };
+  XMLHttpRequest.prototype.open = function(
+    method: string,
+    url: string | URL,
+    ...rest: XhrOpenRest
+  ) {
     try {
       if (typeof url === 'string') {
         if (url.startsWith('/api/')) {
-          return originalOpen.apply(this, [method, resolveApiUrl(url), ...rest] as any);
+          return invokeOriginalOpen(this, method, resolveApiUrl(url), rest);
         }
         if (apiOriginPrefix && url.startsWith(apiOriginPrefix)) {
-          return originalOpen.apply(this, [method, resolveApiUrl(url.substring(apiOrigin!.length)), ...rest] as any);
+          return invokeOriginalOpen(this, method, resolveApiUrl(url.substring(apiOrigin!.length)), rest);
         }
       } else if (url instanceof URL) {
         if (apiOrigin && url.origin === apiOrigin && url.pathname.startsWith('/api/')) {
           const relative = url.pathname + url.search + url.hash;
-          return originalOpen.apply(this, [method, resolveApiUrl(relative), ...rest] as any);
+          return invokeOriginalOpen(this, method, resolveApiUrl(relative), rest);
         }
       }
-    } catch (e) {
+    } catch {
       // Fall through
     }
-    return originalOpen.apply(this, [method, url, ...rest] as any);
+    return invokeOriginalOpen(this, method, url, rest);
   };
 }

@@ -29,6 +29,7 @@
  *     Resolved Firebase user credential, or throws the final error.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Replaced explicit any return and catch types with UserCredential and typed error narrowing.
  *   - Retryable codes: auth/network-request-failed, auth/internal-error,
  *     auth/service-unavailable, or a "backend unreachable" message.
  *   - Invalid-credential codes are never retried.
@@ -38,7 +39,13 @@
  *     to render a specific "User Alert" card.
  * ============================================================
  */
-import { signInWithEmailAndPassword, Auth } from 'firebase/auth';
+import { signInWithEmailAndPassword, Auth, type UserCredential } from 'firebase/auth';
+
+type AuthRetryError = {
+  code?: string;
+  message?: string;
+  isInvalidCredential?: boolean;
+};
 
 export async function signInWithRetry(
   auth: Auth,
@@ -46,10 +53,14 @@ export async function signInWithRetry(
   password: string,
   retries = 3,
   delay = 1000
-): Promise<any> {
+): Promise<UserCredential> {
   try {
     return await signInWithEmailAndPassword(auth, email, password);
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const authErr: AuthRetryError =
+      typeof err === 'object' && err !== null ? (err as AuthRetryError) : {};
+    const errCode = typeof authErr.code === 'string' ? authErr.code : '';
+    const errMessage = typeof authErr.message === 'string' ? authErr.message : '';
     const unreachableSignals = [
       'auth/network-request-failed',
       'auth/internal-error',
@@ -64,22 +75,22 @@ export async function signInWithRetry(
     ];
 
     // If it's an invalid credential error, do NOT retry under any circumstances and throw immediately
-    if (invalidCredentialsSignals.includes(err.code)) {
-      console.error(`[AUTH RETRY ENGINE] Hard credential failure detected: ${err.code}. Terminating retry loop immediately.`);
+    if (invalidCredentialsSignals.includes(errCode)) {
+      console.error(`[AUTH RETRY ENGINE] Hard credential failure detected: ${errCode}. Terminating retry loop immediately.`);
       // Dispatch custom event to notify UI listeners to render the specific "User Alert" card
       window.dispatchEvent(new CustomEvent('auth-invalid-credentials', { 
-        detail: { email, code: err.code, message: 'Invalid safety credentials provided.' } 
+        detail: { email, code: errCode, message: 'Invalid safety credentials provided.' } 
       }));
-      err.isInvalidCredential = true;
+      authErr.isInvalidCredential = true;
       throw err;
     }
 
-    const isUnreachable = unreachableSignals.includes(err.code) || 
-      (err.message && err.message.toLowerCase().includes('backend unreachable'));
+    const isUnreachable = unreachableSignals.includes(errCode) || 
+      (errMessage.length > 0 && errMessage.toLowerCase().includes('backend unreachable'));
 
     if (retries > 0 && isUnreachable) {
       console.warn(
-        `[AUTH RETRY ENGINE] Target backend signal intercepted (${err.code || 'backend-unreachable'}). ` +
+        `[AUTH RETRY ENGINE] Target backend signal intercepted (${errCode || 'backend-unreachable'}). ` +
         `Retrying in ${delay}ms. Attempts remaining: ${retries}`
       );
       
