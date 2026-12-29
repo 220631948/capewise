@@ -46,6 +46,8 @@
 import {
   TwoBranchComparisonResult,
   IntervalDispatchInput,
+  IntervalDispatchRecord,
+  DiurnalDispatchMatrix,
   PvSystemSpec,
   BatterySpec,
   CustomerTariffClass,
@@ -124,6 +126,11 @@ export class TwoBranchComparisonService {
       seed,
     });
 
+    const diurnalDispatchMatrix = this.aggregateDiurnalDispatchMatrix(
+      intervals,
+      coctCausal.records
+    );
+
     const duration = Date.now() - startTime;
 
     return {
@@ -140,10 +147,70 @@ export class TwoBranchComparisonService {
         causalSummary: eskomCausal.summary,
         perfectForesightSummary: eskomForesight.summary,
       },
+      diurnalDispatchMatrix,
       applicableDistributor: null, // D-24: Explicitly null
       provenance: 'MODELLED',
       seed,
       computeDurationMs: duration,
+    };
+  }
+
+  /**
+   * Aggregates causal simulation interval records into a deterministic
+   * 12-month x 24-hour matrix of mean net PV dispatch intensity (kWh/h).
+   * Net PV dispatch per interval = pvToLoadKwh + pvToBatteryKwh + pvExportKwh.
+   */
+  public static aggregateDiurnalDispatchMatrix(
+    intervals: readonly IntervalDispatchInput[],
+    records: readonly IntervalDispatchRecord[]
+  ): DiurnalDispatchMatrix {
+    const sums = new Float64Array(12 * 24);
+    const counts = new Uint32Array(12 * 24);
+    const len = Math.min(intervals.length, records.length);
+
+    for (let i = 0; i < len; i++) {
+      const interval = intervals[i];
+      const record = records[i];
+      const monthIdx = Math.floor(interval.month) - 1;
+      const hourIdx = Math.floor(interval.hourOfDay);
+      if (monthIdx < 0 || monthIdx > 11 || hourIdx < 0 || hourIdx > 23) {
+        continue;
+      }
+      const netPvDispatch = Math.max(
+        0,
+        record.pvToLoadKwh + record.pvToBatteryKwh + record.pvExportKwh
+      );
+      const cellIdx = monthIdx * 24 + hourIdx;
+      sums[cellIdx] += netPvDispatch;
+      counts[cellIdx] += 1;
+    }
+
+    const months: number[][] = [];
+    let minValue = Infinity;
+    let maxValue = 0;
+
+    for (let m = 0; m < 12; m++) {
+      const row: number[] = [];
+      for (let h = 0; h < 24; h++) {
+        const cellIdx = m * 24 + h;
+        const count = counts[cellIdx];
+        const mean = count > 0 ? Math.round((sums[cellIdx] / count) * 10000) / 10000 : 0;
+        if (mean < minValue) minValue = mean;
+        if (mean > maxValue) maxValue = mean;
+        row.push(mean);
+      }
+      months.push(row);
+    }
+
+    if (!Number.isFinite(minValue)) {
+      minValue = 0;
+    }
+
+    return {
+      months,
+      unit: 'kWh/h',
+      minValue,
+      maxValue,
     };
   }
 

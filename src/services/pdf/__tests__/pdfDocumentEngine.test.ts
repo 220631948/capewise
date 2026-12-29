@@ -280,4 +280,68 @@ describe('PdfDocumentEngine — Margin Bounds, Header Gutter & Auto-Pagination',
       assert.ok(fontRegular.widthOfTextAtSize(line, 8) <= 120.01);
     }
   });
+
+  it('drawHeatmapGrid enforces margin clamping, footer clearance, WinAnsi sanitization, and numeric legend', async () => {
+    const pdfDoc = await PDFDocument.create();
+    const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+    const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+
+    const engine = new PdfDocumentEngine({ pdfDoc, fontRegular, fontBold, rgb });
+    engine.addPage();
+    // Move cursor near footer so drawHeatmapGrid must auto-paginate to preserve footer clearance
+    engine.advanceCursor(engine.cursorY - 120);
+
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const hours = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0'));
+    const values = months.map((_, m) =>
+      hours.map((__, h) => (h >= 6 && h <= 18 ? Number((Math.sin(((h - 6) / 12) * Math.PI) * (3 + m * 0.1)).toFixed(2)) : 0))
+    );
+
+    engine.drawHeatmapGrid({
+      title: 'Diurnal Dispatch Heatmap → Mean Net PV ≥ 0 kWh/h 🏗️',
+      subtitle: '12-month × 24-hour causal dispatch intensity',
+      values,
+      rowLabels: months,
+      columnLabels: hours,
+      columnLabelStep: 3,
+      unit: 'kWh/h',
+      colorScale: [
+        { r: 0.95, g: 0.97, b: 0.99 },
+        { r: 0.99, g: 0.85, b: 0.35 },
+        { r: 0.82, g: 0.22, b: 0.16 },
+      ],
+      borderColor: rgb(0.85, 0.88, 0.92),
+      labelColor: rgb(0.42, 0.46, 0.52),
+      titleColor: rgb(0.1, 0.14, 0.18),
+      cellHeight: 11,
+    });
+
+    assert.equal(engine.pageCount, 2, 'Heatmap must auto-paginate when remaining height is insufficient');
+
+    const records = engine.getDrawRecords();
+    const contentRight = A4_PAGE_WIDTH - DEFAULT_MARGIN_X;
+    assert.ok(records.some((r) => r.text.includes('Jan')), 'Row label Jan must be recorded');
+    assert.ok(records.some((r) => r.text.includes('Dec')), 'Row label Dec must be recorded');
+    assert.ok(records.some((r) => r.text === '00'), 'Column label 00 must be recorded');
+    assert.ok(records.some((r) => r.text === '21'), 'Column label 21 must be recorded');
+    assert.ok(records.some((r) => r.text.includes('Intensity (kWh/h):')), 'Legend label must be recorded');
+    assert.ok(records.some((r) => r.text.includes('kWh/h') && r.text !== 'Intensity (kWh/h):'), 'Legend max tick with unit must be recorded');
+
+    for (const rec of records) {
+      assert.ok(rec.x >= DEFAULT_MARGIN_X - 0.01, `Heatmap text "${rec.text}" clipped left margin`);
+      assert.ok(
+        rec.x + rec.width <= contentRight + 0.01,
+        `Heatmap text "${rec.text}" right=${(rec.x + rec.width).toFixed(2)} exceeded right margin ${contentRight}`
+      );
+      if (rec.zone === 'body') {
+        assert.ok(
+          rec.y >= DEFAULT_RESERVED_FOOTER_HEIGHT - 0.01,
+          `Heatmap text "${rec.text}" y=${rec.y.toFixed(2)} intruded into footer band`
+        );
+      }
+    }
+
+    const bytes = await pdfDoc.save();
+    assert.ok(bytes.byteLength > 1000);
+  });
 });

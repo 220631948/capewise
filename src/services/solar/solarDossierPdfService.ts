@@ -401,22 +401,49 @@ async function buildSolarDossierPdfDocument(
       ],
     });
 
-    engine.drawParagraphs([
-      {
-        text: 'Hourly diurnal dispatch heatmap data is available via the API payload; this report prints summary aggregates.',
-        color: textMuted,
-        size: 8.2,
-        lineHeight: 11,
-        bottomGap: 10,
-      },
-      {
-        text: '[Diurnal dispatch heatmap — rendered from simulation interval records]',
-        color: textMuted,
-        size: 8.5,
-        lineHeight: 11,
-        bottomGap: 6,
-      },
-    ]);
+    engine.drawHeadingBand({
+      text: '5b · Diurnal Dispatch Heatmap (12-Month × 24-Hour)',
+      backgroundColor: primaryColor,
+      textColor: primaryOnColor,
+      size: 11,
+      bottomGap: 8,
+    });
+
+    const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const HOUR_LABELS = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0'));
+    const diurnalMatrix = comparison.diurnalDispatchMatrix ?? {
+      months: Array.from({ length: 12 }, () => Array.from({ length: 24 }, () => 0)),
+      unit: 'kWh/h',
+      minValue: 0,
+      maxValue: 0,
+    };
+
+    engine.drawHeatmapGrid({
+      title: 'Mean Net PV Dispatch Intensity by Month & Hour (SAST)',
+      subtitle: 'Causal simulation mean net PV dispatch (PV to load + battery charge + grid export) across 12 months × 24 hours.',
+      values: diurnalMatrix.months,
+      rowLabels: MONTH_LABELS,
+      columnLabels: HOUR_LABELS,
+      columnLabelStep: 3,
+      unit: diurnalMatrix.unit,
+      minValue: diurnalMatrix.minValue,
+      maxValue: diurnalMatrix.maxValue,
+      colorScale: [
+        { r: 0.95, g: 0.97, b: 0.99 },
+        { r: 0.73, g: 0.90, b: 0.99 },
+        { r: 0.99, g: 0.85, b: 0.35 },
+        { r: 0.96, g: 0.55, b: 0.14 },
+        { r: 0.82, g: 0.22, b: 0.16 },
+      ],
+      borderColor: dividerColor,
+      labelColor: textMuted,
+      titleColor: textDark,
+      subtitleColor: textMuted,
+      rowLabelWidth: 26,
+      cellHeight: 13,
+      cellGap: 1,
+      bottomGap: 8,
+    });
   }
 
   // ---------- Page 3: 20-Year Cash Flows, NPV, IRR, Sensitivity ----------
@@ -472,26 +499,26 @@ async function buildSolarDossierPdfDocument(
       bottomGap: 8,
     });
 
-    const scenarios = (financing as any).sensitivityScenarios ?? [];
+    const scenarios = dossier.sensitivityScenarios ?? [];
     if (scenarios.length > 0) {
       const colW = engine.contentWidth / 6;
       engine.drawWrappedTable({
         columns: [
-          { header: 'Escalation', width: colW * 0.85, align: 'right' },
-          { header: 'Capex ×', width: colW * 0.75, align: 'right' },
+          { header: 'Escalation (%)', width: colW * 0.90, align: 'right' },
+          { header: 'Capex ×', width: colW * 0.70, align: 'right' },
           { header: 'Adjusted Capex', width: colW * 1.25, align: 'right' },
           { header: 'NPV', width: colW * 1.25, align: 'right' },
-          { header: 'Payback', width: colW * 0.95, align: 'right' },
-          { header: 'IRR', width: colW * 0.95, align: 'right' },
+          { header: 'Payback (yrs)', width: colW * 0.95, align: 'right' },
+          { header: 'IRR (%)', width: colW * 0.95, align: 'right' },
         ],
-        rows: scenarios.slice(0, 9).map((cell: any) => ({
+        rows: scenarios.slice(0, 9).map((cell) => ({
           cells: [
-            cell.tariffEscalationPercent?.toFixed?.(1) ?? '—',
-            cell.capexMultiplier?.toFixed?.(2) ?? '—',
-            zar(cell.adjustedCapexZar ?? 0),
-            zar(cell.npvZar ?? 0),
+            `${cell.tariffEscalationPercent.toFixed(1)}%`,
+            `${cell.capexMultiplier.toFixed(2)}x`,
+            zar(cell.adjustedCapexZar),
+            zar(cell.npvZar),
             cell.simplePaybackYears === null ? 'n/a' : cell.simplePaybackYears.toFixed(2),
-            cell.irrPercent === null ? 'n/a' : cell.irrPercent.toFixed(2),
+            cell.irrPercent === null ? 'n/a' : `${cell.irrPercent.toFixed(2)}%`,
           ],
         })),
         headerBg: primaryDark,
@@ -544,11 +571,16 @@ async function buildSolarDossierPdfDocument(
       bottomGap: 8,
     });
 
+    const heritageTriggeredDisplay =
+      permissions.heritageStatus === 'UNKNOWN'
+        ? 'UNKNOWN (unverified — advisory review required)'
+        : String(permissions.heritageReviewTriggered);
+
     const permissionRows = [
       { label: 'SSEG Application Required', value: String(permissions.ssegApplicationRequired) },
       { label: 'SSEG Category', value: permissions.ssegCategory },
       { label: 'Requires City Approval', value: String(permissions.requiresCityApproval) },
-      { label: 'Heritage Review Triggered', value: String(permissions.heritageReviewTriggered) },
+      { label: 'Heritage Review Triggered', value: heritageTriggeredDisplay },
     ];
     if (permissions.heritageReason) {
       permissionRows.push({ label: 'Heritage Reason', value: permissions.heritageReason });

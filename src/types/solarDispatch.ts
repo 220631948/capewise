@@ -161,6 +161,17 @@ export interface RunDispatchSimulationInput {
   seed?: number;
 }
 
+export interface DiurnalDispatchMatrix {
+  /** 12 rows (index 0 = Jan .. 11 = Dec) x 24 columns (hour 00 .. 23) of mean net PV dispatch intensity. */
+  months: number[][];
+  /** Metric unit label for axis/legend display (e.g. 'kWh/h'). */
+  unit: string;
+  /** Minimum cell value across the 12x24 matrix. */
+  minValue: number;
+  /** Maximum cell value across the 12x24 matrix. */
+  maxValue: number;
+}
+
 export interface TwoBranchComparisonResult {
   siteId: string;
   assessmentTimestamp: string;
@@ -175,6 +186,7 @@ export interface TwoBranchComparisonResult {
     causalSummary: DispatchSummary;
     perfectForesightSummary: DispatchSummary;
   };
+  diurnalDispatchMatrix?: DiurnalDispatchMatrix;
   applicableDistributor: null;
   provenance: 'MODELLED';
   seed: number;

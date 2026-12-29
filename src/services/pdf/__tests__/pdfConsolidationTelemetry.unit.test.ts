@@ -560,6 +560,21 @@ describe('PDF Builder Consolidation — End-to-End Telemetry Across All 5 Module
     const hasLeftCol = page0Body.some((r) => r.x >= 44 && r.x < 100);
     const hasRightCol = page0Body.some((r) => r.x > 280);
     assert.ok(hasLeftCol && hasRightCol, 'Solar dossier stats grid must render across two balanced columns');
+
+    // Verify Page 2 vector heatmap renders axis labels + legend and never prints placeholder text
+    const page1Body = solarRecords.filter((r) => r.pageIndex === 1 && r.zone === 'body');
+    assert.ok(
+      !page1Body.some((r) => r.text.includes('[Diurnal dispatch heatmap')),
+      'Solar dossier Page 2 must not contain bracketed heatmap placeholder text'
+    );
+    assert.ok(
+      page1Body.some((r) => r.text === 'Jan') && page1Body.some((r) => r.text === 'Dec'),
+      'Solar dossier Page 2 must render month axis labels for the diurnal heatmap'
+    );
+    assert.ok(
+      page1Body.some((r) => r.text.includes('Intensity (kWh/h):')),
+      'Solar dossier Page 2 must render the diurnal heatmap numeric legend'
+    );
   });
 
   it('Module 3 (valuationAppealPacket.ts): passes WinAnsi fuzzing, WCAG light hex, and telemetry invariants', async () => {

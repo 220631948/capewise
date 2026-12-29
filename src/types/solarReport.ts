@@ -53,7 +53,7 @@
  */
 
 import type { TwoBranchComparisonResult } from './solarDispatch';
-import type { SolarFinancingMetrics } from './solarFinancing';
+import type { SensitivityMatrixCell, SolarFinancingMetrics } from './solarFinancing';
 import type { ReportSealRecord } from '../services/reports/types';
 
 export interface SolarEvidenceManifest {
@@ -99,6 +99,7 @@ export interface SolarPermissionsChecklist {
   ssegCategory: 'GRID_TIED_FEED_IN' | 'GRID_TIED_NO_FEED_IN' | 'OFF_GRID';
   requiresCityApproval: boolean;
   heritageReviewTriggered: boolean;
+  heritageStatus?: 'TRIGGERED' | 'OUTSIDE_MAPPED_HPOZ' | 'UNKNOWN';
   heritageReason?: string;
   recommendedNextSteps: string[];
   officialReferences: {
@@ -114,6 +115,7 @@ export interface SolarScreeningDossier {
   manifest: SolarEvidenceManifest;
   twoBranchComparison: TwoBranchComparisonResult;
   financingMetrics: SolarFinancingMetrics;
+  sensitivityScenarios?: SensitivityMatrixCell[];
   permissionsChecklist: SolarPermissionsChecklist;
   sealRecord?: ReportSealRecord;
   isSealed: boolean;

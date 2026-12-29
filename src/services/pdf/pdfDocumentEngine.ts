@@ -465,6 +465,38 @@ export interface ParagraphBlock {
   bottomGap?: number;
 }
 
+export interface HeatmapColorStop {
+  r: number;
+  g: number;
+  b: number;
+}
+
+export interface HeatmapGridBlock {
+  title?: string;
+  subtitle?: string;
+  /** 2D numeric matrix [row][col] (e.g. 12 months x 24 hours). */
+  values: ReadonlyArray<ReadonlyArray<number>>;
+  rowLabels: ReadonlyArray<string>;
+  columnLabels: ReadonlyArray<string>;
+  /** Stride for rendering column axis labels (e.g. 3 -> 00, 03, 06...). Default 1. */
+  columnLabelStep?: number;
+  /** Optional axis/legend unit suffix (e.g. 'kWh/h'). */
+  unit?: string;
+  /** Optional explicit min/max bounds; defaults to computed matrix min/max. */
+  minValue?: number;
+  maxValue?: number;
+  /** Ordered RGB stops from low intensity (index 0) to high intensity (last index). */
+  colorScale: ReadonlyArray<HeatmapColorStop>;
+  borderColor: RGB;
+  labelColor: RGB;
+  titleColor: RGB;
+  subtitleColor?: RGB;
+  rowLabelWidth?: number;
+  cellHeight?: number;
+  cellGap?: number;
+  bottomGap?: number;
+}
+
 export interface FooterSpec {
   dividerColor: RGB;
   noticeText: string;
@@ -2330,6 +2362,281 @@ export class PdfDocumentEngine {
     });
 
     this.currentY -= bottomGap;
+  }
+
+  /**
+   * Declarative vector heatmap grid with row/column axis labels, interpolated
+   * RGB cell fills, and a numeric color legend. Enforces horizontal margin
+   * clamping, footer clearance via `ensureSpace`, and WinAnsi sanitization.
+   */
+  drawHeatmapGrid(spec: HeatmapGridBlock): void {
+    const numRows = spec.values.length;
+    const numCols = Math.max(
+      spec.columnLabels.length,
+      spec.values.reduce((acc, row) => Math.max(acc, row.length), 0)
+    );
+    if (numRows === 0 || numCols === 0) return;
+
+    const titleSize = 8.8;
+    const subtitleSize = 7.4;
+    const axisLabelSize = 6.5;
+    const legendLabelSize = 6.8;
+    const cellHeight = Math.max(6, spec.cellHeight ?? 11);
+    const cellGap = Math.max(0, spec.cellGap ?? 1);
+    const bottomGap = spec.bottomGap ?? 10;
+    const rowLabelWidth = Math.min(spec.rowLabelWidth ?? 28, Math.floor(this.contentWidth * 0.2));
+    const labelToGridGap = 5;
+    const gridX = this.marginX + rowLabelWidth + labelToGridGap;
+    const gridWidth = Math.max(40, this.contentRight - gridX);
+    const cellWidth = Math.max(
+      1,
+      (gridWidth - cellGap * Math.max(0, numCols - 1)) / numCols
+    );
+
+    const titleBlockHeight = spec.title ? titleSize + 4 : 0;
+    const subtitleBlockHeight = spec.subtitle ? subtitleSize + 6 : 0;
+    const colHeaderHeight = axisLabelSize + 5;
+    const gridTotalHeight = numRows * cellHeight + Math.max(0, numRows - 1) * cellGap;
+    const legendTopGap = 8;
+    const legendBarHeight = 8;
+    const legendTickHeight = legendLabelSize + 4;
+    const totalHeight =
+      titleBlockHeight +
+      subtitleBlockHeight +
+      colHeaderHeight +
+      gridTotalHeight +
+      legendTopGap +
+      legendBarHeight +
+      legendTickHeight +
+      4;
+
+    const page = this.ensureSpace(totalHeight);
+    let cursor = this.currentY;
+
+    if (spec.title) {
+      this.drawSafeText({
+        page,
+        zone: 'body',
+        text: spec.title,
+        x: this.marginX,
+        y: cursor - titleSize,
+        maxWidth: this.contentWidth,
+        font: this.fontBold,
+        size: titleSize,
+        color: spec.titleColor,
+      });
+      cursor -= titleBlockHeight;
+    }
+
+    if (spec.subtitle) {
+      this.drawSafeText({
+        page,
+        zone: 'body',
+        text: spec.subtitle,
+        x: this.marginX,
+        y: cursor - subtitleSize,
+        maxWidth: this.contentWidth,
+        font: this.fontRegular,
+        size: subtitleSize,
+        color: spec.subtitleColor ?? spec.labelColor,
+      });
+      cursor -= subtitleBlockHeight;
+    }
+
+    // Compute min/max across matrix if not explicitly supplied
+    let minVal = spec.minValue ?? Infinity;
+    let maxVal = spec.maxValue ?? -Infinity;
+    if (spec.minValue === undefined || spec.maxValue === undefined) {
+      for (let r = 0; r < numRows; r += 1) {
+        const row = spec.values[r] ?? [];
+        for (let c = 0; c < numCols; c += 1) {
+          const raw = row[c] ?? 0;
+          const v = Number.isFinite(raw) ? raw : 0;
+          if (spec.minValue === undefined && v < minVal) minVal = v;
+          if (spec.maxValue === undefined && v > maxVal) maxVal = v;
+        }
+      }
+    }
+    if (!Number.isFinite(minVal)) minVal = 0;
+    if (!Number.isFinite(maxVal)) maxVal = minVal;
+    const range = maxVal - minVal;
+
+    const stops: ReadonlyArray<HeatmapColorStop> =
+      spec.colorScale.length > 0
+        ? spec.colorScale
+        : [
+            { r: 0.94, g: 0.96, b: 0.98 },
+            { r: 0.95, g: 0.45, b: 0.08 },
+          ];
+
+    const interpolateColor = (t: number): RGB => {
+      const clamped = Math.max(0, Math.min(1, Number.isFinite(t) ? t : 0));
+      if (stops.length === 1) {
+        return this.rgb(stops[0].r, stops[0].g, stops[0].b);
+      }
+      const scaled = clamped * (stops.length - 1);
+      const lowIdx = Math.min(stops.length - 2, Math.floor(scaled));
+      const frac = scaled - lowIdx;
+      const a = stops[lowIdx];
+      const b = stops[lowIdx + 1];
+      return this.rgb(
+        a.r + (b.r - a.r) * frac,
+        a.g + (b.g - a.g) * frac,
+        a.b + (b.b - a.b) * frac
+      );
+    };
+
+    // Column axis labels
+    const colStep = Math.max(1, Math.floor(spec.columnLabelStep ?? 1));
+    const colLabelY = cursor - axisLabelSize;
+    for (let c = 0; c < numCols; c += colStep) {
+      const label = spec.columnLabels[c] ?? String(c);
+      const colCenterX = gridX + c * (cellWidth + cellGap) + cellWidth / 2;
+      const slotWidth = Math.max(cellWidth * Math.min(colStep, 3), 16);
+      const idealX = colCenterX - slotWidth / 2;
+      const clampedX = Math.max(gridX, Math.min(idealX, this.contentRight - slotWidth));
+      this.drawSafeText({
+        page,
+        zone: 'body',
+        text: label,
+        x: clampedX,
+        y: colLabelY,
+        maxWidth: Math.min(slotWidth, this.contentRight - clampedX),
+        font: this.fontRegular,
+        size: axisLabelSize,
+        color: spec.labelColor,
+        align: 'center',
+      });
+    }
+    cursor -= colHeaderHeight;
+
+    // Matrix rows + cells
+    for (let r = 0; r < numRows; r += 1) {
+      const rowBottomY = cursor - cellHeight;
+      const rowLabel = spec.rowLabels[r] ?? String(r + 1);
+
+      this.drawSafeText({
+        page,
+        zone: 'body',
+        text: rowLabel,
+        x: this.marginX,
+        y: rowBottomY + Math.max(1, (cellHeight - axisLabelSize) / 2),
+        maxWidth: rowLabelWidth,
+        font: this.fontRegular,
+        size: axisLabelSize,
+        color: spec.labelColor,
+        align: 'right',
+      });
+
+      const rowVals = spec.values[r] ?? [];
+      for (let c = 0; c < numCols; c += 1) {
+        const raw = rowVals[c] ?? 0;
+        const val = Number.isFinite(raw) ? raw : 0;
+        const t = range > 0 ? (val - minVal) / range : 0;
+        const cellX = gridX + c * (cellWidth + cellGap);
+        const clampedCellW = Math.max(0.5, Math.min(cellWidth, this.contentRight - cellX));
+
+        page.drawRectangle({
+          x: cellX,
+          y: rowBottomY,
+          width: clampedCellW,
+          height: cellHeight,
+          color: interpolateColor(t),
+          borderColor: spec.borderColor,
+          borderWidth: 0.25,
+        });
+      }
+
+      cursor = rowBottomY - (r < numRows - 1 ? cellGap : 0);
+    }
+
+    // Numeric color legend
+    cursor -= legendTopGap;
+    const legendBarBottomY = cursor - legendBarHeight;
+    const unitSuffix = spec.unit ? ` (${spec.unit})` : '';
+    const legendPrefix = `Intensity${unitSuffix}:`;
+    const prefixMaxWidth = Math.min(110, this.contentWidth * 0.28);
+
+    this.drawSafeText({
+      page,
+      zone: 'body',
+      text: legendPrefix,
+      x: this.marginX,
+      y: legendBarBottomY + 1,
+      maxWidth: prefixMaxWidth,
+      font: this.fontBold,
+      size: legendLabelSize,
+      color: spec.labelColor,
+    });
+
+    const rampX = this.marginX + prefixMaxWidth + 6;
+    const rampWidth = Math.min(180, Math.max(60, this.contentRight - rampX));
+    const rampSegments = 20;
+    const segWidth = rampWidth / rampSegments;
+
+    for (let s = 0; s < rampSegments; s += 1) {
+      const t = rampSegments > 1 ? s / (rampSegments - 1) : 0;
+      page.drawRectangle({
+        x: rampX + s * segWidth,
+        y: legendBarBottomY,
+        width: segWidth + 0.15,
+        height: legendBarHeight,
+        color: interpolateColor(t),
+      });
+    }
+    page.drawRectangle({
+      x: rampX,
+      y: legendBarBottomY,
+      width: rampWidth,
+      height: legendBarHeight,
+      borderColor: spec.borderColor,
+      borderWidth: 0.4,
+    });
+
+    const tickY = legendBarBottomY - legendLabelSize - 2;
+    const midVal = minVal + range / 2;
+    const tickBoxW = Math.max(36, rampWidth / 3);
+    const fmtTick = (v: number): string => v.toFixed(2);
+
+    this.drawSafeText({
+      page,
+      zone: 'body',
+      text: fmtTick(minVal),
+      x: rampX,
+      y: tickY,
+      maxWidth: tickBoxW,
+      font: this.fontRegular,
+      size: legendLabelSize,
+      color: spec.labelColor,
+      align: 'left',
+    });
+    this.drawSafeText({
+      page,
+      zone: 'body',
+      text: fmtTick(midVal),
+      x: rampX + (rampWidth - tickBoxW) / 2,
+      y: tickY,
+      maxWidth: tickBoxW,
+      font: this.fontRegular,
+      size: legendLabelSize,
+      color: spec.labelColor,
+      align: 'center',
+    });
+    const maxTickX = Math.max(rampX, rampX + rampWidth - tickBoxW * 1.4);
+    this.drawSafeText({
+      page,
+      zone: 'body',
+      text: `${fmtTick(maxVal)}${spec.unit ? ` ${spec.unit}` : ''}`,
+      x: maxTickX,
+      y: tickY,
+      maxWidth: Math.min(tickBoxW * 1.4, this.contentRight - maxTickX),
+      font: this.fontRegular,
+      size: legendLabelSize,
+      color: spec.labelColor,
+      align: 'right',
+    });
+
+    this.currentY = tickY - 2 - bottomGap;
   }
 
   /**

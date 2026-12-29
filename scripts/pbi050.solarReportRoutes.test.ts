@@ -47,10 +47,62 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
+import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import {
   createSolarDossierHandler,
   createTariffStalenessHandler,
 } from '../src/services/solar/solarReportHandlers';
+import {
+  clearLiveHpozCache,
+  evaluateHeritageLive,
+} from '../src/services/planning/hpozLiveAdapter';
+
+/**
+ * Decodes all Tj text draw operators from each page of a pdf-lib generated PDF.
+ * Used to verify the exact rendered copy inside the HTTP response's pdfBase64.
+ */
+async function extractPdfPageTexts(pdfBytes: Uint8Array): Promise<string[]> {
+  const pdfDoc = await PDFDocument.load(pdfBytes);
+  const pageTexts: string[] = [];
+
+  for (const page of pdfDoc.getPages()) {
+    const contents = page.node.get(PDFName.of('Contents'));
+    const streamRefs = Array.isArray((contents as any)?.asArray?.())
+      ? (contents as any).asArray()
+      : [contents];
+
+    let rawOps = '';
+    for (const ref of streamRefs) {
+      const obj = pdfDoc.context.lookup(ref);
+      if (obj instanceof PDFRawStream) {
+        const bytes = obj.getContents();
+        try {
+          rawOps += zlib.inflateSync(bytes).toString('latin1');
+        } catch {
+          rawOps += Buffer.from(bytes).toString('latin1');
+        }
+      }
+    }
+
+    const parts: string[] = [];
+    // Match hex-encoded strings <...> Tj emitted by pdf-lib StandardFonts
+    const hexRegex = /<([0-9A-Fa-f]+)>\s*Tj/g;
+    let m: RegExpExecArray | null;
+    while ((m = hexRegex.exec(rawOps)) !== null) {
+      parts.push(Buffer.from(m[1], 'hex').toString('latin1'));
+    }
+    // Also match literal (...) Tj strings if present
+    const litRegex = /\(([^)]*)\)\s*Tj/g;
+    while ((m = litRegex.exec(rawOps)) !== null) {
+      parts.push(m[1]);
+    }
+
+    pageTexts.push(parts.join(' '));
+  }
+
+  return pageTexts;
+}
 
 interface CapturedResponse {
   status: number;
@@ -204,6 +256,227 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(store.saved[0].id, captured.body.sealRecord.id);
     assert.equal(store.saved[0].pdfBinarySha256, expectedDigest);
     assert.equal(captured.body.sealRecord.pdfBinarySha256, expectedDigest);
+  });
+
+  test('renders 9 sensitivity rows on Page 3 and vector diurnal heatmap on Page 2 without placeholders', async () => {
+    const handler = createSolarDossierHandler({ errorHandler });
+    const { res, captured } = createFakeRes();
+
+    await handler({ body: PLAIN_BODY, query: {} }, res);
+    assert.equal(captured.status, 200);
+
+    const pdfBytes = Buffer.from(captured.body.pdfBase64, 'base64');
+    const pages = await extractPdfPageTexts(pdfBytes);
+    assert.ok(pages.length >= 4, `Expected at least 4 pages, got ${pages.length}`);
+
+    const page2 = pages[1];
+    assert.ok(!page2.includes('[Diurnal dispatch heatmap'), 'Page 2 must not contain bracketed placeholder text');
+    assert.ok(page2.includes('Jan') && page2.includes('Dec'), 'Page 2 heatmap must render month row labels');
+    assert.ok(page2.includes('00') && page2.includes('12') && page2.includes('21'), 'Page 2 heatmap must render hour axis labels');
+    assert.ok(page2.includes('Intensity (kWh/h):'), 'Page 2 heatmap must render numeric color legend');
+
+    const page3 = pages[2];
+    assert.ok(
+      !page3.includes('Sensitivity scenarios available via financing engine'),
+      'Page 3 must never print the fallback sensitivity stub sentence'
+    );
+    // 3 escalation tiers (8.0%, 10.0%, 12.0%) x 3 capex multipliers (0.90x, 1.00x, 1.10x) = 9 rows
+    const esc8Count = (page3.match(/8\.0%/g) ?? []).length;
+    const esc10Count = (page3.match(/10\.0%/g) ?? []).length;
+    const esc12Count = (page3.match(/12\.0%/g) ?? []).length;
+    assert.equal(esc8Count, 3, 'Expected 3 sensitivity rows for 8.0% escalation');
+    assert.equal(esc10Count, 3, 'Expected 3 sensitivity rows for 10.0% escalation');
+    assert.equal(esc12Count, 3, 'Expected 3 sensitivity rows for 12.0% escalation');
+    assert.equal((page3.match(/0\.90x/g) ?? []).length, 3, 'Expected 3 sensitivity rows for 0.90x capex');
+    assert.equal((page3.match(/1\.00x/g) ?? []).length, 3, 'Expected 3 sensitivity rows for 1.00x capex');
+    assert.equal((page3.match(/1\.10x/g) ?? []).length, 3, 'Expected 3 sensitivity rows for 1.10x capex');
+
+    // Without coordinates or explicit heritage flags, Page 4 must preserve explicit UNKNOWN advisory wording
+    const page4 = pages[3];
+    assert.ok(page4.includes('UNKNOWN'), 'Page 4 must preserve explicit UNKNOWN heritage advisory when unverified');
+  });
+
+  test('offGrid: true classifies as OFF_GRID with ssegApplicationRequired: false and no NERSA ref', async () => {
+    const handler = createSolarDossierHandler({ errorHandler });
+    const { res, captured } = createFakeRes();
+
+    await handler(
+      {
+        body: {
+          ...PLAIN_BODY,
+          offGrid: true,
+          exportIntended: false,
+          inverterCapacityKva: 5.0,
+          mainCircuitBreakerRatingKva: 6.0,
+        },
+        query: {},
+      },
+      res
+    );
+
+    assert.equal(captured.status, 200);
+    const pages = await extractPdfPageTexts(Buffer.from(captured.body.pdfBase64, 'base64'));
+    const page4 = pages[pages.length - 1];
+    assert.ok(page4.includes('OFF_GRID'), 'Page 4 must classify offGrid: true as OFF_GRID');
+    assert.ok(
+      page4.includes('SSEG Application Required: false'),
+      'Page 4 must show SSEG Application Required: false for off-grid'
+    );
+    assert.ok(!page4.includes('NERSA'), 'Off-grid dossier must not include NERSA registration reference');
+  });
+
+  test('exportIntended: false classifies as GRID_TIED_NO_FEED_IN without NERSA registration reference', async () => {
+    const handler = createSolarDossierHandler({ errorHandler });
+    const { res, captured } = createFakeRes();
+
+    await handler(
+      {
+        body: {
+          ...PLAIN_BODY,
+          offGrid: false,
+          exportIntended: false,
+        },
+        query: {},
+      },
+      res
+    );
+
+    assert.equal(captured.status, 200);
+    const pages = await extractPdfPageTexts(Buffer.from(captured.body.pdfBase64, 'base64'));
+    const page4 = pages[pages.length - 1];
+    assert.ok(page4.includes('GRID_TIED_NO_FEED_IN'), 'Page 4 must classify exportIntended: false as GRID_TIED_NO_FEED_IN');
+    assert.ok(!page4.includes('NERSA'), 'Non-export grid-tied dossier must omit NERSA registration reference');
+  });
+
+  test('HPOZ coordinates, heritageProtectionZone: true, and structureAgeYears: 65 trigger Section 34 on Page 4', async () => {
+    // 1. Coordinates inside mapped HPOZ via injected spatial evaluator
+    let evaluatorCalledWith: [number, number] | null = null;
+    const hpozHandler = createSolarDossierHandler({
+      errorHandler,
+      evaluateHeritage: async (lngLat) => {
+        evaluatorCalledWith = lngLat;
+        return {
+          verdict: 'INSIDE_MAPPED_HPOZ',
+          status: 'inside',
+          zoneId: 'hpoz-cct-bokaap',
+          zoneName: 'Bo-Kaap Historic Precinct',
+          grade: 'Grade 1',
+          protectionTier: 'National',
+          permitRequired: true,
+          advisoryReview: true,
+          distanceMeters: 0,
+          provenanceNote: 'Promulgated HPOZ precinct.',
+          proclamationGazette: 'Government Gazette No. 42363 (Notice 2019/33)',
+          section34: {
+            yearBuilt: null,
+            ageYears: null,
+            isStructureAge60Plus: null,
+            source: 'unverified',
+            section34Triggered: false,
+            advisoryNotice: 'Unverified',
+          },
+          isStructureAge60Plus: null,
+          structureAgeYears: null,
+          datasetId: 'DATA-022',
+          datasetVersionDate: '2026-06-15',
+          retrievedAt: '2026-06-15T12:00:00Z',
+          dataSource: 'cct-odp-split3-live',
+        };
+      },
+    });
+    const hpozRes = createFakeRes();
+    await hpozHandler(
+      {
+        body: {
+          ...PLAIN_BODY,
+          suburb: 'Bo-Kaap',
+          coordinates: [18.4135, -33.9210],
+        },
+        query: {},
+      },
+      hpozRes.res
+    );
+    assert.equal(hpozRes.captured.status, 200);
+    assert.deepEqual(evaluatorCalledWith, [18.4135, -33.9210]);
+    const hpozPage4 = (await extractPdfPageTexts(Buffer.from(hpozRes.captured.body.pdfBase64, 'base64')))[3];
+    assert.ok(hpozPage4.includes('Heritage Review Triggered: true'), 'HPOZ coordinates must trigger heritage review');
+    assert.ok(hpozPage4.includes('Bo-Kaap Historic Precinct'), 'Page 4 must print HPOZ zone name in heritageReason');
+    assert.ok(hpozPage4.includes('HERITAGE_WESTERN_CAPE'), 'Page 4 must include Heritage Western Cape Section 34 reference');
+
+    // 2. Explicit heritageProtectionZone: true
+    const explicitHandler = createSolarDossierHandler({ errorHandler });
+    const explicitRes = createFakeRes();
+    await explicitHandler(
+      {
+        body: { ...PLAIN_BODY, heritageProtectionZone: true },
+        query: {},
+      },
+      explicitRes.res
+    );
+    assert.equal(explicitRes.captured.status, 200);
+    const explicitPage4 = (await extractPdfPageTexts(Buffer.from(explicitRes.captured.body.pdfBase64, 'base64')))[3];
+    assert.ok(explicitPage4.includes('Heritage Review Triggered: true'));
+    assert.ok(explicitPage4.includes('Heritage Protection Overlay Zone'));
+    assert.ok(explicitPage4.includes('HERITAGE_WESTERN_CAPE'));
+
+    // 3. structureAgeYears: 65 (> 60 years)
+    const ageRes = createFakeRes();
+    await explicitHandler(
+      {
+        body: { ...PLAIN_BODY, structureAgeYears: 65 },
+        query: {},
+      },
+      ageRes.res
+    );
+    assert.equal(ageRes.captured.status, 200);
+    const agePage4 = (await extractPdfPageTexts(Buffer.from(ageRes.captured.body.pdfBase64, 'base64')))[3];
+    assert.ok(agePage4.includes('Heritage Review Triggered: true'));
+    assert.ok(agePage4.includes('65 years old'));
+    assert.ok(agePage4.includes('HERITAGE_WESTERN_CAPE'));
+  });
+
+  test('live HPOZ unreachable falls back to static promulgated boundaries without request failure', async () => {
+    clearLiveHpozCache();
+    const offlineFetch = (async () => {
+      throw new Error('ECONNREFUSED upstream HPOZ unreachable');
+    }) as unknown as typeof fetch;
+
+    const handler = createSolarDossierHandler({
+      errorHandler,
+      evaluateHeritage: (lngLat, opts) =>
+        evaluateHeritageLive(lngLat, opts, {
+          fetchImpl: offlineFetch,
+          bypassCache: true,
+        }),
+    });
+
+    // Inside static Bo-Kaap HPOZ polygon -> triggers Section 34 even when live service is down
+    const insideRes = createFakeRes();
+    await handler(
+      {
+        body: { ...PLAIN_BODY, coordinates: [18.4135, -33.9210] },
+        query: {},
+      },
+      insideRes.res
+    );
+    assert.equal(insideRes.captured.status, 200);
+    const insidePage4 = (await extractPdfPageTexts(Buffer.from(insideRes.captured.body.pdfBase64, 'base64')))[3];
+    assert.ok(insidePage4.includes('Heritage Review Triggered: true'));
+    assert.ok(insidePage4.includes('Bo-Kaap Historic Precinct'));
+    assert.ok(insidePage4.includes('HERITAGE_WESTERN_CAPE'));
+
+    // Outside static seed polygons when live service is unreachable -> UNKNOWN advisory, never heritage-clear
+    const outsideRes = createFakeRes();
+    await handler(
+      {
+        body: { ...PLAIN_BODY, coordinates: [18.4629, -33.9591] },
+        query: {},
+      },
+      outsideRes.res
+    );
+    assert.equal(outsideRes.captured.status, 200);
+    const outsidePage4 = (await extractPdfPageTexts(Buffer.from(outsideRes.captured.body.pdfBase64, 'base64')))[3];
+    assert.ok(outsidePage4.includes('UNKNOWN'), 'Unresolved static fallback must surface UNKNOWN advisory');
   });
 });
 

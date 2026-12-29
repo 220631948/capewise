@@ -79,6 +79,16 @@ import { generateDossierPdf } from './solarDossierPdfService';
 import type { SolarDossierPdfOptions } from './solarDossierPdfService';
 import { resolveServerTenantBranding } from '../branding/enterpriseEligibility';
 import {
+  evaluateHeritageLive,
+  type HeritageCheckOptions,
+  type HeritageStatusResult,
+} from '../planning/hpozLiveAdapter';
+import {
+  NULL_ISLAND_EPSILON_1E4,
+  extractValidLngLat,
+} from '../../utils/coordinateGuards';
+import type { SolarScreeningDossier } from '../../types/solarReport';
+import {
   DEFAULT_SIMULATION_SEED,
   DEFAULT_SYSTEM_CAPEX_ZAR,
   SOLAR_DEMO_FIXTURE,
@@ -99,6 +109,16 @@ export interface SolarReportHandlerDeps {
    * preserving the `{ success: false, error, code }` contract exactly.
    */
   errorHandler: (res: any, err: any) => void;
+  /**
+   * Optional spatial heritage lookup injected for HPOZ resolution when caller
+   * coordinates are supplied and `heritageProtectionZone` is omitted.
+   * Defaults to `evaluateHeritageLive` from `hpozLiveAdapter.ts` (which falls
+   * back to promulgated static HPOZ boundaries if upstream is unreachable).
+   */
+  evaluateHeritage?: (
+    lngLat: [number, number],
+    options?: HeritageCheckOptions
+  ) => Promise<HeritageStatusResult>;
 }
 
 /**
@@ -109,7 +129,23 @@ export function createSolarDossierHandler(
 ): (req: any, res: any) => Promise<void> {
   return async (req: any, res: any): Promise<void> => {
     try {
-      const { siteId, intervals, pv, battery, tariffClass, seed, tier = 'PLAIN' } = req.body || {};
+      const {
+        siteId,
+        intervals,
+        pv,
+        battery,
+        tariffClass,
+        seed,
+        tier = 'PLAIN',
+        suburb,
+        coordinates,
+        inverterCapacityKva,
+        mainCircuitBreakerRatingKva,
+        exportIntended,
+        offGrid,
+        heritageProtectionZone,
+        structureAgeYears,
+      } = req.body || {};
       // Attribution comes from the verified token, never from the request body.
       const generatedByUserId = req.auth?.decodedToken?.uid;
       if (!siteId || typeof siteId !== 'string') {
@@ -120,6 +156,28 @@ export function createSolarDossierHandler(
         res.status(400).json({ error: 'Valid pv specification is required.', code: 'INVALID_PV_SPEC' });
         return;
       }
+
+      const callerCoordinates = extractValidLngLat(coordinates, NULL_ISLAND_EPSILON_1E4);
+      const resolvedCoordinates: [number, number] = callerCoordinates ?? SOLAR_DEMO_FIXTURE.coordinates;
+      const resolvedSuburb =
+        typeof suburb === 'string' && suburb.trim().length > 0 ? suburb.trim() : undefined;
+      const resolvedInverterCapacityKva =
+        typeof inverterCapacityKva === 'number' && Number.isFinite(inverterCapacityKva) && inverterCapacityKva > 0
+          ? inverterCapacityKva
+          : pv.systemCapacityKwp;
+      const resolvedBreakerRatingKva =
+        typeof mainCircuitBreakerRatingKva === 'number' &&
+        Number.isFinite(mainCircuitBreakerRatingKva) &&
+        mainCircuitBreakerRatingKva > 0
+          ? mainCircuitBreakerRatingKva
+          : SOLAR_DEMO_FIXTURE.mainCircuitBreakerRatingKva;
+      const resolvedOffGrid = typeof offGrid === 'boolean' ? offGrid : false;
+      const resolvedStructureAgeYears =
+        typeof structureAgeYears === 'number' && Number.isFinite(structureAgeYears) && structureAgeYears >= 0
+          ? structureAgeYears
+          : undefined;
+      const explicitHeritageZone =
+        typeof heritageProtectionZone === 'boolean' ? heritageProtectionZone : undefined;
 
       const inputIntervals = Array.isArray(intervals) && intervals.length > 0
         ? intervals
@@ -137,9 +195,9 @@ export function createSolarDossierHandler(
       const coctPlan = comparison.coctBranch.tariffPlan;
       const eskomPlan = comparison.eskomBranch.tariffPlan;
 
-      // Build financing metrics from year-1 savings (CoCT causal summary)
+      // Build financing metrics + 3x3 sensitivity scenarios from year-1 savings (CoCT causal summary)
       const year1Savings = Math.max(0, comparison.coctBranch.causalSummary.totalSavingsZar);
-      const financing = SolarFinancingEngine.calculateFinancingMetrics({
+      const sensitivity = SolarFinancingEngine.runSensitivityAnalysis({
         systemCapexZar: DEFAULT_SYSTEM_CAPEX_ZAR,
         year1SavingsZar: year1Savings,
         systemLifespanYears: 20,
@@ -155,7 +213,8 @@ export function createSolarDossierHandler(
       const manifest = generateManifest({
         manifestId: `manifest-${siteId}`,
         siteId,
-        coordinates: SOLAR_DEMO_FIXTURE.coordinates,
+        ...(resolvedSuburb ? { suburb: resolvedSuburb } : {}),
+        coordinates: resolvedCoordinates,
         projectedCrs: 'EPSG:32734',
         createdAt: new Date().toISOString(),
         pvSystem: {
@@ -182,23 +241,77 @@ export function createSolarDossierHandler(
         ],
       });
 
+      // Resolve HPOZ heritage status via spatial lookup when coordinates are provided
+      // and caller did not explicitly supply heritageProtectionZone.
+      let resolvedHeritageZone: boolean | undefined = explicitHeritageZone;
+      let heritageAdvisoryNote: string | undefined;
+
+      if (explicitHeritageZone === undefined && callerCoordinates) {
+        const heritageEvaluator =
+          deps.evaluateHeritage ??
+          ((lngLat: [number, number], opts?: HeritageCheckOptions) =>
+            evaluateHeritageLive(lngLat, opts));
+        try {
+          const heritageResult = await heritageEvaluator(callerCoordinates, {
+            structureAgeYears: resolvedStructureAgeYears,
+          });
+          if (heritageResult.verdict === 'INSIDE_MAPPED_HPOZ') {
+            resolvedHeritageZone = true;
+            const zoneLabel = heritageResult.zoneName ?? 'promulgated HPOZ precinct';
+            const gazettePart = heritageResult.proclamationGazette
+              ? ` (${heritageResult.proclamationGazette})`
+              : '';
+            heritageAdvisoryNote = `Property is located inside ${zoneLabel}${gazettePart}. NHRA Section 34 and CoCT MPBL heritage review procedures apply (advisory only).`;
+          } else if (heritageResult.verdict === 'WITHIN_50M_BUFFER') {
+            resolvedHeritageZone = false;
+            const zoneLabel = heritageResult.zoneName ?? 'a promulgated HPOZ precinct';
+            heritageAdvisoryNote = `Property is within 50m statutory buffer of ${zoneLabel}. Advisory heritage visual impact review applies; NHRA Section 34 60-year rule also applies province-wide.`;
+          } else if (heritageResult.verdict === 'UNKNOWN_COVERAGE') {
+            resolvedHeritageZone = undefined;
+            heritageAdvisoryNote =
+              'UNKNOWN — Heritage overlay coverage could not be verified for supplied coordinates; confirm HPOZ status and NHRA Section 34 (60-year rule) with City of Cape Town / Heritage Western Cape.';
+          } else if (heritageResult.liveFallbackReason) {
+            // Static seed only covers core promulgated precincts — outside static extent must remain unverified advisory.
+            resolvedHeritageZone = undefined;
+            heritageAdvisoryNote =
+              'UNKNOWN (static HPOZ fallback — live CoCT HPOZ service unavailable). Outside core static precincts does not confirm heritage clearance; verify HPOZ overlay and NHRA Section 34 (60-year rule).';
+          } else {
+            resolvedHeritageZone = false;
+            heritageAdvisoryNote =
+              'Outside mapped CoCT HPOZ extent (advisory only, not heritage-clear) — general NHRA Section 34 60-year structure rule applies province-wide.';
+          }
+        } catch {
+          resolvedHeritageZone = undefined;
+          heritageAdvisoryNote =
+            'UNKNOWN — Heritage spatial lookup degraded gracefully; verify HPOZ overlay and NHRA Section 34 (60-year rule) with City of Cape Town / Heritage Western Cape.';
+        }
+      }
+
+      const resolvedExportIntended =
+        typeof exportIntended === 'boolean'
+          ? exportIntended
+          : coctPlan.exportTariffZarPerKwh > 0;
+
       // Assess permissions (PROPOSED references only)
       const permissions = assessPermissions({
         siteId,
-        suburb: 'unknown',
-        inverterCapacityKva: pv.systemCapacityKwp,
-        mainCircuitBreakerRatingKva: SOLAR_DEMO_FIXTURE.mainCircuitBreakerRatingKva,
-        exportIntended: coctPlan.exportTariffZarPerKwh > 0,
-        offGrid: false,
-        heritageProtectionZone: false,
+        suburb: resolvedSuburb ?? 'unknown',
+        inverterCapacityKva: resolvedInverterCapacityKva,
+        mainCircuitBreakerRatingKva: resolvedBreakerRatingKva,
+        exportIntended: resolvedExportIntended,
+        offGrid: resolvedOffGrid,
+        heritageProtectionZone: resolvedHeritageZone,
+        heritageAdvisoryNote,
+        structureAgeYears: resolvedStructureAgeYears,
         distributor: coctPlan.distributor,
       });
 
-      const dossier: any = {
+      const dossier: SolarScreeningDossier = {
         dossierId: `dossier-${siteId}`,
         manifest,
         twoBranchComparison: comparison,
-        financingMetrics: financing,
+        financingMetrics: sensitivity.baseMetrics,
+        sensitivityScenarios: sensitivity.scenarios,
         permissionsChecklist: permissions,
         isSealed: tier === 'SEALED',
         generatedAt: new Date().toISOString(),
