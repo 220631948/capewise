@@ -42,6 +42,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-29: Initial implementation for /app/hospitality studio.
+ *   - 2026-12-29: Removed `description` from `useRouteMeta` on authenticated `/app/*` route per route-meta-coverage static gate.
  * ============================================================
  */
 
@@ -129,8 +130,6 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
 export const HospitalityStudioPage: React.FC = () => {
   useRouteMeta({
     title: 'STR Hospitality Studio — CapeWise GIS',
-    description:
-      'Batch-screen Cape Town erven for DMS 2015 STR legality, Item 137 parking, FY2026/27 commercial rates deltas, and saved seasonal underwriting scenarios.',
   });
 
   const [activeTab, setActiveTab] = useState<StudioViewTab>('screener');
