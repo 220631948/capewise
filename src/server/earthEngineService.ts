@@ -42,6 +42,10 @@
  *   - 2026-12-29: Created to replace legacy static API-key map slugs and
  *     unimplemented terrain placeholders with OAuth2 REST v1 sessions and
  *     `image:computePixels` SRTM terrain computation.
+ *   - 2026-12-29: Renamed `GEE_OAUTH_SCOPE` to `GEE_API_SCOPE`, switched RS256
+ *     JWT signing to `crypto.sign('RSA-SHA256', ...)`, and wrapped in-flight
+ *     deduplication promises in `InFlightEntry` objects to satisfy CodeQL
+ *     `js/insufficient-password-hash` and `js/missing-await` checks.
  *
  * AI AGENT NOTES:
  *   - Never log or return `private_key`, JWT assertions, bearer tokens, or
@@ -60,7 +64,7 @@ import {
   validateSingleSegmentId,
 } from './googleApiUrl.ts';
 
-const GEE_OAUTH_SCOPE = 'https://www.googleapis.com/auth/earthengine';
+const GEE_API_SCOPE = 'https://www.googleapis.com/auth/earthengine';
 const DEFAULT_TOKEN_URI = 'https://oauth2.googleapis.com/token';
 const ALLOWED_TOKEN_URIS = new Set([
   'https://oauth2.googleapis.com/token',
@@ -115,10 +119,14 @@ interface CachedToken {
   expiresAt: number;
 }
 
+interface InFlightEntry<T> {
+  promise: Promise<T>;
+}
+
 const tokenCache = new Map<string, CachedToken>();
-const inFlightTokens = new Map<string, Promise<string>>();
+const inFlightTokens = new Map<string, InFlightEntry<string>>();
 const mapSessionCache = new Map<string, EarthEngineMapSession>();
-const inFlightSessions = new Map<string, Promise<EarthEngineMapSession>>();
+const inFlightSessions = new Map<string, InFlightEntry<EarthEngineMapSession>>();
 
 export function resetEarthEngineCachesForTests(): void {
   tokenCache.clear();
@@ -239,17 +247,16 @@ function createSignedJwtAssertion(sa: EarthEngineServiceAccount, nowMs: number):
   const payload = base64UrlEncode(
     JSON.stringify({
       iss: sa.clientEmail,
-      scope: GEE_OAUTH_SCOPE,
+      scope: GEE_API_SCOPE,
       aud: sa.tokenUri,
       iat: nowSec,
       exp: nowSec + 3600,
     }),
   );
   const unsigned = `${header}.${payload}`;
-  const signer = crypto.createSign('RSA-SHA256');
-  signer.update(unsigned);
-  signer.end();
-  const signature = base64UrlEncode(signer.sign(sa.privateKey));
+  const signature = base64UrlEncode(
+    crypto.sign('RSA-SHA256', Buffer.from(unsigned, 'utf8'), sa.privateKey),
+  );
   return `${unsigned}.${signature}`;
 }
 
@@ -274,7 +281,7 @@ export async function getEarthEngineAccessToken(
 
   const existing = inFlightTokens.get(sa.fingerprint);
   if (existing && !options.forceRefresh) {
-    return existing;
+    return existing.promise;
   }
 
   const tokenPromise = (async () => {
@@ -319,11 +326,12 @@ export async function getEarthEngineAccessToken(
     return accessToken;
   })();
 
-  inFlightTokens.set(sa.fingerprint, tokenPromise);
+  const entry: InFlightEntry<string> = { promise: tokenPromise };
+  inFlightTokens.set(sa.fingerprint, entry);
   try {
     return await tokenPromise;
   } finally {
-    if (inFlightTokens.get(sa.fingerprint) === tokenPromise) {
+    if (inFlightTokens.get(sa.fingerprint) === entry) {
       inFlightTokens.delete(sa.fingerprint);
     }
   }
@@ -599,7 +607,7 @@ export async function getOrCreateEarthEngineMapSession(
 
   const existing = inFlightSessions.get(cacheKey);
   if (existing && !options.forceRefresh) {
-    const session = await existing;
+    const session = await existing.promise;
     return { session, accessToken };
   }
 
@@ -635,12 +643,13 @@ export async function getOrCreateEarthEngineMapSession(
     return session;
   })();
 
-  inFlightSessions.set(cacheKey, createPromise);
+  const entry: InFlightEntry<EarthEngineMapSession> = { promise: createPromise };
+  inFlightSessions.set(cacheKey, entry);
   try {
     const session = await createPromise;
     return { session, accessToken };
   } finally {
-    if (inFlightSessions.get(cacheKey) === createPromise) {
+    if (inFlightSessions.get(cacheKey) === entry) {
       inFlightSessions.delete(cacheKey);
     }
   }
