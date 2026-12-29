@@ -26,6 +26,8 @@
  *   Input: none. Output: static PAIA disclosure page.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Summarized third-party recipient categories, cross-border counts,
+ *     and active processors directly from src/config/subprocessorRegister.ts.
  *   - 2026-11-11: Initial pre-launch draft created for Slice 1A legal readiness.
  *
  * AI AGENT NOTES:
@@ -38,6 +40,9 @@ import React from 'react';
 import { Link } from 'react-router';
 import { FileText, AlertTriangle, ShieldCheck, ArrowRight, Link as LinkIcon } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { getSubprocessorSummary } from '@/config/subprocessorRegister';
+
+const SUBPROCESSOR_SUMMARY = getSubprocessorSummary();
 
 export const PaiaPage: React.FC = () => {
   useRouteMeta({
@@ -137,11 +142,34 @@ export const PaiaPage: React.FC = () => {
         <section className="bg-surface-900 border border-surface-800 rounded-xl p-6 space-y-4">
           <div className="flex items-start gap-3">
             <ShieldCheck className="w-5 h-5 text-state-success shrink-0 mt-0.5" />
-            <div className="space-y-2">
-              <h2 className="text-xl font-bold text-surface-50">3. Relationship to Privacy &amp; Terms</h2>
+            <div className="space-y-3">
+              <h2 className="text-xl font-bold text-surface-50">
+                3. Third-Party Recipients, Cross-Border Transfers &amp; Related Notices
+              </h2>
               <p className="text-sm text-surface-300 leading-relaxed">
-                For full details on cross-border processors (POPIA Section 72), retention periods, and
-                cookie consent defaults, consult the{' '}
+                CapeWise currently discloses{' '}
+                <strong className="text-surface-100">{SUBPROCESSOR_SUMMARY.totalCount} active processors</strong>{' '}
+                across {SUBPROCESSOR_SUMMARY.categories.length} functional recipient categories:{' '}
+                <strong className="text-surface-100">
+                  {SUBPROCESSOR_SUMMARY.crossBorderCount} cross-border processors
+                </strong>{' '}
+                (governed under POPIA Section 72) and{' '}
+                <strong className="text-surface-100">
+                  {SUBPROCESSOR_SUMMARY.localSouthAfricaCount} South African local processor
+                </strong>
+                .
+              </p>
+              <ul className="space-y-2 text-sm text-surface-300 list-disc pl-5">
+                {SUBPROCESSOR_SUMMARY.categories.map((group) => (
+                  <li key={group.category}>
+                    <strong className="text-surface-100">{group.categoryLabel}:</strong>{' '}
+                    {group.processorNames.join(', ')}
+                  </li>
+                ))}
+              </ul>
+              <p className="text-sm text-surface-300 leading-relaxed">
+                For full details on hosting regions, data scopes, trigger conditions, POPIA Section 72
+                safeguards, retention periods, and cookie consent defaults, consult the{' '}
                 <Link
                   to="/privacy"
                   className="text-primary-400 hover:text-primary-300 underline underline-offset-4"

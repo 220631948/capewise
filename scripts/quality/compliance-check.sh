@@ -90,6 +90,20 @@ else
   fail "scrubParcelData not referenced in src/ — PII may reach external LLM payloads"
 fi
 
+DRIFT_TEST="$REPO_ROOT/scripts/qa/verify-subprocessor-drift.test.mjs"
+TSX_BIN="$REPO_ROOT/node_modules/.bin/tsx"
+if [[ ! -f "$DRIFT_TEST" ]]; then
+  blocked "scripts/qa/verify-subprocessor-drift.test.mjs is required for sub-processor drift verification and was not found"
+elif [[ ! -x "$TSX_BIN" ]]; then
+  blocked "node_modules/.bin/tsx is required to run verify-subprocessor-drift.test.mjs"
+else
+  if "$TSX_BIN" --test "$DRIFT_TEST" >/dev/null 2>&1; then
+    pass "Sub-processor drift check passed (scripts/qa/verify-subprocessor-drift.test.mjs)"
+  else
+    fail "Sub-processor drift check failed — run: npx tsx --test scripts/qa/verify-subprocessor-drift.test.mjs"
+  fi
+fi
+
 # 2. Tenancy / authorization preconditions
 hdr "2. Tenancy & authorization — code-level preconditions"
 

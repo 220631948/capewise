@@ -34,6 +34,9 @@
  *   Input: none (static copy). Output: rendered policy page.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Driven POPIA Section 72 table from src/config/subprocessorRegister.ts
+ *     covering all 13 active processors, replaced the inaccurate "Other third parties: None"
+ *     row, and disclosed geocoding/place lookup transfers under searched parcels.
  *   - 2026-11-30: Replaced page-owned <main id="main-content"> with <div>;
  *     PublicLayout owns the sole top-level <main> landmark, fixing
  *     landmark-main-is-top-level / landmark-no-duplicate-main /
@@ -55,6 +58,7 @@ import { Link } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { Badge } from '@/components/ui/Badge';
 import { Table, TableHead } from '@/components/ui/Table';
+import { SUBPROCESSOR_REGISTER } from '@/config/subprocessorRegister';
 import { ShieldCheck, Mail, Clock, Trash2, ExternalLink, Link as LinkIcon } from 'lucide-react';
 
 export const PrivacyPage: React.FC = () => {
@@ -140,9 +144,9 @@ export const PrivacyPage: React.FC = () => {
                   <LinkIcon className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-semibold text-surface-200">Parcels you search</h3>
+                  <h3 className="font-semibold text-surface-200">Parcels &amp; addresses you search</h3>
                   <p className="text-sm text-surface-300">
-                    Erf numbers and parcel queries you look up on the map. Used only to render your results; not shared with third parties.
+                    Erf numbers, street addresses, and parcel queries you look up on the map. Address searches, geocoding, and place lookups are routed to our configured search, geocoding, and mapping processors listed in the POPIA Section 72 register below to resolve locations and render results.
                   </p>
                   <p className="text-xs text-surface-300 mt-1">
                     <strong>Retained:</strong> Session only unless saved to a project or bookmark.{' '}
@@ -219,7 +223,12 @@ export const PrivacyPage: React.FC = () => {
                   <td className="py-3 text-surface-300">Consent is denied by default; no beacon fires until you grant it in settings.</td>
                 </tr>
                 <tr>
-                  <td className="py-3 text-surface-200 font-mono">Other third parties</td>
+                  <td className="py-3 text-surface-200 font-mono">Functional service processors</td>
+                  <td className="py-3 text-surface-300">Only the fields required for the feature you invoke (listed in the Section 72 register below)</td>
+                  <td className="py-3 text-surface-300">Transactional email delivery, payment checkout, address geocoding, mapping/routing, and optional meeting creation.</td>
+                </tr>
+                <tr>
+                  <td className="py-3 text-surface-200 font-mono">Advertisers &amp; data brokers</td>
                   <td className="py-3 text-surface-300">None</td>
                   <td className="py-3 text-surface-300">We do not sell, rent, or share your personal data with advertisers or data brokers.</td>
                 </tr>
@@ -246,46 +255,20 @@ export const PrivacyPage: React.FC = () => {
                   <TableHead className="h-auto px-0 pb-2 pr-3 text-surface-200 font-mono font-bold">Processor / Service</TableHead>
                   <TableHead className="h-auto px-0 pb-2 pr-3 text-surface-200 font-mono font-bold">Hosting Region</TableHead>
                   <TableHead className="h-auto px-0 pb-2 pr-3 text-surface-200 font-mono font-bold">Data Scope</TableHead>
+                  <TableHead className="h-auto px-0 pb-2 pr-3 text-surface-200 font-mono font-bold">Trigger Condition</TableHead>
                   <TableHead className="h-auto px-0 pb-2 text-surface-200 font-mono font-bold">Section 72 Safeguard</TableHead>
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-800">
-                <tr>
-                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Azure App Service &amp; Blob Storage</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Azure East US</td>
-                  <td className="py-2.5 pr-3 text-surface-300">API runtime logs &amp; user-uploaded spatial files</td>
-                  <td className="py-2.5 text-surface-300">Microsoft DPA / Standard Contractual Clauses &amp; TLS encryption</td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Firebase Authentication</td>
-                  <td className="py-2.5 pr-3 text-surface-300">us-west2 (Google Cloud)</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Sign-in identity &amp; verified role claims</td>
-                  <td className="py-2.5 text-surface-300">Google Cloud Data Processing Addendum &amp; adequate protection</td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Cloud Firestore</td>
-                  <td className="py-2.5 pr-3 text-surface-300">asia-southeast1 (Google Cloud)</td>
-                  <td className="py-2.5 pr-3 text-surface-300">User preferences, saved dossiers &amp; org memberships</td>
-                  <td className="py-2.5 text-surface-300">Tenant-scoped rules &amp; Google Cloud DPA</td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Gemini API</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Google Cloud global endpoints</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Scrubbed parcel attributes only (via <code className="font-mono text-surface-200">scrubParcelData</code>)</td>
-                  <td className="py-2.5 text-surface-300">Owner/contact PII stripped server-side before inference</td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Algolia Search</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Managed search cluster</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Non-personal parcel search index queries</td>
-                  <td className="py-2.5 text-surface-300">Contractual DPA; search queries excluded from personal profiles</td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Analytics (GA4)</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Google Cloud (opt-in only)</td>
-                  <td className="py-2.5 pr-3 text-surface-300">Aggregated telemetry only after explicit consent</td>
-                  <td className="py-2.5 text-surface-300">Denied by default under POPIA consent controls</td>
-                </tr>
+                {SUBPROCESSOR_REGISTER.map((processor) => (
+                  <tr key={processor.id}>
+                    <td className="py-2.5 pr-3 text-surface-200 font-mono">{processor.name}</td>
+                    <td className="py-2.5 pr-3 text-surface-300">{processor.hostingRegion}</td>
+                    <td className="py-2.5 pr-3 text-surface-300">{processor.dataScope}</td>
+                    <td className="py-2.5 pr-3 text-surface-300">{processor.triggerCondition}</td>
+                    <td className="py-2.5 text-surface-300">{processor.section72Safeguard}</td>
+                  </tr>
+                ))}
               </tbody>
             </Table>
           </div>

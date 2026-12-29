@@ -127,6 +127,11 @@ export const TRIGGERS = [
  */
 export const TECHNICAL_ALLOWLIST = [
   {
+    path: 'src/config/subprocessorRegister.ts',
+    triggers: ['J1'],
+    reason: 'Canonical POPIA Section 72 subprocessor registry naming Firebase Authentication and Cloud Firestore.',
+  },
+  {
     path: 'src/pages/PrivacyPage.tsx',
     triggers: ['J1'],
     reason: 'POPIA statutory subprocessor disclosure listing Firebase Authentication and Cloud Firestore.',

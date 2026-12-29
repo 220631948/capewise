@@ -441,6 +441,9 @@ describe('POST /api/commercial/recovery/request HTTP regression', () => {
     const srv = await startServer({
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
       RECOVERY_EMAIL_WEBHOOK_URL: webhook.url,
+      OUTBOUND_EMAIL_WEBHOOK_ENABLED: 'true',
+      OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: '127.0.0.1',
+      OUTBOUND_EMAIL_WEBHOOK_ALLOW_LOOPBACK_HTTP: 'true',
       RESEND_API_KEY: undefined,
     });
 
@@ -538,6 +541,9 @@ describe('POST /api/commercial/recovery/request HTTP regression', () => {
     const srv = await startServer({
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
       RECOVERY_EMAIL_WEBHOOK_URL: failingWebhook.url,
+      OUTBOUND_EMAIL_WEBHOOK_ENABLED: 'true',
+      OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: '127.0.0.1',
+      OUTBOUND_EMAIL_WEBHOOK_ALLOW_LOOPBACK_HTTP: 'true',
       RESEND_API_KEY: undefined,
     });
 

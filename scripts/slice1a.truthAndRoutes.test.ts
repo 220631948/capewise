@@ -15,6 +15,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '@/config/complianceFlags';
+import { SUBPROCESSOR_REGISTER } from '@/config/subprocessorRegister';
 
 const REPO_ROOT = join(new URL(import.meta.url).pathname, '..', '..');
 
@@ -150,7 +151,23 @@ describe('Slice 1A Truth Purge, Security Hardening & Route Contracts', () => {
     const privacySrc = readRepoFile('src/pages/PrivacyPage.tsx');
     assert.ok(privacySrc.includes('Section 72'), 'PrivacyPage must explicitly state Section 72 cross-border posture');
     assert.ok(privacySrc.includes('Information Regulator'), 'PrivacyPage must disclose Information Regulator registration status');
-    assert.ok(privacySrc.includes('Azure East US'), 'PrivacyPage cross-border table must include Azure East US');
+    assert.ok(
+      privacySrc.includes('SUBPROCESSOR_REGISTER'),
+      'PrivacyPage must render its POPIA Section 72 register from src/config/subprocessorRegister.ts'
+    );
+    assert.ok(
+      !privacySrc.includes('Other third parties</td>'),
+      'PrivacyPage must not claim Other third parties receive None'
+    );
+    assert.ok(
+      SUBPROCESSOR_REGISTER.some((entry) => entry.hostingRegion === 'Azure East US'),
+      'SUBPROCESSOR_REGISTER must include Azure East US'
+    );
+    assert.equal(
+      SUBPROCESSOR_REGISTER.length,
+      13,
+      'SUBPROCESSOR_REGISTER must list all 13 active processors'
+    );
 
     const attrSrc = readRepoFile('src/components/gis/DataAttributionModal.tsx');
     assert.ok(!attrSrc.includes('OGL-CCT'), 'DataAttributionModal must remove invented OGL-CCT tag');
@@ -160,6 +177,10 @@ describe('Slice 1A Truth Purge, Security Hardening & Route Contracts', () => {
     const paiaSrc = readRepoFile('src/pages/PaiaPage.tsx');
     const termsSrc = readRepoFile('src/pages/TermsPage.tsx');
     assert.ok(paiaSrc.includes('Section 51'), 'PaiaPage must reference spelled-out Section 51');
+    assert.ok(
+      paiaSrc.includes('subprocessorRegister'),
+      'PaiaPage must summarize third-party processors from src/config/subprocessorRegister.ts'
+    );
     assert.ok(termsSrc.includes('Section 43') || termsSrc.includes('Pre-Launch Draft'), 'TermsPage must carry draft notice and statutory disclosures');
 
     for (const [label, content] of [

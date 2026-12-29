@@ -26,9 +26,16 @@
  *   Output: Dispatch status and delivery channel metadata
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added outbound email webhook validation (HTTPS, host allowlist,
+ *     private-network blocking, operator toggle) with sanitized warning logs.
  *   - 2026-12-21: Created to replace silent placeholder user document creation.
  * ============================================================
  */
+
+import {
+  isValidWebhookResult,
+  validateOutboundEmailWebhook,
+} from '../../server/emailWebhookValidator.ts';
 
 export interface InviteEmailPayload {
   inviteCode: string;
@@ -57,17 +64,20 @@ export interface InviteEmailServiceDeps {
   } | null;
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
+  logger?: Pick<Console, 'warn' | 'error'>;
 }
 
 export class InviteEmailService {
   private readonly db: InviteEmailServiceDeps['db'];
   private readonly env: Record<string, string | undefined>;
   private readonly fetchImpl: typeof fetch;
+  private readonly logger: Pick<Console, 'warn' | 'error'>;
 
   constructor(deps: InviteEmailServiceDeps = {}) {
     this.db = deps.db ?? null;
     this.env = deps.env ?? process.env;
     this.fetchImpl = deps.fetchImpl ?? fetch;
+    this.logger = deps.logger ?? console;
   }
 
   public buildEmailMessage(payload: InviteEmailPayload): {
@@ -130,25 +140,32 @@ export class InviteEmailService {
       }
       channel = 'resend';
     } else if (webhookUrl) {
-      const response = await this.fetchImpl(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          from: fromEmail,
-          to: payload.toEmail,
-          subject: message.subject,
-          text: message.text,
-          html: message.html,
-          inviteCode: payload.inviteCode,
-          claimUrl: payload.claimUrl,
-          tenantId: payload.tenantId,
-        }),
-      });
-      if (!response.ok) {
-        const errText = await response.text().catch(() => '');
-        throw new Error(`Invite email webhook failed (${response.status}): ${errText}`);
+      const validation = validateOutboundEmailWebhook(webhookUrl, this.env);
+      if (!isValidWebhookResult(validation)) {
+        this.logger.warn(
+          `[Invite Email] Blocked outbound webhook dispatch (reason=${validation.reason}, target=${validation.sanitizedTarget}): ${validation.message}`
+        );
+      } else {
+        const response = await this.fetchImpl(validation.url.toString(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            from: fromEmail,
+            to: payload.toEmail,
+            subject: message.subject,
+            text: message.text,
+            html: message.html,
+            inviteCode: payload.inviteCode,
+            claimUrl: payload.claimUrl,
+            tenantId: payload.tenantId,
+          }),
+        });
+        if (!response.ok) {
+          const errText = await response.text().catch(() => '');
+          throw new Error(`Invite email webhook failed (${response.status}): ${errText}`);
+        }
+        channel = 'webhook';
       }
-      channel = 'webhook';
     }
 
     // Always write an auditable outbox record to Firestore /mail when db is available

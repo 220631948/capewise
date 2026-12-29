@@ -30,11 +30,18 @@
  *   Output: Out-of-band email dispatch or support recovery queue record (never returned to HTTP caller)
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added outbound email webhook validation (HTTPS, host allowlist,
+ *     private-network blocking, operator toggle) with sanitized warning logs and
+ *     support-queue fallback when blocked.
  *   - 2026-12-24: Created to deliver commercial recovery links strictly out of band.
  * ============================================================
  */
 
 import crypto from 'node:crypto';
+import {
+  isValidWebhookResult,
+  validateOutboundEmailWebhook,
+} from '../../server/emailWebhookValidator.ts';
 
 export const UNIFORM_RECOVERY_RESPONSE_MESSAGE =
   'If a completed purchase matches that email address and seal code, we will send a fresh download link to that email address.';
@@ -196,8 +203,21 @@ export class CommercialRecoveryEmailService {
     }
 
     if (webhookUrl) {
+      const validation = validateOutboundEmailWebhook(webhookUrl, this.env);
+      if (!isValidWebhookResult(validation)) {
+        this.logger.warn(
+          `[Commercial Recovery] Blocked outbound webhook dispatch for seal=${payload.sealId} (reason=${validation.reason}, target=${validation.sanitizedTarget}): ${validation.message}`
+        );
+        const queueReason =
+          validation.reason === 'webhook_disabled'
+            ? 'outbound_mail_unconfigured'
+            : 'email_delivery_failed';
+        const fallbackQueued = await this.enqueueSupportRecovery(payload, queueReason);
+        return { dispatched: false, channel: 'support_queue', fallbackQueued };
+      }
+
       try {
-        const response = await this.fetchImpl(webhookUrl, {
+        const response = await this.fetchImpl(validation.url.toString(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
