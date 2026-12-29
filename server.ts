@@ -600,6 +600,8 @@ import {
 import { createSurveyRouter } from './src/server/routes/surveyRoutes.ts';
 import { createEnvironmentalRiskRouter } from './src/server/routes/environmentalRiskRoutes.ts';
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
+import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
+import { createFirestoreWatchlistMonitorStore } from './src/server/services/watchlistMonitorService.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
@@ -5520,6 +5522,15 @@ async function startServer() {
   app.use(createEnvironmentalRiskRouter(requireAuth()));
   app.use('/api/planning/parcels', mapsLimiter);
   app.use(createDevelopmentPrecedentRouter(requireAuth()));
+  app.use(
+    createWatchlistMonitorRouter({
+      getStore: () => {
+        const db = getDb();
+        return db ? createFirestoreWatchlistMonitorStore(db) : null;
+      },
+      requireAuthMiddleware: requireAuth(),
+    }),
+  );
   app.use('/api/accessibility/scorecard', mapsLimiter);
   app.use(createAccessibilityRouter(undefined, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);
@@ -7263,14 +7274,34 @@ async function startServer() {
   // Profile B: R450 Feasibility + 3D Massing (mathematical pre-feasibility)
   // ---------------------------------------------------------------------------
 
-  // Helper: construct Azure Blob artifact store for commercial sealed dossiers
+  // Helper: construct and reuse Azure Blob artifact store for commercial sealed dossiers
+  let cachedCommercialBlobStore: {
+    connectionString: string;
+    container: string;
+    store: AzureArtifactBlobStore;
+  } | null = null;
+
   const getCommercialBlobStore = (): AzureArtifactBlobStore | null => {
     const cfg = getAzureStorageConfig();
-    if (!cfg) return null;
-    return new AzureArtifactBlobStore({
-      connectionString: cfg.connectionString,
-      container: cfg.container,
-    });
+    if (!cfg) {
+      cachedCommercialBlobStore = null;
+      return null;
+    }
+    if (
+      !cachedCommercialBlobStore ||
+      cachedCommercialBlobStore.connectionString !== cfg.connectionString ||
+      cachedCommercialBlobStore.container !== cfg.container
+    ) {
+      cachedCommercialBlobStore = {
+        connectionString: cfg.connectionString,
+        container: cfg.container,
+        store: new AzureArtifactBlobStore({
+          connectionString: cfg.connectionString,
+          container: cfg.container,
+        }),
+      };
+    }
+    return cachedCommercialBlobStore.store;
   };
 
   // 4a. Pre-payment erf lookup — live City of Cape Town ArcGIS cadastre query.
