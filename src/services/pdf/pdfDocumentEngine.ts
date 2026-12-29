@@ -2455,7 +2455,7 @@ export class PdfDocumentEngine {
           text: spec.noticeText,
           x: this.marginX,
           y: footerY + 12,
-          maxWidth: this.contentWidth,
+          maxWidth: leftMaxWidth,
           font: this.fontRegular,
           size: noticeSize,
           color: spec.noticeColor,

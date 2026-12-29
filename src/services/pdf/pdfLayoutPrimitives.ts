@@ -83,7 +83,23 @@ export const A4_WIDTH = 595.28;
 export const A4_HEIGHT = 841.89;
 export const DEFAULT_MARGIN_X = 36;
 export const DEFAULT_TOP_Y = A4_HEIGHT - 44;
-export const DEFAULT_MIN_Y = 66;
+/**
+ * Minimum body Y-coordinate above the standardized footer region.
+ * Sized to clear a 3-line final-page disclaimer (top glyph at ~75.5pt) with
+ * breathing room so body text never overlaps footer disclaimers.
+ */
+export const DEFAULT_MIN_Y = 82;
+
+export const STANDARD_FOOTER_CLEARANCE_Y = 56;
+export const DISCLAIMER_FOOTER_CLEARANCE_Y = DEFAULT_MIN_Y;
+
+/**
+ * Returns the minimum cursor Y-coordinate required to keep body content
+ * strictly above the standardized footer (with or without a 3-line disclaimer).
+ */
+export function getRequiredFooterClearance(hasCustomDisclaimer = true): number {
+  return hasCustomDisclaimer ? DISCLAIMER_FOOTER_CLEARANCE_Y : STANDARD_FOOTER_CLEARANCE_Y;
+}
 
 export type RgbFactory = (red: number, green: number, blue: number) => RGB;
 export type DegreesFactory = (angle: number) => Rotation;
