@@ -2,47 +2,49 @@
  * ============================================================
  * FILE: src/components/map/controls/MapCameraPad.tsx
  * PURPOSE:
- *   Reusable collapsible single-pointer camera navigation popover for 2D and
- *   3D CapeWise map views. Provides accessible directional panning, bearing
- *   rotation, 3D pitch tilt, and reset-north controls without requiring
- *   dragging or multipoint gestures.
+ *   Reusable collapsible single-pointer and keyboard camera navigation pad
+ *   for 2D and 3D CapeWise map views. Provides directional panning,
+ *   incremental bearing rotation, 3D pitch tilt, reset north, and a polite
+ *   screen-reader status region without crowding the map canvas.
  *
  * RESPONSIBILITIES:
- *   - Expose single-pointer 44x44px buttons for pan (N/S/E/W), rotate (±15°),
- *     tilt (±10°, clamped 0°–60°), and reset north
- *   - Support controlled (mutual-exclusion) and uncontrolled popover state
- *   - Close on Escape and restore focus to the trigger button
- *   - Announce debounced camera updates via a polite role="status" live region
- *     without stealing keyboard focus
+ *   - Render a glassmorphic camera navigation flyout panel (MapCameraPadPanel)
+ *   - Render a self-contained trigger + flyout popover (MapCameraPad) for
+ *     secondary map surfaces (MapCanvasInlineControls, DrawToolbar)
+ *   - Enforce >=44x44 CSS pixel hit targets and visible focus-visible rings
+ *   - Announce debounced camera outcomes via a polite role="status" region
+ *     without moving keyboard focus
+ *   - Restore keyboard focus to the trigger button when dismissed via Escape
+ *     or the close button
  *
  * ARCHITECTURE ROLE:
- *   Shared map control mounted inside UnifiedMapControlStack,
+ *   Shared map control primitive mounted inside UnifiedMapControlStack,
  *   MapCanvasInlineControls, and DrawToolbar so every map surface offers
- *   consistent single-pointer camera navigation.
+ *   single-pointer alternatives to dragging and multipoint gestures.
  *
  * KEY ELEMENTS:
- *   - MapCameraPad (exported functional component)
- *   - MapCameraPadProps (interface contract)
- *   - normalizeBearing, clampPitch (pure camera math helpers)
+ *   - MapCameraPad (trigger + popover wrapper)
+ *   - MapCameraPadPanel (flyout content panel)
  *   - CAMERA_PAN_STEP_PX, CAMERA_ROTATE_STEP_DEG, CAMERA_PITCH_STEP_DEG
  *
  * DEPENDENCIES:
  *   - react, lucide-react
  *   - @/lib/utils (cn)
+ *   - @/components/map/mapRefBridge (normalizeBearing, clampPitch, CAMERA_MIN_PITCH, CAMERA_MAX_PITCH)
  *
  * DATA FLOW:
- *   Input: current bearing/pitch, callbacks (onPanBy, onRotateBy, onPitchBy,
- *     onResetNorth), optional controlled open/onOpenChange.
- *   Output: camera movement intents + polite live-region announcements.
+ *   Input: bearing, pitch, showPitchControls, onPanBy, onRotateBy, onPitchBy, onResetNorth
+ *   Output: immediate camera movement callbacks + debounced polite status announcements
  *
  * CHANGE NOTES:
- *   - 2026-12-28: Initial implementation for WCAG 2.2 SC 2.5.1, SC 2.5.7,
- *     SC 2.5.8, and SC 4.1.3 compliance across CapeWise map surfaces.
+ *   - 2026-12-28: Initial creation for single-pointer and keyboard camera navigation
+ *     across primary and secondary map surfaces.
  *
  * AI AGENT NOTES:
- *   - Keep every interactive target >= 44x44 CSS px (min-h-[44px] min-w-[44px]).
- *   - Use only CapeWise surface-*, primary-*, border-default, fg-*, focus-ring tokens.
- *   - Never move focus into the role="status" live region.
+ *   - Use CapeWise design tokens only (surface-*, primary-*, border-default, elevated,
+ *     fg-primary, fg-secondary, muted, focus-ring). Never hardcode raw hex values.
+ *   - Never debounce the camera movement callbacks themselves; only debounce the
+ *     role="status" announcement text to avoid speech-queue flooding.
  * ============================================================
  */
 
@@ -61,86 +63,336 @@ import {
   X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import {
+  CAMERA_MAX_PITCH,
+  CAMERA_MIN_PITCH,
+  clampPitch,
+  normalizeBearing,
+} from '@/components/map/mapRefBridge';
+
+export { CAMERA_MAX_PITCH, CAMERA_MIN_PITCH, clampPitch, normalizeBearing };
 
 export const CAMERA_PAN_STEP_PX = 120;
 export const CAMERA_ROTATE_STEP_DEG = 15;
 export const CAMERA_PITCH_STEP_DEG = 10;
-export const CAMERA_MIN_PITCH_DEG = 0;
-export const CAMERA_MAX_PITCH_DEG = 60;
-const STATUS_DEBOUNCE_MS = 120;
+const STATUS_DEBOUNCE_MS = 150;
 
-/** Normalize any bearing angle into the 0..359 degree range. */
-export function normalizeBearing(degrees: number): number {
-  if (!Number.isFinite(degrees)) return 0;
-  return ((Math.round(degrees) % 360) + 360) % 360;
-}
-
-/** Clamp a pitch angle between 0 and 60 degrees. */
-export function clampPitch(degrees: number): number {
-  if (!Number.isFinite(degrees)) return CAMERA_MIN_PITCH_DEG;
-  return Math.max(CAMERA_MIN_PITCH_DEG, Math.min(CAMERA_MAX_PITCH_DEG, Math.round(degrees)));
-}
-
-export interface MapCameraPadProps {
-  /** Pan the map by [dx, dy] screen pixels (negative y pans north, positive y pans south). */
-  onPanBy: (offset: [number, number]) => void;
-  /** Rotate bearing incrementally by delta degrees (positive = clockwise). */
-  onRotateBy: (deltaDegrees: number) => void;
-  /** Adjust 3D pitch incrementally by delta degrees (clamped 0..60). */
-  onPitchBy?: (deltaDegrees: number) => void;
-  /** Reset bearing and pitch to north-up flat view. */
-  onResetNorth: () => void;
-  /** Current map bearing in degrees. */
+export interface MapCameraPadPanelProps {
+  /** DOM id for aria-controls linkage */
+  id?: string;
+  /** Current map bearing in degrees */
   bearing?: number;
-  /** Current map pitch in degrees. */
+  /** Current map pitch in degrees */
   pitch?: number;
-  /** Whether 3D pitch controls are available (set false when WebGL2 is unavailable). */
-  allowPitch?: boolean;
-  /** Controlled open state (omit for uncontrolled mode). */
-  open?: boolean;
-  /** Callback when open state changes. */
-  onOpenChange?: (open: boolean) => void;
-  /** Which side of the trigger the flyout opens toward. */
-  popoverSide?: 'left' | 'right';
-  /** Vertical alignment of the flyout relative to the trigger. */
-  popoverAlign?: 'top' | 'center' | 'bottom';
-  /** Custom pan step in screen pixels (defaults to 120). */
-  panStepPx?: number;
-  /** Optional className for the trigger button. */
-  triggerClassName?: string;
-  /** Optional className for the outer wrapper. */
+  /** Pan the map by a pixel offset [dx, dy] */
+  onPanBy: (offset: [number, number]) => void;
+  /** Rotate the map bearing by a delta in degrees */
+  onRotateBy: (deltaDegrees: number) => void;
+  /** Adjust 3D pitch by a delta in degrees (optional; hidden when omitted or showPitchControls is false) */
+  onPitchBy?: (deltaDegrees: number) => void;
+  /** Reset bearing and pitch to north/flat */
+  onResetNorth: () => void;
+  /** Close the camera pad popover */
+  onClose?: () => void;
+  /** Whether to show 3D pitch tilt controls (defaults to true when onPitchBy is provided) */
+  showPitchControls?: boolean;
+  /** Optional debounce delay override for polite status announcements (ms) */
+  statusDebounceMs?: number;
   className?: string;
 }
 
-export const MapCameraPad: React.FC<MapCameraPadProps> = ({
+const PAD_BUTTON_CLASS = cn(
+  'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border-default/70 bg-elevated text-fg-secondary',
+  'hover:bg-muted hover:text-fg-primary transition-colors cursor-pointer',
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring'
+);
+
+export const MapCameraPadPanel: React.FC<MapCameraPadPanelProps> = ({
+  id,
+  bearing = 0,
+  pitch = 0,
   onPanBy,
   onRotateBy,
   onPitchBy,
   onResetNorth,
-  bearing = 0,
-  pitch = 0,
-  allowPitch = true,
-  open: controlledOpen,
-  onOpenChange,
-  popoverSide = 'left',
-  popoverAlign = 'bottom',
-  panStepPx = CAMERA_PAN_STEP_PX,
-  triggerClassName,
+  onClose,
+  showPitchControls = true,
+  statusDebounceMs = STATUS_DEBOUNCE_MS,
   className,
 }) => {
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
-  const isControlled = controlledOpen !== undefined;
-  const isOpen = isControlled ? controlledOpen : uncontrolledOpen;
-
-  const [statusMessage, setStatusMessage] = useState('');
-  const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const popoverId = useId();
-
   const normalizedBearing = normalizeBearing(bearing);
   const clampedPitch = clampPitch(pitch);
-  const showPitchControls = allowPitch && typeof onPitchBy === 'function';
+  const [announcement, setAnnouncement] = useState('');
+  const announceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestBearingRef = useRef(normalizedBearing);
+  const latestPitchRef = useRef(clampedPitch);
+
+  useEffect(() => {
+    latestBearingRef.current = normalizedBearing;
+  }, [normalizedBearing]);
+
+  useEffect(() => {
+    latestPitchRef.current = clampedPitch;
+  }, [clampedPitch]);
+
+  useEffect(() => {
+    return () => {
+      if (announceTimerRef.current !== null) {
+        clearTimeout(announceTimerRef.current);
+      }
+    };
+  }, []);
+
+  const queueAnnouncement = useCallback(
+    (message: string) => {
+      if (announceTimerRef.current !== null) {
+        clearTimeout(announceTimerRef.current);
+      }
+      if (statusDebounceMs <= 0) {
+        setAnnouncement(message);
+        return;
+      }
+      announceTimerRef.current = setTimeout(() => {
+        announceTimerRef.current = null;
+        setAnnouncement(message);
+      }, statusDebounceMs);
+    },
+    [statusDebounceMs]
+  );
+
+  const handlePan = useCallback(
+    (direction: 'north' | 'south' | 'east' | 'west', offset: [number, number]) => {
+      onPanBy(offset);
+      queueAnnouncement(`Panned ${direction}`);
+    },
+    [onPanBy, queueAnnouncement]
+  );
+
+  const handleRotate = useCallback(
+    (deltaDegrees: number) => {
+      const nextBearing = normalizeBearing(latestBearingRef.current + deltaDegrees);
+      latestBearingRef.current = nextBearing;
+      onRotateBy(deltaDegrees);
+      queueAnnouncement(`Bearing ${nextBearing} degrees`);
+    },
+    [onRotateBy, queueAnnouncement]
+  );
+
+  const handlePitch = useCallback(
+    (deltaDegrees: number) => {
+      if (!onPitchBy) return;
+      const nextPitch = clampPitch(latestPitchRef.current + deltaDegrees);
+      latestPitchRef.current = nextPitch;
+      onPitchBy(deltaDegrees);
+      queueAnnouncement(`Pitch ${nextPitch} degrees`);
+    },
+    [onPitchBy, queueAnnouncement]
+  );
+
+  const handleReset = useCallback(() => {
+    latestBearingRef.current = 0;
+    latestPitchRef.current = 0;
+    onResetNorth();
+    queueAnnouncement('Reset orientation to north, bearing 0 degrees, pitch 0 degrees');
+  }, [onResetNorth, queueAnnouncement]);
+
+  const canPitch = showPitchControls && typeof onPitchBy === 'function';
+
+  return (
+    <div
+      id={id}
+      data-overlay-id="camera-pad-flyout"
+      role="region"
+      aria-label="Camera navigation"
+      className={cn(
+        'w-60 rounded-xl border border-border-default/70 bg-elevated/90 p-3 shadow-xl backdrop-blur-md text-fg-primary',
+        className
+      )}
+    >
+      {/* Header & Live Telemetry Readout */}
+      <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-border-default/70">
+        <div className="flex flex-col min-w-0">
+          <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-normal text-fg-primary font-display">
+            <Move className="w-3.5 h-3.5 text-primary-500 shrink-0" aria-hidden="true" />
+            Camera navigation
+          </span>
+          <span className="mt-0.5 font-mono tabular-nums text-[11px] text-surface-500">
+            Bearing {normalizedBearing}°{canPitch ? ` · Pitch ${clampedPitch}°` : ''}
+          </span>
+        </div>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close camera navigation"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-500 hover:text-fg-primary hover:bg-muted cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      {/* Directional Pan Grid + Reset North Center */}
+      <div className="mb-3">
+        <span className="block text-[11px] font-bold tracking-normal text-surface-500 mb-1.5">
+          Pan map
+        </span>
+        <div className="grid grid-cols-3 gap-1.5 place-items-center">
+          <div aria-hidden="true" />
+          <button
+            type="button"
+            onClick={() => handlePan('north', [0, -CAMERA_PAN_STEP_PX])}
+            aria-label="Pan north"
+            className={cn('min-h-[44px] min-w-[44px]', PAD_BUTTON_CLASS)}
+          >
+            <ArrowUp className="w-4 h-4" aria-hidden="true" />
+          </button>
+          <div aria-hidden="true" />
+
+          <button
+            type="button"
+            onClick={() => handlePan('west', [-CAMERA_PAN_STEP_PX, 0])}
+            aria-label="Pan west"
+            className={cn('min-h-[44px] min-w-[44px]', PAD_BUTTON_CLASS)}
+          >
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={handleReset}
+            aria-label="Reset north"
+            className={cn(
+              'min-h-[44px] min-w-[44px]',
+              PAD_BUTTON_CLASS,
+              (normalizedBearing !== 0 || clampedPitch !== 0) &&
+                'border-primary-500/50 bg-primary-500/10 text-primary-600 dark:text-primary-400'
+            )}
+          >
+            <Compass
+              className="w-4 h-4 transition-transform duration-200"
+              style={{ transform: `rotate(${-normalizedBearing}deg)` }}
+              aria-hidden="true"
+            />
+          </button>
+          <button
+            type="button"
+            onClick={() => handlePan('east', [CAMERA_PAN_STEP_PX, 0])}
+            aria-label="Pan east"
+            className={cn('min-h-[44px] min-w-[44px]', PAD_BUTTON_CLASS)}
+          >
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
+          </button>
+
+          <div aria-hidden="true" />
+          <button
+            type="button"
+            onClick={() => handlePan('south', [0, CAMERA_PAN_STEP_PX])}
+            aria-label="Pan south"
+            className={cn('min-h-[44px] min-w-[44px]', PAD_BUTTON_CLASS)}
+          >
+            <ArrowDown className="w-4 h-4" aria-hidden="true" />
+          </button>
+          <div aria-hidden="true" />
+        </div>
+      </div>
+
+      {/* Rotate Bearing Row */}
+      <div className={cn('pt-2 border-t border-border-default/70', canPitch && 'mb-2.5')}>
+        <span className="block text-[11px] font-bold tracking-normal text-surface-500 mb-1.5">
+          Rotate ({CAMERA_ROTATE_STEP_DEG}° steps)
+        </span>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => handleRotate(-CAMERA_ROTATE_STEP_DEG)}
+            aria-label="Rotate counterclockwise"
+            className={cn('min-h-[44px] min-w-[44px]', PAD_BUTTON_CLASS, 'w-full gap-1.5 px-2 text-xs font-medium')}
+          >
+            <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Left</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleRotate(CAMERA_ROTATE_STEP_DEG)}
+            aria-label="Rotate clockwise"
+            className={cn('min-h-[44px] min-w-[44px]', PAD_BUTTON_CLASS, 'w-full gap-1.5 px-2 text-xs font-medium')}
+          >
+            <RotateCw className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Right</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 3D Pitch / Tilt Row */}
+      {canPitch && (
+        <div className="pt-2 border-t border-border-default/70">
+          <span className="block text-[11px] font-bold tracking-normal text-surface-500 mb-1.5">
+            Tilt ({CAMERA_MIN_PITCH}°–{CAMERA_MAX_PITCH}°)
+          </span>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => handlePitch(CAMERA_PITCH_STEP_DEG)}
+              aria-label="Tilt up"
+              className={cn('min-h-[44px] min-w-[44px]', PAD_BUTTON_CLASS, 'w-full gap-1.5 px-2 text-xs font-medium')}
+            >
+              <ChevronUp className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Tilt up</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handlePitch(-CAMERA_PITCH_STEP_DEG)}
+              aria-label="Tilt down"
+              className={cn('min-h-[44px] min-w-[44px]', PAD_BUTTON_CLASS, 'w-full gap-1.5 px-2 text-xs font-medium')}
+            >
+              <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Tilt down</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Polite status live region for screen-reader feedback */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {announcement}
+      </div>
+    </div>
+  );
+};
+
+export interface MapCameraPadProps extends Omit<MapCameraPadPanelProps, 'id' | 'onClose'> {
+  /** Controlled open state (optional; uncontrolled when omitted) */
+  open?: boolean;
+  /** Controlled open state change callback */
+  onOpenChange?: (open: boolean) => void;
+  /** Side of the trigger button where the popover opens */
+  placement?: 'left' | 'right';
+  /** Accessible name for the trigger button */
+  triggerLabel?: string;
+  /** Additional classes for the trigger button */
+  triggerClassName?: string;
+  /** Additional classes for the popover container */
+  popoverClassName?: string;
+  /** Additional classes for the root wrapper */
+  wrapperClassName?: string;
+}
+
+export const MapCameraPad: React.FC<MapCameraPadProps> = ({
+  open,
+  onOpenChange,
+  placement = 'left',
+  triggerLabel = 'Camera navigation',
+  triggerClassName,
+  popoverClassName,
+  wrapperClassName,
+  ...panelProps
+}) => {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const isControlled = typeof open === 'boolean';
+  const isOpen = isControlled ? open : uncontrolledOpen;
+  const panelId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const setOpen = useCallback(
     (next: boolean) => {
@@ -157,24 +409,6 @@ export const MapCameraPad: React.FC<MapCameraPadProps> = ({
     triggerRef.current?.focus();
   }, [setOpen]);
 
-  const announce = useCallback((message: string) => {
-    if (statusTimerRef.current !== null) {
-      clearTimeout(statusTimerRef.current);
-    }
-    statusTimerRef.current = setTimeout(() => {
-      statusTimerRef.current = null;
-      setStatusMessage(message);
-    }, STATUS_DEBOUNCE_MS);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (statusTimerRef.current !== null) {
-        clearTimeout(statusTimerRef.current);
-      }
-    };
-  }, []);
-
   useEffect(() => {
     if (!isOpen) return;
 
@@ -185,68 +419,33 @@ export const MapCameraPad: React.FC<MapCameraPadProps> = ({
       }
     };
 
-    const handleMouseDown = (event: MouseEvent) => {
-      const target = event.target;
-      if (
-        containerRef.current &&
-        target instanceof Node &&
-        !containerRef.current.contains(target)
-      ) {
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (rootRef.current && target && !rootRef.current.contains(target)) {
         setOpen(false);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('mousedown', handlePointerDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('mousedown', handlePointerDown);
     };
   }, [isOpen, closeAndRestoreFocus, setOpen]);
 
-  const handlePan = (direction: 'north' | 'south' | 'east' | 'west') => {
-    const offsets: Record<typeof direction, [number, number]> = {
-      north: [0, -panStepPx],
-      south: [0, panStepPx],
-      west: [-panStepPx, 0],
-      east: [panStepPx, 0],
-    };
-    onPanBy(offsets[direction]);
-    announce(`Panned ${direction}`);
-  };
-
-  const handleRotate = (deltaDegrees: number) => {
-    const nextBearing = normalizeBearing(normalizedBearing + deltaDegrees);
-    onRotateBy(deltaDegrees);
-    announce(`Bearing ${nextBearing} degrees`);
-  };
-
-  const handlePitch = (deltaDegrees: number) => {
-    if (!onPitchBy) return;
-    const nextPitch = clampPitch(clampedPitch + deltaDegrees);
-    onPitchBy(deltaDegrees);
-    announce(`Pitch ${nextPitch} degrees`);
-  };
-
-  const handleReset = () => {
-    onResetNorth();
-    announce('Reset north, bearing 0 degrees, pitch 0 degrees');
-  };
-
-  const buttonBaseClass =
-    'flex items-center justify-center rounded-lg border border-border-default/70 bg-elevated text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-40 disabled:cursor-not-allowed';
-
   return (
-    <div ref={containerRef} className={cn('relative', className)}>
+    <div ref={rootRef} className={cn('relative inline-flex', wrapperClassName)}>
       <button
         ref={triggerRef}
         type="button"
         onClick={() => setOpen(!isOpen)}
         aria-expanded={isOpen}
-        aria-controls={popoverId}
-        aria-label="Camera navigation"
+        aria-controls={panelId}
+        aria-label={triggerLabel}
         className={cn(
-          'flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+          'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
           isOpen && 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400',
           triggerClassName
         )}
@@ -256,174 +455,19 @@ export const MapCameraPad: React.FC<MapCameraPadProps> = ({
 
       {isOpen && (
         <div
-          id={popoverId}
-          role="region"
-          aria-label="Camera navigation controls"
-          data-overlay-id="camera-pad-flyout"
           className={cn(
-            'absolute z-drawer w-56 rounded-xl border border-border-default/70 bg-elevated/90 p-3 shadow-xl backdrop-blur-md',
-            popoverAlign === 'bottom'
-              ? 'bottom-0'
-              : popoverAlign === 'center'
-                ? 'top-1/2 -translate-y-1/2'
-                : 'top-0',
-            popoverSide === 'left' ? 'right-full mr-3' : 'left-full ml-3'
+            'absolute bottom-0 z-drawer',
+            placement === 'left' ? 'right-full mr-3' : 'left-full ml-3',
+            popoverClassName
           )}
         >
-          {/* Header */}
-          <div className="flex items-center justify-between pb-2 mb-2 border-b border-border-default/70">
-            <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-normal text-fg-primary font-display">
-              <Move className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
-              Camera controls
-            </span>
-            <button
-              type="button"
-              onClick={closeAndRestoreFocus}
-              aria-label="Close camera controls"
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg text-surface-500 hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
-          </div>
-
-          {/* Directional Pan Pad */}
-          <div className="mb-3">
-            <span className="text-[11px] font-semibold tracking-normal text-surface-500 block mb-1.5">
-              Pan map
-            </span>
-            <div className="grid grid-cols-3 gap-1.5 place-items-center">
-              <div aria-hidden="true" />
-              <button
-                type="button"
-                onClick={() => handlePan('north')}
-                aria-label="Pan north"
-                className={cn('min-h-[44px] min-w-[44px]', buttonBaseClass)}
-              >
-                <ArrowUp className="w-4 h-4" aria-hidden="true" />
-              </button>
-              <div aria-hidden="true" />
-
-              <button
-                type="button"
-                onClick={() => handlePan('west')}
-                aria-label="Pan west"
-                className={cn('min-h-[44px] min-w-[44px]', buttonBaseClass)}
-              >
-                <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={handleReset}
-                aria-label="Reset north"
-                className={cn(
-                  'min-h-[44px] min-w-[44px]',
-                  buttonBaseClass,
-                  (normalizedBearing !== 0 || clampedPitch !== 0) &&
-                    'border-primary-500/50 bg-primary-500/10 text-primary-600 dark:text-primary-400'
-                )}
-              >
-                <Compass
-                  className="w-4 h-4 transition-transform duration-200"
-                  style={{ transform: `rotate(${-normalizedBearing}deg)` }}
-                  aria-hidden="true"
-                />
-              </button>
-              <button
-                type="button"
-                onClick={() => handlePan('east')}
-                aria-label="Pan east"
-                className={cn('min-h-[44px] min-w-[44px]', buttonBaseClass)}
-              >
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </button>
-
-              <div aria-hidden="true" />
-              <button
-                type="button"
-                onClick={() => handlePan('south')}
-                aria-label="Pan south"
-                className={cn('min-h-[44px] min-w-[44px]', buttonBaseClass)}
-              >
-                <ArrowDown className="w-4 h-4" aria-hidden="true" />
-              </button>
-              <div aria-hidden="true" />
-            </div>
-          </div>
-
-          {/* Bearing Rotation */}
-          <div className="pt-2 border-t border-border-default/70 mb-2">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[11px] font-semibold tracking-normal text-surface-500">
-                Rotate
-              </span>
-              <span className="text-[11px] font-mono tabular-nums font-semibold text-fg-primary">
-                {normalizedBearing}°
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => handleRotate(-CAMERA_ROTATE_STEP_DEG)}
-                aria-label={`Rotate counterclockwise (-${CAMERA_ROTATE_STEP_DEG}°)`}
-                className={cn('min-h-[44px] min-w-[44px] w-full gap-1 text-xs font-medium', buttonBaseClass)}
-              >
-                <RotateCcw className="w-4 h-4" aria-hidden="true" />
-                <span className="font-mono tabular-nums">-{CAMERA_ROTATE_STEP_DEG}°</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleRotate(CAMERA_ROTATE_STEP_DEG)}
-                aria-label={`Rotate clockwise (+${CAMERA_ROTATE_STEP_DEG}°)`}
-                className={cn('min-h-[44px] min-w-[44px] w-full gap-1 text-xs font-medium', buttonBaseClass)}
-              >
-                <RotateCw className="w-4 h-4" aria-hidden="true" />
-                <span className="font-mono tabular-nums">+{CAMERA_ROTATE_STEP_DEG}°</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 3D Pitch Tilt */}
-          {showPitchControls && (
-            <div className="pt-2 border-t border-border-default/70">
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-[11px] font-semibold tracking-normal text-surface-500">
-                  Tilt (3D pitch)
-                </span>
-                <span className="text-[11px] font-mono tabular-nums font-semibold text-fg-primary">
-                  {clampedPitch}°
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handlePitch(-CAMERA_PITCH_STEP_DEG)}
-                  disabled={clampedPitch <= CAMERA_MIN_PITCH_DEG}
-                  aria-label={`Tilt down (-${CAMERA_PITCH_STEP_DEG}°)`}
-                  className={cn('min-h-[44px] min-w-[44px] w-full gap-1 text-xs font-medium', buttonBaseClass)}
-                >
-                  <ChevronDown className="w-4 h-4" aria-hidden="true" />
-                  <span className="font-mono tabular-nums">-{CAMERA_PITCH_STEP_DEG}°</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handlePitch(CAMERA_PITCH_STEP_DEG)}
-                  disabled={clampedPitch >= CAMERA_MAX_PITCH_DEG}
-                  aria-label={`Tilt up (+${CAMERA_PITCH_STEP_DEG}°)`}
-                  className={cn('min-h-[44px] min-w-[44px] w-full gap-1 text-xs font-medium', buttonBaseClass)}
-                >
-                  <ChevronUp className="w-4 h-4" aria-hidden="true" />
-                  <span className="font-mono tabular-nums">+{CAMERA_PITCH_STEP_DEG}°</span>
-                </button>
-              </div>
-            </div>
-          )}
+          <MapCameraPadPanel
+            id={panelId}
+            onClose={closeAndRestoreFocus}
+            {...panelProps}
+          />
         </div>
       )}
-
-      {/* Polite status region for assistive technologies (WCAG 2.2 SC 4.1.3 / ARIA22) */}
-      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {statusMessage}
-      </div>
     </div>
   );
 };

@@ -52,8 +52,6 @@
  *     rendered as children of the MapLibre <Map> element.
  *
  * CHANGE NOTES:
- *   - 2026-12-28: Mounted shared MapCameraPad inside MapCanvasInlineControls for
- *     single-pointer pan, rotate, pitch, and reset-north accessibility.
  *   - 2026-11-11: Status pill relocated below the search strip (top-24, z-status token)
  *     so it no longer covers the active-layer chips; stale per-layer entries are pruned
  *     against activeLayers so loading/error counts never inflate.
@@ -74,6 +72,8 @@
  *   - 2026-10-03 (Workspace Composition Remediation): Converted full-canvas inset-0
  *     blocking empty state into a compact, non-occluding floating chip at top-24 with
  *     data-overlay-id="map-empty-state" to prevent baseline viewport occlusion.
+ *   - 2026-12-28: Mounted shared MapCameraPad inside MapCanvasInlineControls for
+ *     single-pointer pan, rotate, pitch, and reset north controls.
  *   - 2026-12-26: Gated MapCanvasStatusOverlay stuck-load interval on active loading
  *     layers, preserved statusByLayer object identity on no-op ticks, and paused ticks
  *     while document.hidden with an immediate visibilitychange recheck on return.
@@ -92,7 +92,11 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { getLayer } from '@/registry/mapLayerRegistry';
 import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
-import { MapCameraPad, clampPitch, normalizeBearing } from '@/components/map/controls/MapCameraPad';
+import {
+  MapCameraPad,
+  clampPitch,
+  normalizeBearing,
+} from '@/components/map/controls/MapCameraPad';
 
 // ============================================================
 // Hierarchy constants — document the expected mount order
@@ -166,57 +170,74 @@ export const MapCanvasInlineControls: React.FC<{
   onToggleFullscreen?: () => void;
 }> = ({ mapRef, bearing = 0, pitch = 0, onResetNorth, onLocate, onToggleFullscreen }) => {
   const { isMotionReduced } = useMotionPreference();
+  const [trackedBearing, setTrackedBearing] = useState(bearing);
+  const [trackedPitch, setTrackedPitch] = useState(pitch);
+
+  useEffect(() => {
+    setTrackedBearing(bearing);
+  }, [bearing]);
+
+  useEffect(() => {
+    setTrackedPitch(pitch);
+  }, [pitch]);
+
+  const getMapInstance = useCallback(
+    () => mapRef.current?.getMap?.() ?? mapRef.current,
+    [mapRef]
+  );
+
   const handleZoom = useCallback(
     (delta: number) => {
-      const m = mapRef.current?.getMap?.() ?? mapRef.current;
+      const m = getMapInstance();
       if (!m) return;
       const z = typeof m.getZoom === 'function' ? m.getZoom() : 12;
       m.easeTo?.({ zoom: z + delta, duration: isMotionReduced ? 0 : 260 });
     },
-    [isMotionReduced, mapRef]
+    [getMapInstance, isMotionReduced]
   );
+
   const handlePanBy = useCallback(
     (offset: [number, number]) => {
-      const m = mapRef.current?.getMap?.() ?? mapRef.current;
-      m?.panBy?.(offset, { duration: isMotionReduced ? 0 : 250 });
+      const m = getMapInstance();
+      m?.panBy?.(offset, { duration: isMotionReduced ? 0 : 250, essential: true });
     },
-    [isMotionReduced, mapRef]
+    [getMapInstance, isMotionReduced]
   );
+
   const handleRotateBy = useCallback(
     (deltaDegrees: number) => {
-      const m = mapRef.current?.getMap?.() ?? mapRef.current;
-      if (!m) return;
-      const currentBearing = typeof m.getBearing === 'function' ? m.getBearing() : bearing;
-      m.easeTo?.({
-        bearing: normalizeBearing(currentBearing + deltaDegrees),
-        duration: isMotionReduced ? 0 : 250,
-        essential: true,
-      });
+      const m = getMapInstance();
+      const base = typeof m?.getBearing === 'function' ? m.getBearing() : trackedBearing;
+      const next = normalizeBearing(base + deltaDegrees);
+      setTrackedBearing(next);
+      m?.easeTo?.({ bearing: next, duration: isMotionReduced ? 0 : 250, essential: true });
     },
-    [bearing, isMotionReduced, mapRef]
+    [getMapInstance, trackedBearing, isMotionReduced]
   );
+
   const handlePitchBy = useCallback(
     (deltaDegrees: number) => {
-      const m = mapRef.current?.getMap?.() ?? mapRef.current;
-      if (!m) return;
-      const currentPitch = typeof m.getPitch === 'function' ? m.getPitch() : pitch;
-      m.easeTo?.({
-        pitch: clampPitch(currentPitch + deltaDegrees),
-        duration: isMotionReduced ? 0 : 250,
-        essential: true,
-      });
+      const m = getMapInstance();
+      const base = typeof m?.getPitch === 'function' ? m.getPitch() : trackedPitch;
+      const next = clampPitch(base + deltaDegrees);
+      setTrackedPitch(next);
+      m?.easeTo?.({ pitch: next, duration: isMotionReduced ? 0 : 250, essential: true });
     },
-    [isMotionReduced, mapRef, pitch]
+    [getMapInstance, trackedPitch, isMotionReduced]
   );
+
   const handleResetNorth = useCallback(() => {
+    setTrackedBearing(0);
+    setTrackedPitch(0);
     if (onResetNorth) {
       onResetNorth();
       return;
     }
-    const m = mapRef.current?.getMap?.() ?? mapRef.current;
-    m?.easeTo?.({ bearing: 0, pitch: 0, duration: isMotionReduced ? 0 : 400, essential: true });
-  }, [isMotionReduced, mapRef, onResetNorth]);
-  const isTilted = Math.abs(bearing) > 0.5 || pitch > 0.5;
+    const m = getMapInstance();
+    m?.easeTo?.({ bearing: 0, pitch: 0, duration: isMotionReduced ? 0 : 300, essential: true });
+  }, [getMapInstance, isMotionReduced, onResetNorth]);
+
+  const isTilted = Math.abs(trackedBearing) > 0.5 || trackedPitch > 0.5;
   return (
     <div className="flex flex-col gap-1.5 rounded-2xl bg-elevated/95 border border-border-default shadow-xl backdrop-blur-md p-1.5">
       <div className="flex flex-col gap-1">
@@ -240,11 +261,20 @@ export const MapCanvasInlineControls: React.FC<{
         </button>
       </div>
       <div className="h-px bg-muted mx-1" />
+      <MapCameraPad
+        bearing={trackedBearing}
+        pitch={trackedPitch}
+        onPanBy={handlePanBy}
+        onRotateBy={handleRotateBy}
+        onPitchBy={handlePitchBy}
+        onResetNorth={handleResetNorth}
+        triggerClassName="bg-elevated border border-border-default"
+      />
       <button
         type="button"
         onClick={handleResetNorth}
-        aria-label={isTilted ? `Reset north, current ${Math.round(((bearing % 360) + 360) % 360)} degrees` : 'North is up'}
-        title={isTilted ? `Reset north (${Math.round(((bearing % 360) + 360) % 360)}°)` : 'North is up'}
+        aria-label={isTilted ? `Reset north, current ${Math.round(((trackedBearing % 360) + 360) % 360)} degrees` : 'North is up'}
+        title={isTilted ? `Reset north (${Math.round(((trackedBearing % 360) + 360) % 360)}°)` : 'North is up'}
         className={cn(
           'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
           isTilted
@@ -252,19 +282,8 @@ export const MapCanvasInlineControls: React.FC<{
             : 'bg-elevated border-border-default text-fg-secondary hover:bg-muted'
         )}
       >
-        <Compass className="h-4 w-4" style={{ transform: `rotate(${-bearing}deg)` }} />
+        <Compass className="h-4 w-4" style={{ transform: `rotate(${-trackedBearing}deg)` }} />
       </button>
-      <MapCameraPad
-        bearing={bearing}
-        pitch={pitch}
-        onPanBy={handlePanBy}
-        onRotateBy={handleRotateBy}
-        onPitchBy={handlePitchBy}
-        onResetNorth={handleResetNorth}
-        popoverSide="left"
-        popoverAlign="bottom"
-        triggerClassName="bg-elevated border border-border-default"
-      />
       {onLocate && (
         <button
           onClick={onLocate}

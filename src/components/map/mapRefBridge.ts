@@ -16,15 +16,16 @@
  * KEY ELEMENTS:
  *   - createMapRefBridge()
  *   - MapRefBridge
+ *   - normalizeBearing(), clampPitch()
  * DEPENDENCIES:
  *   - None
  * DATA FLOW:
  *   Input: camera calls + an attached react-map-gl ref + its load signal.
  *   Output: coalesced target, ordered modifiers, then direct camera calls.
  * CHANGE NOTES:
- *   - 2026-12-28: Added panBy and getBearing to support single-pointer camera
- *     navigation controls while keeping pre-load pan/rotation intents queued
- *     in pendingModifiers and keeping zero MapLibre/React runtime imports.
+ *   - 2026-12-28: Added panBy and getBearing to MapRefBridge so single-pointer
+ *     camera pad controls queue pre-load pan/rotation intents in pendingModifiers
+ *     and replay in order on markReady without MapLibre runtime imports.
  *   - Pending absolute targets supersede earlier targets; modifier intents are
  *     replayed after the latest target so navigation cannot erase them.
  *   - Settle queued targets before modifiers so a second camera animation does
@@ -51,6 +52,22 @@ type MapBounds = {
   getNorth: () => number;
   toArray: () => [[number, number], [number, number]];
 };
+
+export const CAMERA_MIN_PITCH = 0;
+export const CAMERA_MAX_PITCH = 60;
+
+/** Normalize a bearing angle in degrees to an integer in the 0..359 range. */
+export function normalizeBearing(bearing: number): number {
+  if (!Number.isFinite(bearing)) return 0;
+  const normalized = ((Math.round(bearing) % 360) + 360) % 360;
+  return normalized === 360 ? 0 : normalized;
+}
+
+/** Clamp a camera pitch angle in degrees to the 0..60 range. */
+export function clampPitch(pitch: number): number {
+  if (!Number.isFinite(pitch)) return CAMERA_MIN_PITCH;
+  return Math.min(CAMERA_MAX_PITCH, Math.max(CAMERA_MIN_PITCH, Math.round(pitch)));
+}
 
 export type MapRefBridge = {
   getMap: () => unknown | null;
@@ -85,6 +102,14 @@ export function createMapRefBridge(): MapRefBridge {
     const target = mapRef?.[method];
     if (typeof target === "function") {
       (target as (...callArgs: unknown[]) => unknown).apply(mapRef, args);
+      return;
+    }
+    const rawMap = typeof mapRef?.getMap === "function"
+      ? (mapRef.getMap as () => Record<string, unknown> | null)()
+      : null;
+    const fallback = rawMap?.[method];
+    if (typeof fallback === "function") {
+      (fallback as (...callArgs: unknown[]) => unknown).apply(rawMap, args);
     }
   };
 
@@ -142,8 +167,15 @@ export function createMapRefBridge(): MapRefBridge {
   };
 
   const read = (method: string): unknown => {
-    const target = mapRef?.[method];
-    return ready && typeof target === "function" ? target.call(mapRef) : null;
+    if (!ready || !mapRef) return null;
+    const target = mapRef[method];
+    if (typeof target === "function") return target.call(mapRef);
+    if (method !== "getMap" && typeof mapRef.getMap === "function") {
+      const rawMap = (mapRef.getMap as () => Record<string, unknown> | null)();
+      const fallback = rawMap?.[method];
+      if (typeof fallback === "function") return fallback.call(rawMap);
+    }
+    return null;
   };
 
   return {
@@ -184,7 +216,7 @@ export function createMapRefBridge(): MapRefBridge {
     zoomOut: (options) => schedule({ method: "zoomOut", args: [options] }),
     panBy: (offset, options) => schedule({
       method: "panBy",
-      args: options === undefined ? [offset] : [offset, options],
+      args: options !== undefined ? [offset, options] : [offset],
     }),
     attach: (nextMapRef) => {
       mapRef = nextMapRef && typeof nextMapRef === "object"

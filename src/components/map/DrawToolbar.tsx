@@ -32,14 +32,13 @@
  *     Mode change events; zoom/rotate commands.
  *
  * CHANGE NOTES:
- *   - 2026-12-28: Mounted shared MapCameraPad inside DrawToolbar navigation group
- *     for single-pointer pan, rotate, pitch, and reset-north controls.
  *   - Mode changes propagate to the underlying MapboxDraw instance.
  *   - Accessibility: added aria-label="Layer Opacity" on range input for WCAG AA compliance.
  *   - Enforces min 44x44px touch targets on mobile and aria-describedby tooltips.
  *   - Opacity slider touch target enlarged to 24px (h-6 py-2) for WCAG 2.5.8 compliance.
  *   - 2026-09-11 (Lighthouse Tier 0 / R1): Draw-toolbar layer slider opacity updates coalesced via requestAnimationFrame into an opacityCallbackRef — at most one flush per frame — eliminating main-thread churn during high-frequency slider drags.
  *   - 2026-09-20 (Task 2): Enforced 44px min touch targets across all viewport breakpoints (removed sm:min-h-0 override) and added Tailwind v4 dark surface tokens (dark:bg-surface-900/dark:bg-surface-800).
+ *   - 2026-12-28: Mounted shared MapCameraPad in DrawToolbar navigation section for single-pointer pan, rotate, pitch, and reset north controls.
  *   - 2026-12-24: Migrated ToolbarButton and Map Layer Opacity tooltips to Radix Tooltip primitive (WCAG 2.2 SC 1.4.13) and removed redundant title attributes.
  *
  * AI AGENT NOTES:
@@ -72,7 +71,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip
 import { useMap } from 'react-map-gl/maplibre';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
-import { MapCameraPad, clampPitch, normalizeBearing } from '@/components/map/controls/MapCameraPad';
+import {
+  MapCameraPad,
+  clampPitch,
+  normalizeBearing,
+} from '@/components/map/controls/MapCameraPad';
 
 export type DrawMode = 'select' | 'point' | 'line' | 'polygon' | 'square' | 'edit' | 'radius';
 
@@ -138,27 +141,28 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   };
 
   const handleResetBearing = () => {
-    map?.resetNorthPitch({ duration: isMotionReduced ? 0 : 400 });
     setCameraBearing(0);
     setCameraPitch(0);
+    map?.resetNorthPitch({ duration: isMotionReduced ? 0 : 300 });
   };
 
   const handlePanBy = (offset: [number, number]) => {
-    map?.panBy(offset, { duration: isMotionReduced ? 0 : 250 });
+    const rawMap = map?.getMap?.() ?? (map as unknown as { panBy?: (o: [number, number], opts?: Record<string, unknown>) => void } | undefined);
+    rawMap?.panBy?.(offset, { duration: isMotionReduced ? 0 : 250, essential: true });
   };
 
   const handleRotateBy = (deltaDegrees: number) => {
-    const currentBearing = typeof map?.getBearing === 'function' ? map.getBearing() : cameraBearing;
-    const nextBearing = normalizeBearing(currentBearing + deltaDegrees);
-    map?.easeTo({ bearing: nextBearing, duration: isMotionReduced ? 0 : 250, essential: true });
-    setCameraBearing(nextBearing);
+    const current = typeof map?.getBearing === 'function' ? map.getBearing() : cameraBearing;
+    const next = normalizeBearing(current + deltaDegrees);
+    setCameraBearing(next);
+    map?.easeTo?.({ bearing: next, duration: isMotionReduced ? 0 : 250, essential: true });
   };
 
   const handlePitchBy = (deltaDegrees: number) => {
-    const currentPitch = typeof map?.getPitch === 'function' ? map.getPitch() : cameraPitch;
-    const nextPitch = clampPitch(currentPitch + deltaDegrees);
-    map?.easeTo({ pitch: nextPitch, duration: isMotionReduced ? 0 : 250, essential: true });
-    setCameraPitch(nextPitch);
+    const current = typeof map?.getPitch === 'function' ? map.getPitch() : cameraPitch;
+    const next = clampPitch(current + deltaDegrees);
+    setCameraPitch(next);
+    map?.easeTo?.({ pitch: next, duration: isMotionReduced ? 0 : 250, essential: true });
   };
 
   const [isMinimized, setIsMinimized] = useState(false);
@@ -304,7 +308,18 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
       )}
 
       <>
-        <div className="h-px bg-surface-100 mx-2 my-1 hidden sm:block" />
+        <div className="h-px bg-surface-100 mx-2 my-1" />
+        <div className="flex flex-col gap-1">
+          <MapCameraPad
+            bearing={cameraBearing}
+            pitch={cameraPitch}
+            onPanBy={handlePanBy}
+            onRotateBy={handleRotateBy}
+            onPitchBy={handlePitchBy}
+            onResetNorth={handleResetBearing}
+            triggerClassName="text-surface-600 hover:bg-surface-100 hover:text-primary-600 border border-transparent hover:border-surface-200/50"
+          />
+        </div>
         <div className="hidden sm:flex flex-col gap-1">
           <ToolbarButton 
             icon={Plus} 
@@ -320,16 +335,6 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             icon={Compass} 
             label="Reset North" 
             onClick={handleResetBearing} 
-          />
-          <MapCameraPad
-            bearing={cameraBearing}
-            pitch={cameraPitch}
-            onPanBy={handlePanBy}
-            onRotateBy={handleRotateBy}
-            onPitchBy={handlePitchBy}
-            onResetNorth={handleResetBearing}
-            popoverSide="left"
-            popoverAlign="bottom"
           />
         </div>
         

@@ -28,6 +28,9 @@
  *   - MapPage component (named export; locate with `grep -n "^export const MapPage"`)
  *   - buildDrawingAnnotationMarkers / DrawingAnnotationInput (module-scope, pure, exported):
  *     the annotation marker anchor contract, kept testable without mounting the page
+ *   - isEditableKeyboardTarget / resolveMapSelectionShortcut (module-scope, pure, exported):
+ *     WCAG 2.2 SC 2.1.4 compliant Alt+Shift+Digit1..4 selection mode shortcut resolver and
+ *     editable form-control target guard
  *   - deferredMapChrome: the four map overlays now behind lazy() boundaries (MapLegend,
  *     ParcelHoverTooltip, SpatialDiagnosticsOverlay, MapRightRail)
  *   - loadPlanningOverlayServices / peekPlanningOverlayServices: activation-gated loader for
@@ -74,6 +77,10 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Required Alt+Shift modifier (Digit1..Digit4) for map selection mode shortcuts
+ *     and hardened editable target filtering (SELECT, contenteditable ancestors, ARIA
+ *     textbox/combobox/listbox roles) via exported helpers `isEditableKeyboardTarget` and
+ *     `resolveMapSelectionShortcut` to satisfy WCAG 2.2 SC 2.1.4.
  *   - 2026-12-27: Added dedicated HUD overlay portal root (z-drawer) inside the map viewport
  *     host, exposed its ref/node via MapWorkspaceProvider, portaled critical alerts
  *     (ParcelLookupErrorAlert and utility buffer proximity alerts) into it, and migrated
@@ -365,7 +372,11 @@ import {
  } from "./map/mapLazyChrome";
  export { deferredMapChrome } from "./map/mapLazyChrome";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
-import { createMapRefBridge } from "@/components/map/mapRefBridge";
+import {
+  createMapRefBridge,
+  clampPitch,
+  normalizeBearing,
+} from "@/components/map/mapRefBridge";
 const UnavailableMapPrimitive = () => null;
 import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { executeMapParcelLookup } from "./map/MapParcelLookupErrorBanner";
@@ -513,7 +524,7 @@ import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
 import { queryScopedRenderedFeatures } from "@/utils/scopedViewportQuery";
 import type { ExportMapContext } from "@/components/map/ExportDataModal";
-import { useSpatialSelection } from "@/hooks/useSpatialSelection";
+import { useSpatialSelection, type SelectionMode } from "@/hooks/useSpatialSelection";
 import { useParametricBuffer } from "@/hooks/useParametricBuffer";
 import {
   buildSaveViewActiveFilters,
@@ -712,6 +723,101 @@ export function resolveFocusErfHandoff(focusErf: unknown): FocusErfHandoffResolu
   };
 
   return { kind: 'focusErf', parcel: enrichedErf };
+}
+
+type EditableKeyboardTargetCandidate = {
+  tagName?: unknown;
+  isContentEditable?: unknown;
+  getAttribute?: (qualifiedName: string) => string | null;
+  closest?: (selector: string) => unknown;
+  parentElement?: unknown;
+};
+
+const EDITABLE_ARIA_ROLES = new Set(['textbox', 'combobox', 'listbox']);
+
+export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') {
+    return false;
+  }
+
+  const candidate = target as EditableKeyboardTargetCandidate;
+
+  if (typeof candidate.tagName === 'string') {
+    const tagName = candidate.tagName.toUpperCase();
+    if (tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT') {
+      return true;
+    }
+  } else if (candidate.parentElement && typeof candidate.parentElement === 'object') {
+    return isEditableKeyboardTarget(candidate.parentElement as EventTarget);
+  }
+
+  if (candidate.isContentEditable === true) {
+    return true;
+  }
+
+  if (typeof candidate.getAttribute === 'function') {
+    const contentEditable = candidate.getAttribute('contenteditable');
+    if (
+      contentEditable === '' ||
+      contentEditable?.toLowerCase() === 'true' ||
+      contentEditable?.toLowerCase() === 'plaintext-only'
+    ) {
+      return true;
+    }
+
+    const role = candidate.getAttribute('role')?.trim().toLowerCase();
+    if (role && EDITABLE_ARIA_ROLES.has(role)) {
+      return true;
+    }
+  }
+
+  if (typeof candidate.closest === 'function') {
+    if (
+      candidate.closest('[contenteditable="true"]') ||
+      candidate.closest('[contenteditable=""]') ||
+      candidate.closest('[contenteditable="plaintext-only"]') ||
+      candidate.closest('[role="textbox"], [role="combobox"], [role="listbox"]')
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export type MapSelectionShortcutEvent = {
+  altKey: boolean;
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  code?: string;
+  key?: string;
+  target?: EventTarget | null;
+};
+
+export function resolveMapSelectionShortcut(
+  event: MapSelectionShortcutEvent,
+): SelectionMode | null {
+  if (isEditableKeyboardTarget(event.target ?? null)) {
+    return null;
+  }
+
+  if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) {
+    return null;
+  }
+
+  switch (event.code) {
+    case 'Digit1':
+      return 'single';
+    case 'Digit2':
+      return 'multi';
+    case 'Digit3':
+      return 'lasso';
+    case 'Digit4':
+      return 'box';
+    default:
+      return null;
+  }
 }
 
 export const MapPage = () => {
@@ -2384,12 +2490,20 @@ export const MapPage = () => {
     });
   }, [spatialSelection.selectedFeatures]);
 
+  const cameraOrientationRef = useRef({
+    bearing: viewState.bearing ?? 0,
+    pitch: viewState.pitch ?? 0,
+  });
+  cameraOrientationRef.current.bearing = viewState.bearing ?? 0;
+  cameraOrientationRef.current.pitch = viewState.pitch ?? 0;
+
   // Animated camera transition for 2D vs 3D map views
   const handleToggle3D = useCallback(() => {
     setIs3DMap(prev => {
       const next = !prev;
       if (mapRef.current) {
         if (next) {
+          cameraOrientationRef.current = { bearing: 30, pitch: 55 };
           mapRef.current.flyTo({
             pitch: 55,
             bearing: 30,
@@ -2398,6 +2512,7 @@ export const MapPage = () => {
           });
           setViewState(vs => ({ ...vs, pitch: 55, bearing: 30 }));
         } else {
+          cameraOrientationRef.current = { bearing: 0, pitch: 0 };
           mapRef.current.flyTo({
             pitch: 0,
             bearing: 0,
@@ -2417,6 +2532,7 @@ export const MapPage = () => {
   const handleSelectViewpoint = useCallback((vp: Viewpoint) => {
     setIs3DMap(true);
     setActiveViewpoint(vp.name);
+    cameraOrientationRef.current = { bearing: vp.heading, pitch: vp.tilt };
     if (mapRef.current) {
       mapRef.current.flyTo({
         center: [vp.lng, vp.lat],
@@ -2438,6 +2554,7 @@ export const MapPage = () => {
   }, [isMotionReduced, setIs3DMap, setViewState]);
 
   const handleResetNorth = useCallback(() => {
+    cameraOrientationRef.current = { bearing: 0, pitch: 0 };
     if (mapRef.current) {
       mapRef.current.flyTo({
         pitch: 0,
@@ -2452,40 +2569,43 @@ export const MapPage = () => {
   }, [isMotionReduced, setIs3DMap, setViewState]);
 
   const handlePanBy = useCallback((offset: [number, number]) => {
-    mapRef.current?.panBy(offset, { duration: isMotionReduced ? 0 : 250 });
+    if (mapRef.current) {
+      mapRef.current.panBy(offset, {
+        duration: isMotionReduced ? 0 : 250,
+        essential: true,
+      });
+    }
   }, [isMotionReduced]);
 
   const handleRotateBy = useCallback((deltaDegrees: number) => {
-    const currentBearing =
-      typeof mapRef.current?.getBearing === 'function'
-        ? mapRef.current.getBearing()
-        : (viewState.bearing ?? 0);
-    const nextBearing = ((Math.round(currentBearing + deltaDegrees) % 360) + 360) % 360;
-    mapRef.current?.easeTo({
-      bearing: nextBearing,
-      duration: isMotionReduced ? 0 : 250,
-      essential: true,
-    });
-    setViewState(vs => ({ ...vs, bearing: nextBearing }));
-  }, [isMotionReduced, setViewState, viewState.bearing]);
+    const nextBearing = normalizeBearing(cameraOrientationRef.current.bearing + deltaDegrees);
+    cameraOrientationRef.current.bearing = nextBearing;
+    if (mapRef.current) {
+      mapRef.current.easeTo({
+        bearing: nextBearing,
+        duration: isMotionReduced ? 0 : 250,
+        essential: true,
+      });
+    }
+    setViewState((vs) => ({ ...vs, bearing: nextBearing }));
+  }, [isMotionReduced, setViewState]);
 
   const handlePitchBy = useCallback((deltaDegrees: number) => {
-    const currentPitch =
-      typeof mapRef.current?.getPitch === 'function'
-        ? mapRef.current.getPitch()
-        : (viewState.pitch ?? 0);
-    const nextPitch = Math.max(0, Math.min(60, Math.round(currentPitch + deltaDegrees)));
-    mapRef.current?.easeTo({
-      pitch: nextPitch,
-      duration: isMotionReduced ? 0 : 250,
-      essential: true,
-    });
-    setViewState(vs => ({ ...vs, pitch: nextPitch }));
+    const nextPitch = clampPitch(cameraOrientationRef.current.pitch + deltaDegrees);
+    cameraOrientationRef.current.pitch = nextPitch;
+    if (mapRef.current) {
+      mapRef.current.easeTo({
+        pitch: nextPitch,
+        duration: isMotionReduced ? 0 : 250,
+        essential: true,
+      });
+    }
+    setViewState((vs) => ({ ...vs, pitch: nextPitch }));
     setIs3DMap(nextPitch > 0);
     if (nextPitch === 0) {
       setActiveViewpoint(null);
     }
-  }, [isMotionReduced, setIs3DMap, setViewState, viewState.pitch]);
+  }, [isMotionReduced, setIs3DMap, setViewState]);
 
   const handleJumpToLocation = useCallback((center: { lat: number; lng: number }, zoom = 15) => {
     if (mapRef.current) {
@@ -4378,17 +4498,17 @@ export const MapPage = () => {
   const handleSelectionModeChangeRef = useRef(handleSelectionModeChange);
   handleSelectionModeChangeRef.current = handleSelectionModeChange;
 
-  // Keyboard shortcuts for selection modes (1-4) when not typing
+  // Keyboard shortcuts for selection modes (Alt+Shift+1..4) and Escape dismissal when not editing
   React.useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === '1') handleSelectionModeChangeRef.current('single');
-      if (e.key === '2') handleSelectionModeChangeRef.current('multi');
-      if (e.key === '3') handleSelectionModeChangeRef.current('lasso');
-      if (e.key === '4') handleSelectionModeChangeRef.current('box');
-      if (e.key === 'Escape') {
+      if (isEditableKeyboardTarget(e.target)) return;
+      const selectionMode = resolveMapSelectionShortcut(e);
+      if (selectionMode) {
+        e.preventDefault();
+        handleSelectionModeChangeRef.current(selectionMode);
+        return;
+      }
+      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key === 'Escape') {
         if (e.defaultPrevented) {
           return;
         }

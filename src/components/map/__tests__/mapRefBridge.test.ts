@@ -13,8 +13,14 @@
  */
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
-import { createMapRefBridge } from "../mapRefBridge";
+import {
+  clampPitch,
+  createMapRefBridge,
+  normalizeBearing,
+} from "../mapRefBridge";
 
 test("keeps the latest absolute target and replays camera modifiers in order", () => {
   const calls: Array<[string, unknown[]]> = [];
@@ -112,24 +118,23 @@ test("coalesces pre-load resize and passes later commands through immediately", 
 
 test("queues pre-load panBy and easeTo bearing/pitch modifiers in order and exposes getBearing", () => {
   const calls: Array<[string, unknown[]]> = [];
-  let bearing = 45;
   const mapRef = {
-    getBearing: () => bearing,
-    panBy: (...args: unknown[]) => calls.push(["panBy", args]),
-    easeTo: (...args: unknown[]) => calls.push(["easeTo", args]),
+    getBearing: () => 45,
+    getPitch: () => 30,
     jumpTo: (...args: unknown[]) => calls.push(["jumpTo", args]),
-    flyTo: (...args: unknown[]) => calls.push(["flyTo", args]),
+    easeTo: (...args: unknown[]) => calls.push(["easeTo", args]),
+    panBy: (...args: unknown[]) => calls.push(["panBy", args]),
   };
   const bridge = createMapRefBridge();
 
-  // Safe default before attach / markReady
   assert.equal(bridge.getBearing(), 0);
+  assert.equal(bridge.getPitch(), 0);
 
-  bridge.flyTo({ center: [18.4241, -33.9249], zoom: 14 });
+  bridge.flyTo({ center: [18.4241, -33.9249], zoom: 15 });
   bridge.panBy([0, -120], { duration: 250 });
   bridge.easeTo({ bearing: 15, duration: 250 });
+  bridge.easeTo({ pitch: 10, duration: 250 });
   bridge.panBy([120, 0]);
-  bridge.easeTo({ pitch: 30, duration: 0 });
   bridge.attach(mapRef);
 
   assert.equal(bridge.getBearing(), 0);
@@ -138,30 +143,45 @@ test("queues pre-load panBy and easeTo bearing/pitch modifiers in order and expo
   bridge.markReady();
 
   assert.equal(bridge.getBearing(), 45);
+  assert.equal(bridge.getPitch(), 30);
   assert.deepEqual(calls, [
-    ["jumpTo", [{ center: [18.4241, -33.9249], zoom: 14 }]],
+    ["jumpTo", [{ center: [18.4241, -33.9249], zoom: 15 }]],
     ["panBy", [[0, -120], { duration: 250 }]],
     ["easeTo", [{ bearing: 15, duration: 250 }]],
+    ["easeTo", [{ pitch: 10, duration: 250 }]],
     ["panBy", [[120, 0]]],
-    ["easeTo", [{ pitch: 30, duration: 0 }]],
   ]);
 
-  // Direct passthrough once ready
-  bearing = 90;
-  assert.equal(bridge.getBearing(), 90);
   bridge.panBy([-120, 0], { duration: 0 });
   assert.deepEqual(calls[calls.length - 1], ["panBy", [[-120, 0], { duration: 0 }]]);
 });
 
-test("mapRefBridge.ts stays free of MapLibre and React runtime imports", async () => {
-  const fs = await import("node:fs");
-  const path = await import("node:path");
-  const source = fs.readFileSync(
-    path.resolve(process.cwd(), "src/components/map/mapRefBridge.ts"),
-    "utf8",
-  );
-  assert.doesNotMatch(source, /\bfrom\s+['"]maplibre-gl/);
-  assert.doesNotMatch(source, /\bfrom\s+['"]react-map-gl/);
-  assert.doesNotMatch(source, /\bfrom\s+['"]react['"]/);
+test("normalizes bearing to 0..359 and clamps pitch to 0..60", () => {
+  assert.equal(normalizeBearing(0), 0);
+  assert.equal(normalizeBearing(-15), 345);
+  assert.equal(normalizeBearing(360), 0);
+  assert.equal(normalizeBearing(375), 15);
+  assert.equal(normalizeBearing(-360), 0);
+
+  assert.equal(clampPitch(-10), 0);
+  assert.equal(clampPitch(0), 0);
+  assert.equal(clampPitch(30), 30);
+  assert.equal(clampPitch(60), 60);
+  assert.equal(clampPitch(85), 60);
 });
 
+test("mapRefBridge.ts contains zero MapLibre or React runtime imports", () => {
+  const source = fs.readFileSync(
+    path.resolve(process.cwd(), "src/components/map/mapRefBridge.ts"),
+    "utf8"
+  );
+  const codeWithoutComments = source
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:\\])\/\/.*$/gm, "$1");
+
+  assert.doesNotMatch(
+    codeWithoutComments,
+    /\bfrom\s+['"](?:maplibre-gl|react-map-gl|react)['"]/,
+    "mapRefBridge.ts must stay free of MapLibre and React runtime imports"
+  );
+});

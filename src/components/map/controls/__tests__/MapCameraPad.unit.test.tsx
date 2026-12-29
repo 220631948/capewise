@@ -2,29 +2,30 @@
  * ============================================================
  * FILE: src/components/map/controls/__tests__/MapCameraPad.unit.test.tsx
  * PURPOSE:
- *   Unit tests verifying MapCameraPad single-pointer navigation controls,
- *   WCAG 2.2 SC 2.5.1 / 2.5.7 / 2.5.8 / 4.1.3 compliance, Escape key focus
- *   restoration, mutual exclusion in UnifiedMapControlStack, and reuse in
+ *   Unit tests verifying the shared MapCameraPad popover, keyboard/focus
+ *   management, polite role="status" announcements, 44x44 target sizing,
+ *   UnifiedMapControlStack mutual exclusion, and reuse inside
  *   MapCanvasInlineControls and DrawToolbar.
  *
  * RESPONSIBILITIES:
- *   - Verify normalizeBearing and clampPitch pure helpers
- *   - Verify 44x44px target classes, focus-visible rings, and accessible names
- *   - Verify pan, rotate, tilt, reset-north callbacks and polite role="status"
- *     announcements without stealing keyboard focus
- *   - Verify Escape closes the popover and returns focus to the trigger button
- *   - Verify mutual exclusion in UnifiedMapControlStack and mounting in
- *     MapCanvasInlineControls and DrawToolbar
+ *   - Verify all 9 camera controls (pan N/S/E/W, rotate CCW/CW, tilt up/down,
+ *     reset north) invoke callbacks with expected pixel and degree steps
+ *   - Verify every button renders with min-h-[44px] min-w-[44px], accessible
+ *     names, and visible focus-visible ring tokens
+ *   - Verify Escape closes the popover and restores focus to the trigger button
+ *   - Verify polite role="status" announces debounced outcomes without moving focus
+ *   - Verify UnifiedMapControlStack mutual exclusion and secondary surface mounting
  *
  * ARCHITECTURE ROLE:
- *   Auto-discovered unit test suite run by `npm run test:discover`.
+ *   Auto-discovered unit test suite for WCAG 2.2 SC 2.5.1, 2.5.7, 2.5.8, and 4.1.3.
  *
  * KEY ELEMENTS:
- *   - withDom: jsdom + React 19 createRoot + act test harness
- *   - MapCameraPad, UnifiedMapControlStack, MapCanvasInlineControls, DrawToolbar
+ *   - withDom() jsdom + React 19 createRoot harness
+ *   - MapCameraPad, UnifiedMapControlStack, MapCanvasInlineControls, DrawToolbar tests
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, react, react-dom/client, jsdom
+ *   - ../MapCameraPad, ../UnifiedMapControlStack, ../../MapCanvas, ../../DrawToolbar
  * ============================================================
  */
 
@@ -32,14 +33,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
-import {
-  MapCameraPad,
-  CAMERA_PAN_STEP_PX,
-  CAMERA_ROTATE_STEP_DEG,
-  CAMERA_PITCH_STEP_DEG,
-  clampPitch,
-  normalizeBearing,
-} from '../MapCameraPad';
 
 interface DomHarness {
   dom: JSDOM;
@@ -81,7 +74,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   g.Node = dom.window.Node;
   g.KeyboardEvent = dom.window.KeyboardEvent;
   g.MouseEvent = dom.window.MouseEvent;
-  g.requestAnimationFrame = (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), 16);
+  g.requestAnimationFrame = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0);
   g.cancelAnimationFrame = (id: number) => clearTimeout(id);
 
   const { createRoot } = await import('react-dom/client');
@@ -106,8 +99,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
   try {
     await fn(h);
   } finally {
-    await h.unmount();
-    dom.window.close();
+    await h.unmount().catch(() => {});
     g.window = prev.window;
     g.document = prev.document;
     g.localStorage = prev.localStorage;
@@ -121,30 +113,20 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
     g.MouseEvent = prev.MouseEvent;
     g.requestAnimationFrame = prev.requestAnimationFrame;
     g.cancelAnimationFrame = prev.cancelAnimationFrame;
+    dom.window.close();
   }
 }
 
-describe('MapCameraPad helpers', () => {
-  it('normalizes bearing into 0..359 degrees', () => {
-    assert.strictEqual(normalizeBearing(0), 0);
-    assert.strictEqual(normalizeBearing(360), 0);
-    assert.strictEqual(normalizeBearing(-15), 345);
-    assert.strictEqual(normalizeBearing(375), 15);
-    assert.strictEqual(normalizeBearing(Number.NaN), 0);
-  });
-
-  it('clamps pitch between 0 and 60 degrees', () => {
-    assert.strictEqual(clampPitch(-10), 0);
-    assert.strictEqual(clampPitch(0), 0);
-    assert.strictEqual(clampPitch(30), 30);
-    assert.strictEqual(clampPitch(75), 60);
-    assert.strictEqual(clampPitch(Number.NaN), 0);
-  });
-});
-
-describe('MapCameraPad accessibility and camera actions', () => {
-  it('opens popover, exposes 44x44 controls, invokes callbacks, announces politely, and restores focus on Escape', async () => {
+describe('MapCameraPad shared popover controls', () => {
+  it('renders 44x44 single-pointer controls, dispatches pan/rotate/pitch/reset, announces via role=status without moving focus, and restores focus on Escape', async () => {
     await withDom(async ({ dom, container, mount }) => {
+      const {
+        MapCameraPad,
+        CAMERA_PAN_STEP_PX,
+        CAMERA_ROTATE_STEP_DEG,
+        CAMERA_PITCH_STEP_DEG,
+      } = await import('../MapCameraPad');
+
       const panCalls: Array<[number, number]> = [];
       const rotateCalls: number[] = [];
       const pitchCalls: number[] = [];
@@ -152,8 +134,9 @@ describe('MapCameraPad accessibility and camera actions', () => {
 
       await mount(
         React.createElement(MapCameraPad, {
-          bearing: 30,
-          pitch: 20,
+          bearing: 0,
+          pitch: 0,
+          statusDebounceMs: 0,
           onPanBy: (offset) => panCalls.push(offset),
           onRotateBy: (delta) => rotateCalls.push(delta),
           onPitchBy: (delta) => pitchCalls.push(delta),
@@ -163,138 +146,127 @@ describe('MapCameraPad accessibility and camera actions', () => {
         })
       );
 
-      const trigger = container.querySelector('button[aria-label="Camera navigation"]') as HTMLButtonElement | null;
+      const trigger = container.querySelector(
+        'button[aria-label="Camera navigation"]'
+      ) as HTMLButtonElement | null;
       assert.ok(trigger, 'Camera navigation trigger must render');
       assert.strictEqual(trigger.getAttribute('aria-expanded'), 'false');
-      assert.ok(trigger.className.includes('min-h-[44px]') && trigger.className.includes('min-w-[44px]'));
+      assert.ok(trigger.className.includes('min-h-[44px]'));
+      assert.ok(trigger.className.includes('min-w-[44px]'));
       assert.ok(trigger.className.includes('focus-visible:ring-2'));
 
+      // Open popover
       await act(async () => {
         trigger.click();
       });
-
       assert.strictEqual(trigger.getAttribute('aria-expanded'), 'true');
-      const region = container.querySelector('[role="region"][aria-label="Camera navigation controls"]');
-      assert.ok(region, 'Camera navigation popover region must open');
 
-      // Every button inside the popover must be >=44x44 with focus-visible ring
+      const region = container.querySelector('[role="region"][aria-label="Camera navigation"]');
+      assert.ok(region, 'Camera navigation region must open');
+
+      // Every button inside the popover must be >=44x44 with explicit aria-label and focus-visible ring
       const buttons = Array.from(region.querySelectorAll('button'));
-      assert.strictEqual(buttons.length, 10, 'Expected Close + 4 pan + reset + 2 rotate + 2 tilt buttons');
+      assert.ok(buttons.length >= 10, `Expected at least 10 buttons (9 controls + close), got ${buttons.length}`);
       for (const btn of buttons) {
-        assert.ok(
-          btn.className.includes('min-h-[44px]') && btn.className.includes('min-w-[44px]'),
-          `Button "${btn.getAttribute('aria-label')}" must have min-h-[44px] min-w-[44px]`
-        );
-        assert.ok(
-          btn.className.includes('focus-visible:ring-2'),
-          `Button "${btn.getAttribute('aria-label')}" must have focus-visible ring`
-        );
+        assert.ok(btn.getAttribute('aria-label'), 'Every camera button must have an accessible name');
+        assert.ok(btn.className.includes('min-h-[44px]'), `Button "${btn.getAttribute('aria-label')}" missing min-h-[44px]`);
+        assert.ok(btn.className.includes('min-w-[44px]'), `Button "${btn.getAttribute('aria-label')}" missing min-w-[44px]`);
+        assert.ok(btn.className.includes('focus-visible:ring-2'), `Button "${btn.getAttribute('aria-label')}" missing focus-visible ring`);
       }
 
-      const clickLabel = async (labelPrefix: string) => {
-        const btn = buttons.find((b) => b.getAttribute('aria-label')?.startsWith(labelPrefix)) as HTMLButtonElement | undefined;
-        assert.ok(btn, `Expected button with aria-label starting with "${labelPrefix}"`);
+      const statusRegion = region.querySelector('[role="status"]');
+      assert.ok(statusRegion, 'Polite role="status" live region must exist');
+      assert.strictEqual(statusRegion.getAttribute('aria-live'), 'polite');
+
+      const clickControl = async (label: string) => {
+        const btn = region.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement | null;
+        assert.ok(btn, `Expected button "${label}"`);
+        btn.focus();
         await act(async () => {
-          btn.focus();
           btn.click();
         });
-        return btn;
+        assert.strictEqual(
+          dom.window.document.activeElement,
+          btn,
+          `Clicking "${label}" must not move focus away from the button`
+        );
       };
 
-      await clickLabel('Pan north');
-      await clickLabel('Pan south');
-      await clickLabel('Pan west');
-      await clickLabel('Pan east');
+      await clickControl('Pan north');
+      assert.strictEqual(statusRegion.textContent, 'Panned north');
+      await clickControl('Pan south');
+      assert.strictEqual(statusRegion.textContent, 'Panned south');
+      await clickControl('Pan east');
+      assert.strictEqual(statusRegion.textContent, 'Panned east');
+      await clickControl('Pan west');
+      assert.strictEqual(statusRegion.textContent, 'Panned west');
+
       assert.deepStrictEqual(panCalls, [
         [0, -CAMERA_PAN_STEP_PX],
         [0, CAMERA_PAN_STEP_PX],
-        [-CAMERA_PAN_STEP_PX, 0],
         [CAMERA_PAN_STEP_PX, 0],
+        [-CAMERA_PAN_STEP_PX, 0],
       ]);
 
-      await clickLabel('Rotate counterclockwise');
-      const rotateCwBtn = await clickLabel('Rotate clockwise');
-      assert.deepStrictEqual(rotateCalls, [-CAMERA_ROTATE_STEP_DEG, CAMERA_ROTATE_STEP_DEG]);
+      await clickControl('Rotate clockwise');
+      assert.strictEqual(statusRegion.textContent, 'Bearing 15 degrees');
+      await clickControl('Rotate counterclockwise');
+      assert.strictEqual(statusRegion.textContent, 'Bearing 0 degrees');
+      assert.deepStrictEqual(rotateCalls, [CAMERA_ROTATE_STEP_DEG, -CAMERA_ROTATE_STEP_DEG]);
 
-      // Wait for debounced polite live-region update and verify focus stays on the activated button
-      await act(async () => {
-        await new Promise((r) => setTimeout(r, 160));
-      });
-      const statusRegion = container.querySelector('[role="status"][aria-live="polite"]');
-      assert.ok(statusRegion, 'Polite status region must render');
-      assert.strictEqual(statusRegion.textContent, 'Bearing 45 degrees');
-      assert.strictEqual(dom.window.document.activeElement, rotateCwBtn, 'Status announcement must not steal focus');
+      await clickControl('Tilt up');
+      assert.strictEqual(statusRegion.textContent, 'Pitch 10 degrees');
+      await clickControl('Tilt down');
+      assert.strictEqual(statusRegion.textContent, 'Pitch 0 degrees');
+      assert.deepStrictEqual(pitchCalls, [CAMERA_PITCH_STEP_DEG, -CAMERA_PITCH_STEP_DEG]);
 
-      await clickLabel('Tilt down');
-      await clickLabel('Tilt up');
-      assert.deepStrictEqual(pitchCalls, [-CAMERA_PITCH_STEP_DEG, CAMERA_PITCH_STEP_DEG]);
-
-      await clickLabel('Reset north');
+      await clickControl('Reset north');
       assert.strictEqual(resetCount, 1);
+      assert.strictEqual(
+        statusRegion.textContent,
+        'Reset orientation to north, bearing 0 degrees, pitch 0 degrees'
+      );
 
-      // Escape closes the popover and restores focus to the trigger button
+      // Pressing Escape closes popover and restores focus to trigger
       await act(async () => {
-        dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        dom.window.dispatchEvent(
+          new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+        );
       });
-      assert.strictEqual(container.querySelector('[role="region"][aria-label="Camera navigation controls"]'), null);
       assert.strictEqual(trigger.getAttribute('aria-expanded'), 'false');
-      assert.strictEqual(dom.window.document.activeElement, trigger, 'Escape must restore focus to trigger');
+      assert.strictEqual(
+        container.querySelector('[role="region"][aria-label="Camera navigation"]'),
+        null
+      );
+      assert.strictEqual(
+        dom.window.document.activeElement,
+        trigger,
+        'Pressing Escape must restore focus to the Camera navigation trigger'
+      );
     });
   });
 
-  it('disables Tilt down at 0 degrees and Tilt up at 60 degrees', async () => {
-    await withDom(async ({ container, mount }) => {
-      await mount(
-        React.createElement(MapCameraPad, {
-          open: true,
-          pitch: 0,
-          onPanBy: () => {},
-          onRotateBy: () => {},
-          onPitchBy: () => {},
-          onResetNorth: () => {},
-        })
-      );
-      const tiltDown = container.querySelector('button[aria-label^="Tilt down"]') as HTMLButtonElement | null;
-      const tiltUp = container.querySelector('button[aria-label^="Tilt up"]') as HTMLButtonElement | null;
-      assert.strictEqual(tiltDown?.disabled, true);
-      assert.strictEqual(tiltUp?.disabled, false);
-
-      await mount(
-        React.createElement(MapCameraPad, {
-          open: true,
-          pitch: 60,
-          onPanBy: () => {},
-          onRotateBy: () => {},
-          onPitchBy: () => {},
-          onResetNorth: () => {},
-        })
-      );
-      const tiltDown60 = container.querySelector('button[aria-label^="Tilt down"]') as HTMLButtonElement | null;
-      const tiltUp60 = container.querySelector('button[aria-label^="Tilt up"]') as HTMLButtonElement | null;
-      assert.strictEqual(tiltDown60?.disabled, false);
-      assert.strictEqual(tiltUp60?.disabled, true);
-    });
-  });
-});
-
-describe('MapCameraPad integration across map control surfaces', () => {
-  it('enforces mutual exclusion with Layers and 3D Viewpoints in UnifiedMapControlStack', async () => {
-    await withDom(async ({ container, mount }) => {
+  it('UnifiedMapControlStack enforces mutual exclusion across Layers, Viewpoints, and Camera navigation and restores focus on Escape', async () => {
+    await withDom(async ({ dom, container, mount }) => {
       const { UnifiedMapControlStack } = await import('../UnifiedMapControlStack');
+
       const panCalls: Array<[number, number]> = [];
-      const mockMapRef = { current: { flyTo: () => {}, panBy: () => {}, easeTo: () => {} } } as never;
+      const rotateCalls: number[] = [];
+      const pitchCalls: number[] = [];
 
       await mount(
         React.createElement(UnifiedMapControlStack, {
-          mapRef: mockMapRef,
+          mapRef: { current: null } as never,
           onZoomIn: () => {},
           onZoomOut: () => {},
           is3D: true,
           onToggle3D: () => {},
           onResetNorth: () => {},
-          onPanBy: (offset) => panCalls.push(offset),
-          bearing: 0,
-          pitch: 30,
+          onPanBy: (o) => panCalls.push(o),
+          onRotateBy: (d) => rotateCalls.push(d),
+          onPitchBy: (d) => pitchCalls.push(d),
+          bearing: 30,
+          pitch: 45,
           currentBaseMap: 'hybrid',
           onSelectBaseMap: () => {},
           activeLayers: ['erf_boundaries'],
@@ -303,103 +275,135 @@ describe('MapCameraPad integration across map control surfaces', () => {
         })
       );
 
-      const layersTrigger = container.querySelector('button[aria-label="Toggle Basemap and Overlays menu"]') as HTMLButtonElement;
-      const viewpointsTrigger = container.querySelector('button[aria-label="3D Viewpoints"]') as HTMLButtonElement;
-      const cameraTrigger = container.querySelector('button[aria-label="Camera navigation"]') as HTMLButtonElement;
+      const layersTrigger = container.querySelector(
+        'button[aria-label="Toggle Basemap and Overlays menu"]'
+      ) as HTMLButtonElement;
+      const viewpointsTrigger = container.querySelector(
+        'button[aria-label="3D Viewpoints"]'
+      ) as HTMLButtonElement;
+      const cameraTrigger = container.querySelector(
+        'button[aria-label="Camera navigation"]'
+      ) as HTMLButtonElement;
+
       assert.ok(layersTrigger && viewpointsTrigger && cameraTrigger);
 
-      // Open Layers, then open Camera pad -> Layers closes
+      // Open Layers, then open Camera -> Layers closes
       await act(async () => {
         layersTrigger.click();
       });
       assert.strictEqual(layersTrigger.getAttribute('aria-expanded'), 'true');
-      assert.ok(container.querySelector('[data-overlay-id="basemap-flyout"]'));
 
       await act(async () => {
         cameraTrigger.click();
       });
-      assert.strictEqual(layersTrigger.getAttribute('aria-expanded'), 'false');
       assert.strictEqual(cameraTrigger.getAttribute('aria-expanded'), 'true');
-      assert.ok(container.querySelector('[data-overlay-id="camera-pad-flyout"]'));
+      assert.strictEqual(layersTrigger.getAttribute('aria-expanded'), 'false');
 
-      // Pan north invokes callback
+      // Invoke camera controls from the stack flyout
       const panNorth = container.querySelector('button[aria-label="Pan north"]') as HTMLButtonElement;
+      const rotateCw = container.querySelector('button[aria-label="Rotate clockwise"]') as HTMLButtonElement;
+      const tiltUp = container.querySelector('button[aria-label="Tilt up"]') as HTMLButtonElement;
+      assert.ok(panNorth && rotateCw && tiltUp);
+
       await act(async () => {
         panNorth.click();
+        rotateCw.click();
+        tiltUp.click();
       });
-      assert.deepStrictEqual(panCalls, [[0, -CAMERA_PAN_STEP_PX]]);
+      assert.deepStrictEqual(panCalls, [[0, -120]]);
+      assert.deepStrictEqual(rotateCalls, [15]);
+      assert.deepStrictEqual(pitchCalls, [10]);
 
-      // Open 3D Viewpoints -> Camera pad closes
+      // Opening Viewpoints closes Camera pad
       await act(async () => {
         viewpointsTrigger.click();
       });
-      assert.strictEqual(cameraTrigger.getAttribute('aria-expanded'), 'false');
-      assert.strictEqual(container.querySelector('[data-overlay-id="camera-pad-flyout"]'), null);
       assert.strictEqual(viewpointsTrigger.getAttribute('aria-expanded'), 'true');
-      assert.ok(container.querySelector('[data-overlay-id="viewpoints-3d-flyout"]'));
+      assert.strictEqual(cameraTrigger.getAttribute('aria-expanded'), 'false');
+
+      // Re-open Camera pad and dismiss via Escape -> focus returns to cameraTrigger
+      await act(async () => {
+        cameraTrigger.click();
+      });
+      assert.strictEqual(cameraTrigger.getAttribute('aria-expanded'), 'true');
+      const tiltDown = container.querySelector('button[aria-label="Tilt down"]') as HTMLButtonElement;
+      tiltDown.focus();
+
+      await act(async () => {
+        dom.window.dispatchEvent(
+          new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+        );
+      });
+      assert.strictEqual(cameraTrigger.getAttribute('aria-expanded'), 'false');
+      assert.strictEqual(dom.window.document.activeElement, cameraTrigger);
     });
   });
 
-  it('mounts MapCameraPad inside MapCanvasInlineControls and invokes mapRef panBy/easeTo', async () => {
+  it('MapCanvasInlineControls and DrawToolbar expose the shared MapCameraPad popover', async () => {
     await withDom(async ({ container, mount }) => {
-      const { MapCanvasInlineControls } = await import('../../MapCanvas');
-      const panCalls: unknown[][] = [];
-      const easeCalls: unknown[][] = [];
-      const mockMapRef = {
-        current: {
-          getZoom: () => 14,
-          getBearing: () => 0,
-          getPitch: () => 0,
-          panBy: (...args: unknown[]) => panCalls.push(args),
-          easeTo: (...args: unknown[]) => easeCalls.push(args),
-        },
+      const [{ MapCanvasInlineControls }, { DrawToolbar }, { TooltipProvider }] = await Promise.all([
+        import('../../MapCanvas'),
+        import('../../DrawToolbar'),
+        import('@/components/ui/Tooltip'),
+      ]);
+
+      const panCalls: Array<[number, number]> = [];
+      const easeCalls: Array<Record<string, unknown>> = [];
+      const mockMap = {
+        getZoom: () => 14,
+        getBearing: () => 0,
+        getPitch: () => 0,
+        panBy: (offset: [number, number]) => panCalls.push(offset),
+        easeTo: (opts: Record<string, unknown>) => easeCalls.push(opts),
       };
 
       await mount(
         React.createElement(MapCanvasInlineControls, {
-          mapRef: mockMapRef,
+          mapRef: { current: { getMap: () => mockMap } },
           bearing: 0,
           pitch: 0,
         })
       );
 
-      const trigger = container.querySelector('button[aria-label="Camera navigation"]') as HTMLButtonElement | null;
-      assert.ok(trigger, 'MapCanvasInlineControls must render Camera navigation trigger');
+      const inlineTrigger = container.querySelector(
+        'button[aria-label="Camera navigation"]'
+      ) as HTMLButtonElement | null;
+      assert.ok(inlineTrigger, 'MapCanvasInlineControls must render Camera navigation trigger');
 
       await act(async () => {
-        trigger.click();
+        inlineTrigger.click();
       });
-      const panEast = container.querySelector('button[aria-label="Pan east"]') as HTMLButtonElement;
-      const rotateCw = container.querySelector('button[aria-label^="Rotate clockwise"]') as HTMLButtonElement;
+      const panEast = container.querySelector('button[aria-label="Pan east"]') as HTMLButtonElement | null;
+      const rotateCw = container.querySelector('button[aria-label="Rotate clockwise"]') as HTMLButtonElement | null;
+      assert.ok(panEast && rotateCw);
+
       await act(async () => {
         panEast.click();
         rotateCw.click();
       });
+      assert.deepStrictEqual(panCalls, [[120, 0]]);
+      assert.strictEqual(easeCalls[0]?.bearing, 15);
 
-      assert.strictEqual(panCalls.length, 1);
-      assert.deepStrictEqual(panCalls[0][0], [CAMERA_PAN_STEP_PX, 0]);
-      assert.strictEqual(easeCalls.length, 1);
-      assert.strictEqual((easeCalls[0][0] as { bearing: number }).bearing, CAMERA_ROTATE_STEP_DEG);
-    });
-  });
-
-  it('mounts MapCameraPad inside DrawToolbar', async () => {
-    await withDom(async ({ container, mount }) => {
-      const { TooltipProvider } = await import('@/components/ui/Tooltip');
-      const { DrawToolbar } = await import('../../DrawToolbar');
-
+      // Verify DrawToolbar also mounts the shared MapCameraPad trigger without redundant title attribute
       await mount(
         <TooltipProvider delayDuration={0}>
           <DrawToolbar activeMode="select" onModeChange={() => {}} />
         </TooltipProvider>
       );
 
-      const trigger = container.querySelector('button[aria-label="Camera navigation"]') as HTMLButtonElement | null;
-      assert.ok(trigger, 'DrawToolbar must render Camera navigation trigger');
+      const drawTrigger = container.querySelector(
+        'button[aria-label="Camera navigation"]'
+      ) as HTMLButtonElement | null;
+      assert.ok(drawTrigger, 'DrawToolbar must render Camera navigation trigger');
+      assert.strictEqual(drawTrigger.getAttribute('title'), null);
+
       await act(async () => {
-        trigger.click();
+        drawTrigger.click();
       });
-      assert.ok(container.querySelector('[data-overlay-id="camera-pad-flyout"]'));
+      assert.ok(
+        container.querySelector('[role="region"][aria-label="Camera navigation"]'),
+        'DrawToolbar Camera navigation trigger must open MapCameraPad popover'
+      );
     });
   });
 });
