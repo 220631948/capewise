@@ -61,7 +61,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useId } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { NonModalDrawer, NonModalDrawerTitle } from '@/components/ui/Sheet';
 import {
@@ -74,7 +74,8 @@ import {
   X,
   RefreshCw,
   Sliders,
-  ChevronRight
+  ChevronRight,
+  Radar,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
@@ -82,13 +83,24 @@ import { useToast } from '@/components/ui/useToast';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { ObjectorParticularsFieldset } from '@/components/valuation/ObjectorParticularsFieldset';
 import { useObjectorParticularsForm } from '@/components/valuation/useObjectorParticularsForm';
-import { ValuationAppealService } from '@/services/valuationAppealService';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { ComparableSalesManager } from '@/components/valuation/ComparableSalesManager';
+import {
+  SAPOA_LITIGATION_DISCLAIMER,
+  ValuationAppealService,
+} from '@/services/valuationAppealService';
+import {
+  MAX_SELECTED_COMPARABLES,
+  deriveAnnualizedSuburbTrendPct,
+} from '@/services/valuationComparablesService';
+import { scanParcelEncumbrances } from '@/services/gisEncumbranceService';
 import type {
   ValuationAnomalyAnalysis,
   MpraObjectionFormType,
   MpraObjectionPacketResponse,
-  ComparableAppealEvidence
+  ComparableAppealEvidence,
+  SuburbValuationBenchmark,
+  GisEncumbranceScanResult,
+  ValuationBaselineProvenance,
 } from '@/types/valuationAppeal';
 
 interface ValuationAppealStudioDrawerProps {
@@ -118,12 +130,17 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
 }) => {
   const { toast } = useToast();
 
+  const gv2022InputId = useId();
   const [activeTab, setActiveTab] = useState<'radar' | 'grounds' | 'packet'>('radar');
   const [formType, setFormType] = useState<MpraObjectionFormType>('FORM_A_RESIDENTIAL');
   const [proposedValueInput, setProposedValueInput] = useState<number | null>(null);
+  const [manualGv2022Input, setManualGv2022Input] = useState<number | null>(null);
+  const [suburbBenchmark, setSuburbBenchmark] = useState<SuburbValuationBenchmark | null>(null);
   const [selectedGrounds, setSelectedGrounds] = useState<string[]>(['OVERSTATED_MARKET_VALUE']);
   const [motivationText, setMotivationText] = useState<string>('');
   const [comparables, setComparables] = useState<ComparableAppealEvidence[]>([]);
+  const [encumbranceScan, setEncumbranceScan] = useState<GisEncumbranceScanResult | null>(null);
+  const [isScanningEncumbrances, setIsScanningEncumbrances] = useState<boolean>(false);
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [generatedPacket, setGeneratedPacket] = useState<MpraObjectionPacketResponse | null>(null);
 
@@ -131,7 +148,36 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
     parcelAddress: selectedParcel?.address,
   });
 
-  // 1. Compute Anomaly Analysis
+  // Fetch live CoCT suburb benchmark when parcel changes
+  useEffect(() => {
+    if (!selectedParcel?.suburb) {
+      setSuburbBenchmark(null);
+      return;
+    }
+    let cancelled = false;
+    ValuationAppealService.fetchSuburbBenchmark(selectedParcel.suburb)
+      .then((bm) => {
+        if (!cancelled) setSuburbBenchmark(bm);
+      })
+      .catch(() => {
+        if (!cancelled) setSuburbBenchmark(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedParcel?.suburb]);
+
+  const effectiveGv2022 = selectedParcel?.historicValuations?.GV2022 ?? manualGv2022Input;
+  const gv2022Provenance: ValuationBaselineProvenance =
+    selectedParcel?.historicValuations?.GV2022 && selectedParcel.historicValuations.GV2022 > 0
+      ? 'municipal-roll-verified'
+      : manualGv2022Input && manualGv2022Input > 0
+        ? 'user-entered-gv2022'
+        : 'missing';
+
+  const encumbranceHits = useMemo(() => encumbranceScan?.hits ?? [], [encumbranceScan]);
+
+  // 1. Compute Anomaly Analysis (fail-closed, zero synthetic baselines or comparables)
   const analysis: ValuationAnomalyAnalysis | null = useMemo(() => {
     if (!selectedParcel) return null;
     const parcelRecord = {
@@ -143,14 +189,39 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
       areaSqm: selectedParcel.extentM2,
       valuation: selectedParcel.valuationZar || selectedParcel.lastValuation,
       historicValuations: selectedParcel.historicValuations,
-      coordinates: coordinates || undefined
+      coordinates: coordinates || undefined,
     };
     return ValuationAppealService.analyzeParcelValuationAnomaly(
       parcelRecord,
-      undefined,
-      proposedValueInput || undefined
+      effectiveGv2022 ?? undefined,
+      proposedValueInput || undefined,
+      {
+        previousValuationProvenance: gv2022Provenance,
+        suburbBenchmark,
+        verifiedComparables: comparables,
+        encumbranceHits,
+      }
     );
-  }, [selectedParcel, coordinates, proposedValueInput]);
+  }, [
+    selectedParcel,
+    coordinates,
+    effectiveGv2022,
+    gv2022Provenance,
+    proposedValueInput,
+    suburbBenchmark,
+    comparables,
+    encumbranceHits,
+  ]);
+
+  const proposedRates = useMemo(() => {
+    if (!analysis) return null;
+    return ValuationAppealService.computeValuationRollRecord(
+      'GV2025',
+      proposedValueInput || analysis.fairMarketEstimateZar,
+      analysis.currentRoll.extentM2,
+      analysis.currentRoll.zoningCode
+    );
+  }, [analysis, proposedValueInput]);
 
   const analysisRef = React.useRef(analysis);
   analysisRef.current = analysis;
@@ -159,20 +230,22 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
 
   // Sync state when parcel changes
   useEffect(() => {
+    setManualGv2022Input(null);
+    setComparables([]);
+    setEncumbranceScan(null);
+    setGeneratedPacket(null);
     const currentAnalysis = analysisRef.current;
     const currentProposedValue = proposedValueInputRef.current;
     if (currentAnalysis) {
       if (!currentProposedValue) {
         setProposedValueInput(currentAnalysis.fairMarketEstimateZar);
       }
-      setComparables(currentAnalysis.comparableEvidence);
       setSelectedGrounds(
-        currentAnalysis.statutoryGrounds.filter(g => g.selected).map(g => g.code)
+        currentAnalysis.statutoryGrounds.filter((g) => g.selected).map((g) => g.code)
       );
       setMotivationText(
-        `Formal Objection under Section 49 of the Local Government: Municipal Property Rates Act (Act 6 of 2004). The GV2025 certified valuation of R ${currentAnalysis.currentRoll.marketValueZar.toLocaleString()} represents an unjustified spike of +${currentAnalysis.percentageChange}% over the previous roll cycle, exceeding the suburb median growth of +${currentAnalysis.suburbMedianPercentageChange}%. Verified comparable sales within the catchment demonstrate that fair arm's length market value as of 1 July 2025 does not exceed R ${(currentProposedValue || currentAnalysis.fairMarketEstimateZar).toLocaleString()}.`
+        `Formal Objection under Section 49 of the Local Government: Municipal Property Rates Act (Act 6 of 2004). The GV2025 certified valuation of R ${currentAnalysis.currentRoll.marketValueZar.toLocaleString()} exceeds verifiable market value as of 1 July 2025. Evidence attached supports a fair market valuation of R ${(currentProposedValue || currentAnalysis.fairMarketEstimateZar).toLocaleString()}.`
       );
-      // Auto-set commercial form if zoning is commercial
       if (currentAnalysis.currentRoll.isCommercial) {
         setFormType('FORM_B_COMMERCIAL');
       } else {
@@ -182,35 +255,96 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
   }, [selectedParcel]);
 
   const toggleGround = (code: string) => {
-    setSelectedGrounds(prev =>
-      prev.includes(code) ? prev.filter(c => c !== code) : [...prev, code]
+    setSelectedGrounds((prev) =>
+      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
     );
   };
 
-  const toggleComparable = (id: string) => {
-    setComparables(prev =>
-      prev.map(c => c.id === id ? { ...c, selected: !c.selected } : c)
-    );
+  const selectedComparables = useMemo(
+    () => (analysis?.comparableEvidence ?? comparables).filter((c) => c.selected).slice(0, MAX_SELECTED_COMPARABLES),
+    [analysis, comparables]
+  );
+
+  const missingRequiredComparables =
+    selectedGrounds.includes('OVERSTATED_MARKET_VALUE') && selectedComparables.length === 0;
+
+  const annualSuburbTrendPct = useMemo(
+    () => deriveAnnualizedSuburbTrendPct(analysis?.suburbMedianPercentageChange ?? suburbBenchmark?.valueChangePct ?? null),
+    [analysis?.suburbMedianPercentageChange, suburbBenchmark?.valueChangePct]
+  );
+
+  const sliderMinZar = useMemo(() => {
+    if (!analysis) return 100000;
+    if (analysis.previousRoll && analysis.previousRoll.marketValueZar > 0) {
+      return Math.max(100000, Math.round(analysis.previousRoll.marketValueZar * 0.85));
+    }
+    return Math.max(100000, Math.round(analysis.currentRoll.marketValueZar * 0.5));
+  }, [analysis]);
+
+  const handleScanEncumbrances = async () => {
+    if (!coordinates) {
+      toast({
+        title: 'Parcel Coordinates Unavailable',
+        description: 'Select a parcel with valid EPSG:4326 coordinates to scan CoCT GIS overlays.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    setIsScanningEncumbrances(true);
+    try {
+      const result = await scanParcelEncumbrances(coordinates);
+      setEncumbranceScan(result);
+      if (result.hits.length > 0) {
+        setSelectedGrounds((prev) =>
+          prev.includes('ADVERSE_ENCUMBRANCE') ? prev : [...prev, 'ADVERSE_ENCUMBRANCE']
+        );
+        toast({
+          title: 'GIS Encumbrances Discovered',
+          description: `${result.hits.length} CoCT overlay intersection(s) attached to Adverse Encumbrance ground.`,
+        });
+      } else {
+        toast({
+          title: 'GIS Scan Complete',
+          description: 'No HPOZ, wetland, floodline, or servitude intersections found.',
+        });
+      }
+    } catch (err: unknown) {
+      toast({
+        title: 'GIS Scan Failed',
+        description: err instanceof Error ? err.message : 'Unable to scan CoCT overlays.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsScanningEncumbrances(false);
+    }
   };
 
   const handleGeneratePacket = async () => {
-    if (!analysis || !selectedParcel) return;
+    if (!analysis || !selectedParcel || !proposedRates) return;
+    if (missingRequiredComparables) {
+      toast({
+        title: 'Verified Comparable Sales Required',
+        description:
+          'Add or import at least one verified comparable sale when claiming Overstated Market Value, or deselect that ground.',
+        variant: 'destructive',
+      });
+      return;
+    }
     if (!objectorForm.attemptSubmit()) {
       toast({
         title: 'Objector Particulars Incomplete',
         description: 'Complete all required MPRA Section 49 objector fields before generating the packet.',
-        variant: 'destructive'
+        variant: 'destructive',
       });
       return;
     }
 
     setIsGenerating(true);
     try {
-      const activeCoords: [number, number] = coordinates && coordinates[0] !== 0 && coordinates[1] !== 0
-        ? coordinates
-        : [18.4241, -33.9249];
-
-      const activeComps = comparables.filter(c => c.selected);
+      const activeCoords: [number, number] =
+        coordinates && coordinates[0] !== 0 && coordinates[1] !== 0
+          ? coordinates
+          : [18.4241, -33.9249];
 
       const payload = {
         formType,
@@ -218,19 +352,23 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
         suburb: analysis.suburb,
         allotmentArea: selectedParcel.allotmentArea || analysis.suburb,
         streetAddress: selectedParcel.address || `${analysis.erfNumber} Main Road, ${analysis.suburb}`,
+        zoningCode: analysis.currentRoll.zoningCode,
+        extentM2: analysis.currentRoll.extentM2,
         objector: objectorForm.sanitized,
         rollValuationZar: analysis.currentRoll.marketValueZar,
+        previousRollValuationZar: analysis.previousRoll?.marketValueZar ?? null,
+        previousRollProvenance: analysis.previousRollProvenance,
+        suburbMedianPercentageChange: analysis.suburbMedianPercentageChange,
+        suburbBenchmarkSource: analysis.suburbBenchmark?.provenanceBadge ?? null,
         proposedValuationZar: proposedValueInput || analysis.fairMarketEstimateZar,
         currentRatesMonthlyZar: analysis.currentRoll.monthlyRatesZar,
-        proposedRatesMonthlyZar: SpatialComputationService.coctMonthlyRates(
-          proposedValueInput || analysis.fairMarketEstimateZar,
-          analysis.currentRoll.isCommercial
-        ),
+        proposedRatesMonthlyZar: proposedRates.monthlyRatesZar,
         selectedGrounds,
         motivationNarrative: motivationText,
-        selectedComparables: activeComps,
+        selectedComparables,
+        encumbranceEvidence: encumbranceHits,
         coordinates: activeCoords,
-        tenantId
+        tenantId,
       };
 
       const result = await ValuationAppealService.generateMpraObjectionPacket(payload);
@@ -239,13 +377,13 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
       toast({
         title: 'MPRA Objection Packet Assembled',
         description: `Ref: ${result.objectionNumber} · Projected 5-yr savings: R ${result.summary.projectedFiveYearSavingsZar.toLocaleString()}`,
-        variant: 'default'
+        variant: 'default',
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast({
         title: 'Objection Packet Generation Failed',
-        description: err.message || 'Could not synthesize MPRA PDF packet',
-        variant: 'destructive'
+        description: err instanceof Error ? err.message : 'Could not synthesize MPRA PDF packet',
+        variant: 'destructive',
       });
     } finally {
       setIsGenerating(false);
@@ -292,9 +430,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
               <div>
                 <NonModalDrawerTitle asChild>
                   <h2 className="text-sm font-semibold tracking-tight text-fg-primary flex items-center gap-1.5">
-                    Valuation Anomaly & Appeal Studio
+                    Valuation Anomaly &amp; Appeal Studio
                     <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900/40 text-primary-600 dark:text-primary-300 font-bold">
-                      MPRA §49
+                      MPRA Section 49
                     </span>
                   </h2>
                 </NonModalDrawerTitle>
@@ -365,28 +503,59 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         GV2022 Certified Roll
                       </div>
                       <div className="text-base font-semibold text-fg-primary mt-1">
-                        R {analysis.previousRoll.marketValueZar.toLocaleString()}
+                        {analysis.previousRoll
+                          ? `R ${analysis.previousRoll.marketValueZar.toLocaleString()}`
+                          : 'Not Supplied'}
                       </div>
                       <div className="text-[10px] text-surface-500 mt-0.5">
-                        Rates: R {analysis.previousRoll.monthlyRatesZar.toLocaleString()}/mo
+                        {analysis.previousRoll
+                          ? `Rates: R ${analysis.previousRoll.monthlyRatesZar.toLocaleString()}/mo`
+                          : 'Enter GV2022 notice below'}
                       </div>
                     </div>
 
                     <div className="p-3 rounded-lg border border-state-error-border bg-state-error-bg">
                       <div className="text-[10px] uppercase font-bold text-state-error tracking-wider flex items-center justify-between">
                         <span>GV2025 Certified Roll</span>
-                        <span className="text-caption px-1.5 py-0.5 rounded bg-state-error-bg text-state-error font-bold">
-                          +{analysis.percentageChange}%
-                        </span>
+                        {analysis.percentageChange !== null && (
+                          <span className="text-caption px-1.5 py-0.5 rounded bg-state-error-bg text-state-error font-bold">
+                            {analysis.percentageChange >= 0 ? '+' : ''}{analysis.percentageChange}%
+                          </span>
+                        )}
                       </div>
                       <div className="text-base font-semibold text-state-error mt-1">
                         R {analysis.currentRoll.marketValueZar.toLocaleString()}
                       </div>
                       <div className="text-[10px] text-state-error/80 dark:text-state-error mt-0.5">
-                        Rates: R {analysis.currentRoll.monthlyRatesZar.toLocaleString()}/mo
+                        FY2025: R {analysis.currentRoll.monthlyRatesZar.toLocaleString()}/mo
+                        {analysis.currentRoll.uniformMonthlyRatesZar !== undefined
+                          ? ` · Post-SAPOA: R ${analysis.currentRoll.uniformMonthlyRatesZar.toLocaleString()}/mo`
+                          : ''}
                       </div>
                     </div>
                   </div>
+
+                  {/* Optional GV2022 Baseline Entry (when parcel lacks verified municipal GV2022) */}
+                  {!selectedParcel?.historicValuations?.GV2022 && (
+                    <div className="p-3 rounded-lg border border-border-default bg-muted/40 space-y-1.5">
+                      <label htmlFor={gv2022InputId} className="text-[11px] font-semibold text-fg-primary block">
+                        Certified GV2022 Roll Valuation (ZAR) — User-Entered Notice
+                      </label>
+                      <input
+                        id={gv2022InputId}
+                        type="number"
+                        min={50000}
+                        step={25000}
+                        value={manualGv2022Input ?? ''}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          setManualGv2022Input(Number.isFinite(val) && val > 0 ? val : null);
+                        }}
+                        placeholder="Enter GV2022 valuation notice to score variance"
+                        className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-1.5 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      />
+                    </div>
+                  )}
 
                   {/* Anomaly Severity Gauge */}
                   <div className="p-4 rounded-xl border border-border-default bg-muted/50">
@@ -402,23 +571,30 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                           ? 'bg-state-warning-bg text-state-warning'
                           : 'bg-state-success-bg text-state-success'
                       }`}>
-                        {analysis.anomalySeverity} ({analysis.anomalyScore}/100)
+                        {analysis.anomalySeverity} ({analysis.anomalyScore !== null ? `${analysis.anomalyScore}/100` : 'Baseline Required'})
                       </span>
                     </div>
 
                     <div className="w-full h-2.5 rounded-full bg-muted overflow-hidden mb-2">
                       <div
                         className={`h-full transition-all duration-500 rounded-full ${
-                          analysis.anomalyScore > 75 ? 'bg-state-error' : analysis.anomalyScore > 50 ? 'bg-state-warning' : 'bg-state-success'
+                          (analysis.anomalyScore ?? 0) > 75 ? 'bg-state-error' : (analysis.anomalyScore ?? 0) > 50 ? 'bg-state-warning' : 'bg-state-success'
                         }`}
-                        style={{ width: `${analysis.anomalyScore}%` }}
+                        style={{ width: `${analysis.anomalyScore ?? 0}%` }}
                       />
                     </div>
 
                     <div className="flex items-center justify-between text-[11px] text-surface-500">
-                      <span>Suburb Median Growth: +{analysis.suburbMedianPercentageChange}%</span>
+                      <span>
+                        Suburb Median Growth:{' '}
+                        {analysis.suburbMedianPercentageChange !== null
+                          ? `${analysis.suburbMedianPercentageChange >= 0 ? '+' : ''}${analysis.suburbMedianPercentageChange}%`
+                          : 'Unavailable'}
+                      </span>
                       <span className="font-semibold text-fg-secondary">
-                        Excess Spike: +{analysis.relativeAnomalyDelta}% pts
+                        {analysis.relativeAnomalyDelta !== null
+                          ? `Excess Spike: ${analysis.relativeAnomalyDelta >= 0 ? '+' : ''}${analysis.relativeAnomalyDelta}% pts`
+                          : 'Enter GV2022 baseline'}
                       </span>
                     </div>
                   </div>
@@ -436,7 +612,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       R {analysis.potentialFiveYearCycleSavingsZar.toLocaleString()} ZAR
                     </div>
                     <div className="text-xs text-state-success font-medium mt-0.5">
-                      Cumulative 5-Year General Valuation Cycle Savings
+                      Cumulative 5-Year General Valuation Cycle Savings (FY2025 Banded)
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-state-success/60 dark:border-state-success-border text-xs">
@@ -447,12 +623,15 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         </span>
                       </div>
                       <div>
-                        <span className="text-surface-500 text-[10px] block">Annual Rates Relief</span>
+                        <span className="text-surface-500 text-[10px] block">Post-SAPOA 5-Yr Relief</span>
                         <span className="font-semibold text-fg-primary">
-                          R {analysis.potentialAnnualSavingsZar.toLocaleString()} / yr
+                          R {analysis.potentialUniformFiveYearSavingsZar.toLocaleString()}
                         </span>
                       </div>
                     </div>
+                    <p className="mt-2 pt-2 border-t border-state-success/40 text-[10px] text-fg-secondary leading-relaxed">
+                      {SAPOA_LITIGATION_DISCLAIMER}
+                    </p>
                   </div>
 
                   {/* Summary Cadastral Facts */}
@@ -480,7 +659,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     className="w-full flex items-center justify-center gap-2"
                     onClick={() => setActiveTab('grounds')}
                   >
-                    <span>Configure Objection Grounds & Evidence</span>
+                    <span>Configure Objection Grounds &amp; Evidence</span>
                     <ChevronRight className="w-4 h-4" />
                   </Button>
                 </div>
@@ -505,25 +684,38 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
 
                     <input
                       type="range"
-                      min={Math.round(analysis.previousRoll.marketValueZar * 0.9)}
+                      min={sliderMinZar}
                       max={analysis.currentRoll.marketValueZar}
                       step={50000}
-                      value={proposedValueInput || analysis.fairMarketEstimateZar}
+                      value={Math.min(analysis.currentRoll.marketValueZar, Math.max(sliderMinZar, proposedValueInput || analysis.fairMarketEstimateZar))}
                       onChange={(e) => setProposedValueInput(Number(e.target.value))}
                       className="w-full accent-primary-500 cursor-pointer"
                     />
 
                     <div className="flex justify-between text-[10px] text-surface-400 mt-1">
-                      <span>Baseline: R {analysis.previousRoll.marketValueZar.toLocaleString()}</span>
+                      <span>Floor: R {sliderMinZar.toLocaleString()}</span>
                       <span>Roll: R {analysis.currentRoll.marketValueZar.toLocaleString()}</span>
                     </div>
                   </div>
 
-                  {/* Statutory Grounds Checkboxes */}
+                  {/* Statutory Grounds Checkboxes + Live GIS Scan */}
                   <div className="space-y-2">
-                    <span className="text-xs font-semibold text-fg-primary block">
-                      Select MPRA Section 49 Grounds
-                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-fg-primary block">
+                        Select MPRA Section 49 Grounds
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleScanEncumbrances}
+                        disabled={isScanningEncumbrances}
+                        className="flex items-center gap-1 text-[11px]"
+                      >
+                        <Radar className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{isScanningEncumbrances ? 'Scanning...' : 'Scan GIS Overlays'}</span>
+                      </Button>
+                    </div>
                     {analysis.statutoryGrounds.map((ground) => {
                       const isChecked = selectedGrounds.includes(ground.code);
                       return (
@@ -557,62 +749,42 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         </label>
                       );
                     })}
+                    {encumbranceHits.length > 0 && (
+                      <div className="p-2.5 rounded-lg border border-state-warning/40 bg-state-warning/10 text-[11px] text-fg-primary space-y-1">
+                        <div className="font-semibold text-state-warning">
+                          {encumbranceHits.length} CoCT GIS Encumbrance Hit(s) Attached
+                        </div>
+                        {encumbranceHits.map((hit) => (
+                          <div key={hit.id} className="text-fg-secondary">
+                            [{hit.category}] {hit.summary}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
-                  {/* Comparable Sales Schedule */}
-                  <div className="space-y-2">
-                    <span className="text-xs font-semibold text-fg-primary block">
-                      Verified Comparable Sales Evidence Schedule
-                    </span>
-                    <div className="space-y-1.5">
-                      {comparables.map((c) => (
-                        <label
-                          key={c.id}
-                          className={`p-2.5 rounded-lg border cursor-pointer text-xs flex items-center justify-between focus-within:ring-2 focus-within:ring-focus-ring ${
-                            c.selected
-                              ? 'border-primary-500 bg-primary-500/5 dark:bg-primary-950/20'
-                              : 'border-border-default bg-muted/40'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="checkbox"
-                              checked={c.selected}
-                              onChange={() => toggleComparable(c.id)}
-                              className="accent-primary-500 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                            />
-                            <div>
-                              <div className="font-semibold text-fg-primary">
-                                Erf {c.erfNumber} · {c.address}
-                              </div>
-                              <div className="text-[10px] text-surface-500">
-                                Sale: {c.saleDate} · {c.extentM2} m² · {c.distanceMeters}m away
-                              </div>
-                            </div>
-                          </div>
-                          <div className="text-right">
-                            <div className="font-mono font-semibold text-fg-primary">
-                              R {c.salePriceZar.toLocaleString()}
-                            </div>
-                            <div className="text-[10px] text-surface-500 font-mono">
-                              R {c.ratePerM2Zar.toLocaleString()}/m²
-                            </div>
-                          </div>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
+                  {/* Verified Comparable Sales Manager (compact density) */}
+                  <ComparableSalesManager
+                    comparables={comparables}
+                    onChange={setComparables}
+                    defaultSuburb={analysis.suburb}
+                    subjectValuationZar={analysis.currentRoll.marketValueZar}
+                    subjectExtentM2={analysis.currentRoll.extentM2}
+                    annualTrendPct={annualSuburbTrendPct}
+                    density="compact"
+                    onApplyImpliedValue={(impliedZar) => setProposedValueInput(impliedZar)}
+                  />
 
                   {/* Motivation Statement */}
                   <div className="space-y-1.5">
                     <span className="text-xs font-semibold text-fg-primary block">
-                      Statement of Reasons & Motivation
+                      Statement of Reasons &amp; Motivation
                     </span>
                     <textarea
                       rows={4}
                       value={motivationText}
                       onChange={(e) => setMotivationText(e.target.value)}
-                      className="w-full text-xs p-2.5 rounded-lg border border-border-control bg-elevated text-fg-primary focus:outline-none focus:ring-1 focus:ring-primary-500"
+                      className="w-full text-xs p-2.5 rounded-lg border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:ring-1 focus:ring-primary-500"
                     />
                   </div>
 
@@ -641,7 +813,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         onClick={() => setFormType('FORM_A_RESIDENTIAL')}
                         className={`py-2 px-3 rounded-md text-xs font-semibold border transition-colors ${
                           formType === 'FORM_A_RESIDENTIAL'
-                            ? 'border-primary-500 bg-primary-500 text-white'
+                            ? 'border-primary-500 bg-primary-500 text-surface-50'
                             : 'border-border-default bg-elevated text-fg-secondary'
                         }`}
                       >
@@ -652,7 +824,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         onClick={() => setFormType('FORM_B_COMMERCIAL')}
                         className={`py-2 px-3 rounded-md text-xs font-semibold border transition-colors ${
                           formType === 'FORM_B_COMMERCIAL'
-                            ? 'border-primary-500 bg-primary-500 text-white'
+                            ? 'border-primary-500 bg-primary-500 text-surface-50'
                             : 'border-border-default bg-elevated text-fg-secondary'
                         }`}
                       >
@@ -680,9 +852,21 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     </div>
                     <div className="flex justify-between text-surface-500 text-[11px]">
                       <span>Evidence Attached:</span>
-                      <span>{comparables.filter(c => c.selected).length} Comparable Sales · {selectedGrounds.length} Grounds</span>
+                      <span>{selectedComparables.length} Comparable Sales · {encumbranceHits.length} GIS Hits · {selectedGrounds.length} Grounds</span>
                     </div>
                   </div>
+
+                  {missingRequiredComparables && (
+                    <div
+                      role="alert"
+                      className="p-2.5 rounded-lg border border-state-warning/40 bg-state-warning/10 text-[11px] text-fg-primary"
+                    >
+                      <span className="font-semibold text-state-warning block">
+                        Verified Comparable Sales Required
+                      </span>
+                      Import or add at least one verified comparable sale in Grounds &amp; Evidence before exporting when Overstated Market Value is selected.
+                    </div>
+                  )}
 
                   {!objectorForm.isValid && (
                     <p className="text-[11px] text-fg-secondary">
@@ -692,9 +876,9 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
 
                   <Button
                     variant="default"
-                    className="w-full py-2.5 flex items-center justify-center gap-2 bg-primary-600 hover:bg-primary-700 text-white font-medium"
+                    className="w-full py-2.5 flex items-center justify-center gap-2 bg-primary-600 hover:bg-primary-700 text-surface-50 font-medium"
                     onClick={handleGeneratePacket}
-                    disabled={isGenerating || !objectorForm.isValid}
+                    disabled={isGenerating || !objectorForm.isValid || missingRequiredComparables}
                   >
                     {isGenerating ? (
                       <>

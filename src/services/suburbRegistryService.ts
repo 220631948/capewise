@@ -128,3 +128,58 @@ export async function getSuburbList(): Promise<SuburbListItem[]> {
     }
   }
 }
+
+function normalizeSuburbName(value: string): string {
+  return value
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Resolves a live CoCT GV2022/GV2025 suburb benchmark by matching an official
+ * suburb name (or composite label such as "Cafda Village, Retreat") against
+ * live Valuations_Suburbs_for_2022_and_2025 records.
+ */
+export function matchSuburbFromList(
+  suburbQuery: string,
+  suburbs: readonly SuburbListItem[]
+): SuburbListItem | null {
+  const normalized = normalizeSuburbName(suburbQuery);
+  if (!normalized || normalized === 'CAPE TOWN' || normalized === 'CAPE TOWN METRO') {
+    return null;
+  }
+
+  // 1. Exact normalized match
+  const exact = suburbs.find((item) => normalizeSuburbName(item.suburb) === normalized);
+  if (exact) return exact;
+
+  // 2. Comma-delimited segments (e.g. "Cafda Village, Retreat" -> try each segment)
+  const segments = suburbQuery
+    .split(',')
+    .map((s) => normalizeSuburbName(s))
+    .filter((s) => s.length >= 3);
+  for (const seg of segments) {
+    const segExact = suburbs.find((item) => normalizeSuburbName(item.suburb) === seg);
+    if (segExact) return segExact;
+  }
+
+  // 3. Token/substring match preferring longest official suburb match
+  const partialMatches = suburbs
+    .filter((item) => {
+      const candidate = normalizeSuburbName(item.suburb);
+      if (candidate.length < 3) return false;
+      return normalized.includes(candidate) || candidate.includes(normalized);
+    })
+    .sort((a, b) => b.suburb.length - a.suburb.length);
+
+  return partialMatches[0] ?? null;
+}
+
+export async function getSuburbValuationBenchmark(
+  suburbQuery: string
+): Promise<SuburbListItem | null> {
+  const list = await getSuburbList();
+  return matchSuburbFromList(suburbQuery, list);
+}

@@ -43,27 +43,77 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-04: Created for Track B Statutory Valuation Anomaly & Appeal Engine wave.
- *   - Incorporates City of Cape Town sliding statutory tariff equations per AGENTS.md §5.
+ *   - 2026-12-29: Enforced fail-closed GV2022 baseline provenance, live CoCT suburb
+ *     benchmark contracts, date-adjusted comparable sales fields, GIS encumbrance
+ *     evidence contracts, and Section 54 VAB appeal stage support.
  *   - Strictly enforces WGS84 [longitude, latitude] coordinate pairs.
  *
  * AI AGENT NOTES:
- *   - Rate factors adhere to AGENTS.md §5 (residential: 0.0063 with R300k rebate; commercial: 0.0126).
- *   - Never anchor calculations at [0,0] (Null-Island guardrail).
+ *   - All municipal property rates must be delegated to municipalRatesService.ts.
+ *   - Never synthesize GV2022 baselines, suburb medians, or comparable sales.
  * ============================================================
  */
 
 export type ValuationRollCycle = 'GV2018' | 'GV2022' | 'GV2025' | 'SV01' | 'SV02';
 
+export type ValuationBaselineProvenance =
+  | 'municipal-roll-verified'
+  | 'user-entered-gv2022'
+  | 'missing';
+
+export type MpraAppealPacketStage = 'SECTION_49' | 'SECTION_54_VAB' | 'SECTION_78';
+
 export type AnomalySeverity = 'NORMAL' | 'MODERATE' | 'HIGH' | 'CRITICAL';
 
-export type AnomalyType = 
+export type AnomalyType =
   | 'critical_overvaluation'
   | 'moderate_overvaluation'
   | 'undervaluation'
   | 'zoning_category_mismatch'
   | 'extent_discrepancy'
   | 'adverse_encumbrance_unaccounted'
+  | 'baseline_missing'
   | 'normal';
+
+export interface SuburbValuationBenchmark {
+  suburb: string;
+  gv2022MedianZar: number | null;
+  gv2025MedianZar: number | null;
+  medianLandExtentM2: number | null;
+  zarPerSqm: number | null;
+  propertyCount: number;
+  valueChangePct: number | null;
+  provenanceBadge: string;
+  datasetId: 'cct-valuations-2022-2025';
+}
+
+export interface GisEncumbranceHit {
+  id: string;
+  category: 'HPOZ' | 'WETLAND' | 'FLOODLINE' | 'SERVITUDE';
+  layerTitle: string;
+  datasetId: string;
+  sourcePortal: string;
+  summary: string;
+  attributes: Record<string, string | number | boolean | null>;
+  retrievedAt: string;
+}
+
+export interface GisEncumbranceLayerStatus {
+  category: 'HPOZ' | 'WETLAND' | 'FLOODLINE' | 'SERVITUDE';
+  layerTitle: string;
+  datasetId: string;
+  status: 'HIT' | 'NO_INTERSECTION' | 'UNAVAILABLE';
+  hitCount: number;
+  detail: string;
+}
+
+export interface GisEncumbranceScanResult {
+  coordinates: [number, number];
+  scannedAt: string;
+  layersChecked: GisEncumbranceLayerStatus[];
+  hits: GisEncumbranceHit[];
+  notices: string[];
+}
 
 export interface ValuationRollRecord {
   rollCycle: ValuationRollCycle;
@@ -71,17 +121,19 @@ export interface ValuationRollRecord {
   effectiveDate: string; // e.g., '2023-07-01' or '2026-07-01'
   marketValueZar: number;
   extentM2: number;
-  ratingCategory: string; // 'Residential', 'Business & Commercial', 'Industrial'
+  ratingCategory: string; // 'Residential', 'Business and Commercial', 'Industrial'
   zoningCode: string;
   isCommercial: boolean;
-  rateFactor: number; // 0.0063 (residential) or 0.0126 (commercial)
-  exemptValueZar: number; // R300,000 for residential, 0 for commercial
+  rateFactor: number;
+  exemptValueZar: number;
   taxableValueZar: number;
   monthlyRatesZar: number;
   annualRatesZar: number;
   valuationSource?: string;
   // Dual-Model fields (SAPOA v City of Cape Town, 30 April 2026)
   uniformRateFactor?: number;
+  uniformExemptValueZar?: number;
+  uniformTaxableValueZar?: number;
   uniformMonthlyRatesZar?: number;
   uniformAnnualRatesZar?: number;
   sapoaLitigationNotice?: string;
@@ -109,6 +161,35 @@ export interface ComparableAppealEvidence {
   distanceMeters: number;
   varianceFromSubjectPercent: number;
   selected: boolean;
+  sourceReference?: string;
+  importSource?: 'csv-import' | 'manual-entry';
+  daysFromValuationDate?: number;
+  timeAdjustmentFactor?: number;
+  adjustmentRateAnnualPct?: number;
+  adjustedSalePriceZar?: number;
+  adjustedRatePerM2Zar?: number;
+  coordinates?: [number, number] | null;
+}
+
+export interface ComparablePeerMetrics {
+  totalCount: number;
+  selectedCount: number;
+  medianRawRatePerM2Zar: number | null;
+  medianAdjustedRatePerM2Zar: number | null;
+  subjectRatePerM2Zar: number | null;
+  impliedSubjectValueZar: number | null;
+  adjustmentRateAnnualPct: number;
+  valuationBaseDate: string;
+}
+
+export interface DualModelRatesComparison {
+  bandedModelMonthlyZar: number;
+  bandedModelAnnualZar: number;
+  uniformModelMonthlyZar: number;
+  uniformModelAnnualZar: number;
+  monthlyDifferentialZar: number;
+  annualDifferentialZar: number;
+  statutoryDisclaimer: string;
 }
 
 export interface ValuationAnomalyAnalysis {
@@ -117,38 +198,38 @@ export interface ValuationAnomalyAnalysis {
   suburb: string;
   address: string;
   coordinates: [number, number]; // [lng, lat] EPSG:4326
-  previousRoll: ValuationRollRecord; // GV2022
-  currentRoll: ValuationRollRecord;  // GV2025
-  varianceZar: number;
-  percentageChange: number;
-  suburbMedianPercentageChange: number;
-  relativeAnomalyDelta: number; // Percentage points above suburb median
+  baselineStatus: 'READY' | 'MISSING_GV2022_BASELINE';
+  previousRollProvenance: ValuationBaselineProvenance;
+  previousRoll: ValuationRollRecord | null; // GV2022 (null when absent — never synthesized)
+  currentRoll: ValuationRollRecord;         // GV2025
+  varianceZar: number | null;
+  percentageChange: number | null;
+  suburbMedianPercentageChange: number | null;
+  suburbBenchmark: SuburbValuationBenchmark | null;
+  relativeAnomalyDelta: number | null; // Percentage points above live suburb median
   anomalyType: AnomalyType;
   anomalySeverity: AnomalySeverity;
-  anomalyScore: number; // 0-100 severity index
-  appealViability: 'HIGH' | 'MODERATE' | 'LOW' | 'UNLIKELY';
+  anomalyScore: number | null; // 0-100 severity index when GV2022 baseline exists, else null
+  appealViability: 'HIGH' | 'MODERATE' | 'LOW' | 'UNLIKELY' | 'PENDING_BASELINE';
   fairMarketEstimateZar: number;
   potentialMonthlySavingsZar: number;
   potentialAnnualSavingsZar: number;
   potentialFiveYearCycleSavingsZar: number;
+  potentialUniformMonthlySavingsZar: number;
+  potentialUniformAnnualSavingsZar: number;
+  potentialUniformFiveYearSavingsZar: number;
   statutoryGrounds: StatutoryGroundItem[];
   comparableEvidence: ComparableAppealEvidence[];
+  peerMetrics: ComparablePeerMetrics;
+  encumbranceHits: GisEncumbranceHit[];
   cadastralExtentM2: number;
   rollExtentM2: number;
   hasExtentDiscrepancy: boolean;
   zoningActual: string;
   ratingCategoryRoll: string;
   hasCategoryMismatch: boolean;
-  dualModelComparison?: {
-    bandedModelMonthlyZar: number;
-    bandedModelAnnualZar: number;
-    uniformModelMonthlyZar: number;
-    uniformModelAnnualZar: number;
-    monthlyDifferentialZar: number;
-    annualDifferentialZar: number;
-    statutoryDisclaimer: string;
-  };
-  sapoaLitigationNotice?: string;
+  dualModelComparison: DualModelRatesComparison;
+  sapoaLitigationNotice: string;
 }
 
 export type MpraObjectionFormType = 'FORM_A_RESIDENTIAL' | 'FORM_B_COMMERCIAL';
@@ -165,6 +246,7 @@ export interface ObjectorDetails {
 
 export interface MpraObjectionPayload {
   formType: MpraObjectionFormType;
+  appealStage?: MpraAppealPacketStage;
   erfNumber: string;
   suburb: string;
   allotmentArea?: string;
@@ -172,23 +254,20 @@ export interface MpraObjectionPayload {
   sg21Code?: string;
   objector: ObjectorDetails;
   rollValuationZar: number;
+  previousRollValuationZar?: number | null;
+  previousRollProvenance?: ValuationBaselineProvenance;
+  suburbMedianPercentageChange?: number | null;
+  suburbBenchmarkSource?: string | null;
   proposedValuationZar: number;
   currentRatesMonthlyZar: number;
   proposedRatesMonthlyZar: number;
   selectedGrounds: string[];
   motivationNarrative: string;
   selectedComparables: ComparableAppealEvidence[];
+  encumbranceEvidence?: GisEncumbranceHit[];
   coordinates: [number, number]; // [lng, lat] EPSG:4326
   tenantId?: string;
-  dualModelComparison?: {
-    bandedModelMonthlyZar: number;
-    bandedModelAnnualZar: number;
-    uniformModelMonthlyZar: number;
-    uniformModelAnnualZar: number;
-    monthlyDifferentialZar: number;
-    annualDifferentialZar: number;
-    statutoryDisclaimer: string;
-  };
+  dualModelComparison?: DualModelRatesComparison;
   sapoaLitigationNotice?: string;
 }
 
@@ -200,39 +279,48 @@ export interface MpraObjectionPacketResponse {
   filename: string;
   pdfBase64: string;
   formType: MpraObjectionFormType;
+  appealStage?: MpraAppealPacketStage;
   summary: {
     erfNumber: string;
     suburb: string;
     currentRollValuationZar: number;
+    previousRollValuationZar?: number | null;
     proposedValuationZar: number;
     valuationReductionZar: number;
     projectedMonthlySavingsZar: number;
     projectedAnnualSavingsZar: number;
     projectedFiveYearSavingsZar: number;
+    projectedUniformMonthlySavingsZar?: number;
+    projectedUniformAnnualSavingsZar?: number;
+    projectedUniformFiveYearSavingsZar?: number;
     groundsCount: number;
     comparablesCount: number;
+    encumbrancesCount?: number;
   };
 }
 
 export interface SuburbAnomalyScanItem {
-  erfNumber: string;
-  address: string;
   suburb: string;
-  zoning: string;
-  extentM2: number;
-  gv2022ValuationZar: number;
-  gv2025ValuationZar: number;
+  propertyCount: number;
+  medianLandExtentM2: number | null;
+  gv2022MedianZar: number | null;
+  gv2025MedianZar: number | null;
+  zarPerSqm: number | null;
   percentageChange: number;
-  excessOverSuburbMedian: number;
+  excessOverMetroMedian: number;
   anomalySeverity: AnomalySeverity;
   potentialFiveYearSavingsZar: number;
-  coordinates: [number, number];
+  provenanceBadge: string;
 }
 
 export interface SuburbAnomalyScanResult {
+  success?: boolean;
   suburb: string;
-  scannedParcelsCount: number;
-  medianSuburbGrowthPercent: number;
+  datasetId: 'cct-valuations-2022-2025';
+  provenanceBadge: string;
+  scannedSuburbsCount: number;
+  metroMedianGrowthPercent: number | null;
+  matchedSuburbBenchmark: SuburbValuationBenchmark | null;
   anomalousCount: number;
   totalPotentialFiveYearSavingsZar: number;
   anomalies: SuburbAnomalyScanItem[];

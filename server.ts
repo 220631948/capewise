@@ -680,6 +680,7 @@ import {
   createValuationAppealPacketHandler,
   type ValuationAppealPacketDependencies,
 } from './src/server/routes/valuationAppealPacket.ts';
+import { createValuationAnomalyScanHandler } from './src/server/routes/valuationAnomalyScan.ts';
 import {
   createBigQueryAnalyticsHandler,
   type BigQueryClientLike,
@@ -7867,75 +7868,17 @@ async function startServer() {
   // Valuation Anomaly & MPRA Objection Appeal Engine Endpoints
   // ---------------------------------------------------------------------------
 
-  // 14. Suburb-Wide Valuation Anomaly Scan API
-  app.post('/api/valuation/anomaly-scan', planningLimiter, requireAuth(), async (req, res) => {
-    try {
-      const raw = req.body || {};
-      const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
-      const thresholdPercent = clampInt(raw.thresholdPercent, 25, 5, 150);
-
-      // Representative high-density cadastral samples in Western Cape / CoCT
-      const sampleParcels = [
-        { erfNumber: '1042', address: '1042 Main Road', extentM2: 780, zoning: 'SR1', gv2022: 3400000, gv2025: 4850000, coords: [18.4241, -33.9249] },
-        { erfNumber: '1088', address: '14 Kloof Nek Rd', extentM2: 920, zoning: 'SR1', gv2022: 5200000, gv2025: 7900000, coords: [18.4112, -33.9315] },
-        { erfNumber: '1120', address: '88 Buitengracht St', extentM2: 640, zoning: 'GB1', gv2022: 7500000, gv2025: 11800000, coords: [18.4180, -33.9210] },
-        { erfNumber: '1156', address: '22 Camp Street', extentM2: 510, zoning: 'SR1', gv2022: 4100000, gv2025: 5800000, coords: [18.4150, -33.9360] },
-        { erfNumber: '1204', address: '5 Somerset Road', extentM2: 1100, zoning: 'MU2', gv2022: 12000000, gv2025: 18500000, coords: [18.4195, -33.9135] },
-        { erfNumber: '1245', address: '45 Upper Orange St', extentM2: 850, zoning: 'SR1', gv2022: 6000000, gv2025: 7300000, coords: [18.4105, -33.9420] },
-        { erfNumber: '1290', address: '19 Hof Street', extentM2: 720, zoning: 'SR1', gv2022: 4800000, gv2025: 7100000, coords: [18.4128, -33.9385] }
-      ];
-
-      const medianSuburbGrowth = 21.5;
-      const anomalies = [];
-      let totalPotentialFiveYearSavingsZar = 0;
-
-      for (const p of sampleParcels) {
-        const changePercent = Number((((p.gv2025 - p.gv2022) / p.gv2022) * 100).toFixed(1));
-        const excess = Number((changePercent - medianSuburbGrowth).toFixed(1));
-
-        if (changePercent >= thresholdPercent) {
-          const currentMatrix = coctFY2025(p.gv2025, p.zoning);
-          const currentMonthlyRates = currentMatrix.monthlyPropertyRatesZar;
-
-          // Proposed fair market valuation benchmarked to suburb median growth
-          const fairMarketZar = Math.round(p.gv2022 * (1 + medianSuburbGrowth / 100));
-          const proposedMatrix = coctFY2025(fairMarketZar, p.zoning);
-          const proposedMonthlyRates = proposedMatrix.monthlyPropertyRatesZar;
-
-          const monthlySavings = Math.max(0, currentMonthlyRates - proposedMonthlyRates);
-          const fiveYearSavings = Math.round(monthlySavings * 12 * 5);
-          totalPotentialFiveYearSavingsZar += fiveYearSavings;
-
-          anomalies.push({
-            erfNumber: p.erfNumber,
-            address: `${p.address}, ${suburb}`,
-            suburb,
-            zoning: p.zoning,
-            extentM2: p.extentM2,
-            gv2022ValuationZar: p.gv2022,
-            gv2025ValuationZar: p.gv2025,
-            percentageChange: changePercent,
-            excessOverSuburbMedian: excess,
-            anomalySeverity: excess > 20 ? 'CRITICAL' : 'HIGH',
-            potentialFiveYearSavingsZar: fiveYearSavings,
-            coordinates: p.coords
-          });
-        }
-      }
-
-      res.json({
-        success: true,
-        suburb,
-        scannedParcelsCount: sampleParcels.length,
-        medianSuburbGrowthPercent: medianSuburbGrowth,
-        anomalousCount: anomalies.length,
-        totalPotentialFiveYearSavingsZar,
-        anomalies
-      });
-    } catch (err) {
-      planningError(res, err);
-    }
-  });
+  // 14. Suburb-Wide Valuation Anomaly Scan API (live CoCT GV2022 vs GV2025 roll benchmarks)
+  app.post(
+    '/api/valuation/anomaly-scan',
+    planningLimiter,
+    requireAuth(),
+    createValuationAnomalyScanHandler({
+      sanitizeAgentText,
+      clampInt,
+      planningError,
+    })
+  );
 
   // 15. MPRA Section 49 Objection Packet Synthesis API
   const objectionPackEntitlementMiddleware: express.RequestHandler = (req, res, next) => {

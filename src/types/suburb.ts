@@ -41,6 +41,8 @@ export interface SuburbStats {
 export interface SuburbListItem {
   suburb: string;
   medianValueZar: number | null;
+  gv2022MedianValueZar?: number | null;
+  medianLandExtentM2?: number | null;
   zarPerSqm: number | null;
   propertyCount: number;
   valueChangePct: number | null;

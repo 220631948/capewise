@@ -441,4 +441,77 @@ describe('statutoryDossiersRoutes auth isolation & persistence', () => {
       /Database unavailable/
     );
   });
+
+  it('persists valuation_appeal MPRA lifecycle state, computes 30-day Section 54 VAB deadline, and rejects invalid stage with 400', async () => {
+    const db = new MockFirestoreDb();
+    db.seed('saved_projects', 'proj-mpra', { ownerUid: 'user-a', tenantId: 'tenant-a' });
+    const deps = { getDb: () => db, getAdminApp: () => ({} as any) };
+    const saveHandler = createSaveStatutoryDossierHandler(deps);
+
+    const validRes = makeMockRes();
+    await saveHandler(
+      makeAuthedReq({
+        uid: 'user-a',
+        tenantId: 'tenant-a',
+        params: { projectId: 'proj-mpra' },
+        body: {
+          dossierType: 'valuation_appeal',
+          erfNumber: '1423',
+          parcelId: 'cct-1423',
+          suburb: 'Bo-Kaap',
+          title: 'MPRA Appeal — Erf 1423',
+          provenance: {
+            parcelSource: 'live-cadastre',
+            heritageSource: 'cct-odp-split3-live',
+            datasetId: 'cct-property-featureserver',
+            retrievedAt: '2026-06-15T10:00:00.000Z',
+          },
+          payload: {
+            mpraLifecycle: {
+              stage: 'SECTION_53_DECIDED',
+              section49LodgedDate: '2026-04-10',
+              section49ObjectionNumber: 'COCT-OB-2025-1423-101',
+              section53DecisionDate: '2026-06-01',
+              section53Outcome: 'DISMISSED',
+              section53DecisionRef: 'MV-DEC-2026-8841',
+            },
+          },
+        },
+      }),
+      validRes.res,
+      () => {}
+    );
+
+    assert.strictEqual(validRes.getStatus(), 201);
+    const lifecycle = validRes.getBody().dossier.payload.mpraLifecycle;
+    assert.strictEqual(lifecycle.stage, 'SECTION_53_DECIDED');
+    assert.strictEqual(lifecycle.section53DecisionDate, '2026-06-01');
+    // 2026-06-01 + 30 days = 2026-07-01
+    assert.strictEqual(lifecycle.section54AppealDeadline, '2026-07-01');
+
+    // Invalid MPRA lifecycle stage rejected fail-closed with 400
+    const badStageRes = makeMockRes();
+    await saveHandler(
+      makeAuthedReq({
+        uid: 'user-a',
+        tenantId: 'tenant-a',
+        params: { projectId: 'proj-mpra' },
+        body: {
+          dossierType: 'valuation_appeal',
+          erfNumber: '1423',
+          parcelId: 'cct-1423',
+          provenance: { parcelSource: 'live-cadastre' },
+          payload: {
+            mpraLifecycle: {
+              stage: 'NON_EXISTENT_STAGE',
+            },
+          },
+        },
+      }),
+      badStageRes.res,
+      () => {}
+    );
+    assert.strictEqual(badStageRes.getStatus(), 400);
+    assert.strictEqual(badStageRes.getBody().code, 'INVALID_MPRA_LIFECYCLE');
+  });
 });

@@ -76,7 +76,7 @@ assert.strictEqual(
 );
 console.log('✔ Statutory commercial rates math satisfies AGENTS.md §5 (0.0126 factor)');
 
-// 4. Test Anomaly Detection & Rates Relief Simulation
+// 4. Test Fail-Closed Baseline & Zero Synthetic Comparables
 const testParcel = {
   id: 'wcgp-1029',
   erfNumber: '1029',
@@ -88,18 +88,55 @@ const testParcel = {
   center: { lng: 18.4725, lat: -34.0542 },
 };
 
+const missingBaseline = ValuationAppealService.analyzeParcelValuationAnomaly(testParcel);
+assert.strictEqual(missingBaseline.previousRoll, null, 'Must not synthesize GV2022 baseline when absent');
+assert.strictEqual(missingBaseline.previousRollProvenance, 'missing');
+assert.strictEqual(missingBaseline.anomalyScore, null, 'Anomaly score must be null when GV2022 baseline is missing');
+assert.strictEqual(missingBaseline.comparableEvidence.length, 0, 'Must never fabricate synthetic comparable sales');
+
+const verifiedComp = {
+  id: 'comp-1029-1',
+  erfNumber: '1031',
+  address: '9 Retreat Road, Cafda Village',
+  suburb: 'Cafda Village, Retreat',
+  saleDate: '2025-02-15',
+  salePriceZar: 1450000,
+  extentM2: 385,
+  ratePerM2Zar: 3766,
+  distanceMeters: 180,
+  varianceFromSubjectPercent: -22,
+  selected: true,
+  sourceReference: 'Deeds T4410/2025',
+};
+
 const anomaly = ValuationAppealService.analyzeParcelValuationAnomaly(
   testParcel,
-  1200000, // GV2022 baseline
-  1500000  // Proposed value
+  1200000, // Explicit GV2022 baseline
+  1500000, // Proposed value
+  {
+    previousValuationProvenance: 'user-entered-gv2022',
+    suburbBenchmark: {
+      suburb: 'Retreat',
+      gv2022MedianZar: 1100000,
+      gv2025MedianZar: 1320000,
+      medianLandExtentM2: 400,
+      zarPerSqm: 3300,
+      propertyCount: 3800,
+      valueChangePct: 20.0,
+      provenanceBadge: 'Official CoCT GV2022–GV2025 Valuation Roll',
+      datasetId: 'cct-valuations-2022-2025',
+    },
+    verifiedComparables: [verifiedComp],
+  }
 );
 
-assert.ok(anomaly.anomalyScore >= 0 && anomaly.anomalyScore <= 100, 'Anomaly score must be normalized 0-100');
+assert.ok(anomaly.anomalyScore !== null && anomaly.anomalyScore >= 0 && anomaly.anomalyScore <= 100, 'Anomaly score must be normalized 0-100');
 assert.strictEqual(anomaly.currentRoll.marketValueZar, 1850000, 'Current roll valuation must match parcel valuation');
-assert.strictEqual(anomaly.previousRoll.marketValueZar, 1200000, 'Previous roll valuation must match override');
+assert.strictEqual(anomaly.previousRoll?.marketValueZar, 1200000, 'Previous roll valuation must match override');
+assert.strictEqual(anomaly.suburbMedianPercentageChange, 20.0, 'Suburb median must come from live benchmark');
 assert.ok(anomaly.statutoryGrounds.length >= 3, 'Must provide statutory grounds for objection');
-assert.ok(anomaly.comparableEvidence.length > 0, 'Must provide comparable market evidence');
-console.log('✔ Anomaly detection engine computes valid severity score, grounds, and comparables');
+assert.strictEqual(anomaly.comparableEvidence.length, 1, 'Must preserve verified user-supplied comparable sales');
+console.log('✔ Anomaly detection engine enforces fail-closed baseline and verified comparables');
 
 // 5. Test MPRA Objection Payload Formulation
 const payload: MpraObjectionPayload = {

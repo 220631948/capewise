@@ -54,9 +54,20 @@ export function enrichSuburbStats(suburbs: any[]): SuburbListItem[] {
       : null;
     const provenanceBadge = 'CCT Open Data Portal — municipal valuation roll GV2025';
 
+    const gv2022MedianValueZar =
+      s.GV2022_VAL != null && Number.isFinite(Number(s.GV2022_VAL)) && Number(s.GV2022_VAL) > 0
+        ? Number(s.GV2022_VAL)
+        : null;
+    const medianLandExtentM2 =
+      s.MED_LAND_EXTENT_m2 != null && Number.isFinite(Number(s.MED_LAND_EXTENT_m2)) && Number(s.MED_LAND_EXTENT_m2) > 0
+        ? Number(s.MED_LAND_EXTENT_m2)
+        : null;
+
     return {
       suburb: s.OFFICIAL_SUBURB ?? '',
       medianValueZar,
+      gv2022MedianValueZar,
+      medianLandExtentM2,
       zarPerSqm,
       propertyCount,
       valueChangePct: valueChangePct != null ? Math.round(valueChangePct * 10) / 10 : null,

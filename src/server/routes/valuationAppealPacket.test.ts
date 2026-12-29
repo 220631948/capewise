@@ -121,9 +121,43 @@ async function post(body: unknown, extraHeaders: Record<string, string> = {}) {
 
 after(() => server?.close());
 
-test('generate-packet returns a valid PDF and unchanged success shape', async () => {
+const VERIFIED_COMPARABLE = {
+  id: 'comp-deeds-1',
+  erfNumber: '1055',
+  address: '14 Retreat Road, Retreat',
+  suburb: 'Retreat',
+  saleDate: '2025-02-10',
+  salePriceZar: 3850000,
+  extentM2: 650,
+  ratePerM2Zar: 5923,
+  adjustedRatePerM2Zar: 6041,
+  distanceMeters: 310,
+  varianceFromSubjectPercent: -12,
+  selected: true,
+  sourceReference: 'Deeds T10442/2025',
+};
+
+test('generate-packet rejects OVERSTATED_MARKET_VALUE with zero verified comparables (HTTP 400 COMPARABLES_REQUIRED)', async () => {
   await start();
-  const res = await post({ erfNumber: '1042', suburb: 'Retreat' });
+  const res = await post({
+    erfNumber: '1042',
+    suburb: 'Retreat',
+    selectedGrounds: ['OVERSTATED_MARKET_VALUE'],
+    selectedComparables: [],
+  });
+  assert.equal(res.status, 400);
+  const json: any = await res.json();
+  assert.equal(json.success, false);
+  assert.equal(json.code, 'COMPARABLES_REQUIRED');
+});
+
+test('generate-packet succeeds with verified comparables and returns a valid PDF and unchanged success shape', async () => {
+  const res = await post({
+    erfNumber: '1042',
+    suburb: 'Retreat',
+    selectedGrounds: ['OVERSTATED_MARKET_VALUE'],
+    selectedComparables: [VERIFIED_COMPARABLE],
+  });
   assert.equal(res.status, 200);
   const json: any = await res.json();
   assert.equal(json.success, true);
@@ -131,6 +165,7 @@ test('generate-packet returns a valid PDF and unchanged success shape', async ()
   assert.match(json.objectionNumber, /^COCT-OB-2025-1042-/);
   assert.equal(json.formType, 'FORM_A_RESIDENTIAL');
   assert.equal(json.summary.erfNumber, '1042');
+  assert.equal(json.summary.comparablesCount, 1);
   assert.ok(json.seal.hash && json.seal.shortCode);
 
   const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
@@ -138,11 +173,44 @@ test('generate-packet returns a valid PDF and unchanged success shape', async ()
   assert.ok(pdf.length > 2000, 'PDF must not be empty');
 });
 
+test('generate-packet allows non-market-only grounds with zero comparables and supports Section 54 VAB appeal stage', async () => {
+  const res = await post({
+    erfNumber: '1423',
+    suburb: 'Bo-Kaap',
+    appealStage: 'SECTION_54_VAB',
+    selectedGrounds: ['ADVERSE_ENCUMBRANCE'],
+    selectedComparables: [],
+    encumbranceEvidence: [
+      {
+        id: 'enc-1',
+        category: 'HPOZ',
+        layerTitle: 'Heritage Protection Overlay Zones (HPOZ)',
+        datasetId: 'cct-odp-hpoz-split3',
+        sourcePortal: 'City of Cape Town ODP',
+        summary: 'Bo-Kaap HPOZ Grade II restriction',
+        attributes: {},
+        retrievedAt: '2026-06-15T10:00:00Z',
+      },
+    ],
+  });
+  assert.equal(res.status, 200);
+  const json: any = await res.json();
+  assert.equal(json.success, true);
+  assert.equal(json.appealStage, 'SECTION_54_VAB');
+  assert.equal(json.summary.comparablesCount, 0);
+  assert.equal(json.summary.encumbrancesCount, 1);
+});
+
 test('generate-packet delegates statutory rates to coctFY2025', async () => {
   const current = coctFY2025(4850000, 'Single Residential 1');
   const proposed = coctFY2025(3950000, 'Single Residential 1');
   const expectedSavings = Math.max(0, current.monthlyPropertyRatesZar - proposed.monthlyPropertyRatesZar);
-  const res = await post({ erfNumber: '1042', rollValuationZar: 4850000, proposedValuationZar: 3950000 });
+  const res = await post({
+    erfNumber: '1042',
+    rollValuationZar: 4850000,
+    proposedValuationZar: 3950000,
+    selectedComparables: [VERIFIED_COMPARABLE],
+  });
   assert.equal(res.status, 200);
   const json: any = await res.json();
   assert.equal(json.summary.currentRollValuationZar, 4850000);
@@ -230,7 +298,11 @@ test('generate-packet ignores spoofed x-tenant-id header and seals/charges verif
         'content-type': 'application/json',
         'x-tenant-id': 'tenant-b',
       },
-      body: JSON.stringify({ erfNumber: '1042', suburb: 'Retreat' }),
+      body: JSON.stringify({
+        erfNumber: '1042',
+        suburb: 'Retreat',
+        selectedComparables: [VERIFIED_COMPARABLE],
+      }),
     });
 
     assert.equal(res.status, 200);
@@ -379,7 +451,11 @@ test('generate-packet applies Enterprise white-label branding with unreachable l
     const res = await realFetch(`${started.baseUrl}/api/valuation/appeal/generate-packet`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ erfNumber: '7711', suburb: 'Claremont' }),
+      body: JSON.stringify({
+        erfNumber: '7711',
+        suburb: 'Claremont',
+        selectedComparables: [VERIFIED_COMPARABLE],
+      }),
     });
     assert.equal(res.status, 200);
     const json: any = await res.json();

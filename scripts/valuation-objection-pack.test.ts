@@ -22,6 +22,7 @@ import {
   ValuationAppealService,
   SAPOA_LITIGATION_DISCLAIMER
 } from '../src/services/valuationAppealService.ts';
+import { computeCoctRates } from '../src/services/municipalRatesService.ts';
 import { validateObjectorDetails } from '../src/lib/objectorValidation.ts';
 import type {
   ObjectorDetails,
@@ -107,7 +108,18 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
   });
 
   // AC-010-04: Anomaly scoring & potential savings projection
-  it('AC-010-04: detects overvaluation anomaly and computes 5-year cycle tax relief', () => {
+  it('AC-010-04: detects overvaluation anomaly with explicit GV2022 baseline, live benchmark, and verified comparables', () => {
+    const noBaseline = ValuationAppealService.analyzeParcelValuationAnomaly({
+      erfNumber: '1042',
+      suburb: 'Claremont',
+      zoning: 'SR1',
+      areaSqm: 750,
+      currentValuationZar: 4850000,
+    });
+    assert.equal(noBaseline.previousRoll, null);
+    assert.equal(noBaseline.anomalyScore, null);
+    assert.equal(noBaseline.comparableEvidence.length, 0);
+
     const analysis = ValuationAppealService.analyzeParcelValuationAnomaly(
       {
         erfNumber: '1042',
@@ -118,16 +130,45 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
         historicValuations: { 'GV2022': 3400000 },
       },
       3400000,
-      3950000
+      3950000,
+      {
+        suburbBenchmark: {
+          suburb: 'Claremont',
+          gv2022MedianZar: 3200000,
+          gv2025MedianZar: 3840000,
+          medianLandExtentM2: 680,
+          zarPerSqm: 5647,
+          propertyCount: 5100,
+          valueChangePct: 20.0,
+          provenanceBadge: 'Official CoCT GV2022–GV2025 Valuation Roll',
+          datasetId: 'cct-valuations-2022-2025',
+        },
+        verifiedComparables: [
+          {
+            id: 'comp-claremont-1',
+            erfNumber: '1045',
+            address: '14 Grove Ave, Claremont',
+            suburb: 'Claremont',
+            saleDate: '2025-02-15',
+            salePriceZar: 3900000,
+            extentM2: 740,
+            ratePerM2Zar: 5270,
+            distanceMeters: 280,
+            varianceFromSubjectPercent: -18,
+            selected: true,
+            sourceReference: 'Deeds T9102/2025',
+          },
+        ],
+      }
     );
 
     assert.equal(analysis.erfNumber, '1042');
-    assert.ok(analysis.percentageChange > 40); // 3.4M -> 4.85M = +42.6%
+    assert.ok(analysis.percentageChange !== null && analysis.percentageChange > 40); // 3.4M -> 4.85M = +42.6%
     assert.equal(analysis.anomalySeverity, 'CRITICAL');
     assert.equal(analysis.appealViability, 'HIGH');
     assert.ok(analysis.potentialMonthlySavingsZar > 0);
     assert.equal(analysis.potentialFiveYearCycleSavingsZar, analysis.potentialAnnualSavingsZar * 5);
-    assert.ok(analysis.comparableEvidence.length > 0);
+    assert.equal(analysis.comparableEvidence.length, 1);
     assert.ok(analysis.statutoryGrounds.length >= 3);
   });
 
@@ -221,11 +262,16 @@ describe('Valuation Objection Evidence Pack (PBI-010)', () => {
   });
 
   // AC-010-07: Dual-Model Rates and SAPOA High Court Judicial Notice
-  it('AC-010-07: attaches Dual-Model Rates calculation and SAPOA v City of Cape Town litigation notice', () => {
+  it('AC-010-07: attaches Dual-Model Rates calculation delegated to computeCoctRates() and SAPOA notice', () => {
     const resRoll = ValuationAppealService.computeValuationRollRecord('GV2025', 4850000, 750, 'SR1');
+    const expectedPostSapoa = computeCoctRates({
+      marketValueZar: 4850000,
+      category: 'residential',
+      includeFixedUtilities: false,
+    });
 
-    assert.ok(resRoll.uniformRateFactor === 0.0063, 'Uniform rate factor is 0.0063');
-    assert.ok(resRoll.uniformMonthlyRatesZar !== undefined, 'Uniform monthly rates must be defined');
+    assert.equal(resRoll.uniformRateFactor, expectedPostSapoa.rateFactor, 'Uniform rate factor must delegate to computeCoctRates()');
+    assert.equal(resRoll.uniformMonthlyRatesZar, expectedPostSapoa.monthlyRatesZar, 'Uniform monthly rates must delegate to computeCoctRates()');
     assert.ok(resRoll.sapoaLitigationNotice?.includes('SAPOA v City of Cape Town'), 'SAPOA notice on roll record');
 
     const analysis = ValuationAppealService.analyzeParcelValuationAnomaly({

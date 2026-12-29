@@ -26,12 +26,15 @@ import type { RequestHandler } from 'express';
 import type { App } from 'firebase-admin/app';
 import type { AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
-import type {
-  StatutoryDossierProvenance,
-  StatutoryDossierRecord,
-  StatutoryDossierType,
-  StatutoryHeritageSource,
-  StatutoryParcelSource,
+import {
+  computeSection54Countdown,
+  type MpraLifecycleStage,
+  type Section53DecisionOutcome,
+  type StatutoryDossierProvenance,
+  type StatutoryDossierRecord,
+  type StatutoryDossierType,
+  type StatutoryHeritageSource,
+  type StatutoryParcelSource,
 } from '../../types/statutoryDossier.ts';
 
 export interface StatutoryDossiersRouteDependencies {
@@ -61,6 +64,129 @@ const VALID_HERITAGE_SOURCES = new Set<StatutoryHeritageSource>([
   'cct-odp-split3-live',
   'cct-hpoz-static-seed',
 ]);
+
+const VALID_MPRA_STAGES = new Set<MpraLifecycleStage>([
+  'DRAFT',
+  'SECTION_49_LODGED',
+  'SECTION_53_DECIDED',
+  'SECTION_54_VAB_APPEAL',
+  'SECTION_78_SUPPLEMENTARY',
+  'CLOSED',
+]);
+
+const VALID_SECTION_53_OUTCOMES = new Set<Section53DecisionOutcome>([
+  'PENDING',
+  'UPHELD',
+  'PARTIALLY_UPHELD',
+  'DISMISSED',
+]);
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function normalizeOptionalIsoDate(value: unknown): string | null | undefined {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim().slice(0, 10);
+  if (!ISO_DATE_RE.test(trimmed)) return undefined;
+  const parsed = Date.parse(`${trimmed}T00:00:00.000Z`);
+  return Number.isFinite(parsed) ? trimmed : undefined;
+}
+
+function normalizeOptionalShortString(value: unknown, maxLen: number): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed.slice(0, maxLen) : null;
+}
+
+function validateAndNormalizeMpraLifecycle(
+  raw: unknown,
+  nowDate: Date
+): { normalized: Record<string, unknown> | null; error: string | null } {
+  if (raw === undefined || raw === null) {
+    return { normalized: null, error: null };
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return { normalized: null, error: 'mpraLifecycle must be a structured object.' };
+  }
+
+  const obj = raw as Record<string, unknown>;
+  const stage = obj.stage;
+  if (typeof stage !== 'string' || !VALID_MPRA_STAGES.has(stage as MpraLifecycleStage)) {
+    return {
+      normalized: null,
+      error:
+        'Invalid mpraLifecycle.stage. Expected DRAFT, SECTION_49_LODGED, SECTION_53_DECIDED, SECTION_54_VAB_APPEAL, SECTION_78_SUPPLEMENTARY, or CLOSED.',
+    };
+  }
+
+  const section49LodgedDate = normalizeOptionalIsoDate(obj.section49LodgedDate);
+  const section53DecisionDate = normalizeOptionalIsoDate(obj.section53DecisionDate);
+  const section54LodgedDate = normalizeOptionalIsoDate(obj.section54LodgedDate);
+  const section78ReviewRequestedDate = normalizeOptionalIsoDate(obj.section78ReviewRequestedDate);
+
+  if (
+    section49LodgedDate === undefined ||
+    section53DecisionDate === undefined ||
+    section54LodgedDate === undefined ||
+    section78ReviewRequestedDate === undefined
+  ) {
+    return {
+      normalized: null,
+      error: 'MPRA lifecycle dates must use valid YYYY-MM-DD format.',
+    };
+  }
+
+  let section53Outcome: Section53DecisionOutcome | null = null;
+  if (obj.section53Outcome !== null && obj.section53Outcome !== undefined && obj.section53Outcome !== '') {
+    if (
+      typeof obj.section53Outcome !== 'string' ||
+      !VALID_SECTION_53_OUTCOMES.has(obj.section53Outcome as Section53DecisionOutcome)
+    ) {
+      return {
+        normalized: null,
+        error: 'Invalid section53Outcome. Expected PENDING, UPHELD, PARTIALLY_UPHELD, or DISMISSED.',
+      };
+    }
+    section53Outcome = obj.section53Outcome as Section53DecisionOutcome;
+  }
+
+  let section53AdjustedValueZar: number | null = null;
+  if (
+    obj.section53AdjustedValueZar !== null &&
+    obj.section53AdjustedValueZar !== undefined &&
+    obj.section53AdjustedValueZar !== ''
+  ) {
+    const val = Number(obj.section53AdjustedValueZar);
+    if (!Number.isFinite(val) || val < 0) {
+      return {
+        normalized: null,
+        error: 'section53AdjustedValueZar must be a non-negative number.',
+      };
+    }
+    section53AdjustedValueZar = Math.round(val);
+  }
+
+  const countdown = computeSection54Countdown(section53DecisionDate, nowDate);
+
+  return {
+    normalized: {
+      stage,
+      section49LodgedDate,
+      section49ObjectionNumber: normalizeOptionalShortString(obj.section49ObjectionNumber, 64),
+      section53DecisionDate,
+      section53Outcome,
+      section53AdjustedValueZar,
+      section53DecisionRef: normalizeOptionalShortString(obj.section53DecisionRef, 64),
+      section54AppealDeadline: countdown.deadlineIso,
+      section54LodgedDate,
+      section54VabCaseNumber: normalizeOptionalShortString(obj.section54VabCaseNumber, 64),
+      section78ReviewRequestedDate,
+      section78TriggerReason: normalizeOptionalShortString(obj.section78TriggerReason, 240),
+      notes: normalizeOptionalShortString(obj.notes, 1000),
+    },
+    error: null,
+  };
+}
 
 function canAccessRecord(
   record: { ownerUid?: unknown; tenantId?: unknown } | undefined,
@@ -324,13 +450,34 @@ export function createSaveStatutoryDossierHandler(
       });
     }
 
-    const nowIso = (deps.now ?? (() => new Date()))().toISOString();
+    const nowDate = (deps.now ?? (() => new Date()))();
+    const nowIso = nowDate.toISOString();
     const provenance = parseProvenance(body.provenance, nowIso);
     if (!provenance) {
       return res.status(400).json({
         error: 'Valid provenance metadata (parcelSource) is required.',
         code: 'INVALID_PROVENANCE',
       });
+    }
+
+    let normalizedPayload = rawPayload as Record<string, unknown>;
+    if (dossierType === 'valuation_appeal' && 'mpraLifecycle' in normalizedPayload) {
+      const lifecycleCheck = validateAndNormalizeMpraLifecycle(
+        normalizedPayload.mpraLifecycle,
+        nowDate
+      );
+      if (lifecycleCheck.error) {
+        return res.status(400).json({
+          error: lifecycleCheck.error,
+          code: 'INVALID_MPRA_LIFECYCLE',
+        });
+      }
+      if (lifecycleCheck.normalized) {
+        normalizedPayload = {
+          ...normalizedPayload,
+          mpraLifecycle: lifecycleCheck.normalized,
+        };
+      }
     }
 
     const existingIdRaw =
@@ -410,7 +557,7 @@ export function createSaveStatutoryDossierHandler(
         title,
         version,
         provenance,
-        payload: sanitizeJsonForFirestore(rawPayload) as Record<string, unknown>,
+        payload: sanitizeJsonForFirestore(normalizedPayload) as Record<string, unknown>,
         createdAt,
         updatedAt: nowIso,
       };

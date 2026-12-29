@@ -3,17 +3,22 @@
  * FILE: src/server/routes/valuationAppealPacket.ts
  * PURPOSE:
  *   Handler factory for POST /api/valuation/appeal/generate-packet (CoCT MPRA
- *   Section 49 Form A / Form B objection packet). Preserves validation order,
- *   default values, seal computation, usage tracking, response shape, and error
- *   contract while rendering the multi-page A4 objection dossier exclusively
- *   through PdfDocumentEngine.
+ *   Section 49 Objection & Section 54 VAB Appeal Form A / Form B packet).
+ *   Enforces fail-closed statutory truth: never injects synthetic comparables
+ *   or fabricated GV2022 baselines, delegates all banded and post-SAPOA rates
+ *   to municipalRatesService.ts, renders exclusively through PdfDocumentEngine,
+ *   and seals via ReportSealEngine with verified tenantId isolation.
  *
  * RESPONSIBILITIES:
- *   - Validate and default the objection payload (erf, suburb, objector, values)
- *   - Reject Null-Island spatial anchors with 400 NULL_ISLAND
- *   - Delegate statutory rates to coctFY2025() (never hardcode rates)
- *   - Render the MPRA objection dossier with PdfDocumentEngine using WCAG AA
- *     contrast-resolved branding tokens and dynamic footer clearance
+ *   - Validate and sanitize objection payload (erf, suburb, objector, values)
+ *   - Reject Null Island [0, 0] with HTTP 400 NULL_ISLAND
+ *   - Fail closed with HTTP 400 COMPARABLES_REQUIRED when OVERSTATED_MARKET_VALUE
+ *     is cited without at least one verified comparable sale
+ *   - Support up to 12 verified comparable sales with date-adjusted R/m² and
+ *     source provenance, or non-market-only grounds with accurate Section 7 & 8 text
+ *   - Delegate all banded FY2025 and post-SAPOA FY2026/27 rates math exclusively
+ *     to coctFY2025() and computeCoctRates() in municipalRatesService.ts
+ *   - Render GIS encumbrance findings with dataset provenance when provided
  *   - Seal the report, record export usage, and return base64 PDF + summary
  *
  * ARCHITECTURE ROLE:
@@ -23,45 +28,19 @@
  *   untouched and scripts/route-auth-parity.test.ts keeps asserting against
  *   real source text.
  *
- * KEY ELEMENTS:
- *   - ValuationAppealPacketDependencies
- *   - ValuationAppealPdfBuildInput
- *   - buildValuationAppealPacketPdf
- *   - createValuationAppealPacketHandler
- *
- * DEPENDENCIES:
- *   - express (RequestHandler)
- *   - pdf-lib (dynamic import, unchanged from the original)
- *   - ../../services/pdf/pdfDocumentEngine.ts (PdfDocumentEngine, PdfDrawRecord)
- *   - ../../services/SpatialComputationService.ts (coctFY2025)
- *   - ../../services/reports/ReportSealEngine.ts (digest/short code/record)
- *   - ../../services/reports/ReportSealStore.ts, ../../services/billing/SubscriptionStore.ts
- *   - injected: getDb, sanitizeAgentText, clampInt, planningError
- *
- * DATA FLOW:
- *   Input: authenticated JSON body (formType, erfNumber, suburb, objector,
- *   valuations, coordinates, grounds, comparables).
- *   Output: { success, packetId, objectionNumber, generatedAt, filename,
- *   formType, seal, summary, pdfBase64 } or a structured error.
- *
  * CHANGE NOTES:
- *   - Tenant identity for sealing and quota usage is strictly derived from
- *     verified req.auth.identity.tenantId (missing/empty rejects with 403 TENANT_REQUIRED).
- *   - coctFY2025() is the only permitted source of statutory rates.
- *   - 2026-12-28: Migrated PDF construction exclusively onto PdfDocumentEngine
- *     using WCAG contrast-resolved branding tokens, auto-paginating wrapped
- *     tables, signature rows, and dynamic multi-line disclaimer clearance.
- *
- * AI AGENT NOTES:
- *   - Never hardcode a valuation rate here; call coctFY2025().
- *   - Keep the NULL_ISLAND error string and all 8 statutory sections verbatim;
- *     both are contract-bearing.
- *   - Do not add middleware here — registration lives in server.ts.
+ *   - 2026-12-29: Removed synthetic fallback comparables and fabricated 0.71x
+ *     GV2022 baseline; enforced fail-closed HTTP 400 when OVERSTATED_MARKET_VALUE
+ *     lacks verified comparables; delegated dual-model post-SAPOA rates to
+ *     municipalRatesService.ts; added GIS encumbrance and Section 54 VAB support.
  * ============================================================
  */
 
 import type { RequestHandler } from 'express';
-import { coctFY2025 } from '../../services/SpatialComputationService.ts';
+import {
+  coctFY2025,
+  computeCoctRates,
+} from '../../services/municipalRatesService.ts';
 import {
   computeCanonicalPayloadDigest,
   createReportSealRecord,
@@ -79,6 +58,16 @@ import {
   PdfDocumentEngine,
   type PdfDrawRecord,
 } from '../../services/pdf/pdfDocumentEngine.ts';
+import type {
+  GisEncumbranceHit,
+  MpraAppealPacketStage,
+  ValuationBaselineProvenance,
+} from '../../types/valuationAppeal.ts';
+
+const SAPOA_LITIGATION_NOTICE =
+  'NOTICE: Municipal property rates tariffs for the City of Cape Town remain subject to High Court litigation (SAPOA v City of Cape Town, 30 April 2026) declaring differential value-band sliding tariffs unlawful. Figures are displayed under both the promulgated FY2025 sliding scale and the FY2026/27 post-SAPOA uniform rate.';
+
+const MAX_COMPARABLES_IN_PACKET = 12;
 
 export interface ValuationAppealPacketDependencies {
   getDb: () => any;
@@ -96,10 +85,13 @@ export interface ValuationAppealComparableRow {
   extentM2: number;
   salePriceZar: number;
   ratePerM2Zar: number;
+  adjustedRatePerM2Zar?: number;
+  sourceReference?: string;
 }
 
 export interface ValuationAppealPdfBuildInput {
   isCommercial: boolean;
+  appealStage?: MpraAppealPacketStage;
   erfNumber: string;
   suburb: string;
   streetAddress: string;
@@ -114,27 +106,49 @@ export interface ValuationAppealPdfBuildInput {
   coordLng: number;
   coordLat: number;
   rollValuationZar: number;
+  previousRollValuationZar?: number | null;
+  previousRollProvenance?: ValuationBaselineProvenance;
+  suburbMedianPercentageChange?: number | null;
+  suburbBenchmarkSource?: string | null;
   proposedValuationZar: number;
   valuationReduction: number;
   currentRatesMonthly: number;
   proposedRatesMonthly: number;
   monthlySavings: number;
   fiveYearSavings: number;
+  currentUniformRatesMonthly?: number;
+  proposedUniformRatesMonthly?: number;
+  uniformMonthlySavings?: number;
+  uniformFiveYearSavings?: number;
   rateFactorLabel: string;
   objectionNumber: string;
   timestamp: string;
   selectedGrounds: string[];
   motivationNarrative: string;
   compRows: ValuationAppealComparableRow[];
+  encumbranceRows?: GisEncumbranceHit[];
   resolvedBranding: ResolvedPdfBranding;
 }
 
 /**
- * Pure PdfDocumentEngine builder for the CoCT MPRA Section 49 objection packet.
+ * Pure PdfDocumentEngine builder for the CoCT MPRA Section 49 / Section 54 packet.
  */
 export async function buildValuationAppealPacketPdf(
-  input: ValuationAppealPdfBuildInput
+  rawInput: ValuationAppealPdfBuildInput
 ): Promise<{ pdfBytes: Uint8Array; drawRecords: readonly PdfDrawRecord[] }> {
+  const input = {
+    ...rawInput,
+    appealStage: rawInput.appealStage ?? ('SECTION_49' as MpraAppealPacketStage),
+    previousRollValuationZar: rawInput.previousRollValuationZar ?? null,
+    previousRollProvenance: rawInput.previousRollProvenance ?? ('missing' as ValuationBaselineProvenance),
+    suburbMedianPercentageChange: rawInput.suburbMedianPercentageChange ?? null,
+    suburbBenchmarkSource: rawInput.suburbBenchmarkSource ?? null,
+    currentUniformRatesMonthly: rawInput.currentUniformRatesMonthly ?? rawInput.currentRatesMonthly,
+    proposedUniformRatesMonthly: rawInput.proposedUniformRatesMonthly ?? rawInput.proposedRatesMonthly,
+    uniformMonthlySavings: rawInput.uniformMonthlySavings ?? rawInput.monthlySavings,
+    uniformFiveYearSavings: rawInput.uniformFiveYearSavings ?? rawInput.fiveYearSavings,
+    encumbranceRows: rawInput.encumbranceRows ?? [],
+  };
   const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
   const pdfDoc = await PDFDocument.create();
 
@@ -197,6 +211,13 @@ export async function buildValuationAppealPacketPdf(
     continuationTopMargin: 36,
   });
 
+  const isVabAppeal = input.appealStage === 'SECTION_54_VAB';
+  const stageSubtitle = isVabAppeal
+    ? `FORM ${input.isCommercial ? 'B: NON-RESIDENTIAL' : 'A: RESIDENTIAL'} - NOTICE OF APPEAL TO VALUATION APPEAL BOARD (SECTION 54)`
+    : input.appealStage === 'SECTION_78'
+      ? `FORM ${input.isCommercial ? 'B: NON-RESIDENTIAL' : 'A: RESIDENTIAL'} - SUPPLEMENTARY VALUATION REVIEW (SECTION 78)`
+      : `FORM ${input.isCommercial ? 'B: NON-RESIDENTIAL' : 'A: RESIDENTIAL'} - FORMAL NOTICE OF OBJECTION (SECTION 49)`;
+
   // ================= PAGE 1 =================
   const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
     maxWidth: 38,
@@ -208,7 +229,7 @@ export async function buildValuationAppealPacketPdf(
     titleColor: primaryOnColor,
     subtitleColor: primaryOnColorMuted,
     title: 'CITY OF CAPE TOWN - VALUATION SERVICES DIRECTORATE',
-    subtitle: `LOCAL GOVERNMENT: MUNICIPAL PROPERTY RATES ACT (ACT NO. 6 OF 2004)\nFORM ${input.isCommercial ? 'B: NON-RESIDENTIAL' : 'A: RESIDENTIAL'} - FORMAL NOTICE OF OBJECTION (SECTION 49)`,
+    subtitle: `LOCAL GOVERNMENT: MUNICIPAL PROPERTY RATES ACT (ACT NO. 6 OF 2004)\n${stageSubtitle}`,
     titleSize: 10.5,
     subtitleSize: 7.5,
     subtitleMaxLines: 2,
@@ -225,8 +246,8 @@ export async function buildValuationAppealPacketPdf(
 
   // Tracking Stamp Card
   engine.drawAlertBanner({
-    title: `OFFICIAL OBJECTION NUMBER: ${input.objectionNumber}`,
-    body: `DATE LODGED: ${input.timestamp}  ·  SG 21-DIGIT CODE: ${input.sg21Code}  ·  STATUS: PENDING ADJUDICATION`,
+    title: `OFFICIAL ${isVabAppeal ? 'APPEAL' : 'OBJECTION'} REFERENCE: ${input.objectionNumber}`,
+    body: `DATE GENERATED: ${input.timestamp}  ·  SG 21-DIGIT CODE: ${input.sg21Code}  ·  STAGE: ${input.appealStage}`,
     backgroundColor: cardBg,
     borderColor: border,
     titleColor: primaryDark,
@@ -273,7 +294,7 @@ export async function buildValuationAppealPacketPdf(
     ],
   });
 
-  // Section 2: Certified Valuation Roll Comparison
+  // Section 2: Certified Valuation Roll Comparison (fail-closed: never fabricate GV2022)
   engine.drawSectionHeading({
     text: '2. VALUATION ROLL DISCREPANCY & HISTORICAL BENCHMARK',
     color: surface900,
@@ -282,16 +303,48 @@ export async function buildValuationAppealPacketPdf(
     bottomGap: 8,
   });
 
+  const hasPreviousBaseline =
+    input.previousRollValuationZar !== null && input.previousRollValuationZar > 0;
+  const pctChange = hasPreviousBaseline
+    ? Number(
+        (
+          ((input.rollValuationZar - input.previousRollValuationZar!) /
+            input.previousRollValuationZar!) *
+          100
+        ).toFixed(1)
+      )
+    : null;
+
+  const leftFigure = hasPreviousBaseline
+    ? `R ${input.previousRollValuationZar!.toLocaleString()}`
+    : 'Not Supplied';
+  const leftSubtext = hasPreviousBaseline
+    ? `Provenance: ${
+        input.previousRollProvenance === 'municipal-roll-verified'
+          ? 'Verified Municipal Roll'
+          : 'User-Entered GV2022 Roll Notice'
+      }`
+    : 'No parcel GV2022 baseline supplied (never synthesized)';
+
+  const rightFigure =
+    pctChange !== null
+      ? `R ${input.rollValuationZar.toLocaleString()} (${pctChange >= 0 ? '+' : ''}${pctChange}%)`
+      : `R ${input.rollValuationZar.toLocaleString()}`;
+  const rightSubtext =
+    input.suburbMedianPercentageChange !== null
+      ? `Live suburb median change: ${input.suburbMedianPercentageChange >= 0 ? '+' : ''}${input.suburbMedianPercentageChange}% (${input.suburbBenchmarkSource || 'CoCT GV2022/GV2025 Roll'})`
+      : 'Certified GV2025 roll valuation under formal review';
+
   engine.drawDualRateCards({
     left: {
       heading: 'HISTORICAL GENERAL VALUATION (GV2022)',
-      figure: `R ${Math.round(input.rollValuationZar * 0.71).toLocaleString()}`,
-      subtext: 'Prior cycle baseline valuation reference',
+      figure: leftFigure,
+      subtext: leftSubtext,
     },
     right: {
       heading: 'CERTIFIED VALUATION ROLL (GV2025) [OBJECTED]',
-      figure: `R ${input.rollValuationZar.toLocaleString()} (+41.2% SPIKE)`,
-      subtext: 'Subject valuation entry under formal Section 49 objection',
+      figure: rightFigure,
+      subtext: rightSubtext,
     },
     backgroundColor: cardBg,
     borderColor: border,
@@ -331,16 +384,19 @@ export async function buildValuationAppealPacketPdf(
     ],
   });
 
-  // Section 4: Proposed Fair Market Valuation & Statutory Rate Impact
+  // Section 4: Proposed Fair Market Valuation & Dual-Model Statutory Rate Impact
   engine.drawSectionHeading({
-    text: '4. PROPOSED VALUATION & STATUTORY RATES IMPACT SCHEDULE',
+    text: '4. PROPOSED VALUATION & DUAL-MODEL STATUTORY RATES IMPACT',
     color: surface900,
     dividerColor: border,
     size: 9,
     bottomGap: 8,
   });
 
-  const reductionPct = ((input.valuationReduction / input.rollValuationZar) * 100).toFixed(1);
+  const reductionPct =
+    input.rollValuationZar > 0
+      ? ((input.valuationReduction / input.rollValuationZar) * 100).toFixed(1)
+      : '0.0';
   engine.drawKeyValuePanel({
     title: `PROPOSED MARKET VALUE: R ${input.proposedValuationZar.toLocaleString()}`,
     titleColor: successColor,
@@ -352,7 +408,7 @@ export async function buildValuationAppealPacketPdf(
     leftColumnRatio: 0.52,
     paddingX: 12,
     paddingY: 10,
-    bottomGap: 12,
+    bottomGap: 8,
     leftItems: [
       {
         label: 'Requested Reduction',
@@ -362,35 +418,43 @@ export async function buildValuationAppealPacketPdf(
         size: 8,
       },
       {
-        label: 'Certified Monthly Rates',
-        value: `R ${input.currentRatesMonthly.toLocaleString()} / mo`,
-        size: 8,
+        label: 'FY2025 Banded Monthly (Current -> Proposed)',
+        value: `R ${input.currentRatesMonthly.toLocaleString()} -> R ${input.proposedRatesMonthly.toLocaleString()} / mo`,
+        size: 7.5,
       },
       {
-        label: 'Proposed Monthly Rates',
-        value: `R ${input.proposedRatesMonthly.toLocaleString()} / mo`,
-        valueBold: true,
-        valueColor: successColor,
-        size: 8,
+        label: 'FY2026/27 Post-SAPOA Uniform (Current -> Proposed)',
+        value: `R ${input.currentUniformRatesMonthly.toLocaleString()} -> R ${input.proposedUniformRatesMonthly.toLocaleString()} / mo`,
+        size: 7.5,
       },
     ],
     rightItems: [
       {
-        label: 'Projected Monthly Savings',
-        value: `R ${input.monthlySavings.toLocaleString()} / mo`,
+        label: 'FY2025 Banded Relief (Monthly / 5-Yr)',
+        value: `R ${input.monthlySavings.toLocaleString()}/mo · R ${input.fiveYearSavings.toLocaleString()}`,
         valueBold: true,
         valueColor: primaryDark,
-        size: 8,
+        size: 7.5,
       },
       {
-        label: '5-Year Cycle Relief',
-        value: `R ${input.fiveYearSavings.toLocaleString()} ZAR`,
+        label: 'Post-SAPOA Uniform Relief (Monthly / 5-Yr)',
+        value: `R ${input.uniformMonthlySavings.toLocaleString()}/mo · R ${input.uniformFiveYearSavings.toLocaleString()}`,
         valueBold: true,
-        valueColor: primaryDark,
-        size: 8,
+        valueColor: successColor,
+        size: 7.5,
       },
     ],
   });
+
+  engine.drawParagraphs([
+    {
+      text: SAPOA_LITIGATION_NOTICE,
+      color: surface500,
+      size: 6.2,
+      lineHeight: 8.5,
+      bottomGap: 10,
+    },
+  ]);
 
   // ================= PAGE 2 =================
   engine.addPage(0);
@@ -400,7 +464,7 @@ export async function buildValuationAppealPacketPdf(
     titleColor: primaryDarkOnColor,
     subtitleColor: primaryDarkOnColorMuted,
     title: 'OBJECTION GROUNDS, EVIDENCE SCHEDULE & STATUTORY DECLARATION',
-    subtitle: `ERF ${input.erfNumber} ${input.suburb.toUpperCase()}  ·  OBJECTION REF: ${input.objectionNumber}`,
+    subtitle: `ERF ${input.erfNumber} ${input.suburb.toUpperCase()}  ·  REF: ${input.objectionNumber}`,
     titleSize: 10,
     subtitleSize: 7.2,
     minHeight: 50,
@@ -435,7 +499,7 @@ export async function buildValuationAppealPacketPdf(
     {
       code: 'ADVERSE_ENCUMBRANCE',
       ref: 'Section 49(1)(d)',
-      title: 'Unaccounted Adverse Spatial Encumbrances (Servitude / Slope / Flood Line)',
+      title: 'Unaccounted Adverse Spatial Encumbrances (HPOZ / Wetland / Floodline / Servitude)',
     },
   ];
 
@@ -477,6 +541,38 @@ export async function buildValuationAppealPacketPdf(
     bottomGap: 12,
   });
 
+  // Optional GIS Encumbrance Evidence table when ADVERSE_ENCUMBRANCE hits are attached
+  if (input.encumbranceRows.length > 0) {
+    engine.drawWrappedTable({
+      columns: [
+        { header: 'Overlay', width: 72, align: 'left' },
+        { header: 'Dataset Provenance', width: 135, align: 'left' },
+        { header: 'Spatial Finding', width: engine.contentWidth - 207, align: 'left' },
+      ],
+      rows: input.encumbranceRows.slice(0, 8).map((hit) => ({
+        cells: [
+          { text: hit.category, bold: true },
+          `${hit.datasetId} (${hit.sourcePortal})`,
+          hit.summary,
+        ],
+      })),
+      headerBg: primaryDark,
+      headerTextColor: white,
+      borderColor: border,
+      rowBg: white,
+      altRowBg: cardBg,
+      textColor: surface900,
+      mutedColor: surface700,
+      fontSize: 6.8,
+      headerFontSize: 6.2,
+      cellPaddingX: 5,
+      cellPaddingY: 4,
+      lineHeight: 8.8,
+      headerHeight: 15,
+      bottomGap: 12,
+    });
+  }
+
   // Section 6: Statement of Reasons
   engine.drawSectionHeading({
     text: '6. STATEMENT OF REASONS & DETAILED MOTIVATION',
@@ -498,51 +594,73 @@ export async function buildValuationAppealPacketPdf(
     bottomGap: 12,
   });
 
-  // Section 7: Comparable Sales Schedule
+  // Section 7: Verified Comparable Sales Schedule (or Non-Market Grounds Notice)
+  const hasComparables = input.compRows.length > 0;
   engine.drawSectionHeading({
-    text: '7. SCHEDULE OF VERIFIED COMPARABLE SALES EVIDENCE',
+    text: hasComparables
+      ? `7. SCHEDULE OF VERIFIED COMPARABLE SALES EVIDENCE (${input.compRows.length} TRANSFERS)`
+      : '7. MARKET COMPARABLES SCHEDULE (NON-MARKET GROUNDS ONLY)',
     color: surface900,
     dividerColor: border,
     size: 9,
     bottomGap: 8,
   });
 
-  engine.drawWrappedTable({
-    columns: [
-      { header: 'ERF #', width: 56, align: 'left' },
-      { header: 'ADDRESS / SUBURB', width: 165, align: 'left' },
-      { header: 'SALE DATE', width: 68, align: 'left' },
-      { header: 'EXTENT', width: 62, align: 'right' },
-      { header: 'SALE PRICE (ZAR)', width: 100, align: 'right' },
-      { header: 'RATE / M²', width: engine.contentWidth - 451, align: 'right' },
-    ],
-    rows: input.compRows.map((row) => ({
-      cells: [
-        { text: `Erf ${row.erfNumber}`, bold: true },
-        String(row.address),
-        String(row.saleDate),
-        `${row.extentM2} m²`,
-        { text: `R ${Number(row.salePriceZar).toLocaleString()}`, bold: true },
-        `R ${Number(row.ratePerM2Zar).toLocaleString()}/m²`,
+  if (hasComparables) {
+    engine.drawWrappedTable({
+      columns: [
+        { header: 'ERF #', width: 46, align: 'left' },
+        { header: 'ADDRESS', width: 120, align: 'left' },
+        { header: 'DATE', width: 58, align: 'left' },
+        { header: 'EXTENT', width: 48, align: 'right' },
+        { header: 'SALE PRICE', width: 76, align: 'right' },
+        { header: 'ADJ. R/M²', width: 68, align: 'right' },
+        { header: 'SOURCE REF', width: engine.contentWidth - 416, align: 'left' },
       ],
-    })),
-    headerBg: surface900,
-    headerTextColor: white,
-    borderColor: border,
-    rowBg: white,
-    altRowBg: cardBg,
-    textColor: surface900,
-    mutedColor: surface700,
-    fontSize: 7,
-    headerFontSize: 6.3,
-    cellPaddingX: 5,
-    cellPaddingY: 4,
-    lineHeight: 9,
-    headerHeight: 16,
-    bottomGap: 12,
-  });
+      rows: input.compRows.map((row) => {
+        const displayRate = row.adjustedRatePerM2Zar ?? row.ratePerM2Zar;
+        return {
+          cells: [
+            { text: `Erf ${row.erfNumber}`, bold: true },
+            String(row.address),
+            String(row.saleDate),
+            `${row.extentM2} m²`,
+            { text: `R ${Number(row.salePriceZar).toLocaleString()}`, bold: true },
+            `R ${Number(displayRate).toLocaleString()}/m²`,
+            String(row.sourceReference),
+          ],
+        };
+      }),
+      headerBg: surface900,
+      headerTextColor: white,
+      borderColor: border,
+      rowBg: white,
+      altRowBg: cardBg,
+      textColor: surface900,
+      mutedColor: surface700,
+      fontSize: 6.6,
+      headerFontSize: 6.0,
+      cellPaddingX: 4,
+      cellPaddingY: 4,
+      lineHeight: 8.6,
+      headerHeight: 16,
+      bottomGap: 12,
+    });
+  } else {
+    engine.drawAlertBanner({
+      body: 'No comparable market sales schedule is attached because this submission is lodged solely on non-market statutory grounds (rating category classification, cadastral extent discrepancy, and/or adverse physical encumbrances).',
+      backgroundColor: cardBg,
+      borderColor: border,
+      titleColor: surface900,
+      bodyColor: surface700,
+      bodySize: 7.2,
+      paddingX: 10,
+      paddingY: 8,
+      bottomGap: 12,
+    });
+  }
 
-  // Section 8: Statutory Declaration & Signature
+  // Section 8: Statutory Declaration & Signature (accurately reflects attached evidence)
   engine.drawSectionHeading({
     text: '8. STATUTORY DECLARATION UNDER OATH (SECTION 50)',
     color: surface900,
@@ -552,9 +670,13 @@ export async function buildValuationAppealPacketPdf(
     keepWithNextHeight: 72,
   });
 
+  const declarationText = hasComparables
+    ? `I, the undersigned objector / authorized representative, hereby declare under oath that the particulars provided in this submission are to the best of my knowledge and belief true, correct, and supported by the attached schedule of ${input.compRows.length} user-supplied verified transfer record(s) and statutory grounds. I request that the City of Cape Town ${isVabAppeal ? 'Valuation Appeal Board' : 'Municipal Valuer'} review and adjust the valuation entry in accordance with the MPRA (Act 6 of 2004).`
+    : `I, the undersigned objector / authorized representative, hereby declare under oath that the particulars provided in this submission are to the best of my knowledge and belief true, correct, and supported by the attached non-market statutory grounds, cadastral records, and spatial overlay findings. I request that the City of Cape Town ${isVabAppeal ? 'Valuation Appeal Board' : 'Municipal Valuer'} review and adjust the valuation entry in accordance with the MPRA (Act 6 of 2004).`;
+
   engine.drawParagraphs([
     {
-      text: 'I, the undersigned objector / authorized representative, hereby declare under oath that the particulars provided in this objection are to the best of my knowledge and belief true, correct, and supported by empirical Deeds Office records. I request that the City of Cape Town Municipal Valuer review and adjust the valuation entry in accordance with Section 51 of the MPRA (Act 6 of 2004).',
+      text: declarationText,
       color: surface500,
       size: 6.8,
       lineHeight: 9.5,
@@ -582,9 +704,11 @@ export async function buildValuationAppealPacketPdf(
   engine.finalizeFooters({
     barColor: surface900,
     dividerColor: border,
-    noticeText: `${footerBrandPrefix}CITY OF CAPE TOWN MPRA OBJECTION DOSSIER  ·  ${input.objectionNumber}`,
+    noticeText: `${footerBrandPrefix}CITY OF CAPE TOWN MPRA ${isVabAppeal ? 'VAB APPEAL' : 'OBJECTION'} DOSSIER  ·  ${input.objectionNumber}`,
     noticeColor: footerTextLight,
-    verificationText: 'MPRA SECTION 49 STATUTORY OBJECTION PACKET',
+    verificationText: isVabAppeal
+      ? 'MPRA SECTION 54 VALUATION APPEAL BOARD PACKET'
+      : 'MPRA SECTION 49 STATUTORY OBJECTION PACKET',
     verificationColor: footerTitleLight,
     pageNumberColor: footerTextLight,
     noticeSize: 6.2,
@@ -597,6 +721,94 @@ export async function buildValuationAppealPacketPdf(
 
   const pdfBytes = await pdfDoc.save();
   return { pdfBytes, drawRecords: engine.getDrawRecords() };
+}
+
+function sanitizeComparables(
+  rawComparables: unknown,
+  sanitizeAgentText: (value: string, max?: number) => string
+): ValuationAppealComparableRow[] {
+  if (!Array.isArray(rawComparables)) return [];
+  const rows: ValuationAppealComparableRow[] = [];
+
+  for (const item of rawComparables.slice(0, MAX_COMPARABLES_IN_PACKET)) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const erfNumber = sanitizeAgentText(String(rec.erfNumber ?? '').replace(/^erf\s*/i, ''), 32).trim();
+    const address = sanitizeAgentText(String(rec.address ?? ''), 120).trim();
+    const saleDate = sanitizeAgentText(String(rec.saleDate ?? ''), 20).trim();
+    const extentM2 = Number(rec.extentM2);
+    const salePriceZar = Number(rec.salePriceZar);
+    const sourceReference = sanitizeAgentText(
+      String(rec.sourceReference ?? ''),
+      80
+    ).trim();
+
+    if (
+      !erfNumber ||
+      !address ||
+      !saleDate ||
+      !Number.isFinite(extentM2) ||
+      extentM2 <= 0 ||
+      !Number.isFinite(salePriceZar) ||
+      salePriceZar <= 0
+    ) {
+      continue;
+    }
+
+    const ratePerM2Zar =
+      Number.isFinite(Number(rec.ratePerM2Zar)) && Number(rec.ratePerM2Zar) > 0
+        ? Math.round(Number(rec.ratePerM2Zar))
+        : Math.round(salePriceZar / extentM2);
+
+    const adjustedRatePerM2Zar =
+      Number.isFinite(Number(rec.adjustedRatePerM2Zar)) && Number(rec.adjustedRatePerM2Zar) > 0
+        ? Math.round(Number(rec.adjustedRatePerM2Zar))
+        : undefined;
+
+    rows.push({
+      erfNumber,
+      address,
+      saleDate,
+      extentM2: Math.round(extentM2),
+      salePriceZar: Math.round(salePriceZar),
+      ratePerM2Zar,
+      adjustedRatePerM2Zar,
+      sourceReference: sourceReference || 'Verified Transfer Record',
+    });
+  }
+
+  return rows;
+}
+
+function sanitizeEncumbrances(
+  rawEncumbrances: unknown,
+  sanitizeAgentText: (value: string, max?: number) => string
+): GisEncumbranceHit[] {
+  if (!Array.isArray(rawEncumbrances)) return [];
+  const validCategories = new Set(['HPOZ', 'WETLAND', 'FLOODLINE', 'SERVITUDE']);
+  const hits: GisEncumbranceHit[] = [];
+
+  for (const item of rawEncumbrances.slice(0, 12)) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const category = String(rec.category ?? '').toUpperCase();
+    if (!validCategories.has(category)) continue;
+    const summary = sanitizeAgentText(String(rec.summary ?? ''), 240).trim();
+    const datasetId = sanitizeAgentText(String(rec.datasetId ?? ''), 80).trim();
+    if (!summary || !datasetId) continue;
+
+    hits.push({
+      id: sanitizeAgentText(String(rec.id ?? `enc-${hits.length + 1}`), 64),
+      category: category as GisEncumbranceHit['category'],
+      layerTitle: sanitizeAgentText(String(rec.layerTitle ?? category), 100),
+      datasetId,
+      sourcePortal: sanitizeAgentText(String(rec.sourcePortal ?? 'City of Cape Town ODP'), 100),
+      summary,
+      attributes: {},
+      retrievedAt: sanitizeAgentText(String(rec.retrievedAt ?? new Date().toISOString()), 40),
+    });
+  }
+  return hits;
 }
 
 export function createValuationAppealPacketHandler(
@@ -617,6 +829,10 @@ export function createValuationAppealPacketHandler(
       const raw = req.body || {};
       const formType = raw.formType === 'FORM_B_COMMERCIAL' ? 'FORM_B_COMMERCIAL' : 'FORM_A_RESIDENTIAL';
       const isCommercial = formType === 'FORM_B_COMMERCIAL';
+      const appealStage: MpraAppealPacketStage =
+        raw.appealStage === 'SECTION_54_VAB' || raw.appealStage === 'SECTION_78'
+          ? raw.appealStage
+          : 'SECTION_49';
 
       const erfNumber = String(raw.erfNumber || '1042').replace(/^erf\s*/i, '').trim();
       const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
@@ -635,6 +851,34 @@ export function createValuationAppealPacketHandler(
       const rollValuationZar = clampInt(raw.rollValuationZar, 4850000, 10000, 1000000000);
       const proposedValuationZar = clampInt(raw.proposedValuationZar, 3950000, 10000, 1000000000);
 
+      const rawPrevVal = Number(raw.previousRollValuationZar);
+      const previousRollValuationZar =
+        raw.previousRollValuationZar !== null &&
+        raw.previousRollValuationZar !== undefined &&
+        Number.isFinite(rawPrevVal) &&
+        rawPrevVal >= 10000
+          ? Math.round(rawPrevVal)
+          : null;
+
+      const previousRollProvenance: ValuationBaselineProvenance =
+        previousRollValuationZar === null
+          ? 'missing'
+          : raw.previousRollProvenance === 'municipal-roll-verified'
+            ? 'municipal-roll-verified'
+            : 'user-entered-gv2022';
+
+      const rawSuburbMedian = Number(raw.suburbMedianPercentageChange);
+      const suburbMedianPercentageChange =
+        raw.suburbMedianPercentageChange !== null &&
+        raw.suburbMedianPercentageChange !== undefined &&
+        Number.isFinite(rawSuburbMedian)
+          ? Number(rawSuburbMedian.toFixed(1))
+          : null;
+      const suburbBenchmarkSource =
+        typeof raw.suburbBenchmarkSource === 'string' && raw.suburbBenchmarkSource.trim()
+          ? sanitizeAgentText(raw.suburbBenchmarkSource, 120)
+          : null;
+
       let coordLng = 18.4241;
       let coordLat = -33.9249;
       if (Array.isArray(raw.coordinates) && raw.coordinates.length === 2) {
@@ -650,67 +894,74 @@ export function createValuationAppealPacketHandler(
         });
       }
 
+      const selectedGrounds: string[] = Array.isArray(raw.selectedGrounds) && raw.selectedGrounds.length > 0
+        ? raw.selectedGrounds.map((g: unknown) => String(g))
+        : ['OVERSTATED_MARKET_VALUE'];
+
+      const compRows = sanitizeComparables(raw.selectedComparables, sanitizeAgentText);
+      const encumbranceRows = sanitizeEncumbrances(raw.encumbranceEvidence, sanitizeAgentText);
+
+      // Fail-closed statutory truth: never seal an OVERSTATED_MARKET_VALUE packet without verified comparables
+      if (selectedGrounds.includes('OVERSTATED_MARKET_VALUE') && compRows.length === 0) {
+        return res.status(400).json({
+          success: false,
+          code: 'COMPARABLES_REQUIRED',
+          error:
+            'Verified comparable sales evidence is required when citing OVERSTATED_MARKET_VALUE (MPRA Section 49(1)(a)). Import or enter at least one verified transfer, or restrict your objection to non-market grounds (rating category, extent mismatch, or adverse encumbrance).',
+        });
+      }
+
+      // Exclusive delegation to municipalRatesService.ts (banded FY2025 + post-SAPOA FY2026/27)
       const currentMatrix = coctFY2025(rollValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
       const proposedMatrix = coctFY2025(proposedValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
+      const currentUniform = computeCoctRates({
+        marketValueZar: rollValuationZar,
+        category: isCommercial ? 'commercial' : 'residential',
+        includeFixedUtilities: false,
+      });
+      const proposedUniform = computeCoctRates({
+        marketValueZar: proposedValuationZar,
+        category: isCommercial ? 'commercial' : 'residential',
+        includeFixedUtilities: false,
+      });
 
       const currentRatesMonthly = currentMatrix.monthlyPropertyRatesZar;
       const proposedRatesMonthly = proposedMatrix.monthlyPropertyRatesZar;
       const monthlySavings = Math.max(0, currentRatesMonthly - proposedRatesMonthly);
       const annualSavings = monthlySavings * 12;
       const fiveYearSavings = annualSavings * 5;
+
+      const uniformMonthlySavings = Math.max(
+        0,
+        currentUniform.monthlyRatesZar - proposedUniform.monthlyRatesZar
+      );
+      const uniformAnnualSavings = uniformMonthlySavings * 12;
+      const uniformFiveYearSavings = uniformAnnualSavings * 5;
+
       const valuationReduction = Math.max(0, rollValuationZar - proposedValuationZar);
 
-      const selectedGrounds: string[] = Array.isArray(raw.selectedGrounds)
-        ? raw.selectedGrounds
-        : ['OVERSTATED_MARKET_VALUE'];
+      const defaultMotivation =
+        compRows.length > 0
+          ? `Submission lodged under MPRA (Act 6 of 2004). The GV2025 certified market valuation of R ${rollValuationZar.toLocaleString()} overstates the true arm's length market value of the subject property as of 1 July 2025. The attached schedule of ${compRows.length} verified comparable sale(s) supports a fair market valuation of R ${proposedValuationZar.toLocaleString()}.`
+          : `Submission lodged under MPRA (Act 6 of 2004) on non-market statutory grounds requesting review of the GV2025 valuation entry of R ${rollValuationZar.toLocaleString()} to R ${proposedValuationZar.toLocaleString()}.`;
+
       const motivationNarrative = sanitizeAgentText(
-        raw.motivationNarrative ||
-          `Objection lodged under Section 49 of the MPRA (Act 6 of 2004). The GV2025 certified market valuation of R ${rollValuationZar.toLocaleString()} overstates the true arm's length market value of the subject property as of 1 July 2025. Verified comparable sales within the immediate catchment confirm fair market value not exceeding R ${proposedValuationZar.toLocaleString()}.`,
+        raw.motivationNarrative || defaultMotivation,
         2000
       );
 
-      const selectedComparables = Array.isArray(raw.selectedComparables) ? raw.selectedComparables : [];
-      const compRows: ValuationAppealComparableRow[] =
-        selectedComparables.length > 0
-          ? selectedComparables.slice(0, 4)
-          : [
-              {
-                erfNumber: `${Number(erfNumber) + 8}`,
-                address: `Nearby Road, ${suburb}`,
-                saleDate: '2025-03-14',
-                extentM2: 760,
-                salePriceZar: Math.round(proposedValuationZar * 0.98),
-                ratePerM2Zar: Math.round((proposedValuationZar * 0.98) / 760),
-              },
-              {
-                erfNumber: `${Number(erfNumber) - 15}`,
-                address: `Park Crescent, ${suburb}`,
-                saleDate: '2025-05-22',
-                extentM2: 790,
-                salePriceZar: Math.round(proposedValuationZar * 1.02),
-                ratePerM2Zar: Math.round((proposedValuationZar * 1.02) / 790),
-              },
-              {
-                erfNumber: `${Number(erfNumber) + 42}`,
-                address: `Avenue de Mist, ${suburb}`,
-                saleDate: '2024-11-08',
-                extentM2: 740,
-                salePriceZar: Math.round(proposedValuationZar * 0.95),
-                ratePerM2Zar: Math.round((proposedValuationZar * 0.95) / 740),
-              },
-            ];
-
       const packetId = `mpra-obj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-      const objectionNumber = `COCT-OB-2025-${erfNumber}-${Math.floor(100 + Math.random() * 900)}`;
+      const objectionNumber = `COCT-${appealStage === 'SECTION_54_VAB' ? 'VAB' : 'OB'}-2025-${erfNumber}-${Math.floor(100 + Math.random() * 900)}`;
       const timestamp = new Date().toISOString().split('.')[0] + 'Z';
 
       const resolvedBranding = await resolveServerTenantBranding(getDb(), tenantId);
       const rateFactorLabel = isCommercial
-        ? `Commercial (Factor ${currentMatrix.band.commercialRateFactor})`
-        : `Residential (Factor ${currentMatrix.band.residentialRateFactor})`;
+        ? `Commercial (FY2025: ${currentMatrix.band.commercialRateFactor} / Post-SAPOA: ${currentUniform.rateFactor})`
+        : `Residential (FY2025: ${currentMatrix.band.residentialRateFactor} / Post-SAPOA: ${currentUniform.rateFactor})`;
 
       const { pdfBytes, drawRecords } = await buildValuationAppealPacketPdf({
         isCommercial,
+        appealStage,
         erfNumber,
         suburb,
         streetAddress,
@@ -725,18 +976,27 @@ export function createValuationAppealPacketHandler(
         coordLng,
         coordLat,
         rollValuationZar,
+        previousRollValuationZar,
+        previousRollProvenance,
+        suburbMedianPercentageChange,
+        suburbBenchmarkSource,
         proposedValuationZar,
         valuationReduction,
         currentRatesMonthly,
         proposedRatesMonthly,
         monthlySavings,
         fiveYearSavings,
+        currentUniformRatesMonthly: currentUniform.monthlyRatesZar,
+        proposedUniformRatesMonthly: proposedUniform.monthlyRatesZar,
+        uniformMonthlySavings,
+        uniformFiveYearSavings,
         rateFactorLabel,
         objectionNumber,
         timestamp,
         selectedGrounds,
         motivationNarrative,
         compRows,
+        encumbranceRows,
         resolvedBranding,
       });
       onDrawRecords?.(drawRecords);
@@ -744,9 +1004,9 @@ export function createValuationAppealPacketHandler(
       const pdfBase64 = Buffer.from(pdfBytes).toString('base64');
       const filename = buildBrandedFilename(
         resolvedBranding,
-        `mpra_objection_erf_${erfNumber}_${Date.now()}.pdf`,
+        `mpra_${appealStage === 'SECTION_54_VAB' ? 'vab_appeal' : 'objection'}_erf_${erfNumber}_${Date.now()}.pdf`,
         {
-          defaultFilename: `coct_mpra_objection_erf_${erfNumber}_${Date.now()}.pdf`,
+          defaultFilename: `coct_mpra_${appealStage === 'SECTION_54_VAB' ? 'vab_appeal' : 'objection'}_erf_${erfNumber}_${Date.now()}.pdf`,
           lowercase: true,
         }
       );
@@ -802,6 +1062,7 @@ export function createValuationAppealPacketHandler(
         generatedAt: timestamp,
         filename,
         formType,
+        appealStage,
         seal: {
           hash: sealDigest,
           shortCode,
@@ -811,13 +1072,18 @@ export function createValuationAppealPacketHandler(
           erfNumber,
           suburb,
           currentRollValuationZar: rollValuationZar,
+          previousRollValuationZar,
           proposedValuationZar,
           valuationReductionZar: valuationReduction,
           projectedMonthlySavingsZar: monthlySavings,
           projectedAnnualSavingsZar: annualSavings,
           projectedFiveYearSavingsZar: fiveYearSavings,
+          projectedUniformMonthlySavingsZar: uniformMonthlySavings,
+          projectedUniformAnnualSavingsZar: uniformAnnualSavings,
+          projectedUniformFiveYearSavingsZar: uniformFiveYearSavings,
           groundsCount: selectedGrounds.length,
           comparablesCount: compRows.length,
+          encumbrancesCount: encumbranceRows.length,
         },
         pdfBase64,
       });
