@@ -228,7 +228,7 @@ describe('Inline retry recovery UI components', () => {
         };
 
         const mockAuth = {
-          user: { uid: 'test-user', tenantId: 'tenant-1' } as any,
+          user: { uid: 'test-user', tenantId: 'tenant-1' },
           claims: { tenantId: 'tenant-1', role: 'tenant_admin' },
           loading: false,
           isAuthReady: true,
@@ -245,7 +245,7 @@ describe('Inline retry recovery UI components', () => {
         await mount(
           React.createElement(
             AuthContext.Provider,
-            { value: mockAuth as any },
+            { value: mockAuth as unknown as React.ContextType<typeof AuthContext> },
             React.createElement(
               React.Fragment,
               null,

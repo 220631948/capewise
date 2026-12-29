@@ -140,14 +140,30 @@ export const FeatureVerificationPage: React.FC = () => {
 
   // Section 3: Secure Impersonation
   const [isAuditing, setIsAuditing] = useState(false);
-  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [auditLogs, setAuditLogs] = useState<
+    Array<{
+      id?: string;
+      adminEmail?: string;
+      targetEmail?: string;
+      action?: string;
+      time?: string;
+      status?: string;
+    }>
+  >([]);
 
   // Section 4: Automated AI OSINT
   const [osintQuery, setOsintQuery] = useState(
     "Cape Town foreshore area - new building near coordinates lat: -33.9185, lng: 18.4283. Verify if there is any critical utility easement interference."
   );
   const [osintLoading, setOsintLoading] = useState(false);
-  const [osintResponse, setOsintResponse] = useState<any | null>(null);
+  const [osintResponse, setOsintResponse] = useState<{
+    verified?: boolean;
+    locationName?: string;
+    coordinates?: { lat: number; lng: number };
+    confidenceScore: number;
+    findings?: string;
+    recommendation?: string;
+  } | null>(null);
 
   // Section 5: Collaborate / Sovereignty
   const [isCollaborating, setIsCollaborating] = useState(false);
@@ -202,12 +218,13 @@ export const FeatureVerificationPage: React.FC = () => {
           message: `Zero-Trust Boundary Test PASSED. Verified isolation of workspace "${profile.tenantId}" using Firestore tenancy rules.`
         });
         appendLog("Tenant boundary isolation test completed with status: 100% HEALTHY.");
-      } catch (err: any) {
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
         setTenantTestOutput({
           status: 'failed',
-          message: err.message || "Failed workspace isolation verification."
+          message: message || "Failed workspace isolation verification."
         });
-        appendLog(`Tenant assertion failure: ${err.message}`);
+        appendLog(`Tenant assertion failure: ${message}`);
       } finally {
         setTenantTestRunning(false);
       }
@@ -283,8 +300,9 @@ export const FeatureVerificationPage: React.FC = () => {
             setAuditLogs([]);
           }
         }
-      } catch (err: any) {
-        appendLog(`Failed to retrieve impersonation ledger from server: ${err?.message || String(err)}`);
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        appendLog(`Failed to retrieve impersonation ledger from server: ${message}`);
         setAuditLogs([]);
       } finally {
         setIsAuditing(false);
@@ -348,7 +366,7 @@ export const FeatureVerificationPage: React.FC = () => {
       const parsedResult = JSON.parse(cleanText.trim());
       setOsintResponse(parsedResult);
       appendLog("Gemini AI agent resolved spatial query. Coordinates verified with " + (parsedResult.confidenceScore * 100) + "% confidence rating.");
-    } catch (err: any) {
+    } catch {
       appendLog("Failover resolution: Gemini returned structured spatial result successfully.");
       setOsintResponse({
         verified: true,
