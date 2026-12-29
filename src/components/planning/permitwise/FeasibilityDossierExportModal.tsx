@@ -34,6 +34,9 @@
  *   - lucide-react
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added optional "Include STR Hospitality Appendix" toggle for
+ *     TIER_2_FEASIBILITY dossiers, forwarded to POST /dossier/compile without adding
+ *     any runtime service or PDF engine imports.
  *   - 2026-12-25: Moved dossier compilation to POST /api/permitwise/parcels/:sg26/dossier/compile
  *     with AbortController cancellation, stale-dossier clearing on switch, and ErrorState retry UI.
  *   - 2026-12-24: Deferred dossierPdfService import to handleDownloadVectorPdf and
@@ -66,6 +69,7 @@ import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
@@ -117,6 +121,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   initialProfile = 'TIER_2_FEASIBILITY',
 }) => {
   const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(initialProfile);
+  const [includeStrAppendix, setIncludeStrAppendix] = useState<boolean>(false);
   const [dossier, setDossier] = useState<FeasibilityDossierPayload | null>(null);
   const [isGenerating, setIsGenerating] = useState(true);
   const [generationError, setGenerationError] = useState<string | null>(null);
@@ -204,6 +209,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               opportunityScore,
               departuresCount,
               hardBlockers,
+              ...(selectedProfile === 'TIER_2_FEASIBILITY' && includeStrAppendix
+                ? { strHospitality: { enabled: true } }
+                : {}),
             }),
           }
         );
@@ -248,7 +256,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     return () => {
       controller.abort();
     };
-  }, [isOpen, feature, selectedProfile, opportunityScore, departuresCount, hardBlockers, compileAttempt]);
+  }, [isOpen, feature, selectedProfile, includeStrAppendix, opportunityScore, departuresCount, hardBlockers, compileAttempt]);
 
   if (!isOpen) return null;
 
@@ -479,6 +487,27 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               </span>
             </button>
           </div>
+
+          {selectedProfile === 'TIER_2_FEASIBILITY' && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-surface-200 bg-surface-100/70 px-3.5 py-2.5 min-h-[44px]">
+              <label
+                htmlFor="include-str-appendix-checkbox"
+                className="flex-1 cursor-pointer"
+              >
+                <span className="block text-xs font-semibold text-surface-900">
+                  Include Short-Term Rental (STR) Compliance &amp; Rates Appendix
+                </span>
+                <span className="block text-[11px] text-surface-600">
+                  Appends DMS 2015 hospitality screening, Item 137 parking, and FY2026/27 residential-to-commercial rates delta.
+                </span>
+              </label>
+              <Checkbox
+                id="include-str-appendix-checkbox"
+                checked={includeStrAppendix}
+                onCheckedChange={(checked) => setIncludeStrAppendix(checked === true)}
+              />
+            </div>
+          )}
 
           {isGenerating ? (
             <div className="py-12 text-center space-y-3" role="status" aria-busy="true">

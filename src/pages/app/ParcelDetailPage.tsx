@@ -40,6 +40,9 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; unified PDF dossier export
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Mounted lazy-loaded StrHospitalityWorkbenchTab in a dedicated
+ *     'str_hospitality' tab for deterministic STR compliance, Item 137 parking,
+ *     FY2026/27 commercial rates delta, and fail-closed seasonal yield underwriting.
  *   - 2026-12-27: Wrapped ParcelDetailPage in shared ParcelDetailProvider so child
  *     panels (RatesServicesScorecard, ComparableSalesPanel) read one strict cadastre
  *     lookup; removed duplicate FutureValuationMLPanel mount from market tab;
@@ -135,6 +138,11 @@ const GoogleNearbyPlaces = lazy(() =>
 );
 const UdzTaxSimulatorStudio = lazy(() =>
   import('@/components/tax/UdzTaxSimulatorStudio').then((m) => ({ default: m.UdzTaxSimulatorStudio }))
+);
+const StrHospitalityWorkbenchTab = lazy(() =>
+  import('@/components/property/StrHospitalityWorkbenchTab').then((m) => ({
+    default: m.StrHospitalityWorkbenchTab,
+  }))
 );
 const PropertyWorkspacePanel = lazy(() =>
   import('@/components/workspace/PropertyWorkspacePanel').then((m) => ({ default: m.PropertyWorkspacePanel }))
@@ -425,6 +433,7 @@ const ParcelDetailPageContent = () => {
   const tabs = [
     { id: 'summary', label: 'Summary' },
     { id: 'zoning', label: 'Zoning & Land Use' },
+    { id: 'str_hospitality', label: 'STR Hospitality' },
     { id: 'tax_udz', label: 'Tax & UDZ' },
     { id: 'risk', label: 'Risk Analysis' },
     { id: 'market', label: 'Market & Valuation' },
@@ -891,6 +900,16 @@ const ParcelDetailPageContent = () => {
                 zoningCategory={parcelData?.zoningCategory || 'N/A'}
                 municipality={parcelData?.allotmentArea || 'Cape Town'}
                 parcelData={parcelData}
+              />
+            </Suspense>
+          </TabsContent>
+          <TabsContent value="str_hospitality" className="mt-0 space-y-6">
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+              <StrHospitalityWorkbenchTab
+                zoningCode={parcelData?.zoning ?? null}
+                officialRollValue={officialRollValue ?? null}
+                erfNumber={parcelData?.erfNumber ?? null}
+                suburb={parcelData?.allotmentArea ?? null}
               />
             </Suspense>
           </TabsContent>
