@@ -197,12 +197,17 @@ export function isCachedOfflineHit(hit: any): boolean {
   );
 }
 
-export function isCoordinatePinHit(hit: any): boolean {
+export function isCoordinatePinHit(hit: unknown): boolean {
   if (!hit || typeof hit !== 'object') return false;
+  const candidate = hit as {
+    status?: unknown;
+    id?: unknown;
+    properties?: { isCoordinatePin?: unknown } | null;
+  };
   return Boolean(
-    hit.status === 'coordinate_pin' ||
-    hit.properties?.isCoordinatePin === true ||
-    (typeof hit.id === 'string' && hit.id.startsWith('coord-pin-'))
+    candidate.status === 'coordinate_pin' ||
+    candidate.properties?.isCoordinatePin === true ||
+    (typeof candidate.id === 'string' && candidate.id.startsWith('coord-pin-'))
   );
 }
 
