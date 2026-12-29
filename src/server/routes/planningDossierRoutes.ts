@@ -395,6 +395,27 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
       // Record in persistent Firestore /report_seals and deduct entitlement quota
       const db = getDb();
+      const isSuperAdmin =
+        (req as any).auth?.identity?.role === "super_admin" ||
+        Boolean((req as any).auth?.identity?.isSuperAdmin);
+
+      // Atomically deduct subscription quota before persisting seal or returning PDF
+      if (db && !isSuperAdmin && !(req as any).isTokenEntitled && typeof db.runTransaction === 'function') {
+        const subStore = new SubscriptionStore({ db });
+        const usage = await subStore.recordExportUsage(tenantId);
+        if (!usage.allowed) {
+          return res.status(402).json({
+            error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
+            code: 'QUOTA_EXHAUSTED',
+            planId: usage.planId,
+            exportsUsed: usage.exportsUsed,
+            exportQuota: usage.exportQuota,
+            currentPeriodEnd: usage.currentPeriodEnd,
+            upgradeUrl: '/app/settings?tab=billing',
+          });
+        }
+      }
+
       if (db) {
         try {
           const sealStore = new ReportSealStore({ db });
@@ -416,12 +437,6 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             reportType: "due_diligence_dossier",
             canonicalJson,
           });
-
-          // Deduct subscription quota once unless super_admin or unlocked via per-parcel token
-          if ((req as any).auth?.identity?.role !== "super_admin" && !(req as any).isTokenEntitled) {
-            const subStore = new SubscriptionStore({ db });
-            await subStore.recordExportUsage(tenantId);
-          }
         } catch (sealErr) {
           console.warn("[SEAL] Failed to persist report seal to Firestore:", sealErr);
         }

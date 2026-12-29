@@ -26,11 +26,13 @@
  *
  * CHANGE NOTES:
  *   - 2026-11-07: Authored for PBI-054 feature completion (DEC-FEAT-05).
+ *   - 2026-12-28: Removed fabricated NDVI/date/cloud-cover defaults and gated score,
+ *     metadata grid, and STAC L2A badge on live prop presence.
  * ============================================================
  */
 
 import React from 'react';
-import { Trees, Satellite, Sun, Cloud, Layers, Check, AlertCircle, RefreshCw, CalendarRange } from 'lucide-react';
+import { Trees, Satellite, Sun, Cloud, Layers, Check, AlertCircle, Info, RefreshCw, CalendarRange } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 
@@ -78,9 +80,9 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
     );
   }
 
-  const hasScore = typeof ndviScore === 'number' && Number.isFinite(ndviScore);
-  const hasScene = Boolean(sceneDate && sceneDate.trim().length > 0);
-  const isUnavailable = !hasScore && !hasScene;
+  const hasLiveScore = typeof ndviScore === 'number' && Number.isFinite(ndviScore);
+  const hasSceneDate = typeof sceneDate === 'string' && sceneDate.trim().length > 0;
+  const hasCloudCover = typeof cloudCoverPct === 'number' && Number.isFinite(cloudCoverPct);
 
   const getVegetationClass = (val: number) => {
     if (isProvincialFarm) {
@@ -95,27 +97,12 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
     return { label: 'Built Surface / Bare Ground', color: 'text-fg-secondary', bg: 'bg-surface-500/10 border-surface-500/20' };
   };
 
-  const vegInfo = hasScore
-    ? getVegetationClass(ndviScore)
-    : hasScene
-      ? {
-          label: isProvincialFarm
-            ? 'Live Sentinel-2 Scene Indexed (Band Sample Pending)'
-            : 'Live Sentinel-2 Scene Indexed',
-          color: 'text-state-info',
-          bg: 'bg-state-info/10 border-state-info/20',
-        }
-      : {
-          label: 'Satellite Scene Currently Unavailable',
-          color: 'text-fg-secondary',
-          bg: 'bg-surface-500/10 border-surface-500/20',
-        };
-
-  const formattedDate = hasScene ? sceneDate!.slice(0, 10) : 'Unavailable';
-  const formattedCloud =
-    typeof cloudCoverPct === 'number' && Number.isFinite(cloudCoverPct)
-      ? `${cloudCoverPct.toFixed(1)}%`
-      : 'Unavailable';
+  const vegInfo = hasLiveScore ? getVegetationClass(ndviScore) : null;
+  const formattedScore = hasLiveScore
+    ? `${ndviScore >= 0 ? '+' : ''}${ndviScore.toFixed(2)}`
+    : null;
+  const formattedDate = hasSceneDate ? sceneDate.slice(0, 10) : '—';
+  const formattedCloud = hasCloudCover ? `${cloudCoverPct.toFixed(1)}%` : '—';
 
   return (
     <div
@@ -145,62 +132,92 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
           </div>
         </div>
 
-        <span
-          className={cn(
-            "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border shrink-0",
-            isUnavailable
-              ? "bg-surface-500/15 text-fg-secondary border-surface-500/30"
-              : "bg-state-success/10 text-state-success border-state-success/20"
-          )}
-        >
-          {isUnavailable ? 'STAC UNAVAILABLE' : 'STAC L2A'}
-        </span>
+        {hasLiveScore ? (
+          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-state-success/10 text-state-success border border-state-success/20 shrink-0">
+            STAC L2A
+          </span>
+        ) : (
+          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-surface-500/15 text-fg-secondary border border-surface-500/30 flex items-center gap-1 shrink-0">
+            <Info className="h-3 w-3" aria-hidden="true" />
+            <span>Data unavailable</span>
+          </span>
+        )}
       </div>
 
-      {/* Primary Metric Banner */}
-      <div className={cn("p-3 rounded-xl border flex items-center justify-between gap-3", vegInfo.bg)}>
-        <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-lg bg-elevated/80 flex items-center justify-center shrink-0">
-            <Satellite className={cn("h-5 w-5", isUnavailable ? "text-surface-500" : "text-state-success")} />
+      {hasLiveScore && vegInfo && formattedScore ? (
+        <>
+          {/* Primary Metric Banner */}
+          <div className={cn("p-3 rounded-xl border flex items-center justify-between gap-3", vegInfo.bg)}>
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 rounded-lg bg-elevated/80 flex items-center justify-center shrink-0">
+                <Satellite className="h-5 w-5 text-state-success" />
+              </div>
+              <div>
+                <span className="text-[10px] uppercase font-bold tracking-wider opacity-80">
+                  {isProvincialFarm ? 'Agricultural Vigor Index' : 'Mean NDVI Index'}
+                </span>
+                <p className="text-xl font-mono font-bold leading-none mt-0.5">
+                  {formattedScore}
+                </p>
+              </div>
+            </div>
+
+            <div className="text-right">
+              <span className="text-xs font-semibold block">{vegInfo.label}</span>
+              <span className="text-[10px] opacity-75 font-mono">B08 NIR / B04 Red</span>
+            </div>
           </div>
-          <div>
-            <span className="text-[10px] uppercase font-bold tracking-wider opacity-80">
-              {isProvincialFarm ? 'Agricultural Vigor Index' : 'Mean NDVI Index'}
-            </span>
-            <p className="text-xl font-mono font-bold leading-none mt-0.5">
-              {hasScore
-                ? `${ndviScore >= 0 ? '+' : ''}${ndviScore.toFixed(2)}`
-                : hasScene
-                  ? 'Scene Ready'
-                  : 'Unavailable'}
+        </>
+      ) : (
+        <div className="p-3 rounded-lg bg-muted/50 border border-border-default/60 text-xs text-fg-secondary flex items-center justify-between gap-2">
+          <div className="space-y-1">
+            <p className="font-medium text-fg-primary">
+              Vegetation index data unavailable for this parcel
             </p>
+            <p className="text-[11px] leading-relaxed text-fg-secondary">
+              {unavailableReason ||
+                'Status: Unavailable — Live Sentinel-2 multispectral scene telemetry is not currently connected for this parcel. NDVI score and acquisition metadata will appear once satellite imagery is available.'}
+            </p>
+            {retrievedAt && (
+              <p className="text-[10px] font-mono text-fg-secondary">
+                Checked: {retrievedAt.slice(0, 19).replace('T', ' ')} UTC
+              </p>
+            )}
           </div>
+          {onRetry && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="min-h-[44px] px-3 text-xs font-semibold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              onClick={onRetry}
+            >
+              <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+              Retry
+            </Button>
+          )}
         </div>
-
-        <div className="text-right">
-          <span className="text-xs font-semibold block">{vegInfo.label}</span>
-          <span className="text-[10px] opacity-75 font-mono">B08 NIR / B04 Red</span>
-        </div>
-      </div>
+      )}
 
       {/* Scene Metadata Grid */}
-      <div className="grid grid-cols-2 gap-2 text-xs">
-        <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-fg-secondary">
-            <Sun className="h-3.5 w-3.5 text-surface-500" />
-            Acquisition Date
-          </span>
-          <span className="font-mono font-bold text-fg-primary">{formattedDate}</span>
-        </div>
+      {(hasSceneDate || hasCloudCover) && (
+        <div className="grid grid-cols-2 gap-2 text-xs">
+          <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-fg-secondary">
+              <Sun className="h-3.5 w-3.5 text-surface-500" />
+              Acquisition Date
+            </span>
+            <span className="font-mono font-bold text-fg-primary">{formattedDate}</span>
+          </div>
 
-        <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-fg-secondary">
-            <Cloud className="h-3.5 w-3.5 text-surface-500" />
-            Cloud Cover
-          </span>
-          <span className="font-mono font-bold text-fg-primary">{formattedCloud}</span>
+          <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50 flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-fg-secondary">
+              <Cloud className="h-3.5 w-3.5 text-surface-500" />
+              Cloud Cover
+            </span>
+            <span className="font-mono font-bold text-fg-primary">{formattedCloud}</span>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Multi-Date Comparison Metadata */}
       {(previousSceneDate || (typeof sceneCount === 'number' && sceneCount > 0)) && (
@@ -221,33 +238,6 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
             <span className="font-mono font-semibold text-fg-primary shrink-0">
               {sceneCount} {sceneCount === 1 ? 'scene' : 'scenes'}
             </span>
-          )}
-        </div>
-      )}
-
-      {/* Unavailable / Retry Banner */}
-      {isUnavailable && (
-        <div className="p-2.5 rounded-lg bg-state-warning/10 border border-state-warning/25 text-[11px] text-fg-secondary flex items-center justify-between gap-2">
-          <div className="space-y-0.5">
-            <p className="font-semibold text-fg-primary">
-              {unavailableReason || 'Unable to retrieve live Sentinel-2 STAC scenes for this parcel.'}
-            </p>
-            {retrievedAt && (
-              <p className="text-[10px] font-mono text-fg-secondary">
-                Checked: {retrievedAt.slice(0, 19).replace('T', ' ')} UTC
-              </p>
-            )}
-          </div>
-          {onRetry && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="min-h-[44px] px-3 text-xs font-semibold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              onClick={onRetry}
-            >
-              <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
-              Retry
-            </Button>
           )}
         </div>
       )}
@@ -274,23 +264,25 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
         </Button>
       )}
 
-      {/* Provenance & Licensing Notice */}
-      <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-[11px] text-fg-secondary space-y-1">
-        <div className="flex items-center justify-between gap-1.5 font-medium text-fg-secondary">
-          <span className="flex items-center gap-1.5">
-            <AlertCircle className="h-3.5 w-3.5 text-surface-500 shrink-0" />
-            <span>Copernicus Sentinel-2 L2A (Element84 STAC)</span>
-          </span>
-          {sceneId && (
-            <span className="font-mono text-[10px] truncate max-w-[140px]" title={sceneId}>
-              {sceneId}
+      {/* Licensing & Telemetry Notice */}
+      {hasLiveScore && (
+        <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-[11px] text-fg-secondary space-y-1">
+          <div className="flex items-center justify-between gap-1.5 font-medium text-fg-secondary">
+            <span className="flex items-center gap-1.5">
+              <AlertCircle className="h-3.5 w-3.5 text-surface-500 shrink-0" />
+              <span>Copernicus Sentinel-2 L2A Multispectral Notice</span>
             </span>
-          )}
+            {sceneId && (
+              <span className="font-mono text-[10px] truncate max-w-[140px]" title={sceneId}>
+                {sceneId}
+              </span>
+            )}
+          </div>
+          <p className="leading-relaxed text-[10px] text-fg-secondary">
+            Vegetation index values are derived from live Sentinel-2 Level-2A reflectance scenes (B08 NIR and B04 Red bands). When remote raster or STAC feeds are unavailable, no synthetic vegetation index is substituted.
+          </p>
         </div>
-        <p className="leading-relaxed text-[10px] text-fg-secondary">
-          Live scene metadata is queried over EPSG:4326 parcel bounds. When remote raster or STAC feeds are unavailable, no synthetic vegetation index is substituted.
-        </p>
-      </div>
+      )}
     </div>
   );
 };
