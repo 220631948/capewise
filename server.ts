@@ -489,6 +489,7 @@ import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
 import {
   SubscriptionStore,
+  isFreePlanPeriodExpired,
   sanitizeSubscriptionForClient,
 } from "./src/services/billing/SubscriptionStore.ts";
 import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
@@ -3295,9 +3296,16 @@ async function startServer() {
       const planId = storedSub?.planId && isPlanTier(storedSub.planId) ? storedSub.planId : 'free';
       const plan = PLAN_CATALOG[planId];
 
+      const isFreeRolledOver =
+        storedSub?.planId === 'free' &&
+        storedSub.status === 'active' &&
+        isFreePlanPeriodExpired(storedSub.currentPeriodEnd);
+
       const subscription = storedSub
         ? sanitizeSubscriptionForClient({
             ...storedSub,
+            exportsUsed: isFreeRolledOver ? 0 : Number(storedSub.exportsUsed || 0),
+            exportQuota: storedSub.exportQuota ?? plan.exportQuota,
             maxUsers: storedSub.maxUsers ?? plan.maxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
             cancelAtPeriodEnd: Boolean(storedSub.cancelAtPeriodEnd),

@@ -248,11 +248,11 @@ export const CoctAddressAutocompleteInput: React.FC<CoctAddressAutocompleteInput
 
   const inputClass = isEditorial
     ? 'w-full min-h-[44px] rounded-lg border border-border-control bg-surface-800 pl-9 pr-11 py-2 text-sm text-surface-50 placeholder:text-fg-placeholder placeholder:opacity-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]'
-    : 'w-full min-h-[44px] rounded-lg border border-border-control bg-surface-100 pl-9 pr-11 py-2 text-sm text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 transition-colors focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none';
+    : 'w-full min-h-[44px] rounded-lg border border-border-control bg-elevated pl-9 pr-11 py-2 text-sm text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 transition-colors focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none';
 
   const listShellClass = isEditorial
     ? 'absolute z-20 mt-1 w-full max-h-64 overflow-y-auto rounded-lg border border-border-control bg-surface-900 shadow-lg divide-y divide-surface-800'
-    : 'absolute z-20 mt-1 w-full max-h-64 overflow-y-auto rounded-lg border border-border-control bg-surface-50 shadow-lg divide-y divide-surface-200';
+    : 'absolute z-20 mt-1 w-full max-h-64 overflow-y-auto rounded-lg border border-border-control bg-elevated shadow-lg divide-y divide-border-default';
 
   const helperClass = isEditorial ? 'text-xs text-surface-300' : 'text-xs text-fg-secondary';
 
@@ -320,7 +320,7 @@ export const CoctAddressAutocompleteInput: React.FC<CoctAddressAutocompleteInput
             className={`absolute inset-y-0 right-0 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-r-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
               isEditorial
                 ? 'text-surface-300 hover:text-surface-50'
-                : 'text-fg-secondary hover:text-surface-900'
+                : 'text-fg-secondary hover:text-fg-primary'
             }`}
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -341,8 +341,8 @@ export const CoctAddressAutocompleteInput: React.FC<CoctAddressAutocompleteInput
                   ? 'bg-primary-500/20 text-surface-50'
                   : 'text-surface-100 hover:bg-surface-800'
                 : isSelected
-                  ? 'bg-primary-500/15 text-surface-900'
-                  : 'text-surface-900 hover:bg-surface-100';
+                  ? 'bg-primary-500/15 text-fg-primary'
+                  : 'text-fg-primary hover:bg-muted';
 
               return (
                 <li
