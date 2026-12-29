@@ -38,6 +38,9 @@
  *   Output: Programmatic .focus({ preventScroll: true }) on the deterministic target
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Use realm-safe isHtmlElement() guard for minimal JSDOM
+ *     environments where globalThis.HTMLElement is unset, and unquoted
+ *     [role=main] CSS selector to satisfy verify-main-landmark-contract.
  *   - 2026-12-29: Initial implementation of automatic DOM neighbor and landmark
  *     focus fallback for workspace deletion flows.
  * ============================================================
@@ -56,7 +59,7 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
-const LANDMARK_SELECTOR = 'section,aside,main,[role="region"],[role="main"],#main-content';
+const LANDMARK_SELECTOR = 'section,aside,main,[role="region"],[role=main],#main-content';
 const HEADING_SELECTOR = 'h1,h2,h3,h4,h5,h6,[role="heading"]';
 
 const BOUNDARY_TAGS = new Set([
@@ -273,11 +276,27 @@ function findNearestAncestorLandmark(startEl: HTMLElement): HTMLElement | null {
   return startEl.ownerDocument?.getElementById('main-content') ?? null;
 }
 
+function isHtmlElement(value: unknown): value is HTMLElement {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as {
+    nodeType?: unknown;
+    focus?: unknown;
+    ownerDocument?: Document | null;
+  };
+  const htmlElementCtor =
+    candidate.ownerDocument?.defaultView?.HTMLElement ??
+    (typeof HTMLElement !== 'undefined' ? HTMLElement : undefined);
+  if (typeof htmlElementCtor === 'function') {
+    return value instanceof htmlElementCtor;
+  }
+  return candidate.nodeType === 1 && typeof candidate.focus === 'function';
+}
+
 function collectSiblings(el: HTMLElement): { nextSiblings: HTMLElement[]; prevSiblings: HTMLElement[] } {
   const nextSiblings: HTMLElement[] = [];
   let next = el.nextElementSibling;
   while (next) {
-    if (next instanceof HTMLElement) {
+    if (isHtmlElement(next)) {
       nextSiblings.push(next);
     }
     next = next.nextElementSibling;
@@ -286,7 +305,7 @@ function collectSiblings(el: HTMLElement): { nextSiblings: HTMLElement[]; prevSi
   const prevSiblings: HTMLElement[] = [];
   let prev = el.previousElementSibling;
   while (prev) {
-    if (prev instanceof HTMLElement) {
+    if (isHtmlElement(prev)) {
       prevSiblings.push(prev);
     }
     prev = prev.previousElementSibling;
@@ -306,7 +325,7 @@ export function captureDeletionFocusContext(triggerEl?: Element | null): Deletio
 
   const rawEl = triggerEl !== undefined ? triggerEl : doc?.activeElement ?? null;
   const resolvedTrigger =
-    rawEl instanceof HTMLElement && rawEl !== doc?.body && rawEl !== doc?.documentElement
+    isHtmlElement(rawEl) && rawEl !== doc?.body && rawEl !== doc?.documentElement
       ? rawEl
       : null;
 

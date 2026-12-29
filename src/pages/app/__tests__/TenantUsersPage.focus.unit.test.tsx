@@ -124,6 +124,8 @@ describe('TenantUsersPage & ConfirmDialog row-deletion focus contract', () => {
     const { createRoot } = await import('react-dom/client');
     const { ConfirmDialog } = await import('@/components/ui/ConfirmDialog');
 
+    let resolveRemove: (() => void) | null = null;
+
     function TenantUsersTableHarness() {
       const [users, setUsers] = useState([
         { uid: 'uid-1', fullName: 'Ada Lovelace' },
@@ -136,7 +138,9 @@ describe('TenantUsersPage & ConfirmDialog row-deletion focus contract', () => {
         if (!userToRemove || removingUser) return;
         setRemovingUser(true);
         try {
-          await sleep(25);
+          await new Promise<void>((resolve) => {
+            resolveRemove = resolve;
+          });
           setUsers((prevUsers) => prevUsers.filter((u) => u.uid !== userToRemove.uid));
         } finally {
           setRemovingUser(false);
@@ -220,12 +224,14 @@ describe('TenantUsersPage & ConfirmDialog row-deletion focus contract', () => {
         confirmBtn.click();
       });
       assert.ok(dom.window.document.querySelector('[role="alertdialog"]'), 'Dialog must stay open while removingUser is true');
+      assert.ok(resolveRemove, 'Expected in-flight remove promise');
 
       await act(async () => {
-        await sleep(40);
+        resolveRemove?.();
+        await Promise.resolve();
       });
       await act(async () => {
-        await sleep(20);
+        await sleep(25);
       });
 
       assert.equal(dom.window.document.activeElement, removeGrace, 'Focus must move to Grace Hopper row after Ada row unmounts');

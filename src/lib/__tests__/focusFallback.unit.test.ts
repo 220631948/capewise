@@ -247,4 +247,52 @@ describe('focusFallback', () => {
       },
     );
   });
+
+  it('works cleanly when globalThis.HTMLElement is undefined (minimal JSDOM setup)', () => {
+    const dom = new JSDOM(
+      `<!doctype html><html><body>
+        <div role="main" id="custom-main">
+          <ul>
+            <li id="item-1"><button id="del-1">Delete 1</button></li>
+            <li id="item-2"><button id="del-2">Delete 2</button></li>
+          </ul>
+        </div>
+      </body></html>`,
+    );
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevHTMLElement = g.HTMLElement;
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    delete g.HTMLElement;
+
+    try {
+      const doc = dom.window.document;
+      const item1 = doc.getElementById('item-1')!;
+      const del1 = doc.getElementById('del-1') as HTMLButtonElement;
+      const del2 = doc.getElementById('del-2') as HTMLButtonElement;
+      const customMain = doc.getElementById('custom-main') as HTMLDivElement;
+
+      del1.focus();
+      const ctx1 = captureDeletionFocusContext(del1);
+      item1.remove();
+      assert.equal(restoreDeletionFocus(ctx1), true);
+      assert.equal(doc.activeElement, del2);
+
+      // Delete final item -> falls back to [role="main"] landmark via unquoted [role=main] selector
+      const item2 = doc.getElementById('item-2')!;
+      const ctx2 = captureDeletionFocusContext(del2);
+      item2.remove();
+      assert.equal(restoreDeletionFocus(ctx2), true);
+      assert.equal(doc.activeElement, customMain);
+      assert.equal(customMain.getAttribute('tabindex'), '-1');
+    } finally {
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.HTMLElement = prevHTMLElement;
+      dom.window.close();
+    }
+  });
 });

@@ -47,6 +47,7 @@ async function withConfirmHarness(
     click: (el: Element | null) => Promise<void>;
     findButtonByText: (text: string) => HTMLButtonElement | null;
     wait: (ms: number) => Promise<void>;
+    completePendingDelete: () => Promise<void>;
   }) => Promise<void>,
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
@@ -109,6 +110,8 @@ async function withConfirmHarness(
   const { createRoot } = await import('react-dom/client');
   const { ConfirmDialog } = await import('@/components/ui/ConfirmDialog');
 
+  let resolveDelete: (() => void) | null = null;
+
   function DemoTable() {
     const [rows, setRows] = useState([
       { id: 'u-1', name: 'Alice' },
@@ -121,7 +124,9 @@ async function withConfirmHarness(
     const handleConfirm = async () => {
       if (!pendingId) return;
       setIsDeleting(true);
-      await sleep(25);
+      await new Promise<void>((resolve) => {
+        resolveDelete = resolve;
+      });
       setRows((prevRows) => prevRows.filter((r) => r.id !== pendingId));
       setIsDeleting(false);
       setPendingId(null);
@@ -199,6 +204,15 @@ async function withConfirmHarness(
         await sleep(ms);
       });
     },
+    completePendingDelete: async () => {
+      assert.ok(resolveDelete, 'Expected an in-flight delete promise');
+      const resolve = resolveDelete;
+      resolveDelete = null;
+      await act(async () => {
+        resolve();
+        await Promise.resolve();
+      });
+    },
   };
 
   try {
@@ -260,8 +274,8 @@ describe('ConfirmDialog focus fallback', () => {
       await h.click(confirmBtn1);
       // Dialog stays open while async mutation is in flight
       assert.ok(h.doc.querySelector('[role="alertdialog"]'), 'Dialog must stay open while isLoading');
-      await h.wait(40);
-      await h.wait(20);
+      await h.completePendingDelete();
+      await h.wait(25);
 
       assert.equal(h.doc.getElementById('remove-u-1'), null, 'Alice row should be unmounted');
       assert.equal(h.doc.activeElement, h.doc.getElementById('remove-u-2'), 'Focus must move to next row (Bob)');
@@ -273,8 +287,8 @@ describe('ConfirmDialog focus fallback', () => {
       await h.click(removeCarol);
       await h.wait(20);
       await h.click(h.findButtonByText('Remove'));
-      await h.wait(40);
-      await h.wait(20);
+      await h.completePendingDelete();
+      await h.wait(25);
 
       assert.equal(h.doc.activeElement, h.doc.getElementById('remove-u-2'), 'Focus must move to previous row (Bob)');
 
@@ -284,8 +298,8 @@ describe('ConfirmDialog focus fallback', () => {
       await h.click(removeBob);
       await h.wait(20);
       await h.click(h.findButtonByText('Remove'));
-      await h.wait(40);
-      await h.wait(20);
+      await h.completePendingDelete();
+      await h.wait(25);
 
       assert.equal(h.doc.activeElement, h.doc.getElementById('users-heading'));
       assert.notEqual(h.doc.activeElement, h.doc.body);
