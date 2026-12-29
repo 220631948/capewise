@@ -178,8 +178,10 @@ test('POST /api/geocode/forward routes exclusively to self-hosted Nominatim with
     assert.strictEqual(body.results[0].lng, 18.472);
     assert.ok(body.results[0].lng > 0 && body.results[0].lat < 0);
     assert.strictEqual(calledUrls.length, 1);
-    assert.ok(calledUrls[0].startsWith('http://geocoder.internal:8080/search'));
-    assert.ok(!calledUrls.some((u) => u.includes('nominatim.openstreetmap.org')));
+    const calledUrl = new URL(calledUrls[0]);
+    assert.strictEqual(calledUrl.origin, 'http://geocoder.internal:8080');
+    assert.strictEqual(calledUrl.pathname, '/search');
+    assert.ok(calledUrls.every((u) => new URL(u).hostname === 'geocoder.internal'));
   } finally {
     if (originalUrl === undefined) delete process.env.SELF_HOSTED_GEOCODER_URL;
     else process.env.SELF_HOSTED_GEOCODER_URL = originalUrl;

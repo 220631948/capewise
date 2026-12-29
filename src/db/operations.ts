@@ -47,6 +47,12 @@
 import { db as sqlDb } from './index.ts';
 import * as sqlSchema from './schema.ts';
 import { eq, desc, sql } from 'drizzle-orm';
+import {
+  computeSubjectFingerprint,
+  computeRetentionExpiryIso,
+  resolveLeadRetentionDays,
+  recordPopiaAuditEvent,
+} from '../server/services/popiaComplianceService.ts';
 
 // Health-check cache for isSqlActive() — avoids hammering PostgreSQL on every
 // operation. Cached result is valid for 30 seconds.
@@ -558,13 +564,6 @@ export async function savePropertyLead(
   firestoreDb: any,
   tenantId?: string
 ) {
-  const {
-    computeSubjectFingerprint,
-    computeRetentionExpiryIso,
-    resolveLeadRetentionDays,
-    recordPopiaAuditEvent,
-  } = await import('../server/services/popiaComplianceService.ts');
-
   const now = new Date().toISOString();
   const effectiveTenantId = (tenantId || item.userUid || '').trim();
   const source = item.source || 'direct_inquiry';
@@ -710,13 +709,6 @@ export async function updatePropertyLeadConsent(
   actor: { uid: string; email: string },
   firestoreDb: any,
 ) {
-  const {
-    computeSubjectFingerprint,
-    computeRetentionExpiryIso,
-    resolveLeadRetentionDays,
-    recordPopiaAuditEvent,
-  } = await import('../server/services/popiaComplianceService.ts');
-
   const nowIso = new Date().toISOString();
   let subjectHash = computeSubjectFingerprint(tenantId, leadId);
   let eventType: 's18_notice_sent' | 's18_notice_acknowledged' | 's69_opt_in' | 's69_opt_out' = 's18_notice_sent';

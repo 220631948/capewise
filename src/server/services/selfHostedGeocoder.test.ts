@@ -56,9 +56,11 @@ test('forwardGeocodeSelfHosted calls internal Nominatim with za country scoping 
     assert.strictEqual(results[0].source, 'self-hosted-geocoder');
     assert.strictEqual(results[0].lng, 18.3879);
     assert.strictEqual(results[0].lat, -33.9165);
-    assert.ok(calledUrls[0].startsWith('http://geocoder.internal:8080/search'));
-    assert.ok(calledUrls[0].includes('countrycodes=za'));
-    assert.ok(!calledUrls[0].includes('nominatim.openstreetmap.org'));
+    const calledUrl = new URL(calledUrls[0]);
+    assert.strictEqual(calledUrl.origin, 'http://geocoder.internal:8080');
+    assert.strictEqual(calledUrl.pathname, '/search');
+    assert.strictEqual(calledUrl.searchParams.get('countrycodes'), 'za');
+    assert.strictEqual(calledUrl.hostname, 'geocoder.internal');
   } finally {
     if (prevUrl === undefined) delete process.env.SELF_HOSTED_GEOCODER_URL;
     else process.env.SELF_HOSTED_GEOCODER_URL = prevUrl;
@@ -131,8 +133,10 @@ test('agent-core createOsmGeocoderTool uses self-hosted endpoint and declares in
     } as any);
     assert.ok(Array.isArray(out.content) && out.content.length > 0);
     assert.strictEqual(calledUrls.length, 1);
-    assert.ok(calledUrls[0].startsWith('http://geocoder.internal:8080/search'));
-    assert.ok(!calledUrls[0].includes('nominatim.openstreetmap.org'));
+    const calledUrl = new URL(calledUrls[0]);
+    assert.strictEqual(calledUrl.origin, 'http://geocoder.internal:8080');
+    assert.strictEqual(calledUrl.pathname, '/search');
+    assert.strictEqual(calledUrl.hostname, 'geocoder.internal');
   } finally {
     if (prevUrl === undefined) delete process.env.SELF_HOSTED_GEOCODER_URL;
     else process.env.SELF_HOSTED_GEOCODER_URL = prevUrl;

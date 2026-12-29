@@ -876,13 +876,17 @@ describe('PropertyWorkspacePanel DB fetch lifecycle', () => {
       const leadContactInput = container.querySelector(
         'input[placeholder="e.g. projects@redefine.co.za / +27..."]'
       ) as HTMLInputElement | null;
+      const leadS18Checkbox = container.querySelector(
+        '#lead-s18-confirm'
+      ) as HTMLButtonElement | null;
       const saveLeadBtn = getButtons(container).find((b) =>
         b.textContent?.includes('Record CRM Lead')
       );
-      assert.ok(leadNameInput && leadContactInput && saveLeadBtn);
+      assert.ok(leadNameInput && leadContactInput && leadS18Checkbox && saveLeadBtn);
       await act(async () => {
         setReactInputValue(leadNameInput, 'Redefine Properties', dom);
         setReactInputValue(leadContactInput, 'deals@redefine.test', dom);
+        leadS18Checkbox.click();
       });
       await act(async () => {
         saveLeadBtn.closest('form')!.dispatchEvent(
