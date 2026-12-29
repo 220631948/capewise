@@ -45,7 +45,8 @@
 import type {
   DiscoveredGeospatialLayer,
   GeospatialDataProvider,
-  GeospatialLayerMetadata
+  GeospatialLayerMetadata,
+  ProviderHealthStatus
 } from '@/types/geospatialProvider';
 
 export interface FilterDiscoveredLayersOptions {
@@ -106,4 +107,104 @@ export async function findDiscoveredLayerMetadata(
 ): Promise<GeospatialLayerMetadata | null> {
   const layers = await provider.discoverLayers();
   return findLayerMetadata(layers, layerId);
+}
+
+interface ProxyOrArcGisErrorPayload {
+  fallback?: unknown;
+  error?: unknown;
+}
+
+function extractPayloadErrorMessage(errorField: unknown): string | null {
+  if (typeof errorField === 'string' && errorField.trim().length > 0) {
+    return errorField.trim();
+  }
+  if (errorField && typeof errorField === 'object') {
+    const obj = errorField as { code?: unknown; message?: unknown };
+    const rawMessage =
+      typeof obj.message === 'string' && obj.message.trim().length > 0
+        ? obj.message.trim()
+        : null;
+    const rawCode =
+      typeof obj.code === 'number' || typeof obj.code === 'string'
+        ? String(obj.code)
+        : null;
+    if (rawMessage && rawCode) {
+      return `${rawMessage} (code ${rawCode})`;
+    }
+    if (rawMessage) return rawMessage;
+    if (rawCode) return `Upstream error code ${rawCode}`;
+  }
+  return null;
+}
+
+/**
+ * Evaluates a `/api/proxy` health-check HTTP response by inspecting both HTTP
+ * status and the JSON payload for proxy fallback markers (`fallback: true`) or
+ * upstream ArcGIS `error` objects.
+ */
+export async function evaluateProxyHealthResponse(
+  res: Response,
+  serviceLabel: string,
+  readyMessage: string,
+  latencyMs: number
+): Promise<ProviderHealthStatus> {
+  const lastChecked = new Date().toISOString();
+
+  if (!res.ok) {
+    return {
+      status: 'degraded',
+      message: `${serviceLabel} proxy returned HTTP ${res.status}`,
+      lastChecked,
+      latencyMs
+    };
+  }
+
+  let payload: unknown;
+  try {
+    payload = await res.json();
+  } catch {
+    return {
+      status: 'degraded',
+      message: `${serviceLabel} returned an invalid JSON health response`,
+      lastChecked,
+      latencyMs
+    };
+  }
+
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return {
+      status: 'degraded',
+      message: `${serviceLabel} returned an unexpected health payload`,
+      lastChecked,
+      latencyMs
+    };
+  }
+
+  const record = payload as ProxyOrArcGisErrorPayload;
+  const isFallback = record.fallback === true;
+  const hasError = record.error !== undefined && record.error !== null && record.error !== false;
+
+  if (isFallback || hasError) {
+    const errorDetail = extractPayloadErrorMessage(record.error);
+    const isUnavailable =
+      isFallback &&
+      typeof errorDetail === 'string' &&
+      errorDetail.toLowerCase().includes('unavailable');
+
+    return {
+      status: isUnavailable ? 'offline' : 'degraded',
+      message: errorDetail
+        ? `${serviceLabel} health check failed: ${errorDetail}`
+        : `${serviceLabel} returned a fallback health payload`,
+      lastChecked,
+      latencyMs
+    };
+  }
+
+  return {
+    status: 'ready',
+    message: readyMessage,
+    lastChecked,
+    latencyMs
+  };
 }

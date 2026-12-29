@@ -59,7 +59,11 @@ import {
 } from '@/services/openDataCatalogService';
 import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
-import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
+import {
+  evaluateProxyHealthResponse,
+  filterDiscoveredLayers,
+  findLayerMetadata
+} from './providerLayerHelpers';
 
 export class WesternCapeProvider implements GeospatialDataProvider {
   readonly id = 'western-cape-spatial-provider';
@@ -179,21 +183,12 @@ export class WesternCapeProvider implements GeospatialDataProvider {
       const res = await fetch(proxyUrl);
       const latencyMs = Date.now() - startTime;
 
-      if (!res.ok) {
-        return {
-          status: 'degraded',
-          message: `Western Cape GIS proxy returned HTTP ${res.status}`,
-          lastChecked: new Date().toISOString(),
-          latencyMs
-        };
-      }
-
-      return {
-        status: 'ready',
-        message: 'Western Cape Spatial Data Warehouse responsive',
-        lastChecked: new Date().toISOString(),
+      return await evaluateProxyHealthResponse(
+        res,
+        'Western Cape GIS',
+        'Western Cape Spatial Data Warehouse responsive',
         latencyMs
-      };
+      );
     } catch (err: unknown) {
       return {
         status: 'offline',

@@ -17,7 +17,7 @@
  *
  * ARCHITECTURE ROLE:
  *   Extracted HTTP infrastructure module under `src/server/http/` wired into
- *   `app.all('/api/proxy', ...)` in `server.ts`. Zero external dependencies.
+ *   `/api/proxy` (`GET`, `POST`, `HEAD`) in `server.ts`. Zero external dependencies.
  *
  * CHANGE NOTES:
  *   - 2026-12-24: Enforced strict upstream Content-Type media-type allowlist
@@ -25,11 +25,18 @@
  *     HTML/SVG/XML/other active types with HTTP 415 (or JSON fallback for JSON
  *     callers), and added sandbox CSP, X-Content-Type-Options: nosniff, and
  *     Content-Disposition: attachment headers on non-JSON responses.
+ *   - 2026-12-28: Restricted methods to GET/POST/HEAD (HTTP 405 + Allow),
+ *     replaced string/regex IP checks with node:net BlockList covering all
+ *     RFC-reserved IPv4/IPv6 ranges + IPv4-mapped IPv6 unwrapping, resolved
+ *     DNS with { all: true }, kept upstreamSignal abort listener attached
+ *     through bounded single-buffer streaming body reads (HTTP 413 on cap
+ *     exceeded), and skipped body buffering/JSON parsing for HEAD requests.
  * ============================================================
  */
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { lookup as dnsLookup } from 'node:dns/promises';
+import { BlockList, isIP } from 'node:net';
 
 export interface CachedProxyEntry {
   contentType: string;
@@ -225,18 +232,70 @@ export function validateProxyTargetUrl(
   return { ok: true, parsedUrl };
 }
 
-export function isPrivateIpAddress(address: string, family: number): boolean {
-  return (
-    address.startsWith('10.') ||
-    address.startsWith('192.168.') ||
-    /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(address) ||
-    address === '127.0.0.1' ||
-    address === '::1' ||
-    address.startsWith('169.254.') || // link-local
-    address.startsWith('100.64.') || // CGNAT
-    (family === 6 && address.startsWith('fc00:')) || // ULA
-    (family === 6 && address.startsWith('fe80:')) // link-local IPv6
-  );
+export const ALLOWED_PROXY_METHODS: ReadonlySet<string> = new Set(['GET', 'POST', 'HEAD']);
+export const ALLOWED_PROXY_METHODS_HEADER = 'GET, POST, HEAD';
+
+const PRIVATE_IP_BLOCKLIST = new BlockList();
+PRIVATE_IP_BLOCKLIST.addSubnet('0.0.0.0', 8, 'ipv4');
+PRIVATE_IP_BLOCKLIST.addSubnet('10.0.0.0', 8, 'ipv4');
+PRIVATE_IP_BLOCKLIST.addSubnet('100.64.0.0', 10, 'ipv4');
+PRIVATE_IP_BLOCKLIST.addSubnet('127.0.0.0', 8, 'ipv4');
+PRIVATE_IP_BLOCKLIST.addSubnet('169.254.0.0', 16, 'ipv4');
+PRIVATE_IP_BLOCKLIST.addSubnet('172.16.0.0', 12, 'ipv4');
+PRIVATE_IP_BLOCKLIST.addSubnet('192.168.0.0', 16, 'ipv4');
+PRIVATE_IP_BLOCKLIST.addSubnet('224.0.0.0', 4, 'ipv4');
+PRIVATE_IP_BLOCKLIST.addSubnet('240.0.0.0', 4, 'ipv4');
+PRIVATE_IP_BLOCKLIST.addSubnet('::', 128, 'ipv6');
+PRIVATE_IP_BLOCKLIST.addSubnet('::1', 128, 'ipv6');
+PRIVATE_IP_BLOCKLIST.addSubnet('fc00::', 7, 'ipv6');
+PRIVATE_IP_BLOCKLIST.addSubnet('fe80::', 10, 'ipv6');
+PRIVATE_IP_BLOCKLIST.addSubnet('ff00::', 8, 'ipv6');
+
+const IPV4_MAPPED_V6_BLOCKLIST = new BlockList();
+IPV4_MAPPED_V6_BLOCKLIST.addSubnet('::ffff:0:0', 96, 'ipv6');
+
+function unwrapIpv4MappedIpv6(address: string): string | null {
+  const dottedMatch = address.match(/:(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (dottedMatch && isIP(dottedMatch[1]) === 4) {
+    return dottedMatch[1];
+  }
+
+  const parts = address.split('::');
+  if (parts.length > 2) return null;
+
+  const left = parts[0] ? parts[0].split(':') : [];
+  const right = parts.length === 2 && parts[1] ? parts[1].split(':') : [];
+  const missing = 8 - (left.length + right.length);
+  if (missing < 0) return null;
+
+  const groups = [...left, ...Array<string>(missing).fill('0'), ...right];
+  if (groups.length !== 8) return null;
+
+  const hi = Number.parseInt(groups[6], 16);
+  const lo = Number.parseInt(groups[7], 16);
+  if (Number.isNaN(hi) || Number.isNaN(lo)) return null;
+
+  return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+}
+
+export function isPrivateIpAddress(address: string, _family?: number): boolean {
+  const normalized = address.split('%', 1)[0].trim();
+  const version = isIP(normalized);
+  if (version === 0) {
+    // Fail closed on unparseable IP strings.
+    return true;
+  }
+
+  if (version === 4) {
+    return PRIVATE_IP_BLOCKLIST.check(normalized, 'ipv4');
+  }
+
+  if (IPV4_MAPPED_V6_BLOCKLIST.check(normalized, 'ipv6')) {
+    const mappedV4 = unwrapIpv4MappedIpv6(normalized);
+    return mappedV4 ? PRIVATE_IP_BLOCKLIST.check(mappedV4, 'ipv4') : true;
+  }
+
+  return PRIVATE_IP_BLOCKLIST.check(normalized, 'ipv6');
 }
 
 export const ALLOWED_JSON_MEDIA_TYPES: ReadonlySet<string> = new Set([
@@ -262,9 +321,15 @@ export type ProxyFetchOutcome =
       contentType: string;
       cacheControl?: string;
       expires?: string;
+      contentLength?: string;
       body: Buffer;
       isContentJson: boolean;
       jsonValid: boolean;
+      isHead?: boolean;
+    }
+  | {
+      kind: 'payload_too_large';
+      maxBytes: number;
     }
   | {
       kind: 'disallowed_content_type';
@@ -473,8 +538,18 @@ export class SingleFlightProxyCoordinator<T = ProxyFetchOutcome> {
   }
 }
 
-export type DnsLookupFn = (hostname: string) => Promise<{ address: string; family: number }>;
+export interface DnsLookupRecord {
+  address: string;
+  family: number;
+}
+
+export type DnsLookupFn = (
+  hostname: string,
+  options?: { all: true }
+) => Promise<DnsLookupRecord | DnsLookupRecord[]>;
 export type FetchFn = (input: string, init?: RequestInit) => Promise<globalThis.Response>;
+
+const defaultDnsLookup: DnsLookupFn = (hostname) => dnsLookup(hostname, { all: true });
 
 export interface CreateProxyHandlersOptions {
   allowedDomains: ReadonlySet<string>;
@@ -485,6 +560,7 @@ export interface CreateProxyHandlersOptions {
   maxAttempts?: number;
   initialRetryDelayMs?: number;
   attemptTimeoutMs?: number;
+  maxResponseBytes?: number;
 }
 
 export interface ProxyHandlers {
@@ -593,6 +669,13 @@ function sendProxyOutcome(
         fallback: true,
       });
       return;
+    case 'payload_too_large':
+      res.status(413).json({
+        error: `Upstream response exceeded maximum allowed size of ${outcome.maxBytes} bytes`,
+        features: [],
+        fallback: true,
+      });
+      return;
     case 'disallowed_content_type': {
       const label = outcome.mediaType || 'unknown';
       res.setHeader('Content-Security-Policy', PROXY_SANDBOX_CSP);
@@ -608,6 +691,26 @@ function sendProxyOutcome(
     case 'ok': {
       if (outcome.cacheControl) res.setHeader('cache-control', outcome.cacheControl);
       if (outcome.expires) res.setHeader('expires', outcome.expires);
+
+      if (outcome.isHead) {
+        if (outcome.contentLength) res.setHeader('content-length', outcome.contentLength);
+        if (outcome.isContentJson) {
+          if (outcome.contentType) res.setHeader('content-type', outcome.contentType);
+          res.setHeader('x-capewise-cache', 'MISS');
+        } else {
+          const mediaType = parseMediaType(outcome.contentType);
+          if (!ALLOWED_NON_JSON_MEDIA_TYPES.has(mediaType)) {
+            res.setHeader('Content-Security-Policy', PROXY_SANDBOX_CSP);
+            res.status(415).end();
+            return;
+          }
+          res.setHeader('content-type', `${mediaType}; charset=utf-8`);
+          res.setHeader('Content-Security-Policy', PROXY_SANDBOX_CSP);
+          res.setHeader('Content-Disposition', 'attachment');
+        }
+        res.status(200).end();
+        return;
+      }
 
       if (outcome.isContentJson) {
         if (outcome.jsonValid) {
@@ -653,6 +756,65 @@ function sendProxyOutcome(
   }
 }
 
+type BoundedReadResult =
+  | { ok: true; body: Buffer }
+  | { ok: false; reason: 'too_large' | 'aborted' };
+
+async function readBoundedResponseBody(
+  response: globalThis.Response,
+  maxBytes: number,
+  signal: AbortSignal
+): Promise<BoundedReadResult> {
+  if (!response.body) {
+    return { ok: true, body: Buffer.alloc(0) };
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  const onAbort = () => {
+    void reader.cancel().catch(() => {});
+  };
+
+  if (signal.aborted) {
+    onAbort();
+    reader.releaseLock();
+    return { ok: false, reason: 'aborted' };
+  }
+
+  signal.addEventListener('abort', onAbort, { once: true });
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (signal.aborted) {
+        void reader.cancel().catch(() => {});
+        return { ok: false, reason: 'aborted' };
+      }
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        totalBytes += value.byteLength;
+        if (totalBytes > maxBytes) {
+          void reader.cancel().catch(() => {});
+          return { ok: false, reason: 'too_large' };
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+    reader.releaseLock();
+  }
+
+  const body =
+    chunks.length === 0
+      ? Buffer.alloc(0)
+      : chunks.length === 1
+        ? Buffer.from(chunks[0].buffer, chunks[0].byteOffset, chunks[0].byteLength)
+        : Buffer.concat(chunks, totalBytes);
+  return { ok: true, body };
+}
+
 export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyHandlers {
   const {
     allowedDomains,
@@ -661,11 +823,12 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
       { kind: 'aborted' },
       { kind: 'retry_through_limiter' }
     ),
-    lookup = dnsLookup,
+    lookup = defaultDnsLookup,
     fetchImpl = fetch,
     maxAttempts = 3,
     initialRetryDelayMs = 1000,
     attemptTimeoutMs = 10000,
+    maxResponseBytes = DEFAULT_PROXY_CACHE_MAX_ENTRY_BYTES,
   } = options;
 
   const executeUpstreamFetch = async (
@@ -676,14 +839,24 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
     upstreamSignal: AbortSignal
   ): Promise<ProxyFetchOutcome> => {
     try {
-      const { address, family } = await lookup(parsedUrl.hostname);
+      const lookupResult = await lookup(parsedUrl.hostname, { all: true });
       if (upstreamSignal.aborted) return { kind: 'aborted' };
 
-      if (isPrivateIpAddress(address, family)) {
-        console.warn(
-          `[PROXY] Blocked private IP destination: ${parsedUrl.hostname} -> ${address}`
-        );
-        return { kind: 'private_ip', hostname: parsedUrl.hostname, ip: address };
+      const records = Array.isArray(lookupResult) ? lookupResult : [lookupResult];
+      if (records.length === 0) {
+        return {
+          kind: 'unavailable',
+          detail: `DNS lookup returned no addresses for ${parsedUrl.hostname}`,
+        };
+      }
+
+      for (const record of records) {
+        if (isPrivateIpAddress(record.address, record.family)) {
+          console.warn(
+            `[PROXY] Blocked private IP destination: ${parsedUrl.hostname} -> ${record.address}`
+          );
+          return { kind: 'private_ip', hostname: parsedUrl.hostname, ip: record.address };
+        }
       }
 
       const headers: Record<string, string> = {
@@ -735,6 +908,8 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
 
       let response: globalThis.Response | undefined;
       let responseTimeout: ReturnType<typeof setTimeout> | undefined;
+      let activeAttemptAbort: AbortController | undefined;
+      let activeAbortListener: (() => void) | undefined;
       let delayMs = initialRetryDelayMs;
 
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -744,19 +919,22 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
         upstreamSignal.addEventListener('abort', abortAttempt, { once: true });
         try {
           response = await fetchImpl(url, { ...fetchOptions, signal: attemptAbort.signal });
-          upstreamSignal.removeEventListener('abort', abortAttempt);
 
           if ((response.status === 503 || response.status === 502) && attempt < maxAttempts) {
             console.warn(
               `[PROXY] Upstream status ${response.status} for ${url}. Retrying attempt ${attempt}/${maxAttempts} in ${delayMs}ms...`
             );
+            void response.body?.cancel?.().catch(() => {});
             clearTimeout(timeout);
+            upstreamSignal.removeEventListener('abort', abortAttempt);
             await abortableDelay(delayMs, upstreamSignal);
             if (upstreamSignal.aborted) return { kind: 'aborted' };
             delayMs *= 2;
             continue;
           }
           responseTimeout = timeout;
+          activeAttemptAbort = attemptAbort;
+          activeAbortListener = abortAttempt;
           break;
         } catch (fetchErr: unknown) {
           clearTimeout(timeout);
@@ -772,99 +950,143 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
         }
       }
 
-      if (upstreamSignal.aborted || !response) {
-        if (responseTimeout) clearTimeout(responseTimeout);
-        return { kind: 'aborted' };
-      }
-
-      if (response.status >= 300 && response.status < 400) {
-        if (responseTimeout) clearTimeout(responseTimeout);
-        console.warn(`[PROXY] Upstream redirect (${response.status}) for ${url} - not following`);
-        return { kind: 'redirect', status: response.status };
-      }
-
-      const responseContentType = response.headers.get('content-type') || '';
-      const cacheControl = response.headers.get('cache-control') || undefined;
-      const expires = response.headers.get('expires') || undefined;
-
-      if (!response.ok) {
-        if (responseTimeout) clearTimeout(responseTimeout);
-        void response.body?.cancel?.().catch(() => {});
-        console.warn(`[PROXY] Upstream status ${response.status} for ${url}`);
-        return {
-          kind: 'upstream_status',
-          status: response.status,
-          cacheControl,
-          expires,
-        };
-      }
-
-      const mediaType = parseMediaType(responseContentType);
-      const isContentJson = ALLOWED_JSON_MEDIA_TYPES.has(mediaType);
-      const isAllowedNonJson = ALLOWED_NON_JSON_MEDIA_TYPES.has(mediaType);
-
-      if (!isContentJson && !isAllowedNonJson) {
-        if (responseTimeout) clearTimeout(responseTimeout);
-        void response.body?.cancel?.().catch(() => {});
-        return {
-          kind: 'disallowed_content_type',
-          mediaType,
-          contentType: responseContentType,
-        };
-      }
-
-      let responseText: string;
       try {
-        responseText = await response.text();
-      } finally {
-        if (responseTimeout) clearTimeout(responseTimeout);
-      }
+        if (upstreamSignal.aborted || !response || !activeAttemptAbort) {
+          void response?.body?.cancel?.().catch(() => {});
+          return { kind: 'aborted' };
+        }
 
-      const bodyBuffer = Buffer.from(responseText, 'utf8');
+        if (response.status >= 300 && response.status < 400) {
+          void response.body?.cancel?.().catch(() => {});
+          console.warn(`[PROXY] Upstream redirect (${response.status}) for ${url} - not following`);
+          return { kind: 'redirect', status: response.status };
+        }
 
-      if (isContentJson) {
-        try {
-          JSON.parse(responseText);
-          if (method === 'GET') {
-            cache.set(url, {
-              contentType: responseContentType,
-              body: bodyBuffer,
-              cacheControl,
-              expires,
-            });
-          }
+        const responseContentType = response.headers.get('content-type') || '';
+        const cacheControl = response.headers.get('cache-control') || undefined;
+        const expires = response.headers.get('expires') || undefined;
+        const contentLengthHeader = response.headers.get('content-length');
+
+        if (!response.ok) {
+          void response.body?.cancel?.().catch(() => {});
+          console.warn(`[PROXY] Upstream status ${response.status} for ${url}`);
           return {
-            kind: 'ok',
-            contentType: responseContentType,
+            kind: 'upstream_status',
+            status: response.status,
             cacheControl,
             expires,
-            body: bodyBuffer,
-            isContentJson: true,
-            jsonValid: true,
-          };
-        } catch {
-          console.warn(`[PROXY] Failed to parse JSON from ${url}. Returning fallback.`);
-          return {
-            kind: 'ok',
-            contentType: responseContentType,
-            cacheControl,
-            expires,
-            body: bodyBuffer,
-            isContentJson: true,
-            jsonValid: false,
           };
         }
-      }
 
-      return {
-        kind: 'ok',
-        contentType: responseContentType,
-        cacheControl,
-        expires,
-        body: bodyBuffer,
-        isContentJson: false,
-        jsonValid: false,
-      };
+        const mediaType = parseMediaType(responseContentType);
+        const isContentJson = ALLOWED_JSON_MEDIA_TYPES.has(mediaType);
+        const isAllowedNonJson = ALLOWED_NON_JSON_MEDIA_TYPES.has(mediaType);
+
+        if (!isContentJson && !isAllowedNonJson) {
+          void response.body?.cancel?.().catch(() => {});
+          return {
+            kind: 'disallowed_content_type',
+            mediaType,
+            contentType: responseContentType,
+          };
+        }
+
+        if (method === 'HEAD') {
+          void response.body?.cancel?.().catch(() => {});
+          return {
+            kind: 'ok',
+            contentType: responseContentType,
+            cacheControl,
+            expires,
+            contentLength: contentLengthHeader || undefined,
+            body: Buffer.alloc(0),
+            isContentJson,
+            jsonValid: true,
+            isHead: true,
+          };
+        }
+
+        if (contentLengthHeader !== null) {
+          const parsedLength = Number(contentLengthHeader.trim());
+          if (Number.isFinite(parsedLength) && parsedLength > maxResponseBytes) {
+            void response.body?.cancel?.().catch(() => {});
+            console.warn(
+              `[PROXY] Rejected oversized Content-Length (${parsedLength} > ${maxResponseBytes}) for ${url}`
+            );
+            return { kind: 'payload_too_large', maxBytes: maxResponseBytes };
+          }
+        }
+
+        const readResult = await readBoundedResponseBody(
+          response,
+          maxResponseBytes,
+          activeAttemptAbort.signal
+        );
+
+        if (readResult.ok === false) {
+          if (readResult.reason === 'too_large') {
+            console.warn(
+              `[PROXY] Rejected oversized streamed response (> ${maxResponseBytes} bytes) for ${url}`
+            );
+            return { kind: 'payload_too_large', maxBytes: maxResponseBytes };
+          }
+          if (upstreamSignal.aborted) {
+            return { kind: 'aborted' };
+          }
+          return { kind: 'unavailable', detail: 'Upstream response timed out' };
+        }
+
+        const bodyBuffer = readResult.body;
+
+        if (isContentJson) {
+          try {
+            JSON.parse(bodyBuffer.toString('utf8'));
+            if (method === 'GET') {
+              cache.set(url, {
+                contentType: responseContentType,
+                body: bodyBuffer,
+                cacheControl,
+                expires,
+              });
+            }
+            return {
+              kind: 'ok',
+              contentType: responseContentType,
+              cacheControl,
+              expires,
+              body: bodyBuffer,
+              isContentJson: true,
+              jsonValid: true,
+            };
+          } catch {
+            console.warn(`[PROXY] Failed to parse JSON from ${url}. Returning fallback.`);
+            return {
+              kind: 'ok',
+              contentType: responseContentType,
+              cacheControl,
+              expires,
+              body: bodyBuffer,
+              isContentJson: true,
+              jsonValid: false,
+            };
+          }
+        }
+
+        return {
+          kind: 'ok',
+          contentType: responseContentType,
+          cacheControl,
+          expires,
+          body: bodyBuffer,
+          isContentJson: false,
+          jsonValid: false,
+        };
+      } finally {
+        if (responseTimeout) clearTimeout(responseTimeout);
+        if (activeAbortListener) {
+          upstreamSignal.removeEventListener('abort', activeAbortListener);
+        }
+      }
     } catch (err: unknown) {
       if (upstreamSignal.aborted) return { kind: 'aborted' };
       const message = err instanceof Error ? err.message : String(err);
@@ -940,6 +1162,13 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
   };
 
   const proxyHandler: RequestHandler = async (req: Request, res: Response) => {
+    const method = req.method.toUpperCase();
+    if (!ALLOWED_PROXY_METHODS.has(method)) {
+      res.setHeader('Allow', ALLOWED_PROXY_METHODS_HEADER);
+      res.status(405).json({ error: 'Method Not Allowed' });
+      return;
+    }
+
     const locals = res.locals as ProxyLocals;
     const url = locals.proxyUrl ?? extractProxyUrl(req);
     console.log(`[PROXY] Requesting: ${url}`);
@@ -999,11 +1228,11 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
       return;
     }
 
-    // Non-GET (e.g. POST): never cached or coalesced.
+    // Non-GET allowlisted methods (POST, HEAD): never cached or coalesced.
     const outcome = await executeUpstreamFetch(
       url,
       parsedUrl,
-      req.method,
+      method,
       req,
       clientAbort.signal
     );

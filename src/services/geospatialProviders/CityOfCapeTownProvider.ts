@@ -61,7 +61,11 @@ import {
 } from '@/services/openDataCatalogService';
 import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
-import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
+import {
+  evaluateProxyHealthResponse,
+  filterDiscoveredLayers,
+  findLayerMetadata
+} from './providerLayerHelpers';
 
 export class CityOfCapeTownProvider implements GeospatialDataProvider {
   readonly id = 'cct-arcgis-provider';
@@ -134,21 +138,12 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
       const res = await fetch(proxyUrl);
       const latencyMs = Date.now() - startTime;
 
-      if (!res.ok) {
-        return {
-          status: 'degraded',
-          message: `CoCT ArcGIS proxy returned HTTP ${res.status}`,
-          lastChecked: new Date().toISOString(),
-          latencyMs
-        };
-      }
-
-      return {
-        status: 'ready',
-        message: 'City of Cape Town ArcGIS FeatureServer online and responsive',
-        lastChecked: new Date().toISOString(),
+      return await evaluateProxyHealthResponse(
+        res,
+        'CoCT ArcGIS',
+        'City of Cape Town ArcGIS FeatureServer online and responsive',
         latencyMs
-      };
+      );
     } catch (err: unknown) {
       return {
         status: 'offline',

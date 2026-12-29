@@ -308,6 +308,7 @@ import {
   isMockPaymentCompleteEnabled,
 } from './src/server/routes/billingMockCompleteRoute.ts';
 import {
+  ALLOWED_PROXY_METHODS_HEADER,
   createProxyHandlers,
   ProxyLruCache,
   DEFAULT_PROXY_CACHE_MAX_ENTRIES,
@@ -1169,7 +1170,15 @@ async function startServer() {
 
   // A cached GET or coalesced waiter on an already-validated GET URL must not
   // cost an extra limiter token: token spend belongs to shared upstream work.
-  app.all('/api/proxy', proxyPreLimiter, proxyLimiter, proxyHandler);
+  app
+    .route('/api/proxy')
+    .get(proxyPreLimiter, proxyLimiter, proxyHandler)
+    .post(proxyPreLimiter, proxyLimiter, proxyHandler)
+    .head(proxyPreLimiter, proxyLimiter, proxyHandler)
+    .all(proxyLimiter, (_req, res) => {
+      res.setHeader('Allow', ALLOWED_PROXY_METHODS_HEADER);
+      res.status(405).json({ error: 'Method Not Allowed' });
+    });
 
   // City of Cape Town Cadastre Upstream Proxy (live ODP FeatureServers;
   // citymaps EGISViewer MapServer 57/59 is dead: 499 Token Required /
