@@ -75,6 +75,7 @@
     ],
     "app_protected": [
       {"path": "/app/planning", "element": "PlanningPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
+      {"path": "/app/hospitality", "element": "HospitalityStudioPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
       {"path": "/app/planning/wizard", "element": "RezoningWizard", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
       {"path": "/app/heritage", "element": "HeritagePage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},
       {"path": "/app/solar", "element": "SolarPage", "protection": "RequireAuth", "disposition": "nav", "lazy": true},

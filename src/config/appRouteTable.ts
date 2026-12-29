@@ -72,6 +72,7 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
 
   // Spatial & Planning
   { path: 'planning', fullPath: '/app/planning', canonicalTarget: '/app/planning', disposition: 'nav', guard: 'auth' },
+  { path: 'hospitality', fullPath: '/app/hospitality', canonicalTarget: '/app/hospitality', disposition: 'nav', guard: 'auth' },
   { path: 'planning/wizard', fullPath: '/app/planning/wizard', canonicalTarget: '/app/planning/wizard', disposition: 'nav', guard: 'auth' },
   { path: 'heritage', fullPath: '/app/heritage', canonicalTarget: '/app/heritage', disposition: 'nav', guard: 'auth' },
   { path: 'solar', fullPath: '/app/solar', canonicalTarget: '/app/solar', disposition: 'nav', guard: 'auth' },

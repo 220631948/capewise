@@ -95,6 +95,30 @@ export interface EvaluateDevelopmentRightsOptions {
   parkingZone?: 'Standard' | 'PT1' | 'PT2';
 }
 
+export type HospitalityAccommodationType =
+  | 'bed_and_breakfast'
+  | 'guest_house'
+  | 'hotel';
+
+export interface HospitalityParkingOptions {
+  accommodationType: HospitalityAccommodationType;
+  guestRooms: number;
+  parkingZone?: 'Standard' | 'PT1' | 'PT2';
+  residentOperator?: boolean;
+}
+
+export interface HospitalityParkingResult {
+  accommodationType: HospitalityAccommodationType;
+  parkingZone: 'Standard' | 'PT1' | 'PT2';
+  guestRooms: number;
+  guestRoomRatio: number;
+  requiredGuestBays: number;
+  residentOrManagerBays: number;
+  totalBaysRequired: number;
+  statutoryCitation: string;
+  notes: string[];
+}
+
 interface CommercialZoneConfig {
   floorFactor: number;
   maxHeightM: number;
@@ -607,6 +631,90 @@ export class DevelopmentRightsService {
         secondaryDwellingBays: 0,
         totalBaysRequired: 0,
       },
+    };
+  }
+
+  /**
+   * Computes CoCT DMS Schedule 3 Item 137 off-street parking bays for transient
+   * lodging (Bed and breakfast establishment, Guest house, and Hotel / Boutique hotel)
+   * across Standard, PT1, and PT2 public transport parking zones.
+   */
+  public static calculateHospitalityParkingBays(
+    options: HospitalityParkingOptions
+  ): HospitalityParkingResult {
+    const parkingZone = options.parkingZone ?? 'Standard';
+    const guestRooms = Math.max(0, Math.floor(Number.isFinite(options.guestRooms) ? options.guestRooms : 0));
+    const residentOperator = options.residentOperator ?? (options.accommodationType === 'bed_and_breakfast');
+
+    if (parkingZone === 'PT2') {
+      return {
+        accommodationType: options.accommodationType,
+        parkingZone,
+        guestRooms,
+        guestRoomRatio: 0,
+        requiredGuestBays: 0,
+        residentOrManagerBays: 0,
+        totalBaysRequired: 0,
+        statutoryCitation: 'CoCT MPBL Schedule 3 Item 137 (PT2 Area)',
+        notes: [
+          'PT2 public transport zone grants 0 minimum off-street parking bays under Item 137.',
+        ],
+      };
+    }
+
+    if (options.accommodationType === 'bed_and_breakfast') {
+      const ratio = parkingZone === 'PT1' ? 0.75 : 1.0;
+      const requiredGuestBays = Math.ceil(guestRooms * ratio);
+      const residentOrManagerBays = residentOperator ? 1 : 0;
+      return {
+        accommodationType: options.accommodationType,
+        parkingZone,
+        guestRooms,
+        guestRoomRatio: ratio,
+        requiredGuestBays,
+        residentOrManagerBays,
+        totalBaysRequired: requiredGuestBays + residentOrManagerBays,
+        statutoryCitation: `CoCT MPBL Schedule 3 Item 137 (${parkingZone} Area)`,
+        notes: [
+          `${ratio} bay per guest bedroom (${requiredGuestBays} guest bays) plus ${residentOrManagerBays} resident operator bay.`,
+        ],
+      };
+    }
+
+    if (options.accommodationType === 'guest_house') {
+      const ratio = parkingZone === 'PT1' ? 0.75 : 1.25;
+      const requiredGuestBays = Math.ceil(guestRooms * ratio);
+      const residentOrManagerBays = parkingZone === 'PT1' ? 0 : 1;
+      return {
+        accommodationType: options.accommodationType,
+        parkingZone,
+        guestRooms,
+        guestRoomRatio: ratio,
+        requiredGuestBays,
+        residentOrManagerBays,
+        totalBaysRequired: requiredGuestBays + residentOrManagerBays,
+        statutoryCitation: `CoCT MPBL Schedule 3 Item 137 (${parkingZone} Area)`,
+        notes: [
+          `${ratio} bays per guest bedroom (${requiredGuestBays} guest bays)${residentOrManagerBays > 0 ? ' plus 1 manager/service bay' : ''}.`,
+        ],
+      };
+    }
+
+    // Hotel / Boutique Hotel
+    const ratio = parkingZone === 'PT1' ? 0.5 : 0.75;
+    const requiredGuestBays = Math.ceil(guestRooms * ratio);
+    return {
+      accommodationType: 'hotel',
+      parkingZone,
+      guestRooms,
+      guestRoomRatio: ratio,
+      requiredGuestBays,
+      residentOrManagerBays: 0,
+      totalBaysRequired: requiredGuestBays,
+      statutoryCitation: `CoCT MPBL Schedule 3 Item 137 (${parkingZone} Area)`,
+      notes: [
+        `${ratio} bays per hotel bedroom (${requiredGuestBays} bays total; excludes ancillary conference/restaurant bays).`,
+      ],
     };
   }
 }

@@ -124,6 +124,7 @@ export interface DmsBaseZoneParams {
   typicalStoreyHeightMeters: number;
   estimatedStoreys: number;
   primaryUses: string[];
+  additionalUses?: string[];
   consentUses: string[];
 }
 
@@ -208,7 +209,8 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     },
     typicalStoreyHeightMeters: 3.3,
     estimatedStoreys: 3,
-    primaryUses: ['Dwelling house', 'Second dwelling (up to 60m²)', 'Home occupation', 'Bed & Breakfast'],
+    primaryUses: ['Dwelling house', 'Private road', 'Home occupation', 'Open space'],
+    additionalUses: ['Second dwelling', 'Bed and breakfast establishment', 'Home child care'],
     consentUses: ['Crèche / Day care', 'Place of instruction', 'Guest house', 'House shop', 'Place of worship'],
   },
   SR2: {
@@ -380,6 +382,58 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     estimatedStoreys: 10,
     primaryUses: ['Block of flats', 'Hotel', 'Residential building'],
     consentUses: ['Institution', 'Conference facility'],
+  },
+
+  // --- Local Business Zones ---
+  LB1: {
+    code: 'LB1',
+    name: 'Local Business 1: Intermediate Business',
+    category: 'General Business',
+    baseZone: 'Local Business (LB1)',
+    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
+    maxPermissibleHeightMeters: 10.0,
+    maxPermissibleHeightRoofMeters: 11.0,
+    floorFactor: 1.0,
+    maxFloorSpaceCapM2: null,
+    maxCoveragePercent: 75,
+    setbacks: {
+      street: '3.5m',
+      streetMeters: 3.5,
+      commonBoundary: '3.0m',
+      commonBoundaryMeters: 3.0,
+      rear: '3.0m',
+      rearMeters: 3.0,
+    },
+    typicalStoreyHeightMeters: 3.3,
+    estimatedStoreys: 3,
+    primaryUses: ['Dwelling house', 'Office', 'Home occupation', 'Open space'],
+    additionalUses: ['Second dwelling', 'Bed and breakfast establishment', 'Home child care'],
+    consentUses: ['Guest house', 'Boarding house', 'Business premises', 'Restaurant', 'Place of instruction'],
+  },
+  LB2: {
+    code: 'LB2',
+    name: 'Local Business 2: Local Business',
+    category: 'General Business',
+    baseZone: 'Local Business (LB2)',
+    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
+    maxPermissibleHeightMeters: 12.0,
+    maxPermissibleHeightRoofMeters: 12.0,
+    floorFactor: 1.0,
+    maxFloorSpaceCapM2: null,
+    maxCoveragePercent: 75,
+    setbacks: {
+      street: '0.0m',
+      streetMeters: 0.0,
+      commonBoundary: '0.0m up to 10m height, then 3.0m',
+      commonBoundaryMeters: 0.0,
+      rear: '3.0m',
+      rearMeters: 3.0,
+    },
+    typicalStoreyHeightMeters: 3.4,
+    estimatedStoreys: 3,
+    primaryUses: ['Business premises', 'Shop', 'Office', 'Dwelling house', 'Flats', 'Boarding house', 'Restaurant'],
+    additionalUses: ['Second dwelling', 'Bed and breakfast establishment', 'Home occupation'],
+    consentUses: ['Guest house', 'Hotel', 'Place of entertainment', 'Service station'],
   },
 
   // --- General Business Zones ---
@@ -729,7 +783,9 @@ export function getDmsZoningParams(zoningRaw?: string): DmsBaseZoneParams {
 
   if (!resolvedParams) {
     // 3. Fallback category keyword checks
-    if (raw.includes('BUSINESS 7') || raw.includes('GB7')) resolvedParams = DMS_ZONING_DATABASE.GB7;
+    if (raw.includes('LOCAL BUSINESS 2') || raw.includes('LB2')) resolvedParams = DMS_ZONING_DATABASE.LB2;
+    else if (raw.includes('LOCAL BUSINESS') || raw.includes('LB1')) resolvedParams = DMS_ZONING_DATABASE.LB1;
+    else if (raw.includes('BUSINESS 7') || raw.includes('GB7')) resolvedParams = DMS_ZONING_DATABASE.GB7;
     else if (raw.includes('BUSINESS 1') || raw.includes('GB1') || raw.includes('COMMERCIAL') || raw.includes('RETAIL')) resolvedParams = DMS_ZONING_DATABASE.GB1;
     else if (raw.includes('MIXED USE 2') || raw.includes('MU2')) resolvedParams = DMS_ZONING_DATABASE.MU2;
     else if (raw.includes('MIXED USE') || raw.includes('MU1')) resolvedParams = DMS_ZONING_DATABASE.MU1;

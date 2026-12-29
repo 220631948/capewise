@@ -693,6 +693,14 @@ import {
   type PlanningWorkspaceDependencies,
 } from './src/server/routes/planningWorkspaceRoutes.ts';
 import {
+  createHospitalityScreenPostHandler,
+  createHospitalityScenariosGetHandler,
+  createHospitalityScenariosPostHandler,
+  createHospitalityScenarioDeleteHandler,
+  createHospitalityExportPdfPostHandler,
+  type HospitalityRouteDependencies,
+} from './src/server/routes/hospitalityRoutes.ts';
+import {
   createEnrichPropertyContextHandler,
   evaluateEnrichmentTenantAccess,
   validatePropertyEnrichmentId,
@@ -5850,6 +5858,44 @@ async function startServer() {
     planningLimiter,
     requireAuth(),
     createPlanningReportPostHandler(planningWorkspaceDeps),
+  );
+
+  // ---------------------------------------------------------------------------
+  // STR & Hospitality Portfolio Screening Studio API (/app/hospitality)
+  // ---------------------------------------------------------------------------
+  const hospitalityRouteDeps: HospitalityRouteDependencies = {
+    getDb,
+  };
+
+  app.post(
+    '/api/hospitality/screen',
+    planningLimiter,
+    requireAuth(),
+    createHospitalityScreenPostHandler(hospitalityRouteDeps),
+  );
+  app.get(
+    '/api/hospitality/scenarios',
+    planningLimiter,
+    requireAuth(),
+    createHospitalityScenariosGetHandler(hospitalityRouteDeps),
+  );
+  app.post(
+    '/api/hospitality/scenarios',
+    planningLimiter,
+    requireAuth(),
+    createHospitalityScenariosPostHandler(hospitalityRouteDeps),
+  );
+  app.delete(
+    '/api/hospitality/scenarios/:id',
+    planningLimiter,
+    requireAuth(),
+    createHospitalityScenarioDeleteHandler(hospitalityRouteDeps),
+  );
+  app.post(
+    '/api/hospitality/export-pdf',
+    planningLimiter,
+    requireAuth(),
+    createHospitalityExportPdfPostHandler(hospitalityRouteDeps),
   );
 
   // ---------------------------------------------------------------------------

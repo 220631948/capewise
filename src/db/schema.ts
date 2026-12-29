@@ -99,6 +99,19 @@ export const propertyLeads = pgTable('property_leads', {
   createdAt: timestamp('created_at').defaultNow(),
 });
 
+// Define the 'hospitality_scenarios' table for tenant-scoped STR underwriting scenarios
+export const hospitalityScenarios = pgTable('hospitality_scenarios', {
+  id: text('id').primaryKey(),
+  tenantId: text('tenant_id').notNull(),
+  createdByUid: text('created_by_uid').notNull(),
+  name: text('name').notNull(),
+  notes: text('notes'),
+  parcelsJson: text('parcels_json').notNull(),
+  assumptionsJson: text('assumptions_json').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 // Define relationships for 'users'
 export const usersRelations = relations(users, ({ many }) => ({
   notes: many(propertyNotes),

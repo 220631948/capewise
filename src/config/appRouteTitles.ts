@@ -66,6 +66,7 @@ export const APP_ROUTE_TITLES: readonly AppRouteTitleEntry[] = [
   { pattern: '/app/analytics', title: 'Analytics' },
   { pattern: '/app/dashboard', title: 'Dashboard' },
   { pattern: '/app/planning', title: 'Planning & Zoning' },
+  { pattern: '/app/hospitality', title: 'STR Hospitality Studio' },
   { pattern: '/app/planning/wizard', title: 'Planning Rezoning Wizard' },
 
   // SuperAdmin suites

@@ -200,6 +200,9 @@ const AnalyticsPage = lazy(() => import('@/pages/app/AnalyticsPage').then(m => (
 const FeatureVerificationPage = lazy(() => import('@/pages/app/FeatureVerificationPage').then(m => ({ default: m.FeatureVerificationPage })));
 const DealsPage = lazy(() => import('@/pages/app/DealsPage'));
 const PlanningPage = lazy(() => import('@/pages/app/PlanningPage').then(m => ({ default: m.PlanningPage })));
+const HospitalityStudioPage = lazy(() =>
+  import('@/pages/app/HospitalityStudioPage').then(m => ({ default: m.HospitalityStudioPage }))
+);
 const LibraryPage = lazy(() => import('@/pages/app/LibraryPage').then(m => ({ default: m.LibraryPage })));
 
 const SuperAdminDashboard = lazy(() => import('@/pages/app/SuperAdminDashboard').then(m => ({ default: m.SuperAdminDashboard })));
@@ -220,6 +223,7 @@ const APP_ROUTE_COMPONENTS: Readonly<Record<string, React.ComponentType>> = {
   analytics: AnalyticsPage,
   dashboard: DashboardPage,
   planning: PlanningPage,
+  hospitality: HospitalityStudioPage,
   'admin-dashboard': SuperAdminDashboard,
   'admin-tenants': TenantsPage,
   'admin-users': SuperAdminUsersPage,

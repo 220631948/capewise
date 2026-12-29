@@ -56,6 +56,7 @@
  */
 import {
   Activity,
+  BedDouble,
   Bookmark,
   Boxes,
   Briefcase,
@@ -272,6 +273,21 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     showInSidebar: true,
     searchable: true,
     keywords: ['planning', 'observatory', 'zoning', 'mpbl', 'development', 'feasibility', 'permit'],
+  },
+  {
+    path: 'hospitality',
+    fullPath: '/app/hospitality',
+    canonicalTarget: '/app/hospitality',
+    disposition: 'nav',
+    label: 'STR Hospitality Studio',
+    description: 'Batch short-term rental zoning, Item 137 parking, FY2026/27 rates delta, and scenario underwriting',
+    icon: BedDouble,
+    iconName: 'BedDouble',
+    navGroup: 'spatial',
+    guard: 'auth',
+    showInSidebar: true,
+    searchable: true,
+    keywords: ['hospitality', 'str', 'airbnb', 'short-term rental', 'guest house', 'b&b', 'rates', 'yield', 'scenarios'],
   },
   {
     path: 'planning/wizard',
