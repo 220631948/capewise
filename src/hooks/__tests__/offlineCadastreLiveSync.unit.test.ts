@@ -101,7 +101,13 @@ describe('Offline cadastre live sync & truthful provenance', () => {
   });
 
   it('cadastreHydrationWorker validates live batches, drops Null Island, stamps provenance, and enforces maxRecords', () => {
-    const messages: any[] = [];
+    interface HydrationCompleteMsg {
+      type: string;
+      requestId: string;
+      validCount: number;
+      records: Array<{ id: string; recordProvenance: string; syncedAt: number }>;
+    }
+    const messages: HydrationCompleteMsg[] = [];
     const syncedAt = 1_760_000_000_000;
 
     handleWorkerMessage(
@@ -129,7 +135,7 @@ describe('Offline cadastre live sync & truthful provenance', () => {
           ],
         },
       },
-      (msg) => messages.push(msg)
+      (msg) => messages.push(msg as unknown as HydrationCompleteMsg)
     );
 
     const complete = messages.find((m) => m.type === 'HYDRATION_COMPLETE');

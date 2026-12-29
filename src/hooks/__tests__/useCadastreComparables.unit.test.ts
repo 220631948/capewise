@@ -326,7 +326,7 @@ describe('useCadastreComparables pure engine', () => {
       });
       assert.strictEqual(ok, true);
       assert.strictEqual(events.length, 1);
-      const detail = events[0] as Record<string, any>;
+      const detail = events[0] as Record<string, unknown>;
       assert.deepStrictEqual(detail.center, [18.4125, -33.9072]);
       assert.deepStrictEqual(detail.geometry, {
         type: 'Point',

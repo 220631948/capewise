@@ -240,7 +240,7 @@ export function isValidCapeTownCoord(
  */
 export function extractParcelLngLat(parcel: unknown): [number, number] | null {
   if (!parcel || typeof parcel !== 'object') return null;
-  const p = parcel as Record<string, any>;
+  const p = parcel as Record<string, unknown>;
 
   let candidate: [number, number] | null = null;
   if (Array.isArray(p.coordinates) && p.coordinates.length >= 2) {
@@ -248,8 +248,9 @@ export function extractParcelLngLat(parcel: unknown): [number, number] | null {
   } else if (Array.isArray(p.center) && p.center.length >= 2) {
     candidate = [Number(p.center[0]), Number(p.center[1])];
   } else if (p.center && typeof p.center === 'object') {
-    const lng = p.center.lng ?? p.center.lon;
-    const lat = p.center.lat;
+    const centerObj = p.center as { lng?: unknown; lon?: unknown; lat?: unknown };
+    const lng = centerObj.lng ?? centerObj.lon;
+    const lat = centerObj.lat;
     if (typeof lng === 'number' && typeof lat === 'number') {
       candidate = [lng, lat];
     }
@@ -341,16 +342,18 @@ function comparableNeighborToSeed(cand: ComparableCandidateInput, syncedAt: numb
 
 function extractFeatureCenter(geometry: unknown): [number, number] | null {
   if (!geometry || typeof geometry !== 'object') return null;
-  const g = geometry as { type?: string; coordinates?: any };
+  const g = geometry as { type?: string; coordinates?: unknown };
   if (g.type === 'Point' && Array.isArray(g.coordinates) && g.coordinates.length >= 2) {
     const pt: [number, number] = [Number(g.coordinates[0]), Number(g.coordinates[1])];
     return isValidCapeTownCoord(pt) ? pt : null;
   }
+  const coords = Array.isArray(g.coordinates) ? g.coordinates : null;
+  const firstPoly = coords && Array.isArray(coords[0]) ? coords[0] : null;
   const ring =
     g.type === 'Polygon'
-      ? g.coordinates?.[0]
+      ? firstPoly
       : g.type === 'MultiPolygon'
-        ? g.coordinates?.[0]?.[0]
+        ? (firstPoly && Array.isArray(firstPoly[0]) ? firstPoly[0] : null)
         : null;
   if (!Array.isArray(ring) || ring.length === 0) return null;
 
@@ -406,9 +409,9 @@ export async function fetchCoctSpatialNeighbors(
   const results: ComparableCandidateInput[] = [];
 
   for (let i = 0; i < features.length; i++) {
-    const f = features[i] as Record<string, any> | null;
+    const f = features[i];
     if (!f) continue;
-    const props = (f.properties as Record<string, any> | undefined) ?? {};
+    const props: Record<string, unknown> = (f.properties as Record<string, unknown> | null | undefined) ?? {};
     const coord = extractFeatureCenter(f.geometry);
     if (!coord) continue;
 

@@ -44,31 +44,40 @@
  * ============================================================
  */
 
+interface GeoJsonLike {
+  type?: string;
+  bbox?: number[];
+  geometry?: GeoJsonLike;
+  geometries?: GeoJsonLike[];
+  coordinates?: unknown;
+}
+
 // Module-level caches for PERF TRACK (Bolt ⚡)
 // WeakMap entries auto-garbage collect with their geometry objects.
 const aabbCache = new WeakMap<object, [number, number, number, number] | null>();
 // Bounded Map cache for stringified GeoJSON parsing to prevent redundant JSON.parse calls.
-const jsonGeomCache = new Map<string, any>();
+const jsonGeomCache = new Map<string, GeoJsonLike | null>();
 const JSON_GEOM_CACHE_LIMIT = 2000;
 
 /**
  * Computes Axis-Aligned Bounding Box [minLng, minLat, maxLng, maxLat] from GeoJSON geometry coordinates
  * without Turf.js feature allocations. WeakMap cached for O(1) repeated checks.
  */
-export function computeAABB(geom: any): [number, number, number, number] | null {
+export function computeAABB(geom: unknown): [number, number, number, number] | null {
   if (!geom || typeof geom !== 'object') return null;
+  const g = geom as GeoJsonLike;
 
   // Fast path: pre-computed bbox property on GeoJSON object
-  if (Array.isArray(geom.bbox) && geom.bbox.length >= 4) {
-    return [geom.bbox[0], geom.bbox[1], geom.bbox[2], geom.bbox[3]];
+  if (Array.isArray(g.bbox) && g.bbox.length >= 4) {
+    return [g.bbox[0], g.bbox[1], g.bbox[2], g.bbox[3]];
   }
 
   // Unwrap GeoJSON Feature wrappers to cache on the underlying geometry object
-  if (geom.type === 'Feature' && geom.geometry) {
-    return computeAABB(geom.geometry);
+  if (g.type === 'Feature' && g.geometry) {
+    return computeAABB(g.geometry);
   }
 
-  const cached = aabbCache.get(geom);
+  const cached = aabbCache.get(g);
   if (cached !== undefined) return cached;
 
   let minLng = Infinity;
@@ -76,8 +85,8 @@ export function computeAABB(geom: any): [number, number, number, number] | null 
   let maxLng = -Infinity;
   let maxLat = -Infinity;
 
-  function walk(coords: any) {
-    if (!coords) return;
+  function walk(coords: unknown) {
+    if (!Array.isArray(coords)) return;
     if (typeof coords[0] === 'number' && typeof coords[1] === 'number') {
       const lng = coords[0];
       const lat = coords[1];
@@ -85,16 +94,16 @@ export function computeAABB(geom: any): [number, number, number, number] | null 
       if (lat < minLat) minLat = lat;
       if (lng > maxLng) maxLng = lng;
       if (lat > maxLat) maxLat = lat;
-    } else if (Array.isArray(coords)) {
+    } else {
       for (let i = 0; i < coords.length; i++) {
         walk(coords[i]);
       }
     }
   }
 
-  if (geom.type === 'GeometryCollection' && Array.isArray(geom.geometries)) {
-    for (let i = 0; i < geom.geometries.length; i++) {
-      const childBox = computeAABB(geom.geometries[i]);
+  if (g.type === 'GeometryCollection' && Array.isArray(g.geometries)) {
+    for (let i = 0; i < g.geometries.length; i++) {
+      const childBox = computeAABB(g.geometries[i]);
       if (childBox) {
         if (childBox[0] < minLng) minLng = childBox[0];
         if (childBox[1] < minLat) minLat = childBox[1];
@@ -102,19 +111,19 @@ export function computeAABB(geom: any): [number, number, number, number] | null 
         if (childBox[3] > maxLat) maxLat = childBox[3];
       }
     }
-  } else if (geom.coordinates) {
-    walk(geom.coordinates);
+  } else if (g.coordinates) {
+    walk(g.coordinates);
   }
 
   const result: [number, number, number, number] | null =
     minLng === Infinity || minLat === Infinity ? null : [minLng, minLat, maxLng, maxLat];
 
-  aabbCache.set(geom, result);
+  aabbCache.set(g, result);
   return result;
 }
 
 export function isFeatureInBBox(
-  geometry: any,
+  geometry: unknown,
   bbox: [number, number, number, number] | null
 ): boolean {
   if (!bbox) return true;
@@ -131,14 +140,15 @@ export function isFeatureInBBox(
       return false;
     }
 
-    let parsedGeom = geometry;
+    let parsedGeom: GeoJsonLike | null =
+      typeof geometry === 'object' ? (geometry as GeoJsonLike) : null;
     if (typeof geometry === 'string') {
       let cached = jsonGeomCache.get(geometry);
       if (!cached) {
         if (jsonGeomCache.size >= JSON_GEOM_CACHE_LIMIT) {
           jsonGeomCache.clear();
         }
-        cached = JSON.parse(geometry);
+        cached = JSON.parse(geometry) as GeoJsonLike | null;
         jsonGeomCache.set(geometry, cached);
       }
       parsedGeom = cached;
@@ -148,7 +158,7 @@ export function isFeatureInBBox(
 
     // Fast path: Point geometry direct coordinate check
     if (parsedGeom.type === 'Point' && Array.isArray(parsedGeom.coordinates)) {
-      const [lng, lat] = parsedGeom.coordinates;
+      const [lng, lat] = parsedGeom.coordinates as [number, number];
       return lng >= minLng && lng <= maxLng && lat >= minLat && lat <= maxLat;
     }
 
