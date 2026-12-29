@@ -335,7 +335,6 @@ import {
    SaveMapDialog,
    OsintDrawer,
    OsintVerificationModal,
-   PropertyComparisonModal,
    ExportDataModal,
    PrintMapSheetModal,
    RatesCalculatorModal,
@@ -7419,11 +7418,6 @@ export const MapPage = () => {
                   />
                 </Suspense>
               </>
-            )}
-            {compareItems.length > 0 && (
-              <Suspense fallback={null}>
-                <PropertyComparisonModal />
-              </Suspense>
             )}
 
             {/* Hover Parcel Details Tooltip
