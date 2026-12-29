@@ -488,6 +488,7 @@ import {
 import { createCadastrePmtilesDescriptorHandler } from './src/services/tiles/pmtilesDescriptor.ts';
 import { createPropertiesTileFallbackHandler } from './src/server/routes/propertiesTileFallbackRoute.ts';
 import { createStaticThumbnailHandler } from './src/server/routes/staticThumbnailRoute.ts';
+import { createStreetViewStaticHandler } from './src/server/routes/streetViewStaticRoute.ts';
 import {
   createRecomputeTilesHandler,
   createTenantOverlayDescriptorHandler,
@@ -1901,60 +1902,7 @@ async function startServer() {
   app.use('/api/import', importLimiter, requireAuth());
   app.use(createImportRouter({ getDb, getAdminApp }));
 
-  app.get('/api/streetview/static', mapsLimiter, requireMapsMediaAuth('streetview:static'), async (req, res) => {
-    const { lat, lng, location, size = '600x400', heading = '0', pitch = '0', fov = '90' } = req.query;
-    const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-    if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
-      res.setHeader('Content-Type', 'image/png');
-      return res.send(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=', 'base64'));
-    }
-
-    let locStr = location as string;
-    if (!locStr && lat && lng) {
-      locStr = `${lat},${lng}`;
-    }
-
-    if (!locStr) return res.status(400).json({ error: "Location (lat/lng or location string) is required" });
-
-    // Validate coordinates if parsed (reject out of bounds & Null Island)
-    if (lat && lng) {
-      const latNum = parseFloat(lat as string);
-      const lngNum = parseFloat(lng as string);
-      if (isNaN(latNum) || isNaN(lngNum) || latNum < -90 || latNum > 90 || lngNum < -180 || lngNum > 180 || (latNum === 0 && lngNum === 0)) {
-        res.setHeader('Content-Type', 'image/png');
-        return res.send(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=', 'base64'));
-      }
-    }
-
-    try {
-      const url = new URL("https://maps.googleapis.com/maps/api/streetview");
-      url.searchParams.append("key", apiKey);
-      url.searchParams.append("location", locStr);
-      url.searchParams.append("size", size as string);
-      url.searchParams.append("source", "outdoor");
-      url.searchParams.append("radius", "50");
-      url.searchParams.append("heading", heading as string);
-      url.searchParams.append("pitch", pitch as string);
-      url.searchParams.append("fov", fov as string);
-      url.searchParams.append("return_error_code", "true");
-
-      const response = await fetch(url.toString());
-      if (!response.ok) {
-        res.setHeader('Content-Type', 'image/png');
-        return res.send(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=', 'base64'));
-      }
-
-      const contentType = response.headers.get('content-type');
-      if (contentType) res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'private, max-age=86400');
-      
-      const buffer = await response.arrayBuffer();
-      res.send(Buffer.from(buffer));
-    } catch (err) {
-      res.setHeader('Content-Type', 'image/png');
-      res.send(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=', 'base64'));
-    }
-  });
+  app.get('/api/streetview/static', mapsLimiter, requireMapsMediaAuth('streetview:static'), createStreetViewStaticHandler());
 
   // ---------------------------------------------------------------------------
   // STATIC MAP THUMBNAIL FALLBACK (CW-PAR-004-ENH Task 1)

@@ -43,6 +43,9 @@
  *           throws GoogleApiValidationError (safe for HTTP 400) on bad input
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Extended buildPlacesNearbyCacheKey with optional includedTypes
+ *     (trimmed, lowercased, deduplicated, sorted) while preserving identical
+ *     { latitude, longitude, radius } digests when includedTypes is empty.
  *   - 2026-12-26: Added buildPlacesNearbyCacheKey using SHA-256 hex digest over
  *     canonical { latitude, longitude, radius } fields to prevent Firestore
  *     document path injection from standard base64 '/' characters.
@@ -491,23 +494,42 @@ export function buildEarthEngineTileUrl(params: {
 }
 
 /**
- * Build a fixed-length, Firestore-safe `_api_cache` document ID for
- * POST /api/maps/placesNearby using a SHA-256 hex digest of the canonical
- * locationRestriction fields (latitude, longitude, radius).
+ * Build a fixed-length, Firestore-safe cache document ID for nearby places
+ * endpoints using a SHA-256 hex digest of the canonical locationRestriction
+ * fields (latitude, longitude, radius) and optional normalized includedTypes.
+ *
+ * When includedTypes is omitted or empty, only { latitude, longitude, radius }
+ * is hashed so existing callers preserve identical digests.
  *
  * Eliminates Firestore path-separator (`/`) injection that occurs with raw
- * standard base64 encoding.
+ * query interpolation or standard base64 encoding.
  */
-export function buildPlacesNearbyCacheKey(locationRestriction: {
-  circle?: {
-    center?: { latitude?: unknown; longitude?: unknown };
-    radius?: unknown;
-  };
-}): string {
+export function buildPlacesNearbyCacheKey(
+  locationRestriction: {
+    circle?: {
+      center?: { latitude?: unknown; longitude?: unknown };
+      radius?: unknown;
+    };
+  },
+  includedTypes?: readonly string[],
+): string {
   const latitude = locationRestriction?.circle?.center?.latitude ?? null;
   const longitude = locationRestriction?.circle?.center?.longitude ?? null;
   const radius = locationRestriction?.circle?.radius ?? null;
-  const canonical = JSON.stringify({ latitude, longitude, radius });
+  const normalizedTypes = Array.isArray(includedTypes)
+    ? Array.from(
+        new Set(
+          includedTypes
+            .filter((t): t is string => typeof t === 'string')
+            .map((t) => t.trim().toLowerCase())
+            .filter((t) => t.length > 0),
+        ),
+      ).sort()
+    : [];
+  const canonical =
+    normalizedTypes.length > 0
+      ? JSON.stringify({ latitude, longitude, radius, includedTypes: normalizedTypes })
+      : JSON.stringify({ latitude, longitude, radius });
   const digest = crypto.createHash('sha256').update(canonical).digest('hex');
   return `places_nearby_${digest}`;
 }

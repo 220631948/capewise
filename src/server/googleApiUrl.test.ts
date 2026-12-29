@@ -392,4 +392,63 @@ test('buildPlacesNearbyCacheKey produces fixed-length SHA-256 hex doc ID without
     },
   });
   assert.notEqual(differentRadius, key);
+
+  // Empty or whitespace-only includedTypes preserves exact { latitude, longitude, radius } digest
+  const withEmptyTypes = buildPlacesNearbyCacheKey(
+    {
+      circle: {
+        center: { latitude: -33.9249, longitude: 18.4241 },
+        radius: 1000,
+      },
+    },
+    [],
+  );
+  assert.equal(withEmptyTypes, key);
+
+  const withBlankTypes = buildPlacesNearbyCacheKey(
+    {
+      circle: {
+        center: { latitude: -33.9249, longitude: 18.4241 },
+        radius: 1000,
+      },
+    },
+    ['  ', ''],
+  );
+  assert.equal(withBlankTypes, key);
+
+  // includedTypes are trimmed, lowercased, deduplicated, and sorted canonically
+  const withTypesA = buildPlacesNearbyCacheKey(
+    {
+      circle: {
+        center: { latitude: -33.9249, longitude: 18.4241 },
+        radius: 1000,
+      },
+    },
+    ['restaurant', 'cafe'],
+  );
+  const withTypesB = buildPlacesNearbyCacheKey(
+    {
+      circle: {
+        center: { latitude: -33.9249, longitude: 18.4241 },
+        radius: 1000,
+      },
+    },
+    [' Cafe ', 'RESTAURANT', 'cafe'],
+  );
+  assert.match(withTypesA, /^places_nearby_[0-9a-f]{64}$/);
+  assert.equal(withTypesA, withTypesB);
+  assert.notEqual(withTypesA, key);
+
+  // Slash-containing includedTypes still produce a slash-free SHA-256 hex digest
+  const withSlashTypes = buildPlacesNearbyCacheKey(
+    {
+      circle: {
+        center: { latitude: -33.9249, longitude: 18.4241 },
+        radius: 1000,
+      },
+    },
+    ['cafe/bar', '../../evil'],
+  );
+  assert.match(withSlashTypes, /^places_nearby_[0-9a-f]{64}$/);
+  assert.ok(!withSlashTypes.includes('/'));
 });
