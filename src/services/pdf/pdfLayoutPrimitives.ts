@@ -42,8 +42,6 @@
  *   - 2026-12-27: Extracted reusable A4 layout primitives from dossierPdfService.ts
  *     and added wrapped tables, status pills, pagination cursor, and diagonal
  *     advisory watermark support for shared pdf-lib report pipelines.
- *   - 2026-12-28: Hardened header banner collision bounds, section heading wrapping,
- *     status pill and table header clamping, and standardized footer clearance/clamping.
  *
  * AI AGENT NOTES:
  *   - Never add a static runtime import of 'pdf-lib' here; keep all pdf-lib
@@ -60,10 +58,24 @@ import {
 } from '@/services/branding/pdfBrandingAdapter';
 import type { ResolvedPdfBranding } from '@/services/branding/types';
 import {
-  sanitizePdfText,
-  truncateText,
-  wrapTextLines,
-} from '@/services/pdf/pdfTextLayout';
+  PdfDocumentEngine,
+  type PdfDrawRecord,
+  type WrappedTableCell,
+} from '@/services/pdf/pdfDocumentEngine';
+import { sanitizePdfText, wrapTextLines } from '@/services/pdf/pdfTextLayout';
+
+const cursorEngineRegistry = new WeakMap<
+  PDFDocument,
+  { engine: PdfDocumentEngine; cursor: PdfLayoutCursor }
+>();
+
+/**
+ * Returns the recorded PdfDocumentEngine draw telemetry for a PDFDocument
+ * created via `createPdfCursor` (used by automated layout invariant tests).
+ */
+export function getPdfDocumentDrawRecords(pdfDoc: PDFDocument): readonly PdfDrawRecord[] {
+  return cursorEngineRegistry.get(pdfDoc)?.engine.getDrawRecords() ?? [];
+}
 
 export { sanitizePdfText };
 
@@ -253,6 +265,7 @@ export interface PdfLayoutCursor {
   fontBold: PDFFont;
   palette: PdfPalette;
   rgb: RgbFactory;
+  engine: PdfDocumentEngine;
 }
 
 export function createPdfCursor(params: {
@@ -272,9 +285,20 @@ export function createPdfCursor(params: {
   const marginX = params.marginX ?? DEFAULT_MARGIN_X;
   const minY = params.minY ?? DEFAULT_MIN_Y;
   const topY = params.topY ?? pageHeight - 44;
-  const page = params.pdfDoc.addPage([pageWidth, pageHeight]);
+  const engine = new PdfDocumentEngine({
+    pdfDoc: params.pdfDoc,
+    fontRegular: params.fontRegular,
+    fontBold: params.fontBold,
+    rgb: params.rgb,
+    pageWidth,
+    pageHeight,
+    marginX,
+    reservedFooterHeight: minY,
+    continuationTopMargin: pageHeight - topY,
+  });
+  const page = engine.addPage(pageHeight - topY);
 
-  return {
+  const cursor: PdfLayoutCursor = {
     pdfDoc: params.pdfDoc,
     page,
     y: topY,
@@ -288,7 +312,11 @@ export function createPdfCursor(params: {
     fontBold: params.fontBold,
     palette: params.palette,
     rgb: params.rgb,
+    engine,
   };
+
+  cursorEngineRegistry.set(params.pdfDoc, { engine, cursor });
+  return cursor;
 }
 
 /**
@@ -301,8 +329,10 @@ export function ensurePageSpace(
   neededHeight: number,
   onNewPage?: (cursor: PdfLayoutCursor) => void
 ): boolean {
+  cursor.engine.syncCursor(cursor.page, cursor.y);
   if (cursor.y - neededHeight < cursor.minY) {
-    cursor.page = cursor.pdfDoc.addPage([cursor.pageWidth, cursor.pageHeight]);
+    const newPage = cursor.engine.addPage(cursor.pageHeight - cursor.topY);
+    cursor.page = newPage;
     cursor.y = cursor.topY;
     onNewPage?.(cursor);
     return true;
@@ -327,33 +357,12 @@ export async function drawBrandedHeaderBanner(
   cursor: PdfLayoutCursor,
   options: BrandedHeaderBannerOptions
 ): Promise<void> {
-  const bannerHeight = options.bannerHeight ?? 70;
-  const bannerY = cursor.pageHeight - bannerHeight;
+  cursor.engine.syncCursor(cursor.page, cursor.y);
   const bannerColor = options.bannerColor ?? cursor.palette.primaryColor;
-
-  cursor.page.drawRectangle({
-    x: 0,
-    y: bannerY,
-    width: cursor.pageWidth,
-    height: bannerHeight,
-    color: bannerColor,
-  });
-
   const embeddedLogo = await embedBrandingLogoInPdf(cursor.pdfDoc, options.branding, {
     maxWidth: 40,
     maxHeight: 40,
   });
-
-  let headerTextX = cursor.marginX;
-  if (embeddedLogo) {
-    cursor.page.drawImage(embeddedLogo.image, {
-      x: cursor.marginX,
-      y: cursor.pageHeight - bannerHeight / 2 - embeddedLogo.height / 2,
-      width: embeddedLogo.width,
-      height: embeddedLogo.height,
-    });
-    headerTextX = cursor.marginX + embeddedLogo.width + 12;
-  }
 
   const useDarkHeaderInk = options.bannerColor === cursor.palette.primaryDark;
   const titleColor = useDarkHeaderInk
@@ -363,86 +372,31 @@ export async function drawBrandedHeaderBanner(
     ? cursor.palette.darkHeaderSubtext
     : cursor.palette.headerSubtext;
 
-  const rightEdgeX = cursor.pageWidth - cursor.marginX;
-  const availableWidth = Math.max(0, rightEdgeX - headerTextX);
-  const columnGutter = 12;
-
-  const clampedRightLines: Array<{
-    text: string;
-    size: number;
-    font: PDFFont;
-    color: RGB;
-    width: number;
-  }> = [];
-
-  if (options.rightLines && options.rightLines.length > 0) {
-    const maxRightColWidth = Math.max(
-      0,
-      Math.min(220, Math.floor(Math.max(0, availableWidth - columnGutter) * 0.42))
-    );
-    options.rightLines.forEach((line) => {
-      const size = line.bold ? 8.5 : 7.3;
-      const font = line.bold ? cursor.fontBold : cursor.fontRegular;
-      const text = truncateText(line.text, font, size, maxRightColWidth, { minWidth: 0 });
-      const width = font.widthOfTextAtSize(text, size);
-      clampedRightLines.push({
-        text,
-        size,
-        font,
-        color: line.bold ? titleColor : subtextColor,
-        width,
-      });
-    });
-  }
-
-  const reservedRightWidth =
-    clampedRightLines.length > 0
-      ? Math.max(...clampedRightLines.map((line) => line.width)) + columnGutter
-      : 0;
-  const leftMaxWidth = Math.max(0, availableWidth - reservedRightWidth);
-
-  const clampedTitle = truncateText(options.title, cursor.fontBold, 14, leftMaxWidth, {
-    minWidth: 0,
-  });
-  if (clampedTitle) {
-    cursor.page.drawText(clampedTitle, {
-      x: headerTextX,
-      y: cursor.pageHeight - 30,
-      size: 14,
-      font: cursor.fontBold,
-      color: titleColor,
-    });
-  }
-
-  const clampedSubtitle = truncateText(options.subtitle, cursor.fontRegular, 8.2, leftMaxWidth, {
-    minWidth: 0,
-  });
-  if (clampedSubtitle) {
-    cursor.page.drawText(clampedSubtitle, {
-      x: headerTextX,
-      y: cursor.pageHeight - 46,
-      size: 8.2,
-      font: cursor.fontRegular,
-      color: subtextColor,
-    });
-  }
-
-  clampedRightLines.forEach((line, idx) => {
-    if (!line.text) return;
-    cursor.page.drawText(line.text, {
-      x: rightEdgeX - line.width,
-      y: cursor.pageHeight - 24 - idx * 12,
-      size: line.size,
-      font: line.font,
-      color: line.color,
-    });
+  cursor.engine.drawHeaderBar({
+    backgroundColor: bannerColor,
+    titleColor,
+    subtitleColor: subtextColor,
+    title: options.title,
+    subtitle: options.subtitle,
+    titleSize: 14,
+    subtitleSize: 8.2,
+    minHeight: options.bannerHeight ?? 70,
+    bottomGap: 16,
+    logo: embeddedLogo,
+    metaLines: options.rightLines?.map((line) => ({
+      text: line.text,
+      bold: line.bold,
+      size: line.bold ? 8.5 : 7.3,
+    })),
   });
 
-  cursor.y = bannerY - 16;
+  cursor.page = cursor.engine.currentPage;
+  cursor.y = cursor.engine.cursorY;
 }
 
 /**
- * Draws a section title + horizontal divider rule with pagination protection.
+ * Draws a section title + horizontal divider rule with pagination protection
+ * and width-clamped wrapping via PdfDocumentEngine.
  */
 export function drawSectionHeading(
   cursor: PdfLayoutCursor,
@@ -450,49 +404,20 @@ export function drawSectionHeading(
   subtitle?: string,
   minFollowingSpace = 44
 ): void {
-  const titleLines = wrapPdfTextByWidth(title, cursor.fontBold, 10, cursor.contentWidth);
-  const subtitleLines = subtitle
-    ? wrapPdfTextByWidth(subtitle, cursor.fontBold, 7.2, cursor.contentWidth)
-    : [];
-  const titleHeight = 16 + Math.max(0, titleLines.length - 1) * 12;
-  const subtitleHeight = subtitleLines.length > 0 ? subtitleLines.length * 10 + 2 : 0;
-
-  ensurePageSpace(cursor, minFollowingSpace + titleHeight + subtitleHeight);
-
-  titleLines.forEach((line, idx) => {
-    cursor.page.drawText(line, {
-      x: cursor.marginX,
-      y: cursor.y,
-      size: 10,
-      font: cursor.fontBold,
-      color: cursor.palette.primaryDark,
-    });
-    if (idx < titleLines.length - 1) {
-      cursor.y -= 12;
-    }
+  cursor.engine.syncCursor(cursor.page, cursor.y);
+  cursor.engine.drawSectionHeading({
+    text: title,
+    color: cursor.palette.primaryDark,
+    dividerColor: cursor.palette.dividerColor,
+    size: 10,
+    subtitle,
+    subtitleColor: cursor.palette.textMuted,
+    subtitleSize: 7.2,
+    keepWithNextHeight: minFollowingSpace,
+    bottomGap: 12,
   });
-  cursor.y -= 6;
-  cursor.page.drawLine({
-    start: { x: cursor.marginX, y: cursor.y },
-    end: { x: cursor.pageWidth - cursor.marginX, y: cursor.y },
-    thickness: 0.6,
-    color: cursor.palette.dividerColor,
-  });
-  cursor.y -= 12;
-
-  if (subtitleLines.length > 0) {
-    subtitleLines.forEach((line) => {
-      cursor.page.drawText(line, {
-        x: cursor.marginX,
-        y: cursor.y,
-        size: 7.2,
-        font: cursor.fontBold,
-        color: cursor.palette.textMuted,
-      });
-      cursor.y -= 10;
-    });
-    cursor.y -= 2;
-  }
+  cursor.page = cursor.engine.currentPage;
+  cursor.y = cursor.engine.cursorY;
 }
 
 export function resolveStatusPillColors(
@@ -552,43 +477,20 @@ export function drawStatusPill(
     maxWidth?: number;
   }
 ): number {
-  const fontSize = options.fontSize ?? 6.8;
-  const paddingX = options.paddingX ?? 6;
-  const height = options.height ?? 14;
-  const maxWidth = options.maxWidth ?? 160;
-  const maxLabelWidth = Math.max(0, maxWidth - paddingX * 2);
-  const label = truncateText(
-    options.label.toUpperCase(),
-    fontBold,
-    fontSize,
-    maxLabelWidth,
-    { minWidth: 0 }
-  );
-  const textWidth = fontBold.widthOfTextAtSize(label, fontSize);
-  const pillWidth = Math.min(maxWidth, textWidth + paddingX * 2);
   const colors = resolveStatusPillColors(palette, options.tone);
-
-  page.drawRectangle({
+  return PdfDocumentEngine.drawStatusPillOnPage({
+    page,
+    fontBold,
     x: options.x,
     y: options.y,
-    width: pillWidth,
-    height,
-    color: colors.bg,
-    borderColor: colors.border,
-    borderWidth: 0.6,
+    label: options.label,
+    colors,
+    fontSize: options.fontSize,
+    paddingX: options.paddingX,
+    height: options.height,
+    maxWidth: options.maxWidth,
+    marginX: DEFAULT_MARGIN_X,
   });
-
-  if (label) {
-    page.drawText(label, {
-      x: options.x + paddingX,
-      y: options.y + (height - fontSize) / 2 + 1,
-      size: fontSize,
-      font: fontBold,
-      color: colors.text,
-    });
-  }
-
-  return pillWidth;
 }
 
 export interface PdfTableColumn {
@@ -626,150 +528,41 @@ export function drawWrappedTable(
     lineHeight?: number;
   }
 ): void {
-  const fontSize = options?.fontSize ?? 7.4;
-  const headerFontSize = options?.headerFontSize ?? 7.0;
-  const padX = options?.cellPaddingX ?? 6;
-  const padY = options?.cellPaddingY ?? 5;
-  const lineHeight = options?.lineHeight ?? 9.5;
-  const headerHeight = 19;
-  const totalWidth = columns.reduce((sum, col) => sum + col.width, 0);
-
-  const drawHeaderRow = () => {
-    cursor.page.drawRectangle({
-      x: cursor.marginX,
-      y: cursor.y - headerHeight,
-      width: totalWidth,
-      height: headerHeight,
-      color: cursor.palette.surfaceSubtle,
-      borderColor: cursor.palette.dividerColor,
-      borderWidth: 0.5,
-    });
-
-    let colX = cursor.marginX;
-    for (const col of columns) {
-      const maxHeaderWidth = Math.max(0, col.width - padX * 2);
-      const text = truncateText(
-        col.header.toUpperCase(),
-        cursor.fontBold,
-        headerFontSize,
-        maxHeaderWidth,
-        { minWidth: 0 }
-      );
-      const textW = cursor.fontBold.widthOfTextAtSize(text, headerFontSize);
-      const drawX =
-        col.align === 'right'
-          ? colX + col.width - padX - textW
-          : col.align === 'center'
-          ? colX + (col.width - textW) / 2
-          : colX + padX;
-      if (text) {
-        cursor.page.drawText(text, {
-          x: Math.max(colX + 2, drawX),
-          y: cursor.y - headerHeight + 6,
-          size: headerFontSize,
-          font: cursor.fontBold,
-          color: cursor.palette.textDark,
-        });
-      }
-      colX += col.width;
-    }
-
-    cursor.y -= headerHeight;
-  };
-
-  ensurePageSpace(cursor, headerHeight + 22);
-  drawHeaderRow();
-
-  for (const row of rows) {
-    const normalizedCells: PdfTableCell[] = row.cells.map((cell) =>
-      typeof cell === 'string' ? { text: cell } : cell
-    );
-
-    const wrappedPerCol = columns.map((col, colIdx) => {
-      const cell = normalizedCells[colIdx] ?? { text: '' };
-      if (cell.pillTone) {
-        return [sanitizePdfText(cell.text)];
-      }
-      const font = cell.bold || row.isSummaryRow ? cursor.fontBold : cursor.fontRegular;
-      return wrapPdfTextByWidth(cell.text, font, fontSize, col.width - padX * 2);
-    });
-
-    const maxLines = Math.max(1, ...wrappedPerCol.map((lines) => lines.length));
-    const rowHeight = Math.max(18, maxLines * lineHeight + padY * 2);
-
-    ensurePageSpace(cursor, rowHeight + 4, () => {
-      drawHeaderRow();
-    });
-
-    const rowBottomY = cursor.y - rowHeight;
-    cursor.page.drawRectangle({
-      x: cursor.marginX,
-      y: rowBottomY,
-      width: totalWidth,
-      height: rowHeight,
-      color: row.highlightBg ?? (row.isSummaryRow ? cursor.palette.surfaceLight : cursor.palette.white),
-      borderColor: row.isSummaryRow ? cursor.palette.borderStrong : cursor.palette.dividerColor,
-      borderWidth: row.isSummaryRow ? 0.7 : 0.4,
-    });
-
-    let colX = cursor.marginX;
-    columns.forEach((col, colIdx) => {
-      const cell = normalizedCells[colIdx] ?? { text: '' };
-      if (cell.pillTone) {
-        const pillMaxWidth = Math.max(0, col.width - 6);
-        const pillLabel = truncateText(
-          cell.text.toUpperCase(),
-          cursor.fontBold,
-          6.4,
-          Math.max(0, pillMaxWidth - 10),
-          { minWidth: 0 }
-        );
-        const pillTextW = cursor.fontBold.widthOfTextAtSize(pillLabel, 6.4);
-        const pillW = Math.min(pillMaxWidth, pillTextW + 10);
-        const pillX =
-          col.align === 'center'
-            ? colX + (col.width - pillW) / 2
-            : col.align === 'right'
-            ? colX + col.width - padX - pillW
-            : colX + padX;
-        drawStatusPill(cursor.page, cursor.fontBold, cursor.palette, {
-          x: Math.max(colX + 2, pillX),
-          y: rowBottomY + (rowHeight - 13) / 2,
-          label: cell.text,
-          tone: cell.pillTone,
-          fontSize: 6.4,
-          paddingX: 5,
-          height: 13,
-          maxWidth: pillMaxWidth,
-        });
-      } else {
-        const lines = wrappedPerCol[colIdx];
-        const font = cell.bold || row.isSummaryRow ? cursor.fontBold : cursor.fontRegular;
-        const color = cell.muted ? cursor.palette.textMuted : cursor.palette.textDark;
-        lines.forEach((line, lineIdx) => {
-          const textW = font.widthOfTextAtSize(line, fontSize);
-          const drawX =
-            col.align === 'right'
-              ? colX + col.width - padX - textW
-              : col.align === 'center'
-              ? colX + (col.width - textW) / 2
-              : colX + padX;
-          cursor.page.drawText(line, {
-            x: Math.max(colX + 2, drawX),
-            y: cursor.y - padY - fontSize - lineIdx * lineHeight,
-            size: fontSize,
-            font,
-            color,
-          });
-        });
-      }
-      colX += col.width;
-    });
-
-    cursor.y = rowBottomY;
-  }
-
-  cursor.y -= 10;
+  cursor.engine.syncCursor(cursor.page, cursor.y);
+  cursor.engine.drawWrappedTable({
+    columns,
+    rows: rows.map((row) => ({
+      highlightBg: row.highlightBg,
+      isSummaryRow: row.isSummaryRow,
+      cells: row.cells.map((cell): string | WrappedTableCell => {
+        if (typeof cell === 'string') return cell;
+        return {
+          text: cell.text,
+          bold: cell.bold,
+          muted: cell.muted,
+          pillColors: cell.pillTone
+            ? resolveStatusPillColors(cursor.palette, cell.pillTone)
+            : undefined,
+        };
+      }),
+    })),
+    headerBg: cursor.palette.surfaceSubtle,
+    headerTextColor: cursor.palette.textDark,
+    borderColor: cursor.palette.dividerColor,
+    summaryBorderColor: cursor.palette.borderStrong,
+    rowBg: cursor.palette.white,
+    summaryBg: cursor.palette.surfaceLight,
+    textColor: cursor.palette.textDark,
+    mutedColor: cursor.palette.textMuted,
+    fontSize: options?.fontSize,
+    headerFontSize: options?.headerFontSize,
+    cellPaddingX: options?.cellPaddingX,
+    cellPaddingY: options?.cellPaddingY,
+    lineHeight: options?.lineHeight,
+    bottomGap: 10,
+  });
+  cursor.page = cursor.engine.currentPage;
+  cursor.y = cursor.engine.cursorY;
 }
 
 export interface StandardizedFooterOptions {
@@ -785,93 +578,53 @@ export interface StandardizedFooterOptions {
 /**
  * Draws standardized repeatable footers with divider, statutory notice,
  * secondary verification/provenance line, optional final-page tenant
- * disclaimer, and "Page X of Y" numbering across all pages.
+ * disclaimer (with dynamic vertical clearance), and "Page X of Y" numbering
+ * via PdfDocumentEngine.
  */
 export function drawStandardizedFooters(
   pdfDoc: PDFDocument,
   options: StandardizedFooterOptions
 ): void {
-  const marginX = options.marginX ?? DEFAULT_MARGIN_X;
-  const totalPages = pdfDoc.getPageCount();
-  const footerY = 24;
+  const registered = cursorEngineRegistry.get(pdfDoc);
+  let engine: PdfDocumentEngine;
 
-  for (let i = 0; i < totalPages; i++) {
-    const page = pdfDoc.getPage(i);
-    const { width } = page.getSize();
-
-    if (options.customDisclaimer && i === totalPages - 1) {
-      const disclaimerLines = wrapTextLines(
-        options.customDisclaimer,
-        options.fontRegular,
-        6.5,
-        width - marginX * 2,
-        3
-      );
-      disclaimerLines.forEach((line, idx) => {
-        page.drawText(line, {
-          x: marginX,
-          y: 52 + (disclaimerLines.length - 1 - idx) * 8.5,
-          size: 6.5,
-          font: options.fontRegular,
-          color: options.palette.textMuted,
-        });
-      });
-    }
-
-    page.drawLine({
-      start: { x: marginX, y: footerY + 22 },
-      end: { x: width - marginX, y: footerY + 22 },
-      thickness: 0.5,
-      color: options.palette.dividerColor,
+  if (registered) {
+    engine = registered.engine;
+    engine.syncCursor(registered.cursor.page, registered.cursor.y);
+  } else {
+    const firstPage = pdfDoc.getPageCount() > 0 ? pdfDoc.getPage(0) : null;
+    const size = firstPage ? firstPage.getSize() : { width: A4_WIDTH, height: A4_HEIGHT };
+    engine = new PdfDocumentEngine({
+      pdfDoc,
+      fontRegular: options.fontRegular,
+      fontBold: options.fontBold,
+      rgb: (() => options.palette.textMuted) as RgbFactory,
+      pageWidth: size.width,
+      pageHeight: size.height,
+      marginX: options.marginX ?? DEFAULT_MARGIN_X,
+      reservedFooterHeight: DEFAULT_MIN_Y,
     });
+    engine.adoptExistingPages(DEFAULT_MIN_Y);
+  }
 
-    const pageLabel = `Page ${i + 1} of ${totalPages}`;
-    const pageLabelWidth = options.fontRegular.widthOfTextAtSize(pageLabel, 7);
-    const pageLabelX = width - marginX - pageLabelWidth;
-    const footerGutter = 12;
-    const maxFooterLeftWidth = Math.max(0, pageLabelX - marginX - footerGutter);
+  engine.finalizeFooters({
+    dividerColor: options.palette.dividerColor,
+    noticeText: options.statutoryNotice,
+    noticeColor: options.palette.textMuted,
+    verificationText: options.secondaryLine,
+    verificationColor: options.palette.primaryDark,
+    pageNumberColor: options.palette.textMuted,
+    noticeSize: 6.4,
+    verificationSize: 6.4,
+    customDisclaimer: options.customDisclaimer,
+    disclaimerColor: options.palette.textMuted,
+    disclaimerSize: 6.5,
+    disclaimerMaxLines: 3,
+  });
 
-    const clampedStatutoryNotice = truncateText(
-      options.statutoryNotice,
-      options.fontRegular,
-      6.4,
-      maxFooterLeftWidth,
-      { minWidth: 0 }
-    );
-    if (clampedStatutoryNotice) {
-      page.drawText(clampedStatutoryNotice, {
-        x: marginX,
-        y: footerY + 12,
-        size: 6.4,
-        font: options.fontRegular,
-        color: options.palette.textMuted,
-      });
-    }
-
-    const clampedSecondaryLine = truncateText(
-      options.secondaryLine,
-      options.fontBold,
-      6.4,
-      maxFooterLeftWidth,
-      { minWidth: 0 }
-    );
-    if (clampedSecondaryLine) {
-      page.drawText(clampedSecondaryLine, {
-        x: marginX,
-        y: footerY + 2,
-        size: 6.4,
-        font: options.fontBold,
-        color: options.palette.primaryDark,
-      });
-    }
-
-    page.drawText(pageLabel, {
-      x: pageLabelX,
-      y: footerY + 2,
-      size: 7,
-      font: options.fontRegular,
-      color: options.palette.textMuted,
-    });
+  if (registered) {
+    registered.cursor.page = engine.currentPage;
+    registered.cursor.y = engine.cursorY;
   }
 }
 
@@ -886,23 +639,13 @@ export function drawDiagonalWatermark(
   rgb: RgbFactory,
   degrees: DegreesFactory
 ): void {
-  const { width, height } = page.getSize();
-  const label = sanitizePdfText(text.toUpperCase());
-  const fontSize = 30;
-  const textWidth = fontBold.widthOfTextAtSize(label, fontSize);
-  const angleRad = (45 * Math.PI) / 180;
-  const centerX = width / 2;
-  const centerY = height / 2;
-  const startX = centerX - (textWidth / 2) * Math.cos(angleRad);
-  const startY = centerY - (textWidth / 2) * Math.sin(angleRad);
-
-  page.drawText(label, {
-    x: startX,
-    y: startY,
-    size: fontSize,
-    font: fontBold,
+  PdfDocumentEngine.drawDiagonalWatermarkOnPage({
+    page,
+    fontBold,
+    text,
     color: rgb(0.55, 0.12, 0.12),
-    opacity: 0.14,
     rotate: degrees(45),
+    fontSize: 30,
+    opacity: 0.14,
   });
 }
