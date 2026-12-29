@@ -1,0 +1,274 @@
+/**
+ * ============================================================
+ * FILE: scripts/dms2015.schedule_repository.test.ts
+ * PURPOSE:
+ *   End-to-end verification suite for the externalized CoCT DMS 2015
+ *   statutory JSON schedule, strict JSON Schema validation, shared
+ *   DmsScheduleRepository loader, cross-service parity across all 27
+ *   Cape Town zones, and ConsolidationYieldService fixes (assembly-only
+ *   requests, split-zone height, adjoining-zone dissolved setback width,
+ *   and @turf/area fail-closed geodesic parcel area).
+ * ============================================================
+ */
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import area from '@turf/area';
+import {
+  dmsScheduleRepository,
+  DMS_SCHEDULE_VERSION,
+  REQUIRED_DMS_ZONE_CODES,
+  validateDmsSchedule,
+  getZoneRules,
+  resolveEnvelope,
+} from '../src/services/permitwise/DmsScheduleRepository';
+import {
+  DMS_2015_RULES_MATRIX,
+  getDmsZoningRules,
+} from '../src/services/permitwise/dms2015RulesMatrix';
+import { DevelopmentRightsService } from '../src/services/planning/DevelopmentRightsService';
+import { PlanningScreeningService } from '../src/services/planning/PlanningScreeningService';
+import {
+  ConsolidationYieldService,
+  resolveZoneEnvelope,
+  handleConsolidationYieldRequest,
+} from '../src/services/permitwise/ConsolidationYieldService';
+import { evaluateAssembly } from '../src/services/permitwise/CadastralAssemblyService';
+import type { AssemblyEvaluationResult, CadastralParcelInput } from '../src/types/siteAssembly';
+import {
+  DEFAULT_SCHEDULE_PATH,
+  DEFAULT_SCHEMA_PATH,
+  verifyDmsScheduleDocument,
+} from './qa/verify-dms-schedule.mjs';
+
+const SIDE = 0.0002; // ~22 m square at Cape Town latitude (~400 m² geodesic)
+const makeSquare = (x: number, y: number) => ({
+  type: 'Feature' as const,
+  properties: {},
+  geometry: {
+    type: 'Polygon' as const,
+    coordinates: [
+      [
+        [x, y],
+        [x + SIDE, y],
+        [x + SIDE, y + SIDE],
+        [x, y + SIDE],
+        [x, y],
+      ],
+    ],
+  },
+});
+
+describe('CoCT DMS 2015 Versioned JSON Schedule & Schema Validation', () => {
+  const schemaDoc = JSON.parse(fs.readFileSync(DEFAULT_SCHEMA_PATH, 'utf8'));
+  const scheduleDoc = JSON.parse(fs.readFileSync(DEFAULT_SCHEDULE_PATH, 'utf8'));
+
+  it('1. Canonical coct-dms-2015.json passes strict JSON Schema validation with zero errors', () => {
+    const errors = verifyDmsScheduleDocument(scheduleDoc, schemaDoc);
+    assert.deepEqual(errors, [], `Expected zero schema errors, got: ${errors.join('; ')}`);
+    assert.equal(Object.keys(scheduleDoc.zones).length, 27);
+  });
+
+  it('2. Schema validator fails closed when a required zone or required field is omitted', () => {
+    const missingZone = structuredClone(scheduleDoc);
+    delete missingZone.zones.MU3;
+    const zoneErrors = verifyDmsScheduleDocument(missingZone, schemaDoc);
+    assert.ok(zoneErrors.some((e: string) => e.includes('MU3')), 'Must flag missing MU3 zone');
+    assert.throws(() => validateDmsSchedule(missingZone), /missing required zone "MU3"/);
+
+    const missingField = structuredClone(scheduleDoc);
+    delete missingField.zones.GB4.maxFloorFactor;
+    const fieldErrors = verifyDmsScheduleDocument(missingField, schemaDoc);
+    assert.ok(fieldErrors.some((e: string) => e.includes('maxFloorFactor')), 'Must flag missing maxFloorFactor');
+    assert.throws(() => validateDmsSchedule(missingField), /GB4.*maxFloorFactor/);
+  });
+
+  it('3. DmsScheduleRepository freezes schedule at startup and covers all 27 standard CoCT zones', () => {
+    assert.equal(dmsScheduleRepository.version, DMS_SCHEDULE_VERSION);
+    assert.equal(dmsScheduleRepository.zoneCodes.length, REQUIRED_DMS_ZONE_CODES.length);
+    assert.ok(Object.isFrozen(dmsScheduleRepository.zoneCodes));
+    assert.ok(Object.isFrozen(DMS_2015_RULES_MATRIX));
+    assert.ok(Object.isFrozen(getZoneRules('SR1')));
+
+    for (const code of REQUIRED_DMS_ZONE_CODES) {
+      const rules = getZoneRules(code);
+      assert.ok(rules, `Zone ${code} must exist in repository`);
+      assert.equal(rules.code, code);
+      assert.ok(rules.bylawSection && rules.bylawSection.length > 0, `Zone ${code} must carry bylawSection`);
+      assert.ok(resolveEnvelope(code, 1000), `Envelope must resolve for ${code}`);
+    }
+  });
+
+  it('4. All four services return identical zone limits and SR1 bands across all 27 zones', () => {
+    const testArea = 1000;
+    for (const code of REQUIRED_DMS_ZONE_CODES) {
+      const repoRules = getZoneRules(code)!;
+      const repoEnv = resolveEnvelope(code, testArea)!;
+      const matrixRules = getDmsZoningRules(code);
+      const devRights = DevelopmentRightsService.evaluateDevelopmentRights({
+        zoningCode: code,
+        erfAreaSqm: testArea,
+      });
+      const yieldEnv = resolveZoneEnvelope(code, testArea);
+      const screening = PlanningScreeningService.evaluateProposal(
+        { id: `erf-${code}`, erfNumber: '101', zoning: code, areaSqm: testArea } as any,
+        {
+          proposedLandUse: 'Test Use',
+          estimatedFloorAreaM2: Math.round(repoEnv.permissibleGfaSqm),
+          proposedHeightM: repoEnv.maxHeightMeters,
+          estimatedUnits: 1,
+          parkingBaysProvided: 5,
+        },
+      );
+
+      // Matrix parity
+      assert.equal(matrixRules.maxFloorFactor, repoRules.maxFloorFactor, `${code} matrix floorFactor`);
+      assert.equal(matrixRules.maxCoveragePct, repoRules.maxCoveragePct, `${code} matrix coverage`);
+      assert.equal(matrixRules.maxHeightM, repoRules.maxHeightM, `${code} matrix height`);
+
+      // DevelopmentRightsService parity
+      assert.equal(devRights.coveragePct, repoEnv.coveragePct, `${code} devRights coveragePct`);
+      assert.equal(devRights.maxGfaSqm, Math.round(repoEnv.permissibleGfaSqm), `${code} devRights maxGfaSqm`);
+      assert.equal(devRights.setbacks.streetSetbackM, repoEnv.streetSetbackM, `${code} devRights streetSetbackM`);
+      assert.equal(devRights.setbacks.commonSetbackM, repoEnv.commonSetbackM, `${code} devRights commonSetbackM`);
+      assert.equal(devRights.dmsScheduleVersion, DMS_SCHEDULE_VERSION, `${code} devRights scheduleVersion`);
+
+      // ConsolidationYieldService parity
+      assert.equal(yieldEnv.permissibleGfaSqm, repoEnv.permissibleGfaSqm, `${code} yield permissibleGfaSqm`);
+      assert.equal(yieldEnv.maxHeightMeters, repoEnv.maxHeightMeters, `${code} yield maxHeightMeters`);
+      assert.equal(yieldEnv.commonSetbackM, repoEnv.commonSetbackM, `${code} yield commonSetbackM`);
+
+      // PlanningScreeningService parity (exact boundary passes, +1m/+10m² triggers constraint)
+      const farRule = screening.ruleEvaluations.find((r) => r.ruleId === 'MPBL-FAR-01');
+      const heightRule = screening.ruleEvaluations.find((r) => r.ruleId === 'MPBL-HEIGHT-02');
+      assert.equal(farRule?.status, 'clear', `${code} screening FAR at exact limit`);
+      assert.equal(heightRule?.status, 'clear', `${code} screening height at exact limit`);
+      assert.equal(screening.datasetVersions.dms_schedule, DMS_SCHEDULE_VERSION);
+    }
+
+    // SR1 band parity across all 7 area tiers
+    for (const sampleArea of [150, 300, 450, 600, 800, 1200, 2500]) {
+      const repoEnv = resolveEnvelope('SR1', sampleArea)!;
+      const devRights = DevelopmentRightsService.evaluateDevelopmentRights({
+        zoningCode: 'SR1',
+        erfAreaSqm: sampleArea,
+      });
+      const yieldEnv = resolveZoneEnvelope('SR1', sampleArea);
+
+      assert.equal(devRights.coveragePct, repoEnv.coveragePct, `SR1 ${sampleArea}m² coveragePct`);
+      assert.equal(devRights.maxGfaSqm, Math.round(repoEnv.permissibleGfaSqm), `SR1 ${sampleArea}m² maxGfaSqm`);
+      assert.equal(devRights.setbacks.streetSetbackM, yieldEnv.streetSetbackM, `SR1 ${sampleArea}m² streetSetbackM`);
+      assert.equal(devRights.setbacks.commonSetbackM, yieldEnv.commonSetbackM, `SR1 ${sampleArea}m² commonSetbackM`);
+    }
+  });
+});
+
+describe('ConsolidationYieldService Statutory Fixes (Assembly-Only, Split-Zone, Geodesic Area)', () => {
+  const gb7Poly = makeSquare(18.4230, -33.9240);
+  const mu2Poly = makeSquare(18.4230 + SIDE, -33.9240);
+
+  const gb7Mu2Parcels: CadastralParcelInput[] = [
+    {
+      sg26: 'C01600010000200100000',
+      erfNumber: '2001',
+      allotmentArea: 'CAPE TOWN',
+      zoningCode: 'GB7',
+      areaSqm: 500,
+      geometry: gb7Poly,
+    },
+    {
+      sg26: 'C01600010000200200000',
+      erfNumber: '2002',
+      allotmentArea: 'CAPE TOWN',
+      zoningCode: 'MU2',
+      areaSqm: 500,
+      geometry: mu2Poly,
+    },
+  ];
+
+  it('5. AssemblyEvaluation-only HTTP request succeeds (200) for GB7 + MU2 with accurate height, 0m² setback expansion, and schedule version', async () => {
+    const assemblyEvaluation = evaluateAssembly({ parcels: gb7Mu2Parcels });
+    assert.ok(Array.isArray(assemblyEvaluation.parcels) && assemblyEvaluation.parcels.length === 2);
+
+    let statusCode = 0;
+    let body: any = null;
+    await handleConsolidationYieldRequest(
+      {
+        auth: { decodedToken: { uid: 'planner_1' } },
+        body: { assemblyEvaluation },
+      },
+      {
+        status: (code) => {
+          statusCode = code;
+          return { json: (b) => { body = b; } };
+        },
+        json: (b) => { body = b; },
+      },
+    );
+
+    assert.equal(statusCode, 200);
+    assert.equal(body.success, true);
+    assert.equal(body.data.dmsScheduleVersion, DMS_SCHEDULE_VERSION);
+    assert.equal(body.data.consolidated.isSplitZoned, true);
+    assert.equal(body.data.consolidated.maxHeightMeters, 60.0, 'GB7 (60m) + MU2 (25m) split-zone height must be 60m, not 10m');
+    assert.equal(body.data.consolidated.buildableFootprintExpansionSqm, 0, 'GB7 (0m) + MU2 (0m) dissolved setback expansion must be 0m²');
+    assert.equal(body.data.consolidated.permissibleGfaSqm, 8000, '500*12 + 500*4 = 8000m²');
+  });
+
+  it('6. AssemblyEvaluation-only request WITHOUT parcels array still succeeds via primaryCluster.zoningBreakdown', async () => {
+    const fullEval = evaluateAssembly({ parcels: gb7Mu2Parcels });
+    const legacyEvalWithoutParcels: AssemblyEvaluationResult = { ...fullEval };
+    delete legacyEvalWithoutParcels.parcels;
+
+    let statusCode = 0;
+    let body: any = null;
+    await handleConsolidationYieldRequest(
+      {
+        auth: { decodedToken: { uid: 'planner_1' } },
+        body: { assemblyEvaluation: legacyEvalWithoutParcels },
+      },
+      {
+        status: (code) => {
+          statusCode = code;
+          return { json: (b) => { body = b; } };
+        },
+        json: (b) => { body = b; },
+      },
+    );
+
+    assert.equal(statusCode, 200);
+    assert.equal(body.success, true);
+    assert.equal(body.data.consolidated.maxHeightMeters, 60.0);
+    assert.equal(body.data.consolidated.buildableFootprintExpansionSqm, 0);
+    assert.equal(body.data.dmsScheduleVersion, DMS_SCHEDULE_VERSION);
+  });
+
+  it('7. Missing parcel areaSqm computes geodesically via @turf/area instead of fabricating 500m²', () => {
+    const expectedArea1 = Math.round(area(gb7Poly) * 100) / 100;
+    const expectedArea2 = Math.round(area(mu2Poly) * 100) / 100;
+    assert.notEqual(expectedArea1, 500, 'Test polygon geodesic area must differ from legacy 500m² fallback');
+
+    const zeroAreaParcels: CadastralParcelInput[] = gb7Mu2Parcels.map((p) => ({
+      ...p,
+      areaSqm: 0,
+    }));
+
+    const result = ConsolidationYieldService.evaluateYield({ parcels: zeroAreaParcels });
+    assert.equal(result.ok, true);
+    assert.equal(result.baseline.parcels[0].areaSqm, expectedArea1);
+    assert.equal(result.baseline.parcels[1].areaSqm, expectedArea2);
+  });
+
+  it('8. Fails closed with INVALID_PARCEL_AREA when both areaSqm and geometry are absent', () => {
+    const result = ConsolidationYieldService.evaluateYield({
+      parcels: [
+        { sg26: 'C01600010000200100000', erfNumber: '2001', allotmentArea: 'CAPE', zoningCode: 'SR1', areaSqm: 0, geometry: undefined as any },
+        { sg26: 'C01600010000200200000', erfNumber: '2002', allotmentArea: 'CAPE', zoningCode: 'SR1', areaSqm: 0, geometry: undefined as any },
+      ],
+    });
+
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'INVALID_PARCEL_AREA');
+  });
+});

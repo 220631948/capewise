@@ -409,12 +409,20 @@ export function evaluateAssembly(request: AssemblyEvaluationRequest): AssemblyEv
         .filter((sg26) => !primaryCluster.parcelSg26s.includes(sg26))
     : [];
 
+  const normalizedParcels: CadastralParcelInput[] = parcels.map((parcel) => ({
+    ...parcel,
+    sg26: parcel.sg26.trim().toUpperCase(),
+    zoningCode: parcel.zoningCode?.trim().toUpperCase() || 'UNKNOWN',
+    areaSqm: parcel.areaSqm > 0 ? parcel.areaSqm : Math.round(area(parcel.geometry) * 100) / 100,
+  }));
+
   return {
     isContiguous: clusters.length === 1,
     totalParcelsSubmitted: parcels.length,
     clusterCount: clusters.length,
     clusters,
     primaryCluster,
+    parcels: normalizedParcels,
     disconnectedParcels,
     totalAssembledAreaSqm: Math.round(clusters.reduce((sum, cluster) => sum + cluster.totalAreaSqm, 0) * 100) / 100,
     internalCommonBoundaryLengthMeters: Math.round(internalCommonBoundaryLengthMeters * 100) / 100,

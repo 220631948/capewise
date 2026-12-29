@@ -207,6 +207,8 @@ export interface AssemblyEvaluationResult {
   clusterCount: number;
   clusters: AssemblyCluster[];
   primaryCluster: AssemblyCluster | null;
+  /** Normalized parcel inputs evaluated in this assemblage (enables assemblyEvaluation-only consolidation calls). */
+  parcels?: CadastralParcelInput[];
   disconnectedParcels: string[];
   totalAssembledAreaSqm: number;
   internalCommonBoundaryLengthMeters: number;

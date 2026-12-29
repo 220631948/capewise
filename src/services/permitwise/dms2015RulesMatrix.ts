@@ -4,27 +4,27 @@
  * PURPOSE:
  *   Statutory City of Cape Town Development Management Scheme (DMS 2015)
  *   land use permitting rules schedule, intent-to-statutory matching engine,
- *   and base zoning classification definitions.
+ *   and base zoning classification definitions backed by the single
+ *   schema-validated JSON schedule via DmsScheduleRepository.
  *
  * RESPONSIBILITIES:
- *   - Provide hermetic, fully typed definitions of CoCT DMS 2015 zoning schemes
- *   - Catalog Primary Permitted Rights, Additional Use Rights, and Consent Uses
+ *   - Expose DMS_2015_RULES_MATRIX and DMS_SCHEDULE_VERSION from DmsScheduleRepository
+ *   - Resolve statutory zone rules via normalized lookup with safe fallback
  *   - Map natural language search queries to statutory planning use terms
- *   - Deliver sub-millisecond evaluation with zero external runtime dependencies
- *   - Provide robust fallback for undetermined or legacy zoning designations
+ *   - Deliver sub-millisecond in-memory evaluation with zero runtime disk I/O
  *
  * ARCHITECTURE ROLE:
- *   Core domain rules engine for the PermitWise module (FEAT-PERM-001 / PBI-026).
+ *   Core domain rules façade for the PermitWise module (FEAT-PERM-001 / PBI-026).
  *   Consumed by PermitFeasibilityService, Express API endpoints, and Planning UI.
  *
  * KEY ELEMENTS:
- *   - DMS_2015_RULES_MATRIX (immutable schedule)
+ *   - DMS_2015_RULES_MATRIX (frozen schedule from DmsScheduleRepository)
+ *   - DMS_SCHEDULE_VERSION (pinned schedule version from JSON artifact)
  *   - getDmsZoningRules() (normalizer & schedule resolver)
- *   - matchLandUseIntent() (natural language intent query engine)
- *   - DmsZoneRules, DmsUseEntry, LandUseIntentMatch (interfaces)
+ *   - resolveStatutoryUseName() & matchLandUseIntent() (natural language intent engine)
  *
  * DEPENDENCIES:
- *   - Pure TypeScript, zero external packages
+ *   - ./DmsScheduleRepository (validated frozen JSON schedule)
  *
  * DATA FLOW:
  *   Input: Zoning code string (e.g. "SR1", "GB1") and/or search query ("daycare")
@@ -32,6 +32,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-10-14: Created for PBI-026 / FEAT-PERM-001 PermitWise Permitting Engine.
+ *   - 2026-12-29: Removed hardcoded 12-zone table; now delegates exclusively to
+ *     DmsScheduleRepository (all 27 standard CoCT DMS 2015 zones).
  *
  * AI AGENT NOTES:
  *   - All statutory notices must explicitly state that findings are indicative
@@ -39,61 +41,24 @@
  * ============================================================
  */
 
-export type DmsZoneCategory =
-  | 'RESIDENTIAL'
-  | 'COMMERCIAL'
-  | 'MIXED_USE'
-  | 'INDUSTRIAL'
-  | 'COMMUNITY'
-  | 'OPEN_SPACE'
-  | 'AGRICULTURAL'
-  | 'OTHER';
+import {
+  dmsScheduleRepository,
+  DMS_SCHEDULE_VERSION,
+  type DmsZoneCategory,
+  type DmsScaleMetric,
+  type DmsScaleCondition,
+  type DmsUseEntry,
+  type DmsZoneRules,
+} from './DmsScheduleRepository';
 
-export type DmsScaleMetric =
-  | 'guest_rooms'
-  | 'bedrooms'
-  | 'floor_area_sqm'
-  | 'children'
-  | 'occupants';
-
-export interface DmsScaleCondition {
-  metric: DmsScaleMetric;
-  max?: number;
-  min?: number;
-  policyNote?: string;
-  citation?: string;
-}
-
-export interface DmsUseEntry {
-  useName: string;
-  category?: string;
-  conditions?: string[];
-  scaleConditions?: DmsScaleCondition[];
-  applicationType?: string;
-  sectionReference?: string;
-  description?: string;
-}
-
-export interface DmsZoneRules {
-  code: string;
-  name: string;
-  category: DmsZoneCategory;
-  primaryUses: DmsUseEntry[];
-  additionalUses: DmsUseEntry[];
-  consentUses: DmsUseEntry[];
-  prohibitedUses?: string[];
-  statutoryNotice: string;
-  maxFloorFactor?: number;
-  maxCoveragePct?: number;
-  maxHeightM?: number;
-  streetSetbackM?: number;
-  commonSetbackM?: number;
-  parkingRules?: {
-    standardRatio?: number;
-    pt1Ratio?: number;
-    pt2Ratio?: number;
-  };
-}
+export {
+  DMS_SCHEDULE_VERSION,
+  type DmsZoneCategory,
+  type DmsScaleMetric,
+  type DmsScaleCondition,
+  type DmsUseEntry,
+  type DmsZoneRules,
+};
 
 export type RegulatoryStatus =
   | 'PRIMARY_RIGHT'
@@ -111,601 +76,12 @@ export interface LandUseIntentMatch {
   explanation: string;
 }
 
-const STATUTORY_DISCLAIMER =
-  'indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.';
-
-export const DMS_SCHEDULE_VERSION = 'DMS-2015+2026-amendment@2026-10-26-provisional';
-
 /**
- * Standard DMS 2015 Rules Matrix covering major Cape Town zoning categories.
+ * Frozen DMS 2015 Rules Matrix covering all 27 standard Cape Town zoning categories,
+ * loaded from the schema-validated statutory JSON schedule.
  */
-export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
-  SR1: {
-    code: 'SR1',
-    name: 'Single Residential 1: Conventional Housing',
-    category: 'RESIDENTIAL',
-    primaryUses: [
-      {
-        useName: 'Dwelling house',
-        sectionReference: 'CoCT MPBL Item 21(a)',
-        description: 'Single standalone dwelling unit for domestic habitation.',
-      },
-      {
-        useName: 'Private road',
-        sectionReference: 'CoCT MPBL Item 21(a)',
-        description: 'Private vehicular and pedestrian access servitude.',
-      },
-      {
-        useName: 'Home occupation',
-        sectionReference: 'CoCT MPBL Item 21(a)',
-        description: 'Professional home practice or craft subject to floor space limitations.',
-      },
-      {
-        useName: 'Open space',
-        sectionReference: 'CoCT MPBL Item 21(a)',
-        description: 'Private garden, recreational or landscaped area.',
-      },
-    ],
-    additionalUses: [
-      {
-        useName: 'Second dwelling',
-        sectionReference: 'CoCT MPBL Item 21(b) / MPBL §35',
-        conditions: [
-          'MPBL §35',
-          'Maximum floor space ceiling 120m²',
-          'Architectural harmony with main dwelling house',
-        ],
-        scaleConditions: [
-          {
-            metric: 'floor_area_sqm',
-            max: 120,
-            policyNote: 'Maximum floor space ceiling 120m²',
-            citation: 'CoCT MPBL Item 21(b) / MPBL §35',
-          },
-        ],
-        description: 'Secondary self-contained residential unit ("granny flat").',
-      },
-      {
-        useName: 'Bed and breakfast establishment',
-        sectionReference: 'CoCT MPBL Item 21(b)',
-        conditions: ['Maximum 3 guest bedrooms', 'Operator must reside on property'],
-        scaleConditions: [
-          {
-            metric: 'guest_rooms',
-            max: 3,
-            policyNote: 'Maximum 3 guest bedrooms and maximum 6 paying guests',
-            citation: 'CoCT MPBL Item 21(b)',
-          },
-        ],
-        description: 'Transient overnight lodging with breakfast for paying guests.',
-      },
-      {
-        useName: 'Home child care',
-        sectionReference: 'CoCT MPBL Item 21(b)',
-        conditions: ['Maximum 6 children', 'Must not cause public nuisance'],
-        scaleConditions: [
-          {
-            metric: 'children',
-            max: 6,
-            policyNote: 'Maximum 6 children',
-            citation: 'CoCT MPBL Item 21(b)',
-          },
-        ],
-        description: 'Daytime child care within main dwelling.',
-      },
-    ],
-    consentUses: [
-      {
-        useName: 'Place of instruction',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 21(c)',
-        description: 'Crèche, nursery school, preschool, or instructional facility.',
-      },
-      {
-        useName: 'Place of worship',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 21(c)',
-        description: 'Church, mosque, temple, synagogue, or religious gathering hall.',
-      },
-      {
-        useName: 'House shop',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 21(c)',
-        description: 'Small retail operation conducted from a portion of the dwelling.',
-      },
-      {
-        useName: 'Guest house',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 21(c)',
-        scaleConditions: [
-          {
-            metric: 'guest_rooms',
-            max: 6,
-            policyNote: 'Maximum 6 guest rooms under municipal guest house practice; operations exceeding 6 rooms require rezoning or departure.',
-            citation: 'CoCT MPBL Item 21(c)',
-          },
-        ],
-        description: 'Commercial guest accommodation exceeding 3 guest rooms (up to 6).',
-      },
-      {
-        useName: 'Institution',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 21(c)',
-        description: 'Charitable or welfare facility, frail care, or community sanctuary.',
-      },
-      {
-        useName: 'Rooftop base telecommunication station',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 21(c)',
-        description: 'Cellular antennae and mast equipment.',
-      },
-    ],
-    statutoryNotice: STATUTORY_DISCLAIMER,
-    maxFloorFactor: 1.0,
-    maxCoveragePct: 50,
-    maxHeightM: 10.0,
-    streetSetbackM: 3.5,
-    commonSetbackM: 3.0,
-    parkingRules: { standardRatio: 1.0, pt1Ratio: 0.5, pt2Ratio: 0.0 },
-  },
-
-  SR2: {
-    code: 'SR2',
-    name: 'Single Residential 2: Incremental Housing',
-    category: 'RESIDENTIAL',
-    primaryUses: [
-      { useName: 'Dwelling house', sectionReference: 'CoCT MPBL Item 26(a)' },
-      { useName: 'Shelter', sectionReference: 'CoCT MPBL Item 26(a)' },
-      { useName: 'Second dwelling', sectionReference: 'CoCT MPBL Item 26(a)' },
-      { useName: 'Private road', sectionReference: 'CoCT MPBL Item 26(a)' },
-      { useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 26(a)' },
-    ],
-    additionalUses: [
-      { useName: 'House shop', sectionReference: 'CoCT MPBL Item 26(b)' },
-      { useName: 'Home child care', sectionReference: 'CoCT MPBL Item 26(b)' },
-    ],
-    consentUses: [
-      {
-        useName: 'Place of instruction',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 26(c)',
-      },
-      {
-        useName: 'Place of worship',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 26(c)',
-      },
-      {
-        useName: 'Guest house',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 26(c)',
-      },
-      {
-        useName: 'Institution',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 26(c)',
-      },
-    ],
-    statutoryNotice: STATUTORY_DISCLAIMER,
-    maxFloorFactor: 1.0,
-    maxCoveragePct: 80,
-    maxHeightM: 8.0,
-  },
-
-  GR1: {
-    code: 'GR1',
-    name: 'General Residential 1: Group Housing',
-    category: 'RESIDENTIAL',
-    primaryUses: [
-      { useName: 'Group housing', sectionReference: 'CoCT MPBL Item 34(a)' },
-      { useName: 'Private road', sectionReference: 'CoCT MPBL Item 34(a)' },
-      { useName: 'Open space', sectionReference: 'CoCT MPBL Item 34(a)' },
-    ],
-    additionalUses: [
-      { useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 34(b)' },
-    ],
-    consentUses: [
-      {
-        useName: 'Place of instruction',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 34(c)',
-      },
-      {
-        useName: 'Place of worship',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 34(c)',
-      },
-      {
-        useName: 'Flats',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 34(c)',
-      },
-    ],
-    statutoryNotice: STATUTORY_DISCLAIMER,
-    maxFloorFactor: 0.75,
-    maxCoveragePct: 50,
-    maxHeightM: 8.5,
-  },
-
-  GR2: {
-    code: 'GR2',
-    name: 'General Residential 2: Flats & Group Housing',
-    category: 'RESIDENTIAL',
-    primaryUses: [
-      { useName: 'Flats', sectionReference: 'CoCT MPBL Item 39(a)' },
-      { useName: 'Dwelling house', sectionReference: 'CoCT MPBL Item 39(a)' },
-      { useName: 'Second dwelling', sectionReference: 'CoCT MPBL Item 39(a)' },
-      { useName: 'Group housing', sectionReference: 'CoCT MPBL Item 39(a)' },
-      { useName: 'Private road', sectionReference: 'CoCT MPBL Item 39(a)' },
-      { useName: 'Open space', sectionReference: 'CoCT MPBL Item 39(a)' },
-    ],
-    additionalUses: [
-      { useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 39(b)' },
-    ],
-    consentUses: [
-      {
-        useName: 'Place of instruction',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 39(c)',
-      },
-      {
-        useName: 'Place of worship',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 39(c)',
-      },
-      {
-        useName: 'Institution',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 39(c)',
-      },
-      {
-        useName: 'Guest house',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 39(c)',
-      },
-    ],
-    statutoryNotice: STATUTORY_DISCLAIMER,
-    maxFloorFactor: 1.0,
-    maxCoveragePct: 60,
-    maxHeightM: 15.0,
-  },
-
-  GR4: {
-    code: 'GR4',
-    name: 'General Residential 4: High Density Flats',
-    category: 'RESIDENTIAL',
-    primaryUses: [
-      { useName: 'Flats', sectionReference: 'CoCT MPBL Item 41(a)' },
-      { useName: 'Group housing', sectionReference: 'CoCT MPBL Item 41(a)' },
-      { useName: 'Private road', sectionReference: 'CoCT MPBL Item 41(a)' },
-      { useName: 'Open space', sectionReference: 'CoCT MPBL Item 41(a)' },
-    ],
-    additionalUses: [
-      { useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 41(b)' },
-    ],
-    consentUses: [
-      {
-        useName: 'Place of instruction',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 41(c)',
-      },
-      {
-        useName: 'Place of worship',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 41(c)',
-      },
-      {
-        useName: 'Hotel',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 41(c)',
-      },
-      {
-        useName: 'Institution',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 41(c)',
-      },
-    ],
-    statutoryNotice: STATUTORY_DISCLAIMER,
-    maxFloorFactor: 1.5,
-    maxCoveragePct: 60,
-    maxHeightM: 24.0,
-  },
-
-  GB1: {
-    code: 'GB1',
-    name: 'General Business 1: Local Commercial',
-    category: 'COMMERCIAL',
-    primaryUses: [
-      { useName: 'Business premises', sectionReference: 'CoCT MPBL Item 55(a)' },
-      { useName: 'Restaurant', sectionReference: 'CoCT MPBL Item 55(a)' },
-      { useName: 'Place of instruction', sectionReference: 'CoCT MPBL Item 55(a)' },
-      { useName: 'Dwelling house', sectionReference: 'CoCT MPBL Item 55(a)' },
-      { useName: 'Second dwelling', sectionReference: 'CoCT MPBL Item 55(a)' },
-      { useName: 'Flats', sectionReference: 'CoCT MPBL Item 55(a)' },
-      { useName: 'Boarding house', sectionReference: 'CoCT MPBL Item 55(a)' },
-      { useName: 'Place of assembly', sectionReference: 'CoCT MPBL Item 55(a)' },
-      { useName: 'Open space', sectionReference: 'CoCT MPBL Item 55(a)' },
-    ],
-    additionalUses: [
-      { useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 55(b)' },
-    ],
-    consentUses: [
-      {
-        useName: 'Adult entertainment',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 55(c)',
-      },
-      {
-        useName: 'Service station',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 55(c)',
-      },
-      {
-        useName: 'Motor repair garage',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 55(c)',
-      },
-      {
-        useName: 'Rooftop base telecommunication station',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 55(c)',
-      },
-    ],
-    statutoryNotice: STATUTORY_DISCLAIMER,
-    maxFloorFactor: 1.5,
-    maxCoveragePct: 100,
-    maxHeightM: 15.0,
-  },
-
-  GB4: {
-    code: 'GB4',
-    name: 'General Business 4: General Commercial',
-    category: 'COMMERCIAL',
-    primaryUses: [
-      { useName: 'Business premises', sectionReference: 'CoCT MPBL Item 58(a)' },
-      { useName: 'Restaurant', sectionReference: 'CoCT MPBL Item 58(a)' },
-      { useName: 'Place of instruction', sectionReference: 'CoCT MPBL Item 58(a)' },
-      { useName: 'Flats', sectionReference: 'CoCT MPBL Item 58(a)' },
-      { useName: 'Hotel', sectionReference: 'CoCT MPBL Item 58(a)' },
-      { useName: 'Place of assembly', sectionReference: 'CoCT MPBL Item 58(a)' },
-      { useName: 'Supermarket', sectionReference: 'CoCT MPBL Item 58(a)' },
-    ],
-    additionalUses: [
-      { useName: 'Utility service', sectionReference: 'CoCT MPBL Item 58(b)' },
-    ],
-    consentUses: [
-      {
-        useName: 'Service station',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 58(c)',
-      },
-      {
-        useName: 'Motor repair garage',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 58(c)',
-      },
-      {
-        useName: 'Adult entertainment',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 58(c)',
-      },
-      {
-        useName: 'Transport use',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 58(c)',
-      },
-    ],
-    statutoryNotice: STATUTORY_DISCLAIMER,
-    maxFloorFactor: 2.0,
-    maxCoveragePct: 100,
-    maxHeightM: 25.0,
-  },
-
-  GB7: {
-    code: 'GB7',
-    name: 'General Business 7: Central Business District',
-    category: 'COMMERCIAL',
-    primaryUses: [
-      { useName: 'Business premises', sectionReference: 'CoCT MPBL Item 61(a)' },
-      { useName: 'Restaurant', sectionReference: 'CoCT MPBL Item 61(a)' },
-      { useName: 'Place of instruction', sectionReference: 'CoCT MPBL Item 61(a)' },
-      { useName: 'Flats', sectionReference: 'CoCT MPBL Item 61(a)' },
-      { useName: 'Hotel', sectionReference: 'CoCT MPBL Item 61(a)' },
-      { useName: 'Place of assembly', sectionReference: 'CoCT MPBL Item 61(a)' },
-      { useName: 'Conference facility', sectionReference: 'CoCT MPBL Item 61(a)' },
-    ],
-    additionalUses: [
-      { useName: 'Utility service', sectionReference: 'CoCT MPBL Item 61(b)' },
-    ],
-    consentUses: [
-      {
-        useName: 'Helipad',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 61(c)',
-      },
-      {
-        useName: 'Transport use',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 61(c)',
-      },
-      {
-        useName: 'Adult entertainment',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 61(c)',
-      },
-    ],
-    statutoryNotice: STATUTORY_DISCLAIMER,
-    maxFloorFactor: 12.0,
-    maxCoveragePct: 100,
-    maxHeightM: 60.0,
-  },
-
-  MU1: {
-    code: 'MU1',
-    name: 'Mixed Use 1: Suburban Mixed Activity',
-    category: 'MIXED_USE',
-    primaryUses: [
-      { useName: 'Business premises', sectionReference: 'CoCT MPBL Item 67(a)' },
-      { useName: 'Restaurant', sectionReference: 'CoCT MPBL Item 67(a)' },
-      { useName: 'Place of instruction', sectionReference: 'CoCT MPBL Item 67(a)' },
-      { useName: 'Flats', sectionReference: 'CoCT MPBL Item 67(a)' },
-      { useName: 'Dwelling house', sectionReference: 'CoCT MPBL Item 67(a)' },
-      { useName: 'Open space', sectionReference: 'CoCT MPBL Item 67(a)' },
-    ],
-    additionalUses: [
-      { useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 67(b)' },
-    ],
-    consentUses: [
-      {
-        useName: 'Service station',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 67(c)',
-      },
-      {
-        useName: 'Place of assembly',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 67(c)',
-      },
-      {
-        useName: 'Rooftop base telecommunication station',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 67(c)',
-      },
-    ],
-    statutoryNotice: STATUTORY_DISCLAIMER,
-    maxFloorFactor: 1.5,
-    maxCoveragePct: 75,
-    maxHeightM: 15.0,
-  },
-
-  MU2: {
-    code: 'MU2',
-    name: 'Mixed Use 2: Urban Mixed Corridor',
-    category: 'MIXED_USE',
-    primaryUses: [
-      { useName: 'Business premises', sectionReference: 'CoCT MPBL Item 70(a)' },
-      { useName: 'Restaurant', sectionReference: 'CoCT MPBL Item 70(a)' },
-      { useName: 'Place of instruction', sectionReference: 'CoCT MPBL Item 70(a)' },
-      { useName: 'Flats', sectionReference: 'CoCT MPBL Item 70(a)' },
-      { useName: 'Hotel', sectionReference: 'CoCT MPBL Item 70(a)' },
-      { useName: 'Place of assembly', sectionReference: 'CoCT MPBL Item 70(a)' },
-    ],
-    additionalUses: [
-      { useName: 'Utility service', sectionReference: 'CoCT MPBL Item 70(b)' },
-    ],
-    consentUses: [
-      {
-        useName: 'Service station',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 70(c)',
-      },
-      {
-        useName: 'Motor repair garage',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 70(c)',
-      },
-      {
-        useName: 'Transport use',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 70(c)',
-      },
-    ],
-    statutoryNotice: STATUTORY_DISCLAIMER,
-    maxFloorFactor: 4.0,
-    maxCoveragePct: 100,
-    maxHeightM: 25.0,
-  },
-
-  GI1: {
-    code: 'GI1',
-    name: 'General Industrial 1: General Industry',
-    category: 'INDUSTRIAL',
-    primaryUses: [
-      { useName: 'Industry', sectionReference: 'CoCT MPBL Item 78(a)' },
-      { useName: 'Warehouse', sectionReference: 'CoCT MPBL Item 78(a)' },
-      { useName: 'Service station', sectionReference: 'CoCT MPBL Item 78(a)' },
-      { useName: 'Motor repair garage', sectionReference: 'CoCT MPBL Item 78(a)' },
-      { useName: 'Factory shop', sectionReference: 'CoCT MPBL Item 78(a)' },
-      { useName: 'Open space', sectionReference: 'CoCT MPBL Item 78(a)' },
-    ],
-    additionalUses: [
-      { useName: "Caretaker's quarters", sectionReference: 'CoCT MPBL Item 78(b)' },
-    ],
-    consentUses: [
-      {
-        useName: 'Scrap yard',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 78(c)',
-      },
-      {
-        useName: 'Abattoir',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 78(c)',
-      },
-      {
-        useName: 'Noxious industry',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 78(c)',
-      },
-      {
-        useName: 'Place of worship',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 78(c)',
-      },
-      {
-        useName: 'Rooftop base telecommunication station',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 78(c)',
-      },
-    ],
-    statutoryNotice: STATUTORY_DISCLAIMER,
-    maxFloorFactor: 1.5,
-    maxCoveragePct: 75,
-    maxHeightM: 18.0,
-  },
-
-  GI2: {
-    code: 'GI2',
-    name: 'General Industrial 2: Heavy Industry',
-    category: 'INDUSTRIAL',
-    primaryUses: [
-      { useName: 'Industry', sectionReference: 'CoCT MPBL Item 81(a)' },
-      { useName: 'Warehouse', sectionReference: 'CoCT MPBL Item 81(a)' },
-      { useName: 'Factory shop', sectionReference: 'CoCT MPBL Item 81(a)' },
-      { useName: 'Service station', sectionReference: 'CoCT MPBL Item 81(a)' },
-      { useName: 'Motor repair garage', sectionReference: 'CoCT MPBL Item 81(a)' },
-    ],
-    additionalUses: [
-      { useName: "Caretaker's quarters", sectionReference: 'CoCT MPBL Item 81(b)' },
-    ],
-    consentUses: [
-      {
-        useName: 'Noxious industry',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 81(c)',
-      },
-      {
-        useName: 'Scrap yard',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 81(c)',
-      },
-      {
-        useName: 'Abattoir',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 81(c)',
-      },
-      {
-        useName: 'Refuse site',
-        applicationType: 'Section 42(i) Consent Use',
-        sectionReference: 'CoCT MPBL Item 81(c)',
-      },
-    ],
-    statutoryNotice: STATUTORY_DISCLAIMER,
-    maxFloorFactor: 2.0,
-    maxCoveragePct: 75,
-    maxHeightM: 25.0,
-  },
-};
+export const DMS_2015_RULES_MATRIX: Readonly<Record<string, DmsZoneRules>> =
+  dmsScheduleRepository.getAllZones();
 
 /**
  * Resolves statutory DMS 2015 zoning rules with normalized zoning code lookup.
@@ -715,13 +91,18 @@ export function getDmsZoningRules(code: string): DmsZoneRules {
     return createFallbackRules('UNKNOWN');
   }
 
-  // Normalize code: uppercase, trim, strip prefixes or descriptions
   const cleanCode = code.trim().toUpperCase();
-  const matchKey = Object.keys(DMS_2015_RULES_MATRIX).find(
+
+  // Strict direct lookup against canonical DMS 2015 zone codes (no legacy R1/R2 alias)
+  if (Object.prototype.hasOwnProperty.call(DMS_2015_RULES_MATRIX, cleanCode)) {
+    return DMS_2015_RULES_MATRIX[cleanCode];
+  }
+
+  // Prefix fallback (e.g. "SR1 - Single Residential" -> "SR1")
+  const matchKey = dmsScheduleRepository.zoneCodes.find(
     (key) => cleanCode === key || cleanCode.startsWith(key)
   );
-
-  if (matchKey && DMS_2015_RULES_MATRIX[matchKey]) {
+  if (matchKey) {
     return DMS_2015_RULES_MATRIX[matchKey];
   }
 
