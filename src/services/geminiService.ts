@@ -374,12 +374,23 @@ export const geminiService = {
   async generateText(
     prompt: string,
     systemInstruction: string = SYSTEM_INSTRUCTION,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: {
+      onHttpStatus?: (
+        status: number,
+        data?: { isQuotaExceeded?: boolean; error?: string } | null
+      ) => void;
+    }
   ): Promise<string | null> {
     if (signal?.aborted) return null;
     // Guests (no ID token) see unavailable (null); callers already null-handle.
     const idToken = await resolveIdToken();
-    if (!idToken || signal?.aborted) return null;
+    if (!idToken || signal?.aborted) {
+      if (!signal?.aborted) {
+        options?.onHttpStatus?.(401, { error: 'Authentication required' });
+      }
+      return null;
+    }
     try {
       const response = await fetch('/api/gemini', {
         method: 'POST',
@@ -392,13 +403,21 @@ export const geminiService = {
       });
 
       if (signal?.aborted) return null;
-      if (response.status === 401) return null;
-      const data = await response.json();
-      if (signal?.aborted) return null;
-      if (response.status === 429 || data.isQuotaExceeded) {
-        return data.error;
+      if (response.status === 401) {
+        options?.onHttpStatus?.(401, null);
+        return null;
       }
-      return data.text || null;
+      const data = await response.json().catch(() => null);
+      if (signal?.aborted) return null;
+      if (response.status === 429 || data?.isQuotaExceeded) {
+        options?.onHttpStatus?.(429, data);
+        return data?.error ?? null;
+      }
+      if (!response.ok) {
+        options?.onHttpStatus?.(response.status, data);
+        return null;
+      }
+      return data?.text || null;
     } catch (e: any) {
       if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
         return null;
