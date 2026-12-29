@@ -197,7 +197,12 @@ export class SectionalTitleIngestService {
     let pqIntegrityStatus: PqIntegrityStatus = 'BALANCED';
     const warnings: string[] = [];
 
-    if (Math.abs(pqSum - 1.0) > 0.00005) {
+    if (pqSum < STATUTORY_PQ_SUM_MIN || pqSum > STATUTORY_PQ_SUM_MAX) {
+      pqIntegrityStatus = 'PQ_SUM_INTEGRITY_VIOLATION';
+      warnings.push(
+        `Draft scheme ${schemeNumber} PQ sum ${pqSum.toFixed(4)} is outside the statutory rounding band [${STATUTORY_PQ_SUM_MIN.toFixed(4)}, ${STATUTORY_PQ_SUM_MAX.toFixed(4)}].`,
+      );
+    } else if (Math.abs(pqSum - 1.0) > 0.00005) {
       pqIntegrityStatus = 'PQ_ROUNDING_DISCREPANCY';
       warnings.push(
         `Scheme ${schemeNumber} PQ sum ${pqSum.toFixed(4)} deviates from unity within allowable Deeds Office rounding band [${STATUTORY_PQ_SUM_MIN.toFixed(4)}, ${STATUTORY_PQ_SUM_MAX.toFixed(4)}].`,

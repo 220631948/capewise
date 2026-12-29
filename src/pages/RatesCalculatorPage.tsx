@@ -165,6 +165,31 @@ export const RatesCalculatorPage: React.FC = () => {
           onRequestDossier={handleRequestDossier}
         />
 
+        <aside
+          aria-label="Short-term rental compliance screener"
+          className="rounded-xl border border-primary-500/30 bg-surface-900 p-5 flex flex-wrap items-center justify-between gap-4"
+        >
+          <div className="space-y-1 max-w-2xl">
+            <h2 className="text-sm font-bold text-surface-50">
+              Hosting on Airbnb or running a short-term rental?
+            </h2>
+            <p className="text-xs text-surface-300">
+              Screen your indicative DMS 2015 zoning pathway and see the FY2026/27
+              residential-to-commercial municipal rates shock for your property.
+            </p>
+          </div>
+          <Link
+            to={
+              initialValuationZar !== undefined
+                ? `/str-screener?val=${Math.round(initialValuationZar)}`
+                : '/str-screener'
+            }
+            className="inline-flex min-h-[44px] items-center rounded-xl bg-primary-600 hover:bg-primary-700 px-4 py-2.5 text-xs font-bold text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            Open STR Screener
+          </Link>
+        </aside>
+
         {checkoutOpen && (
           <Suspense fallback={null}>
             <CommercialSnapshotCheckoutModal
