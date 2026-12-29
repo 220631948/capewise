@@ -23,6 +23,8 @@
  *   - Verify PlanningTab does not statically import (directly or
  *     transitively) vendor-pdf, DepartureDeltaSimulator,
  *     OpportunityScoreCard, or Planning3DMassingView
+ *   - Verify RatesCalculatorPage does not statically import (directly or
+ *     transitively) vendor-turf
  *
  * ARCHITECTURE ROLE:
  *   Build-artifact regression gate. Invoked by CI (`validate` job right
@@ -45,6 +47,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const REQUIRED_STANDALONE_CHUNKS = [
+  'Landing',
   'PropertyTab',
   'PlanningTab',
   'ValuationTab',
@@ -65,6 +68,10 @@ export const REQUIRED_STANDALONE_CHUNKS = [
 ];
 
 export const FORBIDDEN_STATIC_IMPORTS = [
+  {
+    sourcePrefix: 'index',
+    forbiddenPrefixes: ['vendor-motion'],
+  },
   {
     sourcePrefix: 'MapPage',
     forbiddenPrefixes: ['geoExport', 'geminiService'],
@@ -89,6 +96,10 @@ export const FORBIDDEN_STATIC_IMPORTS = [
       'OpportunityScoreCard',
       'Planning3DMassingView',
     ],
+  },
+  {
+    sourcePrefix: 'RatesCalculatorPage',
+    forbiddenPrefixes: ['vendor-turf'],
   },
 ];
 
