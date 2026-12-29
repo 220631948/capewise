@@ -37,6 +37,7 @@
  *   Output: immediate camera movement callbacks + debounced polite status announcements
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Migrated flyout panel shadow from raw shadow-xl to semantic shadow-elevation-3.
  *   - 2026-12-28: Initial creation for single-pointer and keyboard camera navigation
  *     across primary and secondary map surfaces.
  *
@@ -205,7 +206,7 @@ export const MapCameraPadPanel: React.FC<MapCameraPadPanelProps> = ({
       role="region"
       aria-label="Camera navigation"
       className={cn(
-        'w-60 rounded-xl border border-border-default/70 bg-elevated/90 p-3 shadow-xl backdrop-blur-md text-fg-primary',
+        'w-60 rounded-xl border border-border-default/70 bg-elevated/90 p-3 shadow-elevation-3 backdrop-blur-md text-fg-primary',
         className
       )}
     >
