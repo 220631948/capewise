@@ -41,7 +41,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { createImportRouter } from './importRoutes.ts';
+import { createImportRouter, createProcessGeoJsonHandler } from './importRoutes.ts';
+import { buildLayerTileCacheKey, setTileCacheEntry } from '../http/tileCache.ts';
 
 
 
@@ -991,6 +992,176 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
       body: formB,
     });
     assert.strictEqual(resB.status, 201);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('POST /api/process-geojson, CSV import, and GIS normalize invalidate layer tileCache and mark tenant overlay dirty', async () => {
+  const tileCache: Record<string, unknown> = {};
+  const writtenDocs = new Map<string, Record<string, unknown>>();
+  const updatedDocs = new Map<string, Record<string, unknown>>();
+
+  const makeDocRef = (path: string) => ({
+    async get() {
+      const existing = writtenDocs.get(path);
+      return {
+        exists: Boolean(existing),
+        data: () => (existing ? { ...existing } : undefined),
+      };
+    },
+    async set(data: Record<string, unknown>, _opts?: { merge?: boolean }) {
+      writtenDocs.set(path, { ...(writtenDocs.get(path) ?? {}), ...data });
+      // When a layer parent doc is written to imported_geojson/<layerId>, pre-seed
+      // a stale tileCache entry for that exact layerId so we prove invalidateLayerTileCache evicts it.
+      if (path.startsWith('imported_geojson/') && path.split('/').length === 2) {
+        const writtenLayerId = path.split('/')[1];
+        setTileCacheEntry(
+          tileCache,
+          buildLayerTileCacheKey(writtenLayerId, false, 'tenant-1'),
+          { seededBeforeInvalidation: true },
+          60_000,
+        );
+      }
+    },
+    async update(data: Record<string, unknown>) {
+      updatedDocs.set(path, { ...(updatedDocs.get(path) ?? {}), ...data });
+      writtenDocs.set(path, { ...(writtenDocs.get(path) ?? {}), ...data });
+    },
+    collection(sub: string) {
+      return {
+        doc(subId: string) {
+          return makeDocRef(`${path}/${sub}/${subId}`);
+        },
+      };
+    },
+  });
+
+  const fakeDb = {
+    collection(colName: string) {
+      return {
+        doc(id: string) {
+          return makeDocRef(`${colName}/${id}`);
+        },
+      };
+    },
+    batch() {
+      const ops: Array<() => void> = [];
+      return {
+        set(ref: { set: (d: Record<string, unknown>) => Promise<void> }, data: Record<string, unknown>) {
+          ops.push(() => {
+            void ref.set(data);
+          });
+        },
+        async commit() {
+          for (const op of ops) op();
+        },
+      };
+    },
+  };
+
+  // Seed existing imported_geojson doc for /api/process-geojson
+  writtenDocs.set('imported_geojson/layer-geo-1', {
+    id: 'layer-geo-1',
+    tenantId: 'tenant-1',
+    status: 'pending',
+  });
+
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    (req as any).auth = { identity: { uid: 'user-1', tenantId: 'tenant-1', isSuperAdmin: false } };
+    next();
+  });
+  app.post(
+    '/api/process-geojson',
+    createProcessGeoJsonHandler({
+      getDb: () => fakeDb as any,
+      getAdminApp: () => ({ name: 'test', options: {} } as any),
+      tileCache,
+      logger: { log: () => undefined, warn: () => undefined, error: () => undefined },
+    }),
+  );
+  app.use(
+    createImportRouter({
+      getDb: () => fakeDb as any,
+      getAdminApp: () => ({ name: 'test', options: {} } as any),
+      tileCache,
+      enrichmentDeps: {
+        queryParcelsByPoint: async () => [],
+        queryZoningByPoint: async () => null,
+      },
+    }),
+  );
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const addr = srv.address() as { port: number };
+  const url = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    // 1. POST /api/process-geojson invalidates layer-geo-1 in tileCache while leaving unrelated layers intact
+    const geoTenantKey = buildLayerTileCacheKey('layer-geo-1', false, 'tenant-1');
+    const geoSuperKey = buildLayerTileCacheKey('layer-geo-1', true, null);
+    const unrelatedKey = buildLayerTileCacheKey('layer-other', false, 'tenant-1');
+    setTileCacheEntry(tileCache, geoTenantKey, { stale: true }, 60_000);
+    setTileCacheEntry(tileCache, geoSuperKey, { stale: true }, 60_000);
+    setTileCacheEntry(tileCache, unrelatedKey, { keep: true }, 60_000);
+
+    const geoRes = await fetch(`${url}/api/process-geojson`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        layerId: 'layer-geo-1',
+        tenantId: 'tenant-1',
+        geojson: { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [18.42, -33.92] }, properties: {} }] },
+      }),
+    });
+    assert.strictEqual(geoRes.status, 200);
+    assert.strictEqual(tileCache[geoTenantKey], undefined, 'tenant tileCache entry for layer-geo-1 must be invalidated');
+    assert.strictEqual(tileCache[geoSuperKey], undefined, 'super_admin tileCache entry for layer-geo-1 must be invalidated');
+    assert.notStrictEqual(tileCache[unrelatedKey], undefined, 'unrelated layer tileCache entry must remain');
+    const dirtyState1 = writtenDocs.get('tenants/tenant-1/tile_artifacts/properties_overlay_state');
+    assert.ok(dirtyState1 && typeof dirtyState1.dirtyAt === 'string', 'tenant overlay dirty state must be stamped');
+    assert.strictEqual(dirtyState1.reason, 'process_geojson');
+
+    // 2. POST /api/import/csv invalidates written layerId in tileCache and marks overlay dirty
+    const csvRes = await fetch(`${url}/api/import/csv`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        rows: [{ erfNumber: '100', wkt: 'POINT (18.4241 -33.9249)' }],
+      }),
+    });
+    assert.strictEqual(csvRes.status, 200);
+    const csvBody = (await csvRes.json()) as { resultLayerId: string };
+    assert.ok(csvBody.resultLayerId, 'CSV import should persist a resultLayerId');
+    assert.strictEqual(
+      tileCache[buildLayerTileCacheKey(csvBody.resultLayerId, false, 'tenant-1')],
+      undefined,
+      'CSV import must invalidate tileCache for written resultLayerId',
+    );
+    const dirtyState2 = writtenDocs.get('tenants/tenant-1/tile_artifacts/properties_overlay_state');
+    assert.strictEqual(dirtyState2?.reason, 'csv_import');
+
+    // 3. POST /api/import/gis/normalize invalidates written layerId and marks overlay dirty
+    const validKml = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark><name>Site A</name><Point><coordinates>18.4241,-33.9249,0</coordinates></Point></Placemark></Document></kml>`;
+    const form = new FormData();
+    form.append('file', new Blob([validKml], { type: 'application/vnd.google-earth.kml+xml' }), 'site_a.kml');
+    const gisRes = await fetch(`${url}/api/import/gis/normalize`, { method: 'POST', body: form });
+    assert.strictEqual(gisRes.status, 201);
+    const gisBody = (await gisRes.json()) as { layerId: string };
+    assert.ok(gisBody.layerId, 'GIS normalize should persist a layerId');
+    assert.strictEqual(
+      tileCache[buildLayerTileCacheKey(gisBody.layerId, false, 'tenant-1')],
+      undefined,
+      'GIS import must invalidate tileCache for written layerId',
+    );
+    assert.notStrictEqual(tileCache[unrelatedKey], undefined, 'unrelated layer tileCache entry must still remain');
+    const dirtyState3 = writtenDocs.get('tenants/tenant-1/tile_artifacts/properties_overlay_state');
+    assert.strictEqual(dirtyState3?.reason, 'overlay-kml');
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }

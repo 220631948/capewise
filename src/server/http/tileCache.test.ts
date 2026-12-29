@@ -33,6 +33,7 @@ import {
   buildLayerTileCacheKey,
   setTileCacheEntry,
   invalidateLayerTileCache,
+  invalidateTenantTileCache,
 } from './tileCache.ts';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -442,5 +443,28 @@ describe('server.ts tile cache wiring contract', () => {
       serverSource.includes('invalidateLayerTileCache(tileCache, ['),
       'provincial cadastre background hydration must invalidate all scoped layer cache keys',
     );
+  });
+
+  it('invalidateTenantTileCache clears only target tenant and super_admin entries', () => {
+    const cache: Record<string, string> = {};
+    const kAlphaProps = buildPropertiesTileCacheKey(false, 'tenant-alpha');
+    const kAlphaLayer = buildLayerTileCacheKey('layer-1', false, 'tenant-alpha');
+    const kSuperProps = buildPropertiesTileCacheKey(true, null);
+    const kBetaProps = buildPropertiesTileCacheKey(false, 'tenant-beta');
+    const kPublicLayer = buildLayerTileCacheKey('layer-1', false, null);
+
+    setTileCacheEntry(cache, kAlphaProps, 'a-props', 60_000);
+    setTileCacheEntry(cache, kAlphaLayer, 'a-layer', 60_000);
+    setTileCacheEntry(cache, kSuperProps, 'super-props', 60_000);
+    setTileCacheEntry(cache, kBetaProps, 'b-props', 60_000);
+    setTileCacheEntry(cache, kPublicLayer, 'pub-layer', 60_000);
+
+    const removed = invalidateTenantTileCache(cache, 'tenant-alpha');
+    assert.equal(removed, 3);
+    assert.equal(cache[kAlphaProps], undefined);
+    assert.equal(cache[kAlphaLayer], undefined);
+    assert.equal(cache[kSuperProps], undefined);
+    assert.equal(cache[kBetaProps], 'b-props');
+    assert.equal(cache[kPublicLayer], 'pub-layer');
   });
 });

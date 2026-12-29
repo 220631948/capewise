@@ -584,3 +584,67 @@ test('preserves CADASTRE_PARCELS_STORE fallback when Firestore bucket has no pol
   });
   assert.ok(tile && tile.byteLength > 0);
 });
+
+test('clearTenantCaches evicts target tenant and super_admin entries without clearing unrelated tenants', async () => {
+  const lng = 18.4241;
+  const lat = -33.9249;
+  const z15 = lonLatToTileXY(lng, lat, 15);
+  const polygon = makeSmallParcelPolygon(lng, lat);
+
+  const mock = createMockFirestore({
+    property_data: [
+      { id: 'pa-1', data: withSpatialBuckets({ tenantId: 'tenant_a', erfNumber: 'A1', coordinates: polygon }) },
+      { id: 'pb-1', data: withSpatialBuckets({ tenantId: 'tenant_b', erfNumber: 'B1', coordinates: polygon }) },
+    ],
+    erfs: [],
+  });
+
+  const service = createPropertyTileService({ cadastreParcelsStore: [] });
+
+  await service.getTilePbf({
+    db: mock.db,
+    z: 15,
+    x: z15.x,
+    y: z15.y,
+    callerTenant: 'tenant_a',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_a', false),
+  });
+  await service.getTilePbf({
+    db: mock.db,
+    z: 15,
+    x: z15.x,
+    y: z15.y,
+    callerTenant: 'tenant_b',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_b', false),
+  });
+
+  const queriesBefore = mock.queryLog.length;
+  const removed = service.clearTenantCaches('tenant_a');
+  assert.ok(removed >= 2, 'expected tenant_a bucket and pbf entries to be evicted');
+
+  // tenant_b should still be a cache hit (0 new Firestore queries)
+  await service.getTilePbf({
+    db: mock.db,
+    z: 15,
+    x: z15.x,
+    y: z15.y,
+    callerTenant: 'tenant_b',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_b', false),
+  });
+  assert.equal(mock.queryLog.length, queriesBefore, 'tenant_b must remain cached');
+
+  // tenant_a should re-query Firestore
+  await service.getTilePbf({
+    db: mock.db,
+    z: 15,
+    x: z15.x,
+    y: z15.y,
+    callerTenant: 'tenant_a',
+    isSuper: false,
+    allowedTenant: defaultAllowedTenant('tenant_a', false),
+  });
+  assert.ok(mock.queryLog.length > queriesBefore, 'tenant_a must re-query Firestore after clearTenantCaches');
+});

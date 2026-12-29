@@ -39,6 +39,7 @@ import {
   createAzureTenantOverlayBlobStore,
   ERFS_OVERLAY_FIELDS,
   extractTenantOverlayFeatures,
+  markTenantOverlayDirty,
   processPendingTileRecomputeJobs,
   PROPERTY_DATA_OVERLAY_FIELDS,
   type AzureStorageBlobModuleLike,
@@ -48,9 +49,17 @@ import {
   type FirestoreQueryLike,
 } from '../src/backend/tenantOverlayWorker';
 import {
+  createRecomputeTilesHandler,
   createTenantOverlayDescriptorHandler,
   createTenantOverlayRebuildHandler,
 } from '../src/server/routes/tenantOverlayRoutes';
+import {
+  buildLayerTileCacheKey,
+  buildPropertiesTileCacheKey,
+  invalidateTenantTileCache,
+  setTileCacheEntry,
+} from '../src/server/http/tileCache';
+import { createPropertyTileService } from '../src/server/tiles/propertyTileService';
 import { createPropertiesTileFallbackHandler } from '../src/server/routes/propertiesTileFallbackRoute';
 import { createRequireAuth, type RequesterIdentity } from '../src/server/authGuard';
 import { buildTenantOverlaySourceSpec } from '../src/hooks/useTenantOverlaySource';
@@ -1182,4 +1191,303 @@ test('9. createAzureTenantOverlayBlobStore imports SDK and creates ContainerClie
   );
   await flakyStore.upload('tenants/t1/overlays/properties-v1.geojson', Buffer.from('{}'), 'application/geo+json');
   assert.equal(retryImportCount, 2, 'store should recover and retry SDK init after a failed init');
+});
+
+// ---------------------------------------------------------------------------
+// 10. Lazy rebuild on missing manifest (404) with strict per-tenant cooldown
+// ---------------------------------------------------------------------------
+test('10. GET /api/tiles/tenant-overlay/descriptor returns 404 and enqueues at most one rebuild per cooldown window when manifest is missing', async () => {
+  const { db, collections } = createInMemoryFirestore();
+  let currentMs = Date.parse('2026-12-29T10:00:00.000Z');
+
+  const descriptorHandler = createTenantOverlayDescriptorHandler({
+    getDb: () => db,
+    getAzureStorageConfig: () => ({
+      connectionString: 'UseDevelopmentStorage=true',
+      account: 'capewisefddev',
+      container: 'app-uploads',
+    }),
+    mintReadSas: async (cfg, blobPath, now) => ({
+      artifactUrl: `https://${cfg.account}.blob.core.windows.net/${cfg.container}/${blobPath}?sig=mock`,
+      expiresOn: new Date(now.getTime() + 15 * 60 * 1000).toISOString(),
+    }),
+    now: () => new Date(currentMs),
+    rebuildCooldownMs: 60_000,
+  });
+
+  const tenantAIdentity: RequesterIdentity = {
+    role: 'standard_user',
+    uid: 'user-a',
+    email: 'a@example.test',
+    isSuperAdmin: false,
+    tenantId: 'tenant-a',
+  };
+
+  // First call: 404 with rebuildQueued=true, 1 job enqueued
+  const firstRes = makeMockResponse();
+  await descriptorHandler(
+    {
+      query: {},
+      auth: { decodedToken: { uid: 'user-a' }, identity: tenantAIdentity },
+    } as unknown as Request,
+    firstRes.res,
+    () => undefined,
+  );
+  assert.equal(firstRes.state.statusCode, 404);
+  assert.equal((firstRes.state.body as { code: string; rebuildQueued: boolean }).code, 'TENANT_OVERLAY_NOT_FOUND');
+  assert.equal((firstRes.state.body as { rebuildQueued: boolean }).rebuildQueued, true);
+  assert.equal((collections.get('_jobs') ?? []).length, 1);
+  assert.equal(collections.get('_jobs')?.[0]?.data.tenantId, 'tenant-a');
+  assert.equal(collections.get('_jobs')?.[0]?.data.reason, 'descriptor_missing_manifest');
+
+  // Repeated polls within 60s cooldown: still 404, rebuildQueued=false, no duplicate _jobs
+  currentMs += 15_000;
+  const secondRes = makeMockResponse();
+  await descriptorHandler(
+    {
+      query: {},
+      auth: { decodedToken: { uid: 'user-a' }, identity: tenantAIdentity },
+    } as unknown as Request,
+    secondRes.res,
+    () => undefined,
+  );
+  assert.equal(secondRes.state.statusCode, 404);
+  assert.equal((secondRes.state.body as { rebuildQueued: boolean }).rebuildQueued, false);
+  assert.equal((collections.get('_jobs') ?? []).length, 1);
+
+  // Cross-tenant attempt must still return 403 and enqueue 0 jobs for tenant-b
+  const crossRes = makeMockResponse();
+  await descriptorHandler(
+    {
+      query: { tenantId: 'tenant-b' },
+      auth: { decodedToken: { uid: 'user-a' }, identity: tenantAIdentity },
+    } as unknown as Request,
+    crossRes.res,
+    () => undefined,
+  );
+  assert.equal(crossRes.state.statusCode, 403);
+  assert.equal((collections.get('_jobs') ?? []).length, 1);
+
+  // After cooldown window elapses, next poll enqueues a new rebuild
+  currentMs += 60_000;
+  const thirdRes = makeMockResponse();
+  await descriptorHandler(
+    {
+      query: {},
+      auth: { decodedToken: { uid: 'user-a' }, identity: tenantAIdentity },
+    } as unknown as Request,
+    thirdRes.res,
+    () => undefined,
+  );
+  assert.equal(thirdRes.state.statusCode, 404);
+  assert.equal((thirdRes.state.body as { rebuildQueued: boolean }).rebuildQueued, true);
+  assert.equal((collections.get('_jobs') ?? []).length, 2);
+});
+
+// ---------------------------------------------------------------------------
+// 11. Lazy background refresh on stale manifest returns 200 non-blocking
+// ---------------------------------------------------------------------------
+test('11. GET /api/tiles/tenant-overlay/descriptor returns 200 immediately and enqueues rate-limited refresh when manifest is stale', async () => {
+  const { db, collections } = createInMemoryFirestore({
+    property_data: [
+      {
+        id: 'p-stale',
+        data: {
+          tenantId: 'tenant-stale',
+          coordinates: CAPE_TOWN_POLYGON,
+          updatedAt: '2026-12-29T09:00:00.000Z',
+        },
+      },
+    ],
+  });
+
+  // Build initial manifest at 10:00:00Z (newer than property_data.updatedAt at 09:00:00Z)
+  await buildAndPublishTenantOverlay(
+    {
+      db,
+      blobStore: { async upload() {} },
+      now: () => new Date('2026-12-29T10:00:00.000Z'),
+    },
+    'tenant-stale',
+  );
+
+  let currentMs = Date.parse('2026-12-29T10:05:00.000Z');
+  const descriptorHandler = createTenantOverlayDescriptorHandler({
+    getDb: () => db,
+    getAzureStorageConfig: () => ({
+      connectionString: 'UseDevelopmentStorage=true',
+      account: 'capewisefddev',
+      container: 'app-uploads',
+    }),
+    mintReadSas: async (cfg, blobPath, now) => ({
+      artifactUrl: `https://${cfg.account}.blob.core.windows.net/${cfg.container}/${blobPath}?sig=mock`,
+      expiresOn: new Date(now.getTime() + 15 * 60 * 1000).toISOString(),
+    }),
+    now: () => new Date(currentMs),
+    rebuildCooldownMs: 60_000,
+  });
+
+  const identity: RequesterIdentity = {
+    role: 'tenant_admin',
+    uid: 'user-stale',
+    email: 'stale@example.test',
+    isSuperAdmin: false,
+    tenantId: 'tenant-stale',
+  };
+
+  // Fresh manifest -> 200, 0 jobs enqueued
+  const freshRes = makeMockResponse();
+  await descriptorHandler(
+    {
+      query: {},
+      auth: { decodedToken: { uid: 'user-stale' }, identity },
+    } as unknown as Request,
+    freshRes.res,
+    () => undefined,
+  );
+  assert.equal(freshRes.state.statusCode, 200);
+  assert.equal(parseTenantOverlayDescriptor(freshRes.state.body).ok, true);
+  assert.equal((collections.get('_jobs') ?? []).length, 0);
+
+  // Stamp tenant overlay dirty at 10:06:00Z -> manifest builtAt (10:00:00Z) is now stale
+  await markTenantOverlayDirty(db, 'tenant-stale', {
+    reason: 'csv_import',
+    now: () => new Date('2026-12-29T10:06:00.000Z'),
+  });
+
+  currentMs = Date.parse('2026-12-29T10:06:30.000Z');
+  const staleRes1 = makeMockResponse();
+  await descriptorHandler(
+    {
+      query: {},
+      auth: { decodedToken: { uid: 'user-stale' }, identity },
+    } as unknown as Request,
+    staleRes1.res,
+    () => undefined,
+  );
+  assert.equal(staleRes1.state.statusCode, 200);
+  assert.equal(parseTenantOverlayDescriptor(staleRes1.state.body).ok, true);
+  assert.equal((collections.get('_jobs') ?? []).length, 1);
+  assert.equal(collections.get('_jobs')?.[0]?.data.reason, 'descriptor_stale_manifest');
+
+  // Second poll within cooldown -> still 200, no duplicate _jobs
+  currentMs += 10_000;
+  const staleRes2 = makeMockResponse();
+  await descriptorHandler(
+    {
+      query: {},
+      auth: { decodedToken: { uid: 'user-stale' }, identity },
+    } as unknown as Request,
+    staleRes2.res,
+    () => undefined,
+  );
+  assert.equal(staleRes2.state.statusCode, 200);
+  assert.equal((collections.get('_jobs') ?? []).length, 1);
+});
+
+// ---------------------------------------------------------------------------
+// 12. Worker publish clears tenant-scoped caches in propertyTileService & tileCache
+// ---------------------------------------------------------------------------
+test('12. Publishing a new tenant overlay clears tenant-scoped propertyTileService and tileCache entries without evicting other tenants', async () => {
+  const { db } = createInMemoryFirestore({
+    property_data: [
+      { id: 'p-1', data: { tenantId: 'tenant-a', coordinates: CAPE_TOWN_POLYGON } },
+    ],
+    _jobs: [
+      { id: 'job-clear-1', data: { type: 'tile_recompute', tenantId: 'tenant-a', status: 'pending' } },
+    ],
+  });
+
+  const tileCache: Record<string, unknown> = {};
+  const tenantAPropsKey = buildPropertiesTileCacheKey(false, 'tenant-a');
+  const tenantALayerKey = buildLayerTileCacheKey('layer-1', false, 'tenant-a');
+  const tenantBPropsKey = buildPropertiesTileCacheKey(false, 'tenant-b');
+  const publicLayerKey = buildLayerTileCacheKey('layer-1', false, null);
+  setTileCacheEntry(tileCache, tenantAPropsKey, { v: 1 }, 60_000);
+  setTileCacheEntry(tileCache, tenantALayerKey, { v: 1 }, 60_000);
+  setTileCacheEntry(tileCache, tenantBPropsKey, { v: 1 }, 60_000);
+  setTileCacheEntry(tileCache, publicLayerKey, { v: 1 }, 60_000);
+
+  const propertyTileService = createPropertyTileService({ cadastreParcelsStore: [] });
+  const clearedTenants: string[] = [];
+
+  await processPendingTileRecomputeJobs({
+    db,
+    blobStore: { async upload() {} },
+    onManifestPublished: (manifest) => {
+      clearedTenants.push(manifest.tenantId);
+      propertyTileService.clearTenantCaches(manifest.tenantId);
+      invalidateTenantTileCache(tileCache, manifest.tenantId);
+    },
+  });
+
+  assert.deepEqual(clearedTenants, ['tenant-a']);
+  assert.equal(tileCache[tenantAPropsKey], undefined, 'tenant-a properties tileCache entry must be cleared');
+  assert.equal(tileCache[tenantALayerKey], undefined, 'tenant-a layer tileCache entry must be cleared');
+  assert.notEqual(tileCache[tenantBPropsKey], undefined, 'tenant-b tileCache entry must remain intact');
+  assert.notEqual(tileCache[publicLayerKey], undefined, 'public tileCache entry must remain intact');
+
+  // Verify server.ts wires onManifestPublished in startTenantOverlayWorker
+  const serverSrc = readFileSync(new URL('../server.ts', import.meta.url), 'utf8');
+  assert.match(serverSrc, /onManifestPublished:\s*\(manifest\)\s*=>/);
+  assert.match(serverSrc, /propertyTileService\.clearTenantCaches\(manifest\.tenantId\)/);
+  assert.match(serverSrc, /invalidateTenantTileCache\(tileCache,\s*manifest\.tenantId\)/);
+});
+
+// ---------------------------------------------------------------------------
+// 13. POST /api/recompute-tiles & DataStatusDashboard authenticated manual trigger
+// ---------------------------------------------------------------------------
+test('13. POST /api/recompute-tiles enqueues real _jobs, enforces 403 cross-tenant isolation, and DataStatusDashboard sends Bearer auth', async () => {
+  const { db, collections } = createInMemoryFirestore();
+  const handler = createRecomputeTilesHandler({ getDb: () => db });
+
+  const tenantAIdentity: RequesterIdentity = {
+    role: 'tenant_admin',
+    uid: 'user-a',
+    email: 'a@example.test',
+    isSuperAdmin: false,
+    tenantId: 'tenant-a',
+  };
+
+  const crossRes = makeMockResponse();
+  await handler(
+    {
+      body: { tenantId: 'tenant-b', dataCollection: 'wcgp_cadastre' },
+      auth: { decodedToken: { uid: 'user-a' }, identity: tenantAIdentity },
+    } as unknown as Request,
+    crossRes.res,
+    () => undefined,
+  );
+  assert.equal(crossRes.state.statusCode, 403);
+  assert.equal((collections.get('_jobs') ?? []).length, 0);
+
+  const okRes = makeMockResponse();
+  await handler(
+    {
+      body: { tenantId: 'tenant-a', dataCollection: 'wcgp_cadastre' },
+      auth: { decodedToken: { uid: 'user-a' }, identity: tenantAIdentity },
+    } as unknown as Request,
+    okRes.res,
+    () => undefined,
+  );
+  assert.equal(okRes.state.statusCode, 202);
+  const body = okRes.state.body as { success: boolean; jobId: string; tenantId: string; status: string };
+  assert.equal(body.success, true);
+  assert.equal(body.tenantId, 'tenant-a');
+  assert.equal(body.status, 'pending');
+  assert.ok(body.jobId);
+  assert.equal((collections.get('_jobs') ?? []).length, 1);
+
+  const serverSrc = readFileSync(new URL('../server.ts', import.meta.url), 'utf8');
+  const routeIdx = serverSrc.indexOf("'/api/recompute-tiles'");
+  assert.notEqual(routeIdx, -1);
+  const routeSlice = serverSrc.slice(routeIdx, routeIdx + 300);
+  assert.match(routeSlice, /requireAuth\(\)/);
+  assert.match(routeSlice, /createRecomputeTilesHandler/);
+  assert.equal(routeSlice.includes('setTimeout'), false);
+
+  const dashboardSrc = readFileSync(new URL('../src/pages/app/DataStatusDashboard.tsx', import.meta.url), 'utf8');
+  assert.equal(dashboardSrc.includes('>Simulated<'), false);
+  assert.match(dashboardSrc, /Async Queue/);
+  assert.match(dashboardSrc, /headers\.Authorization\s*=\s*`Bearer \$\{token\}`/);
 });

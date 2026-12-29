@@ -382,6 +382,7 @@ import {
 import { createRequireAuthOrApiKey } from './src/server/apiKeyAuth.ts';
 import {
   invalidateLayerTileCache,
+  invalidateTenantTileCache,
   buildLayerTileCacheKey,
   setTileCacheEntry,
 } from './src/server/http/tileCache.ts';
@@ -462,6 +463,7 @@ import { createCadastrePmtilesDescriptorHandler } from './src/services/tiles/pmt
 import { createPropertiesTileFallbackHandler } from './src/server/routes/propertiesTileFallbackRoute.ts';
 import { createStaticThumbnailHandler } from './src/server/routes/staticThumbnailRoute.ts';
 import {
+  createRecomputeTilesHandler,
   createTenantOverlayDescriptorHandler,
   createTenantOverlayRebuildHandler,
 } from './src/server/routes/tenantOverlayRoutes.ts';
@@ -597,7 +599,10 @@ import { createAccessibilityRouter } from './src/server/routes/accessibilityRout
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
-import { createImportRouter } from './src/server/routes/importRoutes.ts';
+import {
+  createImportRouter,
+  createProcessGeoJsonHandler,
+} from './src/server/routes/importRoutes.ts';
 import {
   createWeatherHandler,
   createAirQualityHandler,
@@ -1362,95 +1367,30 @@ async function startServer() {
     app.post('/api/dev-login', devLoginLimiter, devLoginHandler);
   }
 
+  // Shared in-memory vector tile cache (hoisted so import/GeoJSON routes and
+  // overlay rebuild workers can invalidate affected entries immediately).
+  const tileCache: Record<string, any> = {};
+
   // Proxy Routes
-  app.post('/api/process-geojson', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+  app.post(
+    '/api/process-geojson',
+    adminWriteLimiter,
+    requireAuth(),
+    createProcessGeoJsonHandler({
+      getDb,
+      getAdminApp,
+      tileCache,
+    }),
+  );
 
-    const { layerId, geojson, tenantId } = req.body;
-
-    if (!layerId || !geojson) return res.status(400).json({error: "Missing required fields"});
-
-    try {
-      // Bearer verify + identity resolution handled by requireAuth (Phase 2).
-      const { isSuperAdmin: isSuper, tenantId: callerTenantId } = (req as AuthedRequest).auth.identity;
-
-      // Require explicit tenantId for non-super callers to prevent cross-tenant mutation
-      if (!isSuper) {
-        if (!tenantId) {
-          return res.status(400).json({ error: "tenantId is required for this operation", code: 'TENANT_ID_REQUIRED' });
-        }
-        if (callerTenantId !== tenantId) {
-          return res.status(403).json({ error: "Forbidden: Cannot process GeoJSON for a different tenant" });
-        }
-      }
-
-      const layerRef = db.collection('imported_geojson').doc(layerId);
-      const layerSnap = await layerRef.get();
-      if (layerSnap.exists) {
-        const layerData = layerSnap.data();
-        if (!isSuper && layerData?.tenantId && layerData.tenantId !== callerTenantId) {
-          return res.status(403).json({ error: 'Forbidden: Cannot process GeoJSON for another tenant' });
-        }
-      }
-
-      console.log(`Processing GeoJSON for layer ${layerId}...`);
-      const featureCount = geojson.features?.length || 0;
-      
-      await layerRef.update({
-        status: 'processed',
-        featureCount,
-        processedAt: FieldValue.serverTimestamp()
-      });
-      
-      res.json({ success: true, message: `Successfully processed ${featureCount} features.` });
-    } catch (err) {
-      console.error("GEOJSON_PROCESS_ERROR", err);
-      sendSafeError(res, err);
-    }
-  });
-
-  app.post('/api/recompute-tiles', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-
-    const { tenantId, dataCollection } = req.body;
-
-    try {
-      // Bearer verify + identity resolution handled by requireAuth (Phase 2).
-      const { isSuperAdmin: isSuper, tenantId: callerTenantId } = (req as AuthedRequest).auth.identity;
-
-      // Require explicit tenantId for non-super callers to prevent cross-tenant mutation
-      if (!isSuper) {
-        if (!tenantId) {
-          return res.status(400).json({ error: "tenantId is required for this operation", code: 'TENANT_ID_REQUIRED' });
-        }
-        if (callerTenantId !== tenantId) {
-          return res.status(403).json({ error: "Forbidden: Cannot recompute tiles for a different tenant" });
-        }
-      }
-
-      const targetTenant = tenantId || callerTenantId;
-      console.log(`Triggering vector tile recomputation for ${dataCollection} in tenant ${targetTenant}...`);
-      // In a real environment, this would call tippecanoe or a tile server API
-      // Here we just simulate success
-      setTimeout(async () => {
-        if (db) {
-          await db.collection('system_events').add({
-            type: 'TILE_RECOMPUTED',
-            collection: dataCollection,
-            tenantId: targetTenant,
-            status: 'completed',
-            timestamp: FieldValue.serverTimestamp()
-          });
-        }
-      }, 2000);
-
-      res.json({ success: true, message: "Tile recomputation triggered successfully." });
-    } catch (err) {
-      sendSafeError(res, err);
-    }
-  });
+  app.post(
+    '/api/recompute-tiles',
+    adminWriteLimiter,
+    requireAuth(),
+    createRecomputeTilesHandler({
+      getDb: () => (getAdminApp() ? (getDb() as any) : null),
+    }),
+  );
 
   // ============================================================
   // SEAM: /api/search — server vs src/backend/searchApi.ts
@@ -1772,7 +1712,7 @@ async function startServer() {
     validate: { trustProxy: false, forwardedHeader: false }
   });
   app.use('/api/import', importLimiter, requireAuth());
-  app.use(createImportRouter({ getDb, getAdminApp }));
+  app.use(createImportRouter({ getDb, getAdminApp, tileCache }));
 
   app.get('/api/streetview/static', mapsLimiter, requireMapsMediaAuth('streetview:static'), async (req, res) => {
     const { lat, lng, location, size = '600x400', heading = '0', pitch = '0', fov = '90' } = req.query;
@@ -4616,7 +4556,6 @@ async function startServer() {
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(TRANSPARENT_PNG);
   });
-  const tileCache: Record<string, any> = {};
   const propertyTileService = createPropertyTileService({
     cadastreParcelsStore: CADASTRE_PARCELS_STORE,
   });
@@ -5429,6 +5368,10 @@ async function startServer() {
         connectionString: overlayAzureCfg.connectionString,
         container: overlayAzureCfg.container,
       }),
+      onManifestPublished: (manifest) => {
+        propertyTileService.clearTenantCaches(manifest.tenantId);
+        invalidateTenantTileCache(tileCache, manifest.tenantId);
+      },
     });
   }
 

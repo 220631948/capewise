@@ -28,6 +28,7 @@
  * KEY ELEMENTS:
  *   - extractTenantOverlayFeatures
  *   - buildAndPublishTenantOverlay
+ *   - markTenantOverlayDirty
  *   - enqueueTileRecomputeJob
  *   - processPendingTileRecomputeJobs
  *   - createAzureTenantOverlayBlobStore
@@ -118,6 +119,15 @@ export interface TenantOverlayWorkerDeps {
   now?: () => Date;
   logger?: Pick<Console, 'info' | 'warn' | 'error'>;
   pageSize?: number;
+  onManifestPublished?: (manifest: TenantOverlayManifest) => void | Promise<void>;
+}
+
+export interface FirestoreDirtyStateDbLike {
+  collection: (path: string) => {
+    doc: (id: string) => {
+      set: (data: Record<string, unknown>, options?: { merge?: boolean }) => Promise<unknown>;
+    };
+  };
 }
 
 export interface ExtractTenantOverlayOptions {
@@ -151,6 +161,7 @@ export interface AzureStorageBlobModuleLike {
 
 export const DEFAULT_OVERLAY_PAGE_SIZE = 500;
 export const DEFAULT_MAX_CONCURRENT_TENANTS = 3;
+export const TENANT_OVERLAY_STATE_DOC_ID = 'properties_overlay_state';
 const MAX_CONCURRENT_TENANTS_CAP = 10;
 const FIRESTORE_BATCH_LIMIT = 500;
 
@@ -434,7 +445,49 @@ export async function buildAndPublishTenantOverlay(
     .doc('properties_overlay')
     .set(manifest as unknown as Record<string, unknown>, { merge: false });
 
+  if (typeof deps.onManifestPublished === 'function') {
+    try {
+      await deps.onManifestPublished(manifest);
+    } catch (callbackErr: unknown) {
+      const msg = callbackErr instanceof Error ? callbackErr.message : String(callbackErr);
+      (deps.logger ?? console).warn(
+        `[TenantOverlayWorker] onManifestPublished hook failed for tenant ${tenantId}:`,
+        msg,
+      );
+    }
+  }
+
   return { manifest, geojson };
+}
+
+/**
+ * Stamp a tenant's overlay state document as dirty so subsequent descriptor
+ * requests detect staleness relative to manifest.builtAt without touching
+ * the manifest document itself.
+ */
+export async function markTenantOverlayDirty(
+  db: FirestoreDirtyStateDbLike,
+  tenantId: string,
+  options: { reason?: string; now?: () => Date } = {},
+): Promise<{ tenantId: string; dirtyAt: string }> {
+  if (!isValidTenantId(tenantId)) {
+    throw new Error('Invalid tenantId.');
+  }
+  const nowDate = options.now ? options.now() : new Date();
+  const dirtyAt = nowDate.toISOString();
+  await db
+    .collection(`tenants/${tenantId}/tile_artifacts`)
+    .doc(TENANT_OVERLAY_STATE_DOC_ID)
+    .set(
+      {
+        tenantId,
+        dirtyAt,
+        reason: options.reason ?? 'import_update',
+        updatedAt: dirtyAt,
+      },
+      { merge: true },
+    );
+  return { tenantId, dirtyAt };
 }
 
 /**

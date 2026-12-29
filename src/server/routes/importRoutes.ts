@@ -15,7 +15,14 @@
  *   - POST /api/import/csv: validate request, enrich/validate rows
  *     (rejecting Null Island [0,0] and invalid geometries), persist
  *     matched parcels to /imported_geojson with ownerId + tenantId,
+ *     invalidate layer tileCache entries, mark tenant overlay dirty,
  *     and persist job metadata + chunked enrichedRows to /import_jobs.
+ *   - POST /api/import/gis/enrich & /api/import/gis/normalize: persist
+ *     normalized/enriched GIS layers, invalidate layer tileCache entries,
+ *     and mark tenant overlay dirty.
+ *   - POST /api/process-geojson (createProcessGeoJsonHandler): update
+ *     layer processing metadata, invalidate layer tileCache entries, and
+ *     mark tenant overlay dirty.
  *   - GET /api/import/history: tenant-scoped list of past import jobs
  *     ordered by creation time descending.
  *   - GET /api/import/:jobId/status: tenant-scoped poll for live
@@ -66,12 +73,15 @@
  * ============================================================
  */
 
-import { Router, Request, Response, NextFunction } from 'express';
+import { Router, Request, Response, NextFunction, type RequestHandler } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import multer from 'multer';
 import { z } from 'zod';
 import type { App } from 'firebase-admin/app';
 import { FieldValue } from 'firebase-admin/firestore';
+import { invalidateLayerTileCache } from '../http/tileCache.ts';
+import { markTenantOverlayDirty, type FirestoreDirtyStateDbLike } from '../../backend/tenantOverlayWorker.ts';
+import { isValidTenantId } from '../../types/tenantOverlay.ts';
 import {
   enrichCsvBatch,
   enrichGisFeaturesBatch,
@@ -134,6 +144,126 @@ export interface ImportRouteDependencies {
   adminApp?: App | null;
   enrichmentDeps?: CsvEnrichmentDeps;
   gisUploadRateLimitMax?: number;
+  /** Shared in-memory vector tile cache invalidated immediately when layers are written. */
+  tileCache?: Record<string, unknown>;
+}
+
+export interface ProcessGeoJsonHandlerDeps {
+  getDb: () => import('firebase-admin/firestore').Firestore | null;
+  getAdminApp: () => App | null;
+  tileCache?: Record<string, unknown>;
+  logger?: Pick<Console, 'log' | 'warn' | 'error'>;
+}
+
+async function notifyImportedLayerWritten(
+  db: FirestoreDirtyStateDbLike,
+  tileCache: Record<string, unknown> | undefined,
+  layerId: string,
+  tenantId: string | null | undefined,
+  reason: string,
+  logger: Pick<Console, 'warn'> = console,
+): Promise<void> {
+  if (tileCache && layerId) {
+    invalidateLayerTileCache(tileCache, [layerId]);
+  }
+  if (isValidTenantId(tenantId)) {
+    try {
+      await markTenantOverlayDirty(db, tenantId, { reason });
+    } catch (dirtyErr: unknown) {
+      const msg = dirtyErr instanceof Error ? dirtyErr.message : 'unknown';
+      logger.warn(`[IMPORT] Failed to mark tenant overlay dirty for ${tenantId}:`, msg);
+    }
+  }
+}
+
+/**
+ * POST /api/process-geojson
+ * Updates processed metadata for an imported GeoJSON layer, invalidates any
+ * cached vector tile index for that layerId, and marks the tenant overlay dirty.
+ */
+export function createProcessGeoJsonHandler(deps: ProcessGeoJsonHandlerDeps): RequestHandler {
+  const logger = deps.logger ?? console;
+
+  return async (req: Request, res: Response) => {
+    const db = deps.getDb();
+    if (!deps.getAdminApp() || !db) {
+      return res.status(500).json({ error: 'Firebase Admin not initialized' });
+    }
+
+    const body = (req.body as Record<string, unknown> | undefined) ?? {};
+    const layerId = typeof body.layerId === 'string' ? body.layerId : '';
+    const geojson = body.geojson as { features?: unknown[] } | undefined;
+    const tenantId = typeof body.tenantId === 'string' ? body.tenantId : undefined;
+
+    if (!layerId || !geojson) {
+      return res.status(400).json({ error: 'Missing required fields' });
+    }
+
+    try {
+      const authContext = (
+        req as Request & {
+          auth?: { identity?: { isSuperAdmin?: boolean; tenantId?: string | null } };
+        }
+      ).auth;
+      const isSuper = Boolean(authContext?.identity?.isSuperAdmin);
+      const callerTenantId = authContext?.identity?.tenantId ?? null;
+
+      // Require explicit tenantId for non-super callers to prevent cross-tenant mutation
+      if (!isSuper) {
+        if (!tenantId) {
+          return res
+            .status(400)
+            .json({ error: 'tenantId is required for this operation', code: 'TENANT_ID_REQUIRED' });
+        }
+        if (callerTenantId !== tenantId) {
+          return res
+            .status(403)
+            .json({ error: 'Forbidden: Cannot process GeoJSON for a different tenant' });
+        }
+      }
+
+      const layerRef = db.collection('imported_geojson').doc(layerId);
+      const layerSnap = await layerRef.get();
+      const existingLayerTenant =
+        layerSnap.exists && typeof layerSnap.data()?.tenantId === 'string'
+          ? (layerSnap.data()?.tenantId as string)
+          : null;
+      if (layerSnap.exists) {
+        if (!isSuper && existingLayerTenant && existingLayerTenant !== callerTenantId) {
+          return res
+            .status(403)
+            .json({ error: 'Forbidden: Cannot process GeoJSON for another tenant' });
+        }
+      }
+
+      logger.log(`Processing GeoJSON for layer ${layerId}...`);
+      const featureCount = Array.isArray(geojson.features) ? geojson.features.length : 0;
+
+      await layerRef.update({
+        status: 'processed',
+        featureCount,
+        processedAt: FieldValue.serverTimestamp(),
+      });
+
+      const targetTenant = tenantId || existingLayerTenant || callerTenantId;
+      await notifyImportedLayerWritten(
+        db as unknown as FirestoreDirtyStateDbLike,
+        deps.tileCache,
+        layerId,
+        targetTenant,
+        'process_geojson',
+        logger,
+      );
+
+      return res.json({
+        success: true,
+        message: `Successfully processed ${featureCount} features.`,
+      });
+    } catch (err: unknown) {
+      logger.error('GEOJSON_PROCESS_ERROR', err);
+      return res.status(500).json({ error: 'Failed to process GeoJSON layer.' });
+    }
+  };
 }
 
 interface StagedGisUpload {
@@ -574,6 +704,14 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         updatedAt: FieldValue.serverTimestamp(),
       });
 
+      await notifyImportedLayerWritten(
+        db as unknown as FirestoreDirtyStateDbLike,
+        deps.tileCache,
+        layerId,
+        job.tenantId,
+        'csv_import',
+      );
+
       job.resultLayerId = layerId;
     }
 
@@ -717,6 +855,14 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
+
+    await notifyImportedLayerWritten(
+      db as unknown as FirestoreDirtyStateDbLike,
+      deps.tileCache,
+      layerId,
+      metadata.tenantId,
+      metadata.source,
+    );
   }
 
   async function executeGisImportJob(

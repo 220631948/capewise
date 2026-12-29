@@ -178,6 +178,17 @@ export class BoundedTtlLruCache<K, V> {
     return this.store.delete(key);
   }
 
+  deleteByPrefix(prefix: string): number {
+    let removed = 0;
+    for (const key of Array.from(this.store.keys())) {
+      if (typeof key === 'string' && key.startsWith(prefix)) {
+        this.store.delete(key);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
   clear(): void {
     this.store.clear();
   }
@@ -429,6 +440,7 @@ function buildCadastreStoreIndex(
 export interface PropertyTileService {
   getTilePbf(req: PropertyTileRequest): Promise<Buffer | null>;
   clearCaches(): void;
+  clearTenantCaches(tenantId: string): number;
   getCacheStats(): {
     buckets: CacheStats;
     pbf: CacheStats;
@@ -801,6 +813,20 @@ export function createPropertyTileService(
       bucketCache.clear();
       pbfCache.clear();
       legacyFallbackCache.clear();
+    },
+    clearTenantCaches(tenantId: string): number {
+      const trimmedTenantId = tenantId.trim();
+      if (!trimmedTenantId) return 0;
+      const tenantPrefix = `${buildTileCacheScope(false, trimmedTenantId)}:`;
+      const superPrefix = `${buildTileCacheScope(true, null)}:`;
+      return (
+        bucketCache.deleteByPrefix(tenantPrefix) +
+        bucketCache.deleteByPrefix(superPrefix) +
+        pbfCache.deleteByPrefix(tenantPrefix) +
+        pbfCache.deleteByPrefix(superPrefix) +
+        legacyFallbackCache.deleteByPrefix(tenantPrefix) +
+        legacyFallbackCache.deleteByPrefix(superPrefix)
+      );
     },
     getCacheStats() {
       return {

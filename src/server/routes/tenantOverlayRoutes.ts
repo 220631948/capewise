@@ -6,6 +6,7 @@
  *   overlays stored in Azure Blob Storage:
  *   - GET  /api/tiles/tenant-overlay/descriptor
  *   - POST /api/tiles/tenant-overlay/rebuild
+ *   - POST /api/recompute-tiles
  *
  * RESPONSIBILITIES:
  *   - Enforce strict tenant isolation from verified req.auth.identity
@@ -13,17 +14,23 @@
  *   - Validate manifest blobPath confinement to tenants/{tenantId}/overlays/
  *   - Mint short-lived (15-minute) read-only Azure Blob SAS URLs
  *   - Serve descriptors with Cache-Control: private, no-store
+ *   - Lazily enqueue rate-limited `_jobs` `tile_recompute` tasks when a
+ *     tenant overlay manifest is missing (404) or stale relative to the
+ *     tenant's latest modification timestamp, without blocking the response
  *   - Queue asynchronous `_jobs` `tile_recompute` tasks without blocking
  *
  * ARCHITECTURE ROLE:
- *   Mounted inline in server.ts behind azureStorageLimiter + requireAuth().
+ *   Mounted inline in server.ts behind azureStorageLimiter + requireAuth()
+ *   (and adminWriteLimiter + requireAuth() for /api/recompute-tiles).
  *   Separates private tenant overlays from the public PMTiles cadastral base
  *   layer so public descriptors never contain SAS tokens or tenant IDs.
  *
  * KEY ELEMENTS:
  *   - TenantOverlayRoutesDeps
+ *   - DEFAULT_DESCRIPTOR_REBUILD_COOLDOWN_MS
  *   - createTenantOverlayDescriptorHandler
  *   - createTenantOverlayRebuildHandler
+ *   - createRecomputeTilesHandler
  *   - mintAzureTenantOverlayReadSas
  *
  * DEPENDENCIES:
@@ -55,9 +62,14 @@ import {
   type TenantOverlayManifest,
 } from '../../types/tenantOverlay';
 import {
+  TENANT_OVERLAY_STATE_DOC_ID,
   enqueueTileRecomputeJob,
   type FirestoreDbLike,
+  type FirestoreDocLike,
 } from '../../backend/tenantOverlayWorker';
+
+export const DEFAULT_DESCRIPTOR_REBUILD_COOLDOWN_MS = 60_000;
+const MAX_COOLDOWN_TRACKED_TENANTS = 1000;
 
 export interface AzureTenantStorageConfig {
   connectionString: string;
@@ -80,6 +92,13 @@ export interface TenantOverlayRoutesDeps {
   ) => Promise<MintedTenantOverlaySas>;
   now?: () => Date;
   logger?: Pick<Console, 'warn' | 'error'>;
+  /** Per-tenant cooldown window (ms) for lazy descriptor-triggered rebuilds. Defaults to 60s. */
+  rebuildCooldownMs?: number;
+  /** Optional hook to resolve the latest tenant parcel/overlay modification timestamp. */
+  getLatestTenantModificationAt?: (
+    db: FirestoreDbLike,
+    tenantId: string,
+  ) => Promise<Date | string | number | null>;
 }
 
 type TenantResolution =
@@ -164,15 +183,171 @@ export async function mintAzureTenantOverlayReadSas(
   };
 }
 
+function toEpochMillis(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isNaN(ms) ? null : ms;
+  }
+  if (typeof value === 'string' && value.trim().length > 0) {
+    const ms = Date.parse(value);
+    return Number.isNaN(ms) ? null : ms;
+  }
+  if (value && typeof value === 'object') {
+    const record = value as {
+      toMillis?: () => number;
+      toDate?: () => Date;
+      seconds?: number;
+      _seconds?: number;
+    };
+    if (typeof record.toMillis === 'function') {
+      const ms = record.toMillis();
+      return Number.isFinite(ms) ? ms : null;
+    }
+    if (typeof record.toDate === 'function') {
+      const ms = record.toDate().getTime();
+      return Number.isNaN(ms) ? null : ms;
+    }
+    if (typeof record.seconds === 'number' && Number.isFinite(record.seconds)) {
+      return record.seconds * 1000;
+    }
+    if (typeof record._seconds === 'number' && Number.isFinite(record._seconds)) {
+      return record._seconds * 1000;
+    }
+  }
+  return null;
+}
+
+function extractDocs(snap: { docs: FirestoreDocLike[]; forEach?: (cb: (doc: FirestoreDocLike) => void) => void }): FirestoreDocLike[] {
+  if (Array.isArray(snap.docs)) return snap.docs;
+  const collected: FirestoreDocLike[] = [];
+  snap.forEach?.((doc) => collected.push(doc));
+  return collected;
+}
+
+async function queryLatestCollectionUpdateMs(
+  db: FirestoreDbLike,
+  collectionName: 'property_data' | 'erfs',
+  tenantId: string,
+): Promise<number | null> {
+  try {
+    let query = db.collection(collectionName).where('tenantId', '==', tenantId);
+    if (typeof query.orderBy === 'function') {
+      query = query.orderBy('updatedAt', 'desc').limit(1);
+    } else {
+      query = query.limit(50);
+    }
+    const snap = await query.get();
+    let maxMs: number | null = null;
+    for (const doc of extractDocs(snap)) {
+      const data = doc.data();
+      if (!data || data.tenantId !== tenantId) continue;
+      const candidate =
+        toEpochMillis(data.updatedAt) ??
+        toEpochMillis(data.modifiedAt) ??
+        toEpochMillis(data.createdAt);
+      if (candidate !== null && (maxMs === null || candidate > maxMs)) {
+        maxMs = candidate;
+      }
+    }
+    return maxMs;
+  } catch {
+    // Missing composite index or transient query failure must never fail descriptor reads.
+    return null;
+  }
+}
+
+async function resolveDefaultLatestTenantModificationMs(
+  db: FirestoreDbLike,
+  tenantId: string,
+): Promise<number | null> {
+  let latestMs: number | null = null;
+  const consider = (candidate: number | null) => {
+    if (candidate !== null && (latestMs === null || candidate > latestMs)) {
+      latestMs = candidate;
+    }
+  };
+
+  try {
+    const stateDoc = await db
+      .collection(`tenants/${tenantId}/tile_artifacts`)
+      .doc(TENANT_OVERLAY_STATE_DOC_ID)
+      .get();
+    const stateData = stateDoc.data();
+    if (stateData && stateDoc.exists !== false && (!stateData.tenantId || stateData.tenantId === tenantId)) {
+      consider(toEpochMillis(stateData.dirtyAt) ?? toEpochMillis(stateData.updatedAt));
+    }
+  } catch {
+    // Ignore missing/unreadable state doc.
+  }
+
+  const [propertyUpdateMs, erfUpdateMs] = await Promise.all([
+    queryLatestCollectionUpdateMs(db, 'property_data', tenantId),
+    queryLatestCollectionUpdateMs(db, 'erfs', tenantId),
+  ]);
+  consider(propertyUpdateMs);
+  consider(erfUpdateMs);
+
+  return latestMs;
+}
+
 /**
  * GET /api/tiles/tenant-overlay/descriptor
  * Returns a short-lived authorized descriptor for the caller's tenant overlay.
+ * When the manifest is missing (404) or stale relative to the tenant's latest
+ * modification timestamp, lazily enqueues a rate-limited `tile_recompute` job
+ * without blocking on the background build.
  */
 export function createTenantOverlayDescriptorHandler(
   deps: TenantOverlayRoutesDeps,
 ): RequestHandler {
   const mintReadSas = deps.mintReadSas ?? mintAzureTenantOverlayReadSas;
   const logger = deps.logger ?? console;
+  const cooldownMs =
+    typeof deps.rebuildCooldownMs === 'number' &&
+    Number.isFinite(deps.rebuildCooldownMs) &&
+    deps.rebuildCooldownMs >= 0
+      ? deps.rebuildCooldownMs
+      : DEFAULT_DESCRIPTOR_REBUILD_COOLDOWN_MS;
+  const lastEnqueueByTenant = new Map<string, number>();
+
+  const pruneCooldownMap = (nowMs: number) => {
+    if (lastEnqueueByTenant.size <= MAX_COOLDOWN_TRACKED_TENANTS) return;
+    for (const [key, ts] of lastEnqueueByTenant.entries()) {
+      if (nowMs - ts >= cooldownMs) {
+        lastEnqueueByTenant.delete(key);
+      }
+    }
+  };
+
+  const tryEnqueueLazyRebuild = async (
+    db: FirestoreDbLike,
+    tenantId: string,
+    reason: string,
+    nowMs: number,
+  ): Promise<boolean> => {
+    pruneCooldownMap(nowMs);
+    const lastEnqueuedAt = lastEnqueueByTenant.get(tenantId);
+    if (lastEnqueuedAt !== undefined && nowMs - lastEnqueuedAt < cooldownMs) {
+      return false;
+    }
+
+    // Stamp before awaiting to deduplicate concurrent burst requests for the same tenant.
+    lastEnqueueByTenant.set(tenantId, nowMs);
+    try {
+      await enqueueTileRecomputeJob(db, tenantId, { reason });
+      return true;
+    } catch (enqueueErr: unknown) {
+      if (lastEnqueueByTenant.get(tenantId) === nowMs) {
+        lastEnqueueByTenant.delete(tenantId);
+      }
+      const message = enqueueErr instanceof Error ? enqueueErr.message : String(enqueueErr);
+      logger.warn(`[TenantOverlay] Lazy rebuild enqueue failed for tenant ${tenantId}:`, message);
+      return false;
+    }
+  };
 
   return async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
@@ -206,6 +381,9 @@ export function createTenantOverlayDescriptorHandler(
     }
 
     const tenantId = resolution.tenantId;
+    const now = deps.now ? deps.now() : new Date();
+    const nowMs = now.getTime();
+
     try {
       const manifestDoc = await db
         .collection(`tenants/${tenantId}/tile_artifacts`)
@@ -214,9 +392,16 @@ export function createTenantOverlayDescriptorHandler(
 
       const raw = manifestDoc.data();
       if (!raw || manifestDoc.exists === false) {
+        const rebuildQueued = await tryEnqueueLazyRebuild(
+          db,
+          tenantId,
+          'descriptor_missing_manifest',
+          nowMs,
+        );
         res.status(404).json({
           code: 'TENANT_OVERLAY_NOT_FOUND',
           message: 'No pre-built tenant overlay artifact is available yet.',
+          rebuildQueued,
         });
         return;
       }
@@ -241,7 +426,25 @@ export function createTenantOverlayDescriptorHandler(
         return;
       }
 
-      const now = deps.now ? deps.now() : new Date();
+      // Check staleness relative to the tenant's latest property/overlay modification timestamp.
+      const builtAtMs = toEpochMillis(manifest.builtAt);
+      if (builtAtMs !== null) {
+        let latestModMs: number | null = null;
+        try {
+          const latestRaw = deps.getLatestTenantModificationAt
+            ? await deps.getLatestTenantModificationAt(db, tenantId)
+            : await resolveDefaultLatestTenantModificationMs(db, tenantId);
+          latestModMs = toEpochMillis(latestRaw);
+        } catch (staleErr: unknown) {
+          const staleMsg = staleErr instanceof Error ? staleErr.message : String(staleErr);
+          logger.warn(`[TenantOverlay] Staleness check failed for tenant ${tenantId}:`, staleMsg);
+        }
+
+        if (latestModMs !== null && latestModMs > builtAtMs) {
+          await tryEnqueueLazyRebuild(db, tenantId, 'descriptor_stale_manifest', nowMs);
+        }
+      }
+
       const { artifactUrl, expiresOn } = await mintReadSas(cfg, safeBlobPath, now);
 
       const descriptor: TenantOverlayDescriptor = {
@@ -315,6 +518,68 @@ export function createTenantOverlayRebuildHandler(
       res.status(500).json({
         code: 'TENANT_OVERLAY_QUEUE_ERROR',
         message: 'Failed to enqueue tenant overlay rebuild.',
+      });
+    }
+  };
+}
+
+/**
+ * POST /api/recompute-tiles
+ * Enqueues an asynchronous `_jobs` `tile_recompute` task for the authorized tenant.
+ * Replaces the legacy simulated `setTimeout` stub with real job queuing.
+ */
+export function createRecomputeTilesHandler(
+  deps: Pick<TenantOverlayRoutesDeps, 'getDb' | 'logger'>,
+): RequestHandler {
+  const logger = deps.logger ?? console;
+
+  return async (req, res) => {
+    const db = deps.getDb();
+    if (!db) {
+      res.status(503).json({
+        error: 'Overlay job queue is not initialized.',
+        code: 'STORAGE_UNAVAILABLE',
+        message: 'Overlay job queue is not initialized.',
+      });
+      return;
+    }
+
+    const { identity } = (req as AuthedRequest).auth;
+    const body = (req.body as Record<string, unknown> | undefined) ?? {};
+    const requestedTenant = body.tenantId;
+    const resolution = resolveAuthorizedTenantId(identity, requestedTenant);
+    if ('code' in resolution) {
+      res.status(resolution.status).json({
+        error: resolution.message,
+        code: resolution.code,
+        message: resolution.message,
+      });
+      return;
+    }
+
+    const rawCollection = typeof body.dataCollection === 'string' ? body.dataCollection.trim() : '';
+    const sanitizedCollection = rawCollection.replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 64);
+    const reason = sanitizedCollection
+      ? `recompute_tiles:${sanitizedCollection}`
+      : 'recompute_tiles';
+
+    try {
+      const queued = await enqueueTileRecomputeJob(db, resolution.tenantId, { reason });
+      res.status(202).json({
+        success: true,
+        jobId: queued.jobId,
+        tenantId: queued.tenantId,
+        status: 'pending',
+        consistencyModel: 'eventual',
+        message: 'Tile recomputation queued for background processing.',
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to queue tile recomputation.';
+      logger.error('[TenantOverlay] Failed to queue tile recompute job:', message);
+      res.status(500).json({
+        error: 'Failed to enqueue tile recomputation job.',
+        code: 'TENANT_OVERLAY_QUEUE_ERROR',
+        message: 'Failed to enqueue tile recomputation job.',
       });
     }
   };

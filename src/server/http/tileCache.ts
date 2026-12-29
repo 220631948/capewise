@@ -15,6 +15,8 @@
  *     both properties and imported layer vector tile routes
  *   - Invalidate all scoped cache entries for refreshed reference layers
  *     such as the Western Cape provincial cadastre
+ *   - Invalidate tenant-scoped cache entries when a tenant overlay rebuild
+ *     completes without evicting unrelated tenants
  * ============================================================
  */
 
@@ -115,6 +117,38 @@ export function invalidateLayerTileCache(
 
   for (const key of Object.keys(tileCache)) {
     if (layerIds.some((layerId) => isScopedKeyForLayer(key, layerId))) {
+      delete tileCache[key];
+      const timer = timers?.get(key);
+      if (timer) {
+        clearTimeout(timer);
+        timers?.delete(key);
+      }
+      removed += 1;
+    }
+  }
+
+  return removed;
+}
+
+/**
+ * Invalidate all cached tile entries scoped to a specific tenant (and the
+ * cross-tenant `super_admin` view, which includes that tenant's parcels)
+ * without evicting unrelated tenants' or public buckets.
+ */
+export function invalidateTenantTileCache(
+  tileCache: Record<string, unknown>,
+  tenantId: string,
+): number {
+  const trimmedTenantId = tenantId.trim();
+  if (!trimmedTenantId) return 0;
+
+  const tenantSuffix = `_tenant_${trimmedTenantId}`;
+  const superSuffix = '_super_admin';
+  const timers = cacheTimers.get(tileCache);
+  let removed = 0;
+
+  for (const key of Object.keys(tileCache)) {
+    if (key.endsWith(tenantSuffix) || key.endsWith(superSuffix)) {
       delete tileCache[key];
       const timer = timers?.get(key);
       if (timer) {
