@@ -40,6 +40,9 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; unified PDF dossier export
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Mounted lazy-loaded StrHospitalityWorkbenchTab in a dedicated
+ *     'str_hospitality' tab for deterministic STR compliance, Item 137 parking,
+ *     FY2026/27 commercial rates delta, and fail-closed seasonal yield underwriting.
  *   - 2026-12-27: Wrapped ParcelDetailPage in shared ParcelDetailProvider so child
  *     panels (RatesServicesScorecard, ComparableSalesPanel) read one strict cadastre
  *     lookup; removed duplicate FutureValuationMLPanel mount from market tab;
@@ -111,6 +114,13 @@ import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
+import { isProvincialFarmProperties } from '@/services/provincialFarmService';
+
+const ProvincialFarmComplianceCard = lazy(() =>
+  import('@/components/property/ProvincialFarmComplianceCard').then((m) => ({
+    default: m.ProvincialFarmComplianceCard,
+  }))
+);
 
 const AIZoningPanel = lazy(() =>
   import('@/components/property/AIZoningPanel').then((m) => ({ default: m.AIZoningPanel }))
@@ -135,6 +145,11 @@ const GoogleNearbyPlaces = lazy(() =>
 );
 const UdzTaxSimulatorStudio = lazy(() =>
   import('@/components/tax/UdzTaxSimulatorStudio').then((m) => ({ default: m.UdzTaxSimulatorStudio }))
+);
+const StrHospitalityWorkbenchTab = lazy(() =>
+  import('@/components/property/StrHospitalityWorkbenchTab').then((m) => ({
+    default: m.StrHospitalityWorkbenchTab,
+  }))
 );
 const BulkServicesDcEstimator = lazy(() =>
   import('@/components/planning/BulkServicesDcEstimator').then((m) => ({
@@ -349,47 +364,76 @@ const ParcelDetailPageContent = () => {
     navigate(`/app/appeals?erf=${encodeURIComponent(erf)}`);
   };
 
+  const isProvincialFarm = useMemo(
+    () => Boolean(parcelData && isProvincialFarmProperties(parcelData)),
+    [parcelData]
+  );
+
   const handleDownloadFeasibilityDossier = async () => {
     if (isParcelActionDisabled || isDownloadingDossier) return;
     setIsDownloadingDossier(true);
     try {
       const erfNumber = String(parcelData?.erfNumber || parcelId || 'Unknown');
-      const suburb = String(parcelData?.allotmentArea || 'Cape Town');
+      const suburb = String(
+        parcelData?.allotmentArea || (isProvincialFarm ? 'Western Cape Province' : 'Cape Town')
+      );
       const hasValidCenter = isValidCoordinate(parcelData?.center?.lat, parcelData?.center?.lng);
       const coordinates: [number, number] = hasValidCenter
         ? [parcelData.center.lng, parcelData.center.lat]
         : [18.4241, -33.9249];
 
-      const [resolvedBranding, { buildDossierPdfDocument }] = await Promise.all([
+      const [resolvedBranding, dossierPdfModule] = await Promise.all([
         fetchActiveTenantBranding(),
         import('@/services/dossierPdfService'),
       ]);
-      const pdfBytes = await buildDossierPdfDocument({
-        erfNumber,
-        suburb,
-        coordinates,
-        zoningCode: parcelData?.zoning || undefined,
-        extentM2: parcelData?.properties?.SHAPE_Area ?? null,
-        municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
-        marketEstimateZar: valuation?.estimatedValue ?? null,
-        branding: resolvedBranding,
-      });
+
+      const pdfBytes = isProvincialFarm
+        ? await dossierPdfModule.buildProvincialFarmDossierPdf({
+            properties: {
+              ...(parcelData?.properties ?? {}),
+              erfNumber,
+              allotmentArea: suburb,
+              municipality: parcelData?.municipality,
+              zoning: parcelData?.zoning,
+              jurisdictionMode: 'provincial_farm',
+              isProvincialFarm: true,
+            },
+            coordinates,
+            branding: resolvedBranding,
+          })
+        : await dossierPdfModule.buildDossierPdfDocument({
+            erfNumber,
+            suburb,
+            coordinates,
+            zoningCode: parcelData?.zoning || undefined,
+            extentM2: parcelData?.properties?.SHAPE_Area ?? null,
+            municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
+            marketEstimateZar: valuation?.estimatedValue ?? null,
+            branding: resolvedBranding,
+          });
 
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
       const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const baseSlug = isProvincialFarm
+        ? `provincial-farm-dossier-${safeErf}.pdf`
+        : `feasibility-dossier-erf-${safeErf}.pdf`;
       const filename = buildBrandedFilename(
         resolvedBranding,
-        `feasibility-dossier-erf-${safeErf}.pdf`,
+        baseSlug,
         {
-          defaultFilename: `capewise-feasibility-dossier-erf-${safeErf}.pdf`,
+          defaultFilename: `capewise-${baseSlug}`,
           lowercase: true,
         }
       );
       downloadBlob(blob, filename);
 
       toast({
-        title: 'Feasibility Dossier Downloaded',
-        description: `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
+        title: isProvincialFarm
+          ? 'Provincial Farm Dossier Downloaded'
+          : 'Feasibility Dossier Downloaded',
+        description: isProvincialFarm
+          ? `Generated Western Cape agricultural due-diligence PDF for ${String(parcelData?.properties?.FARM_NAME ?? erfNumber)}.`
+          : `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
       });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Unable to generate PDF dossier.';
@@ -430,6 +474,7 @@ const ParcelDetailPageContent = () => {
   const tabs = [
     { id: 'summary', label: 'Summary' },
     { id: 'zoning', label: 'Zoning & Land Use' },
+    { id: 'str_hospitality', label: 'STR Hospitality' },
     { id: 'tax_udz', label: 'Tax & UDZ' },
     { id: 'bulk_services_dc', label: 'Bulk Services DC' },
     { id: 'risk', label: 'Risk Analysis' },
@@ -700,6 +745,16 @@ const ParcelDetailPageContent = () => {
           ) : (
             <>
             <TabsContent value="summary" className="mt-0 space-y-6">
+              {parcelData && isProvincialFarm && (
+                <Suspense fallback={<TabPanelSkeleton heightClass="h-48" />}>
+                  <ProvincialFarmComplianceCard
+                    parcel={parcelData}
+                    onSelectFarm={(farm) => {
+                      navigate(`/app/parcel/${encodeURIComponent(farm.id)}`);
+                    }}
+                  />
+                </Suspense>
+              )}
               {parcelData && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <InsightPanel 
@@ -897,6 +952,16 @@ const ParcelDetailPageContent = () => {
                 zoningCategory={parcelData?.zoningCategory || 'N/A'}
                 municipality={parcelData?.allotmentArea || 'Cape Town'}
                 parcelData={parcelData}
+              />
+            </Suspense>
+          </TabsContent>
+          <TabsContent value="str_hospitality" className="mt-0 space-y-6">
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+              <StrHospitalityWorkbenchTab
+                zoningCode={parcelData?.zoning ?? null}
+                officialRollValue={officialRollValue ?? null}
+                erfNumber={parcelData?.erfNumber ?? null}
+                suburb={parcelData?.allotmentArea ?? null}
               />
             </Suspense>
           </TabsContent>
