@@ -251,7 +251,7 @@ export default defineConfig(() => {
             groups: [
               {
                 name: 'vendor-react',
-                test: /\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)/,
+                test: /(?:vite\/preload-helper\.js$|\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$))/,
                 priority: 20,
               },
               {
