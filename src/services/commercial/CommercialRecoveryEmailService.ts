@@ -192,7 +192,7 @@ export class CommercialRecoveryEmailService {
       this.env.RECOVERY_EMAIL_WEBHOOK_URL || this.env.INVITE_EMAIL_WEBHOOK_URL;
 
     if (resendApiKey) {
-      let lastError = 'Resend delivery failed';
+      let lastError: string;
       try {
         const response = await this.fetchImpl('https://api.resend.com/emails', {
           method: 'POST',
@@ -254,7 +254,7 @@ export class CommercialRecoveryEmailService {
     }
 
     if (webhookUrl) {
-      let lastError = 'Webhook delivery failed';
+      let lastError: string;
       try {
         const response = await this.fetchImpl(webhookUrl, {
           method: 'POST',

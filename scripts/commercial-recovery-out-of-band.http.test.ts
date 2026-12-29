@@ -40,6 +40,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import { rateLimit } from 'express-rate-limit';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -805,11 +806,17 @@ describe('Super-Admin Commercial Recovery Queue Endpoints', () => {
       }),
     });
 
+    const adminTestLimiter = rateLimit({
+      windowMs: 60_000,
+      max: 100,
+      validate: { trustProxy: false, forwardedHeader: false },
+    });
+
     const app = express();
     app.use(express.json());
-    app.get('/api/admin/commercial/recovery-requests', roleGuard, handlers.listRecoveryRequests);
-    app.post('/api/admin/commercial/recovery-requests/:requestId/retry', roleGuard, handlers.retryRecoveryRequest);
-    app.post('/api/admin/commercial/recovery-requests/:requestId/resolve', roleGuard, handlers.resolveRecoveryRequest);
+    app.get('/api/admin/commercial/recovery-requests', adminTestLimiter, roleGuard, handlers.listRecoveryRequests);
+    app.post('/api/admin/commercial/recovery-requests/:requestId/retry', adminTestLimiter, roleGuard, handlers.retryRecoveryRequest);
+    app.post('/api/admin/commercial/recovery-requests/:requestId/resolve', adminTestLimiter, roleGuard, handlers.resolveRecoveryRequest);
 
     const server = http.createServer(app);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

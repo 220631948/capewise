@@ -25,6 +25,7 @@ import { AuditLogService, InMemoryAuditLogStore } from '../src/services/audit/Au
 import { createAdminReconciliationHandlers } from '../src/server/routes/adminReconciliationRoutes.ts';
 import { createRequireRole } from '../src/server/authGuard.ts';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import http from 'node:http';
 import {
   PayFastPaymentProvider,
@@ -670,11 +671,17 @@ describe('OperationalAlertService & Super-Admin Billing Reconciliation Endpoints
       }),
     });
 
+    const adminTestLimiter = rateLimit({
+      windowMs: 60_000,
+      max: 100,
+      validate: { trustProxy: false, forwardedHeader: false },
+    });
+
     const app = express();
     app.use(express.json());
-    app.get('/api/admin/billing/reconciliations', roleGuard, handlers.listBillingReconciliations);
-    app.post('/api/admin/billing/reconciliations/:tenantId/retry', roleGuard, handlers.retryBillingReconciliation);
-    app.post('/api/admin/billing/reconciliations/:tenantId/resolve', roleGuard, handlers.resolveBillingReconciliation);
+    app.get('/api/admin/billing/reconciliations', adminTestLimiter, roleGuard, handlers.listBillingReconciliations);
+    app.post('/api/admin/billing/reconciliations/:tenantId/retry', adminTestLimiter, roleGuard, handlers.retryBillingReconciliation);
+    app.post('/api/admin/billing/reconciliations/:tenantId/resolve', adminTestLimiter, roleGuard, handlers.resolveBillingReconciliation);
 
     const server = http.createServer(app);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
