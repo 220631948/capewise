@@ -86,8 +86,25 @@ test('erf normalisation strips the cadastral remainder suffix', () => {
 
 test('suburb normalisation collapses municipal label variance', () => {
   assert.equal(normaliseSuburbLabel('NYANGA (CAPE)'), 'NYANGA');
-  assert.equal(normaliseSuburbLabel('  hunters creek '), 'HUNTERS CREEK');
+  assert.equal(normaliseSuburbLabel('  hunters   creek  '), 'HUNTERS CREEK');
+  assert.equal(normaliseSuburbLabel('FOO (BAR) (BAZ)'), 'FOO');
+  assert.equal(normaliseSuburbLabel('FOO (BAR) BAZ'), 'FOO (BAR) BAZ');
+  assert.equal(normaliseSuburbLabel('(ONLY PARENS)'), '');
   assert.equal(normaliseSuburbLabel(null), '');
+});
+
+test('suburb normalisation runs in linear time on adversarial input (no ReDoS)', () => {
+  const manyParens = '('.repeat(40_000);
+  const t0 = performance.now();
+  assert.equal(normaliseSuburbLabel(manyParens), manyParens);
+  const dtParens = performance.now() - t0;
+  assert.ok(dtParens < 200, `Expected linear-time parenthetical scan, took ${dtParens.toFixed(1)}ms`);
+
+  const manySpaces = `a${' '.repeat(40_000)}b`;
+  const t1 = performance.now();
+  assert.equal(normaliseSuburbLabel(manySpaces), 'A B');
+  const dtSpaces = performance.now() - t1;
+  assert.ok(dtSpaces < 200, `Expected linear-time whitespace collapse, took ${dtSpaces.toFixed(1)}ms`);
 });
 
 test('stage is derived from the dates the register actually holds', () => {

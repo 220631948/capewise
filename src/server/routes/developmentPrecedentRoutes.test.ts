@@ -19,7 +19,7 @@
 
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Request, Response } from 'express';
+import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
 import {
   clearPublicBuildingPlanCache,
   handleDevelopmentPrecedentRequest,
@@ -63,7 +63,7 @@ function createMockRes() {
       body = payload;
       return res;
     },
-  } as unknown as Response;
+  } as unknown as ExpressResponse;
 
   return {
     res,
@@ -76,7 +76,7 @@ function createMockRes() {
 function stubFetch(rows: Record<string, unknown>[], status = 200): typeof fetch {
   const features = rows.map((attributes) => ({ attributes }));
   return (async () =>
-    new Response(JSON.stringify({ features }), {
+    new globalThis.Response(JSON.stringify({ features }), {
       status,
       headers: { 'content-type': 'application/json' },
     })) as unknown as typeof fetch;
@@ -90,7 +90,7 @@ describe('developmentPrecedentRoutes — public screener & auth parcel route', (
   it('rejects missing or invalid erfNumber / suburb with HTTP 400', async () => {
     const mock1 = createMockRes();
     await handlePublicBuildingPlanScreenRequest(
-      { query: { erfNumber: '', suburb: 'HUNTERS CREEK' } } as unknown as Request,
+      { query: { erfNumber: '', suburb: 'HUNTERS CREEK' } } as unknown as ExpressRequest,
       mock1.res,
       { endpoint: ENDPOINT },
     );
@@ -99,7 +99,7 @@ describe('developmentPrecedentRoutes — public screener & auth parcel route', (
 
     const mock2 = createMockRes();
     await handlePublicBuildingPlanScreenRequest(
-      { query: { erfNumber: '20488', suburb: '   ' } } as unknown as Request,
+      { query: { erfNumber: '20488', suburb: '   ' } } as unknown as ExpressRequest,
       mock2.res,
       { endpoint: ENDPOINT },
     );
@@ -110,7 +110,7 @@ describe('developmentPrecedentRoutes — public screener & auth parcel route', (
   it('returns TIER_1_OFFICIAL_REGISTER with provenance and statutory notice without auth', async () => {
     const mock = createMockRes();
     await handlePublicBuildingPlanScreenRequest(
-      { query: { erfNumber: '20488', suburb: 'HUNTERS CREEK' } } as unknown as Request,
+      { query: { erfNumber: '20488', suburb: 'HUNTERS CREEK' } } as unknown as ExpressRequest,
       mock.res,
       {
         fetchImpl: stubFetch([SAMPLE_ROW]),
@@ -132,7 +132,7 @@ describe('developmentPrecedentRoutes — public screener & auth parcel route', (
   it('returns NO_RECORD_ON_REGISTER when register holds no match', async () => {
     const mock = createMockRes();
     await handlePublicBuildingPlanScreenRequest(
-      { query: { erfNumber: '1293', suburb: 'SCOTTSDENE' } } as unknown as Request,
+      { query: { erfNumber: '1293', suburb: 'SCOTTSDENE' } } as unknown as ExpressRequest,
       mock.res,
       {
         fetchImpl: stubFetch([]),
@@ -150,12 +150,12 @@ describe('developmentPrecedentRoutes — public screener & auth parcel route', (
     let calls = 0;
     const failingFetch = (async () => {
       calls++;
-      return new Response('Upstream Unavailable', { status: 503 });
+      return new globalThis.Response('Upstream Unavailable', { status: 503 });
     }) as unknown as typeof fetch;
 
     const mock1 = createMockRes();
     await handlePublicBuildingPlanScreenRequest(
-      { query: { erfNumber: '20488', suburb: 'HUNTERS CREEK' } } as unknown as Request,
+      { query: { erfNumber: '20488', suburb: 'HUNTERS CREEK' } } as unknown as ExpressRequest,
       mock1.res,
       { fetchImpl: failingFetch, endpoint: ENDPOINT },
     );
@@ -165,7 +165,7 @@ describe('developmentPrecedentRoutes — public screener & auth parcel route', (
 
     const mock2 = createMockRes();
     await handlePublicBuildingPlanScreenRequest(
-      { query: { erfNumber: '20488', suburb: 'HUNTERS CREEK' } } as unknown as Request,
+      { query: { erfNumber: '20488', suburb: 'HUNTERS CREEK' } } as unknown as ExpressRequest,
       mock2.res,
       { fetchImpl: failingFetch, endpoint: ENDPOINT },
     );
@@ -177,7 +177,7 @@ describe('developmentPrecedentRoutes — public screener & auth parcel route', (
     let calls = 0;
     const countingFetch = (async () => {
       calls++;
-      return new Response(JSON.stringify({ features: [{ attributes: SAMPLE_ROW }] }), {
+      return new globalThis.Response(JSON.stringify({ features: [{ attributes: SAMPLE_ROW }] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       });
@@ -188,7 +188,7 @@ describe('developmentPrecedentRoutes — public screener & auth parcel route', (
 
     const mock1 = createMockRes();
     await handlePublicBuildingPlanScreenRequest(
-      { query: { erfNumber: '20488-RE', suburb: 'hunters creek' } } as unknown as Request,
+      { query: { erfNumber: '20488-RE', suburb: 'hunters creek' } } as unknown as ExpressRequest,
       mock1.res,
       { fetchImpl: countingFetch, endpoint: ENDPOINT, now, cacheTtlMs: 60_000 },
     );
@@ -198,7 +198,7 @@ describe('developmentPrecedentRoutes — public screener & auth parcel route', (
     // Same normalised erf + suburb within TTL hits cache
     const mock2 = createMockRes();
     await handlePublicBuildingPlanScreenRequest(
-      { query: { erfNumber: '20488', suburb: 'HUNTERS CREEK' } } as unknown as Request,
+      { query: { erfNumber: '20488', suburb: 'HUNTERS CREEK' } } as unknown as ExpressRequest,
       mock2.res,
       { fetchImpl: countingFetch, endpoint: ENDPOINT, now, cacheTtlMs: 60_000 },
     );
@@ -209,7 +209,7 @@ describe('developmentPrecedentRoutes — public screener & auth parcel route', (
     currentMs += 61_000;
     const mock3 = createMockRes();
     await handlePublicBuildingPlanScreenRequest(
-      { query: { erfNumber: '20488', suburb: 'HUNTERS CREEK' } } as unknown as Request,
+      { query: { erfNumber: '20488', suburb: 'HUNTERS CREEK' } } as unknown as ExpressRequest,
       mock3.res,
       { fetchImpl: countingFetch, endpoint: ENDPOINT, now, cacheTtlMs: 60_000 },
     );
@@ -223,7 +223,7 @@ describe('developmentPrecedentRoutes — public screener & auth parcel route', (
       {
         params: { sg26: 'C0670013000204880000000000' },
         query: { erfNumber: '20488', suburb: 'HUNTERS CREEK' },
-      } as unknown as Request,
+      } as unknown as ExpressRequest,
       mock.res,
       { fetchImpl: stubFetch([SAMPLE_ROW]), endpoint: ENDPOINT },
     );

@@ -30,6 +30,8 @@
  *   - 2026-11-30: Initial release. Backs the development-precedent vertical on
  *     the official CoCT building-plan register (ArcGIS Online item
  *     a9a32e2ecc074b318ee0ad136fb7e2af, City open-data Terms of Use).
+ *   - 2026-12-29: Replaced polynomial trailing-parenthetical regex in
+ *     normaliseSuburbLabel() with linear-time string slicing (CodeQL ReDoS fix).
  * AI AGENT NOTES:
  *   - Never fabricate an approval, a date, an area or a value.
  *   - Never treat an empty register as permission to build. The absence of a
@@ -124,11 +126,14 @@ export function normaliseErfNumber(value: string | number | null | undefined): s
  */
 export function normaliseSuburbLabel(value: string | null | undefined): string {
   if (!value) return '';
-  return String(value)
-    .trim()
-    .replace(/\s*\(.*\)\s*$/, '')
-    .replace(/\s+/g, ' ')
-    .toUpperCase();
+  let normalised = String(value).trim().replace(/\s+/g, ' ');
+  if (normalised.endsWith(')')) {
+    const openIdx = normalised.indexOf('(');
+    if (openIdx !== -1) {
+      normalised = normalised.slice(0, openIdx).trimEnd();
+    }
+  }
+  return normalised.toUpperCase();
 }
 
 function parseOptionalString(value: unknown): string | null {
