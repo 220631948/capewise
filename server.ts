@@ -1635,7 +1635,7 @@ async function startServer() {
         }
         const hits = snap.docs
           .map(doc => {
-            const data = doc.data() as Record<string, any>;
+            const data = doc.data() as Record<string, unknown>;
             return {
               objectID: doc.id,
               id: doc.id,
@@ -1650,7 +1650,8 @@ async function startServer() {
           })
           .filter(item => {
             // Enforce tenant boundary client-side (defense in depth when index fallback ran).
-            const itemTenant = (item as Record<string, any>).tenantId;
+            const itemRecord = item as Record<string, unknown>;
+            const itemTenant = itemRecord.tenantId;
             if (tenantId) {
               // Tenant-scoped search: keep only docs stamped with the verified
               // tenant. Docs without tenantId predate tenancy — exclude to
@@ -1661,9 +1662,9 @@ async function startServer() {
               return false;
             }
             return (
-              String((item as Record<string, any>).name || '').toLowerCase().includes(q) ||
-              String((item as Record<string, any>).erfNumber || '').toLowerCase().includes(q) ||
-              ((item as Record<string, any>).suburb && String((item as Record<string, any>).suburb).toLowerCase().includes(q))
+              String(itemRecord.name || '').toLowerCase().includes(q) ||
+              String(itemRecord.erfNumber || '').toLowerCase().includes(q) ||
+              (Boolean(itemRecord.suburb) && String(itemRecord.suburb).toLowerCase().includes(q))
             );
           })
           .slice(0, 25);
@@ -7011,7 +7012,7 @@ async function startServer() {
         }
       }
 
-      const auth = (req as any).auth;
+      const auth = (req as AuthedRequest).auth;
       const userTenant = auth?.identity?.tenantId;
       const isSuperAdmin = Boolean(auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin);
       const summary = await sectionalTitleService.getSchemeByParentErf(
@@ -7131,7 +7132,7 @@ async function startServer() {
   app.get('/api/schemes/:schemeId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
       const schemeId = String(req.params.schemeId);
-      const auth = (req as any).auth;
+      const auth = (req as AuthedRequest).auth;
       const userTenant = auth?.identity?.tenantId;
       const isSuperAdmin = Boolean(auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin);
       const scheme = await sectionalTitleService.getSchemeById(
@@ -7226,7 +7227,7 @@ async function startServer() {
         return res.status(400).json({ error: 'Invalid ingestion payload', code: 'INVALID_PAYLOAD' });
       }
 
-      const auth = (req as any).auth;
+      const auth = (req as AuthedRequest).auth;
       const userTenant = auth?.identity?.tenantId;
       const isSuperAdmin = Boolean(auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin);
 
@@ -7282,7 +7283,7 @@ async function startServer() {
         });
       }
 
-      const auth = (req as any).auth;
+      const auth = (req as AuthedRequest).auth;
       const userTenant = auth?.identity?.tenantId;
       const isSuperAdmin = Boolean(auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin);
 
@@ -8823,8 +8824,8 @@ async function startServer() {
           sqlHostConfigured: Boolean(process.env.SQL_HOST),
         });
 
-      const authUidMap = new Map<string, any>(authUsers.map(u => [u.uid, u]));
-      const authEmailMap = new Map<string, any>(authUsers.filter(u => u.email).map(u => [u.email.toLowerCase(), u]));
+      const authUidMap = new Map(authUsers.map(u => [u.uid, u]));
+      const authEmailMap = new Map(authUsers.filter(u => u.email).map(u => [u.email.toLowerCase(), u]));
 
       // 4. Identify Mismatches & Specifically Check 'usr-3'
       const mismatches: Array<{
@@ -8834,8 +8835,8 @@ async function startServer() {
         targetUidOrId: string;
         email: string;
         sqlRecord?: unknown;
-        authRecord?: any;
-        firestoreRecord?: any;
+        authRecord?: unknown;
+        firestoreRecord?: unknown;
         issueDescription: string;
         impact: string;
         recommendedFix: string;
