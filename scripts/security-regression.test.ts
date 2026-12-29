@@ -788,8 +788,8 @@ describe('CWE-862 / CWE-345 — POST /api/permitwise/parcels/:sg26/dossier entit
     const { BillingEntitlementResolver } = await import('../src/services/billing/BillingEntitlementResolver');
     const { createRequireAuth } = await import('../src/server/authGuard');
     const {
-      resolveAuthoritativeSealParcel,
-      buildAuthoritativeSealDossierPayload,
+      resolveCanonicalSealParcel,
+      buildCanonicalSealDossierPayload,
     } = await import('../src/server/routes/permitwiseDossierSeal');
     const {
       mapDossierToSealPayload,
@@ -894,7 +894,7 @@ describe('CWE-862 / CWE-345 — POST /api/permitwise/parcels/:sg26/dossier entit
           return res.status(400).json({ code: 'SG26_MISMATCH' });
         }
 
-        const authoritative = await resolveAuthoritativeSealParcel(
+        const canonicalParcelResult = await resolveCanonicalSealParcel(
           {
             sg26,
             declaredErfNumber: payload.property?.erfNumber,
@@ -915,20 +915,20 @@ describe('CWE-862 / CWE-345 — POST /api/permitwise/parcels/:sg26/dossier entit
           }
         );
 
-        if (!authoritative.ok) {
-          return res.status(authoritative.status).json({
-            error: authoritative.message,
-            code: authoritative.code,
+        if (!canonicalParcelResult.ok) {
+          return res.status(canonicalParcelResult.status).json({
+            error: canonicalParcelResult.message,
+            code: canonicalParcelResult.code,
           });
         }
 
-        const authoritativePayload = buildAuthoritativeSealDossierPayload(
+        const canonicalPayload = buildCanonicalSealDossierPayload(
           payload,
-          authoritative.parcel
+          canonicalParcelResult.parcel
         );
         const mapped = mapDossierToSealPayload(
-          authoritativePayload,
-          authoritative.parcel.coordinates,
+          canonicalPayload,
+          canonicalParcelResult.parcel.coordinates,
           (req as any).auth.identity.tenantId
         );
         if (isSealMappingFailure(mapped)) {
@@ -1041,12 +1041,12 @@ describe('CWE-862 / CWE-345 — POST /api/permitwise/parcels/:sg26/dossier entit
     const serverSrc = readRepoFile('server.ts');
     const block = routeBlock(serverSrc, "app.post('/api/permitwise/parcels/:sg26/dossier'");
     assert.ok(block.includes('dossierEntitlementMiddleware'), 'live dossier route must mount dossierEntitlementMiddleware');
-    const resolveIdx = block.indexOf('resolveAuthoritativeSealParcel(');
-    const buildIdx = block.indexOf('buildAuthoritativeSealDossierPayload(');
+    const resolveIdx = block.indexOf('resolveCanonicalSealParcel(');
+    const buildIdx = block.indexOf('buildCanonicalSealDossierPayload(');
     const saveIdx = block.indexOf('sealStore.saveSeal(');
-    assert.ok(resolveIdx > 0, 'live dossier route must call resolveAuthoritativeSealParcel');
-    assert.ok(buildIdx > resolveIdx, 'live dossier route must build authoritative dossier payload');
-    assert.ok(saveIdx > buildIdx, 'live dossier route must save seal only after authoritative resolution');
+    assert.ok(resolveIdx > 0, 'live dossier route must call resolveCanonicalSealParcel');
+    assert.ok(buildIdx > resolveIdx, 'live dossier route must build canonical dossier payload');
+    assert.ok(saveIdx > buildIdx, 'live dossier route must save seal only after canonical resolution');
 
     const modalSrc = readRepoFile('src/components/planning/permitwise/FeasibilityDossierExportModal.tsx');
     const registerStart = modalSrc.indexOf('const handleRegisterSeal');

@@ -12,8 +12,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { mapDossierToSealPayload } from '../src/services/permitwise/dossierSealMapping';
 import {
-  resolveAuthoritativeSealParcel,
-  buildAuthoritativeSealDossierPayload,
+  resolveCanonicalSealParcel,
+  buildCanonicalSealDossierPayload,
 } from '../src/server/routes/permitwiseDossierSeal';
 import { CoctCadastreUnavailableError } from '../src/server/commercial/coctErfLookupService';
 import { coctFY2025 } from '../src/services/SpatialComputationService';
@@ -135,7 +135,7 @@ test('8. server.ts gates the dossier seal route with dossierEntitlementMiddlewar
   );
 });
 
-test('9. resolveAuthoritativeSealParcel overwrites forged client valuation/suburb/zoning/coordinates with authoritative store values', async () => {
+test('9. resolveCanonicalSealParcel overwrites forged client valuation/suburb/zoning/coordinates with authoritative store values', async () => {
   const forgedPayload = {
     ...basePayload,
     property: {
@@ -152,7 +152,7 @@ test('9. resolveAuthoritativeSealParcel overwrites forged client valuation/subur
     },
   };
 
-  const resolved = await resolveAuthoritativeSealParcel(
+  const resolved = await resolveCanonicalSealParcel(
     { sg26: 'WCGP-1029', declaredErfNumber: '9999', declaredSuburb: 'ForgedSuburbMarker' },
     {
       resolveLocalParcel: () => ({
@@ -177,8 +177,8 @@ test('9. resolveAuthoritativeSealParcel overwrites forged client valuation/subur
 
   assert.equal(resolved.ok, true);
   if (!resolved.ok) return;
-  const authoritativePayload = buildAuthoritativeSealDossierPayload(forgedPayload as any, resolved.parcel);
-  const mapped = mapDossierToSealPayload(authoritativePayload, resolved.parcel.coordinates, 'tenant-1');
+  const canonicalPayload = buildCanonicalSealDossierPayload(forgedPayload as any, resolved.parcel);
+  const mapped = mapDossierToSealPayload(canonicalPayload, resolved.parcel.coordinates, 'tenant-1');
   assert.equal(mapped.ok, true);
   if (!mapped.ok) return;
   assert.equal(mapped.canonical.erfNumber, '1029');
@@ -190,8 +190,8 @@ test('9. resolveAuthoritativeSealParcel overwrites forged client valuation/subur
   assert.equal(JSON.stringify(mapped.canonical).includes('ForgedSuburbMarker'), false);
 });
 
-test('10. resolveAuthoritativeSealParcel seals unvalued authoritative live parcels with zero valuation and rates', async () => {
-  const resolved = await resolveAuthoritativeSealParcel(
+test('10. resolveCanonicalSealParcel seals unvalued authoritative live parcels with zero valuation and rates', async () => {
+  const resolved = await resolveCanonicalSealParcel(
     { sg26: 'C016000000000000102900000', declaredErfNumber: '1029', declaredSuburb: 'Sea Point' },
     {
       resolveLocalParcel: () => undefined,
@@ -222,8 +222,8 @@ test('10. resolveAuthoritativeSealParcel seals unvalued authoritative live parce
   assert.deepEqual(resolved.parcel.coordinates, [18.388, -33.916]);
 });
 
-test('11. resolveAuthoritativeSealParcel fails closed with 404/422 on unverifiable or incomplete parcels and 503 on cadastre errors', async () => {
-  const notFound = await resolveAuthoritativeSealParcel(
+test('11. resolveCanonicalSealParcel fails closed with 404/422 on unverifiable or incomplete parcels and 503 on cadastre errors', async () => {
+  const notFound = await resolveCanonicalSealParcel(
     { sg26: 'C016000000000000999900000' },
     {
       resolveLocalParcel: () => undefined,
@@ -237,7 +237,7 @@ test('11. resolveAuthoritativeSealParcel fails closed with 404/422 on unverifiab
     assert.equal(notFound.code, 'PARCEL_NOT_VERIFIED');
   }
 
-  const nullIslandLive = await resolveAuthoritativeSealParcel(
+  const nullIslandLive = await resolveCanonicalSealParcel(
     { sg26: 'C016000000000000102900000' },
     {
       resolveLocalParcel: () => undefined,
@@ -264,7 +264,7 @@ test('11. resolveAuthoritativeSealParcel fails closed with 404/422 on unverifiab
     assert.equal(nullIslandLive.code, 'PARCEL_ATTRIBUTES_INCOMPLETE');
   }
 
-  const unavailable = await resolveAuthoritativeSealParcel(
+  const unavailable = await resolveCanonicalSealParcel(
     { sg26: 'C016000000000000102900000' },
     {
       resolveLocalParcel: () => undefined,

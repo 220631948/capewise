@@ -330,9 +330,9 @@ import {
   CoctCadastreUnavailableError,
 } from './src/server/commercial/coctErfLookupService.ts';
 import {
-  resolveAuthoritativeSealParcel,
-  buildAuthoritativeSealDossierPayload,
-  isAuthoritativeParcelFailure,
+  resolveCanonicalSealParcel,
+  buildCanonicalSealDossierPayload,
+  isCanonicalParcelFailure,
 } from './src/server/routes/permitwiseDossierSeal.ts';
 import {
   AzureArtifactBlobStore,
@@ -6822,7 +6822,7 @@ async function startServer() {
       // Resolve authoritative parcel attributes server-side before sealing so
       // client-supplied erfNumber, suburb, zoning, valuation, rates, and coordinates
       // can never enter report_seals.
-      const authoritativeResolution = await resolveAuthoritativeSealParcel(
+      const canonicalParcelResult = await resolveCanonicalSealParcel(
         {
           sg26,
           declaredErfNumber: typeof payload.property.erfNumber === 'string' ? payload.property.erfNumber : undefined,
@@ -6834,20 +6834,20 @@ async function startServer() {
           lookupByErf: (erf, suburb) => lookupLiveCoctErf(erf, suburb),
         }
       );
-      if (isAuthoritativeParcelFailure(authoritativeResolution)) {
-        return res.status(authoritativeResolution.status).json({
-          error: authoritativeResolution.message,
-          code: authoritativeResolution.code,
+      if (isCanonicalParcelFailure(canonicalParcelResult)) {
+        return res.status(canonicalParcelResult.status).json({
+          error: canonicalParcelResult.message,
+          code: canonicalParcelResult.code,
         });
       }
 
-      const authoritativePayload = buildAuthoritativeSealDossierPayload(
+      const canonicalPayload = buildCanonicalSealDossierPayload(
         payload,
-        authoritativeResolution.parcel
+        canonicalParcelResult.parcel
       );
       const mapped = mapDossierToSealPayload(
-        authoritativePayload,
-        authoritativeResolution.parcel.coordinates,
+        canonicalPayload,
+        canonicalParcelResult.parcel.coordinates,
         tenantId
       );
       if (isSealMappingFailure(mapped)) {

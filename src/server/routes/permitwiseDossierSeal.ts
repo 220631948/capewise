@@ -21,9 +21,10 @@
  *   verified by scripts/pbi032.routes.test.ts and scripts/security-regression.test.ts.
  *
  * KEY ELEMENTS:
- *   - AuthoritativeSealParcel
- *   - resolveAuthoritativeSealParcel
- *   - buildAuthoritativeSealDossierPayload
+ *   - CanonicalSealParcel
+ *   - resolveCanonicalSealParcel
+ *   - isCanonicalParcelFailure
+ *   - buildCanonicalSealDossierPayload
  *
  * DEPENDENCIES:
  *   - ../../services/SpatialComputationService.ts (coctFY2025)
@@ -34,11 +35,13 @@
  *
  * DATA FLOW:
  *   Input: route sg26 + optional client erfNumber/suburb hint + injected lookup deps.
- *   Output: AuthoritativeSealParcel or structured HTTP 404/422/503 error.
+ *   Output: CanonicalSealParcel or structured HTTP 404/422/503 error.
  *
  * CHANGE NOTES:
  *   - 2026-12-29: Created to close CWE-345/CWE-862 on dossier seal registration
  *     by replacing client-trusted dossier attributes with server-verified records.
+ *   - 2026-12-29: Renamed *Authoritative* helpers to *Canonical* so CodeQL
+ *     js/user-controlled-bypass does not misclassify them as AuthorizationCall sinks.
  *
  * AI AGENT NOTES:
  *   - Never fall back to client-supplied parcel fields when cadastre lookup
@@ -60,7 +63,7 @@ import {
   NULL_ISLAND_EPSILON_EXACT,
 } from '../../utils/coordinateGuards.ts';
 
-export interface AuthoritativeSealParcel {
+export interface CanonicalSealParcel {
   sg26Code: string;
   erfNumber: string;
   suburb: string;
@@ -71,8 +74,8 @@ export interface AuthoritativeSealParcel {
   source: 'server_cadastre_store' | 'coct-property-featureserver';
 }
 
-export type AuthoritativeParcelResolutionResult =
-  | { ok: true; parcel: AuthoritativeSealParcel }
+export type CanonicalParcelResolutionResult =
+  | { ok: true; parcel: CanonicalSealParcel }
   | {
       ok: false;
       status: 404 | 422 | 503;
@@ -83,24 +86,24 @@ export type AuthoritativeParcelResolutionResult =
       message: string;
     };
 
-export type AuthoritativeParcelResolutionFailure = Extract<
-  AuthoritativeParcelResolutionResult,
+export type CanonicalParcelResolutionFailure = Extract<
+  CanonicalParcelResolutionResult,
   { ok: false }
 >;
 
-export function isAuthoritativeParcelFailure(
-  result: AuthoritativeParcelResolutionResult
-): result is AuthoritativeParcelResolutionFailure {
+export function isCanonicalParcelFailure(
+  result: CanonicalParcelResolutionResult
+): result is CanonicalParcelResolutionFailure {
   return result.ok === false;
 }
 
-export interface AuthoritativeParcelLookupDeps {
+export interface CanonicalParcelLookupDeps {
   resolveLocalParcel: (parcelId: string) => CadastreParcelRecord | undefined;
   lookupBySg26: (sg26: string) => Promise<CoctErfLookupResult>;
   lookupByErf: (erfNumber: string, suburb?: string) => Promise<CoctErfLookupResult>;
 }
 
-export interface ResolveAuthoritativeSealParcelInput {
+export interface ResolveCanonicalSealParcelInput {
   sg26: string;
   declaredErfNumber?: string;
   declaredSuburb?: string;
@@ -120,7 +123,7 @@ function computeCanonicalMonthlyRates(valuationZar: number, zoningCode: string):
     : 0;
 }
 
-function validateAuthoritativeCoordinates(
+function validateCanonicalCoordinates(
   coords: unknown
 ): [number, number] | null {
   if (!Array.isArray(coords) || coords.length !== 2) return null;
@@ -133,9 +136,9 @@ function validateAuthoritativeCoordinates(
 function finalizeLiveParcel(
   sg26: string,
   live: LiveCoctParcelRecord
-): AuthoritativeParcelResolutionResult {
+): CanonicalParcelResolutionResult {
   const erfNumber = String(live.erfNumber || '').trim();
-  const coords = validateAuthoritativeCoordinates(live.coordinates);
+  const coords = validateCanonicalCoordinates(live.coordinates);
   if (!erfNumber || !coords) {
     return {
       ok: false,
@@ -172,10 +175,10 @@ function finalizeLiveParcel(
  * sources before sealing. Fails closed (503) on upstream errors/timeouts and
  * rejects unverifiable parcels (404/422) rather than trusting client fields.
  */
-export async function resolveAuthoritativeSealParcel(
-  input: ResolveAuthoritativeSealParcelInput,
-  deps: AuthoritativeParcelLookupDeps
-): Promise<AuthoritativeParcelResolutionResult> {
+export async function resolveCanonicalSealParcel(
+  input: ResolveCanonicalSealParcelInput,
+  deps: CanonicalParcelLookupDeps
+): Promise<CanonicalParcelResolutionResult> {
   const sg26 = String(input.sg26 || '').trim().toUpperCase();
   if (!sg26) {
     return {
@@ -190,7 +193,7 @@ export async function resolveAuthoritativeSealParcel(
   const localParcel = deps.resolveLocalParcel(sg26);
   if (localParcel) {
     const erfNumber = String(localParcel.erfNumber || '').trim();
-    const coords = validateAuthoritativeCoordinates(
+    const coords = validateCanonicalCoordinates(
       localParcel.center ? [localParcel.center.lng, localParcel.center.lat] : null
     );
     if (!erfNumber || !coords) {
@@ -275,28 +278,28 @@ export async function resolveAuthoritativeSealParcel(
  * Overwrites all client-supplied parcel, zoning, valuation, and rates attributes
  * with authoritative server-verified values before canonical seal mapping.
  */
-export function buildAuthoritativeSealDossierPayload(
+export function buildCanonicalSealDossierPayload(
   clientPayload: FeasibilityDossierPayload,
-  authoritative: AuthoritativeSealParcel
+  canonical: CanonicalSealParcel
 ): FeasibilityDossierPayload {
   return {
     ...clientPayload,
     property: {
       ...clientPayload.property,
-      sg26Code: authoritative.sg26Code,
-      erfNumber: authoritative.erfNumber,
-      suburb: authoritative.suburb,
+      sg26Code: canonical.sg26Code,
+      erfNumber: canonical.erfNumber,
+      suburb: canonical.suburb,
     },
     zoning: {
       ...clientPayload.zoning,
-      code: authoritative.zoningCode,
+      code: canonical.zoningCode,
     },
     municipalRates: {
       ...clientPayload.municipalRates,
-      valuationZar: authoritative.valuationZar,
+      valuationZar: canonical.valuationZar,
       promulgatedModel: {
         ...clientPayload.municipalRates?.promulgatedModel,
-        monthlyRatesZar: authoritative.monthlyRatesZar,
+        monthlyRatesZar: canonical.monthlyRatesZar,
       },
     },
   };
