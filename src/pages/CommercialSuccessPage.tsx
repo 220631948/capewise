@@ -156,10 +156,12 @@ export const CommercialSuccessPage: React.FC = () => {
           setStatus('pending');
         }
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (!isMountedRef.current) return;
       setStatus('error');
-      setErrorMessage(err?.message || 'Unable to verify payment status right now. Please retry.');
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to verify payment status right now. Please retry.'
+      );
     }
   }, []);
 
@@ -242,9 +244,11 @@ export const CommercialSuccessPage: React.FC = () => {
       const blob = await response.blob();
       downloadBlob(blob, `capewise-dossier-${entitlement.shortCode}.pdf`);
       setStatus('downloaded');
-    } catch (err: any) {
+    } catch (err: unknown) {
       setStatus('error');
-      setErrorMessage(err?.message || 'Unable to download your PDF dossier. Please try again.');
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to download your PDF dossier. Please try again.'
+      );
     }
   };
 

@@ -64,7 +64,7 @@ async function withBillingTabDom(
     dom.window.cancelAnimationFrame?.bind(dom.window) ?? ((id: number) => clearTimeout(id));
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.fetch = fetchImpl;
-  (auth as any).currentUser = {
+  (auth as unknown as { currentUser: unknown }).currentUser = {
     uid: 'user-1',
     email: 'admin@firm.co.za',
     getIdToken: async () => 'mock-id-token',
@@ -90,7 +90,7 @@ async function withBillingTabDom(
       root.unmount();
     });
     globalThis.fetch = prevFetch;
-    (auth as any).currentUser = prevUser;
+    (auth as unknown as { currentUser: unknown }).currentUser = prevUser;
     (globalThis as Record<string, unknown>).window = prevWindow;
     (globalThis as Record<string, unknown>).document = prevDocument;
     (globalThis as Record<string, unknown>).getComputedStyle = prevGetComputedStyle;
@@ -107,7 +107,7 @@ async function withBillingTabDom(
 describe('BillingPlansTab UI states', () => {
   it('labels lower-priced plans as Downgrade and higher-priced plans as Upgrade, and blocks downgrade when seats exceed limit', async () => {
     const fetchCalls: string[] = [];
-    const mockFetch: typeof fetch = async (input: any) => {
+    const mockFetch: typeof fetch = async (input: RequestInfo | URL) => {
       const url = String(input);
       fetchCalls.push(url);
       if (url.includes('/api/billing/subscription')) {
@@ -164,7 +164,7 @@ describe('BillingPlansTab UI states', () => {
     let redirectedUrl: string | null = null;
     const futurePeriodEnd = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
 
-    const mockFetch: typeof fetch = async (input: any, init?: any) => {
+    const mockFetch: typeof fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/api/billing/subscription/resume')) {
         resumeCalled = true;
@@ -263,7 +263,7 @@ describe('BillingPlansTab UI states', () => {
 
   it('renders read-only plan & quota summary for non-admin members without manage_billing jargon or invoices', async () => {
     const requestedUrls: string[] = [];
-    const mockFetch: typeof fetch = async (input: any) => {
+    const mockFetch: typeof fetch = async (input: RequestInfo | URL) => {
       const url = String(input);
       requestedUrls.push(url);
       if (url.includes('/api/billing/subscription')) {
@@ -313,7 +313,7 @@ describe('BillingPlansTab UI states', () => {
   });
 
   it('renders invoice history table with an accessible caption and scope="col" on every column header', async () => {
-    const mockFetch: typeof fetch = async (input: any) => {
+    const mockFetch: typeof fetch = async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/api/billing/subscription')) {
         return new Response(
@@ -377,7 +377,7 @@ describe('BillingPlansTab UI states', () => {
   });
 
   it('submits PayFast recurring checkout via a hidden POST form instead of GET query-string redirect', async () => {
-    const mockFetch: typeof fetch = async (input: any) => {
+    const mockFetch: typeof fetch = async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/api/billing/subscription')) {
         return new Response(

@@ -265,10 +265,13 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         } else {
           window.location.href = data.checkoutUrl;
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         setState('error');
         setError({
-          message: err.message || 'Checkout session creation failed. Please try again.',
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Checkout session creation failed. Please try again.',
           code: 'CHECKOUT_FAILED',
           retryable: true,
         });
@@ -343,10 +346,10 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         }
         // Lookup succeeded — proceed to checkout session
         await handleCreateSession(data, data?.suburb || targetSuburb);
-      } catch (err: any) {
+      } catch (err: unknown) {
         setState('error');
         setError({
-          message: err.message || 'Lookup failed. Please try again.',
+          message: err instanceof Error ? err.message : 'Lookup failed. Please try again.',
           code: 'LOOKUP_FAILED',
           retryable: true,
         });
@@ -418,10 +421,10 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
 
       setState('success');
       setIsLoading(false);
-    } catch (err: any) {
+    } catch (err: unknown) {
       setState('error');
       setError({
-        message: err.message || 'Download failed. Please try again.',
+        message: err instanceof Error ? err.message : 'Download failed. Please try again.',
         code: 'DOWNLOAD_FAILED',
         retryable: true,
       });

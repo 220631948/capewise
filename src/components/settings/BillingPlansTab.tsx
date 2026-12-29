@@ -225,8 +225,8 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         throw new Error(invPayload?.error || `Failed to load payment history (HTTP ${invRes.status}).`);
       }
       setInvoices(Array.isArray(invPayload.invoices) ? invPayload.invoices : []);
-    } catch (err: any) {
-      setInvoicesError(err?.message || 'Unable to load payment history.');
+    } catch (err: unknown) {
+      setInvoicesError(err instanceof Error ? err.message : 'Unable to load payment history.');
     } finally {
       setInvoicesLoading(false);
     }
@@ -274,8 +274,8 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       } else {
         setInvoices([]);
       }
-    } catch (err: any) {
-      setError(err?.message || 'Unable to retrieve billing information.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to retrieve billing information.');
     } finally {
       setLoading(false);
       setInvoicesLoading(false);
@@ -356,8 +356,8 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       } else {
         throw new Error('Checkout session did not return a redirect URL.');
       }
-    } catch (err: any) {
-      setCheckoutError(err?.message || 'Failed to update subscription plan.');
+    } catch (err: unknown) {
+      setCheckoutError(err instanceof Error ? err.message : 'Failed to update subscription plan.');
     } finally {
       setUpgradingPlan(null);
     }
@@ -406,8 +406,8 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       } else {
         throw new Error('Checkout session did not return a redirect URL.');
       }
-    } catch (err: any) {
-      setCheckoutError(err?.message || 'Unable to start a new checkout session.');
+    } catch (err: unknown) {
+      setCheckoutError(err instanceof Error ? err.message : 'Unable to start a new checkout session.');
     } finally {
       setResubscribing(false);
     }
@@ -443,8 +443,8 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         variant: 'info',
       });
       onSubscriptionChanged?.();
-    } catch (err: any) {
-      setCheckoutError(err?.message || 'Unable to cancel auto-renewal.');
+    } catch (err: unknown) {
+      setCheckoutError(err instanceof Error ? err.message : 'Unable to cancel auto-renewal.');
     } finally {
       setCanceling(false);
       setShowCancelConfirm(false);
