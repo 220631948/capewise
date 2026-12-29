@@ -211,16 +211,20 @@ function formatSchemeReference(
   };
 }
 
+const MAX_SCALE_QUERY_LENGTH = 500;
+
 /**
  * Extracts numeric scale metrics from natural language intent search queries.
  */
 export function extractScaleFromQuery(query?: string): Record<string, number> | undefined {
   if (!query || typeof query !== 'string') return undefined;
-  const q = query.trim().toLowerCase();
+  const q = query.trim().slice(0, MAX_SCALE_QUERY_LENGTH).toLowerCase();
   const scale: Record<string, number> = {};
 
   // 1. Guest rooms / rooms / bedrooms
-  const roomMatch = q.match(/(\d+)\s*(?:guest\s*rooms?|rooms?|guest\s*bedrooms?|bedrooms?)/i);
+  const roomMatch = q.match(
+    /\b(\d{1,6})\s{0,4}(?:guest\s{0,4}rooms?|rooms?|guest\s{0,4}bedrooms?|bedrooms?)\b/i
+  );
   if (roomMatch) {
     const val = parseInt(roomMatch[1], 10);
     if (Number.isFinite(val) && val >= 0) {
@@ -229,7 +233,9 @@ export function extractScaleFromQuery(query?: string): Record<string, number> | 
   }
 
   // 2. Floor area (sqm, m2, m², square meters)
-  const areaMatch = q.match(/(\d+(?:\.\d+)?)\s*(?:m²|sqm|sq\s*m|m2|square\s*meters?|square\s*metres?)/i);
+  const areaMatch = q.match(
+    /\b(\d{1,7}(?:\.\d{1,4})?)\s{0,4}(?:m²|sqm\b|sq\s{0,4}m\b|m2\b|square\s{0,4}meters?\b|square\s{0,4}metres?\b)/i
+  );
   if (areaMatch) {
     const val = parseFloat(areaMatch[1]);
     if (Number.isFinite(val) && val >= 0) {
@@ -238,7 +244,7 @@ export function extractScaleFromQuery(query?: string): Record<string, number> | 
   }
 
   // 3. Children / kids
-  const childMatch = q.match(/(\d+)\s*(?:children|child|kids?)/i);
+  const childMatch = q.match(/\b(\d{1,6})\s{0,4}(?:children|child|kids?)\b/i);
   if (childMatch) {
     const val = parseInt(childMatch[1], 10);
     if (Number.isFinite(val) && val >= 0) {
@@ -247,7 +253,9 @@ export function extractScaleFromQuery(query?: string): Record<string, number> | 
   }
 
   // 4. Occupants / paying guests
-  const occMatch = q.match(/(\d+)\s*(?:occupants?|paying\s*guests?|guests?|persons?|people)/i);
+  const occMatch = q.match(
+    /\b(\d{1,6})\s{0,4}(?:occupants?|paying\s{0,4}guests?|guests?|persons?|people)\b/i
+  );
   if (occMatch && !roomMatch) {
     const val = parseInt(occMatch[1], 10);
     if (Number.isFinite(val) && val >= 0) {

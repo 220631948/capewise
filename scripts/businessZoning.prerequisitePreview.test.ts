@@ -31,6 +31,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ConsentPrerequisiteService,
+  extractScaleFromQuery,
   filterPrerequisiteResultForGuestView,
   handleConsentPrerequisitePreviewRequest,
   type TieredConsentPrerequisiteResponse,
@@ -280,5 +281,34 @@ describe('Public Business Zoning Tiered Prerequisite Preview', () => {
     } finally {
       process.env.PERMITWISE_PREREQUISITE_PREVIEW_ENABLED = prevPreviewFlag;
     }
+  });
+
+  test('extractScaleFromQuery handles standard scale phrases and resists polynomial ReDoS on repeated digits', () => {
+    assert.deepStrictEqual(extractScaleFromQuery('guest house with 6 guest rooms'), {
+      guest_rooms: 6,
+    });
+    assert.deepStrictEqual(extractScaleFromQuery('second dwelling 120.5 m²'), {
+      floor_area_sqm: 120.5,
+    });
+    assert.deepStrictEqual(extractScaleFromQuery('shop 85 sq m'), {
+      floor_area_sqm: 85,
+    });
+    assert.deepStrictEqual(extractScaleFromQuery('creche for 20 children'), {
+      children: 20,
+    });
+    assert.deepStrictEqual(extractScaleFromQuery('boarding for 6 paying guests'), {
+      occupants: 6,
+    });
+
+    const adversarial = `${'0'.repeat(80_000)}!`;
+    const startedAt = performance.now();
+    const res = extractScaleFromQuery(adversarial);
+    const elapsedMs = performance.now() - startedAt;
+
+    assert.strictEqual(res, undefined);
+    assert.ok(
+      elapsedMs < 250,
+      `Expected linear/bounded execution on adversarial input, got ${elapsedMs.toFixed(2)}ms`
+    );
   });
 });
