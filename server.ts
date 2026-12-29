@@ -6659,14 +6659,16 @@ async function startServer() {
 
   // ---------------------------------------------------------------------------
   // PermitWise Consent Use & Rezoning Prerequisite Engine (PBI-038 / FEAT-PERM-001)
-  // Authenticated evaluation of statutory consent and rezoning pathways, scale ceilings,
-  // and curated procedural submission checklists
+  // Tiered Public/Private Endpoint:
+  // - Unauthenticated guests: verdict, matched statutory use, scale threshold status,
+  //   headline statutory citation, and locked checklist count (no procedural instructions)
+  // - Authenticated users: full statutory pathways, scale ceilings, and curated MPBL checklists
   // ---------------------------------------------------------------------------
   app.post(
     '/api/permitwise/parcels/:sg26/prerequisite-eval',
     planningLimiter,
     (req, res, next) => {
-      if (process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED !== 'true') {
+      if (process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED === 'false') {
         res.status(503).json({
           error: 'PermitWise prerequisite engine is disabled',
           code: 'FEATURE_DISABLED',
@@ -6675,7 +6677,6 @@ async function startServer() {
       }
       next();
     },
-    requireAuth({ structuredErrors: true }),
     async (req, res) => {
       await handleConsentPrerequisiteRequest(req, res, {
         adminAuth: getAdminAuth(),
