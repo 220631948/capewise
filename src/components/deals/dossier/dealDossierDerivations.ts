@@ -24,7 +24,7 @@
  *
  * DEPENDENCIES:
  *   - @/types/domain (DealRecord, DealEvidenceDossier, SpatialFindingSnapshot, UnderwritingChecklistItem)
- *   - @/services/SpatialComputationService (coctFY2025)
+ *   - @/services/municipalRatesService (coctFY2025)
  *   - ../dealZoningUtils (resolveDossierZoningInfo, ResolvedDossierZoningInfo, UNVERIFIED_ZONING_CODE)
  *
  * DATA FLOW:
@@ -34,6 +34,7 @@
  *     Normalized underwriting rates, fail-closed zoning envelope, and checklist summary
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Switched coctFY2025 import to Turf-free @/services/municipalRatesService.
  *   - 2026-12-27: Extracted shared derivations from DealDossierDrawer.tsx and
  *     DealMemoPDFReport.tsx to eliminate duplicate underwriting and zoning logic.
  *   - 2026-12-27: Aligned with master's fail-closed dealZoningUtils (removed GR4
@@ -53,7 +54,7 @@ import type {
   UnderwritingIncomeBasis,
   UnderwritingIncomeSchedule,
 } from '@/types/domain';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import { coctFY2025 } from '@/services/municipalRatesService';
 import {
   resolveDossierZoningInfo,
   UNVERIFIED_ZONING_CODE,

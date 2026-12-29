@@ -16,7 +16,7 @@
  * ARCHITECTURE ROLE:
  *   Shared pure-logic module consumed by DealsPage, AddDealDialog,
  *   DealDossierDrawer, and DealMemoPDFReport. Delegates all municipal
- *   rate calculations to SpatialComputationService.computeValuationMatrix.
+ *   rate calculations to computeValuationMatrix in municipalRatesService.
  *
  * KEY ELEMENTS:
  *   - UNVERIFIED_ZONING_CODE
@@ -29,7 +29,7 @@
  *   - @/types/domain (DealPriority, DealRecord, ZoningEnvelopeSnapshot)
  *   - @/types/confidence (DataConfidenceTier)
  *   - @/utils/zoningLookup (COCT_DMS_ZONING_OPTIONS, getZoningDetails)
- *   - @/services/SpatialComputationService (SpatialComputationService)
+ *   - @/services/municipalRatesService (computeValuationMatrix)
  *
  * DATA FLOW:
  *   Input:
@@ -38,6 +38,7 @@
  *     Structured ZoningEnvelopeSnapshot, enriched deal metrics, or fail-closed DossierZoningInfo
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Switched FY2025 tariff import to Turf-free @/services/municipalRatesService.
  *   - 2026-12-27: Created to replace unanchored deal.notes substring matching and hardcoded GR4 fallbacks.
  *
  * AI AGENT NOTES:
@@ -47,7 +48,7 @@
  */
 
 import { DataConfidenceTier } from '@/types/confidence';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { computeValuationMatrix } from '@/services/municipalRatesService';
 import type { DealPriority, DealRecord, ZoningEnvelopeSnapshot } from '@/types/domain';
 import { COCT_DMS_ZONING_OPTIONS, getZoningDetails } from '@/utils/zoningLookup';
 
@@ -180,7 +181,7 @@ export function enrichDealWithStructuredZoning(deal: DealRecord): EnrichedDealRe
     ? getStructuredFloorFactor(structuredCode, deal.evidenceDossier?.zoningEnvelope?.floorFactor)
     : 0;
 
-  const coct = SpatialComputationService.computeValuationMatrix(deal.value || 0, zoning, '2025');
+  const coct = computeValuationMatrix(deal.value || 0, zoning, '2025');
   const monthlyRatesZar = coct.monthlyPropertyRatesZar;
   const netAnnualYield = computeNetAnnualYieldFromSchedule(deal);
 
