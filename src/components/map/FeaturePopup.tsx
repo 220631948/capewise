@@ -510,15 +510,15 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               {/* 1. Basic Erf Details Grid */}
               <div className="grid grid-cols-2 gap-2">
                 <div className="bg-elevated p-2.5 rounded-xl border border-border-default">
-                  <span className="block text-[10px] uppercase font-bold text-surface-500 tracking-wider">Erf Number</span>
+                  <span className="block text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Erf Number</span>
                   <span className="block text-xs tabular-nums font-mono font-bold text-fg-primary truncate">{erfNo}</span>
                 </div>
                 <div className="bg-elevated p-2.5 rounded-xl border border-border-default">
-                  <span className="block text-[10px] uppercase font-bold text-surface-500 tracking-wider">Suburb / Area</span>
+                  <span className="block text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Suburb / Area</span>
                   <span className="block text-xs font-semibold text-fg-primary truncate">{suburb}</span>
                 </div>
                 <div className="bg-elevated p-2.5 rounded-xl border border-border-default">
-                  <span className="block text-[10px] uppercase font-bold text-surface-500 tracking-wider">Extent Area</span>
+                  <span className="block text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Extent Area</span>
                   <span className="block text-xs tabular-nums font-mono font-bold text-primary-600 dark:text-primary-400">
                     {areaSqm ? `${Math.round(Number(areaSqm))} m²` : 'N/A'}
                   </span>
@@ -528,7 +528,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   className="bg-elevated p-2.5 rounded-xl border border-border-default"
                 >
                   <div className="flex items-center justify-between gap-1">
-                    <span className="block text-[10px] uppercase font-bold text-surface-500 tracking-wider">Official Valuation</span>
+                    <span className="block text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Official Valuation</span>
                     {valuationState.status === 'official' && (
                       <span
                         data-testid="popup-valuation-source-badge"
@@ -541,7 +541,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   {valuationState.status === 'loading' ? (
                     <span
                       data-testid="popup-valuation-loading"
-                      className="mt-0.5 flex items-center gap-1 text-xs font-medium text-surface-500"
+                      className="mt-0.5 flex items-center gap-1 text-xs font-medium text-fg-secondary"
                     >
                       <Loader2 className="w-3 h-3 animate-spin text-primary-500" aria-hidden="true" />
                       Checking roll...
@@ -553,7 +553,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   ) : (
                     <span
                       data-testid="popup-valuation-unknown"
-                      className="block text-xs font-semibold text-surface-500 mt-0.5"
+                      className="block text-xs font-semibold text-fg-secondary mt-0.5"
                     >
                       Unknown
                     </span>
@@ -564,7 +564,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               {/* 2. Owner Classification */}
               <div className="bg-elevated p-2.5 rounded-xl border border-border-default space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider flex items-center gap-1">
+                  <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider flex items-center gap-1">
                     <UserCheck className="w-3 h-3 text-primary-600 dark:text-primary-400" /> Owner Classification
                   </span>
                   <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${ownerClass.badgeColor}`}>
@@ -579,7 +579,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                 <div className="bg-elevated p-2.5 rounded-xl border border-border-default space-y-2">
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Land Use Zoning</span>
+                      <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider block">Land Use Zoning</span>
                       <span className="text-xs font-bold text-fg-primary block mt-0.5">{zoningDetails.name}</span>
                     </div>
                     <span className="bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/30 px-2 py-0.5 rounded text-xs tabular-nums font-mono font-bold">
@@ -589,26 +589,26 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
 
                   <div className="grid grid-cols-2 gap-1.5 text-xs pt-1.5 border-t border-border-default">
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Category</span>
+                      <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider block">Category</span>
                       <span className="text-primary-700 dark:text-primary-300 font-semibold">{zoningDetails.category}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Height Limit</span>
+                      <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider block">Height Limit</span>
                       <span className="text-fg-secondary tabular-nums font-mono font-semibold">{zoningDetails.maxHeight}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Max Coverage</span>
+                      <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider block">Max Coverage</span>
                       <span className="text-primary-700 dark:text-primary-300 tabular-nums font-mono font-semibold">{zoningDetails.maxCoverage}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">FAR / Floor Factor</span>
+                      <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider block">FAR / Floor Factor</span>
                       <span className="text-state-warning tabular-nums font-mono font-semibold">{zoningDetails.far}</span>
                     </div>
                   </div>
 
                   {zoningDetails.primaryUses && zoningDetails.primaryUses.length > 0 && (
                     <div className="pt-1.5 border-t border-border-default">
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1">Primary Permitted Uses</span>
+                      <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider block mb-1">Primary Permitted Uses</span>
                       <div className="flex flex-wrap gap-1">
                         {zoningDetails.primaryUses.map((use, i) => (
                           <span key={i} className="bg-muted text-fg-secondary text-[10px] px-1.5 py-0.5 rounded border border-border-default">
