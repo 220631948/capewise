@@ -23,6 +23,8 @@
  *   - Verify PlanningTab does not statically import (directly or
  *     transitively) vendor-pdf, DepartureDeltaSimulator,
  *     OpportunityScoreCard, or Planning3DMassingView
+ *   - Verify RatesCalculatorPage and AppRouteShell do not statically import
+ *     (directly or transitively) vendor-turf
  *
  * ARCHITECTURE ROLE:
  *   Build-artifact regression gate. Invoked by CI (`validate` job right
@@ -89,6 +91,14 @@ export const FORBIDDEN_STATIC_IMPORTS = [
       'OpportunityScoreCard',
       'Planning3DMassingView',
     ],
+  },
+  {
+    sourcePrefix: 'RatesCalculatorPage',
+    forbiddenPrefixes: ['vendor-turf'],
+  },
+  {
+    sourcePrefix: 'AppRouteShell',
+    forbiddenPrefixes: ['vendor-turf'],
   },
 ];
 

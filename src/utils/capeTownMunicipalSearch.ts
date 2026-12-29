@@ -22,7 +22,6 @@
  *   - parseErfQuery(), searchMunicipalAreas(), generateSyntheticErfRecord()
  *
  * DEPENDENCIES:
- *   - @turf/helpers (point), @turf/buffer (buffer)
  *   - ParcelRecord type from '@/types/domain'
  *
  * DATA FLOW:
@@ -32,19 +31,65 @@
  *     Parsed query parts, matching MunicipalAreaCode list, or a generated ErfRecord
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced static `@turf/buffer` and `@turf/helpers` imports
+ *     with a pure-math geodesic circle polygon helper so `AppRouteShell`
+ *     (`useErfSearch` -> `capeTownMunicipalSearch`) never statically pulls
+ *     `vendor-turf` into initial route bundles.
  *   - 2026-11-01 (PERF-005): `point` and `buffer` imported from `@turf/helpers`
  *     and `@turf/buffer` instead of the `@turf/turf` barrel (tree-shaking).
  *   - Synthetic records are generated deterministically, never fetched.
- *   - Parcel geometry is a turf buffer around the area center with tiny offsets.
+ *   - Parcel geometry is a 35m geodesic circle polygon around the area center with tiny offsets.
  *   - Valuation is derived from the area's average land value.
  *
  * AI AGENT NOTES:
+ *   - Keep this module strictly free of `@turf/*` imports so `AppRouteShell`
+ *     stays free of `vendor-turf`.
  *   - Deterministic offsets and area selection use the erf number modulo operations.
  * ============================================================
  */
 import type { ParcelRecord } from '@/types/domain';
-import buffer from '@turf/buffer';
-import { point } from '@turf/helpers';
+
+const EARTH_RADIUS_METERS = 6371008.8;
+
+/**
+ * Builds a closed RFC 7946 right-hand-rule (counterclockwise exterior ring)
+ * geodesic circle polygon in EPSG:4326 `[longitude, latitude]` order.
+ */
+function buildGeodesicCirclePolygon(
+  lng: number,
+  lat: number,
+  radiusMeters: number,
+  steps: number = 32,
+): { type: 'Polygon'; coordinates: [number, number][][] } {
+  const latRad = (lat * Math.PI) / 180;
+  const lngRad = (lng * Math.PI) / 180;
+  const angularDist = radiusMeters / EARTH_RADIUS_METERS;
+  const sinLat = Math.sin(latRad);
+  const cosLat = Math.cos(latRad);
+  const sinAng = Math.sin(angularDist);
+  const cosAng = Math.cos(angularDist);
+
+  const ring: [number, number][] = [];
+  // Counterclockwise bearings (East -> North -> West -> South) satisfy RFC 7946 RHR.
+  for (let i = 0; i < steps; i++) {
+    const theta = (2 * Math.PI * i) / steps;
+    const bearing = Math.PI / 2 - theta;
+    const destLatRad = Math.asin(sinLat * cosAng + cosLat * sinAng * Math.cos(bearing));
+    const destLngRad =
+      lngRad +
+      Math.atan2(
+        Math.sin(bearing) * sinAng * cosLat,
+        cosAng - sinLat * Math.sin(destLatRad),
+      );
+    ring.push([(destLngRad * 180) / Math.PI, (destLatRad * 180) / Math.PI]);
+  }
+  ring.push([ring[0][0], ring[0][1]]);
+
+  return {
+    type: 'Polygon',
+    coordinates: [ring],
+  };
+}
 
 export interface MunicipalAreaCode {
   code: string;
@@ -254,18 +299,7 @@ export function generateSyntheticErfRecord(erfNum: string, areaHint?: string): P
   const lat = targetArea.center.lat + latOffset;
   const lng = targetArea.center.lng + lngOffset;
 
-  const pt = point([lng, lat]);
-  const buffered = buffer(pt, 0.035, { units: 'kilometers' });
-  const parcelGeometry = buffered ? (buffered.geometry as any) : {
-    type: "Polygon",
-    coordinates: [[
-      [lng - 0.0003, lat - 0.0003],
-      [lng + 0.0003, lat - 0.0003],
-      [lng + 0.0003, lat + 0.0003],
-      [lng - 0.0003, lat + 0.0003],
-      [lng - 0.0003, lat - 0.0003]
-    ]]
-  };
+  const parcelGeometry = buildGeodesicCirclePolygon(lng, lat, 35, 32);
 
   const areaSizeSqm = 450 + (erfInt % 1200);
   const valuationZar = Math.round((targetArea.avgLandValueZar * (0.6 + (erfInt % 100) / 100)) / 100000) * 100000;

@@ -25,7 +25,7 @@
  * DEPENDENCIES:
  *   - react, react-router (Link)
  *   - lucide-react
- *   - @/services/SpatialComputationService
+ *   - @/services/municipalRatesService
  *   - @/components/property/coctUtilityTariffs
  *   - @/config/complianceFlags
  *
@@ -68,7 +68,7 @@ import {
   checkValuationSanityZar,
   computeCoctRates,
   type CoctRatesCategory,
-} from '@/services/SpatialComputationService';
+} from '@/services/municipalRatesService';
 import type { CoctWaterMeterSizeMm } from '@/components/property/coctUtilityTariffs';
 import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '@/config/complianceFlags';
 import {

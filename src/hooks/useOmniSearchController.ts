@@ -36,7 +36,7 @@
  * DEPENDENCIES:
  *   - react (useEffect, useRef, useState)
  *   - @/lib/algolia (searchClient, PROPERTIES_INDEX, buildAlgoliaFilters, buildAuthHeaders)
- *   - @/source_connectors/cctOpenDataClient (CADASTRE_PARCELS_STORE)
+ *   - @/source_connectors/cadastreParcelsStore (CADASTRE_PARCELS_STORE)
  *   - @/utils/apiConfig (fetchWithAuthRetry)
  *   - @/hooks/useErfSearch (useErfSearch, ParcelRecord)
  *
@@ -66,7 +66,7 @@ import {
   buildAlgoliaFilters,
   buildAuthHeaders,
 } from '@/lib/algolia';
-import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cadastreParcelsStore';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { useErfSearch, type ParcelRecord } from '@/hooks/useErfSearch';
 

@@ -27,9 +27,10 @@
  *   - searchByErfNumber, searchSuggestions, clearResults, fetchErfDetails
  *
  * DEPENDENCIES:
- *   - @turf/centroid (modular; never the @turf/turf barrel)
+ *   - @turf/centroid (dynamically imported on demand; never static or @turf/turf barrel)
  *   - @/services/offlineCadastreService (searchOfflineCadastre, getOfflineRecordById, getOfflineGeometry, startProgressiveHydration)
- *   - @/source_connectors/cctOpenDataClient (searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE)
+ *   - @/source_connectors/cadastreParcelsStore (CADASTRE_PARCELS_STORE)
+ *   - @/source_connectors/cctOpenDataClient (searchCCTParcels, getLiveErfRecordById)
  *   - @/services/appCacheService, @/services/geocodingService (dynamic import)
  *   - @/utils/capeTownMunicipalSearch
  *   - @/lib/safeFirestore, @/lib/firebase
@@ -42,6 +43,10 @@
  *     results: ParcelRecord[], isSearching, error
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced static `@turf/centroid` import with a cached on-demand
+ *     dynamic import and imported `CADASTRE_PARCELS_STORE` from the Turf-free
+ *     `cadastreParcelsStore` module so `AppRouteShell` never statically pulls
+ *     `vendor-turf`.
  *   - 2026-12-26: Added optional AbortSignal parameter and internal monotonic sequence guard
  *     to searchSuggestions (plus sequence bump in clearResults and unmount cleanup) so stale
  *     or aborted suggestion lookups never overwrite newer results or loading indicators.
@@ -71,12 +76,25 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { collection, query, where, doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-// Modular @turf import (tree-shaken): same v7 centroid the @turf/turf barrel
-// re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
-import centroid from '@turf/centroid';
+// On-demand modular @turf/centroid loader: keeps `vendor-turf` out of
+// AppRouteShell initial bundles while producing identical live ERF centroids.
+type TurfCentroidFn = (typeof import('@turf/centroid'))['default'];
+let turfCentroidPromise: Promise<TurfCentroidFn> | null = null;
 
-const turf = { centroid };
-import { searchCCTParcels, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+function loadTurfCentroid(): Promise<TurfCentroidFn> {
+  if (!turfCentroidPromise) {
+    turfCentroidPromise = import('@turf/centroid')
+      .then((mod) => mod.default)
+      .catch((err) => {
+        turfCentroidPromise = null;
+        throw err;
+      });
+  }
+  return turfCentroidPromise;
+}
+
+import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cadastreParcelsStore';
+import { searchCCTParcels, getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 import { appCacheService } from '@/services/appCacheService';
 import {
   searchOfflineCadastre,
@@ -432,10 +450,13 @@ export function useErfSearch() {
        // Prioritize live open data layer search
        const liveData = await searchCCTParcels(erfNumber);
        if (liveData && liveData.features) {
+          const centroidFn = liveData.features.some((f: any) => Boolean(f.geometry))
+            ? await loadTurfCentroid()
+            : null;
           const parsed = (liveData.features.map((f: any) => {
              const props = f.properties;
              let lat = 0, lng = 0;
-             const centroid = f.geometry ? turf.centroid(f) : null;
+             const centroid = f.geometry && centroidFn ? centroidFn(f) : null;
              if (centroid) {
                lng = centroid.geometry.coordinates[0];
                lat = centroid.geometry.coordinates[1];
@@ -529,10 +550,14 @@ export function useErfSearch() {
             if (liveSeeds.length > 0) {
               void hydrateLiveCadastreRecords(liveSeeds, { shardKey: 'search-suggestions' }).catch(() => {});
             }
+            const centroidFn = liveData.features.some((f: any) => Boolean(f.geometry))
+              ? await loadTurfCentroid()
+              : null;
+            if (isStale()) return;
             const cctParsed = (liveData.features.map((f: any) => {
               const props = f.properties;
               let lat = 0, lng = 0;
-              const centroid = f.geometry ? turf.centroid(f) : null;
+              const centroid = f.geometry && centroidFn ? centroidFn(f) : null;
               if (centroid) {
                 lng = centroid.geometry.coordinates[0];
                 lat = centroid.geometry.coordinates[1];

@@ -29,7 +29,7 @@
  * DEPENDENCIES:
  *   - @/types/domain (ParcelRecord, LngLatTuple, isValidLngLat, isNullIsland)
  *   - @/hooks/useDrawings (Drawing type)
- *   - @/source_connectors/cctOpenDataClient (CADASTRE_PARCELS_STORE)
+ *   - @/source_connectors/cadastreParcelsStore (CADASTRE_PARCELS_STORE)
  *
  * DATA FLOW:
  *   Input:
@@ -60,7 +60,7 @@ import {
   type ParcelRecord,
 } from '@/types/domain';
 import type { Drawing } from '@/hooks/useDrawings';
-import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cadastreParcelsStore';
 
 export interface MapCameraHandoffIntent {
   mode: 'camera';

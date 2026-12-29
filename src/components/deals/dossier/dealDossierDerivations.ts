@@ -24,7 +24,7 @@
  *
  * DEPENDENCIES:
  *   - @/types/domain (DealRecord, DealEvidenceDossier, SpatialFindingSnapshot, UnderwritingChecklistItem)
- *   - @/services/SpatialComputationService (coctFY2025)
+ *   - @/services/municipalRatesService (coctFY2025)
  *   - ../dealZoningUtils (resolveDossierZoningInfo, ResolvedDossierZoningInfo, UNVERIFIED_ZONING_CODE)
  *
  * DATA FLOW:
@@ -51,7 +51,7 @@ import type {
   SpatialFindingSnapshot,
   UnderwritingChecklistItem,
 } from '@/types/domain';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import { coctFY2025 } from '@/services/municipalRatesService';
 import {
   resolveDossierZoningInfo,
   UNVERIFIED_ZONING_CODE,

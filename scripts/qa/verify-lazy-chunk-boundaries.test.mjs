@@ -88,6 +88,11 @@ function makeCleanAssets() {
     'geminiService-G2.js': 'export const g=()=>"ai";',
     'vendor-react-RRR.js': 'export const a=(t)=>t;',
     'vendor-pdf-PPP.js': 'export const PDFDocument={create:()=>null};',
+    'vendor-turf-TTT.js': 'export const centroid=()=>null;',
+    'RatesCalculatorPage-RC1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function RatesCalculatorPage(){return r("div",null,"rates")}',
+    'AppRouteShell-AS1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function AppRouteShell(){return r("div",null,"shell")}',
     'CartesianChart-CCC.js': 'export const a=(t)=>t;',
     'UdzTaxSimulatorStudio-U1.js': 'export const a=()=>null;',
   };
@@ -167,6 +172,27 @@ describe('verify-lazy-chunk-boundaries', () => {
     assert.ok(
       result.violations.some((v) => v.includes('PlanningTab-P2.js') && v.includes('vendor-pdf-PPP.js')),
       `Expected PlanningTab vendor-pdf leak violation, got: ${result.violations.join('\n')}`,
+    );
+  });
+
+  test('verifyDistAssets fails when RatesCalculatorPage or AppRouteShell transitively statically imports vendor-turf', () => {
+    const assets = makeCleanAssets();
+    assets['SpatialComputationService-SC1.js'] =
+      'import{centroid}from"./vendor-turf-TTT.js";export const calc=()=>centroid();';
+    assets['RatesCalculatorPage-RC1.js'] =
+      'import{calc}from"./SpatialComputationService-SC1.js";export function RatesCalculatorPage(){return calc()}';
+    assets['AppRouteShell-AS1.js'] =
+      'import{centroid}from"./vendor-turf-TTT.js";export function AppRouteShell(){return centroid()}';
+
+    const result = withTempAssets(assets, (dir) => verifyDistAssets(dir));
+    assert.strictEqual(result.ok, false);
+    assert.ok(
+      result.violations.some((v) => v.includes('RatesCalculatorPage-RC1.js') && v.includes('vendor-turf-TTT.js')),
+      `Expected RatesCalculatorPage vendor-turf leak violation, got: ${result.violations.join('\n')}`,
+    );
+    assert.ok(
+      result.violations.some((v) => v.includes('AppRouteShell-AS1.js') && v.includes('vendor-turf-TTT.js')),
+      `Expected AppRouteShell vendor-turf leak violation, got: ${result.violations.join('\n')}`,
     );
   });
 

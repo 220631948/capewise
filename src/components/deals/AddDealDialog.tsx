@@ -29,7 +29,7 @@
  *   - React (useState, useEffect)
  *   - react-router (useNavigate)
  *   - @/hooks/useDeals (useDeals)
- *   - @/services/SpatialComputationService (coctFY2025 — canonical AGENTS.md §5 single source of truth)
+ *   - @/services/municipalRatesService (coctFY2025 — canonical municipal valuation single source of truth)
  *   - @/types/domain (DealRecord, DealStage, DealPriority, DEAL_STAGES_ORDERED, DEAL_STAGE_LABELS, isValidLngLat, DealEvidenceDossier, StatutoryUnderwritingSnapshot, ZoningEnvelopeSnapshot, SpatialFindingSnapshot, UnderwritingChecklistItem, LngLatTuple)
  *   - @/types/confidence (DataConfidenceTier)
  *   - @/components/ui/ConfidenceBadge (ConfidenceBadge)
@@ -62,7 +62,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { useDeals, type DealMutationResult } from '@/hooks/useDeals';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import { coctFY2025 } from '@/services/municipalRatesService';
 import { COCT_DMS_ZONING_OPTIONS } from '@/utils/zoningLookup';
 import {
   buildZoningEnvelopeFromCode,

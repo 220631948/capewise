@@ -30,8 +30,9 @@
  *   - getLiveErfRecord, getLiveErfRecordById, getDynamicFallbackRecord
  *
  * DEPENDENCIES:
+ *   - ./cadastreParcelsStore (CadastreParcelRecord, CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE)
  *   - @turf/helpers (point), @turf/buffer, @turf/centroid, @turf/rewind,
- *     @turf/clean-coords (modular; never the @turf/turf barrel)
+ *     @turf/clean-coords (dynamically imported on demand; never static or @turf/turf barrel)
  *   - ../lib/robustFetch (fetchJson with retry/backoff)
  *
  * DATA FLOW:
@@ -41,6 +42,10 @@
  *     Normalized GeoJSON FeatureCollection or enriched Live ERF Record
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Extracted static `CADASTRE_PARCELS_STORE` and provenance into
+ *     `./cadastreParcelsStore` (re-exported here) and replaced static `@turf/*`
+ *     imports with cached on-demand dynamic imports so `AppRouteShell` never
+ *     statically pulls `vendor-turf`.
  *   - 2026-11-27: (ADM-001) proxiedFetch no longer falls back to
  *     'http://localhost:3000'. Without a configured base it throws a descriptive
  *     error instead of silently proxying municipal lookups to a developer machine;
@@ -85,21 +90,81 @@
  * ============================================================
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
-// re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
-import { point } from '@turf/helpers';
-import buffer from '@turf/buffer';
-import centroid from '@turf/centroid';
-import rewind from '@turf/rewind';
-import cleanCoords from '@turf/clean-coords';
-
-const turf = { point, buffer, centroid, rewind, cleanCoords };
+// On-demand modular @turf/* dynamic loaders: keeps `vendor-turf` out of
+// non-map initial bundles while preserving exact v7 geometry normalization,
+// centroid extraction, and fallback buffering when live parcel processing runs.
+import {
+  CADASTRE_PARCELS_STORE,
+  CADASTRE_PARCELS_STORE_PROVENANCE,
+  type CadastreParcelRecord,
+} from './cadastreParcelsStore';
 import { fetchJson } from '../lib/robustFetch';
 import { getApiBaseUrl } from '../utils/apiConfig';
 import {
   hydrateLiveCadastreRecords,
   geoJsonFeaturesToCadastreSeeds,
 } from '../services/offlineCadastreService';
+
+export { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE };
+export type { CadastreParcelRecord };
+
+type TurfRewindFn = (typeof import('@turf/rewind'))['default'];
+type TurfCleanCoordsFn = (typeof import('@turf/clean-coords'))['default'];
+type TurfCentroidFn = (typeof import('@turf/centroid'))['default'];
+type TurfPointFn = (typeof import('@turf/helpers'))['point'];
+type TurfBufferFn = (typeof import('@turf/buffer'))['default'];
+
+let turfNormalizePromise: Promise<{ rewind: TurfRewindFn; cleanCoords: TurfCleanCoordsFn }> | null = null;
+let turfCentroidPromise: Promise<TurfCentroidFn> | null = null;
+let turfBufferPromise: Promise<{ point: TurfPointFn; buffer: TurfBufferFn }> | null = null;
+
+function loadTurfNormalize(): Promise<{ rewind: TurfRewindFn; cleanCoords: TurfCleanCoordsFn }> {
+  if (!turfNormalizePromise) {
+    turfNormalizePromise = Promise.all([
+      import('@turf/rewind'),
+      import('@turf/clean-coords'),
+    ])
+      .then(([rewindMod, cleanCoordsMod]) => ({
+        rewind: rewindMod.default,
+        cleanCoords: cleanCoordsMod.default,
+      }))
+      .catch((err) => {
+        turfNormalizePromise = null;
+        throw err;
+      });
+  }
+  return turfNormalizePromise;
+}
+
+function loadTurfCentroid(): Promise<TurfCentroidFn> {
+  if (!turfCentroidPromise) {
+    turfCentroidPromise = import('@turf/centroid')
+      .then((mod) => mod.default)
+      .catch((err) => {
+        turfCentroidPromise = null;
+        throw err;
+      });
+  }
+  return turfCentroidPromise;
+}
+
+function loadTurfBuffer(): Promise<{ point: TurfPointFn; buffer: TurfBufferFn }> {
+  if (!turfBufferPromise) {
+    turfBufferPromise = Promise.all([
+      import('@turf/helpers'),
+      import('@turf/buffer'),
+    ])
+      .then(([helpersMod, bufferMod]) => ({
+        point: helpersMod.point,
+        buffer: bufferMod.default,
+      }))
+      .catch((err) => {
+        turfBufferPromise = null;
+        throw err;
+      });
+  }
+  return turfBufferPromise;
+}
 
 function writeThroughLiveFeatures(features: unknown[], shardKey: string): void {
   if (!Array.isArray(features) || features.length === 0) return;
@@ -210,172 +275,8 @@ export function reprojectLoToWgs84(y: number, x: number, centralMeridian: 19 | 2
 }
 
 // ============================================================
-// TIER 2: INDEXED CADASTRE PARCELS STORE (Firestore / Local Index)
+// TIER 2: INDEXED CADASTRE PARCELS STORE (re-exported from ./cadastreParcelsStore)
 // ============================================================
-export interface CadastreParcelRecord {
-  id: string;
-  objectId: number;
-  erfNumber: string;
-  suburb: string;
-  allotmentArea: string;
-  municipality: string;
-  address: string;
-  zoningCode: string;
-  zoningDescription: string;
-  zoningScheme: string;
-  valuationZar: number;
-  extentM2?: number;
-  monthlyRatesZar?: number;
-  utilityEstimateZar?: number;
-  center: { lng: number; lat: number };
-  coordinates: [number, number][][];
-}
-
-/**
- * P0 TRUST: the store below is a deterministic synthetic fixture, not a municipal cadastre.
- * Any consumer that resolves parcel facts from it must badge the resulting evidence as
- * DEMO_FIXTURE_CADASTRE — never as an authoritative cadastre match. Plugging in a real
- * cadastre feed replaces this constant, not the badge logic.
- */
-export const CADASTRE_PARCELS_STORE_PROVENANCE = 'DEMO_FIXTURE_CADASTRE' as const;
-
-export const CADASTRE_PARCELS_STORE: CadastreParcelRecord[] = [
-  // P0 TRUST: deterministic synthetic DEMO fixtures (IDs preserved).
-  // Never present as municipal production; consumers must badge DEMO.
-  // Primary Test Fixture: 5 Retreat Road, Cafda Village, Cape Town
-  {
-    id: "wcgp-1029",
-    objectId: 1029,
-    erfNumber: "1029",
-    suburb: "Cafda Village, Retreat",
-    allotmentArea: "Cafda Village, Retreat",
-    municipality: "City of Cape Town",
-    address: "5 Retreat Road, Cafda Village, Cape Town",
-    zoningCode: "SR1",
-    zoningDescription: "Single Residential 1: Conventional Housing (SR1)",
-    zoningScheme: "DMS 2015",
-    valuationZar: 1450000,
-    extentM2: 495,
-    center: { lng: 18.4720, lat: -34.0580 },
-    coordinates: [[
-      [18.47175, -34.05785],
-      [18.47225, -34.05785],
-      [18.47225, -34.05815],
-      [18.47175, -34.05815],
-      [18.47175, -34.05785]
-    ]]
-  },
-  {
-    id: "wcgp-2045",
-    objectId: 2045,
-    erfNumber: "2045",
-    suburb: "Green Point",
-    allotmentArea: "Green Point",
-    municipality: "City of Cape Town",
-    address: "42 Somerset Road, Green Point",
-    zoningCode: "GR4",
-    zoningDescription: "General Residential 4 (GR4)",
-    zoningScheme: "DMS 2015",
-    valuationZar: 4850000,
-    extentM2: 720,
-    center: { lng: 18.4110, lat: -33.9080 },
-    coordinates: [[
-      [18.4107, -33.9078],
-      [18.4113, -33.9078],
-      [18.4113, -33.9082],
-      [18.4107, -33.9082],
-      [18.4107, -33.9078]
-    ]]
-  },
-  {
-    id: "wcgp-3112",
-    objectId: 3112,
-    erfNumber: "3112",
-    suburb: "Woodstock",
-    allotmentArea: "Woodstock",
-    municipality: "City of Cape Town",
-    address: "180 Albert Road, Woodstock",
-    zoningCode: "MU2",
-    zoningDescription: "Mixed Use 2 (MU2)",
-    zoningScheme: "DMS 2015",
-    valuationZar: 3200000,
-    extentM2: 380,
-    center: { lng: 18.4480, lat: -33.9270 },
-    coordinates: [[
-      [18.4477, -33.9268],
-      [18.4483, -33.9268],
-      [18.4483, -33.9272],
-      [18.4477, -33.9272],
-      [18.4477, -33.9268]
-    ]]
-  },
-  {
-    id: "wcgp-4501",
-    objectId: 4501,
-    erfNumber: "4501",
-    suburb: "Rondebosch",
-    allotmentArea: "Rondebosch",
-    municipality: "City of Cape Town",
-    address: "12 Camp Ground Road, Rondebosch",
-    zoningCode: "SR1",
-    zoningDescription: "Single Residential 1 (SR1)",
-    zoningScheme: "DMS 2015",
-    valuationZar: 3950000,
-    extentM2: 560,
-    center: { lng: 18.4610, lat: -33.9620 },
-    coordinates: [[
-      [18.4607, -33.9618],
-      [18.4613, -33.9618],
-      [18.4613, -33.9622],
-      [18.4607, -33.9622],
-      [18.4607, -33.9618]
-    ]]
-  },
-  {
-    id: "wcgp-5890",
-    objectId: 5890,
-    erfNumber: "5890",
-    suburb: "Claremont",
-    allotmentArea: "Claremont",
-    municipality: "City of Cape Town",
-    address: "240 Main Road, Claremont",
-    zoningCode: "GB5",
-    zoningDescription: "General Business 5 (GB5)",
-    zoningScheme: "DMS 2015",
-    valuationZar: 6200000,
-    extentM2: 890,
-    center: { lng: 18.4650, lat: -33.9840 },
-    coordinates: [[
-      [18.4647, -33.9838],
-      [18.4653, -33.9838],
-      [18.4653, -33.9842],
-      [18.4647, -33.9842],
-      [18.4647, -33.9838]
-    ]]
-  },
-  {
-    id: "wcgp-6721",
-    objectId: 6721,
-    erfNumber: "6721",
-    suburb: "Cape Town CBD",
-    allotmentArea: "Cape Town Allotment Area",
-    municipality: "City of Cape Town",
-    address: "80 Buitengracht Street, Cape Town CBD",
-    zoningCode: "MU3",
-    zoningDescription: "Mixed Use 3 (MU3)",
-    zoningScheme: "DMS 2015",
-    valuationZar: 8500000,
-    extentM2: 650,
-    center: { lng: 18.4200, lat: -33.9250 },
-    coordinates: [[
-      [18.4197, -33.9248],
-      [18.4203, -33.9248],
-      [18.4203, -33.9252],
-      [18.4197, -33.9252],
-      [18.4197, -33.9248]
-    ]]
-  }
-];
 
 function findTier2ParcelByCoords(lng: number, lat: number): CadastreParcelRecord | null {
   for (const p of CADASTRE_PARCELS_STORE) {
@@ -504,11 +405,12 @@ async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any
   }
 }
 
-function normalizeGeoJSON(data: any) {
-  if (data && data.features && Array.isArray(data.features)) {
+async function normalizeGeoJSON(data: any) {
+  if (data && data.features && Array.isArray(data.features) && data.features.length > 0) {
+    const { rewind, cleanCoords } = await loadTurfNormalize();
     data.features = data.features.map((f: any) => {
       try {
-        return turf.rewind(turf.cleanCoords(f), { reverse: true });
+        return rewind(cleanCoords(f), { reverse: true });
       } catch {
         return f;
       }
@@ -556,7 +458,7 @@ export async function queryCCTParcelsByCoords(lng: number, lat: number) {
 
   try {
     const data = await proxiedFetch(url);
-    const normalized = normalizeGeoJSON(data);
+    const normalized = await normalizeGeoJSON(data);
     if (normalized?.features?.length > 0) {
       geoJsonQueryCache.set(cacheKey, normalized);
       writeThroughLiveFeatures(normalized.features, 'cct-coords');
@@ -579,7 +481,7 @@ export async function queryCCTZoningByCoords(lng: number, lat: number) {
 
   try {
     const data = await proxiedFetch(url);
-    const normalized = normalizeGeoJSON(data);
+    const normalized = await normalizeGeoJSON(data);
     if (normalized?.features?.length > 0) {
       geoJsonQueryCache.set(cacheKey, normalized);
     }
@@ -824,7 +726,7 @@ export async function queryCCTParcelById(objectId: string, options: { signal?: A
   const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=OBJECTID=${objectId}&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true`;
   try {
     const data = await proxiedFetch(url, options);
-    const normalized = normalizeGeoJSON(data);
+    const normalized = await normalizeGeoJSON(data);
     if (normalized?.features?.length > 0) {
       geoJsonQueryCache.set(cacheKey, normalized);
       writeThroughLiveFeatures(normalized.features, 'cct-by-id');
@@ -878,7 +780,7 @@ export async function searchCCTParcels(searchTerm: string) {
   
   try {
     const data = await proxiedFetch(url);
-    const normalized = normalizeGeoJSON(data);
+    const normalized = await normalizeGeoJSON(data);
     geoJsonQueryCache.set(cacheKey, normalized);
     if (normalized?.features?.length > 0) {
       writeThroughLiveFeatures(normalized.features, 'cct-search');
@@ -916,10 +818,11 @@ export interface ResolveParcelByErfDeps {
   tier2Store?: CadastreParcelRecord[];
 }
 
-function extractFeatureCentroidLngLat(feature: any): [number, number] | null {
+async function extractFeatureCentroidLngLat(feature: any): Promise<[number, number] | null> {
   if (!feature || !feature.geometry) return null;
   try {
-    const c = turf.centroid(feature);
+    const centroid = await loadTurfCentroid();
+    const c = centroid(feature);
     const coords = c?.geometry?.coordinates;
     if (Array.isArray(coords) && coords.length >= 2) {
       const lng = Number(coords[0]);
@@ -1019,7 +922,7 @@ export async function resolveParcelByErf(
   const features = Array.isArray(featureCollection?.features) ? featureCollection.features : [];
 
   for (const feature of features) {
-    const coords = extractFeatureCentroidLngLat(feature);
+    const coords = await extractFeatureCentroidLngLat(feature);
     if (!coords) continue;
 
     const props = (feature.properties ?? {}) as Record<string, any>;
@@ -1060,7 +963,7 @@ export async function resolveParcelByErf(
   return null;
 }
 
-export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: string) {
+export async function getDynamicFallbackRecord(lng: number, lat: number, objectId?: string) {
   const validLng = isValidWgs84(lng, lat) ? lng : 18.4241;
   const validLat = isValidWgs84(lng, lat) ? lat : -33.9249;
 
@@ -1122,8 +1025,9 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
   const streetNo = (validLat >= -34.080 && validLat <= -34.040 && validLng >= 18.450 && validLng <= 18.490) ? 5 : Math.floor(1 + Math.random() * 150);
   const address = `${streetNo} ${street}, ${suburb}`;
   
-  const pt = turf.point([validLng, validLat]);
-  const buffered = turf.buffer(pt, 0.025, { units: 'kilometers' });
+  const { point, buffer } = await loadTurfBuffer();
+  const pt = point([validLng, validLat]);
+  const buffered = buffer(pt, 0.025, { units: 'kilometers' });
   const parcelGeometry = buffered ? (buffered.geometry as any) : { 
     type: "Polygon", 
     coordinates: [[[validLng - 0.0002, validLat - 0.0002], [validLng + 0.0002, validLat - 0.0002], [validLng + 0.0002, validLat + 0.0002], [validLng - 0.0002, validLat + 0.0002], [validLng - 0.0002, validLat - 0.0002]]] 
@@ -1204,9 +1108,10 @@ export async function getLiveErfRecordById(
       let lat = 0, lng = 0;
       if (feature.geometry) {
         try {
-          const centroid = turf.centroid(feature);
-          lng = centroid.geometry.coordinates[0];
-          lat = centroid.geometry.coordinates[1];
+          const centroid = await loadTurfCentroid();
+          const centroidFeature = centroid(feature);
+          lng = centroidFeature.geometry.coordinates[0];
+          lat = centroidFeature.geometry.coordinates[1];
         } catch {
           return null;
         }
@@ -1275,9 +1180,10 @@ export async function getLiveErfRecordById(
       
       let lat = 0, lng = 0;
       if (feature.geometry) {
-        const centroid = turf.centroid(feature);
-        lng = centroid.geometry.coordinates[0];
-        lat = centroid.geometry.coordinates[1];
+        const centroid = await loadTurfCentroid();
+        const centroidFeature = centroid(feature);
+        lng = centroidFeature.geometry.coordinates[0];
+        lat = centroidFeature.geometry.coordinates[1];
       }
 
       let zoningFeature, zoningProps;
@@ -1320,12 +1226,12 @@ export async function getLiveErfRecordById(
       erfRecordCache.set(cacheKey, record);
       return record;
     } else {
-      const fallback = getDynamicFallbackRecord(18.4241, -33.9249, objectId);
+      const fallback = await getDynamicFallbackRecord(18.4241, -33.9249, objectId);
       erfRecordCache.set(cacheKey, fallback);
       return fallback;
     }
   } catch {
-    const fallback = getDynamicFallbackRecord(18.4241, -33.9249, objectId);
+    const fallback = await getDynamicFallbackRecord(18.4241, -33.9249, objectId);
     erfRecordCache.set(cacheKey, fallback);
     return fallback;
   }
@@ -1433,12 +1339,12 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
       erfRecordCache.set(cacheKey, record);
       return record;
     } else {
-      const fallback = getDynamicFallbackRecord(queryLng, queryLat);
+      const fallback = await getDynamicFallbackRecord(queryLng, queryLat);
       erfRecordCache.set(cacheKey, fallback);
       return fallback;
     }
   } catch {
-    const fallback = getDynamicFallbackRecord(queryLng, queryLat);
+    const fallback = await getDynamicFallbackRecord(queryLng, queryLat);
     erfRecordCache.set(cacheKey, fallback);
     return fallback;
   }
