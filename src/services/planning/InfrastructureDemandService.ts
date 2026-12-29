@@ -42,6 +42,10 @@
  */
 
 import { InfrastructureScenarioInput, InfrastructureScenarioResult, UtilityDemandCoefficients } from '@/types/planning';
+import { DevelopmentChargesService } from './DevelopmentChargesService';
+
+export const CAPE_TOWN_METRO_BASELINE_LABEL = 'City of Cape Town (Metro)';
+const DEFAULT_METRO_BASELINE_UNITS = 2500;
 
 export const DEFAULT_UTILITY_COEFFICIENTS: UtilityDemandCoefficients = {
   potableWaterLpdPerCapita: 160,       // Litres per person per day (CoCT Level 1 water target)
@@ -54,7 +58,8 @@ export const DEFAULT_UTILITY_COEFFICIENTS: UtilityDemandCoefficients = {
 
 export class InfrastructureDemandService {
   /**
-   * Runs an infrastructure demand simulation for a target suburb or project scope.
+   * Runs a suburb-agnostic infrastructure demand simulation and CoCT
+   * six-service Development Charges estimate for a target suburb or parcel.
    */
   public static simulateDemand(
     input: InfrastructureScenarioInput,
@@ -65,8 +70,25 @@ export class InfrastructureDemandService {
       ...(input.coefficients || {})
     };
 
-    const newUnits = Number(input.projectedNewUnits) || 100;
-    const newPop = Number(input.projectedNewPopulation) || Math.round(newUnits * 3.4); // 3.4 persons/household CoCT average
+    const suburbLabel = (input.targetSuburbOrDistrict || '').trim() || CAPE_TOWN_METRO_BASELINE_LABEL;
+
+    const rawProposedUnits =
+      input.projectedNewUnits !== undefined && Number.isFinite(Number(input.projectedNewUnits))
+        ? Math.max(0, Math.round(Number(input.projectedNewUnits)))
+        : 100;
+    const baselineUnits =
+      input.baselineUnits !== undefined && Number.isFinite(Number(input.baselineUnits))
+        ? Math.max(0, Math.round(Number(input.baselineUnits)))
+        : 0;
+    const netUnits = Math.max(0, rawProposedUnits - baselineUnits);
+
+    const hasExplicitPop =
+      input.projectedNewPopulation !== undefined &&
+      Number.isFinite(Number(input.projectedNewPopulation)) &&
+      baselineUnits === 0;
+    const newPop = hasExplicitPop
+      ? Math.max(0, Math.round(Number(input.projectedNewPopulation)))
+      : Math.round(netUnits * 3.4); // 3.4 persons/household CoCT average
 
     // 1. Water Demand Calculation (Kilolitres / day)
     const waterDailyL = newPop * coeff.potableWaterLpdPerCapita;
@@ -77,27 +99,42 @@ export class InfrastructureDemandService {
     const sanitationDailyKl = Number((sanitationDailyL / 1000).toFixed(1));
 
     // 3. Peak Electricity Grid Load (MVA)
-    const totalKva = newUnits * coeff.electricityPeakKvaPerUnit;
+    const totalKva = netUnits * coeff.electricityPeakKvaPerUnit;
     const peakPowerMva = Number((totalKva / 1000).toFixed(2));
 
     // 4. Solid Waste (Tonnes / week)
-    const weeklyWasteKg = newUnits * coeff.solidWasteKgPerWeekPerHousehold;
+    const weeklyWasteKg = netUnits * coeff.solidWasteKgPerWeekPerHousehold;
     const weeklyWasteTonnes = Number((weeklyWasteKg / 1000).toFixed(2));
 
     // 5. Social Amenities (Classrooms and Clinic Hours)
-    const requiredSchoolClassrooms = Math.ceil((newUnits * (coeff.schoolSeatsPer100Households / 100)) / 35); // 35 pupils per classroom
+    const requiredSchoolClassrooms = Math.ceil((netUnits * (coeff.schoolSeatsPer100Households / 100)) / 35); // 35 pupils per classroom
     const weeklyClinicHours = Math.ceil(((newPop * coeff.clinicVisitsPerCapitaAnnual) / 52) * 0.35); // 0.35 consultation hrs per visit
 
-    // Baseline assumptions for suburb (e.g. Cafda Village / Retreat baseline node)
+    // Dynamic suburb baseline or neutral Cape Town metro-average baseline
+    const hasSuburbCount =
+      typeof input.suburbPropertyCount === 'number' &&
+      Number.isFinite(input.suburbPropertyCount) &&
+      input.suburbPropertyCount > 0;
+    const existingUnits = hasSuburbCount
+      ? Math.max(100, Math.round(input.suburbPropertyCount!))
+      : DEFAULT_METRO_BASELINE_UNITS;
+    const existingPopulation = Math.round(existingUnits * 3.2);
+    const existingWaterKlDay = Number(((existingPopulation * coeff.potableWaterLpdPerCapita) / 1000).toFixed(1));
+    const existingPowerMva = Number(((existingUnits * coeff.electricityPeakKvaPerUnit) / 1000).toFixed(2));
+
     const baseline = {
-      existingPopulation: 14500,
-      existingUnits: 4100,
-      existingWaterKlDay: 2320,
-      existingPowerMva: 14.3
+      existingPopulation,
+      existingUnits,
+      existingWaterKlDay,
+      existingPowerMva
     };
 
-    const waterDeltaPct = Number(((waterDailyKl / baseline.existingWaterKlDay) * 100).toFixed(1));
-    const sanitationDeltaPct = Number(((sanitationDailyKl / (baseline.existingWaterKlDay * 0.8)) * 100).toFixed(1));
+    const baselineSource = hasSuburbCount
+      ? `${suburbLabel} property count baseline (${existingUnits.toLocaleString()} properties)`
+      : `${CAPE_TOWN_METRO_BASELINE_LABEL} average baseline`;
+
+    const waterDeltaPct = Number(((waterDailyKl / Math.max(1, baseline.existingWaterKlDay)) * 100).toFixed(1));
+    const sanitationDeltaPct = Number(((sanitationDailyKl / Math.max(1, baseline.existingWaterKlDay * 0.8)) * 100).toFixed(1));
 
     const bottlenecks: Array<{
       network: 'water_reticulation' | 'bulk_sewer' | 'electrical_substation' | 'road_capacity' | 'social_amenity';
@@ -110,8 +147,8 @@ export class InfrastructureDemandService {
       bottlenecks.push({
         network: 'water_reticulation',
         severity: 'moderate',
-        description: `Projected +${waterDailyKl} kL/day exceeds local Retreat feeder main capacity during peak hours.`,
-        suggestedCapitalProject: 'CoCT Water & Sanitation Capital Budget: Upgrade 250mm AC main on Retreat Road.'
+        description: `Projected +${waterDailyKl} kL/day increases potable water demand by +${waterDeltaPct}% above the ${suburbLabel} baseline.`,
+        suggestedCapitalProject: `CoCT Water & Sanitation Directorate: Assess local reticulation feeder main capacity for ${suburbLabel}.`
       });
     }
 
@@ -119,8 +156,8 @@ export class InfrastructureDemandService {
       bottlenecks.push({
         network: 'electrical_substation',
         severity: 'critical',
-        description: `Peak demand addition of +${peakPowerMva} MVA approaches Cafda 11kV Substation firm capacity.`,
-        suggestedCapitalProject: 'CoCT Energy Directorate: Commission 11kV feeder bay upgrade at Retreat Main Substation.'
+        description: `Peak demand addition of +${peakPowerMva} MVA requires bulk feeder review for the ${suburbLabel} distribution network.`,
+        suggestedCapitalProject: `CoCT Energy Directorate: Conduct 11kV substation firm-capacity assessment for ${suburbLabel}.`
       });
     }
 
@@ -128,15 +165,30 @@ export class InfrastructureDemandService {
       bottlenecks.push({
         network: 'social_amenity',
         severity: 'moderate',
-        description: `Projected population will require ${requiredSchoolClassrooms} additional primary/secondary classrooms.`,
-        suggestedCapitalProject: 'Western Cape Education Department: Construct 8-classroom expansion wing at Cafda Primary.'
+        description: `Projected population growth in ${suburbLabel} requires approximately ${requiredSchoolClassrooms} additional primary/secondary classrooms.`,
+        suggestedCapitalProject: `Western Cape Education Department: Evaluate school capacity expansion within the ${suburbLabel} catchment.`
       });
     }
 
+    const developmentCharges = DevelopmentChargesService.estimate({
+      landUseCategory: input.landUseCategory,
+      baselineUnits,
+      proposedUnits: rawProposedUnits,
+      baselineCommercialFloorAreaM2: input.baselineCommercialFloorAreaM2,
+      proposedCommercialFloorAreaM2: input.commercialFloorAreaM2,
+      ssruOrAffordableExemption: input.ssruOrAffordableExemption,
+    });
+
+    const normalizedInput: InfrastructureScenarioInput = {
+      ...input,
+      targetSuburbOrDistrict: suburbLabel,
+    };
+
     return {
       id: `infra-${Date.now()}`,
-      input,
+      input: normalizedInput,
       baseline,
+      baselineSource,
       projected: {
         waterDailyDemandKilolitres: waterDailyKl,
         waterBaselineComparisonDeltaPct: waterDeltaPct,
@@ -148,7 +200,8 @@ export class InfrastructureDemandService {
         requiredPrimaryHealthCareHoursWeekly: weeklyClinicHours,
         bottlenecksIdentified: bottlenecks
       },
-      differenceSummary: `Scenario '${input.scenarioName}' adds +${newUnits} units (+${newPop} people), increasing municipal water load by ${waterDailyKl} kL/day (+${waterDeltaPct}%) and grid demand by ${peakPowerMva} MVA.`,
+      developmentCharges,
+      differenceSummary: `Scenario '${input.scenarioName}' in ${suburbLabel} adds +${netUnits} net units (+${newPop} people), increasing municipal water load by ${waterDailyKl} kL/day (+${waterDeltaPct}%) and grid demand by ${peakPowerMva} MVA.`,
       confidenceScore: 88,
       generatedAt: new Date().toISOString(),
       tenantId
