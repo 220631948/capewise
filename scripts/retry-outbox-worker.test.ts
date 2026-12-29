@@ -303,7 +303,10 @@ describe('CommercialRecoveryEmailService timeout and retry metadata', () => {
     const webhookSignals: Array<AbortSignal | null | undefined> = [];
     const webhookSvc = new CommercialRecoveryEmailService({
       db: db as any,
-      env: { RECOVERY_EMAIL_WEBHOOK_URL: 'https://mail-hook.example.test/send' },
+      env: {
+        RECOVERY_EMAIL_WEBHOOK_URL: 'https://mail-hook.example.test/send',
+        OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: 'mail-hook.example.test',
+      },
       fetchImpl: (async (_url, init) => {
         webhookSignals.push(init?.signal);
         return new Response('ok', { status: 200 });
