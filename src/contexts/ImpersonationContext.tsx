@@ -339,11 +339,11 @@ export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({
         setExpiresAt(sessionState.expiresAt);
         setJustification(sessionState.justification);
         setTargetUser(target);
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error('[VIEW_AS_START_ERROR]', err);
         clearLocalSession();
 
-        const errorMsg = err?.message || 'An unexpected View-As error occurred.';
+        const errorMsg = err instanceof Error && err.message ? err.message : 'An unexpected View-As error occurred.';
         setError(errorMsg);
         setToast({ message: errorMsg, type: 'error' });
         throw err;
@@ -384,11 +384,11 @@ export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({
           }),
         });
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[VIEW_AS_STOP_ERROR]', err);
       // Always clear local read-only View-As state even if the session had
       // already expired or been revoked server-side.
-      const errorMsg = err?.message || 'View-As session ended locally.';
+      const errorMsg = err instanceof Error && err.message ? err.message : 'View-As session ended locally.';
       setError(errorMsg);
       setToast({ message: errorMsg, type: 'error' });
     } finally {

@@ -1619,9 +1619,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   
                   {/* Theme Presets */}
                   <div className="space-y-3">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <p id="tenant-accent-theme-label" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
                       Accent Theme Preset
-                    </label>
+                    </p>
                     <div className="grid grid-cols-4 gap-2">
                       {[
                         { id: 'indigo', name: 'Indigo Core', class: 'bg-primary-600 border-primary-200' },

@@ -135,9 +135,10 @@ export const PermissionToggle: React.FC<PermissionToggleProps> = ({
       if (onToggleSuccess) {
         onToggleSuccess();
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[PermissionToggleError]', err);
-      showToast('error', err.message || 'Network request failed.');
+      const message = err instanceof Error && err.message ? err.message : 'Network request failed.';
+      showToast('error', message);
     } finally {
       setLoading(false);
     }

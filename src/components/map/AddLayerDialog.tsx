@@ -166,8 +166,9 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
 
           <TabsContent value="url" className="mt-0 space-y-4">
             <div className="space-y-1.5">
-               <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Identity Reference</label>
+               <label htmlFor="add-layer-identity-ref" className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Identity Reference</label>
                <Input 
+                 id="add-layer-identity-ref"
                  value={label} 
                  onChange={e => setLabel(e.target.value)}
                  placeholder="e.g. Cadastre Overlay"
@@ -176,8 +177,9 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             </div>
 
             <div className="space-y-1.5">
-               <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Source Connection</label>
+               <label htmlFor="add-layer-source-url" className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Source Connection</label>
                <Input 
+                 id="add-layer-source-url"
                  value={url} 
                  onChange={e => setUrl(e.target.value)}
                  placeholder="https://example.com/data.geojson"
@@ -252,8 +254,9 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                 </div>
 
                 <div className="space-y-1.5">
-                   <label className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Layer Name</label>
+                   <label htmlFor="add-layer-upload-name" className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Layer Name</label>
                    <Input 
+                     id="add-layer-upload-name"
                      value={uploadName} 
                      onChange={e => setUploadName(e.target.value)}
                      className="h-10 bg-elevated border-border-default text-xs rounded-lg font-medium text-fg-primary"
