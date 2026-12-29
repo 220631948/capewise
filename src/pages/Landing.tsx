@@ -171,6 +171,7 @@ export const LandingPage: React.FC = () => {
   const [activeActLabel, setActiveActLabel] = useState<string>(CINEMATIC_KEYFRAMES[0].label);
   const [currentPose, setCurrentPose] = useState<CinematicCameraPose>(CINEMATIC_KEYFRAMES[0].camera);
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('CINEMATIC_SCROLL');
+  const [isCommercialSectionVisible, setIsCommercialSectionVisible] = useState<boolean>(false);
   const [isCanvasReady, setIsCanvasReady] = useState<boolean>(false);
   // Perf (PERF-landing, 2026-10-15): WebGL canvas must not compete with LCP.
   // Mount only after window load + browser idle so the initial trace reaches
@@ -273,13 +274,50 @@ export const LandingPage: React.FC = () => {
     }, 1250);
   }, [currentPose]);
 
+  // ── Scope Standard HUD to Cinematic Acts (hide once #commercial-sections enters viewport) ──
+  useEffect(() => {
+    const target = unpinnedContainerRef.current;
+    if (!target) return;
+
+    const updateVisibility = () => {
+      const rect = target.getBoundingClientRect();
+      setIsCommercialSectionVisible(rect.top <= window.innerHeight);
+    };
+
+    updateVisibility();
+
+    let observer: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (!entry) return;
+          setIsCommercialSectionVisible(
+            entry.isIntersecting || entry.boundingClientRect.top <= window.innerHeight
+          );
+        },
+        { threshold: 0 }
+      );
+      observer.observe(target);
+    }
+
+    window.addEventListener('scroll', updateVisibility, { passive: true });
+    window.addEventListener('resize', updateVisibility, { passive: true });
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('scroll', updateVisibility);
+      window.removeEventListener('resize', updateVisibility);
+    };
+  }, []);
+
   const interactionHudRef = useRef<HTMLDivElement | null>(null);
   useScrollPaddingOffset({
     bottom: {
       refs: interactionHudRef,
     },
     enabled: !isReducedMotion,
-    deps: [isReducedMotion, interactionMode],
+    deps: [isReducedMotion, interactionMode, isCommercialSectionVisible],
   });
 
   const handleWaypointSelect = useCallback((pose: CinematicCameraPose) => {
@@ -337,6 +375,7 @@ export const LandingPage: React.FC = () => {
             mode={interactionMode}
             onTakeFlight={handleTakeFlight}
             onResumeFilm={handleResumeFilm}
+            hideStandardHud={isCommercialSectionVisible}
             hudRef={interactionHudRef}
           />
         </ViewportHudShell>
