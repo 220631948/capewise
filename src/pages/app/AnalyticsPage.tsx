@@ -1272,25 +1272,25 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
       id: 'cape_town_pois',
       title: "Cape Town POI Count (Schools & Hospitals)",
       defaultLimit: 50,
-      sql: `SELECT\n  osm_id,\n  name,\n  amenity,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE amenity IN ('school', 'hospital')\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
+      sql: `SELECT\n  osm_id,\n  feature_type,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'amenity' LIMIT 1) AS amenity,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE EXISTS(\n  SELECT 1 FROM UNNEST(all_tags) t\n  WHERE t.key = 'amenity' AND t.value IN ('school', 'hospital')\n)\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
     },
     {
       id: 'cbd_building_footprints',
       title: "High-density Building Footprints (CBD)",
       defaultLimit: 50,
-      sql: `SELECT\n  osm_id,\n  name,\n  building,\n  ST_AREA(geometry) AS area_sqm,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE building IS NOT NULL\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 10000)\nORDER BY area_sqm DESC\nLIMIT @limit`
+      sql: `SELECT\n  osm_id,\n  feature_type,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'building' LIMIT 1) AS building,\n  ST_AREA(geometry) AS area_sqm,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE EXISTS(\n  SELECT 1 FROM UNNEST(all_tags) t\n  WHERE t.key = 'building' AND t.value IS NOT NULL\n)\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 10000)\nORDER BY area_sqm DESC\nLIMIT @limit`
     },
     {
       id: 'main_roads_transit',
       title: "Main Roads & Transit Networks",
       defaultLimit: 100,
-      sql: `SELECT\n  osm_id,\n  name,\n  highway,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE highway IN ('motorway', 'primary', 'secondary')\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
+      sql: `SELECT\n  osm_id,\n  feature_type,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'highway' LIMIT 1) AS highway,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE EXISTS(\n  SELECT 1 FROM UNNEST(all_tags) t\n  WHERE t.key = 'highway' AND t.value IN ('motorway', 'primary', 'secondary')\n)\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
     },
     {
       id: 'commercial_retail_zones',
       title: "Commercial Retail Zone Points",
       defaultLimit: 50,
-      sql: `SELECT\n  osm_id,\n  name,\n  building,\n  shop,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE shop IS NOT NULL\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
+      sql: `SELECT\n  osm_id,\n  feature_type,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'name' LIMIT 1) AS name,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'building' LIMIT 1) AS building,\n  (SELECT t.value FROM UNNEST(all_tags) t WHERE t.key = 'shop' LIMIT 1) AS shop,\n  ST_ASTEXT(geometry) AS geom\nFROM \`bigquery-public-data.geo_openstreetmap.planet_features\`\nWHERE EXISTS(\n  SELECT 1 FROM UNNEST(all_tags) t\n  WHERE t.key = 'shop' AND t.value IS NOT NULL\n)\n  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)\nLIMIT @limit`
     }
   ];
 
