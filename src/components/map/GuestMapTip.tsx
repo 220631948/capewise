@@ -36,6 +36,8 @@
  *     Dismissible onboarding card JSX or null; localStorage write on dismiss
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Flow inside shared bottom-left HUD stack with MapLegend and
+ *     yield while a control-stack flyout (basemap / 3D viewpoints) is open.
  *   - 2026-12-21: Created for guest map onboarding flow.
  *
  * AI AGENT NOTES:
@@ -50,6 +52,7 @@ import { Compass, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import { cn } from '@/lib/utils';
 
 export const GUEST_MAP_TIP_STORAGE_KEY = 'capewise_guest_map_tip_dismissed';
 
@@ -71,13 +74,18 @@ export function persistGuestMapTipDismissed(): void {
   }
 }
 
-export const GuestMapTip: React.FC = () => {
+export interface GuestMapTipProps {
+  className?: string;
+}
+
+export const GuestMapTip: React.FC<GuestMapTipProps> = ({ className }) => {
   const { user, isAuthReady } = useAuth();
   const { isMapFullscreen } = useTheme();
   const location = useLocation();
   const [dismissed, setDismissed] = useState<boolean>(readGuestMapTipDismissed);
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
   const activeMajorOverlay = useOverlayRegistry((s) => s.activeMajorOverlay);
+  const activeControlFlyout = useOverlayRegistry((s) => s.activeControlFlyout);
   const isModalLocked = useOverlayRegistry((s) => s.isModalLocked);
   const setGuestMapTipVisible = useOverlayRegistry((s) => s.setGuestMapTipVisible);
 
@@ -87,6 +95,7 @@ export const GuestMapTip: React.FC = () => {
     !dismissed &&
     !isMobileSheetOpen &&
     activeMajorOverlay === 'none' &&
+    activeControlFlyout === 'none' &&
     !isModalLocked &&
     !isMapFullscreen;
 
@@ -111,7 +120,10 @@ export const GuestMapTip: React.FC = () => {
       role="region"
       aria-label="Guest map getting started tip"
       data-overlay-id="guest-map-tip"
-      className="pointer-events-auto absolute bottom-[var(--hud-bottom-left-clearance)] left-[var(--hud-side-inset)] z-[var(--z-tool-strip,30)] w-[calc(100%-var(--hud-side-inset)-var(--hud-control-stack-clearance))] sm:w-auto max-w-sm max-h-[14.5rem] sm:max-h-none overflow-y-auto sm:overflow-visible rounded-xl border border-surface-200 bg-surface-50/95 p-2.5 sm:p-3.5 text-surface-900 shadow-lg backdrop-blur-md"
+      className={cn(
+        'pointer-events-auto w-full sm:w-auto max-w-sm max-h-[14.5rem] sm:max-h-none overflow-y-auto sm:overflow-visible rounded-xl border border-surface-200 bg-surface-50/95 p-2.5 sm:p-3.5 text-surface-900 shadow-lg backdrop-blur-md',
+        className,
+      )}
     >
       <div className="flex items-start gap-3">
         <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-600/10 text-primary-600 dark:text-primary-500">
