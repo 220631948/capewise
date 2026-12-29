@@ -5,20 +5,135 @@
  *   Statutory compliance unit tests for MPRA Act 6 of 2004 s10(1)/s46
  *   fail-closed unit valuation, STA 95 of 1986 s32 PQ sum alignment
  *   ([0.9999, 1.0001]), STSMA Act 8 of 2011 s10(7)(a)/(b) EUA origin &
- *   disclaimer, and non-production demo seeding gating.
+ *   disclaimer, and zero runtime demo seeding in production AuthContext.
  * ============================================================
  */
 
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
 import {
   SectionalTitleService,
   STSMA_EUA_DISCLAIMER,
 } from '@/services/property/SectionalTitleService';
 import { SectionalTitleIngestService } from '@/services/property/SectionalTitleIngestService';
-import { SectionalTitleStore } from '@/services/property/SectionalTitleStore';
-import { isSectionalDemoSeedingEnabled } from '@/contexts/AuthContext';
-import type { SectionalTitleIngestPayload } from '@/types/sectionalTitle';
+import type {
+  ISectionalTitleRepository,
+  SchemeOwnershipRef,
+  TenantQueryOptions,
+} from '@/db/sectionalTitleRepository';
+import type {
+  SectionalSchemeRecord,
+  SectionalTitleIngestPayload,
+  SectionalUnitRecord,
+} from '@/types/sectionalTitle';
+import { buildTheVergeDevFixture } from '../../../../scripts/seed-sectional-title-demo';
+
+class InMemorySectionalTitleRepository implements ISectionalTitleRepository {
+  private schemes = new Map<string, SectionalSchemeRecord>();
+  private sectionsByScheme = new Map<string, SectionalUnitRecord[]>();
+  private idempotencyIndex = new Map<string, string>();
+
+  async getSchemeById(
+    id: string,
+    tenantId?: string,
+    options?: TenantQueryOptions,
+  ): Promise<SectionalSchemeRecord | null> {
+    const scheme = this.schemes.get(id) ?? null;
+    if (!scheme) return null;
+    if (tenantId) return scheme.tenantId === tenantId ? scheme : null;
+    if (options?.allowSuperAdmin) return scheme.tenantId === 'system' ? null : scheme;
+    return null;
+  }
+
+  async getSchemeByParentErf(
+    parentErfId: string,
+    tenantId?: string,
+    options?: TenantQueryOptions,
+  ): Promise<SectionalSchemeRecord | null> {
+    const target = parentErfId.trim().toUpperCase();
+    for (const scheme of this.schemes.values()) {
+      if (scheme.parentErfId.toUpperCase() !== target) continue;
+      if (tenantId && scheme.tenantId === tenantId) return scheme;
+      if (!tenantId && options?.allowSuperAdmin && scheme.tenantId !== 'system') return scheme;
+    }
+    return null;
+  }
+
+  async getSchemeByNumber(
+    schemeNumber: string,
+    tenantId?: string,
+    options?: TenantQueryOptions,
+  ): Promise<SectionalSchemeRecord | null> {
+    const target = schemeNumber.trim().toUpperCase();
+    for (const scheme of this.schemes.values()) {
+      if (scheme.schemeNumber.toUpperCase() !== target) continue;
+      if (tenantId && scheme.tenantId === tenantId) return scheme;
+      if (!tenantId && options?.allowSuperAdmin && scheme.tenantId !== 'system') return scheme;
+    }
+    return null;
+  }
+
+  async getSchemeOwnershipByNumber(schemeNumber: string): Promise<SchemeOwnershipRef | null> {
+    const target = schemeNumber.trim().toUpperCase();
+    for (const scheme of this.schemes.values()) {
+      if (scheme.schemeNumber.toUpperCase() === target) {
+        return { id: scheme.id, tenantId: scheme.tenantId ?? '' };
+      }
+    }
+    return null;
+  }
+
+  async getSchemeOwnershipByParentErf(parentErfId: string): Promise<SchemeOwnershipRef | null> {
+    const target = parentErfId.trim().toUpperCase();
+    for (const scheme of this.schemes.values()) {
+      if (scheme.parentErfId.toUpperCase() === target) {
+        return { id: scheme.id, tenantId: scheme.tenantId ?? '' };
+      }
+    }
+    return null;
+  }
+
+  async getSchemeOwnershipByIdempotencyKey(
+    idempotencyKey: string,
+  ): Promise<SchemeOwnershipRef | null> {
+    const schemeId = this.idempotencyIndex.get(idempotencyKey);
+    if (!schemeId) return null;
+    const scheme = this.schemes.get(schemeId);
+    return scheme ? { id: scheme.id, tenantId: scheme.tenantId ?? '' } : null;
+  }
+
+  async getSectionsBySchemeId(
+    schemeId: string,
+    tenantId?: string,
+    options?: TenantQueryOptions,
+  ): Promise<SectionalUnitRecord[]> {
+    const scheme = await this.getSchemeById(schemeId, tenantId, options);
+    if (!scheme) return [];
+    return this.sectionsByScheme.get(schemeId) ?? [];
+  }
+
+  async upsertSchemeWithSections(
+    scheme: SectionalSchemeRecord,
+    units: SectionalUnitRecord[],
+    idempotencyKey?: string,
+  ): Promise<{ schemeId: string; sectionsCount: number }> {
+    this.schemes.set(scheme.id, scheme);
+    this.sectionsByScheme.set(scheme.id, units);
+    if (idempotencyKey) {
+      this.idempotencyIndex.set(idempotencyKey, scheme.id);
+    }
+    return { schemeId: scheme.id, sectionsCount: units.length };
+  }
+
+  async deleteScheme(id: string, tenantId: string): Promise<boolean> {
+    const existing = this.schemes.get(id);
+    if (!existing || existing.tenantId !== tenantId) return false;
+    this.schemes.delete(id);
+    this.sectionsByScheme.delete(id);
+    return true;
+  }
+}
 
 function makePayload(
   overrides: Partial<SectionalTitleIngestPayload> = {},
@@ -49,6 +164,8 @@ function makePayload(
           participationQuota: 0.5,
           useType: 'residential',
           valuationZar: 2_000_000,
+          municipalRollYear: 2025,
+          valuationSource: 'COCT_GV2025_ROLL',
           exclusiveUseAreas: [
             { euaType: 'parking', euaIdentifier: 'P1', floorAreaM2: 15 },
           ],
@@ -76,21 +193,20 @@ function makePayload(
 }
 
 describe('SectionalTitle statutory compliance', () => {
-  let store: SectionalTitleStore;
+  let repo: InMemorySectionalTitleRepository;
   let service: SectionalTitleService;
   let ingestService: SectionalTitleIngestService;
 
   beforeEach(() => {
-    store = new SectionalTitleStore();
-    service = new SectionalTitleService(store);
-    ingestService = new SectionalTitleIngestService(store);
+    repo = new InMemorySectionalTitleRepository();
+    service = new SectionalTitleService(repo);
+    ingestService = new SectionalTitleIngestService(repo);
   });
 
-  it('MPRA s10(1)/s46: getUnitsByScheme returns PENDING and null rates when unit lacks municipal valuation, never parentValuation * PQ', async () => {
+  it('MPRA s10(1)/s46: getUnitsByScheme returns PENDING and null rates when unit lacks municipal valuation', async () => {
     const res = await ingestService.ingestScheme(makePayload());
-    const detail = service.getUnitsByScheme(res.schemeId, {
+    const detail = await service.getUnitsByScheme(res.schemeId, {
       tenantId: 'tenant-compliance-test',
-      parentValuationZar: 50_000_000,
       zoning: 'Single Residential 1',
     });
 
@@ -111,18 +227,18 @@ describe('SectionalTitle statutory compliance', () => {
   });
 
   it('MPRA s10(1)/s46: calculateUnitRates returns PENDING and null rates without explicit unit valuation', () => {
-    const pending = service.calculateUnitRates(100_000_000, 0.05, 'Single Residential 1', null);
+    const pending = service.calculateUnitRates(null, 'Single Residential 1');
     assert.equal(pending.ratesProvenance, 'PENDING');
     assert.equal(pending.valuationZar, null);
     assert.equal(pending.monthlyRatesZar, null);
     assert.equal(pending.statutoryExemptionZar, null);
     assert.equal(pending.ratesEstimate, null);
 
-    const zeroExplicit = service.calculateUnitRates(100_000_000, 0.05, 'Single Residential 1', 0);
+    const zeroExplicit = service.calculateUnitRates(0, 'Single Residential 1');
     assert.equal(zeroExplicit.ratesProvenance, 'PENDING');
     assert.equal(zeroExplicit.valuationZar, null);
 
-    const explicit = service.calculateUnitRates(0, 0.05, 'Single Residential 1', 2_500_000);
+    const explicit = service.calculateUnitRates(2_500_000, 'Single Residential 1');
     assert.equal(explicit.ratesProvenance, 'PROVENANCE_MUNICIPAL_ROLL');
     assert.equal(explicit.valuationZar, 2_500_000);
     assert.ok(explicit.monthlyRatesZar !== null && explicit.monthlyRatesZar > 0);
@@ -136,7 +252,7 @@ describe('SectionalTitle statutory compliance', () => {
 
     await assert.rejects(
       () => ingestService.ingestScheme(badPayload),
-      (err: any) => {
+      (err: Error & { code?: string; pqSum?: number }) => {
         assert.equal(err.code, 'PQ_SUM_INTEGRITY_VIOLATION');
         assert.equal(err.pqSum, 1.0005);
         assert.ok(!String(err.message).includes('0.9990'), 'must not cite removed [0.9990, 1.0010] window');
@@ -144,6 +260,21 @@ describe('SectionalTitle statutory compliance', () => {
         return true;
       },
     );
+  });
+
+  it('STA s32 / PostgreSQL parity: ingestScheme flags draft scheme outside [0.9999, 1.0001] as PQ_SUM_INTEGRITY_VIOLATION', async () => {
+    const draftPayload = makePayload(
+      {},
+      [
+        { sectionNumber: 1, floorAreaM2: 100, participationQuota: 0.6, useType: 'residential' },
+        { sectionNumber: 2, floorAreaM2: 100, participationQuota: 0.5, useType: 'residential' },
+      ],
+      'DRAFT',
+    );
+
+    const res = await ingestService.ingestScheme(draftPayload);
+    assert.equal(res.success, true);
+    assert.equal(res.pqIntegrityStatus, 'PQ_SUM_INTEGRITY_VIOLATION');
   });
 
   it('STA s32 / PostgreSQL parity: ingestScheme accepts pqSum 1.00008 within [0.9999, 1.0001] as PQ_ROUNDING_DISCREPANCY', async () => {
@@ -156,14 +287,14 @@ describe('SectionalTitle statutory compliance', () => {
     assert.equal(res.success, true);
     assert.equal(res.pqIntegrityStatus, 'PQ_ROUNDING_DISCREPANCY');
 
-    const detail = service.getUnitsByScheme(res.schemeId, { tenantId: 'tenant-compliance-test' });
+    const detail = await service.getUnitsByScheme(res.schemeId, { tenantId: 'tenant-compliance-test' });
     assert.ok(detail);
     assert.equal(detail.pqIntegrityStatus, 'PQ_ROUNDING_DISCREPANCY');
   });
 
   it('STSMA s10(7): ingestScheme defaults unspecified EUA statutoryOrigin to BODY_CORPORATE_RULE_UNRECORDED and preserves NOTARIAL_DEED_OF_CESSION', async () => {
     const res = await ingestService.ingestScheme(makePayload());
-    const sections = store.getSectionsBySchemeId(res.schemeId);
+    const sections = await repo.getSectionsBySchemeId(res.schemeId, 'tenant-compliance-test');
     assert.equal(sections[0].exclusiveUseAreas[0].statutoryOrigin, 'BODY_CORPORATE_RULE_UNRECORDED');
     assert.equal(sections[1].exclusiveUseAreas[0].statutoryOrigin, 'NOTARIAL_DEED_OF_CESSION');
   });
@@ -175,41 +306,22 @@ describe('SectionalTitle statutory compliance', () => {
     assert.ok(STSMA_EUA_DISCLAIMER.includes('10(7)(b)'));
   });
 
-  it('THE VERGE fixture: both system and tenant demo fixtures sum to 3605.0 m2 and follow STA s32(1) PQs', () => {
-    const sysScheme = store.getSchemeByNumber('SS 124/2018', 'system');
-    assert.ok(sysScheme);
-    assert.equal(sysScheme.totalFloorAreaSqm, 3605.0);
-    const sysSections = store.getSectionsBySchemeId(sysScheme.id);
-    assert.equal(sysSections.reduce((acc, s) => acc + s.floorAreaM2, 0), 3605.0);
-    assert.equal(sysSections[41].participationQuota, 0.033287);
-    assert.equal(Number(sysSections.reduce((acc, s) => acc + s.participationQuota, 0).toFixed(6)), 1.0);
-
-    const tenantScheme = store.seedDemoForTenant('tenant-demo-check');
-    assert.ok(tenantScheme);
-    assert.equal(tenantScheme.totalFloorAreaSqm, 3605.0);
-    const tenantSections = store.getSectionsBySchemeId(tenantScheme.id);
-    assert.equal(tenantSections.reduce((acc, s) => acc + s.floorAreaM2, 0), 3605.0);
-    assert.equal(tenantSections[41].participationQuota, 0.033287);
-    assert.equal(Number(tenantSections.reduce((acc, s) => acc + s.participationQuota, 0).toFixed(6)), 1.0);
+  it('THE VERGE dev CLI fixture: sums to 3605.0 m2 and follows STA s32(1) PQs', () => {
+    const fixture = buildTheVergeDevFixture('tenant-demo-check');
+    assert.equal(fixture.dataPayload.scheme.totalFloorAreaSqm, 3605.0);
+    const sections = fixture.dataPayload.sections;
+    assert.equal(sections.reduce((acc, s) => acc + s.floorAreaM2, 0), 3605.0);
+    assert.equal(sections[41].participationQuota, 0.0333);
+    assert.equal(Number(sections.reduce((acc, s) => acc + s.participationQuota, 0).toFixed(6)), 1.0);
   });
 
-  it('Demo seeding gate: disabled in production builds even if demo flag is set, enabled only with explicit non-production flag', () => {
-    // Production builds must never seed
-    assert.equal(isSectionalDemoSeedingEnabled({ PROD: true, VITE_ENABLE_DEMO_SEEDS: 'true' }, 'development'), false);
-    assert.equal(isSectionalDemoSeedingEnabled({ MODE: 'production', VITE_DEMO_MODE: 'true' }, 'development'), false);
-    assert.equal(isSectionalDemoSeedingEnabled({ VITE_ENABLE_DEMO_SEEDS: 'true' }, 'production'), false);
-
-    // Non-production without explicit flag must not seed
-    assert.equal(isSectionalDemoSeedingEnabled({ PROD: false, MODE: 'development' }, 'development'), false);
-
-    // Non-production with explicit flag seeds
+  it('Demo seeding removal: AuthContext never seeds synthetic sectional-title data and SectionalTitleStore is removed', () => {
     assert.equal(
-      isSectionalDemoSeedingEnabled({ PROD: false, MODE: 'development', VITE_ENABLE_DEMO_SEEDS: 'true' }, 'development'),
-      true,
+      existsSync(new URL('../SectionalTitleStore.ts', import.meta.url)),
+      false,
+      'legacy in-memory SectionalTitleStore.ts must remain removed',
     );
-    assert.equal(
-      isSectionalDemoSeedingEnabled({ PROD: false, MODE: 'development', VITE_DEMO_MODE: 'true' }, 'development'),
-      true,
-    );
+    const authSrc = readFileSync(new URL('../../../contexts/AuthContext.tsx', import.meta.url), 'utf8');
+    assert.ok(!authSrc.includes('seedDemoForTenant'), 'AuthContext must not call seedDemoForTenant');
   });
 });

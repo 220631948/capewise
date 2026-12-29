@@ -72,9 +72,8 @@
  *     visible-only timer), in-flight concurrency deduplication, and effective
  *     authorization claims equality guards to prevent hidden-tab requests and
  *     redundant consumer re-renders.
- *   - 2026-11-30 (PBI-015): seeds sectionalTitleStore.seedDemoForTenant(claims.tenantId)
- *     once per tenant when claims first resolve, so the Scheme Units tab and
- *     SectionalUnitsLayer have a tenant-owned demo fixture to resolve.
+ *   - 2026-12-28: Removed automatic sectional-title demo seeding on sign-in;
+ *     sectional title data is now read from PostgreSQL via authenticated API routes.
  *
  * AI AGENT NOTES:
  *   - Do not gate login page on user presence; authReadyPromise means initialized, not authenticated
@@ -240,47 +239,6 @@ export const AuthContext = createContext<AuthContextType | undefined>(undefined)
  */
 const LEGACY_DEV_SESSION_KEY = 'capewise_dev_user';
 
-/**
- * PBI-015: tenant ids whose sectional-title demo fixture has already been
- * seeded in this page session. seedDemoForTenant is idempotent per tenant;
- * this set keeps the once-per-sign-in cheap and observable.
- */
-const seededSectionalDemoTenants = new Set<string>();
-
-/**
- * Returns true only when synthetic sectional-title demo seeding is explicitly
- * authorized in a non-production environment. Production builds always return
- * false so real tenants never receive synthetic THE VERGE (SS 124/2018) records.
- */
-export function isSectionalDemoSeedingEnabled(
-  metaEnv?: Record<string, unknown>,
-  nodeEnv?: string
-): boolean {
-  const env = metaEnv ?? (import.meta as unknown as { env?: Record<string, unknown> })?.env;
-  const resolvedNodeEnv =
-    nodeEnv ?? (typeof process !== 'undefined' ? process.env?.NODE_ENV : undefined);
-  const isProdBuild =
-    env?.PROD === true || env?.MODE === 'production' || resolvedNodeEnv === 'production';
-
-  if (isProdBuild) {
-    return false;
-  }
-
-  if (env?.VITE_ENABLE_DEMO_SEEDS === 'true' || env?.VITE_DEMO_MODE === 'true') {
-    return true;
-  }
-  if (typeof process !== 'undefined' && process.env?.CAPEWISE_DEMO_MODE === 'true') {
-    return true;
-  }
-  if (
-    typeof window !== 'undefined' &&
-    (window as unknown as { __CAPEWISE_DEMO_MODE__?: boolean }).__CAPEWISE_DEMO_MODE__ === true
-  ) {
-    return true;
-  }
-  return false;
-}
-
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const userRef = React.useRef<User | null>(null);
@@ -328,24 +286,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       return () => window.removeEventListener('auth-required', handler as EventListener);
     }
   }, []);
-
-  // PBI-015: seed this tenant's sectional-title demo fixture only when explicit
-  // non-production demo mode is enabled. Production sign-ins never seed
-  // synthetic THE VERGE (SS 124/2018) records into tenant stores.
-  useEffect(() => {
-    const tenantId = claims?.tenantId;
-    if (!tenantId) return;
-    if (!isSectionalDemoSeedingEnabled()) return;
-    if (seededSectionalDemoTenants.has(tenantId)) return;
-    seededSectionalDemoTenants.add(tenantId);
-    void import('@/services/property/SectionalTitleStore')
-      .then(({ sectionalTitleStore }) => {
-        sectionalTitleStore.seedDemoForTenant(tenantId);
-      })
-      .catch((err) => {
-        console.warn('[AuthContext] Sectional-title demo seed failed:', err);
-      });
-  }, [claims?.tenantId]);
 
   // Function to initialize the auth listener
   const unsubscribeRef = React.useRef<(() => void) | null>(null);
