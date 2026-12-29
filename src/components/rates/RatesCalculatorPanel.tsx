@@ -81,6 +81,7 @@ import { formatZar } from '@/utils/formatters';
 import {
   VALID_RATES_METER_SIZES_MM,
   buildRatesCalculatorPath,
+  buildRatesCalculatorSearchParams,
   inferRatesCategoryFromZoning,
   parseRatesCategory,
   parseRatesMeterSize,
@@ -324,11 +325,13 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   onClose,
 }) => {
   const isEditorial = variant === 'editorial';
+  const showStandaloneWorkspaceFeatures = isEditorial || !onClose;
   const location = useLocation();
 
   const initialDraftRef = useRef<RatesDraftRecord | null | undefined>(undefined);
   if (initialDraftRef.current === undefined) {
-    initialDraftRef.current = isEditorial && !hasExplicitUrlParams ? readRatesDraft() : null;
+    initialDraftRef.current =
+      showStandaloneWorkspaceFeatures && !hasExplicitUrlParams ? readRatesDraft() : null;
   }
   const initialDraft = initialDraftRef.current;
 
@@ -376,7 +379,9 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   const [isLoadingSuburbMedian, setIsLoadingSuburbMedian] = useState<boolean>(false);
   const [touched, setTouched] = useState<boolean>(false);
   const [isOffline, setIsOffline] = useState<boolean>(() =>
-    typeof navigator !== 'undefined' ? !navigator.onLine : false
+    typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean'
+      ? !navigator.onLine
+      : false
   );
   const [saveNotice, setSaveNotice] = useState<'idle' | 'unauthorized' | 'saved'>('idle');
   const [retryCount, setRetryCount] = useState<number>(0);
@@ -390,6 +395,16 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   const onStateChangeRef = useRef(onStateChange);
   onStateChangeRef.current = onStateChange;
   const lookupRequestIdRef = useRef<number>(0);
+  const mountErfHydratedRef = useRef<boolean>(false);
+  const hasPendingPersistRef = useRef<boolean>(false);
+  const latestPersistPayloadRef = useRef<{
+    marketValueZar: number;
+    category: CoctRatesCategory;
+    meterSizeMm: CoctWaterMeterSizeMm;
+    includeFixedUtilities: boolean;
+    erfNumber: string;
+    suburb: string;
+  } | null>(null);
 
   useEffect(() => {
     setSavedSnapshots(readRatesSnapshots(activeErfNumber || undefined));
@@ -438,44 +453,95 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     }
   }, [isInputEmpty, isInputInvalid, parsedNumber, category, meterSizeMm, includeFixedUtilities]);
 
+  const flushPendingPersistence = useCallback(() => {
+    if (persistTimerRef.current) {
+      clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
+    const payload = latestPersistPayloadRef.current;
+    hasPendingPersistRef.current = false;
+    if (typeof window === 'undefined' || !payload) return;
+
+    try {
+      window.sessionStorage?.setItem(
+        RATES_DRAFT_STORAGE_KEY,
+        JSON.stringify({
+          marketValueZar: payload.marketValueZar,
+          category: payload.category,
+          meterSizeMm: payload.meterSizeMm,
+          includeFixedUtilities: payload.includeFixedUtilities,
+          erfNumber: payload.erfNumber || null,
+          suburb: payload.suburb || null,
+        })
+      );
+    } catch {
+      // Ignore restricted storage environments cleanly
+    }
+
+    const snapshot: RatesCalculatorStateSnapshot = {
+      marketValueZar: payload.marketValueZar,
+      category: payload.category,
+      meterSizeMm: payload.meterSizeMm,
+    };
+    if (payload.erfNumber) snapshot.erfNumber = payload.erfNumber;
+    if (payload.suburb) snapshot.suburb = payload.suburb;
+    onStateChangeRef.current?.(snapshot);
+  }, []);
+
   // URL / local persistence strictly debounced >= 2000ms (never blocks 0ms math)
   useEffect(() => {
-    if (typeof window === 'undefined' || !calculation) return;
+    if (typeof window === 'undefined' || !calculation) {
+      latestPersistPayloadRef.current = null;
+      hasPendingPersistRef.current = false;
+      if (persistTimerRef.current) {
+        clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = null;
+      }
+      return;
+    }
+
+    latestPersistPayloadRef.current = {
+      marketValueZar: calculation.marketValueZar,
+      category,
+      meterSizeMm,
+      includeFixedUtilities,
+      erfNumber: activeErfNumber,
+      suburb: activeSuburb,
+    };
+    hasPendingPersistRef.current = true;
+
     if (persistTimerRef.current) {
       clearTimeout(persistTimerRef.current);
     }
     persistTimerRef.current = setTimeout(() => {
-      try {
-        window.sessionStorage?.setItem(
-          RATES_DRAFT_STORAGE_KEY,
-          JSON.stringify({
-            marketValueZar: calculation.marketValueZar,
-            category,
-            meterSizeMm,
-            includeFixedUtilities,
-            erfNumber: activeErfNumber || null,
-            suburb: activeSuburb || null,
-          })
-        );
-      } catch {
-        // Ignore restricted storage environments cleanly
-      }
-      const snapshot: RatesCalculatorStateSnapshot = {
-        marketValueZar: calculation.marketValueZar,
-        category,
-        meterSizeMm,
-      };
-      if (activeErfNumber) snapshot.erfNumber = activeErfNumber;
-      if (activeSuburb) snapshot.suburb = activeSuburb;
-      onStateChangeRef.current?.(snapshot);
+      flushPendingPersistence();
     }, 2000);
 
     return () => {
       if (persistTimerRef.current) {
         clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = null;
       }
     };
-  }, [calculation, category, meterSizeMm, includeFixedUtilities, activeErfNumber, activeSuburb]);
+  }, [
+    calculation,
+    category,
+    meterSizeMm,
+    includeFixedUtilities,
+    activeErfNumber,
+    activeSuburb,
+    flushPendingPersistence,
+  ]);
+
+  // Flush any pending draft + URL sync on unmount and cancel stale lookup callbacks
+  useEffect(() => {
+    return () => {
+      lookupRequestIdRef.current += 1;
+      if (hasPendingPersistRef.current) {
+        flushPendingPersistence();
+      }
+    };
+  }, [flushPendingPersistence]);
 
   const resolvedUiState = deriveRatesUiState({
     isLoading: uiFlagsOverride?.isLoading ?? false,
@@ -544,7 +610,11 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   }, []);
 
   const handleErfLookup = useCallback(
-    async (overrideErf?: string, overrideSuburb?: string) => {
+    async (
+      overrideErf?: string,
+      overrideSuburb?: string,
+      options?: { preserveCategory?: boolean }
+    ) => {
       const erfQuery = (overrideErf ?? erfInput).trim();
       const suburbQuery = (overrideSuburb ?? suburbInput).trim();
       if (!erfQuery) {
@@ -639,7 +709,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
         setActiveZoning(nextZoning);
         setErfInput(nextErf);
         setSuburbInput(nextSuburb);
-        if (nextZoning) {
+        if (nextZoning && !options?.preserveCategory) {
           setCategory(inferRatesCategoryFromZoning(nextZoning));
         }
 
@@ -660,6 +730,26 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     },
     [erfInput, suburbInput, fetchSuburbMedian]
   );
+
+  // Trigger a one-time parcel metadata lookup when mounted with an explicit ?erf= URL param
+  useEffect(() => {
+    if (mountErfHydratedRef.current) return;
+    const initialUrlErf = erfNumber?.trim();
+    if (!hasExplicitUrlParams || !initialUrlErf || resolvedParcel !== null) {
+      return;
+    }
+    mountErfHydratedRef.current = true;
+    void handleErfLookup(initialUrlErf, initialSuburb?.trim() ?? '', {
+      preserveCategory: initialCategory !== undefined,
+    });
+  }, [
+    erfNumber,
+    handleErfLookup,
+    hasExplicitUrlParams,
+    initialCategory,
+    initialSuburb,
+    resolvedParcel,
+  ]);
 
   const handleSelectAmbiguousSuburb = (selectedSuburb: string) => {
     setSuburbInput(selectedSuburb);
@@ -825,6 +915,22 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     }
   };
 
+  const liveParcelMapTo = activeErfNumber
+    ? `/app/map?erf=${encodeURIComponent(activeErfNumber)}`
+    : '/app/map';
+
+  const currentCalculatorSearch = useMemo(() => {
+    if (!calculation) return location.search;
+    const query = buildRatesCalculatorSearchParams({
+      val: calculation.marketValueZar,
+      cat: category,
+      meter: meterSizeMm,
+      erf: activeErfNumber || null,
+      suburb: activeSuburb || null,
+    }).toString();
+    return query ? `?${query}` : '';
+  }, [calculation, category, meterSizeMm, activeErfNumber, activeSuburb, location.search]);
+
   const cardShellClass = isEditorial
     ? 'rounded-xl border border-surface-800 bg-surface-900 text-surface-100 p-5 sm:p-6'
     : 'rounded-xl border border-surface-200 bg-surface-100/70 text-surface-900 p-4 sm:p-5';
@@ -919,12 +1025,22 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
           </div>
         )}
 
-        {/* Live Erf Lookup (Editorial Mode) */}
-        {isEditorial && (
-          <div className="mt-5 rounded-lg border border-surface-700/70 bg-surface-800/50 p-4 space-y-3">
+        {/* Live Erf Lookup (Public /rates and Workspace /app/rates) */}
+        {showStandaloneWorkspaceFeatures && (
+          <div
+            className={`mt-5 rounded-lg border p-4 space-y-3 ${
+              isEditorial
+                ? 'border-surface-700/70 bg-surface-800/50'
+                : 'border-surface-200 bg-surface-50'
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-primary-400">
+                <p
+                  className={`text-xs font-semibold uppercase tracking-wider ${
+                    isEditorial ? 'text-primary-400' : 'text-primary-600'
+                  }`}
+                >
                   Start with a Cape Town Erf (Optional)
                 </p>
                 <p className={`text-xs ${subtleTextClass}`}>
@@ -1004,7 +1120,11 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                       key={suburbOption}
                       type="button"
                       onClick={() => handleSelectAmbiguousSuburb(suburbOption)}
-                      className="inline-flex min-h-[44px] items-center rounded-lg border border-state-warning/50 bg-surface-900 px-3 py-1.5 text-xs font-semibold text-surface-100 hover:bg-surface-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      className={`inline-flex min-h-[44px] items-center rounded-lg border border-state-warning/50 px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                        isEditorial
+                          ? 'bg-surface-900 text-surface-100 hover:bg-surface-800'
+                          : 'bg-surface-50 text-surface-900 hover:bg-surface-100'
+                      }`}
                     >
                       {suburbOption}
                     </button>
@@ -1024,11 +1144,20 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             )}
 
             {resolvedParcel && (
-              <div className="rounded-lg border border-primary-500/30 bg-surface-900/70 p-3.5 space-y-2.5 text-xs">
+              <div
+                className={`rounded-lg border border-primary-500/30 p-3.5 space-y-2.5 text-xs ${
+                  isEditorial ? 'bg-surface-900/70' : 'bg-surface-100/80'
+                }`}
+              >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="space-y-1">
-                    <p className="font-semibold text-surface-50 flex items-center gap-1.5">
-                      <MapPin className="h-3.5 w-3.5 text-primary-400 shrink-0" aria-hidden="true" />
+                    <p className={`font-semibold flex items-center gap-1.5 ${headingTextClass}`}>
+                      <MapPin
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          isEditorial ? 'text-primary-400' : 'text-primary-600'
+                        }`}
+                        aria-hidden="true"
+                      />
                       <span>
                         Erf {resolvedParcel.erfNumber}
                         {resolvedParcel.suburb ? ` · ${resolvedParcel.suburb}` : ''}
@@ -1040,13 +1169,30 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                   </div>
                   <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
                     {resolvedParcel.zoning && (
-                      <span className="inline-flex items-center gap-1 rounded-md border border-surface-700 bg-surface-800 px-2 py-0.5 text-surface-200">
-                        <Building2 className="h-3 w-3 text-primary-400" aria-hidden="true" />
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 ${
+                          isEditorial
+                            ? 'border-surface-700 bg-surface-800 text-surface-200'
+                            : 'border-surface-300 bg-surface-50 text-surface-700'
+                        }`}
+                      >
+                        <Building2
+                          className={`h-3 w-3 ${
+                            isEditorial ? 'text-primary-400' : 'text-primary-600'
+                          }`}
+                          aria-hidden="true"
+                        />
                         {resolvedParcel.zoning}
                       </span>
                     )}
                     {resolvedParcel.extentM2 != null && (
-                      <span className="inline-flex items-center rounded-md border border-surface-700 bg-surface-800 px-2 py-0.5 text-surface-200">
+                      <span
+                        className={`inline-flex items-center rounded-md border px-2 py-0.5 ${
+                          isEditorial
+                            ? 'border-surface-700 bg-surface-800 text-surface-200'
+                            : 'border-surface-300 bg-surface-50 text-surface-700'
+                        }`}
+                      >
                         {Math.round(resolvedParcel.extentM2).toLocaleString('en-ZA')} m²
                       </span>
                     )}
@@ -1054,17 +1200,25 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 </div>
 
                 {suburbMedian && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-surface-700/60 pt-2.5">
+                  <div
+                    className={`flex flex-wrap items-center justify-between gap-2 border-t pt-2.5 ${
+                      isEditorial ? 'border-surface-700/60' : 'border-surface-200'
+                    }`}
+                  >
                     <span className={subtleTextClass}>
                       GV2025 suburb benchmark for {suburbMedian.suburb}:{' '}
-                      <strong className="font-mono text-surface-100">
+                      <strong className={`font-mono ${headingTextClass}`}>
                         {formatZar(suburbMedian.medianValueZar, WHOLE_ZAR_OPTIONS)}
                       </strong>
                     </span>
                     <button
                       type="button"
                       onClick={handleApplySuburbMedian}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-primary-500/50 bg-primary-500/15 px-3 py-1.5 text-xs font-semibold text-primary-300 hover:bg-primary-500/25 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                        isEditorial
+                          ? 'border-primary-500/50 bg-primary-500/15 text-primary-300 hover:bg-primary-500/25'
+                          : 'border-primary-500/40 bg-primary-50 text-primary-700 hover:bg-primary-100'
+                      }`}
                     >
                       Use {suburbMedian.suburb} median ({formatZar(suburbMedian.medianValueZar, WHOLE_ZAR_OPTIONS)})
                     </button>
@@ -1077,8 +1231,17 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                   </p>
                 )}
 
-                <p className="flex items-start gap-1.5 text-[11px] text-surface-300 border-t border-surface-700/60 pt-2">
-                  <Info className="h-3.5 w-3.5 shrink-0 text-primary-400 mt-0.5" aria-hidden="true" />
+                <p
+                  className={`flex items-start gap-1.5 text-[11px] border-t pt-2 ${subtleTextClass} ${
+                    isEditorial ? 'border-surface-700/60' : 'border-surface-200'
+                  }`}
+                >
+                  <Info
+                    className={`h-3.5 w-3.5 shrink-0 mt-0.5 ${
+                      isEditorial ? 'text-primary-400' : 'text-primary-600'
+                    }`}
+                    aria-hidden="true"
+                  />
                   <span>
                     Advisory: Live City of Cape Town cadastre lookup returns parcel boundaries,
                     zoning, and suburb context without individual parcel GV2025 valuation roll
@@ -1362,10 +1525,15 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 <span>{isExportingPdf ? 'Building PDF...' : 'Export PDF'}</span>
               </button>
 
-              {isEditorial && (
+              {showStandaloneWorkspaceFeatures && (
                 <Link
-                  to="/app/map"
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 px-4 py-2 text-xs font-medium text-surface-200 hover:bg-surface-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  to={liveParcelMapTo}
+                  onClick={flushPendingPersistence}
+                  className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-4 py-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                    isEditorial
+                      ? 'border-surface-700 text-surface-200 hover:bg-surface-800'
+                      : 'border-surface-300 bg-surface-50 text-surface-800 hover:bg-surface-200/70'
+                  }`}
                 >
                   Open Live Parcel Map
                 </Link>
@@ -1393,7 +1561,14 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 </span>
                 <Link
                   to="/sign-in"
-                  state={{ from: location }}
+                  state={{
+                    from: {
+                      pathname: '/app/rates',
+                      search: currentCalculatorSearch,
+                      hash: location.hash,
+                    },
+                  }}
+                  onClick={flushPendingPersistence}
                   className="inline-flex min-h-[44px] items-center font-semibold text-primary-400 hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Sign in

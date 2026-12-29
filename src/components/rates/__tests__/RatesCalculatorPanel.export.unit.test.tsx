@@ -212,10 +212,12 @@ describe('RatesCalculatorPanel Exports & Multi-Snapshot Comparison', () => {
     const { RatesCalculatorPanel } = await import('@/components/rates/RatesCalculatorPanel');
 
     let signInFromPathname = '';
+    let signInFromSearch = '';
     const SignInProbe: React.FC = () => {
       const loc = useLocation();
-      const state = loc.state as { from?: { pathname?: string } } | null;
+      const state = loc.state as { from?: { pathname?: string; search?: string } } | null;
       signInFromPathname = state?.from?.pathname || '';
+      signInFromSearch = state?.from?.search || '';
       return React.createElement('div', { 'data-testid': 'sign-in-probe' }, 'Sign In Page');
     };
 
@@ -291,7 +293,13 @@ describe('RatesCalculatorPanel Exports & Multi-Snapshot Comparison', () => {
       await act(async () => {
         signInLink.click();
       });
-      assert.strictEqual(signInFromPathname, '/rates');
+      assert.strictEqual(signInFromPathname, '/app/rates');
+      const returnParams = new URLSearchParams(signInFromSearch);
+      assert.strictEqual(returnParams.get('val'), '3200000');
+      assert.strictEqual(returnParams.get('cat'), 'industrial');
+      assert.strictEqual(returnParams.get('meter'), '25');
+      assert.strictEqual(returnParams.get('erf'), '1234');
+      assert.strictEqual(returnParams.get('suburb'), 'SEA POINT');
     } finally {
       await act(async () => {
         root.unmount();

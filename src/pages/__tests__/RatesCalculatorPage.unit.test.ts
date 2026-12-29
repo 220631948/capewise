@@ -12,9 +12,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { RatesCalculatorPage } from '@/pages/RatesCalculatorPage';
+import { AppRatesCalculatorPage } from '@/pages/app/AppRatesCalculatorPage';
 import { PaiaPage } from '@/pages/PaiaPage';
 import { TermsPage } from '@/pages/TermsPage';
 import {
@@ -370,6 +371,330 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
         root2.unmount();
       });
     } finally {
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('renders AppRatesCalculatorPage in workspace mode without surface-950/public-editorial and saves snapshots', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/rates?val=4800000&cat=commercial&meter=25&erf=2045&suburb=SEA+POINT',
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            {
+              initialEntries: [
+                '/app/rates?val=4800000&cat=commercial&meter=25&erf=2045&suburb=SEA+POINT',
+              ],
+            },
+            React.createElement(AppRatesCalculatorPage)
+          )
+        );
+      });
+
+      assert.ok(
+        !container.innerHTML.includes('public-editorial'),
+        'AppRatesCalculatorPage must not apply .public-editorial inside AppLayout'
+      );
+      assert.ok(
+        !container.innerHTML.includes('surface-950'),
+        'AppRatesCalculatorPage must not use surface-950 tokens'
+      );
+
+      const valInput = container.querySelector('#rates-valuation-input') as HTMLInputElement | null;
+      const meterSelect = container.querySelector('#rates-meter-select') as HTMLSelectElement | null;
+      assert.strictEqual(valInput?.value, '4800000');
+      assert.strictEqual(meterSelect?.value, '25');
+
+      const mapLink = Array.from<HTMLAnchorElement>(container.querySelectorAll('a')).find((a) =>
+        (a.textContent || '').includes('Open Live Parcel Map')
+      );
+      assert.ok(mapLink, 'Open Live Parcel Map link must render on /app/rates');
+      assert.strictEqual(mapLink.getAttribute('href'), '/app/map?erf=2045');
+
+      const saveBtn = Array.from<HTMLButtonElement>(container.querySelectorAll('button')).find(
+        (b) => (b.textContent || '').includes('Save Estimate Snapshot')
+      );
+      assert.ok(saveBtn, 'Save Estimate Snapshot button must render');
+
+      await act(async () => {
+        saveBtn.click();
+      });
+
+      assert.ok(
+        container.textContent?.includes("Snapshot saved to this browser's local workspace storage."),
+        'Saving in /app/rates workspace mode must succeed and show saved confirmation'
+      );
+      assert.ok(
+        container.textContent?.includes('Saved Snapshots (1/5)'),
+        'Saved snapshot must appear in comparison strip'
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('flushes edits within <2000ms before navigating to /sign-in with /app/rates return state, before /app/map, and on unmount', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/rates',
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+
+    let capturedSignInFrom: { pathname?: string; search?: string } | undefined;
+    const SignInCapture: React.FC = () => {
+      const loc = useLocation();
+      const state = loc.state as { from?: { pathname?: string; search?: string } } | null;
+      capturedSignInFrom = state?.from;
+      return React.createElement('div', null, 'Sign in destination');
+    };
+
+    const setNativeValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        dom.window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
+      setter?.call(el, value);
+      el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    };
+
+    try {
+      // 1. Edit valuation, click Save -> Sign in immediately (<2000ms) -> flushes draft + sets /app/rates?... return target
+      const root1 = createRoot(container);
+      await act(async () => {
+        root1.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/rates'] },
+            React.createElement(
+              Routes,
+              null,
+              React.createElement(Route, {
+                path: '/rates',
+                element: React.createElement(RatesCalculatorPage),
+              }),
+              React.createElement(Route, {
+                path: '/sign-in',
+                element: React.createElement(SignInCapture),
+              })
+            )
+          )
+        );
+      });
+
+      const valInput = container.querySelector('#rates-valuation-input') as HTMLInputElement | null;
+      assert.ok(valInput);
+      await act(async () => {
+        setNativeValue(valInput, '6150000');
+      });
+
+      const commercialRadio = Array.from<Element>(
+        container.querySelectorAll('[role="radio"]')
+      ).find((el) => (el.textContent || '').includes('Commercial')) as HTMLButtonElement | undefined;
+      assert.ok(commercialRadio);
+      await act(async () => {
+        commercialRadio.click();
+      });
+
+      const saveBtn = Array.from<HTMLButtonElement>(container.querySelectorAll('button')).find(
+        (b) => (b.textContent || '').includes('Save Estimate Snapshot')
+      );
+      assert.ok(saveBtn);
+      await act(async () => {
+        saveBtn.click();
+      });
+
+      const signInLink = container.querySelector('a[href="/sign-in"]') as HTMLAnchorElement | null;
+      assert.ok(signInLink, 'Sign in link must render after editorial save click');
+      await act(async () => {
+        signInLink.click();
+      });
+
+      assert.strictEqual(capturedSignInFrom?.pathname, '/app/rates');
+      const returnParams = new URLSearchParams(capturedSignInFrom?.search || '');
+      assert.strictEqual(returnParams.get('val'), '6150000');
+      assert.strictEqual(returnParams.get('cat'), 'commercial');
+
+      const flushedDraft = JSON.parse(
+        dom.window.sessionStorage.getItem('capewise:rates-calculator:draft') || '{}'
+      ) as { marketValueZar?: number; category?: string };
+      assert.strictEqual(flushedDraft.marketValueZar, 6150000);
+      assert.strictEqual(flushedDraft.category, 'commercial');
+
+      await act(async () => {
+        root1.unmount();
+      });
+
+      // 2. Unmount flush within <2000ms persists draft and invokes onStateChange synchronously
+      dom.window.sessionStorage.clear();
+      const flushedSnapshots: Array<{ marketValueZar: number; category: string }> = [];
+      const root2 = createRoot(container);
+      await act(async () => {
+        root2.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/rates'] },
+            React.createElement(RatesCalculatorPanel, {
+              variant: 'editorial',
+              onStateChange: (snap) => {
+                flushedSnapshots.push({
+                  marketValueZar: snap.marketValueZar,
+                  category: snap.category,
+                });
+              },
+            })
+          )
+        );
+      });
+
+      const valInput2 = container.querySelector('#rates-valuation-input') as HTMLInputElement | null;
+      assert.ok(valInput2);
+      await act(async () => {
+        setNativeValue(valInput2, '7250000');
+      });
+
+      await act(async () => {
+        root2.unmount();
+      });
+
+      const unmountDraft = JSON.parse(
+        dom.window.sessionStorage.getItem('capewise:rates-calculator:draft') || '{}'
+      ) as { marketValueZar?: number };
+      assert.strictEqual(unmountDraft.marketValueZar, 7250000);
+      assert.ok(
+        flushedSnapshots.some((s) => s.marketValueZar === 7250000),
+        'Unmounting with pending edits must flush onStateChange synchronously'
+      );
+    } finally {
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('hydrates resolvedParcel on mount when ?erf= is present without clobbering explicit ?val= or ?cat= and encodes ?erf= on map link', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/rates?erf=1234/A&val=5400000&cat=commercial',
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevFetch = globalThis.fetch;
+    const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+
+    let erfLookupCount = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/commercial/lookup/erf')) {
+        erfLookupCount += 1;
+        return new Response(
+          JSON.stringify({
+            erfNumber: '1234/A',
+            suburb: 'SEA POINT',
+            zoning: 'Single Residential 1',
+            extentM2: 620,
+            address: '10 Main Road, Sea Point',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.startsWith('/api/suburbs')) {
+        return new Response(JSON.stringify({ suburbs: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/app/rates?erf=1234/A&val=5400000&cat=commercial'] },
+            React.createElement(AppRatesCalculatorPage)
+          )
+        );
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+      assert.strictEqual(erfLookupCount, 1, 'Mount ?erf= hydration must trigger exactly once');
+      assert.ok(
+        container.textContent?.includes('10 Main Road, Sea Point'),
+        'Resolved parcel address must hydrate on mount'
+      );
+      assert.ok(
+        container.textContent?.includes('Single Residential 1'),
+        'Resolved parcel zoning must hydrate on mount'
+      );
+
+      const valInput = container.querySelector('#rates-valuation-input') as HTMLInputElement | null;
+      const commercialRadio = Array.from<Element>(
+        container.querySelectorAll('[role="radio"]')
+      ).find((el) => (el.textContent || '').includes('Commercial'));
+
+      assert.strictEqual(valInput?.value, '5400000', 'Explicit ?val= must not be clobbered');
+      assert.strictEqual(
+        commercialRadio?.getAttribute('aria-checked'),
+        'true',
+        'Explicit ?cat=commercial must not be overwritten by Single Residential 1 zoning'
+      );
+
+      const mapLink = Array.from<HTMLAnchorElement>(container.querySelectorAll('a')).find((a) =>
+        (a.textContent || '').includes('Open Live Parcel Map')
+      );
+      assert.strictEqual(mapLink?.getAttribute('href'), '/app/map?erf=1234%2FA');
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      globalThis.fetch = prevFetch;
       g.window = prevWindow;
       g.document = prevDocument;
       g.IS_REACT_ACT_ENVIRONMENT = prevAct;
