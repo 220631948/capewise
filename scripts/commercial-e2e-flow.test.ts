@@ -191,6 +191,343 @@ describe('1. Live CoCT Cadastre Erf Lookup & Suburb Disambiguation', () => {
       (err: any) => err instanceof CoctCadastreUnavailableError && err.code === 'COCT_CADASTRE_UNAVAILABLE'
     );
   });
+
+  test('pushes suburb filter to ArcGIS SQL with escaping and resultRecordCount=5', async () => {
+    const capturedUrls: URL[] = [];
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const parsed = new URL(String(input));
+      capturedUrls.push(parsed);
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: {
+                type: 'Point',
+                coordinates: [18.4233, -33.9188],
+              },
+              properties: {
+                OBJECTID: 4410,
+                SG26_CODE: 'C01600070000102900000',
+                SL_LAND_PRCL_KEY: 'LPK-1029',
+                PRTY_NMBR: '1029',
+                OFC_SBRB_NAME: "O'CONNOR RIDGE",
+                ZONING: 'SR1',
+                Shape__Area: 640,
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    const result = await lookupLiveCoctErf('1029', "O'Connor Ridge", { fetchFn: mockFetch });
+    assert.equal(result.status, 'found');
+    assert.equal(capturedUrls.length, 1, 'suburb-filtered lookup with ZONING present should issue 1 request');
+
+    const params = capturedUrls[0].searchParams;
+    assert.equal(
+      params.get('where'),
+      "PRTY_NMBR = '1029' AND (UPPER(OFC_SBRB_NAME) = 'O''CONNOR RIDGE' OR UPPER(ALT_NAME) = 'O''CONNOR RIDGE')"
+    );
+    assert.equal(params.get('resultRecordCount'), '5');
+    assert.equal(params.get('returnGeometry'), 'true');
+
+    // Empty result on a suburb-filtered query returns not_found_in_suburb
+    const emptyFetch = (async () =>
+      new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+    const missingInSuburb = await lookupLiveCoctErf('1029', 'CAMPS BAY', { fetchFn: emptyFetch });
+    assert.equal(missingInSuburb.status, 'not_found_in_suburb');
+  });
+
+  test('requests returnGeometry=false on un-suburbed ambiguous lookup without a second request', async () => {
+    const capturedUrls: URL[] = [];
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      capturedUrls.push(new URL(String(input)));
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            { properties: { OBJECTID: 1, PRTY_NMBR: '1029', OFC_SBRB_NAME: 'SEA POINT' }, geometry: null },
+            { properties: { OBJECTID: 2, PRTY_NMBR: '1029', OFC_SBRB_NAME: 'CAMPS BAY' }, geometry: null },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    const result = await lookupLiveCoctErf('1029', undefined, { fetchFn: mockFetch });
+    assert.equal(result.status, 'ambiguous');
+    if (result.status !== 'ambiguous') return;
+    assert.deepEqual(result.suburbs, ['CAMPS BAY', 'SEA POINT']);
+    assert.equal(capturedUrls.length, 1, 'ambiguous lookup must not issue a second upstream request');
+    assert.equal(capturedUrls[0].searchParams.get('returnGeometry'), 'false');
+    assert.equal(capturedUrls[0].searchParams.get('resultRecordCount'), '50');
+  });
+
+  test('runs geometry and zoning fetches concurrently via Promise.all for un-suburbed single match with SL_LAND_PRCL_KEY', async () => {
+    const capturedUrls: URL[] = [];
+    let enrichmentInFlight = 0;
+    let maxEnrichmentConcurrency = 0;
+
+    let releaseGeometry!: () => void;
+    let releaseZoning!: () => void;
+    const geometryGate = new Promise<void>((resolve) => {
+      releaseGeometry = resolve;
+    });
+    const zoningGate = new Promise<void>((resolve) => {
+      releaseZoning = resolve;
+    });
+
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const parsed = new URL(String(input));
+      capturedUrls.push(parsed);
+      const where = parsed.searchParams.get('where') || '';
+
+      if (parsed.pathname.includes('/Property/FeatureServer/0/query') && where.startsWith('PRTY_NMBR')) {
+        assert.equal(parsed.searchParams.get('returnGeometry'), 'false');
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                geometry: null,
+                properties: {
+                  OBJECTID: 77889,
+                  SG26_CODE: 'C01600070007788900000',
+                  SL_LAND_PRCL_KEY: 'LPK-77889',
+                  PRTY_NMBR: '77889',
+                  OFC_SBRB_NAME: 'RONDEBOSCH',
+                  ZONING: '',
+                  Shape__Area: 520,
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (parsed.pathname.includes('/Property/FeatureServer/0/query') && where === 'OBJECTID = 77889') {
+        assert.equal(parsed.searchParams.get('returnGeometry'), 'true');
+        assert.equal(parsed.searchParams.get('resultRecordCount'), '1');
+        enrichmentInFlight += 1;
+        maxEnrichmentConcurrency = Math.max(maxEnrichmentConcurrency, enrichmentInFlight);
+        if (enrichmentInFlight === 2) {
+          releaseGeometry();
+          releaseZoning();
+        }
+        await geometryGate;
+        enrichmentInFlight -= 1;
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                geometry: {
+                  type: 'Polygon',
+                  coordinates: [
+                    [
+                      [18.47, -33.96],
+                      [18.472, -33.96],
+                      [18.472, -33.962],
+                      [18.47, -33.962],
+                      [18.47, -33.96],
+                    ],
+                  ],
+                },
+                properties: { OBJECTID: 77889 },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (parsed.pathname.includes('/Zoning/FeatureServer/0/query')) {
+        assert.equal(where, "SL_LAND_PRCL_KEY = 'LPK-77889'");
+        enrichmentInFlight += 1;
+        maxEnrichmentConcurrency = Math.max(maxEnrichmentConcurrency, enrichmentInFlight);
+        if (enrichmentInFlight === 2) {
+          releaseGeometry();
+          releaseZoning();
+        }
+        await zoningGate;
+        enrichmentInFlight -= 1;
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [{ type: 'Feature', properties: { INT_ZONE_CODE: 'SR1' } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    const result = await lookupLiveCoctErf('77889', undefined, { fetchFn: mockFetch, timeoutMs: 2000 });
+    assert.equal(result.status, 'found');
+    if (result.status !== 'found') return;
+    assert.equal(maxEnrichmentConcurrency, 2, 'geometry and zoning enrichment must run concurrently');
+    assert.equal(result.parcel.zoning, 'SR1');
+    assert.ok(result.parcel.coordinates);
+    assert.equal(capturedUrls.length, 3);
+  });
+
+  test('falls back to centroid point-intersection zoning query when SL_LAND_PRCL_KEY is absent', async () => {
+    const capturedUrls: URL[] = [];
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const parsed = new URL(String(input));
+      capturedUrls.push(parsed);
+      const where = parsed.searchParams.get('where') || '';
+
+      if (parsed.pathname.includes('/Property/FeatureServer/0/query') && where.startsWith('PRTY_NMBR')) {
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                geometry: null,
+                properties: {
+                  OBJECTID: 33210,
+                  SG26_CODE: 'C01600070003321000000',
+                  PRTY_NMBR: '33210',
+                  OFC_SBRB_NAME: 'NEWLANDS',
+                  ZONING: '',
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (parsed.pathname.includes('/Property/FeatureServer/0/query') && where === 'OBJECTID = 33210') {
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [18.4567, -33.9755] },
+                properties: { OBJECTID: 33210 },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (parsed.pathname.includes('/Zoning/FeatureServer/0/query')) {
+        assert.equal(parsed.searchParams.get('geometryType'), 'esriGeometryPoint');
+        assert.equal(parsed.searchParams.get('spatialRel'), 'esriSpatialRelIntersects');
+        assert.equal(parsed.searchParams.get('inSR'), '4326');
+        const geom = JSON.parse(parsed.searchParams.get('geometry') || '{}');
+        assert.equal(geom.x, 18.4567);
+        assert.equal(geom.y, -33.9755);
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [{ type: 'Feature', properties: { INT_ZONE_CODE: 'GB1' } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    const result = await lookupLiveCoctErf('33210', undefined, { fetchFn: mockFetch });
+    assert.equal(result.status, 'found');
+    if (result.status !== 'found') return;
+    assert.equal(result.parcel.zoning, 'GB1');
+    assert.deepEqual(result.parcel.coordinates, [18.4567, -33.9755]);
+    assert.equal(capturedUrls.length, 3);
+  });
+
+  test('bounds total upstream wait time to a single shared timeoutMs budget', async () => {
+    let zoningSignalAborted = false;
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/Property/FeatureServer/0/query')) {
+        // Consume ~120ms of a 200ms budget
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [18.46, -33.98] },
+                properties: {
+                  OBJECTID: 55100,
+                  SL_LAND_PRCL_KEY: 'LPK-55100',
+                  PRTY_NMBR: '55100',
+                  OFC_SBRB_NAME: 'CLAREMONT',
+                  ZONING: '',
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.includes('/Zoning/FeatureServer/0/query')) {
+        // Simulate a slow upstream zoning service that would otherwise wait 5000ms
+        return await new Promise<Response>((resolve, reject) => {
+          const signal = init?.signal;
+          const timer = setTimeout(() => {
+            resolve(
+              new Response(
+                JSON.stringify({
+                  type: 'FeatureCollection',
+                  features: [{ type: 'Feature', properties: { INT_ZONE_CODE: 'LATE' } }],
+                }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } }
+              )
+            );
+          }, 5000);
+
+          const onAbort = () => {
+            clearTimeout(timer);
+            zoningSignalAborted = true;
+            reject(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+          };
+
+          if (signal?.aborted) {
+            onAbort();
+          } else {
+            signal?.addEventListener('abort', onAbort, { once: true });
+          }
+        });
+      }
+
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    const startedAt = Date.now();
+    const result = await lookupLiveCoctErf('55100', 'CLAREMONT', {
+      fetchFn: mockFetch,
+      timeoutMs: 220,
+    });
+    const elapsedMs = Date.now() - startedAt;
+
+    assert.equal(result.status, 'found');
+    if (result.status !== 'found') return;
+    assert.equal(zoningSignalAborted, true, 'zoning request must abort when shared timeout budget expires');
+    assert.equal(result.parcel.zoning, '', 'aborted zoning enrichment degrades to blank zoning');
+    assert.ok(elapsedMs < 600, `total elapsed time (${elapsedMs}ms) must stay bounded by shared timeoutMs budget`);
+  });
 });
 
 describe('2. PayFast Provider Security & Production Guardrails', () => {
