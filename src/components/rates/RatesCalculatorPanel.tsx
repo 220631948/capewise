@@ -25,7 +25,7 @@
  * DEPENDENCIES:
  *   - react, react-router (Link)
  *   - lucide-react
- *   - @/services/SpatialComputationService
+ *   - @/services/municipalRatesService
  *   - @/components/property/coctUtilityTariffs
  *   - @/config/complianceFlags
  *
@@ -36,6 +36,8 @@
  * CHANGE NOTES:
  *   - 2026-12-28: Preserved active/resolved erf in /app/map handoff link and added
  *     editorial dossier checkout CTA backed by DOSSIER_TIERS pricing.
+ *   - 2026-12-28: Switched tariff imports to Turf-free @/services/municipalRatesService
+ *     to remove vendor-turf from the public /rates route bundle.
  *   - 2026-11-11: Created for Slice 1A post-SAPOA CoCT FY2026/27 rates launch.
  *
  * AI AGENT NOTES:
@@ -71,7 +73,7 @@ import {
   checkValuationSanityZar,
   computeCoctRates,
   type CoctRatesCategory,
-} from '@/services/SpatialComputationService';
+} from '@/services/municipalRatesService';
 import type { CoctWaterMeterSizeMm } from '@/components/property/coctUtilityTariffs';
 import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '@/config/complianceFlags';
 import {
