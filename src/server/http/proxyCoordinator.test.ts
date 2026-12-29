@@ -25,7 +25,7 @@ import http from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
-import type { Request, Response, RequestHandler } from 'express';
+import type { Request, Response as ExpressResponse, RequestHandler } from 'express';
 import {
   ProxyLruCache,
   SingleFlightProxyCoordinator,
@@ -354,7 +354,7 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
         this.writableEnded = true;
         return this;
       },
-    }) as unknown as Response;
+    }) as unknown as ExpressResponse;
 
     let nextCalled = false;
     await handlers.preLimiterMiddleware(req, res, () => {
@@ -984,7 +984,7 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
         this.writableEnded = true;
         return this;
       },
-    }) as unknown as Response;
+    }) as unknown as ExpressResponse;
 
     let nextCalled = false;
     await handlers.preLimiterMiddleware(req, res, () => {
