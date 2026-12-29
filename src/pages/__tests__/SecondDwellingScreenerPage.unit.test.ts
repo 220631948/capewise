@@ -112,7 +112,7 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
     assert.strictEqual(MPBL_ITEM_139_ENGINEERING_SECTORS.length, 5);
     for (const sector of MPBL_ITEM_139_ENGINEERING_SECTORS) {
       assert.ok(
-        html.includes(sector.label.replace('&', '&amp;')),
+        html.includes(sector.label.replace(/&/g, '&amp;')),
         `Must render MPBL Item 139 engineering sector: ${sector.label}`
       );
     }
