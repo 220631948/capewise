@@ -43,8 +43,26 @@ import {
   db, 
   auth 
 } from './firebase';
-import { doc, getDoc, collection, query, where, getDocs, serverTimestamp, increment, deleteDoc } from 'firebase/firestore';
-import { setDoc, updateDoc } from '@/lib/safeFirestore';;
+import { doc, getDoc, collection, query, where, getDocs, serverTimestamp, deleteDoc } from 'firebase/firestore';
+import { setDoc, updateDoc } from '@/lib/safeFirestore';
+import {
+  PERMISSION_CATEGORIES,
+  CANONICAL_PERMISSIONS,
+  STANDARD_USER_DEFAULT_PERMISSIONS,
+  TENANT_ADMIN_DEFAULT_PERMISSIONS,
+  SUPER_ADMIN_DEFAULT_PERMISSIONS,
+  getEffectivePermissionsForRole,
+  type PermissionDefinition,
+  type PermissionCategory,
+} from '@/lib/permissions';
+
+export {
+  PERMISSION_CATEGORIES,
+  CANONICAL_PERMISSIONS,
+  getEffectivePermissionsForRole,
+  type PermissionDefinition,
+  type PermissionCategory,
+};
 
 export interface TenantSettingsValues {
   name: string;
@@ -173,21 +191,66 @@ export interface TenantRole {
   isSystem?: boolean; // Protect default roles from deletion
 }
 
-export const getTenantRoles = async (tenantId: string) => {
+const LEGACY_SYSTEM_ROLE_IDS = new Set(['owner', 'admin', 'analyst', 'viewer', 'user', 'editor']);
+
+export const CANONICAL_SYSTEM_ROLES: readonly TenantRole[] = [
+  {
+    id: 'super_admin',
+    name: 'Super Admin',
+    description: 'Platform-wide access across all workspaces and system settings',
+    permissions: [...SUPER_ADMIN_DEFAULT_PERMISSIONS],
+    permissionsMask: calculatePermissionsMask([...SUPER_ADMIN_DEFAULT_PERMISSIONS]),
+    color: 'bg-state-error-bg text-state-error border-state-error-border',
+    isSystem: true,
+  },
+  {
+    id: 'tenant_admin',
+    name: 'Tenant Admin',
+    description: 'Full workspace control, team management, and custom role configuration',
+    permissions: [...TENANT_ADMIN_DEFAULT_PERMISSIONS],
+    permissionsMask: calculatePermissionsMask([...TENANT_ADMIN_DEFAULT_PERMISSIONS]),
+    color: 'bg-primary-100 text-primary-700 border-primary-200',
+    isSystem: true,
+  },
+  {
+    id: 'standard_user',
+    name: 'Standard User',
+    description: 'Workspace analyst access for maps, annotations, drawings, and exports',
+    permissions: [...STANDARD_USER_DEFAULT_PERMISSIONS],
+    permissionsMask: calculatePermissionsMask([...STANDARD_USER_DEFAULT_PERMISSIONS]),
+    color: 'bg-state-success-bg text-state-success border-state-success-border',
+    isSystem: true,
+  },
+];
+
+export const mergeCanonicalAndCustomRoles = (
+  firestoreRoles: readonly TenantRole[],
+  options: { includeSuperAdmin?: boolean } = {}
+): TenantRole[] => {
+  const { includeSuperAdmin = false } = options;
+  const canonicalRoles = CANONICAL_SYSTEM_ROLES.filter(
+    (role) => includeSuperAdmin || role.id !== 'super_admin'
+  );
+  const canonicalIds = new Set(canonicalRoles.map((role) => role.id));
+
+  const customRoles = firestoreRoles.filter((role) => {
+    if (!role || typeof role.id !== 'string') return false;
+    const normalizedId = role.id.trim().toLowerCase();
+    if (canonicalIds.has(normalizedId) || normalizedId === 'super_admin') return false;
+    if (role.isSystem && LEGACY_SYSTEM_ROLE_IDS.has(normalizedId)) return false;
+    return true;
+  });
+
+  return [...canonicalRoles, ...customRoles];
+};
+
+export const getTenantRoles = async (tenantId: string): Promise<TenantRole[]> => {
   const rolesRef = collection(db, 'tenants', tenantId, 'roles');
   const snap = await getDocs(rolesRef);
-  if (snap.empty) {
-    // Return hardcoded basic roles if not seeded in subcollection
-    const ownerPerms = PERMISSION_LIST.map(p => p.id);
-    const analystPerms = ['read_map', 'import_geojson', 'create_annotations', 'verify_data', 'export_data'];
-    const viewerPerms = ['read_map', 'export_data'];
-    return [
-      { id: 'owner', name: 'Owner', description: 'Full workspace control', permissions: ownerPerms, permissionsMask: calculatePermissionsMask(ownerPerms), color: 'bg-state-error-bg text-state-error border-state-error-border', isSystem: true },
-      { id: 'analyst', name: 'Analyst', description: 'Can import data, create annotations', permissions: analystPerms, permissionsMask: calculatePermissionsMask(analystPerms), color: 'bg-primary-100 text-primary-700 border-primary-200', isSystem: true },
-      { id: 'viewer', name: 'Viewer', description: 'Read-only access', permissions: viewerPerms, permissionsMask: calculatePermissionsMask(viewerPerms), color: 'bg-state-success-bg text-state-success border-state-success-border', isSystem: true }
-    ] as TenantRole[];
-  }
-  return snap.docs.map(d => ({ id: d.id, ...d.data() })) as TenantRole[];
+  const storedRoles = snap.empty
+    ? []
+    : (snap.docs.map(d => ({ id: d.id, ...d.data() })) as TenantRole[]);
+  return mergeCanonicalAndCustomRoles(storedRoles);
 };
 
 export const createTenantRole = async (tenantId: string, role: Omit<TenantRole, 'id'>) => {
@@ -315,29 +378,60 @@ export const addMemberToTenant = async (
   };
 };
 
-export const updateMemberRole = async (userId: string, newRole: string, crudPermissions?: string[]) => {
-  const userRef = doc(db, 'users', userId);
-  const data: any = {
-    role: newRole,
-    updatedAt: serverTimestamp()
-  };
-  if (crudPermissions !== undefined) {
-    data.crudPermissions = crudPermissions;
+export const updateMemberRole = async (
+  userId: string,
+  newRole: string,
+  crudPermissions?: string[],
+  tenantId?: string
+): Promise<void> => {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('You must be signed in to update member roles.');
   }
-  await updateDoc(userRef, data);
+
+  const idToken = await currentUser.getIdToken();
+  const body: Record<string, unknown> = { role: newRole };
+  if (crudPermissions !== undefined) {
+    body.crudPermissions = crudPermissions;
+  }
+  if (tenantId) {
+    body.tenantId = tenantId;
+  }
+
+  const response = await fetch(`/api/tenants/members/${encodeURIComponent(userId)}/role`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || 'Failed to update member role.');
+  }
 };
 
-export const removeMemberFromTenant = async (tenantId: string, userId: string) => {
-  const userRef = doc(db, 'users', userId);
-  await updateDoc(userRef, {
-    tenantId: null,
-    role: null,
-    updatedAt: serverTimestamp()
+export const removeMemberFromTenant = async (tenantId: string, userId: string): Promise<void> => {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('You must be signed in to remove team members.');
+  }
+
+  const idToken = await currentUser.getIdToken();
+  const querySuffix = tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : '';
+  const response = await fetch(`/api/tenants/members/${encodeURIComponent(userId)}${querySuffix}`, {
+    method: 'DELETE',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({ tenantId }),
   });
 
-  // Decrement tenant user count
-  const tenantRef = doc(db, 'tenants', tenantId);
-  await updateDoc(tenantRef, {
-    currentUsers: increment(-1)
-  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || 'Failed to remove member from workspace.');
+  }
 };

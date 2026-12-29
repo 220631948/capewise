@@ -47,17 +47,55 @@ import { Shield, ArrowLeft, User, Check, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useProfile } from '@/contexts/useProfile';
 import { canManageTeamMembers, normalizeRole } from '@/lib/roles';
-import { getTenantUsers, getTenantRoles, updateMemberRole, TenantRole } from '@/lib/tenancy';
+import {
+  getTenantUsers,
+  getTenantRoles,
+  updateMemberRole,
+  mergeCanonicalAndCustomRoles,
+  type TenantRole,
+} from '@/lib/tenancy';
 import { PermissionToggle } from '@/components/ui/PermissionToggle';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Table, TableHead } from '@/components/ui/Table';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
-export const TenantUserRolePage: React.FC = () => {
+export interface TenantUserRolePageProps {
+  loadUsers?: (tenantId?: string | null) => Promise<any[]>;
+  loadRoles?: (tenantId: string) => Promise<TenantRole[]>;
+  saveMemberRole?: (
+    userId: string,
+    newRole: string,
+    crudPermissions?: string[],
+    tenantId?: string
+  ) => Promise<void>;
+}
+
+/**
+ * Resolves a stored user role string (canonical tier, legacy alias, or custom
+ * role ID) to the matching role ID in the available roles catalog so
+ * `selectedRole` and `activeRoleConfig` always stay aligned.
+ */
+export function resolveSelectedRoleId(rawRole: unknown, availableRoles: readonly TenantRole[]): string {
+  const raw = typeof rawRole === 'string' ? rawRole.trim() : '';
+  if (raw) {
+    const exactMatch = availableRoles.find((r) => r.id === raw);
+    if (exactMatch) return exactMatch.id;
+  }
+  const canonical = normalizeRole(rawRole);
+  const canonicalMatch = availableRoles.find((r) => r.id === canonical);
+  if (canonicalMatch) return canonicalMatch.id;
+  return availableRoles[0]?.id ?? canonical;
+}
+
+export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
+  loadUsers = getTenantUsers,
+  loadRoles = getTenantRoles,
+  saveMemberRole = updateMemberRole,
+}) => {
   const { uid } = useParams();
   const navigate = useNavigate();
-  const { profile } = useProfile();
+  const { profile, isSuperAdmin } = useProfile();
   
   const [user, setUser] = useState<any>(null);
   useRouteMeta({
@@ -75,21 +113,26 @@ export const TenantUserRolePage: React.FC = () => {
 
   useEffect(() => {
     async function loadData() {
-      if (profile?.tenantId && uid) {
+      if ((profile?.tenantId || isSuperAdmin) && uid) {
         try {
-          const [uLists, r] = await Promise.all([
-            getTenantUsers(profile.tenantId),
-            getTenantRoles(profile.tenantId)
-          ]);
+          const uLists = await loadUsers(isSuperAdmin ? null : profile?.tenantId);
           const targetUser = uLists.find(u => u.uid === uid);
+          const targetTenantId = targetUser?.tenantId || profile?.tenantId;
+          const fetchedRoles = targetTenantId ? await loadRoles(targetTenantId) : [];
+          const includeSuperAdmin =
+            isSuperAdmin || normalizeRole(targetUser?.role) === 'super_admin';
+          const mergedRoles = mergeCanonicalAndCustomRoles(fetchedRoles, {
+            includeSuperAdmin,
+          });
+
           if (targetUser) {
             setUser(targetUser);
-            setSelectedRole(targetUser.role || 'standard_user');
+            setSelectedRole(resolveSelectedRoleId(targetUser.role, mergedRoles));
             setSelectedCrud(targetUser.crudPermissions || []);
           } else {
             setError('User not found in this organization.');
           }
-          setRoles(r);
+          setRoles(mergedRoles);
         } catch (err: any) {
           setError(err.message || 'Failed to load user data');
         } finally {
@@ -98,17 +141,17 @@ export const TenantUserRolePage: React.FC = () => {
       }
     }
     loadData();
-  }, [profile, uid]);
+  }, [profile, isSuperAdmin, uid, loadUsers, loadRoles]);
 
   const handleSave = async (force: boolean = false) => {
-    if (!profile?.tenantId || !uid) return;
+    if ((!profile?.tenantId && !isSuperAdmin) || !uid) return;
     
     if (!canManageTeamMembers(profile?.role)) {
       setError('You do not have permission to modify roles.');
       return;
     }
 
-    if (!force && user?.uid === profile.uid && normalizeRole(profile.role) === 'tenant_admin' && normalizeRole(selectedRole) !== 'tenant_admin') {
+    if (!force && user?.uid === profile?.uid && normalizeRole(profile?.role) === 'tenant_admin' && normalizeRole(selectedRole) !== 'tenant_admin') {
        setShowSelfDemotionConfirm(true);
        return;
     }
@@ -116,7 +159,8 @@ export const TenantUserRolePage: React.FC = () => {
     setSaving(true);
     setError(null);
     try {
-      await updateMemberRole(uid, selectedRole, selectedCrud);
+      const targetTenantId = user?.tenantId || profile?.tenantId;
+      await saveMemberRole(uid, selectedRole, selectedCrud, targetTenantId);
       navigate('/app/team');
     } catch (err: any) {
       setError(err.message || 'Failed to update user role');
@@ -130,7 +174,11 @@ export const TenantUserRolePage: React.FC = () => {
     handleSave(true);
   };
 
-  const activeRoleConfig = roles.find(r => r.id === selectedRole) || roles.find(r => r.name.toLowerCase() === selectedRole) || null;
+  const activeRoleConfig =
+    roles.find(r => r.id === selectedRole) ||
+    roles.find(r => r.id === normalizeRole(selectedRole)) ||
+    roles.find(r => r.name.toLowerCase() === selectedRole.toLowerCase()) ||
+    null;
 
   if (loading) {
     return (
