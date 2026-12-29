@@ -58,6 +58,7 @@ import {
   isMcpSessionOwner,
   isMcpSessionExpired,
 } from '../src/server/mcpSessionOwnership.ts';
+import { BoundedTtlStore } from '../src/server/http/boundedTtlStore.ts';
 
 // ---------------------------------------------------------------------------
 // 1. Unit tests for src/server/mcpSessionOwnership.ts
@@ -777,8 +778,20 @@ test('server.ts binds MCP Streamable HTTP sessions to their opening caller and e
 
   assert.match(
     serverContent,
-    /new Map<string,\s*McpSseSessionRecord<StreamableHTTPServerTransport>>\(\)/,
-    'mcpTransports must store McpSseSessionRecord<StreamableHTTPServerTransport> rather than bare StreamableHTTPServerTransport'
+    /new BoundedTtlStore<string,\s*McpSseSessionRecord<StreamableHTTPServerTransport>>\(/,
+    'mcpTransports must use BoundedTtlStore<string, McpSseSessionRecord<StreamableHTTPServerTransport>> rather than an unbounded Map'
+  );
+
+  assert.match(
+    serverContent,
+    /sweepIntervalMs:/,
+    'mcpTransports must configure a periodic .unref() sweep interval'
+  );
+
+  assert.match(
+    serverContent,
+    /onEvict:\s*\(_sid,\s*record\)\s*=>\s*\{\s*void record\.transport\.close\(\)\.catch\(\(\)\s*=>\s*\{\}\);/s,
+    'mcpTransports must close evicted or expired transports inside onEvict'
   );
 
   assert.match(
@@ -798,4 +811,86 @@ test('server.ts binds MCP Streamable HTTP sessions to their opening caller and e
     /isMcpSessionExpired\(session\)/,
     '/api/mcp handlers must enforce session TTL expiration'
   );
+});
+
+describe('BoundedTtlStore MCP session eviction and periodic sweep', () => {
+  test('reclaims expired MCP sessions automatically via periodic .unref() sweep and calls transport.close()', async () => {
+    const closedIds: string[] = [];
+    const store = new BoundedTtlStore<string, McpSseSessionRecord<{ id: string; close: () => Promise<void> }>>({
+      name: 'testMcpTransports',
+      maxEntries: 5,
+      ttlMs: 30,
+      sweepIntervalMs: 15,
+      onEvict: (_sid, record) => {
+        void record.transport.close().catch(() => {});
+      },
+    });
+
+    try {
+      const now = Date.now();
+      store.set('sid-idle', {
+        transport: {
+          id: 'sid-idle',
+          close: async () => {
+            closedIds.push('sid-idle');
+          },
+        },
+        authMode: 'api_key',
+        ownerUid: null,
+        tenantId: null,
+        createdAt: now,
+        expiresAt: now + 30,
+      });
+
+      assert.equal(store.size, 1);
+
+      // Wait for periodic sweep without issuing any new lookup or request.
+      await new Promise((resolve) => setTimeout(resolve, 80));
+
+      assert.equal(store.size, 0, 'idle MCP session should be swept automatically');
+      assert.deepEqual(closedIds, ['sid-idle'], 'transport.close() must be invoked on expiry');
+      assert.equal(store.getStats().expiredEvictions, 1);
+    } finally {
+      store.destroy();
+    }
+  });
+
+  test('enforces maxEntries cap with LRU eviction and calls transport.close() on evicted session', () => {
+    const closedIds: string[] = [];
+    const store = new BoundedTtlStore<string, McpSseSessionRecord<{ id: string; close: () => Promise<void> }>>({
+      name: 'testMcpTransportsCap',
+      maxEntries: 2,
+      ttlMs: 60_000,
+      onEvict: (_sid, record) => {
+        void record.transport.close().catch(() => {});
+      },
+    });
+
+    const makeRecord = (id: string) => ({
+      transport: {
+        id,
+        close: async () => {
+          closedIds.push(id);
+        },
+      },
+      authMode: 'api_key' as const,
+      ownerUid: null,
+      tenantId: null,
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 60_000,
+    });
+
+    store.set('s1', makeRecord('s1'));
+    store.set('s2', makeRecord('s2'));
+    // Touch s1 so s2 becomes least-recently-used.
+    assert.ok(store.get('s1'));
+    store.set('s3', makeRecord('s3'));
+
+    assert.equal(store.size, 2);
+    assert.equal(store.has('s2'), false);
+    assert.equal(store.has('s1'), true);
+    assert.equal(store.has('s3'), true);
+    assert.deepEqual(closedIds, ['s2']);
+    assert.equal(store.getStats().capacityEvictions, 1);
+  });
 });

@@ -691,4 +691,133 @@ describe('agentStreamRoutes integration', () => {
       'No step_complete, done, or error events should be emitted after abort'
     );
   });
+
+  test('reclaims expired agent sessions automatically via periodic .unref() sweep, aborting active controllers and closing listeners', async () => {
+    let observedSignal: AbortSignal | undefined;
+    let releaseEngine: (() => void) | undefined;
+
+    const fakeCreateEngine = (() => ({
+      run: async (
+        _req: RunRequest,
+        ctx: { signal?: AbortSignal },
+        onStreamEvent?: AgentStreamCallback
+      ) => {
+        observedSignal = ctx.signal;
+        onStreamEvent?.({
+          type: 'run_start',
+          runId: 'run-idle-sweep',
+          traceId: 'trace-sweep',
+          plan: { intent: 'zoning_at_point', query: 'idle session', steps: [] },
+          timestamp: new Date().toISOString(),
+        });
+        await new Promise<void>((resolve) => {
+          releaseEngine = resolve;
+          ctx.signal?.addEventListener('abort', () => resolve(), { once: true });
+        });
+        throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+      },
+    })) as unknown as AgentStreamRouteDeps['createEngine'];
+
+    await withTestServer(
+      {
+        createEngine: fakeCreateEngine,
+        ttlMs: 35,
+        sweepIntervalMs: 15,
+      },
+      async ({ baseUrl, handlers }) => {
+        try {
+          const res = await fetch(`${baseUrl}/api/agent/stream`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              mode: 'run',
+              runId: 'run-idle-sweep',
+              query: 'idle session',
+            }),
+          });
+          assert.equal(res.status, 200);
+          // Read the stream to completion; periodic sweep should abort & close it without any new request.
+          await res.text();
+
+          // Wait slightly for sweep timer to finish cleanup if stream closed right at boundary.
+          await new Promise((resolve) => setTimeout(resolve, 60));
+
+          assert.ok(observedSignal?.aborted, 'periodic sweep must abort active AbortController');
+          assert.equal(handlers.sessions.size, 0, 'expired session must be removed automatically');
+          assert.ok(handlers.getStoreStats().expiredEvictions >= 1);
+        } finally {
+          releaseEngine?.();
+          handlers.dispose();
+        }
+      }
+    );
+  });
+
+  test('enforces maxSessions LRU eviction and per-session maxEventsPerSession replay ceiling', async () => {
+    const fakeCreateEngine = (() => ({
+      run: async (
+        req: RunRequest,
+        _ctx: { signal?: AbortSignal },
+        onStreamEvent?: AgentStreamCallback
+      ) => {
+        for (let i = 1; i <= 6; i += 1) {
+          onStreamEvent?.({
+            type: 'step_start',
+            runId: req.query,
+            stepId: `step-${i}`,
+            toolName: 'cct_zoning',
+            input: {},
+            rationale: `Step ${i}`,
+            timestamp: new Date().toISOString(),
+          });
+        }
+        return makeFakeResult(req.query);
+      },
+    })) as unknown as AgentStreamRouteDeps['createEngine'];
+
+    await withTestServer(
+      {
+        createEngine: fakeCreateEngine,
+        maxSessions: 2,
+        maxEventsPerSession: 3,
+        sweepIntervalMs: 60_000,
+      },
+      async ({ baseUrl, handlers }) => {
+        try {
+          const runSession = async (runId: string) => {
+            const res = await fetch(`${baseUrl}/api/agent/stream`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ mode: 'run', runId, query: `query-${runId}` }),
+            });
+            assert.equal(res.status, 200);
+            await res.text();
+          };
+
+          await runSession('r1');
+          await runSession('r2');
+          await runSession('r3');
+
+          assert.equal(handlers.sessions.size, 2, 'active sessions must stay capped at maxSessions');
+          assert.equal(handlers.sessions.has('r1'), false, 'oldest session r1 must be evicted');
+          assert.equal(handlers.getStoreStats().capacityEvictions, 1);
+
+          const latest = handlers.sessions.get('r3');
+          assert.ok(latest);
+          assert.equal(
+            latest.events.length,
+            3,
+            'per-session replay buffer must not exceed maxEventsPerSession'
+          );
+          assert.deepEqual(
+            latest.events.map((e) => e.eventId),
+            [4, 5, 6],
+            'replay buffer should retain the most recent events'
+          );
+        } finally {
+          handlers.dispose();
+        }
+      }
+    );
+  });
 });
