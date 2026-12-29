@@ -871,4 +871,59 @@ describe('CompareContext per-item AbortController & hydration lifecycle', () => 
       assert.ok(signals.get('camps-bay-ext-2'), 'must pass AbortSignal to suburbFetcher');
     });
   });
+
+  it('returns added, duplicate, and full from addToCompare while preserving callback identity', async () => {
+    await withDom(async ({ mount }) => {
+      let api: ReturnType<typeof useCompareState> | null = null;
+      const Consumer = () => {
+        api = useCompareState();
+        return React.createElement('div', null, String(api.compareItems.length));
+      };
+
+      await mount(
+        React.createElement(
+          CompareProvider,
+          { autoHydrate: false },
+          React.createElement(Consumer)
+        )
+      );
+
+      const initialAddRef = api!.addToCompare;
+      const results: Array<ReturnType<typeof initialAddRef>> = [];
+
+      await act(async () => {
+        results.push(api!.addToCompare(makeParcel('p-1')));
+        results.push(api!.addToCompare(makeParcel('p-1'))); // duplicate in same tick
+        results.push(api!.addToCompare(makeParcel('p-2')));
+        results.push(api!.addToCompare(makeParcel('p-3')));
+        results.push(api!.addToCompare(makeParcel('p-4')));
+        results.push(api!.addToCompare(makeParcel('p-5'))); // exceeds MAX_COMPARE_ITEMS
+      });
+
+      assert.deepStrictEqual(results, ['added', 'duplicate', 'added', 'added', 'added', 'full']);
+      assert.strictEqual(api!.compareItems.length, MAX_COMPARE_ITEMS);
+      assert.strictEqual(api!.addToCompare, initialAddRef, 'addToCompare callback identity must remain stable');
+
+      // Duplicate check still returns 'duplicate' even when tray is at capacity
+      let dupAtCap: ReturnType<typeof initialAddRef> | null = null;
+      let fullAfterRender: ReturnType<typeof initialAddRef> | null = null;
+      await act(async () => {
+        dupAtCap = api!.addToCompare(makeParcel('p-2'));
+        fullAfterRender = api!.addToCompare(makeParcel('p-6'));
+      });
+      assert.strictEqual(dupAtCap, 'duplicate');
+      assert.strictEqual(fullAfterRender, 'full');
+
+      // Removing one frees a slot so the next addition returns 'added'
+      let afterRemoveResult: ReturnType<typeof initialAddRef> | null = null;
+      await act(async () => {
+        api!.removeFromCompare('p-1');
+        afterRemoveResult = api!.addToCompare(makeParcel('p-5'));
+      });
+      assert.strictEqual(afterRemoveResult, 'added');
+      assert.strictEqual(api!.compareItems.length, MAX_COMPARE_ITEMS);
+      assert.strictEqual(api!.isComparing('p-5'), true);
+      assert.strictEqual(api!.addToCompare, initialAddRef);
+    });
+  });
 });
