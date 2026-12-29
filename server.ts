@@ -1176,7 +1176,20 @@ async function startServer() {
 
   // A cached GET or coalesced waiter on an already-validated GET URL must not
   // cost an extra limiter token: token spend belongs to shared upstream work.
-  app.all('/api/proxy', proxyPreLimiter, proxyLimiter, proxyHandler);
+  // Restrict /api/proxy strictly to GET, POST, and HEAD; reject other methods with 405.
+  app
+    .route('/api/proxy')
+    .get(proxyPreLimiter, proxyLimiter, proxyHandler)
+    .post(proxyPreLimiter, proxyLimiter, proxyHandler)
+    .head(proxyPreLimiter, proxyLimiter, proxyHandler)
+    .all((_req, res) => {
+      res.setHeader('Allow', 'GET, POST, HEAD');
+      res.status(405).json({
+        error: 'Method not allowed',
+        features: [],
+        fallback: true,
+      });
+    });
 
   // City of Cape Town Cadastre Upstream Proxy (live ODP FeatureServers;
   // citymaps EGISViewer MapServer 57/59 is dead: 499 Token Required /

@@ -25,13 +25,17 @@ import http from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
-import type { Request, Response, RequestHandler } from 'express';
+import type { Request, Response as ExpressResponse, RequestHandler } from 'express';
 import {
   ProxyLruCache,
   SingleFlightProxyCoordinator,
+  PrivateIpBlockedError,
+  createDnsPinnedFetch,
   createProxyHandlers,
   isPrivateIpAddress,
   parseMediaType,
+  resolveAndValidateHost,
+  sanitizeLogValue,
   type ProxyFetchOutcome,
 } from './proxyCoordinator.ts';
 
@@ -48,7 +52,7 @@ function makeMockResponse(
   body: string,
   init: { status?: number; headers?: Record<string, string> } = {}
 ): globalThis.Response {
-  return new Response(body, {
+  return new globalThis.Response(body, {
     status: init.status ?? 200,
     headers: {
       'content-type': 'application/json; charset=utf-8',
@@ -68,13 +72,14 @@ async function withTestServer(
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
-  try {
-    await fn(`http://127.0.0.1:${port}`);
-  } finally {
-    await new Promise<void>((resolve, reject) =>
-      server.close((err) => (err ? reject(err) : resolve()))
-    );
-  }
+      try {
+        await fn(`http://127.0.0.1:${port}`);
+      } finally {
+        server.closeAllConnections?.();
+        await new Promise<void>((resolve, reject) =>
+          server.close((err) => (err ? reject(err) : resolve()))
+        );
+      }
 }
 
 describe('ProxyLruCache', () => {
@@ -354,7 +359,7 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
         this.writableEnded = true;
         return this;
       },
-    }) as unknown as Response;
+    }) as unknown as ExpressResponse;
 
     let nextCalled = false;
     await handlers.preLimiterMiddleware(req, res, () => {
@@ -476,11 +481,11 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
         assert.equal(redirRes.status, 400);
         assert.equal(handlers.cache.size, 0);
 
-        // Non-2xx returns 200 fallback and is not cached
+        // Non-2xx upstream status returns HTTP 502 fallback and is not cached
         const errRes = await fetch(
           `${baseUrl}/api/proxy?url=${encodeURIComponent('https://services6.arcgis.com/status-500')}`
         );
-        assert.equal(errRes.status, 200);
+        assert.equal(errRes.status, 502);
         assert.deepEqual(await errRes.json(), {
           error: 'Upstream status 500',
           features: [],
@@ -678,5 +683,402 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
         assert.equal(await res.text(), 'plain text data');
       }
     );
+  });
+
+  test('isPrivateIpAddress blocks all RFC-reserved IPv4, IPv6, and IPv4-mapped IPv6 addresses', () => {
+    const reservedCases: Array<[string, number]> = [
+      ['127.0.0.1', 4],
+      ['127.0.0.2', 4],
+      ['127.255.255.254', 4],
+      ['0.0.0.0', 4],
+      ['0.1.2.3', 4],
+      ['10.0.0.1', 4],
+      ['100.64.0.1', 4],
+      ['100.127.255.254', 4],
+      ['169.254.169.254', 4],
+      ['172.16.0.1', 4],
+      ['172.31.255.254', 4],
+      ['192.0.2.1', 4],
+      ['192.168.1.1', 4],
+      ['198.18.0.1', 4],
+      ['198.51.100.1', 4],
+      ['203.0.113.1', 4],
+      ['224.0.0.1', 4],
+      ['240.0.0.1', 4],
+      ['255.255.255.255', 4],
+      ['::', 6],
+      ['::1', 6],
+      ['fc00::1', 6],
+      ['fd00::1', 6],
+      ['fd12:3456:789a::1', 6],
+      ['fe80::1', 6],
+      ['fe80::1%eth0', 6],
+      ['fe90::1', 6],
+      ['febf::ffff', 6],
+      ['ff02::1', 6],
+      ['2001:db8::1', 6],
+      ['64:ff9b::127.0.0.1', 6],
+      ['::ffff:127.0.0.1', 6],
+      ['::ffff:127.0.0.2', 6],
+      ['::ffff:7f00:1', 6],
+      ['::ffff:169.254.169.254', 6],
+      ['::ffff:a9fe:a9fe', 6],
+      ['::ffff:10.0.0.1', 6],
+      ['0:0:0:0:0:ffff:127.0.0.1', 6],
+      ['not-an-ip', 4],
+    ];
+
+    for (const [ip, family] of reservedCases) {
+      assert.equal(isPrivateIpAddress(ip, family), true, `Expected reserved IP to be blocked: ${ip}`);
+    }
+
+    const publicCases: Array<[string, number]> = [
+      ['93.184.216.34', 4],
+      ['1.1.1.1', 4],
+      ['8.8.8.8', 4],
+      ['100.128.0.1', 4],
+      ['172.32.0.1', 4],
+      ['2606:2800:220:1:248:1893:25c8:1946', 6],
+      ['::ffff:93.184.216.34', 6],
+    ];
+
+    for (const [ip, family] of publicCases) {
+      assert.equal(isPrivateIpAddress(ip, family), false, `Expected public IP to be allowed: ${ip}`);
+    }
+  });
+
+  test('DNS-pinned dispatcher validates all addresses from { all: true } and refuses reserved IPs without a second lookup', async () => {
+    const auditReservedIps: Array<{ address: string; family: number }> = [
+      { address: '127.0.0.2', family: 4 },
+      { address: '0.0.0.0', family: 4 },
+      { address: '0.1.2.3', family: 4 },
+      { address: '100.100.0.1', family: 4 },
+      { address: '169.254.169.254', family: 4 },
+      { address: '192.0.2.1', family: 4 },
+      { address: '224.0.0.1', family: 4 },
+      { address: '::', family: 6 },
+      { address: 'fd00::1', family: 6 },
+      { address: 'fe90::1', family: 6 },
+      { address: '::ffff:127.0.0.1', family: 6 },
+      { address: '::ffff:7f00:1', family: 6 },
+      { address: '::ffff:169.254.169.254', family: 6 },
+    ];
+
+    for (const reserved of auditReservedIps) {
+      let lookupCalls = 0;
+      let sawAllTrue = false;
+      const pinnedFetch = createDnsPinnedFetch({
+        lookup: async (_hostname, opts) => {
+          lookupCalls += 1;
+          sawAllTrue = Boolean(opts?.all);
+          // Even when a public IP appears first, a blocked secondary record must reject the connection.
+          return [{ address: '93.184.216.34', family: 4 }, reserved];
+        },
+      });
+
+      await assert.rejects(
+        () => pinnedFetch('https://services6.arcgis.com/test'),
+        (err: unknown) => {
+          assert.ok(err instanceof PrivateIpBlockedError);
+          assert.equal(err.ip, reserved.address);
+          return true;
+        },
+        `Expected DNS-pinned fetch to reject ${reserved.address}`
+      );
+      assert.equal(sawAllTrue, true, 'lookup must be called with { all: true }');
+      assert.equal(lookupCalls, 1, 'must perform exactly one DNS lookup');
+    }
+
+    // Verify resolveAndValidateHost accepts all-public multi-record responses.
+    const validated = await resolveAndValidateHost('services6.arcgis.com', async (_host, opts) => {
+      assert.equal(opts?.all, true);
+      return [
+        { address: '93.184.216.34', family: 4 },
+        { address: '2606:2800:220:1:248:1893:25c8:1946', family: 6 },
+      ];
+    });
+    assert.equal(validated.length, 2);
+  });
+
+  test('restricts /api/proxy to GET, POST, and HEAD (returns 405 + Allow for PUT, DELETE, PATCH)', async () => {
+    const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+    assert.ok(
+      !serverSrc.includes("app.all('/api/proxy', proxyPreLimiter"),
+      'server.ts must not mount /api/proxy with app.all forwarding arbitrary methods'
+    );
+
+    let upstreamCalls = 0;
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async (_url, init) => {
+        upstreamCalls += 1;
+        if (init?.method === 'HEAD') {
+          return new globalThis.Response(null, {
+            status: 200,
+            headers: { 'content-type': 'application/json; charset=utf-8' },
+          });
+        }
+        return makeMockResponse('{"ok":true}');
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        const target = 'https://services6.arcgis.com/method-test';
+        for (const method of ['PUT', 'DELETE', 'PATCH']) {
+          const res = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(target)}`, {
+            method,
+          });
+          assert.equal(res.status, 405, `Expected 405 for ${method}`);
+          assert.equal(res.headers.get('allow'), 'GET, POST, HEAD');
+          const body = (await res.json()) as { error: string; features: unknown[]; fallback: boolean };
+          assert.equal(body.fallback, true);
+          assert.deepEqual(body.features, []);
+        }
+        assert.equal(upstreamCalls, 0, 'disallowed methods must never reach upstream');
+
+        // HEAD is allowed and returns 200 without attempting JSON body parsing.
+        const headRes = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(target)}`, {
+          method: 'HEAD',
+        });
+        assert.equal(headRes.status, 200);
+        assert.equal(upstreamCalls, 1);
+      }
+    );
+  });
+
+  test('rejects oversized bodies via early Content-Length and mid-stream cancellation with HTTP 413', async () => {
+    let earlyBodyRead = false;
+    let earlyStreamCancelled = false;
+    let streamCancelled = false;
+
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      maxResponseBytes: 128,
+      fetchImpl: async (url) => {
+        if (url.includes('content-length-oversize')) {
+          const stream = new ReadableStream<Uint8Array>(
+            {
+              pull(controller) {
+                earlyBodyRead = true;
+                controller.enqueue(new TextEncoder().encode('x'.repeat(256)));
+                controller.close();
+              },
+              cancel() {
+                earlyStreamCancelled = true;
+              },
+            },
+            { highWaterMark: 0 }
+          );
+          return new globalThis.Response(stream, {
+            status: 200,
+            headers: {
+              'content-type': 'application/json',
+              'content-length': '256',
+            },
+          });
+        }
+
+        // Chunked response without Content-Length that exceeds 128 bytes mid-stream.
+        let sent = 0;
+        const stream = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (sent >= 5) {
+              controller.close();
+              return;
+            }
+            sent += 1;
+            controller.enqueue(new TextEncoder().encode('a'.repeat(64)));
+          },
+          cancel() {
+            streamCancelled = true;
+          },
+        });
+        return new globalThis.Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        const earlyRes = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://services6.arcgis.com/content-length-oversize')}`
+        );
+        assert.equal(earlyRes.status, 413);
+        const earlyJson = (await earlyRes.json()) as { error: string; features: unknown[]; fallback: boolean };
+        assert.equal(earlyJson.fallback, true);
+        assert.deepEqual(earlyJson.features, []);
+        assert.equal(earlyBodyRead, false, 'early Content-Length rejection must not read body');
+        assert.equal(earlyStreamCancelled, true, 'early Content-Length rejection must cancel stream');
+
+        const streamRes = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://services6.arcgis.com/chunked-oversize')}`
+        );
+        assert.equal(streamRes.status, 413);
+        const streamJson = (await streamRes.json()) as { error: string; features: unknown[]; fallback: boolean };
+        assert.equal(streamJson.fallback, true);
+        assert.deepEqual(streamJson.features, []);
+        assert.equal(streamCancelled, true, 'mid-stream cap overflow must cancel the upstream stream');
+        assert.equal(handlers.cache.size, 0);
+      }
+    );
+  });
+
+  test('propagates client disconnect abort through in-flight response body streaming', async () => {
+    let streamCancelled = false;
+    let firstChunkSent!: () => void;
+    const firstChunkGate = new Promise<void>((resolve) => {
+      firstChunkSent = resolve;
+    });
+
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async () => {
+        let count = 0;
+        const stream = new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            if (count === 0) {
+              count += 1;
+              controller.enqueue(new TextEncoder().encode('{"partial":'));
+              firstChunkSent();
+              return;
+            }
+            // Stall indefinitely until aborted/cancelled.
+            await new Promise(() => {});
+          },
+          cancel() {
+            streamCancelled = true;
+          },
+        });
+        return new globalThis.Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        const clientAbort = new AbortController();
+        const reqPromise = fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://services6.arcgis.com/slow-stream')}`,
+          { signal: clientAbort.signal }
+        ).catch(() => null);
+
+        await firstChunkGate;
+        clientAbort.abort();
+        await reqPromise;
+
+        // Give the server socket close event a brief tick to propagate abort.
+        for (let i = 0; i < 20 && !streamCancelled; i++) {
+          await new Promise((r) => setTimeout(r, 10));
+        }
+
+        assert.equal(streamCancelled, true, 'client disconnect must cancel in-flight body stream');
+        assert.equal(handlers.coordinator.inFlightCount, 0);
+      }
+    );
+  });
+
+  test('returns HTTP 503 on upstream connection failure and HTTP 504 on upstream timeout', async () => {
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      maxAttempts: 1,
+      attemptTimeoutMs: 40,
+      fetchImpl: async (url, init) => {
+        if (url.includes('timeout-test')) {
+          return new Promise<globalThis.Response>((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              'abort',
+              () => reject(new DOMException('The operation was aborted.', 'AbortError')),
+              { once: true }
+            );
+          });
+        }
+        throw new Error('ECONNREFUSED');
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        const connErrRes = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://services6.arcgis.com/conn-refused')}`
+        );
+        assert.equal(connErrRes.status, 503);
+        assert.deepEqual(await connErrRes.json(), {
+          error: 'Upstream data unavailable',
+          features: [],
+          fallback: true,
+        });
+
+        const timeoutRes = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://services6.arcgis.com/timeout-test')}`
+        );
+        assert.equal(timeoutRes.status, 504);
+        assert.deepEqual(await timeoutRes.json(), {
+          error: 'Upstream data unavailable',
+          features: [],
+          fallback: true,
+        });
+      }
+    );
+  });
+
+  test('sanitizes CR/LF characters before logging proxy warnings (CWE-117)', async () => {
+    assert.equal(sanitizeLogValue('https://example.com/a\r\nFAKE LOG'), 'https://example.com/a  FAKE LOG');
+
+    const warnings: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map((a) => String(a)).join(' '));
+    };
+
+    try {
+      const handlers = createProxyHandlers({
+        allowedDomains: TEST_ALLOWED_DOMAINS,
+        lookup: makePublicLookup(),
+        maxAttempts: 1,
+        fetchImpl: async () => {
+          throw new Error('upstream boom\r\n[FORGED] entry');
+        },
+      });
+
+      await withTestServer(
+        (app) => {
+          app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+        },
+        async (baseUrl) => {
+          const res = await fetch(
+            `${baseUrl}/api/proxy?url=${encodeURIComponent('https://services6.arcgis.com/log-test')}`
+          );
+          assert.equal(res.status, 503);
+        }
+      );
+
+      assert.ok(warnings.length > 0, 'expected upstream failure warning to be logged');
+      for (const line of warnings) {
+        assert.equal(/[\r\n]/.test(line), false, `logged warning must not contain CR/LF: ${JSON.stringify(line)}`);
+      }
+    } finally {
+      console.warn = origWarn;
+    }
   });
 });

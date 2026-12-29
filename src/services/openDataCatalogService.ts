@@ -401,7 +401,7 @@ export async function queryOpenDatasetGeoJson(
     const data = await res.json();
     
     // Validate FeatureCollection structure
-    if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+    if (!data || data.fallback === true || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
       // If table or non-standard format, wrap gracefully
       return {
         datasetId: dataset.id,
@@ -470,7 +470,7 @@ export async function searchLiveArcGisHub(query: string): Promise<OpenDatasetIte
     if (!res.ok) return [];
 
     const data = await res.json();
-    if (!data.services || !Array.isArray(data.services)) return [];
+    if (!data || data.fallback === true || !data.services || !Array.isArray(data.services)) return [];
 
     const lowerQuery = query.toLowerCase().trim();
     

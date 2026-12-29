@@ -61,4 +61,29 @@ describe('fetchArcGISLayerAsGeoJSON 429 handling', () => {
     assert.equal(chunkCalls.length, 1, 'only the first chunk should be attempted after a 429');
     assert.equal((result as { features: unknown[] }).features.length, 0);
   });
+
+  it('degrades gracefully on HTTP 502, 503, and 413 proxy responses without throwing', async () => {
+    for (const status of [502, 503, 413]) {
+      let calls = 0;
+      globalThis.fetch = (async () => {
+        calls += 1;
+        return new Response(
+          JSON.stringify({ error: `Proxy status ${status}`, features: [], fallback: true }),
+          { status, headers: { 'content-type': 'application/json' } },
+        );
+      }) as typeof fetch;
+
+      const result = await fetchArcGISLayerAsGeoJSON(
+        'https://example.com/arcgis/rest/services/Test/FeatureServer/0',
+        '*',
+        undefined,
+        null,
+      );
+
+      assert.equal(result.type, 'FeatureCollection');
+      assert.deepEqual(result.features, []);
+      // 1 call for returnIdsOnly + 1 call for offset query (stops immediately without retry storm)
+      assert.ok(calls <= 2, `Expected <= 2 calls for HTTP ${status}, got ${calls}`);
+    }
+  });
 });

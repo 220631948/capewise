@@ -70,7 +70,8 @@ const LiveFiguresButton: React.FC<{ pointId: string }> = ({ pointId }) => {
       );
       const res = await fetch(url.toString());
       if (!res.ok) throw new Error(`proxy ${res.status}`);
-      const data = (await res.json()) as { services?: unknown[] };
+      const data = (await res.json()) as { services?: unknown[]; fallback?: boolean; error?: unknown };
+      if (data.fallback === true || data.error) throw new Error('proxy fallback');
       const layerCount = Array.isArray(data.services) ? data.services.length : 0;
       setState({ kind: 'ok', layerCount, ms: Math.round(performance.now() - t0) });
     } catch {

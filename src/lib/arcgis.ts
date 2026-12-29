@@ -256,13 +256,27 @@ export async function fetchArcGISLayerAsGeoJSON(
              signal
            });
            if (!req.ok) {
-             // 404 = layer gone; 429 = proxy rate limited — neither is retried.
-             if (req.status === 429) {
-                rateLimited = true;
-                break;
+             // 403/404/405/413/415/429 are non-retryable proxy or upstream rejections.
+             if (
+               req.status === 429 ||
+               req.status === 403 ||
+               req.status === 405 ||
+               req.status === 413 ||
+               req.status === 415
+             ) {
+               rateLimited = true;
+               break;
              }
              if (req.status === 404) {
-                break;
+               break;
+             }
+             if (req.status === 502 || req.status === 503 || req.status === 504) {
+               const errBody = await safeParseJson(req);
+               if (errBody?.fallback) {
+                 // /api/proxy already retried upstream; degrade gracefully without retry storms.
+                 rateLimited = true;
+                 break;
+               }
              }
              throw new Error(`Failed to fetch layer: HTTP ${req.status} for URL: ${url}`);
            }
@@ -350,11 +364,22 @@ export async function fetchArcGISLayerAsGeoJSON(
           signal
         });
         if (!req.ok) {
-          // 429 = proxy rate limited; stop paginating instead of retrying
-          // (each retry burns another limiter token and 429s again).
-          if (req.status === 404 || req.status === 429) {
-             hasMore = false;
-             break;
+          // Non-retryable proxy/upstream rejections stop pagination cleanly.
+          if (
+            req.status === 404 ||
+            req.status === 429 ||
+            req.status === 403 ||
+            req.status === 405 ||
+            req.status === 413 ||
+            req.status === 415
+          ) {
+            break;
+          }
+          if (req.status === 502 || req.status === 503 || req.status === 504) {
+            const errBody = await safeParseJson(req);
+            if (errBody?.fallback) {
+              break;
+            }
           }
           throw new Error(`Failed to fetch layer: HTTP ${req.status} for URL: ${url}`);
         }
