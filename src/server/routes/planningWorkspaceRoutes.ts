@@ -75,6 +75,10 @@ import { BigQuery } from '@google-cloud/bigquery';
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import type { AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
+import {
+  BoundedTtlStore,
+  type BoundedTtlStoreStats,
+} from '../http/boundedTtlStore.ts';
 import { BIGQUERY_MAX_BYTES_BILLED } from './bigqueryAnalyticsRoutes.ts';
 import { CCT_UPSTREAMS } from './cctCadastreProxyRoute.ts';
 import { getSuburbList } from '../../services/suburbRegistryService.ts';
@@ -146,7 +150,13 @@ const VALID_DOC_ID_RE = /^[a-zA-Z0-9_.:-]{1,128}$/;
 
 const COMMUNITY_RATE_WINDOW_MS = 60_000;
 const COMMUNITY_RATE_MAX_PER_WINDOW = 10;
-const communitySubmitRateBuckets = new Map<string, number[]>();
+const COMMUNITY_RATE_MAX_BUCKETS = 10_000;
+let communitySubmitRateBuckets = new BoundedTtlStore<string, number[]>({
+  name: 'communitySubmitRateBuckets',
+  maxEntries: COMMUNITY_RATE_MAX_BUCKETS,
+  ttlMs: COMMUNITY_RATE_WINDOW_MS,
+  sweepIntervalMs: COMMUNITY_RATE_WINDOW_MS,
+});
 
 export interface PlanningBigQueryQueryOptions {
   query: string;
@@ -179,8 +189,42 @@ export interface PlanningWorkspaceDependencies {
   now?: () => Date;
 }
 
-export function resetCommunityRateBucketsForTest(): void {
+export function resetCommunityRateBucketsForTest(options?: {
+  maxEntries?: number;
+  ttlMs?: number;
+  sweepIntervalMs?: number;
+  now?: () => number;
+}): void {
+  if (options) {
+    communitySubmitRateBuckets.destroy();
+    communitySubmitRateBuckets = new BoundedTtlStore<string, number[]>({
+      name: 'communitySubmitRateBuckets',
+      maxEntries: options.maxEntries ?? COMMUNITY_RATE_MAX_BUCKETS,
+      ttlMs: options.ttlMs ?? COMMUNITY_RATE_WINDOW_MS,
+      sweepIntervalMs: options.sweepIntervalMs ?? COMMUNITY_RATE_WINDOW_MS,
+      now: options.now,
+    });
+    return;
+  }
   communitySubmitRateBuckets.clear();
+}
+
+export function getCommunityRateBucketStats(): BoundedTtlStoreStats {
+  return communitySubmitRateBuckets.getStats();
+}
+
+export function pruneCommunityRateBuckets(nowMs: number = Date.now()): number {
+  let removed = communitySubmitRateBuckets.sweep(nowMs);
+  for (const [key, timestamps] of Array.from(communitySubmitRateBuckets.entries(nowMs))) {
+    const active = timestamps.filter((ts) => nowMs - ts < COMMUNITY_RATE_WINDOW_MS);
+    if (active.length === 0) {
+      communitySubmitRateBuckets.delete(key);
+      removed += 1;
+    } else if (active.length !== timestamps.length) {
+      communitySubmitRateBuckets.set(key, active, { nowMs });
+    }
+  }
+  return removed;
 }
 
 function isEmailLocalChar(code: number): boolean {
@@ -398,14 +442,19 @@ export function resolveVerifiedPlanningAuth(
 
 function checkTenantCommunityRateLimit(tenantId: string, uid: string, nowMs: number): boolean {
   const key = `${tenantId}:${uid}`;
-  const hits = (communitySubmitRateBuckets.get(key) || []).filter(
+  const existing = communitySubmitRateBuckets.get(key, nowMs);
+  const hits = (existing || []).filter(
     (ts) => nowMs - ts < COMMUNITY_RATE_WINDOW_MS,
   );
+  if (existing && hits.length === 0) {
+    communitySubmitRateBuckets.delete(key);
+  }
   if (hits.length >= COMMUNITY_RATE_MAX_PER_WINDOW) {
+    communitySubmitRateBuckets.set(key, hits, { nowMs });
     return false;
   }
   hits.push(nowMs);
-  communitySubmitRateBuckets.set(key, hits);
+  communitySubmitRateBuckets.set(key, hits, { nowMs });
   return true;
 }
 

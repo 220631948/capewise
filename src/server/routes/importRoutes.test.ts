@@ -995,3 +995,107 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 });
+
+test('POST /api/import/gis/preview enforces bounded stagedGisUploads entry cap and returns HTTP 503 when byte ceiling is exceeded', async () => {
+  const sampleGeoJson = JSON.stringify({
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
+        properties: { name: 'Parcel A', notes: 'x'.repeat(256) },
+      },
+    ],
+  });
+
+  // 1. Entry-cap LRU eviction test (maxStagedUploads: 2)
+  const evictApp = express();
+  evictApp.use(express.json());
+  evictApp.use((r, _res, next) => {
+    (r as any).auth = { identity: { uid: 'user-1', tenantId: 'tenant-1' } };
+    next();
+  });
+  let latestStats: { stagedGisUploads: { entries: number; estimatedBytes: number; evictions: number } } | null = null;
+  evictApp.use(
+    createImportRouter({
+      getDb: () => null,
+      getAdminApp: stubDeps.getAdminApp,
+      maxStagedUploads: 2,
+      maxStagedUploadBytes: 1024 * 1024,
+      enrichmentDeps: stubDeps.enrichmentDeps,
+      onStoreStats: (stats) => {
+        latestStats = stats;
+      },
+    }),
+  );
+
+  const http = await import('node:http');
+  const srv1 = http.createServer(evictApp);
+  srv1.listen(0);
+  await new Promise<void>((resolve) => srv1.once('listening', resolve));
+  const url1 = `http://127.0.0.1:${(srv1.address() as { port: number }).port}`;
+
+  try {
+    const uploadOnce = async (name: string) => {
+      const form = new FormData();
+      form.append('file', new Blob([sampleGeoJson], { type: 'application/geo+json' }), name);
+      const r = await fetch(`${url1}/api/import/gis/preview`, { method: 'POST', body: form });
+      return { status: r.status, body: (await r.json()) as any };
+    };
+
+    const u1 = await uploadOnce('one.geojson');
+    const u2 = await uploadOnce('two.geojson');
+    const u3 = await uploadOnce('three.geojson');
+    assert.strictEqual(u1.status, 200);
+    assert.strictEqual(u2.status, 200);
+    assert.strictEqual(u3.status, 200);
+    assert.ok(latestStats);
+    assert.strictEqual((latestStats as any).stagedGisUploads.entries, 2);
+    assert.strictEqual((latestStats as any).stagedGisUploads.evictions, 1);
+
+    // First upload was evicted by LRU, so enriching it returns 404.
+    const enrichEvicted = await fetch(`${url1}/api/import/gis/enrich`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ uploadId: u1.body.uploadId }),
+    });
+    assert.strictEqual(enrichEvicted.status, 404);
+  } finally {
+    await new Promise<void>((resolve) => srv1.close(() => resolve()));
+  }
+
+  // 2. Byte-budget saturation returns HTTP 503 with Retry-After
+  const rejectApp = express();
+  rejectApp.use(express.json());
+  rejectApp.use((r, _res, next) => {
+    (r as any).auth = { identity: { uid: 'user-1', tenantId: 'tenant-1' } };
+    next();
+  });
+  rejectApp.use(
+    createImportRouter({
+      getDb: () => null,
+      getAdminApp: stubDeps.getAdminApp,
+      maxStagedUploads: 10,
+      maxStagedUploadBytes: 256, // Smaller than estimated staged upload size
+      stagedUploadOnCapacity: 'reject',
+      enrichmentDeps: stubDeps.enrichmentDeps,
+    }),
+  );
+
+  const srv2 = http.createServer(rejectApp);
+  srv2.listen(0);
+  await new Promise<void>((resolve) => srv2.once('listening', resolve));
+  const url2 = `http://127.0.0.1:${(srv2.address() as { port: number }).port}`;
+
+  try {
+    const form = new FormData();
+    form.append('file', new Blob([sampleGeoJson], { type: 'application/geo+json' }), 'big.geojson');
+    const res = await fetch(`${url2}/api/import/gis/preview`, { method: 'POST', body: form });
+    assert.strictEqual(res.status, 503);
+    assert.strictEqual(res.headers.get('retry-after'), '60');
+    const body = (await res.json()) as { error: { code: string } };
+    assert.strictEqual(body.error.code, 'STAGING_CAPACITY_EXCEEDED');
+  } finally {
+    await new Promise<void>((resolve) => srv2.close(() => resolve()));
+  }
+});

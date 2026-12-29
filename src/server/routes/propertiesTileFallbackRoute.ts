@@ -45,6 +45,10 @@ import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
 import type { AuthedRequest } from '../authGuard';
 import { buildPropertiesTileCacheKey } from '../http/tileCache';
+import {
+  BoundedTtlStore,
+  type BoundedTtlStoreStats,
+} from '../http/boundedTtlStore';
 import type { PropertyTileService } from '../tiles/propertyTileService';
 import {
   isValidLonLatPosition,
@@ -64,14 +68,25 @@ export interface FallbackCadastreParcel {
   coordinates: unknown;
 }
 
+export const DEFAULT_TILE_CACHE_MAX_ENTRIES = 64;
+export const DEFAULT_FALLBACK_QUERY_LIMIT = 500;
+
 export interface PropertiesTileFallbackDeps {
   getDb: () => FirestoreDbLike | null | undefined;
   parcelsStore?: readonly FallbackCadastreParcel[];
   propertyTileService?: Pick<PropertyTileService, 'getTilePbf'>;
   env?: Record<string, string | undefined>;
   cacheTtlMs?: number;
+  maxCacheEntries?: number;
+  sweepIntervalMs?: number;
+  queryLimit?: number;
+  now?: () => number;
   logger?: Pick<Console, 'warn' | 'error'>;
 }
+
+export type PropertiesTileFallbackHandler = RequestHandler & {
+  getStoreStats: () => BoundedTtlStoreStats;
+};
 
 interface TileIndexLike {
   getTile: (z: number, x: number, y: number) => unknown;
@@ -97,19 +112,39 @@ function isValidPolygon(coords: unknown): coords is number[][][] {
 
 export function createPropertiesTileFallbackHandler(
   deps: PropertiesTileFallbackDeps,
-): RequestHandler {
-  const tileCache = new Map<string, TileIndexLike>();
+): PropertiesTileFallbackHandler {
   const inFlightBuilds = new Map<string, Promise<TileIndexLike>>();
   const evictionTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const cacheTtlMs = deps.cacheTtlMs ?? 15 * 60 * 1000;
+  const maxCacheEntries = deps.maxCacheEntries ?? DEFAULT_TILE_CACHE_MAX_ENTRIES;
+  const sweepIntervalMs = deps.sweepIntervalMs ?? Math.min(cacheTtlMs, 60 * 1000);
+  const queryLimit = Math.max(1, Math.floor(deps.queryLimit ?? DEFAULT_FALLBACK_QUERY_LIMIT));
   const logger = deps.logger ?? console;
 
-  const scheduleEviction = (cacheKey: string) => {
+  const clearEvictionTimer = (cacheKey: string) => {
     const existing = evictionTimers.get(cacheKey);
-    if (existing) clearTimeout(existing);
-    const timer = setTimeout(() => {
-      tileCache.delete(cacheKey);
+    if (existing) {
+      clearTimeout(existing);
       evictionTimers.delete(cacheKey);
+    }
+  };
+
+  const tileCache = new BoundedTtlStore<string, TileIndexLike>({
+    name: 'propertiesTileFallbackCache',
+    maxEntries: maxCacheEntries,
+    ttlMs: cacheTtlMs,
+    sweepIntervalMs,
+    now: deps.now,
+    onEvict: (cacheKey) => {
+      clearEvictionTimer(cacheKey);
+    },
+  });
+
+  const scheduleEviction = (cacheKey: string) => {
+    clearEvictionTimer(cacheKey);
+    const timer = setTimeout(() => {
+      evictionTimers.delete(cacheKey);
+      tileCache.delete(cacheKey);
     }, cacheTtlMs);
     if (typeof timer.unref === 'function') {
       timer.unref();
@@ -130,17 +165,17 @@ export function createPropertiesTileFallbackHandler(
 
     const features: GeoJSON.Feature[] = [];
 
-    // Run tenant-scoped Firestore queries in parallel instead of full scans
+    // Run tenant-scoped Firestore queries in parallel with hard document limits
     const [propertyResult, erfsResult] = await Promise.allSettled([
       isSuper
-        ? db.collection('property_data').get()
+        ? db.collection('property_data').limit(queryLimit).get()
         : callerTenant
-          ? db.collection('property_data').where('tenantId', '==', callerTenant).get()
+          ? db.collection('property_data').where('tenantId', '==', callerTenant).limit(queryLimit).get()
           : Promise.resolve({ docs: [] } as FirestoreSnapshotLike),
       isSuper
-        ? db.collection('erfs').limit(500).get()
+        ? db.collection('erfs').limit(queryLimit).get()
         : callerTenant
-          ? db.collection('erfs').where('tenantId', '==', callerTenant).limit(500).get()
+          ? db.collection('erfs').where('tenantId', '==', callerTenant).limit(queryLimit).get()
           : Promise.resolve({ docs: [] } as FirestoreSnapshotLike),
     ]);
 
@@ -237,7 +272,7 @@ export function createPropertiesTileFallbackHandler(
     return new geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 5 }) as unknown as TileIndexLike;
   };
 
-  return async (req, res) => {
+  const handler: RequestHandler = async (req, res) => {
     const env = deps.env ?? process.env;
     // Kill-switch gate: live fallback is ONLY active when PMTiles is explicitly disabled.
     if (env.PMTILES_CADASTRE_ENABLED === 'true') {
@@ -321,4 +356,8 @@ export function createPropertiesTileFallbackHandler(
       res.status(500).send('Tile generation failed');
     }
   };
+
+  return Object.assign(handler, {
+    getStoreStats: () => tileCache.getStats(),
+  });
 }

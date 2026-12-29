@@ -53,8 +53,15 @@ import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import { createEngine, type AgentStreamEvent } from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
+import {
+  BoundedTtlStore,
+  type BoundedTtlStoreStats,
+} from '../http/boundedTtlStore.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
+export const DEFAULT_AGENT_MAX_SESSIONS = 200;
+export const DEFAULT_AGENT_MAX_EVENTS_PER_SESSION = 500;
+export const DEFAULT_AGENT_SWEEP_INTERVAL_MS = 30 * 1000;
 
 export interface AgentStreamFingerprintInput {
   query?: string;
@@ -95,6 +102,9 @@ export interface AgentStreamRouteDeps {
   now?: () => number;
   fetchImpl?: typeof fetch;
   ttlMs?: number;
+  maxSessions?: number;
+  maxEventsPerSession?: number;
+  sweepIntervalMs?: number;
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
@@ -202,25 +212,38 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
   const now = deps.now ?? (() => Date.now());
   const baseFetch = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const ttlMs = deps.ttlMs ?? AGENT_SESSION_TTL_MS;
+  const maxSessions = deps.maxSessions ?? DEFAULT_AGENT_MAX_SESSIONS;
+  const maxEventsPerSession = Math.max(
+    1,
+    Math.floor(deps.maxEventsPerSession ?? DEFAULT_AGENT_MAX_EVENTS_PER_SESSION),
+  );
+  const sweepIntervalMs = deps.sweepIntervalMs ?? DEFAULT_AGENT_SWEEP_INTERVAL_MS;
 
-  const sessions = new Map<string, AgentRunSession>();
+  const evictSessionResources = (session: AgentRunSession) => {
+    if (!session.completed && !session.abortController.signal.aborted) {
+      session.canceled = true;
+      session.completed = true;
+      session.abortController.abort(new Error('Agent session expired'));
+    }
+    for (const listener of Array.from(session.listeners)) {
+      listener.close();
+    }
+    session.listeners.clear();
+  };
+
+  const sessions = new BoundedTtlStore<string, AgentRunSession>({
+    name: 'agentStreamSessions',
+    maxEntries: maxSessions,
+    ttlMs,
+    sweepIntervalMs,
+    now,
+    onEvict: (_runId, session) => {
+      evictSessionResources(session);
+    },
+  });
 
   const pruneSessions = () => {
-    const currentNow = now();
-    for (const [runId, session] of sessions.entries()) {
-      if (currentNow - session.createdAt > ttlMs) {
-        if (!session.completed && !session.abortController.signal.aborted) {
-          session.canceled = true;
-          session.completed = true;
-          session.abortController.abort(new Error('Agent session expired'));
-          for (const listener of session.listeners) {
-            listener.close();
-          }
-          session.listeners.clear();
-        }
-        sessions.delete(runId);
-      }
-    }
+    sessions.sweep(now());
   };
 
   const extractIdentity = (req: Request) => {
@@ -499,6 +522,9 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
           timestamp: now(),
         };
         session.events.push(buffered);
+        if (session.events.length > maxEventsPerSession) {
+          session.events.splice(0, session.events.length - maxEventsPerSession);
+        }
 
         const sseFormatted = formatSseFrame(eventSeq, event);
         for (const listener of Array.from(session.listeners)) {
@@ -622,10 +648,18 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
     });
   };
 
+  const getStoreStats = (): BoundedTtlStoreStats => sessions.getStats();
+
+  const dispose = (): void => {
+    sessions.destroy();
+  };
+
   return {
     streamHandler,
     cancelHandler,
     sessions,
     pruneSessions,
+    getStoreStats,
+    dispose,
   };
 }

@@ -90,6 +90,12 @@ import {
   type NormalizedGisFeature,
   type SupportedGisFormat,
 } from '../services/gisUploadService.ts';
+import {
+  BoundedTtlStore,
+  estimateJsonBytes,
+  type BoundedTtlCapacityPolicy,
+  type BoundedTtlStoreStats,
+} from '../http/boundedTtlStore.ts';
 
 const MAX_ROWS_PER_IMPORT = 500;
 const FIRESTORE_BATCH_LIMIT = 400;
@@ -100,6 +106,10 @@ const DEFAULT_HISTORY_LIMIT = 20;
 const MAX_HISTORY_LIMIT = 50;
 const JOB_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const STAGED_UPLOAD_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const DEFAULT_IMPORT_JOBS_MAX_ENTRIES = 200;
+const DEFAULT_STAGED_UPLOADS_MAX_ENTRIES = 50;
+const DEFAULT_STAGED_UPLOADS_MAX_BYTES = 128 * 1024 * 1024; // 128 MiB
+const DEFAULT_IMPORT_SWEEP_INTERVAL_MS = 60 * 1000; // 1 minute
 
 interface ImportErrorRow {
   row: number;
@@ -134,6 +144,15 @@ export interface ImportRouteDependencies {
   adminApp?: App | null;
   enrichmentDeps?: CsvEnrichmentDeps;
   gisUploadRateLimitMax?: number;
+  maxImportJobs?: number;
+  maxStagedUploads?: number;
+  maxStagedUploadBytes?: number;
+  stagedUploadOnCapacity?: BoundedTtlCapacityPolicy;
+  importJobTtlMs?: number;
+  stagedUploadTtlMs?: number;
+  sweepIntervalMs?: number;
+  now?: () => number;
+  onStoreStats?: (stats: { importJobs: BoundedTtlStoreStats; stagedGisUploads: BoundedTtlStoreStats }) => void;
 }
 
 interface StagedGisUpload {
@@ -405,8 +424,41 @@ async function loadImportJobFromFirestore(
 
 export function createImportRouter(deps: ImportRouteDependencies): Router {
   const router = Router();
-  const importJobs = new Map<string, ImportJob>();
-  const stagedGisUploads = new Map<string, StagedGisUpload>();
+  const nowFn = deps.now ?? Date.now;
+  const sweepIntervalMs = deps.sweepIntervalMs ?? DEFAULT_IMPORT_SWEEP_INTERVAL_MS;
+
+  const importJobs = new BoundedTtlStore<string, ImportJob>({
+    name: 'importJobs',
+    maxEntries: deps.maxImportJobs ?? DEFAULT_IMPORT_JOBS_MAX_ENTRIES,
+    ttlMs: deps.importJobTtlMs ?? JOB_TTL_MS,
+    sweepIntervalMs,
+    now: nowFn,
+  });
+
+  const stagedGisUploads = new BoundedTtlStore<string, StagedGisUpload>({
+    name: 'stagedGisUploads',
+    maxEntries: deps.maxStagedUploads ?? DEFAULT_STAGED_UPLOADS_MAX_ENTRIES,
+    maxTotalBytes: deps.maxStagedUploadBytes ?? DEFAULT_STAGED_UPLOADS_MAX_BYTES,
+    ttlMs: deps.stagedUploadTtlMs ?? STAGED_UPLOAD_TTL_MS,
+    sweepIntervalMs,
+    onCapacity: deps.stagedUploadOnCapacity ?? 'evict',
+    now: nowFn,
+    onEvict: (_uploadId, _staged, reason) => {
+      if (reason !== 'expired') {
+        const stats = stagedGisUploads.getStats();
+        console.warn('[IMPORT_GIS] Evicted staged upload:', {
+          reason,
+          entries: stats.entries,
+          estimatedBytes: stats.estimatedBytes,
+          evictions: stats.evictions,
+        });
+      }
+      deps.onStoreStats?.({
+        importJobs: importJobs.getStats(),
+        stagedGisUploads: stagedGisUploads.getStats(),
+      });
+    },
+  });
 
   // Per-tenant upload rate limit for GIS archive uploads (keyed strictly by verified tenant/user).
   const gisUploadTenantLimiter = rateLimit({
@@ -468,16 +520,8 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     req.file = undefined;
   }
 
-  // Cleanup stale in-memory jobs and staged GIS uploads periodically (persisted jobs remain in Firestore).
-  setInterval(() => {
-    const now = Date.now();
-    for (const [jobId, job] of importJobs.entries()) {
-      if (now - job.updatedAt > JOB_TTL_MS) importJobs.delete(jobId);
-    }
-    for (const [uploadId, staged] of stagedGisUploads.entries()) {
-      if (now - staged.createdAt > STAGED_UPLOAD_TTL_MS) stagedGisUploads.delete(uploadId);
-    }
-  }, 5 * 60 * 1000).unref();
+  // Stale entries in importJobs and stagedGisUploads are reclaimed automatically
+  // by each BoundedTtlStore's .unref() sweep interval (persisted jobs remain in Firestore).
 
   const csvSchema = z.object({
     rows: z
@@ -843,8 +887,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       try {
         const parsed = await parseAndNormalizeGisUpload(file.buffer, file.originalname);
         const uploadId = `gis-upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
-        stagedGisUploads.set(uploadId, {
+        const stagedPayload: StagedGisUpload = {
           uploadId,
           ownerId: callerUid,
           tenantId: callerTenantId,
@@ -854,8 +897,37 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
           totalFeatureCount: parsed.totalFeatureCount,
           features: parsed.features,
           invalidFeatures: parsed.invalidFeatures,
-          createdAt: Date.now(),
+          createdAt: nowFn(),
+        };
+        const estimatedBytes = Math.max(
+          file.buffer.byteLength,
+          estimateJsonBytes(stagedPayload.features) +
+            estimateJsonBytes(stagedPayload.invalidFeatures) +
+            512,
+        );
+
+        const stored = stagedGisUploads.set(uploadId, stagedPayload, { byteLength: estimatedBytes });
+        deps.onStoreStats?.({
+          importJobs: importJobs.getStats(),
+          stagedGisUploads: stagedGisUploads.getStats(),
         });
+
+        if (!stored) {
+          const stats = stagedGisUploads.getStats();
+          console.warn('[IMPORT_GIS_PREVIEW] Staging capacity exceeded:', {
+            estimatedBytes,
+            entries: stats.entries,
+            occupiedBytes: stats.estimatedBytes,
+            maxTotalBytes: stats.maxTotalBytes,
+          });
+          res.setHeader('Retry-After', '60');
+          return res.status(503).json({
+            error: {
+              code: 'STAGING_CAPACITY_EXCEEDED',
+              message: 'Upload staging capacity is temporarily full. Please retry shortly.',
+            },
+          });
+        }
 
         return res.json({
           uploadId,

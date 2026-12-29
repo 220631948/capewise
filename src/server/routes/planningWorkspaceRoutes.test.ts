@@ -37,6 +37,8 @@
  *   - 2026-12-27: Mounted express-rate-limit on test harness routes, switched
  *     cadastre URL assertion to parsed URL hostname check, and added ReDoS
  *     regression coverage for stripPopiaPii.
+ *   - 2026-12-29: Added bounded TTL-LRU cap/expiry test for communitySubmitRateBuckets
+ *     with express-rate-limit middleware mounted on its test Express route.
  * ============================================================
  */
 
@@ -57,6 +59,8 @@ import {
   createPlanningChangeVerificationPatchHandler,
   createPlanningReportPostHandler,
   resetCommunityRateBucketsForTest,
+  getCommunityRateBucketStats,
+  pruneCommunityRateBuckets,
   stripPopiaPii,
   type PlanningBigQueryClientLike,
   type PlanningBigQueryQueryOptions,
@@ -703,4 +707,99 @@ test('stripPopiaPii runs in linear time on adversarial inputs without ReDoS', ()
     stripPopiaPii('Contact user+tag@sub.capetown.gov.za. or 082 555 1234, ID 8501015009087.'),
     'Contact [redacted-email]. or [redacted-phone], ID [redacted-id].',
   );
+});
+
+test('communitySubmitRateBuckets deletes expired buckets and enforces LRU max-key cap under high-cardinality traffic', async () => {
+  let currentNowMs = FIXED_DATE.getTime();
+  resetCommunityRateBucketsForTest({
+    maxEntries: 3,
+    ttlMs: 60_000,
+    sweepIntervalMs: 60_000,
+    now: () => currentNowMs,
+  });
+
+  const { db } = createMockFirestore();
+  const app = express();
+  app.use(express.json());
+  const testCommunityLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+  app.use((req, _res, next) => {
+    const uid = (req.headers['x-test-uid'] as string) || 'uid-1';
+    const tenantId = (req.headers['x-test-tenant'] as string) || 'tenant-1';
+    (req as AuthedRequest).auth = {
+      decodedToken: { uid, tenantId } as unknown as AuthedRequest['auth']['decodedToken'],
+      identity: {
+        uid,
+        tenantId,
+        email: `${uid}@capewise.test`,
+        role: 'standard_user',
+        isSuperAdmin: false,
+      },
+    };
+    next();
+  });
+  app.post(
+    '/api/planning/community',
+    testCommunityLimiter,
+    createPlanningCommunityPostHandler({
+      getDb: () => db,
+      now: () => new Date(currentNowMs),
+    }),
+  );
+
+  const srv = await new Promise<http.Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  assert(addr && typeof addr === 'object');
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const submitFor = async (tenantId: string, uid: string) =>
+      fetch(`${baseUrl}/api/planning/community`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-test-tenant': tenantId,
+          'x-test-uid': uid,
+        },
+        body: JSON.stringify({
+          suburb: 'Sea Point',
+          category: 'public_lighting_concern',
+          title: 'Streetlight outage',
+          description: 'Lamp out near promenade.',
+          geometryType: 'Point',
+          coordinates: [18.389, -33.916],
+        }),
+      });
+
+    // 5 distinct callers exceed maxEntries=3; store must stay capped at 3 via LRU eviction.
+    for (let i = 1; i <= 5; i += 1) {
+      const res = await submitFor(`tenant-${i}`, `uid-${i}`);
+      assert.equal(res.status, 201);
+    }
+
+    const statsAtCap = getCommunityRateBucketStats();
+    assert.equal(statsAtCap.entries, 3, 'rate bucket store must enforce maxEntries cap');
+    assert.equal(statsAtCap.capacityEvictions, 2, 'oldest two distinct keys must be evicted');
+
+    // Advance past the 60s window and sweep: all expired keys must be deleted.
+    currentNowMs += 65_000;
+    const pruned = pruneCommunityRateBuckets(currentNowMs);
+    assert.equal(pruned, 3);
+    assert.equal(getCommunityRateBucketStats().entries, 0, 'expired rate buckets must be deleted');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+    // Restore default store configuration for subsequent tests.
+    resetCommunityRateBucketsForTest({
+      maxEntries: 10_000,
+      ttlMs: 60_000,
+      sweepIntervalMs: 60_000,
+    });
+  }
 });

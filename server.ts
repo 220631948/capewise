@@ -499,6 +499,7 @@ import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/servic
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type CadastreParcelRecord, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
 import { createEngine } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
+import { BoundedTtlStore } from './src/server/http/boundedTtlStore.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
@@ -4798,15 +4799,21 @@ async function startServer() {
   app.post('/api/agent/stream/cancel', geminiLimiter, requireAuth(), agentStreamHandlers.cancelHandler);
 
   // --- OUTBOUND MCP DUAL-TRANSPORT STREAMABLE HTTP ENDPOINT (ADR-0019 / D19 / PBI-012) ---
-  const mcpTransports = new Map<string, McpSseSessionRecord<StreamableHTTPServerTransport>>();
+  const MCP_MAX_ACTIVE_SESSIONS = 250;
+  const MCP_SWEEP_INTERVAL_MS = 60 * 1000;
+
+  const mcpTransports = new BoundedTtlStore<string, McpSseSessionRecord<StreamableHTTPServerTransport>>({
+    name: 'mcpTransports',
+    maxEntries: MCP_MAX_ACTIVE_SESSIONS,
+    ttlMs: DEFAULT_MCP_SSE_SESSION_TTL_MS,
+    sweepIntervalMs: MCP_SWEEP_INTERVAL_MS,
+    onEvict: (_sid, record) => {
+      void record.transport.close().catch(() => {});
+    },
+  });
 
   const pruneExpiredMcpSessions = (now: number = Date.now()) => {
-    for (const [sid, record] of mcpTransports.entries()) {
-      if (isMcpSessionExpired(record, now)) {
-        mcpTransports.delete(sid);
-        void record.transport.close().catch(() => {});
-      }
-    }
+    mcpTransports.sweep(now);
   };
 
   const extractMcpSessionIdHeader = (req: express.Request): string | undefined => {
