@@ -39,6 +39,8 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added validated optional strHospitality appendix parameters to
+ *     createPermitwiseDossierCompileHandler for Tier 2 STR compliance & rates appendices.
  *   - 2026-12-25: Added createPermitwiseDossierCompileHandler for
  *     POST /api/permitwise/parcels/:sg26/dossier/compile so feasibility dossier
  *     compilation and SHA-256 sealing run exclusively server-side under Node.js.
@@ -69,9 +71,11 @@ import {
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
+import { buildAndSealProvincialFarmDossier } from '../../services/reports/provincialFarmDossierSeal.ts';
 import {
   FeasibilityDossierService,
   type DossierProfile,
+  type StrDossierAppendixOptions,
 } from '../../services/permitwise/FeasibilityDossierService.ts';
 import {
   isNullIsland,
@@ -120,6 +124,141 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       if (coordLng === 0 && coordLat === 0) {
         await releaseEntitlementQuota(req);
         return res.status(400).json({ success: false, error: 'Spatial operations cannot be anchored on Null Island [0,0]', code: 'NULL_ISLAND' });
+      }
+
+      const isProvincialFarmRequest =
+        raw.jurisdictionMode === 'provincial_farm' ||
+        raw.isProvincialFarm === true ||
+        Boolean(raw.PRCL_KEY || raw.prclKey || raw.FARM_NAME || raw.farmName);
+
+      if (isProvincialFarmRequest) {
+        const timestamp = new Date().toISOString();
+        const farmProperties: Record<string, unknown> = {
+          ...(raw.properties && typeof raw.properties === 'object' ? raw.properties : {}),
+          PRCL_KEY: raw.PRCL_KEY ?? raw.prclKey ?? raw.parcelId,
+          FARM_NAME: raw.FARM_NAME ?? raw.farmName,
+          PORTION_NO: raw.PORTION_NO ?? raw.portionNo ?? erfNumber,
+          RD_name: raw.RD_name ?? raw.rdName,
+          DISTRICT: raw.DISTRICT ?? raw.district,
+          MUNICNAME: raw.MUNICNAME ?? raw.municipality ?? raw.suburb,
+          CSG_link: raw.CSG_link ?? raw.csgLink,
+          AREA_M2: raw.AREA_M2 ?? raw.areaM2 ?? extentM2,
+          ZONING: raw.zoningCode ?? raw.zoning ?? 'Agricultural',
+          isProvincialFarm: true,
+          jurisdictionMode: 'provincial_farm',
+        };
+
+        const authReq = req as {
+          auth?: { identity?: { uid?: string; role?: unknown; isSuperAdmin?: unknown } };
+          isTokenEntitled?: unknown;
+        };
+        const sealed = await buildAndSealProvincialFarmDossier(
+          {
+            properties: farmProperties,
+            coordinates: [coordLng, coordLat],
+            ndvi: raw.ndvi ?? null,
+            wildfire: raw.wildfire ?? null,
+            generatedAt: timestamp,
+          },
+          {
+            tenantId,
+            generatedByUserId: authReq.auth?.identity?.uid,
+          },
+        );
+
+        const db = getDb();
+        const entitlementContext = getVerifiedEntitlementContext(req);
+        const isSuperAdmin =
+          entitlementContext?.isSuperAdmin ||
+          authReq.auth?.identity?.role === 'super_admin' ||
+          Boolean(authReq.auth?.identity?.isSuperAdmin);
+        const isTokenEntitled =
+          entitlementContext?.entitlementSource === 'per_parcel_token' ||
+          Boolean(authReq.isTokenEntitled);
+
+        // Quota is atomically reserved by the unified entitlement gatekeeper;
+        // only fall back to recordExportUsage when handler is invoked directly without reservation.
+        if (
+          db &&
+          !entitlementContext?.quotaReserved &&
+          !isSuperAdmin &&
+          !isTokenEntitled &&
+          typeof db.runTransaction === 'function'
+        ) {
+          const subStore = new SubscriptionStore({ db });
+          const usage = await subStore.recordExportUsage(tenantId);
+          if (!usage.allowed) {
+            return res.status(402).json({
+              error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
+              code: 'QUOTA_EXHAUSTED',
+              planId: usage.planId,
+              exportsUsed: usage.exportsUsed,
+              exportQuota: usage.exportQuota,
+              currentPeriodEnd: usage.currentPeriodEnd,
+              upgradeUrl: '/app/settings?tab=billing',
+            });
+          }
+        }
+
+        if (db) {
+          try {
+            const sealStore = new ReportSealStore({ db });
+            await sealStore.saveSeal(
+              sealed.sealRecord,
+              entitlementContext?.toSealWriteContext(tenantId)
+            );
+            if (entitlementContext?.quotaReserved) {
+              commitEntitlementQuota(req);
+            }
+          } catch (sealErr) {
+            await releaseEntitlementQuota(req);
+            if (entitlementContext?.quotaReserved) {
+              throw sealErr;
+            }
+            console.warn('[SEAL] Failed to persist provincial farm report seal to Firestore:', sealErr);
+          }
+        }
+
+        const dossierId = `CW-FARM-${sealed.sealRecord.shortCode}`;
+        const safeFarmSlug = (sealed.model.farmMetadata?.prclKey || erfNumber || 'farm')
+          .replace(/[^a-zA-Z0-9_-]/g, '_');
+        const filename = `CapeWise_Provincial_Farm_Dossier_${safeFarmSlug}.pdf`;
+        const pdfBase64 = Buffer.from(sealed.pdfBytes).toString('base64');
+
+        verificationLedger.set(sealed.sealRecord.id.toLowerCase(), {
+          dossierId,
+          sha256Digest: sealed.sealRecord.id.toUpperCase(),
+          canonicalPayload: sealed.sealRecord.canonicalJson,
+          metadata: {
+            jurisdictionMode: 'provincial_farm',
+            prclKey: sealed.model.farmMetadata?.prclKey ?? null,
+            farmName: sealed.model.farmMetadata?.farmName ?? null,
+            pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+          },
+          createdAt: timestamp,
+          tenantId,
+        });
+
+        return res.json({
+          success: true,
+          jurisdictionMode: 'provincial_farm',
+          dossierId,
+          sha256Digest: sealed.sealRecord.id.toUpperCase(),
+          pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+          shortCode: sealed.sealRecord.shortCode,
+          filename,
+          certificate: {
+            sha256Digest: sealed.sealRecord.id.toUpperCase(),
+            pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+            dossierId,
+            shortCode: sealed.sealRecord.shortCode,
+            status: 'valid',
+            verifiedAt: timestamp,
+            payloadFingerprint: sealed.sealRecord.id.slice(0, 16).toUpperCase(),
+            attestationText: 'Cryptographically registered and verified in CapeWise Ledger',
+          },
+          pdfBase64,
+        });
       }
 
       const mergedWeights = {
@@ -309,13 +448,17 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       // Record in persistent Firestore /report_seals and finalize entitlement quota
       const db = getDb();
       const entitlementContext = getVerifiedEntitlementContext(req);
+      const authReq = req as {
+        auth?: { identity?: { uid?: string; role?: unknown; isSuperAdmin?: unknown } };
+        isTokenEntitled?: unknown;
+      };
       const isSuperAdmin =
         Boolean(entitlementContext?.isSuperAdmin) ||
-        (req as any).auth?.identity?.role === "super_admin" ||
-        Boolean((req as any).auth?.identity?.isSuperAdmin);
+        authReq.auth?.identity?.role === "super_admin" ||
+        Boolean(authReq.auth?.identity?.isSuperAdmin);
       const isTokenEntitled =
         entitlementContext?.entitlementSource === 'per_parcel_token' ||
-        Boolean((req as any).isTokenEntitled);
+        Boolean(authReq.isTokenEntitled);
 
       // Quota is atomically reserved by the unified entitlement gatekeeper;
       // only fall back to recordExportUsage when handler is invoked directly without reservation.
@@ -610,11 +753,40 @@ export function createPermitwiseDossierCompileHandler(
         properties: safeProperties as ErfRecord['properties'],
       };
 
+      let strHospitality: StrDossierAppendixOptions | undefined;
+      if (raw.strHospitality && typeof raw.strHospitality === 'object' && !Array.isArray(raw.strHospitality)) {
+        const rawStr = raw.strHospitality as Record<string, unknown>;
+        if (rawStr.enabled === true) {
+          const validParkingAreas = ['Standard', 'PT1', 'PT2'] as const;
+          const parkingAreaCandidate =
+            typeof rawStr.parkingArea === 'string' &&
+            (validParkingAreas as readonly string[]).includes(rawStr.parkingArea)
+              ? (rawStr.parkingArea as 'Standard' | 'PT1' | 'PT2')
+              : 'Standard';
+          const clampStrInt = (val: unknown, fallback: number, min: number, max: number): number => {
+            const parsed = Number(val);
+            if (!Number.isFinite(parsed)) return fallback;
+            return Math.max(min, Math.min(max, Math.floor(parsed)));
+          };
+          strHospitality = {
+            enabled: true,
+            guestBedrooms: clampStrInt(rawStr.guestBedrooms, 3, 1, 60),
+            payingGuests: clampStrInt(rawStr.payingGuests, 6, 1, 120),
+            ownerResidentOnPremises:
+              typeof rawStr.ownerResidentOnPremises === 'boolean'
+                ? rawStr.ownerResidentOnPremises
+                : true,
+            parkingArea: parkingAreaCandidate,
+          };
+        }
+      }
+
       const payload = await FeasibilityDossierService.generateDossier(sanitizedFeature, {
         profile,
         opportunityScore,
         departuresCount,
         hardBlockers,
+        ...(strHospitality ? { strHospitality } : {}),
       });
 
       return res.json(payload);

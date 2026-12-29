@@ -12,7 +12,12 @@
  */
 
 import { PLAN_CATALOG, type PaidPlanTier } from './planCatalog.js';
-import { isPlanTier, type PlanTier, type SubscriptionRecord } from './types.js';
+import {
+  isPlanTier,
+  isSubscriptionEntitledForPeriod,
+  type PlanTier,
+  type SubscriptionRecord,
+} from './types.js';
 
 export const FREE_PLAN_PERIOD_DAYS = 30;
 const FREE_PLAN_PERIOD_MS = FREE_PLAN_PERIOD_DAYS * 24 * 60 * 60 * 1000;
@@ -131,12 +136,21 @@ export class SubscriptionStore {
 
   async recordExportUsage(
     tenantId: string,
-    options?: { now?: Date }
+    options?: { now?: Date | number } | Date | number
   ): Promise<RecordExportUsageResult> {
     const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
 
     return this.deps.db.runTransaction(async (transaction) => {
-      const now = options?.now ?? new Date();
+      const rawNow =
+        options instanceof Date || typeof options === 'number'
+          ? options
+          : options?.now;
+      const now =
+        rawNow instanceof Date
+          ? rawNow
+          : typeof rawNow === 'number'
+            ? new Date(rawNow)
+            : new Date();
       const nowMs = now.getTime();
       const nowIso = now.toISOString();
       const nextFreePeriodEnd = new Date(nowMs + FREE_PLAN_PERIOD_MS).toISOString();
@@ -184,7 +198,7 @@ export class SubscriptionStore {
       }
 
       const data = snap.data() as SubscriptionRecord;
-      if (data.status !== 'active') {
+      if (!isSubscriptionEntitledForPeriod(data, nowMs)) {
         return {
           allowed: false,
           remaining: 0,
@@ -317,7 +331,7 @@ export class SubscriptionStore {
       const used = periodExpired ? 0 : Number(data.exportsUsed || 0);
       const quota = Number(data.exportQuota ?? plan.exportQuota);
 
-      if (data.status !== 'active') {
+      if (!isSubscriptionEntitledForPeriod(data, nowMs)) {
         return {
           reserved: false,
           reason: 'SUBSCRIPTION_INACTIVE',
