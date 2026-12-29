@@ -784,3 +784,20 @@ test('Firestore Rules: structural invariant check rejects a tenant-scoped allow 
   );
 });
 
+test('Firestore Rules: /watchlist_monitor_state/{watchlistId} allows owner/super_admin read and denies all client writes', () => {
+  const stateMatch = rulesContent.match(/match\s+\/watchlist_monitor_state\/\{watchlistId\}\s*\{([\s\S]*?)\}/);
+  assert.ok(stateMatch, 'match /watchlist_monitor_state/{watchlistId} rule block must exist in firestore.rules');
+  const body = stateMatch[1];
+
+  assert.match(
+    body,
+    /allow read:\s*if\s+isDocOwner\(\)\s*\|\|\s*isSuperAdmin\(\);/,
+    '/watchlist_monitor_state/{watchlistId} must restrict read to isDocOwner() || isSuperAdmin()'
+  );
+  assert.match(
+    body,
+    /allow write:\s*if\s+false;/,
+    '/watchlist_monitor_state/{watchlistId} must deny all client writes'
+  );
+});
+

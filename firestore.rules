@@ -490,6 +490,12 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ─── Watchlist Monitor State (server-only writes; owner or super_admin read) ─
+    match /watchlist_monitor_state/{watchlistId} {
+      allow read: if isDocOwner() || isSuperAdmin();
+      allow write: if false;
+    }
+
     // ─── ERFs / Parcels (tenant-scoped read; legacy docs without tenantId allowed) ──────────────────
     match /erfs/{erfId} {
       allow read: if isAuth() && (
