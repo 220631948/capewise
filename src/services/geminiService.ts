@@ -390,11 +390,11 @@ export const geminiService = {
       });
 
       if (signal?.aborted) return null;
-      if (response.status === 401) return null;
+      if (response.status === 401 || response.status === 429) return null;
       const data = await response.json();
       if (signal?.aborted) return null;
-      if (response.status === 429 || data.isQuotaExceeded) {
-        return data.error;
+      if (data.isQuotaExceeded) {
+        return null;
       }
       return data.text || null;
     } catch (e: any) {
