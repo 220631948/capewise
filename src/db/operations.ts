@@ -39,6 +39,9 @@
  *   - Phase C (Task 1): getPropertyNotes/getFieldObservations/getPropertyLeads
  *     take a required RequesterScope third arg and filter SQL + Firestore
  *     return paths by owner uid (super_admin bypass); catch->[] unchanged.
+ *   - 2026-12-28: Pushed down users.uid (SQL) and userUid (Firestore) filters
+ *     for non-super_admin callers, plus database-side orderBy and bounded limit
+ *     (default 100, max 500) backed by composite indexes.
  *
  * AI AGENT NOTES:
  *   - Keep fallback paths in sync with SQL behavior.
@@ -46,7 +49,17 @@
  */
 import { db as sqlDb } from './index.ts';
 import * as sqlSchema from './schema.ts';
-import { eq, desc, sql } from 'drizzle-orm';
+import { and, eq, desc, sql } from 'drizzle-orm';
+
+export const DEFAULT_PROPERTY_QUERY_LIMIT = 100;
+export const MAX_PROPERTY_QUERY_LIMIT = 500;
+
+export function normalizePropertyQueryLimit(limit?: number): number {
+  if (typeof limit !== 'number' || !Number.isFinite(limit) || limit <= 0) {
+    return DEFAULT_PROPERTY_QUERY_LIMIT;
+  }
+  return Math.min(Math.floor(limit), MAX_PROPERTY_QUERY_LIMIT);
+}
 
 // Health-check cache for isSqlActive() — avoids hammering PostgreSQL on every
 // operation. Cached result is valid for 30 seconds.
@@ -123,29 +136,53 @@ export async function syncUser(uid: string, email: string, firestoreDb: any) {
   return null;
 }
 
+export function buildPropertyNotesSqlQuery(
+  propertyId: string,
+  scope: RequesterScope,
+  limit: number = DEFAULT_PROPERTY_QUERY_LIMIT,
+  dbClient: typeof sqlDb = sqlDb,
+) {
+  const boundedLimit = normalizePropertyQueryLimit(limit);
+  const whereClause = scope.isSuperAdmin
+    ? eq(sqlSchema.propertyNotes.propertyId, propertyId)
+    : and(
+        eq(sqlSchema.propertyNotes.propertyId, propertyId),
+        eq(sqlSchema.users.uid, scope.uid),
+      );
+
+  return dbClient.select({
+    id: sqlSchema.propertyNotes.id,
+    propertyId: sqlSchema.propertyNotes.propertyId,
+    title: sqlSchema.propertyNotes.title,
+    content: sqlSchema.propertyNotes.content,
+    color: sqlSchema.propertyNotes.color,
+    isArchived: sqlSchema.propertyNotes.isArchived,
+    isPinned: sqlSchema.propertyNotes.isPinned,
+    createdAt: sqlSchema.propertyNotes.createdAt,
+    updatedAt: sqlSchema.propertyNotes.updatedAt,
+    userEmail: sqlSchema.users.email,
+    userUid: sqlSchema.users.uid
+  })
+  .from(sqlSchema.propertyNotes)
+  .innerJoin(sqlSchema.users, eq(sqlSchema.propertyNotes.userId, sqlSchema.users.id))
+  .where(whereClause)
+  .orderBy(desc(sqlSchema.propertyNotes.isPinned), desc(sqlSchema.propertyNotes.createdAt))
+  .limit(boundedLimit);
+}
+
 // 2. Fetch Property Notes (Keep-like notes)
-export async function getPropertyNotes(propertyId: string, firestoreDb: any, scope: RequesterScope) {
-  
+export async function getPropertyNotes(
+  propertyId: string,
+  firestoreDb: any,
+  scope: RequesterScope,
+  limit: number = DEFAULT_PROPERTY_QUERY_LIMIT,
+) {
+  const boundedLimit = normalizePropertyQueryLimit(limit);
+
   if (await isSqlActive()) {
     try {
-      const results = await sqlDb.select({
-        id: sqlSchema.propertyNotes.id,
-        propertyId: sqlSchema.propertyNotes.propertyId,
-        title: sqlSchema.propertyNotes.title,
-        content: sqlSchema.propertyNotes.content,
-        color: sqlSchema.propertyNotes.color,
-        isArchived: sqlSchema.propertyNotes.isArchived,
-        isPinned: sqlSchema.propertyNotes.isPinned,
-        createdAt: sqlSchema.propertyNotes.createdAt,
-        updatedAt: sqlSchema.propertyNotes.updatedAt,
-        userEmail: sqlSchema.users.email,
-        userUid: sqlSchema.users.uid
-      })
-      .from(sqlSchema.propertyNotes)
-      .innerJoin(sqlSchema.users, eq(sqlSchema.propertyNotes.userId, sqlSchema.users.id))
-      .where(eq(sqlSchema.propertyNotes.propertyId, propertyId))
-      .orderBy(desc(sqlSchema.propertyNotes.isPinned), desc(sqlSchema.propertyNotes.createdAt));
-       
+      const results = await buildPropertyNotesSqlQuery(propertyId, scope, boundedLimit);
+
       return applyRequesterScope(results, scope);
     } catch (sqlErr) {
       console.error('[DB-SQL-ERROR] Failed to load notes from SQL, falling back to Firestore:', sqlErr);
@@ -154,10 +191,17 @@ export async function getPropertyNotes(propertyId: string, firestoreDb: any, sco
 
   // Firestore Fallback
   try {
-    const snapshot = await firestoreDb.collection('property_notes')
-      .where('propertyId', '==', propertyId)
+    let query = firestoreDb.collection('property_notes')
+      .where('propertyId', '==', propertyId);
+    if (!scope.isSuperAdmin) {
+      query = query.where('userUid', '==', scope.uid);
+    }
+    const snapshot = await query
+      .orderBy('isPinned', 'desc')
+      .orderBy('createdAt', 'desc')
+      .limit(boundedLimit)
       .get();
-    
+
     const notes: any[] = [];
     snapshot.forEach((doc: any) => {
       const data = doc.data();
@@ -175,7 +219,7 @@ export async function getPropertyNotes(propertyId: string, firestoreDb: any, sco
         userUid: data.userUid || ''
       });
     });
-    
+
     // Sort pinned first, then by date desc
     notes.sort((a, b) => {
       if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
@@ -309,26 +353,50 @@ export async function deletePropertyNote(noteId: string | number, firestoreDb: a
   return { success: true };
 }
 
+export function buildFieldObservationsSqlQuery(
+  propertyId: string,
+  scope: RequesterScope,
+  limit: number = DEFAULT_PROPERTY_QUERY_LIMIT,
+  dbClient: typeof sqlDb = sqlDb,
+) {
+  const boundedLimit = normalizePropertyQueryLimit(limit);
+  const whereClause = scope.isSuperAdmin
+    ? eq(sqlSchema.fieldObservations.propertyId, propertyId)
+    : and(
+        eq(sqlSchema.fieldObservations.propertyId, propertyId),
+        eq(sqlSchema.users.uid, scope.uid),
+      );
+
+  return dbClient.select({
+    id: sqlSchema.fieldObservations.id,
+    propertyId: sqlSchema.fieldObservations.propertyId,
+    observationText: sqlSchema.fieldObservations.observationText,
+    riskRating: sqlSchema.fieldObservations.riskRating,
+    lat: sqlSchema.fieldObservations.lat,
+    lng: sqlSchema.fieldObservations.lng,
+    createdAt: sqlSchema.fieldObservations.createdAt,
+    userEmail: sqlSchema.users.email,
+    userUid: sqlSchema.users.uid
+  })
+  .from(sqlSchema.fieldObservations)
+  .innerJoin(sqlSchema.users, eq(sqlSchema.fieldObservations.userId, sqlSchema.users.id))
+  .where(whereClause)
+  .orderBy(desc(sqlSchema.fieldObservations.createdAt))
+  .limit(boundedLimit);
+}
+
 // 5. Fetch Field Observations
-export async function getFieldObservations(propertyId: string, firestoreDb: any, scope: RequesterScope) {
+export async function getFieldObservations(
+  propertyId: string,
+  firestoreDb: any,
+  scope: RequesterScope,
+  limit: number = DEFAULT_PROPERTY_QUERY_LIMIT,
+) {
+  const boundedLimit = normalizePropertyQueryLimit(limit);
 
   if (await isSqlActive()) {
     try {
-      const results = await sqlDb.select({
-        id: sqlSchema.fieldObservations.id,
-        propertyId: sqlSchema.fieldObservations.propertyId,
-        observationText: sqlSchema.fieldObservations.observationText,
-        riskRating: sqlSchema.fieldObservations.riskRating,
-        lat: sqlSchema.fieldObservations.lat,
-        lng: sqlSchema.fieldObservations.lng,
-        createdAt: sqlSchema.fieldObservations.createdAt,
-        userEmail: sqlSchema.users.email,
-        userUid: sqlSchema.users.uid
-      })
-      .from(sqlSchema.fieldObservations)
-      .innerJoin(sqlSchema.users, eq(sqlSchema.fieldObservations.userId, sqlSchema.users.id))
-      .where(eq(sqlSchema.fieldObservations.propertyId, propertyId))
-      .orderBy(desc(sqlSchema.fieldObservations.createdAt));
+      const results = await buildFieldObservationsSqlQuery(propertyId, scope, boundedLimit);
 
       return applyRequesterScope(results, scope);
     } catch (sqlErr) {
@@ -338,8 +406,14 @@ export async function getFieldObservations(propertyId: string, firestoreDb: any,
 
   // Firestore fallback
   try {
-    const snapshot = await firestoreDb.collection('field_observations')
-      .where('propertyId', '==', propertyId)
+    let query = firestoreDb.collection('field_observations')
+      .where('propertyId', '==', propertyId);
+    if (!scope.isSuperAdmin) {
+      query = query.where('userUid', '==', scope.uid);
+    }
+    const snapshot = await query
+      .orderBy('createdAt', 'desc')
+      .limit(boundedLimit)
       .get();
 
     const results: any[] = [];
@@ -445,27 +519,51 @@ export async function saveFieldObservation(
   return { id: docId, firestoreId: docId };
 }
 
+export function buildPropertyLeadsSqlQuery(
+  propertyId: string,
+  scope: RequesterScope,
+  limit: number = DEFAULT_PROPERTY_QUERY_LIMIT,
+  dbClient: typeof sqlDb = sqlDb,
+) {
+  const boundedLimit = normalizePropertyQueryLimit(limit);
+  const whereClause = scope.isSuperAdmin
+    ? eq(sqlSchema.propertyLeads.propertyId, propertyId)
+    : and(
+        eq(sqlSchema.propertyLeads.propertyId, propertyId),
+        eq(sqlSchema.users.uid, scope.uid),
+      );
+
+  return dbClient.select({
+    id: sqlSchema.propertyLeads.id,
+    propertyId: sqlSchema.propertyLeads.propertyId,
+    clientName: sqlSchema.propertyLeads.clientName,
+    clientContact: sqlSchema.propertyLeads.clientContact,
+    interestLevel: sqlSchema.propertyLeads.interestLevel,
+    notes: sqlSchema.propertyLeads.notes,
+    budgetZar: sqlSchema.propertyLeads.budgetZar,
+    createdAt: sqlSchema.propertyLeads.createdAt,
+    userEmail: sqlSchema.users.email,
+    userUid: sqlSchema.users.uid
+  })
+  .from(sqlSchema.propertyLeads)
+  .innerJoin(sqlSchema.users, eq(sqlSchema.propertyLeads.userId, sqlSchema.users.id))
+  .where(whereClause)
+  .orderBy(desc(sqlSchema.propertyLeads.createdAt))
+  .limit(boundedLimit);
+}
+
 // 7. Fetch Property CRM Leads
-export async function getPropertyLeads(propertyId: string, firestoreDb: any, scope: RequesterScope) {
+export async function getPropertyLeads(
+  propertyId: string,
+  firestoreDb: any,
+  scope: RequesterScope,
+  limit: number = DEFAULT_PROPERTY_QUERY_LIMIT,
+) {
+  const boundedLimit = normalizePropertyQueryLimit(limit);
 
   if (await isSqlActive()) {
     try {
-      const results = await sqlDb.select({
-        id: sqlSchema.propertyLeads.id,
-        propertyId: sqlSchema.propertyLeads.propertyId,
-        clientName: sqlSchema.propertyLeads.clientName,
-        clientContact: sqlSchema.propertyLeads.clientContact,
-        interestLevel: sqlSchema.propertyLeads.interestLevel,
-        notes: sqlSchema.propertyLeads.notes,
-        budgetZar: sqlSchema.propertyLeads.budgetZar,
-        createdAt: sqlSchema.propertyLeads.createdAt,
-        userEmail: sqlSchema.users.email,
-        userUid: sqlSchema.users.uid
-      })
-      .from(sqlSchema.propertyLeads)
-      .innerJoin(sqlSchema.users, eq(sqlSchema.propertyLeads.userId, sqlSchema.users.id))
-      .where(eq(sqlSchema.propertyLeads.propertyId, propertyId))
-      .orderBy(desc(sqlSchema.propertyLeads.createdAt));
+      const results = await buildPropertyLeadsSqlQuery(propertyId, scope, boundedLimit);
 
       return applyRequesterScope(results, scope);
     } catch (sqlErr) {
@@ -475,8 +573,14 @@ export async function getPropertyLeads(propertyId: string, firestoreDb: any, sco
 
   // Firestore fallback
   try {
-    const snapshot = await firestoreDb.collection('property_leads')
-      .where('propertyId', '==', propertyId)
+    let query = firestoreDb.collection('property_leads')
+      .where('propertyId', '==', propertyId);
+    if (!scope.isSuperAdmin) {
+      query = query.where('userUid', '==', scope.uid);
+    }
+    const snapshot = await query
+      .orderBy('createdAt', 'desc')
+      .limit(boundedLimit)
       .get();
 
     const results: any[] = [];

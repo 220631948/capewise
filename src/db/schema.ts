@@ -33,6 +33,8 @@
  * CHANGE NOTES:
  *   - propertyLeads added for CRM intake.
  *   - fieldImportBatches, fieldInspections, inspectionPhotos added for QField surveying.
+ *   - 2026-12-28: Added composite indexes on property_notes, field_observations, and
+ *     property_leads for (property_id, user_id, ...) and (property_id, ...) ordered reads.
  *
  * AI AGENT NOTES:
  *   - Keep column names aligned with db/operations.ts queries.
@@ -40,7 +42,7 @@
  * ============================================================
  */
 import { relations } from 'drizzle-orm';
-import { integer, pgTable, serial, text, timestamp, boolean } from 'drizzle-orm/pg-core';
+import { integer, pgTable, serial, text, timestamp, boolean, index } from 'drizzle-orm/pg-core';
 
 // Define the 'users' table
 export const users = pgTable('users', {
@@ -66,7 +68,19 @@ export const propertyNotes = pgTable('property_notes', {
   isPinned: boolean('is_pinned').default(false).notNull(),
   createdAt: timestamp('created_at').defaultNow(),
   updatedAt: timestamp('updated_at').defaultNow(),
-});
+}, (table) => [
+  index('property_notes_property_user_pinned_created_idx').on(
+    table.propertyId,
+    table.userId,
+    table.isPinned.desc(),
+    table.createdAt.desc(),
+  ),
+  index('property_notes_property_pinned_created_idx').on(
+    table.propertyId,
+    table.isPinned.desc(),
+    table.createdAt.desc(),
+  ),
+]);
 
 // Define the 'field_observations' table for geospatial/property verified intelligence
 export const fieldObservations = pgTable('field_observations', {
@@ -81,7 +95,17 @@ export const fieldObservations = pgTable('field_observations', {
   lat: text('lat'),
   lng: text('lng'),
   createdAt: timestamp('created_at').defaultNow(),
-});
+}, (table) => [
+  index('field_observations_property_user_created_idx').on(
+    table.propertyId,
+    table.userId,
+    table.createdAt.desc(),
+  ),
+  index('field_observations_property_created_idx').on(
+    table.propertyId,
+    table.createdAt.desc(),
+  ),
+]);
 
 // Define the 'property_leads' table for real estate/CRM intake
 export const propertyLeads = pgTable('property_leads', {
@@ -97,7 +121,17 @@ export const propertyLeads = pgTable('property_leads', {
   notes: text('notes'),
   budgetZar: integer('budget_zar'),
   createdAt: timestamp('created_at').defaultNow(),
-});
+}, (table) => [
+  index('property_leads_property_user_created_idx').on(
+    table.propertyId,
+    table.userId,
+    table.createdAt.desc(),
+  ),
+  index('property_leads_property_created_idx').on(
+    table.propertyId,
+    table.createdAt.desc(),
+  ),
+]);
 
 // Define relationships for 'users'
 export const usersRelations = relations(users, ({ many }) => ({
