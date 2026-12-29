@@ -432,7 +432,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               <MapPin className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0" />
               {isDrawingAnnotation ? 'Map Annotation' : `ERF ${erfNo} — ${suburb}`}
             </h4>
-            <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider mt-0.5 block">
+            <span className="text-[10px] font-bold text-fg-secondary uppercase tracking-wider mt-0.5 block">
                {isDrawingAnnotation ? popupInfo.feature.properties?.title : `Layer: ${layerName}`}
             </span>
           </div>
@@ -627,7 +627,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
           {!isDrawingAnnotation && (
             <div className="bg-elevated border border-border-default rounded-xl p-2.5 space-y-2 shadow-sm">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1.5">
                   <ImageIcon className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
                   {imageryMode === 'streetview'
                     ? `Property Media & Photos (${carouselIndex + 1}/${streetViewSlides.length})`
@@ -657,7 +657,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                 {imageryMode === 'checking' && (
                   <div
                     data-testid="popup-imagery-checking"
-                    className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-surface-500"
+                    className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-fg-secondary"
                   >
                     <Loader2 className="w-5 h-5 animate-spin text-primary-500" aria-hidden="true" />
                     <span className="text-[10px] font-bold uppercase tracking-wider">Checking imagery...</span>
@@ -669,11 +669,11 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                     data-testid="popup-imagery-unavailable"
                     className="w-full h-full flex flex-col items-center justify-center p-3 text-center"
                   >
-                    <Camera className="w-5 h-5 text-surface-400 mb-1" aria-hidden="true" />
+                    <Camera className="w-5 h-5 text-fg-secondary mb-1" aria-hidden="true" />
                     <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
                       Imagery Unavailable
                     </span>
-                    <span className="text-[10px] text-surface-500 mt-0.5">
+                    <span className="text-[10px] text-fg-secondary mt-0.5">
                       {coordsValid ? 'Street View and cadastral thumbnail unavailable' : 'Invalid parcel coordinates'}
                     </span>
                   </div>
@@ -732,7 +732,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                           }}
                         />
                       ) : (
-                        <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-surface-500">
+                        <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-fg-secondary">
                           <Loader2 className="w-5 h-5 animate-spin text-primary-500" aria-hidden="true" />
                           <span className="text-[10px] font-bold uppercase tracking-wider">Loading Street View...</span>
                         </div>
@@ -847,7 +847,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               .slice(0, 6)
               .map(([key, value]) => (
                 <div key={key} className="bg-elevated p-2.5 rounded-xl border border-border-default col-span-2 sm:col-span-1">
-                  <span className="block text-[10px] text-surface-500 uppercase font-bold tracking-wider mb-0.5 truncate" title={key.replace(/_/g, ' ')}>
+                  <span className="block text-[10px] text-fg-secondary uppercase font-bold tracking-wider mb-0.5 truncate" title={key.replace(/_/g, ' ')}>
                     {key.replace(/_/g, ' ')}
                   </span>
                   <span className="block text-xs font-semibold tabular-nums font-mono text-fg-primary truncate" title={String(value)}>
@@ -867,13 +867,13 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                 <span className="text-[10px] text-state-success uppercase font-bold tracking-wider flex items-center gap-1.5 leading-none">
                   <TrendingUp className="h-3.5 w-3.5 text-state-success" /> Illustrative Valuation Trajectory (ZAR)
                 </span>
-                <span className="text-caption uppercase font-semibold tracking-wider text-surface-500">
+                <span className="text-caption uppercase font-semibold tracking-wider text-fg-secondary">
                   Illustrative
                 </span>
               </div>
               <div className="h-20 w-full mt-1.5" style={{ width: '100%', height: '80px', minHeight: '80px' }}>
                 <Suspense fallback={
-                  <div className="h-full w-full flex items-center justify-center text-xs text-surface-500">
+                  <div className="h-full w-full flex items-center justify-center text-xs text-fg-secondary">
                     Loading chart...
                   </div>
                 }>
@@ -885,7 +885,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   />
                 </Suspense>
               </div>
-              <p className="text-[10px] text-surface-500 mt-1">
+              <p className="text-[10px] text-fg-secondary mt-1">
                 Illustrative 6-year projection anchored to official roll valuation.
               </p>
             </div>
@@ -1005,9 +1005,9 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                       : imageryMode === 'cadastral'
                         ? `Cadastral Aerial Context — ERF ${erfNo}`
                         : `Parcel Imagery — ERF ${erfNo}`}
-                    <span className="text-xs font-normal text-surface-500">({suburb})</span>
+                    <span className="text-xs font-normal text-fg-secondary">({suburb})</span>
                   </DialogTitle>
-                  <DialogDescription className="text-xs text-surface-500 tabular-nums font-mono mt-0.5">
+                  <DialogDescription className="text-xs text-fg-secondary tabular-nums font-mono mt-0.5">
                     Parcel Position: Lat {popupInfo.lngLat[1].toFixed(6)}, Lng {popupInfo.lngLat[0].toFixed(6)}
                   </DialogDescription>
                 </div>
@@ -1085,7 +1085,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                 <>
                   {/* Heading Direction Selectors */}
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">Compass POV:</span>
+                    <span className="text-[10px] font-bold text-fg-secondary uppercase tracking-wider">Compass POV:</span>
                     <div className="flex gap-1 bg-muted p-1 rounded-xl border border-border-default">
                       {[
                         { label: 'North (0°)', heading: 0 },
@@ -1110,7 +1110,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
 
                   {/* Pitch Angle Controls */}
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">Pitch:</span>
+                    <span className="text-[10px] font-bold text-fg-secondary uppercase tracking-wider">Pitch:</span>
                     <div className="flex gap-1 bg-muted p-1 rounded-xl border border-border-default">
                       {[
                         { label: 'Ground (-10°)', pitch: -10 },
@@ -1133,7 +1133,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   </div>
                 </>
               ) : (
-                <span className="text-xs text-surface-500">
+                <span className="text-xs text-fg-secondary">
                   {imageryMode === 'cadastral'
                     ? 'Showing coordinate-matched cadastral static thumbnail (Street View unavailable at this parcel).'
                     : 'No imagery source available for these coordinates.'}

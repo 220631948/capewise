@@ -834,7 +834,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       <div className="p-8 max-w-4xl mx-auto flex justify-center py-20 font-sans">
         <div className="flex flex-col items-center space-y-4">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
-          <p className="text-sm text-surface-500">Retrieving secure organization context...</p>
+          <p className="text-sm text-fg-secondary">Retrieving secure organization context...</p>
         </div>
       </div>
     );
@@ -849,7 +849,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
           <h1 className="text-3xl font-extrabold text-surface-900 tracking-tight font-display">
             Organization Control Center
           </h1>
-          <p className="text-sm text-surface-500 mt-1">
+          <p className="text-sm text-fg-secondary mt-1">
             Review spatial boundaries, administrative access policies, API profiles, and tenant alignments.
           </p>
         </div>
@@ -1042,7 +1042,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       <Building2 className="w-5 h-5 text-primary-600" />
                       Workspace Identity & Localization
                     </SectionHeading>
-                    <p className="text-xs text-surface-500 mt-1">
+                    <p className="text-xs text-fg-secondary mt-1">
                       Rename your workspace, upgrade to a team organization, and configure municipal defaults.
                     </p>
                   </div>
@@ -1177,7 +1177,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 </div>
 
                 <div className="border-t border-surface-100 pt-5 space-y-2">
-                  <label htmlFor="tenant-geo-region" className="block text-xs font-bold uppercase tracking-wider text-surface-500">
+                  <label htmlFor="tenant-geo-region" className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
                     Geographic Region
                   </label>
                   <input 
@@ -1189,7 +1189,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     aria-label="Geographic Region"
                     className="w-full px-3.5 py-2.5 bg-surface-100 border border-border-control rounded-xl text-xs text-surface-600 cursor-not-allowed"
                   />
-                  <span className="text-[11px] text-surface-500 block leading-relaxed">
+                  <span className="text-[11px] text-fg-secondary block leading-relaxed">
                     This workspace is anchored to City of Cape Town municipal property records and standard geographic coordinates.
                   </span>
                   <details className="rounded-xl border border-surface-200 bg-surface-100/70 px-3.5 py-2.5 text-xs text-surface-600">
@@ -1198,11 +1198,11 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     </summary>
                     <dl className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
                       <div>
-                        <dt className="text-surface-500">Workspace ID</dt>
+                        <dt className="text-fg-secondary">Workspace ID</dt>
                         <dd className="text-surface-800 break-all">{tenant?.id || profile?.tenantId || 'unassigned'}</dd>
                       </div>
                       <div>
-                        <dt className="text-surface-500">Coordinate Reference System</dt>
+                        <dt className="text-fg-secondary">Coordinate Reference System</dt>
                         <dd className="text-surface-800">EPSG:4326 (WGS84)</dd>
                       </div>
                     </dl>
@@ -1219,7 +1219,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     <Shield className="w-5 h-5 text-primary-600" />
                     Organization Security Mandates
                   </SectionHeading>
-                  <p className="text-xs text-surface-500 mt-1">
+                  <p className="text-xs text-fg-secondary mt-1">
                     Enforce multi-factor authentication, access token life cycles, session timeouts, and spatial boundaries.
                   </p>
                 </div>
@@ -1247,7 +1247,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     <div className="flex items-center justify-between p-4 bg-surface-50">
                       <div>
                         <span className="text-xs font-bold text-surface-900 block">Enforce Multi-Factor Authentication (MFA)</span>
-                        <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
+                        <span className="text-[11px] text-fg-secondary leading-relaxed block mt-0.5">
                           Require team analysts to coordinate login with external authenticator apps.
                         </span>
                       </div>
@@ -1263,7 +1263,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     <div className="flex items-center justify-between p-4 bg-surface-50">
                       <div>
                         <span className="text-xs font-bold text-surface-900 block">Impersonation & Access Logs</span>
-                        <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
+                        <span className="text-[11px] text-fg-secondary leading-relaxed block mt-0.5">
                           Publish continuous user behavior metrics to the central system registry.
                         </span>
                       </div>
@@ -1279,7 +1279,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 bg-surface-50">
                       <div>
                         <span className="text-xs font-bold text-surface-900 block">Password Expiration Policy</span>
-                        <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
+                        <span className="text-[11px] text-fg-secondary leading-relaxed block mt-0.5">
                           Periodically force user credential invalidation in local accounts.
                         </span>
                       </div>
@@ -1305,7 +1305,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 bg-surface-50">
                       <div>
                         <span className="text-xs font-bold text-surface-900 block">Inactivity Browser Timeout</span>
-                        <span className="text-[11px] text-surface-500 leading-relaxed block mt-0.5">
+                        <span className="text-[11px] text-fg-secondary leading-relaxed block mt-0.5">
                           Disconnect idling frames to secure physical workspaces and prevent credential theft.
                         </span>
                       </div>
@@ -1347,7 +1347,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                         icon={RefreshCw}
                         label="Refresh maps diagnostic logs"
                         onClick={() => setMapsEvents(MapsDiagnostics.getEvents())}
-                        className="hover:bg-surface-100 rounded text-surface-500 hover:text-surface-600"
+                        className="hover:bg-surface-100 rounded text-fg-secondary hover:text-fg-primary"
                       />
                       <button
                         type="button"
@@ -1370,7 +1370,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                           key={event.id}
                           className="bg-surface-50 border border-surface-100 p-2 text-[11px] rounded-lg flex flex-col gap-1 font-mono"
                         >
-                          <div className="flex justify-between items-center text-[10px] font-bold uppercase text-surface-500">
+                          <div className="flex justify-between items-center text-[10px] font-bold uppercase text-fg-secondary">
                             <span>Code: {event.code}</span>
                             <span>{new Date(event.timestamp).toLocaleTimeString()}</span>
                           </div>
@@ -1392,7 +1392,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     <BarChart3 className="w-5 h-5 text-primary-600" />
                     Privacy & Analytics
                   </SectionHeading>
-                  <p className="text-xs text-surface-500 mt-1">
+                  <p className="text-xs text-fg-secondary mt-1">
                     Control Google Analytics (GA4) data collection for this workspace. Consent is denied by default.
                   </p>
                 </div>
@@ -1413,7 +1413,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                         {analyticsStatus.label}
                       </span>
                     </div>
-                    <p className="text-xs text-surface-500">
+                    <p className="text-xs text-fg-secondary">
                       {analyticsStatus.tone === 'success'
                         ? 'Usage analytics are currently being collected for this tenant.'
                         : analyticsStatus.tone === 'warning'
@@ -1453,7 +1453,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     <Key className="w-5 h-5 text-primary-600" />
                     Developer Tokens & API Authorization
                   </SectionHeading>
-                  <p className="text-xs text-surface-500 mt-1">
+                  <p className="text-xs text-fg-secondary mt-1">
                     Manage service account access tokens. Masked values can be toggled using security controls.
                   </p>
                 </div>
@@ -1509,7 +1509,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                         <div className="space-y-1 w-full max-w-md">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-xs font-bold text-surface-900 shrink-0">{key.name}</span>
-                            <span className="text-caption px-1.5 py-0.5 bg-surface-100 rounded text-surface-500 font-mono">Issued {issuedDate}</span>
+                            <span className="text-caption px-1.5 py-0.5 bg-surface-100 rounded text-fg-secondary font-mono">Issued {issuedDate}</span>
                           </div>
                           
                           {key.token ? (
@@ -1537,7 +1537,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                                   onClick={() => { void handleCopyApiKey(key); }}
                                   label={`Copy API Key ${key.name}`}
                                   title="Copy API Key"
-                                  className="text-surface-500 hover:text-primary-600"
+                                  className="text-fg-secondary hover:text-primary-600"
                                 />
                                 <IconButton
                                   type="button"
@@ -1585,7 +1585,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     <Palette className="w-5 h-5 text-primary-600" />
                     Custom Branding & Themes
                   </SectionHeading>
-                  <p className="text-xs text-surface-500 mt-1">
+                  <p className="text-xs text-fg-secondary mt-1">
                     Fine-tune spatial interface configurations, presets, and organization icons.
                   </p>
                 </div>
@@ -1661,7 +1661,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                             </button>
                           )}
                         </div>
-                        <p className="text-[11px] text-surface-500 max-w-xs leading-normal">
+                        <p className="text-[11px] text-fg-secondary max-w-xs leading-normal">
                           PNG only, max size 200KB. Saved to workspace storage when you click Save Configurations.
                         </p>
                         {pendingLogoFile && (
@@ -1704,7 +1704,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   <div className="flex items-center justify-between p-4 bg-surface-50/50 border border-surface-200 rounded-2xl">
                     <div className="pr-3">
                       <span className="text-xs font-bold text-surface-900 block">Remove CapeWise Branding</span>
-                      <span className="text-[10px] text-surface-500 leading-relaxed block mt-0.5">
+                      <span className="text-[10px] text-fg-secondary leading-relaxed block mt-0.5">
                         {enterpriseEligible === false
                           ? 'Requires an active Enterprise plan to replace CapeWise headers on exported PDFs.'
                           : 'Replace platform assets with custom organization banners on exported PDFs. Statutory notices remain intact.'}
@@ -1740,7 +1740,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     placeholder="Optional agency confidentiality or advisory notice appended to white-label PDF reports."
                     className="w-full px-3.5 py-2.5 bg-surface-50 border border-border-control rounded-xl text-xs text-surface-800 outline-none focus:ring-1 focus:ring-primary-500 disabled:opacity-60 disabled:cursor-not-allowed"
                   />
-                  <p className="text-[11px] text-surface-500">
+                  <p className="text-[11px] text-fg-secondary">
                     {enterpriseEligible === false
                       ? 'Requires an active Enterprise plan to add a custom disclaimer on exported PDFs.'
                       : !whiteLabeling
@@ -1780,7 +1780,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         <div className="max-w-6xl w-full mx-auto flex justify-between items-center gap-4">
           <div className="hidden sm:flex flex-col text-left">
             <span className="text-xs font-bold text-surface-900 leading-none">Unsaved Panel Configurations</span>
-            <span className="text-[10px] text-surface-400 text-surface-500 mt-1 leading-none">Discarding changes will reset the entire form state.</span>
+            <span className="text-[10px] text-fg-secondary mt-1 leading-none">Discarding changes will reset the entire form state.</span>
           </div>
           <div className="flex gap-3 justify-end w-full sm:w-auto">
             <Button
