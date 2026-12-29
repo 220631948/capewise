@@ -87,6 +87,8 @@ import type { DiscoveredGeospatialLayer, ProviderHealthStatus } from '@/types/ge
 import {
   CURATED_OPEN_DATASETS,
   queryOpenDatasetGeoJson,
+  queryOpenDatasetTable,
+  tablePayloadToFeaturePayload,
   searchLiveArcGisHub,
   exportDatasetToGeoJson,
   exportDatasetToCsv
@@ -199,18 +201,29 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
     }
   }, [activeTab, searchQuery, executeLiveSearch, loadEarthEngineData]);
 
+  const fetchDatasetPayload = async (
+    dataset: OpenDatasetItem,
+    limit: number
+  ): Promise<OpenDatasetFeaturePayload> => {
+    if (dataset.geometryType === 'table') {
+      const tablePayload = await queryOpenDatasetTable(dataset, { limit });
+      return tablePayloadToFeaturePayload(tablePayload);
+    }
+    return queryOpenDatasetGeoJson(dataset, { limit });
+  };
+
   // Load preview features when a dataset is selected for inspection
   const handleInspect = async (dataset: OpenDatasetItem) => {
     setInspectingDataset(dataset);
     setIsLoadingPreview(true);
     try {
-      const payload = await queryOpenDatasetGeoJson(dataset, { limit: 15 });
+      const payload = await fetchDatasetPayload(dataset, 15);
       setPreviewPayload(payload);
     } catch (err) {
       toast({
         variant: 'destructive',
         title: 'Preview Failed',
-        description: `Could not fetch live features for ${dataset.title}.`
+        description: `Could not fetch live records for ${dataset.title}.`
       });
     } finally {
       setIsLoadingPreview(false);
@@ -219,6 +232,15 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
   // Add dataset to map
   const handleAddToMap = async (dataset: OpenDatasetItem) => {
+    if (dataset.geometryType === 'table') {
+      toast({
+        variant: 'info',
+        title: 'Tabular Dataset',
+        description: `${dataset.title} has no map geometry. Open it in Spreadsheet or screen individual parcels in Planning.`
+      });
+      return;
+    }
+
     setActiveActionId(dataset.id);
     try {
       let payload = previewPayload?.datasetId === dataset.id ? previewPayload : null;
@@ -252,7 +274,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
     try {
       let payload = previewPayload?.datasetId === dataset.id ? previewPayload : null;
       if (!payload) {
-        payload = await queryOpenDatasetGeoJson(dataset, { limit: 250 });
+        payload = await fetchDatasetPayload(dataset, 250);
       }
 
       if (onOpenInSpreadsheet) {
@@ -362,7 +384,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
     try {
       let payload = previewPayload?.datasetId === dataset.id ? previewPayload : null;
       if (!payload) {
-        payload = await queryOpenDatasetGeoJson(dataset, { limit: 500 });
+        payload = await fetchDatasetPayload(dataset, 500);
       }
       exportDatasetToCsv(payload);
       toast({
@@ -600,7 +622,9 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                           </div>
                         ) : !previewPayload || previewPayload.recordCount === 0 ? (
                           <div className="p-6 text-center text-xs text-surface-500 font-mono">
-                            No geometry sample available in current viewport extent.
+                            {inspectingDataset.geometryType === 'table'
+                              ? 'No tabular records returned for this dataset.'
+                              : 'No geometry sample available in current viewport extent.'}
                           </div>
                         ) : (
                           <Table disableWrapper caption="Open Data Portal feature preview" className="w-full text-left text-[11px] font-mono">
