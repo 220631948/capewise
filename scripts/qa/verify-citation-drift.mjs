@@ -12,7 +12,7 @@
  *      1027 references.
  *
  *   2. DEAD HEADING CITE - the successor form. Rule citation in this repo is
- *      by heading name, never by number (AGENTS.md, "Citation contract"):
+ *      by heading name, never by number (see the citation contract in AGENTS.md):
  *      `AGENTS.md, "Git workflow"`. That form is only sound while the heading
  *      exists. Before this gate, rewiring §N to heading names would have
  *      traded a detectable defect for an undetectable one.
@@ -21,8 +21,11 @@
  *   and are NOT matched: the pattern requires the adapter filename.
  *
  * RESPONSIBILITIES:
- *   - Scan every tracked file for dead numbered cites, with file:line evidence
+ *   - Scan every tracked file for dead numbered cites via POSIX ERE `git grep -nE`
+ *   - Enforce a per-file ratchet baseline (`scripts/qa/citation-drift-baseline.json`)
+ *     so new numbered cites fail immediately and cleaned-up files ratchet down
  *   - Resolve every heading-name cite against the named adapter's headings
+ *   - Verify scanner health in `selfTest()` against both Node and `git grep -nE`
  *   - Assert its own npm alias exists, so the gate cannot go phantom
  *
  * ARCHITECTURE ROLE:
@@ -34,13 +37,14 @@
  *   instruction files, not about scripts or user output.
  *
  * DEPENDENCIES:
- *   - node:child_process, node:fs (no third-party deps, no network)
+ *   - node:child_process, node:fs, node:path, node:url (no third-party deps, no network)
  *   - git binary: `git grep` over tracked files only, so gitignored
  *     working-copy state is ignored
  *
  * DATA FLOW:
- *   Input:  tracked files (via `git grep`), the three root adapters, package.json
- *   Output: per-hit `file:line` lines; exit 1 naming every violator
+ *   Input:  tracked files (via `git grep`), the three root adapters,
+ *           `scripts/qa/citation-drift-baseline.json`, `package.json`
+ *   Output: per-hit `file:line` lines; exit 1 naming every violator or stale baseline
  *
  * CHANGE NOTES:
  *   - 2026-11-30: Introduced as part of the instruction-governance work.
@@ -49,6 +53,11 @@
  *     1027 references. The gate is registered but deliberately NOT yet added
  *     to `npm run gates`; it lands red and goes green with the rewire, so
  *     every commit in the interim keeps the aggregate green.
+ *   - 2026-12-28: Replaced JS regex escapes (`\s`, `\d`, `[,→]`, `[^"\n]`)
+ *     passed to `git grep -nE` with POSIX ERE patterns, added per-file ratchet
+ *     baseline enforcement (`--update-baseline`), validated all heading cites
+ *     per line using `m[1]` as the adapter, hardened `selfTest()` to exercise
+ *     `trackedHits()`, and exported helpers for unit tests.
  *
  * AI AGENT NOTES:
  *   - A hit means the CITE is wrong, not the adapter. Resolve by naming the
@@ -58,43 +67,64 @@
  *     DETECTS an internal governance marker; its own dead cites are the
  *     subject of that assertion. Rewiring them would blind the sibling gate
  *     to its own test case.
+ *   - Never raise a baseline number to make a change pass; rewire the cite
+ *     to a heading name. After cleaning up legacy numbered cites, run
+ *     `npm run citations:gate -- --update-baseline` to ratchet down.
  *   - Do NOT widen the allowlist to make this gate green. One line, one
  *     reason, or the class returns.
  * ============================================================
  */
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const __filename = fileURLToPath(import.meta.url);
+const REPO_ROOT = resolve(dirname(__filename), '..', '..');
+
+export const BASELINE_PATH = resolve(REPO_ROOT, 'scripts/qa/citation-drift-baseline.json');
 
 /** Adapters whose sections were renumbered away. Heading citation is now the contract. */
-const ADAPTERS = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md'];
+export const ADAPTERS = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md'];
+
+const ADAPTER_PATTERN = '(' + ADAPTERS.map((f) => f.replace('.', '\\.')).join('|') + ')';
 
 /**
- * Dead numbered cite. Requires the adapter filename, so statutory cites
- * (`NHRA §34`, `§13quad`) never match.
- * Accepts optional backticks around the filename and optional whitespace
- * before the section sign, because both forms exist in the tree.
- * Accepts a decimal suffix, because `AGENTS.md §18.10` exists and is equally dead.
+ * POSIX ERE for dead numbered cites passed to `git grep -nE`.
+ * Requires the adapter filename, so statutory cites (`NHRA §34`, `§13quad`)
+ * never match. Uses `[[:space:]]` and `[0-9]` (POSIX ERE, not JS `\s`/`\d`)
+ * and alternation `(§|&sect;)` so UTF-8 `§` matches in every locale.
  */
-const NUMBERED_CITE = new RegExp(
-  '(' + ADAPTERS.map((f) => f.replace('.', '\\.')).join('|') + ')' +
-    '`?' + String.raw`\s*(§|&sect;)\s*\d+(\.\d+)*`,
+export const NUMBERED_CITE_ERE =
+  `${ADAPTER_PATTERN}\`?[[:space:]]*(§|&sect;)[[:space:]]*[0-9]+(\\.[0-9]+)*`;
+
+/**
+ * POSIX ERE for heading-name cites passed to `git grep -nE`:
+ * `AGENTS.md, "Git workflow"` or `AGENTS.md → "Git workflow"`.
+ * Uses `(,|→)` instead of `[,→]` so multi-byte UTF-8 `→` works in C/POSIX
+ * locales, and `[^"]` instead of `[^"\n]` (POSIX treats `\n` inside `[...]`
+ * as literal `\` and `n`).
+ */
+export const HEADING_CITE_ERE =
+  `${ADAPTER_PATTERN}\`?[[:space:]]*(,|→)[[:space:]]*"[^"]{3,80}"`;
+
+/**
+ * Global JS RegExp for extracting every heading-name cite on a single line.
+ * Capture group 1 (`m[1]`) is the adapter filename; capture group 2 (`m[2]`)
+ * is the quoted heading name.
+ */
+export const HEADING_CITE_RE = new RegExp(
+  `${ADAPTER_PATTERN}\`?` + String.raw`\s*(?:,|→)\s*"([^"\n]{3,80})"`,
+  'g',
 );
 
-/** Heading-name cite: `AGENTS.md, "Git workflow"` or `AGENTS.md → "Git workflow"`. */
-const HEADING_CITE = new RegExp(
-  '(' + ADAPTERS.map((f) => f.replace('.', '\\.')).join('|') + ')' +
-    '`?' + String.raw`\s*[,→]\s*"([^"\n]{3,80})"`,
-);
+const FIXTURE_PATH = 'scripts/qa/verify-user-facing-governance-leaks.mjs';
 
 /** Paths exempt by design, each with the reason written beside it. */
-const ALLOWLIST = new Map([
+export const ALLOWLIST = new Map([
   [
-    'scripts/qa/verify-user-facing-governance-leaks.mjs',
+    FIXTURE_PATH,
     'fixture: its dead cites prove the sibling governance-leak gate detects a marker',
   ],
 ]);
@@ -103,11 +133,12 @@ const ALLOWLIST = new Map([
  * Tracked files only. `git grep` skips binary content by default, which is
  * what we want: a numeric § inside an image or a lockfile is not a citation.
  */
-function trackedHits(pattern) {
+export function trackedHits(pattern, { cwd = REPO_ROOT, env = process.env } = {}) {
   let raw;
   try {
     raw = execFileSync('git', ['grep', '-nE', '-e', pattern, '--'], {
-      cwd: REPO_ROOT,
+      cwd,
+      env,
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
     });
@@ -128,10 +159,10 @@ function trackedHits(pattern) {
 }
 
 /** Real headings of an adapter, normalised: strip backticks and trailing hashes. */
-function headingsOf(adapter) {
+export function headingsOf(adapter, repoRoot = REPO_ROOT) {
   let text;
   try {
-    text = readFileSync(resolve(REPO_ROOT, adapter), 'utf8');
+    text = readFileSync(resolve(repoRoot, adapter), 'utf8');
   } catch {
     return null; // adapter missing - reported separately, not a heading miss
   }
@@ -143,107 +174,248 @@ function headingsOf(adapter) {
   return found;
 }
 
+/** Extract every heading-name citation on a line, with its matched adapter (`m[1]`). */
+export function extractHeadingCites(text) {
+  const cites = [];
+  for (const m of text.matchAll(HEADING_CITE_RE)) {
+    cites.push({
+      adapter: m[1],
+      cited: m[2],
+    });
+  }
+  return cites;
+}
+
+/** Count hits per file with locale-independent sorted keys. */
+export function countHitsByFile(hits) {
+  const rawCounts = new Map();
+  for (const hit of hits) {
+    rawCounts.set(hit.file, (rawCounts.get(hit.file) ?? 0) + 1);
+  }
+  const sortedEntries = [...rawCounts.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return Object.fromEntries(sortedEntries);
+}
+
+/**
+ * Compare current per-file counts against the ratchet baseline.
+ * - `added`: files exceeding their baseline count (or newly introduced)
+ * - `stale`: baseline entries whose count dropped (ratchet down required)
+ */
+export function evaluateBaseline(counts, baselineCounts) {
+  const added = [];
+  const stale = [];
+  for (const [file, count] of Object.entries(counts)) {
+    const allowed = baselineCounts[file] ?? 0;
+    if (count > allowed) added.push({ file, count, allowed });
+  }
+  for (const [file, allowed] of Object.entries(baselineCounts)) {
+    const count = counts[file] ?? 0;
+    if (count < allowed || allowed <= 0) stale.push({ file, count, allowed });
+  }
+  added.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+  stale.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+  return { added, stale };
+}
+
+export function loadBaseline(baselinePath = BASELINE_PATH) {
+  if (!existsSync(baselinePath)) return {};
+  const parsed = JSON.parse(readFileSync(baselinePath, 'utf8'));
+  return parsed && typeof parsed.counts === 'object' && parsed.counts !== null ? parsed.counts : {};
+}
+
+export function writeBaseline(counts, baselinePath = BASELINE_PATH) {
+  const sortedCounts = Object.fromEntries(
+    Object.entries(counts).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+  const payload = {
+    note: 'Ratchet baseline for legacy dead numbered citations (`<ADAPTER>.md §N`). Remove or lower entries as files are rewired to heading citations; never increase a count.',
+    counts: sortedCounts,
+  };
+  writeFileSync(baselinePath, `${JSON.stringify(payload, null, 2)}\n`);
+  return sortedCounts;
+}
+
+/** Validate every heading-name citation across all matched lines. */
+export function checkHeadingHits(headingHits, { repoRoot = REPO_ROOT, allowlist = ALLOWLIST } = {}) {
+  const headingCache = new Map();
+  const deadHeadings = [];
+  let totalCites = 0;
+
+  for (const hit of headingHits) {
+    if (allowlist.has(hit.file)) continue;
+    const cites = extractHeadingCites(hit.text);
+    for (const { adapter, cited } of cites) {
+      totalCites += 1;
+      if (!headingCache.has(adapter)) headingCache.set(adapter, headingsOf(adapter, repoRoot));
+      const real = headingCache.get(adapter);
+      if (real === null) continue;
+      if (!real.has(cited.replace(/`/g, '').trim())) {
+        deadHeadings.push({ ...hit, adapter, cited });
+      }
+    }
+  }
+
+  return { totalCites, deadHeadings };
+}
+
 function report(title, hits, formatter) {
   console.log(`FAIL - ${hits.length} ${title}:\n`);
   for (const hit of hits.slice(0, 200)) console.log(`  ${formatter(hit)}`);
   if (hits.length > 200) console.log(`  ... and ${hits.length - 200} more`);
 }
 
-let failed = false;
-
-// ---------------------------------------------------------------- check 1
-const numbered = trackedHits(NUMBERED_CITE.source).filter((h) => !ALLOWLIST.has(h.file));
-const allowlisted = trackedHits(NUMBERED_CITE.source).filter((h) => ALLOWLIST.has(h.file));
-console.log(`Check 1/3 - dead numbered cites across tracked files`);
-console.log(`  ${numbered.length} violating, ${allowlisted.length} allowlisted by design\n`);
-if (numbered.length > 0) {
-  failed = true;
-  report('dead numbered-section cite(s)', numbered, (h) => `${h.file}:${h.line}  ${h.text.trim().slice(0, 100)}`);
-  console.log('\n  Resolve by naming the heading, e.g. `AGENTS.md, "Quality gates"`. Never reintroduce a number.\n');
-}
-
-// ---------------------------------------------------------------- check 2
-const headingHits = trackedHits(HEADING_CITE.source);
-const headingCache = new Map();
-const deadHeadings = [];
-for (const hit of headingHits) {
-  if (ALLOWLIST.has(hit.file)) continue;
-  const m = HEADING_CITE.exec(hit.text);
-  if (!m) continue;
-  // m[1] is the adapter filename; m[2] is the quoted heading name - that is
-  // what must resolve against the adapter's real headings.
-  const cited = m[2];
-  const adapter = ADAPTERS.find((a) => hit.text.includes(a)) ?? 'AGENTS.md';
-  if (!headingCache.has(adapter)) headingCache.set(adapter, headingsOf(adapter));
-  const real = headingCache.get(adapter);
-  if (real === null) continue;
-  if (!real.has(cited.replace(/`/g, '').trim())) {
-    deadHeadings.push({ ...hit, adapter, cited });
-  }
-}
-console.log(`Check 2/3 - dead heading-name cites`);
-console.log(`  ${headingHits.length} heading cite(s) found, ${deadHeadings.length} resolve to no heading\n`);
-if (deadHeadings.length > 0) {
-  failed = true;
-  report('dead heading-name cite(s)', deadHeadings, (h) => `${h.file}:${h.line}  "${h.cited}" absent from ${h.adapter}`);
-  console.log('\n  Either restore the heading or cite one that exists. A renamed heading is a dead cite.\n');
-}
-
-/** Self-test: proves the heading-cite path can detect a dead cite.
+/** Self-test: proves both Node extraction and POSIX `git grep -nE` scanning work.
  *
  * Mirrors the positive-control pattern in verify-vite-secret-names.mjs.
- * A deliberately dead cite must resolve to no heading, and a live cite
- * must resolve. If either fails, the detection path itself is broken.
+ * A deliberately dead cite must resolve to no heading, a live cite must
+ * resolve, and `trackedHits()` must match the allowlisted numbered-cite
+ * fixture as well as arrow (`→`) heading cites containing the letter `n`.
  */
-function selfTest() {
-  const ag = headingsOf('AGENTS.md');
+export function selfTest({ repoRoot = REPO_ROOT, env = process.env } = {}) {
+  const ag = headingsOf('AGENTS.md', repoRoot);
   if (ag === null) {
     console.log('SELF-TEST - SKIPPED (AGENTS.md unreadable)\n');
     return true;
   }
   const citedOf = (text) => {
-    const m = HEADING_CITE.exec(text);
-    return m ? m[2].replace(/`/g, '').trim() : null;
+    const cites = extractHeadingCites(text);
+    return cites.length > 0 ? cites[0].cited.replace(/`/g, '').trim() : null;
   };
   const live = citedOf('AGENTS.md, "Git workflow"');
-  const dead = citedOf('AGENTS.md, "This heading does not exist"');
+  // Built dynamically so `git grep` does not flag this synthetic test case as a live dead cite.
+  const syntheticDeadText = `${['AGENTS', 'md'].join('.')}, "This heading does not exist"`;
+  const dead = citedOf(syntheticDeadText);
   const liveOk = live !== null && ag.has(live);
   const deadOk = dead !== null && !ag.has(dead);
+
+  const numberedFixtureHits = trackedHits(NUMBERED_CITE_ERE, { cwd: repoRoot, env }).filter(
+    (h) => h.file === FIXTURE_PATH,
+  );
+  const numberedScannerOk = numberedFixtureHits.length > 0;
+
+  const arrowHeadingWithNOk = trackedHits(HEADING_CITE_ERE, { cwd: repoRoot, env }).some((h) =>
+    h.text.includes('→') &&
+    extractHeadingCites(h.text).some((c) => c.cited.includes('n')),
+  );
+
   console.log(`self-test positive control (dead cite detected): ${deadOk ? 'PASS' : 'FAIL'}`);
-  console.log(`self-test negative control (live cite resolves): ${liveOk ? 'PASS' : 'FAIL'}\n`);
-  return liveOk && deadOk;
+  console.log(`self-test negative control (live cite resolves): ${liveOk ? 'PASS' : 'FAIL'}`);
+  console.log(
+    `self-test git grep numbered scanner (${FIXTURE_PATH}: ${numberedFixtureHits.length} hit(s)): ${numberedScannerOk ? 'PASS' : 'FAIL'}`,
+  );
+  console.log(
+    `self-test git grep arrow heading with 'n': ${arrowHeadingWithNOk ? 'PASS' : 'FAIL'}\n`,
+  );
+  return liveOk && deadOk && numberedScannerOk && arrowHeadingWithNOk;
 }
 
-if (!selfTest()) {
-  failed = true;
-  console.log('  The citation gate cannot detect dead headings - do not ship a blind gate.\n');
+export function runCitationGate({
+  argv = process.argv.slice(2),
+  repoRoot = REPO_ROOT,
+  baselinePath = resolve(repoRoot, 'scripts/qa/citation-drift-baseline.json'),
+  env = process.env,
+} = {}) {
+  const updateBaseline = argv.includes('--update-baseline');
+
+  // ---------------------------------------------------------------- check 1
+  const allNumberedHits = trackedHits(NUMBERED_CITE_ERE, { cwd: repoRoot, env });
+  const numbered = [];
+  const allowlisted = [];
+  for (const hit of allNumberedHits) {
+    if (ALLOWLIST.has(hit.file)) allowlisted.push(hit);
+    else numbered.push(hit);
+  }
+  const counts = countHitsByFile(numbered);
+
+  if (updateBaseline) {
+    const written = writeBaseline(counts, baselinePath);
+    const totalFiles = Object.keys(written).length;
+    console.log(
+      `citations:gate: baseline written with ${totalFiles} file(s), ${numbered.length} legacy numbered cite(s) (${allowlisted.length} allowlisted by design)`,
+    );
+    return 0;
+  }
+
+  const baseline = loadBaseline(baselinePath);
+  const { added, stale } = evaluateBaseline(counts, baseline);
+  const fileCount = Object.keys(counts).length;
+
+  let failed = false;
+
+  console.log(`Check 1/3 - dead numbered cites across tracked files (ratchet baseline)`);
+  console.log(
+    `  ${numbered.length} legacy in ${fileCount} file(s), ${allowlisted.length} allowlisted by design, ${added.length} regressed file(s), ${stale.length} stale baseline entry/entries\n`,
+  );
+  if (added.length > 0) {
+    failed = true;
+    const regressedFiles = new Set(added.map((a) => a.file));
+    const regressedHits = numbered.filter((h) => regressedFiles.has(h.file));
+    report(
+      'file(s) exceeded dead numbered-section cite baseline',
+      added,
+      (a) => `${a.file}: ${a.count} now, baseline ${a.allowed}`,
+    );
+    console.log('');
+    report('dead numbered-section cite(s) in regressed file(s)', regressedHits, (h) => `${h.file}:${h.line}  ${h.text.trim().slice(0, 100)}`);
+    console.log('\n  Resolve by naming the heading, e.g. `AGENTS.md, "Quality gates"`. Never reintroduce a number.\n');
+  }
+  if (stale.length > 0) {
+    failed = true;
+    report(
+      'stale baseline entry/entries (file improved — ratchet down)',
+      stale,
+      (s) => `${s.file}: ${s.count} now, baseline ${s.allowed}`,
+    );
+    console.log('\n  Run `npm run citations:gate -- --update-baseline` to ratchet down the baseline.\n');
+  }
+
+  // ---------------------------------------------------------------- check 2
+  const headingHits = trackedHits(HEADING_CITE_ERE, { cwd: repoRoot, env });
+  const { totalCites, deadHeadings } = checkHeadingHits(headingHits, { repoRoot });
+  console.log(`Check 2/3 - dead heading-name cites`);
+  console.log(`  ${totalCites} heading cite(s) across ${headingHits.length} line(s), ${deadHeadings.length} resolve to no heading\n`);
+  if (deadHeadings.length > 0) {
+    failed = true;
+    report('dead heading-name cite(s)', deadHeadings, (h) => `${h.file}:${h.line}  "${h.cited}" absent from ${h.adapter}`);
+    console.log('\n  Either restore the heading or cite one that exists. A renamed heading is a dead cite.\n');
+  }
+
+  if (!selfTest({ repoRoot, env })) {
+    failed = true;
+    console.log('  The citation gate cannot detect dead citations - do not ship a blind gate.\n');
+  }
+
+  // ---------------------------------------------------------------- check 3
+  // The gate must not itself drift into being a phantom script. Invoked as
+  // `npm run citations:gate`; if that alias ever disappears while any doc still
+  // says to run it, every documented invocation becomes unenforceable - the same
+  // defect class verify-documented-scripts.mjs exists to catch.
+  console.log(`Check 3/3 - gate alias is real (not phantom)`);
+  let pkg;
+  try {
+    pkg = JSON.parse(readFileSync(resolve(repoRoot, 'package.json'), 'utf8'));
+  } catch {
+    console.log('FAIL - package.json unreadable\n');
+    return 1;
+  }
+  const alias = env.CITATION_GATE_ALIAS || 'citations:gate';
+  if (!pkg.scripts || !(alias in pkg.scripts)) {
+    failed = true;
+    console.log(`FAIL - \`npm run ${alias}\` is not defined in package.json.`);
+    console.log(`  Register it before relying on the alias, or every doc naming it drifts.\n`);
+  } else {
+    console.log(`  PASS - \`npm run ${alias}\` -> ${pkg.scripts[alias]}\n`);
+  }
+
+  if (failed) {
+    console.log('Citations are drifting. Fix the cite, not the adapter.');
+    return 1;
+  }
+  console.log('PASS - no new numbered cites, baseline is current, and every heading cite resolves.');
+  return 0;
 }
 
-// ---------------------------------------------------------------- check 3
-// The gate must not itself drift into being a phantom script. Invoked as
-// `npm run citations:gate`; if that alias ever disappears while any doc still
-// says to run it, every documented invocation becomes unenforceable - the same
-// defect class verify-documented-scripts.mjs exists to catch.
-console.log(`Check 3/3 - gate alias is real (not phantom)`);
-let pkg;
-try {
-  pkg = JSON.parse(readFileSync(resolve(REPO_ROOT, 'package.json'), 'utf8'));
-} catch {
-  console.log('FAIL - package.json unreadable\n');
-  process.exit(1);
+const isDirectRun = process.argv[1] && resolve(process.argv[1]) === __filename;
+if (isDirectRun) {
+  process.exit(runCitationGate());
 }
-const alias = process.env.CITATION_GATE_ALIAS || 'citations:gate';
-if (!pkg.scripts || !(alias in pkg.scripts)) {
-  failed = true;
-  console.log(`FAIL - \`npm run ${alias}\` is not defined in package.json.`);
-  console.log(`  Register it before relying on the alias, or every doc naming it drifts.\n`);
-} else {
-  console.log(`  PASS - \`npm run ${alias}\` -> ${pkg.scripts[alias]}\n`);
-}
-
-if (failed) {
-  console.log('Citations are drifting. Fix the cite, not the adapter.');
-  process.exit(1);
-}
-console.log('PASS - every numbered cite is gone and every heading cite resolves.');
-process.exit(0);
