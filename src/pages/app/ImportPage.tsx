@@ -255,7 +255,7 @@ export const ImportPage = ({
   const [searchParams, setSearchParams] = useSearchParams();
   const { projects, createProject } = useProjects();
   const { createBookmarksBatch } = useBookmarks(undefined, { enabled: false });
-  const { createWatchlist } = useWatchlists();
+  const { createWatchlist } = useWatchlists({ enabled: false });
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [file, setFile] = useState<File | null>(null);

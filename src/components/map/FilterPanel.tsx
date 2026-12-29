@@ -38,6 +38,8 @@
  *     immediately drive live MapLibre layer filters and Zoom to Fit Results.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Passed `{ enabled: false }` to watchlistsHook so FilterPanel
+ *     does not open unused Firestore watchlist/match_logs listeners on /app/map.
  *   - 2026-12-27: Defaulted watchlistsHook and mapFiltersHook props, merged
  *     filters.zoning with filters.zonings, and persisted areaMin/areaMax on
  *     watchlist save.
@@ -176,7 +178,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
 
   const [aiQuery, setAiQuery] = useState('');
   const { parseQuery, loading: aiLoading, error: aiError } = useGeminiQuery();
-  const { createWatchlist } = watchlistsHook();
+  const { createWatchlist } = watchlistsHook({ enabled: false });
   const { toast } = useToast();
   const [showWatchlistModal, setShowWatchlistModal] = useState(false);
   const [watchlistName, setWatchlistName] = useState('');

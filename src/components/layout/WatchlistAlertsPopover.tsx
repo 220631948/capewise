@@ -38,6 +38,8 @@
  *     /app/watchlists navigation via secondary footer link
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Deferred `useWatchlists({ enabled: open })` subscription until
+ *     the popover is opened so closed header bells open 0 watchlist listeners.
  *   - Uses canonical surface-*, primary-*, state-*, and focus-ring tokens only
  *   - Every interactive control enforces min-h-[44px] and focus-visible rings
  *
@@ -63,6 +65,8 @@ import { cn } from '@/lib/utils';
 export interface WatchlistAlertsPopoverProps {
   /** Unread count from useNotifications, reconciled with live matchLogs */
   unreadCount?: number;
+  /** Optional hook injection for unit testing */
+  watchlistsHook?: typeof useWatchlists;
 }
 
 const MATCHED_TIMESTAMP_FORMATTER = new Intl.DateTimeFormat('en-ZA', {
@@ -85,12 +89,13 @@ function formatMatchedTimestamp(iso?: string): string {
 
 export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
   unreadCount = 0,
+  watchlistsHook = useWatchlists,
 }) => {
   const navigate = useNavigate();
   const { toast } = useToast();
-  const { watchlists, matchLogs, isLoading, markMatchLogRead } = useWatchlists();
   const [open, setOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const { watchlists, matchLogs, isLoading, markMatchLogRead } = watchlistsHook({ enabled: open });
 
   const watchlistNameById = useMemo(() => {
     const map = new Map<string, string>();

@@ -18,23 +18,28 @@
  *   Watchlist and match-notification data-access hook backing alerts UI.
  *
  * KEY ELEMENTS:
- *   - WatchlistFilters, Watchlist, MatchLog interfaces
- *   - useWatchlists()
+ *   - WatchlistFilters, Watchlist, MatchLog, UseWatchlistsOptions interfaces
+ *   - WATCHLISTS_QUERY_LIMIT, MATCH_LOGS_QUERY_LIMIT
+ *   - useWatchlists(options?)
  *   - createWatchlist / updateWatchlist / deleteWatchlist / markMatchLogRead
  *
  * DEPENDENCIES:
- *   - firebase/firestore (collection, query, where, doc, deleteDoc, onSnapshot)
+ *   - firebase/firestore (collection, query, where, orderBy, limit, doc, deleteDoc, onSnapshot)
  *   - ../lib/firebase (db)
  *   - ../lib/safeFirestore (setDoc, updateDoc)
  *   - ../contexts/AuthContext (user)
  *
  * DATA FLOW:
  *   Input:
- *     authenticated user uid
+ *     authenticated user uid, optional { enabled?: boolean }
  *   Output:
  *     watchlists and matchLogs lists; writes to `watchlists` / `match_logs`
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added opt-in `{ enabled?: boolean }` option (default true),
+ *     bounded `watchlists` and `match_logs` queries with `limit()` and
+ *     `orderBy('matchedAt', 'desc')`, and keyed `useEffect` on `[userUid, enabled, retryCount]`
+ *     so auth user object refreshes with the same uid do not restart listeners.
  *   - 2026-12-27: Added optional areaMin and areaMax site area bounds to WatchlistFilters.
  *   - 2026-12-24: Extended WatchlistFilters with optional allotmentAreas, zonings,
  *     municipalities, and propertyTypes arrays while preserving legacy fields.
@@ -53,11 +58,23 @@
  *     read/write on /watchlists).
  */
 
-import { useState, useEffect, useCallback } from 'react';
-import { collection, query, where, doc, deleteDoc, onSnapshot } from 'firebase/firestore';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import {
+  collection,
+  query,
+  where,
+  orderBy,
+  limit,
+  doc,
+  deleteDoc,
+  onSnapshot,
+} from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { setDoc, updateDoc } from '../lib/safeFirestore';
 import { useOptionalAuth } from '../contexts/AuthContext';
+
+export const WATCHLISTS_QUERY_LIMIT = 50;
+export const MATCH_LOGS_QUERY_LIMIT = 50;
 
 export interface WatchlistFilters {
   minPrice?: number;
@@ -92,22 +109,76 @@ export interface MatchLog {
   read: boolean;
 }
 
-export function useWatchlists() {
-  const { user = null } = useOptionalAuth() ?? {};
+export interface UseWatchlistsTestDeps {
+  user?: { uid: string } | null;
+  db?: unknown;
+  collection?: typeof collection;
+  query?: typeof query;
+  where?: typeof where;
+  orderBy?: typeof orderBy;
+  limit?: typeof limit;
+  doc?: typeof doc;
+  deleteDoc?: typeof deleteDoc;
+  onSnapshot?: typeof onSnapshot;
+  setDoc?: typeof setDoc;
+  updateDoc?: typeof updateDoc;
+}
+
+export interface UseWatchlistsOptions {
+  enabled?: boolean;
+  /** Optional dependency overrides for deterministic unit testing. */
+  _testDeps?: UseWatchlistsTestDeps;
+}
+
+export function useWatchlists(options?: UseWatchlistsOptions) {
+  const { user: authUser = null } = useOptionalAuth() ?? {};
+  const testDeps = options?._testDeps;
+  const user = testDeps && 'user' in testDeps ? (testDeps.user ?? null) : authUser;
+  const userUid = user?.uid ?? null;
+  const enabled = options?.enabled ?? true;
+
   const [watchlists, setWatchlists] = useState<Watchlist[]>([]);
   const [matchLogs, setMatchLogs] = useState<MatchLog[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(enabled);
   const [error, setError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
 
+  const depsRef = useRef({
+    db: (testDeps?.db ?? db) as typeof db,
+    collection: testDeps?.collection ?? collection,
+    query: testDeps?.query ?? query,
+    where: testDeps?.where ?? where,
+    orderBy: testDeps?.orderBy ?? orderBy,
+    limit: testDeps?.limit ?? limit,
+    doc: testDeps?.doc ?? doc,
+    deleteDoc: testDeps?.deleteDoc ?? deleteDoc,
+    onSnapshot: testDeps?.onSnapshot ?? onSnapshot,
+    setDoc: testDeps?.setDoc ?? setDoc,
+    updateDoc: testDeps?.updateDoc ?? updateDoc,
+  });
+  depsRef.current = {
+    db: (testDeps?.db ?? db) as typeof db,
+    collection: testDeps?.collection ?? collection,
+    query: testDeps?.query ?? query,
+    where: testDeps?.where ?? where,
+    orderBy: testDeps?.orderBy ?? orderBy,
+    limit: testDeps?.limit ?? limit,
+    doc: testDeps?.doc ?? doc,
+    deleteDoc: testDeps?.deleteDoc ?? deleteDoc,
+    onSnapshot: testDeps?.onSnapshot ?? onSnapshot,
+    setDoc: testDeps?.setDoc ?? setDoc,
+    updateDoc: testDeps?.updateDoc ?? updateDoc,
+  };
+
   const retry = useCallback(() => {
+    if (!enabled) return;
     setError(null);
     setIsLoading(true);
     setRetryCount(prev => prev + 1);
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
-    if (!user) {
+    if (!enabled || !userUid) {
       setWatchlists([]);
       setMatchLogs([]);
       setError(null);
@@ -118,14 +189,27 @@ export function useWatchlists() {
     setIsLoading(true);
     setError(null);
 
-    const qw = query(
-      collection(db, 'watchlists'),
-      where('ownerUid', '==', user.uid)
+    const {
+      db: firestoreDb,
+      collection: collectionFn,
+      query: queryFn,
+      where: whereFn,
+      orderBy: orderByFn,
+      limit: limitFn,
+      onSnapshot: onSnapshotFn,
+    } = depsRef.current;
+
+    const qw = queryFn(
+      collectionFn(firestoreDb, 'watchlists'),
+      whereFn('ownerUid', '==', userUid),
+      limitFn(WATCHLISTS_QUERY_LIMIT),
     );
 
-    const qm = query(
-      collection(db, 'match_logs'),
-      where('ownerUid', '==', user.uid)
+    const qm = queryFn(
+      collectionFn(firestoreDb, 'match_logs'),
+      whereFn('ownerUid', '==', userUid),
+      orderByFn('matchedAt', 'desc'),
+      limitFn(MATCH_LOGS_QUERY_LIMIT),
     );
 
     const unsubs: (() => void)[] = [];
@@ -139,7 +223,7 @@ export function useWatchlists() {
     };
 
     unsubs.push(
-      onSnapshot(qw, (snap) => {
+      onSnapshotFn(qw, (snap) => {
         setWatchlists(snap.docs.map(d => ({ id: d.id, ...d.data() } as Watchlist)));
         watchlistsReady = true;
         finishIfReady();
@@ -152,7 +236,7 @@ export function useWatchlists() {
     );
 
     unsubs.push(
-      onSnapshot(qm, (snap) => {
+      onSnapshotFn(qm, (snap) => {
         setMatchLogs(snap.docs.map(d => ({ id: d.id, ...d.data() } as MatchLog)));
         matchLogsReady = true;
         finishIfReady();
@@ -167,7 +251,7 @@ export function useWatchlists() {
     return () => {
       unsubs.forEach(fn => fn());
     };
-  }, [user, retryCount]);
+  }, [userUid, enabled, retryCount]);
 
   const createWatchlist = async (name: string, filters: WatchlistFilters, alertsEnabled = false): Promise<string> => {
     if (!user) throw new Error('Not authenticated');
@@ -186,8 +270,9 @@ export function useWatchlists() {
     setWatchlists(prev => [...prev, optimisticWatchlist]);
 
     try {
-      const newDocRef = doc(collection(db, 'watchlists'));
-      await setDoc(newDocRef, { ...optimisticWatchlist, id: newDocRef.id });
+      const { db: firestoreDb, collection: collectionFn, doc: docFn, setDoc: setDocFn } = depsRef.current;
+      const newDocRef = docFn(collectionFn(firestoreDb, 'watchlists'));
+      await setDocFn(newDocRef, { ...optimisticWatchlist, id: newDocRef.id });
       // Replace optimistic placeholder with the real server-assigned id
       setWatchlists(prev => prev.map(w => w.id === optimisticId ? { ...w, id: newDocRef.id } : w));
       return newDocRef.id;
@@ -206,7 +291,8 @@ export function useWatchlists() {
     setWatchlists(prev => prev.map(w => w.id === id ? { ...w, ...updates, updatedAt: new Date().toISOString() } : w));
 
     try {
-      await updateDoc(doc(db, 'watchlists', id), { ...updates, updatedAt: new Date().toISOString() });
+      const { db: firestoreDb, doc: docFn, updateDoc: updateDocFn } = depsRef.current;
+      await updateDocFn(docFn(firestoreDb, 'watchlists', id), { ...updates, updatedAt: new Date().toISOString() });
     } catch (err) {
       // Rollback: restore previous snapshot
       if (prevData) {
@@ -225,7 +311,8 @@ export function useWatchlists() {
     setWatchlists(prev => prev.filter(w => w.id !== id));
 
     try {
-      await deleteDoc(doc(db, 'watchlists', id));
+      const { db: firestoreDb, doc: docFn, deleteDoc: deleteDocFn } = depsRef.current;
+      await deleteDocFn(docFn(firestoreDb, 'watchlists', id));
     } catch (err) {
       // Rollback: restore previous snapshot
       if (removed) {
@@ -237,7 +324,8 @@ export function useWatchlists() {
 
   const markMatchLogRead = async (id: string) => {
     if (!user) return;
-    await updateDoc(doc(db, 'match_logs', id), { read: true });
+    const { db: firestoreDb, doc: docFn, updateDoc: updateDocFn } = depsRef.current;
+    await updateDocFn(docFn(firestoreDb, 'match_logs', id), { read: true });
   };
 
   return {
