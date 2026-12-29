@@ -148,7 +148,7 @@ zizmor --no-online-audits .github/workflows/ .github/actions/
 
 ### Automated conflict triage (`jules-pr-reconcile.yml`)
 
-`.github/workflows/jules-pr-reconcile.yml` runs a read-only `conflict-triage` job (`contents: read`, `pull-requests: read`) on schedule and manual dispatch. For every open `CONFLICTING` PR targeting `master` or `main`, it initializes a temporary bare Git repository with `core.hooksPath=/dev/null` and runs `git merge-tree --write-tree --name-only --no-messages` against `origin/master` without ever checking out or executing PR-contributed code.
+`.github/workflows/jules-pr-reconcile.yml` runs a read-only `conflict-triage` job (`contents: read`, `pull-requests: read`) on schedule, `master` pushes, and manual dispatch. For every open `CONFLICTING` PR targeting `master` or `main`, it initializes a temporary bare Git repository with `core.hooksPath=/dev/null` and runs `git merge-tree --write-tree --name-only --no-messages` against `origin/master` without ever checking out or executing PR-contributed code.
 
 The downstream `reconcile` job (`pull-requests: write`) syncs conflict labels and posts or updates an idempotent conflict comment (`<!-- jules-conflict-triage -->`) listing exact conflicting paths, hot-file tags, and the recommended resolution wave:
 
