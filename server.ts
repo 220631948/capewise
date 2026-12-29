@@ -3506,6 +3506,18 @@ async function startServer() {
           });
         }
 
+        const token = existing.gatewaySubscriptionToken?.trim() || '';
+        if (existing.status === 'canceled' || (existing.cancelAtPeriodEnd && Boolean(token))) {
+          return res.status(409).json({
+            error:
+              "This subscription mandate was canceled at PayFast and cannot be resumed in place. Start a new checkout session to resubscribe.",
+            code: "SUBSCRIPTION_CANCELED_RESUBSCRIBE_REQUIRED",
+            action: "resubscribe",
+            checkoutEndpoint: "/api/billing/create-checkout-session",
+            planId: existing.planId,
+          });
+        }
+
         if (!existing.cancelAtPeriodEnd) {
           return res.status(400).json({
             error: "Auto-renewal is already active for this workspace.",
@@ -3518,41 +3530,6 @@ async function startServer() {
             error: "The current billing period has already ended. Please start a new subscription.",
             code: "PERIOD_ENDED",
           });
-        }
-
-        const token = existing.gatewaySubscriptionToken?.trim() || '';
-        if (token) {
-          const provider = resolvePaymentProvider(process.env);
-          if (!provider || typeof provider.unpauseSubscription !== 'function') {
-            return res.status(503).json({
-              error: "Payment gateway is not configured to resume recurring mandates.",
-              code: "PSP_NOT_CONFIGURED",
-            });
-          }
-
-          let pspRes;
-          try {
-            pspRes = await provider.unpauseSubscription({ token });
-          } catch (pspErr) {
-            if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
-              return res.status(503).json({
-                error: "PayFast merchant credentials are incomplete.",
-                code: "PSP_NOT_CONFIGURED",
-              });
-            }
-            console.error('[Billing] Upstream PayFast resume error:', pspErr);
-            return res.status(502).json({
-              error: "Could not reach PayFast to resume auto-renewal. Please retry.",
-              code: "PSP_RESUME_FAILED",
-            });
-          }
-
-          if (!pspRes.success) {
-            return res.status(502).json({
-              error: pspRes.message || "PayFast rejected the resume request.",
-              code: "PSP_RESUME_FAILED",
-            });
-          }
         }
 
         const updated = await subStore.resumeSubscription(tenantId);
