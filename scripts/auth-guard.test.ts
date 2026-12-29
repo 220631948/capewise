@@ -54,8 +54,16 @@ import {
 
 const DECODED = { uid: 'u1', email: 'analyst@example.com' } as unknown as DecodedIdToken;
 
-function makeReq(headers: Record<string, string> = {}): Request {
-  return { headers } as unknown as Request;
+function makeReq(
+  headers: Record<string, string> = {},
+  options: { method?: string; path?: string; originalUrl?: string } = {}
+): Request {
+  return {
+    headers,
+    method: options.method ?? 'GET',
+    path: options.path ?? '/api/test',
+    originalUrl: options.originalUrl ?? options.path ?? '/api/test',
+  } as unknown as Request;
 }
 
 interface FakeRes {
@@ -94,9 +102,10 @@ interface RunResult {
 
 async function runGuard(
   handler: (req: Request, res: Response, next: (err?: unknown) => void) => unknown,
-  headers: Record<string, string>
+  headers: Record<string, string>,
+  options: { method?: string; path?: string; originalUrl?: string } = {}
 ): Promise<RunResult> {
-  const req = makeReq(headers);
+  const req = makeReq(headers, options);
   const res = makeRes();
   let nextCalled = false;
   let nextErr: unknown;
@@ -248,4 +257,168 @@ test('guard delegates to the injected resolver with the verified token', async (
   await runGuard(handler, { authorization: 'Bearer good-token' });
   assert.equal(seen.length, 1);
   assert.equal(seen[0], DECODED, 'resolver must receive the verified decoded token');
+});
+
+test('requireAuth allows GET requests during active read-only impersonation', async () => {
+  const nowSec = 1_700_000_000;
+  const impDecoded = {
+    uid: 'target-1',
+    email: 'target@example.com',
+    impersonatedBy: 'admin-1',
+    impersonatorRole: 'super_admin',
+    impersonationReadOnly: true,
+    impersonationExpiresAt: nowSec + 600,
+    impersonationSessionId: 'sess-123',
+  } as unknown as DecodedIdToken;
+
+  const handler = createRequireAuth({
+    verifyToken: async () => impDecoded,
+    resolveIdentity: async () => ({
+      role: 'standard_user',
+      isSuperAdmin: false,
+      tenantId: 'tenant-a',
+      impersonatedBy: 'admin-1',
+      impersonatorRole: 'super_admin',
+      impersonationReadOnly: true,
+      impersonationExpiresAt: nowSec + 600,
+      impersonationSessionId: 'sess-123',
+    }),
+    nowSeconds: () => nowSec,
+  });
+
+  const out = await runGuard(handler, { authorization: 'Bearer good-token' }, { method: 'GET', path: '/api/projects' });
+  assert.equal(out.status, null);
+  assert.equal(out.nextCalled, true);
+});
+
+test('requireAuth rejects POST/PUT/PATCH/DELETE during read-only impersonation with 403', async () => {
+  const nowSec = 1_700_000_000;
+  const impDecoded = {
+    uid: 'target-1',
+    impersonatedBy: 'admin-1',
+    impersonatorRole: 'super_admin',
+    impersonationReadOnly: true,
+    impersonationExpiresAt: nowSec + 600,
+    impersonationSessionId: 'sess-123',
+  } as unknown as DecodedIdToken;
+
+  const handler = createRequireAuth({
+    verifyToken: async () => impDecoded,
+    resolveIdentity: async () => ({
+      role: 'standard_user',
+      isSuperAdmin: false,
+      tenantId: 'tenant-a',
+      impersonatedBy: 'admin-1',
+      impersonatorRole: 'super_admin',
+      impersonationReadOnly: true,
+      impersonationExpiresAt: nowSec + 600,
+      impersonationSessionId: 'sess-123',
+    }),
+    nowSeconds: () => nowSec,
+  });
+
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+    const out = await runGuard(handler, { authorization: 'Bearer good-token' }, { method, path: '/api/projects' });
+    assert.equal(out.status, 403, `${method} must be blocked with 403 during read-only impersonation`);
+    assert.equal((out.body as { code?: string }).code, 'IMPERSONATION_READ_ONLY');
+    assert.equal(out.nextCalled, false);
+  }
+});
+
+test('requireAuth allows stop-impersonation POST routes even during read-only or expired impersonation', async () => {
+  const nowSec = 1_700_000_000;
+  const expiredImpDecoded = {
+    uid: 'target-1',
+    impersonatedBy: 'admin-1',
+    impersonatorRole: 'super_admin',
+    impersonationReadOnly: true,
+    impersonationExpiresAt: nowSec - 60,
+    impersonationSessionId: 'sess-123',
+  } as unknown as DecodedIdToken;
+
+  const handler = createRequireAuth({
+    verifyToken: async () => expiredImpDecoded,
+    resolveIdentity: async () => ({
+      role: 'standard_user',
+      isSuperAdmin: false,
+      tenantId: 'tenant-a',
+      impersonatedBy: 'admin-1',
+      impersonatorRole: 'super_admin',
+      impersonationReadOnly: true,
+      impersonationExpiresAt: nowSec - 60,
+      impersonationSessionId: 'sess-123',
+    }),
+    nowSeconds: () => nowSec,
+  });
+
+  for (const route of ['/api/stop-impersonation', '/api/auth/stop-impersonation']) {
+    const out = await runGuard(handler, { authorization: 'Bearer good-token' }, { method: 'POST', path: route });
+    assert.equal(out.status, null, `${route} must remain reachable to cleanly end impersonation`);
+    assert.equal(out.nextCalled, true);
+  }
+});
+
+test('requireAuth rejects expired impersonation tokens on non-stop routes with 401', async () => {
+  const nowSec = 1_700_000_000;
+  const expiredImpDecoded = {
+    uid: 'target-1',
+    impersonatedBy: 'admin-1',
+    impersonatorRole: 'super_admin',
+    impersonationReadOnly: true,
+    impersonationExpiresAt: nowSec - 1,
+    impersonationSessionId: 'sess-expired',
+  } as unknown as DecodedIdToken;
+
+  const handler = createRequireAuth({
+    verifyToken: async () => expiredImpDecoded,
+    resolveIdentity: async () => ({
+      role: 'standard_user',
+      isSuperAdmin: false,
+      tenantId: 'tenant-a',
+      impersonatedBy: 'admin-1',
+      impersonatorRole: 'super_admin',
+      impersonationReadOnly: true,
+      impersonationExpiresAt: nowSec - 1,
+      impersonationSessionId: 'sess-expired',
+    }),
+    nowSeconds: () => nowSec,
+  });
+
+  const out = await runGuard(handler, { authorization: 'Bearer good-token' }, { method: 'GET', path: '/api/projects' });
+  assert.equal(out.status, 401);
+  assert.equal((out.body as { code?: string }).code, 'IMPERSONATION_EXPIRED');
+  assert.equal(out.nextCalled, false);
+});
+
+test('requireAuth rejects revoked impersonation sessions with 401', async () => {
+  const nowSec = 1_700_000_000;
+  const impDecoded = {
+    uid: 'target-1',
+    impersonatedBy: 'admin-1',
+    impersonatorRole: 'super_admin',
+    impersonationReadOnly: true,
+    impersonationExpiresAt: nowSec + 600,
+    impersonationSessionId: 'sess-revoked',
+  } as unknown as DecodedIdToken;
+
+  const handler = createRequireAuth({
+    verifyToken: async () => impDecoded,
+    resolveIdentity: async () => ({
+      role: 'standard_user',
+      isSuperAdmin: false,
+      tenantId: 'tenant-a',
+      impersonatedBy: 'admin-1',
+      impersonatorRole: 'super_admin',
+      impersonationReadOnly: true,
+      impersonationExpiresAt: nowSec + 600,
+      impersonationSessionId: 'sess-revoked',
+    }),
+    isSessionRevoked: async (sessionId) => sessionId === 'sess-revoked',
+    nowSeconds: () => nowSec,
+  });
+
+  const out = await runGuard(handler, { authorization: 'Bearer good-token' }, { method: 'GET', path: '/api/projects' });
+  assert.equal(out.status, 401);
+  assert.equal((out.body as { code?: string }).code, 'IMPERSONATION_REVOKED');
+  assert.equal(out.nextCalled, false);
 });

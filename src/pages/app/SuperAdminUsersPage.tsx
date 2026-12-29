@@ -66,6 +66,10 @@ import { Search, Play, Building, Mail, RefreshCw, AlertTriangle, ShieldCheck, Ch
 import { RBACDiagnosticView } from '@/components/admin/RBACDiagnosticView';
 import { FirebaseAuthUsersTable } from '@/components/admin/FirebaseAuthUsersTable';
 import { UserAuthSqlMismatchPanel, MismatchReportResponse } from '@/components/admin/UserAuthSqlMismatchPanel';
+import {
+  ImpersonationJustificationDialog,
+  type ImpersonationTargetInfo,
+} from '@/components/admin/ImpersonationJustificationDialog';
 import { useToast } from '@/components/ui/useToast';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -81,6 +85,7 @@ export const SuperAdminUsersPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [impingUid, setImpingUid] = useState<string | null>(null);
+  const [impersonationTarget, setImpersonationTarget] = useState<ImpersonationTargetInfo | null>(null);
   const [mismatchReport, setMismatchReport] = useState<MismatchReportResponse | null>(null);
   const [syncingUid, setSyncingUid] = useState<string | null>(null);
   const [syncingAll, setSyncingAll] = useState(false);
@@ -162,7 +167,7 @@ export const SuperAdminUsersPage: React.FC = () => {
     }
   };
 
-  const startImpersonating = async (targetUid: string, targetEmail: string) => {
+  const requestImpersonation = (targetUid: string, targetEmail?: string, targetName?: string) => {
     if (isImpersonating) {
       toast({
         title: "Impersonation Blocked",
@@ -171,14 +176,21 @@ export const SuperAdminUsersPage: React.FC = () => {
       });
       return;
     }
+    setImpersonationTarget({ uid: targetUid, email: targetEmail, displayName: targetName });
+  };
+
+  const confirmImpersonation = async (justification: string) => {
+    if (!impersonationTarget) return;
+    const { uid: targetUid, email: targetEmail } = impersonationTarget;
     setImpingUid(targetUid);
     try {
-      await impersonateUser(targetUid);
+      await impersonateUser(targetUid, justification);
+      setImpersonationTarget(null);
       navigate('/app/tenant-dashboard');
     } catch (err: any) {
       toast({
         title: "Impersonation Error",
-        description: `Could not impersonate ${targetEmail}: ${err.message}`,
+        description: `Could not impersonate ${targetEmail || targetUid}: ${err.message}`,
         variant: "destructive"
       });
     } finally {
@@ -454,7 +466,7 @@ export const SuperAdminUsersPage: React.FC = () => {
                             <span className="text-[10px] text-surface-400 dark:text-surface-600 font-mono">Self</span>
                           ) : isImpEligible ? (
                             <button
-                              onClick={() => startImpersonating(user.id, user.email)}
+                              onClick={() => requestImpersonation(user.id, user.email, user.fullName)}
                               disabled={impingUid === user.id}
                               className="inline-flex items-center gap-1.5 min-h-6 px-3 py-1 bg-elevated border border-border-default hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[11px] font-semibold text-fg-secondary rounded-lg cursor-pointer transition-all disabled:opacity-40 shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                               title={`Impersonate user ${user.email}`}
@@ -485,6 +497,15 @@ export const SuperAdminUsersPage: React.FC = () => {
       />
       <RBACDiagnosticView />
       <FirebaseAuthUsersTable />
+      <ImpersonationJustificationDialog
+        open={Boolean(impersonationTarget)}
+        target={impersonationTarget}
+        submitting={Boolean(impingUid)}
+        onOpenChange={(open) => {
+          if (!open) setImpersonationTarget(null);
+        }}
+        onConfirm={confirmImpersonation}
+      />
     </div>
   );
 };

@@ -168,7 +168,11 @@ test('Firestore Rules: /gis_reports/{reportId} has exactly one canonical match b
   assert.ok(body.includes('isRequestTenantMatch()'), 'gis_reports create must enforce isRequestTenantMatch()');
   assert.ok(body.includes('isRequestOwnerMatch()'), 'gis_reports create must support solo-owner isRequestOwnerMatch()');
   assert.ok(body.includes('isSuperAdmin()'), 'gis_reports must preserve isSuperAdmin() access');
-  assert.match(body, /allow delete:\s*if\s+isSuperAdmin\(\);/, 'gis_reports delete must require isSuperAdmin()');
+  assert.match(
+    body,
+    /allow delete:\s*if\s+(?:!isReadOnlyImpersonation\(\)\s*&&\s*)?isSuperAdmin\(\);/,
+    'gis_reports delete must require isSuperAdmin() (and block read-only impersonation)'
+  );
 });
 
 test('Firestore Rules: /report_seals/{sealId} restricts client reads to isSuperAdmin() and denies client writes', () => {
@@ -248,8 +252,8 @@ test('Firestore Rules: /ai_configurations/{docId} restricts writes to isSuperAdm
   );
   assert.match(
     body,
-    /allow write:\s*if\s+isSuperAdmin\(\);/,
-    '/ai_configurations/{docId} must restrict write strictly to isSuperAdmin()'
+    /allow write:\s*if\s+(?:!isReadOnlyImpersonation\(\)\s*&&\s*)?isSuperAdmin\(\);/,
+    '/ai_configurations/{docId} must restrict write strictly to isSuperAdmin() (and block read-only impersonation)'
   );
   assert.ok(
     !body.includes("hasRole('tenant_admin')"),
@@ -472,6 +476,44 @@ test('Firestore Rules: /tasks, /watchlists, /match_logs, /project_evidence, and 
     assert.ok(!deleteRule.includes('request.resource'), `${col.name} delete must never reference request.resource`);
     assert.ok(!deleteRule.includes('isRequestOwnerMatch()'), `${col.name} delete must not call isRequestOwnerMatch()`);
     assert.ok(!deleteRule.includes('isOwnerUnchanged()'), `${col.name} delete must not call isOwnerUnchanged()`);
+  }
+});
+
+test('Firestore Rules: impersonation helpers enforce read-only writes and hard TTL expiration globally', () => {
+  assert.match(
+    rulesContent,
+    /function\s+isImpersonating\(\)\s*\{[\s\S]*?'impersonatedBy'[\s\S]*?\}/,
+    'firestore.rules must define isImpersonating() checking impersonatedBy claim'
+  );
+  assert.match(
+    rulesContent,
+    /function\s+isReadOnlyImpersonation\(\)\s*\{[\s\S]*?impersonationReadOnly[\s\S]*?==\s*true[\s\S]*?\}/,
+    'firestore.rules must define isReadOnlyImpersonation() checking impersonationReadOnly == true'
+  );
+  assert.match(
+    rulesContent,
+    /function\s+isImpersonationExpired\(\)\s*\{[\s\S]*?impersonationExpiresAt[\s\S]*?request\.time\.toMillis\(\)[\s\S]*?\}/,
+    'firestore.rules must define isImpersonationExpired() comparing impersonationExpiresAt against request.time'
+  );
+  assert.match(
+    rulesContent,
+    /function\s+isAuth\(\)\s*\{\s*return\s+request\.auth\s*!=\s*null\s*&&\s*!isImpersonationExpired\(\);\s*\}/,
+    'isAuth() must reject expired impersonation tokens globally'
+  );
+  assert.match(
+    rulesContent,
+    /match\s+\/impersonation_sessions\/\{sessionId\}\s*\{[\s\S]*?allow\s+read,\s*write:\s*if\s+false;[\s\S]*?\}/,
+    '/impersonation_sessions/{sessionId} must deny all client reads and writes'
+  );
+
+  // Key write helpers must block read-only impersonation
+  for (const helper of ['isRequestTenantMatch', 'isRequestOwnerMatch', 'isRequestUidMatch']) {
+    const fnMatch = rulesContent.match(new RegExp(`function\\s+${helper}\\(\\)\\s*\\{([\\s\\S]*?)\\n\\s*\\}`));
+    assert.ok(fnMatch, `${helper}() must exist in firestore.rules`);
+    assert.ok(
+      fnMatch[1].includes('!isReadOnlyImpersonation()'),
+      `${helper}() must block read-only impersonation writes`
+    );
   }
 });
 

@@ -562,6 +562,8 @@ import {
 import {
   createForcePasswordResetHandler,
   createImpersonateHandler,
+  createStopImpersonationHandler,
+  type ImpersonationSessionRecord,
 } from './src/server/routes/adminTargetHandlers.ts';
 import {
   AuditLogService,
@@ -937,6 +939,80 @@ async function startServer() {
    * Deny-by-default: a caller with no role in any source resolves to
    * role=null and holds no privilege.
    */
+  const impersonationSessionsCache = new Map<string, ImpersonationSessionRecord>();
+
+  const saveImpersonationSession = async (record: ImpersonationSessionRecord): Promise<void> => {
+    impersonationSessionsCache.set(record.sessionId, record);
+    const db = getDb();
+    if (db) {
+      await db.collection('impersonation_sessions').doc(record.sessionId).set({
+        ...record,
+        revoked: false,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+  };
+
+  const getImpersonationSession = async (
+    sessionId: string,
+  ): Promise<ImpersonationSessionRecord | null> => {
+    const cached = impersonationSessionsCache.get(sessionId);
+    if (cached) return cached;
+    const db = getDb();
+    if (!db) return null;
+    const snap = await db.collection('impersonation_sessions').doc(sessionId).get();
+    if (!snap.exists) return null;
+    const data = snap.data() as ImpersonationSessionRecord;
+    impersonationSessionsCache.set(sessionId, data);
+    return data;
+  };
+
+  const revokeImpersonationSession = async (sessionId: string): Promise<void> => {
+    const existing = impersonationSessionsCache.get(sessionId);
+    if (existing) {
+      impersonationSessionsCache.set(sessionId, { ...existing, revoked: true });
+    } else {
+      impersonationSessionsCache.set(sessionId, {
+        sessionId,
+        adminUid: '',
+        adminEmail: null,
+        targetUid: '',
+        targetEmail: null,
+        justification: '',
+        startedAtMs: 0,
+        expiresAt: 0,
+        revoked: true,
+      });
+    }
+    const db = getDb();
+    if (db) {
+      await db.collection('impersonation_sessions').doc(sessionId).set(
+        {
+          sessionId,
+          revoked: true,
+          revokedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+    }
+  };
+
+  const isImpersonationSessionRevoked = async (sessionId: string): Promise<boolean> => {
+    const cached = impersonationSessionsCache.get(sessionId);
+    if (cached?.revoked === true) return true;
+    const db = getDb();
+    if (!db) return false;
+    try {
+      const snap = await db.collection('impersonation_sessions').doc(sessionId).get();
+      if (!snap.exists) return false;
+      const data = snap.data() as ImpersonationSessionRecord;
+      impersonationSessionsCache.set(sessionId, data);
+      return data.revoked === true;
+    } catch {
+      return false;
+    }
+  };
+
   const resolveRequesterIdentity = async (
     decodedToken: unknown,
     opts: { db?: FirebaseFirestore.Firestore | null } = {},
@@ -947,8 +1023,25 @@ async function startServer() {
     tenantId: string | null;
     isSuperAdmin: boolean;
     isTenantAdmin: boolean;
+    impersonatedBy: string | null;
+    impersonatorRole: string | null;
+    impersonationReadOnly: boolean;
+    impersonationExpiresAt: number | null;
+    impersonationSessionId: string | null;
   }> => {
-    const token = decodedToken as { uid?: string; email?: string; role?: string; tenantId?: string | null; isSuperAdmin?: boolean; [key: string]: unknown };
+    const token = decodedToken as {
+      uid?: string;
+      email?: string;
+      role?: string;
+      tenantId?: string | null;
+      isSuperAdmin?: boolean;
+      impersonatedBy?: unknown;
+      impersonatorRole?: unknown;
+      impersonationReadOnly?: unknown;
+      impersonationExpiresAt?: unknown;
+      impersonationSessionId?: unknown;
+      [key: string]: unknown;
+    };
     let role: string | null = null;
     let tenantId: string | null = null;
     let claimSuperFlag = false;
@@ -991,6 +1084,24 @@ async function startServer() {
 
     const normalized = role === 'superadmin' ? 'super_admin' : role;
     const isSuperAdmin = claimSuperFlag || SUPER_ADMIN_ROLES.includes(normalized ?? '');
+    const impersonatedBy =
+      typeof token?.impersonatedBy === 'string' && token.impersonatedBy.trim()
+        ? token.impersonatedBy.trim()
+        : null;
+    const impersonatorRole =
+      typeof token?.impersonatorRole === 'string' && token.impersonatorRole.trim()
+        ? token.impersonatorRole.trim()
+        : null;
+    const impersonationReadOnly = token?.impersonationReadOnly === true;
+    const impersonationExpiresAt =
+      typeof token?.impersonationExpiresAt === 'number' && Number.isFinite(token.impersonationExpiresAt)
+        ? token.impersonationExpiresAt
+        : null;
+    const impersonationSessionId =
+      typeof token?.impersonationSessionId === 'string' && token.impersonationSessionId.trim()
+        ? token.impersonationSessionId.trim()
+        : null;
+
     return {
       role: normalized,
       uid: token.uid ?? null,
@@ -998,6 +1109,11 @@ async function startServer() {
       tenantId,
       isSuperAdmin,
       isTenantAdmin: isSuperAdmin || normalized === 'tenant_admin' || normalized === 'owner',
+      impersonatedBy,
+      impersonatorRole,
+      impersonationReadOnly,
+      impersonationExpiresAt,
+      impersonationSessionId,
     };
   };
 
@@ -1014,8 +1130,9 @@ async function startServer() {
         return;
       }
       const deps: AuthGuardDeps = {
-        verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
+        verifyToken: (idToken) => adminAuth.verifyIdToken(idToken, true),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
+        isSessionRevoked: isImpersonationSessionRevoked,
       };
       createRequireRole(roles, deps)(req, res, next);
     };
@@ -1040,8 +1157,9 @@ async function startServer() {
         return;
       }
       const deps: AuthGuardDeps = {
-        verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
+        verifyToken: (idToken) => adminAuth.verifyIdToken(idToken, true),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
+        isSessionRevoked: isImpersonationSessionRevoked,
       };
       if (options.allowApiKey) {
         createRequireAuthOrApiKey(deps, { getDb }, options)(req, res, next);
@@ -1479,8 +1597,9 @@ async function startServer() {
       return res.status(500).json({ error: 'Firebase Admin not initialized' });
     }
     const searchAccess = await enforceSearchAccess(req, requestedTenantId, {
-      verifyToken: (idToken) => adminAuth!.verifyIdToken(idToken),
+      verifyToken: (idToken) => adminAuth!.verifyIdToken(idToken, true),
       resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db: getDb() }),
+      isSessionRevoked: isImpersonationSessionRevoked,
     });
     if (searchAccess.allowed === false) {
       return res.status(searchAccess.status).json({ error: searchAccess.error });
@@ -2008,6 +2127,9 @@ async function startServer() {
             role: identity.role || undefined,
             rawIp: req.ip,
             userAgent: typeof req.get('user-agent') === 'string' ? req.get('user-agent') : undefined,
+            ...(identity.impersonatedBy ? { impersonatedBy: identity.impersonatedBy } : {}),
+            ...(identity.impersonatorRole ? { impersonatorRole: identity.impersonatorRole } : {}),
+            ...(identity.impersonationSessionId ? { impersonationSessionId: identity.impersonationSessionId } : {}),
           },
           resourceType: 'audit_action',
           resourceId: targetId || undefined,
@@ -8549,29 +8671,59 @@ async function startServer() {
     }
   });
 
-  const stopImpersonationHandler = async (req: express.Request, res: express.Response) => {
-    const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-
-    // Bearer verify handled by requireAuth (Phase 2); no identity resolution is
-    // needed here -- only the token's impersonatedBy claim matters.
-    try {
-      const decodedToken = (req as AuthedRequest).auth.decodedToken;
-      const adminUid = decodedToken.impersonatedBy;
-      
-      if (!adminUid) {
-        return res.status(400).json({error: "Not currently impersonating a user"});
+  const stopImpersonationHandler = createStopImpersonationHandler({
+    isInitialized: () => Boolean(getAdminApp() && getDb() && getAdminAuth()),
+    getUser: (uid) => getAdminAuth()!.getUser(uid),
+    revokeRefreshTokens: (uid) => getAdminAuth()!.revokeRefreshTokens(uid),
+    getImpersonationSession,
+    revokeImpersonationSession,
+    logImpersonationStop: async (entry) => {
+      const db = getDb()!;
+      await db.collection('impersonation_logs').add({
+        eventType: entry.eventType,
+        adminUid: entry.adminUid,
+        targetUid: entry.targetUid,
+        sessionId: entry.sessionId,
+        justification: entry.justification,
+        ip: entry.ip,
+        userAgent: entry.userAgent,
+        durationMs: entry.durationMs,
+        timestamp: FieldValue.serverTimestamp(),
+        createdAt: new Date().toISOString(),
+        extra: {
+          adminEmail: entry.adminEmail,
+          targetEmail: entry.targetEmail,
+          mode: entry.mode,
+        },
+      });
+      try {
+        await getAuditLogService().logEvent({
+          action: 'auth.impersonate_stop',
+          outcome: 'success',
+          actor: {
+            uid: entry.adminUid,
+            email: entry.adminEmail ?? undefined,
+            role: entry.impersonatorRole ?? undefined,
+            rawIp: entry.ip,
+            userAgent: entry.userAgent ?? undefined,
+          },
+          resourceType: 'user',
+          resourceId: entry.targetUid,
+          metadata: {
+            sessionId: entry.sessionId,
+            justification: entry.justification,
+            targetUid: entry.targetUid,
+            targetEmail: entry.targetEmail,
+            mode: entry.mode,
+            durationMs: entry.durationMs,
+          },
+        });
+      } catch (auditErr) {
+        console.warn('[STOP_IMPERSONATION] AuditLogService write skipped/failed:', auditErr);
       }
-
-      // Generate custom token to return to the admin user
-      const returnToken = await getAdminAuth()!.createCustomToken(adminUid as string);
-      
-      res.json({ customToken: returnToken });
-    } catch (err) {
-      console.error("STOP_IMPERSONATION_ERROR", (err as Error).stack);
-      sendSafeError(res, err);
-    }
-  };
+    },
+    createCustomToken: (uid) => getAdminAuth()!.createCustomToken(uid),
+  });
 
   app.post('/api/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
   app.post('/api/auth/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
@@ -8968,13 +9120,61 @@ async function startServer() {
     isInitialized: () => Boolean(getAdminApp() && getDb()),
     verifyOrProvisionUser: (targetUid) => verifyOrProvisionUser(targetUid),
     getUser: (uid) => getAdminAuth()!.getUser(uid),
-    logImpersonation: async ({ adminUid, targetUid }) => {
+    logImpersonation: async (entry) => {
       const db = getDb()!;
-      await db.collection('impersonation_logs').add({
-        adminUid,
-        targetUid,
-        timestamp: FieldValue.serverTimestamp(),
+      await saveImpersonationSession({
+        sessionId: entry.sessionId,
+        adminUid: entry.adminUid,
+        adminEmail: entry.adminEmail,
+        targetUid: entry.targetUid,
+        targetEmail: entry.targetEmail,
+        justification: entry.justification,
+        startedAtMs: entry.startedAtMs,
+        expiresAt: entry.expiresAt,
+        revoked: false,
       });
+      await db.collection('impersonation_logs').add({
+        eventType: entry.eventType,
+        adminUid: entry.adminUid,
+        targetUid: entry.targetUid,
+        sessionId: entry.sessionId,
+        justification: entry.justification,
+        ip: entry.ip,
+        userAgent: entry.userAgent,
+        expiresAt: entry.expiresAt,
+        timestamp: FieldValue.serverTimestamp(),
+        createdAt: new Date().toISOString(),
+        extra: {
+          adminEmail: entry.adminEmail,
+          targetEmail: entry.targetEmail,
+          mode: entry.mode,
+        },
+      });
+      try {
+        await getAuditLogService().logEvent({
+          action: 'auth.impersonate_start',
+          outcome: 'success',
+          actor: {
+            uid: entry.adminUid,
+            email: entry.adminEmail ?? undefined,
+            role: entry.impersonatorRole ?? undefined,
+            rawIp: entry.ip,
+            userAgent: entry.userAgent ?? undefined,
+          },
+          resourceType: 'user',
+          resourceId: entry.targetUid,
+          metadata: {
+            sessionId: entry.sessionId,
+            justification: entry.justification,
+            targetUid: entry.targetUid,
+            targetEmail: entry.targetEmail,
+            mode: entry.mode,
+            expiresAt: entry.expiresAt,
+          },
+        });
+      } catch (auditErr) {
+        console.warn('[IMPERSONATION] AuditLogService write skipped/failed:', auditErr);
+      }
     },
     createCustomToken: (uid, claims) => getAdminAuth()!.createCustomToken(uid, claims),
     forbiddenRoleError: (role) => `Only administrators can impersonate. Detected role: ${role}`,

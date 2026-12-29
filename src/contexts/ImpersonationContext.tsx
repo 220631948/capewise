@@ -48,17 +48,53 @@ import { AuthContext } from '@/contexts/AuthContext';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { loadFirebaseModule, loadFirebaseAuth } from '@/lib/firebaseLazy';
 
-interface ImpersonationContextType {
+export interface ImpersonationContextType {
   isImpersonating: boolean;
   impersonatingAdminUid: string | null;
   impersonatorRole: string | null;
   isReadOnly: boolean;
-  impersonateUser: (targetUid: string) => Promise<void>;
+  impersonationExpiresAt: number | null;
+  impersonationSessionId: string | null;
+  impersonationJustification: string | null;
+  impersonateUser: (targetUid: string, justification: string) => Promise<void>;
   stopImpersonation: () => Promise<void>;
   error: string | null;
 }
 
-const ImpersonationContext = createContext<ImpersonationContextType | null>(null);
+const JUSTIFICATION_STORAGE_KEY = 'capewise_impersonation_justification';
+
+function readStoredJustification(sessionId: string | null): string | null {
+  if (typeof window === 'undefined' || !window.sessionStorage) return null;
+  try {
+    const raw = window.sessionStorage.getItem(JUSTIFICATION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { sessionId?: string | null; justification?: string | null };
+    if (sessionId && parsed.sessionId && parsed.sessionId !== sessionId) return null;
+    return typeof parsed.justification === 'string' && parsed.justification.trim()
+      ? parsed.justification.trim()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredJustification(sessionId: string | null, justification: string | null): void {
+  if (typeof window === 'undefined' || !window.sessionStorage) return;
+  try {
+    if (!justification) {
+      window.sessionStorage.removeItem(JUSTIFICATION_STORAGE_KEY);
+    } else {
+      window.sessionStorage.setItem(
+        JUSTIFICATION_STORAGE_KEY,
+        JSON.stringify({ sessionId, justification }),
+      );
+    }
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+export const ImpersonationContext = createContext<ImpersonationContextType | null>(null);
 
 export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ children }) => {
   const authCtx = useContext(AuthContext);
@@ -67,6 +103,9 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
   const [impersonatingAdminUid, setImpersonatingAdminUid] = useState<string | null>(null);
   const [impersonatorRole, setImpersonatorRole] = useState<string | null>(null);
   const [isReadOnly, setIsReadOnly] = useState<boolean>(false);
+  const [impersonationExpiresAt, setImpersonationExpiresAt] = useState<number | null>(null);
+  const [impersonationSessionId, setImpersonationSessionId] = useState<string | null>(null);
+  const [impersonationJustification, setImpersonationJustification] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
@@ -89,6 +128,9 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
       setImpersonatingAdminUid(null);
       setImpersonatorRole(null);
       setIsReadOnly(false);
+      setImpersonationExpiresAt(null);
+      setImpersonationSessionId(null);
+      setImpersonationJustification(null);
       return;
     }
 
@@ -105,16 +147,36 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
               const result = await user.getIdTokenResult();
               if (cancelled) return;
               if (result.claims.impersonatedBy) {
+                const sessionId =
+                  typeof result.claims.impersonationSessionId === 'string' &&
+                  result.claims.impersonationSessionId.trim()
+                    ? result.claims.impersonationSessionId.trim()
+                    : null;
+                const expiresAt =
+                  typeof result.claims.impersonationExpiresAt === 'number' &&
+                  Number.isFinite(result.claims.impersonationExpiresAt)
+                    ? result.claims.impersonationExpiresAt
+                    : null;
                 setIsImpersonating(true);
                 setImpersonatingAdminUid(result.claims.impersonatedBy as string);
                 const impRole = (result.claims.impersonatorRole as string) || null;
                 setImpersonatorRole(impRole);
-                setIsReadOnly(impRole === 'super_admin' || impRole === 'superadmin');
+                setIsReadOnly(
+                  result.claims.impersonationReadOnly === true ||
+                  Boolean(result.claims.impersonatedBy)
+                );
+                setImpersonationExpiresAt(expiresAt);
+                setImpersonationSessionId(sessionId);
+                setImpersonationJustification((prev) => prev || readStoredJustification(sessionId));
               } else {
                 setIsImpersonating(false);
                 setImpersonatingAdminUid(null);
                 setImpersonatorRole(null);
                 setIsReadOnly(false);
+                setImpersonationExpiresAt(null);
+                setImpersonationSessionId(null);
+                setImpersonationJustification(null);
+                writeStoredJustification(null, null);
               }
             } catch (e) {
               console.error("Error reading token claims:", e);
@@ -124,6 +186,9 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
             setImpersonatingAdminUid(null);
             setImpersonatorRole(null);
             setIsReadOnly(false);
+            setImpersonationExpiresAt(null);
+            setImpersonationSessionId(null);
+            setImpersonationJustification(null);
           }
         });
       })
@@ -139,47 +204,35 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
     };
   }, [authUserUid]);
 
-  // 30-minute inactivity auto-timeout for active impersonation sessions
+  // Server-backed hard expiry watcher for active impersonation sessions
   const stopImpersonationRef = useRef<() => Promise<void>>(async () => {});
-  const impersonatingAdminUidRef = useRef<string | null>(impersonatingAdminUid);
-  impersonatingAdminUidRef.current = impersonatingAdminUid;
+  const autoStoppingRef = useRef<boolean>(false);
 
   useEffect(() => {
-    if (!isImpersonating) return;
+    if (!isImpersonating || !impersonationExpiresAt) {
+      autoStoppingRef.current = false;
+      return;
+    }
 
-    let lastActivity = Date.now();
-    const INACTIVITY_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
-
-    const updateActivity = () => {
-      lastActivity = Date.now();
-    };
-
-    window.addEventListener('mousemove', updateActivity, { passive: true });
-    window.addEventListener('keydown', updateActivity, { passive: true });
-    window.addEventListener('click', updateActivity, { passive: true });
-    window.addEventListener('touchstart', updateActivity, { passive: true });
-
-    const interval = setInterval(() => {
-      if (Date.now() - lastActivity > INACTIVITY_TIMEOUT_MS) {
-        console.warn('[ImpersonationContext] Active impersonation session timed out due to 30m inactivity.');
+    const checkExpiry = () => {
+      if (autoStoppingRef.current) return;
+      if (Date.now() >= impersonationExpiresAt * 1000) {
+        autoStoppingRef.current = true;
+        console.warn('[ImpersonationContext] Impersonation session reached server-enforced TTL expiry.');
         setToast({
-          message: 'Impersonation session timed out after 30 minutes of inactivity for security compliance.',
-          type: 'error'
+          message: 'Impersonation session expired after the 30-minute limit. Returning to your admin session.',
+          type: 'error',
         });
         stopImpersonationRef.current().catch((err) => {
-          console.error('[ImpersonationContext] Error during auto-timeout stopImpersonation:', err);
+          console.error('[ImpersonationContext] Error during expiry stopImpersonation:', err);
         });
       }
-    }, 30000);
-
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('mousemove', updateActivity);
-      window.removeEventListener('keydown', updateActivity);
-      window.removeEventListener('click', updateActivity);
-      window.removeEventListener('touchstart', updateActivity);
     };
-  }, [isImpersonating]);
+
+    checkExpiry();
+    const interval = setInterval(checkExpiry, 5000);
+    return () => clearInterval(interval);
+  }, [isImpersonating, impersonationExpiresAt]);
 
   const fetchSecureJson = useCallback(async (url: string, options: RequestInit) => {
     const res = await fetch(url, options);
@@ -215,18 +268,23 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
     return data;
   }, []);
 
-  const impersonateUser = useCallback(async (targetUid: string) => {
+  const impersonateUser = useCallback(async (targetUid: string, justification: string) => {
     setError(null);
+    const trimmedJustification = typeof justification === 'string' ? justification.trim() : '';
+    if (!trimmedJustification) {
+      const msg = 'A non-empty justification or support ticket reference is required to start impersonation.';
+      setError(msg);
+      setToast({ message: msg, type: 'error' });
+      throw new Error(msg);
+    }
+
     try {
-      const [{ auth }, { signInWithCustomToken }, { auditService }] = await Promise.all([
+      const [{ auth }, { signInWithCustomToken }] = await Promise.all([
         loadFirebaseModule(),
         loadFirebaseAuth(),
-        import('@/services/AuditService'),
       ]);
       if (!auth.currentUser) throw new Error("Must be logged in to impersonate");
       const idToken = await auth.currentUser.getIdToken();
-      
-      const adminUid = auth.currentUser.uid;
 
       // Pre-flight server-side check using Firebase Admin SDK
       const checkData = await fetchSecureJson('/api/auth/check-user-exists', {
@@ -252,29 +310,32 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
           'Accept': 'application/json',
           'Authorization': `Bearer ${idToken}`
         },
-        body: JSON.stringify({ targetUid: resolvedUid })
+        body: JSON.stringify({ targetUid: resolvedUid, justification: trimmedJustification })
       });
-      
+
+      const returnedSessionId = typeof data.sessionId === 'string' ? data.sessionId : null;
+      const returnedExpiresAt =
+        typeof data.expiresAt === 'number' && Number.isFinite(data.expiresAt)
+          ? data.expiresAt
+          : null;
+
+      writeStoredJustification(returnedSessionId, trimmedJustification);
+      setImpersonationJustification(trimmedJustification);
+      if (returnedSessionId) setImpersonationSessionId(returnedSessionId);
+      if (returnedExpiresAt) setImpersonationExpiresAt(returnedExpiresAt);
+
       await signInWithCustomToken(auth, data.customToken);
-
-      // Audit Log for impersonation start
-      try {
-        await auditService.logAction({
-          action: 'impersonation_start',
-          targetId: targetUid,
-          targetTenant: 'system',
-          metadata: { adminUid }
-        });
-      } catch (logErr) {
-        console.error("Failed to log impersonation_start", logErr);
-      }
-
     } catch (err: any) {
       console.error("[IMPERSONATION CALLBACK ERROR]", err);
       setImpersonatingAdminUid(null);
       setImpersonatorRole(null);
       setIsImpersonating(false);
-      
+      setIsReadOnly(false);
+      setImpersonationExpiresAt(null);
+      setImpersonationSessionId(null);
+      setImpersonationJustification(null);
+      writeStoredJustification(null, null);
+
       const errorMsg = err.message || "An unexpected impersonation error occurred.";
       setError(errorMsg);
       setToast({ message: errorMsg, type: 'error' });
@@ -285,16 +346,12 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
   const stopImpersonation = useCallback(async () => {
     setError(null);
     try {
-      const [{ auth }, { signInWithCustomToken }, { auditService }] = await Promise.all([
+      const [{ auth }, { signInWithCustomToken }] = await Promise.all([
         loadFirebaseModule(),
         loadFirebaseAuth(),
-        import('@/services/AuditService'),
       ]);
       if (!auth.currentUser) throw new Error("Not logged in");
       const idToken = await auth.currentUser.getIdToken();
-      
-      const impersonatedUid = auth.currentUser.uid;
-      const adminUid = impersonatingAdminUidRef.current;
 
       const data = await fetchSecureJson('/api/auth/stop-impersonation', {
         method: 'POST',
@@ -304,23 +361,13 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
           'Authorization': `Bearer ${idToken}`
         }
       });
-      
+
+      writeStoredJustification(null, null);
+      setImpersonationJustification(null);
+      setImpersonationExpiresAt(null);
+      setImpersonationSessionId(null);
+
       await signInWithCustomToken(auth, data.customToken);
-
-      // Audit Log for impersonation end
-      if (adminUid) {
-        try {
-          await auditService.logAction({
-            action: 'impersonation_end',
-            targetId: impersonatedUid,
-            targetTenant: 'system',
-            metadata: { adminUid }
-          });
-        } catch (logErr) {
-          console.error("Failed to log impersonation_end", logErr);
-        }
-      }
-
     } catch (err: any) {
       console.error(err);
       setError(err.message);
@@ -336,6 +383,9 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
       impersonatingAdminUid,
       impersonatorRole,
       isReadOnly,
+      impersonationExpiresAt,
+      impersonationSessionId,
+      impersonationJustification,
       impersonateUser,
       stopImpersonation,
       error,
@@ -345,6 +395,9 @@ export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ c
       impersonatingAdminUid,
       impersonatorRole,
       isReadOnly,
+      impersonationExpiresAt,
+      impersonationSessionId,
+      impersonationJustification,
       impersonateUser,
       stopImpersonation,
       error,

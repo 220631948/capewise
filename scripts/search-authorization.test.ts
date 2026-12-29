@@ -141,6 +141,65 @@ describe('enforceSearchAccess gate', () => {
     );
     assert.equal(d.allowed, true);
   });
+
+  it('expired impersonation token -> 401', async () => {
+    const nowSec = 1_700_000_000;
+    const expiredIdentity: RequesterIdentity = {
+      ...tenantA,
+      impersonatedBy: 'admin-1',
+      impersonationReadOnly: true,
+      impersonationExpiresAt: nowSec - 10,
+      impersonationSessionId: 'sess-exp',
+    };
+    const deps: AuthGuardDeps = {
+      verifyToken: async () => ({
+        uid: 'uid-1',
+        impersonatedBy: 'admin-1',
+        impersonationReadOnly: true,
+        impersonationExpiresAt: nowSec - 10,
+        impersonationSessionId: 'sess-exp',
+      }) as never,
+      resolveIdentity: async () => expiredIdentity,
+      nowSeconds: () => nowSec,
+    };
+    const d = await enforceSearchAccess(
+      { query: {}, method: 'GET', path: '/api/search', headers: { authorization: 'Bearer t' } } as never,
+      'tenant_a',
+      deps,
+    );
+    assert.equal(d.allowed, false);
+    assert.equal((d as { status: number }).status, 401);
+  });
+
+  it('revoked impersonation session -> 401', async () => {
+    const nowSec = 1_700_000_000;
+    const impIdentity: RequesterIdentity = {
+      ...tenantA,
+      impersonatedBy: 'admin-1',
+      impersonationReadOnly: true,
+      impersonationExpiresAt: nowSec + 600,
+      impersonationSessionId: 'sess-rev',
+    };
+    const deps: AuthGuardDeps = {
+      verifyToken: async () => ({
+        uid: 'uid-1',
+        impersonatedBy: 'admin-1',
+        impersonationReadOnly: true,
+        impersonationExpiresAt: nowSec + 600,
+        impersonationSessionId: 'sess-rev',
+      }) as never,
+      resolveIdentity: async () => impIdentity,
+      isSessionRevoked: async (id) => id === 'sess-rev',
+      nowSeconds: () => nowSec,
+    };
+    const d = await enforceSearchAccess(
+      { query: {}, method: 'GET', path: '/api/search', headers: { authorization: 'Bearer t' } } as never,
+      'tenant_a',
+      deps,
+    );
+    assert.equal(d.allowed, false);
+    assert.equal((d as { status: number }).status, 401);
+  });
 });
 
 describe('searchApi identity checks', () => {

@@ -56,6 +56,10 @@ import { collection, query, where, getDocs, getCountFromServer } from 'firebase/
 import { Building2, Users, FolderKanban, Activity, LogIn, Search, RefreshCw, Key, UserPlus } from 'lucide-react';
 import { AuditTrail } from '@/components/audit/AuditTrail';
 import { CreateUserModal } from '@/components/admin/CreateUserModal';
+import {
+  ImpersonationJustificationDialog,
+  type ImpersonationTargetInfo,
+} from '@/components/admin/ImpersonationJustificationDialog';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
@@ -152,6 +156,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [impingUid, setImpingUid] = useState<string | null>(null);
+  const [impersonationTarget, setImpersonationTarget] = useState<ImpersonationTargetInfo | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
   const loadData = async () => {
@@ -188,7 +193,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
     }
   };
 
-  const handleImpersonateUser = async (targetUid: string, targetEmail: string) => {
+  const handleImpersonateUser = (targetUid: string, targetEmail?: string, targetName?: string) => {
     if (isImpersonating) {
       toast({
         title: "Impersonation Blocked",
@@ -197,9 +202,16 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
       });
       return;
     }
+    setImpersonationTarget({ uid: targetUid, email: targetEmail, displayName: targetName });
+  };
+
+  const confirmImpersonation = async (justification: string) => {
+    if (!impersonationTarget) return;
+    const { uid: targetUid } = impersonationTarget;
     setImpingUid(targetUid);
     try {
-      await impersonateUser(targetUid);
+      await impersonateUser(targetUid, justification);
+      setImpersonationTarget(null);
       // Switch to General map View to browse on behalf of the user
       navigate('/app/map');
     } catch (err: any) {
@@ -364,7 +376,7 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
                           <span className="text-[10px] text-surface-400 dark:text-surface-500">You (Owner)</span>
                         ) : (
                           <button
-                            onClick={() => handleImpersonateUser(user.id, user.email)}
+                            onClick={() => handleImpersonateUser(user.id, user.email, user.fullName)}
                             disabled={impingUid === user.id}
                             className="inline-flex items-center gap-1 min-h-6 px-3 py-1 bg-elevated border border-border-default hover:bg-state-success/15 dark:hover:bg-state-success-bg hover:text-state-success hover:border-state-success-border text-[10px] font-bold text-fg-secondary rounded-md cursor-pointer transition-all disabled:opacity-45 shadow-xs"
                           >
@@ -400,6 +412,16 @@ export const TenantDashboard: React.FC<TenantDashboardProps> = ({
           isSuperAdmin={isSuperAdmin}
         />
       )}
+
+      <ImpersonationJustificationDialog
+        open={Boolean(impersonationTarget)}
+        target={impersonationTarget}
+        submitting={Boolean(impingUid)}
+        onOpenChange={(open) => {
+          if (!open) setImpersonationTarget(null);
+        }}
+        onConfirm={confirmImpersonation}
+      />
     </div>
   );
 };

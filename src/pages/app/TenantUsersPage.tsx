@@ -82,6 +82,10 @@ import { cn } from '@/lib/utils';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { TenantInviteManager } from '@/components/admin/TenantInviteManager';
+import {
+  ImpersonationJustificationDialog,
+  type ImpersonationTargetInfo,
+} from '@/components/admin/ImpersonationJustificationDialog';
 import { normalizeRole, roleBadgeTone, canManageTeamMembers, canManageRoles } from '@/lib/roles';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useActionLabelIds } from '@/hooks/useActionLabelIds';
@@ -90,11 +94,12 @@ export const TenantUsersPage: React.FC = () => {
   useRouteMeta({ title: 'Team Directory — CapeWise GIS' });
   const navigate = useNavigate();
   const { profile, isSuperAdmin, isTenantAdmin } = useProfile();
-  const { impersonateUser } = useImpersonation();
+  const { impersonateUser, isImpersonating } = useImpersonation();
   const [users, setUsers] = useState<any[]>([]);
   const [tenant, setTenant] = useState<Partial<Tenant> | null>(null);
   const [loading, setLoading] = useState(true);
   const [impersonatingUid, setImpersonatingUid] = useState<string | null>(null);
+  const [impersonationTarget, setImpersonationTarget] = useState<ImpersonationTargetInfo | null>(null);
   const { toast } = useToast();
   const userIds = useActionLabelIds('tenant-user');
   const [userToRemove, setUserToRemove] = useState<any | null>(null);
@@ -105,12 +110,30 @@ export const TenantUsersPage: React.FC = () => {
 
   const canManage = canManageTeamMembers(profile?.role);
 
-  const handleImpersonateClick = async (targetUid: string) => {
+  const handleImpersonateClick = (targetUser: { uid: string; email?: string; fullName?: string }) => {
     if (!profile) return;
-    setImpersonatingUid(targetUid);
+    if (isImpersonating) {
+      toast({
+        title: "Impersonation Blocked",
+        description: "You are already impersonating a user. Please stop the current impersonation session first.",
+        variant: "warning",
+      });
+      return;
+    }
+    setImpersonationTarget({
+      uid: targetUser.uid,
+      email: targetUser.email,
+      displayName: targetUser.fullName,
+    });
+  };
+
+  const confirmImpersonation = async (justification: string) => {
+    if (!profile || !impersonationTarget) return;
+    setImpersonatingUid(impersonationTarget.uid);
     try {
-      await impersonateUser(targetUid);
-      navigate('/app/map'); 
+      await impersonateUser(impersonationTarget.uid, justification);
+      setImpersonationTarget(null);
+      navigate('/app/map');
     } catch (err: any) {
       toast({
         title: "Impersonation Failed",
@@ -408,7 +431,7 @@ export const TenantUsersPage: React.FC = () => {
                             }>
                               {u.uid !== profile?.uid && (
                                 <button 
-                                  onClick={() => handleImpersonateClick(u.uid)}
+                                  onClick={() => handleImpersonateClick(u)}
                                   disabled={impersonatingUid === u.uid}
                                   aria-labelledby={loginAsAction.labelledBy}
                                   className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning hover:text-state-warning border border-state-warning/20 text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
@@ -469,6 +492,15 @@ export const TenantUsersPage: React.FC = () => {
         description={`Are you sure you want to remove ${userToRemove?.fullName || userToRemove?.email || 'this user'} from the organization?`}
         confirmText="Remove"
         variant="destructive"
+      />
+      <ImpersonationJustificationDialog
+        open={Boolean(impersonationTarget)}
+        target={impersonationTarget}
+        submitting={Boolean(impersonatingUid)}
+        onOpenChange={(open) => {
+          if (!open) setImpersonationTarget(null);
+        }}
+        onConfirm={confirmImpersonation}
       />
     </div>
   );

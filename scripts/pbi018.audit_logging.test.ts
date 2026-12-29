@@ -314,3 +314,29 @@ test('RBACDiagnosticView.tsx - calls /api/admin/audit-logs and contains zero moc
     'RBACDiagnosticView must render explicit error state with data-testid="audit-log-error"'
   );
 });
+
+test('AuditLogService - preserves impersonatedBy, impersonatorRole, and impersonationSessionId on actor', async () => {
+  const store = new InMemoryAuditLogStore();
+  const service = new AuditLogService(store, 'test-salt');
+
+  const saved = await service.logEvent({
+    tenantId: 'tenant-coct-01',
+    actor: {
+      uid: 'target-user-1',
+      email: 'analyst@coct.gov.za',
+      role: 'standard_user',
+      impersonatedBy: 'super-admin-1',
+      impersonatorRole: 'super_admin',
+      impersonationSessionId: 'sess-uuid-42',
+    },
+    action: 'auth.impersonate_start',
+    resourceType: 'user',
+    resourceId: 'target-user-1',
+    outcome: 'success',
+    metadata: { justification: 'Support ticket #991' },
+  });
+
+  assert.strictEqual(saved.actor.impersonatedBy, 'super-admin-1');
+  assert.strictEqual(saved.actor.impersonatorRole, 'super_admin');
+  assert.strictEqual(saved.actor.impersonationSessionId, 'sess-uuid-42');
+});

@@ -72,6 +72,11 @@ export interface RequesterIdentity {
   email: string | null;
   isSuperAdmin: boolean;
   tenantId?: string | null;
+  impersonatedBy?: string | null;
+  impersonatorRole?: string | null;
+  impersonationReadOnly?: boolean;
+  impersonationExpiresAt?: number | null;
+  impersonationSessionId?: string | null;
 }
 
 export interface AuthedRequest extends Request {
@@ -84,6 +89,100 @@ export interface AuthedRequest extends Request {
 export interface AuthGuardDeps {
   verifyToken: (idToken: string) => Promise<DecodedIdToken>;
   resolveIdentity: (decoded: DecodedIdToken) => Promise<RequesterIdentity>;
+  isSessionRevoked?: (sessionId: string) => Promise<boolean>;
+  nowSeconds?: () => number;
+}
+
+const MUTATING_HTTP_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const STOP_IMPERSONATION_PATHS = new Set([
+  '/api/stop-impersonation',
+  '/api/auth/stop-impersonation',
+]);
+
+export interface ImpersonationGuardDecision {
+  allowed: boolean;
+  status?: 401 | 403;
+  code?: 'IMPERSONATION_EXPIRED' | 'IMPERSONATION_REVOKED' | 'IMPERSONATION_READ_ONLY';
+  error?: string;
+}
+
+function getNormalizedRequestPath(req: Request): string {
+  const raw =
+    (typeof req.originalUrl === 'string' && req.originalUrl) ||
+    `${typeof req.baseUrl === 'string' ? req.baseUrl : ''}${typeof req.path === 'string' ? req.path : ''}`;
+  const withoutQuery = raw.split('?')[0] || '';
+  return withoutQuery.endsWith('/') && withoutQuery.length > 1
+    ? withoutQuery.slice(0, -1)
+    : withoutQuery;
+}
+
+export async function evaluateImpersonationGuard(
+  req: Request,
+  identity: RequesterIdentity,
+  decodedToken: DecodedIdToken,
+  deps?: Pick<AuthGuardDeps, 'isSessionRevoked' | 'nowSeconds'>
+): Promise<ImpersonationGuardDecision> {
+  const tokenRecord = (decodedToken ?? {}) as Record<string, unknown>;
+  const impersonatedBy =
+    (typeof identity.impersonatedBy === 'string' && identity.impersonatedBy.trim()) ||
+    (typeof tokenRecord.impersonatedBy === 'string' && tokenRecord.impersonatedBy.trim()) ||
+    null;
+
+  if (!impersonatedBy) {
+    return { allowed: true };
+  }
+
+  const sessionId =
+    (typeof identity.impersonationSessionId === 'string' && identity.impersonationSessionId.trim()) ||
+    (typeof tokenRecord.impersonationSessionId === 'string' && tokenRecord.impersonationSessionId.trim()) ||
+    null;
+
+  if (sessionId && deps?.isSessionRevoked) {
+    const revoked = await deps.isSessionRevoked(sessionId);
+    if (revoked) {
+      return {
+        allowed: false,
+        status: 401,
+        code: 'IMPERSONATION_REVOKED',
+        error: 'Impersonation session has been revoked',
+      };
+    }
+  }
+
+  const requestPath = getNormalizedRequestPath(req);
+  const isStopRoute = STOP_IMPERSONATION_PATHS.has(requestPath);
+
+  const rawExpiresAt =
+    typeof identity.impersonationExpiresAt === 'number'
+      ? identity.impersonationExpiresAt
+      : typeof tokenRecord.impersonationExpiresAt === 'number'
+        ? tokenRecord.impersonationExpiresAt
+        : null;
+
+  const nowSec = deps?.nowSeconds ? deps.nowSeconds() : Math.floor(Date.now() / 1000);
+  if (!isStopRoute && rawExpiresAt !== null && Number.isFinite(rawExpiresAt) && rawExpiresAt <= nowSec) {
+    return {
+      allowed: false,
+      status: 401,
+      code: 'IMPERSONATION_EXPIRED',
+      error: 'Impersonation session has expired',
+    };
+  }
+
+  const isReadOnly =
+    identity.impersonationReadOnly === true || tokenRecord.impersonationReadOnly === true;
+  const method = (typeof req.method === 'string' ? req.method : 'GET').toUpperCase();
+
+  if (isReadOnly && MUTATING_HTTP_METHODS.has(method) && !isStopRoute) {
+    return {
+      allowed: false,
+      status: 403,
+      code: 'IMPERSONATION_READ_ONLY',
+      error: 'Impersonation session is read-only; mutating operations are not permitted',
+    };
+  }
+
+  return { allowed: true };
 }
 
 export function extractBearerToken(req: Request): string | null {
@@ -121,6 +220,14 @@ export function createRequireAuth(
         return;
       }
       const identity = await deps.resolveIdentity(decoded);
+      const impDecision = await evaluateImpersonationGuard(req, identity, decoded, deps);
+      if (!impDecision.allowed) {
+        res.status(impDecision.status ?? 403).json({
+          error: impDecision.error ?? 'Impersonation policy violation',
+          ...(impDecision.code ? { code: impDecision.code } : {}),
+        });
+        return;
+      }
       (req as AuthedRequest).auth = { decodedToken: decoded, identity };
       next();
     } catch (err) {
@@ -183,6 +290,14 @@ export async function enforceSearchAccess(
     return { allowed: false, status: 401, error: 'invalid or expired token' };
   }
   const identity = await deps.resolveIdentity(decoded);
+  const impDecision = await evaluateImpersonationGuard(req, identity, decoded, deps);
+  if (!impDecision.allowed) {
+    return {
+      allowed: false,
+      status: impDecision.status ?? 403,
+      error: impDecision.error ?? 'Impersonation policy violation',
+    };
+  }
   if (tenantId && !identity.isSuperAdmin && identity.tenantId !== tenantId) {
     return { allowed: false, status: 403, error: 'requester identity does not match requested tenant' };
   }

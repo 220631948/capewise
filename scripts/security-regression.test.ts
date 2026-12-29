@@ -580,10 +580,16 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
       // 1. tenant_admin and owner targeting same-tenant super_admin variants -> 403 on all 3 routes
       for (const caller of ['tenant-admin-1', 'owner-1']) {
         for (const target of ['super-admin-1', 'legacy-super-1', 'flag-super-1']) {
-          const imp1 = await postJson('/api/impersonate', caller, { targetUid: target });
+          const imp1 = await postJson('/api/impersonate', caller, {
+            targetUid: target,
+            justification: 'Support ticket #101',
+          });
           assert.equal(imp1.status, 403, `${caller} -> ${target} on /api/impersonate must be 403`);
 
-          const imp2 = await postJson('/api/auth/impersonate', caller, { targetUid: target });
+          const imp2 = await postJson('/api/auth/impersonate', caller, {
+            targetUid: target,
+            justification: 'Support ticket #101',
+          });
           assert.equal(imp2.status, 403, `${caller} -> ${target} on /api/auth/impersonate must be 403`);
 
           const rst = await postJson('/api/admin/force-password-reset', caller, { uid: target });
@@ -605,12 +611,16 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
 
       // 3. Same-tenant standard_user targets continue to succeed for tenant_admin and owner
       for (const caller of ['tenant-admin-1', 'owner-1']) {
-        const imp1 = await postJson('/api/impersonate', caller, { targetUid: 'standard-user-1' });
+        const imp1 = await postJson('/api/impersonate', caller, {
+          targetUid: 'standard-user-1',
+          justification: 'Support ticket #102',
+        });
         assert.equal(imp1.status, 200);
         assert.equal(imp1.body.customToken, 'custom-token-for-standard-user-1');
 
         const imp2 = await postJson('/api/auth/impersonate', caller, {
           targetUid: 'standard-user-1',
+          justification: 'Support ticket #102',
         });
         assert.equal(imp2.status, 200);
 
@@ -625,6 +635,7 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
       // 4. super_admin caller continues to succeed against any target
       const superImp = await postJson('/api/impersonate', 'super-admin-1', {
         targetUid: 'null-super-1',
+        justification: 'Support ticket #103',
       });
       assert.equal(superImp.status, 200);
 
@@ -773,6 +784,300 @@ describe('CWE-863 — POST /api/add-member enforces target privilege and tenant 
     assert.ok(setClaimsIdx > evalIdx, '/api/add-member must enforce evaluateAdminTargetAccess before setCustomUserClaims');
     assert.ok(setUserIdx > evalIdx, '/api/add-member must enforce evaluateAdminTargetAccess before writing to Firestore');
     assert.match(block, /res\.status\((?:access\.status \?\? )?403\)/, '/api/add-member must return 403 on target access denial');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2026-12-28: Impersonation read-only claims, 30-min TTL, mandatory
+// justification, verified admin re-auth on stop, and paired audit logging.
+// ---------------------------------------------------------------------------
+describe('Impersonation hardening — read-only claims, TTL, justification, stop re-auth & audit trail', () => {
+  it('requires justification, stamps server-controlled read-only/TTL claims, and verifies admin on stop', async () => {
+    const express = (await import('express')).default;
+    const http = await import('node:http');
+    const { createRequireAuth } = await import('../src/server/authGuard');
+    const {
+      createImpersonateHandler,
+      createStopImpersonationHandler,
+      IMPERSONATION_TTL_SECONDS,
+    } = await import('../src/server/routes/adminTargetHandlers');
+
+    const fixedNowMs = 1_750_000_000_000;
+    const fixedNowSec = Math.floor(fixedNowMs / 1000);
+
+    const users: Record<string, {
+      uid: string;
+      email: string;
+      disabled?: boolean;
+      customClaims: Record<string, unknown>;
+    }> = {
+      'super-active': {
+        uid: 'super-active',
+        email: 'super@capewise.test',
+        disabled: false,
+        customClaims: { role: 'super_admin', tenantId: null, isSuperAdmin: true },
+      },
+      'super-disabled': {
+        uid: 'super-disabled',
+        email: 'disabled-admin@capewise.test',
+        disabled: true,
+        customClaims: { role: 'super_admin', tenantId: null, isSuperAdmin: true },
+      },
+      'admin-demoted': {
+        uid: 'admin-demoted',
+        email: 'demoted@capewise.test',
+        disabled: false,
+        customClaims: { role: 'standard_user', tenantId: 'tenant-1' },
+      },
+      'target-user': {
+        uid: 'target-user',
+        email: 'analyst@tenant.test',
+        disabled: false,
+        customClaims: { role: 'standard_user', tenantId: 'tenant-1' },
+      },
+    };
+
+    const mintedTokens: Array<{ uid: string; claims?: Record<string, unknown> }> = [];
+    const startLogs: Array<Record<string, unknown>> = [];
+    const stopLogs: Array<Record<string, unknown>> = [];
+    const sessions = new Map<string, any>();
+    const revokedRefreshUids: string[] = [];
+    const revokedSessions: string[] = [];
+
+    const tokensMap: Record<string, { decoded: Record<string, unknown>; identity: Record<string, unknown> }> = {
+      'tok-super-active': {
+        decoded: { uid: 'super-active', email: 'super@capewise.test' },
+        identity: { uid: 'super-active', email: 'super@capewise.test', role: 'super_admin', tenantId: null, isSuperAdmin: true },
+      },
+      'tok-imp-active': {
+        decoded: {
+          uid: 'target-user',
+          email: 'analyst@tenant.test',
+          impersonatedBy: 'super-active',
+          impersonatorRole: 'super_admin',
+          impersonationReadOnly: true,
+          impersonationExpiresAt: fixedNowSec + 900,
+          impersonationSessionId: 'sess-active-1',
+        },
+        identity: {
+          uid: 'target-user',
+          email: 'analyst@tenant.test',
+          role: 'standard_user',
+          tenantId: 'tenant-1',
+          isSuperAdmin: false,
+          impersonatedBy: 'super-active',
+          impersonatorRole: 'super_admin',
+          impersonationReadOnly: true,
+          impersonationExpiresAt: fixedNowSec + 900,
+          impersonationSessionId: 'sess-active-1',
+        },
+      },
+      'tok-imp-disabled-admin': {
+        decoded: {
+          uid: 'target-user',
+          email: 'analyst@tenant.test',
+          impersonatedBy: 'super-disabled',
+          impersonatorRole: 'super_admin',
+          impersonationReadOnly: true,
+          impersonationExpiresAt: fixedNowSec + 900,
+          impersonationSessionId: 'sess-disabled-1',
+        },
+        identity: {
+          uid: 'target-user',
+          email: 'analyst@tenant.test',
+          role: 'standard_user',
+          tenantId: 'tenant-1',
+          isSuperAdmin: false,
+          impersonatedBy: 'super-disabled',
+          impersonatorRole: 'super_admin',
+          impersonationReadOnly: true,
+          impersonationExpiresAt: fixedNowSec + 900,
+          impersonationSessionId: 'sess-disabled-1',
+        },
+      },
+      'tok-imp-demoted-admin': {
+        decoded: {
+          uid: 'target-user',
+          email: 'analyst@tenant.test',
+          impersonatedBy: 'admin-demoted',
+          impersonatorRole: 'tenant_admin',
+          impersonationReadOnly: true,
+          impersonationExpiresAt: fixedNowSec + 900,
+          impersonationSessionId: 'sess-demoted-1',
+        },
+        identity: {
+          uid: 'target-user',
+          email: 'analyst@tenant.test',
+          role: 'standard_user',
+          tenantId: 'tenant-1',
+          isSuperAdmin: false,
+          impersonatedBy: 'admin-demoted',
+          impersonatorRole: 'tenant_admin',
+          impersonationReadOnly: true,
+          impersonationExpiresAt: fixedNowSec + 900,
+          impersonationSessionId: 'sess-demoted-1',
+        },
+      },
+    };
+
+    sessions.set('sess-active-1', {
+      sessionId: 'sess-active-1',
+      adminUid: 'super-active',
+      adminEmail: 'super@capewise.test',
+      adminRole: 'super_admin',
+      targetUid: 'target-user',
+      targetEmail: 'analyst@tenant.test',
+      justification: 'Ticket #400',
+      startedAtMs: fixedNowMs - 120_000,
+      expiresAt: fixedNowSec + 900,
+      revoked: false,
+    });
+
+    const authDeps = {
+      verifyToken: async (tok: string) => {
+        const entry = tokensMap[tok];
+        if (!entry) throw new Error('invalid token');
+        return entry.decoded as any;
+      },
+      resolveIdentity: async (decoded: any) => {
+        const match = Object.values(tokensMap).find((e) => e.decoded === decoded);
+        return match!.identity as any;
+      },
+      nowSeconds: () => fixedNowSec,
+      isSessionRevoked: async (sid: string) => revokedSessions.includes(sid),
+    };
+
+    const impersonateHandler = createImpersonateHandler({
+      isInitialized: () => true,
+      nowMs: () => fixedNowMs,
+      getUser: async (uid) => {
+        const u = users[uid];
+        if (!u) throw new Error('not found');
+        return u;
+      },
+      saveImpersonationSession: async (record) => {
+        sessions.set(record.sessionId, record);
+      },
+      logImpersonation: async (entry) => {
+        startLogs.push(entry as unknown as Record<string, unknown>);
+      },
+      createCustomToken: async (uid, claims) => {
+        mintedTokens.push({ uid, claims });
+        return `minted-${uid}`;
+      },
+    });
+
+    const stopHandler = createStopImpersonationHandler({
+      isInitialized: () => true,
+      nowMs: () => fixedNowMs,
+      getUser: async (uid) => {
+        const u = users[uid];
+        if (!u) throw new Error('not found');
+        return u;
+      },
+      getImpersonationSession: async (sid) => sessions.get(sid) ?? null,
+      revokeImpersonationSession: async (sid) => {
+        revokedSessions.push(sid);
+      },
+      revokeRefreshTokens: async (uid) => {
+        revokedRefreshUids.push(uid);
+      },
+      logImpersonationStop: async (entry) => {
+        stopLogs.push(entry as unknown as Record<string, unknown>);
+      },
+      createCustomToken: async (uid, claims) => {
+        mintedTokens.push({ uid, claims });
+        return `return-${uid}`;
+      },
+    });
+
+    const app = express();
+    app.use(express.json());
+    app.post('/api/impersonate', createRequireAuth(authDeps), impersonateHandler);
+    app.post('/api/stop-impersonation', createRequireAuth(authDeps), stopHandler);
+
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as { port: number }).port;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    const postJson = async (endpoint: string, token: string, body: Record<string, unknown>) => {
+      const res = await fetch(`${baseUrl}${endpoint}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'User-Agent': 'CapeWiseTestAgent/1.0',
+        },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, body: await res.json() };
+    };
+
+    try {
+      // 1. Missing or whitespace justification -> 400, zero tokens minted
+      const missingJust = await postJson('/api/impersonate', 'tok-super-active', {
+        targetUid: 'target-user',
+      });
+      assert.equal(missingJust.status, 400);
+      const blankJust = await postJson('/api/impersonate', 'tok-super-active', {
+        targetUid: 'target-user',
+        justification: '   ',
+      });
+      assert.equal(blankJust.status, 400);
+      assert.equal(mintedTokens.length, 0);
+      assert.equal(startLogs.length, 0);
+
+      // 2. Valid impersonation ignores client override attempts and stamps server claims
+      const started = await postJson('/api/impersonate', 'tok-super-active', {
+        targetUid: 'target-user',
+        justification: '  Investigating ticket #404  ',
+        impersonationReadOnly: false,
+        impersonationExpiresAt: 9_999_999_999,
+        impersonatedBy: 'attacker-uid',
+      });
+      assert.equal(started.status, 200);
+      assert.equal(started.body.readOnly, true);
+      assert.equal(started.body.expiresAt, fixedNowSec + IMPERSONATION_TTL_SECONDS);
+      assert.equal(started.body.justification, 'Investigating ticket #404');
+      assert.equal(mintedTokens.length, 1);
+      assert.equal(mintedTokens[0].uid, 'target-user');
+      assert.equal(mintedTokens[0].claims?.impersonationReadOnly, true);
+      assert.equal(mintedTokens[0].claims?.impersonationExpiresAt, fixedNowSec + IMPERSONATION_TTL_SECONDS);
+      assert.equal(mintedTokens[0].claims?.impersonatedBy, 'super-active');
+      assert.equal(mintedTokens[0].claims?.impersonatorRole, 'super_admin');
+      assert.ok(typeof mintedTokens[0].claims?.impersonationSessionId === 'string');
+
+      assert.equal(startLogs.length, 1);
+      assert.equal(startLogs[0].adminEmail, 'super@capewise.test');
+      assert.equal(startLogs[0].targetEmail, 'analyst@tenant.test');
+      assert.equal(startLogs[0].justification, 'Investigating ticket #404');
+      assert.equal(startLogs[0].userAgent, 'CapeWiseTestAgent/1.0');
+
+      // 3. Stop-impersonation rejects disabled originating admin (403) with zero tokens minted
+      const disabledStop = await postJson('/api/stop-impersonation', 'tok-imp-disabled-admin', {});
+      assert.equal(disabledStop.status, 403);
+      assert.equal(mintedTokens.length, 1);
+
+      // 4. Stop-impersonation rejects demoted originating admin (403) with zero tokens minted
+      const demotedStop = await postJson('/api/stop-impersonation', 'tok-imp-demoted-admin', {});
+      assert.equal(demotedStop.status, 403);
+      assert.equal(mintedTokens.length, 1);
+
+      // 5. Stop-impersonation succeeds for active admin, revokes tokens & session, logs durationMs
+      const okStop = await postJson('/api/stop-impersonation', 'tok-imp-active', {});
+      assert.equal(okStop.status, 200);
+      assert.equal(okStop.body.customToken, 'return-super-active');
+      assert.deepEqual(revokedRefreshUids, ['target-user']);
+      assert.deepEqual(revokedSessions, ['sess-active-1']);
+      assert.equal(stopLogs.length, 1);
+      assert.equal(stopLogs[0].sessionId, 'sess-active-1');
+      assert.equal(stopLogs[0].durationMs, 120_000);
+      assert.equal(stopLogs[0].adminUid, 'super-active');
+      assert.equal(stopLogs[0].targetUid, 'target-user');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });
 

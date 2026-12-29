@@ -169,6 +169,36 @@ async function runInner() {
     SU_D: { label: 'standard_user(fresh,no-doc)', uid: 'u-su-d', token: mint({ sub: 'u-su-d', user_id: 'u-su-d', role: 'standard_user', tenantId: 'tenant-A' }) },
     SU_E: { label: 'standard_user(fresh,no-doc-superadmin)', uid: 'u-su-e', token: mint({ sub: 'u-su-e', user_id: 'u-su-e', role: 'standard_user', tenantId: 'tenant-A' }) },
     SOLO: { label: 'solo_user(no-tenant)', uid: 'u-solo', token: mint({ sub: 'u-solo', user_id: 'u-solo', role: 'standard_user' }) },
+    IMP_RO: {
+      label: 'impersonated_read_only(u-su-a)',
+      uid: 'u-su-a',
+      token: mint({
+        sub: 'u-su-a',
+        user_id: 'u-su-a',
+        role: 'standard_user',
+        tenantId: 'tenant-A',
+        impersonatedBy: 'u-super',
+        impersonatorRole: 'super_admin',
+        impersonationReadOnly: true,
+        impersonationExpiresAt: Math.floor(Date.now() / 1000) + 1800,
+        impersonationSessionId: 'sess-ro-1',
+      }),
+    },
+    IMP_EXP: {
+      label: 'impersonated_expired(u-su-a)',
+      uid: 'u-su-a',
+      token: mint({
+        sub: 'u-su-a',
+        user_id: 'u-su-a',
+        role: 'standard_user',
+        tenantId: 'tenant-A',
+        impersonatedBy: 'u-super',
+        impersonatorRole: 'super_admin',
+        impersonationReadOnly: true,
+        impersonationExpiresAt: Math.floor(Date.now() / 1000) - 60,
+        impersonationSessionId: 'sess-exp-1',
+      }),
+    },
     ANON: { label: 'anonymous', uid: null, token: null },
   };
 
@@ -729,6 +759,22 @@ async function runInner() {
     WRITE('property_attachments/att-A', P.SUPER, { ownerUid: 'u-su-b', name: 'Reassigned' }, 'update'));
   await assert('ALLOW', 'property_attachments/att-del delete by owner (no request.resource)', 'firestore.rules:property_attachments',
     DEL('property_attachments/att-del', P.SU_A));
+
+  // ═══ SCOPE 11: Impersonation read-only & TTL expiration enforcement ═════════
+  await assert('ALLOW', 'deals/deal-A get by active read-only impersonation token', 'firestore.rules:deals',
+    READ('deals/deal-A', P.IMP_RO));
+  await assert('DENY', 'deals/deal-A update by active read-only impersonation token', 'firestore.rules:deals',
+    WRITE('deals/deal-A', P.IMP_RO, { ownerUid: 'u-su-a', tenantId: 'tenant-A', label: 'Tampered' }, 'update'));
+  await assert('DENY', 'deals/deal-imp-new create by active read-only impersonation token', 'firestore.rules:deals',
+    WRITE('deals/deal-imp-new', P.IMP_RO, { ownerUid: 'u-su-a', tenantId: 'tenant-A', label: 'New' }, 'create'));
+  await assert('DENY', 'deals/deal-A delete by active read-only impersonation token', 'firestore.rules:deals',
+    DEL('deals/deal-A', P.IMP_RO));
+  await assert('DENY', 'users/u-su-a update by active read-only impersonation token', 'firestore.rules:users',
+    WRITE('users/u-su-a', P.IMP_RO, { uid: 'u-su-a', role: 'standard_user', tenantId: 'tenant-A', fullName: 'Tampered' }, 'update'));
+  await assert('DENY', 'deals/deal-A get by expired impersonation token', 'firestore.rules:isAuth',
+    READ('deals/deal-A', P.IMP_EXP));
+  await assert('DENY', 'impersonation_sessions/sess-ro-1 get by super_admin (server-only)', 'firestore.rules:impersonation_sessions',
+    READ('impersonation_sessions/sess-ro-1', P.SUPER));
 
   // ═══ canary: unauthenticated read must be denied (proves tokens gate request.auth) ═══
   await assert('DENY', 'system/probe get by anonymous', 'firestore.rules:197', READ('system/probe', P.ANON));

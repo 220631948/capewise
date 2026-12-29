@@ -64,6 +64,9 @@ export interface AuditActor {
   rawIp?: string | null;
   ipHash?: string;
   userAgent?: string;
+  impersonatedBy?: string;
+  impersonatorRole?: string;
+  impersonationSessionId?: string;
 }
 
 export interface AuditLogEntry {
@@ -77,6 +80,9 @@ export interface AuditLogEntry {
     role?: string;
     ipHash?: string;
     userAgent?: string;
+    impersonatedBy?: string;
+    impersonatorRole?: string;
+    impersonationSessionId?: string;
   };
   resourceType?: string;
   resourceId?: string;
@@ -328,6 +334,9 @@ export class AuditLogService {
         role: input.actor.role,
         ipHash,
         userAgent: input.actor.userAgent,
+        ...(input.actor.impersonatedBy ? { impersonatedBy: input.actor.impersonatedBy } : {}),
+        ...(input.actor.impersonatorRole ? { impersonatorRole: input.actor.impersonatorRole } : {}),
+        ...(input.actor.impersonationSessionId ? { impersonationSessionId: input.actor.impersonationSessionId } : {}),
       },
       resourceType: input.resourceType,
       resourceId: input.resourceId,
