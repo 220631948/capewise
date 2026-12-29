@@ -196,7 +196,7 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       },
       {
         useName: 'Small-scale rental units',
-        sectionReference: 'CoCT MPBL SSRU Amendment / Item 21(b)',
+        sectionReference: 'CoCT MPBL Item 21(b) / SSRU Amendment',
         conditions: [
           'Up to 8–12 small-scale rental units depending on erf extent and precinct eligibility',
           'Maximum 2–3 storeys subject to fire-wall compliance on 0.0m common boundaries',
