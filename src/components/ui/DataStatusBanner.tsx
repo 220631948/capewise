@@ -45,6 +45,7 @@
  *   - Accessibility: role/aria-live status attributes; contrast gated by the OPT-016 public-route probe
  *     (149-node dark-theme defect class, see docs/performance/03-ACCESSIBILITY-AUDIT.md §11), not by blanket ratio claims.
  *   - Micro-UX & Accessibility (2026-10-03): Contextual icons per variant (CheckCircle2 for success, AlertTriangle for warning, Info for info) and role/aria-live status attributes for screen readers.
+ *   - 2026-12-28: Render `offlineServices` alongside `failedSources` in the `globalAlert` list so runtime service outages are surfaced explicitly.
  *
  * AI AGENT NOTES:
  *   - Validation path assumes 4 required schema fields; keep in sync with the validator
@@ -179,6 +180,9 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
               </strong>
               <span className="block mb-1 text-fg-secondary">Some sources are currently unavailable or pending integration.</span>
               <ul className="list-disc pl-4 space-y-0.5 text-state-warning dark:text-state-warning/80 font-medium">
+                {offlineServices.map(s => (
+                  <li key={`service-${s.id}`}>{s.name}: {s.errorMessage || "Offline"}</li>
+                ))}
                 {failedSources.map(s => (
                   <li key={s.id}>{s.label}: {s.userMessages[0]?.text || "Unavailable"}</li>
                 ))}

@@ -42,6 +42,9 @@
  *   - 2026-12-28 WCAG 1.4.12 / 1.4.4: Replaced single-line endpoint URL truncation
  *     and hover-only title attribute with whitespace-normal break-all so full
  *     ArcGIS REST endpoint URLs wrap cleanly without clipping.
+ *   - 2026-12-28: Render static AlertTriangle warning icon for `degraded` (reserving
+ *     spinning RefreshCw for `checking`) and display `errorMessage` for both `offline`
+ *     and `degraded` badges.
  *   - Display-only; state is owned by the connection health context
  *
  * AI AGENT NOTES:
@@ -50,7 +53,7 @@
  */
 import React from 'react';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
-import { Activity, CheckCircle2, XCircle, Clock, RefreshCw } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, XCircle, Clock, RefreshCw } from 'lucide-react';
 import { Badge } from './Badge';
 import { Button } from './Button';
 
@@ -76,6 +79,8 @@ export const ConnectionDashboard: React.FC = () => {
                         <CheckCircle2 className="h-5 w-5 text-state-success shrink-0" />
                      ) : service.status === 'offline' ? (
                         <XCircle className="h-5 w-5 text-state-error shrink-0" />
+                     ) : service.status === 'degraded' ? (
+                        <AlertTriangle className="h-5 w-5 text-state-warning shrink-0" />
                      ) : (
                         <RefreshCw className="h-5 w-5 text-state-warning animate-spin shrink-0" />
                      )}
@@ -99,7 +104,9 @@ export const ConnectionDashboard: React.FC = () => {
                         }
                         className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 max-w-full whitespace-normal break-words text-left"
                      >
-                        {service.status === 'offline' && service.errorMessage ? `OFFLINE (${service.errorMessage})` : service.status}
+                        {(service.status === 'offline' || service.status === 'degraded') && service.errorMessage
+                           ? `${service.status.toUpperCase()} (${service.errorMessage})`
+                           : service.status}
                      </Badge>
                      {service.lastChecked && (
                         <span className="text-[10px] text-fg-secondary flex items-center gap-1">
