@@ -8,8 +8,8 @@
  *
  * RESPONSIBILITIES:
  *   - Inspect interactive elements (`button`, `a`, `Button`, `Link`,
- *     `motion.button`, `motion.a`, and elements with `role="button"` or
- *     `role="link"`).
+ *     `TabsTrigger`, `motion.button`, `motion.a`, and elements with
+ *     `role="button"`, `role="link"`, or `role="tab"`).
  *   - Extract visible static text (including conditional and optional
  *     logical branches), ignoring `aria-hidden` and `sr-only` descendants.
  *   - Exclude icon-only buttons and single-symbol buttons (`+`, `-`, `x`, etc.).
@@ -26,11 +26,12 @@ const INTERACTIVE_TAGS = new Set([
   'a',
   'Button',
   'Link',
+  'TabsTrigger',
   'motion.button',
   'motion.a',
 ]);
 
-const INTERACTIVE_ROLES = new Set(['button', 'link']);
+const INTERACTIVE_ROLES = new Set(['button', 'link', 'tab']);
 
 // Single-character or symbol-only labels (e.g. "+", "-", "x", "×", "✕")
 const SINGLE_SYMBOL_RE = /^[^a-z0-9]$|^[x×✕✖✗+]$/i;

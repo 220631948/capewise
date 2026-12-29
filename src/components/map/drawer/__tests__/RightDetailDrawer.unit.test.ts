@@ -117,6 +117,17 @@ describe('RightDetailDrawer & Tab Architecture Unit Tests', () => {
     }
   });
 
+  test('5b2. CANONICAL_DRAWER_TABS: every tab accessible label contains its visible short text (WCAG 2.2 SC 2.5.3)', () => {
+    for (const t of CANONICAL_DRAWER_TABS) {
+      const visible = (t.short ?? t.label).trim().toLowerCase();
+      const accessible = t.label.trim().toLowerCase();
+      assert.ok(
+        accessible.includes(visible),
+        `tab "${t.id}" aria-label ("${t.label}") must contain visible short text ("${t.short}")`
+      );
+    }
+  });
+
   test('5c. normalizeDrawerTab: legacy zoning routes to the zoning canonical tab', () => {
     assert.strictEqual(normalizeDrawerTab('zoning'), 'zoning');
   });

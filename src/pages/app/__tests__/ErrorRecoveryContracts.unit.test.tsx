@@ -455,7 +455,9 @@ describe('Workspace error recovery contracts', () => {
       setInputValue(env!.dom, input, 'Sea Point Rezoning');
     });
 
-    const createBtn = env.container.querySelector('button[aria-label="Create Project"]') as HTMLButtonElement;
+    const createBtn = Array.from(env.container.querySelectorAll('button')).find(
+      (btn) => btn.textContent?.replace(/\s+/g, ' ').trim() === 'Create: Project'
+    ) as HTMLButtonElement;
     assert.ok(createBtn, 'expected Create button');
 
     await act(async () => {

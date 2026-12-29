@@ -714,7 +714,11 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   <>
                     <button
                       type="button"
-                      aria-label={`Open Street View for ${activeSlide.title}`}
+                      aria-label={
+                        activeStreetViewUrl
+                          ? `Open Street View for ${activeSlide.title}`
+                          : `Loading Street View... (${activeSlide.title})`
+                      }
                       className="block w-full h-full p-0 border-0 bg-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
                       onClick={() => {
                         setSvHeading(activeSlide.heading);

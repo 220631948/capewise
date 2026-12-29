@@ -79,9 +79,11 @@ test('require-label-in-name flags literal mismatches, split phrases, and dynamic
     'const G = () => <button type="button" aria-label="Live sync — click to re-check"><span>Live sync</span><span aria-hidden="true">|</span><span className="hidden lg:inline">EPSG:4326</span></button>;',
     // Link component with omitted visible subtitle
     'const H = () => <Link to="/app/map" aria-label="CapeWise GIS — go to map"><span>CapeWise GIS</span><span>Cape Town property intelligence</span></Link>;',
-    // role="button" and role="link"
+    // role="button", role="link", TabsTrigger, and role="tab"
     'const I = () => <div role="button" aria-label="Activate view">Enter Interactive Mode</div>;',
     'const J = () => <span role="link" aria-label="Open documentation">Read Docs</span>;',
+    'const K = () => <TabsTrigger value="valuation" aria-label="Valuation & Rates">Value</TabsTrigger>;',
+    'const L = () => <div role="tab" aria-label="Valuation & Rates">Value</div>;',
   ];
 
   for (const code of invalidCases) {
@@ -124,6 +126,9 @@ test('require-label-in-name allows G208, G211, paired dynamic states, icon-only,
     'const N = () => <Button accessibleDescription="Export 5 records as CSV"><span>CSV</span><span>.csv</span></Button>;',
     // Chained ternary matching all branches
     "const O = ({ m }: { m: string }) => <button type=\"button\" aria-label={m === 'a' ? 'Off — mode' : m === 'b' ? 'Valuation — mode' : 'Zoning — mode'}>{m === 'a' ? 'Off' : m === 'b' ? 'Valuation' : 'Zoning'}</button>;",
+    // TabsTrigger and role="tab" with compliant G208 aria-label
+    'const P = () => <TabsTrigger value="valuation" aria-label="Value & Rates">Value</TabsTrigger>;',
+    'const Q = () => <div role="tab" aria-label="Value & Rates">Value</div>;',
   ];
 
   for (const code of validCases) {

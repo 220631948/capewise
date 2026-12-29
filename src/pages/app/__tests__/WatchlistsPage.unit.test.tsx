@@ -604,7 +604,10 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
         },
       });
 
-      const mapBtn = h.doc.querySelector('button[aria-label="View Camps Bay Preview on map"]');
+      const mapBtn = Array.from(h.doc.querySelectorAll('button')).find(
+        (btn) => btn.textContent?.replace(/\s+/g, ' ').trim() === 'View on Map: Camps Bay Preview'
+      ) ?? null;
+      assert.ok(mapBtn, 'Expected View on Map button with itemContext for Camps Bay Preview');
       await h.click(mapBtn);
 
       assert.ok(navigatedUrl.startsWith('/app/map?'), `Expected /app/map navigation, got: ${navigatedUrl}`);

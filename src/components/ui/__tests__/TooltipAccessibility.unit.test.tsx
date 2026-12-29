@@ -260,7 +260,10 @@ describe('Radix Tooltip keyboard and Escape compliance', () => {
         }
 
         const expandBtn = buttons[0];
-        assert.strictEqual(expandBtn.getAttribute('aria-label'), 'Expand Street View preview');
+        assert.strictEqual(
+          expandBtn.getAttribute('aria-label'),
+          'Property POV (Click to Expand) — Street View preview'
+        );
         assert.ok(
           expandBtn.className.includes('reveal-on-hover-or-focus'),
           'Expand Street View button must use reveal-on-hover-or-focus'
