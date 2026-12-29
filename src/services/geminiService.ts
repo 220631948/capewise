@@ -66,7 +66,8 @@
  *     and streamLocalMarketChat for safe client-side cancellation.
  *   - 2026-12-29: Added optional onErrorStatus callback to generateText so
  *     callers can distinguish 401/auth, 429/quota, and proxy unavailability
- *     while preserving null-return semantics.
+ *     while preserving null-return semantics; replaced explicit any usages
+ *     with strict types to stay within the ESLint warning ratchet.
  *
  * AI AGENT NOTES:
  *   - Never send raw owner fields to the proxy: always run scrubParcelData
@@ -119,6 +120,22 @@ export interface GenerateTextOptions {
   ) => void;
 }
 
+export interface ParcelInsightsContext {
+  valuationResult?: {
+    market_value_zar?: number | null;
+    confidence_score?: number | null;
+  } | null;
+  riskAssessment?: {
+    overall_risk_score?: number | null;
+    risk_factors?: ReadonlyArray<{ factor?: string | null }> | null;
+  } | null;
+  solarPotential?: {
+    maxArrayPanelsCount?: number | null;
+  } | null;
+  nearbyPlaces?: unknown;
+  elevation?: number | null;
+}
+
 export interface SpatialQueryFilters {
   priceMin?: number;
   priceMax?: number;
@@ -141,13 +158,13 @@ export const geminiService = {
    * reach - so the field must be removed here, before serialisation.
    */
   scrubParcelData(parcel: Partial<ParcelRecord>): Partial<ParcelRecord> {
-    const cleanData = { ...parcel };
-    delete (cleanData as any).owner;
-    delete (cleanData as any).ownerName;
-    delete (cleanData as any).ownerType;
-    delete (cleanData as any).ownershipCategory;
-    delete (cleanData as any).idNumber;
-    return cleanData;
+    const cleanData: Record<string, unknown> = { ...parcel };
+    delete cleanData.owner;
+    delete cleanData.ownerName;
+    delete cleanData.ownerType;
+    delete cleanData.ownershipCategory;
+    delete cleanData.idNumber;
+    return cleanData as Partial<ParcelRecord>;
   },
 
   /**
@@ -286,7 +303,7 @@ export const geminiService = {
    */
   async *streamLocalMarketChat(
     query: string,
-    viewportStats: Record<string, any>,
+    viewportStats: Record<string, unknown>,
     signal?: AbortSignal
   ) {
     if (signal?.aborted) return;
@@ -320,7 +337,8 @@ export const geminiService = {
     } else if (tokenQuery.includes("zone") || tokenQuery.includes("zoning")) {
        yield `**Zoning Overview:** The dominant zoning categories within the current map extent indicate a mix of General Residential and minor mixed-use commercial nodes. *(Fallback Local Engine Response)*`;
     } else {
-       yield `**Spatial Overview:** Analyzing the current viewport... \n\nFeatures visible: ${viewportStats.features?.length || 0}.\n\n*Note: This is a local deterministic fallback. For deep semantic answers, switch the engine to Gemini API.*`;
+       const features = viewportStats.features as { length?: number } | undefined;
+       yield `**Spatial Overview:** Analyzing the current viewport... \n\nFeatures visible: ${features?.length || 0}.\n\n*Note: This is a local deterministic fallback. For deep semantic answers, switch the engine to Gemini API.*`;
     }
   },
 
@@ -337,7 +355,7 @@ export const geminiService = {
     const idToken = await resolveIdToken();
     if (signal?.aborted) return;
     if (!idToken) {
-      yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
+      yield* this.streamLocalMarketChat(query, viewportStats, signal);
       return;
     }
     try {
@@ -358,7 +376,7 @@ export const geminiService = {
 
       // HTTP 401 (missing/invalid token) degrades to local fallback, never a crash.
       if (response.status === 401) {
-        yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
+        yield* this.streamLocalMarketChat(query, viewportStats, signal);
         return;
       }
       const data = await response.json();
@@ -370,12 +388,12 @@ export const geminiService = {
       if (data.text) {
         yield data.text;
       }
-    } catch (e: any) {
+    } catch (e: unknown) {
       if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
         return;
       }
       console.error("Failed to stream market chat:", e);
-      yield "Error analyzing market trends: " + e.message;
+      yield "Error analyzing market trends: " + (e instanceof Error ? e.message : String(e));
     }
   },
 
@@ -443,7 +461,7 @@ export const geminiService = {
         return null;
       }
       return data.text;
-    } catch (e: any) {
+    } catch (e: unknown) {
       if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
         options?.onErrorStatus?.('aborted');
         return null;
@@ -479,7 +497,7 @@ export const geminiService = {
         return data.error;
       }
       return data.text || null;
-    } catch (e: any) {
+    } catch (e: unknown) {
       console.error("Failed to generate advanced report:", e);
       return null;
     }
@@ -488,7 +506,7 @@ export const geminiService = {
   /**
    * Streams a parcel insights summary via local deterministic engine (Offline/Heuristic).
    */
-  async *streamLocalParcelInsights(parcel: Partial<ParcelRecord>, context?: any) {
+  async *streamLocalParcelInsights(parcel: Partial<ParcelRecord>, context?: ParcelInsightsContext) {
     yield "### 🏠 Initial Technical Analysis\n";
     await new Promise(r => setTimeout(r, 200));
     
@@ -517,8 +535,8 @@ export const geminiService = {
     yield `### ⚠️ Risk & Constraints\n`;
     if (context?.riskAssessment) {
       yield `Overall Risk Score is quantified at **${context.riskAssessment.overall_risk_score || 0}/100**. `;
-      if (context.riskAssessment.risk_factors?.length > 0) {
-        yield `Primary constrained factors: ${context.riskAssessment.risk_factors.map((f:any)=>f.factor).join(', ')}. `;
+      if (context.riskAssessment.risk_factors && context.riskAssessment.risk_factors.length > 0) {
+        yield `Primary constrained factors: ${context.riskAssessment.risk_factors.map((f) => f.factor).join(', ')}. `;
       }
     } else {
       yield `No severe regulatory or environmental constraints logged locally.\n\n`;
@@ -535,13 +553,7 @@ export const geminiService = {
    */
   async *streamParcelInsights(
     parcel: Partial<ParcelRecord>,
-    context?: {
-      valuationResult?: any;
-      riskAssessment?: any;
-      solarPotential?: any;
-      nearbyPlaces?: any;
-      elevation?: number | null;
-    },
+    context?: ParcelInsightsContext,
     opts?: { provider?: AiProvider },
   ) {
     const safeData = this.scrubParcelData(parcel);
@@ -576,8 +588,9 @@ Elevation: ${context.elevation ? `${context.elevation} meters` : 'Unknown'}
           systemInstruction: SYSTEM_INSTRUCTION,
         });
         return;
-      } catch (sdkErr: any) {
-        console.warn(`[GeminiService] Firebase AI SDK stream failed (${sdkErr?.message}). Falling back to proxy...`);
+      } catch (sdkErr: unknown) {
+        const sdkMsg = sdkErr instanceof Error ? sdkErr.message : String(sdkErr);
+        console.warn(`[GeminiService] Firebase AI SDK stream failed (${sdkMsg}). Falling back to proxy...`);
         // falls through to proxy
       }
     }
@@ -617,8 +630,9 @@ Elevation: ${context.elevation ? `${context.elevation} meters` : 'Unknown'}
       // If proxy response was not ok or returned empty text, trigger deterministic local engine
       console.info("[GeminiService] Upstream proxy unavailable, falling back to local deterministic spatial intelligence engine.");
       yield* this.streamLocalParcelInsights(parcel, context);
-    } catch (e: any) {
-      console.warn("[GeminiService] Network failure reaching AI proxy, using local engine fallback:", e?.message);
+    } catch (e: unknown) {
+      const errMsg = e instanceof Error ? e.message : String(e);
+      console.warn("[GeminiService] Network failure reaching AI proxy, using local engine fallback:", errMsg);
       yield* this.streamLocalParcelInsights(parcel, context);
     }
   }
