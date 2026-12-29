@@ -25,13 +25,12 @@
  *   - IndexRedirect
  *   - Lazy page imports (PublicLayout, MapPage, AdminLayout, ...)
  *   - LoadingFallback
- *   - LazyMotion + MotionConfig (async domAnimation, strict mode, reducedMotion wrapper)
+ *   - MotionPreferenceProvider (global CSS reduced-motion root provider)
  *
  * DEPENDENCIES:
  *   - react, react-router
- *   - Context providers: Auth, Workspace, Theme, Compare, ConnectionHealth, Impersonation
+ *   - Context providers: Auth, Workspace, Theme, Compare, ConnectionHealth, Impersonation, MotionPreference
  *   - env: VITE_GA4_MEASUREMENT_ID
- *   - motion/react (LazyMotion, MotionConfig; async domAnimation)
  *
  * DATA FLOW:
  *   Input:
@@ -91,12 +90,10 @@
  * ============================================================
  */
 import React, { useEffect, lazy, Suspense } from 'react';
-import { LazyMotion, MotionConfig } from 'motion/react';
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router';
 import { PublicLayout } from './layouts/PublicLayout';
-import { LandingPage } from '@/pages/Landing';
 import { AuthProvider, ensureAuthInitialized, isAuthRequiredPath } from '@/contexts/AuthContext';
-import { MotionPreferenceProvider, useMotionPreference } from '@/contexts/MotionPreferenceContext';
+import { MotionPreferenceProvider } from '@/contexts/MotionPreferenceContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
 import { APP_ROUTE_TABLE, type AppRouteTableEntry } from '@/config/appRouteTable';
@@ -109,12 +106,13 @@ const Toaster = lazy(() =>
 );
 
 // Route-split (2026-09-05 perf workstream + route-scoped provider shells):
-// the authenticated provider shell (/app/*), the /sources* health shell, and
-// every non-landing public page load on demand behind the root Suspense
-// fallback so the landing (/) initial chunk stays lean (LCP/TBT). PublicLayout
-// + LandingPage remain eager; AppRouteShell (which mounts Profile, Workspace,
-// ConnectionHealth, Compare, Environmental, Impersonation, and AppLayout) only
-// loads on /app/* routes.
+// the authenticated provider shell (/app/*), the /sources* health shell,
+// LandingPage (/), and every other public page load on demand behind the root
+// Suspense fallback so the root entry chunk stays lean and never preloads
+// vendor-motion on non-motion routes. AppRouteShell (which mounts Profile,
+// Workspace, ConnectionHealth, Compare, Environmental, Impersonation, and
+// AppLayout) only loads on /app/* routes.
+const LandingPage = lazy(() => import('@/pages/Landing').then(m => ({ default: m.LandingPage })));
 const AppRouteShell = lazy(() =>
   import('./layouts/AppRouteShell').then(m => ({ default: m.AppRouteShell }))
 );
@@ -353,20 +351,6 @@ const SeoHeroRouteGate = () => {
   return null;
 };
 
-const loadDomAnimation = () =>
-  import('@/lib/motionDomAnimation').then((mod) => mod.default);
-
-const MotionConfigBridge: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isMotionReduced } = useMotionPreference();
-  return (
-    <LazyMotion features={loadDomAnimation} strict>
-      <MotionConfig reducedMotion={isMotionReduced ? 'always' : 'user'}>
-        {children}
-      </MotionConfig>
-    </LazyMotion>
-  );
-};
-
 export default function App() {
   useEffect(() => {
     const el = document.getElementById('debug-initial-load');
@@ -375,8 +359,7 @@ export default function App() {
   
   return (
     <MotionPreferenceProvider>
-      <MotionConfigBridge>
-        <AuthProvider>
+      <AuthProvider>
           <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
           <OverlayRegistryProvider>
             <Suspense fallback={null}>
@@ -457,8 +440,7 @@ export default function App() {
             </BrowserRouter>
           </OverlayRegistryProvider>
           </ThemeProvider>
-        </AuthProvider>
-      </MotionConfigBridge>
+      </AuthProvider>
     </MotionPreferenceProvider>
   );
 }

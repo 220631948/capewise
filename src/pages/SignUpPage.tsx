@@ -61,6 +61,7 @@ import { Link, useNavigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
 import { m } from 'motion/react';
+import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
 import { ShieldCheck, UserPlus, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -239,6 +240,7 @@ export const SignUpPage = () => {
   };
 
   return (
+    <MotionConfigBridge>
     <div className="flex-1 relative flex items-center justify-center w-full min-h-screen overflow-hidden bg-surface-950 text-surface-50 selection:bg-state-error/30">
       <WebGLBackground className="opacity-40" />
       <m.div 
@@ -406,5 +408,6 @@ export const SignUpPage = () => {
         </Card>
       </m.div>
     </div>
+    </MotionConfigBridge>
   );
 };

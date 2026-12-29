@@ -29,8 +29,7 @@
  *   - @/contexts/CompareContext (CompareProvider)
  *   - @/contexts/EnvironmentalContext (EnvironmentalProvider)
  *   - @/contexts/ImpersonationContext (ImpersonationProvider)
- *   - motion/react (LazyMotion; async domMax for /app/* layout/drag animations)
- *   - @/layouts/AppLayout (AppLayout)
+ *   - @/layouts/AppLayout (AppLayout, which mounts MotionConfigBridge with async domMax)
  *
  * DATA FLOW:
  *   Input: /app/* route mount
@@ -49,7 +48,6 @@
  * ============================================================
  */
 import React, { useEffect } from 'react';
-import { LazyMotion } from 'motion/react';
 import { ensureAuthInitialized } from '@/contexts/AuthContext';
 import { ProfileProvider } from '@/contexts/useProfile';
 import { WorkspaceProvider } from '@/contexts/WorkspaceContext';
@@ -59,9 +57,6 @@ import { EnvironmentalProvider } from '@/contexts/EnvironmentalContext';
 import { ImpersonationProvider } from '@/contexts/ImpersonationContext';
 import { DestructiveActionProvider } from '@/contexts/DestructiveActionContext';
 import { AppLayout } from '@/layouts/AppLayout';
-
-const loadDomMax = () =>
-  import('@/lib/motionDomMax').then((mod) => mod.default);
 
 export const AppRouteShell: React.FC = () => {
   useEffect(() => {
@@ -93,9 +88,7 @@ export const AppRouteShell: React.FC = () => {
             <EnvironmentalProvider>
               <ImpersonationProvider>
                 <DestructiveActionProvider>
-                  <LazyMotion features={loadDomMax}>
-                    <AppLayout />
-                  </LazyMotion>
+                  <AppLayout />
                 </DestructiveActionProvider>
               </ImpersonationProvider>
             </EnvironmentalProvider>

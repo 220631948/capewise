@@ -66,6 +66,10 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import {
+  collectTransitiveStaticImports,
+  extractStaticImports,
+} from './verify-lazy-chunk-boundaries.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const DIST_DIR = path.join(ROOT, 'dist');
@@ -74,11 +78,11 @@ const VITE_BIN = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
 
 const FORBIDDEN_EAGER_CHUNKS = [
   { label: 'vendor-firebase', pattern: /\/vendor-firebase-[^/]+\.js$/ },
+  { label: 'vendor-motion', pattern: /\/vendor-motion-[^/]+\.js$/ },
   { label: 'mapLayerRegistry', pattern: /\/mapLayerRegistry-[^/]+\.js$/ },
   { label: 'coctHeritageBoundaries', pattern: /\/coctHeritageBoundaries-[^/]+\.js$/ },
   { label: 'vendor-radix', pattern: /\/vendor-radix-[^/]+\.js$/ },
   { label: 'vendor-ui-', pattern: /\/vendor-ui-[^/]+\.js$/ },
-  { label: 'vendor-motion', pattern: /\/vendor-motion-[^/]+\.js$/ },
   { label: 'mapsDiagnostics', pattern: /\/mapsDiagnostics-[^/]+\.js$/ },
 ];
 
@@ -142,6 +146,7 @@ test('detector catches forbidden eager preloads in a known-bad manifest fixture'
     <html><head>
       <script type="module" crossorigin src="/assets/index-abc.js"></script>
       <link rel="modulepreload" crossorigin href="/assets/vendor-firebase-123.js">
+      <link rel="modulepreload" crossorigin href="/assets/vendor-motion-345.js">
       <link rel="modulepreload" crossorigin href="/assets/mapLayerRegistry-456.js">
       <link rel="modulepreload" crossorigin href="/assets/vendor-ui-789.js">
       <link rel="modulepreload" crossorigin href="/assets/mapsDiagnostics-012.js">
@@ -150,7 +155,7 @@ test('detector catches forbidden eager preloads in a known-bad manifest fixture'
   const violations = findForbiddenEagerPreloads(badHtml);
   assert.deepEqual(
     violations.map((v) => v.forbidden).sort(),
-    ['mapLayerRegistry', 'mapsDiagnostics', 'vendor-firebase', 'vendor-ui-'],
+    ['mapLayerRegistry', 'mapsDiagnostics', 'vendor-firebase', 'vendor-motion', 'vendor-ui-'],
   );
 });
 
@@ -161,7 +166,7 @@ test('dist/index.html exists from production build', () => {
   );
 });
 
-test('dist/index.html eager preloads exclude vendor-firebase, mapLayerRegistry, coctHeritageBoundaries, unused vendor-radix, vendor-ui-, and mapsDiagnostics', () => {
+test('dist/index.html eager preloads exclude vendor-firebase, vendor-motion, mapLayerRegistry, coctHeritageBoundaries, unused vendor-radix, vendor-ui-, and mapsDiagnostics', () => {
   const html = fs.readFileSync(buildIndex, 'utf8');
   const eagerAssets = extractEagerJsAssets(html);
   assert.ok(eagerAssets.length > 0, 'Expected at least one eager JS asset in index.html');
@@ -171,6 +176,27 @@ test('dist/index.html eager preloads exclude vendor-firebase, mapLayerRegistry, 
     violations,
     [],
     `Forbidden eager JS preloads found in index.html: ${JSON.stringify(violations)}`
+  );
+});
+
+test('entry bundle dist/assets/index-*.js contains no direct or transitive static import of vendor-motion', () => {
+  const assetsDir = path.join(buildDir, 'assets');
+  const jsFiles = fs.readdirSync(assetsDir).filter((f) => f.endsWith('.js'));
+  const entryFile = jsFiles.find((f) => /^index-[^/]+\.js$/.test(f));
+  assert.ok(entryFile, `Expected entry chunk index-*.js in ${assetsDir}`);
+
+  const importGraph = new Map();
+  for (const file of jsFiles) {
+    const code = fs.readFileSync(path.join(assetsDir, file), 'utf8');
+    importGraph.set(file, extractStaticImports(code));
+  }
+
+  const reachable = collectTransitiveStaticImports(entryFile, importGraph);
+  const motionLeaks = [...reachable.entries()].filter(([file]) => /^vendor-motion(?:-[^./]+)?\.js$/.test(file));
+  assert.deepEqual(
+    motionLeaks,
+    [],
+    `Entry chunk ${entryFile} must not statically import vendor-motion: ${JSON.stringify(motionLeaks)}`
   );
 });
 
@@ -273,4 +299,13 @@ test('entry landing and skeleton components have zero static full motion.* impor
     /from\s+['"]motion\/react['"]/,
     'src/components/ui/SkeletonBlock.tsx must use MotionPreferenceContext instead of motion/react'
   );
+});
+
+test('src/App.tsx and src/components/ui/SkeletonBlock.tsx contain no imports from motion/react', () => {
+  const staticMotionImportRe = /^\s*import\s+[^;\n]*from\s+['"]motion\/react['"]/gm;
+  for (const rel of ['src/App.tsx', 'src/components/ui/SkeletonBlock.tsx']) {
+    const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    const hits = src.match(staticMotionImportRe) || [];
+    assert.deepEqual(hits, [], `${rel} must not import motion/react: ${hits.join('; ')}`);
+  }
 });

@@ -147,8 +147,12 @@ import { CollapsibleSidebar } from '@/components/layout/CollapsibleSidebar';
 import { useProfile } from '@/contexts/useProfile';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
 import { motion, AnimatePresence } from 'motion/react';
+import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { MotionToggle } from '@/components/MotionToggle';
+
+const loadDomMax = () =>
+  import('@/lib/motionDomMax').then((mod) => mod.default);
 
 import { useTheme } from '@/contexts/ThemeContext';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
@@ -306,6 +310,7 @@ export const AppLayout = () => {
   });
 
   return (
+    <MotionConfigBridge features={loadDomMax} strict={false}>
     <AppTitleContext.Provider value={titleContextValue}>
     <AppScrollContainerContext.Provider value={mainScrollContainerRef}>
     <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-primary-500/20 selection:text-primary-700 dark:selection:text-primary-300 transition-colors duration-200">
@@ -647,5 +652,6 @@ export const AppLayout = () => {
     </div>
     </AppScrollContainerContext.Provider>
     </AppTitleContext.Provider>
+    </MotionConfigBridge>
   );
 };

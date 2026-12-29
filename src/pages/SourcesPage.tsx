@@ -54,7 +54,8 @@ import { Search, Database, ShieldCheck, Server, Layers, HelpCircle, Globe, Spark
 import { DataStatusBanner } from "@/components/ui/DataStatusBanner";
 import { ConnectionDashboard } from "@/components/ui/ConnectionDashboard";
 import { useNavigate } from "react-router";
-import { LazyMotion, m, AnimatePresence } from "motion/react";
+import { m, AnimatePresence } from "motion/react";
+import { MotionConfigBridge } from "@/components/MotionConfigBridge";
 
 const loadDomMax = () =>
   import("@/lib/motionDomMax").then((mod) => mod.default);
@@ -143,7 +144,7 @@ export const SourcesPage = () => {
   );
 
   return (
-    <LazyMotion features={loadDomMax} strict>
+    <MotionConfigBridge features={loadDomMax}>
     <div className="bg-surface-950 min-h-full pb-32 relative text-surface-100 selection:bg-state-error/30">
       {/* Viewport-anchored by design: WebGLBackground's root is `fixed inset-0 … z-[-1]`.
           Passing `absolute inset-0` here made tailwind-merge re-anchor this full-page decorative
@@ -464,6 +465,6 @@ export const SourcesPage = () => {
         }}
       />
     </div>
-    </LazyMotion>
+    </MotionConfigBridge>
   );
 };

@@ -54,11 +54,11 @@ export const SkeletonBlock = ({
   rounded = 'md',
   lines = 0
 }: SkeletonBlockProps) => {
-  const { isMotionReduced: prefersReducedMotion } = useMotionPreference();
+  const { isMotionReduced } = useMotionPreference();
   
   const baseClasses = cn(
     "bg-muted", 
-    !prefersReducedMotion && "animate-pulse",
+    !isMotionReduced && "animate-pulse",
     {
       'rounded-sm': rounded === 'sm',
       'rounded-md': rounded === 'md',
