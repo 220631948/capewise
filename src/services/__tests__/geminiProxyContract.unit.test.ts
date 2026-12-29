@@ -106,7 +106,10 @@ describe('geminiService.streamMarketChat stateless JSON contract', () => {
   it('sends Bearer token, bounded payload.message, scrubbed and bounded payload.prompt, and yields live text', async () => {
     const prevFetch = globalThis.fetch;
     let capturedHeaders: Record<string, string> | undefined;
-    let capturedBody: any;
+    let capturedBody: {
+      action?: string;
+      payload?: { message?: string; prompt?: string };
+    } = {};
 
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
       capturedHeaders = init?.headers as Record<string, string>;
@@ -153,16 +156,16 @@ describe('geminiService.streamMarketChat stateless JSON contract', () => {
         assert.equal(chunks.join(''), 'Live Gemini market analysis for Claremont.');
         assert.equal(capturedHeaders?.Authorization, 'Bearer test-id-token');
         assert.equal(capturedBody.action, 'chat');
-        assert.equal(typeof capturedBody.payload.message, 'string');
-        assert.equal(capturedBody.payload.message.length, 4000);
-        assert.equal(typeof capturedBody.payload.prompt, 'string');
+        assert.equal(typeof capturedBody.payload?.message, 'string');
+        assert.equal(capturedBody.payload?.message?.length, 4000);
+        assert.equal(typeof capturedBody.payload?.prompt, 'string');
         assert.ok(
-          capturedBody.payload.prompt.length <= 8000,
-          `Expected prompt length <= 8000, got ${capturedBody.payload.prompt.length}`,
+          (capturedBody.payload?.prompt?.length ?? Infinity) <= 8000,
+          `Expected prompt length <= 8000, got ${capturedBody.payload?.prompt?.length}`,
         );
         for (const piiKey of ['owner', 'ownerName', 'ownerType', 'ownershipCategory', 'idNumber']) {
           assert.ok(
-            !capturedBody.payload.prompt.includes(`"${piiKey}"`),
+            !capturedBody.payload?.prompt?.includes(`"${piiKey}"`),
             `PII key "${piiKey}" must not appear in serialized Market Chat prompt`,
           );
         }
@@ -232,7 +235,13 @@ describe('siteAssemblyService.generateStatutoryFeasibility stateless JSON contra
   it('sends Bearer auth, action insights, responseMimeType, responseSchema, and parses JSON.parse(data.text)', async () => {
     const prevFetch = globalThis.fetch;
     let capturedHeaders: Record<string, string> | undefined;
-    let capturedBody: any;
+    let capturedBody: {
+      action?: string;
+      payload?: {
+        responseMimeType?: string;
+        responseSchema?: { type?: string };
+      };
+    } = {};
 
     const liveReport = {
       overallFeasibilityScore: 91,
@@ -265,8 +274,8 @@ describe('siteAssemblyService.generateStatutoryFeasibility stateless JSON contra
         assert.equal(result.summaryCommentary, 'Live Gemini statutory feasibility review.');
         assert.equal(capturedHeaders?.Authorization, 'Bearer planner-token');
         assert.equal(capturedBody.action, 'insights');
-        assert.equal(capturedBody.payload.responseMimeType, 'application/json');
-        assert.equal(capturedBody.payload.responseSchema?.type, 'OBJECT');
+        assert.equal(capturedBody.payload?.responseMimeType, 'application/json');
+        assert.equal(capturedBody.payload?.responseSchema?.type, 'OBJECT');
       });
     } finally {
       globalThis.fetch = prevFetch;
@@ -317,7 +326,10 @@ describe('siteAssemblyService.generateStatutoryFeasibility stateless JSON contra
 describe('firebaseAi proxy contract', () => {
   it('attaches Bearer token, sends action insights, and returns/yields data.text from single JSON response', async () => {
     const prevFetch = globalThis.fetch;
-    const capturedRequests: Array<{ headers: Record<string, string>; body: any }> = [];
+    const capturedRequests: Array<{
+      headers: Record<string, string>;
+      body: { action?: string; payload?: { prompt?: string } };
+    }> = [];
 
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
       capturedRequests.push({
@@ -352,7 +364,7 @@ describe('firebaseAi proxy contract', () => {
         for (const req of capturedRequests) {
           assert.equal(req.headers.Authorization, 'Bearer firebase-ai-token');
           assert.equal(req.body.action, 'insights');
-          assert.equal(typeof req.body.payload.prompt, 'string');
+          assert.equal(typeof req.body.payload?.prompt, 'string');
         }
       });
     } finally {

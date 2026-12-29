@@ -1048,8 +1048,10 @@ test('gemini chat forwards payload.prompt when present and falls back to payload
   const prevFetch = globalThis.fetch;
   process.env.GEMINI_API_KEY = 'offline-test-key';
 
-  const capturedBodies: any[] = [];
-  globalThis.fetch = (async (input: any, init?: RequestInit) => {
+  const capturedBodies: Array<{
+    contents?: Array<{ parts?: Array<{ text?: string }> }>;
+  }> = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (isGeminiApiUrl(input)) {
       const rawBody = typeof init?.body === 'string' ? init.body : '';
       capturedBodies.push(JSON.parse(rawBody));
@@ -1101,8 +1103,8 @@ test('gemini chat forwards payload.prompt when present and falls back to payload
     assert.deepEqual(await resMessageOnly.json(), { text: 'Live chat reply from Gemini' });
 
     assert.equal(capturedBodies.length, 2);
-    assert.equal(capturedBodies[0].contents[0].parts[0].text, 'Context + Short question');
-    assert.equal(capturedBodies[1].contents[0].parts[0].text, 'Message-only question');
+    assert.equal(capturedBodies[0].contents?.[0]?.parts?.[0]?.text, 'Context + Short question');
+    assert.equal(capturedBodies[1].contents?.[0]?.parts?.[0]?.text, 'Message-only question');
   } finally {
     globalThis.fetch = prevFetch;
     if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
@@ -1115,7 +1117,12 @@ test('gemini insights forwards responseMimeType and responseSchema into Gemini g
   const prevFetch = globalThis.fetch;
   process.env.GEMINI_API_KEY = 'offline-test-key';
 
-  let capturedBody: any = null;
+  let capturedBody: {
+    generationConfig?: {
+      responseMimeType?: string;
+      responseSchema?: Record<string, unknown>;
+    };
+  } | null = null;
   const structuredJson = JSON.stringify({
     overallFeasibilityScore: 89,
     recommendationRating: 'HIGHLY_FEASIBLE',
@@ -1130,7 +1137,7 @@ test('gemini insights forwards responseMimeType and responseSchema into Gemini g
     estimatedTimelineMonths: 6,
   });
 
-  globalThis.fetch = (async (input: any, init?: RequestInit) => {
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (isGeminiApiUrl(input)) {
       const rawBody = typeof init?.body === 'string' ? init.body : '';
       capturedBody = JSON.parse(rawBody);
