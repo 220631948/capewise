@@ -24,6 +24,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
 import {
@@ -33,19 +34,28 @@ import {
   buildLayerTileCacheKey,
   setTileCacheEntry,
   invalidateLayerTileCache,
+  isValidLayerId,
+  isAuthorizedForImportedLayer,
 } from './tileCache.ts';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const serverSource = fs.readFileSync(path.join(repoRoot, 'server.ts'), 'utf8');
 
-function httpGet(
+function httpRequest(
   port: number,
+  method: 'GET' | 'POST',
   reqPath: string,
   headers: Record<string, string>,
+  body?: string,
 ): Promise<{ status: number; body: Buffer; headers: http.IncomingHttpHeaders }> {
   return new Promise((resolve, reject) => {
+    const reqHeaders: Record<string, string> = { ...headers };
+    if (body !== undefined) {
+      reqHeaders['content-type'] = 'application/json';
+      reqHeaders['content-length'] = String(Buffer.byteLength(body));
+    }
     const req = http.request(
-      { hostname: '127.0.0.1', port, path: reqPath, method: 'GET', headers },
+      { hostname: '127.0.0.1', port, path: reqPath, method, headers: reqHeaders },
       (res) => {
         const chunks: Buffer[] = [];
         res.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
@@ -59,8 +69,19 @@ function httpGet(
       },
     );
     req.on('error', reject);
+    if (body !== undefined) {
+      req.write(body);
+    }
     req.end();
   });
+}
+
+function httpGet(
+  port: number,
+  reqPath: string,
+  headers: Record<string, string>,
+): Promise<{ status: number; body: Buffer; headers: http.IncomingHttpHeaders }> {
+  return httpRequest(port, 'GET', reqPath, headers);
 }
 
 describe('tileCache privilege-scoped keys and collision resistance', () => {
@@ -139,6 +160,125 @@ describe('tileCache privilege-scoped keys and collision resistance', () => {
   });
 });
 
+describe('isValidLayerId single-segment validation', () => {
+  it('accepts valid single-segment layer IDs including reference fallback layers', () => {
+    const validIds = [
+      'import-layer-job-123',
+      'wcg-provincial-cadastre',
+      'provincial_cadastre',
+      'wcg_cadastre',
+      'cct-udz-boundary',
+      'udz',
+      'A',
+      'a'.repeat(128),
+    ];
+    for (const id of validIds) {
+      assert.equal(isValidLayerId(id), true, `expected ${id} to be valid`);
+    }
+  });
+
+  it('rejects multi-segment paths, dots, whitespace, oversized strings, and non-strings', () => {
+    const invalidInputs: unknown[] = [
+      '',
+      'a'.repeat(129),
+      'victim-layer/features/f-0',
+      'a/b',
+      '../secret',
+      '.',
+      '..',
+      'layer.json',
+      'layer with space',
+      ' layer-1',
+      'layer\nid',
+      null,
+      undefined,
+      123,
+      true,
+      {},
+      ['layer-1'],
+    ];
+    for (const input of invalidInputs) {
+      assert.equal(isValidLayerId(input), false, `expected ${JSON.stringify(input)} to be rejected`);
+    }
+  });
+});
+
+describe('isAuthorizedForImportedLayer fail-closed checks', () => {
+  it('always authorizes super_admin regardless of tenantId or ownerId', () => {
+    const superCaller = { isSuperAdmin: true, tenantId: null, uid: 'super-1' };
+    assert.equal(isAuthorizedForImportedLayer({ tenantId: 'tenant-beta' }, superCaller), true);
+    assert.equal(isAuthorizedForImportedLayer({ tenantId: null }, superCaller), true);
+    assert.equal(isAuthorizedForImportedLayer({ tenantId: '' }, superCaller), true);
+    assert.equal(isAuthorizedForImportedLayer({}, superCaller), true);
+  });
+
+  it('enforces strict tenant match when document has a non-empty tenantId', () => {
+    assert.equal(
+      isAuthorizedForImportedLayer(
+        { tenantId: 'tenant-alpha', ownerId: 'other-uid' },
+        { isSuperAdmin: false, tenantId: 'tenant-alpha', uid: 'user-1' },
+      ),
+      true,
+    );
+    assert.equal(
+      isAuthorizedForImportedLayer(
+        { tenantId: 'tenant-beta', ownerId: 'user-1' },
+        { isSuperAdmin: false, tenantId: 'tenant-alpha', uid: 'user-1' },
+      ),
+      false,
+    );
+    assert.equal(
+      isAuthorizedForImportedLayer(
+        { tenantId: 'tenant-beta' },
+        { isSuperAdmin: false, tenantId: null, uid: 'user-1' },
+      ),
+      false,
+    );
+  });
+
+  it('fails closed when tenantId is null, empty, or missing unless ownerId matches caller uid', () => {
+    const tenantlessDocs: Record<string, unknown>[] = [
+      { tenantId: null, ownerId: 'owner-uid' },
+      { tenantId: '', ownerId: 'owner-uid' },
+      { tenantId: '   ', ownerId: 'owner-uid' },
+      { ownerId: 'owner-uid' },
+    ];
+
+    for (const doc of tenantlessDocs) {
+      assert.equal(
+        isAuthorizedForImportedLayer(doc, { isSuperAdmin: false, tenantId: 'tenant-alpha', uid: 'other-uid' }),
+        false,
+        'non-owner in a tenant must be denied on tenantless doc',
+      );
+      assert.equal(
+        isAuthorizedForImportedLayer(doc, { isSuperAdmin: false, tenantId: null, uid: 'other-uid' }),
+        false,
+        'non-owner without tenant must be denied on tenantless doc',
+      );
+      assert.equal(
+        isAuthorizedForImportedLayer(doc, { isSuperAdmin: false, tenantId: 'tenant-alpha', uid: 'owner-uid' }),
+        true,
+        'matching ownerId must be allowed on legacy tenantless doc',
+      );
+      assert.equal(
+        isAuthorizedForImportedLayer(doc, { isSuperAdmin: false, tenantId: null, uid: 'owner-uid' }),
+        true,
+        'solo-user matching ownerId must be allowed on legacy tenantless doc',
+      );
+    }
+
+    // Document with neither tenantId nor ownerId denies all non-super callers
+    assert.equal(
+      isAuthorizedForImportedLayer({}, { isSuperAdmin: false, tenantId: 'tenant-alpha', uid: 'user-1' }),
+      false,
+    );
+    assert.equal(
+      isAuthorizedForImportedLayer({ tenantId: null, ownerId: '' }, { isSuperAdmin: false, tenantId: null, uid: '' }),
+      false,
+    );
+  });
+});
+
 describe('cross-tenant vector tile cache isolation (HTTP regression)', () => {
   let server: http.Server | null = null;
 
@@ -151,7 +291,10 @@ describe('cross-tenant vector tile cache isolation (HTTP regression)', () => {
 
   async function startTileTestServer() {
     const app = express();
+    app.use(express.json());
     const tileCache: Record<string, any> = {};
+    let firestoreLookups = 0;
+    let firestoreUpdates = 0;
 
     const propertyDocs = [
       {
@@ -168,19 +311,39 @@ describe('cross-tenant vector tile cache isolation (HTTP regression)', () => {
       },
     ];
 
-    const importedLayers: Record<string, { tenantId: string; geojson: GeoJSON.FeatureCollection }> = {
+    const makeFeatureCollection = (label: string): GeoJSON.FeatureCollection => ({
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
+          properties: { label },
+        },
+      ],
+    });
+
+    const importedLayers: Record<string, Record<string, unknown>> = {
       'tenant-beta-private-layer': {
         tenantId: 'tenant-beta',
-        geojson: {
-          type: 'FeatureCollection',
-          features: [
-            {
-              type: 'Feature',
-              geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
-              properties: { label: 'CANARY-LAYER-TENANT-BETA' },
-            },
-          ],
-        },
+        ownerId: 'beta-owner',
+        geojson: makeFeatureCollection('CANARY-LAYER-TENANT-BETA'),
+      },
+      'tenantless-null-layer': {
+        tenantId: null,
+        ownerId: 'solo-owner',
+        geojson: makeFeatureCollection('CANARY-TENANTLESS-NULL'),
+      },
+      'tenantless-empty-layer': {
+        tenantId: '',
+        ownerId: 'solo-owner',
+        geojson: makeFeatureCollection('CANARY-TENANTLESS-EMPTY'),
+      },
+      'tenantless-missing-layer': {
+        ownerId: 'solo-owner',
+        geojson: makeFeatureCollection('CANARY-TENANTLESS-MISSING'),
+      },
+      'tenant-beta-private-layer/features/f-0': {
+        geojson: makeFeatureCollection('CANARY-FEATURE-SUBDOC'),
       },
     };
 
@@ -199,15 +362,59 @@ describe('cross-tenant vector tile cache isolation (HTTP regression)', () => {
     app.use((req: any, _res, next) => {
       const role = String(req.headers['x-test-role'] || 'viewer');
       const tenantHeader = req.headers['x-test-tenant'];
+      const uidHeader = req.headers['x-test-uid'];
       const tenantId = typeof tenantHeader === 'string' && tenantHeader.length > 0 ? tenantHeader : null;
+      const uid = typeof uidHeader === 'string' && uidHeader.length > 0 ? uidHeader : 'default-user';
       req.auth = {
         identity: {
           role,
           tenantId,
+          uid,
           isSuperAdmin: role === 'super_admin',
         },
       };
       next();
+    });
+
+    const testRateLimiter = rateLimit({
+      windowMs: 60 * 1000,
+      max: 1000,
+      standardHeaders: true,
+      legacyHeaders: false,
+      validate: { trustProxy: false, forwardedHeader: false },
+    });
+
+    // Mirrors server.ts POST /api/process-geojson
+    app.post('/api/process-geojson', testRateLimiter, (req: any, res) => {
+      const { layerId, geojson, tenantId } = req.body ?? {};
+      if (!layerId || !geojson) return res.status(400).json({ error: 'Missing required fields' });
+      if (!isValidLayerId(layerId)) {
+        return res.status(400).json({ error: 'Invalid layerId', code: 'INVALID_LAYER_ID' });
+      }
+      const { isSuperAdmin: isSuper, tenantId: callerTenantId, uid: callerUid } = req.auth.identity;
+      if (!isSuper) {
+        if (!tenantId) {
+          return res.status(400).json({ error: 'tenantId is required for this operation', code: 'TENANT_ID_REQUIRED' });
+        }
+        if (callerTenantId !== tenantId) {
+          return res.status(403).json({ error: 'Forbidden: Cannot process GeoJSON for a different tenant' });
+        }
+      }
+      firestoreLookups += 1;
+      const layerData = importedLayers[layerId];
+      if (!layerData) {
+        return res.status(404).json({ error: 'Imported layer not found', code: 'LAYER_NOT_FOUND' });
+      }
+      if (!isAuthorizedForImportedLayer(layerData, {
+        isSuperAdmin: isSuper,
+        tenantId: callerTenantId ?? null,
+        uid: callerUid ?? null,
+      })) {
+        return res.status(403).json({ error: 'Forbidden: Cannot process GeoJSON for another tenant', code: 'TENANT_MISMATCH' });
+      }
+      firestoreUpdates += 1;
+      const featureCount = geojson.features?.length || 0;
+      return res.json({ success: true, message: `Successfully processed ${featureCount} features.` });
     });
 
     // Mirrors server.ts GET /api/tiles/properties/:z/:x/:y.pbf
@@ -251,10 +458,14 @@ describe('cross-tenant vector tile cache isolation (HTTP regression)', () => {
     });
 
     // Mirrors server.ts GET /api/tiles/:layerId/:z/:x/:y.pbf
-    app.get('/api/tiles/:layerId/:z/:x/:y.pbf', (req: any, res) => {
+    app.get('/api/tiles/:layerId/:z/:x/:y.pbf', testRateLimiter, (req: any, res) => {
       const { layerId, z, x, y } = req.params as Record<string, string>;
+      if (!isValidLayerId(layerId)) {
+        return res.status(400).json({ error: 'Invalid layerId', code: 'INVALID_LAYER_ID' });
+      }
       const { identity } = req.auth;
       const callerTenant = identity.tenantId || null;
+      const callerUid = identity.uid || null;
       const isSuper = identity.isSuperAdmin;
 
       res.setHeader('Cache-Control', 'private, max-age=300');
@@ -264,22 +475,33 @@ describe('cross-tenant vector tile cache isolation (HTTP regression)', () => {
       let tileIndex = tileCache[cacheKey];
       if (!tileIndex) {
         let geojson: GeoJSON.FeatureCollection | null = null;
+        let isOwnerOnlyLayer = false;
+        firestoreLookups += 1;
         const imported = importedLayers[layerId];
         if (imported) {
-          if (!isSuper && imported.tenantId && imported.tenantId !== callerTenant) {
+          if (!isAuthorizedForImportedLayer(imported, {
+            isSuperAdmin: isSuper,
+            tenantId: callerTenant,
+            uid: callerUid,
+          })) {
             return res.status(403).json({
               error: 'Forbidden: Tenant mismatch for imported layer',
               code: 'TENANT_MISMATCH',
             });
           }
-          geojson = imported.geojson;
+          if (!isSuper && !(typeof imported.tenantId === 'string' && imported.tenantId.trim().length > 0)) {
+            isOwnerOnlyLayer = true;
+          }
+          geojson = imported.geojson as GeoJSON.FeatureCollection;
         }
         if (!geojson && (layerId === 'wcg-provincial-cadastre' || layerId === 'cct-udz-boundary')) {
           geojson = publicFallbackGeoJson;
         }
         if (!geojson) return res.status(204).end();
         tileIndex = new geojsonvt(geojson, { maxZoom: 20, indexMaxZoom: 7 });
-        setTileCacheEntry(tileCache, cacheKey, tileIndex);
+        if (!isOwnerOnlyLayer) {
+          setTileCacheEntry(tileCache, cacheKey, tileIndex);
+        }
       }
 
       const tile = tileIndex.getTile(Number(z), Number(x), Number(y));
@@ -293,11 +515,14 @@ describe('cross-tenant vector tile cache isolation (HTTP regression)', () => {
     });
     const addr = server!.address();
     assert.ok(addr && typeof addr !== 'string');
-    return addr.port;
+    return {
+      port: addr.port,
+      getStats: () => ({ firestoreLookups, firestoreUpdates }),
+    };
   }
 
   it('Scenario 1: super_admin(tenantId=null) warming properties tile does not leak tenant-beta features to viewer(tenantId=null)', async () => {
-    const port = await startTileTestServer();
+    const { port } = await startTileTestServer();
 
     const propSuper = await httpGet(port, '/api/tiles/properties/0/0/0.pbf', {
       'x-test-role': 'super_admin',
@@ -338,7 +563,7 @@ describe('cross-tenant vector tile cache isolation (HTTP regression)', () => {
   });
 
   it('Scenario 2: super_admin(tenantId=tenant-alpha) warming tenant-beta layer still yields 403 TENANT_MISMATCH for viewer(tenantId=tenant-alpha)', async () => {
-    const port = await startTileTestServer();
+    const { port } = await startTileTestServer();
 
     const layerSuper = await httpGet(port, '/api/tiles/tenant-beta-private-layer/0/0/0.pbf', {
       'x-test-role': 'super_admin',
@@ -372,7 +597,7 @@ describe('cross-tenant vector tile cache isolation (HTTP regression)', () => {
   });
 
   it('serves public fallback layers normally under isolated caller scopes', async () => {
-    const port = await startTileTestServer();
+    const { port } = await startTileTestServer();
 
     for (const layerId of ['wcg-provincial-cadastre', 'cct-udz-boundary']) {
       const superRes = await httpGet(port, `/api/tiles/${layerId}/0/0/0.pbf`, {
@@ -387,6 +612,124 @@ describe('cross-tenant vector tile cache isolation (HTTP regression)', () => {
       });
       assert.equal(viewerRes.status, 200);
       assert.ok(viewerRes.body.toString('latin1').includes('PUBLIC-CADASTRE-FALLBACK'));
+    }
+  });
+
+  it('rejects multi-segment URL-encoded layerId on GET /api/tiles without touching Firestore', async () => {
+    const { port, getStats } = await startTileTestServer();
+    const res = await httpGet(
+      port,
+      '/api/tiles/tenant-beta-private-layer%2Ffeatures%2Ff-0/0/0/0.pbf',
+      { 'x-test-role': 'viewer', 'x-test-tenant': 'tenant-alpha' },
+    );
+    assert.equal(res.status, 400);
+    assert.equal(JSON.parse(res.body.toString('utf8')).code, 'INVALID_LAYER_ID');
+    assert.equal(getStats().firestoreLookups, 0);
+  });
+
+  it('fails closed on tenantless imported layers in GET /api/tiles for non-owners while allowing owner and super_admin without cache leakage', async () => {
+    const { port } = await startTileTestServer();
+
+    for (const layerId of ['tenantless-null-layer', 'tenantless-empty-layer', 'tenantless-missing-layer']) {
+      // Owner succeeds
+      const ownerRes = await httpGet(port, `/api/tiles/${layerId}/0/0/0.pbf`, {
+        'x-test-role': 'viewer',
+        'x-test-uid': 'solo-owner',
+      });
+      assert.equal(ownerRes.status, 200, `owner should be allowed to render ${layerId}`);
+
+      // Non-owner in same (null-tenant) bucket must still receive 403 and not hit owner cache
+      const nonOwnerRes = await httpGet(port, `/api/tiles/${layerId}/0/0/0.pbf`, {
+        'x-test-role': 'viewer',
+        'x-test-uid': 'other-user',
+      });
+      assert.equal(nonOwnerRes.status, 403, `non-owner must be denied on ${layerId}`);
+      assert.equal(JSON.parse(nonOwnerRes.body.toString('utf8')).code, 'TENANT_MISMATCH');
+
+      // super_admin succeeds
+      const superRes = await httpGet(port, `/api/tiles/${layerId}/0/0/0.pbf`, {
+        'x-test-role': 'super_admin',
+        'x-test-uid': 'super-1',
+      });
+      assert.equal(superRes.status, 200, `super_admin should be allowed to render ${layerId}`);
+    }
+  });
+
+  it('validates layerId, returns 404 on missing layers, and fails closed on tenantless layers in POST /api/process-geojson', async () => {
+    const { port, getStats } = await startTileTestServer();
+    const sampleGeoJson = { type: 'FeatureCollection', features: [] };
+
+    // Multi-segment layerId rejected with 400 before Firestore lookup
+    const traversalRes = await httpRequest(
+      port,
+      'POST',
+      '/api/process-geojson',
+      { 'x-test-role': 'viewer', 'x-test-tenant': 'tenant-alpha', 'x-test-uid': 'user-1' },
+      JSON.stringify({
+        layerId: 'tenant-beta-private-layer/features/f-0',
+        geojson: sampleGeoJson,
+        tenantId: 'tenant-alpha',
+      }),
+    );
+    assert.equal(traversalRes.status, 400);
+    assert.equal(JSON.parse(traversalRes.body.toString('utf8')).code, 'INVALID_LAYER_ID');
+    assert.equal(getStats().firestoreLookups, 0);
+
+    // Non-string layerId payloads rejected with 400 before Firestore lookup
+    for (const badLayerId of [123, { path: 'a/b' }, ['layer-1']]) {
+      const nonStringRes = await httpRequest(
+        port,
+        'POST',
+        '/api/process-geojson',
+        { 'x-test-role': 'viewer', 'x-test-tenant': 'tenant-alpha', 'x-test-uid': 'user-1' },
+        JSON.stringify({ layerId: badLayerId, geojson: sampleGeoJson, tenantId: 'tenant-alpha' }),
+      );
+      assert.equal(nonStringRes.status, 400);
+      assert.equal(JSON.parse(nonStringRes.body.toString('utf8')).code, 'INVALID_LAYER_ID');
+    }
+    assert.equal(getStats().firestoreLookups, 0);
+
+    // Missing document returns 404 without calling update
+    const missingRes = await httpRequest(
+      port,
+      'POST',
+      '/api/process-geojson',
+      { 'x-test-role': 'viewer', 'x-test-tenant': 'tenant-alpha', 'x-test-uid': 'user-1' },
+      JSON.stringify({ layerId: 'nonexistent-layer', geojson: sampleGeoJson, tenantId: 'tenant-alpha' }),
+    );
+    assert.equal(missingRes.status, 404);
+    assert.equal(JSON.parse(missingRes.body.toString('utf8')).code, 'LAYER_NOT_FOUND');
+    assert.equal(getStats().firestoreUpdates, 0);
+
+    // Tenantless documents fail closed for non-owners, allow matching owner and super_admin
+    for (const layerId of ['tenantless-null-layer', 'tenantless-empty-layer', 'tenantless-missing-layer']) {
+      const deniedRes = await httpRequest(
+        port,
+        'POST',
+        '/api/process-geojson',
+        { 'x-test-role': 'viewer', 'x-test-tenant': 'tenant-alpha', 'x-test-uid': 'other-user' },
+        JSON.stringify({ layerId, geojson: sampleGeoJson, tenantId: 'tenant-alpha' }),
+      );
+      assert.equal(deniedRes.status, 403);
+      assert.equal(JSON.parse(deniedRes.body.toString('utf8')).code, 'TENANT_MISMATCH');
+
+      const ownerRes = await httpRequest(
+        port,
+        'POST',
+        '/api/process-geojson',
+        { 'x-test-role': 'viewer', 'x-test-tenant': 'tenant-alpha', 'x-test-uid': 'solo-owner' },
+        JSON.stringify({ layerId, geojson: sampleGeoJson, tenantId: 'tenant-alpha' }),
+      );
+      assert.equal(ownerRes.status, 200);
+
+      const superRes = await httpRequest(
+        port,
+        'POST',
+        '/api/process-geojson',
+        { 'x-test-role': 'super_admin', 'x-test-uid': 'super-1' },
+        JSON.stringify({ layerId, geojson: sampleGeoJson }),
+      );
+      assert.equal(superRes.status, 200);
     }
   });
 });
@@ -441,6 +784,31 @@ describe('server.ts tile cache wiring contract', () => {
     assert.ok(
       serverSource.includes('invalidateLayerTileCache(tileCache, ['),
       'provincial cadastre background hydration must invalidate all scoped layer cache keys',
+    );
+  });
+
+  it('validates layerId and enforces fail-closed tenant checks on POST /api/process-geojson and GET /api/tiles/:layerId', () => {
+    assert.equal(
+      serverSource.match(/if \(!isValidLayerId\(layerId\)\)/g)?.length,
+      2,
+      'server.ts must validate layerId with isValidLayerId on both imported layer routes',
+    );
+    assert.equal(
+      serverSource.match(/!isAuthorizedForImportedLayer\(/g)?.length,
+      2,
+      'server.ts must enforce fail-closed isAuthorizedForImportedLayer on both imported layer routes',
+    );
+    assert.ok(
+      serverSource.includes("if (!layerSnap.exists) {\n        return res.status(404).json({ error: 'Imported layer not found', code: 'LAYER_NOT_FOUND' });"),
+      'POST /api/process-geojson must return 404 when the target layer document does not exist',
+    );
+    assert.ok(
+      !serverSource.includes('!isSuper && layerData?.tenantId && layerData.tenantId !== callerTenantId'),
+      'POST /api/process-geojson must not use the legacy fail-open tenantId check',
+    );
+    assert.ok(
+      !serverSource.includes('!isSuper && data?.tenantId && data.tenantId !== callerTenant'),
+      'GET /api/tiles/:layerId must not use the legacy fail-open tenantId check',
     );
   });
 });

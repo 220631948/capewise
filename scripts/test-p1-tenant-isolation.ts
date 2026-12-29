@@ -116,11 +116,15 @@ const tenantRoutes = [
   { method: 'post', path: '/api/planning/parcel/:id/pre-screen' },
   { method: 'get', path: '/api/planning/parcel/:id/potential' },
   { method: 'get', path: '/api/parcels/:parcelId/sectional-scheme' },
+  { method: 'post', path: '/api/process-geojson' },
+  { method: 'get', path: '/api/tiles/:layerId/:z/:x/:y.pbf' },
 ];
 
 for (const ep of tenantRoutes) {
   test(`P1-server: ${ep.method.toUpperCase()} ${ep.path} has requireAuth()`, () => {
-    const escapedPath = ep.path.replace(/\//g, '\\/').replace(/:[a-zA-Z0-9_]+/g, ':[a-zA-Z0-9_]+');
+    const escapedPath = ep.path
+      .replace(/[\\./]/g, '\\$&')
+      .replace(/:[a-zA-Z0-9_]+/g, ':[a-zA-Z0-9_]+');
     const regex = new RegExp(`app\\.${ep.method}\\(\\s*['"]${escapedPath}['"]([\\s\\S]*?)(?:=>|function)`);
     const match = regex.exec(serverContent);
     assert.ok(match, `${ep.path}: route must exist in server.ts`);
@@ -131,6 +135,23 @@ for (const ep of tenantRoutes) {
     );
   });
 }
+
+test('P1-server: imported layer routes validate single-segment layerId and fail closed on tenant checks', () => {
+  const processStart = serverContent.indexOf("app.post('/api/process-geojson'");
+  assert.ok(processStart !== -1, 'POST /api/process-geojson must exist in server.ts');
+  const processBlock = serverContent.slice(processStart, processStart + 2500);
+  assertContains('POST /api/process-geojson validates layerId', processBlock, 'isValidLayerId(layerId)');
+  assertContains('POST /api/process-geojson checks layerSnap.exists', processBlock, 'if (!layerSnap.exists)');
+  assertContains('POST /api/process-geojson uses fail-closed authorization', processBlock, 'isAuthorizedForImportedLayer(');
+  assertNotContains('POST /api/process-geojson has no fail-open tenant check', processBlock, 'layerData?.tenantId && layerData.tenantId !==');
+
+  const tilesStart = serverContent.indexOf("app.get('/api/tiles/:layerId/:z/:x/:y.pbf'");
+  assert.ok(tilesStart !== -1, 'GET /api/tiles/:layerId/:z/:x/:y.pbf must exist in server.ts');
+  const tilesBlock = serverContent.slice(tilesStart, tilesStart + 3200);
+  assertContains('GET /api/tiles/:layerId validates layerId', tilesBlock, 'isValidLayerId(layerId)');
+  assertContains('GET /api/tiles/:layerId uses fail-closed authorization', tilesBlock, 'isAuthorizedForImportedLayer(');
+  assertNotContains('GET /api/tiles/:layerId has no fail-open tenant check', tilesBlock, 'data?.tenantId && data.tenantId !==');
+});
 
 // ---------------------------------------------------------------------------
 // Hook schemas: provenance fields on each interface
