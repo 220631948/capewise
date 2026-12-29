@@ -23,6 +23,9 @@
  *   Insights tab of /app/solar. Paid, authenticated, entitlement-gated.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Forwarded site coordinates [lng, lat] and estimated systemCapexZar
+ *     (from estimateSystemCapexZar) in POST /api/solar/reports/dossier requests and
+ *     added configurable site longitude/latitude inputs in Assessment Configuration.
  *   - 2026-12-24: Dispatched COMMERCIAL_CHECKOUT_EVENT with feature 'solar_sealed_report'
  *     so sealed-report upgrade clicks route through role-aware self-serve billing, and
  *     updated paywall notice/CTA copy accordingly.
@@ -71,8 +74,17 @@ interface AssessmentConfig {
   batteryKwh: number;
   azimuth: number;
   tilt: number;
+  longitude: number;
+  latitude: number;
   distributor: Distributor;
 }
+
+export interface InsightsTabProps {
+  /** Optional initial site coordinates [longitude, latitude] in EPSG:4326. */
+  siteCoordinates?: [number, number];
+}
+
+const DEFAULT_SITE_COORDINATES: [number, number] = [18.4241, -33.9249];
 
 interface AssessmentResultState {
   siteId: string;
@@ -108,13 +120,15 @@ function formatPayback(years: number | null | undefined): string {
   return `${years.toFixed(1)} yrs`;
 }
 
-export const InsightsTab: React.FC = () => {
+export const InsightsTab: React.FC<InsightsTabProps> = ({ siteCoordinates }) => {
   const [entitled, setEntitled] = useState(false);
   const [config, setConfig] = useState<AssessmentConfig>({
     systemKwp: 5,
     batteryKwh: 10,
     azimuth: 0,
     tilt: 15,
+    longitude: siteCoordinates?.[0] ?? DEFAULT_SITE_COORDINATES[0],
+    latitude: siteCoordinates?.[1] ?? DEFAULT_SITE_COORDINATES[1],
     distributor: 'both',
   });
   const [running, setRunning] = useState(false);
@@ -299,12 +313,18 @@ export const InsightsTab: React.FC = () => {
       const headers = await buildAuthHeaders(true);
       const siteId = assessmentResult?.siteId || assessmentId || `assessment_${crypto.randomUUID().slice(0, 8)}`;
       const simPayload = buildSimulationPayload(siteId);
+      const systemCapexZar =
+        assessmentResult?.estimatedCapexZar ??
+        estimateSystemCapexZar(config.systemKwp, config.batteryKwh);
+      const coordinates: [number, number] = [config.longitude, config.latitude];
 
       const response = await fetch(resolveApiUrl('/api/solar/reports/dossier'), {
         method: 'POST',
         headers,
         body: JSON.stringify({
           ...simPayload,
+          coordinates,
+          systemCapexZar,
           tier: format === 'sealed' ? 'SEALED' : 'PLAIN',
         }),
       });
@@ -439,6 +459,46 @@ export const InsightsTab: React.FC = () => {
                 />
                 <span className="text-xs text-surface-500">0 = flat</span>
               </div>
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="insights-longitude" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+                Longitude (°E)
+              </label>
+              <input
+                id="insights-longitude"
+                type="number"
+                min={-180}
+                max={180}
+                step={0.0001}
+                value={config.longitude}
+                onChange={(e) => {
+                  const parsed = Number(e.target.value);
+                  if (Number.isFinite(parsed)) {
+                    setConfig({ ...config, longitude: Math.max(-180, Math.min(180, parsed)) });
+                  }
+                }}
+                className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              />
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="insights-latitude" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+                Latitude (°N/S)
+              </label>
+              <input
+                id="insights-latitude"
+                type="number"
+                min={-90}
+                max={90}
+                step={0.0001}
+                value={config.latitude}
+                onChange={(e) => {
+                  const parsed = Number(e.target.value);
+                  if (Number.isFinite(parsed)) {
+                    setConfig({ ...config, latitude: Math.max(-90, Math.min(90, parsed)) });
+                  }
+                }}
+                className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              />
             </div>
             <div className="space-y-2 flex flex-col justify-end">
               <span className="text-xs font-semibold text-surface-600 uppercase tracking-wider">Distributor</span>

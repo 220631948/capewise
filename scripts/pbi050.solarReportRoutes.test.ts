@@ -51,6 +51,14 @@ import {
   createSolarDossierHandler,
   createTariffStalenessHandler,
 } from '../src/services/solar/solarReportHandlers';
+import {
+  DEFAULT_SYSTEM_CAPEX_ZAR,
+  SOLAR_DEMO_FIXTURE,
+  SOLAR_DEMO_FIXTURE_NOTICE,
+} from '../src/services/solar/solarReportDefaults';
+import { BillingEntitlementResolver } from '../src/services/billing/BillingEntitlementResolver';
+import { generateDossierPdf } from '../src/services/solar/solarDossierPdfService';
+import { SolarFinancingEngine } from '../src/services/solar/solarFinancingEngine';
 
 interface CapturedResponse {
   status: number;
@@ -135,24 +143,31 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(badCapacity.captured.body.code, 'INVALID_PV_SPEC');
   });
 
-  test('PLAIN request returns an unsealed PDF payload and writes no seal record', async () => {
+  test('PLAIN request returns an unsealed PDF payload, skips billing checks, and writes no seal record', async () => {
     const store = createCapturingSealStore();
+    let entitlementChecked = false;
     const handler = createSolarDossierHandler({
       errorHandler,
       getSealStoreDb: () => store.db as any,
+      checkSealedEntitlement: async () => {
+        entitlementChecked = true;
+        return { entitled: false, reason: 'SUBSCRIPTION_REQUIRED' };
+      },
     });
     const { res, captured } = createFakeRes();
 
     await handler({ body: PLAIN_BODY, query: {} }, res);
 
+    assert.equal(entitlementChecked, false, 'PLAIN preview must never trigger billing checks');
     assert.equal(captured.status, 200);
     assert.equal(captured.body.status, 'ok');
     assert.equal(captured.body.tier, 'PLAIN');
     assert.equal(captured.body.isSealed, false);
     assert.equal(captured.body.sealRecord, null);
     assert.equal(captured.body.dataQuality.status, 'DEMO_FIXTURE');
-    assert.equal(typeof captured.body.dataQuality.notice, 'string');
-    assert.deepEqual(captured.body.dataQuality.siteInputs.coordinates, [18.4629, -33.9591]);
+    assert.equal(captured.body.dataQuality.notice, SOLAR_DEMO_FIXTURE_NOTICE);
+    assert.deepEqual(captured.body.dataQuality.siteInputs.coordinates, SOLAR_DEMO_FIXTURE.coordinates);
+    assert.equal(captured.body.dataQuality.siteInputs.systemCapexZar, DEFAULT_SYSTEM_CAPEX_ZAR);
     assert.equal(captured.body.dossierId, 'dossier-route-site-1');
     assert.equal(captured.body.manifestId, 'manifest-route-site-1');
     assert.match(captured.body.sha256Digest, /^[0-9a-f]{64}$/);
@@ -165,19 +180,54 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(store.saved.length, 0, 'PLAIN tier must not persist a seal');
   });
 
-  test('SEALED request seals the exact returned PDF bytes', async () => {
+  test('SEALED request for entitled paid tenant embeds supplied coordinates & CapEx and seals exact PDF bytes', async () => {
     const store = createCapturingSealStore();
+    const capturedDossiers: any[] = [];
+    const capturedPdfOptions: any[] = [];
+    const clientCoords: [number, number] = [18.4241, -33.9249];
+    const clientCapexZar = 140_000;
+
+    const resolver = new BillingEntitlementResolver({
+      getSubscription: async (tenantId) =>
+        tenantId === 'tenant-pro'
+          ? {
+              tenantId: 'tenant-pro',
+              planId: 'pro',
+              status: 'active',
+              exportsUsed: 2,
+              exportQuota: 25,
+              currentPeriodEnd: '2027-01-31T00:00:00Z',
+              updatedAt: '2026-12-01T00:00:00Z',
+            }
+          : null,
+    });
+
     const handler = createSolarDossierHandler({
       errorHandler,
       getSealStoreDb: () => store.db as any,
+      checkSealedEntitlement: (input) => resolver.resolve(input),
+      generatePdf: async (dossier, options) => {
+        capturedDossiers.push(dossier);
+        capturedPdfOptions.push(options);
+        return generateDossierPdf(dossier, options);
+      },
     });
     const { res, captured } = createFakeRes();
 
     await handler(
       {
-        body: { ...PLAIN_BODY, tier: 'SEALED', generatedByUserId: 'spoofed-body-user' },
+        body: {
+          ...PLAIN_BODY,
+          tier: 'SEALED',
+          coordinates: clientCoords,
+          systemCapexZar: clientCapexZar,
+          generatedByUserId: 'spoofed-body-user',
+        },
         query: {},
-        auth: { decodedToken: { uid: 'verified-principal-1' } },
+        auth: {
+          decodedToken: { uid: 'verified-principal-1' },
+          identity: { uid: 'verified-principal-1', tenantId: 'tenant-pro', role: 'standard_user' },
+        },
       },
       res
     );
@@ -185,13 +235,41 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(captured.status, 200);
     assert.equal(captured.body.tier, 'SEALED');
     assert.equal(captured.body.isSealed, true);
+    assert.equal(captured.body.dataQuality.status, 'CLIENT_SUPPLIED');
+    assert.equal(captured.body.dataQuality.notice, null);
+    assert.deepEqual(captured.body.dataQuality.siteInputs.coordinates, clientCoords);
+    assert.equal(captured.body.dataQuality.siteInputs.systemCapexZar, clientCapexZar);
+    assert.equal(capturedPdfOptions[0].assumptionsNotice, undefined);
+    assert.deepEqual(capturedDossiers[0].manifest.coordinates, clientCoords);
+    const year1Savings = Math.max(
+      0,
+      capturedDossiers[0].twoBranchComparison.coctBranch.causalSummary.totalSavingsZar
+    );
+    const expectedFinancing = SolarFinancingEngine.calculateFinancingMetrics({
+      systemCapexZar: clientCapexZar,
+      year1SavingsZar: year1Savings,
+      systemLifespanYears: 20,
+    });
+    const defaultCapexFinancing = SolarFinancingEngine.calculateFinancingMetrics({
+      systemCapexZar: DEFAULT_SYSTEM_CAPEX_ZAR,
+      year1SavingsZar: year1Savings,
+      systemLifespanYears: 20,
+    });
+    assert.deepEqual(capturedDossiers[0].financingMetrics, expectedFinancing);
+    assert.notEqual(
+      capturedDossiers[0].financingMetrics.netPresentValueZar,
+      defaultCapexFinancing.netPresentValueZar,
+      'financingMetrics must reflect caller-supplied systemCapexZar, not DEFAULT_SYSTEM_CAPEX_ZAR'
+    );
     assert.ok(captured.body.sealRecord, 'SEALED tier must return a seal record');
+    assert.deepEqual(captured.body.sealRecord.coordinates, clientCoords);
     assert.ok(String(captured.body.sealRecord.shortCode).startsWith('CW-'));
     assert.equal(
       store.saved[0].generatedByUserId,
       'verified-principal-1',
       'attribution must come from the verified principal, never the request body'
     );
+    assert.deepEqual(store.saved[0].coordinates, clientCoords);
     assert.ok(
       Object.values(store.saved[0]).every((value) => value !== undefined),
       'Firestore rejects undefined document values'
@@ -204,6 +282,198 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(store.saved[0].id, captured.body.sealRecord.id);
     assert.equal(store.saved[0].pdfBinarySha256, expectedDigest);
     assert.equal(captured.body.sealRecord.pdfBinarySha256, expectedDigest);
+  });
+
+  test('SEALED request for free-tier or quota-exhausted tenant returns 402 and never invokes generatePdf or ReportSealStore', async () => {
+    const scenarios = [
+      {
+        name: 'free plan (SUBSCRIPTION_REQUIRED)',
+        sub: { tenantId: 't-free', planId: 'free' as const, status: 'active' as const, exportsUsed: 0, exportQuota: 0, currentPeriodEnd: '2027-01-31T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' },
+        expectedCode: 'SUBSCRIPTION_REQUIRED',
+      },
+      {
+        name: 'inactive subscription (SUBSCRIPTION_INACTIVE)',
+        sub: { tenantId: 't-pastdue', planId: 'pro' as const, status: 'past_due' as const, exportsUsed: 1, exportQuota: 25, currentPeriodEnd: '2027-01-31T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' },
+        expectedCode: 'SUBSCRIPTION_INACTIVE',
+      },
+      {
+        name: 'exhausted monthly quota (QUOTA_EXHAUSTED)',
+        sub: { tenantId: 't-exhausted', planId: 'pro' as const, status: 'active' as const, exportsUsed: 25, exportQuota: 25, currentPeriodEnd: '2027-01-31T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' },
+        expectedCode: 'QUOTA_EXHAUSTED',
+      },
+    ];
+
+    for (const scenario of scenarios) {
+      const store = createCapturingSealStore();
+      let pdfCalled = false;
+      const resolver = new BillingEntitlementResolver({
+        getSubscription: async () => scenario.sub,
+      });
+      const handler = createSolarDossierHandler({
+        errorHandler,
+        getSealStoreDb: () => store.db as any,
+        checkSealedEntitlement: (input) => resolver.resolve(input),
+        generatePdf: async (...args) => {
+          pdfCalled = true;
+          return generateDossierPdf(...args);
+        },
+      });
+      const { res, captured } = createFakeRes();
+
+      await handler(
+        {
+          body: {
+            ...PLAIN_BODY,
+            tier: 'SEALED',
+            coordinates: [18.4241, -33.9249],
+            systemCapexZar: 140_000,
+          },
+          query: {},
+          auth: {
+            decodedToken: { uid: 'user-1' },
+            identity: { uid: 'user-1', tenantId: scenario.sub.tenantId, role: 'standard_user' },
+          },
+        },
+        res
+      );
+
+      assert.equal(captured.status, 402, `${scenario.name} must return HTTP 402`);
+      assert.equal(captured.body.code, scenario.expectedCode, `${scenario.name} must return ${scenario.expectedCode}`);
+      assert.equal(pdfCalled, false, `${scenario.name} must not invoke generateDossierPdf`);
+      assert.equal(store.saved.length, 0, `${scenario.name} must write zero records to ReportSealStore`);
+    }
+  });
+
+  test('SEALED request fails closed with 503 when entitlement store is unavailable', async () => {
+    const store = createCapturingSealStore();
+    let pdfCalled = false;
+
+    const throwingHandler = createSolarDossierHandler({
+      errorHandler,
+      getSealStoreDb: () => store.db as any,
+      checkSealedEntitlement: async () => {
+        throw new Error('FIRESTORE_TIMEOUT');
+      },
+      generatePdf: async (...args) => {
+        pdfCalled = true;
+        return generateDossierPdf(...args);
+      },
+    });
+    const r1 = createFakeRes();
+    await throwingHandler(
+      {
+        body: { ...PLAIN_BODY, tier: 'SEALED', coordinates: [18.4241, -33.9249], systemCapexZar: 140_000 },
+        query: {},
+        auth: { decodedToken: { uid: 'user-1' }, identity: { uid: 'user-1', tenantId: 't-1', role: 'standard_user' } },
+      },
+      r1.res
+    );
+    assert.equal(r1.captured.status, 503);
+    assert.equal(r1.captured.body.code, 'ENTITLEMENT_STORE_UNAVAILABLE');
+    assert.equal(pdfCalled, false);
+    assert.equal(store.saved.length, 0);
+
+    const missingCheckerHandler = createSolarDossierHandler({
+      errorHandler,
+      getSealStoreDb: () => store.db as any,
+    });
+    const r2 = createFakeRes();
+    await missingCheckerHandler(
+      {
+        body: { ...PLAIN_BODY, tier: 'SEALED', coordinates: [18.4241, -33.9249], systemCapexZar: 140_000 },
+        query: {},
+        auth: { decodedToken: { uid: 'user-1' }, identity: { uid: 'user-1', tenantId: 't-1', role: 'standard_user' } },
+      },
+      r2.res
+    );
+    assert.equal(r2.captured.status, 503);
+    assert.equal(r2.captured.body.code, 'ENTITLEMENT_STORE_UNAVAILABLE');
+    assert.equal(store.saved.length, 0);
+  });
+
+  test('SEALED request bypasses billing check for super_admin matching createRequireEntitlement', async () => {
+    const store = createCapturingSealStore();
+    let entitlementChecked = false;
+    const handler = createSolarDossierHandler({
+      errorHandler,
+      getSealStoreDb: () => store.db as any,
+      checkSealedEntitlement: async () => {
+        entitlementChecked = true;
+        return { entitled: false, reason: 'SUBSCRIPTION_REQUIRED' };
+      },
+    });
+
+    for (const identity of [
+      { uid: 'admin-1', tenantId: 't-admin', role: 'super_admin' },
+      { uid: 'admin-2', tenantId: 't-admin', isSuperAdmin: true },
+    ]) {
+      const { res, captured } = createFakeRes();
+      await handler(
+        {
+          body: { ...PLAIN_BODY, tier: 'SEALED', coordinates: [18.4241, -33.9249], systemCapexZar: 140_000 },
+          query: {},
+          auth: { decodedToken: { uid: identity.uid }, identity },
+        },
+        res
+      );
+      assert.equal(captured.status, 200);
+      assert.equal(captured.body.isSealed, true);
+    }
+
+    assert.equal(entitlementChecked, false, 'super_admin must bypass checkSealedEntitlement');
+    assert.equal(store.saved.length, 2);
+  });
+
+  test('invalid or Null-Island [0, 0] coordinates and invalid systemCapexZar return 400', async () => {
+    const handler = createSolarDossierHandler({ errorHandler });
+
+    for (const badCoords of [[0, 0], [181, -33.9], [18.4, -95], [18.4], '18.4,-33.9', [NaN, -33.9]]) {
+      const { res, captured } = createFakeRes();
+      await handler({ body: { ...PLAIN_BODY, coordinates: badCoords }, query: {} }, res);
+      assert.equal(captured.status, 400, `coordinates ${JSON.stringify(badCoords)} must return 400`);
+      assert.equal(captured.body.code, 'INVALID_COORDINATES');
+    }
+
+    for (const badCapex of [0, -5000, '140000', Number.POSITIVE_INFINITY]) {
+      const { res, captured } = createFakeRes();
+      await handler({ body: { ...PLAIN_BODY, systemCapexZar: badCapex }, query: {} }, res);
+      assert.equal(captured.status, 400, `systemCapexZar ${String(badCapex)} must return 400`);
+      assert.equal(captured.body.code, 'INVALID_SYSTEM_CAPEX');
+    }
+  });
+
+  test('SEALED request cannot fall back to SOLAR_DEMO_FIXTURE when coordinates or systemCapexZar are omitted', async () => {
+    const store = createCapturingSealStore();
+    const handler = createSolarDossierHandler({
+      errorHandler,
+      getSealStoreDb: () => store.db as any,
+      checkSealedEntitlement: async () => ({ entitled: true, entitlementSource: 'subscription', planId: 'pro' }),
+    });
+
+    const missingCoords = createFakeRes();
+    await handler(
+      {
+        body: { ...PLAIN_BODY, tier: 'SEALED', systemCapexZar: 140_000 },
+        query: {},
+        auth: { decodedToken: { uid: 'u-1' }, identity: { uid: 'u-1', tenantId: 't-pro', role: 'standard_user' } },
+      },
+      missingCoords.res
+    );
+    assert.equal(missingCoords.captured.status, 400);
+    assert.equal(missingCoords.captured.body.code, 'MISSING_COORDINATES');
+
+    const missingCapex = createFakeRes();
+    await handler(
+      {
+        body: { ...PLAIN_BODY, tier: 'SEALED', coordinates: [18.4241, -33.9249] },
+        query: {},
+        auth: { decodedToken: { uid: 'u-1' }, identity: { uid: 'u-1', tenantId: 't-pro', role: 'standard_user' } },
+      },
+      missingCapex.res
+    );
+    assert.equal(missingCapex.captured.status, 400);
+    assert.equal(missingCapex.captured.body.code, 'MISSING_SYSTEM_CAPEX');
+    assert.equal(store.saved.length, 0);
   });
 });
 

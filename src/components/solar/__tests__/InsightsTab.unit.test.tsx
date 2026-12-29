@@ -150,6 +150,16 @@ describe('InsightsTab', () => {
 
       if (url.includes('/api/solar/reports/dossier')) {
         assert.equal(body.tier, 'PLAIN', 'Plain report download must request tier PLAIN');
+        assert.deepEqual(
+          body.coordinates,
+          [18.4241, -33.9249],
+          'Dossier request must forward site coordinates [lng, lat]'
+        );
+        assert.equal(
+          body.systemCapexZar,
+          140_000,
+          'Dossier request must forward systemCapexZar computed by estimateSystemCapexZar (5 kWp + 10 kWh = R140,000)'
+        );
         const fakePdfBase64 = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n').toString('base64');
         return new Response(
           JSON.stringify({

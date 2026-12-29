@@ -6937,6 +6937,33 @@ async function startServer() {
   // behaviour is exercised in-process by pbi050.solarReportRoutes.test.ts.
   const handleSolarDossierRequest = createSolarDossierHandler({
     getSealStoreDb: getDb,
+    checkSealedEntitlement: async (input) => {
+      const db = getDb();
+      if (!db) {
+        throw new Error('ENTITLEMENT_STORE_UNAVAILABLE');
+      }
+      const subStore = new SubscriptionStore({ db });
+      const withFirestoreTimeout = <T>(promise: Promise<T>): Promise<T> => {
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        return Promise.race([
+          promise,
+          new Promise<never>((_, reject) => {
+            timeoutId = setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 5000);
+          }),
+        ]).finally(() => {
+          if (timeoutId) clearTimeout(timeoutId);
+        });
+      };
+      const resolver = new BillingEntitlementResolver({
+        getSubscription: (tId) => withFirestoreTimeout(subStore.getSubscription(tId)),
+      });
+      return resolver.resolve({
+        uid: input.uid,
+        buyerEmail: input.buyerEmail,
+        tenantId: input.tenantId,
+        isSuperAdmin: input.isSuperAdmin,
+      });
+    },
     errorHandler: planningError,
   });
   const handleTariffStalenessRequest = createTariffStalenessHandler({

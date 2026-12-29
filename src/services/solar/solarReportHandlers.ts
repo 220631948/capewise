@@ -55,16 +55,23 @@
  *     of the request body (an absent body field made Firestore reject the
  *     record), and site inputs name their demo-fixture provenance in the
  *     response and PDF.
+ *   - 2026-12-29: gated tier='SEALED' via injected entitlement checker backed
+ *     by SubscriptionStore + BillingEntitlementResolver (402 on missing/inactive
+ *     subscription or exhausted quota, 503 fail-closed when store unavailable,
+ *     super_admin bypass matching createRequireEntitlement). Accepted optional
+ *     caller-supplied `coordinates` ([lng, lat]) and `systemCapexZar`, restricted
+ *     SOLAR_DEMO_FIXTURE fallback to PLAIN previews only, and emitted DEMO_FIXTURE
+ *     / SOLAR_DEMO_FIXTURE_NOTICE only when demo defaults were actually used.
  *
  * AI AGENT NOTES:
  *   - Do not change status codes or `code` strings without updating
  *     scripts/pbi050.solarReportRoutes.test.ts — they are the contract.
  *   - `dossier` carries no customer PII; do not add any.
- *   - Site geometry, solar resource and breaker rating are SOLAR_DEMO_FIXTURE
- *     values. Keep SOLAR_DEMO_FIXTURE_NOTICE on every response and PDF until
- *     caller-supplied geometry replaces the fixture.
- *   - Keep this module free of Firebase Admin imports; the store arrives
- *     through deps.
+ *   - Fallback to SOLAR_DEMO_FIXTURE / DEFAULT_SYSTEM_CAPEX_ZAR is allowed on
+ *     PLAIN previews only; keep SOLAR_DEMO_FIXTURE_NOTICE whenever demo defaults
+ *     are used, and omit it when caller-supplied site inputs are used.
+ *   - Keep this module free of Firebase Admin imports; stores and entitlement
+ *     resolvers arrive through deps.
  * ============================================================
  */
 
@@ -77,6 +84,7 @@ import { assessPermissions } from './solarPermissionsService';
 import { checkTariffStaleness } from './tariffStalenessMonitor';
 import { generateDossierPdf } from './solarDossierPdfService';
 import type { SolarDossierPdfOptions } from './solarDossierPdfService';
+import type { ResolvedEntitlementResult } from '../billing/BillingEntitlementResolver';
 import { resolveServerTenantBranding } from '../branding/enterpriseEligibility';
 import {
   DEFAULT_SIMULATION_SEED,
@@ -84,6 +92,13 @@ import {
   SOLAR_DEMO_FIXTURE,
   SOLAR_DEMO_FIXTURE_NOTICE,
 } from './solarReportDefaults';
+
+export interface SolarEntitlementCheckInput {
+  uid?: string;
+  buyerEmail?: string;
+  tenantId?: string;
+  isSuperAdmin?: boolean;
+}
 
 export interface SolarReportHandlerDeps {
   /**
@@ -95,10 +110,52 @@ export interface SolarReportHandlerDeps {
    */
   getSealStoreDb?: () => SolarDossierPdfOptions['sealStoreDb'] | null;
   /**
+   * Resolves whether the requester is entitled to generate a SEALED dossier.
+   * server.ts backs this with SubscriptionStore + BillingEntitlementResolver.
+   * Fail-closed: if omitted or if it throws, non-super-admin SEALED requests
+   * return HTTP 503. Never invoked for PLAIN previews.
+   */
+  checkSealedEntitlement?: (
+    input: SolarEntitlementCheckInput
+  ) => Promise<ResolvedEntitlementResult>;
+  /**
+   * Optional PDF generator override for unit tests; defaults to `generateDossierPdf`.
+   */
+  generatePdf?: typeof generateDossierPdf;
+  /**
    * Express-compatible error responder. server.ts passes its `planningError`,
    * preserving the `{ success: false, error, code }` contract exactly.
    */
   errorHandler: (res: any, err: any) => void;
+}
+
+function validateCoordinates(raw: unknown): [number, number] | null {
+  if (!Array.isArray(raw) || raw.length !== 2) {
+    return null;
+  }
+  const [lng, lat] = raw;
+  if (
+    typeof lng !== 'number' ||
+    typeof lat !== 'number' ||
+    !Number.isFinite(lng) ||
+    !Number.isFinite(lat)
+  ) {
+    return null;
+  }
+  if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
+    return null;
+  }
+  if (lng === 0 && lat === 0) {
+    return null;
+  }
+  return [lng, lat];
+}
+
+function validateSystemCapexZar(raw: unknown): number | null {
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) {
+    return null;
+  }
+  return raw;
 }
 
 /**
@@ -107,11 +164,25 @@ export interface SolarReportHandlerDeps {
 export function createSolarDossierHandler(
   deps: SolarReportHandlerDeps
 ): (req: any, res: any) => Promise<void> {
+  const runGeneratePdf = deps.generatePdf ?? generateDossierPdf;
+
   return async (req: any, res: any): Promise<void> => {
     try {
-      const { siteId, intervals, pv, battery, tariffClass, seed, tier = 'PLAIN' } = req.body || {};
+      const {
+        siteId,
+        intervals,
+        pv,
+        battery,
+        tariffClass,
+        seed,
+        tier = 'PLAIN',
+        coordinates,
+        systemCapexZar,
+      } = req.body || {};
+
       // Attribution comes from the verified token, never from the request body.
-      const generatedByUserId = req.auth?.decodedToken?.uid;
+      const generatedByUserId = req.auth?.decodedToken?.uid ?? req.auth?.identity?.uid;
+
       if (!siteId || typeof siteId !== 'string') {
         res.status(400).json({ error: 'siteId string is required.', code: 'MISSING_SITE_ID' });
         return;
@@ -120,6 +191,126 @@ export function createSolarDossierHandler(
         res.status(400).json({ error: 'Valid pv specification is required.', code: 'INVALID_PV_SPEC' });
         return;
       }
+      if (tier !== 'PLAIN' && tier !== 'SEALED') {
+        res.status(400).json({ error: "tier must be 'PLAIN' or 'SEALED'.", code: 'INVALID_TIER' });
+        return;
+      }
+
+      let validatedCoordinates: [number, number] | undefined;
+      if (coordinates !== undefined) {
+        const parsed = validateCoordinates(coordinates);
+        if (!parsed) {
+          res.status(400).json({
+            error: 'Invalid coordinates: expected finite [lng, lat] within [-180..180, -90..90] and not [0, 0].',
+            code: 'INVALID_COORDINATES',
+          });
+          return;
+        }
+        validatedCoordinates = parsed;
+      }
+
+      let validatedCapexZar: number | undefined;
+      if (systemCapexZar !== undefined) {
+        const parsed = validateSystemCapexZar(systemCapexZar);
+        if (parsed === null) {
+          res.status(400).json({
+            error: 'Invalid systemCapexZar: must be a positive finite number.',
+            code: 'INVALID_SYSTEM_CAPEX',
+          });
+          return;
+        }
+        validatedCapexZar = parsed;
+      }
+
+      if (tier === 'SEALED') {
+        const identity = req.auth?.identity;
+        // Super-admin bypass matches createRequireEntitlement (src/server/requireEntitlement.ts).
+        const isSuperAdmin = Boolean(
+          identity?.role === 'super_admin' || identity?.isSuperAdmin
+        );
+
+        if (!isSuperAdmin) {
+          if (!deps.checkSealedEntitlement) {
+            res.status(503).json({
+              error: 'Entitlement store unavailable.',
+              code: 'ENTITLEMENT_STORE_UNAVAILABLE',
+            });
+            return;
+          }
+
+          let entitlement: ResolvedEntitlementResult;
+          try {
+            entitlement = await deps.checkSealedEntitlement({
+              uid: identity?.uid ?? generatedByUserId,
+              buyerEmail: identity?.email ?? req.auth?.email,
+              tenantId: identity?.tenantId,
+              isSuperAdmin: false,
+            });
+          } catch {
+            res.status(503).json({
+              error: 'Entitlement store unavailable.',
+              code: 'ENTITLEMENT_STORE_UNAVAILABLE',
+            });
+            return;
+          }
+
+          if (!entitlement.entitled) {
+            if (entitlement.reason === 'QUOTA_EXHAUSTED') {
+              res.status(402).json({
+                error: `Monthly dossier export quota (${entitlement.exportQuota}) has been exhausted. Upgrade your workspace plan in Billing & Plans.`,
+                code: 'QUOTA_EXHAUSTED',
+                planId: entitlement.planId,
+                exportsUsed: entitlement.exportsUsed,
+                exportQuota: entitlement.exportQuota,
+                currentPeriodEnd: entitlement.currentPeriodEnd,
+                upgradeUrl: '/app/settings?tab=billing',
+              });
+              return;
+            }
+            if (entitlement.reason === 'SUBSCRIPTION_INACTIVE') {
+              res.status(402).json({
+                error: `Workspace subscription is ${entitlement.subscriptionStatus || 'inactive'}. Reactivate your plan in Billing & Plans to export sealed dossiers.`,
+                code: 'SUBSCRIPTION_INACTIVE',
+                status: entitlement.subscriptionStatus,
+                upgradeUrl: '/app/settings?tab=billing',
+              });
+              return;
+            }
+            res.status(402).json({
+              error: 'Sealed solar dossiers require an active paid workspace subscription.',
+              code: 'SUBSCRIPTION_REQUIRED',
+              feature: 'solar_sealed_report',
+              upgradeUrl: '/app/settings?tab=billing',
+            });
+            return;
+          }
+        }
+
+        // Demo-fixture fallback is allowed on PLAIN previews only.
+        if (validatedCoordinates === undefined) {
+          res.status(400).json({
+            error: 'Valid site coordinates [lng, lat] are required for SEALED dossiers.',
+            code: 'MISSING_COORDINATES',
+          });
+          return;
+        }
+        if (validatedCapexZar === undefined) {
+          res.status(400).json({
+            error: 'Valid systemCapexZar is required for SEALED dossiers.',
+            code: 'MISSING_SYSTEM_CAPEX',
+          });
+          return;
+        }
+      }
+
+      const usedDemoCoordinates = validatedCoordinates === undefined;
+      const usedDemoCapex = validatedCapexZar === undefined;
+      const usedDemoDefaults = usedDemoCoordinates || usedDemoCapex;
+
+      const resolvedCoordinates: [number, number] =
+        validatedCoordinates ?? SOLAR_DEMO_FIXTURE.coordinates;
+      const resolvedSystemCapexZar: number =
+        validatedCapexZar ?? DEFAULT_SYSTEM_CAPEX_ZAR;
 
       const inputIntervals = Array.isArray(intervals) && intervals.length > 0
         ? intervals
@@ -140,7 +331,7 @@ export function createSolarDossierHandler(
       // Build financing metrics from year-1 savings (CoCT causal summary)
       const year1Savings = Math.max(0, comparison.coctBranch.causalSummary.totalSavingsZar);
       const financing = SolarFinancingEngine.calculateFinancingMetrics({
-        systemCapexZar: DEFAULT_SYSTEM_CAPEX_ZAR,
+        systemCapexZar: resolvedSystemCapexZar,
         year1SavingsZar: year1Savings,
         systemLifespanYears: 20,
       });
@@ -155,7 +346,7 @@ export function createSolarDossierHandler(
       const manifest = generateManifest({
         manifestId: `manifest-${siteId}`,
         siteId,
-        coordinates: SOLAR_DEMO_FIXTURE.coordinates,
+        coordinates: resolvedCoordinates,
         projectedCrs: 'EPSG:32734',
         createdAt: new Date().toISOString(),
         pvSystem: {
@@ -215,11 +406,11 @@ export function createSolarDossierHandler(
           ? await resolveServerTenantBranding(sealDb, tenantId)
           : null;
 
-      const result = await generateDossierPdf(dossier, {
+      const result = await runGeneratePdf(dossier, {
         tier: tier as 'PLAIN' | 'SEALED',
         ...(sealDb ? { sealStoreDb: sealDb } : {}),
         generatedByUserId,
-        assumptionsNotice: SOLAR_DEMO_FIXTURE_NOTICE,
+        ...(usedDemoDefaults ? { assumptionsNotice: SOLAR_DEMO_FIXTURE_NOTICE } : {}),
         ...(resolvedBranding ? { branding: resolvedBranding } : {}),
       });
 
@@ -233,11 +424,26 @@ export function createSolarDossierHandler(
         sealRecord: result.sealRecord ?? null,
         pdfBase64: Buffer.from(result.pdfBytes).toString('base64'),
         generatedAt: dossier.generatedAt,
-        dataQuality: {
-          status: 'DEMO_FIXTURE',
-          notice: SOLAR_DEMO_FIXTURE_NOTICE,
-          siteInputs: SOLAR_DEMO_FIXTURE,
-        },
+        dataQuality: usedDemoDefaults
+          ? {
+              status: 'DEMO_FIXTURE',
+              notice: SOLAR_DEMO_FIXTURE_NOTICE,
+              siteInputs: {
+                ...SOLAR_DEMO_FIXTURE,
+                coordinates: resolvedCoordinates,
+                systemCapexZar: resolvedSystemCapexZar,
+              },
+            }
+          : {
+              status: 'CLIENT_SUPPLIED',
+              notice: null,
+              siteInputs: {
+                coordinates: resolvedCoordinates,
+                solarRadiationKwhM2Year: SOLAR_DEMO_FIXTURE.solarRadiationKwhM2Year,
+                mainCircuitBreakerRatingKva: SOLAR_DEMO_FIXTURE.mainCircuitBreakerRatingKva,
+                systemCapexZar: resolvedSystemCapexZar,
+              },
+            },
       });
     } catch (err: any) {
       deps.errorHandler(res, err);
