@@ -2378,7 +2378,7 @@ async function startServer() {
   };
   app.get('/api/admin/auth-diagnostics', adminRequireRole(['super_admin']), createAuthDiagnosticsHandler(authDiagnosticsDeps));
 
-  app.post('/api/admin/compliance/purge-google-places-cache', adminRequireRole(['super_admin']), adminWriteLimiter, async (_req, res) => {
+  app.post('/api/admin/compliance/purge-google-places-cache', adminWriteLimiter, adminRequireRole(['super_admin']), async (_req, res) => {
     const db = getDb();
     if (!db) {
       return res.status(503).json({ error: 'Firestore database is not initialized.' });

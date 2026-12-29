@@ -163,7 +163,7 @@ async function resolvePlacesTenantId(
 }
 
 export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies): void {
-  const resolveAdminAuth = () => (deps.getAdminAuth ? deps.getAdminAuth() : (deps.adminAuth ?? null));
+  const getAdminAuth = () => (deps.getAdminAuth ? deps.getAdminAuth() : (deps.adminAuth ?? null));
   const inFlightCategoryFetches = new Map<string, Promise<CategoryFetchOutcome>>();
 
   // ---------------------------------------------------------------------------
@@ -188,7 +188,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
     }
 
     try {
-      const tenantId = await resolvePlacesTenantId(req, resolveAdminAuth());
+      const tenantId = await resolvePlacesTenantId(req, getAdminAuth());
       const quota = checkAndConsumePlacesQuota({
         tenantId,
         units: 1,
@@ -321,7 +321,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         return res.status(400).json(errPayload);
       }
 
-      const tenantId = await resolvePlacesTenantId(req, resolveAdminAuth());
+      const tenantId = await resolvePlacesTenantId(req, getAdminAuth());
 
       const isFixtureMode =
         req.headers['x-places-fixture'] === 'true' ||
@@ -702,7 +702,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         return res.status(503).json(errPayload);
       }
 
-      const tenantId = await resolvePlacesTenantId(req, resolveAdminAuth());
+      const tenantId = await resolvePlacesTenantId(req, getAdminAuth());
       const quota = checkAndConsumePlacesQuota({
         tenantId,
         units: 1,
