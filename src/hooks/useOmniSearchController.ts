@@ -69,6 +69,12 @@ import {
 import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { useErfSearch, type ParcelRecord } from '@/hooks/useErfSearch';
+import { useAuth } from '@/contexts/AuthContext';
+
+export const PLACES_AUTH_REQUIRED_NOTICE =
+  'Google Places search requires sign-in. Sign in to search landmarks and businesses by name.';
+export const PLACES_RATE_LIMIT_NOTICE =
+  'Places search rate limit reached. Please wait a moment and try again.';
 
 export type OmniSearchFilterMode = 'all' | 'pages' | 'address' | 'places' | 'ai' | 'layers';
 
@@ -115,6 +121,7 @@ export interface OmniSearchControllerTestOverrides {
   erfSearch?: {
     results: ParcelRecord[];
     authNotice: string | null;
+    rateLimitNotice?: string | null;
     searchSuggestions: (
       searchTerm: string,
       mapCenter?: { lat: number; lng: number },
@@ -136,6 +143,8 @@ export interface UseOmniSearchControllerOptions {
   biasCenter: OmniSearchBiasCenter;
   normalizeAndGuard: (hit: OmniSearchHit) => OmniSearchHit | null;
   onSearchError?: (err: unknown) => void;
+  /** Optional explicit auth override; defaults to useAuth().user presence. */
+  isAuthenticated?: boolean;
   /** Optional provider/timing overrides for deterministic unit testing. */
   _testOverrides?: OmniSearchControllerTestOverrides;
 }
@@ -145,6 +154,9 @@ export interface UseOmniSearchControllerResult {
   googleResults: OmniSearchHit[];
   erfResults: ParcelRecord[];
   erfAuthNotice: string | null;
+  erfRateLimitNotice: string | null;
+  placesAuthNotice: string | null;
+  placesRateLimitNotice: string | null;
   isSearching: boolean;
   isGoogleSearching: boolean;
 }
@@ -180,10 +192,16 @@ export function useOmniSearchController({
   biasCenter,
   normalizeAndGuard,
   onSearchError,
+  isAuthenticated,
   _testOverrides,
 }: UseOmniSearchControllerOptions): UseOmniSearchControllerResult {
+  const { user: authUser } = useAuth();
+  const effectiveIsAuthenticated = isAuthenticated ?? Boolean(authUser);
+
   const [results, setResults] = useState<OmniSearchHit[]>([]);
   const [googleResults, setGoogleResults] = useState<OmniSearchHit[]>([]);
+  const [placesAuthNotice, setPlacesAuthNotice] = useState<string | null>(null);
+  const [placesRateLimitNotice, setPlacesRateLimitNotice] = useState<string | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [isGoogleSearching, setIsGoogleSearching] = useState(false);
 
@@ -255,6 +273,8 @@ export function useOmniSearchController({
     if (!isOpen) {
       setResults((prev) => (prev.length === 0 ? prev : []));
       setGoogleResults((prev) => (prev.length === 0 ? prev : []));
+      setPlacesAuthNotice((prev) => (prev === null ? prev : null));
+      setPlacesRateLimitNotice((prev) => (prev === null ? prev : null));
       setIsSearching((prev) => (prev === false ? prev : false));
       setIsGoogleSearching((prev) => (prev === false ? prev : false));
       erfClearRef.current();
@@ -275,11 +295,20 @@ export function useOmniSearchController({
       setIsSearching((prev) => (prev === false ? prev : false));
       erfClearRef.current();
 
-      if (cleanQuery.length < 3) {
+      if (!effectiveIsAuthenticated) {
         setGoogleResults((prev) => (prev.length === 0 ? prev : []));
         setIsGoogleSearching((prev) => (prev === false ? prev : false));
+        setPlacesRateLimitNotice((prev) => (prev === null ? prev : null));
+        setPlacesAuthNotice(PLACES_AUTH_REQUIRED_NOTICE);
+      } else if (cleanQuery.length < 3) {
+        setGoogleResults((prev) => (prev.length === 0 ? prev : []));
+        setIsGoogleSearching((prev) => (prev === false ? prev : false));
+        setPlacesAuthNotice((prev) => (prev === null ? prev : null));
+        setPlacesRateLimitNotice((prev) => (prev === null ? prev : null));
       } else {
         setIsGoogleSearching((prev) => (prev === false ? prev : false));
+        setPlacesAuthNotice((prev) => (prev === null ? prev : null));
+        setPlacesRateLimitNotice((prev) => (prev === null ? prev : null));
         const googleDebounceMs = overridesRef.current?.googleDebounceMs ?? DEFAULT_GOOGLE_DEBOUNCE_MS;
         googleTimerRef.current = setTimeout(async () => {
           googleTimerRef.current = null;
@@ -309,8 +338,18 @@ export function useOmniSearchController({
 
             if (!response.ok) {
               setGoogleResults([]);
+              if (response.status === 401) {
+                setPlacesAuthNotice(PLACES_AUTH_REQUIRED_NOTICE);
+                setPlacesRateLimitNotice(null);
+              } else if (response.status === 429) {
+                setPlacesRateLimitNotice(PLACES_RATE_LIMIT_NOTICE);
+                setPlacesAuthNotice(null);
+              }
               return;
             }
+
+            setPlacesAuthNotice(null);
+            setPlacesRateLimitNotice(null);
 
             const data = (await response.json()) as {
               suggestions?: Array<{
@@ -373,6 +412,8 @@ export function useOmniSearchController({
     if (filterMode === 'ai' || filterMode === 'layers' || filterMode === 'pages') {
       setResults((prev) => (prev.length === 0 ? prev : []));
       setGoogleResults((prev) => (prev.length === 0 ? prev : []));
+      setPlacesAuthNotice((prev) => (prev === null ? prev : null));
+      setPlacesRateLimitNotice((prev) => (prev === null ? prev : null));
       setIsSearching((prev) => (prev === false ? prev : false));
       setIsGoogleSearching((prev) => (prev === false ? prev : false));
       erfClearRef.current();
@@ -389,6 +430,8 @@ export function useOmniSearchController({
 
     // ── Modes: 'all' | 'address' ───────────────────────────────────────────
     setGoogleResults((prev) => (prev.length === 0 ? prev : []));
+    setPlacesAuthNotice((prev) => (prev === null ? prev : null));
+    setPlacesRateLimitNotice((prev) => (prev === null ? prev : null));
     setIsGoogleSearching((prev) => (prev === false ? prev : false));
 
     if (!cleanQuery) {
@@ -628,13 +671,16 @@ export function useOmniSearchController({
       }
       generationRef.current += 1;
     };
-  }, [isOpen, query, filterMode, tenantId]);
+  }, [isOpen, query, filterMode, tenantId, effectiveIsAuthenticated]);
 
   return {
     results,
     googleResults,
     erfResults: activeErf.results,
     erfAuthNotice: activeErf.authNotice,
+    erfRateLimitNotice: activeErf.rateLimitNotice ?? null,
+    placesAuthNotice,
+    placesRateLimitNotice,
     isSearching,
     isGoogleSearching,
   };

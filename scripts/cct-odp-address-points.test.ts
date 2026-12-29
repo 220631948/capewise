@@ -22,6 +22,9 @@ import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   queryCctStreetAddressNumbers,
+  searchCctStreetAddresses,
+  buildCctStreetAddressWhereClause,
+  escapeArcGisSqlString,
   type CctAddressRecord,
 } from '../src/source_connectors/cctOpenDataClient';
 import { getLayer, layerDataRights } from '../src/registry/mapLayerRegistry';
@@ -185,5 +188,91 @@ describe('cct-odp-address-points (Tier 3 street address numbers)', () => {
     assert.equal(layer.metadata?.epsg, '4326');
     assert.equal(layer.metadata?.recordCountEstimate, '866,457');
     assert.deepEqual(layer.metadata?.clustering, { radius: 60, maxZoom: 14 });
+  });
+
+  test('street search WHERE builder parses house number, street, suburb and escapes single quotes', () => {
+    assert.equal(escapeArcGisSqlString("O'Connor's"), "O''Connor''s");
+
+    assert.equal(buildCctStreetAddressWhereClause('12345'), null);
+    assert.equal(buildCctStreetAddressWhereClause('Erf 12345'), null);
+    assert.equal(buildCctStreetAddressWhereClause('a'), null);
+
+    const full = buildCctStreetAddressWhereClause('15 Kloof Street, Gardens');
+    assert.ok(full, 'expected WHERE clause for house number + street + suburb');
+    assert.ok(full.includes('ADR_NO = 15'), `expected ADR_NO = 15 in ${full}`);
+    assert.ok(full.includes("UPPER(STR_NAME) LIKE 'KLOOF%'"), `expected core street match in ${full}`);
+    assert.ok(full.includes("UPPER(OFC_SBRB_NAME) LIKE 'GARDENS%'"), `expected suburb filter in ${full}`);
+
+    const quoted = buildCctStreetAddressWhereClause("15 O'Brien Road, Gardens");
+    assert.ok(quoted, 'expected WHERE clause with escaped single quote');
+    assert.ok(quoted.includes("UPPER(STR_NAME) LIKE 'O''BRIEN%'"), `expected doubled single quote in ${quoted}`);
+    assert.ok(quoted.includes("UPPER(FULL_ADR) LIKE '15 O''BRIEN ROAD%'"), `expected doubled single quote in FULL_ADR: ${quoted}`);
+  });
+
+  test('searchCctStreetAddresses returns valid Western Cape street points and rejects Null Island / out-of-bounds', async () => {
+    const capturedUrls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      capturedUrls.push(String(input));
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [18.4125, -33.9295] },
+              properties: {
+                OBJECTID: 5001,
+                ADR_NO: 15,
+                ADR_NO_PRF: null,
+                ADR_NO_SFX: null,
+                STR_NAME: 'KLOOF Street',
+                FULL_ADR: '15 KLOOF Street GARDENS',
+                OFC_SBRB_NAME: 'GARDENS',
+                LU_ADR_STS_KEY: 1,
+                LU_ADR_TYPE_KEY: null,
+              },
+            },
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [0, 0] },
+              properties: {
+                OBJECTID: 5002,
+                ADR_NO: 15,
+                STR_NAME: 'NULL ISLAND',
+                FULL_ADR: '15 NULL ISLAND',
+                OFC_SBRB_NAME: 'NOWHERE',
+              },
+            },
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [28.0473, -26.2041] },
+              properties: {
+                OBJECTID: 5003,
+                ADR_NO: 15,
+                STR_NAME: 'KLOOF Street',
+                FULL_ADR: '15 KLOOF Street JOHANNESBURG',
+                OFC_SBRB_NAME: 'JOHANNESBURG',
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/geo+json' } },
+      );
+    }) as typeof fetch;
+
+    const results = await searchCctStreetAddresses('15 Kloof Street, Gardens');
+    assert.equal(results.length, 1);
+    assert.equal(results[0].objectId, 5001);
+    assert.equal(results[0].fullAdr, '15 KLOOF Street GARDENS');
+    assert.equal(results[0].center.lng, 18.4125);
+    assert.equal(results[0].center.lat, -33.9295);
+    assert.equal(results[0].provenance, 'cct-odp-street-address-numbers');
+    assert.equal(capturedUrls.length, 1);
+    assert.ok(capturedUrls[0].includes('ODP_SPLIT_6'), 'must query ODP_SPLIT_6 street address layer');
+
+    // Second identical call should hit in-memory cache
+    const cachedResults = await searchCctStreetAddresses('15 Kloof Street, Gardens');
+    assert.equal(cachedResults.length, 1);
+    assert.equal(capturedUrls.length, 1);
   });
 });

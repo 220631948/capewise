@@ -348,5 +348,19 @@ test('Tenant branding routes must apply rate limiting before authorization middl
   }
 });
 
+test('Public guest geocoding route must be rate-limited while paid /api/geocode retains requireAuth()', () => {
+  const publicMountIdx = serverContent.indexOf("app.use('/api/geocode/public', publicGeocodeLimiter)");
+  const publicRouterIdx = serverContent.indexOf('app.use(createPublicGeocodeRouter())');
+  const authGeocodeIdx = serverContent.indexOf("app.use('/api/geocode', geocodeLimiter, requireAuth())");
+
+  assert.ok(publicMountIdx >= 0, 'server.ts must mount publicGeocodeLimiter on /api/geocode/public');
+  assert.ok(publicRouterIdx >= 0, 'server.ts must mount createPublicGeocodeRouter()');
+  assert.ok(authGeocodeIdx >= 0, 'server.ts must preserve requireAuth() on /api/geocode');
+  assert.ok(
+    publicMountIdx < publicRouterIdx && publicRouterIdx < authGeocodeIdx,
+    '/api/geocode/public + publicGeocodeLimiter must be mounted before /api/geocode requireAuth()',
+  );
+});
+
 
 
