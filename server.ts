@@ -488,6 +488,7 @@ import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
 import {
   SubscriptionStore,
+  isFreePlanPeriodExpired,
   sanitizeSubscriptionForClient,
 } from "./src/services/billing/SubscriptionStore.ts";
 import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
@@ -501,6 +502,10 @@ import {
 import { handleGetScreeningMetricsRequest } from './src/services/solar/screeningTileService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
+import {
+  PermitWiseScreeningOrchestrator,
+  createStoreParcelEvidenceAdapter,
+} from './src/services/permitwise/PermitWiseScreeningOrchestrator.ts';
 import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
 import { handleConsolidationYieldRequest } from './src/services/permitwise/ConsolidationYieldService.ts';
 import {
@@ -601,8 +606,8 @@ async function dispatchCommercialReceiptEmailSafely(params: {
 import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
-import { sectionalTitleStore } from './src/services/property/SectionalTitleStore.ts';
 import { sectionalTitleIngestService } from './src/services/property/SectionalTitleIngestService.ts';
+import { syncReconciledScheme } from './src/source_connectors/coctSectionalTitleConnector.ts';
 import {
   createRequireAuth,
   createRequireRole,
@@ -652,6 +657,8 @@ import {
 import { createSurveyRouter } from './src/server/routes/surveyRoutes.ts';
 import { createEnvironmentalRiskRouter } from './src/server/routes/environmentalRiskRoutes.ts';
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
+import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
+import { createFirestoreWatchlistMonitorStore } from './src/server/services/watchlistMonitorService.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
@@ -3366,9 +3373,16 @@ async function startServer() {
       const planId = storedSub?.planId && isPlanTier(storedSub.planId) ? storedSub.planId : 'free';
       const plan = PLAN_CATALOG[planId];
 
+      const isFreeRolledOver =
+        storedSub?.planId === 'free' &&
+        storedSub.status === 'active' &&
+        isFreePlanPeriodExpired(storedSub.currentPeriodEnd);
+
       const subscription = storedSub
         ? sanitizeSubscriptionForClient({
             ...storedSub,
+            exportsUsed: isFreeRolledOver ? 0 : Number(storedSub.exportsUsed || 0),
+            exportQuota: storedSub.exportQuota ?? plan.exportQuota,
             maxUsers: storedSub.maxUsers ?? plan.maxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
             cancelAtPeriodEnd: Boolean(storedSub.cancelAtPeriodEnd),
@@ -5594,6 +5608,15 @@ async function startServer() {
   app.use(createEnvironmentalRiskRouter(requireAuth()));
   app.use('/api/planning/parcels', mapsLimiter);
   app.use(createDevelopmentPrecedentRouter(requireAuth()));
+  app.use(
+    createWatchlistMonitorRouter({
+      getStore: () => {
+        const db = getDb();
+        return db ? createFirestoreWatchlistMonitorStore(db) : null;
+      },
+      requireAuthMiddleware: requireAuth(),
+    }),
+  );
   app.use('/api/accessibility/scorecard', mapsLimiter);
   app.use(createAccessibilityRouter(undefined, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);
@@ -6747,13 +6770,21 @@ async function startServer() {
   );
 
   // ---------------------------------------------------------------------------
+  // PermitWise Unified Spatial Screening Orchestrator
+  // Resolves parcel evidence with fail-closed provenance and live sub-screeners
+  // ---------------------------------------------------------------------------
+  const permitWiseScreeningOrchestrator = new PermitWiseScreeningOrchestrator({
+    adapter: createStoreParcelEvidenceAdapter(CADASTRE_PARCELS_STORE),
+  });
+
+  // ---------------------------------------------------------------------------
   // PermitWise Planning Departure Delta & Hard Blocker Rules Engine (PBI-027 / FEAT-PERM-002)
   // Computes Section 42(b) permanent departure variances and enforces fatal blocker gates
   // ---------------------------------------------------------------------------
   app.post('/api/permitwise/parcels/:sg26/departure-eval', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await handleDepartureEvaluationRequest(req, res, {
       adminAuth: getAdminAuth(),
-      parcelsStore: CADASTRE_PARCELS_STORE,
+      orchestrator: permitWiseScreeningOrchestrator,
     });
   });
 
@@ -6764,7 +6795,7 @@ async function startServer() {
   app.post('/api/permitwise/parcels/:sg26/blockers', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     await handleStatutoryBlockerRequest(req, res, {
       adminAuth: getAdminAuth(),
-      parcelsStore: CADASTRE_PARCELS_STORE,
+      orchestrator: permitWiseScreeningOrchestrator,
     });
   });
 
@@ -7087,8 +7118,12 @@ async function startServer() {
 
       const auth = (req as any).auth;
       const userTenant = auth?.identity?.tenantId;
-      const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
-      const summary = sectionalTitleService.getSchemeByParentErf(parcelId, isSuperAdmin ? undefined : userTenant);
+      const isSuperAdmin = Boolean(auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin);
+      const summary = await sectionalTitleService.getSchemeByParentErf(
+        parcelId,
+        isSuperAdmin ? undefined : userTenant,
+        { allowSuperAdmin: isSuperAdmin },
+      );
       res.json(summary);
     } catch (err) {
       res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SCHEME_LOOKUP_FAILED' });
@@ -7197,14 +7232,18 @@ async function startServer() {
     }
   });
 
-  // 3. Retrieve Sectional Scheme Metadata
+  // 3. Retrieve Sectional Scheme Metadata (PostgreSQL-backed)
   app.get('/api/schemes/:schemeId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
       const schemeId = String(req.params.schemeId);
       const auth = (req as any).auth;
       const userTenant = auth?.identity?.tenantId;
-      const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
-      const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? undefined : userTenant);
+      const isSuperAdmin = Boolean(auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin);
+      const scheme = await sectionalTitleService.getSchemeById(
+        schemeId,
+        isSuperAdmin ? undefined : userTenant,
+        { allowSuperAdmin: isSuperAdmin },
+      );
       if (!scheme) {
         return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
       }
@@ -7214,19 +7253,23 @@ async function startServer() {
     }
   });
 
-  // 4. Retrieve Scheme Unit Roster & Derived Rates (Entitlement Gated: Pro Tier)
+  // 4. Retrieve Scheme Unit Roster & Verified CoCT GV2025 Rates (Entitlement Gated: Pro Tier)
   app.get('/api/schemes/:schemeId/units', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
       const schemeId = String(req.params.schemeId);
       const auth = (req as any).auth;
       const userTenant = auth?.identity?.tenantId;
-      const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
-      const scheme = sectionalTitleStore.getSchemeById(schemeId, isSuperAdmin ? undefined : userTenant);
+      const isSuperAdmin = Boolean(auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin);
+      const scheme = await sectionalTitleService.getSchemeById(
+        schemeId,
+        isSuperAdmin ? undefined : userTenant,
+        { allowSuperAdmin: isSuperAdmin },
+      );
       if (!scheme) {
         return res.status(404).json({ error: 'Sectional scheme not found', code: 'SCHEME_NOT_FOUND' });
       }
 
-      // Entitlement verification (QDR-128 & FEAT-PROP-001)
+      // Entitlement verification (FEAT-PROP-001)
       const tokenPlan = auth?.decodedToken?.plan || auth?.token?.plan;
       const isProToken = tokenPlan === 'pro' || tokenPlan === 'team' || tokenPlan === 'enterprise';
 
@@ -7255,7 +7298,6 @@ async function startServer() {
         });
       }
 
-      const parentValuationZar = req.query.parentValuationZar !== undefined ? Number(req.query.parentValuationZar) : undefined;
       const zoning = req.query.zoning !== undefined ? String(req.query.zoning) : undefined;
       const limit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
       const offset = req.query.offset !== undefined ? Number(req.query.offset) : undefined;
@@ -7267,10 +7309,10 @@ async function startServer() {
         return res.status(400).json({ error: 'Invalid offset parameter: must be non-negative', code: 'INVALID_OFFSET' });
       }
 
-      const detail = sectionalTitleService.getUnitsByScheme(schemeId, {
-        parentValuationZar,
+      const detail = await sectionalTitleService.getUnitsByScheme(schemeId, {
         zoning,
         tenantId: isSuperAdmin ? undefined : userTenant,
+        allowSuperAdmin: isSuperAdmin,
         limit,
         offset,
       });
@@ -7291,7 +7333,7 @@ async function startServer() {
 
       const auth = (req as any).auth;
       const userTenant = auth?.identity?.tenantId;
-      const isSuperAdmin = auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin;
+      const isSuperAdmin = Boolean(auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin);
 
       if (!isSuperAdmin && payload.tenantId && userTenant && payload.tenantId !== userTenant) {
         return res.status(403).json({
@@ -7305,21 +7347,79 @@ async function startServer() {
 
       const result = await sectionalTitleIngestService.ingestScheme(payload);
       res.status(201).json(result);
-    } catch (err) {
-      if (err.code === 'PQ_SUM_INTEGRITY_VIOLATION') {
+    } catch (err: any) {
+      if (err?.code === 'PQ_SUM_INTEGRITY_VIOLATION') {
         return res.status(400).json({
           error: err.message,
           code: err.code,
           pqSum: err.pqSum,
         });
       }
-      if (err.code === 'INVALID_SCHEME_NUMBER_FORMAT' || err.code === 'INVALID_PAYLOAD') {
+      if (
+        err?.code === 'STA_S32_PROPORTIONALITY_VIOLATION' ||
+        err?.code === 'INVALID_SCHEME_NUMBER_FORMAT' ||
+        err?.code === 'INVALID_PAYLOAD' ||
+        err?.code === 'TENANT_REQUIRED'
+      ) {
         return res.status(400).json({
           error: err.message,
           code: err.code,
         });
       }
-      res.status(400).json({ error: safeErrorMessage(err, { status: 400, message: 'Ingestion failed' }), code: err.code || 'INGESTION_ERROR' });
+      if (err?.code === 'TENANT_MISMATCH') {
+        return res.status(403).json({
+          error: err.message,
+          code: err.code,
+        });
+      }
+      res.status(400).json({ error: safeErrorMessage(err, { status: 400, message: 'Ingestion failed' }), code: err?.code || 'INGESTION_ERROR' });
+    }
+  });
+
+  // 6. Authoritative CoCT GV2025 + Deeds Office / CSOS Reconciliation Sync
+  app.post('/api/schemes/reconcile', planningLimiter, requireAuth({ structuredErrors: true }), adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
+    try {
+      const body = req.body;
+      if (!body || !body.deedsPlan || !Array.isArray(body.deedsPlan?.sections)) {
+        return res.status(400).json({
+          error: 'Invalid reconciliation payload: deedsPlan with sections array is required',
+          code: 'INVALID_PAYLOAD',
+        });
+      }
+
+      const auth = (req as any).auth;
+      const userTenant = auth?.identity?.tenantId;
+      const isSuperAdmin = Boolean(auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin);
+
+      if (!isSuperAdmin && body.tenantId && userTenant && body.tenantId !== userTenant) {
+        return res.status(403).json({
+          error: 'Tenant isolation violation: cannot reconcile sectional schemes for differing tenant',
+          code: 'TENANT_MISMATCH',
+        });
+      }
+      const targetTenantId = body.tenantId || userTenant;
+
+      const result = await syncReconciledScheme({
+        tenantId: targetTenantId,
+        idempotencyKey: body.idempotencyKey,
+        deedsPlan: body.deedsPlan,
+        csosMetadata: body.csosMetadata ?? null,
+        coctRollRecords: Array.isArray(body.coctRollRecords) ? body.coctRollRecords : [],
+      });
+      res.status(201).json(result);
+    } catch (err: any) {
+      if (err?.code === 'TENANT_MISMATCH') {
+        return res.status(403).json({ error: err.message, code: err.code });
+      }
+      if (
+        err?.code === 'PQ_SUM_INTEGRITY_VIOLATION' ||
+        err?.code === 'STA_S32_PROPORTIONALITY_VIOLATION' ||
+        err?.code === 'INVALID_SCHEME_NUMBER_FORMAT' ||
+        err?.code === 'TENANT_REQUIRED'
+      ) {
+        return res.status(400).json({ error: err.message, code: err.code });
+      }
+      res.status(400).json({ error: safeErrorMessage(err, { status: 400, message: 'Reconciliation failed' }), code: err?.code || 'RECONCILIATION_ERROR' });
     }
   });
 
@@ -7329,14 +7429,34 @@ async function startServer() {
   // Profile B: R450 Feasibility + 3D Massing (mathematical pre-feasibility)
   // ---------------------------------------------------------------------------
 
-  // Helper: construct Azure Blob artifact store for commercial sealed dossiers
+  // Helper: construct and reuse Azure Blob artifact store for commercial sealed dossiers
+  let cachedCommercialBlobStore: {
+    connectionString: string;
+    container: string;
+    store: AzureArtifactBlobStore;
+  } | null = null;
+
   const getCommercialBlobStore = (): AzureArtifactBlobStore | null => {
     const cfg = getAzureStorageConfig();
-    if (!cfg) return null;
-    return new AzureArtifactBlobStore({
-      connectionString: cfg.connectionString,
-      container: cfg.container,
-    });
+    if (!cfg) {
+      cachedCommercialBlobStore = null;
+      return null;
+    }
+    if (
+      !cachedCommercialBlobStore ||
+      cachedCommercialBlobStore.connectionString !== cfg.connectionString ||
+      cachedCommercialBlobStore.container !== cfg.container
+    ) {
+      cachedCommercialBlobStore = {
+        connectionString: cfg.connectionString,
+        container: cfg.container,
+        store: new AzureArtifactBlobStore({
+          connectionString: cfg.connectionString,
+          container: cfg.container,
+        }),
+      };
+    }
+    return cachedCommercialBlobStore.store;
   };
 
   // 4a. Pre-payment erf lookup — live City of Cape Town ArcGIS cadastre query.
