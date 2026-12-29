@@ -41,9 +41,13 @@
  *   - 2026-12-29: Replaced URL substring checks in createProviderMockFetch with
  *     parsed URL hostname allowlist matching to satisfy CodeQL
  *     js/incomplete-url-substring-sanitization.
+ *   - 2026-12-29: Explicitly opt into ENABLE_OPEN_METEO_NONCOMMERCIAL='true' in
+ *     beforeEach and restore in afterEach so mocked Open-Meteo weather assertions
+ *     exercise the enabled path under the fail-closed compliance flag.
  *
  * AI AGENT NOTES:
- *   - Always restore globalThis.fetch and clear dataGovernor cache after each test.
+ *   - Always restore globalThis.fetch, ENABLE_OPEN_METEO_NONCOMMERCIAL, and clear
+ *     dataGovernor cache after each test.
  * ============================================================
  */
 
@@ -148,12 +152,21 @@ function createProviderMockFetch(options: { seismicFails?: boolean; precipitatio
   }) as typeof fetch;
 }
 
+let prevOpenMeteoFlag: string | undefined;
+
 beforeEach(() => {
+  prevOpenMeteoFlag = process.env.ENABLE_OPEN_METEO_NONCOMMERCIAL;
+  process.env.ENABLE_OPEN_METEO_NONCOMMERCIAL = 'true';
   dataGovernor.clear();
 });
 
 afterEach(() => {
   globalThis.fetch = ORIGINAL_FETCH;
+  if (prevOpenMeteoFlag === undefined) {
+    delete process.env.ENABLE_OPEN_METEO_NONCOMMERCIAL;
+  } else {
+    process.env.ENABLE_OPEN_METEO_NONCOMMERCIAL = prevOpenMeteoFlag;
+  }
   dataGovernor.clear();
 });
 
