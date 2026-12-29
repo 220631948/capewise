@@ -65,6 +65,12 @@
 #     targeting `master`, and extended the settings health check to
 #     report `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY`
 #     configuration status.
+#   - 2026-12-29: classified all non-success terminal `CI & Security Checks`
+#     conclusions (`failure`, `cancelled`, `timed_out`, `skipped`,
+#     `action_required`, `startup_failure`) as blocked instead of waiting for
+#     CI, and extended the ruleset health check to document and verify all 9
+#     expected required status check contexts (excluding `Tests (quarantined)`)
+#     when repository administration read access is available.
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata and bare Git objects,
@@ -545,8 +551,8 @@ jobs:
                 --repo "$REPO" \
                 --field pr_number="$PR_NUM" \
                 2>&1 || true
-            elif [[ "$CI_CONCLUSION" == "failure" ]]; then
-              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ❌ failed | 🔧 Jules CI Fixer should intervene |" >> "$GITHUB_STEP_SUMMARY"
+            elif [[ "$CI_CONCLUSION" == "failure" || "$CI_CONCLUSION" == "cancelled" || "$CI_CONCLUSION" == "timed_out" || "$CI_CONCLUSION" == "skipped" || "$CI_CONCLUSION" == "action_required" || "$CI_CONCLUSION" == "startup_failure" ]]; then
+              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ❌ $CI_CONCLUSION | 🔧 CI blocked (${CI_CONCLUSION}) — Jules CI Fixer should intervene |" >> "$GITHUB_STEP_SUMMARY"
               BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
             else
               echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ⏳ $CI_RUN_STATUS | Waiting for CI |" >> "$GITHUB_STEP_SUMMARY"
@@ -666,17 +672,57 @@ jobs:
             echo "- ❌ allow_squash_merge: DISABLED — squash strategy unavailable" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-          # Check required status check is still in place.
-          # `|| true` is required: this step runs under bash -e, the job token has no
-          # `administration` scope, so a 403 on /rulesets must degrade to the warning
-          # branch below instead of aborting the whole reconcile job.
+          # Check required status checks in Ruleset 22940676 ("Protect Default Branch (master & main)").
+          # Expected required checks cover `CI & Security Checks` plus all 8 unconditional upstream
+          # jobs in `.github/workflows/ci.yml` (explicitly excluding non-blocking `Tests (quarantined)`).
+          # `|| true` is required: this step runs under bash -e, and the default job token has no
+          # `administration` scope, so a 403 on /rulesets must degrade to the warning branch below
+          # instead of aborting the whole reconcile job.
+          EXPECTED_REQUIRED_CHECKS=(
+            "CI & Security Checks"
+            "Lint, Typecheck & Build"
+            "Tests (shard 1/4)"
+            "Tests (shard 2/4)"
+            "Tests (shard 3/4)"
+            "Tests (shard 4/4)"
+            "Security & Compliance"
+            "Accessibility Audit (Playwright + axe)"
+            "Functions Build"
+          )
+
           RULESET=$(gh api "repos/${REPO}/rulesets" \
-            --jq '[.[] | select(.name | contains("Protect Default Branch"))] | .[0].id' \
-            2>&1 || true)
-          if [[ -n "$RULESET" && "$RULESET" != "null" ]]; then
+            --jq '[.[] | select(.name | contains("Protect Default Branch"))] | .[0].id // empty' \
+            2>/dev/null || true)
+          if [[ "$RULESET" =~ ^[0-9]+$ ]]; then
             echo "- ✅ Branch protection ruleset found (ID: $RULESET)" >> "$GITHUB_STEP_SUMMARY"
+
+            RULESET_DETAIL=$(gh api "repos/${REPO}/rulesets/${RULESET}" 2>/dev/null || echo "")
+            if [[ -n "$RULESET_DETAIL" ]] && printf '%s\n' "$RULESET_DETAIL" | jq -e '.id != null' >/dev/null 2>&1; then
+              ACTUAL_REQUIRED_CHECKS=$(printf '%s\n' "$RULESET_DETAIL" | jq -r '
+                [.rules[]? | select(.type == "required_status_checks") | .parameters.required_status_checks[]?.context]
+                | unique | .[]
+              ' 2>/dev/null || true)
+
+              MISSING_CHECKS=()
+              for expected_check in "${EXPECTED_REQUIRED_CHECKS[@]}"; do
+                if ! printf '%s\n' "$ACTUAL_REQUIRED_CHECKS" | grep -Fxq -- "$expected_check"; then
+                  MISSING_CHECKS+=("$expected_check")
+                fi
+              done
+
+              if [[ "${#MISSING_CHECKS[@]}" -eq 0 ]]; then
+                echo "- ✅ Required status check coverage: all ${#EXPECTED_REQUIRED_CHECKS[@]} expected checks enforced" >> "$GITHUB_STEP_SUMMARY"
+              else
+                MISSING_CHECKS_LIST=$(printf '`%s`, ' "${MISSING_CHECKS[@]}")
+                MISSING_CHECKS_LIST="${MISSING_CHECKS_LIST%, }"
+                echo "::warning::Ruleset ${RULESET} is missing ${#MISSING_CHECKS[@]} expected required status check(s): ${MISSING_CHECKS[*]}"
+                echo "- ⚠️ Required status check coverage: missing ${#MISSING_CHECKS[@]}/${#EXPECTED_REQUIRED_CHECKS[@]} expected checks (${MISSING_CHECKS_LIST})" >> "$GITHUB_STEP_SUMMARY"
+              fi
+            else
+              echo "- ⚠️ Branch protection ruleset details unreadable (requires administration read access) — expected ${#EXPECTED_REQUIRED_CHECKS[@]} required checks: \`CI & Security Checks\`, \`Lint, Typecheck & Build\`, \`Tests (shard 1/4)\`..\`Tests (shard 4/4)\`, \`Security & Compliance\`, \`Accessibility Audit (Playwright + axe)\`, \`Functions Build\`" >> "$GITHUB_STEP_SUMMARY"
+            fi
           else
-            echo "- ⚠️ Branch protection ruleset not found — required checks may not be enforced" >> "$GITHUB_STEP_SUMMARY"
+            echo "- ⚠️ Branch protection ruleset not readable or not found (requires administration read access) — expected ${#EXPECTED_REQUIRED_CHECKS[@]} required checks: \`CI & Security Checks\`, \`Lint, Typecheck & Build\`, \`Tests (shard 1/4)\`..\`Tests (shard 4/4)\`, \`Security & Compliance\`, \`Accessibility Audit (Playwright + axe)\`, \`Functions Build\`" >> "$GITHUB_STEP_SUMMARY"
           fi
 
           # Report GitHub App automation secret presence without logging values.
