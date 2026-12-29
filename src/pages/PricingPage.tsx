@@ -33,6 +33,7 @@
 
 import React from 'react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import { PricingSection } from '@/components/landing/PricingSection';
 
 export const PricingPage: React.FC = () => {
@@ -42,5 +43,9 @@ export const PricingPage: React.FC = () => {
       'Compare CapeWise transparent monthly ZAR workspace plans (Pilot Free, Pro R299/mo, Team R660/mo, Enterprise R1,990/mo) or order an instant single-parcel statutory feasibility dossier.',
   });
 
-  return <PricingSection headingAs="h1" />;
+  return (
+    <MotionConfigBridge>
+      <PricingSection headingAs="h1" />
+    </MotionConfigBridge>
+  );
 };
