@@ -37,6 +37,7 @@
  *   Output: immediate camera movement callbacks + debounced polite status announcements
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Migrated arbitrary text-[11px] labels/telemetry to semantic text-meta token.
  *   - 2026-12-28: Initial creation for single-pointer and keyboard camera navigation
  *     across primary and secondary map surfaces.
  *
@@ -212,11 +213,11 @@ export const MapCameraPadPanel: React.FC<MapCameraPadPanelProps> = ({
       {/* Header & Live Telemetry Readout */}
       <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-border-default/70">
         <div className="flex flex-col min-w-0">
-          <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-normal text-fg-primary font-display">
+          <span className="flex items-center gap-1.5 text-meta font-bold tracking-normal text-fg-primary font-display">
             <Move className="w-3.5 h-3.5 text-primary-500 shrink-0" aria-hidden="true" />
             Camera navigation
           </span>
-          <span className="mt-0.5 font-mono tabular-nums text-[11px] text-surface-500">
+          <span className="mt-0.5 font-mono tabular-nums text-meta text-surface-500">
             Bearing {normalizedBearing}°{canPitch ? ` · Pitch ${clampedPitch}°` : ''}
           </span>
         </div>
@@ -234,7 +235,7 @@ export const MapCameraPadPanel: React.FC<MapCameraPadPanelProps> = ({
 
       {/* Directional Pan Grid + Reset North Center */}
       <div className="mb-3">
-        <span className="block text-[11px] font-bold tracking-normal text-surface-500 mb-1.5">
+        <span className="block text-meta font-bold tracking-normal text-surface-500 mb-1.5">
           Pan map
         </span>
         <div className="grid grid-cols-3 gap-1.5 place-items-center">
@@ -298,7 +299,7 @@ export const MapCameraPadPanel: React.FC<MapCameraPadPanelProps> = ({
 
       {/* Rotate Bearing Row */}
       <div className={cn('pt-2 border-t border-border-default/70', canPitch && 'mb-2.5')}>
-        <span className="block text-[11px] font-bold tracking-normal text-surface-500 mb-1.5">
+        <span className="block text-meta font-bold tracking-normal text-surface-500 mb-1.5">
           Rotate ({CAMERA_ROTATE_STEP_DEG}° steps)
         </span>
         <div className="grid grid-cols-2 gap-1.5">
@@ -326,7 +327,7 @@ export const MapCameraPadPanel: React.FC<MapCameraPadPanelProps> = ({
       {/* 3D Pitch / Tilt Row */}
       {canPitch && (
         <div className="pt-2 border-t border-border-default/70">
-          <span className="block text-[11px] font-bold tracking-normal text-surface-500 mb-1.5">
+          <span className="block text-meta font-bold tracking-normal text-surface-500 mb-1.5">
             Tilt ({CAMERA_MIN_PITCH}°–{CAMERA_MAX_PITCH}°)
           </span>
           <div className="grid grid-cols-2 gap-1.5">
