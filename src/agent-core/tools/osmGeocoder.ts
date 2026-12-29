@@ -39,6 +39,9 @@
  *     summary, and a Tier-1 EvidenceItem (source 'osm').
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Switched User-Agent to configurable NOMINATIM_USER_AGENT
+ *     (fail closed if unset or .example) and enforced shared 1 req/s pacing via
+ *     src/utils/nominatimPolicy.ts.
  *   - 2026-09-06: Initial Nominatim geocoder for Phase 2.2
  *     osint-capability-map.
  *   - Nominatim is OSM ODbL data; the tool always identifies itself with
@@ -65,6 +68,10 @@ import {
   NULL_ISLAND_EPSILON_EXACT,
   assertValidLngLat as assertValidLngLatGuard,
 } from '../../utils/coordinateGuards';
+import {
+  getNominatimUserAgent,
+  scheduleNominatimRequest,
+} from '../../utils/nominatimPolicy';
 
 export interface OsmGeocoderInput {
   query?: string;
@@ -160,15 +167,19 @@ export function createOsmGeocoderTool(
       mode = 'reverse';
     }
 
-    const res = await deps.fetch(endpoint, {
-      method: 'GET',
-      headers: {
-        Accept: 'application/json',
-        'User-Agent': 'CapeWiseAgent/0.1 (urban-intelligence-agent)',
-        Referer: 'https://capewise-fd-dev.web.app',
-      },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    const userAgent = getNominatimUserAgent();
+
+    const res = await scheduleNominatimRequest(() =>
+      deps.fetch(endpoint, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': userAgent,
+          Referer: 'https://capewise-fd-dev.web.app',
+        },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      }),
+    );
     if (!res.ok) {
       throw new Error(`Nominatim HTTP ${res.status} (${mode} geocode)`);
     }

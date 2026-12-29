@@ -67,6 +67,11 @@ import type {
   getPropertyLeads as GetPropertyLeads,
   savePropertyLead as SavePropertyLead,
 } from '../../db/operations.ts';
+import {
+  isValidPopiaLawfulBasis,
+  isValidPopiaLeadSource,
+  parseOptionalIsoTimestamp,
+} from '../../utils/popiaCompliance.ts';
 
 export interface PropertyLeadsRouteDependencies {
   getDb: () => any;
@@ -108,12 +113,56 @@ export function createSavePropertyLeadHandler(
     const propertyId = String(req.params.propertyId);
     // No `?? {}` here on purpose: the original inline handler destructured req.body
     // outside the try, so a bodyless POST threw before the try block.
-    const { clientName, clientContact, interestLevel, notes, budgetZar } = req.body;
+    const {
+      clientName,
+      clientContact,
+      interestLevel,
+      notes,
+      budgetZar,
+      source,
+      lawfulBasis,
+      noticeSentAt,
+      marketingOptIn,
+      marketingOptOutAt,
+    } = req.body;
+
+    if (!isValidPopiaLeadSource(source)) {
+      return res.status(400).json({
+        error: 'A valid POPIA s12 lead source is required before recording a lead.',
+        code: 'VALIDATION_ERROR',
+      });
+    }
+
+    if (!isValidPopiaLawfulBasis(lawfulBasis)) {
+      return res.status(400).json({
+        error: 'A valid POPIA s11/s12 lawful basis is required before recording a lead.',
+        code: 'VALIDATION_ERROR',
+      });
+    }
+
+    const parsedNoticeSentAt = parseOptionalIsoTimestamp(noticeSentAt);
+    if (parsedNoticeSentAt === undefined) {
+      return res.status(400).json({
+        error: 'Invalid POPIA s18 noticeSentAt timestamp; expected an ISO-8601 date string.',
+        code: 'VALIDATION_ERROR',
+      });
+    }
+
+    const normalizedMarketingOptIn = Boolean(marketingOptIn);
+    const parsedMarketingOptOutAt = parseOptionalIsoTimestamp(marketingOptOutAt);
+    if (parsedMarketingOptOutAt === undefined) {
+      return res.status(400).json({
+        error: 'Invalid POPIA s69 marketingOptOutAt timestamp; expected an ISO-8601 date string.',
+        code: 'VALIDATION_ERROR',
+      });
+    }
 
     // Bearer verify handled by requireAuth (Phase 2).
     try {
-      const uid = (req as AuthedRequest).auth.decodedToken.uid;
-      const email = (req as AuthedRequest).auth.decodedToken.email || '';
+      const { decodedToken, identity } = (req as AuthedRequest).auth;
+      const uid = decodedToken.uid;
+      const email = decodedToken.email || '';
+      const tenantId = identity?.tenantId || uid;
 
       const savedLead = await deps.savePropertyLead(propertyId, {
         userUid: uid,
@@ -122,8 +171,13 @@ export function createSavePropertyLeadHandler(
         clientContact: clientContact || '',
         interestLevel: interestLevel || 'cold',
         notes: notes || '',
-        budgetZar: budgetZar ? Number(budgetZar) : undefined
-      }, db);
+        budgetZar: budgetZar ? Number(budgetZar) : undefined,
+        source: source.trim(),
+        lawfulBasis: lawfulBasis.trim(),
+        noticeSentAt: parsedNoticeSentAt,
+        marketingOptIn: normalizedMarketingOptIn,
+        marketingOptOutAt: normalizedMarketingOptIn ? null : parsedMarketingOptOutAt,
+      }, db, tenantId);
 
       res.json({ success: true, lead: savedLead });
     } catch (err: any) {

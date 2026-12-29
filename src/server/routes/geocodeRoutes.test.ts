@@ -45,7 +45,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { createGeocodeRouter } from './geocodeRoutes.ts';
+import { clearGeocodeRouteCacheForTesting, createGeocodeRouter } from './geocodeRoutes.ts';
+import {
+  configureSharedNominatimRateLimitForTesting,
+  resetSharedNominatimRateLimitForTesting,
+} from '../../utils/nominatimPolicy.ts';
+
+const VALID_NOMINATIM_UA = 'CapeWise/1.0 (https://capewise.co.za; contact: ops@capewise.co.za)';
 
 const stubDeps = {
   getDb: () => null,
@@ -178,18 +184,27 @@ test('POST /api/geocode/forward returns OpenCage results with [lng, lat]', async
   }
 });
 
-test('POST /api/geocode/forward falls back to Nominatim when OpenCage key absent', async () => {
+test('POST /api/geocode/forward falls back to Nominatim when OpenCage key absent and NOMINATIM_USER_AGENT is configured', async () => {
   const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalUa = process.env.NOMINATIM_USER_AGENT;
   const originalFetch = globalThis.fetch;
   delete process.env.OPENCAGE_API_KEY;
-  (globalThis as any).fetch = makeFetch(async () => [
-    {
-      display_name: 'Cape Town, Western Cape, South Africa',
-      lat: '-33.9249',
-      lon: '18.4241',
-      importance: 0.9,
-    },
-  ]);
+  process.env.NOMINATIM_USER_AGENT = VALID_NOMINATIM_UA;
+  configureSharedNominatimRateLimitForTesting(0);
+  clearGeocodeRouteCacheForTesting();
+
+  let capturedUa: string | undefined;
+  (globalThis as any).fetch = makeFetch(async (_url, init) => {
+    capturedUa = init?.headers?.['User-Agent'];
+    return [
+      {
+        display_name: 'Cape Town, Western Cape, South Africa',
+        lat: '-33.9249',
+        lon: '18.4241',
+        importance: 0.9,
+      },
+    ];
+  });
   try {
     const { status, json } = await req('post', '/api/geocode/forward', { q: 'Cape Town' });
     assert.strictEqual(status, 200);
@@ -198,8 +213,89 @@ test('POST /api/geocode/forward falls back to Nominatim when OpenCage key absent
     assert.strictEqual(body.results.length, 1);
     assert.strictEqual(body.results[0].lat, -33.9249);
     assert.strictEqual(body.results[0].lng, 18.4241);
+    assert.strictEqual(capturedUa, VALID_NOMINATIM_UA);
   } finally {
-    process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalUa === undefined) delete process.env.NOMINATIM_USER_AGENT;
+    else process.env.NOMINATIM_USER_AGENT = originalUa;
+    resetSharedNominatimRateLimitForTesting();
+    (globalThis as any).fetch = originalFetch;
+  }
+});
+
+test('POST /api/geocode/forward and /reverse fail closed with zero outbound Nominatim calls when NOMINATIM_USER_AGENT is unset or .example', async () => {
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalUa = process.env.NOMINATIM_USER_AGENT;
+  const originalFetch = globalThis.fetch;
+  delete process.env.OPENCAGE_API_KEY;
+  clearGeocodeRouteCacheForTesting();
+
+  let outboundCount = 0;
+  (globalThis as any).fetch = makeFetch(async () => {
+    outboundCount++;
+    return [];
+  });
+
+  try {
+    // 1. Unset
+    delete process.env.NOMINATIM_USER_AGENT;
+    const f1 = await req('post', '/api/geocode/forward', { q: 'Sea Point, Cape Town' });
+    assert.strictEqual(f1.status, 502);
+    assert.strictEqual(outboundCount, 0, 'must not issue outbound fetch when NOMINATIM_USER_AGENT is unset');
+
+    // 2. Placeholder .example domain
+    process.env.NOMINATIM_USER_AGENT = 'CapeWise/1.0 (contact: ops@capewise.example)';
+    const f2 = await req('post', '/api/geocode/forward', { q: 'Camps Bay, Cape Town' });
+    assert.strictEqual(f2.status, 502);
+    const r2 = await req('post', '/api/geocode/reverse', { lat: -33.95, lng: 18.38 });
+    assert.strictEqual(r2.status, 502);
+    assert.strictEqual(outboundCount, 0, 'must not issue outbound fetch when NOMINATIM_USER_AGENT uses .example');
+  } finally {
+    if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalUa === undefined) delete process.env.NOMINATIM_USER_AGENT;
+    else process.env.NOMINATIM_USER_AGENT = originalUa;
+    (globalThis as any).fetch = originalFetch;
+  }
+});
+
+test('POST /api/geocode/forward enforces shared PacingRateLimiter interval between Nominatim calls', async () => {
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalUa = process.env.NOMINATIM_USER_AGENT;
+  const originalFetch = globalThis.fetch;
+  delete process.env.OPENCAGE_API_KEY;
+  process.env.NOMINATIM_USER_AGENT = VALID_NOMINATIM_UA;
+  configureSharedNominatimRateLimitForTesting(50);
+  clearGeocodeRouteCacheForTesting();
+
+  const callTimestamps: number[] = [];
+  (globalThis as any).fetch = makeFetch(async () => {
+    callTimestamps.push(Date.now());
+    return [
+      {
+        display_name: 'Woodstock, Cape Town',
+        lat: '-33.927',
+        lon: '18.445',
+        importance: 0.8,
+      },
+    ];
+  });
+
+  try {
+    await Promise.all([
+      req('post', '/api/geocode/forward', { q: 'Woodstock Pacing A' }),
+      req('post', '/api/geocode/forward', { q: 'Woodstock Pacing B' }),
+    ]);
+    assert.strictEqual(callTimestamps.length, 2);
+    const delta = callTimestamps[1] - callTimestamps[0];
+    assert.ok(delta >= 40, `expected paced interval >= 40ms, got ${delta}ms`);
+  } finally {
+    if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalUa === undefined) delete process.env.NOMINATIM_USER_AGENT;
+    else process.env.NOMINATIM_USER_AGENT = originalUa;
+    resetSharedNominatimRateLimitForTesting();
     (globalThis as any).fetch = originalFetch;
   }
 });

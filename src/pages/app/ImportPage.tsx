@@ -76,6 +76,7 @@ import {
   MapPin,
   RefreshCw,
   RotateCcw,
+  ShieldCheck,
   AlertCircle,
   Table2,
   Upload,
@@ -99,6 +100,7 @@ import {
   type CsvRow,
   type SemanticImportField,
 } from '@/utils/csvImportUtils';
+import { classifyCsvColumns } from '@/utils/csvPiiGuard';
 import {
   exportEnrichedImportCsv,
   type EnrichedImportExportRow,
@@ -265,6 +267,7 @@ export const ImportPage = ({
   const [rows, setRows] = useState<CsvRow[]>([]);
   const [headers, setHeaders] = useState<string[]>([]);
   const [columnMapping, setColumnMapping] = useState<ColumnMapping>({});
+  const [popiaAttested, setPopiaAttested] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
   const [isParsingFile, setIsParsingFile] = useState(false);
   const [isDragActive, setIsDragActive] = useState(false);
@@ -310,6 +313,11 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
   const mappingValidation = useMemo(
     () => validateColumnMapping(columnMapping),
     [columnMapping],
+  );
+
+  const columnClassification = useMemo(
+    () => classifyCsvColumns(headers, columnMapping),
+    [headers, columnMapping],
   );
 
   const mappedPreviewRows = useMemo(
@@ -373,6 +381,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
     setRows([]);
     setHeaders([]);
     setColumnMapping({});
+    setPopiaAttested(false);
     setParseError(null);
     setGisSourceMeta(null);
     setSubmitError(null);
@@ -493,6 +502,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
 
       stopPolling();
       setFile(f);
+      setPopiaAttested(false);
       setParseError(null);
       setGisSourceMeta(null);
       setSubmitError(null);
@@ -689,9 +699,12 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
         setJobResult(nextState);
         if (nextState.columnMapping && Object.keys(nextState.columnMapping).length > 0) {
           setColumnMapping(nextState.columnMapping);
-        }
-        if (loadedRows.length > 0 && loadedRows[0].originalRow) {
-          setHeaders(Object.keys(loadedRows[0].originalRow));
+          const mappedHeaders = Object.values(nextState.columnMapping).filter(
+            (v): v is string => typeof v === 'string' && v.trim().length > 0,
+          );
+          setHeaders(Array.from(new Set(mappedHeaders)));
+        } else {
+          setHeaders([]);
         }
 
         if (body.status === 'completed' || body.status === 'failed') {
@@ -734,6 +747,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
             rows: payloadRows,
             ...(mapping && Object.keys(mapping).length > 0 ? { columnMapping: mapping } : {}),
             ...(uploadFileName ? { fileName: uploadFileName } : {}),
+            popiaAttestation: true,
             async: true,
           }),
         });
@@ -873,7 +887,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
       await submitGisUpload();
       return;
     }
-    if (!rows.length || !mappingValidation.valid) return;
+    if (!rows.length || !mappingValidation.valid || !popiaAttested) return;
     await submitCsvRows(rows, columnMapping, file?.name ?? null);
   };
 
@@ -892,10 +906,10 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
 
   const handleExportEnriched = (errorsOnly = false) => {
     if (!jobResult?.enrichedRows?.length) return;
-    const exportHeaders =
-      headers.length > 0
-        ? headers
-        : Object.keys(jobResult.enrichedRows[0]?.originalRow ?? {});
+    const hasOriginalRowData = jobResult.enrichedRows.some(
+      (r) => r.originalRow && Object.keys(r.originalRow).length > 0,
+    );
+    const exportHeaders = hasOriginalRowData && headers.length > 0 ? headers : [];
     try {
       const filename = exportEnrichedImportCsv(jobResult.enrichedRows, exportHeaders, { errorsOnly });
       toast({
@@ -927,22 +941,38 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
   const handleRetryRows = async (targetRows: EnrichedImportExportRow[]) => {
     if (!targetRows.length) return;
     const retryPayload: CsvRow[] = targetRows.map((item) => {
-      const cleaned: CsvRow = {};
-      for (const [k, v] of Object.entries(item.originalRow ?? {})) {
-        if (v === null || v === undefined) {
-          cleaned[k] = '';
-        } else {
-          cleaned[k] = String(v);
+      if (item.originalRow && Object.keys(item.originalRow).length > 0) {
+        const cleaned: CsvRow = {};
+        for (const [k, v] of Object.entries(item.originalRow)) {
+          cleaned[k] = v === null || v === undefined ? '' : String(v);
         }
+        return cleaned;
       }
-      return cleaned;
+      // Reconstruct parcel-only retry row from structured fields when originalRow is absent.
+      const reconstructed: CsvRow = {};
+      if (item.address) reconstructed.street_address = item.address;
+      if (item.erfNumber) reconstructed.erf_number = item.erfNumber;
+      if (item.suburb) reconstructed.suburb = item.suburb;
+      if (typeof item.lat === 'number' && Number.isFinite(item.lat)) reconstructed.latitude = String(item.lat);
+      if (typeof item.lng === 'number' && Number.isFinite(item.lng)) reconstructed.longitude = String(item.lng);
+      return reconstructed;
     });
-    const activeMapping =
-      jobResult?.columnMapping && Object.keys(jobResult.columnMapping).length > 0
-        ? jobResult.columnMapping
-        : Object.keys(columnMapping).length > 0
-          ? columnMapping
-          : undefined;
+    const hasOriginalRowData = targetRows.some(
+      (item) => item.originalRow && Object.keys(item.originalRow).length > 0,
+    );
+    const activeMapping = hasOriginalRowData
+      ? (jobResult?.columnMapping && Object.keys(jobResult.columnMapping).length > 0
+          ? jobResult.columnMapping
+          : Object.keys(columnMapping).length > 0
+            ? columnMapping
+            : undefined)
+      : {
+          streetAddress: 'street_address',
+          erfNumber: 'erf_number',
+          suburb: 'suburb',
+          latitude: 'latitude',
+          longitude: 'longitude',
+        };
     const baseName = jobResult?.fileName || file?.name || 'import.csv';
     const retryName = baseName.startsWith('Retry: ') ? baseName : `Retry: ${baseName}`;
     await submitCsvRows(retryPayload, activeMapping, retryName);
@@ -1470,6 +1500,47 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                     <p className="mt-2 text-sm text-surface-500">No data rows found in this CSV.</p>
                   )}
                 </div>
+
+                {/* POPIA Data-Minimisation Screening & Uploader Attestation */}
+                <div className="pt-4 border-t border-surface-200 space-y-3">
+                  {columnClassification.piiColumns.length > 0 && (
+                    <DataStatusBanner
+                      variant="warning"
+                      title={`${columnClassification.piiColumns.length} personal information (PII) column(s) detected and will be stripped`}
+                      description={`POPIA s10 data minimisation: ${columnClassification.piiColumns.join(', ')} will be removed before enrichment and will never be persisted.`}
+                    />
+                  )}
+
+                  {columnClassification.unmappedColumns.length > 0 && (
+                    <InlineAlert variant="info" className="text-xs">
+                      <span>
+                        <span className="font-semibold">Unmapped columns stripped before storage ({columnClassification.unmappedColumns.length}):</span>{' '}
+                        {columnClassification.unmappedColumns.join(', ')}. Only mapped parcel location columns are processed.
+                      </span>
+                    </InlineAlert>
+                  )}
+
+                  <div className="p-3.5 rounded-lg border border-surface-200 bg-surface-100/60 space-y-2">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-surface-800">
+                      <ShieldCheck className="h-4 w-4 text-primary-600 shrink-0" />
+                      <span>Step 3: POPIA Lawful-Basis Attestation (Required)</span>
+                    </div>
+                    <label
+                      htmlFor="csv-popia-attestation"
+                      className="flex items-start gap-2.5 text-xs text-surface-700 cursor-pointer leading-relaxed"
+                    >
+                      <Checkbox
+                        id="csv-popia-attestation"
+                        checked={popiaAttested}
+                        onCheckedChange={(checked) => setPopiaAttested(checked === true)}
+                        className="mt-0.5"
+                      />
+                      <span>
+                        I confirm that I have a lawful basis under POPIA (s10, s11 &amp; s12) to upload this parcel dataset, that any personal information columns flagged above will be stripped before processing, and that this batch contains no unauthorized third-party personal data.
+                      </span>
+                    </label>
+                  </div>
+                </div>
               </>
             )}
 
@@ -1482,7 +1553,7 @@ const stallTrackerRef = useRef<StallTracker | null>(null);
                   status === 'polling' ||
                   (uploadMode === 'gis'
                     ? !gisPreview || gisPreview.validFeatureCount === 0
-                    : !file || rows.length === 0 || !mappingValidation.valid)
+                    : !file || rows.length === 0 || !mappingValidation.valid || !popiaAttested)
                 }
                 className="bg-primary-500 hover:bg-primary-600"
               >

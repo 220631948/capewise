@@ -3,10 +3,11 @@
  * FILE: src/server/services/csvEnrichmentService.ts
  * PURPOSE:
  *   Server-side batch enrichment engine for bulk CSV parcel imports.
- *   Resolves street addresses (via OpenCage primary / Nominatim fallback),
- *   erf + suburb pairs, WGS84 lat/lng coordinates, and legacy WKT/GeoJSON
- *   geometries against live City of Cape Town (CoCT) ArcGIS FeatureServers
- *   with bounded concurrency, per-request timeouts, and explicit provenance.
+ *   Resolves street addresses (via commercial OpenCage geocoding only; public
+ *   OSM Nominatim is disabled for bulk imports), erf + suburb pairs, WGS84
+ *   lat/lng coordinates, and legacy WKT/GeoJSON geometries against live City of
+ *   Cape Town (CoCT) ArcGIS FeatureServers with bounded concurrency,
+ *   per-request timeouts, and explicit provenance.
  *
  * RESPONSIBILITIES:
  *   - Validate EPSG:4326 [lng, lat] coordinates and reject Null Island [0,0].
@@ -36,9 +37,12 @@
  *   Output: ordered EnrichedRowResult[] with geometry, zoning, status, provenance
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Removed public OSM Nominatim fallback from bulk CSV address
+ *     geocoding per OSM Nominatim Usage Policy; unconfigured OPENCAGE_API_KEY
+ *     now surfaces an actionable error instead of calling nominatim.openstreetmap.org.
  *   - 2026-12-24: Added chunked HTTP POST batch parcel (PRTY_NMBR IN) and
  *     multipoint zoning lookups, bounded TTL + in-flight coalescing caches,
- *     1 req/s OSM Nominatim rate limiter, and raised default ArcGIS concurrency.
+ *     and raised default ArcGIS concurrency.
  *   - 2026-12-21: Initial implementation for bulk address/erf CSV import parity.
  *   - 2026-12-24: Replaced `outFields=*` with explicit parcel and zoning field projections
  *     (`CSV_PARCEL_OUT_FIELDS`, `CSV_ZONING_OUT_FIELDS`) across all three ArcGIS query helpers.
@@ -120,7 +124,13 @@ export const DEFAULT_ENRICHMENT_CONCURRENCY = 16;
 export const DEFAULT_UPSTREAM_TIMEOUT_MS = 8000;
 export const ERF_BATCH_CHUNK_SIZE = 40;
 export const ZONING_BATCH_CHUNK_SIZE = 40;
-export const NOMINATIM_MIN_INTERVAL_MS = 1000;
+
+export class BulkGeocoderUnconfiguredError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BulkGeocoderUnconfiguredError';
+  }
+}
 
 const DEFAULT_CACHE_TTL_MS = 10 * 60 * 1000;
 const DEFAULT_CACHE_MAX_ENTRIES = 2000;
@@ -201,40 +211,6 @@ class BoundedTtlCoalescingCache<T> {
   }
 }
 
-/**
- * Serialized rate limiter ensuring at most 1 request per `minIntervalMs`
- * (used to isolate OSM Nominatim fallback calls to <= 1 req/sec).
- */
-class PacingRateLimiter {
-  private nextAllowedAt = 0;
-  private tail: Promise<void> = Promise.resolve();
-
-  constructor(private minIntervalMs: number) {}
-
-  setMinIntervalMs(ms: number): void {
-    this.minIntervalMs = Math.max(0, ms);
-  }
-
-  reset(): void {
-    this.nextAllowedAt = 0;
-    this.tail = Promise.resolve();
-  }
-
-  async schedule<T>(fn: () => Promise<T>): Promise<T> {
-    const turn = this.tail.then(async () => {
-      const now = Date.now();
-      const waitMs = Math.max(0, this.nextAllowedAt - now);
-      if (waitMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, waitMs));
-      }
-      this.nextAllowedAt = Date.now() + this.minIntervalMs;
-    });
-    this.tail = turn.catch(() => undefined);
-    await turn;
-    return fn();
-  }
-}
-
 export function normalizeAddressCacheKey(query: string): string {
   return query.trim().toLowerCase().replace(/\s+/g, ' ');
 }
@@ -252,21 +228,12 @@ const parcelPointCache = new BoundedTtlCoalescingCache<GeoJSON.Feature[]>(DEFAUL
 const parcelErfCache = new BoundedTtlCoalescingCache<GeoJSON.Feature[]>(DEFAULT_CACHE_MAX_ENTRIES, DEFAULT_CACHE_TTL_MS);
 const zoningPointCache = new BoundedTtlCoalescingCache<GeoJSON.Feature | null>(DEFAULT_CACHE_MAX_ENTRIES, DEFAULT_CACHE_TTL_MS);
 
-const nominatimRateLimiter = new PacingRateLimiter(NOMINATIM_MIN_INTERVAL_MS);
-
-/** Test helper: clears all bounded enrichment caches and resets Nominatim pacing state. */
+/** Test helper: clears all bounded enrichment caches. */
 export function clearEnrichmentCachesForTesting(): void {
   geocodeCache.clear();
   parcelPointCache.clear();
   parcelErfCache.clear();
   zoningPointCache.clear();
-  nominatimRateLimiter.reset();
-}
-
-/** Test helper: overrides the Nominatim pacing interval (default 1000ms). */
-export function configureNominatimRateLimitForTesting(minIntervalMs: number): void {
-  nominatimRateLimiter.setMinIntervalMs(minIntervalMs);
-  nominatimRateLimiter.reset();
 }
 
 export const isNullIsland = ([lng, lat]: [number, number]): boolean =>
@@ -415,71 +382,42 @@ async function postFormJsonWithTimeout(
   return JSON.parse(text);
 }
 async function defaultGeocodeAddress(query: string, timeoutMs: number): Promise<GeocodeCandidate | null> {
+  const openCageKey = getOpenCageKey();
+  if (!openCageKey) {
+    throw new BulkGeocoderUnconfiguredError(
+      'Bulk CSV address geocoding requires OPENCAGE_API_KEY to be configured on the server; public OpenStreetMap Nominatim is disabled for bulk imports. Provide coordinates (lat/lng), erf + suburb, or WKT/GeoJSON geometry instead.',
+    );
+  }
+
   const cacheKey = normalizeAddressCacheKey(query);
   return geocodeCache.getOrLoad(cacheKey, async () => {
-    let candidate: GeocodeCandidate | null = null;
-    const openCageKey = getOpenCageKey();
-
-    if (openCageKey) {
-      try {
-        const url = new URL('https://api.opencagedata.com/geocode/v1/json');
-        url.searchParams.set('q', query);
-        url.searchParams.set('key', openCageKey);
-        url.searchParams.set('limit', '1');
-        url.searchParams.set('countrycode', 'za');
-        const data = (await fetchJsonWithTimeout(
-          url.toString(),
-          { Accept: 'application/json', 'User-Agent': 'CapeWise/1.0 (https://capewise-fd-dev.web.app)' },
-          timeoutMs,
-        )) as { results?: Array<{ formatted?: string; geometry?: { lat?: number; lng?: number } }> };
-        const first = data?.results?.[0];
-        const lat = Number(first?.geometry?.lat);
-        const lng = Number(first?.geometry?.lng);
-        if (isValidLngLat([lng, lat])) {
-          candidate = {
-            lng,
-            lat,
-            address: first?.formatted || query,
-            source: 'opencage',
-          };
-        }
-      } catch {
-        // Fall through to Nominatim
+    try {
+      const url = new URL('https://api.opencagedata.com/geocode/v1/json');
+      url.searchParams.set('q', query);
+      url.searchParams.set('key', openCageKey);
+      url.searchParams.set('limit', '1');
+      url.searchParams.set('countrycode', 'za');
+      const data = (await fetchJsonWithTimeout(
+        url.toString(),
+        { Accept: 'application/json', 'User-Agent': 'CapeWise/1.0 (https://capewise-fd-dev.web.app)' },
+        timeoutMs,
+      )) as { results?: Array<{ formatted?: string; geometry?: { lat?: number; lng?: number } }> };
+      const first = data?.results?.[0];
+      const lat = Number(first?.geometry?.lat);
+      const lng = Number(first?.geometry?.lng);
+      if (isValidLngLat([lng, lat])) {
+        return {
+          lng,
+          lat,
+          address: first?.formatted || query,
+          source: 'opencage',
+        };
       }
+      return null;
+    } catch {
+      // Never fall back to public OSM Nominatim for bulk CSV imports
+      return null;
     }
-
-    if (!candidate) {
-      try {
-        const url = new URL('https://nominatim.openstreetmap.org/search');
-        url.searchParams.set('q', query);
-        url.searchParams.set('format', 'json');
-        url.searchParams.set('limit', '1');
-        url.searchParams.set('countrycodes', 'za');
-        url.searchParams.set('accept-language', 'en');
-        const data = (await nominatimRateLimiter.schedule(() =>
-          fetchJsonWithTimeout(
-            url.toString(),
-            { Accept: 'application/json', 'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)' },
-            timeoutMs,
-          ),
-        )) as Array<{ lat?: string; lon?: string; display_name?: string }>;
-        const first = Array.isArray(data) ? data[0] : undefined;
-        const lat = Number(first?.lat);
-        const lng = Number(first?.lon);
-        if (isValidLngLat([lng, lat])) {
-          candidate = {
-            lng,
-            lat,
-            address: first?.display_name || query,
-            source: 'nominatim',
-          };
-        }
-      } catch {
-        candidate = null;
-      }
-    }
-
-    return candidate;
   });
 }
 
@@ -1198,7 +1136,24 @@ async function enrichSingleRow(
       query = `${query}, Cape Town, South Africa`;
     }
 
-    const geocoded = await resolvedDeps.geocodeAddress(query);
+    let geocoded: GeocodeCandidate | null;
+    try {
+      geocoded = await resolvedDeps.geocodeAddress(query);
+    } catch (err) {
+      const reason =
+        err instanceof BulkGeocoderUnconfiguredError
+          ? err.message
+          : `Geocoding failed for "${streetAddress}": ${err instanceof Error ? err.message : String(err)}`;
+      return buildFailedResult(
+        rowNum,
+        row,
+        'streetAddress',
+        reason,
+        retrievedAt,
+        'failed',
+        { address: streetAddress, suburb: suburb || null, erfNumber: erfNumber || null },
+      );
+    }
     if (!geocoded || !isValidLngLat([geocoded.lng, geocoded.lat])) {
       return buildFailedResult(
         rowNum,
@@ -1325,7 +1280,8 @@ function classifyRowPath(
 
 /**
  * Enrich a batch of CSV rows using chunked ArcGIS batch lookups, bounded TTL
- * coalescing caches, isolated Nominatim pacing, and a bounded-concurrency worker pool.
+ * coalescing caches, commercial OpenCage address geocoding, and a
+ * bounded-concurrency worker pool.
  * Preserves input row order in the returned array and invokes onRowProcessed
  * as each individual row finishes.
  */
@@ -1432,8 +1388,7 @@ export async function enrichCsvBatch(
     await Promise.all(Array.from({ length: chunkConcurrency }, () => chunkWorker()));
   };
 
-  // Run non-Nominatim ArcGIS/static rows independently of address geocoding rows
-  // so Nominatim 1 req/sec pacing never stalls ArcGIS workers.
+  // Run ArcGIS/static rows and commercial address geocoding rows concurrently
   await Promise.all([
     runErfSuburbRows(),
     runIndexPool(otherIndices, maxConcurrency),

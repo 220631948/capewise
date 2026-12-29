@@ -449,3 +449,49 @@ test('ImportPage and map overlay uploaders accept .geojson, .kml, .kmz, and .zip
   const layerPanelSrc = fs.readFileSync(path.resolve('src/components/map/LayerPanel.tsx'), 'utf8');
   assert.match(layerPanelSrc, /SUPPORTED_GIS_OVERLAY_ACCEPT/);
 });
+
+test('csvPiiGuard classifies PII/unmapped columns and strips raw PII values at intake', async () => {
+  const { classifyCsvColumns, sanitizeCsvRowForIntake, stripPiiFromString } = await import('@/utils/csvPiiGuard');
+
+  const classification = classifyCsvColumns(
+    ['erf_number', 'suburb', 'owner_name', 'email', 'phone_number', 'id_number', 'internal_memo'],
+    { erfNumber: 'erf_number', suburb: 'suburb' },
+  );
+  assert.deepEqual(classification.mappedColumns, ['erf_number', 'suburb']);
+  assert.deepEqual(classification.piiColumns, ['owner_name', 'email', 'phone_number', 'id_number']);
+  assert.deepEqual(classification.unmappedColumns, ['internal_memo']);
+
+  const sanitized = sanitizeCsvRowForIntake(
+    {
+      erf_number: '1029',
+      suburb: 'Cafda Village',
+      owner_name: 'Jane Doe',
+      email: 'jane@example.org',
+      phone_number: '+27 82 555 1234',
+      id_number: '8001015009087',
+      internal_memo: 'VIP client',
+      street_address: '42 Somerset Rd (call jane@example.org or +27 82 555 1234)',
+    },
+    { erfNumber: 'erf_number', suburb: 'suburb', streetAddress: 'street_address' },
+  );
+  assert.equal('owner_name' in sanitized.sanitizedRow, false);
+  assert.equal('email' in sanitized.sanitizedRow, false);
+  assert.equal('phone_number' in sanitized.sanitizedRow, false);
+  assert.equal('id_number' in sanitized.sanitizedRow, false);
+  assert.equal('internal_memo' in sanitized.sanitizedRow, false);
+  assert.equal(sanitized.sanitizedRow.erf_number, '1029');
+  assert.ok(!String(sanitized.sanitizedRow.street_address).includes('jane@example.org'));
+  assert.ok(!String(sanitized.sanitizedRow.street_address).includes('555 1234'));
+  assert.equal(stripPiiFromString('ID 8001015009087 test@domain.co.za').includes('8001015009087'), false);
+});
+
+test('ImportPage wires POPIA attestation checkbox, PII column warning, and hydrates without originalRow', () => {
+  const importPageSrc = fs.readFileSync(path.resolve('src/pages/app/ImportPage.tsx'), 'utf8');
+  assert.match(importPageSrc, /csv-popia-attestation/);
+  assert.match(importPageSrc, /popiaAttestation:\s*true/);
+  assert.match(importPageSrc, /classifyCsvColumns/);
+  assert.ok(
+    !/row\.originalRow/.test(importPageSrc),
+    'ImportPage must not depend on persisted originalRow blobs for hydration or export',
+  );
+});

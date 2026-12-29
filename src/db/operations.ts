@@ -452,12 +452,18 @@ export async function getPropertyLeads(propertyId: string, firestoreDb: any, sco
     try {
       const results = await sqlDb.select({
         id: sqlSchema.propertyLeads.id,
+        tenantId: sqlSchema.propertyLeads.tenantId,
         propertyId: sqlSchema.propertyLeads.propertyId,
         clientName: sqlSchema.propertyLeads.clientName,
         clientContact: sqlSchema.propertyLeads.clientContact,
         interestLevel: sqlSchema.propertyLeads.interestLevel,
         notes: sqlSchema.propertyLeads.notes,
         budgetZar: sqlSchema.propertyLeads.budgetZar,
+        source: sqlSchema.propertyLeads.source,
+        lawfulBasis: sqlSchema.propertyLeads.lawfulBasis,
+        noticeSentAt: sqlSchema.propertyLeads.noticeSentAt,
+        marketingOptIn: sqlSchema.propertyLeads.marketingOptIn,
+        marketingOptOutAt: sqlSchema.propertyLeads.marketingOptOutAt,
         createdAt: sqlSchema.propertyLeads.createdAt,
         userEmail: sqlSchema.users.email,
         userUid: sqlSchema.users.uid
@@ -467,7 +473,17 @@ export async function getPropertyLeads(propertyId: string, firestoreDb: any, sco
       .where(eq(sqlSchema.propertyLeads.propertyId, propertyId))
       .orderBy(desc(sqlSchema.propertyLeads.createdAt));
 
-      return applyRequesterScope(results, scope);
+      const normalized = results.map((row) => ({
+        ...row,
+        tenantId: row.tenantId || '',
+        source: row.source ?? null,
+        lawfulBasis: row.lawfulBasis ?? null,
+        noticeSentAt: row.noticeSentAt ? new Date(row.noticeSentAt).toISOString() : null,
+        marketingOptIn: Boolean(row.marketingOptIn ?? false),
+        marketingOptOutAt: row.marketingOptOutAt ? new Date(row.marketingOptOutAt).toISOString() : null,
+      }));
+
+      return applyRequesterScope(normalized, scope);
     } catch (sqlErr) {
       console.error('[DB-SQL-ERROR] Failed fetching leads from SQL, using Firestore:', sqlErr);
     }
@@ -484,12 +500,18 @@ export async function getPropertyLeads(propertyId: string, firestoreDb: any, sco
       const data = doc.data();
       results.push({
         id: doc.id,
+        tenantId: data.tenantId || '',
         propertyId: data.propertyId,
         clientName: data.clientName,
         clientContact: data.clientContact,
         interestLevel: data.interestLevel,
         notes: data.notes || '',
         budgetZar: data.budgetZar || 0,
+        source: data.source ?? null,
+        lawfulBasis: data.lawfulBasis ?? null,
+        noticeSentAt: data.noticeSentAt ?? null,
+        marketingOptIn: Boolean(data.marketingOptIn ?? false),
+        marketingOptOutAt: data.marketingOptOutAt ?? null,
         createdAt: data.createdAt,
         userUid: data.userUid || '',
         userEmail: data.userEmail || ''
@@ -515,11 +537,20 @@ export async function savePropertyLead(
     interestLevel: string;
     notes?: string;
     budgetZar?: number;
+    source: string;
+    lawfulBasis: string;
+    noticeSentAt?: string | null;
+    marketingOptIn: boolean;
+    marketingOptOutAt?: string | null;
   },
   firestoreDb: any,
   tenantId?: string
 ) {
   const now = new Date().toISOString();
+  const resolvedTenantId = tenantId || '';
+  const normalizedNoticeSentAt = item.noticeSentAt ?? null;
+  const normalizedMarketingOptIn = Boolean(item.marketingOptIn);
+  const normalizedMarketingOptOutAt = normalizedMarketingOptIn ? null : (item.marketingOptOutAt ?? null);
 
   // Firestore saving
   let docId = '';
@@ -528,12 +559,18 @@ export async function savePropertyLead(
     docId = newDoc.id;
     await newDoc.set({
       id: docId,
+      tenantId: resolvedTenantId,
       propertyId,
       clientName: item.clientName,
       clientContact: item.clientContact,
       interestLevel: item.interestLevel,
       notes: item.notes || '',
       budgetZar: item.budgetZar || 0,
+      source: item.source,
+      lawfulBasis: item.lawfulBasis,
+      noticeSentAt: normalizedNoticeSentAt,
+      marketingOptIn: normalizedMarketingOptIn,
+      marketingOptOutAt: normalizedMarketingOptOutAt,
       createdAt: now,
       userUid: item.userUid,
       userEmail: item.userEmail
@@ -553,7 +590,7 @@ export async function savePropertyLead(
       let sqlUserId: number;
       if (userList.length === 0) {
         const newUser = await sqlDb.insert(sqlSchema.users)
-          .values({ uid: item.userUid, email: item.userEmail, tenantId: tenantId || null })
+          .values({ uid: item.userUid, email: item.userEmail, tenantId: resolvedTenantId || null })
           .returning();
         sqlUserId = newUser[0].id;
       } else {
@@ -563,13 +600,18 @@ export async function savePropertyLead(
       const result = await sqlDb.insert(sqlSchema.propertyLeads)
         .values({
           userId: sqlUserId,
-          tenantId: tenantId || '',
+          tenantId: resolvedTenantId,
           propertyId,
           clientName: item.clientName,
           clientContact: item.clientContact,
           interestLevel: item.interestLevel,
           notes: item.notes || null,
-          budgetZar: item.budgetZar || null
+          budgetZar: item.budgetZar || null,
+          source: item.source,
+          lawfulBasis: item.lawfulBasis,
+          noticeSentAt: normalizedNoticeSentAt ? new Date(normalizedNoticeSentAt) : null,
+          marketingOptIn: normalizedMarketingOptIn,
+          marketingOptOutAt: normalizedMarketingOptOutAt ? new Date(normalizedMarketingOptOutAt) : null,
         })
         .returning();
 

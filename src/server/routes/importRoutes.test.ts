@@ -117,8 +117,24 @@ test('POST /api/import/csv rejects too many rows (>500)', async () => {
   assert.strictEqual(status, 400);
 });
 
+test('POST /api/import/csv rejects missing or false popiaAttestation with HTTP 400', async () => {
+  const missing = await req('post', '/api/import/csv', {
+    rows: [{ erfNumber: '1', wkt: 'POINT (18.4241 -33.9249)' }],
+  });
+  assert.strictEqual(missing.status, 400);
+  const missingErr = (missing.json as { error: { code: string } }).error;
+  assert.strictEqual(missingErr.code, 'VALIDATION_ERROR');
+
+  const falseAttest = await req('post', '/api/import/csv', {
+    popiaAttestation: false,
+    rows: [{ erfNumber: '1', wkt: 'POINT (18.4241 -33.9249)' }],
+  });
+  assert.strictEqual(falseAttest.status, 400);
+});
+
 test('POST /api/import/csv enriches geometry without erfNumber and preserves user-supplied geometry outside CoCT coverage', async () => {
   const { status, json } = await req('post', '/api/import/csv', {
+    popiaAttestation: true,
     rows: [
       { wkt: 'POINT (18.4241 -33.9249)' }, // no erfNumber — falls back to user-supplied geometry when no CoCT match
     ],
@@ -138,6 +154,7 @@ test('POST /api/import/csv enriches geometry without erfNumber and preserves use
 
 test('POST /api/import/csv rejects null-island [0,0]', async () => {
   const { status, json } = await req('post', '/api/import/csv', {
+    popiaAttestation: true,
     rows: [
       { erfNumber: '1', wkt: 'POINT (0 0)' },
     ],
@@ -150,6 +167,7 @@ test('POST /api/import/csv rejects null-island [0,0]', async () => {
 
 test('POST /api/import/csv rejects out-of-range coordinates', async () => {
   const { status, json } = await req('post', '/api/import/csv', {
+    popiaAttestation: true,
     rows: [
       { erfNumber: '1', wkt: 'POINT (200 -33.9249)' }, // lng out of range
     ],
@@ -161,6 +179,7 @@ test('POST /api/import/csv rejects out-of-range coordinates', async () => {
 
 test('POST /api/import/csv rejects missing geometry', async () => {
   const { status, json } = await req('post', '/api/import/csv', {
+    popiaAttestation: true,
     rows: [
       { erfNumber: '1' }, // no wkt/geojson
     ],
@@ -174,6 +193,7 @@ test('POST /api/import/csv validates valid point row (persistence needs live db)
   // Row validation runs before the persistence check, so a valid row is
   // accepted even though persistence returns no resultLayerId (db stubbed).
   const { status, json } = await req('post', '/api/import/csv', {
+    popiaAttestation: true,
     rows: [
       { erfNumber: '1029', wkt: 'POINT (18.4241 -33.9249)', suburb: 'Cafda Village' },
     ],
@@ -255,6 +275,7 @@ test('POST /api/import/csv commits features subcollection BEFORE marking parent 
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
+        popiaAttestation: true,
         rows: [
           { erfNumber: '101', wkt: 'POINT (18.4241 -33.9249)' },
           { erfNumber: '102', wkt: 'POINT (18.4300 -33.9300)' },
@@ -502,6 +523,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
+        popiaAttestation: true,
         columnMapping: {
           streetAddress: 'Site_Addr',
           erfNumber: 'Parcel_Erf',
@@ -566,7 +588,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
     const asyncRes = await fetch(`${url}/api/import/csv`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ rows: fiftyRows, async: true }),
+      body: JSON.stringify({ popiaAttestation: true, rows: fiftyRows, async: true }),
     });
     assert.strictEqual(asyncRes.status, 202);
     const asyncBody = (await asyncRes.json()) as any;
@@ -603,6 +625,7 @@ test('POST /api/import/csv enriches street addresses, erf+suburb, and lat/lng wi
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
+        popiaAttestation: true,
         fileName: 'portfolio.geojson',
         columnMapping: { geojson: 'geojson' },
         rows: [
@@ -680,6 +703,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
+        popiaAttestation: true,
         fileName: 'alpha-batch-1.csv',
         columnMapping: { erfNumber: 'erfNumber', wkt: 'wkt' },
         rows: sixtyFiveRows,
@@ -703,6 +727,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
+        popiaAttestation: true,
         fileName: 'alpha-batch-2.csv',
         rows: [{ erfNumber: '2001', wkt: 'POINT (18.42 -33.92)' }],
       }),
@@ -718,6 +743,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
         'x-test-uid': 'user-beta',
       },
       body: JSON.stringify({
+        popiaAttestation: true,
         fileName: 'beta-secret.csv',
         rows: [{ erfNumber: '3001', wkt: 'POINT (18.43 -33.93)' }],
       }),
@@ -746,7 +772,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
     assert.strictEqual(alphaHistory.jobs[1].jobId, alphaJob1Id);
     assert.ok(alphaHistory.jobs.every((j) => j.jobId !== betaJobId), 'must never leak other tenant jobs');
 
-    // Status fallback after restart reconstructs all 65 chunked enrichedRows + columnMapping
+    // Status fallback after restart reconstructs all 65 chunked enrichedRows + columnMapping without originalRow
     const statusRes = await fetch(`${restarted.url}/api/import/${alphaJob1Id}/status`);
     assert.strictEqual(statusRes.status, 200);
     const hydrated = (await statusRes.json()) as any;
@@ -754,6 +780,7 @@ test('Firestore import_jobs persistence: chunked rows, GET /api/import/history t
     assert.strictEqual(hydrated.enrichedRows.length, 65);
     assert.strictEqual(hydrated.enrichedRows[0].erfNumber, '1000');
     assert.strictEqual(hydrated.enrichedRows[64].erfNumber, '1064');
+    assert.strictEqual('originalRow' in hydrated.enrichedRows[0], false, 'hydrated rows must not contain originalRow');
     assert.deepEqual(hydrated.columnMapping, { erfNumber: 'erfNumber', wkt: 'wkt' });
     assert.ok(hydrated.resultLayerId);
 
@@ -991,6 +1018,98 @@ test('POST /api/import/gis/normalize normalizes KML overlay, optionally triggers
       body: formB,
     });
     assert.strictEqual(resB.status, 201);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('POST /api/import/csv strips PII and unmapped columns and persists ZERO originalRow blobs to Firestore', async () => {
+  const fakeFs = makeFakeFirestore();
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    (req as any).auth = { identity: { uid: 'user-popia', tenantId: 'tenant-popia' } };
+    next();
+  });
+  app.use(
+    createImportRouter({
+      getDb: () => fakeFs.db as any,
+      getAdminApp: stubDeps.getAdminApp,
+      enrichmentDeps: {
+        queryParcelsByPoint: async () => [],
+        queryZoningByPoint: async () => null,
+      },
+    }),
+  );
+
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const { port } = srv.address() as { port: number };
+
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/import/csv`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        popiaAttestation: true,
+        fileName: 'leads-with-pii.csv',
+        columnMapping: {
+          erfNumber: 'erfNumber',
+          suburb: 'suburb',
+          wkt: 'wkt',
+        },
+        rows: [
+          {
+            erfNumber: '4055',
+            suburb: 'Sea Point (contact alice@secret.org 8001015009087)',
+            wkt: 'POINT (18.388 -33.917)',
+            owner_name: 'Alice Secret',
+            email: 'alice@secret.org',
+            phone_number: '+27 82 555 9999',
+            id_number: '8001015009087',
+            unmapped_crm_note: 'Private wealth client',
+          },
+        ],
+      }),
+    });
+
+    assert.strictEqual(res.status, 200);
+    const body = (await res.json()) as any;
+    assert.ok(body.popiaAttestedAt, 'popiaAttestedAt must be recorded');
+    assert.ok(body.piiColumnsDetected.includes('owner_name'));
+    assert.ok(body.piiColumnsDetected.includes('email'));
+    assert.ok(body.piiColumnsDetected.includes('phone_number'));
+    assert.ok(body.piiColumnsDetected.includes('id_number'));
+    assert.ok(body.strippedColumns.includes('unmapped_crm_note'));
+
+    // Assert ZERO originalRow or PII leaked into response enrichedRows
+    const serializedResp = JSON.stringify(body.enrichedRows);
+    assert.strictEqual('originalRow' in body.enrichedRows[0], false);
+    assert.ok(!serializedResp.includes('Alice Secret'), 'owner_name must not leak');
+    assert.ok(!serializedResp.includes('alice@secret.org'), 'email must not leak');
+    assert.ok(!serializedResp.includes('8001015009087'), 'SA ID number must not leak');
+    assert.ok(!serializedResp.includes('Private wealth client'), 'unmapped column must not leak');
+
+    // Assert ZERO originalRow or PII persisted in imported_geojson features
+    assert.strictEqual(fakeFs.writtenFeatures.length, 1);
+    const serializedFeatures = JSON.stringify(fakeFs.writtenFeatures);
+    assert.ok(!serializedFeatures.includes('originalRow'));
+    assert.ok(!serializedFeatures.includes('Alice Secret'));
+    assert.ok(!serializedFeatures.includes('alice@secret.org'));
+    assert.ok(!serializedFeatures.includes('8001015009087'));
+    assert.ok(!serializedFeatures.includes('Private wealth client'));
+
+    // Assert ZERO originalRow or PII persisted in import_jobs/{jobId}/rows chunks
+    const chunks = fakeFs.writtenJobChunks[body.jobId] ?? [];
+    assert.strictEqual(chunks.length, 1);
+    const serializedChunks = JSON.stringify(chunks);
+    assert.ok(!serializedChunks.includes('originalRow'));
+    assert.ok(!serializedChunks.includes('Alice Secret'));
+    assert.ok(!serializedChunks.includes('alice@secret.org'));
+    assert.ok(!serializedChunks.includes('8001015009087'));
+    assert.ok(!serializedChunks.includes('Private wealth client'));
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }

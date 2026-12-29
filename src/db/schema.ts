@@ -96,6 +96,11 @@ export const propertyLeads = pgTable('property_leads', {
   interestLevel: text('interest_level').notNull(), // 'cold', 'warm', 'hot'
   notes: text('notes'),
   budgetZar: integer('budget_zar'),
+  source: text('source'), // POPIA s12 collection source (nullable for legacy rows)
+  lawfulBasis: text('lawful_basis'), // POPIA s11/s12 lawful processing basis (nullable for legacy rows)
+  noticeSentAt: timestamp('notice_sent_at'), // POPIA s18 notification timestamp
+  marketingOptIn: boolean('marketing_opt_in').default(false).notNull(), // POPIA s69 direct marketing consent
+  marketingOptOutAt: timestamp('marketing_opt_out_at'), // POPIA s69 marketing opt-out timestamp
   createdAt: timestamp('created_at').defaultNow(),
 });
 

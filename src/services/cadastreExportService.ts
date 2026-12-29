@@ -294,7 +294,7 @@ export interface EnrichedImportExportRow {
   status: 'matched' | 'ambiguous' | 'failed';
   field?: string | null;
   reason?: string | null;
-  originalRow: Record<string, string | number | boolean | null>;
+  originalRow?: Record<string, string | number | boolean | null>;
   erfNumber?: string | null;
   address?: string | null;
   suburb?: string | null;

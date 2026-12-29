@@ -90,6 +90,10 @@ import {
   type NormalizedGisFeature,
   type SupportedGisFormat,
 } from '../services/gisUploadService.ts';
+import {
+  sanitizeCsvRowForIntake,
+  stripPiiFromString,
+} from '../../utils/csvPiiGuard.ts';
 
 const MAX_ROWS_PER_IMPORT = 500;
 const FIRESTORE_BATCH_LIMIT = 400;
@@ -108,6 +112,8 @@ interface ImportErrorRow {
   status?: 'failed' | 'ambiguous';
 }
 
+type PersistedEnrichedRow = Omit<EnrichedRowResult, 'originalRow'>;
+
 interface ImportJob {
   jobId: string;
   ownerId: string;
@@ -119,11 +125,14 @@ interface ImportJob {
   ambiguousCount: number;
   failedCount: number;
   errorRows: ImportErrorRow[];
-  enrichedRows: EnrichedRowResult[];
+  enrichedRows: PersistedEnrichedRow[];
   resultLayerId: string | null;
   warning: string | null;
   columnMapping: ImportColumnMapping | null;
   fileName: string | null;
+  strippedColumns?: string[];
+  piiColumnsDetected?: string[];
+  popiaAttestedAt?: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -174,9 +183,26 @@ function normalizeColumnMapping(mapping: ImportColumnMapping | null | undefined)
   return Object.keys(cleaned).length > 0 ? cleaned : null;
 }
 
-function chunkEnrichedRows(rows: EnrichedRowResult[]): EnrichedRowResult[][] {
-  const chunks: EnrichedRowResult[][] = [];
-  let current: EnrichedRowResult[] = [];
+function sanitizeOptionalText(value: string | null): string | null {
+  if (value == null) return null;
+  const cleaned = stripPiiFromString(value);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+function stripOriginalRowForPersistence(result: EnrichedRowResult): PersistedEnrichedRow {
+  const { originalRow: _omitted, ...rest } = result;
+  return {
+    ...rest,
+    erfNumber: sanitizeOptionalText(rest.erfNumber),
+    address: sanitizeOptionalText(rest.address),
+    suburb: sanitizeOptionalText(rest.suburb),
+    reason: sanitizeOptionalText(rest.reason),
+  };
+}
+
+function chunkEnrichedRows(rows: PersistedEnrichedRow[]): PersistedEnrichedRow[][] {
+  const chunks: PersistedEnrichedRow[][] = [];
+  let current: PersistedEnrichedRow[] = [];
   let currentBytes = 2; // "[]"
 
   for (const row of rows) {
@@ -202,18 +228,17 @@ function chunkEnrichedRows(rows: EnrichedRowResult[]): EnrichedRowResult[][] {
 function buildFeatureFromEnrichedRow(result: EnrichedRowResult): GeoJSON.Feature | null {
   if (result.status !== 'matched' || !result.geometry) return null;
 
-  const props: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(result.originalRow)) {
-    const lower = k.toLowerCase();
-    if (lower === 'wkt' || lower === 'geojson' || lower === 'geometry' || lower === 'geom' || lower === 'geometry_wkt' || lower === 'wkt_geometry') {
-      continue;
-    }
-    props[k] = v;
-  }
+  // Explicit allowlist of parcel properties only — never copy raw originalRow blobs
+  // into imported_geojson features (POPIA s10 data minimisation).
+  const safeErfNumber = sanitizeOptionalText(result.erfNumber) ?? `row-${result.row}`;
+  const safeAddress = sanitizeOptionalText(result.address);
+  const safeSuburb = sanitizeOptionalText(result.suburb);
 
-  props.erfNumber = result.erfNumber ?? `row-${result.row}`;
-  if (result.address) props.address = result.address;
-  if (result.suburb) props.suburb = result.suburb;
+  const props: Record<string, unknown> = {
+    erfNumber: safeErfNumber,
+  };
+  if (safeAddress) props.address = safeAddress;
+  if (safeSuburb) props.suburb = safeSuburb;
   if (result.zoningCode) props.zoningCode = result.zoningCode;
   if (result.zoningDescription) props.zoningDescription = result.zoningDescription;
   if (result.extentM2 != null) props.extentM2 = result.extentM2;
@@ -246,6 +271,9 @@ function serializeJob(job: ImportJob) {
     resultLayerId: job.resultLayerId,
     columnMapping: job.columnMapping,
     fileName: job.fileName,
+    ...(job.strippedColumns && job.strippedColumns.length > 0 ? { strippedColumns: job.strippedColumns } : {}),
+    ...(job.piiColumnsDetected && job.piiColumnsDetected.length > 0 ? { piiColumnsDetected: job.piiColumnsDetected } : {}),
+    ...(job.popiaAttestedAt ? { popiaAttestedAt: job.popiaAttestedAt } : {}),
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
     ...(job.warning ? { warning: job.warning } : {}),
@@ -283,7 +311,7 @@ function serializeJobSummary(job: Pick<
   };
 }
 
-function hydrateJobFromDoc(docId: string, data: Record<string, unknown>, enrichedRows: EnrichedRowResult[]): ImportJob {
+function hydrateJobFromDoc(docId: string, data: Record<string, unknown>, enrichedRows: PersistedEnrichedRow[]): ImportJob {
   const statusRaw = typeof data.status === 'string' ? data.status : 'completed';
   const status: ImportJob['status'] =
     statusRaw === 'queued' || statusRaw === 'running' || statusRaw === 'completed' || statusRaw === 'failed'
@@ -309,6 +337,9 @@ function hydrateJobFromDoc(docId: string, data: Record<string, unknown>, enriche
     warning: typeof data.warning === 'string' ? data.warning : null,
     columnMapping: normalizeColumnMapping(data.columnMapping as ImportColumnMapping | null | undefined),
     fileName: typeof data.fileName === 'string' ? data.fileName : null,
+    strippedColumns: Array.isArray(data.strippedColumns) ? (data.strippedColumns as string[]) : undefined,
+    piiColumnsDetected: Array.isArray(data.piiColumnsDetected) ? (data.piiColumnsDetected as string[]) : undefined,
+    popiaAttestedAt: typeof data.popiaAttestedAt === 'string' ? data.popiaAttestedAt : null,
     createdAt,
     updatedAt,
   };
@@ -319,7 +350,18 @@ async function persistImportJobToFirestore(
   job: ImportJob,
 ): Promise<void> {
   const jobDocRef = db.collection('import_jobs').doc(job.jobId);
-  const chunks = chunkEnrichedRows(job.enrichedRows);
+  // Ensure no raw originalRow payload ever persists into import_jobs row chunks.
+  const sanitizedRows: PersistedEnrichedRow[] = job.enrichedRows.map((row) => {
+    const { originalRow: _omitted, ...rest } = row as EnrichedRowResult;
+    return {
+      ...rest,
+      erfNumber: sanitizeOptionalText(rest.erfNumber),
+      address: sanitizeOptionalText(rest.address),
+      suburb: sanitizeOptionalText(rest.suburb),
+      reason: sanitizeOptionalText(rest.reason),
+    };
+  });
+  const chunks = chunkEnrichedRows(sanitizedRows);
 
   // Persist chunked rows subcollection first so readers never see a parent doc with missing chunks.
   for (let start = 0; start < chunks.length; start += FIRESTORE_BATCH_LIMIT) {
@@ -354,6 +396,9 @@ async function persistImportJobToFirestore(
     warning: job.warning ?? null,
     columnMapping: job.columnMapping ?? null,
     fileName: job.fileName ?? null,
+    strippedColumns: job.strippedColumns ?? [],
+    piiColumnsDetected: job.piiColumnsDetected ?? [],
+    popiaAttestedAt: job.popiaAttestedAt ?? null,
     rowChunkCount: chunks.length,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
@@ -487,6 +532,9 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     columnMapping: columnMappingSchema,
     fileName: z.string().max(200).optional(),
     async: z.boolean().optional(),
+    popiaAttestation: z.literal(true, {
+      message: 'POPIA lawful-basis attestation (popiaAttestation: true) is required before uploading a CSV batch.',
+    }),
   });
 
   async function executeImportJob(
@@ -521,7 +569,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
 
     // Sort errorRows by row number for deterministic reporting
     job.errorRows.sort((a, b) => a.row - b.row);
-    job.enrichedRows = enrichedResults;
+    job.enrichedRows = enrichedResults.map(stripOriginalRowForPersistence);
 
     const validFeatures = enrichedResults
       .map(buildFeatureFromEnrichedRow)
@@ -592,8 +640,13 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
   router.post('/api/import/csv', async (req: Request, res: Response) => {
     const parse = csvSchema.safeParse(req.body ?? {});
     if (!parse.success) {
+      const attestationIssue = parse.error.issues.find((issue) => issue.path.includes('popiaAttestation'));
       return res.status(400).json({
-        error: { code: 'VALIDATION_ERROR', message: 'Invalid import request', details: parse.error.issues },
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: attestationIssue?.message || 'Invalid import request',
+          details: parse.error.issues,
+        },
       });
     }
 
@@ -609,6 +662,15 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     const callerTenantId = identity.tenantId || callerUid;
 
     const { rows, columnMapping, fileName, async: runAsync } = parse.data;
+    const strippedSet = new Set<string>();
+    const piiSet = new Set<string>();
+    const sanitizedRows: CsvRowRecord[] = rows.map((rawRow) => {
+      const { sanitizedRow, strippedColumns, piiColumns } = sanitizeCsvRowForIntake(rawRow, columnMapping);
+      for (const col of strippedColumns) strippedSet.add(col);
+      for (const col of piiColumns) piiSet.add(col);
+      return sanitizedRow;
+    });
+
     const jobId = `import-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const now = Date.now();
     const job: ImportJob = {
@@ -616,7 +678,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       ownerId: callerUid,
       tenantId: callerTenantId,
       status: 'running',
-      rowCount: rows.length,
+      rowCount: sanitizedRows.length,
       processedRows: 0,
       matchedCount: 0,
       ambiguousCount: 0,
@@ -627,13 +689,16 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       warning: null,
       columnMapping: normalizeColumnMapping(columnMapping),
       fileName: fileName?.trim() ? fileName.trim() : null,
+      strippedColumns: Array.from(strippedSet),
+      piiColumnsDetected: Array.from(piiSet),
+      popiaAttestedAt: new Date(now).toISOString(),
       createdAt: now,
       updatedAt: now,
     };
     importJobs.set(jobId, job);
 
     if (runAsync) {
-      void executeImportJob(job, rows, columnMapping).catch((err: unknown) => {
+      void executeImportJob(job, sanitizedRows, columnMapping).catch((err: unknown) => {
         const message = err instanceof Error ? err.message : 'Import failed';
         job.status = 'failed';
         job.warning = 'Import failed unexpectedly.';
@@ -644,7 +709,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     }
 
     try {
-      await executeImportJob(job, rows, columnMapping);
+      await executeImportJob(job, sanitizedRows, columnMapping);
       return res.json(serializeJob(job));
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Import failed';
@@ -772,7 +837,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     );
 
     job.errorRows.sort((a, b) => a.row - b.row);
-    job.enrichedRows = enrichedResults;
+    job.enrichedRows = enrichedResults.map(stripOriginalRowForPersistence);
 
     const validFeatures = enrichedResults
       .map(buildFeatureFromEnrichedRow)

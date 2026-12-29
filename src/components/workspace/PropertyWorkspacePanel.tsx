@@ -91,6 +91,14 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { IconButton } from '@/components/ui/IconButton';
 import { useToast } from '@/components/ui/useToast';
+import {
+  POPIA_LAWFUL_BASES,
+  POPIA_LEAD_SOURCES,
+  getPopiaLawfulBasisLabel,
+  getPopiaLeadSourceLabel,
+  type PopiaLawfulBasis,
+  type PopiaLeadSource,
+} from '@/utils/popiaCompliance';
 
 interface PropertyWorkspacePanelProps {
   parcel: any;
@@ -151,6 +159,11 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
   const [newLeadInterest, setNewLeadInterest] = useState('cold');
   const [newLeadBudget, setNewLeadBudget] = useState('');
   const [newLeadNotes, setNewLeadNotes] = useState('');
+  const [newLeadSource, setNewLeadSource] = useState<PopiaLeadSource>('direct_from_subject');
+  const [newLeadLawfulBasis, setNewLeadLawfulBasis] = useState<PopiaLawfulBasis>('consent');
+  const [newLeadNoticeSent, setNewLeadNoticeSent] = useState(false);
+  const [newLeadMarketingChoice, setNewLeadMarketingChoice] = useState<'none' | 'opt_in' | 'opt_out'>('none');
+  const [leadSubmitError, setLeadSubmitError] = useState<string | null>(null);
 
   // Auto-sync signed-in Google user profile into relational DB
   useEffect(() => {
@@ -443,11 +456,20 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
   // Handler for CRM Leads pipeline
   const handleAddLead = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setLeadSubmitError(null);
     if (!newLeadName.trim() || !newLeadContact.trim()) return;
+    if (!newLeadSource || !newLeadLawfulBasis) {
+      setLeadSubmitError('Select both a POPIA lead source and lawful basis before recording a lead.');
+      return;
+    }
 
     const propId = parcel?.erfNumber || parcel?.id || 'unknown';
     const idToken = await user?.getIdToken();
     if (!idToken) return;
+
+    const nowIso = new Date().toISOString();
+    const marketingOptIn = newLeadMarketingChoice === 'opt_in';
+    const marketingOptOutAt = newLeadMarketingChoice === 'opt_out' ? nowIso : null;
 
     try {
       const res = await fetch(`/api/db/property-leads/${propId}`, {
@@ -461,7 +483,12 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
           clientContact: newLeadContact.trim(),
           interestLevel: newLeadInterest,
           budgetZar: newLeadBudget ? parseInt(newLeadBudget, 10) : null,
-          notes: newLeadNotes.trim() || null
+          notes: newLeadNotes.trim() || null,
+          source: newLeadSource,
+          lawfulBasis: newLeadLawfulBasis,
+          noticeSentAt: newLeadNoticeSent ? nowIso : null,
+          marketingOptIn,
+          marketingOptOutAt,
         })
       });
 
@@ -471,10 +498,32 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         setNewLeadInterest('cold');
         setNewLeadBudget('');
         setNewLeadNotes('');
+        setNewLeadSource('direct_from_subject');
+        setNewLeadLawfulBasis('consent');
+        setNewLeadNoticeSent(false);
+        setNewLeadMarketingChoice('none');
+        setLeadSubmitError(null);
         void fetchLeads(propId, { Authorization: `Bearer ${idToken}` }, dbFetchAbortRef.current?.signal);
+      } else {
+        let message = `Could not record lead (HTTP ${res.status}).`;
+        try {
+          const payload = await res.json();
+          if (payload && typeof payload.error === 'string' && payload.error.trim()) {
+            message = payload.error;
+          }
+        } catch {
+          // keep fallback error message
+        }
+        setLeadSubmitError(message);
+        toast({
+          title: 'Lead Not Recorded',
+          description: message,
+          variant: 'destructive',
+        });
       }
     } catch (err) {
       console.error('Failed recording CRM pipeline lead:', err);
+      setLeadSubmitError('Network error while recording CRM lead.');
     }
   };
 
@@ -2658,7 +2707,83 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                     />
                   </div>
 
-                  <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-700 text-white text-xs py-1 px-3 justify-center gap-1">
+                  {/* POPIA s12, s18 & s69 Compliance Controls */}
+                  <div className="p-2.5 rounded-md border border-surface-200 bg-surface-100/60 space-y-2.5">
+                    <div className="flex items-start gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-primary-600 shrink-0 mt-0.5" />
+                      <p className="text-[10px] text-surface-600 leading-snug">
+                        <span className="font-semibold text-surface-800">POPIA Intake Notice:</span> Record collection source (s12), lawful basis (s11), notification status (s18), and direct marketing preference (s69) before saving third-party contacts.
+                      </p>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label htmlFor="lead-popia-source" className="text-[10px] font-medium text-surface-600 block">
+                        Collection Source (POPIA s12) *
+                      </label>
+                      <select
+                        id="lead-popia-source"
+                        required
+                        value={newLeadSource}
+                        onChange={(e) => setNewLeadSource(e.target.value as PopiaLeadSource)}
+                        className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 bg-surface-50 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                      >
+                        {POPIA_LEAD_SOURCES.map((opt) => (
+                          <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label htmlFor="lead-popia-basis" className="text-[10px] font-medium text-surface-600 block">
+                        Lawful Processing Basis (POPIA s11/s12) *
+                      </label>
+                      <select
+                        id="lead-popia-basis"
+                        required
+                        value={newLeadLawfulBasis}
+                        onChange={(e) => setNewLeadLawfulBasis(e.target.value as PopiaLawfulBasis)}
+                        className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 bg-surface-50 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                      >
+                        {POPIA_LAWFUL_BASES.map((opt) => (
+                          <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label htmlFor="lead-popia-marketing" className="text-[10px] font-medium text-surface-600 block">
+                        Direct Marketing Preference (POPIA s69)
+                      </label>
+                      <select
+                        id="lead-popia-marketing"
+                        value={newLeadMarketingChoice}
+                        onChange={(e) => setNewLeadMarketingChoice(e.target.value as 'none' | 'opt_in' | 'opt_out')}
+                        className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 bg-surface-50 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                      >
+                        <option value="none">No direct marketing consent recorded</option>
+                        <option value="opt_in">Explicitly opted in to direct marketing</option>
+                        <option value="opt_out">Opted out of direct marketing</option>
+                      </select>
+                    </div>
+
+                    <label htmlFor="lead-popia-notice" className="flex items-start gap-2 cursor-pointer text-[11px] text-surface-700">
+                      <Checkbox
+                        id="lead-popia-notice"
+                        checked={newLeadNoticeSent}
+                        onCheckedChange={(checked) => setNewLeadNoticeSent(checked === true)}
+                        className="mt-0.5"
+                      />
+                      <span>POPIA s18 collection &amp; purpose notice sent to data subject</span>
+                    </label>
+                  </div>
+
+                  {leadSubmitError && (
+                    <p role="alert" className="text-[11px] text-state-error font-medium">
+                      {leadSubmitError}
+                    </p>
+                  )}
+
+                  <Button type="submit" className="w-full bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs py-1 px-3 justify-center gap-1">
                     <Plus className="w-3.5 h-3.5" />
                     Record CRM Lead
                   </Button>
@@ -2708,6 +2833,40 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                                 {lead.notes}
                               </p>
                             )}
+
+                            {/* POPIA compliance & consent status badges */}
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                              <Badge className="bg-surface-100 text-surface-700 border border-surface-200 px-1.5 text-caption">
+                                {lead.lawfulBasis ? `Basis: ${getPopiaLawfulBasisLabel(lead.lawfulBasis)}` : 'Legacy: Basis unrecorded'}
+                              </Badge>
+                              {lead.source && (
+                                <Badge className="bg-surface-100 text-surface-700 border border-surface-200 px-1.5 text-caption">
+                                  Source: {getPopiaLeadSourceLabel(lead.source)}
+                                </Badge>
+                              )}
+                              {lead.noticeSentAt ? (
+                                <Badge className="bg-state-success/10 text-state-success border border-state-success/25 px-1.5 text-caption">
+                                  s18 Notified
+                                </Badge>
+                              ) : (
+                                <Badge className="bg-state-warning/15 text-state-warning border border-state-warning/30 px-1.5 text-caption">
+                                  s18 Notice Pending
+                                </Badge>
+                              )}
+                              {lead.marketingOptIn ? (
+                                <Badge className="bg-state-success/10 text-state-success border border-state-success/25 px-1.5 text-caption">
+                                  s69 Marketing Opt-In
+                                </Badge>
+                              ) : lead.marketingOptOutAt ? (
+                                <Badge className="bg-state-error/10 text-state-error border border-state-error/25 px-1.5 text-caption">
+                                  s69 Opted Out
+                                </Badge>
+                              ) : (
+                                <Badge className="bg-surface-100 text-surface-600 border border-surface-200 px-1.5 text-caption">
+                                  s69 No Marketing Consent
+                                </Badge>
+                              )}
+                            </div>
 
                             <div className="text-caption text-surface-400 text-right font-medium">
                               Logged: {new Date(lead.createdAt).toLocaleDateString()} by {lead.userEmail?.split('@')[0]}

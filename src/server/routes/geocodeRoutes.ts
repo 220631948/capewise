@@ -36,6 +36,9 @@
  *   Output: { results: GeocodeResult[] } or { result: GeocodeResult }; 400/401/429/502 JSON errors.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Enforced configurable NOMINATIM_USER_AGENT (fail closed if unset
+ *     or containing .example) and shared 1 req/s PacingRateLimiter on interactive
+ *     Nominatim fallback calls.
  *   - 2026-11-06: New file. Replaces client-side geocodingService.ts key exposure.
  *   - OpenCage skipped entirely when the server key is missing/placeholder; Nominatim fallback always available.
  *   - Nominatim requires a compliant User-Agent header per OSM usage policy.
@@ -55,6 +58,11 @@ import {
   isValidLngLat as isValidLngLatGuard,
 } from '../../utils/coordinateGuards';
 import { getOpenCageKey, isOpenCageKeyValid } from '../services/openCageConfig';
+import {
+  NominatimConfigError,
+  getNominatimUserAgent,
+  scheduleNominatimRequest,
+} from '../../utils/nominatimPolicy';
 
 const MAX_RESULTS = 5;
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
@@ -66,6 +74,11 @@ interface CachedGeocode {
 }
 
 const geocodeCache = new Map<string, CachedGeocode>();
+
+/** Test helper: clears the in-memory geocode route cache. */
+export function clearGeocodeRouteCacheForTesting(): void {
+  geocodeCache.clear();
+}
 
 export interface GeocodeResult {
   address: string;
@@ -194,24 +207,31 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
       }
     }
 
-    // Fallback: OpenStreetMap Nominatim
+    // Fallback: OpenStreetMap Nominatim (interactive only; requires NOMINATIM_USER_AGENT + 1 req/s pacing)
     if (results.length === 0) {
       try {
+        const userAgent = getNominatimUserAgent();
         const url = new URL('https://nominatim.openstreetmap.org/search');
         url.searchParams.set('q', q);
         url.searchParams.set('format', 'json');
         url.searchParams.set('limit', String(MAX_RESULTS));
         url.searchParams.set('accept-language', 'en');
-        const data = await upstreamFetchJson(url.toString(), {
-          'Accept': 'application/json',
-          'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)',
-        });
+        const data = await scheduleNominatimRequest(() =>
+          upstreamFetchJson(url.toString(), {
+            'Accept': 'application/json',
+            'User-Agent': userAgent,
+          }),
+        );
         results = normalizeNominatim(data);
         source = 'nominatim';
       } catch (err: any) {
+        const message =
+          err instanceof NominatimConfigError
+            ? err.message
+            : 'Geocoding providers unavailable';
         console.warn('[GEOCODE_FORWARD] Nominatim failed:', err.message);
         return res.status(502).json({
-          error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Geocoding providers unavailable', details: err.message },
+          error: { code: 'UPSTREAM_UNAVAILABLE', message, details: err.message },
         });
       }
     }
@@ -266,26 +286,33 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
       }
     }
 
-    // Fallback: Nominatim reverse
+    // Fallback: Nominatim reverse (interactive only; requires NOMINATIM_USER_AGENT + 1 req/s pacing)
     if (!result) {
       try {
+        const userAgent = getNominatimUserAgent();
         const url = new URL('https://nominatim.openstreetmap.org/reverse');
         url.searchParams.set('lat', String(lat));
         url.searchParams.set('lon', String(lng));
         url.searchParams.set('format', 'json');
         url.searchParams.set('accept-language', 'en');
-        const data = await upstreamFetchJson(url.toString(), {
-          'Accept': 'application/json',
-          'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)',
-        });
+        const data = await scheduleNominatimRequest(() =>
+          upstreamFetchJson(url.toString(), {
+            'Accept': 'application/json',
+            'User-Agent': userAgent,
+          }),
+        );
         const results = normalizeNominatim(data);
         if (results.length > 0) {
           result = { ...results[0], source: 'nominatim' };
         }
       } catch (err: any) {
+        const message =
+          err instanceof NominatimConfigError
+            ? err.message
+            : 'Geocoding providers unavailable';
         console.warn('[GEOCODE_REVERSE] Nominatim failed:', err.message);
         return res.status(502).json({
-          error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Geocoding providers unavailable', details: err.message },
+          error: { code: 'UPSTREAM_UNAVAILABLE', message, details: err.message },
         });
       }
     }
