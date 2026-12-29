@@ -1024,13 +1024,21 @@ test('areaSummary parallel upstream benchmark: cold latency tracks single longes
   );
 });
 
+function isGeminiUpstreamUrl(rawUrl: string): boolean {
+  try {
+    return new URL(rawUrl).hostname === 'generativelanguage.googleapis.com';
+  } catch {
+    return false;
+  }
+}
+
 test('chat derives model input from payload.message when payload.prompt is omitted and prefers payload.prompt when present', async () => {
   const capturedBodies: Array<{ contents?: Array<{ parts?: Array<{ text?: string }> }> }> = [];
 
   await withCustomAreaSummaryServer(
     {
       fetchImpl: async (url, init) => {
-        if (url.includes('generativelanguage.googleapis.com')) {
+        if (isGeminiUpstreamUrl(url)) {
           capturedBodies.push(JSON.parse(String(init?.body ?? '{}')));
           return new Response(
             JSON.stringify({
@@ -1122,7 +1130,7 @@ test('insights forwards responseMimeType and responseSchema to Gemini SDK and re
   await withCustomAreaSummaryServer(
     {
       fetchImpl: async (url, init) => {
-        if (url.includes('generativelanguage.googleapis.com')) {
+        if (isGeminiUpstreamUrl(url)) {
           capturedUpstreamBody = JSON.parse(String(init?.body ?? '{}'));
           return new Response(
             JSON.stringify({
@@ -1174,7 +1182,7 @@ test('chat and insights stream SSE data frames and terminal [DONE] when payload.
   await withCustomAreaSummaryServer(
     {
       fetchImpl: async (url) => {
-        if (url.includes('generativelanguage.googleapis.com')) {
+        if (isGeminiUpstreamUrl(url)) {
           const encoder = new TextEncoder();
           const upstreamSse = new ReadableStream<Uint8Array>({
             start(controller) {

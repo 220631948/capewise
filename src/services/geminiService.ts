@@ -785,13 +785,11 @@ export const geminiService = {
       }
 
       if (event.type === 'quota') {
-        yieldedAny = true;
         yield QUOTA_EXCEEDED_CHAT_MESSAGE;
         return;
       }
 
       if (event.type === 'unavailable') {
-        yieldedAny = true;
         yield '⚠️ **AI Service Temporarily Busy**: The Gemini model is currently experiencing high demand. Showing local market analysis instead.\n\n';
         yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
         return;
