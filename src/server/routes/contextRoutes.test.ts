@@ -35,6 +35,9 @@
  *   pre-extraction contract.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Updated /api/context/fires tests to assert HTTP 503 on missing
+ *     FIRMS_MAP_KEY or upstream errors and verified AbortSignal timeouts on fires
+ *     and seismic upstream fetches.
  *   - 2026-11-06: Created with the contextRoutes.ts extraction.
  *   - client() below deliberately uses realFetch, captured before any stubbing.
  *     Using the live global there would let the stub answer the test's own
@@ -454,22 +457,23 @@ test('air-quality still answers modelled data when the OpenAQ lookup itself fail
 // FIRMS
 // ---------------------------------------------------------------------------
 
-test('fires returns the keyless baseline FeatureCollection and contacts no upstream', async () => {
+test('fires returns HTTP 503 when FIRMS_MAP_KEY is missing and contacts no upstream', async () => {
   delete process.env.FIRMS_MAP_KEY;
   await start(unusedProvider);
   const calls = stubHandlerFetch([{ json: {} }]);
 
   const res = await client('/api/context/fires');
-  assert.equal(res.status, 200);
+  assert.equal(res.status, 503);
   const body: any = await res.json();
-  assert.equal(body.type, 'FeatureCollection');
+  assert.equal(body.status, 'unavailable');
+  assert.equal(body.reason, 'unconfigured');
   assert.deepEqual(body.features, []);
   assert.equal(body.provenance.source, 'NASA EOSDIS FIRMS');
-  assert.equal(body.provenance.status, 'keyless_baseline_monitoring');
+  assert.equal(body.provenance.status, 'unconfigured');
   assert.equal(calls.length, 0, 'no FIRMS key must mean no upstream call');
 });
 
-test('fires parses VIIRS CSV into Point features with [lon, lat] order', async () => {
+test('fires parses VIIRS CSV into Point features with [lon, lat] order and attaches AbortSignal timeout', async () => {
   process.env.FIRMS_MAP_KEY = 'TESTKEY';
   try {
     await start(unusedProvider);
@@ -479,10 +483,21 @@ test('fires parses VIIRS CSV into Point features with [lon, lat] order', async (
       '-34.10,19.20,280.0,nominal',
       'bad,row,1,2',
     ].join('\n');
-    const calls = stubHandlerFetch([{ text: csv }]);
+    const calls: string[] = [];
+    let sawSignal = false;
+    globalThis.fetch = (async (url: any, init?: RequestInit) => {
+      calls.push(String(url));
+      if (init?.signal) sawSignal = true;
+      return {
+        ok: true,
+        status: 200,
+        text: async () => csv,
+      };
+    }) as unknown as typeof fetch;
 
     const res = await client('/api/context/fires');
     assert.equal(res.status, 200);
+    assert.equal(sawSignal, true, 'fires handler must attach an AbortSignal timeout to upstream fetch');
     assert.equal(res.headers.get('cache-control'), 'public, max-age=1800');
     assert.equal(
       calls[0],
@@ -500,14 +515,26 @@ test('fires parses VIIRS CSV into Point features with [lon, lat] order', async (
   }
 });
 
-test('fires degrades to an empty FeatureCollection when FIRMS is unreachable', async () => {
+test('fires returns HTTP 503 when FIRMS upstream returns non-OK or throws', async () => {
   process.env.FIRMS_MAP_KEY = 'TESTKEY';
   try {
     await start(unusedProvider);
     stubHandlerFetch([{ status: 403, text: 'forbidden' }]);
     const res = await client('/api/context/fires');
-    assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { type: 'FeatureCollection', features: [] });
+    assert.equal(res.status, 503);
+    const body: any = await res.json();
+    assert.equal(body.status, 'unavailable');
+    assert.equal(body.reason, 'upstream_error');
+    assert.deepEqual(body.features, []);
+
+    globalThis.fetch = (async () => {
+      throw new Error('NASA FIRMS socket timeout');
+    }) as unknown as typeof fetch;
+    const netErrRes = await client('/api/context/fires');
+    assert.equal(netErrRes.status, 503);
+    const netErrBody: any = await netErrRes.json();
+    assert.equal(netErrBody.status, 'unavailable');
+    assert.deepEqual(netErrBody.features, []);
   } finally {
     delete process.env.FIRMS_MAP_KEY;
   }
@@ -517,22 +544,29 @@ test('fires degrades to an empty FeatureCollection when FIRMS is unreachable', a
 // USGS seismic
 // ---------------------------------------------------------------------------
 
-test('seismic clips the USGS feed to the Southern Africa envelope and reports the count', async () => {
+test('seismic clips the USGS feed to the Southern Africa envelope, reports count, and attaches AbortSignal', async () => {
   await start(unusedProvider);
-  stubHandlerFetch([{
-    json: {
-      features: [
-        { geometry: { coordinates: [18.42, -33.92, 5] } },  // Cape Town — inside
-        { geometry: { coordinates: [28.0, -26.0, 10] } },    // Gauteng — inside
-        { geometry: { coordinates: [-122.0, 37.0, 8] } },    // California — outside
-        { geometry: { coordinates: [15.0, -36.0, 8] } },     // lon below 16 — outside
-        { geometry: {} },                                    // malformed — dropped
-      ],
-    },
-  }]);
+  let sawSignal = false;
+  globalThis.fetch = (async (_url: any, init?: RequestInit) => {
+    if (init?.signal) sawSignal = true;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        features: [
+          { geometry: { coordinates: [18.42, -33.92, 5] } },  // Cape Town — inside
+          { geometry: { coordinates: [28.0, -26.0, 10] } },    // Gauteng — inside
+          { geometry: { coordinates: [-122.0, 37.0, 8] } },    // California — outside
+          { geometry: { coordinates: [15.0, -36.0, 8] } },     // lon below 16 — outside
+          { geometry: {} },                                    // malformed — dropped
+        ],
+      }),
+    };
+  }) as unknown as typeof fetch;
 
   const res = await client('/api/context/seismic');
   assert.equal(res.status, 200);
+  assert.equal(sawSignal, true, 'seismic handler must attach an AbortSignal timeout to upstream fetch');
   assert.equal(res.headers.get('cache-control'), 'public, max-age=900');
   const body: any = await res.json();
   assert.equal(body.type, 'FeatureCollection');

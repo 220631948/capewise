@@ -46,6 +46,8 @@
  *   - Enforces Number.isFinite coordinate bounds validation rejecting NaN / non-finite inputs
  *   - Incorporates low-lying Cape Flats catchment baseline (Cafda / Retreat / Lotus River) for flood index
  *   - Generates risk flags for car-dependent transit access constraints (transitScore < 40)
+ *   - 2026-12-28: Wildfire and seismic provenance entries now map LIVE/CACHED to CONFIRMED,
+ *     STALE to PROBABLE, and UNAVAILABLE to INFERRED.
  *   - 2026-09-10: Integrated Sentinel-2 Earth Observation (NDVI, canopy vigor, heat resilience)
  *     and statutory Copernicus/ESA open access license into dossier provenance.
  *
@@ -114,6 +116,19 @@ export interface AssembleDossierParams {
   suburb?: string;
   zoningCode?: string;
   marketValuationZar?: number;
+}
+
+function resolveHazardConfidence(
+  state: DataLifecycleState,
+  hasData: boolean
+): DossierProvenanceItem['confidence'] {
+  if (hasData && (state === 'LIVE' || state === 'CACHED')) {
+    return 'CONFIRMED';
+  }
+  if (state === 'STALE') {
+    return 'PROBABLE';
+  }
+  return 'INFERRED';
 }
 
 export class PropertySpatialContextService {
@@ -287,7 +302,7 @@ export class PropertySpatialContextService {
         attribution: 'NASA FIRMS (EOSDIS) / CSIR Western Cape Fire Watch',
         lifecycleState: fireState,
         retrievedAt: nowIso,
-        confidence: fireData ? 'CONFIRMED' : 'PROBABLE'
+        confidence: resolveHazardConfidence(fireState, fireData !== null)
       },
       {
         layer: 'Regional Faults & Seismic History',
@@ -296,7 +311,7 @@ export class PropertySpatialContextService {
         attribution: 'Data courtesy of U.S. Geological Survey / Council for Geoscience',
         lifecycleState: seismicState,
         retrievedAt: nowIso,
-        confidence: seismicData ? 'CONFIRMED' : 'PROBABLE'
+        confidence: resolveHazardConfidence(seismicState, seismicData !== null)
       },
       {
         layer: 'Transport & Walkability Network',

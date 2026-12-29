@@ -35,12 +35,13 @@
  *     PropertyFireRiskSummary with nearest fire distance, active count, and risk level
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Refactored fetchActiveHotspots to use dataGovernor.governedFetchJson
+ *     with fail-loud error propagation, NonRetryableProviderError for missing API_BASE_URL,
+ *     0-km distance preservation, and bounded live HTTP health probing in checkHealth().
  *   - 2026-11-27: (ADM-001) server-side branch of fetchActiveHotspots no longer
- *     falls back to an IP-literal loopback origin. A missing API base throws into
- *     the existing fail-soft catch, which returns baseline seasonal monitoring.
+ *     falls back to an IP-literal loopback origin.
  *   - Adapted from GEV firmsAdapt.js / firmsCsv.js
  *   - Scoped strictly to South Africa Western Cape bounding box [17.5, -35.0, 24.5, -30.5]
- *   - Uses server-brokered FIRMS proxy or mock-free fail-soft seasonal calculation
  *   - Supports dual Node/browser environment URL resolution in fetchActiveHotspots
  *   - Enforces Number.isFinite coordinate bounds validation
  *
@@ -57,7 +58,7 @@ import type {
   GeospatialLayerMetadata,
   ProviderHealthStatus
 } from '@/types/geospatialProvider';
-import { dataGovernor } from '@/services/DataGovernor';
+import { dataGovernor, NonRetryableProviderError } from '@/services/DataGovernor';
 import { haversineKilometers } from '@/utils/haversine';
 import { findDiscoveredLayerMetadata } from './providerLayerHelpers';
 
@@ -93,12 +94,44 @@ export class FirmsFireProvider implements GeospatialDataProvider {
   private readonly WESTERN_CAPE_BBOX: [number, number, number, number] = [17.5, -35.0, 24.5, -30.5];
 
   public async checkHealth(): Promise<ProviderHealthStatus> {
-    return {
-      status: 'ready',
-      message: 'FIRMS Western Cape active fire monitoring service operational',
-      lastChecked: new Date().toISOString(),
-      latencyMs: 12
-    };
+    const start = Date.now();
+    let targetUrl: string;
+    try {
+      targetUrl = this.resolveFiresEndpointUrl();
+    } catch (err: unknown) {
+      return {
+        status: 'unconfigured',
+        message: (err as Error)?.message || 'FIRMS API endpoint is not configured',
+        lastChecked: new Date().toISOString(),
+        latencyMs: Date.now() - start
+      };
+    }
+
+    try {
+      const res = await fetch(targetUrl, { signal: AbortSignal.timeout(5000) });
+      const latencyMs = Date.now() - start;
+      if (!res.ok) {
+        return {
+          status: 'degraded',
+          message: `FIRMS proxy returned HTTP ${res.status}`,
+          lastChecked: new Date().toISOString(),
+          latencyMs
+        };
+      }
+      return {
+        status: 'ready',
+        message: 'FIRMS Western Cape active fire monitoring service operational',
+        lastChecked: new Date().toISOString(),
+        latencyMs
+      };
+    } catch (err: unknown) {
+      return {
+        status: 'offline',
+        message: (err as Error)?.message || 'Failed to reach FIRMS active fire endpoint',
+        lastChecked: new Date().toISOString(),
+        latencyMs: Date.now() - start
+      };
+    }
   }
 
   public async discoverLayers(): Promise<DiscoveredGeospatialLayer[]> {
@@ -144,7 +177,11 @@ export class FirmsFireProvider implements GeospatialDataProvider {
   /**
    * Calculates fire proximity and wildfire vulnerability for a given parcel.
    */
-  public async getPropertyFireRisk(lon: number, lat: number) {
+  public async getPropertyFireRisk(
+    lon: number,
+    lat: number,
+    options?: { forceFresh?: boolean }
+  ) {
     // Null-Island and finite coordinate guardrails
     if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
       throw new Error(`SpatialBoundaryFailure: Invalid coordinates [${lon}, ${lat}]. Longitude and latitude must be finite numbers.`);
@@ -191,7 +228,7 @@ export class FirmsFireProvider implements GeospatialDataProvider {
 
         return {
           activeFireCountRegional: hotspots.length,
-          nearestFireDistanceKm: nearestDistKm ? Math.round(nearestDistKm * 10) / 10 : null,
+          nearestFireDistanceKm: nearestDistKm !== null ? Math.round(nearestDistKm * 10) / 10 : null,
           nearestFireCoordinates: nearestCoords,
           wuiRiskTier: riskTier,
           seasonalContext: isFireSeason
@@ -204,54 +241,60 @@ export class FirmsFireProvider implements GeospatialDataProvider {
       {
         ttlMs: 30 * 60 * 1000, // 30 minutes TTL
         staleWhileRevalidateMs: 2 * 60 * 60 * 1000, // 2 hours stale grace
-        sourceAttribution: this.defaultAttribution
+        sourceAttribution: this.defaultAttribution,
+        providerId: this.id,
+        forceFresh: options?.forceFresh
       }
     );
   }
 
+  private resolveFiresEndpointUrl(): string {
+    if (typeof window !== 'undefined') {
+      return '/api/context/fires';
+    }
+    // No loopback fallback: server-side context lookups require an explicit base.
+    const apiBase = (process.env.API_BASE_URL || process.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+    if (!apiBase) {
+      throw new NonRetryableProviderError(
+        '[FirmsFireProvider] API_BASE_URL is not configured; cannot perform server-side hotspot fetch.',
+        'MISSING_API_BASE_URL'
+      );
+    }
+    return `${apiBase}/api/context/fires`;
+  }
+
   /**
-   * Fetches active VIIRS hotspots from server proxy or keyless public feed.
+   * Fetches active VIIRS hotspots from server proxy with fail-loud timeout & status enforcement.
    */
   public async fetchActiveHotspots(): Promise<FireHotspotRecord[]> {
-    try {
-      let targetUrl = '/api/context/fires';
-      if (typeof window === 'undefined') {
-        // No loopback fallback: server-side context lookups require an explicit base.
-        // A missing base throws into the fail-soft handler below, which returns baseline
-        // seasonal monitoring rather than silently querying a developer machine.
-        const apiBase = process.env.API_BASE_URL || process.env.VITE_API_BASE_URL || '';
-        if (!apiBase) {
-          throw new Error('[FirmsFireProvider] API_BASE_URL is not configured; skipping server-side hotspot fetch.');
-        }
-        targetUrl = `${apiBase}/api/context/fires`;
-      }
+    const targetUrl = this.resolveFiresEndpointUrl();
 
-      const res = await fetch(targetUrl);
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.features)) {
-          return data.features
-            .filter((f: any) =>
-              Array.isArray(f.geometry?.coordinates) &&
-              f.geometry.coordinates.length >= 2 &&
-              Number.isFinite(f.geometry.coordinates[0]) &&
-              Number.isFinite(f.geometry.coordinates[1])
-            )
-            .map((f: any, idx: number) => ({
-              id: f.id || `hotspot_${idx}`,
-              coordinates: [f.geometry.coordinates[0], f.geometry.coordinates[1]] as [number, number],
-              brightnessKelvin: f.properties?.brightness || 320,
-              confidence: f.properties?.confidence || 'nominal',
-              acquisitionDate: f.properties?.acq_date || new Date().toISOString(),
-              satellite: f.properties?.satellite || 'VIIRS'
-            }));
+    return dataGovernor.governedFetchJson<FireHotspotRecord[]>(targetUrl, {
+      timeoutMs: 8_000,
+      providerName: 'FirmsFireProvider',
+      validate: (raw: unknown) => {
+        const data = raw as { features?: unknown } | null;
+        if (!data || !Array.isArray(data.features)) {
+          throw new Error('[FirmsFireProvider] Invalid FIRMS response payload: missing features array.');
         }
-      }
-    } catch {
-      // Fail-soft: continue to return baseline seasonal monitoring
-    }
 
-    // Return empty list if no active hotspots detected in region
-    return [];
+        return data.features
+          .filter((f: any) =>
+            Array.isArray(f?.geometry?.coordinates) &&
+            f.geometry.coordinates.length >= 2 &&
+            Number.isFinite(f.geometry.coordinates[0]) &&
+            Number.isFinite(f.geometry.coordinates[1]) &&
+            !(Math.abs(f.geometry.coordinates[0]) < 0.001 && Math.abs(f.geometry.coordinates[1]) < 0.001)
+          )
+          .map((f: any, idx: number) => ({
+            id: f.id || `hotspot_${idx}`,
+            coordinates: [f.geometry.coordinates[0], f.geometry.coordinates[1]] as [number, number],
+            brightnessKelvin: f.properties?.brightness || 320,
+            confidence: f.properties?.confidence || 'nominal',
+            acquisitionDate: f.properties?.acq_date || new Date().toISOString(),
+            satellite: f.properties?.satellite || 'VIIRS'
+          }));
+      }
+    });
   }
 }

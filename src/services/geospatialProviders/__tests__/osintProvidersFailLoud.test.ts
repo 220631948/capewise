@@ -14,6 +14,12 @@
  *   - Verify OsmTransportProvider maps only verified transit tags, probes
  *     Overpass mirrors in checkHealth, and propagates all-mirror outages
  *   - Verify OpenGeoJsonProvider rejects Null Island [0, 0] features in every path
+ *   - Verify DataGovernor governedFetchJson timeout/status/validation, fail-fast
+ *     NonRetryableProviderError handling, and memory-bounded failure diagnostics
+ *   - Verify FirmsFireProvider and UsgsSeismicProvider fail-loud cache integrity,
+ *     0-km hazard preservation, recovery, and live health probes
+ *   - Verify PropertySpatialContextService dossier provenance maps UNAVAILABLE to
+ *     INFERRED, STALE to PROBABLE, and LIVE/CACHED to CONFIRMED
  *
  * ARCHITECTURE ROLE:
  *   Automated regression suite discovered by `npm run test:all` (`test:discover`).
@@ -23,6 +29,9 @@
  *   - createStacSentinelNdviTool injected fetch & agent loop failure tests
  *   - OsmTransportProvider tag classification & health probe tests
  *   - OpenGeoJsonProvider Null Island exclusion tests
+ *   - DataGovernor governedFetchJson, NonRetryableProviderError, and diagnostics tests
+ *   - FirmsFireProvider & UsgsSeismicProvider fail-loud, 0-km, and health probe tests
+ *   - PropertySpatialContextService dossier provenance confidence tests
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict
@@ -47,7 +56,11 @@
 
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { dataGovernor } from '@/services/DataGovernor';
+import {
+  DataGovernor,
+  dataGovernor,
+  NonRetryableProviderError,
+} from '@/services/DataGovernor';
 import {
   StacSentinelProvider,
   type StacSceneSummary,
@@ -57,12 +70,17 @@ import {
   classifyTransitOsmTags,
 } from '@/services/geospatialProviders/OsmTransportProvider';
 import { OpenGeoJsonProvider } from '@/services/geospatialProviders/OpenGeoJsonProvider';
+import { FirmsFireProvider } from '@/services/geospatialProviders/FirmsFireProvider';
+import { UsgsSeismicProvider } from '@/services/geospatialProviders/UsgsSeismicProvider';
+import { PropertySpatialContextService } from '@/services/PropertySpatialContextService';
 import {
   createStacSentinelNdviTool,
 } from '@/agent-core/tools/stacSentinelNdvi';
 import { AgentEngine } from '@/agent-core/loop';
 
 const ORIGINAL_FETCH = globalThis.fetch;
+const ORIGINAL_API_BASE_URL = process.env.API_BASE_URL;
+const ORIGINAL_VITE_API_BASE_URL = process.env.VITE_API_BASE_URL;
 
 beforeEach(() => {
   dataGovernor.clear();
@@ -70,6 +88,16 @@ beforeEach(() => {
 
 afterEach(() => {
   globalThis.fetch = ORIGINAL_FETCH;
+  if (ORIGINAL_API_BASE_URL === undefined) {
+    delete process.env.API_BASE_URL;
+  } else {
+    process.env.API_BASE_URL = ORIGINAL_API_BASE_URL;
+  }
+  if (ORIGINAL_VITE_API_BASE_URL === undefined) {
+    delete process.env.VITE_API_BASE_URL;
+  } else {
+    process.env.VITE_API_BASE_URL = ORIGINAL_VITE_API_BASE_URL;
+  }
   dataGovernor.clear();
 });
 
@@ -356,5 +384,391 @@ describe('OpenGeoJsonProvider — strict Null Island [0, 0] rejection', () => {
     assert.strictEqual(result.featureCount, 1);
     assert.strictEqual(result.normalizedCollection?.features.length, 1);
     assert.strictEqual(result.normalizedCollection?.features[0].properties?.id, 'good');
+  });
+});
+
+describe('DataGovernor — governedFetchJson, NonRetryableProviderError, and bounded diagnostics', () => {
+  it('skips retry backoffs immediately on NonRetryableProviderError and records failure diagnostics', async () => {
+    const gov = new DataGovernor(50, 10);
+    let attempts = 0;
+    const start = Date.now();
+
+    const result = await gov.executeGovernedQuery(
+      'config_test_key',
+      async () => {
+        attempts += 1;
+        throw new NonRetryableProviderError('API_BASE_URL missing', 'MISSING_CONFIG');
+      },
+      { maxRetries: 3, backoffInitialMs: 500, providerId: 'test-config-provider' }
+    );
+
+    const elapsed = Date.now() - start;
+    assert.strictEqual(attempts, 1, 'NonRetryableProviderError must not be retried');
+    assert.ok(elapsed < 250, `Expected fail-fast execution (<250ms), took ${elapsed}ms`);
+    assert.strictEqual(result.state, 'UNAVAILABLE');
+    assert.strictEqual(result.data, null);
+
+    const diag = gov.getProviderDiagnostics('test-config-provider');
+    assert.ok(diag, 'Expected provider failure diagnostic record');
+    assert.strictEqual(diag.totalFailures, 1);
+    assert.strictEqual(diag.nonRetryableFailures, 1);
+    assert.match(diag.lastErrorMessage, /API_BASE_URL missing/);
+    assert.ok(diag.lastFailureAt > 0);
+  });
+
+  it('enforces AbortSignal.timeout, rejects non-OK HTTP, and runs payload validator in governedFetchJson', async () => {
+    const gov = new DataGovernor(50, 10);
+
+    // 1. Non-OK HTTP status rejected
+    let sawSignal = false;
+    await assert.rejects(
+      () =>
+        gov.governedFetchJson('https://example.invalid/feed', {
+          providerName: 'TestProvider',
+          timeoutMs: 200,
+          fetchImpl: (async (_url, init) => {
+            if (init?.signal) sawSignal = true;
+            return new Response('Upstream Error', { status: 503, statusText: 'Service Unavailable' });
+          }) as typeof fetch,
+        }),
+      /\[TestProvider\] Upstream request failed with HTTP 503/
+    );
+    assert.strictEqual(sawSignal, true, 'governedFetchJson must attach AbortSignal');
+
+    // 2. Payload validator rejection
+    await assert.rejects(
+      () =>
+        gov.governedFetchJson('https://example.invalid/feed', {
+          providerName: 'TestProvider',
+          fetchImpl: (async () =>
+            new Response(JSON.stringify({ bad: true }), { status: 200 })) as typeof fetch,
+          validate: (raw) => {
+            if (!raw || !Array.isArray((raw as { items?: unknown }).items)) {
+              throw new Error('Missing items array');
+            }
+            return (raw as { items: unknown[] }).items;
+          },
+        }),
+      /Missing items array/
+    );
+
+    // 3. Timeout enforcement aborts stalled request
+    await assert.rejects(
+      () =>
+        gov.governedFetchJson('https://example.invalid/slow', {
+          providerName: 'SlowProvider',
+          timeoutMs: 30,
+          fetchImpl: (async (_url, init) => {
+            return await new Promise<Response>((resolve, reject) => {
+              const slowTimer = setTimeout(() => {
+                resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+              }, 5000);
+              init?.signal?.addEventListener('abort', () => {
+                clearTimeout(slowTimer);
+                reject(init.signal?.reason ?? new Error('Aborted'));
+              });
+            });
+          }) as typeof fetch,
+        })
+    );
+  });
+
+  it('bounds failure diagnostics storage so arbitrary spatial keys cannot leak memory', async () => {
+    const gov = new DataGovernor(50, 3);
+
+    for (let i = 0; i < 6; i++) {
+      await gov.executeGovernedQuery(
+        `spatial_key_${i}`,
+        async () => {
+          throw new NonRetryableProviderError(`Failure #${i}`);
+        },
+        { maxRetries: 0 }
+      );
+    }
+
+    const metrics = gov.getMetrics();
+    assert.strictEqual(metrics.totalFailures, 6);
+    assert.strictEqual(metrics.maxDiagnosticEntries, 3);
+    assert.strictEqual(metrics.trackedFailureKeys, 3);
+    assert.strictEqual(gov.getProviderDiagnostics('spatial_key_0'), null, 'Oldest key must be evicted');
+    assert.ok(gov.getProviderDiagnostics('spatial_key_5'), 'Most recent key must be retained');
+  });
+});
+
+describe('FirmsFireProvider — fail-loud, 0-km precision, recovery, and live health probe', () => {
+  it('fails fast with UNAVAILABLE when API_BASE_URL is unset and records diagnostic without retrying', async () => {
+    delete process.env.API_BASE_URL;
+    delete process.env.VITE_API_BASE_URL;
+
+    let fetchCalls = 0;
+    globalThis.fetch = (async () => {
+      fetchCalls += 1;
+      return new Response(JSON.stringify({ features: [] }), { status: 200 });
+    }) as typeof fetch;
+
+    const provider = new FirmsFireProvider();
+    const start = Date.now();
+    const res = await provider.getPropertyFireRisk(18.4241, -33.9249);
+    const elapsed = Date.now() - start;
+
+    assert.strictEqual(fetchCalls, 0, 'Must not call fetch when API_BASE_URL is unset');
+    assert.ok(elapsed < 250, `Missing config must fail fast without retry backoff (${elapsed}ms)`);
+    assert.strictEqual(res.state, 'UNAVAILABLE');
+    assert.strictEqual(res.data, null);
+    assert.match(res.error ?? '', /API_BASE_URL is not configured/);
+
+    const diag = dataGovernor.getProviderDiagnostics(provider.id);
+    assert.ok(diag && diag.nonRetryableFailures === 1);
+  });
+
+  it('returns UNAVAILABLE on cold outage without poisoning cache, recovers immediately to LIVE, and serves STALE when cached', async () => {
+    process.env.API_BASE_URL = 'https://api.capewise.test';
+    const provider = new FirmsFireProvider();
+
+    // 1. Cold outage -> UNAVAILABLE, must NOT poison cache
+    globalThis.fetch = (async (_url, init) => {
+      assert.ok(init?.signal, 'FIRMS fetch must attach AbortSignal');
+      return new Response(JSON.stringify({ error: 'NASA FIRMS unavailable' }), { status: 503 });
+    }) as typeof fetch;
+
+    const coldOutage = await provider.getPropertyFireRisk(18.4241, -33.9249);
+    assert.strictEqual(coldOutage.state, 'UNAVAILABLE');
+    assert.strictEqual(coldOutage.data, null);
+    assert.strictEqual(dataGovernor.getMetrics().entryCount, 0, 'Failed response must not be cached');
+
+    // 2. Upstream recovers -> LIVE immediately without waiting for TTL expiry
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              id: 'fire_1',
+              geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
+              properties: { brightness: 350, confidence: 'high', satellite: 'VIIRS' },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )) as typeof fetch;
+
+    const recovered = await provider.getPropertyFireRisk(18.4241, -33.9249);
+    assert.strictEqual(recovered.state, 'LIVE');
+    assert.ok(recovered.data);
+    assert.strictEqual(recovered.data.activeFireCountRegional, 1);
+    assert.strictEqual(recovered.data.nearestFireDistanceKm, 0, '0-km hotspot must preserve distance 0 instead of null');
+    assert.strictEqual(recovered.data.wuiRiskTier, 'EXTREME', '0-km hotspot must classify as EXTREME');
+
+    // 3. Subsequent outage with valid cache -> STALE
+    globalThis.fetch = (async () =>
+      new Response('Bad Gateway', { status: 502 })) as typeof fetch;
+
+    const stale = await provider.getPropertyFireRisk(18.4241, -33.9249, { forceFresh: true });
+    assert.strictEqual(stale.state, 'STALE');
+    assert.strictEqual(stale.data?.nearestFireDistanceKm, 0);
+    assert.strictEqual(stale.data?.wuiRiskTier, 'EXTREME');
+  });
+
+  it('probes live reachability in checkHealth and reports unconfigured, ready, degraded, and offline', async () => {
+    const provider = new FirmsFireProvider();
+
+    delete process.env.API_BASE_URL;
+    delete process.env.VITE_API_BASE_URL;
+    const unconfigured = await provider.checkHealth();
+    assert.strictEqual(unconfigured.status, 'unconfigured');
+
+    process.env.API_BASE_URL = 'https://api.capewise.test';
+
+    globalThis.fetch = (async (_url, init) => {
+      assert.ok(init?.signal, 'FirmsFireProvider.checkHealth must attach AbortSignal timeout');
+      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), { status: 200 });
+    }) as typeof fetch;
+    const ready = await provider.checkHealth();
+    assert.strictEqual(ready.status, 'ready');
+
+    globalThis.fetch = (async () => new Response('Unavailable', { status: 503 })) as typeof fetch;
+    const degraded = await provider.checkHealth();
+    assert.strictEqual(degraded.status, 'degraded');
+
+    globalThis.fetch = (async () => {
+      throw new Error('ECONNREFUSED');
+    }) as typeof fetch;
+    const offline = await provider.checkHealth();
+    assert.strictEqual(offline.status, 'offline');
+  });
+});
+
+describe('UsgsSeismicProvider — fail-loud, 0-km epicenter precision, recovery, and health timeout', () => {
+  it('returns UNAVAILABLE on cold outage, recovers to LIVE with 0-km M4.5 NOTABLE classification, and serves STALE on subsequent outage', async () => {
+    const provider = new UsgsSeismicProvider();
+
+    // 1. Cold outage -> UNAVAILABLE, not cached
+    globalThis.fetch = (async (_url, init) => {
+      assert.ok(init?.signal, 'USGS fetch must attach AbortSignal timeout');
+      return new Response('Service Unavailable', { status: 503 });
+    }) as typeof fetch;
+
+    const coldOutage = await provider.getPropertySeismicRisk(18.4241, -33.9249);
+    assert.strictEqual(coldOutage.state, 'UNAVAILABLE');
+    assert.strictEqual(coldOutage.data, null);
+    assert.strictEqual(dataGovernor.getMetrics().entryCount, 0, 'Failed USGS response must not poison cache');
+
+    // 2. Recovery with a 0-km M4.5 earthquake directly at the parcel coordinate -> LIVE + NOTABLE
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              id: 'us_m45_parcel',
+              geometry: { type: 'Point', coordinates: [18.4241, -33.9249, 8.5] },
+              properties: { title: 'M 4.5 - Cape Town', mag: 4.5, time: Date.now() },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )) as typeof fetch;
+
+    const recovered = await provider.getPropertySeismicRisk(18.4241, -33.9249);
+    assert.strictEqual(recovered.state, 'LIVE');
+    assert.ok(recovered.data);
+    assert.strictEqual(recovered.data.nearestEvent?.distanceKmToParcel, 0);
+    assert.strictEqual(
+      recovered.data.baselineHazardTier,
+      'NOTABLE',
+      '0-km M4.5 earthquake must classify as NOTABLE'
+    );
+
+    // 3. Subsequent outage with valid cache -> STALE
+    globalThis.fetch = (async () => {
+      throw new Error('USGS connection reset');
+    }) as typeof fetch;
+
+    const stale = await provider.getPropertySeismicRisk(18.4241, -33.9249, { forceFresh: true });
+    assert.strictEqual(stale.state, 'STALE');
+    assert.strictEqual(stale.data?.baselineHazardTier, 'NOTABLE');
+  });
+
+  it('attaches AbortSignal timeout in checkHealth', async () => {
+    const provider = new UsgsSeismicProvider();
+    let sawSignal = false;
+    globalThis.fetch = (async (_url, init) => {
+      if (init?.signal) sawSignal = true;
+      return new Response(JSON.stringify({ features: [] }), { status: 200 });
+    }) as typeof fetch;
+
+    const health = await provider.checkHealth();
+    assert.strictEqual(sawSignal, true, 'UsgsSeismicProvider.checkHealth must pass AbortSignal');
+    assert.strictEqual(health.status, 'ready');
+  });
+});
+
+describe('PropertySpatialContextService — honest wildfire & seismic provenance confidence', () => {
+  it('stamps failed wildfire and seismic layers UNAVAILABLE with INFERRED confidence', async () => {
+    delete process.env.API_BASE_URL;
+    delete process.env.VITE_API_BASE_URL;
+    globalThis.fetch = (async () =>
+      new Response('Upstream outage', { status: 503 })) as typeof fetch;
+
+    const service = PropertySpatialContextService.getInstance();
+    const dossier = await service.assemblePropertyDossier({
+      erfNumber: '12345',
+      coordinates: [18.4241, -33.9249],
+      suburb: 'Gardens',
+    });
+
+    assert.strictEqual(dossier.environmentalContext.fireRisk, null);
+    assert.strictEqual(dossier.environmentalContext.seismicRisk, null);
+
+    const fireProv = dossier.provenanceTrail.find((p) => p.layer === 'Wildfire Hotspots & WUI Risk');
+    const seismicProv = dossier.provenanceTrail.find((p) => p.layer === 'Regional Faults & Seismic History');
+
+    assert.ok(fireProv, 'Expected wildfire provenance entry');
+    assert.strictEqual(fireProv.lifecycleState, 'UNAVAILABLE');
+    assert.strictEqual(fireProv.confidence, 'INFERRED');
+
+    assert.ok(seismicProv, 'Expected seismic provenance entry');
+    assert.strictEqual(seismicProv.lifecycleState, 'UNAVAILABLE');
+    assert.strictEqual(seismicProv.confidence, 'INFERRED');
+  });
+
+  it('stamps LIVE hazard layers CONFIRMED and STALE hazard layers PROBABLE', async () => {
+    process.env.API_BASE_URL = 'https://api.capewise.test';
+    const service = PropertySpatialContextService.getInstance();
+
+    // Prime live fire and seismic responses
+    globalThis.fetch = (async (input) => {
+      const rawUrl =
+        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const parsed = new URL(rawUrl, 'https://api.capewise.test');
+      if (parsed.hostname === 'api.capewise.test' && parsed.pathname === '/api/context/fires') {
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                id: 'f1',
+                geometry: { type: 'Point', coordinates: [18.43, -33.93] },
+                properties: { brightness: 330, confidence: 'high' },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (parsed.hostname === 'earthquake.usgs.gov') {
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                id: 'eq1',
+                geometry: { type: 'Point', coordinates: [18.43, -33.93, 10] },
+                properties: { title: 'M 3.2 - Cape Town', mag: 3.2, time: Date.now() },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('Not mocked', { status: 503 });
+    }) as typeof fetch;
+
+    const liveDossier = await service.assemblePropertyDossier({
+      erfNumber: '12346',
+      coordinates: [18.4241, -33.9249],
+      suburb: 'Gardens',
+    });
+
+    const liveFireProv = liveDossier.provenanceTrail.find((p) => p.layer === 'Wildfire Hotspots & WUI Risk');
+    const liveSeismicProv = liveDossier.provenanceTrail.find((p) => p.layer === 'Regional Faults & Seismic History');
+    assert.strictEqual(liveFireProv?.lifecycleState, 'LIVE');
+    assert.strictEqual(liveFireProv?.confidence, 'CONFIRMED');
+    assert.strictEqual(liveSeismicProv?.lifecycleState, 'LIVE');
+    assert.strictEqual(liveSeismicProv?.confidence, 'CONFIRMED');
+
+    // Expire fresh TTL (keeping stale grace) and simulate outage to verify STALE -> PROBABLE
+    const origNow = Date.now;
+    try {
+      const futureMs = origNow() + 65 * 60 * 1000; // +65 min: past both 30m fire TTL and 60m seismic TTL, within stale grace
+      Date.now = () => futureMs;
+      globalThis.fetch = (async () =>
+        new Response('Service Unavailable', { status: 503 })) as typeof fetch;
+
+      const staleDossier = await service.assemblePropertyDossier({
+        erfNumber: '12346',
+        coordinates: [18.4241, -33.9249],
+        suburb: 'Gardens',
+      });
+
+      const staleFireProv = staleDossier.provenanceTrail.find((p) => p.layer === 'Wildfire Hotspots & WUI Risk');
+      const staleSeismicProv = staleDossier.provenanceTrail.find((p) => p.layer === 'Regional Faults & Seismic History');
+      assert.strictEqual(staleFireProv?.lifecycleState, 'STALE');
+      assert.strictEqual(staleFireProv?.confidence, 'PROBABLE');
+      assert.strictEqual(staleSeismicProv?.lifecycleState, 'STALE');
+      assert.strictEqual(staleSeismicProv?.confidence, 'PROBABLE');
+    } finally {
+      Date.now = origNow;
+    }
   });
 });

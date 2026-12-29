@@ -24,7 +24,9 @@
  *   - DataLifecycleState union type
  *   - GovernedResponse interface
  *   - GovernorRequestOptions interface
- *   - DataGovernor class and exported singleton instance
+ *   - GovernedFetchOptions and ProviderFailureDiagnostic interfaces
+ *   - NonRetryableProviderError class for fail-fast configuration faults
+ *   - DataGovernor class (executeGovernedQuery, governedFetchJson, diagnostics) and singleton
  *   - roundCoordinateGrid helper for spatial bucket caching
  *
  * DEPENDENCIES:
@@ -43,6 +45,8 @@
  *   - Enforces true LRU key promotion on read and write; prevents premature eviction on key overwrite
  *   - Preserves active stale fallback entries via LRU promotion
  *   - Normalizes negative zero and rejects non-finite coordinates in roundCoordinateGrid
+ *   - Added NonRetryableProviderError, governedFetchJson with AbortSignal.timeout and payload validation,
+ *     and memory-bounded per-provider failure diagnostics in getMetrics() / getProviderDiagnostics()
  *
  * AI AGENT NOTES:
  *   - Always use dataGovernor.executeGovernedQuery for external GIS endpoints
@@ -78,6 +82,46 @@ export interface GovernorRequestOptions {
   backoffInitialMs?: number;
   sourceAttribution?: string;
   forceFresh?: boolean;
+  /** Optional stable provider identifier used to aggregate failure diagnostics without unbounded spatial key growth. */
+  providerId?: string;
+}
+
+export interface GovernedFetchOptions<T = unknown> {
+  /** Additional RequestInit options forwarded to fetch (method, headers, body, etc.). */
+  init?: RequestInit;
+  /** Timeout in milliseconds enforced via AbortSignal.timeout (default: 10000). */
+  timeoutMs?: number;
+  /** Human-readable provider label included in HTTP/validation error messages. */
+  providerName?: string;
+  /** Optional custom fetch implementation (defaults to globalThis.fetch). */
+  fetchImpl?: typeof fetch;
+  /** Optional payload validator/transformer invoked on the parsed JSON body. */
+  validate?: (payload: unknown) => T;
+}
+
+export interface ProviderFailureDiagnostic {
+  key: string;
+  totalFailures: number;
+  nonRetryableFailures: number;
+  lastErrorMessage: string;
+  lastFailureAt: number;
+  lastFailureIso: string;
+}
+
+/**
+ * Thrown by providers for non-transient faults (such as missing configuration or
+ * invalid credentials) so DataGovernor skips retry backoffs and fails fast.
+ */
+export class NonRetryableProviderError extends Error {
+  public readonly code?: string;
+  public readonly retryable = false;
+
+  public constructor(message: string, code?: string) {
+    super(message);
+    this.name = 'NonRetryableProviderError';
+    this.code = code;
+    Object.setPrototypeOf(this, NonRetryableProviderError.prototype);
+  }
 }
 
 interface CacheEntry<T> {
@@ -92,10 +136,16 @@ export class DataGovernor {
   private static instance: DataGovernor | null = null;
   private cache: Map<string, CacheEntry<unknown>> = new Map();
   private inFlightQueries: Map<string, Promise<unknown>> = new Map();
+  private failureDiagnostics: Map<string, ProviderFailureDiagnostic> = new Map();
+  private totalFailures = 0;
   private maxCacheEntries: number;
+  private maxDiagnosticEntries: number;
 
-  public constructor(maxCacheEntries: number = 500) {
+  public constructor(maxCacheEntries: number = 500, maxDiagnosticEntries: number = 100) {
     this.maxCacheEntries = maxCacheEntries;
+    this.maxDiagnosticEntries = Number.isFinite(maxDiagnosticEntries) && maxDiagnosticEntries > 0
+      ? Math.floor(maxDiagnosticEntries)
+      : 100;
   }
 
   public static getInstance(): DataGovernor {
@@ -121,6 +171,44 @@ export class DataGovernor {
     if (Math.abs(roundedLon) < 1e-6) roundedLon = 0;
     if (Math.abs(roundedLat) < 1e-6) roundedLat = 0;
     return `${roundedLon.toFixed(4)},${roundedLat.toFixed(4)}`;
+  }
+
+  /**
+   * Shared fail-loud HTTP JSON fetch helper with AbortSignal.timeout enforcement,
+   * strict HTTP status verification, and optional caller-supplied payload validation.
+   */
+  public async governedFetchJson<T = unknown>(
+    url: string,
+    options: GovernedFetchOptions<T> = {}
+  ): Promise<T> {
+    const label = options.providerName || 'DataGovernor';
+    const safeTimeoutMs =
+      typeof options.timeoutMs === 'number' && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
+        ? options.timeoutMs
+        : 10_000;
+    const timeoutSignal = AbortSignal.timeout(safeTimeoutMs);
+    const callerSignal = options.init?.signal;
+    const signal =
+      callerSignal && typeof AbortSignal.any === 'function'
+        ? AbortSignal.any([callerSignal, timeoutSignal])
+        : callerSignal ?? timeoutSignal;
+
+    const fetchFn = options.fetchImpl ?? fetch;
+    const response = await fetchFn(url, {
+      ...options.init,
+      signal
+    });
+
+    if (!response.ok) {
+      const statusSuffix = response.statusText ? ` ${response.statusText}` : '';
+      throw new Error(`[${label}] Upstream request failed with HTTP ${response.status}${statusSuffix}`);
+    }
+
+    const payload: unknown = await response.json();
+    if (options.validate) {
+      return options.validate(payload);
+    }
+    return payload as T;
   }
 
   /**
@@ -188,6 +276,9 @@ export class DataGovernor {
           break;
         } catch (err) {
           lastError = err;
+          if (err instanceof NonRetryableProviderError) {
+            break;
+          }
           if (attempt < maxRetries) {
             await new Promise(res => setTimeout(res, delay));
             delay *= 2;
@@ -218,6 +309,15 @@ export class DataGovernor {
         };
       }
 
+      const diagnosticKey = options.providerId || cacheKey;
+      const errorMessage = (lastError as Error)?.message || 'Failed to retrieve data from provider';
+      this.recordFailure(
+        diagnosticKey,
+        errorMessage,
+        now,
+        lastError instanceof NonRetryableProviderError
+      );
+
       // Upstream failed. Check if we have stale data available within staleGraceUntil
       const stale = this.cache.get(cacheKey) as CacheEntry<T> | undefined;
       if (stale && now < stale.staleGraceUntil) {
@@ -246,7 +346,7 @@ export class DataGovernor {
         expiresAt: now,
         latencyMs: Date.now() - startMs,
         fromCache: false,
-        error: (lastError as Error)?.message || 'Failed to retrieve data from provider',
+        error: errorMessage,
         sourceAttribution: options.sourceAttribution
       };
     })();
@@ -276,22 +376,96 @@ export class DataGovernor {
   }
 
   /**
-   * Clears the entire governor cache.
+   * Clears the entire governor cache and resets failure diagnostics.
    */
   public clear(): void {
     this.cache.clear();
     this.inFlightQueries.clear();
+    this.failureDiagnostics.clear();
+    this.totalFailures = 0;
   }
 
   /**
-   * Returns internal cache diagnostic metrics.
+   * Returns failure diagnostics for a specific provider or cache key.
    */
-  public getMetrics(): { entryCount: number; inFlightCount: number; maxCapacity: number } {
+  public getProviderDiagnostics(key: string): ProviderFailureDiagnostic | null {
+    const entry = this.failureDiagnostics.get(key);
+    return entry ? { ...entry } : null;
+  }
+
+  /**
+   * Returns all tracked failure diagnostics ordered from oldest to most recent failure.
+   */
+  public getFailureDiagnostics(): ProviderFailureDiagnostic[] {
+    return Array.from(this.failureDiagnostics.values(), (entry) => ({ ...entry }));
+  }
+
+  /**
+   * Returns internal cache and provider failure diagnostic metrics.
+   */
+  public getMetrics(): {
+    entryCount: number;
+    inFlightCount: number;
+    maxCapacity: number;
+    totalFailures: number;
+    trackedFailureKeys: number;
+    maxDiagnosticEntries: number;
+    failures: Record<string, ProviderFailureDiagnostic>;
+  } {
+    const failures: Record<string, ProviderFailureDiagnostic> = {};
+    for (const [key, entry] of this.failureDiagnostics.entries()) {
+      failures[key] = { ...entry };
+    }
     return {
       entryCount: this.cache.size,
       inFlightCount: this.inFlightQueries.size,
-      maxCapacity: this.maxCacheEntries
+      maxCapacity: this.maxCacheEntries,
+      totalFailures: this.totalFailures,
+      trackedFailureKeys: this.failureDiagnostics.size,
+      maxDiagnosticEntries: this.maxDiagnosticEntries,
+      failures
     };
+  }
+
+  /**
+   * Records a provider/key failure in a memory-bounded LRU diagnostics map.
+   */
+  private recordFailure(
+    key: string,
+    errorMessage: string,
+    timestampMs: number,
+    isNonRetryable: boolean
+  ): void {
+    this.totalFailures += 1;
+    const existing = this.failureDiagnostics.get(key);
+    if (existing) {
+      this.failureDiagnostics.delete(key);
+      this.failureDiagnostics.set(key, {
+        key,
+        totalFailures: existing.totalFailures + 1,
+        nonRetryableFailures: existing.nonRetryableFailures + (isNonRetryable ? 1 : 0),
+        lastErrorMessage: errorMessage,
+        lastFailureAt: timestampMs,
+        lastFailureIso: new Date(timestampMs).toISOString()
+      });
+      return;
+    }
+
+    if (this.failureDiagnostics.size >= this.maxDiagnosticEntries) {
+      const oldestKey = this.failureDiagnostics.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.failureDiagnostics.delete(oldestKey);
+      }
+    }
+
+    this.failureDiagnostics.set(key, {
+      key,
+      totalFailures: 1,
+      nonRetryableFailures: isNonRetryable ? 1 : 0,
+      lastErrorMessage: errorMessage,
+      lastFailureAt: timestampMs,
+      lastFailureIso: new Date(timestampMs).toISOString()
+    });
   }
 
   /**
