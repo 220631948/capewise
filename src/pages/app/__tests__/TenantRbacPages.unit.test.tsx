@@ -371,7 +371,7 @@ describe('TenantUsersPage RBAC behavior', () => {
     { uid: 'member-2', fullName: 'Jane Analyst', email: 'jane@org.test', role: 'standard_user', tenantId: 'tenant-1' },
   ];
 
-  it('shows roles link, invite controls, Login As, and read-only notice for tenant_admin without Edit or Delete member buttons', async () => {
+  it('shows roles link, invite controls, View As, and read-only notice for tenant_admin without Edit or Delete member buttons', async () => {
     const { TenantUsersPage } = await import('@/pages/app/TenantUsersPage');
 
     await withRbacDom(
@@ -392,7 +392,7 @@ describe('TenantUsersPage RBAC behavior', () => {
 
         const buttons = Array.from(container.querySelectorAll('button'));
         const buttonTexts = buttons.map((b) => b.textContent?.trim() ?? '');
-        assert.ok(buttonTexts.some((t) => t.startsWith('Login As')), 'tenant_admin keeps Login As button');
+        assert.ok(buttonTexts.some((t) => t.startsWith('View As')), 'tenant_admin keeps View As button');
         assert.equal(buttonTexts.some((t) => t.startsWith('Edit')), false, 'tenant_admin must not see member Edit button');
         assert.equal(buttonTexts.some((t) => t.startsWith('Delete')), false, 'tenant_admin must not see member Delete button');
       }

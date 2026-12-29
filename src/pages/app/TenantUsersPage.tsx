@@ -64,6 +64,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { useProfile } from '@/contexts/useProfile';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
+import { ViewAsJustificationDialog } from '@/components/admin/ViewAsJustificationDialog';
 import { getTenantUsers, getTenant, removeMemberFromTenant, type Tenant } from '@/lib/tenancy';
 import { toFirestoreDate } from '@/lib/firestoreUtils';
 import { formatRoleLabel } from '@/utils/displayCopy';
@@ -105,11 +106,12 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
   useRouteMeta({ title: 'Team Directory — CapeWise GIS' });
   const navigate = useNavigate();
   const { profile, isSuperAdmin } = useProfile();
-  const { impersonateUser } = useImpersonation();
+  const { impersonateUser, isImpersonating } = useImpersonation();
   const [users, setUsers] = useState<any[]>([]);
   const [tenant, setTenant] = useState<Partial<Tenant> | null>(null);
   const [loading, setLoading] = useState(true);
   const [impersonatingUid, setImpersonatingUid] = useState<string | null>(null);
+  const [pendingViewAsTarget, setPendingViewAsTarget] = useState<{ uid: string; label: string } | null>(null);
   const { toast } = useToast();
   const userIds = useActionLabelIds('tenant-user');
   const [userToRemove, setUserToRemove] = useState<any | null>(null);
@@ -121,15 +123,22 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
   const canManage = canManageTeamMembers(profile?.role);
   const canEditMembers = canManageRoles(profile?.role);
 
-  const handleImpersonateClick = async (targetUid: string) => {
-    if (!profile) return;
+  const handleImpersonateClick = (targetUid: string, targetLabel: string) => {
+    if (!profile || isImpersonating) return;
+    setPendingViewAsTarget({ uid: targetUid, label: targetLabel });
+  };
+
+  const confirmImpersonateClick = async (justification: string) => {
+    if (!profile || !pendingViewAsTarget) return;
+    const { uid: targetUid } = pendingViewAsTarget;
     setImpersonatingUid(targetUid);
     try {
-      await impersonateUser(targetUid);
-      navigate('/app/map'); 
+      await impersonateUser(targetUid, justification);
+      setPendingViewAsTarget(null);
+      navigate('/app/map');
     } catch (err: any) {
       toast({
-        title: "Impersonation Failed",
+        title: "View-As Failed",
         description: err.message,
         variant: "destructive",
       });
@@ -433,14 +442,14 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                             }>
                               {u.uid !== profile?.uid && (
                                 <button 
-                                  onClick={() => handleImpersonateClick(u.uid)}
-                                  disabled={impersonatingUid === u.uid}
+                                  onClick={() => handleImpersonateClick(u.uid, userLabel)}
+                                  disabled={impersonatingUid === u.uid || isImpersonating}
                                   aria-labelledby={loginAsAction.labelledBy}
-                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning hover:text-state-warning border border-state-warning/20 text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
-                                  title="Gain safe administrative viewport bypass"
+                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-state-warning/10 hover:bg-state-warning/20 text-state-warning hover:text-state-warning border border-state-warning/20 text-[10px] font-bold cursor-pointer transition-all h-8 select-none disabled:opacity-40"
+                                  title="Start read-only View-As session"
                                 >
                                   <Key className="h-3 w-3" aria-hidden="true" />
-                                  <span id={loginAsAction.labelId}>Login As</span>
+                                  <span id={loginAsAction.labelId}>View As</span>
                                   <ActionItemContext itemName={userLabel} />
                                 </button>
                               )}
@@ -448,8 +457,9 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                                 <button 
                                   type="button"
                                   onClick={() => navigate('/app/team/' + u.uid + '/edit')}
+                                  disabled={isImpersonating}
                                   aria-labelledby={editAction.labelledBy}
-                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 hover:text-primary-800 border border-primary-200 text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
+                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-primary-50 hover:bg-primary-100 text-primary-700 hover:text-primary-800 border border-primary-200 text-[10px] font-bold cursor-pointer transition-all h-8 select-none disabled:opacity-40"
                                 >
                                   <Edit2 className="h-3 w-3" aria-hidden="true" />
                                   <span id={editAction.labelId}>Edit</span>
@@ -460,8 +470,9 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                                 <button 
                                   type="button"
                                   onClick={() => handleRemoveUser(u)}
+                                  disabled={isImpersonating}
                                   aria-labelledby={deleteAction.labelledBy}
-                                  className="flex items-center gap-0.5 px-2 py-1.5 rounded-lg bg-state-error-bg hover:bg-state-error/15 text-state-error hover:text-state-error border border-state-error-border text-[10px] font-bold cursor-pointer transition-all h-8 select-none"
+                                  className="flex items-center gap-0.5 px-2 py-1.5 rounded-lg bg-state-error-bg hover:bg-state-error/15 text-state-error hover:text-state-error border border-state-error-border text-[10px] font-bold cursor-pointer transition-all h-8 select-none disabled:opacity-40"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                                   <span id={deleteAction.labelId}>Delete</span>
@@ -496,6 +507,15 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
         description={`Are you sure you want to remove ${userToRemove?.fullName || userToRemove?.email || 'this user'} from the organization?`}
         confirmText="Remove"
         variant="destructive"
+      />
+      <ViewAsJustificationDialog
+        open={Boolean(pendingViewAsTarget)}
+        onOpenChange={(open) => {
+          if (!open) setPendingViewAsTarget(null);
+        }}
+        targetLabel={pendingViewAsTarget?.label || pendingViewAsTarget?.uid || 'Target User'}
+        isSubmitting={Boolean(impersonatingUid)}
+        onConfirm={confirmImpersonateClick}
       />
     </div>
   );

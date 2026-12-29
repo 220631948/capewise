@@ -56,6 +56,8 @@ import type { LngLat } from '../types';
 import {
   NULL_ISLAND_EPSILON_EXACT,
   assertValidLngLat as assertValidLngLatGuard,
+  validateWgs84Bbox,
+  type Wgs84Bbox,
 } from '../../utils/coordinateGuards';
 
 export const COCT_FEATURE_ENDPOINTS = {
@@ -64,6 +66,8 @@ export const COCT_FEATURE_ENDPOINTS = {
   zoning:
     'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
 } as const;
+
+const DEFAULT_FEATURE_QUERY_TIMEOUT_MS = 8_000;
 
 function assertValidCenter(lngLat: LngLat): void {
   assertValidLngLatGuard(lngLat, {
@@ -97,8 +101,10 @@ function toEsriPolygonGeometry(polygonJson: unknown): string {
 export interface FeatureQueryParams {
   center?: LngLat;
   polygonJson?: unknown;
+  bbox?: Wgs84Bbox;
   outFields?: string[];
   maxFeatures?: number;
+  timeoutMs?: number;
 }
 
 export async function queryFeatureServer(
@@ -117,7 +123,19 @@ export async function queryFeatureServer(
     String(Math.min(params.maxFeatures ?? 50, 200))
   );
 
-  if (params.polygonJson !== undefined) {
+  if (params.bbox !== undefined) {
+    const validation = validateWgs84Bbox(params.bbox);
+    if (!validation.valid) {
+      throw new Error(validation.reason);
+    }
+    const [xmin, ymin, xmax, ymax] = validation.bbox;
+    query.set('geometryType', 'esriGeometryEnvelope');
+    query.set('spatialRel', 'esriSpatialRelIntersects');
+    query.set(
+      'geometry',
+      JSON.stringify({ xmin, ymin, xmax, ymax, spatialReference: { wkid: 4326 } })
+    );
+  } else if (params.polygonJson !== undefined) {
     query.set('geometryType', 'esriGeometryPolygon');
     query.set('spatialRel', 'esriSpatialRelIntersects');
     query.set('geometry', toEsriPolygonGeometry(params.polygonJson));
@@ -127,9 +145,15 @@ export async function queryFeatureServer(
     query.set('geometry', `{"x":${params.center[0]},"y":${params.center[1]}}`);
   }
 
-  const response = await fetcher(`${endpoint}/query?${query.toString()}`, {
+  const timeoutMs = params.timeoutMs ?? DEFAULT_FEATURE_QUERY_TIMEOUT_MS;
+  const fetchInit: RequestInit = {
     headers: { Accept: 'application/geo+json, application/json' },
-  });
+  };
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' && timeoutMs > 0) {
+    fetchInit.signal = AbortSignal.timeout(timeoutMs);
+  }
+
+  const response = await fetcher(`${endpoint}/query?${query.toString()}`, fetchInit);
   if (!response.ok) {
     throw new Error(
       `FeatureServer query failed (${response.status}): ${response.statusText}`
