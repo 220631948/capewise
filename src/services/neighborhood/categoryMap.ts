@@ -104,8 +104,8 @@ export const CATEGORY_LABELS: Record<AmenityCategory, string> = {
 };
 
 export const CATEGORY_COVERAGE_CAVEATS: Partial<Record<AmenityCategory, string>> = {
-  public_transport: 'Minibus taxi ranks and routes are the dominant transit mode across Cape Town and are under-represented by Google transit types. MyCiTi and Metrorail stations are reflected.',
-  emergency_services: 'CoCT Law Enforcement outposts and Neighbourhood Watch mobile stations may not be fully indexed.',
+  public_transport: 'Minibus taxi ranks and informal routes are the dominant transit mode across Cape Town and may be partially mapped in OpenStreetMap. Mapped MyCiTi, Metrorail, and taxi rank nodes are reflected.',
+  emergency_services: 'CoCT Law Enforcement outposts and Neighbourhood Watch mobile stations may not be fully indexed in OpenStreetMap.',
 };
 
 /**

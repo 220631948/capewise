@@ -2,112 +2,56 @@
  * ============================================================
  * FILE: src/sources/GoogleMapsSource.ts
  * PURPOSE:
- *   Source descriptors for the Google Maps Platform integration in the
- *   CapeWise catalog. Declares the platform source itself (live,
- *   renderable + queryable, no tile config - used for place/search
- *   services) and the live traffic overlay, which is a MapLibre raster
- *   source served from Google's mt0-mt3 map tile endpoints.
+ *   Source descriptor for the Google Maps Platform integration in the
+ *   CapeWise catalog (Solar API capability descriptor). GoogleTrafficSource
+ *   was retired to comply with Google Maps Platform Terms of Service
+ *   prohibiting pairing Google Maps Content with non-Google MapLibre basemaps.
  *
  * RESPONSIBILITIES:
- *   - Declare GoogleMapsPlatformSource as a MapSourceContract marker
- *     for Google Maps Platform capabilities
- *   - Declare GoogleTrafficSource with four raster tile endpoints
- *     (mt0..mt3.google.com/vt?lyrs=traffic) and a semi-transparent
- *     raster layer
+ *   - Declare GoogleMapsPlatformSource as a non-tile capability descriptor
  *
  * ARCHITECTURE ROLE:
  *   Part of the map data-source catalog aggregated by
- *   src/sources/index.ts (ALL_SOURCES) and consumed by the sources UI
- *   and layer registry. The platform source is a capability flag; the
- *   traffic source feeds real MapLibre raster tiles.
+ *   src/sources/index.ts (ALL_SOURCES) and consumed by the sources UI.
  *
  * KEY ELEMENTS:
- *   - GoogleMapsPlatformSource: id 'google-maps-platform', category
- *     'open-contextual', status 'live', isRenderable/isQueryable true,
- *     no mapLibreSource
- *   - GoogleTrafficSource: id 'google-traffic', raster tiles on
- *     mt0-mt3.google.com, layer 'google-traffic-layer' with
- *     'raster-opacity' 0.85
+ *   - GoogleMapsPlatformSource: id 'google-maps-platform', no mapLibreSource
  *
  * DEPENDENCIES:
  *   - ../contracts/MapSourceContract (MapSourceContract type)
- *   - External: Google Maps tile endpoints (Commercial license)
  *
  * DATA FLOW:
  *   Input:
- *     none (static catalog constants)
+ *     none (static catalog constant)
  *   Output:
- *     Raster tile source/layer for traffic and a platform capability
- *     descriptor, consumed by the map layer engine and sources UI
+ *     Non-tile capability descriptor consumed by the sources catalog UI
  *
  * CHANGE NOTES:
- *   - Traffic layer is intentionally semi-transparent (0.85) so it
- *     overlays the basemap without hiding it
- *   - Platform source has null mapLibreSource: place/search features
- *     are rendered by dedicated Google components, not tile layers
+ *   - 2026-12-28: Retired and removed GoogleTrafficSource raster tile overlay
+ *     (DATA-029) from MapLibre basemaps for Terms of Service compliance.
  *
  * AI AGENT NOTES:
- *   - Keep the four mt0-mt3 tile URLs together; Google tile hosts are
- *     load-balanced, so the set must not be reduced to one host
- *   - Coverage string for traffic is 'Global / City of Cape Town'
+ *   - Do not reintroduce Google raster/vector tile overlays on MapLibre basemaps.
  * ============================================================
  */
 import { MapSourceContract } from '../contracts/MapSourceContract';
-import { resolveApiUrl } from '../utils/apiConfig';
 
 export const GoogleMapsPlatformSource: MapSourceContract = {
   id: 'google-maps-platform',
-  label: 'Google Maps Platform',
+  label: 'Google Maps Platform (Solar)',
   category: 'open-contextual',
   status: 'live',
   health: 'healthy',
-  
+
   mapLibreSource: null,
   mapLibreLayers: [],
-  
+
   license: 'Commercial',
   attribution: 'Google',
   coverage: 'Global',
-  
-  isRenderable: true,
+
+  isRenderable: false,
   isQueryable: true,
-  
-  userMessages: []
-};
 
-export const GoogleTrafficSource: MapSourceContract = {
-  id: 'google-traffic',
-  label: 'Google Maps Live Traffic',
-  category: 'open-contextual',
-  status: 'live',
-  health: 'healthy',
-  
-  mapLibreSource: {
-    type: 'raster',
-    tiles: [
-      resolveApiUrl('/api/tiles/traffic/{z}/{x}/{y}')
-    ],
-    tileSize: 256,
-    attribution: '© Google Traffic'
-  },
-  mapLibreLayers: [
-    {
-      id: 'google-traffic-layer',
-      type: 'raster',
-      source: 'google-traffic',
-      paint: {
-        'raster-opacity': 0.85
-      }
-    }
-  ],
-  
-  license: 'Commercial',
-  attribution: '© Google Traffic',
-  coverage: 'Global / City of Cape Town',
-  
-  isRenderable: true,
-  isQueryable: false,
-  
-  userMessages: []
+  userMessages: [],
 };
-

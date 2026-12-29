@@ -88,6 +88,7 @@ interface GoogleNearbyPlacesProps {
 
 export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location, radius = 1000 }) => {
   const [places, setPlaces] = useState<any[]>([]);
+  const [attribution, setAttribution] = useState<string>('© OpenStreetMap contributors (ODbL)');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<NearbyPlaceCategoryKey | null>(null);
@@ -139,6 +140,9 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
         }
 
         setPlaces(Array.isArray(data?.places) ? data.places : []);
+        if (typeof data?.attribution === 'string' && data.attribution.trim()) {
+          setAttribution(data.attribution.trim());
+        }
       } catch (error) {
         if (cancelled) return;
         console.error('Nearby Places Error:', error);
@@ -237,7 +241,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
           onClick={() => setSelectedCategory(null)}
           className={cn(
             "min-h-6 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border",
-            !selectedCategory ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
+            !selectedCategory ? "bg-primary-500 text-surface-50 border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
           )}
         >
           All ({places.length})
@@ -248,37 +252,54 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
             onClick={() => setSelectedCategory(key)}
             className={cn(
                "min-h-6 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border flex items-center gap-1.5",
-               selectedCategory === key ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
+               selectedCategory === key ? "bg-primary-500 text-surface-50 border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
             )}
           >
-            <cat.icon className={cn("h-3 w-3", selectedCategory === key ? "text-white" : cat.color)} />
+            <cat.icon className={cn("h-3 w-3", selectedCategory === key ? "text-surface-50" : cat.color)} />
             {cat.label} ({cat.count})
           </button>
         ))}
       </div>
 
       <div className="grid gap-2">
-        {filteredPlaces.slice(0, 15).map((place) => (
+        {filteredPlaces.slice(0, 15).map((place) => {
+          const placeName = place.displayName?.text || place.name || 'Unnamed amenity';
+          const distMeters =
+            typeof place.distanceMeters === 'number'
+              ? place.distanceMeters
+              : typeof place.straightLineDistanceMeters === 'number'
+                ? place.straightLineDistanceMeters
+                : null;
+          return (
           <div key={place.id} className="group bg-elevated/60 p-3 rounded-xl border border-border-default hover:border-primary-500/30 hover:shadow-sm transition-[color,background-color,border-color,opacity,transform] flex items-start gap-3">
             <div className="p-2 rounded-lg bg-muted text-surface-400 group-hover:bg-primary-500/10 group-hover:text-primary-500 transition-colors">
                <MapPin className="w-4 h-4" />
             </div>
             <div className="flex-1 min-w-0">
                <div className="flex items-center justify-between gap-2">
-                 <p className="text-xs font-bold text-fg-primary truncate tracking-tight">{place.displayName?.text}</p>
-                 {place.rating && (
-                   <div className="flex items-center gap-0.5 text-state-warning font-bold text-[10px] shrink-0 bg-state-warning-bg px-1.5 py-0.5 rounded">
-                     <Star className="w-2.5 h-2.5 fill-current" />
-                     {place.rating.toFixed(1)}
-                   </div>
-                 )}
+                 <p className="text-xs font-bold text-fg-primary truncate tracking-tight">{placeName}</p>
+                 <div className="flex items-center gap-1.5 shrink-0">
+                   {distMeters !== null && Number.isFinite(distMeters) && (
+                     <span className="text-[10px] font-mono tabular-nums font-semibold text-surface-600 bg-muted px-1.5 py-0.5 rounded">
+                       {distMeters < 1000 ? `${Math.round(distMeters)}m` : `${(distMeters / 1000).toFixed(1)}km`}
+                     </span>
+                   )}
+                   {typeof place.rating === 'number' && Number.isFinite(place.rating) && (
+                     <div className="flex items-center gap-0.5 text-state-warning font-bold text-[10px] shrink-0 bg-state-warning-bg px-1.5 py-0.5 rounded">
+                       <Star className="w-2.5 h-2.5 fill-current" />
+                       {place.rating.toFixed(1)}
+                     </div>
+                   )}
+                 </div>
                </div>
-               <p className="text-[10px] text-surface-500 truncate mt-0.5">{place.formattedAddress}</p>
+               {place.formattedAddress && (
+                 <p className="text-[10px] text-surface-500 truncate mt-0.5">{place.formattedAddress}</p>
+               )}
                <div className="flex items-center gap-2 mt-1.5">
                   <span className="text-caption font-extrabold uppercase text-primary-400 tracking-tighter">
-                    {place.primaryType?.replace('_', ' ')}
+                    {place.primaryType?.replace(/_/g, ' ')}
                   </span>
-                  {place.userRatingCount > 0 && (
+                  {typeof place.userRatingCount === 'number' && place.userRatingCount > 0 && (
                     <span className="text-caption text-surface-400 font-mono">
                       ({place.userRatingCount} reviews)
                     </span>
@@ -286,7 +307,8 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
                </div>
             </div>
           </div>
-        ))}
+          );
+        })}
 
         {filteredPlaces.length > 15 && (
            <p className="text-[10px] text-surface-400 text-center font-medium py-2">
@@ -297,9 +319,9 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
 
       <div className="bg-primary-500/10 p-4 rounded-xl border border-primary-500/20 flex items-start gap-3">
          <Info className="h-4 w-4 text-primary-400 shrink-0 mt-0.5" />
-         <p className="text-[10px] leading-relaxed text-primary-300 italic">
-           Amenities are enriched via Google Places (New). Ratings match local crowd-sourced data as of today. 
-           Proximity metrics can influence property yield and lifestyle indices.
+         <p className="text-[10px] leading-relaxed text-primary-700 dark:text-primary-300">
+           Amenities sourced from OpenStreetMap ({attribution}). Straight-line distances are computed locally;
+           coverage varies by area and no ratings are fabricated when unavailable.
          </p>
       </div>
     </div>

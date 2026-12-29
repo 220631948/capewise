@@ -82,9 +82,9 @@ export interface MapPreset {
 export const SYSTEM_PRESETS: MapPreset[] = [
   {
     id: 'preset_traffic_mobility',
-    name: 'Traffic & Urban Mobility',
-    description: 'Real-time Google Maps traffic overlay & cadastre',
-    layers: ['wcgp-cadastre-vector', 'google-traffic'],
+    name: 'Transit & Urban Mobility',
+    description: 'City of Cape Town MyCiTi transit stops & cadastre (Open Data)',
+    layers: ['wcgp-cadastre-vector', 'odp_myciti_stops'],
   },
   {
     id: 'preset_zoning_cadastre',

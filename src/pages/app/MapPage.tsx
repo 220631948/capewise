@@ -7155,7 +7155,7 @@ export const MapPage = () => {
               onToggleCrosshair={() => setShowCrosshair(!showCrosshair)}
               isTimeSeriesActive={isTimeSeriesOpen}
               onToggleTimeSeries={() => setIsTimeSeriesOpen(!isTimeSeriesOpen)}
-              isTrafficActive={activeLayers.includes('google-traffic')}
+              isTrafficActive={false}
               currentBaseMap={baseMap}
               onSelectBaseMap={setBaseMap}
               activeHeatmap={activeHeatmapMode}

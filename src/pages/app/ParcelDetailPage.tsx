@@ -229,7 +229,6 @@ const ParcelDetailPageContent = () => {
   const [isLoadingProximity, setIsLoadingProximity] = useState(false);
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
   const { bookmarks } = useBookmarks();
-  const [isStreetViewLoaded, setIsStreetViewLoaded] = useState(false);
 
   const parcelTitleOverride = parcelData?.erfNumber
     ? `ERF ${parcelData.erfNumber}`
@@ -1045,15 +1044,9 @@ const ParcelDetailPageContent = () => {
                             <GoogleStreetView
                                location={parcelData.center}
                                label={parcelData.erfNumber ? `ERF ${parcelData.erfNumber}` : undefined}
-                               onStreetViewLoadedChange={setIsStreetViewLoaded}
                                className="w-full h-full"
                             />
                           </Suspense>
-                          {isStreetViewLoaded && (
-                            <div className="absolute top-2 right-2 bg-surface-900/70 backdrop-blur-sm text-surface-100 text-[11px] px-2 py-0.5 rounded pointer-events-none">
-                               Google Street View™
-                            </div>
-                          )}
                        </div>
                     </div>
                   )}
@@ -1117,7 +1110,7 @@ const ParcelDetailPageContent = () => {
                   <div>
                     <h3 className="text-sm font-bold text-surface-900 uppercase mb-4 flex items-center gap-2">
                        <Layers className="w-4 h-4 text-state-warning" />
-                       Nearby Places (Google)
+                       Nearby Amenities (OpenStreetMap)
                     </h3>
                     <div className="mt-1 text-sm text-surface-900 text-center">
                        {parcelData?.center && (

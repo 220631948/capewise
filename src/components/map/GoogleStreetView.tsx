@@ -52,15 +52,14 @@
  */
 import React, { useEffect, useState } from 'react';
 import { Camera, Loader2, Map as MapIcon } from 'lucide-react';
-import { appendMediaToken, useMapsMediaToken } from '@/utils/mapsMediaAuth';
 import {
   buildCadastralThumbnailUrl,
   DEFAULT_POPUP_LOOKUP_TIMEOUT_MS,
   hasValidParcelCoordinates,
-  probeStreetViewAvailability,
+  probeOpenStreetImagery,
 } from './parcelImageryAndValuation';
 
-export type GoogleStreetViewImageryMode = 'checking' | 'streetview' | 'cadastral' | 'unavailable';
+export type GoogleStreetViewImageryMode = 'checking' | 'open-street' | 'cadastral' | 'unavailable';
 
 export interface GoogleStreetViewProps {
   location: { lat: number; lng: number };
@@ -79,7 +78,6 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
   fetchFn,
   timeoutMs = DEFAULT_POPUP_LOOKUP_TIMEOUT_MS,
 }) => {
-  const { token: mediaToken, loading: mediaTokenLoading } = useMapsMediaToken('streetview:static');
   const lat = location?.lat;
   const lng = location?.lng;
   const coordsValid = hasValidParcelCoordinates(lng, lat);
@@ -90,18 +88,17 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
   const [mode, setMode] = useState<GoogleStreetViewImageryMode>(
     coordsValid ? 'checking' : 'unavailable',
   );
-  const [streetViewLoaded, setStreetViewLoaded] = useState(false);
+  const [openImageUrl, setOpenImageUrl] = useState<string | null>(null);
+  const [openAttribution, setOpenAttribution] = useState<string | null>(null);
+  const [openImageLoaded, setOpenImageLoaded] = useState(false);
 
   const onStreetViewLoadedChangeRef = React.useRef(onStreetViewLoadedChange);
   onStreetViewLoadedChangeRef.current = onStreetViewLoadedChange;
 
-  const streetViewStaticUrl =
-    coordsValid && mode === 'streetview' && mediaToken
-      ? appendMediaToken(`/api/streetview/static?lat=${lat}&lng=${lng}&size=600x400`, mediaToken)
-      : null;
-
   useEffect(() => {
-    setStreetViewLoaded(false);
+    setOpenImageLoaded(false);
+    setOpenImageUrl(null);
+    setOpenAttribution(null);
     onStreetViewLoadedChangeRef.current?.(false);
 
     if (!coordsValid) {
@@ -112,14 +109,16 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
     const controller = new AbortController();
     setMode('checking');
 
-    void probeStreetViewAvailability(lng, lat, {
+    void probeOpenStreetImagery(lng, lat, {
       signal: controller.signal,
       timeoutMs,
       fetchFn,
     }).then((result) => {
       if (controller.signal.aborted || result.status === 'aborted') return;
-      if (result.status === 'available') {
-        setMode('streetview');
+      if (result.status === 'available' && result.images[0]?.url) {
+        setOpenImageUrl(result.images[0].url);
+        setOpenAttribution(result.attribution);
+        setMode('open-street');
       } else if (cadastralThumbUrl) {
         setMode('cadastral');
       } else {
@@ -133,14 +132,6 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
     };
   }, [coordsValid, lng, lat, cadastralThumbUrl, timeoutMs, fetchFn]);
 
-  useEffect(() => {
-    if (mode === 'streetview' && !mediaTokenLoading && !mediaToken) {
-      setStreetViewLoaded(false);
-      onStreetViewLoadedChangeRef.current?.(false);
-      setMode(cadastralThumbUrl ? 'cadastral' : 'unavailable');
-    }
-  }, [mode, mediaTokenLoading, mediaToken, cadastralThumbUrl]);
-
   if (!coordsValid || mode === 'unavailable') {
     return (
       <div
@@ -152,7 +143,7 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
           Imagery Unavailable
         </span>
         <span className="text-[10px] text-surface-500 mt-0.5">
-          {coordsValid ? 'No Street View or cadastral thumbnail available' : 'Invalid coordinates'}
+          {coordsValid ? 'No open street imagery or cadastral thumbnail available' : 'Invalid coordinates'}
         </span>
       </div>
     );
@@ -182,7 +173,7 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
           src={cadastralThumbUrl}
           alt={label ? `Cadastral Aerial Context — ${label}` : 'Cadastral Aerial Context'}
           onError={() => {
-            setStreetViewLoaded(false);
+            setOpenImageLoaded(false);
             onStreetViewLoadedChangeRef.current?.(false);
             setMode('unavailable');
           }}
@@ -198,22 +189,22 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
 
   return (
     <div
-      data-testid="imagery-streetview"
+      data-testid="imagery-open-street"
       className={`relative bg-muted rounded-xl overflow-hidden border border-border-default/70 shadow-md ${className || ''}`}
     >
-      {streetViewStaticUrl ? (
+      {openImageUrl ? (
         <img
-          src={streetViewStaticUrl}
+          src={openImageUrl}
           onLoad={() => {
-            setStreetViewLoaded(true);
+            setOpenImageLoaded(true);
             onStreetViewLoadedChangeRef.current?.(true);
           }}
           onError={() => {
-            setStreetViewLoaded(false);
+            setOpenImageLoaded(false);
             onStreetViewLoadedChangeRef.current?.(false);
             setMode(cadastralThumbUrl ? 'cadastral' : 'unavailable');
           }}
-          alt={label ? `Street View — ${label}` : 'Street View'}
+          alt={label ? `Open Street Imagery — ${label}` : 'Open Street Imagery'}
           referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover"
         />
@@ -221,13 +212,13 @@ export const GoogleStreetView: React.FC<GoogleStreetViewProps> = ({
         <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
           <Loader2 className="w-5 h-5 text-primary-500 animate-spin mb-1" aria-hidden="true" />
           <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
-            Loading Street View...
+            Loading Street Imagery...
           </span>
         </div>
       )}
-      {streetViewLoaded && (
+      {openImageLoaded && openAttribution && (
         <div className="absolute bottom-2 right-2 bg-surface-900/85 backdrop-blur-md text-surface-100 border border-surface-700/60 text-[10px] font-mono tabular-nums font-semibold px-2 py-0.5 rounded-lg shadow-sm">
-          Street View
+          {openAttribution}
         </div>
       )}
     </div>

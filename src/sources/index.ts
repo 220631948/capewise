@@ -21,7 +21,7 @@
  *   (SourcesPage / SourceDetailPage) resolves sources by id/category.
  *
  * KEY ELEMENTS:
- *   - ALL_SOURCES: GoogleMapsPlatformSource, GoogleTrafficSource,
+ *   - ALL_SOURCES: GoogleMapsPlatformSource,
  *     SaDeedsSource, Property24Source, CctErfBoundariesSource,
  *     CctZoningSource, OdpParkingSource, OdpRailwaySource,
  *     OdpRoadCenterlineSource, OdpSplitZoningSource, OdpLibrariesSource,
@@ -62,7 +62,7 @@
  *     sources UI or layer registry
  * ============================================================
  */
-import { GoogleMapsPlatformSource, GoogleTrafficSource } from './GoogleMapsSource';
+import { GoogleMapsPlatformSource } from './GoogleMapsSource';
 import { MapSourceContract } from '../contracts/MapSourceContract';
 import { SaDeedsSource, Property24Source } from './DataSources';
 import { CctErfBoundariesSource, CctZoningSource } from './CctSources';
@@ -73,7 +73,6 @@ import { FloodRiskSource, ComplianceRiskSource } from './RiskSources';
 
 export const ALL_SOURCES: MapSourceContract[] = [
   GoogleMapsPlatformSource,
-  GoogleTrafficSource,
   SaDeedsSource,
   Property24Source,
   CctErfBoundariesSource,

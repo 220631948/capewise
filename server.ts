@@ -447,7 +447,6 @@ import {
   validatePhotoMaxWidth,
   buildMapsTileUrl,
   buildElevationUrl,
-  buildPlaceDetailUrl,
   buildPlacePhotoUrl,
 } from './src/server/googleApiUrl.ts';
 import { TARIFF_PLANS_REGISTRY } from './src/services/solar/tariffPlanStore.ts';
@@ -553,12 +552,18 @@ import {
   type AuthGuardDeps,
 } from './src/server/authGuard.ts';
 import {
-  buildPlacesNearbyCacheKey,
   createRequireAuthOrMediaSignature,
   isMapsMediaScope,
   signMapsMediaToken,
   type MapsMediaScope,
 } from './src/server/mapsMediaSignature.ts';
+import {
+  OSM_ATTRIBUTION,
+  OsmRateLimitError,
+  fetchOsmPlaceDetails,
+  queryOsmNearbyCompat,
+} from './src/server/services/osmPlacesService.ts';
+import { purgeGooglePlacesCache } from './src/server/services/purgeGooglePlacesCache.ts';
 import {
   createForcePasswordResetHandler,
   createImpersonateHandler,
@@ -1775,6 +1780,7 @@ async function startServer() {
   app.use(createImportRouter({ getDb, getAdminApp }));
 
   app.get('/api/streetview/static', mapsLimiter, requireMapsMediaAuth('streetview:static'), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const { lat, lng, location, size = '600x400', heading = '0', pitch = '0', fov = '90' } = req.query;
     const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
     if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
@@ -1819,7 +1825,7 @@ async function startServer() {
 
       const contentType = response.headers.get('content-type');
       if (contentType) res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'private, max-age=86400');
+      res.setHeader('Cache-Control', 'no-store');
       
       const buffer = await response.arrayBuffer();
       res.send(Buffer.from(buffer));
@@ -1835,6 +1841,146 @@ async function startServer() {
   // 64-entry LRU dimension chunk caching, and in-flight miss coalescing.
   // ---------------------------------------------------------------------------
   app.get('/api/map/static-thumbnail', mapsLimiter, createStaticThumbnailHandler());
+
+  // ---------------------------------------------------------------------------
+  // OPEN STREET-LEVEL IMAGERY PROBE (Mapillary / KartaView)
+  // Returns open-licensed street imagery metadata (CC BY-SA) without Google APIs.
+  // ---------------------------------------------------------------------------
+  app.get('/api/imagery/open-streetview', mapsLimiter, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const parsedLat = parseFloat(String(req.query.lat ?? ''));
+    const parsedLng = parseFloat(String(req.query.lng ?? ''));
+
+    if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLng)) {
+      return res.status(400).json({
+        error: 'Valid lat and lng query parameters are required.',
+      });
+    }
+    if (
+      (Math.abs(parsedLat) < 0.0001 && Math.abs(parsedLng) < 0.0001) ||
+      Math.abs(parsedLat) > 90 ||
+      Math.abs(parsedLng) > 180
+    ) {
+      return res.status(400).json({
+        error: 'EPSG:4326 coordinate validation failed: Null-Island [0,0] or out-of-range coordinates rejected.',
+      });
+    }
+
+    const radiusMeters = Math.min(Math.max(Number(req.query.radius) || 100, 25), 500);
+    const deltaDeg = radiusMeters / 111_320;
+    const minLon = parsedLng - deltaDeg;
+    const minLat = parsedLat - deltaDeg;
+    const maxLon = parsedLng + deltaDeg;
+    const maxLat = parsedLat + deltaDeg;
+
+    const mapillaryToken = process.env.MAPILLARY_ACCESS_TOKEN?.trim();
+    if (mapillaryToken && !mapillaryToken.includes('YOUR_')) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      try {
+        const mapillaryUrl = new URL('https://graph.mapillary.com/images');
+        mapillaryUrl.searchParams.set('access_token', mapillaryToken);
+        mapillaryUrl.searchParams.set('fields', 'id,thumb_1024_url,compass_angle,captured_at');
+        mapillaryUrl.searchParams.set('bbox', `${minLon.toFixed(6)},${minLat.toFixed(6)},${maxLon.toFixed(6)},${maxLat.toFixed(6)}`);
+        mapillaryUrl.searchParams.set('limit', '4');
+
+        const response = await fetch(mapillaryUrl.toString(), {
+          signal: controller.signal,
+          headers: { Accept: 'application/json' },
+        });
+        if (response.ok) {
+          const payload = (await response.json()) as {
+            data?: Array<{
+              id?: string;
+              thumb_1024_url?: string;
+              compass_angle?: number;
+              captured_at?: number;
+            }>;
+          };
+          const images = (payload.data ?? [])
+            .filter((item) => typeof item.thumb_1024_url === 'string' && item.thumb_1024_url.startsWith('https://'))
+            .slice(0, 4)
+            .map((item) => ({
+              id: String(item.id ?? ''),
+              url: String(item.thumb_1024_url),
+              compassAngle: typeof item.compass_angle === 'number' ? item.compass_angle : null,
+              capturedAt: item.captured_at ? new Date(item.captured_at).toISOString() : null,
+            }));
+          if (images.length > 0) {
+            return res.json({
+              available: true,
+              provider: 'mapillary',
+              attribution: '© Mapillary contributors (CC BY-SA 4.0)',
+              images,
+            });
+          }
+        }
+      } catch {
+        // Fall through to KartaView probe
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    // KartaView (OpenStreetCam) public open-imagery fallback
+    const kvController = new AbortController();
+    const kvTimer = setTimeout(() => kvController.abort(), 3000);
+    try {
+      const kvUrl = new URL('https://api.openstreetcam.org/2.0/photo/');
+      kvUrl.searchParams.set('lat', String(parsedLat));
+      kvUrl.searchParams.set('lng', String(parsedLng));
+      kvUrl.searchParams.set('radius', String(radiusMeters));
+      kvUrl.searchParams.set('ipp', '4');
+
+      const response = await fetch(kvUrl.toString(), {
+        signal: kvController.signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (response.ok) {
+        const payload = (await response.json()) as {
+          result?: {
+            data?: Array<{
+              id?: string | number;
+              fileurlLTh?: string;
+              fileurlProc?: string;
+              heading?: number | string;
+              shotDate?: string;
+            }>;
+          };
+        };
+        const rows = Array.isArray(payload?.result?.data) ? payload.result.data : [];
+        const images = rows
+          .map((item) => ({
+            id: String(item.id ?? ''),
+            url: String(item.fileurlLTh || item.fileurlProc || ''),
+            compassAngle: item.heading !== undefined && Number.isFinite(Number(item.heading)) ? Number(item.heading) : null,
+            capturedAt: item.shotDate || null,
+          }))
+          .filter((item) => item.url.startsWith('https://'))
+          .slice(0, 4);
+
+        if (images.length > 0) {
+          return res.json({
+            available: true,
+            provider: 'kartaview',
+            attribution: '© KartaView contributors (CC BY-SA 4.0)',
+            images,
+          });
+        }
+      }
+    } catch {
+      // Sparse open-imagery coverage or network timeout — return unavailable without fabricating imagery
+    } finally {
+      clearTimeout(kvTimer);
+    }
+
+    return res.json({
+      available: false,
+      provider: null,
+      attribution: null,
+      images: [],
+    });
+  });
 
   app.get('/api/property/streetview-availability', mapsLimiter, requireAuth(), async (req, res) => {
     const { lat, lng } = req.query;
@@ -4028,6 +4174,7 @@ async function startServer() {
   });
 
   app.get('/api/maps/tiles/:session/:z/:x/:y', mapsLimiter, requireMapsMediaAuth('maps:tiles'), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     let session: string;
     let z: number;
     let x: number;
@@ -4059,7 +4206,7 @@ async function startServer() {
 
       const contentType = response.headers.get('content-type');
       if (contentType) res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'private, max-age=604800'); // Cache for 7 days in browser
+      res.setHeader('Cache-Control', 'no-store');
       
       const buffer = await response.arrayBuffer();
       res.send(Buffer.from(buffer));
@@ -4247,8 +4394,7 @@ async function startServer() {
   });
 
   app.post('/api/maps/placesNearby', mapsLimiter, requireAuth(), async (req, res) => {
-      const { locationRestriction } = req.body;
-      const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+      const { locationRestriction, includedTypes, maxResultCount } = req.body ?? {};
       if (!locationRestriction || !locationRestriction.circle || !locationRestriction.circle.center) {
         return res.status(400).json({ error: "Invalid location restriction configuration." });
       }
@@ -4256,78 +4402,71 @@ async function startServer() {
       if (typeof latitude !== 'number' || typeof longitude !== 'number' || isNaN(latitude) || isNaN(longitude)) {
         return res.status(400).json({ error: "Invalid coordinates inside location restriction circle." });
       }
-
-      if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
-        const isFixture = req.headers['x-places-fixture'] === 'true' || process.env.PLACES_FIXTURE_MODE === 'true';
-        if (isFixture) {
-          const recs = CAPE_TOWN_RECORDED_PLACES.slice(0, 5).map(p => ({
-            id: p.id,
-            displayName: p.displayName,
-            formattedAddress: p.formattedAddress,
-            primaryType: p.primaryType,
-            rating: p.rating || 4.0,
-            userRatingCount: p.userRatingCount || 10,
-            location: p.location,
-          }));
-          return res.json({ places: recs });
-        }
-        return res.status(503).json({
-          error: "Google Maps Platform key not configured on server.",
-          status: "unavailable",
-          places: [],
-        });
+      if (
+        (Math.abs(latitude) < 0.0001 && Math.abs(longitude) < 0.0001) ||
+        Math.abs(latitude) > 90 ||
+        Math.abs(longitude) > 180
+      ) {
+        return res.status(400).json({ error: "EPSG:4326 geographic threshold failure: Null-Island [0,0] or out-of-range coordinates rejected." });
       }
-      
-      const cacheKey = buildPlacesNearbyCacheKey(locationRestriction);
-      const db = getDb();
 
-      try {
-        if (db) {
-           const snap = await db.collection('_api_cache').doc(cacheKey).get();
-           if (snap.exists) {
-              const data = snap.data();
-              if (data && data.timestamp > Date.now() - 24 * 60 * 60 * 1000) { // 24h cache
-                 return res.json(data.payload);
-              }
-           }
-        }
-      } catch (e) {
-        console.warn("[CACHE] Places Nearby read skipped", e);
+      const rawRadius = Number(locationRestriction.circle.radius);
+      const radiusMeters = Number.isFinite(rawRadius) ? Math.min(Math.max(rawRadius, 100), 5000) : 1500;
+      const limit = Number.isFinite(Number(maxResultCount))
+        ? Math.min(Math.max(Math.floor(Number(maxResultCount)), 1), 25)
+        : 20;
+
+      const isFixture = req.headers['x-places-fixture'] === 'true' || process.env.PLACES_FIXTURE_MODE === 'true';
+      if (isFixture) {
+        const recs = CAPE_TOWN_RECORDED_PLACES.slice(0, Math.min(limit, 10)).map(p => ({
+          id: p.id,
+          name: p.displayName.text,
+          displayName: p.displayName,
+          formattedAddress: p.formattedAddress,
+          primaryType: p.primaryType,
+          location: p.location,
+          provider: 'osm' as const,
+          attribution: OSM_ATTRIBUTION,
+        }));
+        return res.json({
+          places: recs,
+          provider: 'osm',
+          attribution: OSM_ATTRIBUTION,
+          fixture: true,
+        });
       }
 
       try {
-        const body: unknown = { locationRestriction };
-        
-        const response = await fetch(`https://places.googleapis.com/v1/places:searchNearby`, {
-           method: 'POST',
-           headers: {
-              'Content-Type': 'application/json',
-              'X-Goog-Api-Key': apiKey,
-              'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.location,places.businessStatus,places.primaryType,places.id,places.name,places.rating,places.userRatingCount,places.priceLevel,places.accessibilityOptions'
-           },
-           body: JSON.stringify(body)
-        });
-        
-        if (!response.ok) {
-          return res.status(response.status).json({
-            error: `Places API returned HTTP ${response.status}`,
-            places: [],
+        let places = await queryOsmNearbyCompat(longitude, latitude, radiusMeters);
+        if (Array.isArray(includedTypes) && includedTypes.length > 0) {
+          const allowed = new Set(includedTypes.map((t) => String(t).toLowerCase()));
+          places = places.filter((p) => {
+            const pt = (p.primaryType || '').toLowerCase();
+            return allowed.has(pt) || (p.types ?? []).some((t) => allowed.has(t.toLowerCase()));
           });
         }
-
-        const data = await response.json();
-
-        if (response.ok && db) {
-           await db.collection('_api_cache').doc(cacheKey).set({
-              payload: data,
-              timestamp: Date.now()
-           }).catch(e => console.warn("[CACHE] Places Nearby write failed", e));
-        }
-
-        res.status(response.status).json(data);
+        return res.json({
+          places: places.slice(0, limit),
+          provider: 'osm',
+          attribution: OSM_ATTRIBUTION,
+        });
       } catch (err) {
-         console.error("Places Nearby Error", err);
-         sendSafeError(res, err);
+        if (err instanceof OsmRateLimitError) {
+          return res.status(429).json({
+            error: 'OpenStreetMap Overpass rate limit reached. Please retry shortly.',
+            places: [],
+            provider: 'osm',
+            attribution: OSM_ATTRIBUTION,
+          });
+        }
+        console.error("OpenStreetMap Places Nearby Error", err);
+        return res.status(503).json({
+          error: 'OpenStreetMap Overpass service temporarily unavailable.',
+          status: 'unavailable',
+          places: [],
+          provider: 'osm',
+          attribution: OSM_ATTRIBUTION,
+        });
       }
   });
 
@@ -4449,10 +4588,8 @@ async function startServer() {
 
   app.get('/api/maps/places/:placeId', mapsLimiter, requireAuth(), async (req, res) => {
       let placeId: string;
-      let placeUrl: string;
       try {
         placeId = validateSingleSegmentId(req.params.placeId, 'placeId', 256);
-        placeUrl = buildPlaceDetailUrl({ placeId });
       } catch (err) {
         if (err instanceof GoogleApiValidationError) {
           return res.status(400).json({ error: safeErrorMessage(err, { status: 400 }) });
@@ -4460,55 +4597,35 @@ async function startServer() {
         return res.status(400).json({ error: "Invalid placeId parameter." });
       }
 
-      const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-      if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
-
-      const db = getDb();
-      const cacheKey = `place_detail_${placeId}`;
-      if (db) {
-        try {
-          const cachedSnap = await db.collection('_api_cache').doc(cacheKey).get();
-          if (cachedSnap.exists) {
-            const cachedData = cachedSnap.data();
-            if (cachedData && cachedData.payload) {
-               return res.json(cachedData.payload);
-            }
-          }
-        } catch (cacheErr) {
-          console.warn("[CACHE] Place Detail read skipped", cacheErr);
-        }
-      }
-
       try {
-        const response = await fetch(placeUrl, {
-           method: 'GET',
-           headers: {
-              'X-Goog-Api-Key': apiKey,
-              'X-Goog-FieldMask': 'id,name,displayName,formattedAddress,location,viewport,types,primaryType,rating,userRatingCount,priceLevel,websiteUri'
-           }
-        });
-
-        if (!response.ok) {
-          return res.status(response.status).json({ error: `Upstream status ${response.status}` });
+        const detail = await fetchOsmPlaceDetails(placeId);
+        if (!detail) {
+          return res.status(404).json({
+            error: 'Place not found in OpenStreetMap open-data index.',
+            provider: 'osm',
+            attribution: OSM_ATTRIBUTION,
+          });
         }
-
-        const data = await response.json();
-
-        if (db) {
-           await db.collection('_api_cache').doc(cacheKey).set({
-              payload: data,
-              timestamp: Date.now()
-           }).catch(e => console.warn("[CACHE] Place Detail write failed", e));
-        }
-
-        res.json(data);
+        return res.json(detail);
       } catch (err) {
-         console.error("Place Detail Error", err);
-         sendSafeError(res, err);
+        if (err instanceof OsmRateLimitError) {
+          return res.status(429).json({
+            error: 'OpenStreetMap Overpass rate limit reached. Please retry shortly.',
+            provider: 'osm',
+            attribution: OSM_ATTRIBUTION,
+          });
+        }
+        console.error("OpenStreetMap Place Detail Error", err);
+        return res.status(503).json({
+          error: 'OpenStreetMap Overpass service temporarily unavailable.',
+          provider: 'osm',
+          attribution: OSM_ATTRIBUTION,
+        });
       }
   });
 
   app.get('/api/maps/places/photo/:photoName', mapsLimiter, requireMapsMediaAuth('maps:places:photo'), async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
       let photoName: string;
       let maxwidth: number;
       try {
@@ -4534,7 +4651,7 @@ async function startServer() {
 
         const contentType = response.headers.get('content-type');
         if (contentType) res.setHeader('content-type', contentType);
-        res.setHeader('Cache-Control', 'private, max-age=86400');
+        res.setHeader('Cache-Control', 'no-store');
         
         const buffer = await response.arrayBuffer();
         res.send(Buffer.from(buffer));
@@ -4613,7 +4730,7 @@ async function startServer() {
   const TRANSPARENT_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=', 'base64');
   app.get('/api/tiles/traffic/:z/:x/:y', (_req, res) => {
     res.setHeader('Content-Type', 'image/png');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Cache-Control', 'no-store');
     res.send(TRANSPARENT_PNG);
   });
   const tileCache: Record<string, any> = {};
@@ -9100,6 +9217,18 @@ async function startServer() {
   activeHttpServer = httpServer;
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
+    if (process.env.NODE_ENV !== 'test') {
+      void purgeGooglePlacesCache(getDb()).then((result) => {
+        if (result.totalDeleted > 0) {
+          console.log(
+            `[COMPLIANCE] Purged ${result.totalDeleted} legacy Google Places cache document(s) ` +
+            `(placeCache=${result.placeCacheDeleted}, _api_cache=${result.apiCacheDeleted})`
+          );
+        }
+      }).catch((err) => {
+        console.warn('[COMPLIANCE] Background Google Places cache purge skipped:', err instanceof Error ? err.message : String(err));
+      });
+    }
   });
 }
 

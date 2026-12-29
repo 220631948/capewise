@@ -75,6 +75,24 @@ export type StreetViewProbeResult =
   | { status: 'invalid-coords' }
   | { status: 'aborted' };
 
+export interface OpenStreetImageryItem {
+  id: string;
+  url: string;
+  compassAngle: number | null;
+  capturedAt: string | null;
+}
+
+export type OpenStreetImageryResult =
+  | {
+      status: 'available';
+      provider: 'mapillary' | 'kartaview';
+      attribution: string;
+      images: OpenStreetImageryItem[];
+    }
+  | { status: 'unavailable' }
+  | { status: 'invalid-coords' }
+  | { status: 'aborted' };
+
 interface CachedValuationEntry {
   value: number | null;
   cachedAt: number;
@@ -85,8 +103,14 @@ interface CachedAvailabilityEntry {
   cachedAt: number;
 }
 
+interface CachedOpenStreetImageryEntry {
+  result: Extract<OpenStreetImageryResult, { status: 'available' | 'unavailable' }>;
+  cachedAt: number;
+}
+
 const popupValuationCache = new Map<string, CachedValuationEntry>();
 const streetViewAvailabilityCache = new Map<string, CachedAvailabilityEntry>();
+const openStreetImageryCache = new Map<string, CachedOpenStreetImageryEntry>();
 
 function pruneCacheIfNeeded<T>(cache: Map<string, T>): void {
   if (cache.size >= SESSION_CACHE_MAX_ENTRIES) {
@@ -103,6 +127,10 @@ export function clearPopupValuationCache(): void {
 
 export function clearStreetViewAvailabilityCache(): void {
   streetViewAvailabilityCache.clear();
+}
+
+export function clearOpenStreetImageryCache(): void {
+  openStreetImageryCache.clear();
 }
 
 /**
@@ -433,6 +461,93 @@ export async function probeStreetViewAvailability(
     });
 
     return isAvailable ? { status: 'available' } : { status: 'unavailable' };
+  } catch {
+    if (signal?.aborted && !didTimeout()) {
+      return { status: 'aborted' };
+    }
+    return { status: 'unavailable' };
+  } finally {
+    cleanup();
+  }
+}
+
+/**
+ * Validates coordinates (EPSG:4326 & Null-Island guard) and probes
+ * `/api/imagery/open-streetview` (Mapillary / KartaView CC BY-SA open imagery)
+ * with abort & timeout guards. Never fabricates imagery when coverage is sparse.
+ */
+export async function probeOpenStreetImagery(
+  lng: number,
+  lat: number,
+  options: ProbeStreetViewAvailabilityOptions = {},
+): Promise<OpenStreetImageryResult> {
+  if (!hasValidParcelCoordinates(lng, lat)) {
+    return { status: 'invalid-coords' };
+  }
+
+  const { signal, timeoutMs = DEFAULT_POPUP_LOOKUP_TIMEOUT_MS, fetchFn = fetchWithAuthRetry } = options;
+
+  if (signal?.aborted) {
+    return { status: 'aborted' };
+  }
+
+  const coordKey = `${lat.toFixed(5)},${lng.toFixed(5)}`;
+  const cached = openStreetImageryCache.get(coordKey);
+  if (cached && Date.now() - cached.cachedAt < SESSION_CACHE_TTL_MS) {
+    return cached.result;
+  }
+  if (cached) {
+    openStreetImageryCache.delete(coordKey);
+  }
+
+  const { controller, cleanup, didTimeout } = createBoundedAbortController(signal, timeoutMs);
+
+  try {
+    const res = await fetchFn(
+      `/api/imagery/open-streetview?lat=${lat}&lng=${lng}`,
+      { signal: controller.signal },
+    );
+
+    if (signal?.aborted) {
+      return { status: 'aborted' };
+    }
+
+    if (!res.ok) {
+      return { status: 'unavailable' };
+    }
+
+    const data = (await res.json()) as {
+      available?: boolean;
+      provider?: 'mapillary' | 'kartaview' | null;
+      attribution?: string | null;
+      images?: OpenStreetImageryItem[];
+    } | null;
+
+    const validImages = Array.isArray(data?.images)
+      ? data.images.filter((img) => typeof img?.url === 'string' && img.url.startsWith('https://'))
+      : [];
+
+    const result: Extract<OpenStreetImageryResult, { status: 'available' | 'unavailable' }> =
+      data?.available && validImages.length > 0 && (data.provider === 'mapillary' || data.provider === 'kartaview')
+        ? {
+            status: 'available',
+            provider: data.provider,
+            attribution:
+              data.attribution ||
+              (data.provider === 'mapillary'
+                ? '© Mapillary contributors (CC BY-SA 4.0)'
+                : '© KartaView contributors (CC BY-SA 4.0)'),
+            images: validImages,
+          }
+        : { status: 'unavailable' };
+
+    pruneCacheIfNeeded(openStreetImageryCache);
+    openStreetImageryCache.set(coordKey, {
+      result,
+      cachedAt: Date.now(),
+    });
+
+    return result;
   } catch {
     if (signal?.aborted && !didTimeout()) {
       return { status: 'aborted' };

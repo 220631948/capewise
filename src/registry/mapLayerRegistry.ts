@@ -1103,24 +1103,6 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     legend: { type: 'color', items: [{ label: 'Water', color: '#0e98d9' }] },
   },
   {
-    id: 'google-traffic',
-    aliases: ['google_traffic', 'traffic'],
-    name: 'Google Live Traffic',
-    category: 'transport',
-    sourceType: 'raster',
-    geometryType: 'Raster',
-    capabilities: caps('google-traffic', 'Raster', 'raster', { supportsFiltering: false, supportsOffline: false }),
-    defaultOpacity: 0.85,
-    opacity: 0.85,
-    defaultVisible: false,
-    visible: false,
-    style: { color: '#ef4444', icon: 'car' },
-    tileUrl: resolveApiUrl('/api/tiles/traffic/{z}/{x}/{y}'),
-    licenceDatasetId: 'DATA-029',
-    attribution: '© Google Traffic',
-    legend: { type: 'gradient', items: [{ label: 'Free flow', color: '#22c55e' }, { label: 'Congested', color: '#ef4444' }] },
-  },
-  {
     id: 'flood-risk',
     aliases: ['flood_zones', 'flood-risk-zones', 'flood_hazard'],
     name: 'Composite Flood Hazard Areas',
@@ -1519,7 +1501,6 @@ export const CANONICAL_ID_OVERRIDES: Record<string, string> = {
   'wcgp-zoning': 'zoning_dms',
   'wcgp-zoning-raster': 'zoning_dms',
   'wcgp-cadastre': 'erf_boundaries',
-  'google-traffic': 'google-traffic',
   'ee_ndvi': 'ee_ndvi',
 };
 

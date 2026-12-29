@@ -98,7 +98,7 @@
  * ============================================================
  */
 import React, { useState, useMemo } from 'react';
-import { Layers, ChevronDown, ChevronUp, Map, Eye, Zap, ShieldAlert, FileText, Car, Building2, Landmark, FlaskConical, X } from 'lucide-react';
+import { Layers, ChevronDown, ChevronUp, Map, Eye, Zap, ShieldAlert, FileText, Building2, Landmark, FlaskConical, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getZoningLegendItems, getLandUseLegendItems } from './ThematicStyles';
 import { getLayer, resolveCanonicalId } from '@/registry/mapLayerRegistry';
@@ -294,13 +294,6 @@ export const MapLegend: React.FC<MapLegendProps> = ({ activeLayers, className, f
       name: 'Public Facilities & Amenities',
       icon: Building2,
       colors: registrySwatches(['schools', 'health_care', 'libraries', 'parks', 'sports_grounds']),
-    },
-    {
-      id: 'google-traffic',
-      aliases: ['google-traffic-layer', 'google_traffic'],
-      name: 'Google Maps Live Traffic',
-      icon: Car,
-      colors: registrySwatches(['google-traffic']),
     },
     {
       id: 'flood-risk',

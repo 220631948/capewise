@@ -56,6 +56,7 @@ import { FeaturePopupContent } from '../FeaturePopup';
 import { GoogleStreetView } from '../GoogleStreetView';
 import {
   buildCadastralThumbnailUrl,
+  clearOpenStreetImageryCache,
   clearPopupValuationCache,
   clearStreetViewAvailabilityCache,
   extractVerifiedValuation,
@@ -458,7 +459,8 @@ describe('FeaturePopupContent live valuation enrichment & imagery fallback', () 
     assert.ok(!valuationText.includes('R 9.99M'), 'stale Parcel A valuation must never appear on Parcel B');
   });
 
-  it('probes Street View availability, falls back to Cadastral Aerial Context thumbnail, and then Imagery Unavailable on error', async () => {
+  it('probes open street imagery availability, falls back to Cadastral Aerial Context thumbnail, and then Imagery Unavailable on error', async () => {
+    clearOpenStreetImageryCache();
     const probedUrls: string[] = [];
     const { container } = await mountPopup({
       popupInfo: {
@@ -474,14 +476,14 @@ describe('FeaturePopupContent live valuation enrichment & imagery fallback', () 
       onVerify: () => {},
       fetchFn: (async (url: string | URL | Request) => {
         probedUrls.push(String(url));
-        return makeJsonResponse({ available: false });
+        return makeJsonResponse({ available: false, provider: null, attribution: null, images: [] });
       }) as typeof fetch,
     });
 
     await flushMicrotasks();
 
     assert.equal(probedUrls.length, 1);
-    assert.ok(probedUrls[0].includes('/api/property/streetview-availability?lat=-34.058&lng=18.472'));
+    assert.ok(probedUrls[0].includes('/api/imagery/open-streetview?lat=-34.058&lng=18.472'));
 
     const badge = container.querySelector('[data-testid="popup-imagery-badge"]');
     assert.ok(badge?.textContent?.includes('Cadastral Aerial Context'));
@@ -518,6 +520,7 @@ describe('GoogleStreetView fallback chain & attribution coordination', () => {
       env = null;
     }
     clearStreetViewAvailabilityCache();
+    clearOpenStreetImageryCache();
     clearMapsMediaTokenCache();
   });
 
@@ -536,7 +539,7 @@ describe('GoogleStreetView fallback chain & attribution coordination', () => {
     return env.container;
   }
 
-  it('shows Street View attribution ONLY after genuine Street View image loads, and falls back to Cadastral Aerial Context on error', async () => {
+  it('shows open street imagery attribution ONLY after image loads (never calling /api/streetview/static), and falls back to Cadastral Aerial Context on error', async () => {
     const attributionEvents: boolean[] = [];
     const prevFetch = globalThis.fetch;
     const tokenRequests: string[] = [];
@@ -552,40 +555,52 @@ describe('GoogleStreetView fallback chain & attribution coordination', () => {
         location: { lat: -33.9249, lng: 18.4241 },
         label: 'ERF 4040',
         onStreetViewLoadedChange: (loaded) => attributionEvents.push(loaded),
-        fetchFn: (async () => makeJsonResponse({ available: true })) as typeof fetch,
+        fetchFn: (async () =>
+          makeJsonResponse({
+            available: true,
+            provider: 'kartaview',
+            attribution: '© KartaView contributors (CC BY-SA 4.0)',
+            images: [
+              {
+                id: 'kv-1',
+                url: 'https://storage.kartaview.test/photo-1.jpg',
+                compassAngle: 90,
+                capturedAt: '2026-02-01',
+              },
+            ],
+          })) as typeof fetch,
       });
 
       await flushMicrotasks();
 
-      const svImg = container.querySelector('img') as HTMLImageElement | null;
-      assert.ok(svImg);
-      assert.equal(tokenRequests.length, 1);
-      assert.equal(tokenRequests[0], '/api/maps/media-token');
+      const openImg = container.querySelector('img') as HTMLImageElement | null;
+      assert.ok(openImg);
+      assert.equal(tokenRequests.length, 0, 'must not request Google Street View media tokens');
       assert.equal(
-        svImg.getAttribute('src'),
-        '/api/streetview/static?lat=-33.9249&lng=18.4241&size=600x400&mediaToken=signed-sv-token-1',
+        openImg.getAttribute('src'),
+        'https://storage.kartaview.test/photo-1.jpg',
       );
       assert.equal(
         attributionEvents[attributionEvents.length - 1],
         false,
-        'attribution must remain false until Street View image actually loads',
+        'attribution must remain false until open street image actually loads',
       );
 
-      // Fire load -> attribution becomes true and Street View badge appears
+      // Fire load -> attribution becomes true and KartaView CC BY-SA badge appears
       await act(async () => {
-        svImg.dispatchEvent(new env!.dom.window.Event('load'));
+        openImg.dispatchEvent(new env!.dom.window.Event('load'));
       });
       assert.equal(attributionEvents[attributionEvents.length - 1], true);
-      assert.ok(container.textContent?.includes('Street View'));
+      assert.ok(container.textContent?.includes('© KartaView contributors (CC BY-SA 4.0)'));
 
       // Fire error -> attribution resets to false and transitions to Cadastral Aerial Context
       await act(async () => {
-        svImg.dispatchEvent(new env!.dom.window.Event('error'));
+        openImg.dispatchEvent(new env!.dom.window.Event('error'));
       });
       assert.equal(attributionEvents[attributionEvents.length - 1], false);
       assert.ok(container.querySelector('[data-testid="imagery-cadastral"]'));
       assert.ok(container.textContent?.includes('Cadastral Aerial Context'));
-      assert.ok(!container.textContent?.includes('Street View'));
+      assert.ok(!container.textContent?.includes('KartaView'));
 
       // Fire error on cadastral thumbnail -> local Imagery Unavailable
       const thumbImg = container.querySelector('img') as HTMLImageElement | null;

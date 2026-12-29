@@ -49,14 +49,17 @@ export interface LatLngPoint {
 
 export interface NearbyPlaceRecord {
   id?: string;
+  name?: string;
   displayName?: { text?: string };
   formattedAddress?: string;
   primaryType?: string;
   types?: string[];
-  location?: {
-    latitude?: number;
-    longitude?: number;
-  };
+  location?:
+    | {
+        latitude?: number;
+        longitude?: number;
+      }
+    | [number, number];
 }
 
 export interface NearbyProximityMatch {
@@ -148,15 +151,15 @@ export function extractNearestProximity(
   let nearestSafety: NearbyProximityMatch | null = null;
 
   for (const place of places) {
-    const lat = place.location?.latitude;
-    const lng = place.location?.longitude;
+    const lat = Array.isArray(place.location) ? place.location[1] : place.location?.latitude;
+    const lng = Array.isArray(place.location) ? place.location[0] : place.location?.longitude;
     if (!isValidCoordinate(lat, lng)) continue;
 
     const distanceMeters = haversineDistanceMeters(origin, {
       lat: lat as number,
       lng: lng as number,
     });
-    const name = place.displayName?.text?.trim();
+    const name = place.displayName?.text?.trim() || place.name?.trim();
     if (!name) continue;
 
     const match: NearbyProximityMatch = {

@@ -63,7 +63,7 @@
 
 import React, { Suspense, lazy, type RefObject } from "react";
 import type { MapRef } from "react-map-gl/maplibre";
-import { Car, Compass, X } from "lucide-react";
+import { Compass } from "lucide-react";
 import { cn } from "@/lib/utils";
 const MapLegend = lazy(() => import("@/components/map/MapLegend").then(m => ({ default: m.MapLegend })));
 const UnifiedMapControlStack = lazy(() => import("@/components/map/controls/UnifiedMapControlStack").then(m => ({ default: m.UnifiedMapControlStack })));
@@ -95,7 +95,7 @@ export interface MapStatusZoneProps {
   onToggleCrosshair: () => void;
   isTimeSeriesActive: boolean;
   onToggleTimeSeries: () => void;
-  isTrafficActive: boolean;
+  isTrafficActive?: boolean;
   currentBaseMap: UnifiedBaseStyle;
   onSelectBaseMap: (id: UnifiedBaseStyle) => void;
   activeHeatmap: HeatmapMode;
@@ -135,7 +135,6 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   onToggleCrosshair,
   isTimeSeriesActive,
   onToggleTimeSeries,
-  isTrafficActive,
   currentBaseMap,
   onSelectBaseMap,
   activeHeatmap,
@@ -213,37 +212,6 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             </span>
           )}
         </div>
-
-        {/* Live Traffic Overlay Status Pill */}
-        {activeLayers.includes("google-traffic") && (
-          <div className="flex items-center gap-2 bg-elevated/85 border border-state-success/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md motion-enter-down">
-            <span className="relative flex h-2.5 w-2.5 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-state-success opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-state-success"></span>
-            </span>
-            <Car className="w-4 h-4 text-state-success shrink-0" />
-            <div className="flex flex-col min-w-0">
-              <span className="text-[11px] font-bold text-fg-primary leading-none truncate">
-                Google Live Traffic
-              </span>
-              <span className="text-[10px] text-state-success font-mono tabular-nums mt-0.5 truncate">
-                Real-Time Flow Active
-              </span>
-            </div>
-            <button
-              onClick={() =>
-                setActiveLayers(
-                  activeLayers.filter((l) => l !== "google-traffic"),
-                )
-              }
-              className="text-surface-500 hover:text-fg-primary ml-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg hover:bg-muted transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              title="Disable Traffic Overlay"
-              aria-label="Disable Traffic Overlay"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
 
           {/* Geographic Scope Bar — active suburb scope with chips + clear (Part C.12);
               collapse idle citywide badge below 768px so mobile canvas stays unobstructed. */}
@@ -331,16 +299,6 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
             onToggleFullscreen={() => setIsMapFullscreen(!isMapFullscreen)}
             showCrosshair={showCrosshair}
             onToggleCrosshair={onToggleCrosshair}
-            isTrafficActive={isTrafficActive}
-            onToggleTraffic={() => {
-              if (activeLayers.includes("google-traffic")) {
-                setActiveLayers(
-                  activeLayers.filter((l) => l !== "google-traffic"),
-                );
-              } else {
-                setActiveLayers([...activeLayers, "google-traffic"]);
-              }
-            }}
             mapRef={mapRef}
             activeLayers={activeLayers}
             setActiveLayers={setActiveLayers}

@@ -79,7 +79,7 @@ async function runSlice5Tests() {
   assert(tool.name === 'neighborhood_profile', 'Tool name is neighborhood_profile');
   assert(tool.costEstimateCent === 0, 'Tool cost estimate is 0 cents');
   assert(tool.tier === 'spatial', 'Tool tier is spatial');
-  assert(tool.egress.includes('places.googleapis.com'), 'Declares places.googleapis.com egress');
+  assert(tool.egress.includes('overpass-api.de'), 'Declares overpass-api.de egress');
 
   const registry = createDefaultRegistry(mockDeps);
   const found = findTool(registry, 'neighborhood_profile');

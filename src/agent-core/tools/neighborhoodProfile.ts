@@ -155,7 +155,7 @@ export function createNeighborhoodProfileTool(
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,
-    egress: ['places.googleapis.com'],
+    egress: ['overpass-api.de', 'overpass.kumi.systems'],
     handler: async (
       input: NeighborhoodProfileToolInput,
       ctx: AgentToolContext
@@ -168,9 +168,11 @@ export function createNeighborhoodProfileTool(
 
       const parcelId = input.parcelId || `point_${input.center[0]}_${input.center[1]}`;
 
-      // In agent-core runtime, resolve places via deps.fetch or verified Cape Town CBD fixture fallback
+      // In agent-core runtime, resolve places via deps.fetch (/api/places/nearbySearch -> OSM Overpass) or verified Cape Town CBD fixture fallback
       let rawPlaces: PlaceRecord[] = [];
       let provider: 'google-places' | 'osm' | 'fixture' | 'hybrid' = 'fixture';
+      let attribution = '© OpenStreetMap contributors (ODbL)';
+      let coverageNotes: string[] = [];
 
       try {
         const res = await deps.fetch('/api/places/nearbySearch', {
@@ -178,7 +180,6 @@ export function createNeighborhoodProfileTool(
           headers: {
             'Content-Type': 'application/json',
             'x-tenant-id': ctx.tenantId || 'default',
-            'x-places-fixture': 'true',
           },
           body: JSON.stringify({
             center: input.center,
@@ -191,7 +192,13 @@ export function createNeighborhoodProfileTool(
           const body = (await res.json()) as any;
           if (Array.isArray(body.places) && body.places.length > 0) {
             rawPlaces = body.places;
-            provider = body.provider || 'fixture';
+            provider = body.provider || 'osm';
+            if (typeof body.attribution === 'string' && body.attribution.trim()) {
+              attribution = body.attribution.trim();
+            }
+            if (Array.isArray(body.coverageNotes)) {
+              coverageNotes = body.coverageNotes.map(String);
+            }
           }
         }
       } catch {
@@ -239,7 +246,7 @@ export function createNeighborhoodProfileTool(
         .map(n => `${n.label}: ${n.nearestPlaceName} (${n.straightLineDistanceMeters}m)`)
         .join(', ');
 
-      const summaryText = `Neighborhood Profile for ${profile.parcelId} within ${profile.radiusMeters}m: ${profile.totalAmenitiesCount} total amenities across ${profile.categories.filter(c => c.count > 0).length} categories. Nearest places: ${nearestDesc || 'none within radius'}. Walking route distances unconfigured (straight-line geodesic only).`;
+      const summaryText = `Neighborhood Profile for ${profile.parcelId} within ${profile.radiusMeters}m: ${profile.totalAmenitiesCount} total amenities across ${profile.categories.filter(c => c.count > 0).length} categories. Nearest places: ${nearestDesc || 'none within radius'}. Walking route distances unconfigured (straight-line geodesic only). Source attribution: ${attribution}.`;
 
       return {
         content: [
@@ -254,6 +261,8 @@ export function createNeighborhoodProfileTool(
               nearestIndicators: profile.nearestIndicators,
               summaryText,
               provider: profile.provider,
+              attribution,
+              coverageNotes,
             },
           },
           {

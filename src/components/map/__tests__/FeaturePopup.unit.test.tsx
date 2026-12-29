@@ -46,6 +46,7 @@ import path from 'node:path';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import {
+  clearOpenStreetImageryCache,
   clearPopupValuationCache,
   clearStreetViewAvailabilityCache,
   extractVerifiedValuation,
@@ -166,6 +167,7 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
   afterEach(async () => {
     clearPopupValuationCache();
     clearStreetViewAvailabilityCache();
+    clearOpenStreetImageryCache();
     clearMapsMediaTokenCache();
     if (unmountRoot) {
       await unmountRoot();
@@ -228,7 +230,30 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
           onBookmark={() => {}}
           onVerify={() => {}}
           onGeneratePdf={options.onGeneratePdf}
-          fetchFn={(async () => makeJsonResponse({ available: availability })) as typeof fetch}
+          fetchFn={(async () =>
+            makeJsonResponse(
+              availability
+                ? {
+                    available: true,
+                    provider: 'mapillary',
+                    attribution: '© Mapillary contributors (CC BY-SA 4.0)',
+                    images: [
+                      {
+                        id: 'mp-1',
+                        url: 'https://scontent.mapillary.test/thumb-1.jpg',
+                        compassAngle: 45,
+                        capturedAt: '2026-01-15T00:00:00.000Z',
+                      },
+                      {
+                        id: 'mp-2',
+                        url: 'https://scontent.mapillary.test/thumb-2.jpg',
+                        compassAngle: 135,
+                        capturedAt: '2026-01-15T00:00:00.000Z',
+                      },
+                    ],
+                  }
+                : { available: false, provider: null, attribution: null, images: [] },
+            )) as typeof fetch}
           fetchLiveRecord={
             (options.fetchLiveRecord ?? (async () => null)) as Parameters<
               typeof FeaturePopupContent
@@ -307,7 +332,7 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
     assert.deepEqual(resolvePdfValuation(capturedPdfPayloads[0].officialValue), { kind: 'unknown' });
   });
 
-  it('renders 4 Street View POV slides and degrades to Cadastral Aerial Context then Imagery Unavailable on error', async () => {
+  it('renders open street imagery slides (zero Google Street View) and degrades to Cadastral Aerial Context then Imagery Unavailable on error', async () => {
     const fetchedUrls: string[] = [];
     const container = await mountPopup({
       availability: true,
@@ -317,21 +342,19 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
       }) as typeof fetch,
     });
 
-    // Verify 4 POV slides (no 5th Unsplash stock photo slide)
-    assert.ok(container.textContent?.includes('Property Media & Photos (1/4)'));
-    assert.ok(fetchedUrls.includes('/api/maps/media-token'));
+    // Verify Open Street Imagery slides (zero /api/maps/media-token or /api/streetview/static calls)
+    assert.ok(container.textContent?.includes('Open Street Imagery (1/2)'));
+    assert.ok(!fetchedUrls.includes('/api/maps/media-token'));
 
-    const svImg = container.querySelector('img') as HTMLImageElement | null;
-    assert.ok(svImg, 'should render Street View img');
-    assert.ok(
-      svImg.src.includes('/api/streetview/static?') &&
-        svImg.src.includes(`mediaToken=${TEST_MEDIA_SIGNATURE}`),
-      `expected signed carousel Street View URL, got ${svImg.src}`,
-    );
+    const openImg = container.querySelector('img') as HTMLImageElement | null;
+    assert.ok(openImg, 'should render open street imagery img');
+    assert.equal(openImg.getAttribute('src'), 'https://scontent.mapillary.test/thumb-1.jpg');
+    assert.ok(!openImg.src.includes('/api/streetview/static'));
+    assert.ok(container.textContent?.includes('Mapillary contributors (CC BY-SA 4.0)'));
 
-    // Street View error -> Cadastral Aerial Context
+    // Open street imagery error -> Cadastral Aerial Context
     await act(async () => {
-      svImg.dispatchEvent(new env!.dom.window.Event('error'));
+      openImg.dispatchEvent(new env!.dom.window.Event('error'));
     });
 
     const badge = container.querySelector('[data-testid="popup-imagery-badge"]');
@@ -351,45 +374,37 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
     assert.deepEqual(findBlockedFallbackHosts(container.innerHTML), []);
   });
 
-  it('hides Orientation HUD badge and falls back to Cadastral Aerial Context then Imagery Unavailable when modal image fails', async () => {
+  it('shows open imagery attribution in modal and falls back to Cadastral Aerial Context then Imagery Unavailable when modal image fails', async () => {
     const container = await mountPopup({ availability: true });
 
-    const showStreetViewBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Show Street View'),
+    const showImageryBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Street Imagery'),
     ) as HTMLButtonElement | undefined;
-    assert.ok(showStreetViewBtn, 'should render Show Street View button');
+    assert.ok(showImageryBtn, 'should render Street Imagery button');
 
     await act(async () => {
-      showStreetViewBtn.click();
+      showImageryBtn.click();
     });
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
 
     const modalImg = env!.dom.window.document.querySelector(
-      'img[alt="Street View for ERF 12345"]',
+      'img[alt="Mapillary Street Imagery for ERF 12345"]',
     ) as HTMLImageElement | null;
-    assert.ok(modalImg, 'should render Street View modal image');
+    assert.ok(modalImg, 'should render open street imagery modal image');
+    assert.equal(modalImg.getAttribute('src'), 'https://scontent.mapillary.test/thumb-1.jpg');
+    assert.ok(!modalImg.src.includes('/api/streetview/static'));
     assert.ok(
-      modalImg.src.includes('size=1024x768') &&
-        modalImg.src.includes(`mediaToken=${TEST_MEDIA_SIGNATURE}`),
-      `expected signed modal Street View URL, got ${modalImg.src}`,
-    );
-    assert.ok(
-      env!.dom.window.document.body.textContent?.includes('POV: 0° N | Pitch: 0°'),
-      'should show orientation HUD badge before error',
+      env!.dom.window.document.body.textContent?.includes('© Mapillary contributors (CC BY-SA 4.0)'),
+      'should show CC BY-SA attribution badge in modal',
     );
 
-    // Street View modal error -> Cadastral Aerial Context (orientation HUD hidden)
+    // Open street modal error -> Cadastral Aerial Context
     await act(async () => {
       modalImg.dispatchEvent(new env!.dom.window.Event('error'));
     });
 
-    assert.equal(
-      env!.dom.window.document.body.textContent?.includes('POV: 0° N | Pitch: 0°'),
-      false,
-      'should hide orientation HUD badge after Street View error',
-    );
     const modalCadastralImg = env!.dom.window.document.querySelector(
       'img[alt="Cadastral Aerial Context for ERF 12345"]',
     ) as HTMLImageElement | null;

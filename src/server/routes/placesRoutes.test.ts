@@ -2,62 +2,124 @@
  * ============================================================
  * FILE: src/server/routes/placesRoutes.test.ts
  * PURPOSE:
- *   Characterization tests for the /api/places/* route family extracted from
- *   server.ts into placesRoutes.ts. Verifies routes, HTTP methods, the
- *   mapsLimiter middleware, coordinate validation, missing-key behavior and
- *   auth-optional semantics without any external network calls.
+ *   Characterization and open-data compliance tests for the /api/places/*
+ *   route family in placesRoutes.ts. Verifies routes, HTTP methods,
+ *   mapsLimiter middleware, EPSG:4326 + Null-Island validation, OpenStreetMap
+ *   Overpass integration, ODbL attribution, fixture mode, zero Firestore
+ *   placeCache persistence, and rate-limit handling without live network calls.
  *
  * RESPONSIBILITIES:
  *   - Assert the 3 routes are mounted with correct methods (no 404)
- *   - Assert mapsLimiter middleware is applied at mount (rate-limit headers)
- *   - Assert validation paths return structured 400s (missing coords, Null Island, out-of-range)
- *   - Assert missing GOOGLE_MAPS_PLATFORM_KEY yields 200 [] / 503 provider_unavailable (no fetch)
- *   - Assert routes work without an Authorization header (auth is optional/non-fatal)
- *   - Assert fixture mode returns provider-tier places without a key
+ *   - Assert mapsLimiter middleware is scoped per route, not global
+ *   - Assert validation paths return structured 400s (missing coords, Null Island, out-of-range, invalid radius)
+ *   - Assert live queries use OpenStreetMap Overpass (never places.googleapis.com) and return ODbL attribution
+ *   - Assert zero Firestore placeCache reads or writes occur
+ *   - Assert HTTP 429 rate-limit and upstream 503 unavailability handling
+ *   - Assert fixture mode returns provider-tier places without external network calls
  *
  * ARCHITECTURE ROLE:
- *   Characterization (golden-master) safety net for the places extraction:
- *   any change to URLs, methods, middleware order, validation codes or error
- *   contracts is detected here.
+ *   Regression and compliance safety net for src/server/routes/placesRoutes.ts.
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict
- *   - express (test app)
- *   - ./placesRoutes.ts (createPlacesRouter + stubbed getDb/adminApp)
+ *   - node:test, node:assert/strict, node:http, express
+ *   - ./placesRoutes.ts (registerPlacesRoutes)
  *
  * DATA FLOW:
- *   Input: HTTP requests against an express app mounting createPlacesRouter
- *   Output: status codes + JSON bodies asserted against the original contract
+ *   Input: HTTP requests against an Express app mounting registerPlacesRoutes with mocked Overpass fetch
+ *   Output: Status codes, headers, JSON bodies, and zero-cache assertions
  *
  * CHANGE NOTES:
- *   - 2026-11-05: Created alongside placesRoutes.ts extraction. No network;
- *     GOOGLE_MAPS_PLATFORM_KEY is forced unset so no upstream fetch occurs.
- *   - 2026-11-06: Ported to registerPlacesRoutes(app, deps) with a spy limiter;
- *     t11 asserts the limiter is scoped to the three places routes only.
- *   - 2026-12-21: Added t12-t15 concurrency timing, 429/network abort, and
- *     non-429 partial-resilience regression tests using a scoped fetch mock.
+ *   - 2026-12-28: Updated for OpenStreetMap Overpass migration and zero Firestore placeCache compliance.
+ *   - 2026-11-05: Created alongside placesRoutes.ts extraction.
  *
  * AI AGENT NOTES:
- *   - Do not add requireAuth to these routes — they are intentionally public.
- *   - keep GOOGLE_MAPS_PLATFORM_KEY unset/empty to avoid network calls.
- *   - If the extraction moves routes or changes validation, these tests fail.
+ *   - Always mock globalThis.fetch for overpass-api.de / overpass.kumi.systems so tests never hit live network.
  * ============================================================
  */
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import express from 'express';
 import type { RequestHandler } from 'express';
-import { registerPlacesRoutes, DEFAULT_NEARBY_SEARCH_CONCURRENCY } from './placesRoutes.ts';
-import {
-  ALL_CATEGORIES,
-  CATEGORY_PLACE_TYPES,
-  NEARBY_FIELD_MASK,
-  type AmenityCategory,
-} from '../../services/neighborhood/categoryMap.ts';
+import { registerPlacesRoutes } from './placesRoutes.ts';
+
+const OVERPASS_HOSTS = ['overpass-api.de', 'overpass.kumi.systems'];
+
+function isOverpassUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return OVERPASS_HOSTS.includes(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+const SAMPLE_OVERPASS_ELEMENTS = [
+  {
+    type: 'node',
+    id: 1001,
+    lat: -33.9245,
+    lon: 18.4245,
+    tags: {
+      name: 'Cape Town Primary School',
+      amenity: 'school',
+      'addr:street': 'Long Street',
+    },
+  },
+  {
+    type: 'node',
+    id: 1002,
+    lat: -33.9251,
+    lon: 18.4239,
+    tags: {
+      name: 'Civic Centre MyCiTi Station',
+      highway: 'bus_stop',
+      public_transport: 'platform',
+    },
+  },
+  {
+    type: 'way',
+    id: 2003,
+    center: { lat: -33.9258, lon: 18.4222 },
+    tags: {
+      name: 'Company Gardens',
+      leisure: 'park',
+    },
+  },
+];
+
+let firestoreReadCalls = 0;
+let firestoreWriteCalls = 0;
+
+const spyDb = {
+  collection: () => ({
+    doc: () => ({
+      get: async () => {
+        firestoreReadCalls += 1;
+        return { exists: false, data: () => undefined };
+      },
+      set: async () => {
+        firestoreWriteCalls += 1;
+      },
+    }),
+  }),
+  getAll: async () => {
+    firestoreReadCalls += 1;
+    return [];
+  },
+  batch: () => ({
+    set: () => {
+      firestoreWriteCalls += 1;
+    },
+    commit: async () => {
+      firestoreWriteCalls += 1;
+    },
+  }),
+};
 
 const stubDeps = {
-  getDb: () => null,
+  getDb: () => spyDb as any,
   adminAuth: { verifyIdToken: async () => ({}) } as any,
 };
 
@@ -74,23 +136,51 @@ function mountApp() {
   return app;
 }
 
-let server: any;
+let server: http.Server;
 let baseUrl = '';
 
 async function startServer(): Promise<string> {
   const app = mountApp();
-  const http = await import('node:http');
   const srv = http.createServer(app);
-  srv.listen(0);
+  srv.listen(0, '127.0.0.1');
   await new Promise<void>((resolve) => srv.once('listening', resolve));
   const addr = srv.address() as { port: number };
-  server = srv as any;
+  server = srv;
   baseUrl = `http://127.0.0.1:${addr.port}`;
   return baseUrl;
 }
 
-async function req(method: string, url: string, headers: Record<string, string> = {}, body?: unknown) {
-  const res = await fetch(`${baseUrl}${url}`, {
+async function withMockedOverpass(
+  handler: (url: string, init?: RequestInit) => Promise<Response>,
+  fn: (realFetch: typeof globalThis.fetch) => Promise<void>
+): Promise<void> {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    if (url.includes('places.googleapis.com')) {
+      throw new Error(`Forbidden Google Places egress detected: ${url}`);
+    }
+    if (isOverpassUrl(url)) {
+      return handler(url, init);
+    }
+    return originalFetch(input, init);
+  }) as typeof globalThis.fetch;
+
+  try {
+    await fn(originalFetch);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+async function req(
+  method: string,
+  url: string,
+  headers: Record<string, string> = {},
+  body?: unknown,
+  fetchImpl: typeof globalThis.fetch = globalThis.fetch
+) {
+  const res = await fetchImpl(`${baseUrl}${url}`, {
     method,
     headers: { 'content-type': 'application/json', ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -108,29 +198,44 @@ test('setup: start test server', async () => {
   assert.ok(baseUrl, 'server started');
 });
 
-test('t0. GET /api/places/nearby is mounted and returns 200 [] when no API key', async () => {
+test('t0. GET /api/places/nearby returns OSM open-data places without any Google API key', async () => {
   process.env.GOOGLE_MAPS_PLATFORM_KEY = '';
-  const res = await req('GET', '/api/places/nearby?lat=-33.9249&lng=18.4241');
-  assert.equal(res.status, 200, 'nearby should return 200 (key missing -> empty array)');
-  assert.deepEqual(res.json, []);
+  firestoreReadCalls = 0;
+  firestoreWriteCalls = 0;
+
+  await withMockedOverpass(
+    async () =>
+      new Response(JSON.stringify({ elements: SAMPLE_OVERPASS_ELEMENTS }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    async (realFetch) => {
+      const res = await req('GET', '/api/places/nearby?lat=-33.9249&lng=18.4241', {}, undefined, realFetch);
+      assert.equal(res.status, 200);
+      assert.ok(Array.isArray(res.json), 'GET /api/places/nearby returns an array of open-data POIs');
+      const items = res.json as any[];
+      assert.equal(items.length, 3);
+      assert.equal(items[0].source, 'osm');
+      assert.equal(items[0].attribution, '© OpenStreetMap contributors (ODbL)');
+      assert.equal(firestoreReadCalls, 0, 'must never read Firestore placeCache');
+      assert.equal(firestoreWriteCalls, 0, 'must never write Firestore placeCache');
+    }
+  );
 });
 
 test('t1. GET /api/places/nearby missing lat/lng -> 400', async () => {
-  process.env.GOOGLE_MAPS_PLATFORM_KEY = 'fake-key';
   const res = await req('GET', '/api/places/nearby');
   assert.equal(res.status, 400);
   assert.equal((res.json as any)?.error, 'Valid coordinate lat and lng query parameters are required');
 });
 
 test('t2. GET /api/places/nearby Null Island [0,0] -> 400', async () => {
-  process.env.GOOGLE_MAPS_PLATFORM_KEY = 'fake-key';
   const res = await req('GET', '/api/places/nearby?lat=0&lng=0');
   assert.equal(res.status, 400);
   assert.equal((res.json as any)?.error, 'EPSG:4326 geographic threshold failure: Null-Island [0,0] or out-of-range coordinates rejected');
 });
 
 test('t3. GET /api/places/nearby out-of-range lat -> 400', async () => {
-  process.env.GOOGLE_MAPS_PLATFORM_KEY = 'fake-key';
   const res = await req('GET', '/api/places/nearby?lat=91&lng=18');
   assert.equal(res.status, 400);
 });
@@ -148,48 +253,97 @@ test('t5. POST /api/places/nearbySearch radius not in allowlist -> 400 invalid_r
   assert.equal((res.json as any)?.code, 'invalid_radius');
 });
 
-test('t6. POST /api/places/nearbySearch missing API key -> 503 provider_unavailable', async () => {
+test('t6. POST /api/places/nearbySearch queries OSM Overpass with ODbL attribution and zero Firestore writes', async () => {
   process.env.GOOGLE_MAPS_PLATFORM_KEY = '';
-  const res = await req('POST', '/api/places/nearbySearch', {}, { center: [18.4241, -33.9249] });
-  assert.equal(res.status, 503);
-  assert.equal((res.json as any)?.code, 'provider_unavailable');
+  firestoreReadCalls = 0;
+  firestoreWriteCalls = 0;
+
+  await withMockedOverpass(
+    async () =>
+      new Response(JSON.stringify({ elements: SAMPLE_OVERPASS_ELEMENTS }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    async (realFetch) => {
+      const res = await req(
+        'POST',
+        '/api/places/nearbySearch',
+        {},
+        { center: [18.4241, -33.9249], radiusMeters: 1500 },
+        realFetch
+      );
+      assert.equal(res.status, 200);
+      const body = res.json as any;
+      assert.equal(body.provider, 'osm');
+      assert.equal(body.attribution, '© OpenStreetMap contributors (ODbL)');
+      assert.ok(Array.isArray(body.places));
+      assert.equal(body.places.length, 3);
+      assert.equal(firestoreReadCalls, 0);
+      assert.equal(firestoreWriteCalls, 0);
+    }
+  );
 });
 
-test('t7. GET /api/places/details/:placeId missing API key -> 503 provider_unavailable', async () => {
+test('t7. GET /api/places/details/:placeId returns 404 for unknown non-OSM place IDs', async () => {
   process.env.GOOGLE_MAPS_PLATFORM_KEY = '';
-  const res = await req('GET', '/api/places/details/ChIJx_test');
-  assert.equal(res.status, 503);
-  assert.equal((res.json as any)?.code, 'provider_unavailable');
+  const res = await req('GET', '/api/places/details/ChIJx_legacy_google_id');
+  assert.equal(res.status, 404);
+  assert.equal((res.json as any)?.statusCode, 404);
 });
 
-test('t8. GET /api/places/details/osm-<id> returns OSM JSON without a key or network', async () => {
+test('t8. GET /api/places/details/osm-<id> returns OSM JSON with ODbL attribution', async () => {
   process.env.GOOGLE_MAPS_PLATFORM_KEY = '';
-  const res = await req('GET', '/api/places/details/osm-test-123');
-  assert.equal(res.status, 200);
-  assert.equal((res.json as any)?.id, 'osm-test-123');
-  assert.equal((res.json as any)?.source, 'osm');
+  await withMockedOverpass(
+    async () =>
+      new Response(JSON.stringify({ elements: [SAMPLE_OVERPASS_ELEMENTS[0]] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    async (realFetch) => {
+      const res = await req('GET', '/api/places/details/osm-node-1001', {}, undefined, realFetch);
+      assert.equal(res.status, 200);
+      const body = res.json as any;
+      assert.equal(body.id, 'osm-node-1001');
+      assert.equal(body.source, 'osm');
+      assert.equal(body.attribution, '© OpenStreetMap contributors (ODbL)');
+    }
+  );
 });
 
-test('t9. POST /api/places/nearbySearch fixture mode returns provider-tier places without a key', async () => {
+test('t9. POST /api/places/nearbySearch fixture mode returns provider-tier places without network', async () => {
   process.env.GOOGLE_MAPS_PLATFORM_KEY = '';
-  const res = await req('POST', '/api/places/nearbySearch', { 'x-places-fixture': 'true' }, { center: [18.4241, -33.9249], radiusMeters: 1500 });
+  const res = await req(
+    'POST',
+    '/api/places/nearbySearch',
+    { 'x-places-fixture': 'true' },
+    { center: [18.4241, -33.9249], radiusMeters: 1500 }
+  );
   assert.equal(res.status, 200);
   const body = res.json as any;
   assert.equal(body.provider, 'fixture');
+  assert.equal(body.attribution, '© OpenStreetMap contributors (ODbL)');
   assert.ok(Array.isArray(body.places));
   assert.ok(body.places.length > 0, 'fixture should return recorded Cape Town POIs');
-  // provider tier, never tier 1
   for (const p of body.places) {
     assert.equal(p.tier, 'provider');
   }
 });
 
-test('t10. routes require no Authorization header (auth optional / non-fatal)', async () => {
-  process.env.GOOGLE_MAPS_PLATFORM_KEY = '';
-  const noAuth = await req('GET', '/api/places/nearby?lat=-33.9249&lng=18.4241');
-  assert.equal(noAuth.status, 200, 'nearby works without auth header');
-  const details = await req('GET', '/api/places/details/ChIJx');
-  assert.equal(details.status, 503, 'details reaches provider-unavailable branch without auth');
+test('t10. POST /api/places/nearbySearch returns 429 provider_quota_exceeded when Overpass mirrors rate-limit', async () => {
+  await withMockedOverpass(
+    async () => new Response('Too Many Requests', { status: 429 }),
+    async (realFetch) => {
+      const res = await req(
+        'POST',
+        '/api/places/nearbySearch',
+        {},
+        { center: [18.4241, -33.9249], radiusMeters: 800 },
+        realFetch
+      );
+      assert.equal(res.status, 429);
+      assert.equal((res.json as any)?.code, 'provider_quota_exceeded');
+    }
+  );
 });
 
 test('t11. mapsLimiter is scoped per route, not global', async () => {
@@ -202,538 +356,8 @@ test('t11. mapsLimiter is scoped per route, not global', async () => {
   assert.equal(limiterCalls, beforePlaces + 1, 'limiter must run for the places route');
 });
 
-const GOOGLE_PLACES_NEARBY_URL = 'https://places.googleapis.com/v1/places:searchNearby';
-
-function identifyCategoryFromBody(rawBody: unknown): AmenityCategory {
-  const parsed = typeof rawBody === 'string' ? JSON.parse(rawBody) : {};
-  const includedTypes = Array.isArray(parsed.includedTypes) ? parsed.includedTypes : [];
-  for (const cat of ALL_CATEGORIES) {
-    const expected = CATEGORY_PLACE_TYPES[cat] as readonly string[];
-    if (
-      includedTypes.length === expected.length &&
-      expected.every((t, i) => includedTypes[i] === t)
-    ) {
-      return cat;
-    }
-  }
-  throw new Error(`Unexpected includedTypes payload: ${JSON.stringify(includedTypes)}`);
-}
-
-function delayWithAbort(
-  ms: number,
-  signal?: AbortSignal | null,
-  onAbort?: () => void
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      onAbort?.();
-      reject(new DOMException('The operation was aborted.', 'AbortError'));
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', handleAbort);
-      resolve();
-    }, ms);
-    const handleAbort = () => {
-      clearTimeout(timer);
-      onAbort?.();
-      reject(new DOMException('The operation was aborted.', 'AbortError'));
-    };
-    signal?.addEventListener('abort', handleAbort, { once: true });
-  });
-}
-
-async function withMockedPlacesFetch(
-  handler: (init?: RequestInit) => Promise<Response>,
-  fn: () => Promise<void>
-): Promise<void> {
-  const originalFetch = globalThis.fetch;
-  const prevApiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-  const prevConcurrency = process.env.PLACES_NEARBY_CONCURRENCY;
-  const unhandledRejections: unknown[] = [];
-  const onUnhandledRejection = (reason: unknown) => {
-    unhandledRejections.push(reason);
-  };
-  process.on('unhandledRejection', onUnhandledRejection);
-  process.env.GOOGLE_MAPS_PLATFORM_KEY = 'test-google-places-key';
-  delete process.env.PLACES_NEARBY_CONCURRENCY;
-
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-    if (url === GOOGLE_PLACES_NEARBY_URL) {
-      return handler(init);
-    }
-    return originalFetch(input, init);
-  }) as typeof fetch;
-
-  try {
-    await fn();
-    assert.equal(unhandledRejections.length, 0, `Unexpected unhandled rejections: ${String(unhandledRejections)}`);
-  } finally {
-    globalThis.fetch = originalFetch;
-    process.off('unhandledRejection', onUnhandledRejection);
-    if (prevApiKey === undefined) {
-      delete process.env.GOOGLE_MAPS_PLATFORM_KEY;
-    } else {
-      process.env.GOOGLE_MAPS_PLATFORM_KEY = prevApiKey;
-    }
-    if (prevConcurrency === undefined) {
-      delete process.env.PLACES_NEARBY_CONCURRENCY;
-    } else {
-      process.env.PLACES_NEARBY_CONCURRENCY = prevConcurrency;
-    }
-  }
-}
-
-test('t12. POST /api/places/nearbySearch ignores spoofed x-tenant-id and never reads another tenant placeCache', async () => {
-  const prevKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-  process.env.GOOGLE_MAPS_PLATFORM_KEY = '';
-
-  const center = [18.4241, -33.9249];
-  const radiusMeters = 1500;
-  const categories = ['public_transport'];
-  const catHash = categories.slice().sort().join(',');
-  const safeParcelId = 'erf_1042';
-  const suffix = `parcel_${safeParcelId}_r${radiusMeters}_cat_${Buffer.from(catHash).toString('base64').substring(0, 32)}`;
-
-  const cacheDocs: Record<string, any> = {
-    [`tenant_tenant-b_${suffix}`]: {
-      tenantId: 'tenant-b',
-      places: [{ id: 'secret-tenant-b-place', name: 'Tenant B Private Cache' }],
-      provider: 'google-places',
-      fetchedAt: '2026-12-21T00:00:00Z',
-      expiresAt: Date.now() + 60_000,
-    },
-    [`tenant_tenant-a_${suffix}`]: {
-      tenantId: 'tenant-a',
-      places: [{ id: 'tenant-a-place', name: 'Tenant A Cache' }],
-      provider: 'google-places',
-      fetchedAt: '2026-12-21T00:00:00Z',
-      expiresAt: Date.now() + 60_000,
-    },
-    [`tenant_default_${suffix}`]: {
-      tenantId: 'default',
-      places: [{ id: 'public-default-place', name: 'Public Default Cache' }],
-      provider: 'google-places',
-      fetchedAt: '2026-12-21T00:00:00Z',
-      expiresAt: Date.now() + 60_000,
-    },
-  };
-
-  const readDocIds: string[] = [];
-  const mockDb: any = {
-    collection: (_col: string) => ({
-      doc: (docId: string) => ({
-        get: async () => {
-          readDocIds.push(docId);
-          return {
-            exists: Boolean(cacheDocs[docId]),
-            data: () => cacheDocs[docId],
-          };
-        },
-        set: async (data: any) => {
-          cacheDocs[docId] = data;
-        },
-      }),
-    }),
-  };
-
-  const mockAdminAuth = {
-    verifyIdToken: async (token: string) => {
-      if (token === 'token-tenant-a') return { tenantId: 'tenant-a', uid: 'uid-a' };
-      if (token === 'token-dirty-tenant') return { tenantId: '../tenant-b/evil', uid: 'uid-dirty' };
-      throw new Error('invalid token');
-    },
-  } as any;
-
-  const app = express();
-  app.use(express.json());
-  registerPlacesRoutes(app, {
-    getDb: () => mockDb,
-    adminAuth: mockAdminAuth,
-    mapsLimiter: (_req, _res, next) => next(),
-  });
-
-  const http = await import('node:http');
-  const srv = http.createServer(app);
-  srv.listen(0);
-  await new Promise<void>((resolve) => srv.once('listening', resolve));
-  const port = (srv.address() as { port: number }).port;
-  const localBase = `http://127.0.0.1:${port}`;
-
-  try {
-    // 1. Authenticated as tenant-a with spoofed x-tenant-id: tenant-b -> must read tenant-a cache only
-    const authedRes = await fetch(`${localBase}/api/places/nearbySearch`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: 'Bearer token-tenant-a',
-        'x-tenant-id': 'tenant-b',
-      },
-      body: JSON.stringify({ center, parcelId: safeParcelId, radiusMeters, categories }),
-    });
-    assert.equal(authedRes.status, 200);
-    assert.equal(authedRes.headers.get('x-places-cache'), 'HIT');
-    const authedJson: any = await authedRes.json();
-    assert.equal(authedJson.places[0].id, 'tenant-a-place');
-    assert.ok(!readDocIds.some((id) => id.includes('tenant-b')), 'must never query tenant-b cache key');
-
-    // 2. Unauthenticated request with spoofed x-tenant-id: tenant-b -> must use default namespace
-    readDocIds.length = 0;
-    const publicRes = await fetch(`${localBase}/api/places/nearbySearch`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-tenant-id': 'tenant-b',
-      },
-      body: JSON.stringify({ center, parcelId: safeParcelId, radiusMeters, categories }),
-    });
-    assert.equal(publicRes.status, 200);
-    const publicJson: any = await publicRes.json();
-    assert.equal(publicJson.places[0].id, 'public-default-place');
-    assert.equal(readDocIds[0], `tenant_default_${suffix}`);
-
-    // 3. Unsafe characters in verified tenantId claim are sanitized before Firestore doc ID interpolation
-    readDocIds.length = 0;
-    const dirtyRes = await fetch(`${localBase}/api/places/nearbySearch`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: 'Bearer token-dirty-tenant',
-      },
-      body: JSON.stringify({ center, parcelId: safeParcelId, radiusMeters, categories }),
-    });
-    assert.equal(dirtyRes.status, 503);
-    assert.equal(readDocIds[0], `tenant____tenant-b_evil_${suffix}`);
-  } finally {
-    process.env.GOOGLE_MAPS_PLATFORM_KEY = prevKey;
-    await new Promise<void>((resolve) => srv.close(() => resolve()));
-  }
-});
-
-test('t13. GET /api/places/details/:placeId ignores spoofed x-tenant-id and scopes placeCache to verified token', async () => {
-  const prevKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-  process.env.GOOGLE_MAPS_PLATFORM_KEY = 'fake-key-for-cache-test';
-
-  const cacheDocs: Record<string, any> = {
-    'tenant_tenant-b_place_details_ChIJ_test': {
-      tenantId: 'tenant-b',
-      payload: { id: 'ChIJ_test', displayName: { text: 'Tenant B Secret Place' } },
-      expiresAt: Date.now() + 60_000,
-    },
-    'tenant_tenant-a_place_details_ChIJ_test': {
-      tenantId: 'tenant-a',
-      payload: { id: 'ChIJ_test', displayName: { text: 'Tenant A Place' } },
-      expiresAt: Date.now() + 60_000,
-    },
-  };
-
-  const readDocIds: string[] = [];
-  const mockDb: any = {
-    collection: (_col: string) => ({
-      doc: (docId: string) => ({
-        get: async () => {
-          readDocIds.push(docId);
-          return {
-            exists: Boolean(cacheDocs[docId]),
-            data: () => cacheDocs[docId],
-          };
-        },
-        set: async (data: any) => {
-          cacheDocs[docId] = data;
-        },
-      }),
-    }),
-  };
-
-  const mockAdminAuth = {
-    verifyIdToken: async (token: string) => {
-      if (token === 'token-tenant-a') return { tenantId: 'tenant-a', uid: 'uid-a' };
-      throw new Error('invalid token');
-    },
-  } as any;
-
-  const app = express();
-  app.use(express.json());
-  registerPlacesRoutes(app, {
-    getDb: () => mockDb,
-    adminAuth: mockAdminAuth,
-    mapsLimiter: (_req, _res, next) => next(),
-  });
-
-  const http = await import('node:http');
-  const srv = http.createServer(app);
-  srv.listen(0);
-  await new Promise<void>((resolve) => srv.once('listening', resolve));
-  const port = (srv.address() as { port: number }).port;
-  const localBase = `http://127.0.0.1:${port}`;
-
-  try {
-    const res = await fetch(`${localBase}/api/places/details/ChIJ_test`, {
-      method: 'GET',
-      headers: {
-        authorization: 'Bearer token-tenant-a',
-        'x-tenant-id': 'tenant-b',
-      },
-    });
-    assert.equal(res.status, 200);
-    assert.equal(res.headers.get('x-places-cache'), 'HIT');
-    const json: any = await res.json();
-    assert.equal(json.displayName.text, 'Tenant A Place');
-    assert.deepEqual(readDocIds, ['tenant_tenant-a_place_details_ChIJ_test']);
-  } finally {
-    process.env.GOOGLE_MAPS_PLATFORM_KEY = prevKey;
-    await new Promise<void>((resolve) => srv.close(() => resolve()));
-  }
-});
-
-test('t12. POST /api/places/nearbySearch runs 9 categories in bounded parallel waves with deterministic order', async () => {
-  const baseDelayMs = 60;
-  let inFlight = 0;
-  let maxInFlight = 0;
-  let totalCalls = 0;
-
-  await withMockedPlacesFetch(
-    async (init) => {
-      const cat = identifyCategoryFromBody(init?.body);
-      const catIndex = ALL_CATEGORIES.indexOf(cat);
-      const headers = init?.headers as Record<string, string> | undefined;
-      assert.equal(headers?.['X-Goog-FieldMask'], NEARBY_FIELD_MASK);
-      assert.equal(headers?.['X-Goog-Api-Key'], 'test-google-places-key');
-      assert.ok(init?.signal, 'upstream fetch must receive an AbortSignal');
-
-      totalCalls += 1;
-      inFlight += 1;
-      if (inFlight > maxInFlight) {
-        maxInFlight = inFlight;
-      }
-
-      try {
-        // Earlier categories in each wave take slightly longer to prove output order is preserved by index.
-        const waveOffsetMs = (2 - (catIndex % 3)) * 10;
-        await delayWithAbort(baseDelayMs + waveOffsetMs, init?.signal);
-      } finally {
-        inFlight -= 1;
-      }
-
-      return new Response(
-        JSON.stringify({
-          places: [
-            {
-              id: `place-${cat}`,
-              displayName: { text: `Place for ${cat}` },
-              primaryType: CATEGORY_PLACE_TYPES[cat][0],
-              types: [...CATEGORY_PLACE_TYPES[cat]],
-              formattedAddress: 'Cape Town, South Africa',
-              location: { latitude: -33.9249, longitude: 18.4241 },
-            },
-          ],
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } }
-      );
-    },
-    async () => {
-      const startedAt = Date.now();
-      const res = await req(
-        'POST',
-        '/api/places/nearbySearch',
-        { 'x-trace-id': 'trace-parallel-timing' },
-        { center: [18.4241, -33.9249], radiusMeters: 1500 }
-      );
-      const elapsedMs = Date.now() - startedAt;
-
-      assert.equal(res.status, 200);
-      assert.equal(totalCalls, ALL_CATEGORIES.length, 'should invoke all 9 categories');
-      assert.ok(maxInFlight > 1, `expected concurrent execution, saw maxInFlight=${maxInFlight}`);
-      assert.ok(
-        maxInFlight <= DEFAULT_NEARBY_SEARCH_CONCURRENCY,
-        `expected maxInFlight <= ${DEFAULT_NEARBY_SEARCH_CONCURRENCY}, saw ${maxInFlight}`
-      );
-      // 9 serial calls would take >= 9 * 60ms = 540ms; 3 waves take ~210-240ms.
-      assert.ok(
-        elapsedMs < baseDelayMs * ALL_CATEGORIES.length * 0.75,
-        `expected bounded parallel waves to finish well under serial time, took ${elapsedMs}ms`
-      );
-
-      const body = res.json as any;
-      assert.equal(body.totalCount, ALL_CATEGORIES.length);
-      assert.deepEqual(
-        body.places.map((p: any) => p.category),
-        ALL_CATEGORIES,
-        'places must be concatenated in original requestedCategories order'
-      );
-      assert.equal(body.places[0].straightLineDistanceMeters, 0);
-      assert.equal(body.traceId, 'trace-parallel-timing');
-    }
-  );
-});
-
-test('t13. POST /api/places/nearbySearch aborts sibling fetches on HTTP 429 and returns provider_quota_exceeded', async () => {
-  let totalCalls = 0;
-  let abortedSiblings = 0;
-
-  await withMockedPlacesFetch(
-    async (init) => {
-      const cat = identifyCategoryFromBody(init?.body);
-      totalCalls += 1;
-
-      if (cat === ALL_CATEGORIES[1]) {
-        await delayWithAbort(10, init?.signal);
-        return new Response(JSON.stringify({ error: { message: 'Quota exceeded' } }), {
-          status: 429,
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-
-      await delayWithAbort(300, init?.signal, () => {
-        abortedSiblings += 1;
-      });
-
-      return new Response(JSON.stringify({ places: [] }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
-    },
-    async () => {
-      const res = await req(
-        'POST',
-        '/api/places/nearbySearch',
-        { 'x-trace-id': 'trace-429-abort' },
-        { center: [18.4241, -33.9249], radiusMeters: 1500 }
-      );
-
-      assert.equal(res.status, 429);
-      const body = res.json as any;
-      assert.equal(body.code, 'provider_quota_exceeded');
-      assert.equal(body.statusCode, 429);
-      assert.equal(body.traceId, 'trace-429-abort');
-      assert.ok(abortedSiblings >= 1, `expected sibling fetches to be aborted, saw ${abortedSiblings}`);
-      assert.ok(
-        totalCalls < ALL_CATEGORIES.length,
-        `expected remaining queued categories to be skipped after 429, saw ${totalCalls} calls`
-      );
-    }
-  );
-});
-
-test('t14. POST /api/places/nearbySearch aborts sibling fetches on network error and returns 502 provider_error', async () => {
-  let totalCalls = 0;
-  let abortedSiblings = 0;
-  const origConsoleError = console.error;
-  console.error = () => {};
-
-  try {
-    await withMockedPlacesFetch(
-      async (init) => {
-        const cat = identifyCategoryFromBody(init?.body);
-        totalCalls += 1;
-
-        if (cat === ALL_CATEGORIES[0]) {
-          await delayWithAbort(10, init?.signal);
-          throw new Error('ECONNRESET upstream failure');
-        }
-
-        await delayWithAbort(300, init?.signal, () => {
-          abortedSiblings += 1;
-        });
-
-        return new Response(JSON.stringify({ places: [] }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
-      },
-      async () => {
-        const res = await req(
-          'POST',
-          '/api/places/nearbySearch',
-          { 'x-trace-id': 'trace-502-abort' },
-          { center: [18.4241, -33.9249], radiusMeters: 1500 }
-        );
-
-        assert.equal(res.status, 502);
-        const body = res.json as any;
-        assert.equal(body.code, 'provider_error');
-        assert.equal(body.statusCode, 502);
-        assert.equal(body.details, 'ECONNRESET upstream failure');
-        assert.equal(body.traceId, 'trace-502-abort');
-        assert.ok(abortedSiblings >= 1, `expected sibling fetches to be aborted, saw ${abortedSiblings}`);
-        assert.ok(
-          totalCalls < ALL_CATEGORIES.length,
-          `expected remaining queued categories to be skipped after network error, saw ${totalCalls} calls`
-        );
-      }
-    );
-  } finally {
-    console.error = origConsoleError;
-  }
-});
-
-test('t15. POST /api/places/nearbySearch warns on non-429 HTTP error and returns remaining 8 categories in order', async () => {
-  const failingCategory: AmenityCategory = 'parks';
-  const warnings: string[] = [];
-  const origConsoleWarn = console.warn;
-  console.warn = (...args: unknown[]) => {
-    warnings.push(args.map(String).join(' '));
-  };
-
-  try {
-    await withMockedPlacesFetch(
-      async (init) => {
-        const cat = identifyCategoryFromBody(init?.body);
-        const catIndex = ALL_CATEGORIES.indexOf(cat);
-        await delayWithAbort((ALL_CATEGORIES.length - catIndex) * 5, init?.signal);
-
-        if (cat === failingCategory) {
-          return new Response(JSON.stringify({ error: { message: 'Internal error' } }), {
-            status: 500,
-            headers: { 'content-type': 'application/json' },
-          });
-        }
-
-        return new Response(
-          JSON.stringify({
-            places: [
-              {
-                id: `place-${cat}`,
-                displayName: { text: `Place for ${cat}` },
-                primaryType: CATEGORY_PLACE_TYPES[cat][0],
-                types: [...CATEGORY_PLACE_TYPES[cat]],
-                formattedAddress: 'Cape Town, South Africa',
-                location: { latitude: -33.9249, longitude: 18.4241 },
-              },
-            ],
-          }),
-          { status: 200, headers: { 'content-type': 'application/json' } }
-        );
-      },
-      async () => {
-        const res = await req(
-          'POST',
-          '/api/places/nearbySearch',
-          { 'x-trace-id': 'trace-non-429-warn' },
-          { center: [18.4241, -33.9249], radiusMeters: 1500 }
-        );
-
-        assert.equal(res.status, 200);
-        const body = res.json as any;
-        const expectedCategories = ALL_CATEGORIES.filter((c) => c !== failingCategory);
-        assert.equal(body.totalCount, expectedCategories.length);
-        assert.deepEqual(
-          body.places.map((p: any) => p.category),
-          expectedCategories,
-          'remaining 8 categories must be returned in requestedCategories order'
-        );
-        assert.ok(
-          warnings.some((w) => w.includes(failingCategory) && w.includes('500')),
-          `expected console.warn for ${failingCategory} HTTP 500, got: ${JSON.stringify(warnings)}`
-        );
-      }
-    );
-  } finally {
-    console.warn = origConsoleWarn;
-  }
-});
-
 test('teardown: stop test server', async () => {
-  await new Promise<void>((resolve) => (server as any).close(() => resolve()));
+  if (server) {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });

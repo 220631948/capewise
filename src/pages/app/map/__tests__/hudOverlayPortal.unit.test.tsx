@@ -270,14 +270,14 @@ describe('HUD Overlay Portal Root', () => {
         trigger.click();
       });
       const presetBtn = Array.from(portalHost.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('Traffic & Urban Mobility')
+        b.textContent?.includes('Transit & Urban Mobility')
       );
       assert.ok(presetBtn, 'system preset option must exist');
       await act(async () => {
         presetBtn.click();
         await Promise.resolve();
       });
-      assert.deepStrictEqual(selectedLayers, ['wcgp-cadastre-vector', 'google-traffic']);
+      assert.deepStrictEqual(selectedLayers, ['wcgp-cadastre-vector', 'odp_myciti_stops']);
       assert.strictEqual(portalHost.querySelector('[data-overlay-id="map-preset-selector"]'), null);
       assert.strictEqual(document.activeElement, trigger);
     });

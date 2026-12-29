@@ -70,6 +70,10 @@ function evaluateDataset(id, entry) {
     return 'fail';
   }
 
+  if (statusNorm === 'retired' || licenceNorm === 'retired') {
+    return 'retired';
+  }
+
   if (
     FAIL_STATUSES.has(statusNorm) ||
     licenceNorm === 'unknown' ||
@@ -210,8 +214,14 @@ function validateMapLayerParity(datasets, mapRegistryPath) {
     }
     const statusNorm = typeof entry.status === 'string' ? entry.status.trim().toLowerCase() : '';
     const licenceNorm = typeof entry.licence === 'string' ? entry.licence.trim().toLowerCase() : '';
-    if (FAIL_STATUSES.has(statusNorm) || licenceNorm === 'unknown' || licenceNorm === 'blocked-pending-review') {
-      fail(`mapLayerRegistry layer "${layerId}" references blocked dataset "${dsId}"`);
+    if (
+      FAIL_STATUSES.has(statusNorm) ||
+      licenceNorm === 'unknown' ||
+      licenceNorm === 'blocked-pending-review' ||
+      statusNorm === 'retired' ||
+      licenceNorm === 'retired'
+    ) {
+      fail(`mapLayerRegistry layer "${layerId}" references blocked or retired dataset "${dsId}"`);
     }
   }
 

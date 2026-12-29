@@ -65,7 +65,6 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/compone
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
 import { formatZarCompact } from '@/utils/formatters';
-import { appendMediaToken, useMapsMediaToken } from '@/utils/mapsMediaAuth';
 import type { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 import type { PropertyPDFData } from '@/utils/pdfGenerator';
 import {
@@ -75,7 +74,8 @@ import {
   extractVerifiedValuation,
   hasValidParcelCoordinates,
   lookupLivePopupValuation,
-  probeStreetViewAvailability,
+  probeOpenStreetImagery,
+  type OpenStreetImageryItem,
   type ValuationResolutionState,
 } from './parcelImageryAndValuation';
 
@@ -87,7 +87,7 @@ const FEATURE_POPUP_COMPACT_OPTIONS = {
 
 const ValuationTrendMiniChart = lazy(() => import('./ValuationTrendMiniChart'));
 
-export type PopupImageryMode = 'checking' | 'streetview' | 'cadastral' | 'unavailable';
+export type PopupImageryMode = 'checking' | 'open-street' | 'cadastral' | 'unavailable';
 
 export interface FeaturePopupProps {
   popupInfo: { lngLat: [number, number]; feature: any; layerId: string };
@@ -126,13 +126,12 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
   availabilityTimeoutMs = DEFAULT_POPUP_LOOKUP_TIMEOUT_MS,
   onGeneratePdf,
 }) => {
-  const { token: streetViewMediaToken, loading: streetViewMediaTokenLoading } =
-    useMapsMediaToken('streetview:static');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [showStreetViewModal, setShowStreetViewModal] = useState(false);
-  const [svHeading, setSvHeading] = useState(0);
-  const [svPitch, setSvPitch] = useState(0);
   const [carouselIndex, setCarouselIndex] = useState(0);
+  const [openStreetImages, setOpenStreetImages] = useState<OpenStreetImageryItem[]>([]);
+  const [openStreetAttribution, setOpenStreetAttribution] = useState<string | null>(null);
+  const [openStreetProvider, setOpenStreetProvider] = useState<'mapillary' | 'kartaview' | null>(null);
 
   const lng = popupInfo.lngLat[0];
   const lat = popupInfo.lngLat[1];
@@ -224,15 +223,16 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
     [coordsValid, lng, lat, erfNo],
   );
 
-  // Street View availability probe -> Cadastral Aerial Context -> Imagery Unavailable
+  // Open street-level imagery (Mapillary/KartaView) -> Cadastral Aerial Context -> Imagery Unavailable
   const [imageryMode, setImageryMode] = useState<PopupImageryMode>(() =>
     isDrawingAnnotation || !coordsValid ? 'unavailable' : 'checking',
   );
 
   useEffect(() => {
     setCarouselIndex(0);
-    setSvHeading(0);
-    setSvPitch(0);
+    setOpenStreetImages([]);
+    setOpenStreetAttribution(null);
+    setOpenStreetProvider(null);
 
     if (isDrawingAnnotation || !coordsValid) {
       setImageryMode('unavailable');
@@ -242,14 +242,17 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
     const controller = new AbortController();
     setImageryMode('checking');
 
-    void probeStreetViewAvailability(lng, lat, {
+    void probeOpenStreetImagery(lng, lat, {
       signal: controller.signal,
       timeoutMs: availabilityTimeoutMs,
       fetchFn,
     }).then((result) => {
       if (controller.signal.aborted || result.status === 'aborted') return;
-      if (result.status === 'available') {
-        setImageryMode('streetview');
+      if (result.status === 'available' && result.images.length > 0) {
+        setOpenStreetImages(result.images);
+        setOpenStreetAttribution(result.attribution);
+        setOpenStreetProvider(result.provider);
+        setImageryMode('open-street');
       } else if (cadastralThumbUrl) {
         setImageryMode('cadastral');
       } else {
@@ -262,60 +265,13 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
     };
   }, [parcelIdentityKey, isDrawingAnnotation, coordsValid, lng, lat, cadastralThumbUrl, availabilityTimeoutMs, fetchFn]);
 
-  const streetViewSlides = useMemo(
-    () => [
-      {
-        title: 'Front Ground POV (0°)',
-        category: 'Street View POV',
-        url: `/api/streetview/static?lat=${lat}&lng=${lng}&heading=0&pitch=0&fov=90&size=600x400`,
-        heading: 0,
-        pitch: 0,
-      },
-      {
-        title: 'East Facing POV (90°)',
-        category: 'Street View POV',
-        url: `/api/streetview/static?lat=${lat}&lng=${lng}&heading=90&pitch=0&fov=90&size=600x400`,
-        heading: 90,
-        pitch: 0,
-      },
-      {
-        title: 'South Facing POV (180°)',
-        category: 'Street View POV',
-        url: `/api/streetview/static?lat=${lat}&lng=${lng}&heading=180&pitch=0&fov=90&size=600x400`,
-        heading: 180,
-        pitch: 0,
-      },
-      {
-        title: 'West Facing POV (270°)',
-        category: 'Street View POV',
-        url: `/api/streetview/static?lat=${lat}&lng=${lng}&heading=270&pitch=0&fov=90&size=600x400`,
-        heading: 270,
-        pitch: 0,
-      },
-    ],
-    [lat, lng],
-  );
-
-  const activeSlide = streetViewSlides[carouselIndex] ?? streetViewSlides[0];
-
-  const activeStreetViewUrl =
-    imageryMode === 'streetview' && coordsValid && streetViewMediaToken && activeSlide?.url
-      ? appendMediaToken(activeSlide.url, streetViewMediaToken)
-      : null;
-
-  const modalStreetViewUrl =
-    showStreetViewModal && imageryMode === 'streetview' && coordsValid && streetViewMediaToken
-      ? appendMediaToken(
-          `/api/streetview/static?lat=${lat}&lng=${lng}&heading=${svHeading}&pitch=${svPitch}&fov=90&size=1024x768`,
-          streetViewMediaToken,
-        )
-      : null;
-
-  useEffect(() => {
-    if (imageryMode === 'streetview' && !streetViewMediaTokenLoading && !streetViewMediaToken) {
-      setImageryMode(cadastralThumbUrl ? 'cadastral' : 'unavailable');
-    }
-  }, [imageryMode, streetViewMediaTokenLoading, streetViewMediaToken, cadastralThumbUrl]);
+  const activeOpenImage = openStreetImages[carouselIndex] ?? openStreetImages[0] ?? null;
+  const openProviderLabel =
+    openStreetProvider === 'mapillary'
+      ? 'Mapillary Street Imagery'
+      : openStreetProvider === 'kartaview'
+        ? 'KartaView Street Imagery'
+        : 'Open Street Imagery';
 
   // Environmental low-lying stormwater catchment check
   const isLowLyingCatchment = isCapeFlatsLowLyingCatchment(
@@ -416,8 +372,8 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
   };
 
   const imageryActionLabel =
-    imageryMode === 'streetview'
-      ? 'Street View'
+    imageryMode === 'open-street'
+      ? 'Street Imagery'
       : imageryMode === 'cadastral'
         ? 'Cadastral View'
         : 'Site Imagery';
@@ -629,16 +585,16 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1.5">
                   <ImageIcon className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
-                  {imageryMode === 'streetview'
-                    ? `Property Media & Photos (${carouselIndex + 1}/${streetViewSlides.length})`
+                  {imageryMode === 'open-street'
+                    ? `Open Street Imagery (${carouselIndex + 1}/${openStreetImages.length})`
                     : 'Parcel Visual Context'}
                 </span>
-                {imageryMode === 'streetview' && (
+                {imageryMode === 'open-street' && (
                   <span
                     data-testid="popup-imagery-badge"
                     className="text-[10px] font-bold text-primary-700 dark:text-primary-300 bg-primary-500/10 border border-primary-500/30 px-1.5 py-0.5 rounded"
                   >
-                    {activeSlide.category}
+                    {openProviderLabel}
                   </span>
                 )}
                 {imageryMode === 'cadastral' && (
@@ -674,7 +630,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                       Imagery Unavailable
                     </span>
                     <span className="text-[10px] text-surface-500 mt-0.5">
-                      {coordsValid ? 'Street View and cadastral thumbnail unavailable' : 'Invalid parcel coordinates'}
+                      {coordsValid ? 'Open street imagery and cadastral thumbnail unavailable' : 'Invalid parcel coordinates'}
                     </span>
                   </div>
                 )}
@@ -710,75 +666,65 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   </>
                 )}
 
-                {imageryMode === 'streetview' && (
+                {imageryMode === 'open-street' && activeOpenImage && (
                   <>
                     <button
                       type="button"
-                      aria-label={`Open Street View for ${activeSlide.title}`}
+                      aria-label={`Open street imagery for ERF ${erfNo}`}
                       className="block w-full h-full p-0 border-0 bg-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
-                      onClick={() => {
-                        setSvHeading(activeSlide.heading);
-                        setSvPitch(activeSlide.pitch);
-                        setShowStreetViewModal(true);
-                      }}
+                      onClick={() => setShowStreetViewModal(true)}
                     >
-                      {activeStreetViewUrl ? (
-                        <img
-                          src={activeStreetViewUrl}
-                          alt={activeSlide.title}
-                          className="w-full h-full object-cover transition-opacity duration-300"
-                          onError={() => {
-                            setImageryMode(cadastralThumbUrl ? 'cadastral' : 'unavailable');
+                      <img
+                        src={activeOpenImage.url}
+                        alt={`${openProviderLabel} for ERF ${erfNo}`}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover transition-opacity duration-300"
+                        onError={() => {
+                          setImageryMode(cadastralThumbUrl ? 'cadastral' : 'unavailable');
+                        }}
+                      />
+                    </button>
+
+                    {openStreetImages.length > 1 && (
+                      <>
+                        {/* Left Arrow */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCarouselIndex((prev) => (prev === 0 ? openStreetImages.length - 1 : prev - 1));
                           }}
-                        />
-                      ) : (
-                        <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-surface-500">
-                          <Loader2 className="w-5 h-5 animate-spin text-primary-500" aria-hidden="true" />
-                          <span className="text-[10px] font-bold uppercase tracking-wider">Loading Street View...</span>
-                        </div>
-                      )}
-                    </button>
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute left-1.5 top-1/2 -translate-y-1/2 rounded-full bg-elevated/90 hover:bg-muted text-fg-secondary border border-border-default/80 shadow-md transition-[color,background-color,border-color,opacity,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          title="Previous Street Image"
+                          aria-label="Previous image"
+                        >
+                          <ChevronLeft aria-hidden="true" className="w-4 h-4" />
+                        </button>
 
-                    {/* Left Arrow */}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setCarouselIndex((prev) => (prev === 0 ? streetViewSlides.length - 1 : prev - 1));
-                      }}
-                      className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute left-1.5 top-1/2 -translate-y-1/2 rounded-full bg-elevated/90 hover:bg-muted text-fg-secondary border border-border-default/80 shadow-md transition-[color,background-color,border-color,opacity,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                      title="Previous Property Photo"
-                      aria-label="Previous image"
-                    >
-                      <ChevronLeft aria-hidden="true" className="w-4 h-4" />
-                    </button>
+                        {/* Right Arrow */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCarouselIndex((prev) => (prev === openStreetImages.length - 1 ? 0 : prev + 1));
+                          }}
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full bg-elevated/90 hover:bg-muted text-fg-secondary border border-border-default/80 shadow-md transition-[color,background-color,border-color,opacity,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          title="Next Street Image"
+                          aria-label="Next image"
+                        >
+                          <ChevronRight aria-hidden="true" className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
 
-                    {/* Right Arrow */}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setCarouselIndex((prev) => (prev === streetViewSlides.length - 1 ? 0 : prev + 1));
-                      }}
-                      className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full bg-elevated/90 hover:bg-muted text-fg-secondary border border-border-default/80 shadow-md transition-[color,background-color,border-color,opacity,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                      title="Next Property Photo"
-                      aria-label="Next image"
-                    >
-                      <ChevronRight aria-hidden="true" className="w-4 h-4" />
-                    </button>
-
-                    {/* Image Overlay Label & Fullscreen Hint */}
+                    {/* Image Overlay Attribution & Fullscreen Hint */}
                     <div className="absolute bottom-0 inset-x-0 bg-linear-to-t from-surface-900/95 via-surface-900/70 to-transparent p-2.5 flex items-center justify-between">
-                      <span className="text-xs font-semibold text-surface-100 truncate">
-                        {activeSlide.title}
+                      <span className="text-[10px] font-semibold text-surface-100 truncate">
+                        {openStreetAttribution || openProviderLabel}
                       </span>
                       <button
                         type="button"
-                        onClick={() => {
-                          setSvHeading(activeSlide.heading);
-                          setSvPitch(activeSlide.pitch);
-                          setShowStreetViewModal(true);
-                        }}
+                        onClick={() => setShowStreetViewModal(true)}
                         className="min-h-[44px] px-3 text-xs font-bold text-primary-300 hover:text-primary-200 flex items-center gap-1.5 shrink-0 ml-1 bg-surface-900/80 border border-primary-500/40 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
                       >
                         <Camera className="w-3.5 h-3.5" />
@@ -789,12 +735,12 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                 )}
               </div>
 
-              {/* Carousel Dot Indicators (Street View only) */}
-              {imageryMode === 'streetview' && (
+              {/* Carousel Dot Indicators (Open Street Imagery with multiple frames) */}
+              {imageryMode === 'open-street' && openStreetImages.length > 1 && (
                 <div className="flex items-center justify-center gap-1 pt-0.5">
-                  {streetViewSlides.map((_, idx) => (
+                  {openStreetImages.map((img, idx) => (
                     <button
-                      key={idx}
+                      key={img.id || idx}
                       type="button"
                       onClick={() => setCarouselIndex(idx)}
                       className="min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-full"
@@ -820,7 +766,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               title={`Open ${imageryActionLabel} Window`}
             >
               <Camera className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
-              {imageryMode === 'streetview' ? 'Show Street View' : imageryActionLabel}
+              {imageryActionLabel}
             </button>
             <a 
               href={`https://www.google.com/maps/search/?api=1&query=${popupInfo.lngLat[1]},${popupInfo.lngLat[0]}`}
@@ -934,7 +880,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                 title={`Open ${imageryActionLabel} Window`}
               >
                 <Camera className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
-                {imageryMode === 'streetview' ? 'Show Street View' : imageryActionLabel}
+                {imageryActionLabel}
               </button>
               {onStartMeasure && (
                 <button 
@@ -974,14 +920,14 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
         )}
       </div>
 
-      {/* Full Site Imagery / Street View Window Modal */}
+      {/* Full Site Imagery Window Modal */}
       <Dialog open={showStreetViewModal} onOpenChange={setShowStreetViewModal}>
         <DialogContent
           size="4xl"
           hideCloseButton
           aria-label={
-            imageryMode === 'streetview'
-              ? `Google Street View for ERF ${erfNo}`
+            imageryMode === 'open-street'
+              ? `${openProviderLabel} for ERF ${erfNo}`
               : imageryMode === 'cadastral'
                 ? `Cadastral Aerial Context for ERF ${erfNo}`
                 : `Parcel Imagery for ERF ${erfNo}`
@@ -1000,8 +946,8 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                 </div>
                 <div>
                   <DialogTitle className="font-bold text-fg-primary text-sm sm:text-base flex items-center gap-2">
-                    {imageryMode === 'streetview'
-                      ? `Google Street View — ERF ${erfNo}`
+                    {imageryMode === 'open-street'
+                      ? `${openProviderLabel} — ERF ${erfNo}`
                       : imageryMode === 'cadastral'
                         ? `Cadastral Aerial Context — ERF ${erfNo}`
                         : `Parcel Imagery — ERF ${erfNo}`}
@@ -1026,29 +972,22 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
 
             {/* Imagery Display */}
             <div className="relative aspect-video w-full bg-surface-900 overflow-hidden flex items-center justify-center">
-              {imageryMode === 'streetview' && coordsValid ? (
+              {imageryMode === 'open-street' && coordsValid && activeOpenImage ? (
                 <>
-                  {modalStreetViewUrl ? (
-                    <img
-                      src={modalStreetViewUrl}
-                      alt={`Street View for ERF ${erfNo}`}
-                      className="w-full h-full object-cover"
-                      onError={() => {
-                        setImageryMode(cadastralModalUrl ? 'cadastral' : 'unavailable');
-                      }}
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center p-6 text-center text-surface-300">
-                      <Loader2 className="w-6 h-6 animate-spin text-primary-400 mb-2" aria-hidden="true" />
-                      <span className="text-xs font-bold uppercase tracking-wider text-surface-300">
-                        Loading Street View...
-                      </span>
-                    </div>
-                  )}
-                  {/* Orientation HUD Badge */}
+                  <img
+                    src={activeOpenImage.url}
+                    alt={`${openProviderLabel} for ERF ${erfNo}`}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                    onError={() => {
+                      setImageryMode(cadastralModalUrl ? 'cadastral' : 'unavailable');
+                    }}
+                  />
+                  {/* Open Imagery Attribution HUD Badge */}
                   <div className="absolute top-3 left-3 bg-surface-900/85 border border-surface-700/80 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg tabular-nums">
                     <Compass className="w-3.5 h-3.5 text-primary-400" />
-                    POV: {svHeading}° {svHeading === 0 ? 'N' : svHeading === 90 ? 'E' : svHeading === 180 ? 'S' : 'W'} | Pitch: {svPitch}°
+                    {openStreetAttribution || openProviderLabel}
+                    {activeOpenImage.compassAngle !== null ? ` · ${Math.round(activeOpenImage.compassAngle)}°` : ''}
                   </div>
                 </>
               ) : imageryMode === 'cadastral' && cadastralModalUrl ? (
@@ -1061,7 +1000,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   />
                   <div className="absolute top-3 left-3 bg-surface-900/85 border border-surface-700/80 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg">
                     <MapIcon className="w-3.5 h-3.5 text-primary-400" />
-                    Cadastral Aerial Context
+                    Cadastral Aerial Context · City of Cape Town Open Data
                   </div>
                 </>
               ) : (
@@ -1072,7 +1011,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   </span>
                   <span className="text-xs text-surface-400 mt-1">
                     {coordsValid
-                      ? 'No Street View panorama or cadastral thumbnail could be loaded for this parcel.'
+                      ? 'No open street-level imagery or cadastral thumbnail could be loaded for this parcel.'
                       : 'Parcel coordinates are invalid.'}
                   </span>
                 </div>
@@ -1081,74 +1020,46 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
 
             {/* Controls & Action Bar */}
             <div className="bg-elevated border-t border-border-default p-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
-              {imageryMode === 'streetview' ? (
-                <>
-                  {/* Heading Direction Selectors */}
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">Compass POV:</span>
-                    <div className="flex gap-1 bg-muted p-1 rounded-xl border border-border-default">
-                      {[
-                        { label: 'North (0°)', heading: 0 },
-                        { label: 'East (90°)', heading: 90 },
-                        { label: 'South (180°)', heading: 180 },
-                        { label: 'West (270°)', heading: 270 }
-                      ].map(dir => (
-                        <button
-                          key={dir.heading}
-                          onClick={() => setSvHeading(dir.heading)}
-                          className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                            svHeading === dir.heading
-                              ? 'bg-primary-600 text-white shadow-md'
-                              : 'text-fg-secondary hover:text-fg-primary hover:bg-muted/60'
-                          }`}
-                        >
-                          {dir.label}
-                        </button>
-                      ))}
-                    </div>
+              {imageryMode === 'open-street' && openStreetImages.length > 1 ? (
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">Captured Frames:</span>
+                  <div className="flex gap-1 bg-muted p-1 rounded-xl border border-border-default">
+                    {openStreetImages.map((img, idx) => (
+                      <button
+                        key={img.id || idx}
+                        type="button"
+                        onClick={() => setCarouselIndex(idx)}
+                        className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                          carouselIndex === idx
+                            ? 'bg-primary-600 text-surface-50 shadow-md'
+                            : 'text-fg-secondary hover:text-fg-primary hover:bg-muted/60'
+                        }`}
+                      >
+                        #{idx + 1}
+                        {img.compassAngle !== null ? ` (${Math.round(img.compassAngle)}°)` : ''}
+                      </button>
+                    ))}
                   </div>
-
-                  {/* Pitch Angle Controls */}
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">Pitch:</span>
-                    <div className="flex gap-1 bg-muted p-1 rounded-xl border border-border-default">
-                      {[
-                        { label: 'Ground (-10°)', pitch: -10 },
-                        { label: 'Horizon (0°)', pitch: 0 },
-                        { label: 'Upper (+20°)', pitch: 20 }
-                      ].map(p => (
-                        <button
-                          key={p.pitch}
-                          onClick={() => setSvPitch(p.pitch)}
-                          className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                            svPitch === p.pitch
-                              ? 'bg-primary-600 text-white shadow-md'
-                              : 'text-fg-secondary hover:text-fg-primary hover:bg-muted/60'
-                          }`}
-                        >
-                          {p.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </>
+                </div>
               ) : (
                 <span className="text-xs text-surface-500">
-                  {imageryMode === 'cadastral'
-                    ? 'Showing coordinate-matched cadastral static thumbnail (Street View unavailable at this parcel).'
-                    : 'No imagery source available for these coordinates.'}
+                  {imageryMode === 'open-street'
+                    ? (openStreetAttribution || 'Open street-level imagery (CC BY-SA 4.0).')
+                    : imageryMode === 'cadastral'
+                      ? 'Showing coordinate-matched cadastral static thumbnail (City of Cape Town Open Data / © OpenStreetMap contributors).'
+                      : 'No imagery source available for these coordinates.'}
                 </span>
               )}
 
-              {/* External Google Maps Link */}
+              {/* External OpenStreetMap Link */}
               <div className="flex items-center gap-2">
                 <a
-                  href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${popupInfo.lngLat[1]},${popupInfo.lngLat[0]}`}
+                  href={`https://www.openstreetmap.org/?mlat=${popupInfo.lngLat[1]}&mlon=${popupInfo.lngLat[0]}#map=18/${popupInfo.lngLat[1]}/${popupInfo.lngLat[0]}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="min-h-[44px] px-4 bg-primary-600 hover:bg-primary-500 active:bg-primary-700 text-white font-bold text-xs rounded-xl transition-[color,background-color,border-color,opacity,transform] shadow-md flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="min-h-[44px] px-4 bg-primary-600 hover:bg-primary-500 active:bg-primary-700 text-surface-50 font-bold text-xs rounded-xl transition-[color,background-color,border-color,opacity,transform] shadow-md flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
-                  Google Maps <ExternalLink className="w-3.5 h-3.5" />
+                  OpenStreetMap <ExternalLink className="w-3.5 h-3.5" />
                 </a>
               </div>
             </div>
