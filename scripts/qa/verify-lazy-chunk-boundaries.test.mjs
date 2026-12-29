@@ -40,6 +40,13 @@ function withTempAssets(files, fn) {
 
 function makeCleanAssets() {
   return {
+    'index-IDX111.js':
+      'const __vite__mapDeps=["assets/Landing-LD1.js","assets/vendor-motion-VM1.js"];' +
+      'import{a as r}from"./vendor-react-RRR.js";' +
+      'export const App=()=>import("./Landing-LD1.js");',
+    'Landing-LD1.js':
+      'import{m}from"./vendor-motion-VM1.js";export function LandingPage(){return m("div")}',
+    'vendor-motion-VM1.js': 'export const m=(t)=>t;',
     'MapPage-MMM111.js':
       'const __vite__mapDeps=["assets/geoExport-G1.js","assets/geminiService-G2.js"];' +
       'import{a as r}from"./vendor-react-RRR.js";' +
@@ -82,12 +89,15 @@ function makeCleanAssets() {
       'import{a as r}from"./vendor-react-RRR.js";export function AnnotationEditor(){return r("div",null,"editor")}',
     'AnnotationCard-AC1.js':
       'import{a as r}from"./vendor-react-RRR.js";export function AnnotationCard(){return r("div",null,"card")}',
+    'RatesCalculatorPage-RCP1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function RatesCalculatorPage(){return r("div",null,"rates")}',
     'dossierPdfService-D1.js':
       'import{PDFDocument as p}from"./vendor-pdf-PPP.js";export const build=()=>p.create();',
     'geoExport-G1.js': 'export const exportDxf=()=>"dxf";',
     'geminiService-G2.js': 'export const g=()=>"ai";',
     'vendor-react-RRR.js': 'export const a=(t)=>t;',
     'vendor-pdf-PPP.js': 'export const PDFDocument={create:()=>null};',
+    'vendor-turf-T1.js': 'export const point=(c)=>c;',
     'CartesianChart-CCC.js': 'export const a=(t)=>t;',
     'UdzTaxSimulatorStudio-U1.js': 'export const a=()=>null;',
   };
@@ -220,5 +230,35 @@ describe('verify-lazy-chunk-boundaries', () => {
         `Expected PlanningTab ${subTab} leak violation, got: ${result.violations.join('\n')}`,
       );
     }
+  });
+
+  test('verifyDistAssets fails when index entry chunk statically imports vendor-motion', () => {
+    const assets = makeCleanAssets();
+    assets['index-IDX111.js'] =
+      'import{m}from"./vendor-motion-VM1.js";export const App=()=>m("div");';
+
+    const result = withTempAssets(assets, (dir) => verifyDistAssets(dir));
+    assert.strictEqual(result.ok, false);
+    assert.ok(
+      result.violations.some((v) => v.includes('index-IDX111.js') && v.includes('vendor-motion-VM1.js')),
+      `Expected index vendor-motion leak violation, got: ${result.violations.join('\n')}`,
+    );
+  });
+
+  test('verifyDistAssets fails when RatesCalculatorPage statically imports vendor-turf', () => {
+    const assets = makeCleanAssets();
+    assets['SpatialComputationService-S1.js'] =
+      'import{point as p}from"./vendor-turf-T1.js";export const coct=()=>p([18,-33]);';
+    assets['RatesCalculatorPage-RCP1.js'] =
+      'import{coct as c}from"./SpatialComputationService-S1.js";export function RatesCalculatorPage(){return c()}';
+
+    const result = withTempAssets(assets, (dir) => verifyDistAssets(dir));
+    assert.strictEqual(result.ok, false);
+    assert.ok(
+      result.violations.some(
+        (v) => v.includes('RatesCalculatorPage-RCP1.js') && v.includes('vendor-turf-T1.js'),
+      ),
+      `Expected RatesCalculatorPage vendor-turf leak violation, got: ${result.violations.join('\n')}`,
+    );
   });
 });
