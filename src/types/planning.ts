@@ -277,6 +277,56 @@ export interface UtilityDemandCoefficients {
   clinicVisitsPerCapitaAnnual: number;  // e.g. 2.8 visits/person/year
 }
 
+export type DcLandUseCategory =
+  | 'single_residential'
+  | 'general_residential'
+  | 'commercial_office'
+  | 'commercial_retail'
+  | 'industrial'
+  | 'mixed_use';
+
+export type DcEngineeringServiceId =
+  | 'roads'
+  | 'stormwater'
+  | 'water'
+  | 'sewerage'
+  | 'solid_waste'
+  | 'public_transport_community';
+
+export interface DevelopmentChargeLineItem {
+  serviceId: DcEngineeringServiceId;
+  serviceLabel: string;
+  demandDriver: string;
+  unitRateZar: number;
+  grossChargeZar: number;
+  exemptionDiscountZar: number;
+  netChargeZar: number;
+}
+
+export interface DevelopmentChargesEstimate {
+  landUseCategory: DcLandUseCategory;
+  baselineUnits: number;
+  proposedUnits: number;
+  netAdditionalUnits: number;
+  baselineCommercialFloorAreaM2: number;
+  proposedCommercialFloorAreaM2: number;
+  netAdditionalCommercialFloorAreaM2: number;
+  ssruOrAffordableExemption: boolean;
+  exemptionReason: string | null;
+  items: DevelopmentChargeLineItem[];
+  grossTotalZar: number;
+  exemptionDiscountZar: number;
+  netPayableZar: number;
+  vatRatePct: number;
+  estimatedVatZar: number;
+  netPayableInclVatZar: number;
+  tariffEffectiveDate: string;
+  financialYear: string;
+  tariffScheduleVersion: string;
+  statutoryReference: string;
+  disclaimer: string;
+}
+
 export interface InfrastructureScenarioInput {
   scenarioName: string;
   targetSuburbOrDistrict: string;
@@ -284,6 +334,11 @@ export interface InfrastructureScenarioInput {
   projectedNewPopulation: number;
   targetDensityUnitsPerHa: number;
   commercialFloorAreaM2?: number;
+  baselineUnits?: number;
+  baselineCommercialFloorAreaM2?: number;
+  landUseCategory?: DcLandUseCategory;
+  ssruOrAffordableExemption?: boolean;
+  suburbPropertyCount?: number;
   implementationYear: number;
   coefficients?: Partial<UtilityDemandCoefficients>;
 }
@@ -314,7 +369,9 @@ export interface InfrastructureScenarioResult {
     existingWaterKlDay: number;
     existingPowerMva: number;
   };
+  baselineSource?: string;
   projected: InfrastructureDemandMetrics;
+  developmentCharges?: DevelopmentChargesEstimate;
   differenceSummary: string;
   confidenceScore: number;
   generatedAt: string;
