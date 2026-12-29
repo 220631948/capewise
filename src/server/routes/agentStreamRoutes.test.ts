@@ -691,4 +691,111 @@ describe('agentStreamRoutes integration', () => {
       'No step_complete, done, or error events should be emitted after abort'
     );
   });
+
+  test('wires deps.parcelLookup so parcel_lookup resolves erfNo+suburb and sg26Code via /api/agent/stream', async () => {
+    const capturedWheres: string[] = [];
+    const mockFetch: typeof fetch = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      capturedWheres.push(url.searchParams.get('where') ?? '');
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              id: 505,
+              geometry: {
+                type: 'Polygon',
+                coordinates: [
+                  [
+                    [18.384, -33.918],
+                    [18.386, -33.918],
+                    [18.386, -33.916],
+                    [18.384, -33.916],
+                    [18.384, -33.918],
+                  ],
+                ],
+              },
+              properties: {
+                OBJECTID: 505,
+                PRTY_NMBR: '1234',
+                OFC_SBRB_NAME: 'SEA POINT',
+                SG26_CODE: 'C0160007000012340000000000',
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/geo+json' } }
+      );
+    }) as typeof fetch;
+
+    const { createParcelLookupTool } = await import('../../agent-core/tools/parcelLookup.ts');
+    let parcelToolResults: Array<{ erfNo?: string; suburb?: string; sg26Code?: string; evidenceSource: string }> = [];
+
+    await withTestServer(
+      {
+        fetchImpl: mockFetch,
+        createEngine: (engineDeps) => {
+          assert.ok(
+            typeof engineDeps.parcelLookup === 'function',
+            'Expected agentStreamRoutes to wire deps.parcelLookup'
+          );
+          const parcelTool = createParcelLookupTool(engineDeps);
+          return {
+            run: async (request: RunRequest, ctx: AgentToolContext, onEvent?: AgentStreamCallback) => {
+              const r1 = await parcelTool.handler(
+                { erfNo: request.erfNo ?? '1234', suburb: request.suburb ?? 'Sea Point' },
+                ctx
+              );
+              const r2 = await parcelTool.handler(
+                { sg26Code: 'C0160007000012340000000000' },
+                ctx
+              );
+              parcelToolResults = [
+                {
+                  erfNo: request.erfNo,
+                  suburb: request.suburb,
+                  evidenceSource: r1.evidence[0]?.source ?? '',
+                },
+                {
+                  sg26Code: 'C0160007000012340000000000',
+                  evidenceSource: r2.evidence[0]?.source ?? '',
+                },
+              ];
+              const result = makeFakeResult(request.query, request.center);
+              await onEvent?.({
+                type: 'done',
+                runId: ctx.sessionId,
+                result,
+                timestamp: new Date().toISOString(),
+              });
+              return result;
+            },
+          } as unknown as AgentEngine;
+        },
+      },
+      async ({ baseUrl }) => {
+        const res = await fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            query: 'Look up Erf 1234 in Sea Point',
+            erfNo: '1234',
+            suburb: 'Sea Point',
+          }),
+        });
+        assert.equal(res.status, 200);
+        const frames = parseSseFrames(await res.text());
+        assert.ok(frames.some((f) => f.event === 'done'));
+      }
+    );
+
+    assert.equal(parcelToolResults.length, 2);
+    assert.equal(parcelToolResults[0].evidenceSource, 'cct-open-data');
+    assert.equal(parcelToolResults[1].evidenceSource, 'cct-open-data');
+    assert.deepEqual(capturedWheres, [
+      "PRTY_NMBR = '1234' AND OFC_SBRB_NAME LIKE 'SEA POINT%'",
+      "SG26_CODE = 'C0160007000012340000000000'",
+    ]);
+  });
 });

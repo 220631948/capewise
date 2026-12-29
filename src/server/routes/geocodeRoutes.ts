@@ -54,6 +54,13 @@ import {
   NULL_ISLAND_EPSILON_EXACT,
   isValidLngLat as isValidLngLatGuard,
 } from '../../utils/coordinateGuards';
+import {
+  buildCadastralWhereClause,
+  extractValidFeatureCentroid,
+  formatCadastralParcelLabel,
+  parseCadastralQuery,
+  queryCoctPropertyByWhere,
+} from '../../utils/cadastralQuery';
 import { getOpenCageKey, isOpenCageKeyValid } from '../services/openCageConfig';
 
 const MAX_RESULTS = 5;
@@ -71,7 +78,7 @@ export interface GeocodeResult {
   address: string;
   lat: number;
   lng: number;
-  source: 'opencage' | 'nominatim';
+  source: 'cct-cadastre' | 'opencage' | 'nominatim';
   confidence?: number;
 }
 
@@ -175,8 +182,45 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
     let results: GeocodeResult[] = [];
     let source: GeocodeResult['source'] = 'nominatim';
 
+    // Pre-pass: Cape Town cadastral lookup (Erf <N> [Suburb], SG21, SG26) via CoCT Property FeatureServer
+    const cadastralQuery = parseCadastralQuery(q);
+    if (cadastralQuery) {
+      const where = buildCadastralWhereClause(cadastralQuery);
+      if (where) {
+        try {
+          const fc = await queryCoctPropertyByWhere(where, fetch, {
+            limit: MAX_RESULTS,
+            signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+          });
+          const cadastralResults: GeocodeResult[] = [];
+          for (const feature of fc.features.slice(0, MAX_RESULTS)) {
+            const centroid = extractValidFeatureCentroid(feature);
+            if (!centroid) continue;
+            const [lng, lat] = centroid;
+            if (!isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT)) continue;
+            cadastralResults.push({
+              address: formatCadastralParcelLabel(
+                (feature.properties ?? {}) as Record<string, unknown>,
+                q.trim(),
+              ),
+              lat,
+              lng,
+              source: 'cct-cadastre',
+              confidence: 1,
+            });
+          }
+          if (cadastralResults.length > 0) {
+            results = cadastralResults;
+            source = 'cct-cadastre';
+          }
+        } catch (err: any) {
+          console.warn('[GEOCODE_FORWARD] CoCT cadastral pre-pass failed, falling back:', err?.message ?? err);
+        }
+      }
+    }
+
     // Primary: OpenCage (server-side key only)
-    if (isOpenCageKeyValid()) {
+    if (results.length === 0 && isOpenCageKeyValid()) {
       try {
         const key = getOpenCageKey()!; // non-null: isOpenCageKeyValid() is true
         const url = new URL('https://api.opencagedata.com/geocode/v1/json');

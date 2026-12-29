@@ -97,6 +97,13 @@ const turf = { point, buffer, centroid, rewind, cleanCoords };
 import { fetchJson } from '../lib/robustFetch';
 import { getApiBaseUrl } from '../utils/apiConfig';
 import {
+  buildCadastralWhereClause,
+  escapeArcGisLiteral,
+  parseCadastralQuery,
+  sanitizeErfNumber,
+  sanitizeSuburbForWhere,
+} from '../utils/cadastralQuery';
+import {
   hydrateLiveCadastreRecords,
   geoJsonFeaturesToCadastreSeeds,
 } from '../services/offlineCadastreService';
@@ -837,9 +844,6 @@ export async function queryCCTParcelById(objectId: string, options: { signal?: A
 
 export async function searchCCTParcels(searchTerm: string) {
   const cleanTerm = searchTerm.trim();
-  // VQ-005: escape single quotes so user input cannot break out of the ArcGIS
-  // REST WHERE string literal (classic WHERE-clause injection).
-  const escapedTerm = cleanTerm.replace(/'/g, "''");
   const cacheKey = `search_parcels_${cleanTerm.toLowerCase()}`;
   const cached = geoJsonQueryCache.get(cacheKey);
   if (cached) return cached;
@@ -866,15 +870,25 @@ export async function searchCCTParcels(searchTerm: string) {
     return res;
   }
 
-  const isNumeric = /^\d+$/.test(cleanTerm);
-  let where = `TAG_VALUE LIKE '${escapedTerm.toUpperCase()}%' OR Town_name LIKE '${escapedTerm.toUpperCase()}%'`;
-  if (isNumeric) {
-    where = `TAG_VALUE = '${escapedTerm}'`;
-  } else {
-    where = `Town_name LIKE '${escapedTerm.toUpperCase()}%' OR MUNICNAME LIKE '${escapedTerm.toUpperCase()}%'`;
+  // VQ-005: sanitize allowed characters and escape single quotes so user input
+  // cannot break out of ArcGIS REST WHERE string literals.
+  const parsed = parseCadastralQuery(cleanTerm);
+  let where = parsed ? buildCadastralWhereClause(parsed) : null;
+
+  if (!where) {
+    if (/^\d+(?:-re)?$/i.test(cleanTerm)) {
+      const safeErf = escapeArcGisLiteral(sanitizeErfNumber(cleanTerm));
+      where = `PRTY_NMBR = '${safeErf}'`;
+    } else {
+      const safeSuburb = sanitizeSuburbForWhere(cleanTerm);
+      if (!safeSuburb) {
+        return { type: "FeatureCollection", features: [] };
+      }
+      where = `OFC_SBRB_NAME LIKE '${safeSuburb}%' OR PRTY_NMBR = '${safeSuburb}' OR SG26_CODE LIKE '${safeSuburb}%'`;
+    }
   }
   
-  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true&resultRecordCount=10`;
+  const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outSR=4326&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true&resultRecordCount=10`;
   
   try {
     const data = await proxiedFetch(url);

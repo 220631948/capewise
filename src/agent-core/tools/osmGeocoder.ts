@@ -64,7 +64,16 @@ import type {
 import {
   NULL_ISLAND_EPSILON_EXACT,
   assertValidLngLat as assertValidLngLatGuard,
+  isValidLngLat,
 } from '../../utils/coordinateGuards';
+import {
+  buildCadastralWhereClause,
+  extractValidFeatureCentroid,
+  formatCadastralParcelLabel,
+  parseCadastralQuery,
+  queryCoctPropertyByWhere,
+} from '../../utils/cadastralQuery';
+import { CCT_OPEN_DATA_CONFIG } from '../../config/cctOpenDataConfig';
 
 export interface OsmGeocoderInput {
   query?: string;
@@ -152,6 +161,83 @@ export function createOsmGeocoderTool(
     let endpoint: string;
     let mode: 'forward' | 'reverse';
     if (hasQuery) {
+      // Cadastral pre-pass: resolve Cape Town Erf / SG21 / SG26 queries via CoCT Property FeatureServer
+      const cadastral = parseCadastralQuery(query);
+      if (cadastral) {
+        const where = buildCadastralWhereClause(cadastral);
+        if (where) {
+          try {
+            const fc = await queryCoctPropertyByWhere(where, deps.fetch, {
+              limit,
+              signal: AbortSignal.timeout(TIMEOUT_MS),
+            });
+            const cadastralCompact = [];
+            for (const feature of fc.features.slice(0, limit)) {
+              const centroid = extractValidFeatureCentroid(feature);
+              if (!centroid) continue;
+              const [lng, lat] = centroid;
+              if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_EXACT)) continue;
+              const props = (feature.properties ?? {}) as Record<string, unknown>;
+              cadastralCompact.push({
+                display_name: formatCadastralParcelLabel(props, query),
+                lat,
+                lon: lng,
+                source: 'cct-cadastre',
+                category: 'cadastre',
+                type: 'parcel',
+                ...(typeof props.SG26_CODE === 'string' && props.SG26_CODE.trim()
+                  ? { sg26_code: props.SG26_CODE.trim() }
+                  : {}),
+                ...(props.PRTY_NMBR != null && String(props.PRTY_NMBR).trim()
+                  ? { erf_no: String(props.PRTY_NMBR).trim() }
+                  : {}),
+                ...(typeof props.OFC_SBRB_NAME === 'string' && props.OFC_SBRB_NAME.trim()
+                  ? { suburb: props.OFC_SBRB_NAME.trim() }
+                  : {}),
+              });
+            }
+
+            if (cadastralCompact.length > 0) {
+              const top = cadastralCompact[0];
+              const evidence: EvidenceItem = {
+                id: `${ctx.traceId}:osm_geocoder`,
+                source: 'cct-open-data',
+                sourceUrl: CCT_OPEN_DATA_CONFIG.parcelsEndpoint,
+                toolName: 'osm_geocoder',
+                capturedAt: deps.now().toISOString(),
+                geometryType: 'point',
+                confidence: 'high',
+                tier: 1,
+                assertions: [
+                  `Resolved cadastral query "${query}" to "${top.display_name}" via CoCT Property FeatureServer`,
+                ],
+              };
+
+              return {
+                content: [
+                  {
+                    type: 'text',
+                    text: `osm_geocoder resolved to "${top.display_name}".`,
+                  },
+                  {
+                    type: 'json',
+                    data: {
+                      mode: 'forward',
+                      source: 'cct-cadastre',
+                      count: cadastralCompact.length,
+                      results: cadastralCompact,
+                    },
+                  },
+                ],
+                evidence: [evidence],
+              };
+            }
+          } catch {
+            // Fall through to Nominatim if CoCT Property FeatureServer is unavailable
+          }
+        }
+      }
+
       endpoint = `${NOMINATIM_BASE}/search?format=jsonv2&limit=${limit}&q=${encodeURIComponent(query)}`;
       mode = 'forward';
     } else {
@@ -243,7 +329,7 @@ export function createOsmGeocoderTool(
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,
-    egress: ['nominatim.openstreetmap.org'],
+    egress: ['nominatim.openstreetmap.org', 'services6.arcgis.com'],
     handler,
   };
 }

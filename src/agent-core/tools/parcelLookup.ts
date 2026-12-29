@@ -47,13 +47,43 @@ import type {
   AgentToolContext,
   CapeWiseTool,
   EvidenceItem,
+  Feature,
+  FeatureCollection,
   LngLat,
   ToolResult,
 } from '../types';
+import {
+  NULL_ISLAND_EPSILON_EXACT,
+  assertValidLngLat,
+} from '../../utils/coordinateGuards';
+import { extractValidFeatureCentroid } from '../../utils/cadastralQuery';
 
 export interface ParcelLookupInput {
   erfNo?: string;
+  suburb?: string;
+  sg26Code?: string;
   lngLat?: LngLat;
+}
+
+function formatLookupDescriptor(input: ParcelLookupInput): string {
+  if (input.sg26Code) return `SG key ${input.sg26Code}`;
+  if (input.erfNo) {
+    return input.suburb ? `erf ${input.erfNo} (${input.suburb})` : `erf ${input.erfNo}`;
+  }
+  return `point ${JSON.stringify(input.lngLat)}`;
+}
+
+function hasValidGeometryCoordinates(
+  result: Feature | FeatureCollection
+): boolean {
+  if (result.type === 'FeatureCollection') {
+    if (!Array.isArray(result.features) || result.features.length === 0) return false;
+    return result.features.some(
+      (f) => !f.geometry || extractValidFeatureCentroid(f) !== null
+    );
+  }
+  if (!result.geometry) return true;
+  return extractValidFeatureCentroid(result) !== null;
 }
 
 export function createParcelLookupTool(
@@ -62,11 +92,13 @@ export function createParcelLookupTool(
   return {
     name: 'parcel_lookup',
     description:
-      'Look up a single Cape Town land parcel by erf number or [lng, lat] coordinates.',
+      'Look up a single Cape Town land parcel by erf number (with optional suburb), SG21/SG26 code, or [lng, lat] coordinates.',
     inputSchema: {
       type: 'object',
       properties: {
         erfNo: { type: 'string' },
+        suburb: { type: 'string' },
+        sg26Code: { type: 'string' },
         lngLat: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
       },
     },
@@ -81,16 +113,28 @@ export function createParcelLookupTool(
       if (!deps.parcelLookup) {
         throw new Error('parcel_lookup is not wired: deps.parcelLookup is missing');
       }
-      if (!input.erfNo && !input.lngLat) {
-        throw new Error('provide erfNo or lngLat');
+      if (!input.erfNo && !input.sg26Code && !input.lngLat) {
+        throw new Error('provide erfNo, sg26Code, or lngLat');
+      }
+      if (input.lngLat) {
+        assertValidLngLat(input.lngLat, {
+          tolerance: NULL_ISLAND_EPSILON_EXACT,
+          requireTuple: true,
+          messages: {
+            nullIsland: () =>
+              'parcel_lookup refuses to query the Null-Island [0, 0] coordinate',
+            outOfBounds: (lng, lat) =>
+              `parcel_lookup lngLat out of EPSG:4326 range: provided [${lng}, ${lat}]`,
+          },
+        });
       }
       const feature = await deps.parcelLookup(input, ctx);
-      if (!feature) {
+      if (!feature || !hasValidGeometryCoordinates(feature)) {
         return {
           content: [
             {
               type: 'text',
-              text: `No parcel found for ${input.erfNo ? `erf ${input.erfNo}` : `point ${JSON.stringify(input.lngLat)}`}`,
+              text: `No parcel found for ${formatLookupDescriptor(input)}`,
             },
           ],
           evidence: [],
@@ -106,7 +150,15 @@ export function createParcelLookupTool(
         confidence: 'high',
         tier: 1,
         assertions: [
-          `Resolved parcel via ${input.erfNo ? `erf ${input.erfNo}` : 'point lookup'}`,
+          `Resolved parcel via ${
+            input.sg26Code
+              ? `SG key ${input.sg26Code}`
+              : input.erfNo
+                ? input.suburb
+                  ? `erf ${input.erfNo} in ${input.suburb}`
+                  : `erf ${input.erfNo}`
+                : 'point lookup'
+          }`,
         ],
       };
       return {

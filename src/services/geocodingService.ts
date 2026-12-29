@@ -48,7 +48,7 @@ export interface GeocodeResult {
   lat: number;
   lng: number;
   formattedAddress?: string;
-  source: 'opencage' | 'nominatim';
+  source: 'cct-cadastre' | 'opencage' | 'nominatim';
   confidence?: number;
 }
 

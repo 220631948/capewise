@@ -175,7 +175,7 @@ export interface AgentEngineDeps {
   now: () => Date;
   newId: () => string;
   parcelLookup?: (
-    input: { erfNo?: string; lngLat?: LngLat },
+    input: { erfNo?: string; suburb?: string; sg26Code?: string; lngLat?: LngLat },
     ctx: AgentToolContext
   ) => Promise<Feature | FeatureCollection | null>;
 }

@@ -227,6 +227,114 @@ test('POST /api/geocode/reverse returns OpenCage result', async () => {
   }
 });
 
+test('POST /api/geocode/forward returns cct-cadastre for Erf <N> <Suburb>, SG26, and SG21 queries', async () => {
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalFetch = globalThis.fetch;
+  process.env.OPENCAGE_API_KEY = 'test-key-that-is-valid-enough';
+
+  const seenUrls: string[] = [];
+  (globalThis as any).fetch = makeFetch(async (url) => {
+    seenUrls.push(url);
+    assert.ok(url.includes('services6.arcgis.com'), `Expected CoCT cadastre URL, got ${url}`);
+    return {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          geometry: {
+            type: 'Polygon',
+            coordinates: [
+              [
+                [18.384, -33.918],
+                [18.386, -33.918],
+                [18.386, -33.916],
+                [18.384, -33.916],
+                [18.384, -33.918],
+              ],
+            ],
+          },
+          properties: {
+            OBJECTID: 1234,
+            PRTY_NMBR: '1234',
+            OFC_SBRB_NAME: 'SEA POINT',
+            SG26_CODE: 'C0160007000012340000000000',
+          },
+        },
+      ],
+    };
+  });
+
+  try {
+    for (const q of [
+      'Erf 1234 Sea Point',
+      'C0160007000012340000000000',
+      'C01600070000123400000',
+    ]) {
+      const { status, json } = await req('post', '/api/geocode/forward', { q });
+      assert.strictEqual(status, 200);
+      const body = json as {
+        results: Array<{ lat: number; lng: number; source: string; address: string }>;
+        source: string;
+      };
+      assert.strictEqual(body.source, 'cct-cadastre');
+      assert.strictEqual(body.results.length, 1);
+      assert.strictEqual(body.results[0].source, 'cct-cadastre');
+      assert.ok(Math.abs(body.results[0].lng - 18.385) < 1e-6);
+      assert.ok(Math.abs(body.results[0].lat - -33.917) < 1e-6);
+    }
+    assert.strictEqual(seenUrls.length, 3);
+  } finally {
+    process.env.OPENCAGE_API_KEY = originalKey;
+    (globalThis as any).fetch = originalFetch;
+  }
+});
+
+test('POST /api/geocode/forward rejects [0, 0] cadastral centroids and falls back to Nominatim', async () => {
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalFetch = globalThis.fetch;
+  delete process.env.OPENCAGE_API_KEY;
+
+  const seenUrls: string[] = [];
+  (globalThis as any).fetch = makeFetch(async (url) => {
+    seenUrls.push(url);
+    if (url.includes('services6.arcgis.com')) {
+      return {
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [0, 0] },
+            properties: { PRTY_NMBR: '7777', OFC_SBRB_NAME: 'CLAREMONT' },
+          },
+        ],
+      };
+    }
+    return [
+      {
+        display_name: 'Claremont, Cape Town, South Africa',
+        lat: '-33.9806',
+        lon: '18.4653',
+        importance: 0.7,
+      },
+    ];
+  });
+
+  try {
+    const { status, json } = await req('post', '/api/geocode/forward', { q: 'Erf 7777 Claremont' });
+    assert.strictEqual(status, 200);
+    const body = json as { results: Array<{ lat: number; lng: number; source: string }>; source: string };
+    assert.strictEqual(seenUrls.length, 2);
+    assert.ok(seenUrls[0].includes('services6.arcgis.com'));
+    assert.ok(seenUrls[1].includes('nominatim.openstreetmap.org'));
+    assert.strictEqual(body.source, 'nominatim');
+    assert.strictEqual(body.results[0].lng, 18.4653);
+    assert.strictEqual(body.results[0].lat, -33.9806);
+  } finally {
+    process.env.OPENCAGE_API_KEY = originalKey;
+    (globalThis as any).fetch = originalFetch;
+  }
+});
+
 test('POST /api/geocode/forward returns 502 when all providers fail', async () => {
   const originalFetch = globalThis.fetch;
   (globalThis as any).fetch = makeFetch(async () => {

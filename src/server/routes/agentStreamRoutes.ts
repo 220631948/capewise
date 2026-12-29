@@ -51,8 +51,20 @@
 
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
-import { createEngine, type AgentStreamEvent } from '../../agent-core/index.ts';
+import {
+  createEngine,
+  type AgentEngineDeps,
+  type AgentStreamEvent,
+} from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
+import {
+  buildCadastralWhereClause,
+  extractValidFeatureCentroid,
+  queryCoctPropertyByPoint,
+  queryCoctPropertyByWhere,
+  sanitizeErfNumber,
+  sanitizeSgKey,
+} from '../../utils/cadastralQuery.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
 
@@ -94,6 +106,7 @@ export interface AgentStreamRouteDeps {
   createEngine?: typeof createEngine;
   now?: () => number;
   fetchImpl?: typeof fetch;
+  parcelLookup?: AgentEngineDeps['parcelLookup'];
   ttlMs?: number;
 }
 
@@ -191,6 +204,48 @@ function createAbortableFetch(
       signal: combinedSignal,
     });
   }) as typeof fetch;
+}
+
+function createCoctParcelLookup(
+  fetcher: typeof fetch
+): NonNullable<AgentEngineDeps['parcelLookup']> {
+  return async (input, ctx) => {
+    const signal = ctx.signal;
+
+    if (input.sg26Code && input.sg26Code.trim().length > 0) {
+      const cleanedKey = sanitizeSgKey(input.sg26Code);
+      const parsed =
+        cleanedKey.length === 26
+          ? ({ kind: 'sg26', sg26Code: cleanedKey } as const)
+          : cleanedKey.length === 21
+            ? ({ kind: 'sg21', sg21Code: cleanedKey } as const)
+            : null;
+      const where = parsed ? buildCadastralWhereClause(parsed) : null;
+      if (!where) return null;
+      const fc = await queryCoctPropertyByWhere(where, fetcher, { limit: 5, signal });
+      return fc.features.find((f) => extractValidFeatureCentroid(f) !== null) ?? null;
+    }
+
+    if (input.erfNo && input.erfNo.trim().length > 0) {
+      const erfNo = sanitizeErfNumber(input.erfNo);
+      if (!erfNo) return null;
+      const where = buildCadastralWhereClause({
+        kind: 'erf',
+        erfNo,
+        suburb: input.suburb,
+      });
+      if (!where) return null;
+      const fc = await queryCoctPropertyByWhere(where, fetcher, { limit: 5, signal });
+      return fc.features.find((f) => extractValidFeatureCentroid(f) !== null) ?? null;
+    }
+
+    if (input.lngLat) {
+      const fc = await queryCoctPropertyByPoint(input.lngLat, fetcher, { limit: 5, signal });
+      return fc.features.find((f) => extractValidFeatureCentroid(f) !== null) ?? null;
+    }
+
+    return null;
+  };
 }
 
 function formatSseFrame(eventId: number | null, event: AgentStreamEvent): string {
@@ -468,10 +523,12 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
 
       let eventSeq = 0;
 
+      const abortableFetch = createAbortableFetch(baseFetch, abortController.signal);
       const engine = createEngineImpl({
-        fetch: createAbortableFetch(baseFetch, abortController.signal),
+        fetch: abortableFetch,
         now: () => new Date(now()),
         newId: () => crypto.randomUUID(),
+        parcelLookup: deps.parcelLookup ?? createCoctParcelLookup(abortableFetch),
       });
 
       const primaryListener: AgentStreamListener = {
