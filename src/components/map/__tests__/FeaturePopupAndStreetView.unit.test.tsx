@@ -472,6 +472,7 @@ describe('FeaturePopupContent live valuation enrichment & imagery fallback', () 
       onClose: () => {},
       onBookmark: () => {},
       onVerify: () => {},
+      basemapProvider: 'google',
       fetchFn: (async (url: string | URL | Request) => {
         probedUrls.push(String(url));
         return makeJsonResponse({ available: false });

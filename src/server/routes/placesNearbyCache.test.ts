@@ -38,11 +38,12 @@
  * ============================================================
  */
 
-import { describe, test } from 'node:test';
+import { describe, test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
 import { registerPlacesRoutes, buildCategoryCacheKey } from './placesRoutes.ts';
+import { resetPlacesQuotaCountersForTesting } from '../quota/googlePlacesQuotaGuard.ts';
 import {
   ALL_CATEGORIES,
   CATEGORY_PLACE_TYPES,
@@ -214,8 +215,12 @@ async function postNearbySearch(
   return { status: res.status, headers: res.headers, json };
 }
 
-describe('POST /api/places/nearbySearch per-category caching & coalescing', () => {
-  test('cold-cache fetches 9 categories in bounded parallel waves and persists per-category docs', async () => {
+describe('POST /api/places/nearbySearch live no-cache proxying & coalescing', () => {
+  beforeEach(() => {
+    resetPlacesQuotaCountersForTesting();
+  });
+
+  test('live lookup fetches 9 categories in bounded parallel waves with zero Firestore placeCache reads or writes', async () => {
     const stub = createStubFirestore();
     const realFetch = globalThis.fetch;
     const prevKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
@@ -257,7 +262,8 @@ describe('POST /api/places/nearbySearch per-category caching & coalescing', () =
           maxConcurrentFetches > 1 && maxConcurrentFetches <= 4,
           `expected bounded parallelism (2..4), observed maxConcurrent=${maxConcurrentFetches}`
         );
-        assert.equal(res.headers.get('x-places-cache'), 'MISS');
+        assert.equal(res.headers.get('x-places-cache'), 'BYPASS');
+        assert.equal(res.headers.get('cache-control'), 'no-store');
         assert.equal(res.headers.get('x-places-provider'), 'google-places');
         assert.ok(res.headers.get('x-trace-id'));
 
@@ -271,9 +277,9 @@ describe('POST /api/places/nearbySearch per-category caching & coalescing', () =
         );
 
         const stats = stub.getStats();
-        assert.equal(stats.getAllCalls, 1, 'should read all category cache docs in one db.getAll call');
-        assert.equal(stats.batchCommitCalls, 1, 'should persist all succeeded categories in one write batch');
-        assert.equal(stats.batchWrittenKeys.length, 9);
+        assert.equal(stats.getAllCalls, 0, 'must not read placeCache docs from Firestore');
+        assert.equal(stats.batchCommitCalls, 0, 'must not write placeCache docs to Firestore');
+        assert.equal(stats.batchWrittenKeys.length, 0);
       });
     } finally {
       globalThis.fetch = realFetch;
@@ -282,7 +288,7 @@ describe('POST /api/places/nearbySearch per-category caching & coalescing', () =
     }
   });
 
-  test('partial-cache hit (4 cached, 5 missed) issues only 5 upstream calls and returns all 9 in order', async () => {
+  test('pre-existing placeCache docs in Firestore are ignored (always fetches live with zero cache hits)', async () => {
     const stub = createStubFirestore();
     const realFetch = globalThis.fetch;
     const prevKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
@@ -329,11 +335,9 @@ describe('POST /api/places/nearbySearch per-category caching & coalescing', () =
         );
 
         assert.equal(res.status, 200);
-        assert.equal(res.headers.get('x-places-cache'), 'PARTIAL');
-        assert.equal(fetchedCategories.length, 5, 'should issue upstream requests only for the 5 missed categories');
-        for (const cachedCat of cachedCategories) {
-          assert.ok(!fetchedCategories.includes(cachedCat), `cached category ${cachedCat} should not be fetched`);
-        }
+        assert.equal(res.headers.get('x-places-cache'), 'BYPASS');
+        assert.equal(res.headers.get('cache-control'), 'no-store');
+        assert.equal(fetchedCategories.length, 9, 'must fetch all 9 categories live, never serving stale Firestore placeCache');
 
         const body = res.json as { places: PlaceRecord[]; totalCount: number };
         assert.equal(body.totalCount, 9);
@@ -344,9 +348,9 @@ describe('POST /api/places/nearbySearch per-category caching & coalescing', () =
         );
 
         const stats = stub.getStats();
-        assert.equal(stats.getAllCalls, 1);
-        assert.equal(stats.batchCommitCalls, 1);
-        assert.equal(stats.batchWrittenKeys.length, 5, 'should persist only the 5 newly fetched categories');
+        assert.equal(stats.getAllCalls, 0);
+        assert.equal(stats.batchCommitCalls, 0);
+        assert.equal(stats.batchWrittenKeys.length, 0);
       });
     } finally {
       globalThis.fetch = realFetch;
@@ -355,7 +359,7 @@ describe('POST /api/places/nearbySearch per-category caching & coalescing', () =
     }
   });
 
-  test('full-cache hit and legacy combined cache key fallback issue 0 upstream calls', async () => {
+  test('legacy combined cache key in Firestore is ignored and live upstream data is returned', async () => {
     const stub = createStubFirestore();
     const realFetch = globalThis.fetch;
     const prevKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
@@ -379,6 +383,12 @@ describe('POST /api/places/nearbySearch per-category caching & coalescing', () =
       const url = typeof input === 'string' ? input : input.toString();
       if (url.startsWith('https://places.googleapis.com/')) {
         googleCalls += 1;
+        const parsedBody = JSON.parse(String(init?.body || '{}'));
+        const cat = inferCategoryFromIncludedTypes(parsedBody.includedTypes);
+        return new Response(JSON.stringify(makeGooglePlacePayload(cat, 'fresh')), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
       }
       return realFetch(input, init);
     }) as typeof globalThis.fetch;
@@ -392,11 +402,11 @@ describe('POST /api/places/nearbySearch per-category caching & coalescing', () =
         });
 
         assert.equal(res.status, 200);
-        assert.equal(googleCalls, 0, 'legacy combined cache hit should issue zero upstream calls');
-        assert.equal(res.headers.get('x-places-cache'), 'HIT');
-        const body = res.json as { cached: boolean; places: PlaceRecord[]; fetchedAt: string };
-        assert.equal(body.cached, true);
-        assert.equal(body.fetchedAt, '2026-12-19T12:00:00.000Z');
+        assert.equal(googleCalls, 9, 'must fetch all 9 categories live and ignore legacy Firestore cache');
+        assert.equal(res.headers.get('x-places-cache'), 'BYPASS');
+        assert.equal(res.headers.get('cache-control'), 'no-store');
+        const body = res.json as { cached?: boolean; places: PlaceRecord[]; fetchedAt: string };
+        assert.equal(Boolean(body.cached), false);
         assert.deepEqual(body.places.map((p) => p.category), ALL_CATEGORIES);
       });
     } finally {
@@ -520,12 +530,12 @@ describe('POST /api/places/nearbySearch per-category caching & coalescing', () =
         assert.ok(abortedSignals >= 1, 'AbortController should cancel in-flight requests on 429');
         assert.ok(googleCalls < 9, `should not start all 9 calls after 429 abort, got ${googleCalls}`);
 
-        // Verify already-succeeded categories were persisted
+        // Verify zero Firestore placeCache writes on 429
         const eduKey = buildCategoryCacheKey('default', 'ERF-429', 1500, 'education');
         const healthKey = buildCategoryCacheKey('default', 'ERF-429', 1500, 'healthcare');
         const transitKey = buildCategoryCacheKey('default', 'ERF-429', 1500, 'public_transport');
-        assert.ok(stub.store.has(`placeCache/${eduKey}`), 'education should be persisted before returning 429');
-        assert.ok(stub.store.has(`placeCache/${healthKey}`), 'healthcare should be persisted before returning 429');
+        assert.ok(!stub.store.has(`placeCache/${eduKey}`), 'must not persist Places payload to Firestore');
+        assert.ok(!stub.store.has(`placeCache/${healthKey}`), 'must not persist Places payload to Firestore');
         assert.ok(!stub.store.has(`placeCache/${transitKey}`), 'failed 429 category must not be persisted');
       });
     } finally {
@@ -584,7 +594,7 @@ describe('POST /api/places/nearbySearch per-category caching & coalescing', () =
 
         const eduKey = buildCategoryCacheKey('default', 'ERF-502', 1500, 'education');
         const healthKey = buildCategoryCacheKey('default', 'ERF-502', 1500, 'healthcare');
-        assert.ok(stub.store.has(`placeCache/${eduKey}`), 'succeeded category should be persisted before 502');
+        assert.ok(!stub.store.has(`placeCache/${eduKey}`), 'must not persist Places payload to Firestore');
         assert.ok(!stub.store.has(`placeCache/${healthKey}`), 'errored category must not be persisted');
       });
     } finally {
@@ -628,7 +638,7 @@ describe('POST /api/places/nearbySearch per-category caching & coalescing', () =
         assert.equal(res.status, 200);
         const eduKey = buildCategoryCacheKey('default', 'ERF-500-NONOK', 1500, 'education');
         const parksKey = buildCategoryCacheKey('default', 'ERF-500-NONOK', 1500, 'parks');
-        assert.ok(stub.store.has(`placeCache/${eduKey}`), 'succeeded category should be cached');
+        assert.ok(!stub.store.has(`placeCache/${eduKey}`), 'must not cache Places payload in Firestore');
         assert.ok(!stub.store.has(`placeCache/${parksKey}`), 'non-OK HTTP 500 category must NOT be cached');
       });
 

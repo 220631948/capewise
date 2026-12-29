@@ -339,6 +339,7 @@ import {
   fetchMismatchReportSources,
   reconcileFixUserMismatchSql,
 } from './src/server/services/adminUserSyncService.ts';
+import { purgeGooglePlacesCaches } from './src/server/compliance/googlePlacesCachePurge.ts';
 import dotenv from 'dotenv';
 dotenv.config();
 import {
@@ -553,12 +554,12 @@ import {
   type AuthGuardDeps,
 } from './src/server/authGuard.ts';
 import {
-  buildPlacesNearbyCacheKey,
   createRequireAuthOrMediaSignature,
   isMapsMediaScope,
   signMapsMediaToken,
   type MapsMediaScope,
 } from './src/server/mapsMediaSignature.ts';
+import { checkAndConsumePlacesQuota } from './src/server/quota/googlePlacesQuotaGuard.ts';
 import {
   createForcePasswordResetHandler,
   createImpersonateHandler,
@@ -1819,7 +1820,7 @@ async function startServer() {
 
       const contentType = response.headers.get('content-type');
       if (contentType) res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'private, max-age=86400');
+      res.setHeader('Cache-Control', 'no-store');
       
       const buffer = await response.arrayBuffer();
       res.send(Buffer.from(buffer));
@@ -2376,6 +2377,20 @@ async function startServer() {
     parseJsonArrayEnv,
   };
   app.get('/api/admin/auth-diagnostics', adminRequireRole(['super_admin']), createAuthDiagnosticsHandler(authDiagnosticsDeps));
+
+  app.post('/api/admin/compliance/purge-google-places-cache', adminRequireRole(['super_admin']), adminWriteLimiter, async (_req, res) => {
+    const db = getDb();
+    if (!db) {
+      return res.status(503).json({ error: 'Firestore database is not initialized.' });
+    }
+    try {
+      const summary = await purgeGooglePlacesCaches(db);
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ status: 'purged', ...summary });
+    } catch (err: any) {
+      return res.status(500).json({ error: 'Failed to purge legacy Google Places cache documents', details: err?.message });
+    }
+  });
 
   app.get('/api/auth/status', createAuthStatusHandler(authDiagnosticsDeps));
 
@@ -4059,7 +4074,7 @@ async function startServer() {
 
       const contentType = response.headers.get('content-type');
       if (contentType) res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'private, max-age=604800'); // Cache for 7 days in browser
+      res.setHeader('Cache-Control', 'no-store');
       
       const buffer = await response.arrayBuffer();
       res.send(Buffer.from(buffer));
@@ -4278,21 +4293,26 @@ async function startServer() {
         });
       }
       
-      const cacheKey = buildPlacesNearbyCacheKey(locationRestriction);
       const db = getDb();
-
-      try {
-        if (db) {
-           const snap = await db.collection('_api_cache').doc(cacheKey).get();
-           if (snap.exists) {
-              const data = snap.data();
-              if (data && data.timestamp > Date.now() - 24 * 60 * 60 * 1000) { // 24h cache
-                 return res.json(data.payload);
-              }
-           }
-        }
-      } catch (e) {
-        console.warn("[CACHE] Places Nearby read skipped", e);
+      const authedIdentity = (req as AuthedRequest).auth?.identity;
+      const quotaTenantId = authedIdentity?.tenantId || authedIdentity?.uid || 'default';
+      const quota = checkAndConsumePlacesQuota({
+        tenantId: quotaTenantId,
+        units: 1,
+        db,
+        route: 'POST /api/maps/placesNearby',
+      });
+      if (!quota.allowed) {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(429).json({
+          error: quota.error,
+          code: quota.code,
+          quotaExceeded: true,
+          places: [],
+        });
+      }
+      if (quota.budgetAlert) {
+        res.setHeader('X-Places-Budget-Alert', 'true');
       }
 
       try {
@@ -4308,6 +4328,8 @@ async function startServer() {
            body: JSON.stringify(body)
         });
         
+        res.setHeader('Cache-Control', 'no-store');
+
         if (!response.ok) {
           return res.status(response.status).json({
             error: `Places API returned HTTP ${response.status}`,
@@ -4316,14 +4338,6 @@ async function startServer() {
         }
 
         const data = await response.json();
-
-        if (response.ok && db) {
-           await db.collection('_api_cache').doc(cacheKey).set({
-              payload: data,
-              timestamp: Date.now()
-           }).catch(e => console.warn("[CACHE] Places Nearby write failed", e));
-        }
-
         res.status(response.status).json(data);
       } catch (err) {
          console.error("Places Nearby Error", err);
@@ -4464,19 +4478,24 @@ async function startServer() {
       if (!apiKey) return res.status(500).json({ error: "Google Maps API key not configured" });
 
       const db = getDb();
-      const cacheKey = `place_detail_${placeId}`;
-      if (db) {
-        try {
-          const cachedSnap = await db.collection('_api_cache').doc(cacheKey).get();
-          if (cachedSnap.exists) {
-            const cachedData = cachedSnap.data();
-            if (cachedData && cachedData.payload) {
-               return res.json(cachedData.payload);
-            }
-          }
-        } catch (cacheErr) {
-          console.warn("[CACHE] Place Detail read skipped", cacheErr);
-        }
+      const authedIdentity = (req as AuthedRequest).auth?.identity;
+      const quotaTenantId = authedIdentity?.tenantId || authedIdentity?.uid || 'default';
+      const quota = checkAndConsumePlacesQuota({
+        tenantId: quotaTenantId,
+        units: 1,
+        db,
+        route: 'GET /api/maps/places/:placeId',
+      });
+      if (!quota.allowed) {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(429).json({
+          error: quota.error,
+          code: quota.code,
+          quotaExceeded: true,
+        });
+      }
+      if (quota.budgetAlert) {
+        res.setHeader('X-Places-Budget-Alert', 'true');
       }
 
       try {
@@ -4488,19 +4507,13 @@ async function startServer() {
            }
         });
 
+        res.setHeader('Cache-Control', 'no-store');
+
         if (!response.ok) {
           return res.status(response.status).json({ error: `Upstream status ${response.status}` });
         }
 
         const data = await response.json();
-
-        if (db) {
-           await db.collection('_api_cache').doc(cacheKey).set({
-              payload: data,
-              timestamp: Date.now()
-           }).catch(e => console.warn("[CACHE] Place Detail write failed", e));
-        }
-
         res.json(data);
       } catch (err) {
          console.error("Place Detail Error", err);
@@ -4534,7 +4547,7 @@ async function startServer() {
 
         const contentType = response.headers.get('content-type');
         if (contentType) res.setHeader('content-type', contentType);
-        res.setHeader('Cache-Control', 'private, max-age=86400');
+        res.setHeader('Cache-Control', 'no-store');
         
         const buffer = await response.arrayBuffer();
         res.send(Buffer.from(buffer));
@@ -4613,7 +4626,7 @@ async function startServer() {
   const TRANSPARENT_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=', 'base64');
   app.get('/api/tiles/traffic/:z/:x/:y', (_req, res) => {
     res.setHeader('Content-Type', 'image/png');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Cache-Control', 'no-store');
     res.send(TRANSPARENT_PNG);
   });
   const tileCache: Record<string, any> = {};

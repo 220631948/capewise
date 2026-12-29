@@ -68,7 +68,7 @@
 import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import type { Auth } from 'firebase-admin/auth';
-import { FieldValue, type Firestore } from 'firebase-admin/firestore';
+import type { Firestore } from 'firebase-admin/firestore';
 import {
   CATEGORY_PLACE_TYPES,
   NEARBY_FIELD_MASK,
@@ -85,9 +85,9 @@ import {
 } from '../../services/neighborhood/fixtures.ts';
 import type { PlaceRecord, NeighborhoodErrorResponse } from '../../types/neighborhood.ts';
 import { haversineMeters } from '../../utils/haversine.ts';
+import { checkAndConsumePlacesQuota } from '../quota/googlePlacesQuotaGuard.ts';
 
 export const DEFAULT_NEARBY_SEARCH_CONCURRENCY = 3;
-const PLACE_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_IN_FLIGHT_CATEGORY_FETCHES = 1000;
 
 type CategoryFetchOutcome =
@@ -95,12 +95,6 @@ type CategoryFetchOutcome =
   | { status: 'non_ok'; category: AmenityCategory; httpStatus: number; places: PlaceRecord[] }
   | { status: 'quota_exceeded'; category: AmenityCategory }
   | { status: 'network_error'; category: AmenityCategory; error: Error };
-
-interface CachedCategoryLookupResult {
-  hits: Map<AmenityCategory, PlaceRecord[]>;
-  provider: 'google-places' | 'osm';
-  fetchedAt?: string;
-}
 
 interface PendingCategoryTask {
   category: AmenityCategory;
@@ -118,144 +112,6 @@ export function buildCategoryCacheKey(
 ): string {
   const safeTenantId = tenantId.replace(/[^a-zA-Z0-9_-]/g, '_');
   return `tenant_${safeTenantId}_parcel_${safeParcelId}_r${radiusMeters}_category_${category}`;
-}
-
-async function readCachedCategories(
-  db: Firestore,
-  tenantId: string,
-  safeParcelId: string,
-  numRadius: number,
-  uniqueCategories: AmenityCategory[],
-  legacyCombinedKey: string
-): Promise<CachedCategoryLookupResult> {
-  const hits = new Map<AmenityCategory, PlaceRecord[]>();
-  let provider: 'google-places' | 'osm' = 'google-places';
-  let fetchedAt: string | undefined;
-
-  if (uniqueCategories.length === 0) {
-    return { hits, provider, fetchedAt };
-  }
-
-  try {
-    const collection = db.collection('placeCache');
-    const legacyRef = collection.doc(legacyCombinedKey);
-    const categoryRefs = uniqueCategories.map((cat) =>
-      collection.doc(buildCategoryCacheKey(tenantId, safeParcelId, numRadius, cat))
-    );
-    const allRefs = [legacyRef, ...categoryRefs];
-
-    const snaps = typeof db.getAll === 'function'
-      ? await db.getAll(...allRefs)
-      : await Promise.all(allRefs.map((ref) => ref.get()));
-
-    const now = Date.now();
-    for (let i = 0; i < uniqueCategories.length; i++) {
-      const cat = uniqueCategories[i];
-      const snap = snaps[i + 1];
-      if (snap?.exists) {
-        const data = snap.data();
-        if (data && data.expiresAt > now && Array.isArray(data.places)) {
-          hits.set(cat, data.places as PlaceRecord[]);
-          if (data.provider === 'google-places' || data.provider === 'osm') {
-            provider = data.provider;
-          }
-          if (typeof data.fetchedAt === 'string' && (!fetchedAt || data.fetchedAt > fetchedAt)) {
-            fetchedAt = data.fetchedAt;
-          }
-        }
-      }
-    }
-
-    if (hits.size < uniqueCategories.length) {
-      const legacySnap = snaps[0];
-      if (legacySnap?.exists) {
-        const legacyData = legacySnap.data();
-        if (legacyData && legacyData.expiresAt > now && Array.isArray(legacyData.places)) {
-          const legacyPlaces = legacyData.places as PlaceRecord[];
-          const legacyByCategory = new Map<AmenityCategory, PlaceRecord[]>();
-          for (const place of legacyPlaces) {
-            const targetCategory = place.category ?? (uniqueCategories.length === 1 ? uniqueCategories[0] : undefined);
-            if (!targetCategory) {
-              continue;
-            }
-            const list = legacyByCategory.get(targetCategory);
-            if (list) {
-              list.push(place);
-            } else {
-              legacyByCategory.set(targetCategory, [place]);
-            }
-          }
-          for (const cat of uniqueCategories) {
-            if (!hits.has(cat)) {
-              hits.set(cat, legacyByCategory.get(cat) ?? []);
-            }
-          }
-          if (legacyData.provider === 'google-places' || legacyData.provider === 'osm') {
-            provider = legacyData.provider;
-          }
-          if (typeof legacyData.fetchedAt === 'string' && (!fetchedAt || legacyData.fetchedAt > fetchedAt)) {
-            fetchedAt = legacyData.fetchedAt;
-          }
-        }
-      }
-    }
-  } catch {
-    // Cache read failure is non-blocking
-  }
-
-  return { hits, provider, fetchedAt };
-}
-
-async function persistSucceededCategories(
-  db: Firestore | null,
-  tenantId: string,
-  safeParcelId: string,
-  numRadius: number,
-  provider: 'google-places' | 'osm',
-  entries: Array<{ cacheKey: string; category: AmenityCategory; places: PlaceRecord[]; fetchedAt: string }>
-): Promise<void> {
-  if (!db || entries.length === 0) {
-    return;
-  }
-  try {
-    const expiresAt = Date.now() + PLACE_CACHE_TTL_MS;
-    const collection = db.collection('placeCache');
-    if (typeof db.batch === 'function') {
-      const batch = db.batch();
-      for (const entry of entries) {
-        batch.set(collection.doc(entry.cacheKey), {
-          tenantId,
-          parcelId: safeParcelId,
-          radiusMeters: numRadius,
-          category: entry.category,
-          places: entry.places,
-          provider,
-          fetchedAt: entry.fetchedAt,
-          expiresAt,
-          createdAt: FieldValue.serverTimestamp(),
-        });
-      }
-      await batch.commit();
-    } else {
-      await Promise.all(
-        entries.map((entry) =>
-          collection.doc(entry.cacheKey).set({
-            tenantId,
-            parcelId: safeParcelId,
-            radiusMeters: numRadius,
-            category: entry.category,
-            places: entry.places,
-            provider,
-            fetchedAt: entry.fetchedAt,
-            expiresAt,
-            createdAt: FieldValue.serverTimestamp(),
-          })
-        )
-      );
-    }
-  } catch (cacheWriteErr) {
-    console.warn("[CACHE] placeCache write skipped:", cacheWriteErr);
-  }
 }
 
 export interface PlacesRouteDependencies {
@@ -332,21 +188,23 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
     }
 
     try {
-      const db = deps.getDb();
-      const cacheKey = `nearby_${lat}_${lng}_${radius}_${categories}`;
-
-      if (db) {
-        try {
-          const cachedSnap = await db.collection('placeCache').doc(cacheKey).get();
-          if (cachedSnap.exists) {
-            const cachedData = cachedSnap.data();
-            if (cachedData && cachedData.expiresAt > Date.now()) {
-              return res.json(cachedData.results);
-            }
-          }
-        } catch (cacheErr) {
-          console.warn("[CACHE] Firestore read failed for placeCache:", cacheErr);
-        }
+      const tenantId = await resolvePlacesTenantId(req, resolveAdminAuth());
+      const quota = checkAndConsumePlacesQuota({
+        tenantId,
+        units: 1,
+        db: deps.getDb(),
+        route: 'GET /api/places/nearby',
+      });
+      if (!quota.allowed) {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(429).json({
+          error: quota.error,
+          code: quota.code,
+          quotaExceeded: true,
+        });
+      }
+      if (quota.budgetAlert) {
+        res.setHeader('X-Places-Budget-Alert', 'true');
       }
 
       const locationRestriction = {
@@ -374,19 +232,7 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       const data = await response.json();
       const results = data.places || [];
 
-      try {
-        const db = deps.getDb();
-        if (db) {
-          await db.collection('placeCache').doc(cacheKey).set({
-            results,
-            expiresAt: Date.now() + 24 * 60 * 60 * 1000,
-            createdAt: FieldValue.serverTimestamp()
-          });
-        }
-      } catch (cacheErr) {
-        console.warn("[CACHE] Firestore write failed for placeCache:", cacheErr);
-      }
-
+      res.setHeader('Cache-Control', 'no-store');
       res.json(results);
     } catch (err: any) {
       console.error("NEARBY_SEARCH_ERROR", err);
@@ -528,39 +374,8 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       }
 
       const uniqueCategories = Array.from(new Set(requestedCategories));
-      const catHash = requestedCategories.slice().sort().join(',');
       const safeParcelId = parcelId ? String(parcelId).replace(/[^a-zA-Z0-9_-]/g, '_') : `${lon.toFixed(4)}_${lat.toFixed(4)}`;
-      const legacyCombinedKey = `tenant_${tenantId}_parcel_${safeParcelId}_r${numRadius}_cat_${Buffer.from(catHash).toString('base64').substring(0, 32)}`;
-
-      const db = deps.getDb();
-      const cacheLookup: CachedCategoryLookupResult = db
-        ? await readCachedCategories(db, tenantId, safeParcelId, numRadius, uniqueCategories, legacyCombinedKey)
-        : { hits: new Map<AmenityCategory, PlaceRecord[]>(), provider: 'google-places' };
-
-      const cachedByCategory = cacheLookup.hits;
-      const missedCategories = uniqueCategories.filter((cat) => !cachedByCategory.has(cat));
-
-      if (uniqueCategories.length > 0 && missedCategories.length === 0) {
-        const cachedPlaces: PlaceRecord[] = [];
-        for (const cat of requestedCategories) {
-          const catPlaces = cachedByCategory.get(cat) ?? [];
-          cachedPlaces.push(...catPlaces.slice(0, effectiveMaxResults));
-        }
-        res.setHeader('content-type', 'application/json');
-        res.setHeader('x-places-cache', 'HIT');
-        res.setHeader('x-places-provider', cacheLookup.provider);
-        res.setHeader('x-trace-id', traceId);
-        return res.json({
-          places: cachedPlaces,
-          totalCount: cachedPlaces.length,
-          radiusMeters: numRadius,
-          center: [lon, lat],
-          provider: cacheLookup.provider,
-          cached: true,
-          fetchedAt: cacheLookup.fetchedAt,
-          traceId,
-        });
-      }
+      const missedCategories = uniqueCategories;
 
       const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
       const provider: 'google-places' | 'osm' = 'google-places';
@@ -574,6 +389,26 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
           traceId,
         };
         return res.status(503).json(errPayload);
+      }
+
+      const quota = checkAndConsumePlacesQuota({
+        tenantId,
+        units: Math.max(1, missedCategories.length),
+        db: deps.getDb(),
+        route: 'POST /api/places/nearbySearch',
+      });
+      if (!quota.allowed) {
+        res.setHeader('Cache-Control', 'no-store');
+        const errPayload: NeighborhoodErrorResponse = {
+          error: quota.error,
+          code: 'provider_quota_exceeded',
+          statusCode: 429,
+          traceId,
+        };
+        return res.status(429).json(errPayload);
+      }
+      if (quota.budgetAlert) {
+        res.setHeader('X-Places-Budget-Alert', 'true');
       }
 
       const categoryPromises = new Map<AmenityCategory, Promise<CategoryFetchOutcome>>();
@@ -737,26 +572,10 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
         }
       }
 
-      const [ownedOutcomes, allMissedOutcomes] = await Promise.all([
+      const [, allMissedOutcomes] = await Promise.all([
         Promise.all(ownedTasks.map((t) => t.promise)),
         Promise.all(missedCategories.map((cat) => categoryPromises.get(cat)!)),
       ]);
-
-      // Persist all owned categories that succeeded (even if another category failed with 429/network error).
-      // Never cache non-OK HTTP statuses or failed categories.
-      const succeededToPersist: Array<{ cacheKey: string; category: AmenityCategory; places: PlaceRecord[]; fetchedAt: string }> = [];
-      for (let i = 0; i < ownedTasks.length; i++) {
-        const outcome = ownedOutcomes[i];
-        if (outcome.status === 'ok') {
-          succeededToPersist.push({
-            cacheKey: ownedTasks[i].cacheKey,
-            category: outcome.category,
-            places: outcome.places,
-            fetchedAt: outcome.fetchedAt,
-          });
-        }
-      }
-      await persistSucceededCategories(db, tenantId, safeParcelId, numRadius, provider, succeededToPersist);
 
       // Check for fatal upstream errors across both owned and coalesced outcomes.
       const quotaOutcome = allMissedOutcomes.find((o) => o.status === 'quota_exceeded');
@@ -794,12 +613,13 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
 
       const places: PlaceRecord[] = [];
       for (const cat of requestedCategories) {
-        const catPlaces = cachedByCategory.get(cat) ?? fetchedByCategory.get(cat) ?? [];
+        const catPlaces = fetchedByCategory.get(cat) ?? [];
         places.push(...catPlaces.slice(0, effectiveMaxResults));
       }
 
       res.setHeader('content-type', 'application/json');
-      res.setHeader('x-places-cache', cachedByCategory.size > 0 ? 'PARTIAL' : 'MISS');
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('x-places-cache', 'BYPASS');
       res.setHeader('x-places-provider', provider);
       res.setHeader('x-trace-id', traceId);
       return res.json({
@@ -883,19 +703,24 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       }
 
       const tenantId = await resolvePlacesTenantId(req, resolveAdminAuth());
-
-      const safePlaceKey = rawPlaceId.replace(/[^a-zA-Z0-9_-]/g, '_');
-      const cacheKey = `tenant_${tenantId}_place_details_${safePlaceKey}`;
-      const db = deps.getDb();
-      if (db) {
-        try {
-          const snap = await db.collection('placeCache').doc(cacheKey).get();
-          if (snap.exists && snap.data()?.expiresAt > Date.now()) {
-            res.setHeader('content-type', 'application/json');
-            res.setHeader('x-places-cache', 'HIT');
-            return res.json(snap.data()?.payload);
-          }
-        } catch { /* cache read non-blocking */ }
+      const quota = checkAndConsumePlacesQuota({
+        tenantId,
+        units: 1,
+        db: deps.getDb(),
+        route: 'GET /api/places/details/:placeId',
+      });
+      if (!quota.allowed) {
+        res.setHeader('Cache-Control', 'no-store');
+        const errPayload: NeighborhoodErrorResponse = {
+          error: quota.error,
+          code: 'provider_quota_exceeded',
+          statusCode: 429,
+          traceId,
+        };
+        return res.status(429).json(errPayload);
+      }
+      if (quota.budgetAlert) {
+        res.setHeader('X-Places-Budget-Alert', 'true');
       }
 
       const encodedId = rawPlaceId.startsWith('places/') ? rawPlaceId.substring(7) : rawPlaceId;
@@ -919,19 +744,10 @@ export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies
       }
 
       const gData = await gRes.json();
-      if (db) {
-        try {
-          await db.collection('placeCache').doc(cacheKey).set({
-            tenantId,
-            placeId: rawPlaceId,
-            payload: gData,
-            expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
-            createdAt: FieldValue.serverTimestamp(),
-          });
-        } catch { /* cache write non-blocking */ }
-      }
 
       res.setHeader('content-type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('x-places-cache', 'BYPASS');
       res.setHeader('x-trace-id', traceId);
       return res.json(gData);
     } catch (err: any) {

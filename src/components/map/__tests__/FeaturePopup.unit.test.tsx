@@ -185,6 +185,7 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
     availability?: boolean;
     fetchLiveRecord?: () => Promise<unknown>;
     tokenFetchImpl?: typeof fetch;
+    basemapProvider?: 'google' | 'non-google';
   } = {}) {
     clearPopupValuationCache();
     clearStreetViewAvailabilityCache();
@@ -228,6 +229,7 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
           onBookmark={() => {}}
           onVerify={() => {}}
           onGeneratePdf={options.onGeneratePdf}
+          basemapProvider={options.basemapProvider}
           fetchFn={(async () => makeJsonResponse({ available: availability })) as typeof fetch}
           fetchLiveRecord={
             (options.fetchLiveRecord ?? (async () => null)) as Parameters<
@@ -311,6 +313,7 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
     const fetchedUrls: string[] = [];
     const container = await mountPopup({
       availability: true,
+      basemapProvider: 'google',
       tokenFetchImpl: (async (input: RequestInfo | URL) => {
         fetchedUrls.push(typeof input === 'string' ? input : input.toString());
         return makeJsonResponse({ token: TEST_MEDIA_SIGNATURE, expiresInSeconds: 300 });
@@ -352,7 +355,7 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
   });
 
   it('hides Orientation HUD badge and falls back to Cadastral Aerial Context then Imagery Unavailable when modal image fails', async () => {
-    const container = await mountPopup({ availability: true });
+    const container = await mountPopup({ availability: true, basemapProvider: 'google' });
 
     const showStreetViewBtn = Array.from(container.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Show Street View'),
@@ -405,6 +408,15 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
       'should render local modal Imagery Unavailable state',
     );
     assert.deepEqual(findBlockedFallbackHosts(env!.dom.window.document.body.innerHTML), []);
+  });
+
+  it('suppresses inline Street View over non-google basemaps and shows Cadastral Aerial Context instead', async () => {
+    const container = await mountPopup({ availability: true, basemapProvider: 'non-google' });
+    const badge = container.querySelector('[data-testid="popup-imagery-badge"]');
+    assert.ok(badge?.textContent?.includes('Cadastral Aerial Context'));
+    const img = container.querySelector('img') as HTMLImageElement | null;
+    assert.ok(img?.getAttribute('src')?.startsWith('/api/map/static-thumbnail?'));
+    assert.ok(!img?.getAttribute('src')?.includes('/api/streetview/static'));
   });
 
   it('contains zero images.unsplash.com or placehold.co URLs in FeaturePopup.tsx', () => {

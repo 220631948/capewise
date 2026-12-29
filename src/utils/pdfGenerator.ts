@@ -24,7 +24,7 @@
  *   - pdf-lib (PDFDocument, rgb, StandardFonts)
  *   - getZoningDetails from '@/utils/zoningLookup'
  *   - ComparisonDossier types from '@/services/comparisonDossierService'
- *   - backend endpoints /api/streetview/static and /api/map/static-thumbnail (EPSG:4326 bbox)
+ *   - backend endpoint /api/map/static-thumbnail (EPSG:4326 bbox)
  *
  * DATA FLOW:
  *   Input:
@@ -51,7 +51,6 @@
  * ============================================================
  */
 import { getZoningDetails } from '@/utils/zoningLookup';
-import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import type { ComparisonDossier, ComparisonDossierEntry } from '@/services/comparisonDossierService';
 import {
   COCT_DMS_2015_STATUTORY_DISCLAIMER,
@@ -502,18 +501,6 @@ export async function buildPropertyPDFReportBytes(
 
   if (coordsValid) {
     try {
-      const staticUrl = `${window.location.origin}/api/streetview/static?lat=${lat}&lng=${lng}&size=600x300`;
-      const imageRes = await fetchWithAuthRetry(staticUrl);
-      if (imageRes.ok) {
-        imageEmbedded = await embedImageBytes(await imageRes.arrayBuffer());
-      }
-    } catch {
-      imageEmbedded = false;
-    }
-  }
-
-  if (!imageEmbedded && coordsValid) {
-    try {
       const dLng = 0.005;
       const dLat = 0.0035;
       const bbox = `${lng - dLng},${lat - dLat},${lng + dLng},${lat + dLat}`;
@@ -531,7 +518,7 @@ export async function buildPropertyPDFReportBytes(
   }
 
   if (staticOverviewUsed) {
-    page.drawText('Static cadastral overview (WebGL/street imagery unavailable)', {
+    page.drawText('Cadastral parcel overview (City of Cape Town open data)', {
       x: margin,
       y: cursorY - imgBoxHeight - 10,
       size: 7.5,
@@ -552,7 +539,7 @@ export async function buildPropertyPDFReportBytes(
       borderWidth: 1,
     });
 
-    page.drawText('GROUND-LEVEL PARCEL FRONTAGE PANORAMA', {
+    page.drawText('CADASTRAL PARCEL OVERVIEW UNAVAILABLE', {
       x: margin + (imgBoxWidth / 2) - 120,
       y: cursorY - (imgBoxHeight / 2) + 10,
       size: 10,

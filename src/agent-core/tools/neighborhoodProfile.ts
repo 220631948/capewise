@@ -76,6 +76,12 @@ export interface NeighborhoodProfileToolInput {
   radiusMeters?: number;
   parcelId?: string;
   categories?: AmenityCategory[];
+  /**
+   * Display context for the result. Google Places results may only be returned
+   * when paired with a Google Map ('google-map'). Defaults to 'text-only',
+   * which emits open-data accessibility summaries without calling Google Places.
+   */
+  outputMode?: 'google-map' | 'text-only';
 }
 
 function assertValidCenter(lngLat: LngLat): void {
@@ -149,6 +155,13 @@ export function createNeighborhoodProfileTool(
           items: { type: 'string' },
           description: 'Optional subset of amenity categories to evaluate.',
         },
+        outputMode: {
+          type: 'string',
+          enum: ['google-map', 'text-only'],
+          default: 'text-only',
+          description:
+            'Display context: use "google-map" only when results will render alongside a Google Map; "text-only" returns open-data summaries.',
+        },
       },
       required: ['center'],
     },
@@ -162,47 +175,55 @@ export function createNeighborhoodProfileTool(
     ): Promise<ToolResult> => {
       assertValidCenter(input.center);
 
-      const radius: AllowedRadius = isAllowedRadius(input.radiusMeters || 1500)
-        ? (input.radiusMeters as AllowedRadius)
+      const requestedRadius = input.radiusMeters ?? 1500;
+      const radius: AllowedRadius = isAllowedRadius(requestedRadius)
+        ? requestedRadius
         : 1500;
 
       const parcelId = input.parcelId || `point_${input.center[0]}_${input.center[1]}`;
+      const outputMode: 'google-map' | 'text-only' = input.outputMode === 'google-map' ? 'google-map' : 'text-only';
 
-      // In agent-core runtime, resolve places via deps.fetch or verified Cape Town CBD fixture fallback
+      // Google Places outputs are restricted to Google Map-paired interactive views.
+      // Text-only reports use open-data / non-Google baseline summaries.
       let rawPlaces: PlaceRecord[] = [];
-      let provider: 'google-places' | 'osm' | 'fixture' | 'hybrid' = 'fixture';
+      let provider: 'google-places' | 'osm' | 'fixture' | 'hybrid' = 'osm';
 
-      try {
-        const res = await deps.fetch('/api/places/nearbySearch', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-tenant-id': ctx.tenantId || 'default',
-            'x-places-fixture': 'true',
-          },
-          body: JSON.stringify({
-            center: input.center,
-            radiusMeters: radius,
-            parcelId,
-          }),
-        });
+      if (outputMode === 'google-map') {
+        try {
+          const res = await deps.fetch('/api/places/nearbySearch', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-tenant-id': ctx.tenantId || 'default',
+            },
+            body: JSON.stringify({
+              center: input.center,
+              radiusMeters: radius,
+              parcelId,
+            }),
+          });
 
-        if (res.ok) {
-          const body = (await res.json()) as any;
-          if (Array.isArray(body.places) && body.places.length > 0) {
-            rawPlaces = body.places;
-            provider = body.provider || 'fixture';
+          if (res.ok) {
+            const body = (await res.json()) as any;
+            if (Array.isArray(body.places) && body.places.length > 0) {
+              rawPlaces = body.places;
+              provider = body.provider || 'google-places';
+            }
           }
+        } catch {
+          // Fallback gracefully to offline open-data baseline if server fetch fails
+          rawPlaces = getFixturePlaces(input.center).map((p) => ({ ...p, source: 'osm', tier: 1 }));
+          provider = 'osm';
         }
-      } catch {
-        // Fallback gracefully to offline fixtures if server fetch fails
-        rawPlaces = getFixturePlaces(input.center);
-        provider = 'fixture';
       }
 
       if (rawPlaces.length === 0) {
-        rawPlaces = getFixturePlaces(input.center);
-        provider = 'fixture';
+        rawPlaces = getFixturePlaces(input.center).map((p) => ({
+          ...p,
+          source: outputMode === 'text-only' ? 'osm' : p.source,
+          tier: outputMode === 'text-only' ? 1 : p.tier,
+        }));
+        provider = outputMode === 'text-only' ? 'osm' : 'fixture';
       }
 
       // Filter by requested categories if supplied
@@ -239,7 +260,10 @@ export function createNeighborhoodProfileTool(
         .map(n => `${n.label}: ${n.nearestPlaceName} (${n.straightLineDistanceMeters}m)`)
         .join(', ');
 
-      const summaryText = `Neighborhood Profile for ${profile.parcelId} within ${profile.radiusMeters}m: ${profile.totalAmenitiesCount} total amenities across ${profile.categories.filter(c => c.count > 0).length} categories. Nearest places: ${nearestDesc || 'none within radius'}. Walking route distances unconfigured (straight-line geodesic only).`;
+      const summaryText =
+        outputMode === 'text-only'
+          ? `Open-Data Neighborhood Profile for ${profile.parcelId} within ${profile.radiusMeters}m: ${profile.totalAmenitiesCount} amenities across ${profile.categories.filter(c => c.count > 0).length} categories. Nearest open-data indicators: ${nearestDesc || 'none within radius'}. Straight-line geodesic distances only (open-data summary; Google Places omitted in text-only mode).`
+          : `Neighborhood Profile for ${profile.parcelId} within ${profile.radiusMeters}m: ${profile.totalAmenitiesCount} total amenities across ${profile.categories.filter(c => c.count > 0).length} categories. Nearest places: ${nearestDesc || 'none within radius'}. Walking route distances unconfigured (straight-line geodesic only).`;
 
       return {
         content: [
@@ -254,6 +278,13 @@ export function createNeighborhoodProfileTool(
               nearestIndicators: profile.nearestIndicators,
               summaryText,
               provider: profile.provider,
+              displayContext: outputMode,
+              requiresGoogleMapDisplay: outputMode === 'google-map' && profile.provider === 'google-places',
+              googlePlacesRestricted: outputMode === 'text-only',
+              attribution:
+                outputMode === 'google-map' && profile.provider === 'google-places'
+                  ? 'Powered by Google'
+                  : 'OpenStreetMap contributors (ODbL) & City of Cape Town Open Data',
             },
           },
           {

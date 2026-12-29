@@ -44,11 +44,12 @@
  * ============================================================
  */
 
-import { test } from 'node:test';
+import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import type { RequestHandler } from 'express';
 import { registerPlacesRoutes, DEFAULT_NEARBY_SEARCH_CONCURRENCY } from './placesRoutes.ts';
+import { resetPlacesQuotaCountersForTesting } from '../quota/googlePlacesQuotaGuard.ts';
 import {
   ALL_CATEGORIES,
   CATEGORY_PLACE_TYPES,
@@ -104,8 +105,13 @@ async function req(method: string, url: string, headers: Record<string, string> 
 }
 
 test('setup: start test server', async () => {
+  resetPlacesQuotaCountersForTesting();
   await startServer();
   assert.ok(baseUrl, 'server started');
+});
+
+beforeEach(() => {
+  resetPlacesQuotaCountersForTesting();
 });
 
 test('t0. GET /api/places/nearby is mounted and returns 200 [] when no API key', async () => {
@@ -285,57 +291,26 @@ async function withMockedPlacesFetch(
   }
 }
 
-test('t12. POST /api/places/nearbySearch ignores spoofed x-tenant-id and never reads another tenant placeCache', async () => {
+test('t12. POST /api/places/nearbySearch ignores spoofed x-tenant-id and never reads or writes placeCache', async () => {
   const prevKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
   process.env.GOOGLE_MAPS_PLATFORM_KEY = '';
 
   const center = [18.4241, -33.9249];
   const radiusMeters = 1500;
   const categories = ['public_transport'];
-  const catHash = categories.slice().sort().join(',');
   const safeParcelId = 'erf_1042';
-  const suffix = `parcel_${safeParcelId}_r${radiusMeters}_cat_${Buffer.from(catHash).toString('base64').substring(0, 32)}`;
 
-  const cacheDocs: Record<string, any> = {
-    [`tenant_tenant-b_${suffix}`]: {
-      tenantId: 'tenant-b',
-      places: [{ id: 'secret-tenant-b-place', name: 'Tenant B Private Cache' }],
-      provider: 'google-places',
-      fetchedAt: '2026-12-21T00:00:00Z',
-      expiresAt: Date.now() + 60_000,
-    },
-    [`tenant_tenant-a_${suffix}`]: {
-      tenantId: 'tenant-a',
-      places: [{ id: 'tenant-a-place', name: 'Tenant A Cache' }],
-      provider: 'google-places',
-      fetchedAt: '2026-12-21T00:00:00Z',
-      expiresAt: Date.now() + 60_000,
-    },
-    [`tenant_default_${suffix}`]: {
-      tenantId: 'default',
-      places: [{ id: 'public-default-place', name: 'Public Default Cache' }],
-      provider: 'google-places',
-      fetchedAt: '2026-12-21T00:00:00Z',
-      expiresAt: Date.now() + 60_000,
-    },
-  };
-
-  const readDocIds: string[] = [];
+  const touchedCollections: string[] = [];
   const mockDb: any = {
-    collection: (_col: string) => ({
-      doc: (docId: string) => ({
-        get: async () => {
-          readDocIds.push(docId);
-          return {
-            exists: Boolean(cacheDocs[docId]),
-            data: () => cacheDocs[docId],
-          };
-        },
-        set: async (data: any) => {
-          cacheDocs[docId] = data;
-        },
-      }),
-    }),
+    collection: (col: string) => {
+      touchedCollections.push(col);
+      return {
+        doc: () => ({
+          get: async () => ({ exists: false, data: () => undefined }),
+          set: async () => {},
+        }),
+      };
+    },
   };
 
   const mockAdminAuth = {
@@ -362,7 +337,7 @@ test('t12. POST /api/places/nearbySearch ignores spoofed x-tenant-id and never r
   const localBase = `http://127.0.0.1:${port}`;
 
   try {
-    // 1. Authenticated as tenant-a with spoofed x-tenant-id: tenant-b -> must read tenant-a cache only
+    // Without API key, live-only handler returns 503 and never touches placeCache
     const authedRes = await fetch(`${localBase}/api/places/nearbySearch`, {
       method: 'POST',
       headers: {
@@ -372,29 +347,9 @@ test('t12. POST /api/places/nearbySearch ignores spoofed x-tenant-id and never r
       },
       body: JSON.stringify({ center, parcelId: safeParcelId, radiusMeters, categories }),
     });
-    assert.equal(authedRes.status, 200);
-    assert.equal(authedRes.headers.get('x-places-cache'), 'HIT');
-    const authedJson: any = await authedRes.json();
-    assert.equal(authedJson.places[0].id, 'tenant-a-place');
-    assert.ok(!readDocIds.some((id) => id.includes('tenant-b')), 'must never query tenant-b cache key');
+    assert.equal(authedRes.status, 503);
+    assert.ok(!touchedCollections.includes('placeCache'), 'must never read or write placeCache');
 
-    // 2. Unauthenticated request with spoofed x-tenant-id: tenant-b -> must use default namespace
-    readDocIds.length = 0;
-    const publicRes = await fetch(`${localBase}/api/places/nearbySearch`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-tenant-id': 'tenant-b',
-      },
-      body: JSON.stringify({ center, parcelId: safeParcelId, radiusMeters, categories }),
-    });
-    assert.equal(publicRes.status, 200);
-    const publicJson: any = await publicRes.json();
-    assert.equal(publicJson.places[0].id, 'public-default-place');
-    assert.equal(readDocIds[0], `tenant_default_${suffix}`);
-
-    // 3. Unsafe characters in verified tenantId claim are sanitized before Firestore doc ID interpolation
-    readDocIds.length = 0;
     const dirtyRes = await fetch(`${localBase}/api/places/nearbySearch`, {
       method: 'POST',
       headers: {
@@ -404,46 +359,29 @@ test('t12. POST /api/places/nearbySearch ignores spoofed x-tenant-id and never r
       body: JSON.stringify({ center, parcelId: safeParcelId, radiusMeters, categories }),
     });
     assert.equal(dirtyRes.status, 503);
-    assert.equal(readDocIds[0], `tenant____tenant-b_evil_${suffix}`);
+    assert.ok(!touchedCollections.includes('placeCache'), 'must never read or write placeCache');
   } finally {
     process.env.GOOGLE_MAPS_PLATFORM_KEY = prevKey;
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 });
 
-test('t13. GET /api/places/details/:placeId ignores spoofed x-tenant-id and scopes placeCache to verified token', async () => {
+test('t13. GET /api/places/details/:placeId proxies live with Cache-Control: no-store and never touches placeCache', async () => {
   const prevKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
-  process.env.GOOGLE_MAPS_PLATFORM_KEY = 'fake-key-for-cache-test';
+  const origFetch = globalThis.fetch;
+  process.env.GOOGLE_MAPS_PLATFORM_KEY = 'fake-key-for-live-details-test';
 
-  const cacheDocs: Record<string, any> = {
-    'tenant_tenant-b_place_details_ChIJ_test': {
-      tenantId: 'tenant-b',
-      payload: { id: 'ChIJ_test', displayName: { text: 'Tenant B Secret Place' } },
-      expiresAt: Date.now() + 60_000,
-    },
-    'tenant_tenant-a_place_details_ChIJ_test': {
-      tenantId: 'tenant-a',
-      payload: { id: 'ChIJ_test', displayName: { text: 'Tenant A Place' } },
-      expiresAt: Date.now() + 60_000,
-    },
-  };
-
-  const readDocIds: string[] = [];
+  const touchedCollections: string[] = [];
   const mockDb: any = {
-    collection: (_col: string) => ({
-      doc: (docId: string) => ({
-        get: async () => {
-          readDocIds.push(docId);
-          return {
-            exists: Boolean(cacheDocs[docId]),
-            data: () => cacheDocs[docId],
-          };
-        },
-        set: async (data: any) => {
-          cacheDocs[docId] = data;
-        },
-      }),
-    }),
+    collection: (col: string) => {
+      touchedCollections.push(col);
+      return {
+        doc: () => ({
+          get: async () => ({ exists: false, data: () => undefined }),
+          set: async () => {},
+        }),
+      };
+    },
   };
 
   const mockAdminAuth = {
@@ -468,8 +406,19 @@ test('t13. GET /api/places/details/:placeId ignores spoofed x-tenant-id and scop
   const port = (srv.address() as { port: number }).port;
   const localBase = `http://127.0.0.1:${port}`;
 
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    if (url.startsWith('https://places.googleapis.com/v1/places/')) {
+      return new Response(JSON.stringify({ id: 'ChIJ_test', displayName: { text: 'Live Place' } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return origFetch(input, init);
+  }) as typeof fetch;
+
   try {
-    const res = await fetch(`${localBase}/api/places/details/ChIJ_test`, {
+    const res = await origFetch(`${localBase}/api/places/details/ChIJ_test`, {
       method: 'GET',
       headers: {
         authorization: 'Bearer token-tenant-a',
@@ -477,11 +426,13 @@ test('t13. GET /api/places/details/:placeId ignores spoofed x-tenant-id and scop
       },
     });
     assert.equal(res.status, 200);
-    assert.equal(res.headers.get('x-places-cache'), 'HIT');
+    assert.equal(res.headers.get('x-places-cache'), 'BYPASS');
+    assert.equal(res.headers.get('cache-control'), 'no-store');
     const json: any = await res.json();
-    assert.equal(json.displayName.text, 'Tenant A Place');
-    assert.deepEqual(readDocIds, ['tenant_tenant-a_place_details_ChIJ_test']);
+    assert.equal(json.displayName.text, 'Live Place');
+    assert.ok(!touchedCollections.includes('placeCache'), 'must never read or write placeCache');
   } finally {
+    globalThis.fetch = origFetch;
     process.env.GOOGLE_MAPS_PLATFORM_KEY = prevKey;
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }

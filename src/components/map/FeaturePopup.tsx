@@ -86,6 +86,7 @@ const FEATURE_POPUP_COMPACT_OPTIONS = {
 } as const;
 
 const ValuationTrendMiniChart = lazy(() => import('./ValuationTrendMiniChart'));
+const GoogleMapsCanvas = lazy(() => import('./GoogleMapsCanvas'));
 
 export type PopupImageryMode = 'checking' | 'streetview' | 'cadastral' | 'unavailable';
 
@@ -112,6 +113,13 @@ export interface FeaturePopupProps {
   valuationTimeoutMs?: number;
   availabilityTimeoutMs?: number;
   onGeneratePdf?: (data: PropertyPDFData) => Promise<void>;
+  /**
+   * Indicates whether this popup is rendered over a Google Map or a non-Google
+   * basemap (e.g. MapLibre Esri/OpenTopoMap/OpenFreeMap). When 'non-google',
+   * inline Google Street View is suppressed over the basemap and Street View
+   * opens inside an isolated Google Maps JS modal.
+   */
+  basemapProvider?: 'google' | 'non-google';
 }
 
 export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
@@ -125,7 +133,9 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
   valuationTimeoutMs = DEFAULT_POPUP_LOOKUP_TIMEOUT_MS,
   availabilityTimeoutMs = DEFAULT_POPUP_LOOKUP_TIMEOUT_MS,
   onGeneratePdf,
+  basemapProvider = 'non-google',
 }) => {
+  const isGoogleBasemap = basemapProvider === 'google';
   const { token: streetViewMediaToken, loading: streetViewMediaTokenLoading } =
     useMapsMediaToken('streetview:static');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
@@ -224,10 +234,14 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
     [coordsValid, lng, lat, erfNo],
   );
 
-  // Street View availability probe -> Cadastral Aerial Context -> Imagery Unavailable
-  const [imageryMode, setImageryMode] = useState<PopupImageryMode>(() =>
-    isDrawingAnnotation || !coordsValid ? 'unavailable' : 'checking',
-  );
+  // Street View availability probe -> Cadastral Aerial Context -> Imagery Unavailable.
+  // When mounted over a non-Google basemap (MapLibre Esri/OpenTopoMap/OpenFreeMap),
+  // render Cadastral Aerial Context inline so Google Street View never overlays a non-Google map.
+  const [imageryMode, setImageryMode] = useState<PopupImageryMode>(() => {
+    if (isDrawingAnnotation || !coordsValid) return 'unavailable';
+    if (!isGoogleBasemap) return cadastralThumbUrl ? 'cadastral' : 'unavailable';
+    return 'checking';
+  });
 
   useEffect(() => {
     setCarouselIndex(0);
@@ -236,6 +250,11 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
 
     if (isDrawingAnnotation || !coordsValid) {
       setImageryMode('unavailable');
+      return;
+    }
+
+    if (!isGoogleBasemap) {
+      setImageryMode(cadastralThumbUrl ? 'cadastral' : 'unavailable');
       return;
     }
 
@@ -260,7 +279,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
     return () => {
       controller.abort();
     };
-  }, [parcelIdentityKey, isDrawingAnnotation, coordsValid, lng, lat, cadastralThumbUrl, availabilityTimeoutMs, fetchFn]);
+  }, [parcelIdentityKey, isDrawingAnnotation, isGoogleBasemap, coordsValid, lng, lat, cadastralThumbUrl, availabilityTimeoutMs, fetchFn]);
 
   const streetViewSlides = useMemo(
     () => [
@@ -694,7 +713,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                         onError={() => setImageryMode('unavailable')}
                       />
                     </button>
-                    <div className="absolute bottom-0 inset-x-0 bg-linear-to-t from-surface-900/95 via-surface-900/70 to-transparent p-2.5 flex items-center justify-between">
+                    <div className="absolute bottom-0 inset-x-0 bg-linear-to-t from-surface-900/95 via-surface-900/70 to-transparent p-2.5 flex items-center justify-between gap-1.5">
                       <span className="text-xs font-semibold text-surface-100 truncate">
                         Cadastral Aerial Context
                       </span>
@@ -703,8 +722,8 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                         onClick={() => setShowStreetViewModal(true)}
                         className="min-h-[44px] px-3 text-xs font-bold text-primary-300 hover:text-primary-200 flex items-center gap-1.5 shrink-0 ml-1 bg-surface-900/80 border border-primary-500/40 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
                       >
-                        <MapIcon className="w-3.5 h-3.5" />
-                        Expand
+                        <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                        {isGoogleBasemap ? 'Expand' : 'Google Street View'}
                       </button>
                     </div>
                   </>
@@ -1051,6 +1070,29 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                     POV: {svHeading}° {svHeading === 0 ? 'N' : svHeading === 90 ? 'E' : svHeading === 180 ? 'S' : 'W'} | Pitch: {svPitch}°
                   </div>
                 </>
+              ) : !isGoogleBasemap && coordsValid ? (
+                <div className="w-full h-full">
+                  <Suspense
+                    fallback={
+                      <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center text-surface-300">
+                        <Loader2 className="w-6 h-6 animate-spin text-primary-400 mb-2" aria-hidden="true" />
+                        <span className="text-xs font-bold uppercase tracking-wider text-surface-300">
+                          Loading Google Street View...
+                        </span>
+                      </div>
+                    }
+                  >
+                    <GoogleMapsCanvas
+                      center={{ lat, lng }}
+                      mode="streetview"
+                      heading={svHeading}
+                      pitch={svPitch}
+                      heightClassName="h-full"
+                      className="h-full w-full rounded-none border-0"
+                      attributionScope="streetview"
+                    />
+                  </Suspense>
+                </div>
               ) : imageryMode === 'cadastral' && cadastralModalUrl ? (
                 <>
                   <img

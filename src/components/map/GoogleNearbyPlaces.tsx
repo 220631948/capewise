@@ -37,7 +37,7 @@
  *   - Debounce nearby queries on pan to avoid request storms.
  * ============================================================
  */
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useState, useMemo, useCallback, lazy, Suspense } from 'react';
 import {
   AlertTriangle,
   Loader2,
@@ -54,6 +54,9 @@ import {
 import { Card } from '@/components/ui/Card';
 import { cn } from '@/lib/utils';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
+import type { GoogleMapPlaceMarker } from './GoogleMapsCanvas';
+
+const GoogleMapsCanvas = lazy(() => import('./GoogleMapsCanvas'));
 
 export type NearbyPlaceCategoryKey = 'transit' | 'school' | 'health' | 'retail' | 'food' | 'other';
 
@@ -84,13 +87,20 @@ export function classifyNearbyPlaceCategory(primaryType?: string | null): Nearby
 interface GoogleNearbyPlacesProps {
   location: { lat: number; lng: number };
   radius?: number;
+  /** Set true only when the parent view already renders a paired GoogleMapsCanvas. */
+  hideEmbeddedMap?: boolean;
 }
 
-export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location, radius = 1000 }) => {
+export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({
+  location,
+  radius = 1000,
+  hideEmbeddedMap = false,
+}) => {
   const [places, setPlaces] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<NearbyPlaceCategoryKey | null>(null);
+  const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
   const [retryToken, setRetryToken] = useState(0);
 
   const handleRetry = useCallback(() => {
@@ -186,6 +196,20 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
     return places.filter((p) => classifyNearbyPlaceCategory(p.primaryType) === selectedCategory);
   }, [places, selectedCategory]);
 
+  const mapMarkers = useMemo<GoogleMapPlaceMarker[]>(() => {
+    return filteredPlaces
+      .slice(0, 15)
+      .filter((p) => typeof p.location?.latitude === 'number' && typeof p.location?.longitude === 'number')
+      .map((p) => ({
+        id: String(p.id || p.name || ''),
+        name: String(p.displayName?.text || 'Place'),
+        lat: p.location.latitude,
+        lng: p.location.longitude,
+        category: p.primaryType,
+        rating: typeof p.rating === 'number' ? p.rating : null,
+      }));
+  }, [filteredPlaces]);
+
   if (isLoading) {
     return (
       <div className="flex flex-col items-center justify-center py-12 gap-3">
@@ -231,7 +255,28 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
+      {!hideEmbeddedMap && (
+        <Suspense
+          fallback={
+            <div className="h-52 w-full rounded-xl border border-border-default bg-muted flex items-center justify-center">
+              <Loader2 className="w-5 h-5 animate-spin text-primary-500" aria-hidden="true" />
+            </div>
+          }
+        >
+          <GoogleMapsCanvas
+            center={location}
+            zoom={15}
+            mode="map"
+            places={mapMarkers}
+            selectedPlaceId={selectedPlaceId}
+            onSelectPlace={setSelectedPlaceId}
+            heightClassName="h-52"
+            attributionScope="places"
+          />
+        </Suspense>
+      )}
+
       <div className="flex flex-wrap gap-2">
         <button 
           onClick={() => setSelectedCategory(null)}
@@ -258,8 +303,18 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
       </div>
 
       <div className="grid gap-2">
-        {filteredPlaces.slice(0, 15).map((place) => (
-          <div key={place.id} className="group bg-elevated/60 p-3 rounded-xl border border-border-default hover:border-primary-500/30 hover:shadow-sm transition-[color,background-color,border-color,opacity,transform] flex items-start gap-3">
+        {filteredPlaces.slice(0, 15).map((place) => {
+          const isSelected = selectedPlaceId === place.id;
+          return (
+          <button
+            type="button"
+            key={place.id}
+            onClick={() => setSelectedPlaceId(place.id)}
+            className={cn(
+              "w-full text-left group bg-elevated/60 p-3 rounded-xl border hover:border-primary-500/30 hover:shadow-sm transition-[color,background-color,border-color,opacity,transform] flex items-start gap-3 focus-ring cursor-pointer",
+              isSelected ? "border-primary-500 bg-primary-500/5" : "border-border-default"
+            )}
+          >
             <div className="p-2 rounded-lg bg-muted text-surface-400 group-hover:bg-primary-500/10 group-hover:text-primary-500 transition-colors">
                <MapPin className="w-4 h-4" />
             </div>
@@ -285,8 +340,9 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
                   )}
                </div>
             </div>
-          </div>
-        ))}
+          </button>
+          );
+        })}
 
         {filteredPlaces.length > 15 && (
            <p className="text-[10px] text-surface-400 text-center font-medium py-2">
@@ -295,11 +351,13 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
         )}
       </div>
 
-      <div className="bg-primary-500/10 p-4 rounded-xl border border-primary-500/20 flex items-start gap-3">
-         <Info className="h-4 w-4 text-primary-400 shrink-0 mt-0.5" />
-         <p className="text-[10px] leading-relaxed text-primary-300 italic">
-           Amenities are enriched via Google Places (New). Ratings match local crowd-sourced data as of today. 
-           Proximity metrics can influence property yield and lifestyle indices.
+      <div
+        data-testid="google-places-attribution"
+        className="bg-primary-500/10 p-3 rounded-xl border border-primary-500/20 flex items-start gap-3 text-left"
+      >
+         <Info className="h-4 w-4 text-primary-500 shrink-0 mt-0.5" aria-hidden="true" />
+         <p className="text-[10px] leading-relaxed text-fg-secondary">
+           <span className="font-bold text-fg-primary">Powered by Google.</span> Live Places data &copy; Google, displayed alongside Google Maps.
          </p>
       </div>
     </div>

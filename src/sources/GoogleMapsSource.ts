@@ -53,7 +53,6 @@
  * ============================================================
  */
 import { MapSourceContract } from '../contracts/MapSourceContract';
-import { resolveApiUrl } from '../utils/apiConfig';
 
 export const GoogleMapsPlatformSource: MapSourceContract = {
   id: 'google-maps-platform',
@@ -82,24 +81,8 @@ export const GoogleTrafficSource: MapSourceContract = {
   status: 'live',
   health: 'healthy',
   
-  mapLibreSource: {
-    type: 'raster',
-    tiles: [
-      resolveApiUrl('/api/tiles/traffic/{z}/{x}/{y}')
-    ],
-    tileSize: 256,
-    attribution: '© Google Traffic'
-  },
-  mapLibreLayers: [
-    {
-      id: 'google-traffic-layer',
-      type: 'raster',
-      source: 'google-traffic',
-      paint: {
-        'raster-opacity': 0.85
-      }
-    }
-  ],
+  mapLibreSource: null,
+  mapLibreLayers: [],
   
   license: 'Commercial',
   attribution: '© Google Traffic',

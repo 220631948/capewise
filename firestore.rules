@@ -614,12 +614,10 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
-    // ─── Place Cache (tenant-scoped) ──────────────────────────────────
+    // ─── Place Cache (deprecated; client writes disabled) ─────────────
     match /placeCache/{docId} {
-      allow read: if isDocTenantMember() || isSuperAdmin();
-      allow create: if isRequestTenantMatch() || isSuperAdmin();
-      allow update: if isDocTenantMember() && isRequestTenantMatch();
-      allow delete: if isSuperAdmin();
+      allow read: if isSuperAdmin();
+      allow write: if false;
     }
 
     // ─── Commercial Subscriptions (tenant-isolated, server writes only) ──

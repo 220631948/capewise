@@ -130,6 +130,7 @@ const FutureValuationMLPanel = lazy(() =>
 const GoogleStreetView = lazy(() =>
   import('@/components/map/GoogleStreetView').then((m) => ({ default: m.GoogleStreetView }))
 );
+const GoogleMapsCanvas = lazy(() => import('@/components/map/GoogleMapsCanvas'));
 const GoogleNearbyPlaces = lazy(() =>
   import('@/components/map/GoogleNearbyPlaces').then((m) => ({ default: m.GoogleNearbyPlaces }))
 );
@@ -1038,22 +1039,43 @@ const ParcelDetailPageContent = () => {
                     <div className="mb-8 space-y-4">
                        <h3 className="text-sm font-bold text-surface-900 uppercase tracking-tight flex items-center gap-2">
                          <MapPin className="w-4 h-4 text-state-error" />
-                         Street Level Context
+                         Street Level Context (Google Maps)
                        </h3>
-                       <div className="aspect-video bg-surface-100 rounded-xl overflow-hidden border border-surface-200 shadow-inner relative group">
-                          <Suspense fallback={<Skeleton className="w-full h-full" />}>
-                            <GoogleStreetView
-                               location={parcelData.center}
-                               label={parcelData.erfNumber ? `ERF ${parcelData.erfNumber}` : undefined}
-                               onStreetViewLoadedChange={setIsStreetViewLoaded}
-                               className="w-full h-full"
-                            />
-                          </Suspense>
-                          {isStreetViewLoaded && (
-                            <div className="absolute top-2 right-2 bg-surface-900/70 backdrop-blur-sm text-surface-100 text-[11px] px-2 py-0.5 rounded pointer-events-none">
-                               Google Street View™
-                            </div>
-                          )}
+                       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                         <div className="aspect-video bg-surface-100 rounded-xl overflow-hidden border border-surface-200 shadow-inner relative group">
+                            <Suspense fallback={<Skeleton className="w-full h-full" />}>
+                              <GoogleStreetView
+                                 location={parcelData.center}
+                                 label={parcelData.erfNumber ? `ERF ${parcelData.erfNumber}` : undefined}
+                                 onStreetViewLoadedChange={setIsStreetViewLoaded}
+                                 className="w-full h-full"
+                              />
+                            </Suspense>
+                            {isStreetViewLoaded && (
+                              <div className="absolute top-2 right-2 bg-surface-900/70 backdrop-blur-sm text-surface-100 text-[11px] px-2 py-0.5 rounded pointer-events-none">
+                                 Google Street View™
+                              </div>
+                            )}
+                         </div>
+                         <Suspense fallback={<Skeleton className="aspect-video w-full rounded-xl" />}>
+                           <GoogleMapsCanvas
+                             center={parcelData.center}
+                             zoom={17}
+                             mode="map"
+                             mapType="hybrid"
+                             parcelGeoJson={
+                               parcelData?.geometry
+                                 ? {
+                                     type: 'Feature',
+                                     geometry: parcelData.geometry,
+                                     properties: { erfNumber: parcelData.erfNumber },
+                                   }
+                                 : null
+                             }
+                             heightClassName="aspect-video"
+                             attributionScope="streetview"
+                           />
+                         </Suspense>
                        </div>
                     </div>
                   )}

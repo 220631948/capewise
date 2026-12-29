@@ -257,12 +257,11 @@ test('Firestore Rules: /ai_configurations/{docId} restricts writes to isSuperAdm
   );
 });
 
-test('Firestore Rules: /erfs, /source_catalog, /propertyEnrichment, and /placeCache split create/update and enforce isDocTenantMember() && isRequestTenantMatch() on update', () => {
+test('Firestore Rules: /erfs, /source_catalog, and /propertyEnrichment split create/update and enforce isDocTenantMember() && isRequestTenantMatch() on update', () => {
   const collections = [
     { name: '/erfs/{erfId}', pattern: /match\s+\/erfs\/\{erfId\}\s*\{([\s\S]*?)\n\s*\}/ },
     { name: '/source_catalog/{sourceId}', pattern: /match\s+\/source_catalog\/\{sourceId\}\s*\{([\s\S]*?)\n\s*\}/ },
     { name: '/propertyEnrichment/{docId}', pattern: /match\s+\/propertyEnrichment\/\{docId\}\s*\{([\s\S]*?)\n\s*\}/ },
-    { name: '/placeCache/{docId}', pattern: /match\s+\/placeCache\/\{docId\}\s*\{([\s\S]*?)\n\s*\}/ },
   ];
 
   for (const col of collections) {
@@ -289,6 +288,14 @@ test('Firestore Rules: /erfs, /source_catalog, /propertyEnrichment, and /placeCa
       `${col.name} must not use unscoped isRequestOwnerMatch()`
     );
   }
+});
+
+test('Firestore Rules: /placeCache blocks all client writes and restricts reads to super-admin for purge verification', () => {
+  const match = rulesContent.match(/match\s+\/placeCache\/\{docId\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(match, 'match /placeCache/{docId} rule block must exist in firestore.rules');
+  const body = match[1];
+  assert.match(body, /allow read:\s*if\s+isSuperAdmin\(\);/);
+  assert.match(body, /allow write:\s*if\s+false;/);
 });
 
 test('Firestore Rules: /property_notes, /field_observations, and /property_leads remove unscoped owner fallbacks and enforce tenant checks on create/read/update', () => {

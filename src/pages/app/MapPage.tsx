@@ -365,6 +365,7 @@ import {
    RailProjectsPanel,
  } from "./map/mapLazyChrome";
  export { deferredMapChrome } from "./map/mapLazyChrome";
+const GoogleMapsCanvas = React.lazy(() => import("@/components/map/GoogleMapsCanvas"));
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
 import { createMapRefBridge } from "@/components/map/mapRefBridge";
 const UnavailableMapPrimitive = () => null;
@@ -5662,7 +5663,47 @@ export const MapPage = () => {
                       mapRef.current?.resize();
                     }}
                   >
-                  {!canMountMap ? (
+                  {activeLayers.includes('google-traffic') ? (
+                    <Suspense
+                      fallback={
+                        <div role="status" aria-live="polite" className="flex h-full w-full items-center justify-center bg-surface-100 dark:bg-surface-200">
+                          <span className="sr-only">Loading Google Maps</span>
+                          <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+                        </div>
+                      }
+                    >
+                      <GoogleMapsCanvas
+                        center={{ lat: viewState.latitude, lng: viewState.longitude }}
+                        zoom={Math.round(viewState.zoom)}
+                        mode={is3DMap ? '3d' : 'map'}
+                        mapType={
+                          baseMap === 'satellite'
+                            ? 'satellite'
+                            : baseMap === 'hybrid'
+                              ? 'hybrid'
+                              : baseMap === 'terrain'
+                                ? 'terrain'
+                                : 'roadmap'
+                        }
+                        showTraffic={activeLayers.includes('google-traffic')}
+                        parcelGeoJson={
+                          selectedErf?.geometry
+                            ? {
+                                type: 'Feature',
+                                geometry: selectedErf.geometry,
+                                properties: selectedErf.properties || {},
+                              }
+                            : null
+                        }
+                        onExitGoogleMode={() =>
+                          setActiveLayers((prev) => prev.filter((id) => id !== 'google-traffic'))
+                        }
+                        heightClassName="h-full"
+                        className="h-full w-full rounded-none border-0"
+                        attributionScope="traffic"
+                      />
+                    </Suspense>
+                  ) : !canMountMap ? (
                     <div role="status" aria-live="polite" className="flex h-full w-full items-center justify-center bg-surface-100 dark:bg-surface-200">
                       <span className="sr-only">Loading interactive map</span>
                       <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
@@ -7081,6 +7122,7 @@ export const MapPage = () => {
                 <Suspense fallback={null}>
                   <FeaturePopup
                     popupInfo={popupInfo}
+                    basemapProvider="non-google"
                     onClose={() => setPopupInfo(null)}
                     onBookmark={() => setBookmarkDialogOpen(true)}
                     onVerify={() => {
