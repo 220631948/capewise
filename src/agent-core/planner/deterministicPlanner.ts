@@ -132,6 +132,33 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
     'planning check',
     'developer check',
   ],
+  bylaw_rag_inquiry: [
+    'bylaw',
+    'by-law',
+    'dms 2015',
+    'dms ',
+    'mpbl',
+    'spluma',
+    'section 99',
+    'section 42',
+    'setback departure',
+    'setback',
+    'departure',
+    'field notes',
+    'site notes',
+    'parcel history',
+    'field history',
+    'previous observations',
+    'prior observations',
+    'prior notes',
+    'team notes',
+    'workspace notes',
+    'zoning rule',
+    'planning rule',
+    'floor factor',
+    'coverage rule',
+    'height rule',
+  ],
 };
 
 export function classifyIntent(query: string): AgentIntent {
@@ -146,6 +173,7 @@ export function classifyIntent(query: string): AgentIntent {
     flood_risk_check: 0,
     comparable_sales: 0,
     parcel_due_diligence: 0,
+    bylaw_rag_inquiry: 0,
   };
   for (const [intent, keywords] of Object.entries(INTENT_KEYWORDS) as [
     Exclude<AgentIntent, 'unknown'>,
@@ -448,6 +476,25 @@ export function plan(request: RunRequest): AgentPlan {
         rationale: 'Join official CoCT Building Plan Approvals history for erf and suburb.',
       });
     }
+  } else if (intent === 'bylaw_rag_inquiry') {
+    const { erfNo } = extractErfAndSuburb(query, request);
+    const ragInput: Record<string, unknown> = {
+      query,
+      topK: 6,
+    };
+    if (center) {
+      ragInput.center = center;
+      ragInput.radiusMeters = radiusMeters;
+    }
+    if (erfNo) {
+      ragInput.propertyId = erfNo;
+    }
+    steps.push({
+      stepId: '1',
+      toolName: 'bylaw_rag_search',
+      input: ragInput,
+      rationale: 'Retrieve grounded DMS 2015 / MPBL / SPLUMA statutory clauses and tenant workspace history.',
+    });
   } else {
     return fallback(query, intent, undefined);
   }

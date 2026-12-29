@@ -51,8 +51,15 @@
 
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
-import { createEngine, type AgentStreamEvent } from '../../agent-core/index.ts';
+import {
+  createEngine,
+  type AgentStreamEvent,
+  type BylawRagSearchInput,
+  type BylawRagSearchResult,
+  type AgentToolContext,
+} from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
+import { hybridSearch } from '../rag/hybridRetrievalService.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
 
@@ -95,6 +102,11 @@ export interface AgentStreamRouteDeps {
   now?: () => number;
   fetchImpl?: typeof fetch;
   ttlMs?: number;
+  bylawRagSearch?: (
+    input: BylawRagSearchInput,
+    ctx: AgentToolContext,
+    isSuperAdmin: boolean
+  ) => Promise<BylawRagSearchResult>;
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
@@ -231,11 +243,12 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
     const verifiedUserId = decodedToken?.uid || 'anonymous';
     const verifiedTenantId =
       identity?.tenantId || (decodedToken as Record<string, unknown> | undefined)?.tenantId as string | undefined || 'default';
-    return { verifiedUserId, verifiedTenantId };
+    const isSuperAdmin = Boolean(identity?.isSuperAdmin);
+    return { verifiedUserId, verifiedTenantId, isSuperAdmin };
   };
 
   const streamHandler = async (req: Request, res: Response) => {
-    const { verifiedUserId, verifiedTenantId } = extractIdentity(req);
+    const { verifiedUserId, verifiedTenantId, isSuperAdmin } = extractIdentity(req);
 
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
@@ -472,6 +485,21 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         fetch: createAbortableFetch(baseFetch, abortController.signal),
         now: () => new Date(now()),
         newId: () => crypto.randomUUID(),
+        bylawRagSearch: async (ragInput, ragCtx) => {
+          if (deps.bylawRagSearch) {
+            return deps.bylawRagSearch(ragInput, ragCtx, isSuperAdmin);
+          }
+          return hybridSearch({
+            query: ragInput.query,
+            tenantId: ragCtx.tenantId,
+            scope: { uid: ragCtx.userId, isSuperAdmin },
+            propertyId: ragInput.propertyId,
+            zoningCodes: ragInput.zoningCodes,
+            center: ragInput.center,
+            radiusMeters: ragInput.radiusMeters,
+            topK: ragInput.topK,
+          });
+        },
       });
 
       const primaryListener: AgentStreamListener = {

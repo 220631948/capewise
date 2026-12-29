@@ -43,7 +43,7 @@ import {
   calculateStatutoryBulk,
   type StatutoryBulkEnvelope,
 } from '@/services/ZoningEnvelopeMassingService';
-import { geminiService } from '@/services/geminiService';
+import { geminiService, type GroundedCitation } from '@/services/geminiService';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useResolvedStatutoryParcel } from '@/hooks/useResolvedStatutoryParcel';
 import { useProjects } from '@/hooks/useProjects';
@@ -162,6 +162,7 @@ export const RezoningWizard: React.FC = () => {
   const [savedDrafts, setSavedDrafts] = useState<StatutoryDossierRecord<WizardState>[]>([]);
   const [currentStep, setCurrentStep] = useState<number>(1);
   const [loading, setLoading] = useState<boolean>(false);
+  const [groundedCitations, setGroundedCitations] = useState<GroundedCitation[]>([]);
   const [isPersisting, setIsPersisting] = useState<boolean>(false);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
 
@@ -483,14 +484,37 @@ SPLUMA Section 7 alignment:
 
 Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include explicit disclaimers that CapeWise is a decision-support engine, not a statutory authority or SACPLAN planner.`;
 
-      const aiResult = await geminiService.generateText(prompt);
-      if (aiResult && aiResult.trim().length > 50) {
-        setState((prev) => ({ ...prev, aiDraftedMotivation: aiResult }));
+      const ragQuery = `MPBL Section 42 rezoning ${state.currentZoning} to ${state.proposedZoning} MPBL Section 99 desirability SPLUMA Section 7 common boundary setback ${state.commonBoundarySetbackMeters}m height ${state.proposedHeightMeters}m coverage ${state.proposedCoveragePercent}% Erf ${state.erfNumber} ${state.suburb}`;
+      const grounded = await geminiService.generateGroundedText(
+        prompt,
+        undefined,
+        undefined,
+        {
+          enabled: true,
+          query: ragQuery,
+          propertyId: state.erfNumber,
+          zoningCodes: [state.currentZoning, state.proposedZoning],
+          center: state.coordinates,
+          radiusMeters: 500,
+          topK: 6,
+        }
+      );
+
+      if (grounded.text && grounded.text.trim().length > 50) {
+        const draftWithDisclaimer = /SACPLAN|not a statutory authority|municipal authority/i.test(grounded.text)
+          ? grounded.text
+          : `${grounded.text.trim()}\n\n[${REZONING_STATUTORY_DISCLAIMER}]`;
+        setGroundedCitations(grounded.citations);
+        setState((prev) => ({ ...prev, aiDraftedMotivation: draftWithDisclaimer }));
         toast({
-          title: 'Planning Motivation Drafted (Gemini AI)',
-          description: 'Server-mediated draft generated with DMS 2015 and SPLUMA citations.',
+          title: 'Planning Motivation Drafted (Grounded AI)',
+          description:
+            grounded.citations.length > 0
+              ? `Generated with ${grounded.citations.length} verified DMS 2015, MPBL, SPLUMA, and workspace citations.`
+              : 'Server-mediated draft generated with DMS 2015 and SPLUMA citations.',
         });
       } else {
+        setGroundedCitations([]);
         setState((prev) => ({ ...prev, aiDraftedMotivation: deterministicTemplate }));
         toast({
           title: 'Planning Motivation Drafted (Deterministic Fallback)',
@@ -498,6 +522,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
         });
       }
     } catch {
+      setGroundedCitations([]);
       setState((prev) => ({ ...prev, aiDraftedMotivation: deterministicTemplate }));
       toast({
         title: 'Planning Motivation Drafted (Fallback)',
@@ -922,6 +947,40 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
               <div className="p-4 rounded-xl border border-border-default bg-muted font-mono text-xs whitespace-pre-wrap max-h-96 overflow-y-auto text-fg-primary">
                 {state.aiDraftedMotivation}
               </div>
+
+              {groundedCitations.length > 0 && (
+                <div className="p-4 rounded-xl border border-border-default bg-muted/50 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-fg-primary">
+                      Verified Statutory &amp; Workspace Citations ({groundedCitations.length})
+                    </span>
+                    <span className="text-[11px] font-mono text-fg-secondary">
+                      DMS 2015 / MPBL / SPLUMA Corpus
+                    </span>
+                  </div>
+                  <ul className="space-y-1.5">
+                    {groundedCitations.map((citation) => (
+                      <li
+                        key={citation.id}
+                        className="p-2.5 rounded-lg border border-border-default bg-elevated text-xs space-y-0.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-fg-primary">
+                            {citation.kind === 'bylaw'
+                              ? `[${citation.id}] ${citation.clauseRef || citation.title}`
+                              : `[${citation.sourceType || 'workspace'}] ${citation.title}`}
+                          </span>
+                          <span className="text-[11px] font-mono text-primary-600 shrink-0">
+                            {citation.kind === 'bylaw' ? citation.statute || 'STATUTORY' : 'TENANT NOTE'}
+                          </span>
+                        </div>
+                        <p className="text-fg-secondary line-clamp-2">{citation.excerpt}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               <div className="flex justify-end gap-2">
                 <Button
                   type="button"

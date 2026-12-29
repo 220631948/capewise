@@ -47,6 +47,7 @@
 import { db as sqlDb } from './index.ts';
 import * as sqlSchema from './schema.ts';
 import { eq, desc, sql } from 'drizzle-orm';
+import { indexWorkspaceRecordAsync } from '../server/rag/embeddingService.ts';
 
 // Health-check cache for isSqlActive() — avoids hammering PostgreSQL on every
 // operation. Cached result is valid for 30 seconds.
@@ -268,6 +269,19 @@ export async function savePropertyNote(
         })
         .returning();
 
+      const resolvedId = String(result[0]?.id ?? docId);
+      if (tenantId) {
+        indexWorkspaceRecordAsync({
+          tenantId,
+          ownerUid: item.userUid,
+          sourceType: 'property_notes',
+          sourceId: resolvedId,
+          propertyId,
+          title: item.title,
+          content: item.content,
+        });
+      }
+
       return { 
         id: result[0]?.id, 
         firestoreId: docId, 
@@ -276,6 +290,18 @@ export async function savePropertyNote(
     } catch (sqlErr) {
       console.error('[DB-SQL-ERROR] Failed to save note to Cloud SQL:', sqlErr);
     }
+  }
+
+  if (tenantId && docId) {
+    indexWorkspaceRecordAsync({
+      tenantId,
+      ownerUid: item.userUid,
+      sourceType: 'property_notes',
+      sourceId: docId,
+      propertyId,
+      title: item.title,
+      content: item.content,
+    });
   }
 
   return { id: docId, firestoreId: docId };
@@ -436,10 +462,41 @@ export async function saveFieldObservation(
         })
         .returning();
 
+      const resolvedId = String(result[0]?.id ?? docId);
+      if (tenantId) {
+        indexWorkspaceRecordAsync({
+          tenantId,
+          ownerUid: item.userUid,
+          sourceType: 'field_observations',
+          sourceId: resolvedId,
+          propertyId,
+          title: `Field Observation (${item.riskRating} risk) — ${propertyId}`,
+          content: item.observationText,
+          lat: item.lat,
+          lng: item.lng,
+          metadata: { riskRating: item.riskRating },
+        });
+      }
+
       return { id: result[0]?.id, firestoreId: docId };
     } catch (sqlErr) {
       console.error('[DB-SQL-ERROR] Failed to save observation to SQL:', sqlErr);
     }
+  }
+
+  if (tenantId && docId) {
+    indexWorkspaceRecordAsync({
+      tenantId,
+      ownerUid: item.userUid,
+      sourceType: 'field_observations',
+      sourceId: docId,
+      propertyId,
+      title: `Field Observation (${item.riskRating} risk) — ${propertyId}`,
+      content: item.observationText,
+      lat: item.lat,
+      lng: item.lng,
+      metadata: { riskRating: item.riskRating },
+    });
   }
 
   return { id: docId, firestoreId: docId };

@@ -26,6 +26,7 @@ import type { RequestHandler } from 'express';
 import type { App } from 'firebase-admin/app';
 import type { AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
+import { indexWorkspaceRecordAsync } from '../rag/embeddingService.ts';
 import type {
   StatutoryDossierProvenance,
   StatutoryDossierRecord,
@@ -416,6 +417,25 @@ export function createSaveStatutoryDossierHandler(
       };
 
       await db.collection(COLLECTION_NAME).doc(id).set(record);
+
+      const resolvedTenantId = record.tenantId ?? uid;
+      indexWorkspaceRecordAsync({
+        tenantId: resolvedTenantId,
+        ownerUid: record.ownerUid,
+        sourceType: 'statutory_dossiers',
+        sourceId: record.id,
+        propertyId: record.erfNumber || record.parcelId,
+        title: record.title,
+        content: `${record.dossierType} dossier for Erf ${record.erfNumber} (${record.suburb}), v${record.version}`,
+        rawPayload: record.payload,
+        metadata: {
+          projectId: record.projectId,
+          dossierType: record.dossierType,
+          parcelId: record.parcelId,
+          version: record.version,
+        },
+      });
+
       return res.status(statusCode).json({ success: true, dossier: record });
     } catch (err: unknown) {
       console.error('[API] Saving statutory dossier failed:', err);

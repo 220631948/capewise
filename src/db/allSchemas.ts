@@ -14,7 +14,10 @@
  * CHANGE NOTES:
  *   - Created for FEAT-SOL-001 P0-C so energy tables participate in
  *     drizzle-kit migration generation alongside existing tables.
+ *   - 2026-12-29: Exported ragSchema.ts for the additive rag schema
+ *     (bylaw_clauses and workspace_embeddings).
  */
 
 export * from './schema';
 export * from './energySchema';
+export * from './ragSchema';

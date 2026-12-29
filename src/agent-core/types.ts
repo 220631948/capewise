@@ -87,6 +87,7 @@ export type AgentIntent =
   | 'flood_risk_check'
   | 'comparable_sales'
   | 'parcel_due_diligence'
+  | 'bylaw_rag_inquiry'
   | 'unknown';
 
 export type AgentBadge =
@@ -170,6 +171,40 @@ export interface AgentRunResult {
   badges: AgentBadge[];
 }
 
+export interface BylawRagSearchInput {
+  query: string;
+  center?: LngLat;
+  radiusMeters?: number;
+  propertyId?: string;
+  zoningCodes?: string[];
+  topK?: number;
+}
+
+export interface BylawRagHit {
+  kind: 'bylaw' | 'workspace';
+  id: string;
+  statute?: string;
+  clauseRef?: string;
+  sourceType?: string;
+  sourceId?: string;
+  propertyId?: string | null;
+  title: string;
+  excerpt: string;
+  sourceUrl?: string;
+  center?: LngLat | null;
+  distanceMeters?: number | null;
+  rrfScore: number;
+}
+
+export interface BylawRagSearchResult {
+  query: string;
+  bylaws: BylawRagHit[];
+  workspace: BylawRagHit[];
+  hits: BylawRagHit[];
+  backend?: string;
+  latencyMs?: number;
+}
+
 export interface AgentEngineDeps {
   fetch: typeof fetch;
   now: () => Date;
@@ -178,6 +213,10 @@ export interface AgentEngineDeps {
     input: { erfNo?: string; lngLat?: LngLat },
     ctx: AgentToolContext
   ) => Promise<Feature | FeatureCollection | null>;
+  bylawRagSearch?: (
+    input: BylawRagSearchInput,
+    ctx: AgentToolContext
+  ) => Promise<BylawRagSearchResult>;
 }
 
 export interface RunRequest {

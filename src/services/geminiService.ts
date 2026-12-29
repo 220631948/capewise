@@ -117,6 +117,35 @@ export interface SpatialQueryFilters {
   withinProject?: boolean;
 }
 
+export interface RagContextRequest {
+  enabled: boolean;
+  query?: string;
+  propertyId?: string;
+  zoningCodes?: string[];
+  center?: [number, number];
+  radiusMeters?: number;
+  topK?: number;
+  parcel?: Partial<ParcelRecord>;
+}
+
+export interface GroundedCitation {
+  id: string;
+  kind: 'bylaw' | 'workspace';
+  clauseRef?: string;
+  statute?: string;
+  sourceType?: string;
+  sourceId?: string;
+  title: string;
+  excerpt: string;
+  sourceUrl?: string;
+}
+
+export interface GroundedTextResult {
+  text: string | null;
+  citations: GroundedCitation[];
+  fallback?: boolean;
+}
+
 export const geminiService = {
   /**
    * PII Scrubber: Strips protected owner data before passing to LLM.
@@ -367,17 +396,41 @@ export const geminiService = {
   },
 
   /**
-   * Generic text generation utility via server proxy.
+   * Generic text generation utility via server proxy with optional RAG grounding.
    */
   async generateText(
     prompt: string,
     systemInstruction: string = SYSTEM_INSTRUCTION,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    ragContext?: RagContextRequest
   ): Promise<string | null> {
-    if (signal?.aborted) return null;
+    const result = await this.generateGroundedText(prompt, systemInstruction, signal, ragContext);
+    return result.text;
+  },
+
+  /**
+   * Grounded text generation via /api/gemini returning both generated prose
+   * and verified statutory/workspace citations. Scrubs any attached parcel PII
+   * through scrubParcelData() before network transmission.
+   */
+  async generateGroundedText(
+    prompt: string,
+    systemInstruction: string = SYSTEM_INSTRUCTION,
+    signal?: AbortSignal,
+    ragContext?: RagContextRequest
+  ): Promise<GroundedTextResult> {
+    if (signal?.aborted) return { text: null, citations: [], fallback: true };
     // Guests (no ID token) see unavailable (null); callers already null-handle.
     const idToken = await resolveIdToken();
-    if (!idToken || signal?.aborted) return null;
+    if (!idToken || signal?.aborted) return { text: null, citations: [], fallback: true };
+
+    const safeRagContext = ragContext
+      ? {
+          ...ragContext,
+          parcel: ragContext.parcel ? this.scrubParcelData(ragContext.parcel) : undefined,
+        }
+      : undefined;
+
     try {
       const response = await fetch('/api/gemini', {
         method: 'POST',
@@ -385,24 +438,32 @@ export const geminiService = {
         signal,
         body: JSON.stringify({
           action: 'insights',
-          payload: { prompt, systemInstruction }
-        })
+          payload: {
+            prompt,
+            systemInstruction,
+            ...(safeRagContext ? { ragContext: safeRagContext } : {}),
+          },
+        }),
       });
 
-      if (signal?.aborted) return null;
-      if (response.status === 401) return null;
+      if (signal?.aborted) return { text: null, citations: [], fallback: true };
+      if (response.status === 401) return { text: null, citations: [], fallback: true };
       const data = await response.json();
-      if (signal?.aborted) return null;
+      if (signal?.aborted) return { text: null, citations: [], fallback: true };
       if (response.status === 429 || data.isQuotaExceeded) {
-        return data.error;
+        return { text: data.error ?? null, citations: [], fallback: true };
       }
-      return data.text || null;
+      return {
+        text: data.text || null,
+        citations: Array.isArray(data.citations) ? data.citations : [],
+        fallback: Boolean(data.fallback),
+      };
     } catch (e: any) {
       if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
-        return null;
+        return { text: null, citations: [], fallback: true };
       }
       console.error("Failed to generate text:", e);
-      return null;
+      return { text: null, citations: [], fallback: true };
     }
   },
 

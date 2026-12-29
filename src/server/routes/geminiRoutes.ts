@@ -74,6 +74,12 @@ import {
   recordTenantQuotaCall,
   QUOTA_RESPONSES,
 } from '../quota/tenantQuotaGuard.ts';
+import {
+  hybridSearch,
+  formatRagCitationsForPrompt,
+  type HybridRagSearchRequest,
+  type HybridRagSearchResult,
+} from '../rag/hybridRetrievalService.ts';
 
 export interface GeminiRouteDependencies {
   adminAuth?: Auth | null;
@@ -81,6 +87,12 @@ export interface GeminiRouteDependencies {
   getAdminApp?: () => App | null;
   adminApp?: App | null;
   getDb?: () => Firestore | null;
+  ragSearch?: (request: HybridRagSearchRequest) => Promise<HybridRagSearchResult>;
+  generateContentFn?: (params: {
+    model: string;
+    contents: string;
+    config?: Record<string, unknown>;
+  }) => Promise<{ text?: string }>;
 }
 
 const AREA_SUMMARY_CLASS_TTL_MS: Record<string, number> = {
@@ -143,6 +155,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
     // mirror the areaSummary token-gate pattern. Runs AFTER input validation
     // above and BEFORE any model call below. parseQuery stays public
     // (cheap model + limiter + validation).
+    let verifiedChatAuth: { uid: string; tenantId: string; isSuperAdmin: boolean } | null = null;
     if (action === 'chat' || action === 'insights') {
       const idToken = req.headers.authorization?.split('Bearer ')[1];
       if (!idToken) {
@@ -150,7 +163,24 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
       }
       try {
         if (!adminAuth) throw new Error('Firebase Admin Auth not initialized');
-        await adminAuth.verifyIdToken(idToken);
+        const decoded = (await adminAuth.verifyIdToken(idToken)) as {
+          uid: string;
+          tenantId?: string;
+          role?: string;
+          isSuperAdmin?: boolean;
+        };
+        const resolvedUid = decoded.uid;
+        const resolvedTenantId =
+          typeof decoded.tenantId === 'string' && decoded.tenantId.trim().length > 0
+            ? decoded.tenantId.trim()
+            : resolvedUid;
+        const resolvedSuperAdmin =
+          decoded.role === 'super_admin' || Boolean(decoded.isSuperAdmin);
+        verifiedChatAuth = {
+          uid: resolvedUid,
+          tenantId: resolvedTenantId,
+          isSuperAdmin: resolvedSuperAdmin,
+        };
       } catch {
         return res.status(401).json({ error: 'Invalid or expired ID token.' });
       }
@@ -226,13 +256,100 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           delete config.maxOutputTokens;
         }
 
-        const result = await ai.models.generateContent({
-          model: targetModel,
-          contents: payload.prompt,
-          config,
-        });
+        let effectiveContents: string = payload.prompt ?? payload.message ?? '';
+        let groundedCitations: Array<{
+          id: string;
+          kind: 'bylaw' | 'workspace';
+          clauseRef?: string;
+          statute?: string;
+          sourceType?: string;
+          sourceId?: string;
+          title: string;
+          excerpt: string;
+          sourceUrl?: string;
+        }> | undefined;
 
-        return res.json({ text: result.text });
+        const ragCtx = payload?.ragContext;
+        if (ragCtx && typeof ragCtx === 'object' && ragCtx.enabled === true && verifiedChatAuth) {
+          try {
+            const ragSearchImpl = deps.ragSearch ?? hybridSearch;
+            const ragQuery =
+              typeof ragCtx.query === 'string' && ragCtx.query.trim().length > 0
+                ? ragCtx.query.trim().slice(0, 1000)
+                : String(effectiveContents).slice(0, 1000);
+
+            const ragResult = await ragSearchImpl({
+              query: ragQuery,
+              tenantId: verifiedChatAuth.tenantId,
+              scope: {
+                uid: verifiedChatAuth.uid,
+                isSuperAdmin: verifiedChatAuth.isSuperAdmin,
+              },
+              propertyId: typeof ragCtx.propertyId === 'string' ? ragCtx.propertyId.trim().slice(0, 128) : undefined,
+              zoningCodes: Array.isArray(ragCtx.zoningCodes)
+                ? ragCtx.zoningCodes.filter((z: unknown): z is string => typeof z === 'string').slice(0, 8)
+                : undefined,
+              center:
+                Array.isArray(ragCtx.center) && ragCtx.center.length === 2
+                  ? [Number(ragCtx.center[0]), Number(ragCtx.center[1])]
+                  : undefined,
+              radiusMeters:
+                typeof ragCtx.radiusMeters === 'number' && Number.isFinite(ragCtx.radiusMeters)
+                  ? ragCtx.radiusMeters
+                  : undefined,
+              topK: typeof ragCtx.topK === 'number' ? ragCtx.topK : 6,
+            });
+
+            // Re-scrub retrieved passages before prompt injection (fail closed on PII)
+            const citationBlock = formatRagCitationsForPrompt(ragResult);
+            if (citationBlock) {
+              effectiveContents = `${citationBlock}\n\n=== USER REQUEST ===\n${effectiveContents}`;
+            }
+
+            groundedCitations = [
+              ...ragResult.bylaws.map((b) => ({
+                id: b.id,
+                kind: 'bylaw' as const,
+                clauseRef: b.clauseRef,
+                statute: b.statute,
+                title: b.title,
+                excerpt: b.excerpt,
+                sourceUrl: b.sourceUrl,
+              })),
+              ...ragResult.workspace.map((w) => ({
+                id: w.id,
+                kind: 'workspace' as const,
+                sourceType: w.sourceType,
+                sourceId: w.sourceId,
+                title: w.title,
+                excerpt: w.excerpt,
+              })),
+            ];
+          } catch (ragErr) {
+            console.warn(
+              '[GEMINI-RAG] Retrieval failed; proceeding with ungrounded prompt:',
+              ragErr instanceof Error ? ragErr.message : ragErr
+            );
+          }
+        }
+
+        const result = deps.generateContentFn
+          ? await deps.generateContentFn({
+              model: targetModel,
+              contents: effectiveContents,
+              config,
+            })
+          : await ai.models.generateContent({
+              model: targetModel,
+              contents: effectiveContents,
+              config,
+            });
+
+        return res.json(
+          groundedCitations !== undefined
+            ? { text: result.text, citations: groundedCitations }
+            : { text: result.text }
+        );
       } else if (action === 'areaSummary') {
         // Phase 3: server-derive evidence pack + token gate + citation validator + cache + quota
         const { center, erfNumber, parcelRef, include } = payload?.references ?? {};

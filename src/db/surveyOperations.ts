@@ -39,6 +39,7 @@ import { db as sqlDb } from './index.ts';
 import * as sqlSchema from './schema.ts';
 import { eq, and, desc, inArray } from 'drizzle-orm';
 import type { VerifiedEvidenceItem, EvidenceProvenance } from '../types/evidence.ts';
+import { indexWorkspaceRecordAsync } from '../server/rag/embeddingService.ts';
 
 const isSqlActive = (): boolean => {
   return !!process.env.SQL_HOST;
@@ -189,6 +190,31 @@ export async function insertFieldInspections(inspections: FieldInspectionInput[]
       }));
 
       await sqlDb.insert(sqlSchema.fieldInspections).values(records);
+      for (const insp of inspections) {
+        indexWorkspaceRecordAsync({
+          tenantId: insp.tenantId,
+          ownerUid: insp.surveyorUserId,
+          sourceType: 'field_inspections',
+          sourceId: insp.id,
+          propertyId: insp.parcelId,
+          title: `Field Inspection (${insp.accessStatus}) — Parcel ${insp.parcelId}`,
+          content: [
+            insp.notes,
+            insp.observedLandUse ? `Observed land use: ${insp.observedLandUse}` : '',
+            insp.buildingCondition ? `Building condition: ${insp.buildingCondition}` : '',
+            insp.blockageReason ? `Blockage reason: ${insp.blockageReason}` : '',
+          ]
+            .filter(Boolean)
+            .join('. '),
+          lat: insp.lat,
+          lng: insp.lng,
+          metadata: {
+            batchId: insp.batchId,
+            accessStatus: insp.accessStatus,
+            qaStatus: insp.qaStatus || 'pending_review',
+          },
+        });
+      }
       return records.length;
     } catch (err) {
       console.error('[SURVEY-DB] Error bulk inserting inspections into PostgreSQL:', err);
@@ -216,6 +242,29 @@ export async function insertFieldInspections(inspections: FieldInspectionInput[]
       qaStatus: insp.qaStatus || 'pending_review',
       createdAt: now,
       updatedAt: now,
+    });
+    indexWorkspaceRecordAsync({
+      tenantId: insp.tenantId,
+      ownerUid: insp.surveyorUserId,
+      sourceType: 'field_inspections',
+      sourceId: insp.id,
+      propertyId: insp.parcelId,
+      title: `Field Inspection (${insp.accessStatus}) — Parcel ${insp.parcelId}`,
+      content: [
+        insp.notes,
+        insp.observedLandUse ? `Observed land use: ${insp.observedLandUse}` : '',
+        insp.buildingCondition ? `Building condition: ${insp.buildingCondition}` : '',
+        insp.blockageReason ? `Blockage reason: ${insp.blockageReason}` : '',
+      ]
+        .filter(Boolean)
+        .join('. '),
+      lat: insp.lat,
+      lng: insp.lng,
+      metadata: {
+        batchId: insp.batchId,
+        accessStatus: insp.accessStatus,
+        qaStatus: insp.qaStatus || 'pending_review',
+      },
     });
   }
   return inspections.length;
