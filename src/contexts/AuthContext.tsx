@@ -72,9 +72,8 @@
  *     visible-only timer), in-flight concurrency deduplication, and effective
  *     authorization claims equality guards to prevent hidden-tab requests and
  *     redundant consumer re-renders.
- *   - 2026-11-30 (PBI-015): seeds sectionalTitleStore.seedDemoForTenant(claims.tenantId)
- *     once per tenant when claims first resolve, so the Scheme Units tab and
- *     SectionalUnitsLayer have a tenant-owned demo fixture to resolve.
+ *   - 2026-12-28: Removed automatic sectional-title demo seeding on sign-in;
+ *     sectional title data is now read from PostgreSQL via authenticated API routes.
  *
  * AI AGENT NOTES:
  *   - Do not gate login page on user presence; authReadyPromise means initialized, not authenticated
@@ -240,13 +239,6 @@ export const AuthContext = createContext<AuthContextType | undefined>(undefined)
  */
 const LEGACY_DEV_SESSION_KEY = 'capewise_dev_user';
 
-/**
- * PBI-015: tenant ids whose sectional-title demo fixture has already been
- * seeded in this page session. seedDemoForTenant is idempotent per tenant;
- * this set keeps the once-per-sign-in cheap and observable.
- */
-const seededSectionalDemoTenants = new Set<string>();
-
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const userRef = React.useRef<User | null>(null);
@@ -294,25 +286,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       return () => window.removeEventListener('auth-required', handler as EventListener);
     }
   }, []);
-
-  // PBI-015: seed this tenant's sectional-title demo fixture the first time
-  // their tenantId resolves. The shared 'system' fixture is invisible to all
-  // non-system callers, so a tenant owns no sectional data until seeded. The
-  // seed writes tenant-scoped composite keys only — it never mutates the
-  // system pre-seed or any other tenant's data.
-  useEffect(() => {
-    const tenantId = claims?.tenantId;
-    if (!tenantId) return;
-    if (seededSectionalDemoTenants.has(tenantId)) return;
-    seededSectionalDemoTenants.add(tenantId);
-    void import('@/services/property/SectionalTitleStore')
-      .then(({ sectionalTitleStore }) => {
-        sectionalTitleStore.seedDemoForTenant(tenantId);
-      })
-      .catch((err) => {
-        console.warn('[AuthContext] Sectional-title demo seed failed:', err);
-      });
-  }, [claims?.tenantId]);
 
   // Function to initialize the auth listener
   const unsubscribeRef = React.useRef<(() => void) | null>(null);

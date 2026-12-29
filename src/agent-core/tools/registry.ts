@@ -60,6 +60,8 @@
  *     relative URLs, unallowlisted hosts, and empty egress tools). Note: does
  *     not disable HTTP redirects (redirect: 'manual') or resolve DNS to block
  *     private IPs; redirect pivots and DNS rebinding remain residual risks.
+ *   - 2026-12-29: Registered thin underwriting adapter pack (valuation_estimate,
+ *     site_assembly_evaluate, parcel_mcda_compare; all Tier-0, zero-cent, zero egress).
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its
@@ -89,6 +91,9 @@ import { floodRiskTool } from './floodRisk';
 import { createDevelopmentPrecedentTool } from './developmentPrecedent';
 import { createHeritageLookupTool } from './heritageLookup';
 import { createCoctMunicipalRatesTool } from './coctMunicipalRates';
+import { valuationEstimateTool } from './valuationEstimate';
+import { siteAssemblyEvaluateTool } from './siteAssemblyEvaluate';
+import { parcelMcdaCompareTool } from './parcelMcdaCompare';
 
 export type {
   CapeWiseTool,
@@ -133,6 +138,9 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'development_precedent',
   'heritage_lookup',
   'coct_municipal_rates',
+  'valuation_estimate',
+  'site_assembly_evaluate',
+  'parcel_mcda_compare',
 ]);
 
 function widen<TSchema>(
@@ -294,6 +302,9 @@ export function createDefaultRegistry(
     buildToolWithEgressGuard(deps, createDevelopmentPrecedentTool),
     buildToolWithEgressGuard(deps, createHeritageLookupTool),
     buildToolWithEgressGuard(deps, createCoctMunicipalRatesTool),
+    widen(valuationEstimateTool),
+    widen(siteAssemblyEvaluateTool),
+    widen(parcelMcdaCompareTool),
   ];
 
   // Drift guard both directions. A tool built here but missing from
