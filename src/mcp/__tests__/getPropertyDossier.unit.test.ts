@@ -38,6 +38,9 @@
  * CHANGE NOTES:
  *   - 2026-12-29: Created to lock real parcel identity resolution and nullable
  *     fallback invariants on coordinate-only get_property_dossier calls.
+ *   - 2026-12-29: Replaced URL substring checks in createProviderMockFetch with
+ *     parsed URL hostname allowlist matching to satisfy CodeQL
+ *     js/incomplete-url-substring-sanitization.
  *
  * AI AGENT NOTES:
  *   - Always restore globalThis.fetch and clear dataGovernor cache after each test.
@@ -72,12 +75,34 @@ async function connectTestMcpClient(deps?: CapewiseMcpServerDeps) {
   };
 }
 
+const OPEN_METEO_HOSTS = new Set(['api.open-meteo.com', 'open-meteo.com']);
+const USGS_HOSTS = new Set(['earthquake.usgs.gov']);
+const OVERPASS_HOSTS = new Set(['overpass-api.de', 'overpass.kumi.systems']);
+const STAC_HOSTS = new Set([
+  'earth-search.aws.element84.com',
+  'planetarycomputer.microsoft.com',
+]);
+
+function parseRequestHostname(input: RequestInfo | URL): string {
+  const rawUrl =
+    typeof input === 'string'
+      ? input
+      : input instanceof URL
+        ? input.toString()
+        : input.url;
+  try {
+    return new URL(rawUrl).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
 function createProviderMockFetch(options: { seismicFails?: boolean; precipitationMm?: number } = {}): typeof fetch {
   const precipitationMm = options.precipitationMm ?? 0;
   return (async (input: RequestInfo | URL) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const hostname = parseRequestHostname(input);
 
-    if (url.includes('open-meteo.com')) {
+    if (OPEN_METEO_HOSTS.has(hostname)) {
       return new Response(
         JSON.stringify({
           current: {
@@ -94,7 +119,7 @@ function createProviderMockFetch(options: { seismicFails?: boolean; precipitatio
       );
     }
 
-    if (url.includes('earthquake.usgs.gov')) {
+    if (USGS_HOSTS.has(hostname)) {
       if (options.seismicFails) {
         return new Response('Service Unavailable', { status: 503 });
       }
@@ -104,14 +129,14 @@ function createProviderMockFetch(options: { seismicFails?: boolean; precipitatio
       );
     }
 
-    if (url.includes('overpass')) {
+    if (OVERPASS_HOSTS.has(hostname)) {
       return new Response(
         JSON.stringify({ elements: [] }),
         { status: 200, headers: { 'content-type': 'application/json' } }
       );
     }
 
-    if (url.includes('earth-search.aws.element84.com') || url.includes('planetarycomputer.microsoft.com')) {
+    if (STAC_HOSTS.has(hostname)) {
       return new Response(
         JSON.stringify({ type: 'FeatureCollection', features: [] }),
         { status: 200, headers: { 'content-type': 'application/json' } }
