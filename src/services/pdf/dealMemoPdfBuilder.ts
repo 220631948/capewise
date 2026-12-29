@@ -48,6 +48,8 @@
  * CHANGE NOTES:
  *   - 2026-12-27: Created shared pdf-lib pipeline for DealMemoPDFReport to
  *     eliminate dark-mode badge leakage and mid-block pagination splits.
+ *   - 2026-12-29: Added optional executiveSummary narrative block with
+ *     provenance and advisory label to DealMemoPdfOptions.
  *
  * AI AGENT NOTES:
  *   - Keep pdf-lib dynamically imported inside buildDealMemoPdfBytes.
@@ -97,6 +99,9 @@ export interface DealMemoPdfOptions {
   deal: DealMemoPdfDeal;
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
   generatedAt?: Date | string;
+  executiveSummary?: string;
+  executiveSummaryProvenance?: 'gemini' | 'fallback';
+  isDemoFixture?: boolean;
 }
 
 const DEAL_MEMO_ZAR_OPTIONS = { fallback: 'R 0' } as const;
@@ -420,6 +425,86 @@ export async function buildDealMemoPdfBytes(
   });
 
   cursor.y = execBottomY - 14;
+
+  // Optional Advisory Underwriting Narrative (embedded when drafted/approved by analyst)
+  const trimmedExecutiveSummary = options.executiveSummary?.trim();
+  if (trimmedExecutiveSummary) {
+    const provenanceLabel =
+      options.executiveSummaryProvenance === 'gemini'
+        ? 'GEMINI AI DRAFT — ADVISORY'
+        : 'DETERMINISTIC FALLBACK — ADVISORY';
+    const narrativeHeaderTitle = options.isDemoFixture
+      ? 'UNDERWRITING EXECUTIVE NARRATIVE (DEMO FIXTURE · ADVISORY)'
+      : 'UNDERWRITING EXECUTIVE NARRATIVE (ADVISORY)';
+
+    const rawParagraphs = trimmedExecutiveSummary
+      .split(/\r?\n/)
+      .map((p) => p.trim())
+      .filter((p) => p.length > 0);
+    const wrappedLines: string[] = [];
+    for (const para of rawParagraphs) {
+      const lines = wrapPdfTextByWidth(para, fontRegular, 7.3, cursor.contentWidth - 20);
+      wrappedLines.push(...lines);
+      wrappedLines.push('');
+    }
+    if (wrappedLines.length > 0 && wrappedLines[wrappedLines.length - 1] === '') {
+      wrappedLines.pop();
+    }
+
+    const lineHeight = 9.8;
+    const headerBarHeight = 20;
+    const footerPadding = 10;
+
+    // Render header bar + wrapped narrative lines with clean page breaks
+    ensurePageSpace(cursor, headerBarHeight + lineHeight * Math.min(4, Math.max(1, wrappedLines.length)) + footerPadding);
+
+    const headerBottomY = cursor.y - headerBarHeight;
+    cursor.page.drawRectangle({
+      x: cursor.marginX,
+      y: headerBottomY,
+      width: cursor.contentWidth,
+      height: headerBarHeight,
+      color: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      borderWidth: 0.6,
+    });
+    cursor.page.drawText(sanitizePdfText(narrativeHeaderTitle), {
+      x: cursor.marginX + 10,
+      y: cursor.y - 13,
+      size: 7.2,
+      font: fontBold,
+      color: palette.textDark,
+    });
+    drawStatusPill(cursor.page, fontBold, palette, {
+      x: cursor.marginX + cursor.contentWidth - 148,
+      y: headerBottomY + 3,
+      label: provenanceLabel,
+      tone: options.executiveSummaryProvenance === 'gemini' ? 'info' : 'warning',
+      fontSize: 5.8,
+      height: 14,
+      maxWidth: 140,
+    });
+
+    cursor.y = headerBottomY - 8;
+
+    for (const line of wrappedLines) {
+      if (line === '') {
+        cursor.y -= 4;
+        continue;
+      }
+      ensurePageSpace(cursor, lineHeight + 6);
+      cursor.page.drawText(sanitizePdfText(line), {
+        x: cursor.marginX + 10,
+        y: cursor.y - 7,
+        size: 7.3,
+        font: fontRegular,
+        color: palette.textBody,
+      });
+      cursor.y -= lineHeight;
+    }
+
+    cursor.y -= 10;
+  }
 
   // =========================================================================
   // SECTION 2: STATUTORY RATES & MUNICIPAL UTILITY OVERHEAD

@@ -97,6 +97,7 @@
  *   - handleLocateOnMap dispatches typed lookup_erf handoff via buildErfLookupHandoff with optional fallback coordinates.
  *   - 2026-12-27: Replaced deal.notes substring zoning inference with structured zoningCode/zoningEnvelope lookup (enrichDealWithStructuredZoning), populated fixture zoningCode values, added DEMO badge/suffix to PipelineFunnel, restricted ExportChoiceDialog to ['csv','geojson','dxf','json'], and clarified single-parcel focus in batch map locate.
  *   - 2026-12-27: Switched handleBatchAdvance and Kanban onBulkMove to chunked updateDealStagesBatch / runBulkStageUpdate, passed onCreateDeal={createDeal} to AddDealDialog, and removed redundant post-mutation fetchDeals rescans.
+ *   - 2026-12-29: Added natural-language deal pipeline filter mode with structured removable filter chips backed by transactionalCopilotService and passed isUsingFixtures to DealDossierDrawer.
  *
  * AI AGENT NOTES:
  *   - Keep DEAL_STAGES_ORDERED order — do not reorder; lost/closed are terminal
@@ -126,6 +127,13 @@ import { formatDealErrorMessage } from '@/components/deals/dealErrorUtils';
 import { runBulkStageUpdate, runDirectStageUpdate } from '@/components/deals/dealStageMutation';
 import { enrichDealWithStructuredZoning } from '@/components/deals/dealZoningUtils';
 import { DealDossierDrawer } from '@/components/deals/dossier/DealDossierDrawer';
+import {
+  buildDealFilterChips,
+  matchesDealPipelineFilter,
+  parseDealPipelineQuery,
+  removeDealFilterChip,
+  type DealPipelineFilterQuery,
+} from '@/services/transactionalCopilotService';
 import { ExportChoiceDialog } from '@/components/export/ExportChoiceDialog';
 import type { ExportMode, ExportFormat, ExportConfirmOptions } from '@/components/export/ExportChoiceDialog';
 import { convertGeoJsonToDxf } from '@/utils/geoExport';
@@ -299,6 +307,10 @@ export default function DealsPage() {
     deps: [viewMode],
   });
   const [searchTerm, setSearchTerm] = useState('');
+  const [isNlFilterMode, setIsNlFilterMode] = useState(false);
+  const [nlQueryInput, setNlQueryInput] = useState('');
+  const [activeNlFilter, setActiveNlFilter] = useState<DealPipelineFilterQuery | null>(null);
+  const [isParsingNlFilter, setIsParsingNlFilter] = useState(false);
   const [selectedStageFilter, setSelectedStageFilter] = useState<string>('ALL');
   const [selectedPriorityFilter, setSelectedPriorityFilter] = useState<string>('ALL');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -373,18 +385,65 @@ export default function DealsPage() {
     });
   }, [enrichedDeals]);
 
+  const activeNlChips = useMemo(
+    () => (activeNlFilter ? buildDealFilterChips(activeNlFilter) : []),
+    [activeNlFilter]
+  );
+
+  const handleApplyNlFilter = async (e?: React.SyntheticEvent) => {
+    e?.preventDefault();
+    const trimmed = nlQueryInput.trim();
+    if (!trimmed) {
+      setActiveNlFilter(null);
+      return;
+    }
+    setIsParsingNlFilter(true);
+    try {
+      const parsed = await parseDealPipelineQuery(trimmed);
+      const chips = buildDealFilterChips(parsed);
+      if (chips.length === 0) {
+        setActiveNlFilter(null);
+        toast({
+          title: 'No Structured Filters Matched',
+          description: 'Try specifying a stage, priority, zoning code (e.g. MU2), location, or ZAR value bound.',
+        });
+        return;
+      }
+      setActiveNlFilter(parsed);
+      toast({
+        title:
+          parsed.provenance === 'gemini'
+            ? 'Pipeline Filter Applied (Gemini AI)'
+            : 'Pipeline Filter Applied (Local Fallback)',
+        description: `Applied ${chips.length} structured filter${chips.length === 1 ? '' : 's'} from natural-language query.`,
+      });
+    } finally {
+      setIsParsingNlFilter(false);
+    }
+  };
+
+  const handleRemoveNlChip = (chipId: string) => {
+    setActiveNlFilter((prev) => (prev ? removeDealFilterChip(prev, chipId) : null));
+  };
+
+  const handleClearNlFilter = () => {
+    setActiveNlFilter(null);
+    setNlQueryInput('');
+  };
+
   const filteredDeals = useMemo(() => {
     return enrichedDeals.filter(d => {
       if (selectedStageFilter !== 'ALL' && d.stage !== selectedStageFilter) return false;
       if (selectedPriorityFilter !== 'ALL' && d.priority !== selectedPriorityFilter) return false;
-      if (searchTerm.trim()) {
+      if (activeNlFilter && !matchesDealPipelineFilter(d, activeNlFilter)) return false;
+      if (!isNlFilterMode && searchTerm.trim()) {
         const q = searchTerm.toLowerCase();
         const matches = d.projectName.toLowerCase().includes(q) || (d.address || '').toLowerCase().includes(q) || d.parcelId.toLowerCase().includes(q) || (d.notes || '').toLowerCase().includes(q);
         if (!matches) return false;
       }
       return true;
     });
-  }, [enrichedDeals, selectedStageFilter, selectedPriorityFilter, searchTerm]);
+  }, [enrichedDeals, selectedStageFilter, selectedPriorityFilter, activeNlFilter, isNlFilterMode, searchTerm]);
 
   const sortedDeals = useMemo(() => {
     return [...filteredDeals].sort((a, b) => {
@@ -820,10 +879,60 @@ export default function DealsPage() {
 
         <div id="deals-main" tabIndex={-1} className="flex flex-col gap-3 bg-surface-100 p-3 rounded-2xl border border-surface-200">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 flex-1 w-full min-w-0">
-            <div className="relative flex-1 min-w-0">
-              <Search className="h-4 w-4 text-surface-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
-              <input type="text" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} aria-label="Search deals by Erf, address, project name, or notes" placeholder="Search deals by Erf, address, project name, or notes..." className="w-full min-h-[44px] bg-surface-100 border border-border-control text-surface-700 text-xs rounded-xl pl-9 pr-4 py-2 placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono" />
+            <div className="inline-flex items-center rounded-xl border border-border-control bg-surface-50 p-0.5 shrink-0" role="group" aria-label="Search mode">
+              <button
+                type="button"
+                onClick={() => setIsNlFilterMode(false)}
+                aria-pressed={!isNlFilterMode}
+                className={cn(
+                  'min-h-[40px] px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  !isNlFilterMode ? 'bg-primary-600 text-white' : 'text-surface-600 hover:text-surface-900'
+                )}
+              >
+                Text
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsNlFilterMode(true)}
+                aria-pressed={isNlFilterMode}
+                className={cn(
+                  'min-h-[40px] px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  isNlFilterMode ? 'bg-primary-600 text-white' : 'text-surface-600 hover:text-surface-900'
+                )}
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>AI Filter</span>
+              </button>
             </div>
+
+            {isNlFilterMode ? (
+              <form onSubmit={(e) => void handleApplyNlFilter(e)} className="flex flex-1 items-center gap-2 min-w-0">
+                <div className="relative flex-1 min-w-0">
+                  <Sparkles className="h-4 w-4 text-primary-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                  <input
+                    type="text"
+                    value={nlQueryInput}
+                    onChange={(e) => setNlQueryInput(e.target.value)}
+                    aria-label="Natural-language deal pipeline filter"
+                    placeholder="e.g. high-priority MU2 or GB5 deals in valuation under R15M"
+                    className="w-full min-h-[44px] bg-surface-100 border border-border-control text-surface-700 text-xs rounded-xl pl-9 pr-4 py-2 placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={isParsingNlFilter}
+                  aria-busy={isParsingNlFilter}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs px-3.5 py-2 shrink-0 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  {isParsingNlFilter ? 'Parsing…' : 'Apply Filter'}
+                </button>
+              </form>
+            ) : (
+              <div className="relative flex-1 min-w-0">
+                <Search className="h-4 w-4 text-surface-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
+                <input type="text" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} aria-label="Search deals by Erf, address, project name, or notes" placeholder="Search deals by Erf, address, project name, or notes..." className="w-full min-h-[44px] bg-surface-100 border border-border-control text-surface-700 text-xs rounded-xl pl-9 pr-4 py-2 placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-focus-ring font-mono" />
+              </div>
+            )}
             <select
               value={selectedPriorityFilter}
               onChange={e => setSelectedPriorityFilter(e.target.value)}
@@ -836,6 +945,44 @@ export default function DealsPage() {
               <option value="Low">Low Priority</option>
             </select>
           </div>
+
+          {activeNlFilter && activeNlChips.length > 0 && (
+            <div
+              role="region"
+              aria-label="Active natural-language pipeline filters"
+              className="flex flex-wrap items-center gap-1.5 pt-1"
+            >
+              <span
+                className={cn(
+                  'inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-mono font-bold uppercase',
+                  activeNlFilter.provenance === 'gemini'
+                    ? 'border-primary-500/30 bg-primary-500/10 text-primary-600 dark:text-primary-300'
+                    : 'border-state-warning/30 bg-state-warning/10 text-state-warning'
+                )}
+              >
+                {activeNlFilter.provenance === 'gemini' ? 'Gemini AI' : 'Local Fallback'}
+              </span>
+              {activeNlChips.map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => handleRemoveNlChip(chip.id)}
+                  aria-label={`Remove filter ${chip.label}`}
+                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full border border-primary-500/30 bg-primary-500/10 px-2.5 py-1 text-xs font-mono text-primary-700 dark:text-primary-300 hover:bg-primary-500/20 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  <span>{chip.label}</span>
+                  <span aria-hidden="true" className="font-bold">×</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={handleClearNlFilter}
+                className="inline-flex min-h-[32px] items-center rounded-full border border-surface-300 bg-surface-50 px-2.5 py-1 text-xs font-mono text-surface-600 hover:text-surface-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                Clear AI filters
+              </button>
+            </div>
+          )}
           <div className="flex items-center gap-1.5 flex-wrap shrink-0">
             <button
               type="button"
@@ -1347,6 +1494,7 @@ export default function DealsPage() {
         }}
         onStageChange={(id, newStage) => handleSetDirectStage(id, newStage)}
         isStageUpdating={Boolean(activeDossierDeal && busyStageDealIds.has(activeDossierDeal.id))}
+        isUsingFixtures={isUsingFixtures}
         onLocate={(dealRecord) => handleLocateOnMap(dealRecord as DealRecord)}
       />
       <ExportChoiceDialog

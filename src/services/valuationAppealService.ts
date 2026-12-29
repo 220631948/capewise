@@ -42,6 +42,8 @@
  *   - 2026-09-04: Created for Track B Statutory Valuation Anomaly & Appeal Engine wave.
  *   - Incorporates AGENTS.md §5 residential R300k rebate & commercial tariff rate equations.
  *   - Rejects Null-Island [0,0] spatial coordinates explicitly.
+ *   - 2026-12-29: Replaced one-sentence boilerplate motivation fallback with multi-point
+ *     deterministic statutory template from transactionalCopilotService.
  *
  * AI AGENT NOTES:
  *   - Do NOT invent fake municipal rolls; preserve transparent provenance and disclaimers.
@@ -53,6 +55,7 @@ import {
   COCT_FY2025_STANDARD_FACTORS,
   SpatialComputationService,
 } from '@/services/SpatialComputationService';
+import { buildDeterministicMpraMotivation } from '@/services/transactionalCopilotService';
 import { downloadPdfBytes } from '@/utils/blobDownload';
 import type {
   ValuationRollCycle,
@@ -437,8 +440,17 @@ export class ValuationAppealService {
       ? analysis.comparableEvidence.filter((c) => options.selectedCompIds!.includes(c.id))
       : analysis.comparableEvidence.filter((c) => c.selected);
 
-    const motivationNarrative = options?.motivationNarrative ??
-      `Objection lodged under MPRA Act 6 of 2004 Section 49 against GV2025 valuation of R ${analysis.currentRoll.marketValueZar.toLocaleString()}. Recommended proposed valuation: R ${proposedValuationZar.toLocaleString()} based on comparable market transactions and statutory ground analysis.`;
+    const motivationNarrative =
+      options?.motivationNarrative && options.motivationNarrative.trim().length > 0
+        ? options.motivationNarrative
+        : buildDeterministicMpraMotivation({
+            analysis,
+            hasVerifiedRollValuation: analysis.currentRoll.marketValueZar > 0,
+            formType,
+            proposedValuationZar,
+            selectedGroundCodes: selectedGrounds,
+            selectedComparables,
+          });
 
     return {
       formType,

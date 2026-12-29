@@ -58,6 +58,9 @@
  *     zoning notice and Unavailable placeholders via dealDossierDerivations.
  *   - 2026-12-27: Delegated underwriting, zoning, and due-diligence derivations
  *     to shared dealDossierDerivations.ts helper.
+ *   - 2026-12-29: Added editable AI Underwriting Narrative panel backed by
+ *     transactionalCopilotService with Gemini/fallback provenance badges,
+ *     red-flag callouts, advisory disclaimer, and IC Memo PDF embedding.
  *
  * AI AGENT NOTES:
  *   - Design tokens: surface-*, primary-*, valid shades 50-950 only
@@ -66,7 +69,7 @@
  * ============================================================
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useId } from 'react';
 import { useNavigate } from 'react-router';
 import type { DealRecord, DealStage } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
@@ -83,6 +86,11 @@ import {
   deriveDueDiligenceSummary,
   type DossierDealRecord,
 } from '@/components/deals/dossier/dealDossierDerivations';
+import {
+  draftDealUnderwritingNarrative,
+  UNDERWRITING_ADVISORY_DISCLAIMER,
+  type CopilotProvenance,
+} from '@/services/transactionalCopilotService';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { downloadPdfBytes } from '@/utils/blobDownload';
@@ -102,6 +110,8 @@ import {
   CheckSquare,
   Square,
   ExternalLink,
+  Sparkles,
+  RefreshCw,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatZar } from '@/utils/formatters';
@@ -114,6 +124,7 @@ export interface DealDossierDrawerProps {
   onUpdateDeal?: (id: string, updates: Partial<DealRecord>) => Promise<void> | void;
   onStageChange?: (id: string, newStage: DealStage) => Promise<boolean | void> | boolean | void;
   isStageUpdating?: boolean;
+  isUsingFixtures?: boolean;
   onLocate?: (deal: DealRecord) => void;
 }
 
@@ -126,12 +137,24 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   onUpdateDeal,
   onStageChange,
   isStageUpdating = false,
+  isUsingFixtures = false,
   onLocate,
 }) => {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const narrativeTextareaId = useId();
   const [activeTab, setActiveTab] = useState<DossierTab>('underwriting');
   const [isExportingMemo, setIsExportingMemo] = useState(false);
+  const [narrativeText, setNarrativeText] = useState('');
+  const [narrativeProvenance, setNarrativeProvenance] = useState<CopilotProvenance | null>(null);
+  const [narrativeRedFlags, setNarrativeRedFlags] = useState<string[]>([]);
+  const [isDraftingNarrative, setIsDraftingNarrative] = useState(false);
+
+  useEffect(() => {
+    setNarrativeText('');
+    setNarrativeProvenance(null);
+    setNarrativeRedFlags([]);
+  }, [deal?.id]);
 
   const { execute: executeStageChange, isPending: isStageActionPending } = useAsyncAction(
     async (dealId: string, targetStage: DealStage) => {
@@ -155,6 +178,9 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
       const pdfBytes = await buildDealMemoPdfBytes({
         deal,
         branding: resolvedBranding,
+        executiveSummary: narrativeText.trim() || undefined,
+        executiveSummaryProvenance: narrativeProvenance ?? undefined,
+        isDemoFixture: isUsingFixtures,
       });
 
       const parcelSegment = deal.parcelId.replace(/[^a-zA-Z0-9_-]+/g, '_') || 'Parcel';
@@ -193,6 +219,48 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
 
   const { spatialFindings, dueDiligenceList, verifiedCount, isAllVerified } =
     deriveDueDiligenceSummary(dossier);
+
+  const handleDraftUnderwritingNarrative = async () => {
+    if (!deal || !ratesData || !zoningInfo || isDraftingNarrative) return;
+    setIsDraftingNarrative(true);
+    try {
+      const result = await draftDealUnderwritingNarrative({
+        deal,
+        ratesData,
+        zoningInfo,
+        dueDiligence: {
+          spatialFindings,
+          dueDiligenceList,
+          verifiedCount,
+          isAllVerified,
+        },
+        isDemoFixture: isUsingFixtures,
+      });
+      setNarrativeText(result.text);
+      setNarrativeProvenance(result.provenance);
+      setNarrativeRedFlags(result.redFlags ?? []);
+
+      if (result.provenance === 'gemini') {
+        toast({
+          title: 'IC Narrative Drafted (Gemini AI)',
+          description: 'Grounded executive summary generated from deal dossier and statutory rates.',
+        });
+      } else {
+        toast({
+          title: 'IC Narrative Drafted (Deterministic Fallback)',
+          description: 'Generated using rule-based underwriting template (AI unavailable or unauthenticated).',
+        });
+      }
+    } catch {
+      toast({
+        title: 'Narrative Draft Failed',
+        description: 'Unable to draft underwriting narrative.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsDraftingNarrative(false);
+    }
+  };
 
   const handleToggleChecklistItem = async (itemId: string) => {
     if (!dossier || !onUpdateDeal) return;
@@ -507,6 +575,87 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                   <div className="font-semibold text-surface-300">Statutory Citation & Compliance</div>
                   <p className="mt-0.5">{ratesData.formulaRef}. Underwriting values are preserved as frozen audit-proof snapshots upon deal creation.</p>
                 </div>
+              </div>
+
+              {/* AI Underwriting Narrative Panel */}
+              <div className="p-4 bg-surface-900/70 border border-surface-800 rounded-xl space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-surface-800">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Sparkles className="w-4 h-4 text-primary-400 shrink-0" aria-hidden="true" />
+                    <label
+                      htmlFor={narrativeTextareaId}
+                      className="text-xs font-bold text-surface-100"
+                    >
+                      AI Underwriting Narrative (IC Memo)
+                    </label>
+                    {narrativeProvenance && (
+                      <span
+                        className={cn(
+                          'text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded border',
+                          narrativeProvenance === 'gemini'
+                            ? 'bg-primary-500/15 text-primary-300 border-primary-500/30'
+                            : 'bg-state-warning/15 text-state-warning border-state-warning/30'
+                        )}
+                      >
+                        {narrativeProvenance === 'gemini' ? 'Gemini AI' : 'Deterministic Fallback'}
+                      </span>
+                    )}
+                    {isUsingFixtures && (
+                      <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded border border-state-warning/30 bg-state-warning/10 text-state-warning">
+                        DEMO
+                      </span>
+                    )}
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isDraftingNarrative}
+                    aria-busy={isDraftingNarrative}
+                    onClick={() => void handleDraftUnderwritingNarrative()}
+                    className="bg-surface-800 hover:bg-surface-700 border-surface-700 text-surface-100 text-xs gap-1.5 min-h-[36px]"
+                  >
+                    {isDraftingNarrative ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin text-primary-400" aria-hidden="true" />
+                        <span>Drafting…</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-3.5 h-3.5 text-primary-400" aria-hidden="true" />
+                        <span>{narrativeText ? 'Regenerate Narrative' : 'Draft IC Narrative'}</span>
+                      </>
+                    )}
+                  </Button>
+                </div>
+
+                {narrativeRedFlags.length > 0 && (
+                  <div className="p-2.5 rounded-lg bg-state-warning-bg border border-state-warning-border space-y-1">
+                    <div className="text-[11px] font-semibold text-state-warning flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Underwriting Red Flags ({narrativeRedFlags.length})</span>
+                    </div>
+                    <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-state-warning/90">
+                      {narrativeRedFlags.map((flag, idx) => (
+                        <li key={idx}>{flag}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <textarea
+                  id={narrativeTextareaId}
+                  rows={6}
+                  value={narrativeText}
+                  onChange={(e) => setNarrativeText(e.target.value)}
+                  placeholder="Click 'Draft IC Narrative' to synthesize an executive summary grounded in this deal's frozen dossier, CoCT FY2025 rates, DMS 2015 zoning, and due-diligence status. Any edits made here are embedded into the exported IC Memo PDF."
+                  className="w-full rounded-lg border border-border-control bg-surface-900 p-2.5 text-xs text-surface-100 placeholder:text-fg-placeholder font-sans leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                />
+
+                <p className="text-[10px] text-surface-400 leading-relaxed">
+                  {UNDERWRITING_ADVISORY_DISCLAIMER}
+                </p>
               </div>
               </div>
               )}

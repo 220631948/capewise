@@ -331,3 +331,70 @@ test('DealDossierDrawer + DealsPage stage handler emits only destructive Update 
     cleanup();
   }
 });
+
+test('DealDossierDrawer drafts editable AI underwriting narrative with deterministic fallback, provenance badge, and advisory disclaimer', async () => {
+  const { dom, container, cleanup } = setupDom();
+  const root = createRoot(container);
+
+  let latestToasts: Array<{ title?: React.ReactNode; description?: React.ReactNode; variant?: string }> = [];
+  let dismissAll!: () => void;
+
+  function Harness() {
+    const { toasts, dismiss } = useToast();
+    latestToasts = toasts;
+    dismissAll = () => dismiss();
+
+    return React.createElement(DealDossierDrawer, {
+      deal: SAMPLE_DEAL,
+      isOpen: true,
+      isUsingFixtures: true,
+      onClose: () => {},
+    });
+  }
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/app/deals'] },
+          React.createElement(Harness),
+        ),
+      );
+    });
+
+    await act(async () => {
+      dismissAll();
+    });
+
+    const buttons = Array.from(dom.window.document.querySelectorAll('button')) as HTMLButtonElement[];
+    const draftBtn = buttons.find((b) => /Draft IC Narrative/i.test(b.textContent ?? ''));
+    assert.ok(draftBtn, 'Draft IC Narrative button must render in Underwriting tab');
+
+    await act(async () => {
+      draftBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const textarea = dom.window.document.querySelector('textarea') as HTMLTextAreaElement | null;
+    assert.ok(textarea, 'Editable narrative textarea must render');
+    assert.ok(textarea.value.includes('INVESTMENT COMMITTEE EXECUTIVE SUMMARY'), 'fallback narrative must populate textarea');
+    assert.ok(textarea.value.includes('DEMO FIXTURE'), 'demo fixture notice must appear in narrative');
+    assert.ok(textarea.value.includes('UNVERIFIED'), 'unverified zoning must be stated fail-closed');
+    assert.ok(textarea.value.includes('ADVISORY DISCLAIMER'), 'advisory disclaimer must appear');
+
+    const bodyText = dom.window.document.body.textContent ?? '';
+    assert.ok(bodyText.includes('Deterministic Fallback'), 'provenance badge must show Deterministic Fallback');
+    assert.ok(bodyText.includes('Underwriting Red Flags'), 'red flags callout must render');
+    assert.ok(
+      latestToasts.some((t) => /Deterministic Fallback/i.test(String(t.title ?? ''))),
+      'toast must distinguish Deterministic Fallback provenance',
+    );
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});

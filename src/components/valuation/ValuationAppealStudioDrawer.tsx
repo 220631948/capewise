@@ -51,6 +51,8 @@
  *     explicit label bindings, and shared MPRA Section 49 validation guards.
  *   - 2026-12-24: Refactored objector form state and fieldset JSX to shared
  *     useObjectorParticularsForm hook and ObjectorParticularsFieldset component.
+ *   - 2026-12-29: Added AI MPRA Section 49 motivation drafting control via
+ *     transactionalCopilotService with provenance badge and advisory disclaimer.
  *
  * AI AGENT NOTES:
  *   - Coordinates must adhere to EPSG:4326 standard [longitude, latitude].
@@ -58,7 +60,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useId } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Scale,
@@ -70,7 +72,8 @@ import {
   X,
   RefreshCw,
   Sliders,
-  ChevronRight
+  ChevronRight,
+  Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
@@ -80,6 +83,11 @@ import { ObjectorParticularsFieldset } from '@/components/valuation/ObjectorPart
 import { useObjectorParticularsForm } from '@/components/valuation/useObjectorParticularsForm';
 import { ValuationAppealService } from '@/services/valuationAppealService';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
+import {
+  draftMpraObjectionMotivation,
+  MPRA_ADVISORY_DISCLAIMER,
+  type CopilotProvenance,
+} from '@/services/transactionalCopilotService';
 import type {
   ValuationAnomalyAnalysis,
   MpraObjectionFormType,
@@ -113,12 +121,15 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
   tenantId = 'capewise-demo-tenant'
 }) => {
   const { toast } = useToast();
+  const motivationTextareaId = useId();
 
   const [activeTab, setActiveTab] = useState<'radar' | 'grounds' | 'packet'>('radar');
   const [formType, setFormType] = useState<MpraObjectionFormType>('FORM_A_RESIDENTIAL');
   const [proposedValueInput, setProposedValueInput] = useState<number | null>(null);
   const [selectedGrounds, setSelectedGrounds] = useState<string[]>(['OVERSTATED_MARKET_VALUE']);
   const [motivationText, setMotivationText] = useState<string>('');
+  const [motivationProvenance, setMotivationProvenance] = useState<CopilotProvenance | null>(null);
+  const [isDraftingMotivation, setIsDraftingMotivation] = useState<boolean>(false);
   const [comparables, setComparables] = useState<ComparableAppealEvidence[]>([]);
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [generatedPacket, setGeneratedPacket] = useState<MpraObjectionPacketResponse | null>(null);
@@ -168,6 +179,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
       setMotivationText(
         `Formal Objection under Section 49 of the Local Government: Municipal Property Rates Act (Act 6 of 2004). The GV2025 certified valuation of R ${currentAnalysis.currentRoll.marketValueZar.toLocaleString()} represents an unjustified spike of +${currentAnalysis.percentageChange}% over the previous roll cycle, exceeding the suburb median growth of +${currentAnalysis.suburbMedianPercentageChange}%. Verified comparable sales within the catchment demonstrate that fair arm's length market value as of 1 July 2025 does not exceed R ${(currentProposedValue || currentAnalysis.fairMarketEstimateZar).toLocaleString()}.`
       );
+      setMotivationProvenance(null);
       // Auto-set commercial form if zoning is commercial
       if (currentAnalysis.currentRoll.isCommercial) {
         setFormType('FORM_B_COMMERCIAL');
@@ -187,6 +199,53 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
     setComparables(prev =>
       prev.map(c => c.id === id ? { ...c, selected: !c.selected } : c)
     );
+  };
+
+  const handleDraftAiMotivation = async () => {
+    if (!analysis || !selectedParcel || isDraftingMotivation) return;
+    setIsDraftingMotivation(true);
+    try {
+      const hasVerifiedRollValuation =
+        typeof (selectedParcel.valuationZar ?? selectedParcel.lastValuation) === 'number' &&
+        (selectedParcel.valuationZar ?? selectedParcel.lastValuation ?? 0) > 0;
+      const result = await draftMpraObjectionMotivation({
+        analysis,
+        hasVerifiedRollValuation,
+        formType,
+        proposedValuationZar: proposedValueInput || analysis.fairMarketEstimateZar,
+        selectedGroundCodes: selectedGrounds,
+        selectedComparables: comparables.filter((c) => c.selected),
+        parcelMeta: {
+          erfNumber: selectedParcel.erfNumber,
+          suburb: selectedParcel.suburb,
+          address: selectedParcel.address,
+          zoningCode: selectedParcel.zoningCode,
+          extentM2: selectedParcel.extentM2,
+        },
+      });
+      setMotivationText(result.text);
+      setMotivationProvenance(result.provenance);
+
+      if (result.provenance === 'gemini') {
+        toast({
+          title: 'MPRA Motivation Drafted (Gemini AI)',
+          description: 'Grounded Section 49 narrative synthesized from roll delta, grounds, and comparables.',
+        });
+      } else {
+        toast({
+          title: 'MPRA Motivation Drafted (Deterministic Fallback)',
+          description: 'Generated using rule-based Section 49 template (AI unavailable or unauthenticated).',
+        });
+      }
+    } catch {
+      toast({
+        title: 'Motivation Draft Failed',
+        description: 'Unable to draft MPRA Section 49 motivation.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsDraftingMotivation(false);
+    }
   };
 
   const handleGeneratePacket = async () => {
@@ -591,16 +650,59 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                   </div>
 
                   {/* Motivation Statement */}
-                  <div className="space-y-1.5">
-                    <span className="text-xs font-semibold text-fg-primary block">
-                      Statement of Reasons & Motivation
-                    </span>
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <label
+                          htmlFor={motivationTextareaId}
+                          className="text-xs font-semibold text-fg-primary"
+                        >
+                          Statement of Reasons &amp; Motivation
+                        </label>
+                        {motivationProvenance && (
+                          <span
+                            className={`text-[10px] font-mono font-bold uppercase px-1.5 py-0.5 rounded border ${
+                              motivationProvenance === 'gemini'
+                                ? 'bg-primary-500/15 text-primary-600 dark:text-primary-300 border-primary-500/30'
+                                : 'bg-state-warning/15 text-state-warning border-state-warning/30'
+                            }`}
+                          >
+                            {motivationProvenance === 'gemini' ? 'Gemini AI' : 'Deterministic Fallback'}
+                          </span>
+                        )}
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={isDraftingMotivation || !analysis}
+                        aria-busy={isDraftingMotivation}
+                        onClick={() => void handleDraftAiMotivation()}
+                        className="text-xs gap-1.5 min-h-[36px]"
+                      >
+                        {isDraftingMotivation ? (
+                          <>
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin text-primary-500" aria-hidden="true" />
+                            <span>Drafting…</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="w-3.5 h-3.5 text-primary-500" aria-hidden="true" />
+                            <span>Draft Motivation (AI)</span>
+                          </>
+                        )}
+                      </Button>
+                    </div>
                     <textarea
-                      rows={4}
+                      id={motivationTextareaId}
+                      rows={5}
                       value={motivationText}
                       onChange={(e) => setMotivationText(e.target.value)}
-                      className="w-full text-xs p-2.5 rounded-lg border border-border-control bg-elevated text-fg-primary focus:outline-none focus:ring-1 focus:ring-primary-500"
+                      className="w-full text-xs p-2.5 rounded-lg border border-border-control bg-elevated text-fg-primary focus:outline-none focus:ring-2 focus:ring-focus-ring"
                     />
+                    <p className="text-[10px] text-surface-500 leading-relaxed">
+                      {MPRA_ADVISORY_DISCLAIMER}
+                    </p>
                   </div>
 
                   <Button

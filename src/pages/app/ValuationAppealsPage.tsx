@@ -57,6 +57,9 @@
  *     blocked PDF export until MPRA Section 49 objector details are valid.
  *   - 2026-12-24: Refactored objector form state and fieldset JSX to shared
  *     useObjectorParticularsForm hook and ObjectorParticularsFieldset component.
+ *   - 2026-12-29: Added AI MPRA Section 49 motivation drafting via
+ *     transactionalCopilotService with Gemini/fallback provenance badge and
+ *     statutory advisory disclaimer (zero ObjectorDetails PII sent to LLM).
  *
  * AI AGENT NOTES:
  *   - Strictly adheres to AGENTS.md §5 statutory rate formulas via ValuationAppealService.
@@ -78,12 +81,19 @@ import {
   Save,
   FolderOpen,
   AlertTriangle,
+  Sparkles,
+  RefreshCw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import { ObjectorParticularsFieldset } from '@/components/valuation/ObjectorParticularsFieldset';
 import { useObjectorParticularsForm } from '@/components/valuation/useObjectorParticularsForm';
 import { ValuationAppealService } from '@/services/valuationAppealService';
+import {
+  draftMpraObjectionMotivation,
+  MPRA_ADVISORY_DISCLAIMER,
+  type CopilotProvenance,
+} from '@/services/transactionalCopilotService';
 import {
   CADASTRE_PARCELS_STORE,
   CADASTRE_PARCELS_STORE_PROVENANCE,
@@ -188,6 +198,8 @@ export const ValuationAppealsPage: React.FC = () => {
   const [motivationText, setMotivationText] = useState(
     'Subject property valuation on GV2025 roll substantially exceeds verifiable market indicators and recent comparable sales in the immediate precinct.'
   );
+  const [motivationProvenance, setMotivationProvenance] = useState<CopilotProvenance | null>(null);
+  const [isDraftingMotivation, setIsDraftingMotivation] = useState(false);
   const [formType, setFormType] = useState<MpraObjectionFormType>('FORM_A_RESIDENTIAL');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
@@ -210,6 +222,7 @@ export const ValuationAppealsPage: React.FC = () => {
       setActiveParcel(resolved);
       setManualRollValuationZar(null);
       setProposedValuation(null);
+      setMotivationProvenance(null);
       setPersistenceError(null);
     },
     toasts: {
@@ -459,6 +472,56 @@ export const ValuationAppealsPage: React.FC = () => {
       });
     } finally {
       setIsGeneratingPdf(false);
+    }
+  };
+
+  const handleDraftAiMotivation = async () => {
+    if (isDraftingMotivation) return;
+    setIsDraftingMotivation(true);
+    try {
+      const selectedComparables = analysis
+        ? analysis.comparableEvidence.filter((c) => c.selected)
+        : [];
+      const result = await draftMpraObjectionMotivation({
+        analysis,
+        hasVerifiedRollValuation,
+        formType,
+        proposedValuationZar: effectiveProposedValue,
+        selectedGroundCodes: selectedGrounds,
+        selectedComparables:
+          selectedComparables.length > 0
+            ? selectedComparables
+            : (analysis?.comparableEvidence.slice(0, 3) ?? []),
+        parcelMeta: {
+          erfNumber: activeParcel.erfNumber,
+          suburb: activeParcel.suburb,
+          address: activeParcel.address,
+          zoningCode: activeParcel.zoningCode,
+          extentM2: activeParcel.extentM2 ?? undefined,
+        },
+      });
+      setMotivationText(result.text);
+      setMotivationProvenance(result.provenance);
+
+      if (result.provenance === 'gemini') {
+        toast({
+          title: 'MPRA Motivation Drafted (Gemini AI)',
+          description: 'Grounded Section 49 narrative synthesized from roll delta, grounds, and comparables.',
+        });
+      } else {
+        toast({
+          title: 'MPRA Motivation Drafted (Deterministic Fallback)',
+          description: 'Generated using rule-based Section 49 template (AI unavailable or unauthenticated).',
+        });
+      }
+    } catch {
+      toast({
+        title: 'Motivation Draft Failed',
+        description: 'Unable to draft MPRA Section 49 motivation.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsDraftingMotivation(false);
     }
   };
 
@@ -1001,17 +1064,56 @@ export const ValuationAppealsPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div>
-                  <label htmlFor={motivationTextareaId} className="text-xs font-medium text-surface-600 dark:text-surface-400 block mb-1.5">
-                    Objection Motivation Summary
-                  </label>
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <label htmlFor={motivationTextareaId} className="text-xs font-medium text-surface-600 dark:text-surface-400">
+                        Objection Motivation Summary
+                      </label>
+                      {motivationProvenance && (
+                        <span
+                          className={`text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded border ${
+                            motivationProvenance === 'gemini'
+                              ? 'bg-primary-500/15 text-primary-600 dark:text-primary-300 border-primary-500/30'
+                              : 'bg-state-warning/15 text-state-warning border-state-warning/30'
+                          }`}
+                        >
+                          {motivationProvenance === 'gemini' ? 'Gemini AI' : 'Deterministic Fallback'}
+                        </span>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isDraftingMotivation || !hasVerifiedRollValuation || !analysis}
+                      aria-busy={isDraftingMotivation}
+                      onClick={() => void handleDraftAiMotivation()}
+                      className="text-xs gap-1.5 min-h-[36px]"
+                    >
+                      {isDraftingMotivation ? (
+                        <>
+                          <RefreshCw className="h-3.5 w-3.5 animate-spin text-primary-500" aria-hidden="true" />
+                          <span>Drafting…</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="h-3.5 w-3.5 text-primary-500" aria-hidden="true" />
+                          <span>Draft Motivation (AI)</span>
+                        </>
+                      )}
+                    </Button>
+                  </div>
                   <textarea
                     id={motivationTextareaId}
-                    rows={3}
+                    rows={5}
                     value={motivationText}
                     onChange={(e) => setMotivationText(e.target.value)}
                     className="w-full rounded-xl border border-border-control bg-surface-50 p-2.5 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   />
+                  <p className="text-[10px] text-surface-500 leading-relaxed">
+                    {MPRA_ADVISORY_DISCLAIMER}
+                  </p>
                 </div>
 
                 {/* Objector Particulars Form Section */}

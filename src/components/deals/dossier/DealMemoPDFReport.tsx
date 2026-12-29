@@ -52,10 +52,9 @@
  *     zoning notice and Unavailable placeholders via dealDossierDerivations.
  *   - 2026-12-27: Delegated underwriting, zoning, and due-diligence derivations
  *     to shared dealDossierDerivations.ts helper.
- *
  *   - 2026-12-27: Retained explicit token-exempt-file print-density rationale for
  *     9px A4 dossier micro-labels after reviewing print layout fit.
- *
+ *   - 2026-12-29: Added optional executiveSummary narrative section with provenance.
  * token-exempt-file: printable A4 dossier — paper is theme-independent (slate ink) and retains 9px print-density micro-labels for A4 layout fit (LPD-005 does not apply)
  *
  * AI AGENT NOTES:
@@ -84,6 +83,9 @@ import {
 interface DealMemoPDFReportProps {
   deal: DossierDealRecord;
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  executiveSummary?: string;
+  executiveSummaryProvenance?: 'gemini' | 'fallback';
+  isDemoFixture?: boolean;
   ref?: React.Ref<HTMLDivElement>;
 }
 
@@ -96,7 +98,14 @@ function formatDate(isoString: string | undefined | null): string {
   }
 }
 
-export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProps) => {
+export const DealMemoPDFReport = ({
+  deal,
+  branding,
+  executiveSummary,
+  executiveSummaryProvenance,
+  isDemoFixture,
+  ref,
+}: DealMemoPDFReportProps) => {
   const dossier = deal.evidenceDossier;
   const resolvedBranding = useTenantBranding(branding);
   const [logoLoadFailed, setLogoLoadFailed] = React.useState(false);
@@ -237,6 +246,33 @@ export const DealMemoPDFReport = ({ deal, branding, ref }: DealMemoPDFReportProp
           </div>
         </div>
       </div>
+
+      {/* Optional Advisory Underwriting Narrative */}
+      {executiveSummary && executiveSummary.trim().length > 0 && (
+        <div className="mb-6 border border-slate-200 rounded-lg bg-slate-50 p-3.5">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2 mb-2">
+            <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-800 font-mono">
+              {isDemoFixture
+                ? 'Underwriting Executive Narrative (Demo Fixture · Advisory)'
+                : 'Underwriting Executive Narrative (Advisory)'}
+            </h2>
+            <span
+              className={`px-2 py-0.5 rounded font-mono text-[9px] font-bold uppercase border ${
+                executiveSummaryProvenance === 'gemini'
+                  ? 'bg-sky-50 text-sky-800 border-sky-200'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'
+              }`}
+            >
+              {executiveSummaryProvenance === 'gemini'
+                ? 'Gemini AI Draft · Advisory'
+                : 'Deterministic Fallback · Advisory'}
+            </span>
+          </div>
+          <div className="whitespace-pre-wrap text-[11px] text-slate-700 leading-relaxed font-sans">
+            {executiveSummary.trim()}
+          </div>
+        </div>
+      )}
 
       {/* Section 2: Statutory Municipal Rates & Utilities Underwriting */}
       <div className="mb-6">
