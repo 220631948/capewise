@@ -34,6 +34,7 @@
  *   - @/utils/capeTownMunicipalSearch
  *   - @/lib/safeFirestore, @/lib/firebase
  *   - @/types/domain (ParcelRecord, ParcelId, ErfId — canonical)
+ *   - @/hooks/useOmniSearchController (isAbortError)
  *
  * DATA FLOW:
  *   Input:
@@ -42,6 +43,7 @@
  *     results: ParcelRecord[], isSearching, error
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced private isAbortError helper with shared import from @/hooks/useOmniSearchController.
  *   - 2026-12-26: Added optional AbortSignal parameter and internal monotonic sequence guard
  *     to searchSuggestions (plus sequence bump in clearResults and unmount cleanup) so stale
  *     or aborted suggestion lookups never overwrite newer results or loading indicators.
@@ -95,6 +97,7 @@ import {
 import { parseErfQuery, searchMunicipalAreas, generateSyntheticErfRecord } from '@/utils/capeTownMunicipalSearch';
 import type { ParcelRecord, LngLatTuple } from '@/types/domain';
 import { isValidLngLat, formatSg26Code } from '@/types/domain';
+import { isAbortError } from '@/hooks/useOmniSearchController';
 
 export type { ParcelRecord, ParcelId, ErfId } from '@/types/domain';
 
@@ -103,12 +106,6 @@ function toValidGeoPoint(lng: number, lat: number): { lat: number; lng: number }
   const coords: LngLatTuple = [lng, lat];
   if (!isValidLngLat(coords)) return null;
   return { lat, lng };
-}
-
-function isAbortError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const name = (err as { name?: unknown }).name;
-  return name === 'AbortError' || (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError');
 }
 
 function isBrowserOnline(): boolean {
