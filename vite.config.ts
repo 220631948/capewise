@@ -62,6 +62,7 @@
  *   - 2026-09-08 PERF TRACK: Separated vendor-draw (mapbox-gl-draw) and vendor-turf
  *     (@turf/*) from vendor-gis to isolate on-demand drawing/analysis tools from core map rendering.
  *   - 2026-09-11 PERF TRACK: Separated vendor-d3 from heavy chart bundles; removed static vendor-charts manualChunk so recharts is on-demand codesplit, eliminating duplicate React CJS packaging and removing 457 KB chart payload from initial page loads.
+ *   - 2026-12-29: Pinned Vite's virtual `vite/preload-helper.js` module into `vendor-react` so Vite 8 Rolldown cannot absorb it into `vendor-motion` and cause `index-*.js` to statically import `vendor-motion`.
  *   - chunkSizeWarningLimit raised to 2500 kB (maplibre-gl itself is ~1 MB
  *     minified and cannot be split further without upstream changes).
  *   - `define` inlines GOOGLE_MAPS_PLATFORM_KEY at build time (empty string
@@ -112,8 +113,12 @@ import {defineConfig} from 'vite';
 
 /** Route a node_modules id to a named chunk, or return undefined to use default. */
 function manualChunks(id: string): string | undefined {
-  // ── React core & router (vendor-react) ─────────────────────────────────────
+  // ── React core, router & Vite preload helper (vendor-react) ────────────────
+  // Pin Vite's virtual preload-helper.js in vendor-react so Rolldown does not
+  // absorb it into vendor-motion (which also uses dynamic import() internally)
+  // and force the entry chunk index-*.js to statically import vendor-motion.
   if (
+    id.includes('vite/preload-helper') ||
     id.includes('/node_modules/react/') ||
     id.endsWith('/node_modules/react') ||
     id.includes('/node_modules/react-dom/') ||
@@ -251,7 +256,7 @@ export default defineConfig(() => {
             groups: [
               {
                 name: 'vendor-react',
-                test: /\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)/,
+                test: /(?:\0|^|\/)vite\/preload-helper\.js$|\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)/,
                 priority: 20,
               },
               {
