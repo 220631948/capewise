@@ -180,6 +180,7 @@ export function redactAuditMetadata(input: unknown): any {
   }
   const clean: Record<string, any> = {};
   for (const [key, value] of Object.entries(input as Record<string, any>)) {
+    if (value === undefined) continue;
     if (SENSITIVE_KEY_REGEX.test(key)) {
       clean[key] = '[REDACTED]';
     } else if (typeof value === 'string') {
@@ -324,16 +325,16 @@ export class AuditLogService {
       action: input.action,
       actor: {
         uid: input.actor.uid,
-        email: maskedEmail,
-        role: input.actor.role,
-        ipHash,
-        userAgent: input.actor.userAgent,
+        ...(maskedEmail !== undefined ? { email: maskedEmail } : {}),
+        ...(input.actor.role !== undefined ? { role: input.actor.role } : {}),
+        ...(ipHash !== undefined ? { ipHash } : {}),
+        ...(input.actor.userAgent !== undefined ? { userAgent: input.actor.userAgent } : {}),
       },
-      resourceType: input.resourceType,
-      resourceId: input.resourceId,
+      ...(input.resourceType !== undefined ? { resourceType: input.resourceType } : {}),
+      ...(input.resourceId !== undefined ? { resourceId: input.resourceId } : {}),
       outcome: input.outcome ?? 'success',
-      metadata: input.metadata ? redactAuditMetadata(input.metadata) : undefined,
-      correlationId: input.correlationId,
+      ...(input.metadata !== undefined ? { metadata: redactAuditMetadata(input.metadata) } : {}),
+      ...(input.correlationId !== undefined ? { correlationId: input.correlationId } : {}),
       timestamp: input.timestamp ?? new Date().toISOString(),
     };
 
