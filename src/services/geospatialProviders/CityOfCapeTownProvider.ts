@@ -62,6 +62,7 @@ import {
 import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
 import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
+import { COCT_AGOL_SERVICES_CATALOG_URL } from '@/registry/gisEndpoints';
 
 export class CityOfCapeTownProvider implements GeospatialDataProvider {
   readonly id = 'cct-arcgis-provider';
@@ -128,8 +129,7 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
     const startTime = Date.now();
     try {
       // Test proxy reachability via a lightweight ArcGIS server ping
-      const testUrl =
-        'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services?f=json';
+      const testUrl = COCT_AGOL_SERVICES_CATALOG_URL;
       const proxyUrl = `/api/proxy?url=${encodeURIComponent(testUrl)}`;
       const res = await fetch(proxyUrl);
       const latencyMs = Date.now() - startTime;

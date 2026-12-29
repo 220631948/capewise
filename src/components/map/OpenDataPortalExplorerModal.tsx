@@ -202,6 +202,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   // Load preview features when a dataset is selected for inspection
   const handleInspect = async (dataset: OpenDatasetItem) => {
     setInspectingDataset(dataset);
+    setPreviewPayload(null);
     setIsLoadingPreview(true);
     try {
       const payload = await queryOpenDatasetGeoJson(dataset, { limit: 15 });
@@ -210,7 +211,10 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       toast({
         variant: 'destructive',
         title: 'Preview Failed',
-        description: `Could not fetch live features for ${dataset.title}.`
+        description:
+          err instanceof Error
+            ? `Could not fetch live records for ${dataset.title}: ${err.message}`
+            : `Could not fetch live records for ${dataset.title}.`
       });
     } finally {
       setIsLoadingPreview(false);
@@ -219,11 +223,29 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
   // Add dataset to map
   const handleAddToMap = async (dataset: OpenDatasetItem) => {
+    if (dataset.geometryType === 'table') {
+      toast({
+        variant: 'info',
+        title: 'Tabular Dataset',
+        description: `${dataset.title} contains tabular records without map geometry. Open it in the Spreadsheet workbench instead.`
+      });
+      return;
+    }
+
     setActiveActionId(dataset.id);
     try {
       let payload = previewPayload?.datasetId === dataset.id ? previewPayload : null;
       if (!payload) {
         payload = await queryOpenDatasetGeoJson(dataset, { limit: 100 });
+      }
+
+      if (payload.recordCount === 0) {
+        toast({
+          variant: 'warning',
+          title: 'No Map Features Returned',
+          description: `${dataset.title} returned 0 mappable features.`
+        });
+        return;
       }
 
       if (onAddDatasetToMap) {
@@ -232,14 +254,17 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
       toast({
         variant: 'success',
-        title: 'Layer Injected into Map Canvas',
+        title: 'Layer Added to Map',
         description: `Successfully loaded ${payload.recordCount} features from ${dataset.title}.`
       });
     } catch (err) {
       toast({
         variant: 'destructive',
-        title: 'Layer Ingestion Failed',
-        description: `Unable to project features from ${dataset.title}.`
+        title: 'Layer Load Failed',
+        description:
+          err instanceof Error
+            ? `Unable to load features from ${dataset.title}: ${err.message}`
+            : `Unable to load features from ${dataset.title}.`
       });
     } finally {
       setActiveActionId(null);
@@ -255,6 +280,15 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
         payload = await queryOpenDatasetGeoJson(dataset, { limit: 250 });
       }
 
+      if (payload.recordCount === 0) {
+        toast({
+          variant: 'warning',
+          title: 'No Rows Available',
+          description: `${dataset.title} returned 0 records.`
+        });
+        return;
+      }
+
       if (onOpenInSpreadsheet) {
         onOpenInSpreadsheet(dataset, payload);
         onClose();
@@ -263,13 +297,16 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       toast({
         variant: 'info',
         title: 'Opened in Spreadsheet Workbench',
-        description: `Synced ${payload.recordCount} attributes into the data table viewer.`
+        description: `Synced ${payload.recordCount} rows into the data table viewer.`
       });
     } catch (err) {
       toast({
         variant: 'destructive',
         title: 'Spreadsheet Sync Failed',
-        description: `Failed to load attributes for ${dataset.title}.`
+        description:
+          err instanceof Error
+            ? `Failed to load records for ${dataset.title}: ${err.message}`
+            : `Failed to load records for ${dataset.title}.`
       });
     } finally {
       setActiveActionId(null);
@@ -343,6 +380,14 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       if (!payload) {
         payload = await queryOpenDatasetGeoJson(dataset, { limit: 500 });
       }
+      if (payload.recordCount === 0) {
+        toast({
+          variant: 'warning',
+          title: 'Nothing to Export',
+          description: `${dataset.title} returned 0 records.`
+        });
+        return;
+      }
       exportDatasetToGeoJson(payload);
       toast({
         variant: 'success',
@@ -353,7 +398,10 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       toast({
         variant: 'destructive',
         title: 'Export Failed',
-        description: 'Could not generate GeoJSON file.'
+        description:
+          err instanceof Error
+            ? `Could not generate GeoJSON file: ${err.message}`
+            : 'Could not generate GeoJSON file.'
       });
     }
   };
@@ -363,6 +411,14 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       let payload = previewPayload?.datasetId === dataset.id ? previewPayload : null;
       if (!payload) {
         payload = await queryOpenDatasetGeoJson(dataset, { limit: 500 });
+      }
+      if (payload.recordCount === 0) {
+        toast({
+          variant: 'warning',
+          title: 'Nothing to Export',
+          description: `${dataset.title} returned 0 records.`
+        });
+        return;
       }
       exportDatasetToCsv(payload);
       toast({
@@ -374,7 +430,10 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       toast({
         variant: 'destructive',
         title: 'Export Failed',
-        description: 'Could not generate CSV file.'
+        description:
+          err instanceof Error
+            ? `Could not generate CSV file: ${err.message}`
+            : 'Could not generate CSV file.'
       });
     }
   };
@@ -600,7 +659,9 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                           </div>
                         ) : !previewPayload || previewPayload.recordCount === 0 ? (
                           <div className="p-6 text-center text-xs text-surface-500 font-mono">
-                            No geometry sample available in current viewport extent.
+                            {inspectingDataset.geometryType === 'table'
+                              ? 'No tabular rows returned by this dataset.'
+                              : 'No geometry sample available in current viewport extent.'}
                           </div>
                         ) : (
                           <Table disableWrapper caption="Open Data Portal feature preview" className="w-full text-left text-[11px] font-mono">
@@ -638,8 +699,16 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                       <button
                         type="button"
                         onClick={() => handleAddToMap(inspectingDataset)}
-                        disabled={activeActionId === inspectingDataset.id}
-                        className="min-h-[44px] px-3 py-2 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-md"
+                        disabled={
+                          activeActionId === inspectingDataset.id ||
+                          inspectingDataset.geometryType === 'table'
+                        }
+                        title={
+                          inspectingDataset.geometryType === 'table'
+                            ? 'Tabular dataset — open in Spreadsheet workbench instead'
+                            : 'Add as interactive layer to MapLibre'
+                        }
+                        className="min-h-[44px] px-3 py-2 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Layers className="w-4 h-4" />
                         Add to Map

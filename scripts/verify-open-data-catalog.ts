@@ -1,0 +1,435 @@
+/**
+ * ============================================================
+ * FILE: scripts/verify-open-data-catalog.ts
+ * PURPOSE:
+ *   Standalone live drift-verification script for CapeWise's curated
+ *   Open Data catalog, WesternCapeProvider health endpoint, and landing
+ *   page STORY_CHAPTERS deep links.
+ *
+ * RESPONSIBILITIES:
+ *   - Probe all CURATED_OPEN_DATASETS metadata (?f=json) and query
+ *     (?f=geojson&resultRecordCount=1) endpoints against live upstream servers
+ *   - Validate HTTP 200 status, non-error ArcGIS JSON, expected geometryType
+ *     contract (point/line/polygon/table), non-empty responses, and EPSG:4326
+ *     spatial sanity (no Null-Island [0,0])
+ *   - Probe WesternCapeProvider health URL (WCG_SERVICES.healthProbeUrl)
+ *   - Verify every STORY_CHAPTERS deep link resolves to a passing spatial
+ *     dataset in CURATED_OPEN_DATASETS
+ *   - Emit a structured summary report (table or --json) and exit non-zero
+ *     on any contract violation
+ *
+ * ARCHITECTURE ROLE:
+ *   Manual / scheduled drift-detection CLI (intentionally excluded from
+ *   offline PR unit tests so municipal server outages do not break CI).
+ *
+ * KEY ELEMENTS:
+ *   - mapArcGisMetadataToGeometryType()
+ *   - probeCuratedDataset()
+ *   - probeWcgHealth()
+ *   - verifyStoryChapters()
+ *   - runVerification()
+ *
+ * DEPENDENCIES:
+ *   - ../src/services/openDataCatalogService (CURATED_OPEN_DATASETS)
+ *   - ../src/registry/gisEndpoints (WCG_SERVICES)
+ *   - ../src/components/landing/SpatialStorySection (STORY_CHAPTERS)
+ *   - ../src/types/openData (OpenDatasetGeometryType, OpenDatasetItem)
+ *
+ * DATA FLOW:
+ *   Input:  Live ArcGIS REST endpoints + CLI flags (--json, --timeout=<ms>)
+ *   Output: Structured pass/fail report on stdout; exit code 0 iff all checks pass
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-29: Created to detect upstream GIS URL, title, and geometry-type
+ *     drift across all 16 curated datasets, WCG health, and 6 story chapters.
+ *
+ * AI AGENT NOTES:
+ *   - Run manually via `npx tsx scripts/verify-open-data-catalog.ts`
+ *   - Do NOT rename to `*.test.ts` — live network probes must stay out of
+ *     blocking offline PR unit test suites.
+ * ============================================================
+ */
+
+import { CURATED_OPEN_DATASETS } from '../src/services/openDataCatalogService';
+import { WCG_SERVICES } from '../src/registry/gisEndpoints';
+import { STORY_CHAPTERS } from '../src/components/landing/SpatialStorySection';
+import type { OpenDatasetGeometryType, OpenDatasetItem } from '../src/types/openData';
+
+export interface DatasetProbeResult {
+  id: string;
+  declaredTitle: string;
+  actualTitle: string | null;
+  url: string;
+  metaHttpStatus: number | null;
+  queryHttpStatus: number | null;
+  declaredGeometryType: OpenDatasetGeometryType;
+  actualGeometryType: OpenDatasetGeometryType | 'unknown';
+  featureCount: number;
+  passed: boolean;
+  errors: string[];
+  latencyMs: number;
+}
+
+export interface WcgHealthProbeResult {
+  url: string;
+  httpStatus: number | null;
+  foldersCount: number;
+  servicesCount: number;
+  passed: boolean;
+  errors: string[];
+  latencyMs: number;
+}
+
+export interface StoryChapterCheckResult {
+  chapterId: string;
+  label: string;
+  datasetId: string;
+  resolved: boolean;
+  isSpatial: boolean;
+  datasetProbePassed: boolean;
+  passed: boolean;
+  errors: string[];
+}
+
+export interface DriftVerificationReport {
+  timestamp: string;
+  summary: {
+    datasetsTotal: number;
+    datasetsPassed: number;
+    wcgHealthPassed: boolean;
+    storyChaptersTotal: number;
+    storyChaptersPassed: number;
+    allPassed: boolean;
+  };
+  wcgHealth: WcgHealthProbeResult;
+  datasets: DatasetProbeResult[];
+  storyChapters: StoryChapterCheckResult[];
+}
+
+export function mapArcGisMetadataToGeometryType(meta: {
+  type?: string;
+  geometryType?: string | null;
+}): OpenDatasetGeometryType | 'unknown' {
+  if (meta.type === 'Table' || !meta.geometryType) {
+    return meta.type === 'Table' ? 'table' : 'unknown';
+  }
+  switch (meta.geometryType) {
+    case 'esriGeometryPoint':
+    case 'esriGeometryMultipoint':
+      return 'point';
+    case 'esriGeometryPolyline':
+      return 'line';
+    case 'esriGeometryPolygon':
+      return 'polygon';
+    default:
+      return 'unknown';
+  }
+}
+
+async function fetchJsonWithTimeout(
+  url: string,
+  timeoutMs: number,
+): Promise<{ status: number; ok: boolean; body: unknown }> {
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(timeoutMs),
+    headers: { Accept: 'application/json' },
+  });
+  let body: unknown = null;
+  try {
+    body = await res.json();
+  } catch {
+    body = null;
+  }
+  return { status: res.status, ok: res.ok, body };
+}
+
+export async function probeCuratedDataset(
+  dataset: OpenDatasetItem,
+  timeoutMs: number,
+): Promise<DatasetProbeResult> {
+  const start = Date.now();
+  const layerRoot = `${dataset.serviceUrl}/${dataset.layerId}`;
+  const metaUrl = `${layerRoot}?f=json`;
+  const queryUrl = `${layerRoot}/query?where=1%3D1&outFields=*&outSR=4326&f=geojson&resultRecordCount=1`;
+
+  const errors: string[] = [];
+  let metaHttpStatus: number | null = null;
+  let queryHttpStatus: number | null = null;
+  let actualTitle: string | null = null;
+  let actualGeometryType: OpenDatasetGeometryType | 'unknown' = 'unknown';
+  let featureCount = 0;
+
+  try {
+    const [metaRes, queryRes] = await Promise.all([
+      fetchJsonWithTimeout(metaUrl, timeoutMs),
+      fetchJsonWithTimeout(queryUrl, timeoutMs),
+    ]);
+
+    metaHttpStatus = metaRes.status;
+    queryHttpStatus = queryRes.status;
+
+    if (!metaRes.ok) {
+      errors.push(`Metadata endpoint returned HTTP ${metaRes.status}`);
+    } else if (!metaRes.body || typeof metaRes.body !== 'object') {
+      errors.push('Metadata endpoint returned non-JSON payload');
+    } else {
+      const meta = metaRes.body as {
+        name?: string;
+        type?: string;
+        geometryType?: string | null;
+        error?: { code?: number; message?: string };
+      };
+      if (meta.error) {
+        errors.push(`Metadata ArcGIS error ${meta.error.code ?? ''}: ${meta.error.message ?? 'unknown'}`);
+      } else {
+        actualTitle = typeof meta.name === 'string' && meta.name.trim() ? meta.name.trim() : null;
+        if (!actualTitle) {
+          errors.push('Metadata response missing layer name/title');
+        }
+        actualGeometryType = mapArcGisMetadataToGeometryType(meta);
+        if (actualGeometryType !== dataset.geometryType) {
+          errors.push(
+            `Geometry mismatch: declared "${dataset.geometryType}", upstream reported "${actualGeometryType}" (type=${meta.type ?? 'n/a'}, geometryType=${meta.geometryType ?? 'null'})`,
+          );
+        }
+      }
+    }
+
+    if (!queryRes.ok) {
+      errors.push(`Query endpoint returned HTTP ${queryRes.status}`);
+    } else if (!queryRes.body || typeof queryRes.body !== 'object') {
+      errors.push('Query endpoint returned non-JSON payload');
+    } else {
+      const fc = queryRes.body as {
+        type?: string;
+        features?: Array<{ geometry?: { type?: string; coordinates?: unknown } | null }>;
+        error?: { code?: number; message?: string };
+      };
+      if (fc.error) {
+        errors.push(`Query ArcGIS error ${fc.error.code ?? ''}: ${fc.error.message ?? 'unknown'}`);
+      } else if (fc.type !== 'FeatureCollection' || !Array.isArray(fc.features)) {
+        errors.push('Query endpoint did not return a valid GeoJSON FeatureCollection');
+      } else {
+        featureCount = fc.features.length;
+        if (featureCount === 0) {
+          errors.push('Query returned 0 features');
+        } else {
+          const sample = fc.features[0];
+          if (dataset.geometryType !== 'table') {
+            if (!sample?.geometry) {
+              errors.push(`Spatial dataset "${dataset.id}" returned null geometry`);
+            } else if (
+              sample.geometry.type === 'Point' &&
+              Array.isArray(sample.geometry.coordinates)
+            ) {
+              const [lng, lat] = sample.geometry.coordinates as [number, number];
+              if (Math.abs(lng) < 0.001 && Math.abs(lat) < 0.001) {
+                errors.push('Sample point landed on Null Island [0, 0]');
+              }
+            }
+          }
+        }
+      }
+    }
+  } catch (err) {
+    errors.push(err instanceof Error ? err.message : String(err));
+  }
+
+  return {
+    id: dataset.id,
+    declaredTitle: dataset.title,
+    actualTitle,
+    url: layerRoot,
+    metaHttpStatus,
+    queryHttpStatus,
+    declaredGeometryType: dataset.geometryType,
+    actualGeometryType,
+    featureCount,
+    passed: errors.length === 0,
+    errors,
+    latencyMs: Date.now() - start,
+  };
+}
+
+export async function probeWcgHealth(timeoutMs: number): Promise<WcgHealthProbeResult> {
+  const start = Date.now();
+  const url = WCG_SERVICES.healthProbeUrl;
+  const errors: string[] = [];
+  let httpStatus: number | null = null;
+  let foldersCount = 0;
+  let servicesCount = 0;
+
+  try {
+    const res = await fetchJsonWithTimeout(url, timeoutMs);
+    httpStatus = res.status;
+    if (!res.ok) {
+      errors.push(`WCG health endpoint returned HTTP ${res.status}`);
+    } else if (!res.body || typeof res.body !== 'object') {
+      errors.push('WCG health endpoint returned non-JSON payload');
+    } else {
+      const body = res.body as {
+        folders?: unknown[];
+        services?: unknown[];
+        error?: { code?: number; message?: string };
+      };
+      if (body.error) {
+        errors.push(`WCG ArcGIS error ${body.error.code ?? ''}: ${body.error.message ?? 'unknown'}`);
+      } else {
+        foldersCount = Array.isArray(body.folders) ? body.folders.length : 0;
+        servicesCount = Array.isArray(body.services) ? body.services.length : 0;
+        if (foldersCount === 0 && servicesCount === 0) {
+          errors.push('WCG REST directory returned 0 folders and 0 services');
+        }
+      }
+    }
+  } catch (err) {
+    errors.push(err instanceof Error ? err.message : String(err));
+  }
+
+  return {
+    url,
+    httpStatus,
+    foldersCount,
+    servicesCount,
+    passed: errors.length === 0,
+    errors,
+    latencyMs: Date.now() - start,
+  };
+}
+
+export function verifyStoryChapters(
+  datasetResults: DatasetProbeResult[],
+): StoryChapterCheckResult[] {
+  const datasetMap = new Map(CURATED_OPEN_DATASETS.map((d) => [d.id, d]));
+  const probeMap = new Map(datasetResults.map((r) => [r.id, r]));
+
+  return STORY_CHAPTERS.map((chapter) => {
+    const errors: string[] = [];
+    const dataset = datasetMap.get(chapter.datasetId);
+    const probe = probeMap.get(chapter.datasetId);
+    const resolved = Boolean(dataset);
+    const isSpatial = Boolean(dataset && dataset.geometryType !== 'table');
+    const datasetProbePassed = Boolean(probe?.passed);
+
+    if (!resolved) {
+      errors.push(`datasetId "${chapter.datasetId}" not found in CURATED_OPEN_DATASETS`);
+    } else if (!isSpatial) {
+      errors.push(`datasetId "${chapter.datasetId}" is tabular (geometryType="table"), not spatial`);
+    }
+    if (resolved && !datasetProbePassed) {
+      errors.push(`Linked dataset "${chapter.datasetId}" failed live probe`);
+    }
+
+    return {
+      chapterId: chapter.id,
+      label: chapter.label,
+      datasetId: chapter.datasetId,
+      resolved,
+      isSpatial,
+      datasetProbePassed,
+      passed: errors.length === 0,
+      errors,
+    };
+  });
+}
+
+export async function runVerification(timeoutMs = 20000): Promise<DriftVerificationReport> {
+  const [wcgHealth, datasets] = await Promise.all([
+    probeWcgHealth(timeoutMs),
+    Promise.all(CURATED_OPEN_DATASETS.map((ds) => probeCuratedDataset(ds, timeoutMs))),
+  ]);
+
+  const storyChapters = verifyStoryChapters(datasets);
+  const datasetsPassed = datasets.filter((d) => d.passed).length;
+  const storyChaptersPassed = storyChapters.filter((c) => c.passed).length;
+  const allPassed =
+    wcgHealth.passed &&
+    datasetsPassed === datasets.length &&
+    storyChaptersPassed === storyChapters.length;
+
+  return {
+    timestamp: new Date().toISOString(),
+    summary: {
+      datasetsTotal: datasets.length,
+      datasetsPassed,
+      wcgHealthPassed: wcgHealth.passed,
+      storyChaptersTotal: storyChapters.length,
+      storyChaptersPassed,
+      allPassed,
+    },
+    wcgHealth,
+    datasets,
+    storyChapters,
+  };
+}
+
+function formatTextReport(report: DriftVerificationReport): string {
+  const lines: string[] = [];
+  lines.push(`=== CapeWise Open Data Catalog Drift Verification (${report.timestamp}) ===`);
+  lines.push('');
+  lines.push(
+    `WCG Health: ${report.wcgHealth.passed ? 'PASS' : 'FAIL'} | HTTP ${report.wcgHealth.httpStatus ?? 'ERR'} | folders=${report.wcgHealth.foldersCount} services=${report.wcgHealth.servicesCount} | ${report.wcgHealth.latencyMs}ms`,
+  );
+  if (report.wcgHealth.errors.length > 0) {
+    lines.push(`  Errors: ${report.wcgHealth.errors.join('; ')}`);
+  }
+
+  lines.push('');
+  lines.push(
+    `Curated Datasets (${report.summary.datasetsPassed}/${report.summary.datasetsTotal} passed):`,
+  );
+  for (const ds of report.datasets) {
+    const status = ds.passed ? 'PASS' : 'FAIL';
+    lines.push(
+      `  [${status}] ${ds.id.padEnd(26)} | meta=${String(ds.metaHttpStatus ?? 'ERR').padEnd(3)} query=${String(ds.queryHttpStatus ?? 'ERR').padEnd(3)} | geom=${ds.declaredGeometryType}/${ds.actualGeometryType} | rows=${ds.featureCount} | title="${ds.actualTitle ?? 'n/a'}" (${ds.latencyMs}ms)`,
+    );
+    if (ds.errors.length > 0) {
+      lines.push(`         Errors: ${ds.errors.join('; ')}`);
+    }
+  }
+
+  lines.push('');
+  lines.push(
+    `Landing Story Chapters (${report.summary.storyChaptersPassed}/${report.summary.storyChaptersTotal} passed):`,
+  );
+  for (const ch of report.storyChapters) {
+    const status = ch.passed ? 'PASS' : 'FAIL';
+    lines.push(
+      `  [${status}] ${ch.chapterId.padEnd(18)} -> ${ch.datasetId.padEnd(26)} (resolved=${ch.resolved}, spatial=${ch.isSpatial}, probe=${ch.datasetProbePassed})`,
+    );
+    if (ch.errors.length > 0) {
+      lines.push(`         Errors: ${ch.errors.join('; ')}`);
+    }
+  }
+
+  lines.push('');
+  lines.push(`OVERALL: ${report.summary.allPassed ? 'PASS' : 'FAIL'}`);
+  return lines.join('\n');
+}
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  const jsonOutput = args.includes('--json');
+  const timeoutArg = args.find((a) => a.startsWith('--timeout='));
+  const timeoutMs = timeoutArg ? Number(timeoutArg.split('=')[1]) || 20000 : 20000;
+
+  const report = await runVerification(timeoutMs);
+  if (jsonOutput) {
+    console.log(JSON.stringify(report, null, 2));
+  } else {
+    console.log(formatTextReport(report));
+  }
+
+  if (!report.summary.allPassed) {
+    process.exitCode = 1;
+  }
+}
+
+const isMainModule =
+  typeof process !== 'undefined' &&
+  Array.isArray(process.argv) &&
+  process.argv[1]?.endsWith('verify-open-data-catalog.ts');
+
+if (isMainModule) {
+  void main();
+}

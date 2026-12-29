@@ -60,6 +60,7 @@ import {
 import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
 import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
+import { WCG_SERVICES } from '@/registry/gisEndpoints';
 
 export class WesternCapeProvider implements GeospatialDataProvider {
   readonly id = 'western-cape-spatial-provider';
@@ -126,7 +127,7 @@ export class WesternCapeProvider implements GeospatialDataProvider {
       geometryKind: 'polygon',
       renderType: 'vector_geojson',
       metadata,
-      serviceUrl: 'https://gis.westerncape.gov.za/server/rest/services',
+      serviceUrl: WCG_SERVICES.planningCadastre.url,
       isConfigured: true,
       featureCountEstimate: '1,200,000 features',
       featured: false
@@ -174,7 +175,7 @@ export class WesternCapeProvider implements GeospatialDataProvider {
   async checkHealth(): Promise<ProviderHealthStatus> {
     const startTime = Date.now();
     try {
-      const testUrl = 'https://gis.westerncape.gov.za/server/rest/services?f=json';
+      const testUrl = WCG_SERVICES.healthProbeUrl;
       const proxyUrl = `/api/proxy?url=${encodeURIComponent(testUrl)}`;
       const res = await fetch(proxyUrl);
       const latencyMs = Date.now() - startTime;

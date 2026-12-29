@@ -65,7 +65,7 @@ const SpatialStoryMap = React.lazy(() =>
   import("./SpatialStoryMap").then((m) => ({ default: m.SpatialStoryMap }))
 );
 
-interface StoryChapter extends StoryCameraState {
+export interface StoryChapter extends StoryCameraState {
   label: string;
   heading: string;
   category: string;
@@ -78,7 +78,7 @@ interface StoryChapter extends StoryCameraState {
   Icon: React.ComponentType<React.SVGProps<SVGSVGElement>>;
 }
 
-const STORY_CHAPTERS: StoryChapter[] = [
+export const STORY_CHAPTERS: StoryChapter[] = [
   {
     id: "transport",
     label: "Transport & Rail",
@@ -153,7 +153,7 @@ const STORY_CHAPTERS: StoryChapter[] = [
       "Table Mountain water catchments and sub-surface aquifers feeding the Peninsula network. Evaluates ecological buffer zones and municipal infrastructure proximity.",
     sourceNote: "Department of Water and Sanitation & CoCT Water Services",
     limitationNote: "Rate and utility figures model base service tariffs from published tariff bands.",
-    datasetId: "cct-suburb-water-billing",
+    datasetId: "cct-wetlands",
     center: [18.4184, -33.9628],
     zoom: 11.5,
     pitch: 48,

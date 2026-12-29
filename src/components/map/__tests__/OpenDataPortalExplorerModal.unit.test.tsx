@@ -1,0 +1,318 @@
+/**
+ * ============================================================
+ * FILE: src/components/map/__tests__/OpenDataPortalExplorerModal.unit.test.tsx
+ * PURPOSE:
+ *   Unit tests verifying honest toast feedback and tabular-dataset UI guards
+ *   in OpenDataPortalExplorerModal and CuratedTab:
+ *   - Map button disabled for geometryType: 'table' datasets
+ *   - Warning toast (never green success) when a spatial query returns 0 features
+ *   - Destructive error toast when an upstream query fails (HTTP 503)
+ *   - Success toast and layer injection when spatial features are returned
+ *   - Spreadsheet opening with live rows for tabular datasets
+ *
+ * RESPONSIBILITIES:
+ *   - Render OpenDataPortalExplorerModal in JSDOM with mocked fetch
+ *   - Inspect emitted toasts via useToast state and verify callbacks
+ *
+ * ARCHITECTURE ROLE:
+ *   Offline CI-safe UI unit test discovered by npm run test:discover.
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict, jsdom, react, react-dom/client
+ *   - @/components/map/OpenDataPortalExplorerModal
+ *   - @/components/ui/useToast
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-29: Initial test suite for honest toast behavior and table guards.
+ * ============================================================
+ */
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+
+interface ModalHarness {
+  doc: Document;
+  act: typeof import('react').act;
+  getToasts: () => Array<{ variant?: string | null; title?: unknown; description?: unknown }>;
+  clearToasts: () => void;
+  addCalls: Array<{ datasetId: string; count: number }>;
+  spreadsheetCalls: Array<{ datasetId: string; count: number }>;
+}
+
+async function withModalDom(
+  fetchImpl: (url: string) => Promise<Response>,
+  fn: (h: ModalHarness) => Promise<void>,
+): Promise<void> {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: 'http://localhost/',
+  });
+
+  const g = globalThis as Record<string, unknown>;
+  const prev = {
+    window: g.window,
+    document: g.document,
+    HTMLElement: g.HTMLElement,
+    SVGElement: g.SVGElement,
+    Element: g.Element,
+    Node: g.Node,
+    NodeFilter: g.NodeFilter,
+    EventTarget: g.EventTarget,
+    Event: g.Event,
+    CustomEvent: g.CustomEvent,
+    MouseEvent: g.MouseEvent,
+    KeyboardEvent: g.KeyboardEvent,
+    FocusEvent: g.FocusEvent,
+    MutationObserver: g.MutationObserver,
+    ResizeObserver: g.ResizeObserver,
+    IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
+    getComputedStyle: g.getComputedStyle,
+    requestAnimationFrame: g.requestAnimationFrame,
+    cancelAnimationFrame: g.cancelAnimationFrame,
+    fetch: g.fetch,
+  };
+
+  g.window = dom.window;
+  g.document = dom.window.document;
+  g.HTMLElement = dom.window.HTMLElement;
+  g.SVGElement = dom.window.SVGElement;
+  g.Element = dom.window.Element;
+  g.Node = dom.window.Node;
+  g.NodeFilter = dom.window.NodeFilter;
+  g.EventTarget = dom.window.EventTarget;
+  g.Event = dom.window.Event;
+  g.CustomEvent = dom.window.CustomEvent;
+  g.MouseEvent = dom.window.MouseEvent;
+  g.KeyboardEvent = dom.window.KeyboardEvent;
+  g.FocusEvent = dom.window.FocusEvent;
+  g.MutationObserver = dom.window.MutationObserver;
+  g.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  g.IS_REACT_ACT_ENVIRONMENT = true;
+  g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+  const raf = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0) as unknown as number;
+  const caf = (id: number) => clearTimeout(id);
+  dom.window.requestAnimationFrame = raf;
+  dom.window.cancelAnimationFrame = caf;
+  g.requestAnimationFrame = raf;
+  g.cancelAnimationFrame = caf;
+  g.fetch = ((input: string | URL | Request) => fetchImpl(String(input))) as typeof fetch;
+
+  const React = await import('react');
+  const { act } = React;
+  const { createRoot } = await import('react-dom/client');
+  const { OpenDataPortalExplorerModal } = await import('@/components/map/OpenDataPortalExplorerModal');
+  const { useToast } = await import('@/components/ui/useToast');
+
+  let latestToasts: Array<{ variant?: string | null; title?: unknown; description?: unknown }> = [];
+  let dismissAll: (() => void) | null = null;
+  const addCalls: Array<{ datasetId: string; count: number }> = [];
+  const spreadsheetCalls: Array<{ datasetId: string; count: number }> = [];
+
+  function ToastObserver() {
+    const { toasts, dismiss } = useToast();
+    latestToasts = toasts;
+    dismissAll = () => dismiss();
+    return null;
+  }
+
+  const container = dom.window.document.getElementById('root')!;
+  const root = createRoot(container);
+
+  await act(async () => {
+    root.render(
+      React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(ToastObserver),
+        React.createElement(OpenDataPortalExplorerModal, {
+          isOpen: true,
+          onClose: () => {},
+          onAddDatasetToMap: (ds, payload) => {
+            addCalls.push({ datasetId: ds.id, count: payload?.recordCount ?? 0 });
+          },
+          onOpenInSpreadsheet: (ds, payload) => {
+            spreadsheetCalls.push({ datasetId: ds.id, count: payload.recordCount });
+          },
+        }),
+      ),
+    );
+  });
+
+  try {
+    await fn({
+      doc: dom.window.document,
+      act,
+      getToasts: () => latestToasts,
+      clearToasts: () => {
+        dismissAll?.();
+      },
+      addCalls,
+      spreadsheetCalls,
+    });
+  } finally {
+    await act(async () => {
+      dismissAll?.();
+      root.unmount();
+    });
+    Object.assign(g, prev);
+    dom.window.close();
+  }
+}
+
+function findCardByTitle(doc: Document, titleSubstring: string): HTMLElement {
+  const articles = Array.from(doc.querySelectorAll('article'));
+  const card = articles.find((a) => a.textContent?.includes(titleSubstring));
+  assert.ok(card, `Could not find dataset card containing "${titleSubstring}"`);
+  return card as HTMLElement;
+}
+
+function findButtonByText(root: ParentNode, text: string): HTMLButtonElement {
+  const buttons = Array.from(root.querySelectorAll('button'));
+  const btn = buttons.find((b) => b.textContent?.trim() === text);
+  assert.ok(btn, `Could not find button with text "${text}"`);
+  return btn as HTMLButtonElement;
+}
+
+describe('OpenDataPortalExplorerModal honest toasts & tabular guards', () => {
+  it('disables Map overlay button for tabular datasets while keeping Table enabled', async () => {
+    await withModalDom(
+      async () =>
+        new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      async ({ doc }) => {
+        const valuationsCard = findCardByTitle(doc, 'Municipal Valuations Roll');
+        const mapBtn = findButtonByText(valuationsCard, 'Map');
+        const tableBtn = findButtonByText(valuationsCard, 'Table');
+
+        assert.equal(mapBtn.disabled, true, 'Map button must be disabled for tabular datasets');
+        assert.equal(tableBtn.disabled, false, 'Table button must remain enabled for tabular datasets');
+      },
+    );
+  });
+
+  it('shows warning toast (not green success) when a spatial dataset returns 0 features', async () => {
+    await withModalDom(
+      async () =>
+        new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      async ({ doc, act, getToasts, addCalls }) => {
+        const parcelsCard = findCardByTitle(doc, 'Cadastral Land Parcels');
+        const mapBtn = findButtonByText(parcelsCard, 'Map');
+
+        await act(async () => {
+          mapBtn.click();
+          await new Promise((r) => setTimeout(r, 20));
+        });
+
+        assert.equal(addCalls.length, 0, '0-feature payload must not inject a map layer');
+        const latest = getToasts()[0];
+        assert.ok(latest, 'Expected a toast to be emitted');
+        assert.equal(latest.variant, 'warning');
+        assert.match(String(latest.description), /0 mappable features/i);
+      },
+    );
+  });
+
+  it('shows destructive error toast when upstream returns HTTP 503', async () => {
+    await withModalDom(
+      async () => new Response('Service Unavailable', { status: 503, statusText: 'Service Unavailable' }),
+      async ({ doc, act, getToasts, addCalls }) => {
+        const parcelsCard = findCardByTitle(doc, 'Cadastral Land Parcels');
+        const mapBtn = findButtonByText(parcelsCard, 'Map');
+
+        await act(async () => {
+          mapBtn.click();
+          await new Promise((r) => setTimeout(r, 20));
+        });
+
+        assert.equal(addCalls.length, 0);
+        const latest = getToasts()[0];
+        assert.ok(latest);
+        assert.equal(latest.variant, 'destructive');
+        assert.match(String(latest.description), /503/);
+      },
+    );
+  });
+
+  it('loads tabular rows into spreadsheet workbench with info toast when rows are present', async () => {
+    await withModalDom(
+      async () =>
+        new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                id: 1,
+                geometry: null,
+                properties: { OFFICIAL_SUBURB: 'CLAREMONT', GV2025_VAL: 4500000 },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      async ({ doc, act, getToasts, spreadsheetCalls }) => {
+        const valuationsCard = findCardByTitle(doc, 'Municipal Valuations Roll');
+        const tableBtn = findButtonByText(valuationsCard, 'Table');
+
+        await act(async () => {
+          tableBtn.click();
+          await new Promise((r) => setTimeout(r, 20));
+        });
+
+        assert.equal(spreadsheetCalls.length, 1);
+        assert.equal(spreadsheetCalls[0].datasetId, 'cct-valuations-2022-2025');
+        assert.equal(spreadsheetCalls[0].count, 1);
+        const latest = getToasts()[0];
+        assert.ok(latest);
+        assert.equal(latest.variant, 'info');
+        assert.match(String(latest.description), /Synced 1 rows/i);
+      },
+    );
+  });
+
+  it('adds spatial dataset to map and shows success toast when features are returned', async () => {
+    await withModalDom(
+      async () =>
+        new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                id: 1,
+                geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
+                properties: { STOP_NAME: 'Civic Centre' },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      async ({ doc, act, getToasts, addCalls }) => {
+        const mycitiCard = findCardByTitle(doc, 'MyCiTi Bus Stations');
+        const mapBtn = findButtonByText(mycitiCard, 'Map');
+
+        await act(async () => {
+          mapBtn.click();
+          await new Promise((r) => setTimeout(r, 20));
+        });
+
+        assert.equal(addCalls.length, 1);
+        assert.equal(addCalls[0].datasetId, 'cct-myciti-stations');
+        assert.equal(addCalls[0].count, 1);
+        const latest = getToasts()[0];
+        assert.ok(latest);
+        assert.equal(latest.variant, 'success');
+        assert.match(String(latest.description), /Successfully loaded 1 features/i);
+      },
+    );
+  });
+});
