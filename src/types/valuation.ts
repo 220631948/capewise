@@ -17,8 +17,6 @@
  *
  * KEY ELEMENTS:
  *   - ComparableSale (price, areaSqm, date, distanceMeter, zoning?, address?, erfNumber?, coordinates?)
- *   - ComparableFilterOptions (radiusMeters, maxRecencyMonths, sameZoningOnly)
- *   - FilteredComparableAnalysis (comparables, medianPricePerSqm, distanceWeightedValuationZar, valuationVariancePercent)
  *   - ConfidenceCategory ('High' | 'Moderate' | 'Low')
  *   - ValuationResult (estimatedValue, valuationMethod, confidenceScore,
  *     confidenceCategory, valuationTimestamp, rentalEstimate?,
@@ -53,33 +51,6 @@ export interface ComparableSale {
   address?: string;
   erfNumber?: string;
   coordinates?: [number, number]; // [longitude, latitude] EPSG:4326
-}
-
-export interface ComparableFilterOptions {
-  radiusMeters: number;
-  maxRecencyMonths: number | null; // null means all recency
-  sameZoningOnly: boolean;
-}
-
-export type ConfidenceGrade = 'A' | 'B' | 'C' | 'D' | 'E';
-
-export interface FilteredComparableAnalysis {
-  comparables: ComparableSale[];
-  totalAvailable: number;
-  filteredCount: number;
-  medianPricePerSqm: number | null;
-  timeAdjustedPricePerSqm?: number | null;
-  distanceWeightedValuationZar: number | null;
-  valuationRange?: {
-    lowZar: number;
-    expectedZar: number;
-    highZar: number;
-  };
-  municipalValuationZar: number | null;
-  valuationVariancePercent: number | null; // Market comp vs Municipal roll variance %
-  confidenceScore: number;
-  confidenceCategory: ConfidenceCategory;
-  confidenceGrade?: ConfidenceGrade;
 }
 
 export type ConfidenceCategory = 'High' | 'Moderate' | 'Low';
