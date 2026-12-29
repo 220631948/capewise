@@ -38,6 +38,7 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced fixed h-14 sm:h-16 flex-nowrap overflow-hidden with min-h-14 sm:min-h-16 flex-wrap py-1.5, made OmniSearchPalette container min-w-0 flex-1, and added a Radix DropdownMenu overflow menu for secondary utilities (connectivity, motion, theme, guest Create account) so controls never clip at 320px or 200% text resize (WCAG 2.2 SC 1.4.4, 1.4.10).
  *   - 2026-12-26: Added scroll-pad-has-bottom-bar on the inner main scroll container so descendant fixed bottom action bars (e.g. TenantSettingsPage) automatically receive bottom scroll-padding clearance via CSS :has().
  *   - 2026-12-24: Budgeted mobile header width below sm: (icon-only 44x44px brand link, tightened px-2/gap-1.5 spacing, shrink-0 mobile menu button and search slot) so all guest and authenticated controls fit within 320px without collapsing the 44x44px OmniSearchPalette trigger.
  *   - 2026-12-21: Consolidated header chrome and banner priority: single CapeWise GIS brand mark per viewport, merged duplicate connectivity pills into one status pill with EPSG:4326 on lg+, coordinated operational banners (offline > profileError > apiError) beneath ImpersonationBanner, and removed continuous animate-pulse/animate-bounce from static chrome.
@@ -134,7 +135,13 @@ import {
   Wifi,
   WifiOff,
   MapPin,
-  HelpCircle
+  HelpCircle,
+  MoreVertical,
+  Pause,
+  Play,
+  Sun,
+  Moon,
+  UserPlus
 } from 'lucide-react';
 import { WatchlistAlertsPopover } from '@/components/layout/WatchlistAlertsPopover';
 import { CompareTray } from '@/components/compare/CompareTray';
@@ -152,6 +159,7 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { MotionToggle } from '@/components/MotionToggle';
 
 import { useTheme } from '@/contexts/ThemeContext';
+import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
 import { signOutUser } from '@/lib/firebase';
 import { useToast } from '@/components/ui/useToast';
@@ -195,6 +203,8 @@ export const AppLayout = () => {
   // above the !isAuthReady early return to prevent React #310 on guest loads.
   const { announcement: routeAnnouncement, contextValue: titleContextValue } = useAppRouteTitle();
   const mainScrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const [isCompactUtilities, setIsCompactUtilities] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // Collapsed Sidebar state (Jakob's Law) — declared before any early
   // return: hooks after a conditional return change the hook count between
@@ -207,7 +217,13 @@ export const AppLayout = () => {
   );
   const isOnline = useNetworkStatus();
   const { unreadCount } = useNotifications();
-  const { isMapFullscreen } = useTheme();
+  const { theme, setTheme, isMapFullscreen } = useTheme();
+  const { isMotionReduced, toggleMotion } = useMotionPreference();
+  const isDarkEffective =
+    theme === 'dark' ||
+    (theme === 'system' &&
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches);
   const { services, checkAllServices } = useConnectionHealth();
   const { profile, error: profileError } = useProfile();
   const { toast } = useToast();
@@ -248,6 +264,41 @@ export const AppLayout = () => {
       // Storage unavailable (private mode / SSR); collapse stays session-only.
     }
   }, [sidebarCollapsed]);
+
+  // Keep secondary utilities collapsed into the overflow menu whenever effective
+  // root-em width drops below 64rem (narrow viewports or 200% root text resize).
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const evaluateCompact = () => {
+      const rootFontPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const widthPx = headerRef.current?.clientWidth || window.innerWidth;
+      if (!widthPx || !Number.isFinite(rootFontPx) || rootFontPx <= 0) return;
+      const next = widthPx / rootFontPx < 64;
+      setIsCompactUtilities((prev) => (prev === next ? prev : next));
+    };
+    evaluateCompact();
+    window.addEventListener('resize', evaluateCompact);
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' && headerRef.current
+        ? new ResizeObserver(evaluateCompact)
+        : null;
+    if (resizeObserver && headerRef.current) {
+      resizeObserver.observe(headerRef.current);
+    }
+    const mutationObserver =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(evaluateCompact)
+        : null;
+    mutationObserver?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['style', 'class'],
+    });
+    return () => {
+      window.removeEventListener('resize', evaluateCompact);
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+    };
+  }, [isAuthReady]);
 
   // Allow map chrome (LeftDiscoveryRail on /app/map, exit bar on /app/map3d)
   // to open the full manifest-driven workspace navigation drawer in one click.
@@ -436,8 +487,8 @@ export const AppLayout = () => {
         {activeOperationalBanner === 'apiError' && <ApiErrorBanner />}
 
         {/* Top Global Command Navigation Header (Jakob's Law) */}
-        <header className={cn(
-          "shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-6 py-1.5 z-20 transition-all flex-wrap",
+        <header ref={headerRef} className={cn(
+          "shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-6 z-20 transition-all flex-wrap py-1.5",
           showFullscreenElements
             ? "hidden"
             : "flex min-h-14 sm:min-h-16 h-auto"
@@ -475,7 +526,7 @@ export const AppLayout = () => {
             </button>
 
             {/* Unified Omni-Search & Command Palette Bar */}
-            <div className="relative shrink-0 sm:flex-1 sm:min-w-[12rem] max-w-full sm:max-w-md z-50">
+            <div className="relative flex-1 min-w-0 max-w-full sm:max-w-md z-50">
                <OmniSearchPalette
                   onSelectResult={(hit) => {
                     const lng = hit.lng || hit.center?.lng || (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
@@ -497,12 +548,13 @@ export const AppLayout = () => {
           </div>
 
           {/* Top-Right action items list */}
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-3 min-w-0">
             {/* Unified Connectivity Health & Projection Pill */}
             <button
               type="button"
               className={cn(
-                "hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 py-1 text-meta font-semibold border transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
+                isCompactUtilities ? "hidden" : "hidden lg:inline-flex",
+                "min-h-[44px] items-center gap-1.5 rounded-full px-3 py-1 text-meta font-semibold border transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0",
                 !isOnline
                   ? "bg-state-error-bg text-state-error border-state-error-border hover:bg-state-error/15"
                   : isCachedSync
@@ -537,17 +589,93 @@ export const AppLayout = () => {
             </span>
 
             {/* Global Reduced-Motion Pause/Resume Toggle */}
-            <MotionToggle />
+            <div className={isCompactUtilities ? "hidden" : "hidden md:inline-flex"}>
+              <MotionToggle />
+            </div>
 
             {/* Global Light/Dark Theme Switcher */}
-            <ThemeToggle />
+            <div className={isCompactUtilities ? "hidden" : "hidden md:inline-flex"}>
+              <ThemeToggle />
+            </div>
+
+            {/* Overflow Utilities Menu (<64rem effective width): keeps secondary utilities & guest Create account reachable while keeping header compact */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className={cn(
+                    isCompactUtilities ? "inline-flex" : "inline-flex lg:hidden",
+                    "min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-surface-200 bg-surface-50 hover:bg-surface-100 text-surface-700 hover:text-surface-900 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
+                  )}
+                  aria-label="More workspace utilities"
+                  title="More workspace utilities"
+                >
+                  <MoreVertical className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-60 bg-elevated border border-border-default/80 shadow-xl p-1">
+                <DropdownMenuItem
+                  onSelect={handleConnectivityCheck}
+                  className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  {!isOnline ? (
+                    <WifiOff className="h-4 w-4 shrink-0 text-state-error" aria-hidden="true" />
+                  ) : (
+                    <Wifi className={cn("h-4 w-4 shrink-0", isCachedSync ? "text-state-warning" : "text-state-success")} aria-hidden="true" />
+                  )}
+                  <span>
+                    {!isOnline ? "Offline — re-check gateways" : isCachedSync ? "Cached sync — re-check" : "Live sync · EPSG:4326"}
+                  </span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={toggleMotion}
+                  className={cn(
+                    !isCompactUtilities && "md:hidden",
+                    "cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  )}
+                >
+                  {isMotionReduced ? (
+                    <Play className="h-4 w-4 shrink-0 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                  ) : (
+                    <Pause className="h-4 w-4 shrink-0 text-fg-secondary" aria-hidden="true" />
+                  )}
+                  <span>{isMotionReduced ? "Resume animations" : "Pause animations"}</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => setTheme(isDarkEffective ? 'light' : 'dark')}
+                  className={cn(
+                    !isCompactUtilities && "md:hidden",
+                    "cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  )}
+                >
+                  {isDarkEffective ? (
+                    <Sun className="h-4 w-4 shrink-0 text-state-warning" aria-hidden="true" />
+                  ) : (
+                    <Moon className="h-4 w-4 shrink-0 text-fg-secondary" aria-hidden="true" />
+                  )}
+                  <span>{isDarkEffective ? "Switch to light theme" : "Switch to dark theme"}</span>
+                </DropdownMenuItem>
+                {!user && (
+                  <>
+                    <DropdownMenuSeparator className="md:hidden" />
+                    <DropdownMenuItem
+                      onSelect={() => navigate('/sign-up', { state: { from: location } })}
+                      className="md:hidden cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-primary-700 dark:text-primary-300 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <UserPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>Create account</span>
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
 
             {/* Inline Watchlist Alerts Popover (authenticated users only) */}
             {user && <WatchlistAlertsPopover unreadCount={unreadCount} />}
 
             {/* Profiling thumbnail avatar status + account menu (FUNC-002) or Guest auth CTAs */}
             {!user ? (
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
                 <Link
                   to="/sign-in"
                   state={{ from: location }}
@@ -558,7 +686,7 @@ export const AppLayout = () => {
                 <Link
                   to="/sign-up"
                   state={{ from: location }}
-                  className="hidden sm:inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover px-3.5 text-xs sm:text-sm font-semibold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
+                  className="hidden md:inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover px-3.5 text-xs sm:text-sm font-semibold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap"
                 >
                   Create account
                 </Link>

@@ -35,6 +35,7 @@
  *   Output: rendered inline UI primitives
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Made SectionDivider fluid (removed shrink-0 from pill, added min-w-0 max-w-full and multi-line text wrapping) so all landing dividers fit inside 320px viewports without horizontal overflow (WCAG 2.2 SC 1.4.10).
  *   - 2026-10-09: Reduced-motion contract closed for the three animated
  *     primitives that ignored it. GeoBadge keeps the pulse dot at the same
  *     h-1.5 w-1.5 box and drops only the `animate-pulse` utility (no layout
@@ -257,17 +258,17 @@ export const SectionDivider: React.FC<SectionDividerProps> = ({
   coord = "EPSG:4326 · Cape Town",
 }) => (
   <div
-    className="relative flex items-center gap-4 py-2"
+    className="relative flex w-full min-w-0 items-center gap-2 sm:gap-4 py-2"
     aria-hidden="true"
   >
-    <div className="h-px flex-1 bg-linear-to-r from-transparent via-surface-700/60 to-surface-700/60" />
-    <div className="flex shrink-0 items-center gap-2 rounded-full border border-surface-700/50 bg-surface-900/70 px-3 py-1 backdrop-blur-sm">
-      <MapPin className="h-3 w-3 text-primary-500" />
-      <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-surface-200">
+    <div className="h-px min-w-0 flex-1 bg-linear-to-r from-transparent via-surface-700/60 to-surface-700/60" />
+    <div className="flex min-w-0 max-w-full items-center justify-center gap-2 rounded-2xl sm:rounded-full border border-surface-700/50 bg-surface-900/70 px-3 py-1.5 backdrop-blur-sm">
+      <MapPin className="h-3 w-3 shrink-0 text-primary-500" />
+      <span className="min-w-0 whitespace-normal break-words text-center font-mono text-[10px] font-bold uppercase tracking-widest leading-relaxed text-surface-200">
         {label ?? coord}
       </span>
     </div>
-    <div className="h-px flex-1 bg-linear-to-l from-transparent via-surface-700/60 to-surface-700/60" />
+    <div className="h-px min-w-0 flex-1 bg-linear-to-l from-transparent via-surface-700/60 to-surface-700/60" />
   </div>
 );
 

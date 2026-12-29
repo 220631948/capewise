@@ -31,6 +31,7 @@
  *     rendered public header/footer with routed child content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced fixed h-16 sm:h-20 with fluid min-h-16 sm:min-h-20 py-2 and flex-wrap; moved MotionToggle alongside Sign In/Sign Out into #public-mobile-nav on narrow widths to eliminate 320px and 200% text-resize horizontal overflow (WCAG 2.2 SC 1.4.4, 1.4.10).
  *   - 2026-12-26: Added relative z-30 to PublicLayout footer so fixed z-20 landing HUD overlays never obscure focused footer links (WCAG 2.2 SC 2.4.11).
  *   - 2026-12-21: Restored visible compact CapeWise wordmark beside the icon on mobile (<sm) and replaced the two-row wrapped mobile nav strip with a single-row compact header and collapsible 44x44px mobile navigation menu.
  *   - Upgraded header and footer contrast for WCAG 2.2 AA (5.85:1)
@@ -62,16 +63,18 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router';
-import { MapPin, Menu, X } from 'lucide-react';
+import { MapPin, Menu, Pause, Play, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { MotionToggle } from '@/components/MotionToggle';
 import { useAuth } from '@/contexts/AuthContext';
+import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 
 export const PublicLayout: React.FC = () => {
   const { user, logout } = useAuth();
+  const { isMotionReduced, toggleMotion } = useMotionPreference();
   const location = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
@@ -116,13 +119,13 @@ export const PublicLayout: React.FC = () => {
         Skip to main content
       </a>
       <header ref={headerRef} className="sticky top-0 z-50 w-full border-b border-surface-800 bg-surface-950/90 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 sm:h-20 flex items-center justify-between gap-2 sm:gap-3">
-          <Link to="/" className="flex min-h-[44px] items-center gap-2.5 sm:gap-4 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] shrink-0">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 min-h-16 sm:min-h-20 py-2 flex flex-wrap items-center justify-between gap-x-2 sm:gap-x-3 gap-y-2">
+          <Link to="/" className="flex min-h-[44px] min-w-0 items-center gap-2 sm:gap-4 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
             <div className="w-9 h-9 sm:w-10 sm:h-10 bg-primary-600 rounded-xl flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20">
               <MapPin className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
             </div>
-            <div className="font-bold text-white leading-none tracking-tighter text-base sm:text-lg font-display">
-              <span className="inline-flex items-center">
+            <div className="min-w-0 font-bold text-white leading-none tracking-tighter text-base sm:text-lg font-display">
+              <span className="inline-flex flex-wrap items-center">
                 CapeWise
                 <span className="hidden sm:inline">&nbsp;GIS</span>
                 <span className="ml-2 hidden sm:inline-flex items-center rounded-full border border-primary-500/30 bg-primary-500/10 px-2 py-0.5 align-middle text-[10px] font-mono font-bold uppercase tracking-widest text-primary-400">Beta</span>
@@ -130,17 +133,19 @@ export const PublicLayout: React.FC = () => {
               <span className="hidden sm:block text-surface-200 font-light text-[11px] uppercase tracking-[0.2em] mt-0.5">Urban Property Intelligence</span>
             </div>
           </Link>
-          <nav aria-label="Primary" className="hidden md:flex items-center gap-8 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
+          <nav aria-label="Primary" className="hidden md:flex flex-wrap items-center gap-x-4 lg:gap-x-6 gap-y-1 min-w-0 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
             {/* min-h-[44px] satisfies WCAG 2.2 touch target sizing */}
             <Link to="/app/map" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
             <Link to="/rates" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Rates Calculator</Link>
             <Link to="/sources" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
             <Link to="/verify" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Verify Report</Link>
           </nav>
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            <MotionToggle surface="public" />
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-3 min-w-0">
+            <div className="hidden sm:inline-flex">
+              <MotionToggle surface="public" />
+            </div>
             {user ? (
-              <div className="flex items-center gap-1.5 sm:gap-3">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-3">
                 <Button asChild className="min-h-[44px] rounded-full bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white font-bold px-3 sm:px-6 shadow-xl border-0 text-xs">
                   <Link to="/app/map">Workbench</Link>
                 </Button>
@@ -174,7 +179,7 @@ export const PublicLayout: React.FC = () => {
               aria-expanded={mobileNavOpen}
               aria-controls="public-mobile-nav"
               aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
-              className="md:hidden inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-surface-700 bg-surface-900 text-surface-100 hover:bg-surface-800 hover:text-surface-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="md:hidden inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-surface-700 bg-surface-900 text-surface-100 hover:bg-surface-800 hover:text-surface-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] shrink-0"
             >
               {mobileNavOpen ? (
                 <X className="h-5 w-5" aria-hidden="true" />
@@ -185,7 +190,7 @@ export const PublicLayout: React.FC = () => {
           </div>
         </div>
 
-        {/* Collapsible mobile nav (<md): keeps header single-row above the fold while preserving >=44px targets */}
+        {/* Collapsible mobile nav (<md): keeps header compact above the fold while preserving >=44px targets */}
         {mobileNavOpen && (
           <nav
             id="public-mobile-nav"
@@ -221,6 +226,19 @@ export const PublicLayout: React.FC = () => {
               >
                 Verify Report
               </Link>
+              <button
+                type="button"
+                onClick={toggleMotion}
+                aria-pressed={isMotionReduced}
+                className="min-h-[44px] inline-flex items-center gap-2 px-3 rounded-lg text-left hover:bg-surface-900 hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                {isMotionReduced ? (
+                  <Play className="h-4 w-4 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Pause className="h-4 w-4 shrink-0" aria-hidden="true" />
+                )}
+                <span>{isMotionReduced ? 'Resume animations' : 'Pause animations'}</span>
+              </button>
               {!user ? (
                 <Link
                   to="/sign-in"
