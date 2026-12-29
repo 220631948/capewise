@@ -396,7 +396,7 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
             <Landmark className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
             Municipal Land Disposals Screening (MATR)
           </h2>
-          <p className="text-xs text-surface-500 mt-0.5">
+          <p className="text-xs text-fg-secondary mt-0.5">
             Inspect City of Cape Town auction and leasehold land releases, run on-demand single-parcel
             bulk rights and UDZ feasibility checks, and promote targets directly into Deals.
           </p>
@@ -440,7 +440,7 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
               City of Cape Town — Property Management Directorate (2025–2026 Disposals)
             </span>
           </div>
-          <span className="font-mono text-[10px] text-surface-500">
+          <span className="font-mono text-[10px] text-fg-secondary">
             License: City of Cape Town Open Data Policy (approved 3 Dec 2020)
             {fetchedAt ? ` • Synced ${new Date(fetchedAt).toLocaleTimeString('en-ZA')}` : ''}
           </span>
@@ -481,7 +481,7 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
             Search Erf, Suburb, or Method
           </label>
           <div className="relative flex items-center">
-            <Search className="w-3.5 h-3.5 text-surface-400 absolute left-3 pointer-events-none" aria-hidden="true" />
+            <Search className="w-3.5 h-3.5 text-fg-secondary absolute left-3 pointer-events-none" aria-hidden="true" />
             <input
               id="disposal-search-input"
               type="search"
@@ -495,7 +495,7 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
                 type="button"
                 onClick={() => setSearchInput('')}
                 aria-label="Clear disposal search"
-                className="absolute right-1.5 p-2 rounded text-surface-400 hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="absolute right-1.5 p-2 rounded text-fg-secondary hover:text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
@@ -657,7 +657,7 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
                   ? 'No municipal disposal records returned.'
                   : 'No disposal parcels match your current filters.'}
               </p>
-              <p className="text-xs text-surface-500">
+              <p className="text-xs text-fg-secondary">
                 {records.length === 0
                   ? 'The City of Cape Town disposals register returned zero rows. Try refreshing later.'
                   : 'Try clearing the suburb, disposal method, or reserve price filter.'}
@@ -767,9 +767,9 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
         >
           {!selectedRecord ? (
             <div className="py-10 text-center space-y-2">
-              <Building2 className="w-8 h-8 text-surface-400 mx-auto" aria-hidden="true" />
+              <Building2 className="w-8 h-8 text-fg-secondary mx-auto" aria-hidden="true" />
               <h3 className="text-sm font-bold text-fg-primary">Select a Disposal Parcel to Screen</h3>
-              <p className="text-xs text-surface-500 max-w-sm mx-auto">
+              <p className="text-xs text-fg-secondary max-w-sm mx-auto">
                 Click <strong>Screen Parcel</strong> on any row to resolve that erf in the City of
                 Cape Town cadastre, check nearby MyCiTi transit and parking zones, compute bulk
                 rights and Section 13quat UDZ eligibility, and promote to Deals.
@@ -806,7 +806,7 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-surface-500 mt-0.5">
+                  <p className="text-xs text-fg-secondary mt-0.5">
                     Method: {selectedRecord.disposalMethod}
                     {selectedRecord.auctionDate ? ` • Date: ${selectedRecord.auctionDate}` : ''}
                   </p>
@@ -927,7 +927,7 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
                           : 'Unavailable'}
                       </span>
                       {screeningResult.extentM2 && (
-                        <span className="text-[10px] text-surface-500 block font-mono">
+                        <span className="text-[10px] text-fg-secondary block font-mono">
                           Erf extent: {screeningResult.extentM2.toLocaleString('en-ZA')} m²
                         </span>
                       )}
@@ -942,7 +942,7 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
                           ? `${formatZar(screeningResult.municipalRates.monthlyPropertyRatesZar)} / mo`
                           : 'Unavailable'}
                       </span>
-                      <span className="text-[10px] text-surface-500 block">
+                      <span className="text-[10px] text-fg-secondary block">
                         {screeningResult.municipalRates
                           ? `${screeningResult.municipalRates.band.tier}`
                           : 'Requires reserve price & zoning'}
@@ -1016,7 +1016,7 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
                           {screeningResult.suitabilityScore.compositeScore}/100 ({screeningResult.suitabilityScore.tier})
                         </span>
                       ) : (
-                        <span className="font-mono text-surface-500">Unavailable</span>
+                        <span className="font-mono text-fg-secondary">Unavailable</span>
                       )}
                     </div>
 
@@ -1028,7 +1028,7 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
                               <span className="font-semibold text-fg-primary block">
                                 {formatCriterionLabel(item.criterion)}
                               </span>
-                              <span className="text-surface-500 block">{item.contributionNote}</span>
+                              <span className="text-fg-secondary block">{item.contributionNote}</span>
                             </div>
                             <span
                               className={cn(
@@ -1048,7 +1048,7 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
                         ))}
                       </ul>
                     ) : (
-                      <p className="text-xs text-surface-500">
+                      <p className="text-xs text-fg-secondary">
                         Suitability metrics are unavailable for unmatched cadastre parcels.
                       </p>
                     )}
@@ -1057,7 +1057,7 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
                   {/* Map Handoff Action */}
                   {screeningResult.parcel && screeningResult.coordinates && (
                     <div className="pt-2 flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-mono text-surface-500">
+                      <span className="text-[11px] font-mono text-fg-secondary">
                         WGS84: {screeningResult.coordinates[0].toFixed(5)}, {screeningResult.coordinates[1].toFixed(5)}
                       </span>
                       <Button
@@ -1088,7 +1088,7 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
                   )}
 
                   {/* Detail Card Mandatory Attribution & Disclaimers */}
-                  <div className="pt-3 border-t border-border-default text-[11px] text-surface-500 flex items-start gap-2">
+                  <div className="pt-3 border-t border-border-default text-[11px] text-fg-secondary flex items-start gap-2">
                     <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-fg-secondary" aria-hidden="true" />
                     <p>
                       Attribution: City of Cape Town Open Data Policy. GV2025 rates estimates and
