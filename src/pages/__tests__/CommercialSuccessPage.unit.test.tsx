@@ -181,14 +181,16 @@ describe('CommercialSuccessPage', () => {
         'polling interval must stop automatically once MAX_POLL_ATTEMPTS is reached'
       );
 
-      // Verify delayed-confirmation UI and recovery links
+      // Verify delayed-confirmation UI and recovery links (with orderRef forwarded)
       assert.match(container.textContent || '', /taking longer than expected/i);
-      const recoveryLink = container.querySelector('a[href="/support/report-recovery"]');
+      const recoveryLink = container.querySelector(
+        'a[href="/support/report-recovery?orderRef=order-ref-101"]'
+      );
       const supportLink = container.querySelector('a[href="/support"]');
       const checkAgainBtn = Array.from(container.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('Check again')
       );
-      assert.ok(recoveryLink, 'timed-out view must link to /support/report-recovery');
+      assert.ok(recoveryLink, 'timed-out view must link to /support/report-recovery with orderRef');
       assert.ok(supportLink, 'timed-out view must link to /support');
       assert.ok(checkAgainBtn, 'timed-out view must render a manual Check again button');
 
@@ -223,8 +225,8 @@ describe('CommercialSuccessPage', () => {
       assert.ok(alertEl, 'FAILED status must render an error alert');
       assert.match(alertEl.textContent || '', /could not be completed/i);
       assert.ok(
-        container.querySelector('a[href="/support/report-recovery"]'),
-        'error state must include Report Recovery link'
+        container.querySelector('a[href="/support/report-recovery?orderRef=order-failed-1"]'),
+        'error state must include Report Recovery link with orderRef'
       );
       assert.ok(
         container.querySelector('a[href="/support"]'),

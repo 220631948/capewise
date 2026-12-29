@@ -33,6 +33,8 @@
  *   Output: Verified sealed PDF download and verification links
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Forwarded orderRef query parameter into /support/report-recovery links on
+ *     timeout and error states so fallback recovery pre-fills automatically.
  *   - 2026-12-26: Bounded PENDING order polling to 20 attempts (60s at 3s intervals),
  *     handled explicit FAILED/CANCELLED statuses immediately, and added delayed-confirmation
  *     recovery UI with manual Check again, /support/report-recovery, and /support links.
@@ -112,6 +114,14 @@ export const CommercialSuccessPage: React.FC = () => {
     searchParams.get('ref') ||
     searchParams.get('m_payment_id') ||
     '';
+  const recoveryPath = orderRef
+    ? `/support/report-recovery?orderRef=${encodeURIComponent(orderRef)}`
+    : '/support/report-recovery';
+  const expiredRecoveryPath = entitlement?.sealId
+    ? `/support/report-recovery?sealId=${encodeURIComponent(entitlement.sealId)}&reason=TOKEN_EXPIRED`
+    : orderRef
+      ? `/support/report-recovery?orderRef=${encodeURIComponent(orderRef)}&reason=TOKEN_EXPIRED`
+      : '/support/report-recovery?reason=TOKEN_EXPIRED';
 
   const checkOrderStatus = useCallback(async (ref: string) => {
     if (!ref) {
@@ -352,7 +362,7 @@ export const CommercialSuccessPage: React.FC = () => {
                 Check again
               </button>
               <Link
-                to="/support/report-recovery"
+                to={recoveryPath}
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 text-sm font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Report Recovery
@@ -385,7 +395,7 @@ export const CommercialSuccessPage: React.FC = () => {
             <div className="flex flex-wrap gap-3">
               {isExpired ? (
                 <Link
-                  to={`/support/report-recovery${entitlement?.sealId ? `?sealId=${encodeURIComponent(entitlement.sealId)}&reason=TOKEN_EXPIRED` : '?reason=TOKEN_EXPIRED'}`}
+                  to={expiredRecoveryPath}
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-surface-50 hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Go to Report Recovery
@@ -402,7 +412,7 @@ export const CommercialSuccessPage: React.FC = () => {
                     Try again
                   </button>
                   <Link
-                    to="/support/report-recovery"
+                    to={recoveryPath}
                     className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 text-sm font-semibold text-surface-100 hover:bg-surface-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     Report Recovery
