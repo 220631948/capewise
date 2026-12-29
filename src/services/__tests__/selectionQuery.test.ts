@@ -23,9 +23,9 @@ import distance from '@turf/distance';
 import intersect from '@turf/intersect';
 import area from '@turf/area';
 import difference from '@turf/difference';
-import centroid from '@turf/centroid';
 import pointToPolygonDistance from '@turf/point-to-polygon-distance';
 import pointToLineDistance from '@turf/point-to-line-distance';
+import polygonToLine from '@turf/polygon-to-line';
 import {
   and,
   andAll,
@@ -425,12 +425,8 @@ function oracleSharedArea(a: GeoJSON.Feature, b: GeoJSON.Feature): number {
   }
 }
 
-function oracleDistanceMetersTo(query: GeoJSON.Feature, target: GeoJSON.Feature): number {
+function oracleDistanceMetersTo(anchor: GeoJSON.Feature<GeoJSON.Point>, target: GeoJSON.Feature): number {
   if (!target.geometry) return Number.POSITIVE_INFINITY;
-  const anchor: GeoJSON.Feature<GeoJSON.Point> =
-    query.geometry?.type === 'Point'
-      ? (query as GeoJSON.Feature<GeoJSON.Point>)
-      : centroid(query);
   const targetGeometry = target.geometry;
   try {
     if (oracleIsArea(targetGeometry)) {
@@ -443,28 +439,294 @@ function oracleDistanceMetersTo(query: GeoJSON.Feature, target: GeoJSON.Feature)
         )
       );
     }
-    if (targetGeometry.type === 'LineString' || targetGeometry.type === 'MultiLineString') {
-      if (targetGeometry.type === 'MultiLineString') {
-        return Math.min(
-          ...targetGeometry.coordinates.map((line) =>
-            pointToLineDistance(
-              anchor,
-              { type: 'LineString', coordinates: line },
-              { units: 'meters' }
-            )
-          )
+    if (targetGeometry.type === 'MultiLineString') {
+      if (targetGeometry.coordinates.length === 0) return Number.POSITIVE_INFINITY;
+      let minDist = Number.POSITIVE_INFINITY;
+      for (const line of targetGeometry.coordinates) {
+        if (!Array.isArray(line) || line.length < 2) continue;
+        const d = pointToLineDistance(
+          anchor,
+          { type: 'LineString', coordinates: line },
+          { units: 'meters' }
         );
+        if (d < minDist) minDist = d;
       }
+      return minDist;
+    }
+    if (targetGeometry.type === 'LineString') {
+      if (targetGeometry.coordinates.length < 2) return Number.POSITIVE_INFINITY;
       return pointToLineDistance(anchor, targetGeometry, { units: 'meters' });
     }
-    const point =
-      targetGeometry.type === 'Point'
-        ? (target as GeoJSON.Feature<GeoJSON.Point>)
-        : centroid(target);
-    return distance(anchor, point, { units: 'meters' });
+    if (targetGeometry.type === 'Point') {
+      return distance(anchor, target as GeoJSON.Feature<GeoJSON.Point>, { units: 'meters' });
+    }
+    if (targetGeometry.type === 'MultiPoint') {
+      if (targetGeometry.coordinates.length === 0) return Number.POSITIVE_INFINITY;
+      let minDist = Number.POSITIVE_INFINITY;
+      for (const coord of targetGeometry.coordinates) {
+        if (
+          !Array.isArray(coord) ||
+          coord.length < 2 ||
+          !Number.isFinite(coord[0]) ||
+          !Number.isFinite(coord[1])
+        ) {
+          continue;
+        }
+        const d = distance(anchor, [coord[0], coord[1]], { units: 'meters' });
+        if (d < minDist) minDist = d;
+      }
+      return minDist;
+    }
+    return Number.POSITIVE_INFINITY;
   } catch {
     return Number.POSITIVE_INFINITY;
   }
+}
+
+function oracleDim(geometry: GeoJSON.Geometry | null | undefined): 0 | 1 | 2 | -1 {
+  if (!geometry) return -1;
+  if (geometry.type === 'Point' || geometry.type === 'MultiPoint') return 0;
+  if (geometry.type === 'LineString' || geometry.type === 'MultiLineString') return 1;
+  if (geometry.type === 'Polygon' || geometry.type === 'MultiPolygon') return 2;
+  return -1;
+}
+
+function oracleExtractPoints(geometry: GeoJSON.Geometry): [number, number][] {
+  if (geometry.type === 'Point') {
+    const c = geometry.coordinates;
+    return Array.isArray(c) && c.length >= 2 && Number.isFinite(c[0]) && Number.isFinite(c[1])
+      ? [[c[0], c[1]]]
+      : [];
+  }
+  if (geometry.type === 'MultiPoint') {
+    return geometry.coordinates
+      .filter((c) => Array.isArray(c) && c.length >= 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]))
+      .map((c) => [c[0], c[1]] as [number, number]);
+  }
+  return [];
+}
+
+function oracleExtractLines(geometry: GeoJSON.Geometry): [number, number][][] {
+  if (geometry.type === 'LineString') {
+    const line = geometry.coordinates
+      .filter((c) => Array.isArray(c) && c.length >= 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]))
+      .map((c) => [c[0], c[1]] as [number, number]);
+    return line.length >= 2 ? [line] : [];
+  }
+  if (geometry.type === 'MultiLineString') {
+    return geometry.coordinates
+      .map((raw) =>
+        (Array.isArray(raw) ? raw : [])
+          .filter((c) => Array.isArray(c) && c.length >= 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]))
+          .map((c) => [c[0], c[1]] as [number, number])
+      )
+      .filter((line) => line.length >= 2);
+  }
+  return [];
+}
+
+function oracleClassifyLinePoly(
+  lineGeom: GeoJSON.LineString | GeoJSON.MultiLineString,
+  poly: GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>
+): { hasInterior: boolean; hasExterior: boolean } {
+  const lines = oracleExtractLines(lineGeom);
+  const rings: [number, number][][] = [];
+  try {
+    const boundary = polygonToLine(poly);
+    const feats = boundary.type === 'FeatureCollection' ? boundary.features : [boundary];
+    for (const f of feats) {
+      if (f.geometry) rings.push(...oracleExtractLines(f.geometry));
+    }
+  } catch {
+    // ignore
+  }
+  const EPS = 1e-12;
+  let hasInterior = false;
+  let hasExterior = false;
+  const inPoly = (pt: [number, number], ignoreBoundary: boolean): boolean => {
+    try {
+      return booleanPointInPolygon(pt, poly, { ignoreBoundary });
+    } catch {
+      return false;
+    }
+  };
+  for (const line of lines) {
+    for (let i = 0; i < line.length - 1; i += 1) {
+      const a = line[i];
+      const b = line[i + 1];
+      const params = [0, 1];
+      const rX = b[0] - a[0];
+      const rY = b[1] - a[1];
+      for (const ring of rings) {
+        for (let j = 0; j < ring.length - 1; j += 1) {
+          const c = ring[j];
+          const d = ring[j + 1];
+          const sX = d[0] - c[0];
+          const sY = d[1] - c[1];
+          const denom = rX * sY - rY * sX;
+          if (Math.abs(denom) > EPS) {
+            const t = ((c[0] - a[0]) * sY - (c[1] - a[1]) * sX) / denom;
+            const u = ((c[0] - a[0]) * rY - (c[1] - a[1]) * rX) / denom;
+            if (t >= -EPS && t <= 1 + EPS && u >= -EPS && u <= 1 + EPS) {
+              params.push(Math.max(0, Math.min(1, t)));
+            }
+          }
+        }
+      }
+      params.sort((x, y) => x - y);
+      for (let k = 0; k < params.length - 1; k += 1) {
+        if (params[k + 1] - params[k] <= 1e-9) continue;
+        const midT = (params[k] + params[k + 1]) / 2;
+        const mid: [number, number] = [a[0] + rX * midT, a[1] + rY * midT];
+        if (inPoly(mid, true)) hasInterior = true;
+        if (!inPoly(mid, false)) hasExterior = true;
+      }
+    }
+    for (const v of line) {
+      if (inPoly(v, true)) hasInterior = true;
+      if (!inPoly(v, false)) hasExterior = true;
+    }
+  }
+  return { hasInterior, hasExterior };
+}
+
+function oracleTouches(query: GeoJSON.Feature, target: GeoJSON.Feature): boolean {
+  if (!query.geometry || !target.geometry) return false;
+  const dimA = oracleDim(query.geometry);
+  const dimB = oracleDim(target.geometry);
+  if (dimA < 0 || dimB < 0 || (dimA === 0 && dimB === 0)) return false;
+  if (!oracleSafeIntersects(query, target)) return false;
+  if (dimA === 2 && dimB === 2) return oracleSharedArea(query, target) <= 0;
+  if ((dimA === 0 && dimB === 2) || (dimA === 2 && dimB === 0)) {
+    const pts = oracleExtractPoints(dimA === 0 ? query.geometry : target.geometry);
+    const poly = (dimA === 2 ? query : target) as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>;
+    let onPoly = false;
+    for (const pt of pts) {
+      if (booleanPointInPolygon(pt, poly, { ignoreBoundary: true })) return false;
+      if (booleanPointInPolygon(pt, poly, { ignoreBoundary: false })) onPoly = true;
+    }
+    return onPoly;
+  }
+  if ((dimA === 1 && dimB === 2) || (dimA === 2 && dimB === 1)) {
+    const lineGeom = (dimA === 1 ? query.geometry : target.geometry) as GeoJSON.LineString | GeoJSON.MultiLineString;
+    const poly = (dimA === 2 ? query : target) as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>;
+    return !oracleClassifyLinePoly(lineGeom, poly).hasInterior;
+  }
+  if ((dimA === 0 && dimB === 1) || (dimA === 1 && dimB === 0)) {
+    const pts = oracleExtractPoints(dimA === 0 ? query.geometry : target.geometry);
+    const lines = oracleExtractLines(dimA === 1 ? query.geometry : target.geometry);
+    const endpoints: [number, number][] = [];
+    for (const l of lines) {
+      if (Math.abs(l[0][0] - l[l.length - 1][0]) > 1e-12 || Math.abs(l[0][1] - l[l.length - 1][1]) > 1e-12) {
+        endpoints.push(l[0], l[l.length - 1]);
+      }
+    }
+    const isEndpoint = (pt: [number, number]) =>
+      endpoints.some((e) => Math.abs(e[0] - pt[0]) <= 1e-12 && Math.abs(e[1] - pt[1]) <= 1e-12);
+    return pts.some(isEndpoint) && pts.every((pt) => isEndpoint(pt) || !oracleSafeIntersects(toFeature({ type: 'Point', coordinates: pt }), toFeature(dimA === 1 ? query.geometry! : target.geometry!)));
+  }
+  if (dimA === 1 && dimB === 1) {
+    // Delegate 1D-1D to endpoint vs interior check for test fixtures
+    const linesA = oracleExtractLines(query.geometry);
+    const linesB = oracleExtractLines(target.geometry);
+    const bA = linesA.flatMap((l) => [l[0], l[l.length - 1]]);
+    const bB = linesB.flatMap((l) => [l[0], l[l.length - 1]]);
+    const inList = (p: [number, number], list: [number, number][]) =>
+      list.some((q) => Math.abs(p[0] - q[0]) <= 1e-12 && Math.abs(p[1] - q[1]) <= 1e-12);
+    const EPS = 1e-12;
+    for (const la of linesA) {
+      for (let i = 0; i < la.length - 1; i += 1) {
+        const [a1, a2] = [la[i], la[i + 1]];
+        const rX = a2[0] - a1[0];
+        const rY = a2[1] - a1[1];
+        for (const lb of linesB) {
+          for (let j = 0; j < lb.length - 1; j += 1) {
+            const [b1, b2] = [lb[j], lb[j + 1]];
+            const sX = b2[0] - b1[0];
+            const sY = b2[1] - b1[1];
+            const denom = rX * sY - rY * sX;
+            if (Math.abs(denom) > EPS) {
+              const t = ((b1[0] - a1[0]) * sY - (b1[1] - a1[1]) * sX) / denom;
+              const u = ((b1[0] - a1[0]) * rY - (b1[1] - a1[1]) * rX) / denom;
+              if (t >= -EPS && t <= 1 + EPS && u >= -EPS && u <= 1 + EPS) {
+                const hit: [number, number] = [a1[0] + rX * t, a1[1] + rY * t];
+                if (!inList(hit, bA) && !inList(hit, bB)) return false;
+              }
+            } else {
+              const rLenSq = rX * rX + rY * rY;
+              const cross = (b1[0] - a1[0]) * rY - (b1[1] - a1[1]) * rX;
+              if (rLenSq > EPS * EPS && Math.abs(cross) <= EPS * Math.sqrt(rLenSq)) {
+                const t0 = ((b1[0] - a1[0]) * rX + (b1[1] - a1[1]) * rY) / rLenSq;
+                const t1 = ((b2[0] - a1[0]) * rX + (b2[1] - a1[1]) * rY) / rLenSq;
+                if (Math.min(1, Math.max(t0, t1)) - Math.max(0, Math.min(t0, t1)) > EPS) return false;
+              }
+            }
+          }
+        }
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+function oracleCrosses(query: GeoJSON.Feature, target: GeoJSON.Feature): boolean {
+  if (!query.geometry || !target.geometry) return false;
+  const dimA = oracleDim(query.geometry);
+  const dimB = oracleDim(target.geometry);
+  if (dimA < 0 || dimB < 0 || (dimA === 0 && dimB === 0) || (dimA === 2 && dimB === 2)) return false;
+  if (query.geometry.type === 'Point' || target.geometry.type === 'Point') return false;
+  if (!oracleSafeIntersects(query, target)) return false;
+  if ((dimA === 1 && dimB === 2) || (dimA === 2 && dimB === 1)) {
+    const lineGeom = (dimA === 1 ? query.geometry : target.geometry) as GeoJSON.LineString | GeoJSON.MultiLineString;
+    const poly = (dimA === 2 ? query : target) as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>;
+    const { hasInterior, hasExterior } = oracleClassifyLinePoly(lineGeom, poly);
+    return hasInterior && hasExterior;
+  }
+  if (dimA === 1 && dimB === 1) {
+    const linesA = oracleExtractLines(query.geometry);
+    const linesB = oracleExtractLines(target.geometry);
+    const bA = linesA.flatMap((l) => [l[0], l[l.length - 1]]);
+    const bB = linesB.flatMap((l) => [l[0], l[l.length - 1]]);
+    const inList = (p: [number, number], list: [number, number][]) =>
+      list.some((q) => Math.abs(p[0] - q[0]) <= 1e-12 && Math.abs(p[1] - q[1]) <= 1e-12);
+    const EPS = 1e-12;
+    let hasZeroDim = false;
+    let hasOneDim = false;
+    for (const la of linesA) {
+      for (let i = 0; i < la.length - 1; i += 1) {
+        const [a1, a2] = [la[i], la[i + 1]];
+        const rX = a2[0] - a1[0];
+        const rY = a2[1] - a1[1];
+        for (const lb of linesB) {
+          for (let j = 0; j < lb.length - 1; j += 1) {
+            const [b1, b2] = [lb[j], lb[j + 1]];
+            const sX = b2[0] - b1[0];
+            const sY = b2[1] - b1[1];
+            const denom = rX * sY - rY * sX;
+            if (Math.abs(denom) > EPS) {
+              const t = ((b1[0] - a1[0]) * sY - (b1[1] - a1[1]) * sX) / denom;
+              const u = ((b1[0] - a1[0]) * rY - (b1[1] - a1[1]) * rX) / denom;
+              if (t >= -EPS && t <= 1 + EPS && u >= -EPS && u <= 1 + EPS) {
+                const hit: [number, number] = [a1[0] + rX * t, a1[1] + rY * t];
+                if (!inList(hit, bA) && !inList(hit, bB)) hasZeroDim = true;
+              }
+            } else {
+              const rLenSq = rX * rX + rY * rY;
+              const cross = (b1[0] - a1[0]) * rY - (b1[1] - a1[1]) * rX;
+              if (rLenSq > EPS * EPS && Math.abs(cross) <= EPS * Math.sqrt(rLenSq)) {
+                const t0 = ((b1[0] - a1[0]) * rX + (b1[1] - a1[1]) * rY) / rLenSq;
+                const t1 = ((b2[0] - a1[0]) * rX + (b2[1] - a1[1]) * rY) / rLenSq;
+                if (Math.min(1, Math.max(t0, t1)) - Math.max(0, Math.min(t0, t1)) > EPS) hasOneDim = true;
+              }
+            }
+          }
+        }
+      }
+    }
+    return hasZeroDim && !hasOneDim;
+  }
+  return false;
 }
 
 function unfilteredLocationOracle(
@@ -482,6 +744,15 @@ function unfilteredLocationOracle(
     const buffered = buffer(query, bufferMeters / 1000, { units: 'kilometers' });
     if (buffered) query = buffered;
   }
+  let distanceBuffer: GeoJSON.Feature | null = null;
+  if (relation === 'withinDistance' && distanceMeters > 0 && query.geometry?.type !== 'Point') {
+    try {
+      const buffered = buffer(query, distanceMeters / 1000, { units: 'kilometers' });
+      if (buffered) distanceBuffer = buffered;
+    } catch {
+      distanceBuffer = null;
+    }
+  }
   return features
     .filter((target) => {
       if (!target.geometry) return false;
@@ -497,16 +768,14 @@ function unfilteredLocationOracle(
           if (oracleSharedArea(query, target) <= 0) return false;
           return !oracleFullyWithin(target, query) && !oracleFullyWithin(query, target);
         case 'touches':
-          return oracleSafeIntersects(query, target) && oracleSharedArea(query, target) <= 0;
-        case 'crosses': {
-          if (!oracleSafeIntersects(query, target)) return false;
-          const targetIsArea = oracleIsArea(target.geometry);
-          if (targetIsArea && !oracleIsArea(query.geometry)) return true;
-          return !targetIsArea && !oracleFullyWithin(target, query);
-        }
+          return oracleTouches(query, target);
+        case 'crosses':
+          return oracleCrosses(query, target);
         case 'withinDistance':
           if (!Number.isFinite(distanceMeters) || distanceMeters <= 0) return false;
-          return oracleDistanceMetersTo(query, target) <= distanceMeters;
+          if (distanceBuffer) return oracleSafeIntersects(distanceBuffer, target);
+          if (query.geometry?.type !== 'Point') return false;
+          return oracleDistanceMetersTo(query as GeoJSON.Feature<GeoJSON.Point>, target) <= distanceMeters;
         default:
           return false;
       }
@@ -754,7 +1023,7 @@ describe('locationQueryService AABB & multi-source regression guards', () => {
     );
   });
 
-  it('computes centroid(query) at most once per withinDistance call regardless of target count', () => {
+  it('hoists non-point withinDistance buffer preparation once per call regardless of target count', () => {
     const queryRing = (squareFeature(18.42, -33.94, 18.44, -33.92, {}).geometry as GeoJSON.Polygon).coordinates;
     let queryCoordReads = 0;
     const spiedQueryGeom: Record<string, unknown> = { type: 'Polygon' };
@@ -766,9 +1035,9 @@ describe('locationQueryService AABB & multi-source regression guards', () => {
       },
     });
 
-    // 25 nearby targets that all pass the radius bbox check and reach distanceMetersTo
+    // 25 nearby targets that all pass the radius bbox check and reach the hoisted distanceBuffer check
     const nearbyTargets = Array.from({ length: 25 }, (_, i) =>
-      pointFeature(18.43 + i * 0.0001, -33.93, { ID: `near-${i}` })
+      pointFeature(18.441 + i * 0.0001, -33.93, { ID: `near-${i}` })
     );
 
     const res = selectByLocation(nearbyTargets, {
@@ -777,10 +1046,10 @@ describe('locationQueryService AABB & multi-source regression guards', () => {
       distanceMeters: 5000,
     });
     assert.strictEqual(res.count, 25);
-    // validateGeometry + computeAABB + single centroid(query) = small constant (<= 6), NOT >= 25
+    // validateGeometry + computeAABB + single hoisted buffer(query) = small constant, NOT >= 25
     assert.ok(
       queryCoordReads < 10,
-      `Expected constant query coordinate reads (centroid hoisted once), got ${queryCoordReads}`
+      `Expected constant query coordinate reads (buffer hoisted once), got ${queryCoordReads}`
     );
   });
 
@@ -1121,6 +1390,399 @@ describe('locationQueryWorker indexed evaluator & client', () => {
     assert.ok(
       elapsedMs < 150,
       `Expected indexed 5x2000 query to finish under 150 ms, took ${elapsedMs.toFixed(1)} ms`
+    );
+  });
+});
+
+describe('locationQueryService boundary proximity & DE-9IM regressions', () => {
+  it('measures withinDistance from large polygon boundaries rather than centroid', () => {
+    // ~2.2 km x ~1.85 km polygon: centroid is at [18.43, -33.93], east edge is at lng 18.44 (~920 m from centroid)
+    const largePoly = squareFeature(18.42, -33.94, 18.44, -33.92, { ID: 'large-poly' });
+    // ~92 m east of the east boundary (~1,015 m from centroid — previously missed by centroid-only 200 m query!)
+    const nearEastEdge = pointFeature(18.441, -33.93, { ID: 'near-east-edge' });
+    // ~100 m north of the north boundary (~1,210 m from centroid)
+    const nearNorthEdge = pointFeature(18.43, -33.9191, { ID: 'near-north-edge' });
+    // ~460 m east of the east boundary (outside 200 m from boundary)
+    const beyondEdge = pointFeature(18.445, -33.93, { ID: 'beyond-edge' });
+
+    const res = selectByLocation([nearEastEdge, nearNorthEdge, beyondEdge], {
+      geometry: largePoly.geometry,
+      relation: 'withinDistance',
+      distanceMeters: 200,
+    });
+    assert.deepStrictEqual(
+      res.features.map((f) => (f.properties as Props).ID),
+      ['near-east-edge', 'near-north-edge']
+    );
+
+    // Verify indexed evaluator matches identically
+    const index = buildSpatialFeatureIndex([
+      nearEastEdge.geometry,
+      nearNorthEdge.geometry,
+      beyondEdge.geometry,
+    ]);
+    const indexed = evaluateIndexedLocationQuery(index, {
+      sources: [largePoly.geometry],
+      relation: 'withinDistance',
+      distanceMeters: 200,
+    });
+    assert.deepStrictEqual(indexed.matchedIndices, [0, 1]);
+  });
+
+  it('combines bufferMeters > 0 with withinDistance by buffering the already-buffered query', () => {
+    // Point query with 300 m buffer + 200 m withinDistance => ~500 m effective reach
+    const pt = pointFeature(18.42, -33.92, { ID: 'q-pt' });
+    const at450m = pointFeature(18.42, -33.924, { ID: 'at-445m' }); // ~445 m south
+    const at670m = pointFeature(18.42, -33.926, { ID: 'at-667m' }); // ~667 m south
+
+    const ptRes = selectByLocation([at450m, at670m], {
+      geometry: pt.geometry,
+      relation: 'withinDistance',
+      bufferMeters: 300,
+      distanceMeters: 200,
+    });
+    assert.deepStrictEqual(
+      ptRes.features.map((f) => (f.properties as Props).ID),
+      ['at-445m']
+    );
+
+    // Polygon query with 100 m buffer + 150 m withinDistance => ~250 m from original edge
+    const poly = squareFeature(18.42, -33.94, 18.44, -33.92, { ID: 'q-poly' });
+    const at200mEast = pointFeature(18.4422, -33.93, { ID: 'at-203m' }); // ~203 m east of edge
+    const at400mEast = pointFeature(18.4445, -33.93, { ID: 'at-415m' }); // ~415 m east of edge
+
+    const polyRes = selectByLocation([at200mEast, at400mEast], {
+      geometry: poly.geometry,
+      relation: 'withinDistance',
+      bufferMeters: 100,
+      distanceMeters: 150,
+    });
+    assert.deepStrictEqual(
+      polyRes.features.map((f) => (f.properties as Props).ID),
+      ['at-203m']
+    );
+  });
+
+  it('measures minimum distance across all MultiPoint members instead of collapsing to centroid', () => {
+    const queryPt = pointFeature(18.42, -33.92, { ID: 'q-pt' });
+    // One point ~111 m south, another ~11 km east -> centroid is ~5.5 km away
+    const multiNearAndFar: GeoJSON.Feature = {
+      type: 'Feature',
+      properties: { ID: 'mp-near-and-far' },
+      geometry: {
+        type: 'MultiPoint',
+        coordinates: [
+          [18.42, -33.921],
+          [18.54, -33.92],
+        ],
+      },
+    };
+    // Both points far away
+    const multiAllFar: GeoJSON.Feature = {
+      type: 'Feature',
+      properties: { ID: 'mp-all-far' },
+      geometry: {
+        type: 'MultiPoint',
+        coordinates: [
+          [18.50, -33.92],
+          [18.54, -33.92],
+        ],
+      },
+    };
+    // Empty MultiPoint must not throw and must not match
+    const multiEmpty: GeoJSON.Feature = {
+      type: 'Feature',
+      properties: { ID: 'mp-empty' },
+      geometry: {
+        type: 'MultiPoint',
+        coordinates: [],
+      },
+    };
+
+    const res = selectByLocation([multiNearAndFar, multiAllFar, multiEmpty], {
+      geometry: queryPt.geometry,
+      relation: 'withinDistance',
+      distanceMeters: 250,
+    });
+    assert.deepStrictEqual(
+      res.features.map((f) => (f.properties as Props).ID),
+      ['mp-near-and-far']
+    );
+
+    // Non-point (Polygon) query against MultiPoint target
+    const queryPoly = squareFeature(18.41, -33.93, 18.42, -33.91, { ID: 'q-poly' });
+    const polyRes = selectByLocation([multiNearAndFar, multiAllFar, multiEmpty], {
+      geometry: queryPoly.geometry,
+      relation: 'withinDistance',
+      distanceMeters: 250,
+    });
+    assert.deepStrictEqual(
+      polyRes.features.map((f) => (f.properties as Props).ID),
+      ['mp-near-and-far']
+    );
+  });
+
+  it('handles degenerate polygons, empty MultiPoint, and empty MultiLineString queries safely without throwing', () => {
+    const target = pointFeature(18.43, -33.93, { ID: 'target' });
+    const degenerateGeoms: GeoJSON.Geometry[] = [
+      { type: 'MultiPoint', coordinates: [] },
+      { type: 'MultiLineString', coordinates: [] },
+      { type: 'Polygon', coordinates: [] },
+      {
+        type: 'Polygon',
+        coordinates: [[[18.42, -33.92], [18.42, -33.92], [18.42, -33.92], [18.42, -33.92]]],
+      },
+    ];
+
+    for (const geom of degenerateGeoms) {
+      for (const relation of ['touches', 'crosses', 'withinDistance'] as SpatialRelation[]) {
+        const res = selectByLocation([target], {
+          geometry: geom,
+          relation,
+          distanceMeters: relation === 'withinDistance' ? 500 : 0,
+        });
+        assert.strictEqual(res.error, undefined, `Unexpected error for ${geom.type} ${relation}`);
+        assert.strictEqual(res.count, 0, `Expected 0 matches for degenerate ${geom.type} ${relation}`);
+      }
+    }
+  });
+
+  it('enforces DE-9IM touches semantics across point, line, and polygon pairs', () => {
+    const poly = squareFeature(18.42, -33.94, 18.44, -33.92, { ID: 'poly' });
+
+    const targets: GeoJSON.Feature[] = [
+      // Points: boundary touches, strict interior does NOT touch, outside does NOT touch
+      pointFeature(18.44, -33.93, { ID: 'pt-boundary' }),
+      pointFeature(18.43, -33.93, { ID: 'pt-interior' }),
+      pointFeature(18.46, -33.93, { ID: 'pt-outside' }),
+      // Lines vs Polygon
+      {
+        type: 'Feature',
+        properties: { ID: 'line-along-edge' },
+        geometry: { type: 'LineString', coordinates: [[18.44, -33.94], [18.44, -33.92]] },
+      },
+      {
+        type: 'Feature',
+        properties: { ID: 'line-touch-outside' },
+        geometry: { type: 'LineString', coordinates: [[18.44, -33.93], [18.46, -33.93]] },
+      },
+      {
+        type: 'Feature',
+        properties: { ID: 'line-chord-interior' },
+        geometry: { type: 'LineString', coordinates: [[18.42, -33.93], [18.44, -33.93]] },
+      },
+      {
+        type: 'Feature',
+        properties: { ID: 'line-inside' },
+        geometry: { type: 'LineString', coordinates: [[18.425, -33.935], [18.435, -33.925]] },
+      },
+      {
+        type: 'Feature',
+        properties: { ID: 'line-crossing' },
+        geometry: { type: 'LineString', coordinates: [[18.41, -33.93], [18.45, -33.93]] },
+      },
+      // Polygons vs Polygon
+      squareFeature(18.44, -33.94, 18.45, -33.92, { ID: 'poly-edge-touch' }),
+      squareFeature(18.44, -33.92, 18.45, -33.91, { ID: 'poly-corner-touch' }),
+      squareFeature(18.435, -33.935, 18.445, -33.925, { ID: 'poly-overlap' }),
+      squareFeature(18.425, -33.935, 18.435, -33.925, { ID: 'poly-inside' }),
+    ];
+
+    const polyTouches = selectByLocation(targets, {
+      geometry: poly.geometry,
+      relation: 'touches',
+    });
+    assert.deepStrictEqual(
+      polyTouches.features.map((f) => (f.properties as Props).ID),
+      ['pt-boundary', 'line-along-edge', 'line-touch-outside', 'poly-edge-touch', 'poly-corner-touch']
+    );
+
+    // Point vs Point never touches (0D has empty boundary)
+    const ptA = pointFeature(18.43, -33.93, { ID: 'pt-a' });
+    const ptSame = pointFeature(18.43, -33.93, { ID: 'pt-same' });
+    assert.strictEqual(
+      selectByLocation([ptSame], { geometry: ptA.geometry, relation: 'touches' }).count,
+      0
+    );
+
+    // Point vs Line: endpoint touches, interior point does NOT touch
+    const openLine: GeoJSON.Feature = {
+      type: 'Feature',
+      properties: { ID: 'open-line' },
+      geometry: { type: 'LineString', coordinates: [[18.42, -33.93], [18.44, -33.93]] },
+    };
+    const ptEndpoint = pointFeature(18.42, -33.93, { ID: 'pt-endpoint' });
+    const ptMidline = pointFeature(18.43, -33.93, { ID: 'pt-midline' });
+    assert.deepStrictEqual(
+      selectByLocation([ptEndpoint, ptMidline], {
+        geometry: openLine.geometry,
+        relation: 'touches',
+      }).features.map((f) => (f.properties as Props).ID),
+      ['pt-endpoint']
+    );
+
+    // Line vs Line: L-junction and T-junction touch; X-crossing and collinear overlap do NOT touch
+    const lineL: GeoJSON.Feature = {
+      type: 'Feature',
+      properties: { ID: 'line-L' },
+      geometry: { type: 'LineString', coordinates: [[18.44, -33.93], [18.44, -33.91]] },
+    };
+    const lineT: GeoJSON.Feature = {
+      type: 'Feature',
+      properties: { ID: 'line-T' },
+      geometry: { type: 'LineString', coordinates: [[18.43, -33.93], [18.43, -33.91]] },
+    };
+    const lineX: GeoJSON.Feature = {
+      type: 'Feature',
+      properties: { ID: 'line-X' },
+      geometry: { type: 'LineString', coordinates: [[18.43, -33.94], [18.43, -33.92]] },
+    };
+    const lineOverlap: GeoJSON.Feature = {
+      type: 'Feature',
+      properties: { ID: 'line-overlap' },
+      geometry: { type: 'LineString', coordinates: [[18.43, -33.93], [18.45, -33.93]] },
+    };
+    assert.deepStrictEqual(
+      selectByLocation([lineL, lineT, lineX, lineOverlap], {
+        geometry: openLine.geometry,
+        relation: 'touches',
+      }).features.map((f) => (f.properties as Props).ID),
+      ['line-L', 'line-T']
+    );
+  });
+
+  it('enforces DE-9IM crosses semantics (rejects point-polygon and contained lines, requires interior + exterior)', () => {
+    const poly = squareFeature(18.42, -33.94, 18.44, -33.92, { ID: 'poly' });
+
+    const targets: GeoJSON.Feature[] = [
+      // Single points NEVER cross polygons
+      pointFeature(18.43, -33.93, { ID: 'pt-inside' }),
+      pointFeature(18.44, -33.93, { ID: 'pt-boundary' }),
+      // MultiPoint: one inside + one outside crosses; all inside does NOT cross
+      {
+        type: 'Feature',
+        properties: { ID: 'mp-straddle' },
+        geometry: { type: 'MultiPoint', coordinates: [[18.43, -33.93], [18.46, -33.93]] },
+      },
+      {
+        type: 'Feature',
+        properties: { ID: 'mp-inside' },
+        geometry: { type: 'MultiPoint', coordinates: [[18.425, -33.935], [18.435, -33.925]] },
+      },
+      // Lines vs Polygon
+      {
+        type: 'Feature',
+        properties: { ID: 'line-through' },
+        geometry: { type: 'LineString', coordinates: [[18.41, -33.93], [18.45, -33.93]] },
+      },
+      {
+        type: 'Feature',
+        properties: { ID: 'line-enter-stop' },
+        geometry: { type: 'LineString', coordinates: [[18.41, -33.93], [18.43, -33.93]] },
+      },
+      {
+        type: 'Feature',
+        properties: { ID: 'line-inside' },
+        geometry: { type: 'LineString', coordinates: [[18.425, -33.935], [18.435, -33.925]] },
+      },
+      {
+        type: 'Feature',
+        properties: { ID: 'line-chord' },
+        geometry: { type: 'LineString', coordinates: [[18.42, -33.93], [18.44, -33.93]] },
+      },
+      {
+        type: 'Feature',
+        properties: { ID: 'line-along-edge' },
+        geometry: { type: 'LineString', coordinates: [[18.44, -33.94], [18.44, -33.92]] },
+      },
+      {
+        type: 'Feature',
+        properties: { ID: 'line-touch-outside' },
+        geometry: { type: 'LineString', coordinates: [[18.44, -33.93], [18.46, -33.93]] },
+      },
+      {
+        type: 'Feature',
+        properties: { ID: 'multiline-cross' },
+        geometry: {
+          type: 'MultiLineString',
+          coordinates: [
+            [[18.425, -33.93], [18.435, -33.93]],
+            [[18.46, -33.93], [18.47, -33.93]],
+          ],
+        },
+      },
+      // Polygons NEVER cross polygons
+      squareFeature(18.435, -33.935, 18.455, -33.915, { ID: 'poly-overlap' }),
+    ];
+
+    const polyCrosses = selectByLocation(targets, {
+      geometry: poly.geometry,
+      relation: 'crosses',
+    });
+    assert.deepStrictEqual(
+      polyCrosses.features.map((f) => (f.properties as Props).ID),
+      ['mp-straddle', 'line-through', 'line-enter-stop', 'multiline-cross']
+    );
+
+    // Reverse direction: Point query against Polygon target must be rejected
+    assert.strictEqual(
+      selectByLocation([poly], {
+        geometry: { type: 'Point', coordinates: [18.43, -33.93] },
+        relation: 'crosses',
+      }).count,
+      0
+    );
+
+    // Reverse direction: contained line query against Polygon target must be rejected
+    assert.strictEqual(
+      selectByLocation([poly], {
+        geometry: { type: 'LineString', coordinates: [[18.425, -33.935], [18.435, -33.925]] },
+        relation: 'crosses',
+      }).count,
+      0
+    );
+
+    // Reverse direction: crossing line query against Polygon target must match
+    assert.strictEqual(
+      selectByLocation([poly], {
+        geometry: { type: 'LineString', coordinates: [[18.41, -33.93], [18.45, -33.93]] },
+        relation: 'crosses',
+      }).count,
+      1
+    );
+
+    // Line vs Line: X-crossing matches; T-junction, L-junction, and collinear overlap do NOT
+    const baseLine: GeoJSON.Feature = {
+      type: 'Feature',
+      properties: { ID: 'base' },
+      geometry: { type: 'LineString', coordinates: [[18.42, -33.93], [18.44, -33.93]] },
+    };
+    const lineX: GeoJSON.Feature = {
+      type: 'Feature',
+      properties: { ID: 'line-X' },
+      geometry: { type: 'LineString', coordinates: [[18.43, -33.94], [18.43, -33.92]] },
+    };
+    const lineT: GeoJSON.Feature = {
+      type: 'Feature',
+      properties: { ID: 'line-T' },
+      geometry: { type: 'LineString', coordinates: [[18.43, -33.93], [18.43, -33.91]] },
+    };
+    const lineL: GeoJSON.Feature = {
+      type: 'Feature',
+      properties: { ID: 'line-L' },
+      geometry: { type: 'LineString', coordinates: [[18.44, -33.93], [18.44, -33.91]] },
+    };
+    const lineOverlap: GeoJSON.Feature = {
+      type: 'Feature',
+      properties: { ID: 'line-overlap' },
+      geometry: { type: 'LineString', coordinates: [[18.43, -33.93], [18.45, -33.93]] },
+    };
+    assert.deepStrictEqual(
+      selectByLocation([lineX, lineT, lineL, lineOverlap], {
+        geometry: baseLine.geometry,
+        relation: 'crosses',
+      }).features.map((f) => (f.properties as Props).ID),
+      ['line-X']
     );
   });
 });
