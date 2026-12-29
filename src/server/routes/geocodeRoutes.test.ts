@@ -32,6 +32,9 @@
  *   Output: status codes + JSON bodies asserted against the contract
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added tests for Nominatim reverse single-object fallback,
+ *     [0, 1] confidence parity, reverse TTL cache hits, and configurable
+ *     Nominatim User-Agent header.
  *   - 2026-11-06: Created alongside geocodeRoutes.ts.
  *   - fetch is mocked per-test; no real OpenCage/Nominatim calls occur.
  *   - 2026-12-29: Switched OpenCage mock host check to parsed URL protocol/hostname to satisfy CodeQL.
@@ -46,7 +49,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { createGeocodeRouter, type GeocodeRouteDependencies } from './geocodeRoutes.ts';
+import {
+  clearGeocodeCacheForTesting,
+  createGeocodeRouter,
+  getNominatimUserAgent,
+  type GeocodeRouteDependencies,
+} from './geocodeRoutes.ts';
 
 const stubDeps = {
   getDb: () => null,
@@ -291,7 +299,8 @@ test('POST /api/geocode/reverse caches successful lookups via cacheSet', async (
     assert.strictEqual(upstreamCalls, 1);
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
-    process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = originalKey;
     globalThis.fetch = originalFetch;
   }
 });
@@ -364,7 +373,8 @@ test('POST /api/geocode/forward and /reverse coalesce concurrent identical misse
     assert.strictEqual(reverseUpstreamCalls, 1);
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
-    process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = originalKey;
     globalThis.fetch = originalFetch;
   }
 });
@@ -462,8 +472,153 @@ test('OpenCage failure activates cooldown failover to Nominatim, recovers after 
     assert.strictEqual(nominatimCalls, 2);
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
-    process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = originalKey;
     globalThis.fetch = originalFetch;
+  }
+});
+
+test('POST /api/geocode/reverse falls back to Nominatim single-object response with [0, 1] confidence', async () => {
+  clearGeocodeCacheForTesting();
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalFetch = globalThis.fetch;
+  const originalContact = process.env.NOMINATIM_CONTACT_EMAIL;
+  delete process.env.OPENCAGE_API_KEY;
+  process.env.NOMINATIM_CONTACT_EMAIL = 'gis@capewise.co.za';
+
+  const seenHeaders: Record<string, string>[] = [];
+  (globalThis as any).fetch = makeFetch(async (_url, init) => {
+    seenHeaders.push((init?.headers ?? {}) as Record<string, string>);
+    return {
+      place_id: 12345,
+      display_name: '12 Long Street, Cape Town City Centre, South Africa',
+      lat: '-33.9212',
+      lon: '18.4201',
+      importance: 0.78,
+    };
+  });
+  try {
+    const { status, json } = await req('post', '/api/geocode/reverse', { lat: -33.9212, lng: 18.4201 });
+    assert.strictEqual(status, 200);
+    const body = json as {
+      result: { address: string; lat: number; lng: number; source: string; confidence?: number } | null;
+      cached: boolean;
+    };
+    assert.strictEqual(body.cached, false);
+    assert.ok(body.result);
+    assert.strictEqual(body.result.source, 'nominatim');
+    assert.strictEqual(body.result.address, '12 Long Street, Cape Town City Centre, South Africa');
+    assert.strictEqual(body.result.lat, -33.9212);
+    assert.strictEqual(body.result.lng, 18.4201);
+    assert.strictEqual(body.result.confidence, 0.78);
+    assert.ok(body.result.confidence! >= 0 && body.result.confidence! <= 1);
+    assert.strictEqual(seenHeaders.length, 1);
+    assert.strictEqual(seenHeaders[0]['User-Agent'], 'CapeWise/1.0 (gis@capewise.co.za)');
+    assert.ok(!seenHeaders[0]['User-Agent'].includes('ops@capewise.example'));
+  } finally {
+    if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalContact === undefined) delete process.env.NOMINATIM_CONTACT_EMAIL;
+    else process.env.NOMINATIM_CONTACT_EMAIL = originalContact;
+    (globalThis as any).fetch = originalFetch;
+  }
+});
+
+test('POST /api/geocode/reverse caches successful lookup and serves repeated calls without duplicate upstream fetch', async () => {
+  clearGeocodeCacheForTesting();
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalFetch = globalThis.fetch;
+  delete process.env.OPENCAGE_API_KEY;
+
+  let upstreamCalls = 0;
+  (globalThis as any).fetch = makeFetch(async () => {
+    upstreamCalls += 1;
+    return {
+      display_name: '1 Adderley Street, Cape Town, South Africa',
+      lat: '-33.9225',
+      lon: '18.4235',
+      importance: 0.85,
+    };
+  });
+  try {
+    const first = await req('post', '/api/geocode/reverse', { lat: -33.9225, lng: 18.4235 });
+    assert.strictEqual(first.status, 200);
+    const body1 = first.json as { result: { address: string; source: string } | null; cached: boolean };
+    assert.strictEqual(body1.cached, false);
+    assert.strictEqual(body1.result?.address, '1 Adderley Street, Cape Town, South Africa');
+    assert.strictEqual(upstreamCalls, 1);
+
+    const second = await req('post', '/api/geocode/reverse', { lat: -33.9225, lng: 18.4235 });
+    assert.strictEqual(second.status, 200);
+    const body2 = second.json as { result: { address: string; source: string } | null; cached: boolean };
+    assert.strictEqual(body2.cached, true);
+    assert.strictEqual(body2.result?.address, '1 Adderley Street, Cape Town, South Africa');
+    assert.strictEqual(body2.result?.source, 'nominatim');
+    assert.strictEqual(upstreamCalls, 1, 'second reverse lookup must hit cache without upstream fetch');
+  } finally {
+    if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = originalKey;
+    (globalThis as any).fetch = originalFetch;
+  }
+});
+
+test('OpenCage and Nominatim normalize confidence onto the same [0, 1] scale and clamp out-of-range values', async () => {
+  clearGeocodeCacheForTesting();
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalFetch = globalThis.fetch;
+
+  try {
+    process.env.OPENCAGE_API_KEY = 'test-key-that-is-valid-enough';
+    (globalThis as any).fetch = makeFetch(async () => ({
+      results: [
+        { formatted: 'OpenCage Match', geometry: { lat: -33.931, lng: 18.411 }, confidence: 8 },
+      ],
+    }));
+    const openCageRes = await req('post', '/api/geocode/forward', { q: 'Confidence Parity OpenCage' });
+    assert.strictEqual(openCageRes.status, 200);
+    const ocBody = openCageRes.json as { results: Array<{ confidence?: number }> };
+    assert.strictEqual(ocBody.results[0].confidence, 0.8);
+
+    delete process.env.OPENCAGE_API_KEY;
+    (globalThis as any).fetch = makeFetch(async () => [
+      { display_name: 'Nominatim Normal', lat: '-33.932', lon: '18.412', importance: 0.8 },
+      { display_name: 'Nominatim High', lat: '-33.933', lon: '18.413', importance: 1.4 },
+      { display_name: 'Nominatim Negative', lat: '-33.934', lon: '18.414', importance: -0.3 },
+    ]);
+    const nomRes = await req('post', '/api/geocode/forward', { q: 'Confidence Parity Nominatim' });
+    assert.strictEqual(nomRes.status, 200);
+    const nomBody = nomRes.json as { results: Array<{ confidence?: number }> };
+    assert.strictEqual(nomBody.results[0].confidence, 0.8);
+    assert.strictEqual(nomBody.results[1].confidence, 1);
+    assert.strictEqual(nomBody.results[2].confidence, 0);
+  } finally {
+    if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = originalKey;
+    (globalThis as any).fetch = originalFetch;
+  }
+});
+
+test('getNominatimUserAgent never defaults to placeholder ops@capewise.example', () => {
+  const prevUa = process.env.NOMINATIM_USER_AGENT;
+  const prevEmail = process.env.NOMINATIM_CONTACT_EMAIL;
+  const prevContact = process.env.NOMINATIM_CONTACT;
+  delete process.env.NOMINATIM_USER_AGENT;
+  delete process.env.NOMINATIM_CONTACT_EMAIL;
+  delete process.env.NOMINATIM_CONTACT;
+  try {
+    const defaultUa = getNominatimUserAgent();
+    assert.ok(!defaultUa.includes('ops@capewise.example'));
+    assert.ok(defaultUa.startsWith('CapeWise/1.0'));
+
+    process.env.NOMINATIM_USER_AGENT = 'CapeWise-Prod/2.0 (https://capewise.co.za)';
+    assert.strictEqual(getNominatimUserAgent(), 'CapeWise-Prod/2.0 (https://capewise.co.za)');
+  } finally {
+    if (prevUa === undefined) delete process.env.NOMINATIM_USER_AGENT;
+    else process.env.NOMINATIM_USER_AGENT = prevUa;
+    if (prevEmail === undefined) delete process.env.NOMINATIM_CONTACT_EMAIL;
+    else process.env.NOMINATIM_CONTACT_EMAIL = prevEmail;
+    if (prevContact === undefined) delete process.env.NOMINATIM_CONTACT;
+    else process.env.NOMINATIM_CONTACT = prevContact;
   }
 });
 
