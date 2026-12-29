@@ -38,6 +38,9 @@
  * CHANGE NOTES:
  *   - 2026-12-25: Initial integration test suite covering replay, fingerprinting,
  *     structured terminal status events, and server-side cancellation.
+ *   - 2026-12-28: Added integration tests for global/per-tenant session caps,
+ *     per-session event count and byte caps, periodic unref()'d sweeps, shutdown
+ *     cleanup, tenantless UID isolation with scoped runIds, and PAYLOAD_TOO_LARGE.
  *
  * AI AGENT NOTES:
  *   - All tests run fully offline without external network calls or Gemini keys.
@@ -105,7 +108,23 @@ async function withTestServer(
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
+    if (req.headers['x-test-unauth'] === '1') {
+      (req as unknown as { auth: unknown }).auth = {
+        decodedToken: {},
+        identity: {},
+      };
+      next();
+      return;
+    }
     const userId = (req.headers['x-test-user'] as string) || 'user-a';
+    if (req.headers['x-test-no-tenant'] === '1') {
+      (req as unknown as { auth: unknown }).auth = {
+        decodedToken: { uid: userId },
+        identity: {},
+      };
+      next();
+      return;
+    }
     const tenantId = (req.headers['x-test-tenant'] as string) || 'tenant-a';
     (req as unknown as { auth: unknown }).auth = {
       decodedToken: { uid: userId, tenantId },
@@ -123,6 +142,7 @@ async function withTestServer(
   });
   const address = server.address();
   if (!address || typeof address === 'string') {
+    handlers.shutdown();
     server.close();
     throw new Error('Failed to bind ephemeral port');
   }
@@ -131,6 +151,7 @@ async function withTestServer(
   try {
     await fn({ baseUrl, handlers });
   } finally {
+    handlers.shutdown();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 }
@@ -689,6 +710,554 @@ describe('agentStreamRoutes integration', () => {
     assert.ok(
       !emittedEvents.some((e) => e.type === 'step_complete' || e.type === 'done' || e.type === 'error'),
       'No step_complete, done, or error events should be emitted after abort'
+    );
+  });
+
+  test('enforces global session cap by evicting oldest completed sessions and rejecting over-capacity active runs', async () => {
+    let clock = 1000;
+    const releases: Array<() => void> = [];
+    let startedCount = 0;
+    let notifyStarted: (() => void) | null = null;
+    let blockRuns = false;
+
+    const fakeCreateEngine = (() => ({
+      run: async (
+        request: RunRequest,
+        ctx: AgentToolContext,
+        onEvent?: AgentStreamCallback
+      ) => {
+        const result = makeFakeResult(request.query, request.center);
+        const ts = new Date(clock).toISOString();
+        await onEvent?.({
+          type: 'run_start',
+          runId: ctx.sessionId,
+          traceId: ctx.traceId,
+          plan: result.plan,
+          timestamp: ts,
+        });
+        startedCount += 1;
+        notifyStarted?.();
+        if (blockRuns) {
+          await new Promise<void>((resolve) => {
+            releases.push(resolve);
+            ctx.signal?.addEventListener('abort', () => resolve(), { once: true });
+          });
+        }
+        await onEvent?.({
+          type: 'done',
+          runId: ctx.sessionId,
+          result,
+          timestamp: ts,
+        });
+        return result;
+      },
+    })) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+    await withTestServer(
+      {
+        createEngine: fakeCreateEngine,
+        now: () => clock,
+        maxSessions: 2,
+        maxActiveSessionsPerTenant: 5,
+        sweepIntervalMs: 0,
+      },
+      async ({ baseUrl, handlers }) => {
+        // 3 sequential completed runs should keep sessions.size <= 2 by evicting oldest completed
+        for (let i = 1; i <= 3; i += 1) {
+          clock += 100;
+          const res = await fetch(`${baseUrl}/api/agent/stream`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              mode: 'run',
+              query: `Completed run ${i}`,
+              runId: `completed-${i}`,
+            }),
+          });
+          const frames = parseSseFrames(await res.text());
+          assert.equal(frames[frames.length - 1].data.type, 'done');
+        }
+        assert.equal(handlers.sessions.size, 2);
+        assert.equal(handlers.sessions.get('completed-1'), undefined);
+        assert.ok(handlers.sessions.get('completed-2'));
+        assert.ok(handlers.sessions.get('completed-3'));
+
+        // Now fill both global slots with active runs
+        blockRuns = true;
+        startedCount = 0;
+        const twoStarted = new Promise<void>((resolve) => {
+          notifyStarted = () => {
+            if (startedCount >= 2) resolve();
+          };
+        });
+
+        const active1 = fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-test-user': 'u1',
+            'x-test-tenant': 't1',
+          },
+          body: JSON.stringify({ mode: 'run', query: 'Active 1', runId: 'active-1' }),
+        }).then((r) => r.text());
+
+        const active2 = fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-test-user': 'u2',
+            'x-test-tenant': 't2',
+          },
+          body: JSON.stringify({ mode: 'run', query: 'Active 2', runId: 'active-2' }),
+        }).then((r) => r.text());
+
+        await twoStarted;
+        assert.equal(handlers.sessions.size, 2);
+
+        // 3rd concurrent run from a 3rd tenant must fail with CAPACITY_EXCEEDED on HTTP 200 SSE
+        const rejectedRes = await fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-test-user': 'u3',
+            'x-test-tenant': 't3',
+          },
+          body: JSON.stringify({ mode: 'run', query: 'Active 3', runId: 'active-3' }),
+        });
+        assert.equal(rejectedRes.status, 200);
+        const rejectedFrames = parseSseFrames(await rejectedRes.text());
+        assert.equal(rejectedFrames.length, 1);
+        assert.equal(rejectedFrames[0].data.type, 'error');
+        if (rejectedFrames[0].data.type === 'error') {
+          assert.equal(rejectedFrames[0].data.code, 'CAPACITY_EXCEEDED');
+        }
+
+        for (const release of releases) release();
+        await Promise.all([active1, active2]);
+      }
+    );
+  });
+
+  test('enforces per-tenant active session cap without blocking other tenants', async () => {
+    const releases: Array<() => void> = [];
+    let firstStarted!: () => void;
+    const firstStartedPromise = new Promise<void>((resolve) => {
+      firstStarted = resolve;
+    });
+
+    const fakeCreateEngine = (() => ({
+      run: async (
+        request: RunRequest,
+        ctx: AgentToolContext,
+        onEvent?: AgentStreamCallback
+      ) => {
+        const result = makeFakeResult(request.query, request.center);
+        await onEvent?.({
+          type: 'run_start',
+          runId: ctx.sessionId,
+          traceId: ctx.traceId,
+          plan: result.plan,
+          timestamp: new Date().toISOString(),
+        });
+        if (request.query === 'Tenant A active') {
+          firstStarted();
+          await new Promise<void>((resolve) => {
+            releases.push(resolve);
+            ctx.signal?.addEventListener('abort', () => resolve(), { once: true });
+          });
+        }
+        await onEvent?.({
+          type: 'done',
+          runId: ctx.sessionId,
+          result,
+          timestamp: new Date().toISOString(),
+        });
+        return result;
+      },
+    })) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+    await withTestServer(
+      {
+        createEngine: fakeCreateEngine,
+        maxSessions: 10,
+        maxActiveSessionsPerTenant: 1,
+        sweepIntervalMs: 0,
+      },
+      async ({ baseUrl }) => {
+        const tenantARun = fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-test-user': 'u-a1',
+            'x-test-tenant': 'tenant-a',
+          },
+          body: JSON.stringify({ mode: 'run', query: 'Tenant A active', runId: 'ta-1' }),
+        }).then((r) => r.text());
+
+        await firstStartedPromise;
+
+        // Second concurrent run for tenant-a is rejected with CAPACITY_EXCEEDED
+        const tenantASecond = await fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-test-user': 'u-a2',
+            'x-test-tenant': 'tenant-a',
+          },
+          body: JSON.stringify({ mode: 'run', query: 'Tenant A second', runId: 'ta-2' }),
+        });
+        assert.equal(tenantASecond.status, 200);
+        const taFrames = parseSseFrames(await tenantASecond.text());
+        assert.equal(taFrames.length, 1);
+        assert.equal(taFrames[0].data.type, 'error');
+        if (taFrames[0].data.type === 'error') {
+          assert.equal(taFrames[0].data.code, 'CAPACITY_EXCEEDED');
+        }
+
+        // Tenant B is still allowed to run
+        const tenantBRes = await fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-test-user': 'u-b1',
+            'x-test-tenant': 'tenant-b',
+          },
+          body: JSON.stringify({ mode: 'run', query: 'Tenant B ok', runId: 'tb-1' }),
+        });
+        const tbFrames = parseSseFrames(await tenantBRes.text());
+        assert.equal(tbFrames[tbFrames.length - 1].data.type, 'done');
+
+        for (const release of releases) release();
+        await tenantARun;
+      }
+    );
+  });
+
+  test('caps buffered events by count and byte size and omits unused finalResult on session', async () => {
+    const fakeCreateEngine = (() => ({
+      run: async (
+        request: RunRequest,
+        ctx: AgentToolContext,
+        onEvent?: AgentStreamCallback
+      ) => {
+        const result = makeFakeResult(request.query, request.center);
+        const ts = new Date().toISOString();
+        for (let i = 1; i <= 5; i += 1) {
+          await onEvent?.({
+            type: 'reasoning_token',
+            runId: ctx.sessionId,
+            token: `token-${i}-${'x'.repeat(20)}`,
+            timestamp: ts,
+          });
+        }
+        return result;
+      },
+    })) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+    // Count cap test
+    await withTestServer(
+      {
+        createEngine: fakeCreateEngine,
+        maxEventsPerSession: 2,
+        maxEventBytesPerSession: 1024 * 1024,
+        sweepIntervalMs: 0,
+      },
+      async ({ baseUrl, handlers }) => {
+        const res = await fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ mode: 'run', query: 'Count cap test', runId: 'count-cap-1' }),
+        });
+        const liveFrames = parseSseFrames(await res.text());
+        assert.equal(liveFrames.length, 5, 'Live listener must still receive all 5 events');
+
+        const session = handlers.sessions.get('count-cap-1');
+        assert.ok(session);
+        assert.equal('finalResult' in session, false, 'Unused finalResult must not be retained');
+        assert.equal(session.events.length, 2, 'Only the newest 2 events should be buffered');
+        assert.deepEqual(
+          session.events.map((e) => e.eventId),
+          [4, 5]
+        );
+      }
+    );
+
+    // Byte cap test
+    await withTestServer(
+      {
+        createEngine: fakeCreateEngine,
+        maxEventsPerSession: 100,
+        maxEventBytesPerSession: 250,
+        sweepIntervalMs: 0,
+      },
+      async ({ baseUrl, handlers }) => {
+        const res = await fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ mode: 'run', query: 'Byte cap test', runId: 'byte-cap-1' }),
+        });
+        const liveFrames = parseSseFrames(await res.text());
+        assert.equal(liveFrames.length, 5);
+
+        const session = handlers.sessions.get('byte-cap-1');
+        assert.ok(session);
+        assert.ok(
+          session.bufferedBytes <= 250,
+          `Buffered bytes (${session.bufferedBytes}) must stay within 250-byte cap`
+        );
+        assert.ok(session.events.length < 5, 'Oldest events should have been evicted by byte cap');
+      }
+    );
+  });
+
+  test('periodic sweep timer automatically evicts expired idle sessions without new HTTP traffic', async () => {
+    let clock = 10_000;
+    const fakeCreateEngine = (() => ({
+      run: async (
+        request: RunRequest,
+        ctx: AgentToolContext,
+        onEvent?: AgentStreamCallback
+      ) => {
+        const result = makeFakeResult(request.query, request.center);
+        await onEvent?.({
+          type: 'done',
+          runId: ctx.sessionId,
+          result,
+          timestamp: new Date(clock).toISOString(),
+        });
+        return result;
+      },
+    })) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+    await withTestServer(
+      {
+        createEngine: fakeCreateEngine,
+        now: () => clock,
+        ttlMs: 100,
+        sweepIntervalMs: 25,
+      },
+      async ({ baseUrl, handlers }) => {
+        await (
+          await fetch(`${baseUrl}/api/agent/stream`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ mode: 'run', query: 'Sweep test', runId: 'sweep-1' }),
+          })
+        ).text();
+
+        assert.equal(handlers.sessions.size, 1);
+
+        // Advance logical clock past TTL without making any HTTP calls
+        clock += 500;
+        await new Promise<void>((resolve) => setTimeout(resolve, 80));
+
+        assert.equal(
+          handlers.sessions.size,
+          0,
+          'Periodic sweep timer must evict expired idle sessions automatically'
+        );
+      }
+    );
+  });
+
+  test('shutdown aborts active runs, closes open SSE responses, and clears sessions', async () => {
+    let observedSignal: AbortSignal | undefined;
+    let runStarted!: () => void;
+    const runStartedPromise = new Promise<void>((resolve) => {
+      runStarted = resolve;
+    });
+
+    const fakeCreateEngine = (() => ({
+      run: async (
+        request: RunRequest,
+        ctx: AgentToolContext,
+        onEvent?: AgentStreamCallback
+      ) => {
+        observedSignal = ctx.signal;
+        const result = makeFakeResult(request.query, request.center);
+        await onEvent?.({
+          type: 'run_start',
+          runId: ctx.sessionId,
+          traceId: ctx.traceId,
+          plan: result.plan,
+          timestamp: new Date().toISOString(),
+        });
+        runStarted();
+        await new Promise<void>((resolve) => {
+          ctx.signal?.addEventListener('abort', () => resolve(), { once: true });
+        });
+        const abortErr = new Error('Server shutting down');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      },
+    })) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+    await withTestServer(
+      { createEngine: fakeCreateEngine, sweepIntervalMs: 50 },
+      async ({ baseUrl, handlers }) => {
+        const streamPromise = fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ mode: 'run', query: 'Long run for shutdown', runId: 'shutdown-1' }),
+        }).then((r) => r.text());
+
+        await runStartedPromise;
+        assert.equal(handlers.sessions.size, 1);
+
+        handlers.shutdown();
+
+        const rawStream = await streamPromise;
+        const frames = parseSseFrames(rawStream);
+        assert.ok(observedSignal?.aborted, 'Active run AbortSignal must be aborted on shutdown');
+        assert.equal(handlers.sessions.size, 0, 'All sessions must be cleared on shutdown');
+        assert.equal(frames[0].data.type, 'run_start');
+      }
+    );
+  });
+
+  test('isolates tenantless users by decodedToken.uid, namespaces runIds, and rejects unauthenticated requests', async () => {
+    const observedContexts: Array<{ userId: string; tenantId: string }> = [];
+    const fakeCreateEngine = (() => ({
+      run: async (
+        request: RunRequest,
+        ctx: AgentToolContext,
+        onEvent?: AgentStreamCallback
+      ) => {
+        observedContexts.push({ userId: ctx.userId, tenantId: ctx.tenantId });
+        const result = makeFakeResult(request.query, request.center);
+        await onEvent?.({
+          type: 'done',
+          runId: ctx.sessionId,
+          result,
+          timestamp: new Date().toISOString(),
+        });
+        return result;
+      },
+    })) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+    await withTestServer(
+      { createEngine: fakeCreateEngine, sweepIntervalMs: 0 },
+      async ({ baseUrl, handlers }) => {
+        // Missing decodedToken.uid must be rejected with 401 on both stream and cancel
+        const unauthStream = await fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-test-unauth': '1',
+          },
+          body: JSON.stringify({ mode: 'run', query: 'No auth', runId: 'unauth-1' }),
+        });
+        assert.equal(unauthStream.status, 401);
+
+        const unauthCancel = await fetch(`${baseUrl}/api/agent/stream/cancel`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-test-unauth': '1',
+          },
+          body: JSON.stringify({ runId: 'unauth-1' }),
+        });
+        assert.equal(unauthCancel.status, 401);
+
+        // Two tenantless users submit the exact same client-minted runId
+        const sharedRunId = 'client-minted-shared-run';
+        const res1 = await fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-test-user': 'uid-alpha',
+            'x-test-no-tenant': '1',
+          },
+          body: JSON.stringify({ mode: 'run', query: 'Alpha parcel check', runId: sharedRunId }),
+        });
+        const frames1 = parseSseFrames(await res1.text());
+        assert.equal(frames1[0].data.type, 'done');
+
+        const res2 = await fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-test-user': 'uid-beta',
+            'x-test-no-tenant': '1',
+          },
+          body: JSON.stringify({ mode: 'run', query: 'Beta parcel check', runId: sharedRunId }),
+        });
+        const frames2 = parseSseFrames(await res2.text());
+        assert.equal(frames2[0].data.type, 'done');
+
+        assert.deepEqual(observedContexts, [
+          { userId: 'uid-alpha', tenantId: 'uid-alpha' },
+          { userId: 'uid-beta', tenantId: 'uid-beta' },
+        ]);
+        assert.equal(handlers.sessions.size, 2, 'Scoped session keys must keep both runs distinct');
+
+        // Each user resumes their own run with their own query without fingerprint collision
+        const resumeAlpha = await fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-test-user': 'uid-alpha',
+            'x-test-no-tenant': '1',
+          },
+          body: JSON.stringify({
+            mode: 'resume',
+            query: 'Alpha parcel check',
+            runId: sharedRunId,
+            lastEventId: 1,
+          }),
+        });
+        const resumeAlphaFrames = parseSseFrames(await resumeAlpha.text());
+        assert.equal(resumeAlphaFrames[0].data.type, 'session_status');
+        if (resumeAlphaFrames[0].data.type === 'session_status') {
+          assert.equal(resumeAlphaFrames[0].data.status, 'completed');
+        }
+
+        // A third tenantless user trying to cancel sharedRunId gets 403 FORBIDDEN
+        const foreignCancel = await fetch(`${baseUrl}/api/agent/stream/cancel`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-test-user': 'uid-gamma',
+            'x-test-no-tenant': '1',
+          },
+          body: JSON.stringify({ runId: sharedRunId }),
+        });
+        assert.equal(foreignCancel.status, 403);
+      }
+    );
+  });
+
+  test('rejects queries over 2000 characters with a structured PAYLOAD_TOO_LARGE SSE error frame', async () => {
+    let engineCalled = false;
+    const fakeCreateEngine = (() => ({
+      run: async (request: RunRequest) => {
+        engineCalled = true;
+        return makeFakeResult(request.query, request.center);
+      },
+    })) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+    await withTestServer(
+      { createEngine: fakeCreateEngine, sweepIntervalMs: 0 },
+      async ({ baseUrl }) => {
+        const oversizedQuery = 'a'.repeat(2001);
+        const res = await fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            mode: 'run',
+            query: oversizedQuery,
+            runId: 'oversized-1',
+          }),
+        });
+        assert.equal(res.status, 200);
+        const frames = parseSseFrames(await res.text());
+        assert.equal(frames.length, 1);
+        assert.equal(frames[0].data.type, 'error');
+        if (frames[0].data.type === 'error') {
+          assert.equal(frames[0].data.code, 'PAYLOAD_TOO_LARGE');
+        }
+        assert.equal(engineCalled, false, 'Oversized query must not invoke AgentEngine');
+      }
     );
   });
 });

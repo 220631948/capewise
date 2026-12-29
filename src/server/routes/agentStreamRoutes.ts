@@ -11,20 +11,30 @@
  * RESPONSIBILITIES:
  *   - Compute deterministic SHA-256 request fingerprints over normalized query,
  *     viewport center, radiusMeters, erfNo, and suburb.
- *   - Maintain the 5-minute in-memory AgentRunSession ring buffer with pruning.
- *   - Enforce tenantId and userId authorization on both resume and cancel.
+ *   - Maintain a bounded in-memory AgentRunSession store with global/per-tenant
+ *     caps, per-session event count and byte caps, lazy + periodic unref()'d
+ *     TTL pruning, and graceful shutdown cleanup.
+ *   - Enforce verified Firebase UID authentication and tenantId/userId scoping
+ *     (isolating tenantless users by decodedToken.uid) on run, resume, and cancel.
  *   - Support explicit mode ('run' | 'resume') with backwards-compatible defaults.
  *   - Abort active AgentEngine runs and suppress further onStreamEvent emissions
- *     when canceled via POST /api/agent/stream/cancel.
+ *     when canceled via POST /api/agent/stream/cancel or server shutdown.
  *
  * ARCHITECTURE ROLE:
  *   Mounted in server.ts behind geminiLimiter and requireAuth(). Extracted into
  *   a standalone route module with injectable engine/clock dependencies for
  *   deterministic HTTP integration testing.
+ *   Known wire-contract trade-off: POST /api/agent/stream emits structured SSE
+ *   `error` frames (e.g. INVALID_QUERY, PAYLOAD_TOO_LARGE, CAPACITY_EXCEEDED,
+ *   FORBIDDEN, RUN_FINGERPRINT_MISMATCH) on HTTP 200 after SSE headers flush to
+ *   remain backwards-compatible with existing SSE parsers and tests, whereas
+ *   POST /api/agent/run returns non-2xx JSON responses (HTTP 400, 413, 429).
+ *   Unauthenticated requests lacking a verified decodedToken.uid are rejected
+ *   with HTTP 401 JSON before flushing SSE headers.
  *
  * KEY ELEMENTS:
  *   - computeAgentRequestFingerprint
- *   - createAgentStreamHandlers
+ *   - createAgentStreamHandlers (streamHandler, cancelHandler, sessions, pruneSessions, shutdown)
  *   - AgentRunSession, BufferedAgentEvent, AgentStreamRouteDeps
  *
  * DEPENDENCIES:
@@ -41,9 +51,14 @@
  *   - 2026-12-25: Extracted from server.ts and added explicit run/resume modes,
  *     request fingerprinting, structured session_status events, and server-side
  *     AbortController cancellation.
+ *   - 2026-12-28: Added configurable global/per-tenant session caps, per-session
+ *     event count/byte caps, periodic unref()'d pruning, shutdown() cleanup hook,
+ *     UID-based tenantless isolation with scoped session keys, and PAYLOAD_TOO_LARGE
+ *     SSE rejection for queries > 2000 chars. Removed unused session.finalResult.
  *
  * AI AGENT NOTES:
- *   - Keep the 5-minute TTL pruning bound to prevent unbounded memory growth.
+ *   - Keep the 5-minute TTL pruning bound and global/per-tenant/per-session caps
+ *     to prevent unbounded memory growth.
  *   - Always enforce session.tenantId and session.userId checks before replaying
  *     or canceling any session.
  * ============================================================
@@ -55,6 +70,12 @@ import { createEngine, type AgentStreamEvent } from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
+export const AGENT_SESSION_SWEEP_INTERVAL_MS = 60 * 1000;
+export const AGENT_MAX_SESSIONS = 100;
+export const AGENT_MAX_ACTIVE_SESSIONS_PER_TENANT = 5;
+export const AGENT_MAX_EVENTS_PER_SESSION = 200;
+export const AGENT_MAX_EVENT_BYTES_PER_SESSION = 512 * 1024;
+export const AGENT_MAX_QUERY_LENGTH = 2000;
 
 export interface AgentStreamFingerprintInput {
   query?: string;
@@ -68,6 +89,7 @@ export interface BufferedAgentEvent {
   eventId: number;
   event: AgentStreamEvent;
   timestamp: number;
+  byteSize: number;
 }
 
 export interface AgentStreamListener {
@@ -82,10 +104,10 @@ export interface AgentRunSession {
   fingerprint: string;
   createdAt: number;
   events: BufferedAgentEvent[];
+  bufferedBytes: number;
   completed: boolean;
   canceled: boolean;
   abortController: AbortController;
-  finalResult?: unknown;
   error?: string;
   listeners: Set<AgentStreamListener>;
 }
@@ -95,12 +117,40 @@ export interface AgentStreamRouteDeps {
   now?: () => number;
   fetchImpl?: typeof fetch;
   ttlMs?: number;
+  sweepIntervalMs?: number;
+  maxSessions?: number;
+  maxActiveSessionsPerTenant?: number;
+  maxEventsPerSession?: number;
+  maxEventBytesPerSession?: number;
+}
+
+const SESSION_KEY_DELIMITER = '\0';
+
+function buildSessionKey(tenantId: string, userId: string, runId: string): string {
+  return `${tenantId}${SESSION_KEY_DELIMITER}${userId}${SESSION_KEY_DELIMITER}${runId}`;
+}
+
+class ScopedSessionMap extends Map<string, AgentRunSession> {
+  override get(key: string): AgentRunSession | undefined {
+    const direct = super.get(key);
+    if (direct !== undefined) {
+      return direct;
+    }
+    if (!key.includes(SESSION_KEY_DELIMITER)) {
+      for (const session of super.values()) {
+        if (session.runId === key) {
+          return session;
+        }
+      }
+    }
+    return undefined;
+  }
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   let out = '';
-  for (let i = 0; i < raw.length && out.length < 2000; i += 1) {
+  for (let i = 0; i < raw.length; i += 1) {
     const code = raw.charCodeAt(i);
     if (
       (code >= 0x00 && code <= 0x08) ||
@@ -203,39 +253,143 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
   const now = deps.now ?? (() => Date.now());
   const baseFetch = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const ttlMs = deps.ttlMs ?? AGENT_SESSION_TTL_MS;
+  const maxSessions = Math.max(1, Math.floor(deps.maxSessions ?? AGENT_MAX_SESSIONS));
+  const maxActiveSessionsPerTenant = Math.max(
+    1,
+    Math.floor(deps.maxActiveSessionsPerTenant ?? AGENT_MAX_ACTIVE_SESSIONS_PER_TENANT)
+  );
+  const maxEventsPerSession = Math.max(
+    1,
+    Math.floor(deps.maxEventsPerSession ?? AGENT_MAX_EVENTS_PER_SESSION)
+  );
+  const maxEventBytesPerSession = Math.max(
+    1,
+    Math.floor(deps.maxEventBytesPerSession ?? AGENT_MAX_EVENT_BYTES_PER_SESSION)
+  );
+  const sweepIntervalMs =
+    deps.sweepIntervalMs ?? Math.min(ttlMs, AGENT_SESSION_SWEEP_INTERVAL_MS);
 
-  const sessions = new Map<string, AgentRunSession>();
+  const sessions = new ScopedSessionMap();
+
+  const closeSessionListeners = (session: AgentRunSession) => {
+    for (const listener of Array.from(session.listeners)) {
+      listener.close();
+    }
+    session.listeners.clear();
+  };
 
   const pruneSessions = () => {
     const currentNow = now();
-    for (const [runId, session] of sessions.entries()) {
+    for (const [sessionKey, session] of sessions.entries()) {
       if (currentNow - session.createdAt > ttlMs) {
         if (!session.completed && !session.abortController.signal.aborted) {
           session.canceled = true;
           session.completed = true;
           session.abortController.abort(new Error('Agent session expired'));
-          for (const listener of session.listeners) {
-            listener.close();
-          }
-          session.listeners.clear();
+          closeSessionListeners(session);
         }
-        sessions.delete(runId);
+        sessions.delete(sessionKey);
       }
     }
   };
 
-  const extractIdentity = (req: Request) => {
+  let sweepTimer: ReturnType<typeof setInterval> | null = null;
+  if (Number.isFinite(sweepIntervalMs) && sweepIntervalMs > 0) {
+    sweepTimer = setInterval(pruneSessions, sweepIntervalMs);
+    if (typeof sweepTimer.unref === 'function') {
+      sweepTimer.unref();
+    }
+  }
+
+  const shutdown = () => {
+    if (sweepTimer !== null) {
+      clearInterval(sweepTimer);
+      sweepTimer = null;
+    }
+    for (const session of sessions.values()) {
+      if (!session.completed && !session.abortController.signal.aborted) {
+        session.canceled = true;
+        session.completed = true;
+        session.error = 'Server shutting down';
+        session.abortController.abort(new Error('Server shutting down'));
+      }
+      closeSessionListeners(session);
+    }
+    sessions.clear();
+  };
+
+  const extractIdentity = (
+    req: Request
+  ): { verifiedUserId: string; verifiedTenantId: string } | null => {
     const auth = (req as AuthedRequest).auth;
     const decodedToken = auth?.decodedToken;
     const identity = auth?.identity;
-    const verifiedUserId = decodedToken?.uid || 'anonymous';
-    const verifiedTenantId =
-      identity?.tenantId || (decodedToken as Record<string, unknown> | undefined)?.tenantId as string | undefined || 'default';
+    const verifiedUserId =
+      typeof decodedToken?.uid === 'string' ? decodedToken.uid.trim() : '';
+    if (!verifiedUserId) {
+      return null;
+    }
+    const rawIdentityTenantId =
+      typeof identity?.tenantId === 'string' ? identity.tenantId.trim() : '';
+    const rawTokenTenantId =
+      typeof (decodedToken as Record<string, unknown> | undefined)?.tenantId === 'string'
+        ? ((decodedToken as Record<string, unknown>).tenantId as string).trim()
+        : '';
+    const verifiedTenantId = rawIdentityTenantId || rawTokenTenantId || verifiedUserId;
     return { verifiedUserId, verifiedTenantId };
   };
 
+  const hasForeignSessionWithRunId = (
+    runId: string,
+    verifiedTenantId: string,
+    verifiedUserId: string
+  ): boolean => {
+    for (const session of sessions.values()) {
+      if (
+        session.runId === runId &&
+        (session.tenantId !== verifiedTenantId || session.userId !== verifiedUserId)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const countActiveSessionsForTenant = (tenantId: string): number => {
+    let activeCount = 0;
+    for (const session of sessions.values()) {
+      if (session.tenantId === tenantId && !session.completed && !session.canceled) {
+        activeCount += 1;
+      }
+    }
+    return activeCount;
+  };
+
+  const evictOldestInactiveSessions = (targetSize: number) => {
+    if (sessions.size <= targetSize) return;
+    const inactiveEntries: Array<[string, AgentRunSession]> = [];
+    for (const entry of sessions.entries()) {
+      if (entry[1].completed || entry[1].canceled) {
+        inactiveEntries.push(entry);
+      }
+    }
+    inactiveEntries.sort((a, b) => a[1].createdAt - b[1].createdAt);
+    for (const [sessionKey, session] of inactiveEntries) {
+      if (sessions.size <= targetSize) break;
+      closeSessionListeners(session);
+      sessions.delete(sessionKey);
+    }
+  };
+
   const streamHandler = async (req: Request, res: Response) => {
-    const { verifiedUserId, verifiedTenantId } = extractIdentity(req);
+    const extracted = extractIdentity(req);
+    if (!extracted) {
+      return res.status(401).json({
+        error: 'Authentication required',
+        code: 'UNAUTHENTICATED',
+      });
+    }
+    const { verifiedUserId, verifiedTenantId } = extracted;
 
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
@@ -257,7 +411,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
       const parsedLastEventId = Number(rawLastEventId);
       const lastEventId = Number.isFinite(parsedLastEventId) ? parsedLastEventId : -1;
 
-      const safeQuery = sanitizeStreamQuery(body.query);
+      const rawQuery = typeof body.query === 'string' ? body.query : '';
       const safeCenter = parseSafeCenter(body.center);
       const safeRadiusMeters =
         typeof body.radiusMeters === 'number' &&
@@ -274,6 +428,10 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
           ? body.suburb.trim().slice(0, 64)
           : undefined;
 
+      // Known trade-off: SSE headers flush with HTTP 200 before validation so
+      // existing SSE clients and tests receive structured SSE `error` frames
+      // (INVALID_QUERY, PAYLOAD_TOO_LARGE, CAPACITY_EXCEEDED, FORBIDDEN,
+      // RUN_FINGERPRINT_MISMATCH) instead of non-2xx JSON responses.
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache, no-transform',
@@ -312,14 +470,46 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         }
       };
 
+      if (rawQuery.length > AGENT_MAX_QUERY_LENGTH) {
+        sendSseMessage(null, {
+          type: 'error',
+          runId: requestedRunId ?? '',
+          code: 'PAYLOAD_TOO_LARGE',
+          message: `Query too long (max ${AGENT_MAX_QUERY_LENGTH} chars)`,
+          timestamp: new Date(now()).toISOString(),
+        });
+        return endResponse();
+      }
+
+      const safeQuery = sanitizeStreamQuery(rawQuery);
+
       pruneSessions();
 
+      const requestedScopedKey = requestedRunId
+        ? buildSessionKey(verifiedTenantId, verifiedUserId, requestedRunId)
+        : undefined;
       const isExplicitResume = mode === 'resume';
       const isImplicitResume =
-        mode === undefined && Boolean(requestedRunId && sessions.has(requestedRunId));
+        mode === undefined &&
+        Boolean(requestedScopedKey && sessions.has(requestedScopedKey));
 
       if (isExplicitResume || isImplicitResume) {
-        if (!requestedRunId || !sessions.has(requestedRunId)) {
+        const session = requestedScopedKey ? sessions.get(requestedScopedKey) : undefined;
+        if (!requestedRunId || !session) {
+          if (
+            requestedRunId &&
+            hasForeignSessionWithRunId(requestedRunId, verifiedTenantId, verifiedUserId)
+          ) {
+            sendSseMessage(null, {
+              type: 'error',
+              runId: requestedRunId,
+              code: 'FORBIDDEN',
+              message: 'Forbidden: stream belongs to another user or tenant',
+              timestamp: new Date(now()).toISOString(),
+            });
+            return endResponse();
+          }
+
           sendSseMessage(null, {
             type: 'session_status',
             runId: requestedRunId ?? '',
@@ -333,7 +523,6 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
           return endResponse();
         }
 
-        const session = sessions.get(requestedRunId)!;
         if (session.tenantId !== verifiedTenantId || session.userId !== verifiedUserId) {
           sendSseMessage(null, {
             type: 'error',
@@ -438,10 +627,38 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         return endResponse();
       }
 
+      if (countActiveSessionsForTenant(verifiedTenantId) >= maxActiveSessionsPerTenant) {
+        sendSseMessage(null, {
+          type: 'error',
+          runId: requestedRunId ?? '',
+          code: 'CAPACITY_EXCEEDED',
+          message:
+            'Too many active agent runs for this workspace. Please wait for a run to finish or cancel an active run.',
+          timestamp: new Date(now()).toISOString(),
+        });
+        return endResponse();
+      }
+
+      if (sessions.size >= maxSessions) {
+        evictOldestInactiveSessions(maxSessions - 1);
+      }
+      if (sessions.size >= maxSessions) {
+        sendSseMessage(null, {
+          type: 'error',
+          runId: requestedRunId ?? '',
+          code: 'CAPACITY_EXCEEDED',
+          message:
+            'Agent stream capacity limit reached. Please try again shortly.',
+          timestamp: new Date(now()).toISOString(),
+        });
+        return endResponse();
+      }
+
       const runId =
-        requestedRunId && !sessions.has(requestedRunId)
+        requestedRunId && requestedScopedKey && !sessions.has(requestedScopedKey)
           ? requestedRunId
           : crypto.randomUUID();
+      const sessionKey = buildSessionKey(verifiedTenantId, verifiedUserId, runId);
 
       const fingerprint = computeAgentRequestFingerprint({
         query: safeQuery,
@@ -459,12 +676,13 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         fingerprint,
         createdAt: now(),
         events: [],
+        bufferedBytes: 0,
         completed: false,
         canceled: false,
         abortController,
         listeners: new Set(),
       };
-      sessions.set(runId, session);
+      sessions.set(sessionKey, session);
 
       let eventSeq = 0;
 
@@ -494,14 +712,27 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
           return;
         }
         eventSeq += 1;
+        const sseFormatted = formatSseFrame(eventSeq, event);
+        const byteSize = Buffer.byteLength(sseFormatted, 'utf8');
         const buffered: BufferedAgentEvent = {
           eventId: eventSeq,
           event,
           timestamp: now(),
+          byteSize,
         };
         session.events.push(buffered);
+        session.bufferedBytes += byteSize;
 
-        const sseFormatted = formatSseFrame(eventSeq, event);
+        while (
+          session.events.length > maxEventsPerSession ||
+          (session.events.length > 0 && session.bufferedBytes > maxEventBytesPerSession)
+        ) {
+          const dropped = session.events.shift();
+          if (dropped) {
+            session.bufferedBytes = Math.max(0, session.bufferedBytes - dropped.byteSize);
+          }
+        }
+
         for (const listener of Array.from(session.listeners)) {
           listener.write(sseFormatted);
         }
@@ -514,7 +745,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
 
       (async () => {
         try {
-          const run = await engine.run(
+          await engine.run(
             {
               query: safeQuery,
               center: safeCenter,
@@ -535,7 +766,6 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
 
           if (!session.canceled) {
             session.completed = true;
-            session.finalResult = run;
           }
         } catch (err) {
           session.completed = true;
@@ -544,10 +774,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
           }
         } finally {
           primaryListener.close();
-          for (const listener of session.listeners) {
-            listener.close();
-          }
-          session.listeners.clear();
+          closeSessionListeners(session);
         }
       })();
     } catch (err) {
@@ -557,7 +784,15 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
   };
 
   const cancelHandler = (req: Request, res: Response) => {
-    const { verifiedUserId, verifiedTenantId } = extractIdentity(req);
+    const extracted = extractIdentity(req);
+    if (!extracted) {
+      return res.status(401).json({
+        error: 'Authentication required',
+        code: 'UNAUTHENTICATED',
+      });
+    }
+    const { verifiedUserId, verifiedTenantId } = extracted;
+
     const body = (req.body ?? {}) as Record<string, unknown>;
     const runId =
       typeof body.runId === 'string' && body.runId.trim().length > 0
@@ -570,8 +805,15 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
 
     pruneSessions();
 
-    const session = sessions.get(runId);
+    const scopedKey = buildSessionKey(verifiedTenantId, verifiedUserId, runId);
+    const session = sessions.get(scopedKey);
     if (!session) {
+      if (hasForeignSessionWithRunId(runId, verifiedTenantId, verifiedUserId)) {
+        return res.status(403).json({
+          error: 'Forbidden: stream belongs to another user or tenant',
+          code: 'FORBIDDEN',
+        });
+      }
       return res.status(404).json({
         error: 'Agent run session not found',
         code: 'SESSION_NOT_FOUND',
@@ -628,5 +870,6 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
     cancelHandler,
     sessions,
     pruneSessions,
+    shutdown,
   };
 }

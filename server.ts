@@ -353,12 +353,14 @@ import {
 initServerSentry();
 
 let activeHttpServer: http.Server | null = null;
+let activeAgentStreamShutdown: (() => void) | null = null;
 
 // Capture unhandled rejections / uncaught exceptions (while suppressing benign
 // local missing-ADC rejections) and flush Sentry cleanly on graceful shutdown.
 registerServerProcessErrorHandlers({
   onShutdown: async (signal) => {
     console.log(`[SERVER] Received ${signal}, shutting down gracefully...`);
+    activeAgentStreamShutdown?.();
     if (activeHttpServer) {
       await new Promise<void>((resolve) => {
         activeHttpServer?.close(() => resolve());
@@ -4978,6 +4980,7 @@ async function startServer() {
   const agentStreamHandlers = createAgentStreamHandlers({
     createEngine,
   });
+  activeAgentStreamShutdown = agentStreamHandlers.shutdown;
 
   app.post('/api/agent/stream', geminiLimiter, requireAuth(), agentStreamHandlers.streamHandler);
   app.post('/api/agent/stream/cancel', geminiLimiter, requireAuth(), agentStreamHandlers.cancelHandler);
