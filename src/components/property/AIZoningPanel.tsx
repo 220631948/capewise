@@ -49,7 +49,7 @@
  *     and exact DMS_ZONING_DATABASE fail-closed fallback replacing substring heuristics.
  * ============================================================
  */
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { Sparkles, MessageSquare, AlertCircle, Copy, Check } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { Card } from '@/components/ui/Card';
@@ -327,6 +327,7 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
   parcelData,
 }) => {
   const [copied, setCopied] = useState<boolean>(false);
+  const activeRequestIdRef = useRef<number>(0);
 
   const erfAreaSqm = extractErfAreaSqm(parcelData);
   const overlays = useMemo(() => parseOverlayZones(parcelData), [parcelData]);
@@ -343,6 +344,10 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
     parcelKey,
     enabled: hasZoningCode,
     deps: [zoningCode, zoningCategory, municipality, erfAreaSqm, overlaySignature],
+    onStart: (requestId) => {
+      activeRequestIdRef.current = requestId;
+      setCopied(false);
+    },
     fetcher: async (signal) => {
       const prompt = buildAIZoningPrompt({
         zoningCode,
@@ -362,6 +367,14 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
           onHttpStatus: (status, data) => {
             httpStatus = status;
             if (status === 429 || data?.isQuotaExceeded) {
+              isQuotaExceeded = true;
+            }
+          },
+          onErrorStatus: (reason, status) => {
+            if (reason === 'unauthorized' || status === 401) {
+              httpStatus = 401;
+            } else if (reason === 'quota' || status === 429) {
+              httpStatus = 429;
               isQuotaExceeded = true;
             }
           },
@@ -389,13 +402,18 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
         parcelData,
       });
     },
+    onSettled: ({ requestId, signal }) => {
+      if (signal.aborted || requestId !== activeRequestIdRef.current) {
+        return;
+      }
+    },
   });
 
   const error = fetchError?.message ?? null;
 
   const handleCopy = () => {
     if (!insight) return;
-    navigator.clipboard.writeText(insight);
+    navigator.clipboard?.writeText(insight);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

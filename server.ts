@@ -551,7 +551,63 @@ import {
   CommercialRecoveryEmailService,
   RecoveryEmailRateLimiter,
   UNIFORM_RECOVERY_RESPONSE_MESSAGE,
+  type CommercialRecoveryEmailServiceDeps,
 } from './src/services/commercial/CommercialRecoveryEmailService.ts';
+
+async function dispatchCommercialReceiptEmailSafely(params: {
+  db: CommercialRecoveryEmailServiceDeps['db'];
+  transactionId: string;
+  buyerEmail: string;
+  sealId: string;
+  shortCode?: string;
+  entitlementToken: string;
+  erfNumber?: string;
+  suburb?: string;
+  orderId?: string;
+  amountZar?: number;
+  alreadyProcessed?: boolean;
+}): Promise<void> {
+  if (params.alreadyProcessed || !params.entitlementToken || !params.sealId) {
+    return;
+  }
+  const apiBaseUrl = (
+    process.env.API_BASE_URL ||
+    process.env.APP_BASE_URL ||
+    'https://capewise.co.za'
+  ).replace(/\/$/, '');
+  const appBaseUrl = (
+    process.env.APP_BASE_URL ||
+    process.env.API_BASE_URL ||
+    'https://capewise.co.za'
+  ).replace(/\/$/, '');
+  const shortCode =
+    params.shortCode || `CW-${params.sealId.slice(0, 8).toUpperCase()}`;
+  const downloadUrl = `${apiBaseUrl}/api/commercial/artifacts/${encodeURIComponent(params.sealId)}/download?token=${encodeURIComponent(params.entitlementToken)}`;
+  const verificationUrl = `${appBaseUrl}/verify/${encodeURIComponent(params.sealId)}`;
+
+  const emailService = new CommercialRecoveryEmailService({ db: params.db });
+  try {
+    await emailService.dispatchIdempotentPurchaseReceipt({
+      transactionId: params.transactionId,
+      alreadyProcessed: params.alreadyProcessed,
+      toEmail: params.buyerEmail,
+      sealId: params.sealId,
+      shortCode,
+      downloadUrl,
+      verificationUrl,
+      erfNumber: params.erfNumber,
+      suburb: params.suburb,
+      orderId: params.orderId || params.transactionId,
+      amountZar: params.amountZar,
+      expiresInHours: 24,
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(
+      `[Commercial Receipt] Unexpected receipt dispatch error for seal=${params.sealId}: ${msg}`
+    );
+  }
+}
 import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
@@ -577,7 +633,14 @@ import {
 import {
   createForcePasswordResetHandler,
   createImpersonateHandler,
+  createStopImpersonationHandler,
+  type ImpersonationLogEntry,
 } from './src/server/routes/adminTargetHandlers.ts';
+import { createViewAsSessionValidator } from './src/server/viewAsSession.ts';
+import {
+  createViewAsTenantDashboardHandler,
+  createViewAsUserContextHandler,
+} from './src/server/routes/viewAsRoutes.ts';
 import {
   AuditLogService,
   FirestoreAuditLogStore,
@@ -951,20 +1014,36 @@ async function startServer() {
 
     // 1. Server-minted custom claims - the source firestore.rules trusts.
     const adminAuth = getAdminAuth();
+    let accountDisabled = false;
     if (adminAuth && token?.uid) {
       try {
         const authUser = await adminAuth.getUser(token.uid);
-        const claims = (authUser && authUser.customClaims) || {};
-        if (typeof claims.role === 'string' && claims.role) role = claims.role;
-        // An explicit tenantId key (including null for platform admins) counts as
-        // resolved so we do not resurrect a stale tenant from the profile.
-        if (claims && typeof claims === 'object' && 'tenantId' in claims) {
-          tenantId = typeof claims.tenantId === 'string' && claims.tenantId ? claims.tenantId : null;
+        if (authUser?.disabled) {
+          accountDisabled = true;
+        } else {
+          const claims = (authUser && authUser.customClaims) || {};
+          if (typeof claims.role === 'string' && claims.role) role = claims.role;
+          // An explicit tenantId key (including null for platform admins) counts as
+          // resolved so we do not resurrect a stale tenant from the profile.
+          if (claims && typeof claims === 'object' && 'tenantId' in claims) {
+            tenantId = typeof claims.tenantId === 'string' && claims.tenantId ? claims.tenantId : null;
+          }
+          claimSuperFlag = claims.isSuperAdmin === true;
         }
-        claimSuperFlag = claims.isSuperAdmin === true;
       } catch (e) {
         // Deleted/deactivated Auth accounts expose no claims; fall through.
       }
+    }
+
+    if (accountDisabled) {
+      return {
+        role: null,
+        uid: token.uid ?? null,
+        email: token.email ?? null,
+        tenantId: null,
+        isSuperAdmin: false,
+        isTenantAdmin: false,
+      };
     }
 
     // 2. Claims embedded in the ID token itself (present once a custom token
@@ -1012,6 +1091,7 @@ async function startServer() {
       const deps: AuthGuardDeps = {
         verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
+        resolveViewAsSession: createViewAsSessionValidator(getDb),
       };
       createRequireRole(roles, deps)(req, res, next);
     };
@@ -1038,6 +1118,7 @@ async function startServer() {
       const deps: AuthGuardDeps = {
         verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
         resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
+        resolveViewAsSession: createViewAsSessionValidator(getDb),
       };
       if (options.allowApiKey) {
         createRequireAuthOrApiKey(deps, { getDb }, options)(req, res, next);
@@ -3125,7 +3206,8 @@ async function startServer() {
       const pspReference = payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`;
       const amountZar = Number(payload.amount_gross || payload.amountZar || 199);
       const status = (payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE') ? 'COMPLETE' : (payload.status || 'FAILED');
-      const buyerEmail = payload.email_address || payload.buyerEmail || 'buyer@example.com';
+      const rawBuyerEmail = String(payload.email_address || payload.buyerEmail || '').trim();
+      const buyerEmail = rawBuyerEmail || 'buyer@example.com';
       const custom_str1 = payload.custom_str1 || payload.uid;
       const custom_str2 = payload.custom_str2 || payload.sg26;
       const custom_str3 = payload.custom_str3 || payload.profile || 'TIER_1_FACTUAL';
@@ -3150,6 +3232,27 @@ async function startServer() {
           setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
         ),
       ]);
+
+      if (
+        result.success &&
+        !result.alreadyProcessed &&
+        result.sealId &&
+        result.entitlementToken &&
+        rawBuyerEmail
+      ) {
+        await dispatchCommercialReceiptEmailSafely({
+          db,
+          transactionId: result.orderId || pspReference,
+          buyerEmail: rawBuyerEmail,
+          sealId: result.sealId,
+          entitlementToken: result.entitlementToken,
+          erfNumber: typeof payload.item_name === 'string' ? payload.item_name : undefined,
+          suburb: 'Cape Town',
+          orderId: result.orderId || pspReference,
+          amountZar,
+          alreadyProcessed: result.alreadyProcessed,
+        });
+      }
 
       return res.status(200).json({
         received: true,
@@ -3481,6 +3584,18 @@ async function startServer() {
           });
         }
 
+        const token = existing.gatewaySubscriptionToken?.trim() || '';
+        if (existing.status === 'canceled' || (existing.cancelAtPeriodEnd && Boolean(token))) {
+          return res.status(409).json({
+            error:
+              "This subscription mandate was canceled at PayFast and cannot be resumed in place. Start a new checkout session to resubscribe.",
+            code: "SUBSCRIPTION_CANCELED_RESUBSCRIBE_REQUIRED",
+            action: "resubscribe",
+            checkoutEndpoint: "/api/billing/create-checkout-session",
+            planId: existing.planId,
+          });
+        }
+
         if (!existing.cancelAtPeriodEnd) {
           return res.status(400).json({
             error: "Auto-renewal is already active for this workspace.",
@@ -3493,41 +3608,6 @@ async function startServer() {
             error: "The current billing period has already ended. Please start a new subscription.",
             code: "PERIOD_ENDED",
           });
-        }
-
-        const token = existing.gatewaySubscriptionToken?.trim() || '';
-        if (token) {
-          const provider = resolvePaymentProvider(process.env);
-          if (!provider || typeof provider.unpauseSubscription !== 'function') {
-            return res.status(503).json({
-              error: "Payment gateway is not configured to resume recurring mandates.",
-              code: "PSP_NOT_CONFIGURED",
-            });
-          }
-
-          let pspRes;
-          try {
-            pspRes = await provider.unpauseSubscription({ token });
-          } catch (pspErr) {
-            if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
-              return res.status(503).json({
-                error: "PayFast merchant credentials are incomplete.",
-                code: "PSP_NOT_CONFIGURED",
-              });
-            }
-            console.error('[Billing] Upstream PayFast resume error:', pspErr);
-            return res.status(502).json({
-              error: "Could not reach PayFast to resume auto-renewal. Please retry.",
-              code: "PSP_RESUME_FAILED",
-            });
-          }
-
-          if (!pspRes.success) {
-            return res.status(502).json({
-              error: pspRes.message || "PayFast rejected the resume request.",
-              code: "PSP_RESUME_FAILED",
-            });
-          }
         }
 
         const updated = await subStore.resumeSubscription(tenantId);
@@ -6634,14 +6714,16 @@ async function startServer() {
 
   // ---------------------------------------------------------------------------
   // PermitWise Consent Use & Rezoning Prerequisite Engine (PBI-038 / FEAT-PERM-001)
-  // Authenticated evaluation of statutory consent and rezoning pathways, scale ceilings,
-  // and curated procedural submission checklists
+  // Tiered Public/Private Endpoint:
+  // - Unauthenticated guests: verdict, matched statutory use, scale threshold status,
+  //   headline statutory citation, and locked checklist count (no procedural instructions)
+  // - Authenticated users: full statutory pathways, scale ceilings, and curated MPBL checklists
   // ---------------------------------------------------------------------------
   app.post(
     '/api/permitwise/parcels/:sg26/prerequisite-eval',
     planningLimiter,
     (req, res, next) => {
-      if (process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED !== 'true') {
+      if (process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED === 'false') {
         res.status(503).json({
           error: 'PermitWise prerequisite engine is disabled',
           code: 'FEATURE_DISABLED',
@@ -6650,7 +6732,6 @@ async function startServer() {
       }
       next();
     },
-    requireAuth({ structuredErrors: true }),
     async (req, res) => {
       await handleConsentPrerequisiteRequest(req, res, {
         adminAuth: getAdminAuth(),
@@ -7673,6 +7754,22 @@ async function startServer() {
         console.warn('[WEBHOOK_LEDGER] Failed to record transaction:', ledgerErr);
       }
 
+      if (result.success && !result.alreadyProcessed && result.entitlementToken) {
+        await dispatchCommercialReceiptEmailSafely({
+          db,
+          transactionId: result.orderId || pspReference,
+          buyerEmail,
+          sealId: fulfilled.sealRecord.id,
+          shortCode: fulfilled.sealRecord.shortCode,
+          entitlementToken: result.entitlementToken,
+          erfNumber: fulfilled.sealRecord.erfNumber,
+          suburb: fulfilled.sealRecord.allotmentArea,
+          orderId: result.orderId || pspReference,
+          amountZar,
+          alreadyProcessed: result.alreadyProcessed,
+        });
+      }
+
       res.json({
         success: result.success,
         alreadyProcessed: result.alreadyProcessed,
@@ -7758,6 +7855,20 @@ async function startServer() {
         reason: String(reason),
         sg26: fulfilled.sealRecord.parcelId,
         sealId: fulfilled.sealRecord.id,
+      });
+
+      await dispatchCommercialReceiptEmailSafely({
+        db,
+        transactionId: result.orderId,
+        buyerEmail: String(buyerEmail).trim(),
+        sealId: fulfilled.sealRecord.id,
+        shortCode: fulfilled.sealRecord.shortCode,
+        entitlementToken: result.entitlementToken,
+        erfNumber: fulfilled.sealRecord.erfNumber,
+        suburb: fulfilled.sealRecord.allotmentArea,
+        orderId: result.orderId,
+        amountZar: 0,
+        alreadyProcessed: false,
       });
 
       res.json({
@@ -7895,11 +8006,17 @@ async function startServer() {
     try {
       const buyerEmail = String(req.body?.buyerEmail || '').trim().toLowerCase();
       const sealQuery = String(req.body?.sealId || '').trim();
+      const erfQuery = String(req.body?.erfNumber || '').trim();
+      const paymentRefQuery = String(req.body?.paymentReference || '').trim();
+
       if (!buyerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(buyerEmail)) {
         return res.status(400).json({ error: 'A valid email address is required.', code: 'INVALID_BUYER_EMAIL' });
       }
-      if (!sealQuery) {
-        return res.status(400).json({ error: 'Seal ID or short code is required.', code: 'MISSING_SEAL_ID' });
+      if (!sealQuery && !erfQuery && !paymentRefQuery) {
+        return res.status(400).json({
+          error: 'A seal code, Erf number, or payment reference is required.',
+          code: 'MISSING_RECOVERY_IDENTIFIER',
+        });
       }
 
       if (!recoveryEmailRateLimiter.consume(buyerEmail)) {
@@ -7920,48 +8037,144 @@ async function startServer() {
       }
 
       const sealStore = new ReportSealStore({ db });
-      const seal = await sealStore.getSealByIdOrShortCode(sealQuery);
-      if (seal) {
-        const txSnap = await db
-          .collection('commercial_transactions')
-          .where('sealId', '==', seal.id)
-          .where('status', '==', 'PAID')
-          .limit(5)
-          .get();
+      let matchedTx: Record<string, unknown> | undefined;
+      let resolvedSealId = '';
+      let resolvedShortCode = '';
+      let resolvedParcelId: string | undefined;
 
-        const matchedTx = txSnap.docs
-          .map((d: { data: () => Record<string, unknown> }) => d.data())
-          .find((tx: Record<string, unknown>) => String(tx.buyerEmail || '').trim().toLowerCase() === buyerEmail);
+      const isMatchingPaidTx = (tx: Record<string, unknown> | undefined): tx is Record<string, unknown> =>
+        Boolean(
+          tx &&
+            tx.status === 'PAID' &&
+            typeof tx.sealId === 'string' &&
+            tx.sealId.trim().length > 0 &&
+            String(tx.buyerEmail || '').trim().toLowerCase() === buyerEmail
+        );
 
-        if (matchedTx) {
-          const freshToken = gateway.issueEntitlementToken({
-            sealId: seal.id,
-            buyerEmail,
-            sg26: seal.parcelId,
-            profile: matchedTx.profile as DossierProfile,
-            durationHours: 1,
-          });
-          const apiBaseUrl = (
-            process.env.API_BASE_URL ||
-            process.env.APP_BASE_URL ||
-            'https://capewise.co.za'
-          ).replace(/\/$/, '');
-          const downloadUrl = `${apiBaseUrl}/api/commercial/artifacts/${encodeURIComponent(seal.id)}/download?token=${encodeURIComponent(freshToken)}`;
-          const recoveryEmailService = new CommercialRecoveryEmailService({ db });
-          try {
-            await recoveryEmailService.deliverRecoveryLink({
-              toEmail: buyerEmail,
-              sealId: seal.id,
-              shortCode: seal.shortCode,
-              downloadUrl,
-              expiresInMinutes: 60,
-            });
-          } catch (deliveryErr) {
-            console.error(
-              `[Commercial Recovery] Unexpected delivery error for seal=${seal.id}:`,
-              deliveryErr?.message || deliveryErr
-            );
+      if (sealQuery) {
+        const seal = await sealStore.getSealByIdOrShortCode(sealQuery);
+        if (seal) {
+          const txSnap = await db
+            .collection('commercial_transactions')
+            .where('sealId', '==', seal.id)
+            .where('status', '==', 'PAID')
+            .limit(5)
+            .get();
+
+          matchedTx = txSnap.docs
+            .map((d: { data: () => Record<string, unknown> }) => d.data())
+            .find((tx: Record<string, unknown>) => String(tx.buyerEmail || '').trim().toLowerCase() === buyerEmail);
+
+          if (matchedTx) {
+            resolvedSealId = seal.id;
+            resolvedShortCode = seal.shortCode;
+            resolvedParcelId = seal.parcelId;
           }
+        }
+      } else {
+        const txCollection = db.collection('commercial_transactions');
+
+        if (paymentRefQuery) {
+          const directSnap = await txCollection.doc(paymentRefQuery).get();
+          const directData = directSnap.exists
+            ? (directSnap.data() as Record<string, unknown>)
+            : undefined;
+          if (isMatchingPaidTx(directData)) {
+            matchedTx = directData;
+          }
+
+          if (!matchedTx) {
+            const sessionSnap = await txCollection
+              .where('sessionId', '==', paymentRefQuery)
+              .where('status', '==', 'PAID')
+              .limit(5)
+              .get();
+            matchedTx = sessionSnap.docs
+              .map((d: { data: () => Record<string, unknown> }) => d.data())
+              .find(isMatchingPaidTx);
+          }
+
+          if (!matchedTx && !paymentRefQuery.startsWith('pf_')) {
+            const prefixedSnap = await txCollection
+              .where('sessionId', '==', `pf_${paymentRefQuery}`)
+              .where('status', '==', 'PAID')
+              .limit(5)
+              .get();
+            matchedTx = prefixedSnap.docs
+              .map((d: { data: () => Record<string, unknown> }) => d.data())
+              .find(isMatchingPaidTx);
+          }
+
+          if (!matchedTx) {
+            const pspSnap = await txCollection
+              .where('pspReference', '==', paymentRefQuery)
+              .where('status', '==', 'PAID')
+              .limit(5)
+              .get();
+            matchedTx = pspSnap.docs
+              .map((d: { data: () => Record<string, unknown> }) => d.data())
+              .find(isMatchingPaidTx);
+          }
+        }
+
+        if (!matchedTx && erfQuery) {
+          const normalizedErf = erfQuery.replace(/^erf\s*/i, '').trim();
+          if (normalizedErf) {
+            const erfSnap = await txCollection
+              .where('erfNumber', '==', normalizedErf)
+              .where('status', '==', 'PAID')
+              .limit(10)
+              .get();
+            const erfMatches = erfSnap.docs
+              .map((d: { data: () => Record<string, unknown> }) => d.data())
+              .filter(isMatchingPaidTx)
+              .sort((a: Record<string, unknown>, b: Record<string, unknown>) =>
+                String(b.paidAt || '').localeCompare(String(a.paidAt || ''))
+              );
+            matchedTx = erfMatches[0];
+          }
+        }
+
+        if (matchedTx && typeof matchedTx.sealId === 'string') {
+          resolvedSealId = matchedTx.sealId.trim();
+          const seal = await sealStore.getSealById(resolvedSealId);
+          resolvedShortCode =
+            seal?.shortCode || `CW-${resolvedSealId.slice(0, 8).toUpperCase()}`;
+          resolvedParcelId =
+            seal?.parcelId ||
+            (typeof matchedTx.sg26 === 'string' && matchedTx.sg26.trim() ? matchedTx.sg26.trim() : undefined);
+        }
+      }
+
+      if (matchedTx && resolvedSealId) {
+        const freshToken = gateway.issueEntitlementToken({
+          sealId: resolvedSealId,
+          buyerEmail,
+          sg26: resolvedParcelId,
+          profile: matchedTx.profile as DossierProfile,
+          durationHours: 1,
+        });
+        const apiBaseUrl = (
+          process.env.API_BASE_URL ||
+          process.env.APP_BASE_URL ||
+          'https://capewise.co.za'
+        ).replace(/\/$/, '');
+        const downloadUrl = `${apiBaseUrl}/api/commercial/artifacts/${encodeURIComponent(resolvedSealId)}/download?token=${encodeURIComponent(freshToken)}`;
+        const recoveryEmailService = new CommercialRecoveryEmailService({ db });
+        try {
+          await recoveryEmailService.deliverRecoveryLink({
+            toEmail: buyerEmail,
+            sealId: resolvedSealId,
+            shortCode: resolvedShortCode,
+            downloadUrl,
+            expiresInMinutes: 60,
+          });
+        } catch (deliveryErr: unknown) {
+          const msg = deliveryErr instanceof Error ? deliveryErr.message : String(deliveryErr);
+          console.error(
+            `[Commercial Recovery] Unexpected delivery error for seal=${resolvedSealId}:`,
+            msg
+          );
         }
       }
 
@@ -8689,32 +8902,96 @@ async function startServer() {
     }
   });
 
-  const stopImpersonationHandler = async (req: express.Request, res: express.Response) => {
-    const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+  const writeImpersonationLog = async (entry: ImpersonationLogEntry) => {
+    const db = getDb()!;
+    await db.collection('impersonation_logs').add({
+      action: entry.action,
+      adminUid: entry.adminUid,
+      targetUid: entry.targetUid,
+      sessionId: entry.sessionId,
+      justification: entry.justification,
+      ip: entry.ip,
+      userAgent: entry.userAgent,
+      durationMs: entry.durationMs,
+      extra: entry.extra,
+      timestamp: FieldValue.serverTimestamp(),
+    });
+  };
 
-    // Bearer verify handled by requireAuth (Phase 2); no identity resolution is
-    // needed here -- only the token's impersonatedBy claim matters.
+  const writeImpersonationAuditEvent = async (
+    entry: ImpersonationLogEntry,
+    adminRole: string | null,
+    tenantId: string | null
+  ) => {
     try {
-      const decodedToken = (req as AuthedRequest).auth.decodedToken;
-      const adminUid = decodedToken.impersonatedBy;
-      
-      if (!adminUid) {
-        return res.status(400).json({error: "Not currently impersonating a user"});
-      }
-
-      // Generate custom token to return to the admin user
-      const returnToken = await getAdminAuth()!.createCustomToken(adminUid as string);
-      
-      res.json({ customToken: returnToken });
-    } catch (err) {
-      console.error("STOP_IMPERSONATION_ERROR", (err as Error).stack);
-      sendSafeError(res, err);
+      await getAuditLogService().logEvent(
+        {
+          ...(tenantId ? { tenantId } : {}),
+          action: entry.action,
+          outcome: 'success',
+          actor: {
+            uid: entry.adminUid,
+            email: entry.extra.adminEmail ?? undefined,
+            role: adminRole ?? undefined,
+            rawIp: entry.ip ?? undefined,
+            userAgent: entry.userAgent ?? undefined,
+          },
+          resourceType: 'impersonation_session',
+          resourceId: entry.sessionId,
+          metadata: {
+            targetUid: entry.targetUid,
+            targetEmail: entry.extra.targetEmail,
+            justification: entry.justification,
+            mode: entry.extra.mode,
+            durationMs: entry.durationMs,
+          },
+        },
+        { strict: false },
+      );
+    } catch (auditErr) {
+      console.warn('[IMPERSONATION_AUDIT] Failed to record AuditLogService entry:', auditErr);
     }
   };
 
+  const stopImpersonationHandler = createStopImpersonationHandler({
+    isInitialized: () => Boolean(getAdminApp() && getDb()),
+    getSession: async (sessionId) => {
+      const db = getDb()!;
+      const snap = await db.collection('impersonation_sessions').doc(sessionId).get();
+      if (!snap.exists) return null;
+      const data = snap.data() as Record<string, unknown>;
+      return {
+        sessionId: snap.id,
+        adminUid: String(data.adminUid ?? ''),
+        adminEmail: typeof data.adminEmail === 'string' ? data.adminEmail : null,
+        adminRole: typeof data.adminRole === 'string' ? data.adminRole : null,
+        targetUid: String(data.targetUid ?? ''),
+        targetEmail: typeof data.targetEmail === 'string' ? data.targetEmail : null,
+        targetRole: typeof data.targetRole === 'string' ? data.targetRole : null,
+        targetTenantId: typeof data.targetTenantId === 'string' ? data.targetTenantId : null,
+        justification: typeof data.justification === 'string' ? data.justification : '',
+        mode: 'read-only',
+        createdAt: typeof data.createdAt === 'string' ? data.createdAt : '',
+        expiresAt: typeof data.expiresAt === 'string' ? data.expiresAt : '',
+        status: data.status === 'active' ? 'active' : 'ended',
+      };
+    },
+    endSession: async (sessionId, endedAt, durationMs) => {
+      const db = getDb()!;
+      await db.collection('impersonation_sessions').doc(sessionId).update({
+        status: 'ended',
+        endedAt,
+        durationMs,
+      });
+    },
+    logImpersonation: writeImpersonationLog,
+    logAuditEvent: writeImpersonationAuditEvent,
+  });
+
   app.post('/api/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
   app.post('/api/auth/stop-impersonation', impersonateLimiter, requireAuth(), stopImpersonationHandler);
+  app.get('/api/view-as/tenant-dashboard', impersonateLimiter, requireAuth(), createViewAsTenantDashboardHandler({ getDb }));
+  app.get('/api/view-as/user-context', impersonateLimiter, requireAuth(), createViewAsUserContextHandler({ getDb }));
 
   app.get('/api/admin/firebase-auth-users', impersonateLimiter, adminRequireRole(['super_admin']), async (req, res) => {
     if (!getAdminApp()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
@@ -9108,15 +9385,12 @@ async function startServer() {
     isInitialized: () => Boolean(getAdminApp() && getDb()),
     verifyOrProvisionUser: (targetUid) => verifyOrProvisionUser(targetUid),
     getUser: (uid) => getAdminAuth()!.getUser(uid),
-    logImpersonation: async ({ adminUid, targetUid }) => {
+    createSession: async (session) => {
       const db = getDb()!;
-      await db.collection('impersonation_logs').add({
-        adminUid,
-        targetUid,
-        timestamp: FieldValue.serverTimestamp(),
-      });
+      await db.collection('impersonation_sessions').doc(session.sessionId).set(session);
     },
-    createCustomToken: (uid, claims) => getAdminAuth()!.createCustomToken(uid, claims),
+    logImpersonation: writeImpersonationLog,
+    logAuditEvent: writeImpersonationAuditEvent,
     forbiddenRoleError: (role) => `Only administrators can impersonate. Detected role: ${role}`,
   });
 
