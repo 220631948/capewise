@@ -24,7 +24,7 @@
  * KEY ELEMENTS:
  *   - AuthGuardDeps { verifyToken, resolveIdentity }
  *   - RequesterIdentity, AuthedRequest
- *   - extractBearerToken, createRequireAuth, createRequireRole
+ *   - extractBearerToken, createRequireAuth, createOptionalAuth, createRequireRole
  *   - SearchAccessDecision, enforceSearchAccess
  *
  * DEPENDENCIES:
@@ -38,6 +38,9 @@
  *           failures forwarded to Express error handling (500).
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added createOptionalAuth composing createRequireAuth for
+ *     guest-accessible endpoints (clears req.auth on unauthenticated requests;
+ *     strictly verifies any supplied Bearer token).
  *   - 2026-12-24: Added resolveEffectiveTargetClaims for fail-closed merging of
  *     Firebase Auth customClaims and Firestore users/{uid} profile data in
  *     POST /api/add-member target authorization checks.
@@ -132,40 +135,24 @@ export function createRequireAuth(
 /**
  * Optional authentication middleware for guest-accessible endpoints that
  * return enhanced payloads to verified callers. When no Bearer token is
- * supplied, the request proceeds as an unauthenticated guest (`req.auth`
- * remains unset). When a Bearer token IS supplied, it is verified strictly
- * and an invalid/expired token is rejected with HTTP 401.
+ * supplied, any stale `req.auth` is cleared and the request proceeds as an
+ * unauthenticated guest. When a Bearer token IS supplied, verification and
+ * identity resolution are delegated strictly to `createRequireAuth`, rejecting
+ * invalid/expired tokens with HTTP 401.
  */
 export function createOptionalAuth(
   deps: AuthGuardDeps,
   options: { structuredErrors?: boolean } = {}
 ): RequestHandler {
-  return async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const token = extractBearerToken(req);
-      if (!token) {
-        next();
-        return;
-      }
-      let decoded: DecodedIdToken;
-      try {
-        decoded = await deps.verifyToken(token);
-        if (options.structuredErrors && (typeof decoded?.uid !== 'string' || !decoded.uid.trim())) {
-          throw new Error('Invalid verified principal');
-        }
-      } catch {
-        res.status(401).json({
-          error: 'invalid or expired token',
-          ...(options.structuredErrors ? { code: 'UNAUTHENTICATED' } : {}),
-        });
-        return;
-      }
-      const identity = await deps.resolveIdentity(decoded);
-      (req as AuthedRequest).auth = { decodedToken: decoded, identity };
+  const authenticate = createRequireAuth(deps, options);
+  return (req: Request, res: Response, next: NextFunction) => {
+    const token = extractBearerToken(req);
+    if (!token) {
+      delete (req as Partial<AuthedRequest>).auth;
       next();
-    } catch (err) {
-      next(err);
+      return;
     }
+    return authenticate(req, res, next);
   };
 }
 
