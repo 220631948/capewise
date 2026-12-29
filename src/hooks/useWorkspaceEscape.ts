@@ -28,6 +28,10 @@
  *
  * CHANGE NOTES:
  *   - 2026-10-04: Initial implementation per Phase 1 Workspace Composition Plan.
+ *   - 2026-12-28: Switched window keydown listener to bubble phase and added
+ *     defaultPrevented + contentEditable guards so Radix Dialog onEscapeKeyDown
+ *     handles active non-modal drawers first (preserving onCloseAutoFocus) without
+ *     double-firing a second overlay layer.
  *
  * AI AGENT NOTES:
  *   - Radix dialogs/popovers manage their own internal Escape keys via onEscapeKeyDown.
@@ -43,11 +47,14 @@ export function useWorkspaceEscape(enabled: boolean = true) {
     if (!enabled) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
 
       // Do not consume Escape if the user is typing inside an editable field unless it's search
       const target = event.target as HTMLElement | null;
-      const isInput = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA';
+      const isInput =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        Boolean(target?.isContentEditable);
 
       // Let input handle Escape if it's not the command bar
       if (isInput && !target?.hasAttribute('data-command-input')) {
@@ -61,9 +68,9 @@ export function useWorkspaceEscape(enabled: boolean = true) {
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('keydown', handleKeyDown, false);
     return () => {
-      window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('keydown', handleKeyDown, false);
     };
   }, [enabled]);
 }
