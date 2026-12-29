@@ -3871,12 +3871,12 @@ async function startServer() {
       }
 
       const dossier = await propertySpatialContextService.assemblePropertyDossier({
-        erfNumber: String(erfNumber || 'UNKNOWN'),
+        erfNumber: erfNumber ? String(erfNumber) : null,
         coordinates: [numLon, numLat],
-        address,
-        suburb,
-        zoningCode,
-        marketValuationZar: marketValuationZar ? Number(marketValuationZar) : undefined
+        address: address ?? null,
+        suburb: suburb ?? null,
+        zoningCode: zoningCode ?? null,
+        marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null
       });
 
       res.setHeader('content-type', 'application/json');
