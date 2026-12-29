@@ -503,6 +503,118 @@ describe('CommercialSnapshotCheckoutModal', () => {
     );
   });
 
+  it('populates erfNumber and suburb via street-address autocomplete and supports manual erf fallback on 503', async () => {
+    const requestedAddressUrls: string[] = [];
+    let addressMode: 'matches' | 'empty' | 'unavailable' = 'matches';
+
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/commercial/lookup/address')) {
+        requestedAddressUrls.push(url);
+        if (addressMode === 'unavailable') {
+          return new Response(
+            JSON.stringify({ code: 'COCT_CADASTRE_UNAVAILABLE', error: 'Unavailable' }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (addressMode === 'empty') {
+          return new Response(JSON.stringify({ results: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                sg26Code: 'C01600000000554430000',
+                erfNumber: '55443',
+                suburb: 'GARDENS',
+                address: '12 KLOOF NEK ROAD, GARDENS',
+                zoning: 'General Residential 4',
+                extentM2: 480,
+                coordinates: [18.409, -33.931],
+                source: 'coct-property-featureserver',
+              },
+              {
+                sg26Code: 'C01600000000554440000',
+                erfNumber: '55444',
+                suburb: 'TAMBOERSKLOOF',
+                address: '14 KLOOF NEK ROAD, TAMBOERSKLOOF',
+                zoning: 'General Residential 4',
+                extentM2: 510,
+                coordinates: [18.408, -33.932],
+                source: 'coct-property-featureserver',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    await withCheckoutModal({}, mockFetch, async ({ dom, rootNode }) => {
+      const addressInput = rootNode.querySelector('#checkout-street-address') as HTMLInputElement | null;
+      const erfInput = rootNode.querySelector('#checkout-erf-number') as HTMLInputElement;
+      const suburbInput = rootNode.querySelector('#checkout-suburb') as HTMLInputElement;
+      assert.ok(addressInput, 'street-address autocomplete input must render when parcel is not locked');
+
+      // Queries shorter than 3 characters must be ignored
+      await act(async () => {
+        setInputValue(dom, addressInput, '12');
+        await new Promise((r) => setTimeout(r, 340));
+      });
+      assert.strictEqual(requestedAddressUrls.length, 0, 'queries shorter than 3 chars must not fetch');
+
+      // Typing a valid street address fetches after debounce and opens listbox
+      await act(async () => {
+        setInputValue(dom, addressInput, '12 Kloof Nek');
+        await new Promise((r) => setTimeout(r, 360));
+      });
+      assert.strictEqual(requestedAddressUrls.length, 1);
+      assert.ok(requestedAddressUrls[0].includes('/api/commercial/lookup/address?q=12+Kloof+Nek'));
+
+      const options = rootNode.querySelectorAll('[role="option"]');
+      assert.strictEqual(options.length, 2, 'matching addresses must render in combobox listbox');
+
+      // Select second option via keyboard ArrowDown + Enter
+      await act(async () => {
+        addressInput.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      });
+      await act(async () => {
+        addressInput.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      });
+
+      assert.strictEqual(erfInput.value, '55444', 'selecting match must auto-fill erfNumber');
+      assert.strictEqual(suburbInput.value, 'TAMBOERSKLOOF', 'selecting match must auto-fill suburb');
+
+      // 503 failure shows inline alert and keeps manual Erf entry usable
+      addressMode = 'unavailable';
+      await act(async () => {
+        setInputValue(dom, addressInput, '88 Somerset Road');
+        await new Promise((r) => setTimeout(r, 360));
+      });
+      const alertEl = rootNode.querySelector('[role="alert"]');
+      assert.ok(alertEl, '503 address lookup must render an accessible alert');
+      assert.match(alertEl.textContent || '', /temporarily unavailable/i);
+
+      await act(async () => {
+        setInputValue(dom, erfInput, '9999');
+      });
+      assert.strictEqual(erfInput.value, '9999', 'manual Erf entry must stay usable after 503');
+    });
+
+    // When parcel is locked (launched from a map parcel), autocomplete input must not render
+    await withCheckoutModal({ erfNumber: '1029', suburb: 'SEA POINT' }, mockFetch, async ({ rootNode }) => {
+      assert.strictEqual(
+        rootNode.querySelector('#checkout-street-address'),
+        null,
+        'locked parcel checkout must not render street-address autocomplete'
+      );
+    });
+  });
+
   it('portals inside .dark.public-editorial via PortalContainerProvider and uses semantic role tokens', async () => {
     const mockFetch = (async () => new Response('{}', { status: 200 })) as typeof fetch;
 

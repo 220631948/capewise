@@ -40,6 +40,8 @@
  *   Output: entitlementToken, sealId, downloadUrl (via onComplete callback)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added CoctAddressAutocompleteInput when parcel is not locked so guests can
+ *     search by Cape Town street address to auto-fill erfNumber and suburb.
  *   - 2026-12-26: Kept checkout form inputs visible and editable during error states,
  *     rendered error alerts whenever error is non-null (including INVALID_BUYER_EMAIL),
  *     reserved Try again for transient/session/download failures, replaced copy-pasted
@@ -80,6 +82,7 @@ import {
   DossierTierComparisonTable,
   type DossierProfile,
 } from '@/components/commercial/DossierTierComparisonTable';
+import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
 import {
   X,
   Check,
@@ -563,46 +566,58 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   <p className="text-xs text-fg-secondary">{selectedSuburb}</p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 items-end gap-3 p-3 bg-muted rounded-lg border border-border-default">
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="checkout-erf-number"
-                      className="block text-xs font-medium text-fg-secondary"
-                    >
-                      City of Cape Town Erf Number
-                    </label>
-                    <input
-                      type="text"
-                      id="checkout-erf-number"
-                      value={erfNumber}
-                      onChange={(e) => {
-                        setErfNumber(e.target.value);
-                        if (error) clearError();
-                      }}
-                      required
-                      aria-required="true"
-                      placeholder="e.g. 1029 or 55443"
-                      className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="checkout-suburb"
-                      className="block text-xs font-medium text-fg-secondary"
-                    >
-                      Suburb (optional — prompted if multiple match)
-                    </label>
-                    <input
-                      type="text"
-                      id="checkout-suburb"
-                      value={selectedSuburb}
-                      onChange={(e) => {
-                        setSelectedSuburb(e.target.value);
-                        if (error) clearError();
-                      }}
-                      placeholder="e.g. Claremont or Camps Bay"
-                      className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
-                    />
+                <div className="space-y-3 p-3 bg-muted rounded-lg border border-border-default">
+                  <CoctAddressAutocompleteInput
+                    id="checkout-street-address"
+                    label="Search by Cape Town street address (optional)"
+                    suburbHint={selectedSuburb}
+                    onSelectMatch={(match) => {
+                      setErfNumber(match.erfNumber);
+                      setSelectedSuburb(match.suburb);
+                      if (error) clearError();
+                    }}
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 items-end gap-3">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="checkout-erf-number"
+                        className="block text-xs font-medium text-fg-secondary"
+                      >
+                        City of Cape Town Erf Number
+                      </label>
+                      <input
+                        type="text"
+                        id="checkout-erf-number"
+                        value={erfNumber}
+                        onChange={(e) => {
+                          setErfNumber(e.target.value);
+                          if (error) clearError();
+                        }}
+                        required
+                        aria-required="true"
+                        placeholder="e.g. 1029 or 55443"
+                        className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="checkout-suburb"
+                        className="block text-xs font-medium text-fg-secondary"
+                      >
+                        Suburb (optional — prompted if multiple match)
+                      </label>
+                      <input
+                        type="text"
+                        id="checkout-suburb"
+                        value={selectedSuburb}
+                        onChange={(e) => {
+                          setSelectedSuburb(e.target.value);
+                          if (error) clearError();
+                        }}
+                        placeholder="e.g. Claremont or Camps Bay"
+                        className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                      />
+                    </div>
                   </div>
                 </div>
               )}
