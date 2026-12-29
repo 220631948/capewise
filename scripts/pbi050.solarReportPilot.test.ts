@@ -563,6 +563,12 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
           line.includes('requireAuth({ structuredErrors: true })'),
           `${route} must require structured auth`
         );
+        if (route.includes('/api/solar/reports/dossier')) {
+          assert.ok(
+            line.includes('solarDossierEntitlementMiddleware'),
+            `${route} must mount solarDossierEntitlementMiddleware`
+          );
+        }
       }
       assert.ok(
         src.includes("from './src/services/solar/solarReportHandlers.ts'"),

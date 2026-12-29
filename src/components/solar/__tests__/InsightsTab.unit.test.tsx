@@ -263,4 +263,194 @@ describe('InsightsTab', () => {
       );
     });
   });
+
+  it('sends active site coordinates and estimatedCapexZar on sealed download and dispatches COMMERCIAL_CHECKOUT_EVENT on HTTP 402', async () => {
+    const sampleIntervals = TwoBranchComparisonService.generateSyntheticAnnualSeries().slice(0, 48);
+    const dossierPayloads: Array<Record<string, unknown>> = [];
+    let dossierAttempt = 0;
+
+    const { auth } = await import('@/lib/firebase');
+    const origCurrentUserDescriptor = Object.getOwnPropertyDescriptor(auth, 'currentUser');
+    Object.defineProperty(auth, 'currentUser', {
+      configurable: true,
+      value: {
+        getIdToken: async () => 'mock-session-credential',
+      },
+    });
+
+    const mockFetch: typeof fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              planId: 'pro',
+              status: 'active',
+              exportsUsed: 1,
+              exportQuota: 25,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.includes('/api/solar/sites')) {
+        return new Response(
+          JSON.stringify({
+            sites: [
+              {
+                id: 'solar_site_claremont',
+                tenantId: 'tenant-pro-1',
+                name: 'Claremont House',
+                primaryCrs: 'EPSG:32734',
+                centerCoordinate: [18.4651, -33.9806],
+                roofCaptures: [],
+                totalRoofAreaM2: 72,
+                createdAt: '2026-12-01T00:00:00.000Z',
+                updatedAt: '2026-12-01T00:00:00.000Z',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (url.includes('/api/solar/dispatch/compare')) {
+        const result = TwoBranchComparisonService.compareBranches({
+          siteId: body.siteId,
+          intervals: sampleIntervals,
+          pv: body.pv,
+          battery: body.battery,
+        });
+        return new Response(JSON.stringify(result), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (url.includes('/api/solar/financing/calculate')) {
+        const result = SolarFinancingEngine.runSensitivityAnalysis(body);
+        return new Response(JSON.stringify(result), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (url.includes('/api/solar/reports/dossier')) {
+        dossierPayloads.push(body);
+        dossierAttempt += 1;
+        if (dossierAttempt === 1) {
+          const fakePdfBase64 = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n').toString('base64');
+          return new Response(
+            JSON.stringify({
+              status: 'ok',
+              tier: 'SEALED',
+              dossierId: `dossier-${body.siteId}`,
+              pdfBase64: fakePdfBase64,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            error: "Monthly quota of 25 for 'solar-sealed-dossier' has been exhausted",
+            code: 'QUOTA_EXHAUSTED',
+          }),
+          { status: 402, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      await withInsightsDom(mockFetch, async ({ dom, container, downloads }) => {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+        });
+
+        const siteSelect = container.querySelector('#insights-site-select') as HTMLSelectElement | null;
+        assert.ok(siteSelect, 'Captured site selector must render when sites are returned');
+        assert.equal(siteSelect.value, 'solar_site_claremont');
+
+        const runButton = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Run Assessment')
+        );
+        assert.ok(runButton);
+
+        await act(async () => {
+          runButton.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+        });
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+        });
+
+        const reportsTab = Array.from(container.querySelectorAll('button[role="tab"]')).find((b) =>
+          b.textContent?.includes('Reports')
+        ) as HTMLButtonElement | undefined;
+        assert.ok(reportsTab);
+
+        await act(async () => {
+          reportsTab.click();
+        });
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+
+        const sealedBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Download Sealed Report')
+        );
+        assert.ok(sealedBtn, 'Entitled user must see Download Sealed Report button');
+
+        // 1st click: succeeds and propagates real coordinates + estimatedCapexZar (5*15000 + 10*6500 = 140000)
+        await act(async () => {
+          sealedBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+        });
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+        });
+
+        assert.equal(dossierPayloads.length, 1);
+        assert.equal(dossierPayloads[0].tier, 'SEALED');
+        assert.equal(dossierPayloads[0].siteId, 'solar_site_claremont');
+        assert.deepEqual(dossierPayloads[0].coordinates, [18.4651, -33.9806]);
+        assert.equal(dossierPayloads[0].systemCapexZar, 140_000);
+        assert.equal(downloads.length, 1);
+
+        // 2nd click: server returns HTTP 402 -> dispatches COMMERCIAL_CHECKOUT_EVENT and surfaces alert
+        const dispatchedEvents: unknown[] = [];
+        const listener = (event: Event) => {
+          dispatchedEvents.push((event as CustomEvent<unknown>).detail);
+        };
+        dom.window.addEventListener(COMMERCIAL_CHECKOUT_EVENT, listener);
+
+        try {
+          await act(async () => {
+            sealedBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+          });
+          await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 30));
+          });
+        } finally {
+          dom.window.removeEventListener(COMMERCIAL_CHECKOUT_EVENT, listener);
+        }
+
+        assert.deepStrictEqual(
+          dispatchedEvents,
+          [{ feature: 'solar_sealed_report' }],
+          'HTTP 402 on sealed download must trigger COMMERCIAL_CHECKOUT_EVENT'
+        );
+        assert.ok(
+          (container.textContent ?? '').includes('exhausted'),
+          'HTTP 402 error message must be surfaced in the Reports tab'
+        );
+      });
+    } finally {
+      if (origCurrentUserDescriptor) {
+        Object.defineProperty(auth, 'currentUser', origCurrentUserDescriptor);
+      }
+    }
+  });
 });
