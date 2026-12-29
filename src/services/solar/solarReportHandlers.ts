@@ -79,6 +79,11 @@ import { generateDossierPdf } from './solarDossierPdfService';
 import type { SolarDossierPdfOptions } from './solarDossierPdfService';
 import { resolveServerTenantBranding } from '../branding/enterpriseEligibility';
 import {
+  commitEntitlementQuota,
+  getVerifiedEntitlementContext,
+  releaseEntitlementQuota,
+} from '../../server/entitlementGatekeeper';
+import {
   DEFAULT_SIMULATION_SEED,
   DEFAULT_SYSTEM_CAPEX_ZAR,
   SOLAR_DEMO_FIXTURE,
@@ -110,15 +115,45 @@ export function createSolarDossierHandler(
   return async (req: any, res: any): Promise<void> => {
     try {
       const { siteId, intervals, pv, battery, tariffClass, seed, tier = 'PLAIN' } = req.body || {};
+      const normalizedTier: 'PLAIN' | 'SEALED' =
+        String(tier || 'PLAIN').trim().toUpperCase() === 'SEALED' ? 'SEALED' : 'PLAIN';
       // Attribution comes from the verified token, never from the request body.
-      const generatedByUserId = req.auth?.decodedToken?.uid;
+      const generatedByUserId = req.auth?.identity?.uid || req.auth?.decodedToken?.uid;
       if (!siteId || typeof siteId !== 'string') {
+        await releaseEntitlementQuota(req);
         res.status(400).json({ error: 'siteId string is required.', code: 'MISSING_SITE_ID' });
         return;
       }
       if (!pv || typeof pv !== 'object' || typeof pv.systemCapacityKwp !== 'number') {
+        await releaseEntitlementQuota(req);
         res.status(400).json({ error: 'Valid pv specification is required.', code: 'INVALID_PV_SPEC' });
         return;
+      }
+
+      const tenantId =
+        typeof req.auth?.identity?.tenantId === 'string' && req.auth.identity.tenantId.trim()
+          ? req.auth.identity.tenantId.trim()
+          : null;
+      const entitlementContext = getVerifiedEntitlementContext(req);
+
+      if (normalizedTier === 'SEALED') {
+        if (!entitlementContext) {
+          res.status(402).json({
+            error: "Feature 'dossier-export' requires an active workspace subscription or per-parcel unlock.",
+            code: 'SUBSCRIPTION_REQUIRED',
+            feature: 'dossier-export',
+            upgradeUrl: '/app/settings?tab=billing',
+          });
+          return;
+        }
+        if (!tenantId) {
+          await releaseEntitlementQuota(req);
+          res.status(403).json({
+            error: 'A verified tenant context is required to mint a sealed Solar dossier.',
+            code: 'TENANT_REQUIRED',
+          });
+          return;
+        }
       }
 
       const inputIntervals = Array.isArray(intervals) && intervals.length > 0
@@ -200,28 +235,35 @@ export function createSolarDossierHandler(
         twoBranchComparison: comparison,
         financingMetrics: financing,
         permissionsChecklist: permissions,
-        isSealed: tier === 'SEALED',
+        isSealed: normalizedTier === 'SEALED',
         generatedAt: new Date().toISOString(),
         provenance: 'MODELLED',
       };
 
       const sealDb = deps.getSealStoreDb?.() ?? null;
-      const tenantId =
-        typeof req.auth?.identity?.tenantId === 'string' && req.auth.identity.tenantId.trim()
-          ? req.auth.identity.tenantId.trim()
-          : null;
       const resolvedBranding =
         sealDb && tenantId
           ? await resolveServerTenantBranding(sealDb, tenantId)
           : null;
 
+      const sealWriteContext =
+        normalizedTier === 'SEALED' && entitlementContext
+          ? entitlementContext.toSealWriteContext(tenantId ?? undefined)
+          : undefined;
+
       const result = await generateDossierPdf(dossier, {
-        tier: tier as 'PLAIN' | 'SEALED',
+        tier: normalizedTier,
         ...(sealDb ? { sealStoreDb: sealDb } : {}),
         generatedByUserId,
+        ...(tenantId ? { tenantId } : {}),
+        ...(sealWriteContext ? { sealWriteContext } : {}),
         assumptionsNotice: SOLAR_DEMO_FIXTURE_NOTICE,
         ...(resolvedBranding ? { branding: resolvedBranding } : {}),
       });
+
+      if (normalizedTier === 'SEALED') {
+        commitEntitlementQuota(req);
+      }
 
       res.json({
         status: 'ok',
@@ -240,6 +282,7 @@ export function createSolarDossierHandler(
         },
       });
     } catch (err: any) {
+      await releaseEntitlementQuota(req);
       deps.errorHandler(res, err);
     }
   };

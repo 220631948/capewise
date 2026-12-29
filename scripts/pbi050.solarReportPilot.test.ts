@@ -374,8 +374,17 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
         tier: 'SEALED',
         sealStoreDb: fakeDb,
         generatedByUserId: 'user-1',
+        tenantId: 'tenant-solar-pilot',
+        sealWriteContext: {
+          verified: true,
+          tenantId: 'tenant-solar-pilot',
+          entitlementSource: 'subscription',
+          uid: 'user-1',
+        },
       });
       assert.equal(saved.length, 1, 'seal record must be saved to store');
+      assert.equal(saved[0].tenantId, 'tenant-solar-pilot');
+      assert.equal(saved[0].parcelId, dossier.manifest.siteId);
       assert.equal(saved[0].shortCode, result.sealRecord?.shortCode);
       assert.equal(saved[0].pdfBinarySha256, result.sealRecord?.pdfBinarySha256);
     });

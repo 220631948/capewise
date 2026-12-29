@@ -69,7 +69,11 @@
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import type { SolarScreeningDossier } from '../../types/solarReport';
 import { createReportSealRecordWithArtifact } from '../reports/ReportSealEngine';
-import { ReportSealStore } from '../reports/ReportSealStore';
+import {
+  ReportSealStore,
+  SealGuardError,
+  type VerifiedSealWriteContext,
+} from '../reports/ReportSealStore';
 import {
   embedBrandingLogoInPdf,
   resolvePdfBranding,
@@ -107,6 +111,10 @@ export interface SolarDossierPdfOptions {
     };
   };
   generatedByUserId?: string;
+  /** Verified server-resolved tenantId from req.auth.identity.tenantId (never caller siteId). */
+  tenantId?: string;
+  /** Verified entitlement context required when persisting a permanent seal record. */
+  sealWriteContext?: VerifiedSealWriteContext;
   /** Optional data-quality notice drawn beside the site coordinates. */
   assumptionsNotice?: string;
   /** Optional tenant white-label branding configuration. */
@@ -706,6 +714,20 @@ async function sealPdfArtifact(
   options: SolarDossierPdfOptions
 ): Promise<{ sealRecord: any; pdfBytes: Uint8Array }> {
   const manifest = dossier.manifest;
+  const verifiedTenantId =
+    typeof options.tenantId === 'string' && options.tenantId.trim()
+      ? options.tenantId.trim()
+      : typeof options.sealWriteContext?.tenantId === 'string' && options.sealWriteContext.tenantId.trim()
+        ? options.sealWriteContext.tenantId.trim()
+        : '';
+
+  if (options.sealStoreDb && !verifiedTenantId) {
+    throw new SealGuardError(
+      'SEAL_TENANT_REQUIRED',
+      'A verified server-resolved tenantId is required to persist a Solar report seal.',
+      403
+    );
+  }
 
   const payload = {
     erfNumber: manifest.erfNumber ?? 'UNKNOWN',
@@ -715,7 +737,7 @@ async function sealPdfArtifact(
     zoningCode: 'SOLAR_SCREENING',
     coordinates: manifest.coordinates,
     generatedAt: dossier.generatedAt,
-    tenantId: manifest.siteId,
+    tenantId: verifiedTenantId,
   };
 
   const sealOptions = {
@@ -729,7 +751,7 @@ async function sealPdfArtifact(
 
   if (options.sealStoreDb) {
     const store = new ReportSealStore({ db: options.sealStoreDb });
-    await store.saveSeal(sealRecord);
+    await store.saveSeal(sealRecord, options.sealWriteContext);
   }
 
   return { sealRecord, pdfBytes };

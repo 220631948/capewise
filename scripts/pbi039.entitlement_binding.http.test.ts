@@ -353,8 +353,10 @@ test('Case 2: strong HMAC secret binds user, parcel, and profile on status and d
       'Replayed token must be rejected by dossierEntitlementMiddleware before reaching route handler'
     );
     assert.ok(
-      replayDossierResp.status === 402 || replayDossierResp.status === 500,
-      `Expected fallback entitlement rejection (402/500), got ${replayDossierResp.status}`
+      replayDossierResp.status === 402 ||
+        replayDossierResp.status === 500 ||
+        replayDossierResp.status === 503,
+      `Expected fallback entitlement rejection (402/500/503), got ${replayDossierResp.status}`
     );
 
     // 2f. Valid matching token on POST /api/planning/dossier/generate passes dossierEntitlementMiddleware
@@ -385,25 +387,28 @@ test('Case 2: strong HMAC secret binds user, parcel, and profile on status and d
   }
 });
 
-test('Static invariants: no hardcoded fallback HMAC secret and dossierEntitlementMiddleware fails closed on !db', () => {
+test('Static invariants: no hardcoded fallback HMAC secret and unified entitlementGatekeeper fails closed on !db', () => {
   const serverSrc = fs.readFileSync('server.ts', 'utf8');
+  const gatekeeperSrc = fs.readFileSync('src/server/entitlementGatekeeper.ts', 'utf8');
   assert.equal(
     serverSrc.includes('capewise_commercial_hmac_default_secret'),
     false,
     'server.ts must not contain hardcoded fallback HMAC secret'
   );
-  const middlewareMatch = serverSrc.match(
-    /const dossierEntitlementMiddleware[\s\S]*?const db = getDb\(\);\s*if \(!db\) \{([\s\S]*?)\}/
+  assert.ok(
+    serverSrc.includes("entitlementGatekeeper.requirePolicy('planning_dossier')"),
+    'server.ts must protect planning dossier route via unified entitlementGatekeeper'
   );
-  assert.ok(middlewareMatch, 'dossierEntitlementMiddleware must check !db');
+  const dbGuardMatch = gatekeeperSrc.match(/const db = deps\.getDb\(\);\s*if \(!db\) \{([\s\S]*?)\}/);
+  assert.ok(dbGuardMatch, 'entitlementGatekeeper must check !db');
   assert.match(
-    middlewareMatch[1],
+    dbGuardMatch[1],
     /res\.status\(503\)/,
-    'dossierEntitlementMiddleware must return 503 when db is null'
+    'entitlementGatekeeper must return 503 when db is null'
   );
   assert.doesNotMatch(
-    middlewareMatch[1],
+    dbGuardMatch[1],
     /return next\(\)/,
-    'dossierEntitlementMiddleware must not fail open by calling next() when db is null'
+    'entitlementGatekeeper must not fail open by calling next() when db is null'
   );
 });

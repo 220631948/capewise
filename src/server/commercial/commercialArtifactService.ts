@@ -264,7 +264,12 @@ export async function fulfillAndStoreSealedDossier(
     profile: params.profile,
   });
 
-  await deps.sealStore.saveSeal(sealRecord);
+  await deps.sealStore.saveSeal(sealRecord, {
+    verified: true,
+    tenantId: sealRecord.tenantId,
+    entitlementSource: 'commercial_webhook',
+    ...(params.generatedByUserId ? { uid: params.generatedByUserId } : {}),
+  });
 
   return {
     sealRecord,

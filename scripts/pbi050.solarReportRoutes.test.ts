@@ -177,7 +177,28 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
       {
         body: { ...PLAIN_BODY, tier: 'SEALED', generatedByUserId: 'spoofed-body-user' },
         query: {},
-        auth: { decodedToken: { uid: 'verified-principal-1' } },
+        auth: {
+          decodedToken: { uid: 'verified-principal-1' },
+          identity: { uid: 'verified-principal-1', tenantId: 'verified-tenant-1' },
+        },
+        entitlementContext: {
+          verified: true,
+          policyId: 'solar_sealed_dossier',
+          tenantId: 'verified-tenant-1',
+          uid: 'verified-principal-1',
+          isSuperAdmin: false,
+          entitlementSource: 'subscription',
+          quotaReserved: false,
+          quotaCommitted: false,
+          toSealWriteContext: () => ({
+            verified: true,
+            tenantId: 'verified-tenant-1',
+            entitlementSource: 'subscription',
+            uid: 'verified-principal-1',
+          }),
+          commitQuota: () => {},
+          releaseQuota: async () => {},
+        },
       },
       res
     );
@@ -192,6 +213,13 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
       'verified-principal-1',
       'attribution must come from the verified principal, never the request body'
     );
+    assert.equal(
+      store.saved[0].tenantId,
+      'verified-tenant-1',
+      'Solar seal tenantId must come from verified req.auth.identity.tenantId, never caller siteId'
+    );
+    assert.notEqual(store.saved[0].tenantId, PLAIN_BODY.siteId);
+    assert.equal(store.saved[0].parcelId, PLAIN_BODY.siteId);
     assert.ok(
       Object.values(store.saved[0]).every((value) => value !== undefined),
       'Firestore rejects undefined document values'

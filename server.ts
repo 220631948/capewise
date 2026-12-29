@@ -547,7 +547,12 @@ import {
   UNIFORM_RECOVERY_RESPONSE_MESSAGE,
 } from './src/services/commercial/CommercialRecoveryEmailService.ts';
 import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
-import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
+import {
+  createEntitlementGatekeeper,
+  commitEntitlementQuota,
+  getVerifiedEntitlementContext,
+  releaseEntitlementQuota,
+} from './src/server/entitlementGatekeeper.ts';
 import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
 import { sectionalTitleStore } from './src/services/property/SectionalTitleStore.ts';
 import { sectionalTitleIngestService } from './src/services/property/SectionalTitleIngestService.ts';
@@ -6422,109 +6427,11 @@ async function startServer() {
     }
   });
 
-  // 12. Cryptographic Due Diligence Dossier Generation API
-  const dossierEntitlementMiddleware: express.RequestHandler = async (req, res, next) => {
-    const db = getDb();
-    if (!db) {
-      return res.status(503).json({
-        error: 'Entitlement service unavailable',
-        code: 'ENTITLEMENT_SERVICE_UNAVAILABLE',
-      });
-    }
-
-    const identity = (req as any).auth?.identity;
-    if (!identity) {
-      return next();
-    }
-
-    const uid = identity.uid || (req as any).auth?.uid;
-    const buyerEmail = identity.email || (req as any).auth?.email;
-    const tenantId = identity.tenantId;
-    const isSuperAdmin = Boolean(identity.isSuperAdmin || identity.role === 'super_admin');
-    const rawToken = req.headers['x-capewise-entitlement-token'] ?? req.body?.entitlementToken;
-    const token = typeof rawToken === 'string' ? rawToken.trim() : '';
-    const requestedSg26 = typeof req.body?.sg26 === 'string' ? req.body.sg26 : undefined;
-    const requestedProfile = (req.body?.profile || req.body?.dossierProfile || 'TIER_1_FACTUAL') as DossierProfile;
-
-    const paymentService = getPaymentGatewayService(db);
-    const subStore = new SubscriptionStore({ db });
-
-    const withFirestoreTimeout = <T>(promise: Promise<T>): Promise<T> => {
-      let timeoutId: ReturnType<typeof setTimeout> | undefined;
-      return Promise.race([
-        promise,
-        new Promise<never>((_, reject) => {
-          timeoutId = setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 5000);
-        }),
-      ]).finally(() => {
-        if (timeoutId) clearTimeout(timeoutId);
-      });
-    };
-
-    const resolver = new BillingEntitlementResolver({
-      verifyEntitlementToken: paymentService
-        ? (t) => paymentService.verifyEntitlementToken(t)
-        : undefined,
-      checkCommercialTransaction: paymentService
-        ? (params) => withFirestoreTimeout(paymentService.checkEntitlement(params))
-        : undefined,
-      getSubscription: (tId) => withFirestoreTimeout(subStore.getSubscription(tId)),
-    });
-
-    try {
-      const resolved = await resolver.resolve({
-        uid,
-        buyerEmail,
-        tenantId,
-        isSuperAdmin,
-        sg26: requestedSg26,
-        profile: requestedProfile,
-        token,
-      });
-
-      if (resolved.entitled) {
-        (req as any).entitlementSource = resolved.entitlementSource;
-        if (resolved.entitlementSource === 'per_parcel_token') {
-          (req as any).entitlementToken = resolved.token || token;
-          (req as any).isTokenEntitled = true;
-        }
-        return next();
-      }
-
-      if (resolved.reason === 'QUOTA_EXHAUSTED') {
-        return res.status(402).json({
-          error: `Monthly dossier export quota (${resolved.exportQuota}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
-          code: 'QUOTA_EXHAUSTED',
-          planId: resolved.planId,
-          exportsUsed: resolved.exportsUsed,
-          exportQuota: resolved.exportQuota,
-          currentPeriodEnd: resolved.currentPeriodEnd,
-          upgradeUrl: '/app/settings?tab=billing',
-        });
-      }
-
-      if (resolved.reason === 'SUBSCRIPTION_INACTIVE') {
-        return res.status(402).json({
-          error: `Workspace subscription is ${resolved.subscriptionStatus || 'inactive'}. Reactivate your plan in Billing & Plans to export dossiers.`,
-          code: 'SUBSCRIPTION_INACTIVE',
-          status: resolved.subscriptionStatus,
-          upgradeUrl: '/app/settings?tab=billing',
-        });
-      }
-
-      return res.status(402).json({
-        error: "Feature 'dossier-export' requires an active workspace subscription or per-parcel unlock.",
-        code: 'SUBSCRIPTION_REQUIRED',
-        feature: 'dossier-export',
-        upgradeUrl: '/app/settings?tab=billing',
-      });
-    } catch {
-      return res.status(500).json({
-        error: 'Failed to verify commercial entitlement',
-        code: 'ENTITLEMENT_CHECK_FAILED',
-      });
-    }
-  };
+  // 12. Unified Commercial Entitlement Gatekeeper & Cryptographic Due Diligence Dossier API
+  const entitlementGatekeeper = createEntitlementGatekeeper({
+    getDb,
+    getPaymentGatewayService,
+  });
 
   const planningDossierDeps: PlanningDossierDependencies = {
     getDb,
@@ -6539,7 +6446,7 @@ async function startServer() {
     '/api/planning/dossier/generate',
     planningLimiter,
     requireAuth(),
-    dossierEntitlementMiddleware,
+    entitlementGatekeeper.requirePolicy('planning_dossier'),
     createPlanningDossierHandler(planningDossierDeps)
   );
 
@@ -6751,11 +6658,17 @@ async function startServer() {
     handleListSchemeVersionsRequest(req, res, {});
   });
 
-  app.post('/api/permitwise/dossiers/:sealId/reassess', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    const db = getDb();
-    const sealStore = db ? new ReportSealStore({ db }) : undefined;
-    await handleDossierReassessmentRequest(req as any, res, { sealStore });
-  });
+  app.post(
+    '/api/permitwise/dossiers/:sealId/reassess',
+    planningLimiter,
+    requireAuth({ structuredErrors: true }),
+    entitlementGatekeeper.requirePolicy('permitwise_reassessment'),
+    async (req, res) => {
+      const db = getDb();
+      const sealStore = db ? new ReportSealStore({ db }) : undefined;
+      await handleDossierReassessmentRequest(req as any, res, { sealStore });
+    }
+  );
 
   // ---------------------------------------------------------------------------
   // PermitWise Development Opportunity & Bulk Headroom Scoring Engine (PBI-028 / FEAT-PERM-003)
@@ -6793,12 +6706,13 @@ async function startServer() {
   // dossier into the cryptographic seal ledger so /api/reports/verify/:sealId
   // can resolve it. The payload is VALIDATED here, never re-derived (the client
   // dossier owns coctFY2025 math); the ledger write fails closed with 503.
-  app.post('/api/permitwise/parcels/:sg26/dossier', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.post('/api/permitwise/parcels/:sg26/dossier', planningLimiter, requireAuth({ structuredErrors: true }), entitlementGatekeeper.requirePolicy('permitwise_dossier_seal'), async (req, res) => {
     try {
       const sg26 = String(req.params.sg26 || '').trim().toUpperCase();
       const raw = req.body || {};
       const payload = raw.dossierPayload;
       if (!payload || typeof payload !== 'object' || !payload.property) {
+        await releaseEntitlementQuota(req);
         return res.status(400).json({
           error: 'A complete FeasibilityDossierPayload is required under dossierPayload.',
           code: 'INVALID_DOSSIER',
@@ -6806,6 +6720,7 @@ async function startServer() {
       }
       const declaredSg26 = String(payload.property.sg26Code || '').trim().toUpperCase();
       if (declaredSg26 !== sg26) {
+        await releaseEntitlementQuota(req);
         return res.status(400).json({
           error: 'Dossier SG26 code does not match the parcel route.',
           code: 'SG26_MISMATCH',
@@ -6814,10 +6729,12 @@ async function startServer() {
       const { tenantId } = await resolvePlanningTenant(req);
       const mapped = mapDossierToSealPayload(payload, raw.coordinates, tenantId);
       if (isSealMappingFailure(mapped)) {
+        await releaseEntitlementQuota(req);
         return res.status(400).json({ error: mapped.message, code: mapped.code });
       }
       const db = getDb();
       if (!db) {
+        await releaseEntitlementQuota(req);
         return res.status(503).json({
           error: 'Seal ledger is unreachable; the dossier was not registered.',
           code: 'SEAL_STORE_UNAVAILABLE',
@@ -6836,6 +6753,7 @@ async function startServer() {
       const serverMonthlyRates = serverRates.monthlyPropertyRatesZar;
       const rateTolerance = Math.max(1, Math.abs(serverMonthlyRates) * 0.01); // 1% or 1 ZAR
       if (Math.abs(declaredMonthlyRates - serverMonthlyRates) > rateTolerance) {
+        await releaseEntitlementQuota(req);
         return res.status(400).json({
           error: 'Declared monthly rates do not match the canonical coctFY2025 computation.',
           code: 'RATES_MISMATCH',
@@ -6846,6 +6764,7 @@ async function startServer() {
           fiscalYear: '2025',
         });
       }
+      const entitlementContext = getVerifiedEntitlementContext(req);
       const sealRecord = createReportSealRecord(mapped.canonical, {
         parcelId: sg26,
         reportType: 'due_diligence_dossier',
@@ -6853,7 +6772,8 @@ async function startServer() {
         expiresAt: null,
       });
       const sealStore = new ReportSealStore({ db });
-      await sealStore.saveSeal(sealRecord);
+      await sealStore.saveSeal(sealRecord, entitlementContext?.toSealWriteContext(tenantId));
+      commitEntitlementQuota(req);
       res.json({
         status: 'sealed',
         sealId: sealRecord.id,
@@ -6862,6 +6782,7 @@ async function startServer() {
         dossierProfile: String(payload.dossierProfile || ''),
       });
     } catch (err) {
+      await releaseEntitlementQuota(req);
       planningError(res, err);
     }
   });
@@ -6982,7 +6903,7 @@ async function startServer() {
     errorHandler: planningError,
   });
 
-  app.post('/api/solar/reports/dossier', planningLimiter, requireAuth({ structuredErrors: true }), handleSolarDossierRequest);
+  app.post('/api/solar/reports/dossier', planningLimiter, requireAuth({ structuredErrors: true }), entitlementGatekeeper.requirePolicy('solar_sealed_dossier'), handleSolarDossierRequest);
 
   app.get('/api/solar/tariffs/staleness', planningLimiter, requireAuth({ structuredErrors: true }), handleTariffStalenessRequest);
 
@@ -7950,15 +7871,6 @@ async function startServer() {
   });
 
   // 15. MPRA Section 49 Objection Packet Synthesis API
-  const objectionPackEntitlementMiddleware: express.RequestHandler = (req, res, next) => {
-    const db = getDb();
-    if (!db) {
-      return next();
-    }
-    const subStore = new SubscriptionStore({ db });
-    createRequireEntitlement({ getSubscription: (tId) => subStore.getSubscription(tId) }, "objection-pack", { enforceQuota: true })(req, res, next);
-  };
-
   const valuationAppealPacketDeps: ValuationAppealPacketDependencies = {
     getDb,
     sanitizeAgentText,
@@ -7970,7 +7882,7 @@ async function startServer() {
     '/api/valuation/appeal/generate-packet',
     planningLimiter,
     requireAuth(),
-    objectionPackEntitlementMiddleware,
+    entitlementGatekeeper.requirePolicy('valuation_objection_pack'),
     createValuationAppealPacketHandler(valuationAppealPacketDeps)
   );
 

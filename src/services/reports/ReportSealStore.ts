@@ -2,14 +2,19 @@
  * ============================================================
  * FILE: src/services/reports/ReportSealStore.ts
  * PURPOSE:
- *   Firestore repository for /report_seals with dual-identifier lookup (PBI-006).
+ *   Firestore repository for /report_seals with dual-identifier lookup (PBI-006)
+ *   and server-side seal-minting entitlement/tenant attribution guard.
  *
  * INVARIANTS:
  *   - Primary document ID: 64-char lowercase SHA-256 hex digest.
  *   - Secondary index: shortCode field (e.g. "CW-A1B2C3D4").
  *   - Immutable: Seals cannot be updated once created.
+ *   - Guarded persistence: saveSeal() fails closed unless given a verified
+ *     entitlement context whose server-resolved tenantId matches record.tenantId.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added server-side seal-minting guard (VerifiedSealWriteContext,
+ *     SealGuardError) rejecting writes that omit verified tenant or entitlement context.
  *   - 2026-11-04 (merge-conflict repair): removed committed conflict markers that had been
  *     inserted around `getSupersedingSeal`; the method was never disabled. No behaviour change.
  *   - 2026-11-04 (seal persistence): saveSeal now drops `undefined` properties
@@ -19,6 +24,78 @@
 
 import { computeArtifactDigest } from './ReportSealEngine.js';
 import type { ReportSealRecord, PublicVerificationResult } from './types.js';
+
+export type VerifiedSealEntitlementSource =
+  | 'per_parcel_token'
+  | 'subscription'
+  | 'super_admin'
+  | 'commercial_webhook'
+  | 'concierge';
+
+export interface VerifiedSealWriteContext {
+  readonly verified: true;
+  readonly tenantId: string;
+  readonly entitlementSource: VerifiedSealEntitlementSource;
+  readonly uid?: string;
+}
+
+export type SealGuardErrorCode =
+  | 'SEAL_ENTITLEMENT_REQUIRED'
+  | 'SEAL_TENANT_REQUIRED'
+  | 'SEAL_TENANT_MISMATCH';
+
+export class SealGuardError extends Error {
+  readonly code: SealGuardErrorCode;
+  readonly status: number;
+
+  constructor(code: SealGuardErrorCode, message: string, status = 403) {
+    super(message);
+    this.name = 'SealGuardError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export function assertVerifiedSealWriteContext(
+  record: Pick<ReportSealRecord, 'tenantId'>,
+  context?: VerifiedSealWriteContext | null
+): VerifiedSealWriteContext {
+  if (!context || context.verified !== true || !context.entitlementSource) {
+    throw new SealGuardError(
+      'SEAL_ENTITLEMENT_REQUIRED',
+      'Verified entitlement context is required before persisting a permanent report seal.',
+      402
+    );
+  }
+
+  const contextTenantId = typeof context.tenantId === 'string' ? context.tenantId.trim() : '';
+  if (!contextTenantId) {
+    throw new SealGuardError(
+      'SEAL_TENANT_REQUIRED',
+      'A verified server-resolved tenant identifier is required before persisting a report seal.',
+      403
+    );
+  }
+
+  const recordTenantId = typeof record.tenantId === 'string' ? record.tenantId.trim() : '';
+  if (!recordTenantId) {
+    throw new SealGuardError(
+      'SEAL_TENANT_REQUIRED',
+      'Report seal record must include a non-empty verified tenantId.',
+      403
+    );
+  }
+
+  if (recordTenantId !== contextTenantId) {
+    throw new SealGuardError(
+      'SEAL_TENANT_MISMATCH',
+      'Report seal tenantId does not match the verified caller tenant context.',
+      403
+    );
+  }
+
+  return context;
+}
 
 export interface ReportSealStoreDeps {
   db: {
@@ -52,7 +129,11 @@ export class ReportSealStore {
 
   constructor(private deps: ReportSealStoreDeps) {}
 
-  async saveSeal(record: ReportSealRecord): Promise<void> {
+  async saveSeal(
+    record: ReportSealRecord,
+    context?: VerifiedSealWriteContext | null
+  ): Promise<void> {
+    assertVerifiedSealWriteContext(record, context);
     const docRef = this.deps.db.collection(this.collectionName).doc(record.id);
     // Firestore rejects any `undefined` in a document; optional record fields
     // that were never supplied must be absent, not undefined.

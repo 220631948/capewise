@@ -279,7 +279,12 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
       generatedByUserId: 'user_1',
     });
 
-    await sealStore.saveSeal(record);
+    await sealStore.saveSeal(record, {
+      verified: true,
+      tenantId: 'capewise-default',
+      entitlementSource: 'subscription',
+      uid: 'user_1',
+    });
     const fetched = await sealStore.getSealById(record.id);
     assert.ok(fetched);
     assert.equal(fetched.shortCode, record.shortCode);
@@ -304,7 +309,11 @@ describe('PBI-032/PBI-039: Commercial Routes Contract Tests', () => {
       reportType: 'due_diligence_dossier',
     });
 
-    await sealStore.saveSeal(record);
+    await sealStore.saveSeal(record, {
+      verified: true,
+      tenantId: 'capewise-default',
+      entitlementSource: 'subscription',
+    });
 
     // Mock where() must return the stored seal for shortCode lookup
     const whereMock = {

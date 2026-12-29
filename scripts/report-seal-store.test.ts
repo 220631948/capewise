@@ -7,7 +7,11 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ReportSealStore } from '../src/services/reports/ReportSealStore.js';
+import {
+  ReportSealStore,
+  SealGuardError,
+  type VerifiedSealWriteContext,
+} from '../src/services/reports/ReportSealStore.js';
 import type { ReportSealRecord } from '../src/services/reports/types.js';
 
 function createFakeFirestore() {
@@ -69,6 +73,45 @@ const mockSeal: ReportSealRecord = {
   canonicalJson: '{}',
 };
 
+const verifiedContext: VerifiedSealWriteContext = {
+  verified: true,
+  tenantId: 'tenant-bank-1',
+  entitlementSource: 'subscription',
+  uid: 'user-bank-1',
+};
+
+test('ReportSealStore: saveSeal rejects writes omitting verified entitlement or tenant context', async () => {
+  const fakeDb = createFakeFirestore();
+  const sealStore = new ReportSealStore({ db: fakeDb as any });
+
+  await assert.rejects(
+    () => sealStore.saveSeal(mockSeal),
+    (err: unknown) => err instanceof SealGuardError && err.code === 'SEAL_ENTITLEMENT_REQUIRED'
+  );
+
+  await assert.rejects(
+    () =>
+      sealStore.saveSeal(mockSeal, {
+        verified: true,
+        tenantId: '   ',
+        entitlementSource: 'subscription',
+      }),
+    (err: unknown) => err instanceof SealGuardError && err.code === 'SEAL_TENANT_REQUIRED'
+  );
+
+  await assert.rejects(
+    () =>
+      sealStore.saveSeal(mockSeal, {
+        verified: true,
+        tenantId: 'tenant-other',
+        entitlementSource: 'subscription',
+      }),
+    (err: unknown) => err instanceof SealGuardError && err.code === 'SEAL_TENANT_MISMATCH'
+  );
+
+  assert.equal(fakeDb._rawStore.size, 0, 'rejected writes must not persist anything');
+});
+
 test('ReportSealStore: saveSeal omits undefined optional fields', async () => {
   const fakeDb = createFakeFirestore();
   const sealStore = new ReportSealStore({ db: fakeDb as any });
@@ -80,7 +123,7 @@ test('ReportSealStore: saveSeal omits undefined optional fields', async () => {
     generatedByUserId: undefined,
   } as ReportSealRecord;
 
-  await sealStore.saveSeal(record);
+  await sealStore.saveSeal(record, verifiedContext);
   const stored = fakeDb._rawStore.get(`report_seals/${record.id}`)!;
 
   assert.equal('generatedByUserId' in stored, false);
@@ -91,7 +134,7 @@ test('ReportSealStore: saveSeal persists record in /report_seals', async () => {
   const fakeDb = createFakeFirestore();
   const sealStore = new ReportSealStore({ db: fakeDb as any });
 
-  await sealStore.saveSeal(mockSeal);
+  await sealStore.saveSeal(mockSeal, verifiedContext);
   const byFullId = await sealStore.getSealById(mockSeal.id);
 
   assert.ok(byFullId);
@@ -102,7 +145,7 @@ test('ReportSealStore: saveSeal persists record in /report_seals', async () => {
 test('ReportSealStore: getSealByIdOrShortCode resolves by 64-char full hash', async () => {
   const fakeDb = createFakeFirestore();
   const sealStore = new ReportSealStore({ db: fakeDb as any });
-  await sealStore.saveSeal(mockSeal);
+  await sealStore.saveSeal(mockSeal, verifiedContext);
 
   const found = await sealStore.getSealByIdOrShortCode(mockSeal.id);
   assert.ok(found);
@@ -112,7 +155,7 @@ test('ReportSealStore: getSealByIdOrShortCode resolves by 64-char full hash', as
 test('ReportSealStore: getSealByIdOrShortCode resolves by shortCode (case-insensitive)', async () => {
   const fakeDb = createFakeFirestore();
   const sealStore = new ReportSealStore({ db: fakeDb as any });
-  await sealStore.saveSeal(mockSeal);
+  await sealStore.saveSeal(mockSeal, verifiedContext);
 
   // Standard uppercase
   const foundUpper = await sealStore.getSealByIdOrShortCode('CW-B94D27B9');

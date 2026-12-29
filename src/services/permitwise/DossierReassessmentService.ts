@@ -21,6 +21,10 @@
 import { ReportSealStore } from '../reports/ReportSealStore';
 import { PermitwiseJobService } from './PermitwiseJobService';
 import { db } from '../../lib/firebase';
+import {
+  commitEntitlementQuota,
+  releaseEntitlementQuota,
+} from '../../server/entitlementGatekeeper';
 
 export interface ReassessmentResult {
   status: 'ACCEPTED' | 'ALREADY_SUPERSEDED';
@@ -136,6 +140,7 @@ export async function handleDossierReassessmentRequest(
   const tokenUid = typeof req.auth?.decodedToken?.uid === 'string' ? req.auth.decodedToken.uid.trim() : '';
   const uid = identityUid || tokenUid;
   if (!uid) {
+    await releaseEntitlementQuota(req);
     res.status(401).json({
       success: false,
       code: 'UNAUTHENTICATED',
@@ -148,6 +153,7 @@ export async function handleDossierReassessmentRequest(
   const rawTenantId = req.auth?.identity?.tenantId;
   const tenantId = typeof rawTenantId === 'string' ? rawTenantId.trim() : '';
   if (!isSuperAdmin && !tenantId) {
+    await releaseEntitlementQuota(req);
     res.status(403).json({
       success: false,
       code: 'TENANT_REQUIRED',
@@ -158,6 +164,7 @@ export async function handleDossierReassessmentRequest(
 
   const sealId = req.params.sealId?.trim();
   if (!sealId) {
+    await releaseEntitlementQuota(req);
     res.status(400).json({
       success: false,
       code: 'INVALID_SEAL_ID',
@@ -174,6 +181,7 @@ export async function handleDossierReassessmentRequest(
     );
 
     if (result.status === 'ALREADY_SUPERSEDED') {
+      await releaseEntitlementQuota(req);
       res.status(200).json({
         success: true,
         data: result,
@@ -181,11 +189,13 @@ export async function handleDossierReassessmentRequest(
       return;
     }
 
+    commitEntitlementQuota(req);
     res.status(202).json({
       success: true,
       data: result,
     });
   } catch (err: any) {
+    await releaseEntitlementQuota(req);
     const message = err?.message || '';
     if (message.startsWith('NOT_FOUND')) {
       res.status(404).json({

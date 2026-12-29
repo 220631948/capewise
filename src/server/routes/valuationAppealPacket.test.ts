@@ -61,6 +61,30 @@ function mount(options?: {
     if (options && 'auth' in options) {
       if (options.auth) {
         (req as any).auth = options.auth;
+        const tId =
+          typeof options.auth.identity?.tenantId === 'string'
+            ? options.auth.identity.tenantId.trim()
+            : '';
+        if (tId && options.db) {
+          (req as any).entitlementContext = {
+            verified: true,
+            policyId: 'valuation_objection_pack',
+            tenantId: tId,
+            uid: options.auth.identity?.uid || 'test-user',
+            isSuperAdmin: Boolean(options.auth.identity?.isSuperAdmin),
+            entitlementSource: 'subscription',
+            quotaReserved: false,
+            quotaCommitted: false,
+            toSealWriteContext: () => ({
+              verified: true,
+              tenantId: tId,
+              entitlementSource: 'subscription',
+              uid: options.auth.identity?.uid || 'test-user',
+            }),
+            commitQuota: () => {},
+            releaseQuota: async () => {},
+          };
+        }
       }
     } else {
       (req as any).auth = {

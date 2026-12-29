@@ -11,8 +11,32 @@
  * ============================================================
  */
 
-import { PLAN_CATALOG, type PaidPlanTier } from './planCatalog.js';
-import type { SubscriptionRecord } from './types.js';
+import { PLAN_CATALOG, isPaidPlanTier, type PaidPlanTier } from './planCatalog.js';
+import type { PlanTier, SubscriptionRecord } from './types.js';
+
+export type QuotaReservationResult =
+  | {
+      reserved: true;
+      planId: PlanTier;
+      exportsUsed: number;
+      exportQuota: number;
+      remaining: number;
+      currentPeriodEnd?: string;
+    }
+  | {
+      reserved: false;
+      reason: 'SUBSCRIPTION_REQUIRED' | 'SUBSCRIPTION_INACTIVE' | 'QUOTA_EXHAUSTED';
+      planId?: PlanTier;
+      exportsUsed?: number;
+      exportQuota?: number;
+      currentPeriodEnd?: string;
+      subscriptionStatus?: SubscriptionRecord['status'];
+    };
+
+export interface QuotaReleaseResult {
+  released: boolean;
+  exportsUsed: number;
+}
 
 export type SanitizedSubscription<T extends object = SubscriptionRecord> = Omit<
   T,
@@ -114,6 +138,91 @@ export class SubscriptionStore {
       });
 
       return { allowed: true, remaining };
+    });
+  }
+
+  async reserveExportQuota(tenantId: string): Promise<QuotaReservationResult> {
+    const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+
+    return this.deps.db.runTransaction(async (transaction) => {
+      const snap = await transaction.get(docRef);
+      if (!snap.exists) {
+        return { reserved: false, reason: 'SUBSCRIPTION_REQUIRED' };
+      }
+
+      const data = snap.data() as SubscriptionRecord;
+      if (!isPaidPlanTier(data.planId)) {
+        return { reserved: false, reason: 'SUBSCRIPTION_REQUIRED' };
+      }
+
+      const plan = PLAN_CATALOG[data.planId];
+      const used = Number(data.exportsUsed || 0);
+      const quota = Number(data.exportQuota ?? plan.exportQuota);
+
+      if (data.status !== 'active') {
+        return {
+          reserved: false,
+          reason: 'SUBSCRIPTION_INACTIVE',
+          planId: data.planId,
+          exportsUsed: used,
+          exportQuota: quota,
+          ...(data.currentPeriodEnd ? { currentPeriodEnd: data.currentPeriodEnd } : {}),
+          subscriptionStatus: data.status,
+        };
+      }
+
+      if (used >= quota) {
+        return {
+          reserved: false,
+          reason: 'QUOTA_EXHAUSTED',
+          planId: data.planId,
+          exportsUsed: used,
+          exportQuota: quota,
+          ...(data.currentPeriodEnd ? { currentPeriodEnd: data.currentPeriodEnd } : {}),
+        };
+      }
+
+      const nextUsed = used + 1;
+      const remaining = Math.max(0, quota - nextUsed);
+
+      transaction.update(docRef, {
+        exportsUsed: nextUsed,
+        updatedAt: new Date().toISOString(),
+      });
+
+      return {
+        reserved: true,
+        planId: data.planId,
+        exportsUsed: nextUsed,
+        exportQuota: quota,
+        remaining,
+        ...(data.currentPeriodEnd ? { currentPeriodEnd: data.currentPeriodEnd } : {}),
+      };
+    });
+  }
+
+  async releaseExportQuota(tenantId: string): Promise<QuotaReleaseResult> {
+    const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+
+    return this.deps.db.runTransaction(async (transaction) => {
+      const snap = await transaction.get(docRef);
+      if (!snap.exists) {
+        return { released: false, exportsUsed: 0 };
+      }
+
+      const data = snap.data() as SubscriptionRecord;
+      const used = Number(data.exportsUsed || 0);
+      if (used <= 0) {
+        return { released: false, exportsUsed: 0 };
+      }
+
+      const nextUsed = used - 1;
+      transaction.update(docRef, {
+        exportsUsed: nextUsed,
+        updatedAt: new Date().toISOString(),
+      });
+
+      return { released: true, exportsUsed: nextUsed };
     });
   }
 

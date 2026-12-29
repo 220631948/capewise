@@ -80,6 +80,11 @@ import {
 } from '../../utils/coordinateGuards.ts';
 import type { ErfRecord } from '../../types/spatial.ts';
 import type { VerificationLedgerWritable } from './dossierVerificationLedger.ts';
+import {
+  commitEntitlementQuota,
+  getVerifiedEntitlementContext,
+  releaseEntitlementQuota,
+} from '../entitlementGatekeeper.ts';
 
 export interface PlanningDossierDependencies {
   getDb: () => any;
@@ -113,6 +118,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       }
 
       if (coordLng === 0 && coordLat === 0) {
+        await releaseEntitlementQuota(req);
         return res.status(400).json({ success: false, error: 'Spatial operations cannot be anchored on Null Island [0,0]', code: 'NULL_ISLAND' });
       }
 
@@ -300,36 +306,52 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         }
       );
 
-      // Record in persistent Firestore /report_seals and deduct entitlement quota
+      // Record in persistent Firestore /report_seals and finalize entitlement quota
       const db = getDb();
       if (db) {
+        const entitlementContext = getVerifiedEntitlementContext(req);
         try {
           const sealStore = new ReportSealStore({ db });
           const shortCode = deriveShortCode(sha256Digest);
-          await sealStore.saveSeal({
-            id: sha256Digest.toLowerCase(),
-            shortCode,
-            parcelId: String(raw.parcelId || erfNumber),
-            erfNumber,
-            allotmentArea: suburb,
-            valuationZar,
-            monthlyRatesZar,
-            zoningCode,
-            coordinates: [coordLng, coordLat],
-            tenantId,
-            generatedByUserId: (req as any).auth?.identity?.uid,
-            generatedAt: timestamp,
-            expiresAt: null,
-            reportType: "due_diligence_dossier",
-            canonicalJson,
-          });
+          await sealStore.saveSeal(
+            {
+              id: sha256Digest.toLowerCase(),
+              shortCode,
+              parcelId: String(raw.parcelId || erfNumber),
+              erfNumber,
+              allotmentArea: suburb,
+              valuationZar,
+              monthlyRatesZar,
+              zoningCode,
+              coordinates: [coordLng, coordLat],
+              tenantId,
+              generatedByUserId: (req as any).auth?.identity?.uid,
+              generatedAt: timestamp,
+              expiresAt: null,
+              reportType: "due_diligence_dossier",
+              canonicalJson,
+            },
+            entitlementContext?.toSealWriteContext(tenantId)
+          );
 
-          // Deduct subscription quota once unless super_admin or unlocked via per-parcel token
-          if ((req as any).auth?.identity?.role !== "super_admin" && !(req as any).isTokenEntitled) {
+          // Quota is atomically reserved by the unified entitlement gatekeeper;
+          // only fall back to recordExportUsage when handler is invoked directly without reservation.
+          if (entitlementContext?.quotaReserved) {
+            commitEntitlementQuota(req);
+          } else if (
+            !entitlementContext?.isSuperAdmin &&
+            entitlementContext?.entitlementSource !== 'per_parcel_token' &&
+            (req as any).auth?.identity?.role !== "super_admin" &&
+            !(req as any).isTokenEntitled
+          ) {
             const subStore = new SubscriptionStore({ db });
             await subStore.recordExportUsage(tenantId);
           }
         } catch (sealErr) {
+          await releaseEntitlementQuota(req);
+          if (entitlementContext?.quotaReserved) {
+            throw sealErr;
+          }
           console.warn("[SEAL] Failed to persist report seal to Firestore:", sealErr);
         }
       }
@@ -363,6 +385,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         pdfBase64
       });
     } catch (err: any) {
+      await releaseEntitlementQuota(req);
       planningError(res, err);
     }
   };

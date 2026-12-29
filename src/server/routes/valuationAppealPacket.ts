@@ -79,6 +79,11 @@ import {
   PdfDocumentEngine,
   type PdfDrawRecord,
 } from '../../services/pdf/pdfDocumentEngine.ts';
+import {
+  commitEntitlementQuota,
+  getVerifiedEntitlementContext,
+  releaseEntitlementQuota,
+} from '../entitlementGatekeeper.ts';
 
 export interface ValuationAppealPacketDependencies {
   getDb: () => any;
@@ -608,6 +613,7 @@ export function createValuationAppealPacketHandler(
       const rawTenantId = (req as any).auth?.identity?.tenantId;
       const tenantId = typeof rawTenantId === 'string' ? rawTenantId.trim() : '';
       if (!tenantId) {
+        await releaseEntitlementQuota(req);
         return res.status(403).json({
           error: 'Missing tenant isolation context',
           code: 'TENANT_REQUIRED',
@@ -643,6 +649,7 @@ export function createValuationAppealPacketHandler(
       }
 
       if (coordLng === 0 && coordLat === 0) {
+        await releaseEntitlementQuota(req);
         return res.status(400).json({
           success: false,
           error: 'Spatial operations cannot be anchored on Null Island [0,0]',
@@ -784,13 +791,30 @@ export function createValuationAppealPacketHandler(
 
       const db = getDb();
       if (db) {
+        const entitlementContext = getVerifiedEntitlementContext(req);
         try {
           const sealStore = new ReportSealStore({ db });
-          await sealStore.saveSeal(sealRecord);
+          await sealStore.saveSeal(
+            sealRecord,
+            entitlementContext?.toSealWriteContext(tenantId)
+          );
 
-          const subStore = new SubscriptionStore({ db });
-          await subStore.recordExportUsage(tenantId);
+          if (entitlementContext?.quotaReserved) {
+            commitEntitlementQuota(req);
+          } else if (
+            !entitlementContext?.isSuperAdmin &&
+            entitlementContext?.entitlementSource !== 'per_parcel_token' &&
+            (req as any).auth?.identity?.role !== 'super_admin' &&
+            !(req as any).isTokenEntitled
+          ) {
+            const subStore = new SubscriptionStore({ db });
+            await subStore.recordExportUsage(tenantId);
+          }
         } catch (storageErr) {
+          await releaseEntitlementQuota(req);
+          if (entitlementContext?.quotaReserved) {
+            throw storageErr;
+          }
           console.warn('[ValuationObjection] Storage warning:', storageErr);
         }
       }
@@ -822,6 +846,7 @@ export function createValuationAppealPacketHandler(
         pdfBase64,
       });
     } catch (err: any) {
+      await releaseEntitlementQuota(req);
       planningError(res, err);
     }
   };
