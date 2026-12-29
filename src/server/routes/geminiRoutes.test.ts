@@ -1024,3 +1024,245 @@ test('areaSummary parallel upstream benchmark: cold latency tracks single longes
   );
 });
 
+async function withResilientGeminiServer(
+  opts: {
+    fetchImpl: (url: string, init?: RequestInit) => Promise<Response>;
+    timeoutMs?: number;
+    circuitBreakerOptions?: { failureThreshold?: number; resetTimeoutMs?: number };
+    telemetry?: {
+      captureException: (err: unknown, context?: { tags?: Record<string, string> }) => void;
+      captureMessage: (message: string, context?: { tags?: Record<string, string> }) => void;
+    };
+  },
+  run: (base: string) => Promise<void>
+) {
+  const prevKey = process.env.GEMINI_API_KEY;
+  const prevFetch = globalThis.fetch;
+  process.env.GEMINI_API_KEY = 'offline-test-key';
+
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.startsWith('http://127.0.0.1:')) {
+      return realFetch(input, init);
+    }
+    return opts.fetchImpl(url, init);
+  }) as typeof fetch;
+
+  const app = express();
+  app.use(express.json());
+  app.post(
+    '/api/gemini',
+    createGeminiHandler({
+      adminAuth,
+      timeoutMs: opts.timeoutMs,
+      circuitBreakerOptions: opts.circuitBreakerOptions,
+      telemetry: opts.telemetry,
+    })
+  );
+  app.post(
+    '/api/spatial-analyze',
+    createSpatialAnalyzeHandler({
+      adminAuth,
+      timeoutMs: opts.timeoutMs,
+      circuitBreakerOptions: opts.circuitBreakerOptions,
+      telemetry: opts.telemetry,
+    })
+  );
+
+  const localServer = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = localServer.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    await run(`http://127.0.0.1:${addr.port}`);
+  } finally {
+    localServer.close();
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
+  }
+}
+
+test('gemini chat with enableSearch uses valid gemini-2.5-flash model (never gemini-3.5-flash)', async () => {
+  const requestedUrls: string[] = [];
+  await withResilientGeminiServer(
+    {
+      fetchImpl: async (url) => {
+        requestedUrls.push(url);
+        return new Response(
+          JSON.stringify({
+            candidates: [{ content: { role: 'model', parts: [{ text: 'Search-grounded reply.' }] }, finishReason: 'STOP' }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      },
+    },
+    async (base) => {
+      const res = await realFetch(`${base}/api/gemini`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify({
+          action: 'chat',
+          payload: { message: 'Recent zoning updates', prompt: 'Recent zoning updates', enableSearch: true },
+        }),
+      });
+      assert.equal(res.status, 200);
+      const json = await res.json();
+      assert.equal(json.text, 'Search-grounded reply.');
+      assert.equal(requestedUrls.length, 1);
+      assert.match(requestedUrls[0], /models\/gemini-2\.5-flash:generateContent/);
+      assert.doesNotMatch(requestedUrls[0], /gemini-3\.5-flash/);
+    }
+  );
+});
+
+test('gemini upstream failures return HTTP 502 with sanitized fallback fields and Sentry capture', async () => {
+  const exceptions: Array<{ err: unknown; context?: { tags?: Record<string, string> } }> = [];
+  await withResilientGeminiServer(
+    {
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ error: { code: 500, message: 'Internal backend secret 10.0.0.9' } }), {
+          status: 500,
+          headers: { 'content-type': 'application/json' },
+        }),
+      telemetry: {
+        captureException(err, context) {
+          exceptions.push({ err, context });
+        },
+        captureMessage() {},
+      },
+    },
+    async (base) => {
+      const res = await realFetch(`${base}/api/gemini`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'parseQuery', payload: { query: 'SR1 parcels in Claremont' } }),
+      });
+      assert.equal(res.status, 502);
+      const json = await res.json();
+      assert.equal(json.text, null);
+      assert.equal(json.fallback, true);
+      assert.equal(json.isQuotaExceeded, false);
+      assert.doesNotMatch(json.error, /10\.0\.0\.9/);
+    }
+  );
+
+  assert.equal(exceptions.length, 1);
+  assert.equal(exceptions[0].context?.tags?.provider, 'gemini');
+  assert.equal(exceptions[0].context?.tags?.route, '/api/gemini');
+});
+
+test('gemini timeout aborts request, returns HTTP 504, and opens circuit after threshold to fail fast with HTTP 503', async () => {
+  let upstreamCalls = 0;
+  let signalAborted = false;
+  const exceptions: Array<{ err: unknown; context?: { tags?: Record<string, string> } }> = [];
+  const messages: Array<{ message: string; context?: { tags?: Record<string, string> } }> = [];
+
+  await withResilientGeminiServer(
+    {
+      timeoutMs: 30,
+      circuitBreakerOptions: { failureThreshold: 2, resetTimeoutMs: 30_000 },
+      fetchImpl: (_url, init) => {
+        upstreamCalls += 1;
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            signalAborted = true;
+            reject(init.signal?.reason ?? new DOMException('Timed out', 'TimeoutError'));
+          });
+        });
+      },
+      telemetry: {
+        captureException(err, context) {
+          exceptions.push({ err, context });
+        },
+        captureMessage(message, context) {
+          messages.push({ message, context });
+        },
+      },
+    },
+    async (base) => {
+      const r1 = await realFetch(`${base}/api/gemini`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'parseQuery', payload: { query: 'timeout test 1' } }),
+      });
+      assert.equal(r1.status, 504);
+      assert.equal(signalAborted, true);
+      const j1 = await r1.json();
+      assert.equal(j1.text, null);
+      assert.equal(j1.fallback, true);
+      assert.equal(j1.isUnavailable, true);
+
+      const r2 = await realFetch(`${base}/api/gemini`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'parseQuery', payload: { query: 'timeout test 2' } }),
+      });
+      assert.equal(r2.status, 504);
+      assert.equal(upstreamCalls, 2);
+
+      // Circuit is now open -> third request fails fast with HTTP 503 without calling upstream
+      const r3 = await realFetch(`${base}/api/gemini`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'parseQuery', payload: { query: 'circuit open test' } }),
+      });
+      assert.equal(r3.status, 503);
+      const j3 = await r3.json();
+      assert.equal(j3.text, null);
+      assert.equal(j3.fallback, true);
+      assert.equal(j3.isUnavailable, true);
+      assert.equal(upstreamCalls, 2);
+    }
+  );
+
+  assert.equal(exceptions.length, 2);
+  assert.ok(
+    messages.some((m) => m.context?.tags?.provider === 'gemini' && m.context?.tags?.circuit_state === 'open'),
+    'expected Gemini circuit-open transition Sentry message'
+  );
+  assert.ok(
+    messages.some((m) => m.context?.tags?.circuit_event === 'circuit_open_rejected'),
+    'expected Gemini circuit-open fast-fail Sentry message'
+  );
+});
+
+test('spatial-analyze enforces bounded timeouts (HTTP 504) and reports failures to Sentry', async () => {
+  const exceptions: Array<{ err: unknown; context?: { tags?: Record<string, string> } }> = [];
+  await withResilientGeminiServer(
+    {
+      timeoutMs: 25,
+      fetchImpl: (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(init.signal?.reason ?? new DOMException('Timed out', 'TimeoutError'));
+          });
+        }),
+      telemetry: {
+        captureException(err, context) {
+          exceptions.push({ err, context });
+        },
+        captureMessage() {},
+      },
+    },
+    async (base) => {
+      const res = await realFetch(`${base}/api/spatial-analyze`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ userPrompt: 'Assess zoning overlay constraints' }),
+      });
+      assert.equal(res.status, 504);
+      const json = await res.json();
+      assert.equal(json.analysis, null);
+      assert.equal(json.fallback, true);
+      assert.equal(json.isUnavailable, true);
+    }
+  );
+
+  assert.equal(exceptions.length, 1);
+  assert.equal(exceptions[0].context?.tags?.provider, 'gemini');
+  assert.equal(exceptions[0].context?.tags?.route, '/api/spatial-analyze');
+});
+

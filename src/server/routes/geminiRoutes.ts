@@ -35,6 +35,7 @@
  *   - ../middleware/llmPayloadScrubber.ts (scrubObject)
  *   - ../quota/tenantQuotaGuard.ts (checkTenantQuota, recordTenantQuotaCall, QUOTA_RESPONSES)
  *   - ../http/sendSafeError.ts (sendSafeError)
+ *   - ../http/upstreamResilience.ts (UpstreamResilienceClient, circuit breaking, timeouts, Sentry)
  *   - injected: getDb, getAdminApp (lazy accessor) or adminApp (optional for tests)
  *
  * DATA FLOW:
@@ -43,6 +44,10 @@
  *   and ID-token errors.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added bounded timeouts, circuit breaking, and scrubbed Sentry
+ *     reporting to all ai.models.generateContent calls; replaced invalid
+ *     gemini-3.5-flash model with gemini-2.5-flash; mapped non-429/503 upstream
+ *     failures to HTTP 502/504 with sanitized JSON fallback bodies.
  *   - Handler bodies are wired directly into server.ts (single canonical source).
  *   - VQ-004 tenant quota checks delegate to checkTenantQuota/recordTenantQuotaCall
  *     using injected getDb() and fail closed with QUOTA_RESPONSES + sendSafeError.
@@ -70,6 +75,14 @@ import { resolveSolarProviderKey, buildSolarInsightsUrl } from '../../services/s
 import { resolveWardDemographics } from '../../data/wardDemographics.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
 import {
+  type CircuitBreakerOptions,
+  UpstreamCircuitOpenError,
+  UpstreamResilienceClient,
+  type UpstreamTelemetrySink,
+  isErrorReported,
+  isTimeoutError,
+} from '../http/upstreamResilience.ts';
+import {
   checkTenantQuota,
   recordTenantQuotaCall,
   QUOTA_RESPONSES,
@@ -81,7 +94,44 @@ export interface GeminiRouteDependencies {
   getAdminApp?: () => App | null;
   adminApp?: App | null;
   getDb?: () => Firestore | null;
+  timeoutMs?: number;
+  circuitBreakerOptions?: CircuitBreakerOptions;
+  resilience?: UpstreamResilienceClient;
+  telemetry?: UpstreamTelemetrySink;
 }
+
+const DEFAULT_GEMINI_TIMEOUT_MS = 20_000;
+const GEMINI_SEARCH_MODEL = 'gemini-2.5-flash';
+
+function safeSerializeError(err: unknown): string {
+  try {
+    return JSON.stringify(err) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function isGeminiQuotaError(err: unknown): boolean {
+  const anyErr = err as { message?: unknown; status?: unknown } | null;
+  const message = typeof anyErr?.message === 'string' ? anyErr.message : '';
+  return (
+    message.includes('429') ||
+    anyErr?.status === 429 ||
+    safeSerializeError(err).includes('RESOURCE_EXHAUSTED')
+  );
+}
+
+function isGeminiUnavailableError(err: unknown): boolean {
+  const anyErr = err as { message?: unknown; status?: unknown } | null;
+  const message = typeof anyErr?.message === 'string' ? anyErr.message : '';
+  return (
+    message.includes('503') ||
+    anyErr?.status === 503 ||
+    safeSerializeError(err).includes('UNAVAILABLE')
+  );
+}
+
+const shouldTripGeminiCircuit = (err: unknown): boolean => !isGeminiQuotaError(err);
 
 const AREA_SUMMARY_CLASS_TTL_MS: Record<string, number> = {
   solar: 30 * 24 * 60 * 60 * 1000,
@@ -103,6 +153,13 @@ const AREA_SUMMARY_UPSTREAM_TIMEOUTS_MS = {
 export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandler {
   const resolveAdminAuth = () => (deps.getAdminAuth ? deps.getAdminAuth() : (deps.adminAuth ?? null));
   const resolveDb = () => (deps.getDb ? deps.getDb() : null);
+  const timeoutMs = deps.timeoutMs ?? DEFAULT_GEMINI_TIMEOUT_MS;
+  const resilience =
+    deps.resilience ??
+    new UpstreamResilienceClient({
+      defaultCircuitBreaker: deps.circuitBreakerOptions,
+      telemetry: deps.telemetry,
+    });
   return async (req, res) => {
     const adminAuth = resolveAdminAuth();
     const { action, payload } = req.body;
@@ -188,9 +245,17 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
       });
 
       if (action === 'parseQuery') {
-        const result = await ai.models.generateContent({
-          model: "gemini-3-flash-preview",
-          contents: `Parse the following search query into spatial mapping filters JSON: "${payload.query}"
+        const result = await resilience.execute(
+          {
+            provider: 'gemini',
+            route: '/api/gemini',
+            timeoutMs,
+            shouldTripCircuit: shouldTripGeminiCircuit,
+          },
+          (signal) =>
+            ai.models.generateContent({
+              model: "gemini-3-flash-preview",
+              contents: `Parse the following search query into spatial mapping filters JSON: "${payload.query}"
           
           The available filters are:
           - priceMin (number)
@@ -202,10 +267,12 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           - keyword (string)
           
           Return ONLY the JSON object.`,
-          config: {
-            responseMimeType: "application/json",
-          }
-        });
+              config: {
+                responseMimeType: "application/json",
+                abortSignal: signal,
+              },
+            })
+        );
         return res.json({ text: result.text });
       } else if (action === 'chat' || action === 'insights') {
         const config: any = {
@@ -215,7 +282,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         let targetModel = payload.model || "gemini-2.5-flash";
         
         if (payload.enableSearch) {
-          targetModel = "gemini-3.5-flash";
+          targetModel = GEMINI_SEARCH_MODEL;
           config.tools = [{ googleSearch: {} }];
         }
         
@@ -226,11 +293,23 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           delete config.maxOutputTokens;
         }
 
-        const result = await ai.models.generateContent({
-          model: targetModel,
-          contents: payload.prompt,
-          config,
-        });
+        const result = await resilience.execute(
+          {
+            provider: 'gemini',
+            route: '/api/gemini',
+            timeoutMs,
+            shouldTripCircuit: shouldTripGeminiCircuit,
+          },
+          (signal) =>
+            ai.models.generateContent({
+              model: targetModel,
+              contents: payload.prompt,
+              config: {
+                ...config,
+                abortSignal: signal,
+              },
+            })
+        );
 
         return res.json({ text: result.text });
       } else if (action === 'areaSummary') {
@@ -575,11 +654,20 @@ Return JSON only.`;
         for (let attempt = 0; attempt < 2; attempt++) {
           const { GoogleGenAI } = await import("@google/genai");
           const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } });
-          const summary = await ai.models.generateContent({
-            model: "gemini-3-flash-preview",
-            contents: attempt === 1 ? `${prompt}\n\nPREVIOUS ATTEMPT FAILED VALIDATION. Every evidenceTable.sourceId MUST match an id in the packet's evidence array. Fix and retry.` : prompt,
-            config: { responseMimeType: "application/json", temperature: 0.2 },
-          });
+          const summary = await resilience.execute(
+            {
+              provider: 'gemini',
+              route: '/api/gemini',
+              timeoutMs,
+              shouldTripCircuit: shouldTripGeminiCircuit,
+            },
+            (signal) =>
+              ai.models.generateContent({
+                model: "gemini-3-flash-preview",
+                contents: attempt === 1 ? `${prompt}\n\nPREVIOUS ATTEMPT FAILED VALIDATION. Every evidenceTable.sourceId MUST match an id in the packet's evidence array. Fix and retry.` : prompt,
+                config: { responseMimeType: "application/json", temperature: 0.2, abortSignal: signal },
+              })
+          );
 
           let parsed: any = {};
           try { parsed = JSON.parse(summary.text ?? '{}'); } catch { parsed = { facts: summary.text ?? '', interpretation: '', unavailable: ['structured-parse'], evidenceTable: [] }; }
@@ -670,23 +758,47 @@ Return JSON only.`;
       }
       
       res.status(400).json({ error: "Invalid action" });
-    } catch (err: any) {
-      const isQuotaError = err.message?.includes("429") || err.status === 429 || JSON.stringify(err).includes("RESOURCE_EXHAUSTED");
-      const isUnavailableError = err.message?.includes("503") || err.status === 503 || JSON.stringify(err).includes("UNAVAILABLE");
-      
-      if (isQuotaError) {
+    } catch (err: unknown) {
+      if (!isErrorReported(err)) {
+        resilience.reportFailure(err, { provider: 'gemini', route: '/api/gemini' });
+      }
+
+      const isCircuitOpen = err instanceof UpstreamCircuitOpenError;
+      const isQuotaError = !isCircuitOpen && isGeminiQuotaError(err);
+      const isUnavailableError = !isCircuitOpen && isGeminiUnavailableError(err);
+      const isTimeout = !isCircuitOpen && isTimeoutError(err);
+
+      if (isCircuitOpen) {
+        console.warn("GEMINI_CIRCUIT_OPEN (503)");
+      } else if (isQuotaError) {
         console.warn("GEMINI_QUOTA_EXCEEDED (429)");
       } else if (isUnavailableError) {
         console.warn("GEMINI_UNAVAILABLE (503): Model experiencing high demand.");
+      } else if (isTimeout) {
+        console.warn("GEMINI_TIMEOUT (504)");
       } else {
         console.error("GEMINI_PROXY_ERROR", err);
       }
-      
-      const statusCode = isQuotaError ? 429 : (isUnavailableError ? 503 : 200);
-      const errorMessage = isQuotaError 
-        ? "AI Quota Exceeded. The free tier of the Gemini API has a limit of 20 requests per minute. Please try again in 1 minute."
-        : (isUnavailableError ? "The AI model is currently experiencing high demand. Please try again later." : err.message);
-        
+
+      const statusCode = isCircuitOpen
+        ? 503
+        : isQuotaError
+          ? 429
+          : isUnavailableError
+            ? 503
+            : isTimeout
+              ? 504
+              : 502;
+      const errorMessage = isCircuitOpen
+        ? "The AI service is temporarily unavailable. Please try again shortly."
+        : isQuotaError
+          ? "AI Quota Exceeded. The free tier of the Gemini API has a limit of 20 requests per minute. Please try again in 1 minute."
+          : isUnavailableError
+            ? "The AI model is currently experiencing high demand. Please try again later."
+            : isTimeout
+              ? "The AI request timed out. Please try again."
+              : "The AI upstream service returned an error. Please try again.";
+
       // No raw err.message in the response: on a provider failure it carries
       // the upstream error JSON verbatim, in `error` as well as `details`.
       // Clients read only text/fallback/error/isQuotaExceeded/isUnavailable;
@@ -696,7 +808,7 @@ Return JSON only.`;
         fallback: true,
         error: errorMessage,
         isQuotaExceeded: isQuotaError,
-        isUnavailable: isUnavailableError,
+        isUnavailable: isUnavailableError || isCircuitOpen || isTimeout,
       });
     }
   };
@@ -706,6 +818,13 @@ export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): Requ
   const resolveAdminReady = () =>
     (deps.getAdminApp ? deps.getAdminApp() : null) ??
     (deps.getAdminAuth ? deps.getAdminAuth() : (deps.adminAuth ?? null));
+  const timeoutMs = deps.timeoutMs ?? DEFAULT_GEMINI_TIMEOUT_MS;
+  const resilience =
+    deps.resilience ??
+    new UpstreamResilienceClient({
+      defaultCircuitBreaker: deps.circuitBreakerOptions,
+      telemetry: deps.telemetry,
+    });
   return async (req, res) => {
     if (!resolveAdminReady()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
@@ -787,20 +906,64 @@ Your answers MUST adhere to the following rules:
 4. Recommend concrete technical or next-logical next checks (e.g., consulting the official City of Cape Town Zoning Map Viewer, requesting a Zoning Scheme Certificate, evaluating sub-surface soil conditions for slope stability, checking municipal service connection capacity, or filing physical Section 137 clearances).
 5. Structure your output with highly scannable Markdown headings, bullet points, and brief tables where appropriate to summarize zoning limits or potential overlay restrictions.`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-2.5-flash", // Using high-performance gemini-2.5-flash for real-time synthesis
-        contents: promptMessage,
-        config: {
-          systemInstruction,
-          temperature: 0.2, // Keep it precise and less creative
-        }
-      });
+      const response = await resilience.execute(
+        {
+          provider: 'gemini',
+          route: '/api/spatial-analyze',
+          timeoutMs,
+          shouldTripCircuit: shouldTripGeminiCircuit,
+        },
+        (signal) =>
+          ai.models.generateContent({
+            model: "gemini-2.5-flash", // Using high-performance gemini-2.5-flash for real-time synthesis
+            contents: promptMessage,
+            config: {
+              systemInstruction,
+              temperature: 0.2, // Keep it precise and less creative
+              abortSignal: signal,
+            },
+          })
+      );
 
       const text = response.text || "Failed to generate spatial analysis text.";
       res.json({ analysis: text, timestamp: new Date().toISOString() });
-    } catch (err: any) {
+    } catch (err: unknown) {
+      if (!isErrorReported(err)) {
+        resilience.reportFailure(err, { provider: 'gemini', route: '/api/spatial-analyze' });
+      }
       console.error('Spatial Analyze error:', err);
-      sendSafeError(res, err, { message: "Failed to synthesize geospatial text analysis" });
+
+      const isCircuitOpen = err instanceof UpstreamCircuitOpenError;
+      const isQuotaError = !isCircuitOpen && isGeminiQuotaError(err);
+      const isUnavailableError = !isCircuitOpen && isGeminiUnavailableError(err);
+      const isTimeout = !isCircuitOpen && isTimeoutError(err);
+
+      const statusCode = isCircuitOpen
+        ? 503
+        : isQuotaError
+          ? 429
+          : isUnavailableError
+            ? 503
+            : isTimeout
+              ? 504
+              : 502;
+      const errorMessage = isCircuitOpen
+        ? "The AI service is temporarily unavailable. Please try again shortly."
+        : isQuotaError
+          ? "AI Quota Exceeded. Please try again in 1 minute."
+          : isUnavailableError
+            ? "The AI model is currently experiencing high demand. Please try again later."
+            : isTimeout
+              ? "The AI spatial analysis request timed out. Please try again."
+              : "Failed to synthesize geospatial text analysis.";
+
+      res.status(statusCode).json({
+        analysis: null,
+        fallback: true,
+        error: errorMessage,
+        isQuotaExceeded: isQuotaError,
+        isUnavailable: isUnavailableError || isCircuitOpen || isTimeout,
+      });
     }
   };
 }

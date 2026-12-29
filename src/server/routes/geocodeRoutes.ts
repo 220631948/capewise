@@ -29,13 +29,17 @@
  * DEPENDENCIES:
  *   - express (Router, Request, Response)
  *   - zod (z) for request validation
+ *   - ../http/upstreamResilience (UpstreamResilienceClient, circuit breakers, single-flight, telemetry)
  *   - native fetch with AbortController timeout for upstream providers
  *
  * DATA FLOW:
  *   Input: Bearer-authenticated HTTP POST body { q } or { lat, lng }.
- *   Output: { results: GeocodeResult[] } or { result: GeocodeResult }; 400/401/429/502 JSON errors.
+ *   Output: { results: GeocodeResult[] } or { result: GeocodeResult }; 400/401/429/502/503/504 JSON errors.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added single-flight coalescing, separate OpenCage/Nominatim circuit
+ *     breakers, reverse geocoding cacheSet persistence, sanitized 502/503/504 errors,
+ *     and scrubbed Sentry failure/state telemetry.
  *   - 2026-11-06: New file. Replaces client-side geocodingService.ts key exposure.
  *   - OpenCage skipped entirely when the server key is missing/placeholder; Nominatim fallback always available.
  *   - Nominatim requires a compliant User-Agent header per OSM usage policy.
@@ -55,17 +59,24 @@ import {
   isValidLngLat as isValidLngLatGuard,
 } from '../../utils/coordinateGuards';
 import { getOpenCageKey, isOpenCageKeyValid } from '../services/openCageConfig';
+import {
+  type CircuitBreakerOptions,
+  UpstreamBadResponseError,
+  UpstreamCircuitOpenError,
+  UpstreamResilienceClient,
+  type UpstreamTelemetrySink,
+  isTimeoutError,
+} from '../http/upstreamResilience.ts';
 
 const MAX_RESULTS = 5;
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const UPSTREAM_TIMEOUT_MS = 8000;
+const MAX_CACHE_ENTRIES = 200;
 
 interface CachedGeocode {
   results: GeocodeResult[];
   expiresAt: number;
 }
-
-const geocodeCache = new Map<string, CachedGeocode>();
 
 export interface GeocodeResult {
   address: string;
@@ -76,32 +87,6 @@ export interface GeocodeResult {
 }
 
 const cacheKey = (kind: 'forward' | 'reverse', payload: string): string => `${kind}:${payload}`;
-
-const cacheGet = (key: string): GeocodeResult[] | null => {
-  const entry = geocodeCache.get(key);
-  if (!entry || Date.now() >= entry.expiresAt) {
-    if (entry) geocodeCache.delete(key);
-    return null;
-  }
-  return entry.results;
-};
-
-const cacheSet = (key: string, results: GeocodeResult[]): void => {
-  geocodeCache.set(key, { results, expiresAt: Date.now() + CACHE_TTL_MS });
-  if (geocodeCache.size > 200) {
-    const first = geocodeCache.keys().next().value;
-    if (first !== undefined) geocodeCache.delete(first);
-  }
-};
-
-const upstreamFetchJson = async (url: string, headers: Record<string, string>): Promise<any> => {
-  const response = await fetch(url, { headers, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(`Upstream status ${response.status}`);
-  }
-  return JSON.parse(text);
-};
 
 const normalizeOpenCage = (data: any): GeocodeResult[] => {
   const results: GeocodeResult[] = [];
@@ -142,10 +127,82 @@ const normalizeNominatim = (data: any): GeocodeResult[] => {
 export interface GeocodeRouteDependencies {
   getDb: () => import('firebase-admin/firestore').Firestore | null;
   getAdminApp: () => import('firebase-admin/app').App | null;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  circuitBreakerOptions?: CircuitBreakerOptions;
+  resilience?: UpstreamResilienceClient;
+  telemetry?: UpstreamTelemetrySink;
+}
+
+function resolveGeocodeErrorStatus(err: unknown): { status: 502 | 503 | 504; message: string } {
+  if (err instanceof UpstreamCircuitOpenError) {
+    return { status: 503, message: 'Geocoding providers temporarily unavailable' };
+  }
+  if (isTimeoutError(err)) {
+    return { status: 504, message: 'Geocoding providers timed out' };
+  }
+  return { status: 502, message: 'Geocoding providers unavailable' };
 }
 
 export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
   const router = Router();
+  const geocodeCache = new Map<string, CachedGeocode>();
+  const timeoutMs = deps.timeoutMs ?? UPSTREAM_TIMEOUT_MS;
+  const resilience =
+    deps.resilience ??
+    new UpstreamResilienceClient({
+      defaultCircuitBreaker: deps.circuitBreakerOptions,
+      telemetry: deps.telemetry,
+    });
+  const coalescer = resilience.getSingleFlightCoalescer();
+
+  const cacheGet = (key: string): GeocodeResult[] | null => {
+    const entry = geocodeCache.get(key);
+    if (!entry || Date.now() >= entry.expiresAt) {
+      if (entry) geocodeCache.delete(key);
+      return null;
+    }
+    return entry.results;
+  };
+
+  const cacheSet = (key: string, results: GeocodeResult[]): void => {
+    geocodeCache.set(key, { results, expiresAt: Date.now() + CACHE_TTL_MS });
+    if (geocodeCache.size > MAX_CACHE_ENTRIES) {
+      const first = geocodeCache.keys().next().value;
+      if (first !== undefined) geocodeCache.delete(first);
+    }
+  };
+
+  const upstreamFetchJson = async (
+    url: string,
+    headers: Record<string, string>,
+    signal: AbortSignal,
+    provider: 'opencage' | 'nominatim',
+    route: string
+  ): Promise<unknown> => {
+    const fetchFn = deps.fetchImpl ?? globalThis.fetch;
+    const response = await fetchFn(url, { headers, signal });
+    const text = await response.text();
+    if (!response.ok) {
+      throw new UpstreamBadResponseError({
+        provider,
+        route,
+        clientMessage: `Upstream status ${response.status}`,
+        failureKind: 'bad_status',
+        upstreamStatus: response.status,
+      });
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new UpstreamBadResponseError({
+        provider,
+        route,
+        clientMessage: 'JSON parse failure',
+        failureKind: 'json_parse',
+      });
+    }
+  };
 
   const forwardSchema = z.object({
     q: z.string().min(1, 'Query is required').max(200, 'Query too long'),
@@ -172,53 +229,81 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
       return res.json({ results: cached, cached: true });
     }
 
-    let results: GeocodeResult[] = [];
-    let source: GeocodeResult['source'] = 'nominatim';
+    try {
+      const outcome = await coalescer.run(key, async () => {
+        let results: GeocodeResult[] = [];
+        let source: GeocodeResult['source'] = 'nominatim';
+        const route = '/api/geocode/forward';
 
-    // Primary: OpenCage (server-side key only)
-    if (isOpenCageKeyValid()) {
-      try {
-        const key = getOpenCageKey()!; // non-null: isOpenCageKeyValid() is true
-        const url = new URL('https://api.opencagedata.com/geocode/v1/json');
-        url.searchParams.set('q', q);
-        url.searchParams.set('key', key);
-        url.searchParams.set('limit', String(MAX_RESULTS));
-        const data = await upstreamFetchJson(url.toString(), {
-          'Accept': 'application/json',
-          'User-Agent': 'CapeWise/1.0 (https://capewise-fd-dev.web.app)',
-        });
-        results = normalizeOpenCage(data);
-        if (results.length > 0) source = 'opencage';
-      } catch (err: any) {
-        console.warn('[GEOCODE_FORWARD] OpenCage failed, falling back to Nominatim:', err.message);
-      }
+        // Primary: OpenCage (server-side key only, dedicated circuit breaker)
+        if (isOpenCageKeyValid()) {
+          try {
+            const apiKey = getOpenCageKey()!; // non-null: isOpenCageKeyValid() is true
+            const url = new URL('https://api.opencagedata.com/geocode/v1/json');
+            url.searchParams.set('q', q);
+            url.searchParams.set('key', apiKey);
+            url.searchParams.set('limit', String(MAX_RESULTS));
+            const data = await resilience.execute(
+              { provider: 'opencage', route, timeoutMs },
+              (signal) =>
+                upstreamFetchJson(
+                  url.toString(),
+                  {
+                    Accept: 'application/json',
+                    'User-Agent': 'CapeWise/1.0 (https://capewise-fd-dev.web.app)',
+                  },
+                  signal,
+                  'opencage',
+                  route
+                )
+            );
+            results = normalizeOpenCage(data);
+            if (results.length > 0) source = 'opencage';
+          } catch (err: unknown) {
+            const reason = err instanceof Error ? err.name : 'Error';
+            console.warn(`[GEOCODE_FORWARD] OpenCage failed (${reason}), falling back to Nominatim`);
+          }
+        }
+
+        // Fallback: OpenStreetMap Nominatim (dedicated circuit breaker)
+        if (results.length === 0) {
+          const url = new URL('https://nominatim.openstreetmap.org/search');
+          url.searchParams.set('q', q);
+          url.searchParams.set('format', 'json');
+          url.searchParams.set('limit', String(MAX_RESULTS));
+          url.searchParams.set('accept-language', 'en');
+          const data = await resilience.execute(
+            { provider: 'nominatim', route, timeoutMs },
+            (signal) =>
+              upstreamFetchJson(
+                url.toString(),
+                {
+                  Accept: 'application/json',
+                  'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)',
+                },
+                signal,
+                'nominatim',
+                route
+              )
+          );
+          results = normalizeNominatim(data);
+          source = 'nominatim';
+        }
+
+        results = results.map((r) => ({ ...r, source }));
+        cacheSet(key, results);
+        return { results, source };
+      });
+
+      return res.json({ results: outcome.results, source: outcome.source, cached: false });
+    } catch (err: unknown) {
+      const reason = err instanceof Error ? err.name : 'Error';
+      console.warn(`[GEOCODE_FORWARD] Nominatim failed (${reason})`);
+      const mapped = resolveGeocodeErrorStatus(err);
+      return res.status(mapped.status).json({
+        error: { code: 'UPSTREAM_UNAVAILABLE', message: mapped.message },
+      });
     }
-
-    // Fallback: OpenStreetMap Nominatim
-    if (results.length === 0) {
-      try {
-        const url = new URL('https://nominatim.openstreetmap.org/search');
-        url.searchParams.set('q', q);
-        url.searchParams.set('format', 'json');
-        url.searchParams.set('limit', String(MAX_RESULTS));
-        url.searchParams.set('accept-language', 'en');
-        const data = await upstreamFetchJson(url.toString(), {
-          'Accept': 'application/json',
-          'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)',
-        });
-        results = normalizeNominatim(data);
-        source = 'nominatim';
-      } catch (err: any) {
-        console.warn('[GEOCODE_FORWARD] Nominatim failed:', err.message);
-        return res.status(502).json({
-          error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Geocoding providers unavailable', details: err.message },
-        });
-      }
-    }
-
-    results = results.map((r) => ({ ...r, source }));
-    cacheSet(key, results);
-    return res.json({ results, source, cached: false });
   });
 
   // POST /api/geocode/reverse — [lng, lat] -> address
@@ -243,54 +328,86 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
       return res.json({ result: cached[0] ?? null, cached: true });
     }
 
-    let result: GeocodeResult | null = null;
+    try {
+      const result = await coalescer.run(key, async () => {
+        let resolvedResult: GeocodeResult | null = null;
+        const route = '/api/geocode/reverse';
 
-    // Primary: OpenCage reverse
-    if (isOpenCageKeyValid()) {
-      try {
-        const key = getOpenCageKey()!;
-        const url = new URL('https://api.opencagedata.com/geocode/v1/json');
-        url.searchParams.set('q', `${lat},${lng}`);
-        url.searchParams.set('key', key);
-        url.searchParams.set('limit', '1');
-        const data = await upstreamFetchJson(url.toString(), {
-          'Accept': 'application/json',
-          'User-Agent': 'CapeWise/1.0 (https://capewise-fd-dev.web.app)',
-        });
-        const results = normalizeOpenCage(data);
-        if (results.length > 0) {
-          result = { ...results[0], source: 'opencage' };
+        // Primary: OpenCage reverse (dedicated circuit breaker)
+        if (isOpenCageKeyValid()) {
+          try {
+            const apiKey = getOpenCageKey()!;
+            const url = new URL('https://api.opencagedata.com/geocode/v1/json');
+            url.searchParams.set('q', `${lat},${lng}`);
+            url.searchParams.set('key', apiKey);
+            url.searchParams.set('limit', '1');
+            const data = await resilience.execute(
+              { provider: 'opencage', route, timeoutMs },
+              (signal) =>
+                upstreamFetchJson(
+                  url.toString(),
+                  {
+                    Accept: 'application/json',
+                    'User-Agent': 'CapeWise/1.0 (https://capewise-fd-dev.web.app)',
+                  },
+                  signal,
+                  'opencage',
+                  route
+                )
+            );
+            const results = normalizeOpenCage(data);
+            if (results.length > 0) {
+              resolvedResult = { ...results[0], source: 'opencage' };
+            }
+          } catch (err: unknown) {
+            const reason = err instanceof Error ? err.name : 'Error';
+            console.warn(`[GEOCODE_REVERSE] OpenCage failed (${reason}), falling back to Nominatim`);
+          }
         }
-      } catch (err: any) {
-        console.warn('[GEOCODE_REVERSE] OpenCage failed, falling back to Nominatim:', err.message);
-      }
-    }
 
-    // Fallback: Nominatim reverse
-    if (!result) {
-      try {
-        const url = new URL('https://nominatim.openstreetmap.org/reverse');
-        url.searchParams.set('lat', String(lat));
-        url.searchParams.set('lon', String(lng));
-        url.searchParams.set('format', 'json');
-        url.searchParams.set('accept-language', 'en');
-        const data = await upstreamFetchJson(url.toString(), {
-          'Accept': 'application/json',
-          'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)',
-        });
-        const results = normalizeNominatim(data);
-        if (results.length > 0) {
-          result = { ...results[0], source: 'nominatim' };
+        // Fallback: Nominatim reverse (dedicated circuit breaker)
+        if (!resolvedResult) {
+          const url = new URL('https://nominatim.openstreetmap.org/reverse');
+          url.searchParams.set('lat', String(lat));
+          url.searchParams.set('lon', String(lng));
+          url.searchParams.set('format', 'json');
+          url.searchParams.set('accept-language', 'en');
+          const data = await resilience.execute(
+            { provider: 'nominatim', route, timeoutMs },
+            (signal) =>
+              upstreamFetchJson(
+                url.toString(),
+                {
+                  Accept: 'application/json',
+                  'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)',
+                },
+                signal,
+                'nominatim',
+                route
+              )
+          );
+          const results = normalizeNominatim(data);
+          if (results.length > 0) {
+            resolvedResult = { ...results[0], source: 'nominatim' };
+          }
         }
-      } catch (err: any) {
-        console.warn('[GEOCODE_REVERSE] Nominatim failed:', err.message);
-        return res.status(502).json({
-          error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Geocoding providers unavailable', details: err.message },
-        });
-      }
-    }
 
-    return res.json({ result, cached: false });
+        if (resolvedResult) {
+          cacheSet(key, [resolvedResult]);
+        }
+
+        return resolvedResult;
+      });
+
+      return res.json({ result, cached: false });
+    } catch (err: unknown) {
+      const reason = err instanceof Error ? err.name : 'Error';
+      console.warn(`[GEOCODE_REVERSE] Nominatim failed (${reason})`);
+      const mapped = resolveGeocodeErrorStatus(err);
+      return res.status(mapped.status).json({
+        error: { code: 'UPSTREAM_UNAVAILABLE', message: mapped.message },
+      });
+    }
   });
 
   return router;

@@ -245,3 +245,219 @@ test('POST /api/geocode/forward returns 502 when all providers fail', async () =
 test('teardown: stop test server', async () => {
   await stopServer();
 });
+
+async function withIsolatedGeocodeServer(
+  deps: Partial<import('./geocodeRoutes.ts').GeocodeRouteDependencies>,
+  run: (url: string) => Promise<void>
+): Promise<void> {
+  const app = express();
+  app.use(express.json());
+  app.use(createGeocodeRouter({ ...stubDeps, ...deps }));
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const addr = srv.address() as { port: number };
+  try {
+    await run(`http://127.0.0.1:${addr.port}`);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+}
+
+test('POST /api/geocode/forward coalesces concurrent identical misses into one upstream fetch', async () => {
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  process.env.OPENCAGE_API_KEY = 'test-key-that-is-valid-enough';
+  let upstreamCalls = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  const mockFetch: typeof fetch = async () => {
+    upstreamCalls += 1;
+    await gate;
+    return new Response(
+      JSON.stringify({
+        results: [{ formatted: '10 Main Road, Claremont, Cape Town', geometry: { lat: -33.98, lng: 18.46 }, confidence: 8 }],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  };
+
+  try {
+    await withIsolatedGeocodeServer({ fetchImpl: mockFetch }, async (url) => {
+      const p1 = fetch(`${url}/api/geocode/forward`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ q: '10 Main Road, Claremont' }),
+      });
+      const p2 = fetch(`${url}/api/geocode/forward`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ q: '10 Main Road, Claremont' }),
+      });
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      release();
+
+      const [r1, r2] = await Promise.all([p1, p2]);
+      assert.strictEqual(r1.status, 200);
+      assert.strictEqual(r2.status, 200);
+      assert.strictEqual(upstreamCalls, 1);
+    });
+  } finally {
+    if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = originalKey;
+  }
+});
+
+test('POST /api/geocode/reverse persists successful lookup via cacheSet and serves repeat request from cache', async () => {
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  process.env.OPENCAGE_API_KEY = 'test-key-that-is-valid-enough';
+  let upstreamCalls = 0;
+
+  const mockFetch: typeof fetch = async () => {
+    upstreamCalls += 1;
+    return new Response(
+      JSON.stringify({
+        results: [{ formatted: '12 Loop Street, Cape Town', geometry: { lat: -33.921, lng: 18.419 }, confidence: 9 }],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  };
+
+  try {
+    await withIsolatedGeocodeServer({ fetchImpl: mockFetch }, async (url) => {
+      const first = await fetch(`${url}/api/geocode/reverse`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ lat: -33.921, lng: 18.419 }),
+      });
+      assert.strictEqual(first.status, 200);
+      const firstBody = (await first.json()) as { result: { address: string }; cached: boolean };
+      assert.strictEqual(firstBody.cached, false);
+      assert.strictEqual(firstBody.result.address, '12 Loop Street, Cape Town');
+
+      const second = await fetch(`${url}/api/geocode/reverse`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ lat: -33.921, lng: 18.419 }),
+      });
+      assert.strictEqual(second.status, 200);
+      const secondBody = (await second.json()) as { result: { address: string }; cached: boolean };
+      assert.strictEqual(secondBody.cached, true);
+      assert.strictEqual(secondBody.result.address, '12 Loop Street, Cape Town');
+      assert.strictEqual(upstreamCalls, 1);
+    });
+  } finally {
+    if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = originalKey;
+  }
+});
+
+test('OpenCage circuit opens after repeated failures and routes directly to Nominatim while reporting to Sentry', async () => {
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  process.env.OPENCAGE_API_KEY = 'test-key-that-is-valid-enough';
+
+  let openCageCalls = 0;
+  let nominatimCalls = 0;
+  const exceptions: Array<{ err: unknown; context?: { tags?: Record<string, string> } }> = [];
+  const messages: Array<{ message: string; context?: { tags?: Record<string, string> } }> = [];
+
+  const mockFetch: typeof fetch = async (input) => {
+    const u = String(input);
+    if (u.includes('api.opencagedata.com')) {
+      openCageCalls += 1;
+      throw new Error('connect ECONNREFUSED 10.2.0.5:443');
+    }
+    nominatimCalls += 1;
+    return new Response(
+      JSON.stringify([{ display_name: 'Sea Point, Cape Town', lat: '-33.916', lon: '18.387', importance: 0.8 }]),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  };
+
+  try {
+    await withIsolatedGeocodeServer(
+      {
+        fetchImpl: mockFetch,
+        circuitBreakerOptions: { failureThreshold: 2, resetTimeoutMs: 30_000 },
+        telemetry: {
+          captureException(err, context) {
+            exceptions.push({ err, context });
+          },
+          captureMessage(message, context) {
+            messages.push({ message, context });
+          },
+        },
+      },
+      async (url) => {
+        // Two distinct queries trip the OpenCage circuit breaker while succeeding via Nominatim
+        for (const q of ['Sea Point 1', 'Sea Point 2']) {
+          const res = await fetch(`${url}/api/geocode/forward`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ q }),
+          });
+          assert.strictEqual(res.status, 200);
+          const body = (await res.json()) as { source: string };
+          assert.strictEqual(body.source, 'nominatim');
+        }
+        assert.strictEqual(openCageCalls, 2);
+        assert.strictEqual(nominatimCalls, 2);
+
+        // Third query skips OpenCage completely (circuit open) and hits Nominatim directly
+        const res3 = await fetch(`${url}/api/geocode/forward`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ q: 'Sea Point 3' }),
+        });
+        assert.strictEqual(res3.status, 200);
+        const body3 = (await res3.json()) as { source: string };
+        assert.strictEqual(body3.source, 'nominatim');
+        assert.strictEqual(openCageCalls, 2, 'OpenCage must not be called while its circuit is open');
+        assert.strictEqual(nominatimCalls, 3);
+      }
+    );
+
+    assert.strictEqual(exceptions.length, 2);
+    assert.strictEqual(exceptions[0].context?.tags?.provider, 'opencage');
+    assert.strictEqual(exceptions[0].context?.tags?.route, '/api/geocode/forward');
+    assert.ok(
+      messages.some((m) => m.context?.tags?.provider === 'opencage' && m.context?.tags?.circuit_state === 'open'),
+      'expected Sentry message for OpenCage circuit open'
+    );
+  } finally {
+    if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = originalKey;
+  }
+});
+
+test('geocode endpoints return sanitized HTTP 504 on timeout and never leak raw err.message', async () => {
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  delete process.env.OPENCAGE_API_KEY;
+
+  const slowFetch: typeof fetch = (_input, init) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        reject(init.signal?.reason ?? new Error('internal-secret-host-timeout'));
+      });
+    });
+
+  try {
+    await withIsolatedGeocodeServer({ fetchImpl: slowFetch, timeoutMs: 20 }, async (url) => {
+      const res = await fetch(`${url}/api/geocode/reverse`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ lat: -33.92, lng: 18.42 }),
+      });
+      assert.strictEqual(res.status, 504);
+      const body = (await res.json()) as { error: { code: string; message: string; details?: unknown } };
+      assert.strictEqual(body.error.code, 'UPSTREAM_UNAVAILABLE');
+      assert.strictEqual(body.error.details, undefined);
+      assert.doesNotMatch(body.error.message, /internal-secret-host/);
+    });
+  } finally {
+    if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = originalKey;
+  }
+});

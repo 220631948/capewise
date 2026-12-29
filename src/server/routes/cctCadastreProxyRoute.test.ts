@@ -27,19 +27,22 @@ import type { AddressInfo } from 'node:net';
 import express from 'express';
 import {
   CCT_UPSTREAMS,
+  type CctCadastreProxyDeps,
   createCctCadastreProxyHandler,
   resolveCctCadastreTargetUrl,
 } from './cctCadastreProxyRoute.ts';
+import type { TelemetryCaptureContext, UpstreamTelemetrySink } from '../http/upstreamResilience.ts';
 
 async function withTestServer(
   fetchImpl: typeof fetch,
   fn: (baseUrl: string) => Promise<void>,
-  timeoutMs = 500
+  timeoutMs = 500,
+  extraDeps: Partial<CctCadastreProxyDeps> = {}
 ): Promise<void> {
   const app = express();
   app.get(
     ['/api/cct-cadastre', '/api/cct-cadastre/*splat'],
-    createCctCadastreProxyHandler({ fetchImpl, timeoutMs })
+    createCctCadastreProxyHandler({ fetchImpl, timeoutMs, ...extraDeps })
   );
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -243,7 +246,7 @@ describe('/api/cct-cadastre HTTP route hardening', () => {
     });
   });
 
-  test('rejects upstream text/html and image/svg+xml responses with JSON fallback', async () => {
+  test('rejects upstream text/html and image/svg+xml responses with HTTP 502 JSON fallback', async () => {
     for (const badType of ['text/html; charset=utf-8', 'image/svg+xml']) {
       const mockFetch: typeof fetch = async () =>
         new Response('<script>alert(1)</script>', {
@@ -253,7 +256,7 @@ describe('/api/cct-cadastre HTTP route hardening', () => {
 
       await withTestServer(mockFetch, async (baseUrl) => {
         const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=json`);
-        assert.equal(res.status, 200);
+        assert.equal(res.status, 502);
         const ct = res.headers.get('content-type') || '';
         assert.match(ct, /^application\/json/i);
         assert.doesNotMatch(ct, /html|svg/i);
@@ -279,14 +282,14 @@ describe('/api/cct-cadastre HTTP route hardening', () => {
     });
   });
 
-  test('sanitizes upstream network errors instead of leaking raw err.message', async () => {
+  test('sanitizes upstream network errors and returns HTTP 503 instead of leaking raw err.message', async () => {
     const mockFetch: typeof fetch = async () => {
       throw new Error('connect ECONNREFUSED 10.0.0.42:443 internal-host.corp');
     };
 
     await withTestServer(mockFetch, async (baseUrl) => {
       const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=json`);
-      assert.equal(res.status, 200);
+      assert.equal(res.status, 503);
       const body = (await res.json()) as { error: string; fallback: boolean };
       assert.equal(body.fallback, true);
       assert.equal(body.error, 'Upstream cadastre service unavailable');
@@ -294,7 +297,7 @@ describe('/api/cct-cadastre HTTP route hardening', () => {
     });
   });
 
-  test('maps both TimeoutError and AbortError to the CoCT MapServer timeout fallback', async () => {
+  test('maps both TimeoutError and AbortError to HTTP 504 CoCT MapServer timeout fallback', async () => {
     for (const errorName of ['TimeoutError', 'AbortError'] as const) {
       const mockFetch: typeof fetch = async () => {
         throw new DOMException(`Simulated ${errorName}`, errorName);
@@ -302,7 +305,7 @@ describe('/api/cct-cadastre HTTP route hardening', () => {
 
       await withTestServer(mockFetch, async (baseUrl) => {
         const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=json`);
-        assert.equal(res.status, 200);
+        assert.equal(res.status, 504);
         const body = (await res.json()) as { error: string; fallback: boolean; features: unknown[] };
         assert.equal(body.fallback, true);
         assert.deepEqual(body.features, []);
@@ -321,12 +324,175 @@ describe('/api/cct-cadastre HTTP route hardening', () => {
       slowFetch,
       async (baseUrl) => {
         const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=json`);
-        assert.equal(res.status, 200);
+        assert.equal(res.status, 504);
         const body = (await res.json()) as { error: string; fallback: boolean };
         assert.equal(body.fallback, true);
         assert.equal(body.error, 'Timeout reaching CoCT MapServer');
       },
-      10
+      15
+    );
+  });
+
+  test('returns HTTP 502 on bad upstream status and JSON parse failures with Sentry telemetry', async () => {
+    const exceptions: Array<{ err: unknown; context?: TelemetryCaptureContext }> = [];
+    const telemetry: UpstreamTelemetrySink = {
+      captureException(err, context) {
+        exceptions.push({ err, context });
+      },
+      captureMessage() {},
+    };
+
+    const status500Fetch: typeof fetch = async () =>
+      new Response('Internal Server Error', { status: 500, headers: { 'content-type': 'text/plain' } });
+
+    await withTestServer(
+      status500Fetch,
+      async (baseUrl) => {
+        const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=json`);
+        assert.equal(res.status, 502);
+        const body = (await res.json()) as { error: string; fallback: boolean; features: unknown[] };
+        assert.equal(body.fallback, true);
+        assert.deepEqual(body.features, []);
+        assert.equal(body.error, 'Upstream status 500');
+      },
+      500,
+      { telemetry }
+    );
+
+    const badJsonFetch: typeof fetch = async () =>
+      new Response('{not-valid-json', { status: 200, headers: { 'content-type': 'application/json' } });
+
+    await withTestServer(
+      badJsonFetch,
+      async (baseUrl) => {
+        const res = await fetch(`${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=json`);
+        assert.equal(res.status, 502);
+        const body = (await res.json()) as { error: string; fallback: boolean; features: unknown[] };
+        assert.equal(body.fallback, true);
+        assert.deepEqual(body.features, []);
+        assert.equal(body.error, 'JSON parse failure');
+      },
+      500,
+      { telemetry }
+    );
+
+    assert.equal(exceptions.length, 2);
+    assert.equal(exceptions[0].context?.tags?.route, '/api/cct-cadastre');
+    assert.equal(exceptions[0].context?.tags?.provider, 'cct-cadastre:parcels');
+  });
+
+  test('caches valid GET responses in ProxyLruCache and serves subsequent requests as HIT', async () => {
+    let fetchCalls = 0;
+    const mockFetch: typeof fetch = async () => {
+      fetchCalls += 1;
+      return new Response(
+        JSON.stringify({ type: 'FeatureCollection', features: [{ id: 7 }] }),
+        { status: 200, headers: { 'content-type': 'application/geo+json' } }
+      );
+    };
+
+    await withTestServer(mockFetch, async (baseUrl) => {
+      const url = `${baseUrl}/api/cct-cadastre/query?upstream=parcels&where=OBJECTID%3D7&f=geojson`;
+      const first = await fetch(url);
+      assert.equal(first.status, 200);
+      assert.equal(first.headers.get('x-capewise-cache'), 'MISS');
+      const firstBody = (await first.json()) as { features: Array<{ id: number }> };
+      assert.equal(firstBody.features[0].id, 7);
+
+      const second = await fetch(url);
+      assert.equal(second.status, 200);
+      assert.equal(second.headers.get('x-capewise-cache'), 'HIT');
+      const secondBody = (await second.json()) as { features: Array<{ id: number }> };
+      assert.equal(secondBody.features[0].id, 7);
+
+      assert.equal(fetchCalls, 1);
+    });
+  });
+
+  test('coalesces concurrent identical cache-miss GET requests into a single upstream fetch', async () => {
+    let fetchCalls = 0;
+    let releaseUpstream!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseUpstream = resolve;
+    });
+
+    const mockFetch: typeof fetch = async () => {
+      fetchCalls += 1;
+      await gate;
+      return new Response(
+        JSON.stringify({ type: 'FeatureCollection', features: [{ id: 99 }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    };
+
+    await withTestServer(mockFetch, async (baseUrl) => {
+      const url = `${baseUrl}/api/cct-cadastre/query?upstream=parcels&where=OBJECTID%3D99&f=json`;
+      const req1 = fetch(url);
+      const req2 = fetch(url);
+      const req3 = fetch(url);
+
+      // Allow all three HTTP requests to reach the route handler before releasing upstream.
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      releaseUpstream();
+
+      const responses = await Promise.all([req1, req2, req3]);
+      for (const res of responses) {
+        assert.equal(res.status, 200);
+        const body = (await res.json()) as { features: Array<{ id: number }> };
+        assert.equal(body.features[0].id, 99);
+      }
+      assert.equal(fetchCalls, 1);
+    });
+  });
+
+  test('opens circuit breaker after repeated failures and fails fast with HTTP 503 and Sentry events', async () => {
+    let fetchCalls = 0;
+    const messages: Array<{ message: string; context?: TelemetryCaptureContext }> = [];
+    const exceptions: Array<{ err: unknown; context?: TelemetryCaptureContext }> = [];
+    const telemetry: UpstreamTelemetrySink = {
+      captureException(err, context) {
+        exceptions.push({ err, context });
+      },
+      captureMessage(message, context) {
+        messages.push({ message, context });
+      },
+    };
+
+    const failingFetch: typeof fetch = async () => {
+      fetchCalls += 1;
+      return new Response('Service Unavailable', { status: 503, headers: { 'content-type': 'text/plain' } });
+    };
+
+    await withTestServer(
+      failingFetch,
+      async (baseUrl) => {
+        const url = `${baseUrl}/api/cct-cadastre/query?where=1%3D1&f=json`;
+        const r1 = await fetch(url);
+        const r2 = await fetch(url);
+        assert.equal(r1.status, 502);
+        assert.equal(r2.status, 502);
+        assert.equal(fetchCalls, 2);
+
+        // Circuit is now open: third request fails fast with 503 without calling upstream
+        const r3 = await fetch(url);
+        assert.equal(r3.status, 503);
+        const body3 = (await r3.json()) as { error: string; fallback: boolean; features: unknown[] };
+        assert.equal(body3.fallback, true);
+        assert.deepEqual(body3.features, []);
+        assert.equal(fetchCalls, 2);
+      },
+      500,
+      { circuitBreakerOptions: { failureThreshold: 2, resetTimeoutMs: 30_000 }, telemetry }
+    );
+
+    assert.equal(exceptions.length, 2);
+    assert.ok(
+      messages.some((m) => m.context?.tags?.circuit_event === 'state_transition' && m.context?.tags?.circuit_state === 'open'),
+      'expected circuit transition-to-open Sentry message'
+    );
+    assert.ok(
+      messages.some((m) => m.context?.tags?.circuit_event === 'circuit_open_rejected'),
+      'expected circuit-open fast-fail Sentry message'
     );
   });
 
