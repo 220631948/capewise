@@ -373,9 +373,9 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
         {/* Project Classification Toggle */}
         <div className="@lg:col-span-3 bg-elevated/60 p-4 rounded-xl border border-border-default space-y-4 @container">
           <div>
-            <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-2">
+            <p className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-2">
               1. Development Project Classification (Section 13quat)
-            </label>
+            </p>
             <RadioGroup
               value={projectType}
               onChange={setProjectType}
@@ -455,9 +455,9 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
 
           {/* Acquisition Method & Deemed Costs (§13quat(3)) */}
           <div className="pt-2 border-t border-border-default">
-            <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-1.5">
+            <p className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-1.5">
               Acquisition Structure & Deemed Expenditure Ratio (Section 13quat(3))
-            </label>
+            </p>
             <div className="grid grid-cols-1 @md:grid-cols-3 gap-2">
               <button
                 type="button"

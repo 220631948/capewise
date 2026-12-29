@@ -373,9 +373,9 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
 
           {/* Step 1: Select Scope */}
           <div className="space-y-2">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-surface-500 block">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-surface-500 block">
               1. Select Target scope
-            </label>
+            </p>
             <div className="grid grid-cols-1 gap-2">
               <button
                 type="button"
@@ -588,9 +588,9 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
 
           {/* Step 2: Format Choice */}
           <div className="space-y-2">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-surface-600 block">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-surface-600 block">
               2. Select file format
-            </label>
+            </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <button
                 type="button"
@@ -657,9 +657,9 @@ export const ExportDataModal: React.FC<ExportDataModalProps> = ({
           {/* Step 3: CAD Coordinate System (DXF only) */}
           {exportFormat === 'dxf' && (
             <div className="space-y-2">
-              <label className="text-[10px] font-bold uppercase tracking-widest text-surface-600 block">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-surface-600 block">
                 3. CAD Coordinate System
-              </label>
+              </p>
               <RadioGroup
                 value={dxfCrs}
                 onChange={(nextCrs) => {

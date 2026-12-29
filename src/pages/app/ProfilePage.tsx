@@ -187,11 +187,12 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
 
       setDeletionTicketId(String(payload.referenceId || payload.id || ''));
       setIsDeleteDialogOpen(false);
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const errMessage = err instanceof Error ? err.message : undefined;
       setDeletionError(
-        err?.message === 'Failed to fetch'
+        errMessage === 'Failed to fetch'
           ? 'Could not reach the server. Check your connection and try again.'
-          : err?.message || 'Could not submit account deletion request.',
+          : errMessage || 'Could not submit account deletion request.',
       );
       setIsDeleteDialogOpen(false);
     } finally {
@@ -249,9 +250,9 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
        await updateFirestoreProfile({ photoURL: url } as any);
        
        setSuccess('Avatar updated successfully');
-    } catch (err: any) {
+    } catch (err: unknown) {
        console.error(err);
-       setError('Failed to upload avatar: ' + err.message);
+       setError('Failed to upload avatar: ' + (err instanceof Error ? err.message : String(err)));
     } finally {
        setIsSaving(false);
        if (fileInputRef.current) fileInputRef.current.value = '';
@@ -282,9 +283,9 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
       
       setSuccess('Profile updated successfully.');
       setIsEditing(false);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
-      setError(err.message || 'Failed to update profile.');
+      setError((err instanceof Error ? err.message : undefined) || 'Failed to update profile.');
     } finally {
       setIsSaving(false);
     }
@@ -330,9 +331,9 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
       
       setSuccess('Map preferences updated successfully.');
       setIsEditingPrefs(false);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
-      setError(err.message || 'Failed to update map preferences.');
+      setError((err instanceof Error ? err.message : undefined) || 'Failed to update map preferences.');
     } finally {
       setIsSaving(false);
     }
