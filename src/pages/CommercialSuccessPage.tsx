@@ -191,10 +191,14 @@ export const CommercialSuccessPage: React.FC<CommercialSuccessPageProps> = ({ on
           setStatus('pending');
         }
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (!isMountedRef.current) return;
       setStatus('error');
-      setErrorMessage(err?.message || 'Unable to verify payment status right now. Please retry.');
+      setErrorMessage(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to verify payment status right now. Please retry.'
+      );
     }
   }, []);
 
@@ -264,9 +268,13 @@ export const CommercialSuccessPage: React.FC<CommercialSuccessPageProps> = ({ on
       const blob = await response.blob();
       downloadBlob(blob, `capewise-dossier-${entitlement.shortCode}.pdf`);
       setStatus('downloaded');
-    } catch (err: any) {
+    } catch (err: unknown) {
       setStatus('error');
-      setErrorMessage(err?.message || 'Unable to download your PDF dossier. Please try again.');
+      setErrorMessage(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to download your PDF dossier. Please try again.'
+      );
     }
   };
 
@@ -326,10 +334,12 @@ export const CommercialSuccessPage: React.FC<CommercialSuccessPageProps> = ({ on
       } else {
         window.location.assign(data.checkoutUrl);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (!isMountedRef.current) return;
       setUpgradeError(
-        err?.message || 'Unable to start Tier 2 upgrade checkout right now. Please try again.'
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to start Tier 2 upgrade checkout right now. Please try again.'
       );
       setUpgradeLoading(false);
     }
