@@ -31,6 +31,7 @@
  */
 
 import { ApiError, useApiErrorStore } from '@/lib/apiError';
+import { getActiveViewAsToken, VIEW_AS_HEADER_NAME } from '@/utils/viewAsTokenStore';
 
 export function getApiBaseUrl(): string {
   // In production (Firebase Hosting) route /api/* to the Azure backend via VITE_API_BASE_URL.
@@ -283,6 +284,10 @@ export async function fetchWithAuthRetry(
   const buildHeaders = (token: string | null): Headers => {
     const headers = new Headers(requestInit.headers);
     if (token) headers.set('Authorization', `Bearer ${token}`);
+    const viewAsToken = getActiveViewAsToken();
+    if (viewAsToken && !headers.has(VIEW_AS_HEADER_NAME)) {
+      headers.set(VIEW_AS_HEADER_NAME, viewAsToken);
+    }
     return headers;
   };
 
@@ -352,6 +357,10 @@ export function installApiFetchInterceptor() {
       const token = await getCachedIdToken();
       if (token) headers.set('Authorization', `Bearer ${token}`);
     }
+    const viewAsToken = getActiveViewAsToken();
+    if (viewAsToken && !headers.has(VIEW_AS_HEADER_NAME)) {
+      headers.set(VIEW_AS_HEADER_NAME, viewAsToken);
+    }
     return headers;
   };
 
@@ -406,6 +415,10 @@ export function installApiFetchInterceptor() {
         cancelUnreadResponseBody(response);
         const retryHeaders = new Headers(init?.headers ?? requestInput?.headers);
         retryHeaders.set('Authorization', freshAuthHeader);
+        const viewAsToken = getActiveViewAsToken();
+        if (viewAsToken && !retryHeaders.has(VIEW_AS_HEADER_NAME)) {
+          retryHeaders.set(VIEW_AS_HEADER_NAME, viewAsToken);
+        }
         response = await sendRequest(retryHeaders, true);
       }
     }
