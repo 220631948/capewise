@@ -331,8 +331,23 @@ function appendReturnSessionId(returnUrl: string, sessionId: string): string {
   }
 }
 
+export type MockSubscriptionTokenState = 'active' | 'paused' | 'canceled';
+
 export class MockPaymentProvider implements IPaymentProvider {
   name = 'mock';
+  private tokenStates = new Map<string, MockSubscriptionTokenState>();
+
+  getSubscriptionState(token: string): MockSubscriptionTokenState {
+    const cleanToken = token.trim();
+    return this.tokenStates.get(cleanToken) ?? 'active';
+  }
+
+  setSubscriptionState(token: string, state: MockSubscriptionTokenState): void {
+    const cleanToken = token.trim();
+    if (cleanToken) {
+      this.tokenStates.set(cleanToken, state);
+    }
+  }
 
   async createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }> {
     const sessionId = `sess_${crypto.randomBytes(16).toString('hex')}`;
@@ -351,34 +366,107 @@ export class MockPaymentProvider implements IPaymentProvider {
     frequency?: number;
     cycles?: number;
   }): Promise<PayFastSubscriptionActionResult> {
+    const cleanToken = params.token?.trim() || '';
+    if (!cleanToken) {
+      return { success: false, statusCode: 400, message: 'MISSING_SUBSCRIPTION_TOKEN' };
+    }
+    const currentState = this.getSubscriptionState(cleanToken);
+    if (currentState === 'canceled') {
+      return {
+        success: false,
+        statusCode: 400,
+        message: `Cannot update canceled mock subscription ${cleanToken}`,
+      };
+    }
+    if (currentState === 'paused') {
+      return {
+        success: false,
+        statusCode: 400,
+        message: `Cannot update paused mock subscription ${cleanToken}`,
+      };
+    }
+    this.tokenStates.set(cleanToken, 'active');
     return {
       success: true,
       statusCode: 200,
-      message: `Mock subscription ${params.token} updated to R${params.amountZar.toFixed(2)}`,
+      message: `Mock subscription ${cleanToken} updated to R${params.amountZar.toFixed(2)}`,
     };
   }
 
   async cancelSubscription(params: { token: string }): Promise<PayFastSubscriptionActionResult> {
+    const cleanToken = params.token?.trim() || '';
+    if (!cleanToken) {
+      return { success: false, statusCode: 400, message: 'MISSING_SUBSCRIPTION_TOKEN' };
+    }
+    const currentState = this.getSubscriptionState(cleanToken);
+    if (currentState === 'canceled') {
+      return {
+        success: false,
+        statusCode: 400,
+        message: `Mock subscription ${cleanToken} is already canceled`,
+      };
+    }
+    this.tokenStates.set(cleanToken, 'canceled');
     return {
       success: true,
       statusCode: 200,
-      message: `Mock subscription ${params.token} canceled`,
+      message: `Mock subscription ${cleanToken} canceled`,
     };
   }
 
   async pauseSubscription(params: { token: string; cycles?: number }): Promise<PayFastSubscriptionActionResult> {
+    const cleanToken = params.token?.trim() || '';
+    if (!cleanToken) {
+      return { success: false, statusCode: 400, message: 'MISSING_SUBSCRIPTION_TOKEN' };
+    }
+    const currentState = this.getSubscriptionState(cleanToken);
+    if (currentState === 'canceled') {
+      return {
+        success: false,
+        statusCode: 400,
+        message: `Cannot pause canceled mock subscription ${cleanToken}`,
+      };
+    }
+    if (currentState === 'paused') {
+      return {
+        success: false,
+        statusCode: 400,
+        message: `Mock subscription ${cleanToken} is already paused`,
+      };
+    }
+    this.tokenStates.set(cleanToken, 'paused');
     return {
       success: true,
       statusCode: 200,
-      message: `Mock subscription ${params.token} paused`,
+      message: `Mock subscription ${cleanToken} paused`,
     };
   }
 
   async unpauseSubscription(params: { token: string }): Promise<PayFastSubscriptionActionResult> {
+    const cleanToken = params.token?.trim() || '';
+    if (!cleanToken) {
+      return { success: false, statusCode: 400, message: 'MISSING_SUBSCRIPTION_TOKEN' };
+    }
+    const currentState = this.getSubscriptionState(cleanToken);
+    if (currentState === 'canceled') {
+      return {
+        success: false,
+        statusCode: 400,
+        message: `Cannot unpause permanently canceled mock subscription ${cleanToken}`,
+      };
+    }
+    if (currentState === 'active') {
+      return {
+        success: false,
+        statusCode: 400,
+        message: `Mock subscription ${cleanToken} is not paused`,
+      };
+    }
+    this.tokenStates.set(cleanToken, 'active');
     return {
       success: true,
       statusCode: 200,
-      message: `Mock subscription ${params.token} resumed`,
+      message: `Mock subscription ${cleanToken} resumed`,
     };
   }
 }

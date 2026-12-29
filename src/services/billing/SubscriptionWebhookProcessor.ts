@@ -165,25 +165,6 @@ export class SubscriptionWebhookProcessor {
         transaction.get(tenantRef),
       ]);
 
-      const authoritativeAmountZar = plan.monthlyPriceZar;
-      const vat = calculateVatBreakdownZar(authoritativeAmountZar);
-
-      const txRecord: PaymentTransactionRecord = {
-        id: txDocId,
-        gatewayPaymentId,
-        tenantId,
-        amountZar: authoritativeAmountZar,
-        subtotalZar: vat.subtotalZar,
-        vatZar: vat.vatZar,
-        currency: 'ZAR',
-        status: 'succeeded',
-        gatewayId: input.gatewayId || 'payfast',
-        planId: plan.id,
-        invoiceNumber: buildInvoiceNumber(gatewayPaymentId, now),
-        description: `CapeWise ${plan.name} Monthly Subscription`,
-        createdAt: nowIso,
-      };
-
       const existingSub = subSnap.exists ? (subSnap.data() as SubscriptionRecord) : null;
       const incomingToken = typeof input.subscriptionToken === 'string' && input.subscriptionToken.trim()
         ? input.subscriptionToken.trim()
@@ -202,16 +183,59 @@ export class SubscriptionWebhookProcessor {
         priorTokenToCancel = existingSub.previousGatewaySubscriptionToken.trim();
       }
 
+      // Apply deferred Path A downgrade stored in pendingPlanId on the next same-mandate
+      // COMPLETE renewal ITN. Guard against abandoned Path B upgrade checkouts by requiring
+      // no previousGatewaySubscriptionToken and only allowing same-or-lower priced tiers.
+      const isSameMandateRenewal =
+        Boolean(existingSub) &&
+        !priorTokenToCancel &&
+        !existingSub?.previousGatewaySubscriptionToken?.trim() &&
+        (!incomingToken ||
+          !existingSub?.gatewaySubscriptionToken?.trim() ||
+          incomingToken === existingSub.gatewaySubscriptionToken.trim());
+
+      const existingPlanPriceZar =
+        existingSub && isPaidPlanTier(existingSub.planId)
+          ? PLAN_CATALOG[existingSub.planId].monthlyPriceZar
+          : plan.monthlyPriceZar;
+
+      const effectivePlan =
+        isSameMandateRenewal &&
+        existingSub?.pendingPlanId &&
+        isPaidPlanTier(existingSub.pendingPlanId) &&
+        PLAN_CATALOG[existingSub.pendingPlanId].monthlyPriceZar <= existingPlanPriceZar
+          ? PLAN_CATALOG[existingSub.pendingPlanId]
+          : plan;
+
+      const authoritativeAmountZar = effectivePlan.monthlyPriceZar;
+      const vat = calculateVatBreakdownZar(authoritativeAmountZar);
+
+      const txRecord: PaymentTransactionRecord = {
+        id: txDocId,
+        gatewayPaymentId,
+        tenantId,
+        amountZar: authoritativeAmountZar,
+        subtotalZar: vat.subtotalZar,
+        vatZar: vat.vatZar,
+        currency: 'ZAR',
+        status: 'succeeded',
+        gatewayId: input.gatewayId || 'payfast',
+        planId: effectivePlan.id,
+        invoiceNumber: buildInvoiceNumber(gatewayPaymentId, now),
+        description: `CapeWise ${effectivePlan.name} Monthly Subscription`,
+        createdAt: nowIso,
+      };
+
       const nextSubscription: SubscriptionRecord = {
         tenantId,
-        planId: plan.id,
+        planId: effectivePlan.id,
         status: 'active',
         currentPeriodStart: nowIso,
         currentPeriodEnd: addOneMonthIso(now),
-        exportQuota: plan.exportQuota,
+        exportQuota: effectivePlan.exportQuota,
         exportsUsed: 0,
-        maxUsers: plan.maxUsers,
-        monthlyPriceZar: plan.monthlyPriceZar,
+        maxUsers: effectivePlan.maxUsers,
+        monthlyPriceZar: effectivePlan.monthlyPriceZar,
         cancelAtPeriodEnd: false,
         canceledAt: null,
         pendingPlanId: null,
@@ -222,7 +246,7 @@ export class SubscriptionWebhookProcessor {
       };
 
       const existingTenant = tenantSnap.exists ? tenantSnap.data() : {};
-      const nextMaxUsers = plan.maxUsers;
+      const nextMaxUsers = effectivePlan.maxUsers;
 
       // 3. Atomic writes: immutable ledger receipt + subscription update + tenant maxUsers sync
       transaction.set(txRef, txRecord);
@@ -233,7 +257,7 @@ export class SubscriptionWebhookProcessor {
           ...existingTenant,
           id: existingTenant?.id || tenantId,
           maxUsers: nextMaxUsers,
-          tier: plan.id === 'enterprise' ? 'enterprise' : 'standard',
+          tier: effectivePlan.id === 'enterprise' ? 'enterprise' : 'standard',
           updatedAt: nowIso,
         },
         { merge: true }

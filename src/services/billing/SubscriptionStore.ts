@@ -60,6 +60,7 @@ export interface SubscriptionStoreDeps {
   db: {
     collection: (name: string) => {
       doc: (id: string) => any;
+      where?: (field: string, op: string, val: any) => any;
     };
     runTransaction: <T>(updateFunction: (transaction: any) => Promise<T>) => Promise<T>;
   };
@@ -168,18 +169,145 @@ export class SubscriptionStore {
     }
 
     const existing = snap.data() as SubscriptionRecord;
+    const hasMandate = Boolean(existing.gatewaySubscriptionToken?.trim());
     const nowIso = new Date().toISOString();
     const updated: SubscriptionRecord = {
       ...existing,
       status: 'active',
       cancelAtPeriodEnd: false,
       canceledAt: null,
-      requiresManualReconciliation: false,
+      requiresManualReconciliation: hasMandate ? false : Boolean(existing.requiresManualReconciliation),
       updatedAt: nowIso,
     };
 
     await docRef.set(updated, { merge: true });
     return updated;
+  }
+
+  /**
+   * Schedule an in-place plan downgrade to take effect on the next billing renewal ITN
+   * without reducing current-period entitlements, quotas, or seat limits immediately.
+   */
+  async schedulePendingPlanChange(
+    tenantId: string,
+    pendingPlanId: PaidPlanTier
+  ): Promise<SubscriptionRecord | null> {
+    const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+    const snap = await docRef.get();
+    if (!snap.exists) {
+      return null;
+    }
+
+    const existing = snap.data() as SubscriptionRecord;
+    const nowIso = new Date().toISOString();
+    const updated: SubscriptionRecord = {
+      ...existing,
+      pendingPlanId,
+      previousGatewaySubscriptionToken: null,
+      updatedAt: nowIso,
+    };
+
+    await docRef.set(
+      {
+        pendingPlanId,
+        previousGatewaySubscriptionToken: null,
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    );
+    return updated;
+  }
+
+  /**
+   * Atomically finalize an expired period-end cancellation after currentPeriodEnd,
+   * transitioning the workspace to canceled/free entitlements and syncing tenants/{tenantId}.
+   */
+  async finalizeExpiredCanceledSubscription(
+    tenantId: string,
+    now: Date = new Date()
+  ): Promise<SubscriptionRecord | null> {
+    const subRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+    const tenantRef = this.deps.db.collection('tenants').doc(tenantId);
+    const freePlan = PLAN_CATALOG.free;
+
+    return this.deps.db.runTransaction(async (transaction) => {
+      const [subSnap, tenantSnap] = await Promise.all([
+        transaction.get(subRef),
+        transaction.get(tenantRef),
+      ]);
+
+      if (!subSnap.exists) {
+        return null;
+      }
+
+      const existing = subSnap.data() as SubscriptionRecord;
+      if (
+        existing.status !== 'active' ||
+        !existing.cancelAtPeriodEnd ||
+        !existing.currentPeriodEnd ||
+        new Date(existing.currentPeriodEnd).getTime() > now.getTime()
+      ) {
+        return null;
+      }
+
+      const nowIso = now.toISOString();
+      const updated: SubscriptionRecord = {
+        ...existing,
+        planId: freePlan.id,
+        status: 'canceled',
+        exportQuota: freePlan.exportQuota,
+        maxUsers: freePlan.maxUsers,
+        monthlyPriceZar: freePlan.monthlyPriceZar,
+        cancelAtPeriodEnd: true,
+        canceledAt: existing.canceledAt ?? nowIso,
+        pendingPlanId: null,
+        previousGatewaySubscriptionToken: null,
+        updatedAt: nowIso,
+      };
+
+      const existingTenant = tenantSnap.exists ? tenantSnap.data() : {};
+      transaction.set(subRef, updated, { merge: true });
+      transaction.set(
+        tenantRef,
+        {
+          ...existingTenant,
+          id: existingTenant?.id || tenantId,
+          maxUsers: freePlan.maxUsers,
+          tier: 'standard',
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+
+      return updated;
+    });
+  }
+
+  /**
+   * List active subscriptions with cancelAtPeriodEnd=true whose currentPeriodEnd has elapsed.
+   */
+  async listExpiredCanceledSubscriptions(now: Date = new Date()): Promise<SubscriptionRecord[]> {
+    const coll = this.deps.db.collection(this.collectionName);
+    if (typeof coll.where !== 'function') {
+      return [];
+    }
+
+    const snap = await coll.where('cancelAtPeriodEnd', '==', true).get();
+    const nowMs = now.getTime();
+    const expired: SubscriptionRecord[] = [];
+    for (const doc of snap.docs || []) {
+      const data = doc.data() as SubscriptionRecord;
+      if (
+        data &&
+        data.status === 'active' &&
+        data.cancelAtPeriodEnd === true &&
+        data.currentPeriodEnd &&
+        new Date(data.currentPeriodEnd).getTime() <= nowMs
+      ) {
+        expired.push(data);
+      }
+    }
+    return expired;
   }
 
   async updateSubscriptionPlan(
