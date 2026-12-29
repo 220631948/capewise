@@ -181,10 +181,9 @@ function createAbortableFetch(
       return Promise.reject(abortErr);
     }
 
-    const combinedSignal =
-      init?.signal && typeof AbortSignal.any === 'function'
-        ? AbortSignal.any([init.signal, signal])
-        : init?.signal ?? signal;
+    const combinedSignal = init?.signal
+      ? AbortSignal.any([init.signal, signal])
+      : signal;
 
     return baseFetch(input, {
       ...init,

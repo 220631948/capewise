@@ -358,12 +358,10 @@ export async function fetchArcGisJson(
   let lastError: Error | null = null;
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetchImpl(url, {
         headers: { Accept: 'application/json' },
-        signal: controller.signal,
+        signal: AbortSignal.timeout(timeoutMs),
       });
       if (response.ok) return await response.json();
       if (response.status !== 429 && response.status < 500) {
@@ -374,8 +372,6 @@ export async function fetchArcGisJson(
       const message = error instanceof Error ? error.message : 'Unknown ArcGIS request error';
       if (/status 4\d\d/.test(message) && !/status 429/.test(message)) throw error;
       lastError = error instanceof Error ? error : new Error(message);
-    } finally {
-      clearTimeout(timer);
     }
 
     if (attempt < attempts && retryDelayMs > 0) {

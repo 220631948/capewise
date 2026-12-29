@@ -86,19 +86,13 @@ function buildUrl(host, offset) {
 }
 
 async function fetchJson(url) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  try {
-    const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) throw new Error(`upstream HTTP ${response.status}`);
-    const payload = await response.json();
-    if (payload?.error) {
-      throw new Error(`upstream error ${payload.error.code}: ${payload.error.message}`);
-    }
-    return payload;
-  } finally {
-    clearTimeout(timer);
+  const response = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  if (!response.ok) throw new Error(`upstream HTTP ${response.status}`);
+  const payload = await response.json();
+  if (payload?.error) {
+    throw new Error(`upstream error ${payload.error.code}: ${payload.error.message}`);
   }
+  return payload;
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

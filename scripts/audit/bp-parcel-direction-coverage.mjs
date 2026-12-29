@@ -47,13 +47,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function readOnlyQuery(url, params, attempt = 0) {
   const qs = new URLSearchParams({ ...params, f: 'json' }).toString();
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 45_000);
     const res = await fetch(`${url}?${qs}`, {
-      signal: controller.signal,
+      signal: AbortSignal.timeout(45_000),
       headers: { 'User-Agent': 'capewise-beyond-limits-audit/1.0' },
     });
-    clearTimeout(timer);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
   } catch (err) {
