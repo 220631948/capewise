@@ -39,6 +39,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-27: Created regression suite for shared pdf-lib report pipelines.
+ *   - 2026-12-28: Added verification URL gating test for unregistered/watermarked PDFs using URL-parsed hostname/path assertions.
  * ============================================================
  */
 
@@ -332,6 +333,18 @@ describe('Shared pdf-lib Vector Report Pipelines', () => {
   });
 
   test('5. FeasibilityDossier PDF omits verification URL when sealRegistered is false or advisoryWatermark is truthy', async () => {
+    const extractVerificationUrls = (pageText: string): string[] => {
+      const matches = pageText.match(/https?:\/\/[^\s|]+/g) ?? [];
+      return matches.filter((candidate) => {
+        try {
+          const parsed = new URL(candidate);
+          return parsed.hostname === 'capewise.io' && parsed.pathname.startsWith('/verify/');
+        } catch {
+          return false;
+        }
+      });
+    };
+
     const payload = await FeasibilityDossierService.generateDossier(MOCK_ERF, {
       profile: 'TIER_2_FEASIBILITY',
       opportunityScore: 82,
@@ -347,9 +360,9 @@ describe('Shared pdf-lib Vector Report Pipelines', () => {
     const unregisteredPages = await extractPageTexts(unregisteredPdf);
     assert.ok(unregisteredPages.length >= 2);
     for (let i = 0; i < unregisteredPages.length; i++) {
-      assert.equal(
-        unregisteredPages[i].includes('https://capewise.io/verify/'),
-        false,
+      assert.deepEqual(
+        extractVerificationUrls(unregisteredPages[i]),
+        [],
         `Page ${i + 1} of unregistered PDF must omit public verification URL`
       );
       assert.ok(
@@ -370,9 +383,9 @@ describe('Shared pdf-lib Vector Report Pipelines', () => {
     });
     const watermarkedPages = await extractPageTexts(watermarkedPdf);
     for (let i = 0; i < watermarkedPages.length; i++) {
-      assert.equal(
-        watermarkedPages[i].includes('https://capewise.io/verify/'),
-        false,
+      assert.deepEqual(
+        extractVerificationUrls(watermarkedPages[i]),
+        [],
         `Page ${i + 1} of watermarked preview PDF must omit public verification URL`
       );
       assert.ok(
@@ -392,8 +405,9 @@ describe('Shared pdf-lib Vector Report Pipelines', () => {
     });
     const registeredPages = await extractPageTexts(registeredPdf);
     for (let i = 0; i < registeredPages.length; i++) {
-      assert.ok(
-        registeredPages[i].includes(expectedVerifyUrl),
+      assert.deepEqual(
+        extractVerificationUrls(registeredPages[i]),
+        [expectedVerifyUrl],
         `Page ${i + 1} of registered PDF must include verification URL`
       );
       assert.equal(
@@ -406,8 +420,9 @@ describe('Shared pdf-lib Vector Report Pipelines', () => {
     const defaultServerPdf = await buildDossierPdfFromPayload(payload);
     const defaultServerPages = await extractPageTexts(defaultServerPdf);
     for (let i = 0; i < defaultServerPages.length; i++) {
-      assert.ok(
-        defaultServerPages[i].includes(expectedVerifyUrl),
+      assert.deepEqual(
+        extractVerificationUrls(defaultServerPages[i]),
+        [expectedVerifyUrl],
         `Page ${i + 1} of default server PDF must preserve verification URL`
       );
     }
