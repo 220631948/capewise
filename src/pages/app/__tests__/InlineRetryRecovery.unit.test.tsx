@@ -202,9 +202,59 @@ describe('Inline retry recovery UI components', () => {
     });
   });
 
-  it('DataStatusDashboard renders Failed badge for openaerialmap and handles Run Validations click', async () => {
+  it('DataStatusDashboard runs live probes, renders Failed badge for failed sources, and provides inline Retry on probe error', async () => {
     await withDom(async ({ container, mount }) => {
       const observedToasts: Array<{ title?: React.ReactNode; description?: React.ReactNode }> = [];
+      const g = globalThis as Record<string, unknown>;
+      const prevFetch = g.fetch;
+      let shouldFail = true;
+
+      g.fetch = async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/health') {
+          return new Response(
+            JSON.stringify({ status: 'ok', timestamp: '2026-12-29T12:00:00.000Z', mode: 'test', hasAdmin: true }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        if (url === '/api/admin/source-health') {
+          if (shouldFail) {
+            return new Response(JSON.stringify({ error: 'Probe service unavailable' }), {
+              status: 503,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+          return new Response(
+            JSON.stringify({
+              checkedAt: '2026-12-29T12:00:05.000Z',
+              sources: [
+                {
+                  id: 'cct_land_parcels',
+                  name: 'City of Cape Town Land Parcels',
+                  type: 'live',
+                  status: 'healthy',
+                  httpStatus: 200,
+                  latencyMs: 35,
+                  lastValidation: '2026-12-29T12:00:05.000Z',
+                  message: 'HTTP 200 (35ms)',
+                },
+                {
+                  id: 'openaerialmap',
+                  name: 'OpenAerialMap Community Index',
+                  type: 'live',
+                  status: 'failed',
+                  httpStatus: 502,
+                  latencyMs: 110,
+                  lastValidation: '2026-12-29T12:00:05.000Z',
+                  message: 'Upstream returned HTTP 502',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+      };
 
       const ToastObserver: React.FC = () => {
         const { toasts } = useToast();
@@ -216,8 +266,8 @@ describe('Inline retry recovery UI components', () => {
       };
 
       const mockAuth = {
-        user: { uid: 'test-user', tenantId: 'tenant-1' } as any,
-        claims: { tenantId: 'tenant-1', role: 'standard_user' },
+        user: { uid: 'admin-user', getIdToken: async () => 'test-token' } as any,
+        claims: { tenantId: 'tenant-1', role: 'tenant_admin' },
         loading: false,
         isAuthReady: true,
         authInitialized: true,
@@ -230,41 +280,56 @@ describe('Inline retry recovery UI components', () => {
         isSuperAdmin: () => false,
       };
 
-      await mount(
-        React.createElement(
-          AuthContext.Provider,
-          { value: mockAuth as any },
+      try {
+        await mount(
           React.createElement(
-            React.Fragment,
-            null,
-            React.createElement(DataStatusDashboard),
-            React.createElement(ToastObserver)
+            AuthContext.Provider,
+            { value: mockAuth as any },
+            React.createElement(
+              React.Fragment,
+              null,
+              React.createElement(DataStatusDashboard),
+              React.createElement(ToastObserver)
+            )
           )
-        )
-      );
+        );
 
-      // Verify openaerialmap row displays the Failed badge with state-error tokens
-      const openAerialText = container.textContent ?? '';
-      assert.ok(openAerialText.includes('OpenAerialMap Community Index'), 'expected OpenAerialMap row');
-      const failedBadges = Array.from(container.querySelectorAll('span')).filter(
-        (el) => el.textContent?.trim() === 'Failed' && el.className.includes('state-error')
-      );
-      assert.strictEqual(failedBadges.length, 1, 'expected exactly one Failed badge using state-error tokens');
+        const openAerialText = container.textContent ?? '';
+        assert.ok(openAerialText.includes('OpenAerialMap Community Index'), 'expected OpenAerialMap row');
 
-      // Click Run Validations button and verify toast feedback fires
-      const runValidationsBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('Run Validations')
-      );
-      assert.ok(runValidationsBtn, 'expected Run Validations button');
+        const runValidationsBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Run Validations')
+        );
+        assert.ok(runValidationsBtn, 'expected Run Validations button');
 
-      await act(async () => {
-        runValidationsBtn.click();
-      });
+        await act(async () => {
+          runValidationsBtn.click();
+          await new Promise((r) => setTimeout(r, 20));
+        });
 
-      assert.ok(
-        observedToasts.some((t) => String(t.title).includes('Validations Complete')),
-        `expected Validations Complete toast, got: ${JSON.stringify(observedToasts)}`
-      );
+        assert.ok(container.querySelector('[role="alert"]'), 'expected role="alert" banner on probe failure');
+        const retryBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Retry')
+        );
+        assert.ok(retryBtn, 'expected inline Retry button on probe failure');
+
+        shouldFail = false;
+        await act(async () => {
+          retryBtn.click();
+          await new Promise((r) => setTimeout(r, 20));
+        });
+
+        const failedBadges = Array.from(container.querySelectorAll('span')).filter(
+          (el) => el.textContent?.trim() === 'Failed' && el.className.includes('bg-state-error-bg')
+        );
+        assert.strictEqual(failedBadges.length, 1, 'expected exactly one Failed status badge using state-error tokens');
+        assert.ok(
+          observedToasts.some((t) => String(t.title).includes('Validations Completed')),
+          `expected Validations Completed toast, got: ${JSON.stringify(observedToasts)}`
+        );
+      } finally {
+        g.fetch = prevFetch;
+      }
     });
   });
 });

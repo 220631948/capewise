@@ -493,7 +493,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
   },
 
   // =========================================================================
-  // Diagnostics Lab (Admin-gated in navigation, deep-linkable by auth users)
+  // Diagnostics Lab (Role-gated to tenant_admin and super_admin)
   // =========================================================================
   {
     path: 'data-status',
@@ -505,7 +505,8 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     icon: Activity,
     iconName: 'Activity',
     navGroup: 'lab',
-    guard: 'auth',
+    guard: 'role',
+    allowedRoles: ['tenant_admin', 'super_admin'],
     adminOnly: true,
     showInSidebar: true,
     searchable: true,
@@ -521,7 +522,8 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     icon: FlaskConical,
     iconName: 'FlaskConical',
     navGroup: 'lab',
-    guard: 'auth',
+    guard: 'role',
+    allowedRoles: ['tenant_admin', 'super_admin'],
     adminOnly: true,
     showInSidebar: true,
     searchable: true,
@@ -944,7 +946,8 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     description: 'Legacy alias redirecting to Diagnostics Lab',
     icon: FlaskConical,
     iconName: 'FlaskConical',
-    guard: 'auth',
+    guard: 'role',
+    allowedRoles: ['tenant_admin', 'super_admin'],
     showInSidebar: false,
     searchable: false,
     keywords: ['feature verification'],

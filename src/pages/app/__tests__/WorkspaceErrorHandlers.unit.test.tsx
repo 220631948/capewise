@@ -428,23 +428,106 @@ describe('ParcelDetailPage retryTick refetch', () => {
   });
 });
 
-describe('DataStatusDashboard failed badge and Run Validations action', () => {
-  it('renders the Failed status badge for openaerialmap and updates timestamps with toast on Run Validations', async () => {
+describe('DataStatusDashboard live health probes and tile recomputation', () => {
+  it('runs live /api/health and /api/admin/source-health probes, renders Failed badge, and shows error banner with retry on failure', async () => {
+    const requestedUrls: string[] = [];
+    const seenHeaders: Record<string, string | null> = {};
+    let probeShouldFail = true;
+
     await withDom(async (h) => {
+      const g = globalThis as Record<string, unknown>;
+      g.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        const headers = new Headers(init?.headers);
+        seenHeaders[url] = headers.get('Authorization');
+
+        if (url === '/api/health') {
+          return new Response(
+            JSON.stringify({ status: 'ok', timestamp: '2026-12-29T12:00:00.000Z', mode: 'test', hasAdmin: true }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+
+        if (url === '/api/admin/source-health') {
+          if (probeShouldFail) {
+            return new Response(
+              JSON.stringify({ error: 'Upstream probe worker unavailable' }),
+              { status: 503, headers: { 'content-type': 'application/json' } }
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              checkedAt: '2026-12-29T12:00:05.000Z',
+              sources: [
+                {
+                  id: 'cct_land_parcels',
+                  name: 'City of Cape Town Land Parcels',
+                  type: 'live',
+                  status: 'healthy',
+                  httpStatus: 200,
+                  latencyMs: 42,
+                  lastValidation: '2026-12-29T12:00:05.000Z',
+                  message: 'HTTP 200 (42ms)',
+                },
+                {
+                  id: 'openaerialmap',
+                  name: 'OpenAerialMap Community Index',
+                  type: 'live',
+                  status: 'failed',
+                  httpStatus: 503,
+                  latencyMs: 120,
+                  lastValidation: '2026-12-29T12:00:05.000Z',
+                  message: 'Upstream returned HTTP 503',
+                },
+                {
+                  id: 'deeds_registration',
+                  name: 'Deeds Office Registration',
+                  type: 'metadata-only',
+                  status: 'unprobed',
+                  httpStatus: null,
+                  latencyMs: null,
+                  lastValidation: null,
+                  message: 'Integration pending — not probed.',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+
+        if (url === '/api/recompute-tiles') {
+          return new Response(
+            JSON.stringify({
+              success: false,
+              code: 'TILE_PIPELINE_NOT_IMPLEMENTED',
+              message: 'Vector tile recomputation pipeline is not yet implemented on this server.',
+            }),
+            { status: 501, headers: { 'content-type': 'application/json' } }
+          );
+        }
+
+        return new Response(JSON.stringify({ error: 'unexpected route' }), { status: 404 });
+      };
+
+      const adminAuth = {
+        ...makeAuthValue(),
+        user: { uid: 'admin-1', getIdToken: async () => 'admin-jwt-token' } as unknown as User,
+        claims: { role: 'tenant_admin', tenantId: 'tenant-verified-1' },
+      };
+
       await h.render(
-        <MemoryRouter initialEntries={['/app/data-status']}>
-          <DataStatusDashboard />
-        </MemoryRouter>
+        <AuthContext.Provider value={adminAuth}>
+          <MemoryRouter initialEntries={['/app/data-status']}>
+            <DataStatusDashboard />
+          </MemoryRouter>
+        </AuthContext.Provider>
       );
 
-      // Verify Failed badge is rendered with state-error styling
-      const failedBadge = Array.from(h.doc.querySelectorAll('span')).find(
-        (el) => el.textContent?.trim() === 'Failed' && el.className.includes('text-state-error')
-      );
-      assert.ok(failedBadge, 'expected Failed badge with text-state-error class for failed source');
-      assert.ok(failedBadge.querySelector('svg'), 'expected AlertCircle icon inside Failed badge');
+      // Initially unprobed, not fabricated healthy/failed
+      assert.ok(h.container.textContent?.includes('Not probed'));
 
-      // Click Run Validations button and verify completion toast
+      // 1. Failing probe shows error alert with Retry and does not mutate timestamps
       const runBtn = h.findButtonByText('Run Validations');
       assert.ok(runBtn, 'expected Run Validations button');
 
@@ -452,11 +535,44 @@ describe('DataStatusDashboard failed badge and Run Validations action', () => {
         runBtn.click();
       });
 
-      await h.waitFor(() => Boolean(h.doc.body.textContent?.includes('Validations Complete')));
-      assert.ok(
-        h.doc.body.textContent?.includes('Validations Complete'),
-        'clicking Run Validations should display completion toast'
+      await h.waitFor(() => Boolean(h.container.querySelector('[role="alert"]')));
+      assert.ok(h.container.textContent?.includes('Live source health probe failed'));
+      assert.equal(seenHeaders['/api/admin/source-health'], 'Bearer admin-jwt-token');
+      assert.ok(h.container.textContent?.includes('Not probed'));
+
+      // 2. Retry succeeds and updates live sources + renders Failed badge for openaerialmap
+      probeShouldFail = false;
+      const retryBtn = h.findButtonByText('Retry');
+      assert.ok(retryBtn, 'expected Retry button in error banner');
+
+      await act(async () => {
+        retryBtn.click();
+      });
+
+      await h.waitFor(() =>
+        Array.from(h.doc.querySelectorAll('span')).some(
+          (el) => el.textContent?.trim() === 'Failed' && el.className.includes('text-state-error')
+        )
       );
+
+      const failedBadge = Array.from(h.doc.querySelectorAll('span')).find(
+        (el) => el.textContent?.trim() === 'Failed' && el.className.includes('text-state-error')
+      );
+      assert.ok(failedBadge, 'expected Failed badge with text-state-error class for failed live source');
+      assert.ok(failedBadge.querySelector('svg'), 'expected AlertCircle icon inside Failed badge');
+      assert.ok(requestedUrls.includes('/api/health'), 'expected live GET /api/health call');
+      assert.ok(requestedUrls.includes('/api/admin/source-health'), 'expected live GET /api/admin/source-health call');
+
+      // 3. Tile recomputation sends Bearer token and reflects HTTP 501 honestly
+      const recomputeBtn = h.findButtonByText('Recompute wcgp_cadastre tiles');
+      assert.ok(recomputeBtn, 'expected Recompute tiles button');
+
+      await act(async () => {
+        recomputeBtn.click();
+      });
+
+      await h.waitFor(() => Boolean(h.container.textContent?.includes('Tile recomputation pipeline not implemented')));
+      assert.equal(seenHeaders['/api/recompute-tiles'], 'Bearer admin-jwt-token');
     }, 'http://localhost/app/data-status');
   });
 });

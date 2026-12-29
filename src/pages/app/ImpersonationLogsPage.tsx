@@ -8,7 +8,7 @@
  *
  * RESPONSIBILITIES:
  *   - Load impersonation logs from Firestore (super-admin gated)
- *   - Fall back to sample logs when Firestore is unavailable
+ *   - Surface explicit error banner with retry action on Firestore failure (zero fabricated rows)
  *   - Filter logs by search query and render an audit table
  *
  * ARCHITECTURE ROLE:
@@ -16,27 +16,30 @@
  *
  * KEY ELEMENTS:
  *   - ImpersonationLogsPage component (named export)
- *   - fetchLogs load/fallback routine
+ *   - fetchLogs Firestore loader with explicit error handling
  *   - filteredLogs search derivation
  *
  * DEPENDENCIES:
  *   - @/lib/firebase (db), firebase/firestore (collection, getDocs)
  *   - @/contexts/AuthContext (isSuperAdmin)
+ *   - @/components/ui/InlineAlert (InlineAlert)
  *   - lucide-react icons
  *
  * DATA FLOW:
  *   Input:
  *     Firestore impersonation_logs documents
  *   Output:
- *     Audit table UI with searchable log rows
+ *     Audit table UI with searchable log rows or explicit error recovery banner
  *
  * CHANGE NOTES:
  *   - Access restricted by isSuperAdmin check
- *   - Fallback logs are hardcoded sample data
+ *   - 2026-12-29: Removed hardcoded fallback rows (and personal email) on Firestore error;
+ *     added explicit error state with InlineAlert banner and Retry action.
  *   - 2026-09-04 UI/UX: audit table gains sr-only caption, scope=col, tabular-nums.
  *
  * AI AGENT NOTES:
  *   - Keep log field names consistent with whatever writes impersonation_logs
+ *   - Never fabricate fallback audit rows when Firestore reads fail
  * ============================================================
  */
 import React, { useState, useEffect } from 'react';
@@ -45,10 +48,39 @@ import { collection, getDocs } from 'firebase/firestore';
 import { Search, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 
-export const ImpersonationLogsPage: React.FC = () => {
+export interface ImpersonationLogEntry {
+  id: string;
+  adminUid?: string;
+  targetUid?: string;
+  timestamp?: string;
+  extra?: {
+    adminEmail?: string;
+    targetEmail?: string;
+    mode?: string;
+  };
+}
+
+export interface ImpersonationLogsPageProps {
+  /** Optional dependency override for deterministic unit testing. */
+  loadLogs?: () => Promise<ImpersonationLogEntry[]>;
+}
+
+async function defaultLoadImpersonationLogs(): Promise<ImpersonationLogEntry[]> {
+  const snap = await getDocs(collection(db, 'impersonation_logs'));
+  return snap.docs.map((doc) => ({
+    id: doc.id,
+    ...(doc.data() as Omit<ImpersonationLogEntry, 'id'>),
+  }));
+}
+
+export const ImpersonationLogsPage: React.FC<ImpersonationLogsPageProps> = ({
+  loadLogs = defaultLoadImpersonationLogs,
+}) => {
   useRouteMeta({ title: 'Session Impersonation Logs — CapeWise GIS' });
-  const [logs, setLogs] = useState<any[]>([]);
+  const [logs, setLogs] = useState<ImpersonationLogEntry[]>([]);
+  const [logsError, setLogsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const { isSuperAdmin } = useAuth();
@@ -59,27 +91,27 @@ export const ImpersonationLogsPage: React.FC = () => {
       return;
     }
     setLoading(true);
+    setLogsError(null);
     try {
-      const snap = await getDocs(collection(db, 'impersonation_logs'));
-      const items = snap.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
+      const items = await loadLogs();
       setLogs(items);
-    } catch (e: any) {
-      console.warn("Failed to fetch impersonation logs from db:", e);
-      // Fallback logs
-      setLogs([
-        { id: 'log-1', adminUid: 'superadmin_rep_1', targetUid: 'cct_admin_user_2', timestamp: new Date(Date.now() - 3600000).toISOString(), extra: { adminEmail: 'fdavids0214@gmail.com', targetEmail: 'cct-gis@capetown.gov.za', mode: 'read-only' } },
-        { id: 'log-2', adminUid: 'cct_admin_user_2', targetUid: 'field_analyst_3', timestamp: new Date(Date.now() - 7200000).toISOString(), extra: { adminEmail: 'cct-gis@capetown.gov.za', targetEmail: 'analyst@capetown.gov.za', mode: 'browse-general-user' } }
-      ]);
+    } catch (e: unknown) {
+      console.warn('Failed to fetch impersonation logs from db:', e);
+      // No fabricated rows. An unreadable audit collection must surface as an
+      // explicit error state with a retry action rather than placeholder entries.
+      setLogs([]);
+      setLogsError(
+        e instanceof Error && e.message
+          ? e.message
+          : 'Unable to load impersonation audit logs from Firestore.'
+      );
     } finally {
       setLoading(false);
     }
-  }, [isSuperAdmin]);
+  }, [isSuperAdmin, loadLogs]);
 
   useEffect(() => {
-    fetchLogs();
+    void fetchLogs();
   }, [fetchLogs]);
 
   const filteredLogs = logs.filter(l => 
@@ -103,13 +135,37 @@ export const ImpersonationLogsPage: React.FC = () => {
         </div>
 
         <button
-          onClick={fetchLogs}
-          className="p-2 bg-elevated border border-border-default text-fg-secondary hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-xs"
+          type="button"
+          onClick={() => void fetchLogs()}
+          disabled={loading}
+          className="p-2 bg-elevated border border-border-default text-fg-secondary hover:text-surface-900 dark:hover:text-white rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-xs disabled:opacity-50"
         >
-          <RefreshCw className="w-3.5 h-3.5" />
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
           <span>Refresh Audit Vault</span>
         </button>
       </div>
+
+      {logsError && (
+        <InlineAlert
+          variant="error"
+          title="Unable to load impersonation audit logs"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs leading-relaxed">
+              {logsError} No fallback audit rows are shown to preserve audit integrity.
+            </p>
+            <button
+              type="button"
+              onClick={() => void fetchLogs()}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0 rounded-md border border-state-error-border bg-elevated px-3 py-1.5 text-xs font-semibold text-state-error hover:bg-state-error-bg cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+              Retry
+            </button>
+          </div>
+        </InlineAlert>
+      )}
 
       <div className="flex max-w-md items-center gap-2 px-3 py-2 rounded-lg bg-elevated border border-border-default focus-within:border-state-success shadow-xs transition-all">
         <label htmlFor="impersonation-logs-search-input" className="sr-only">Filter audit logs by ID, admin/target UID, or emails</label>
@@ -145,6 +201,12 @@ export const ImpersonationLogsPage: React.FC = () => {
                 <tr>
                   <td colSpan={5} className="py-8 text-center text-surface-400">
                     Querying audit trails...
+                  </td>
+                </tr>
+              ) : logsError ? (
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-state-error">
+                    Audit log collection unavailable. Use Retry above to try again.
                   </td>
                 </tr>
               ) : filteredLogs.length === 0 ? (

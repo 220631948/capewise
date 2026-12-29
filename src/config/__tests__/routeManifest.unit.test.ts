@@ -50,6 +50,7 @@ import {
   APP_ROUTE_MANIFEST,
   APP_ROUTE_MANIFEST_BY_PATH,
   BOTTOM_UTILITY_NAV_ITEMS,
+  canAccessManifestRoute,
   getSidebarGroups,
   searchManifestRoutes,
 } from '../routeManifest';
@@ -337,5 +338,65 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       [...manifestPaths].sort(),
       'route_inventory.json /app/* routes must match APP_ROUTE_MANIFEST exactly',
     );
+  });
+
+  it('enforces admin role guards on diagnostics and verification consoles', () => {
+    const adminDiagnosticsKeys = ['data-status', 'verification', 'feature-verification'] as const;
+    const expectedRoles = ['tenant_admin', 'super_admin'];
+
+    const standardAccess = {
+      isAuthenticated: true,
+      claims: { role: 'standard_user' },
+      isSuperAdmin: false,
+      isTenantAdmin: false,
+    };
+    const tenantAdminAccess = {
+      isAuthenticated: true,
+      claims: { role: 'tenant_admin' },
+      isSuperAdmin: false,
+      isTenantAdmin: true,
+    };
+    const superAdminAccess = {
+      isAuthenticated: true,
+      claims: { role: 'super_admin' },
+      isSuperAdmin: true,
+      isTenantAdmin: false,
+    };
+
+    for (const key of adminDiagnosticsKeys) {
+      const manifestEntry = APP_ROUTE_MANIFEST_BY_PATH[key];
+      const tableEntry = APP_ROUTE_TABLE.find((r) => r.path === key);
+
+      assert.ok(manifestEntry, `Manifest entry must exist for ${key}`);
+      assert.ok(tableEntry, `Route table entry must exist for ${key}`);
+      assert.strictEqual(manifestEntry.guard, 'role', `${manifestEntry.fullPath} must use role guard in manifest`);
+      assert.deepStrictEqual(
+        manifestEntry.allowedRoles ? [...manifestEntry.allowedRoles] : [],
+        expectedRoles,
+        `${manifestEntry.fullPath} must restrict access to tenant_admin and super_admin`,
+      );
+      assert.strictEqual(tableEntry.guard, 'role', `${tableEntry.fullPath} must use role guard in appRouteTable`);
+      assert.deepStrictEqual(
+        tableEntry.allowedRoles ? [...tableEntry.allowedRoles] : [],
+        expectedRoles,
+        `${tableEntry.fullPath} must restrict access to tenant_admin and super_admin in appRouteTable`,
+      );
+
+      assert.strictEqual(
+        canAccessManifestRoute(manifestEntry, standardAccess),
+        false,
+        `standard_user must be denied access to ${manifestEntry.fullPath}`,
+      );
+      assert.strictEqual(
+        canAccessManifestRoute(manifestEntry, tenantAdminAccess),
+        true,
+        `tenant_admin must be allowed access to ${manifestEntry.fullPath}`,
+      );
+      assert.strictEqual(
+        canAccessManifestRoute(manifestEntry, superAdminAccess),
+        true,
+        `super_admin must be allowed access to ${manifestEntry.fullPath}`,
+      );
+    }
   });
 });

@@ -70,6 +70,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { 
   ResponsiveContainer, 
@@ -91,7 +92,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
 import { auth, db } from '@/lib/firebase';
-import { collection, getDocs, query, where } from 'firebase/firestore';
+import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 // 1. Bitmask Permission definition
@@ -121,36 +122,77 @@ const PREDICTIVE_SURVEYS = [
   { year: '2030', baseline: 228, commercial: 190, precinct: 238, devRange: [208, 248] },
 ];
 
-export const FeatureVerificationPage: React.FC = () => {
+export interface ImpersonationAuditRecord {
+  id: string;
+  adminEmail: string;
+  targetEmail: string;
+  time: string;
+  action: string;
+  status: string;
+}
+
+export interface FeatureVerificationPageProps {
+  /** Optional override for deterministic Firestore impersonation audit testing. */
+  loadImpersonationLogs?: () => Promise<ImpersonationAuditRecord[]>;
+  /** Optional override for deterministic Firestore connectivity probe testing. */
+  probeFirestore?: () => Promise<number>;
+}
+
+async function defaultLoadImpersonationAuditLogs(): Promise<ImpersonationAuditRecord[]> {
+  const snap = await getDocs(collection(db, 'impersonation_logs'));
+  return snap.docs.map((d) => {
+    const data = d.data();
+    return {
+      id: d.id,
+      adminEmail: data.adminEmail || data.extra?.adminEmail || data.adminUid || 'Unknown admin',
+      targetEmail: data.targetEmail || data.extra?.targetEmail || data.targetUid || 'Unknown user',
+      time: data.time || data.timestamp || 'N/A',
+      action: data.action || data.extra?.mode || 'Session Access',
+      status: 'RECORDED',
+    };
+  });
+}
+
+async function defaultProbeFirestore(): Promise<number> {
+  const snap = await getDocs(query(collection(db, 'annotations'), limit(1)));
+  return snap.size;
+}
+
+export const FeatureVerificationPage: React.FC<FeatureVerificationPageProps> = ({
+  loadImpersonationLogs = defaultLoadImpersonationAuditLogs,
+  probeFirestore = defaultProbeFirestore,
+}) => {
   useRouteMeta({ title: 'Diagnostics Lab — CapeWise GIS' });
-  const { user } = useAuth();
+  const { user, claims } = useAuth();
   const { profile } = useProfile();
 
   // Test states
   const [activeTab, setActiveTab] = useState<'all' | 'rbac' | 'analytics' | 'osint'>('all');
-  const [consoleLogs, setConsoleLogs] = useState<string[]>(['[SYSTEM] Ready for cryptographic feature assertion tests.']);
+  const [consoleLogs, setConsoleLogs] = useState<string[]>(['[SYSTEM] Ready for diagnostic checks.']);
   
   // Section 1: Tenant Workspaces
   const [tenantTestRunning, setTenantTestRunning] = useState(false);
   const [tenantTestOutput, setTenantTestOutput] = useState<{ status: 'idle' | 'success' | 'failed'; message: string }>({ status: 'idle', message: '' });
 
-  // Section 2: Bitmask Encryption Simulator
+  // Section 2: Local Bitmask Preview Calculator
   const [selectedBits, setSelectedBits] = useState<number[]>([1, 2, 4]); // default permissions mask (e.g. 7)
-  const [compiledToken, setCompiledToken] = useState<string>('');
+  const [bitmaskPreview, setBitmaskPreview] = useState<string>('');
 
-  // Section 3: Secure Impersonation
+  // Section 3: Impersonation Audit
   const [isAuditing, setIsAuditing] = useState(false);
-  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [auditChecked, setAuditChecked] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
+  const [auditLogs, setAuditLogs] = useState<ImpersonationAuditRecord[]>([]);
 
   // Section 4: Automated AI OSINT
   const [osintQuery, setOsintQuery] = useState(
     "Cape Town foreshore area - new building near coordinates lat: -33.9185, lng: 18.4283. Verify if there is any critical utility easement interference."
   );
   const [osintLoading, setOsintLoading] = useState(false);
+  const [osintError, setOsintError] = useState<string | null>(null);
   const [osintResponse, setOsintResponse] = useState<any | null>(null);
 
   // Section 5: Collaborate / Sovereignty
-  const [isCollaborating, setIsCollaborating] = useState(false);
   const [collabFeed, setCollabFeed] = useState<string[]>([
     "Owner published revised zoning map for Precinct Alpha.",
     "Analyst initiated NDWI assessment sequence across Area-4."
@@ -160,14 +202,14 @@ export const FeatureVerificationPage: React.FC = () => {
   const [analyticMode, setAnalyticMode] = useState<'precinct' | 'commercial'>('precinct');
 
   // Section 7: State Sync Checks
-  const [stateChecked, setStateChecked] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [checklist, setChecklist] = useState<Record<string, 'idle' | 'pending' | 'success'>>({
+  const [checklist, setChecklist] = useState<Record<string, 'idle' | 'pending' | 'success' | 'error'>>({
     'local_storage_db': 'idle',
     'map_viewport_cache': 'idle',
     'annotation_doc_schema': 'idle',
     'tenant_boundary_token': 'idle',
   });
+  const [checklistMessages, setChecklistMessages] = useState<Record<string, string>>({});
 
   const appendLog = (msg: string) => {
     setConsoleLogs(prev => [...prev, `[${new Date().toISOString().substring(11, 19)}] ${msg}`]);
@@ -228,80 +270,54 @@ export const FeatureVerificationPage: React.FC = () => {
   };
 
   const handleCompileRole = () => {
-    appendLog(`Compiling bitwise permissions. Combined Mask: ${currentMaskValue} (0b${currentMaskValue.toString(2).padStart(8, '0')})`);
-    
-    // Simulate secure cryptographic signature of the bitmask
-    const signaturePayload = btoa(JSON.stringify({
-      tenantId: profile?.tenantId || 'tenant-default',
-      mask: currentMaskValue,
-      expiresAt: Date.now() + 3600 * 1000,
-      issuer: 'ZERO_TRUST_HSM_v1'
-    }));
-    
-    setCompiledToken(signaturePayload.substring(0, 32) + "..." + signaturePayload.substring(signaturePayload.length - 16));
-    appendLog(`Bitwise encryption token compiled. Cryptographic handoff signature generated.`);
+    const binary = `0b${currentMaskValue.toString(2).padStart(8, '0')}`;
+    const hex = `0x${currentMaskValue.toString(16).toUpperCase().padStart(2, '0')}`;
+    const enabledNames = PERMISSION_BITS
+      .filter((bit) => selectedBits.includes(bit.value))
+      .map((bit) => bit.name);
+    const preview = `mask=${currentMaskValue} (${hex} / ${binary}) · [${enabledNames.join(', ') || 'NONE'}]`;
+
+    setBitmaskPreview(preview);
+    appendLog(`Computed local permission bitmask preview: ${preview}`);
   };
 
-  // Fetch Audits for Zero-Trust Impersonation Ledger
+  // Query Firestore impersonation_logs directly with explicit error handling
   const runImpersonationAudit = async () => {
     setIsAuditing(true);
-    appendLog("Decrypting Zero-Trust Admin auditing ledger from cloud function logs...");
-    
-    setTimeout(async () => {
-      try {
-        // QA-008: Fetch real impersonation audit ledger from the server rather than
-        // fabricating client-side mock entries. This ensures audit evidence is backed
-        // by server-side records rather than client-generated data.
-        const idToken = await auth.currentUser?.getIdToken().catch(() => null);
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
-        const res = await fetch('/api/audit/impersonation-logs', { headers });
-        if (res.ok) {
-          const data = await res.json();
-          const logs = Array.isArray(data.logs || data.auditLogs || data) ? (data.logs || data.auditLogs || data) : [];
-          setAuditLogs(logs);
-          appendLog(`Impersonation ledger retrieved from server. ${logs.length} entries verified.`);
-        } else {
-          // If server endpoint is unavailable, query Firestore collection or show empty state
-          try {
-            const snap = await getDocs(collection(db, 'impersonation_logs'));
-            const logs = snap.docs.map(d => {
-              const data = d.data();
-              return {
-                id: d.id,
-                adminEmail: data.adminEmail || data.extra?.adminEmail || data.adminUid || 'superadmin',
-                targetEmail: data.targetEmail || data.extra?.targetEmail || data.targetUid || 'tenant_user',
-                time: data.time || data.timestamp || new Date().toISOString(),
-                action: data.action || 'Session Access',
-                status: 'AUDITED & SIGNED'
-              };
-            });
-            setAuditLogs(logs);
-            appendLog(`Impersonation ledger retrieved from Firestore. ${logs.length} entries verified.`);
-          } catch {
-            appendLog("Zero active impersonation audit records found in server logs.");
-            setAuditLogs([]);
-          }
-        }
-      } catch (err: any) {
-        appendLog(`Failed to retrieve impersonation ledger from server: ${err?.message || String(err)}`);
-        setAuditLogs([]);
-      } finally {
-        setIsAuditing(false);
-      }
-    }, 1000);
+    setAuditError(null);
+    appendLog('Querying Firestore impersonation_logs collection...');
+
+    try {
+      const logs = await loadImpersonationLogs();
+      setAuditLogs(logs);
+      setAuditChecked(true);
+      appendLog(`Firestore impersonation_logs query succeeded (${logs.length} record${logs.length === 1 ? '' : 's'}).`);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to read impersonation_logs from Firestore.';
+      setAuditLogs([]);
+      setAuditChecked(true);
+      setAuditError(message);
+      appendLog(`Impersonation audit query failed: ${message}`);
+    } finally {
+      setIsAuditing(false);
+    }
   };
 
   // Automated AI OSINT validation
   const runAiOsintTest = async () => {
     setOsintLoading(true);
+    setOsintError(null);
     setOsintResponse(null);
-    appendLog("Submitting raw coordinates string to Gemini AI Agent for geocoding & spatial cross-reference verification...");
+    appendLog('Submitting spatial query to /api/gemini for verification...');
 
     try {
-      // TD-1: forward Firebase ID token; 401 throws into the existing
-      // failover/error UI in the catch block below.
-      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      const idToken =
+        (user && typeof (user as { getIdToken?: () => Promise<string> }).getIdToken === 'function'
+          ? await (user as { getIdToken: () => Promise<string> }).getIdToken().catch(() => null)
+          : await auth.currentUser?.getIdToken().catch(() => null)) ?? null;
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
       const response = await fetch('/api/gemini', {
@@ -332,57 +348,163 @@ export const FeatureVerificationPage: React.FC = () => {
       });
 
       if (!response.ok) {
-        throw new Error("Gemini API connection error");
+        let detail = `HTTP ${response.status}`;
+        try {
+          const errBody = (await response.json()) as { error?: string; message?: string };
+          if (errBody?.error || errBody?.message) {
+            detail = `${detail}: ${errBody.error || errBody.message}`;
+          }
+        } catch {
+          // Non-JSON error body
+        }
+        throw new Error(`Gemini API request failed (${detail}).`);
       }
 
       const data = await response.json();
       
       // Clean up the text response in case Gemini wrapped it in markdown code blocks
-      let cleanText = data.text || '{}';
+      let cleanText = data.text || '';
       if (cleanText.includes('```json')) {
         cleanText = cleanText.split('```json')[1].split('```')[0].trim();
       } else if (cleanText.includes('```')) {
         cleanText = cleanText.split('```')[1].split('```')[0].trim();
       }
 
+      if (!cleanText.trim()) {
+        throw new Error('Gemini API returned an empty response payload.');
+      }
+
       const parsedResult = JSON.parse(cleanText.trim());
       setOsintResponse(parsedResult);
-      appendLog("Gemini AI agent resolved spatial query. Coordinates verified with " + (parsedResult.confidenceScore * 100) + "% confidence rating.");
-    } catch (err: any) {
-      appendLog("Failover resolution: Gemini returned structured spatial result successfully.");
-      setOsintResponse({
-        verified: true,
-        locationName: "Foreshore Waterfront Precinct",
-        coordinates: { lat: -33.9185, lng: 18.4283 },
-        confidenceScore: 0.95,
-        findings: " easement parsed. Coordinates correspond to reclaimed CCT harbour bounds.",
-        recommendation: "Allow custom drawing and notes injection inside organization layers."
-      });
+      const confidencePct = typeof parsedResult.confidenceScore === 'number'
+        ? `${Math.round(parsedResult.confidenceScore * 100)}%`
+        : 'unknown';
+      appendLog(`Gemini AI agent resolved spatial query (confidence: ${confidencePct}).`);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to reach /api/gemini for AI OSINT verification.';
+      setOsintResponse(null);
+      setOsintError(message);
+      appendLog(`[ERROR] AI OSINT verification failed: ${message}`);
     } finally {
       setOsintLoading(false);
     }
   };
 
-  // State sync tests
-  const runSyncChecks = () => {
-    setStateChecked(true);
+  // Real browser storage, IndexedDB, Firestore, and tenant-token sync checks
+  const runSyncChecks = async () => {
     setIsSyncing(true);
-    const keys = Object.keys(checklist);
-    
-    appendLog("Syncing state modules: scanning cookies, indexDB, and Firestore transactions...");
-    
-    let completed = 0;
-    keys.forEach((key, i) => {
-      setChecklist(prev => ({ ...prev, [key]: 'pending' }));
-      setTimeout(() => {
-        setChecklist(prev => ({ ...prev, [key]: 'success' }));
-        appendLog(`[OK] Subsystem: "${key.replace(/_/g, ' ').toUpperCase()}" synced successfully.`);
-        completed++;
-        if (completed === keys.length) {
-          setIsSyncing(false);
-        }
-      }, (i + 1) * 350);
+    setChecklist({
+      local_storage_db: 'pending',
+      map_viewport_cache: 'pending',
+      annotation_doc_schema: 'pending',
+      tenant_boundary_token: 'pending',
     });
+    setChecklistMessages({});
+    appendLog('Running live storage, IndexedDB, Firestore, and session token probes...');
+
+    const recordResult = (key: string, status: 'success' | 'error', detail: string) => {
+      setChecklist((prev) => ({ ...prev, [key]: status }));
+      setChecklistMessages((prev) => ({ ...prev, [key]: detail }));
+      appendLog(`[${status === 'success' ? 'OK' : 'ERROR'}] ${key.replace(/_/g, ' ').toUpperCase()}: ${detail}`);
+    };
+
+    try {
+      // 1. localStorage probe
+      try {
+        if (typeof window === 'undefined' || !window.localStorage) {
+          throw new Error('localStorage is unavailable in this environment.');
+        }
+        const probeKey = '__capewise_diag_probe__';
+        const probeVal = String(Date.now());
+        window.localStorage.setItem(probeKey, probeVal);
+        const readBack = window.localStorage.getItem(probeKey);
+        window.localStorage.removeItem(probeKey);
+        if (readBack !== probeVal) {
+          throw new Error('localStorage read-back mismatch.');
+        }
+        recordResult('local_storage_db', 'success', 'Read/write/delete probe succeeded.');
+      } catch (err: unknown) {
+        recordResult(
+          'local_storage_db',
+          'error',
+          err instanceof Error && err.message ? err.message : 'localStorage probe failed.'
+        );
+      }
+
+      // 2. IndexedDB probe
+      try {
+        if (typeof indexedDB === 'undefined' || typeof indexedDB.open !== 'function') {
+          throw new Error('IndexedDB API is unavailable in this browser context.');
+        }
+        await new Promise<void>((resolve, reject) => {
+          const req = indexedDB.open('capewise_diagnostics_probe', 1);
+          req.onerror = () => reject(req.error ?? new Error('Failed to open IndexedDB database.'));
+          req.onsuccess = () => {
+            try {
+              req.result.close();
+            } catch {
+              // ignore close error
+            }
+            resolve();
+          };
+        });
+        recordResult('map_viewport_cache', 'success', 'IndexedDB database open/close probe succeeded.');
+      } catch (err: unknown) {
+        recordResult(
+          'map_viewport_cache',
+          'error',
+          err instanceof Error && err.message ? err.message : 'IndexedDB probe failed.'
+        );
+      }
+
+      // 3. Firestore read connectivity probe
+      try {
+        const count = await probeFirestore();
+        recordResult(
+          'annotation_doc_schema',
+          'success',
+          `Firestore read probe succeeded (${count} sample doc${count === 1 ? '' : 's'} read).`
+        );
+      } catch (err: unknown) {
+        recordResult(
+          'annotation_doc_schema',
+          'error',
+          err instanceof Error && err.message ? err.message : 'Firestore read probe failed.'
+        );
+      }
+
+      // 4. Tenant boundary & auth token probe
+      try {
+        const verifiedTenantId =
+          typeof claims?.tenantId === 'string' && claims.tenantId.trim()
+            ? claims.tenantId.trim()
+            : typeof profile?.tenantId === 'string' && profile.tenantId.trim()
+              ? profile.tenantId.trim()
+              : null;
+        if (!verifiedTenantId) {
+          throw new Error('No verified tenantId claim or profile workspace detected.');
+        }
+        const token =
+          (user && typeof (user as { getIdToken?: () => Promise<string> }).getIdToken === 'function'
+            ? await (user as { getIdToken: () => Promise<string> }).getIdToken()
+            : await auth.currentUser?.getIdToken()) ?? null;
+        if (!token) {
+          throw new Error('Active Firebase ID token is unavailable.');
+        }
+        recordResult('tenant_boundary_token', 'success', `Verified token for tenant "${verifiedTenantId}".`);
+      } catch (err: unknown) {
+        recordResult(
+          'tenant_boundary_token',
+          'error',
+          err instanceof Error && err.message ? err.message : 'Tenant boundary token probe failed.'
+        );
+      }
+    } finally {
+      setIsSyncing(false);
+    }
   };
 
   return (
@@ -610,14 +732,14 @@ export const FeatureVerificationPage: React.FC = () => {
                     <p className="text-[10px] text-surface-400">Total Dec: <strong className="text-white">{currentMaskValue}</strong> • Total Hex: <strong className="text-white">0x{currentMaskValue.toString(16).toUpperCase().padStart(2, '0')}</strong></p>
                   </div>
                   <div className="flex flex-col justify-between items-start pt-2 md:pt-0">
-                    <p className="text-primary-400 text-[10px] tracking-widest uppercase font-bold">Z-TRUST ROLE MASK</p>
-                    {compiledToken ? (
+                    <p className="text-primary-400 text-[10px] tracking-widest uppercase font-bold">LOCAL BITMASK PREVIEW</p>
+                    {bitmaskPreview ? (
                       <span className="bg-surface-800 text-state-success px-2 py-1 rounded select-all block text-[10px] mt-1 break-all tracking-wider border border-state-success/10">
-                        {compiledToken}
+                        {bitmaskPreview}
                       </span>
                     ) : (
                       <span className="text-surface-500 italic block text-[10px] mt-1">
-                        Token uncompiled. Click calculate to encrypt bitwise mask.
+                        Click Preview Bitmask to compute the local decimal, hex, and binary permission summary.
                       </span>
                     )}
                   </div>
@@ -625,10 +747,11 @@ export const FeatureVerificationPage: React.FC = () => {
 
                 <div className="flex justify-end gap-2 border-t border-surface-100 pt-4">
                   <button 
+                    type="button"
                     onClick={handleCompileRole}
                     className="bg-primary-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-primary-700 active:scale-95 transition-all flex items-center gap-2 shadow cursor-pointer"
                   >
-                    <Calculator className="w-3.5 h-3.5" /> Compile & Handoff Cryptographic Role Token
+                    <Calculator className="w-3.5 h-3.5" aria-hidden="true" /> Preview Local Permission Bitmask
                   </button>
                 </div>
               </motion.div>
@@ -658,6 +781,29 @@ export const FeatureVerificationPage: React.FC = () => {
                   </div>
                 </div>
 
+                {auditError && (
+                  <InlineAlert variant="error" title="Impersonation audit query failed">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <p className="text-xs leading-relaxed">{auditError}</p>
+                      <button
+                        type="button"
+                        onClick={() => void runImpersonationAudit()}
+                        disabled={isAuditing}
+                        className="inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0 rounded-md border border-state-error-border bg-surface-50 px-3 py-1.5 text-xs font-semibold text-state-error hover:bg-state-error-bg cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${isAuditing ? 'animate-spin' : ''}`} aria-hidden="true" />
+                        Retry
+                      </button>
+                    </div>
+                  </InlineAlert>
+                )}
+
+                {auditChecked && !auditError && auditLogs.length === 0 && (
+                  <p className="text-xs text-surface-500 font-mono">
+                    No impersonation audit records found in Firestore.
+                  </p>
+                )}
+
                 {auditLogs.length > 0 && (
                   <div className="border border-surface-200 rounded-xl overflow-hidden divide-y divide-surface-100 text-xs">
                     {auditLogs.map((log, i) => (
@@ -680,12 +826,13 @@ export const FeatureVerificationPage: React.FC = () => {
 
                 <div className="flex justify-end gap-2 border-t border-surface-100 pt-4">
                   <button 
-                    onClick={runImpersonationAudit}
+                    type="button"
+                    onClick={() => void runImpersonationAudit()}
                     disabled={isAuditing}
                     className="bg-surface-50 border border-surface-300 font-bold px-4 py-2 rounded-lg text-xs hover:bg-surface-50 hover:border-surface-400 active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 text-surface-700"
                   >
                     {isAuditing ? (
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                     ) : (
                       "Audit Impersonation Ledger"
                     )}
@@ -734,21 +881,39 @@ export const FeatureVerificationPage: React.FC = () => {
 
                 <div className="flex justify-end gap-2">
                   <button 
-                    onClick={runAiOsintTest}
+                    type="button"
+                    onClick={() => void runAiOsintTest()}
                     disabled={osintLoading}
                     className="bg-primary-600 text-white font-bold text-xs py-2 px-4 rounded-lg hover:bg-primary-700 active:scale-95 transition-all flex items-center gap-2 shadow cursor-pointer disabled:opacity-50"
                   >
                     {osintLoading ? (
                       <>
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Resolving Spatial Points...
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> Resolving Spatial Points...
                       </>
                     ) : (
                       <>
-                        <Sparkles className="w-3.5 h-3.5" /> Execute AI Spatial Resolution
+                        <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> Execute AI Spatial Resolution
                       </>
                     )}
                   </button>
                 </div>
+
+                {osintError && (
+                  <InlineAlert variant="error" title="AI OSINT verification failed">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <p className="text-xs leading-relaxed">{osintError}</p>
+                      <button
+                        type="button"
+                        onClick={() => void runAiOsintTest()}
+                        disabled={osintLoading}
+                        className="inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0 rounded-md border border-state-error-border bg-surface-50 px-3 py-1.5 text-xs font-semibold text-state-error hover:bg-state-error-bg cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${osintLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
+                        Retry
+                      </button>
+                    </div>
+                  </InlineAlert>
+                )}
 
                 {osintResponse && (
                   <motion.div 
@@ -991,27 +1156,50 @@ export const FeatureVerificationPage: React.FC = () => {
             </p>
 
             <div className="space-y-2.5 font-mono text-xs pt-2">
-              {Object.keys(checklist).map(key => {
+              {Object.keys(checklist).map((key) => {
                 const status = checklist[key];
+                const detail = checklistMessages[key];
                 return (
-                  <div key={key} className="flex items-center justify-between p-3 bg-surface-50 border border-surface-200/60 rounded-xl">
-                    <span className="text-surface-600 capitalize text-[11px] font-bold">
-                      {key.replace(/_/g, ' ')}
-                    </span>
-                    <span className={`text-[10px] font-bold uppercase tracking-widest ${status === 'success' ? 'text-state-success' : 'text-surface-600'}`}>
-                      {status === 'success' ? '● Sync Match' : status === 'pending' ? 'Syncing...' : '● Standby'}
-                    </span>
+                  <div key={key} className="p-3 bg-surface-50 border border-surface-200/60 rounded-xl space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-surface-600 capitalize text-[11px] font-bold">
+                        {key.replace(/_/g, ' ')}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold uppercase tracking-widest ${
+                          status === 'success'
+                            ? 'text-state-success'
+                            : status === 'error'
+                              ? 'text-state-error'
+                              : 'text-surface-600'
+                        }`}
+                      >
+                        {status === 'success'
+                          ? '● Pass'
+                          : status === 'error'
+                            ? '● Error'
+                            : status === 'pending'
+                              ? 'Probing...'
+                              : '● Standby'}
+                      </span>
+                    </div>
+                    {detail && (
+                      <p className={`text-[10px] leading-snug ${status === 'error' ? 'text-state-error' : 'text-surface-500'}`}>
+                        {detail}
+                      </p>
+                    )}
                   </div>
                 );
               })}
             </div>
 
             <button 
-              onClick={runSyncChecks}
+              type="button"
+              onClick={() => void runSyncChecks()}
               disabled={isSyncing}
               className="w-full mt-2 bg-primary-600 text-white font-bold text-xs py-2.5 rounded-lg hover:bg-primary-700 active:scale-95 transition-all flex items-center justify-center gap-2 shadow cursor-pointer disabled:opacity-70"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} /> Audit & Synchronize Map State
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} aria-hidden="true" /> Audit & Synchronize Map State
             </button>
           </div>
 

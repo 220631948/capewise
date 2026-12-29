@@ -91,8 +91,8 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
   { path: 'import', fullPath: '/app/import', canonicalTarget: '/app/import', disposition: 'nav', guard: 'auth' },
 
   // Verification Lab
-  { path: 'data-status', fullPath: '/app/data-status', canonicalTarget: '/app/data-status', disposition: 'nav', guard: 'auth' },
-  { path: 'verification', fullPath: '/app/verification', canonicalTarget: '/app/verification', disposition: 'nav', guard: 'auth' },
+  { path: 'data-status', fullPath: '/app/data-status', canonicalTarget: '/app/data-status', disposition: 'nav', guard: 'role', allowedRoles: TENANT_OR_SUPER_ADMIN },
+  { path: 'verification', fullPath: '/app/verification', canonicalTarget: '/app/verification', disposition: 'nav', guard: 'role', allowedRoles: TENANT_OR_SUPER_ADMIN },
 
   // Tenant Admin Suite
   { path: 'tenant-dashboard', fullPath: '/app/tenant-dashboard', canonicalTarget: '/app/tenant-dashboard', disposition: 'nav', guard: 'role', allowedRoles: TENANT_OR_SUPER_ADMIN },
@@ -127,7 +127,7 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
   // Legacy redirect aliases
   { path: 'areas', fullPath: '/app/areas', canonicalTarget: '/app/suburbs', disposition: 'redirect', guard: 'auth', redirectTo: '/app/suburbs' },
   { path: 'workspace', fullPath: '/app/workspace', canonicalTarget: '/app/projects', disposition: 'redirect', guard: 'auth', redirectTo: '/app/projects' },
-  { path: 'feature-verification', fullPath: '/app/feature-verification', canonicalTarget: '/app/verification', disposition: 'redirect', guard: 'auth', redirectTo: '/app/verification' },
+  { path: 'feature-verification', fullPath: '/app/feature-verification', canonicalTarget: '/app/verification', disposition: 'redirect', guard: 'role', allowedRoles: TENANT_OR_SUPER_ADMIN, redirectTo: '/app/verification' },
   { path: 'rezoning-wizard', fullPath: '/app/rezoning-wizard', canonicalTarget: '/app/planning/wizard', disposition: 'redirect', guard: 'auth', redirectTo: '/app/planning/wizard' },
   { path: 'admin-workspaces', fullPath: '/app/admin-workspaces', canonicalTarget: '/app/workspaces', disposition: 'redirect', guard: 'role', allowedRoles: TENANT_OR_SUPER_ADMIN, redirectTo: '/app/workspaces' },
 ] as const;

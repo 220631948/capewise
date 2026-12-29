@@ -593,6 +593,7 @@ import { createEnvironmentalRiskRouter } from './src/server/routes/environmental
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
+import { createAdminSourceHealthHandler } from './src/server/routes/adminSourceHealthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
@@ -1184,6 +1185,13 @@ async function startServer() {
   // /api/health answers in production (dist) as well as dev (Vite middleware).
   registerHealthRoute(app, { getAdminApp });
 
+  // Admin live upstream source probes — tenant_admin / super_admin only.
+  app.get(
+    '/api/admin/source-health',
+    adminRequireRole(['tenant_admin', 'super_admin']),
+    createAdminSourceHealthHandler()
+  );
+
   // ---------------------------------------------------------------------------
   // Development auth bootstrap (OPT-IN, default OFF)
   //
@@ -1410,43 +1418,28 @@ async function startServer() {
     }
   });
 
-  app.post('/api/recompute-tiles', requireAuth(), async (req, res) => {
-    const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-
-    const { tenantId, dataCollection } = req.body;
+  app.post('/api/recompute-tiles', adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
+    const { tenantId } = req.body ?? {};
 
     try {
-      // Bearer verify + identity resolution handled by requireAuth (Phase 2).
+      // Bearer verify + role + identity resolution handled by adminRequireRole.
       const { isSuperAdmin: isSuper, tenantId: callerTenantId } = (req as AuthedRequest).auth.identity;
 
-      // Require explicit tenantId for non-super callers to prevent cross-tenant mutation
+      // Require explicit tenantId for non-super callers to prevent cross-tenant requests
       if (!isSuper) {
         if (!tenantId) {
-          return res.status(400).json({ error: "tenantId is required for this operation", code: 'TENANT_ID_REQUIRED' });
+          return res.status(400).json({ error: 'tenantId is required for this operation', code: 'TENANT_ID_REQUIRED' });
         }
         if (callerTenantId !== tenantId) {
-          return res.status(403).json({ error: "Forbidden: Cannot recompute tiles for a different tenant" });
+          return res.status(403).json({ error: 'Forbidden: Cannot recompute tiles for a different tenant' });
         }
       }
 
-      const targetTenant = tenantId || callerTenantId;
-      console.log(`Triggering vector tile recomputation for ${dataCollection} in tenant ${targetTenant}...`);
-      // In a real environment, this would call tippecanoe or a tile server API
-      // Here we just simulate success
-      setTimeout(async () => {
-        if (db) {
-          await db.collection('system_events').add({
-            type: 'TILE_RECOMPUTED',
-            collection: dataCollection,
-            tenantId: targetTenant,
-            status: 'completed',
-            timestamp: FieldValue.serverTimestamp()
-          });
-        }
-      }, 2000);
-
-      res.json({ success: true, message: "Tile recomputation triggered successfully." });
+      return res.status(501).json({
+        success: false,
+        code: 'TILE_PIPELINE_NOT_IMPLEMENTED',
+        message: 'Vector tile recomputation pipeline is not yet implemented on this server.',
+      });
     } catch (err) {
       sendSafeError(res, err);
     }
