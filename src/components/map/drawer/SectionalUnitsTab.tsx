@@ -57,14 +57,29 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Search, UserCircle2 } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronRight,
+  Info,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  Upload,
+  UserCircle2,
+} from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import type { ParcelRecord } from '@/types/domain';
 import type { DrawerTabComponentProps } from './types';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useEntitlement } from '@/hooks/useEntitlement';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import {
+  STSMA_EUA_DISCLAIMER,
+  type EuaStatutoryOrigin,
+  type PqIntegrityStatus,
+  type RatesProvenance,
+} from '@/types/sectionalTitle';
 import { formatZar } from '@/utils/formatters';
 
 export interface SectionalScheme {
@@ -77,6 +92,15 @@ export interface SectionalScheme {
   registrationDate: string;
   status: string;
   sections: SectionalUnit[];
+  pqSum?: number;
+  pqIntegrityStatus?: PqIntegrityStatus;
+  euaDisclaimer?: string;
+  totalUnitsCount?: number;
+  isLoading?: boolean;
+  entitlementRequired?: boolean;
+  entitlementMessage?: string | null;
+  error?: string | null;
+  onRetry?: () => void;
 }
 
 export interface SectionalUnit {
@@ -88,7 +112,17 @@ export interface SectionalUnit {
   participationQuota: number; // stored as fraction, e.g. 0.0238 = 2.38%
   floorLevel: string | null;
   useType: string;
-  valuationZar: number | null;
+  valuationZar?: number | null;
+  municipalValuationZar?: number | null;
+  derivedValuationZar?: number | null;
+  monthlyRatesZar?: number | null;
+  ratesProvenance?: RatesProvenance;
+  ratesEstimate?: {
+    monthlyRatesZar: number;
+    statutoryExemptionZar: number;
+    formula: string;
+    advisory: string;
+  } | null;
   exclusiveUseAreas: ExclusiveUseArea[];
 }
 
@@ -97,6 +131,7 @@ export interface ExclusiveUseArea {
   euaType: string;
   euaIdentifier: string;
   floorAreaM2: number | null;
+  statutoryOrigin?: EuaStatutoryOrigin;
 }
 
 export interface SectionalUnitsTier {
@@ -139,12 +174,96 @@ function formatPqPercent(participationQuota: number): string {
   return `${(Number(participationQuota) * 100).toFixed(2)}%`;
 }
 
+function resolvePqIntegrity(
+  scheme: SectionalScheme,
+): { pqSum: number; status: PqIntegrityStatus } {
+  const pqSum =
+    typeof scheme.pqSum === 'number' && Number.isFinite(scheme.pqSum)
+      ? scheme.pqSum
+      : Number(
+          (scheme.sections ?? [])
+            .reduce((acc, s) => acc + (Number(s.participationQuota) || 0), 0)
+            .toFixed(6),
+        );
+
+  if (scheme.pqIntegrityStatus) {
+    return { pqSum, status: scheme.pqIntegrityStatus };
+  }
+
+  let status: PqIntegrityStatus = 'BALANCED';
+  if (pqSum < 0.999 || pqSum > 1.001) {
+    status = 'PQ_SUM_INTEGRITY_VIOLATION';
+  } else if (Math.abs(pqSum - 1.0) > 0.00005) {
+    status = 'PQ_ROUNDING_DISCREPANCY';
+  }
+  return { pqSum, status };
+}
+
+function pqBadgeConfig(status: PqIntegrityStatus): {
+  label: string;
+  classes: string;
+} {
+  switch (status) {
+    case 'BALANCED':
+      return {
+        label: 'BALANCED',
+        classes: 'bg-state-success-bg border-state-success-border text-state-success',
+      };
+    case 'PQ_ROUNDING_DISCREPANCY':
+      return {
+        label: 'PQ_ROUNDING_DISCREPANCY',
+        classes: 'bg-state-warning-bg border-state-warning-border text-state-warning',
+      };
+    case 'PQ_SUM_INTEGRITY_VIOLATION':
+      return {
+        label: 'PQ_SUM_INTEGRITY_VIOLATION',
+        classes: 'bg-state-error-bg border-state-error-border text-state-error',
+      };
+  }
+}
+
+function formatRatesProvenanceLabel(provenance?: RatesProvenance): string {
+  switch (provenance) {
+    case 'PROVENANCE_MUNICIPAL_ROLL':
+      return 'Municipal Roll';
+    case 'PROVENANCE_DERIVED_ESTIMATE':
+      return 'Derived Estimate (PQ × Parent)';
+    case 'PENDING':
+      return 'Pending (no roll value)';
+    default:
+      return 'Unverified';
+  }
+}
+
+function formatEuaStatutoryOrigin(origin?: EuaStatutoryOrigin): {
+  label: string;
+  isUnrecorded: boolean;
+} {
+  if (origin === 'BODY_CORPORATE_RULE_UNRECORDED') {
+    return {
+      label: 'Body Corporate Rule (Unrecorded)',
+      isUnrecorded: true,
+    };
+  }
+  if (origin === 'NOTARIAL_DEED_OF_CESSION') {
+    return {
+      label: 'Notarial Deed of Cession',
+      isUnrecorded: false,
+    };
+  }
+  return {
+    label: 'Statutory Origin Unspecified',
+    isUnrecorded: true,
+  };
+}
+
 interface SectionalUnitsTabProps extends DrawerTabComponentProps {
   className?: string;
 }
 
 export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
   feature,
+  onOpenSectionalIngest,
   className,
 }) => {
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
@@ -176,6 +295,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
   // No AuthProvider (e.g. standalone render): fail-closed to standard_user.
   const auth = useOptionalAuth();
   const role = auth?.role || 'standard_user';
+  const canIngestScheme = role === 'tenant_admin' || role === 'super_admin';
   const sg26 =
     (feature as unknown as Record<string, unknown>).sg26Code ||
     (feature as unknown as Record<string, unknown>).erfNumber;
@@ -184,15 +304,27 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
     featureKey: ENTITLEMENT_FEATURE_KEY,
   });
   const isProEntitled = auth ? entitlement.isEntitled : false;
-  const entitlementLoading = auth ? entitlement.isLoading : false;
 
   const tier = useMemo(() => deriveTier(role, isProEntitled), [role, isProEntitled]);
 
   const scheme = useMemo(() => getSectionalScheme(feature), [feature]);
   const parentVal = useMemo(() => parentValuationZar(feature), [feature]);
-  const ratesUnavailable = parentVal == null || parentVal <= 0;
 
   const sections = useMemo(() => scheme?.sections ?? [], [scheme]);
+  const hasMunicipalRollRates = useMemo(
+    () => sections.some((u) => u.ratesProvenance === 'PROVENANCE_MUNICIPAL_ROLL'),
+    [sections],
+  );
+  const ratesUnavailable = (parentVal == null || parentVal <= 0) && !hasMunicipalRollRates;
+
+  const isLockedByServerOrTier = Boolean(scheme?.entitlementRequired || tier.kind === 'free');
+  const euaDisclaimer = scheme?.euaDisclaimer || STSMA_EUA_DISCLAIMER;
+
+  const pqIntegrity = useMemo(
+    () => (scheme ? resolvePqIntegrity(scheme) : null),
+    [scheme],
+  );
+
   const filteredSections = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return sections;
@@ -207,10 +339,11 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
 
   const schemeHeader = useMemo(() => {
     if (!scheme) return null;
+    const badge = pqIntegrity ? pqBadgeConfig(pqIntegrity.status) : null;
     return (
-      <section className="mb-4">
-        <div className="bg-elevated/90 backdrop-blur-sm border border-border-default/80 rounded-xl p-4 shadow-sm">
-          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-3">
+      <section className="mb-2">
+        <div className="bg-elevated/90 backdrop-blur-sm border border-border-default/80 rounded-xl p-4 shadow-sm space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-fg-primary">
                 {scheme.name}
@@ -219,52 +352,120 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                 Scheme {scheme.schemeNumber} • {scheme.status}
               </p>
             </div>
-            <div className="flex items-end gap-4 text-right sm:text-left">
-              <div>
-                <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">
-                  Registered
+            {canIngestScheme && onOpenSectionalIngest && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onOpenSectionalIngest}
+                className="min-h-[44px] text-xs font-semibold gap-1.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Ingest Scheme</span>
+              </Button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+            <div>
+              <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">
+                Registered
+              </span>
+              <span className="tabular-nums font-mono text-sm font-semibold text-fg-primary">
+                {new Date(scheme.registrationDate).toLocaleDateString('en-ZA')}
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">
+                Total sections
+              </span>
+              <span className="tabular-nums font-mono text-sm font-semibold text-fg-primary">
+                {scheme.totalSections}
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">
+                Total PQ
+              </span>
+              {isLockedByServerOrTier || scheme.isLoading || !pqIntegrity ? (
+                <span className="tabular-nums font-mono text-sm font-semibold text-fg-secondary">
+                  —
                 </span>
-                <span className="tabular-nums font-mono text-sm font-semibold text-fg-primary">
-                  {new Date(scheme.registrationDate).toLocaleDateString('en-ZA')}
-                </span>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">
-                  Total sections
-                </span>
-                <span className="tabular-nums font-mono text-sm font-semibold text-fg-primary">
-                  {scheme.totalSections}
-                </span>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">
-                  Total PQ
-                </span>
-                <span className="tabular-nums font-mono text-sm font-semibold text-fg-primary">
-                  100.00%
-                </span>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">
-                  Floor area
-                </span>
-                <span className="tabular-nums font-mono text-sm font-semibold text-fg-primary">
-                  {formatAreaM2(scheme.totalFloorAreaSqm)}
-                </span>
-              </div>
+              ) : (
+                <div className="flex flex-col gap-1">
+                  <span
+                    data-testid="sectional-total-pq"
+                    className="tabular-nums font-mono text-sm font-semibold text-fg-primary"
+                  >
+                    {formatPqPercent(pqIntegrity.pqSum)}
+                  </span>
+                  {badge && (
+                    <span
+                      data-testid="sectional-pq-status-badge"
+                      className={cn(
+                        'inline-flex items-center gap-1 w-fit rounded-md border px-1.5 py-0.5 text-[10px] font-mono font-bold tracking-tight',
+                        badge.classes,
+                      )}
+                    >
+                      {pqIntegrity.status === 'BALANCED' ? (
+                        <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <ShieldAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      )}
+                      <span>{badge.label}</span>
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+            <div>
+              <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">
+                Floor area
+              </span>
+              <span className="tabular-nums font-mono text-sm font-semibold text-fg-primary">
+                {formatAreaM2(scheme.totalFloorAreaSqm)}
+              </span>
             </div>
           </div>
-          {ratesUnavailable && (
-            <div className="flex items-center gap-2 px-2 py-1.5 bg-state-warning/10 border border-state-warning/30 rounded-lg text-[11px] font-semibold text-state-warning">
+
+          {!isLockedByServerOrTier && !scheme.isLoading && ratesUnavailable && (
+            <div className="flex items-center gap-2 px-2.5 py-1.5 bg-state-warning-bg border border-state-warning-border rounded-lg text-[11px] font-semibold text-state-warning">
               <span aria-label="Advisory">Rates unavailable (no municipal roll value)</span>
             </div>
           )}
         </div>
       </section>
     );
-  }, [scheme, ratesUnavailable]);
+  }, [
+    scheme,
+    pqIntegrity,
+    isLockedByServerOrTier,
+    ratesUnavailable,
+    canIngestScheme,
+    onOpenSectionalIngest,
+  ]);
+
+  const euaDisclaimerBlock = useMemo(
+    () => (
+      <section
+        aria-label="STSMA Exclusive Use Area Disclaimer"
+        className="rounded-xl border border-border-default/80 bg-muted/50 p-3 text-[11px] leading-relaxed text-fg-secondary space-y-1.5"
+      >
+        <div className="flex items-start gap-2">
+          <Info className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+          <p>{euaDisclaimer}</p>
+        </div>
+        <p className="text-[10px] text-surface-500 pl-6">
+          Operational note: sectional schemes are currently stored in server memory and reload on
+          server restart until PostgreSQL persistence ships.
+        </p>
+      </section>
+    ),
+    [euaDisclaimer],
+  );
 
   const freeTeaser = useCallback(() => {
+    if (!scheme) return null;
     return (
       <section className="rounded-xl border border-border-default/80 bg-elevated/80 p-6 text-center shadow-sm">
         <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-muted/60 mb-3 opacity-50 blur-sm">
@@ -278,7 +479,9 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
           <span className="font-mono tabular-nums text-fg-secondary">
             {scheme.totalSections} unit{scheme.totalSections !== 1 ? 's' : ''}
           </span>{' '}
-          registered. Unit roster, participation quotas and valuations are Pro-tier content.
+          registered.{' '}
+          {scheme.entitlementMessage ||
+            'Unit roster, participation quotas and valuations are Pro-tier content.'}
         </p>
         <Button
           type="button"
@@ -296,7 +499,54 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         </Button>
       </section>
     );
-  }, [scheme?.totalSections, feature.erfNumber]);
+  }, [scheme, feature.erfNumber]);
+
+  const loadingView = useCallback(
+    () => (
+      <section
+        role="status"
+        aria-live="polite"
+        className="rounded-xl border border-border-default/80 bg-elevated/80 p-5 space-y-3"
+      >
+        <p className="text-xs font-semibold text-fg-secondary">
+          Loading live sectional unit roster…
+        </p>
+        <div className="h-9 w-full rounded-lg bg-muted/70" />
+        <div className="h-24 w-full rounded-lg bg-muted/50" />
+      </section>
+    ),
+    [],
+  );
+
+  const errorView = useCallback(() => {
+    if (!scheme?.error) return null;
+    return (
+      <section
+        role="alert"
+        className="rounded-xl border border-state-error-border bg-state-error-bg p-4 space-y-3 text-xs text-state-error"
+      >
+        <div className="flex items-start gap-2">
+          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="space-y-1">
+            <p className="font-bold">Unable to load sectional unit roster</p>
+            <p>{scheme.error}</p>
+          </div>
+        </div>
+        {scheme.onRetry && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={scheme.onRetry}
+            className="min-h-[44px] text-xs font-semibold gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Retry</span>
+          </Button>
+        )}
+      </section>
+    );
+  }, [scheme]);
 
   const rosterTable = useCallback(() => {
     return (
@@ -325,33 +575,34 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
           <table role="grid" aria-label="Sectional scheme unit roster" className="w-full text-sm border-collapse">
             <thead>
               <tr>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="px-3 text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   Section #
                 </th>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="px-3 text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   Door #
                 </th>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="px-3 text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   Floor Area m²
                 </th>
-                <th scope="col" className="text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="px-3 text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   PQ %
                 </th>
-                <th scope="col" className="text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="px-3 text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   Est. Value
                 </th>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="px-3 text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   EUAs
                 </th>
-                <th scope="col" className="text-right w-12 text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="px-3 text-right w-12 text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
                   &nbsp;
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-default/80">
               {filteredSections.map((unit) => {
-                const rates = coctFY2025(Number(unit.valuationZar ?? 0), feature.zoning ?? 'SR1');
                 const isSelected = selectedUnitId === unit.id;
+                const displayValuation =
+                  unit.derivedValuationZar ?? unit.municipalValuationZar ?? unit.valuationZar ?? null;
                 return (
                   <tr
                     key={unit.id}
@@ -394,8 +645,8 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                     <td
                       className="p-3 align-middle tabular-nums font-mono text-fg-primary border-b border-border-default/60"
                     >
-                      {unit.valuationZar != null && Number.isFinite(unit.valuationZar) && unit.valuationZar > 0
-                        ? formatZar(unit.valuationZar, { fallback: '—' })
+                      {displayValuation != null && Number.isFinite(displayValuation) && displayValuation > 0
+                        ? formatZar(displayValuation, { fallback: '—' })
                         : '—'}
                     </td>
                     <td
@@ -438,26 +689,33 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         </div>
 
         {ratesUnavailable && (
-          <div className="flex items-center gap-2 px-2 py-1.5 bg-state-warning/10 border border-state-warning/30 rounded-lg text-[11px] font-semibold text-state-warning">
+          <div className="flex items-center gap-2 px-2.5 py-1.5 bg-state-warning-bg border border-state-warning-border rounded-lg text-[11px] font-semibold text-state-warning">
             <span aria-label="Advisory">Rates unavailable (no municipal roll value)</span>
           </div>
         )}
       </section>
     );
-  }, [sections, filteredSections, searchQuery, selectedUnitId, feature.zoning, ratesUnavailable]);
+  }, [sections, filteredSections, searchQuery, selectedUnitId, ratesUnavailable]);
 
   const unitDetail = useMemo(() => {
     if (!selectedUnitId) return null;
     const unit = sections.find((s) => s.id === selectedUnitId);
     if (!unit) return null;
-    const rates = coctFY2025(Number(unit.valuationZar ?? 0), feature.zoning ?? 'SR1');
+    const displayValuation =
+      unit.derivedValuationZar ?? unit.municipalValuationZar ?? unit.valuationZar ?? null;
+    const serverMonthlyRates =
+      unit.monthlyRatesZar ?? unit.ratesEstimate?.monthlyRatesZar ?? null;
+    const unitRatesPending =
+      unit.ratesProvenance === 'PENDING' ||
+      (serverMonthlyRates == null && ratesUnavailable);
+
     return (
-      <section className="rounded-xl border border-border-default/80 bg-elevated/90 p-4 shadow-sm">
-        <div className="flex items-center justify-between mb-3">
+      <section className="rounded-xl border border-border-default/80 bg-elevated/90 p-4 shadow-sm space-y-4">
+        <div className="flex items-center justify-between">
           <button
             type="button"
             onClick={() => setSelectedUnitId(null)}
-            className="-mr-2 inline-flex items-center justify-center p-1.5 text-xs font-bold uppercase tracking-wider text-surface-500 hover:text-fg-primary rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="-mr-2 inline-flex items-center justify-center min-h-[44px] px-2 text-xs font-bold uppercase tracking-wider text-surface-500 hover:text-fg-primary rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             aria-label="Back to roster — sectional units"
           >
             <span className="flex items-center gap-1">
@@ -502,38 +760,98 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
           <div className="flex justify-between text-xs border-b border-border-default/60 pb-1">
             <dt className="text-surface-500">Est. value</dt>
             <dd className="tabular-nums font-mono text-fg-primary">
-              {unit.valuationZar != null && Number.isFinite(unit.valuationZar) && unit.valuationZar > 0
-                ? formatZar(unit.valuationZar, { fallback: '—' })
+              {displayValuation != null && Number.isFinite(displayValuation) && displayValuation > 0
+                ? formatZar(displayValuation, { fallback: '—' })
                 : '—'}
             </dd>
           </div>
           <div className="flex justify-between text-xs border-b border-border-default/60 pb-1">
             <dt className="text-surface-500">CoCT monthly rates (FY2025)</dt>
-            <dd className="tabular-nums font-mono text-fg-primary">
-              {ratesUnavailable
+            <dd className="tabular-nums font-mono text-fg-primary text-right">
+              {unitRatesPending
                 ? 'Rates unavailable (no municipal roll value)'
-                : Number.isFinite(rates.monthlyPropertyRatesZar) && rates.monthlyPropertyRatesZar > 0
-                  ? formatZar(rates.monthlyPropertyRatesZar, { fallback: '—' })
+                : serverMonthlyRates != null && Number.isFinite(serverMonthlyRates) && serverMonthlyRates > 0
+                  ? formatZar(serverMonthlyRates, { fallback: '—' })
                   : '—'}
             </dd>
           </div>
-          <div className="flex justify-between text-xs pb-1">
-            <dt className="text-surface-500">Exclusive use areas</dt>
-            <dd className="tabular-nums font-mono text-fg-primary">
-              {unit.exclusiveUseAreas.length > 0
-                ? unit.exclusiveUseAreas.map((e) => `${e.euaIdentifier} (${e.euaType})`).join(', ')
-                : '—'}
+          {unit.ratesProvenance && (
+            <div className="flex justify-between items-center text-xs border-b border-border-default/60 pb-1">
+              <dt className="text-surface-500">Rates provenance</dt>
+              <dd>
+                <span
+                  data-testid="unit-rates-provenance"
+                  className={cn(
+                    'inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-mono font-semibold',
+                    unit.ratesProvenance === 'PROVENANCE_MUNICIPAL_ROLL'
+                      ? 'bg-state-success-bg border-state-success-border text-state-success'
+                      : unit.ratesProvenance === 'PROVENANCE_DERIVED_ESTIMATE'
+                        ? 'bg-state-warning-bg border-state-warning-border text-state-warning'
+                        : 'bg-muted border-border-default text-fg-secondary',
+                  )}
+                >
+                  {formatRatesProvenanceLabel(unit.ratesProvenance)}
+                </span>
+              </dd>
+            </div>
+          )}
+          <div className="space-y-1.5 pt-1">
+            <dt className="text-xs text-surface-500">Exclusive use areas</dt>
+            <dd className="text-xs text-fg-primary">
+              {unit.exclusiveUseAreas.length > 0 ? (
+                <ul className="space-y-1.5">
+                  {unit.exclusiveUseAreas.map((eua) => {
+                    const origin = formatEuaStatutoryOrigin(eua.statutoryOrigin);
+                    return (
+                      <li
+                        key={eua.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-default/70 bg-muted/40 px-2.5 py-1.5"
+                      >
+                        <span className="tabular-nums font-mono font-semibold text-fg-primary">
+                          {eua.euaIdentifier} ({eua.euaType}
+                          {eua.floorAreaM2 != null ? `, ${formatAreaM2(eua.floorAreaM2)}` : ''})
+                        </span>
+                        <span
+                          data-testid={`eua-origin-${eua.euaIdentifier}`}
+                          className={cn(
+                            'inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-mono font-semibold',
+                            origin.isUnrecorded
+                              ? 'bg-state-warning-bg border-state-warning-border text-state-warning'
+                              : 'bg-state-success-bg border-state-success-border text-state-success',
+                          )}
+                        >
+                          {origin.label}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <span className="font-mono text-fg-secondary">—</span>
+              )}
             </dd>
           </div>
         </dl>
       </section>
     );
-  }, [selectedUnitId, sections, ratesUnavailable, feature.zoning]);
+  }, [selectedUnitId, sections, ratesUnavailable]);
 
-  const rosterOrDetail = selectedUnitId ? unitDetail : (
+  const rosterOrDetail = selectedUnitId ? (
+    <>
+      {unitDetail}
+      {euaDisclaimerBlock}
+    </>
+  ) : (
     <>
       {schemeHeader}
-      {tier.kind === 'free' ? freeTeaser() : rosterTable()}
+      {scheme?.isLoading
+        ? loadingView()
+        : scheme?.error
+          ? errorView()
+          : isLockedByServerOrTier
+            ? freeTeaser()
+            : rosterTable()}
+      {euaDisclaimerBlock}
     </>
   );
 

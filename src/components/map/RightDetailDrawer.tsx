@@ -67,8 +67,10 @@ import {
   Layers,
   MapPin,
   Flag,
+  Upload,
 } from 'lucide-react';
 import { buildSupportUrl } from '@/lib/supportTickets';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/Button';
 import {
   Dialog,
@@ -156,6 +158,11 @@ const CommercialSnapshotCheckoutModal = lazy(() =>
 const SectionalUnitsTab = lazy(() =>
   import('@/components/map/drawer/SectionalUnitsTab').then((m) => ({ default: m.SectionalUnitsTab }))
 );
+const SectionalSchemeIngestModal = lazy(() =>
+  import('@/components/map/drawer/SectionalSchemeIngestModal').then((m) => ({
+    default: m.SectionalSchemeIngestModal,
+  }))
+);
 
 export type { RightDetailDrawerTab, CanonicalDrawerTab };
 
@@ -193,6 +200,7 @@ export interface RightDetailDrawerProps {
     category?: 'residential' | 'commercial' | 'industrial';
     label?: string;
   }) => void;
+  onSectionalSchemeIngested?: () => void;
   isActive?: boolean;
   isInert?: boolean;
 }
@@ -225,10 +233,15 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   activeTab: externalActiveTab,
   onTabChange,
   onOpenRatesCalculator,
+  onSectionalSchemeIngested,
   isActive = true,
   isInert = false,
 }) => {
   const navigate = useNavigate();
+  const authContext = useOptionalAuth();
+  const canIngestSectionalScheme =
+    authContext?.role === 'tenant_admin' || authContext?.role === 'super_admin';
+  const [isSectionalIngestOpen, setIsSectionalIngestOpen] = useState(false);
   const [internalTab, setInternalTab] = useState<RightDetailDrawerTab>('overview');
   const activeTab = externalActiveTab !== undefined ? externalActiveTab : internalTab;
   const normalizedActiveTab = normalizeDrawerTab(activeTab);
@@ -737,6 +750,9 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       setCommercialInitialProfile(profile ?? 'TIER_1_FACTUAL');
       setIsCommercialModalOpen(true);
     },
+    onOpenSectionalIngest: canIngestSectionalScheme
+      ? () => setIsSectionalIngestOpen(true)
+      : undefined,
     isActive,
     isInert,
   };
@@ -797,6 +813,15 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                     <Building2 className="h-4 w-4 text-primary-600 dark:text-primary-400" />
                     <span>+ Add Acquisition Deal</span>
                   </DropdownMenuItem>
+                  {canIngestSectionalScheme && (
+                    <DropdownMenuItem
+                      onClick={() => setIsSectionalIngestOpen(true)}
+                      className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <Upload className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+                      <span>Ingest Sectional Scheme</span>
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem
                     asChild
                     className="cursor-pointer gap-2 min-h-[44px] px-3 py-2 text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
@@ -1140,6 +1165,25 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 title: "Dossier ready",
                 description: `Verification Seal #${result.sealId.slice(0, 8)} issued. Vector PDF download ready.`,
                 variant: "default",
+              });
+            }}
+          />
+        </Suspense>
+      )}
+      {/* Role-gated Sectional Scheme Ingest Modal (tenant_admin / super_admin only) */}
+      {isSectionalIngestOpen && canIngestSectionalScheme && feature && (
+        <Suspense fallback={null}>
+          <SectionalSchemeIngestModal
+            isOpen={isSectionalIngestOpen}
+            onClose={() => setIsSectionalIngestOpen(false)}
+            parentErfId={String((feature as any).sg26Code ?? feature.erfNumber ?? feature.id ?? '')}
+            tenantId={authContext?.claims?.tenantId ?? null}
+            onIngestSuccess={(result) => {
+              onSectionalSchemeIngested?.();
+              toast({
+                title: 'Sectional scheme ingested',
+                description: `${result.schemeNumber} (${result.sectionsCount} sections, PQ ${(result.pqSum * 100).toFixed(2)}%) loaded into drawer.`,
+                variant: 'default',
               });
             }}
           />

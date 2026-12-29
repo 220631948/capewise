@@ -412,7 +412,16 @@ import { mergeParcelGeometries } from "@/services/siteAssemblyService";
 
 import { useOSINTVerification } from "@/hooks/useOSINTVerification";
 import { useImportedGeoJsonLayers } from "@/hooks/useImportedGeoJsonLayers";
-import { sectionalTitleStore } from "@/services/property/SectionalTitleStore";
+import {
+  fetchParcelSectionalScheme,
+  fetchSchemeUnits,
+} from "@/services/property/sectionalTitleClient";
+import {
+  STSMA_EUA_DISCLAIMER,
+  type PqIntegrityStatus,
+  type SectionalSchemeRecord,
+  type SectionalUnitRecord,
+} from "@/types/sectionalTitle";
 import { useEntitlement } from "@/hooks/useEntitlement";
 import { useBookmarks, type Bookmark as BookmarkItem } from "@/hooks/useBookmarks";
 import { useToast } from "@/components/ui/useToast";
@@ -1437,11 +1446,10 @@ export const MapPage = () => {
     setParcelLookupError(null);
   }, [drawMode, setParcelLookupError]);
 
-  // === PBI-015: Sectional Title Unit Disambiguation ===
-  // The signing-in tenant's demo scheme was seeded on first sign-in
-  // (AuthContext). Enrich the selected parcel with its scheme so the
-  // RightDetailDrawer 'Scheme Units' tab mounts, and expose the unit
-  // roster for SectionalUnitsLayer's clustered markers.
+  // === PBI-015: Sectional Title Unit Disambiguation (Live Express APIs) ===
+  // Resolve registered sectional schemes via GET /api/parcels/:parcelId/sectional-scheme
+  // and GET /api/schemes/:schemeId/units with Firebase Bearer auth. Handles loading,
+  // HTTP 402 Pro entitlement gating, and immediate post-ingest refresh.
   const {
     isEntitled: sectionalRosterPurchased,
   } = useEntitlement({
@@ -1451,40 +1459,171 @@ export const MapPage = () => {
     featureKey: 'sectional-units',
   });
 
-  const sectionalSchemeRecord = useMemo(() => {
-    if (!selectedErf || !profile?.tenantId) return null;
-    try {
-      const parcelKey = String(
-        (selectedErf as any).sg26Code ?? selectedErf.erfNumber ?? selectedErf.id
-      );
-      const scheme = sectionalTitleStore.getSchemeByParentErf(parcelKey, profile.tenantId);
-      if (!scheme) return null;
-      return { ...scheme, sections: sectionalTitleStore.getSectionsBySchemeId(scheme.id) };
-    } catch (err) {
-      console.warn('[MapPage] Sectional scheme resolution failed:', err);
-      return null;
+  const [sectionalRefreshTick, setSectionalRefreshTick] = useState(0);
+  const [sectionalSchemeRecord, setSectionalSchemeRecord] = useState<
+    (SectionalSchemeRecord & {
+      sections: SectionalUnitRecord[];
+      pqSum?: number;
+      pqIntegrityStatus?: PqIntegrityStatus;
+      euaDisclaimer?: string;
+      totalUnitsCount?: number;
+      isLoading?: boolean;
+      entitlementRequired?: boolean;
+      entitlementMessage?: string | null;
+      error?: string | null;
+    }) | null
+  >(null);
+
+  const handleRefreshSectionalScheme = useCallback(() => {
+    setSectionalRefreshTick((prev) => prev + 1);
+  }, []);
+
+  const handleSectionalSchemeIngested = useCallback(() => {
+    setSectionalRefreshTick((prev) => prev + 1);
+    setRightDrawerTab('scheme-units' as unknown as RightDetailDrawerTab);
+  }, [setRightDrawerTab]);
+
+  useEffect(() => {
+    if (!selectedErf) {
+      setSectionalSchemeRecord(null);
+      return;
     }
-  }, [selectedErf, profile?.tenantId]);
+
+    const parcelKey = String(
+      (selectedErf as any).sg26Code ?? selectedErf.erfNumber ?? selectedErf.id ?? '',
+    ).trim();
+    if (!parcelKey) {
+      setSectionalSchemeRecord(null);
+      return;
+    }
+
+    const rawParentVal =
+      selectedErf.lastValuation ??
+      (selectedErf as any).valuationZar ??
+      (selectedErf as any).marketValuation ??
+      null;
+    const parentValuationZar =
+      Number.isFinite(Number(rawParentVal)) && Number(rawParentVal) > 0
+        ? Number(rawParentVal)
+        : undefined;
+    const zoning = selectedErf.zoning ? String(selectedErf.zoning) : undefined;
+
+    const controller = new AbortController();
+    let cancelled = false;
+
+    setSectionalSchemeRecord(null);
+
+    const loadSectionalScheme = async () => {
+      const lookup = await fetchParcelSectionalScheme(parcelKey, {
+        signal: controller.signal,
+      });
+      if (cancelled || controller.signal.aborted) return;
+
+      if (lookup.kind !== 'ok' || !lookup.data.hasSectionalScheme || !lookup.data.scheme) {
+        setSectionalSchemeRecord(null);
+        return;
+      }
+
+      const summaryScheme = lookup.data.scheme;
+      setSectionalSchemeRecord({
+        ...summaryScheme,
+        sections: [],
+        euaDisclaimer: STSMA_EUA_DISCLAIMER,
+        isLoading: true,
+        entitlementRequired: false,
+        entitlementMessage: null,
+        error: null,
+      });
+
+      const unitsResult = await fetchSchemeUnits(summaryScheme.id, {
+        parentValuationZar,
+        zoning,
+        signal: controller.signal,
+      });
+      if (cancelled || controller.signal.aborted) return;
+
+      if (unitsResult.kind === 'ok') {
+        const detail = unitsResult.data;
+        setSectionalSchemeRecord({
+          ...detail.scheme,
+          sections: detail.units,
+          pqSum: detail.pqSum,
+          pqIntegrityStatus: detail.pqIntegrityStatus,
+          euaDisclaimer: detail.euaDisclaimer || STSMA_EUA_DISCLAIMER,
+          totalUnitsCount: detail.totalUnitsCount,
+          isLoading: false,
+          entitlementRequired: false,
+          entitlementMessage: null,
+          error: null,
+        });
+        return;
+      }
+
+      if (unitsResult.kind === 'entitlement_required') {
+        setSectionalSchemeRecord({
+          ...summaryScheme,
+          totalSections: unitsResult.totalSections ?? summaryScheme.totalSections,
+          sections: [],
+          euaDisclaimer: STSMA_EUA_DISCLAIMER,
+          isLoading: false,
+          entitlementRequired: true,
+          entitlementMessage: unitsResult.message,
+          error: null,
+        });
+        return;
+      }
+
+      if (unitsResult.kind === 'error' && unitsResult.aborted) {
+        return;
+      }
+
+      setSectionalSchemeRecord({
+        ...summaryScheme,
+        sections: [],
+        euaDisclaimer: STSMA_EUA_DISCLAIMER,
+        isLoading: false,
+        entitlementRequired: false,
+        entitlementMessage: null,
+        error: unitsResult.message,
+      });
+    };
+
+    void loadSectionalScheme();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [selectedErf, profile?.tenantId, sectionalRefreshTick]);
 
   const sectionalUnits = useMemo(
-    () => sectionalSchemeRecord?.sections ?? [],
+    () => (sectionalSchemeRecord?.entitlementRequired ? [] : sectionalSchemeRecord?.sections ?? []),
     [sectionalSchemeRecord]
   );
 
-  // Mirror SectionalUnitsTab's tier logic: non-standard roles (tenant_admin,
-  // super_admin) count as Pro; otherwise a purchased per-parcel entitlement
-  // unlocks the roster. Standard users without entitlement see the drawer
-  // teaser and no unit markers.
-  const sectionalRosterPro =
-    (profile?.role && profile.role !== 'standard_user') || sectionalRosterPurchased;
+  // Mirror SectionalUnitsTab's tier logic: when the server enforces HTTP 402
+  // (entitlementRequired), never show unit markers. Otherwise privileged roles
+  // or a purchased per-parcel entitlement unlock markers.
+  const sectionalRosterPro = Boolean(
+    !sectionalSchemeRecord?.entitlementRequired &&
+      ((profile?.role && profile.role !== 'standard_user') ||
+        sectionalRosterPurchased ||
+        (sectionalSchemeRecord && sectionalSchemeRecord.sections.length > 0))
+  );
 
-  // Feature passed to RightDetailDrawer carries the scheme so the
+  // Feature passed to RightDetailDrawer carries the live scheme response so the
   // 'Scheme Units' tab mounts for this parcel.
   const drawerFeature = useMemo(() => {
     if (!selectedErf) return selectedErf;
     if (!sectionalSchemeRecord) return selectedErf;
-    return { ...selectedErf, sectionalScheme: sectionalSchemeRecord } as typeof selectedErf;
-  }, [selectedErf, sectionalSchemeRecord]);
+    return {
+      ...selectedErf,
+      sectionalScheme: {
+        ...sectionalSchemeRecord,
+        onRetry: handleRefreshSectionalScheme,
+      },
+    } as typeof selectedErf;
+  }, [selectedErf, sectionalSchemeRecord, handleRefreshSectionalScheme]);
   const activeMajorOverlay = useOverlayRegistry((s) => s.activeMajorOverlay);
   const setActiveMajorOverlay = useOverlayRegistry((s) => s.setActiveMajorOverlay);
   const setMobileSheetOpen = useOverlayRegistry((s) => s.setMobileSheetOpen);
@@ -7707,6 +7846,7 @@ export const MapPage = () => {
                 isActive={activeMajorOverlay === 'right-drawer'}
                 isInert={false}
                 onOpenRatesCalculator={openRatesCalculator}
+                onSectionalSchemeIngested={handleSectionalSchemeIngested}
               />
             ) : null}
             </div>

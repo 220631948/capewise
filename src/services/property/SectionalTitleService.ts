@@ -43,6 +43,7 @@ import {
   type SectionalSchemeSummaryResponse,
   type PqIntegrityStatus,
   type RatesProvenance,
+  STSMA_EUA_DISCLAIMER,
 } from '@/types/sectionalTitle';
 import {
   SectionalTitleStore,
@@ -50,10 +51,7 @@ import {
 } from '@/services/property/SectionalTitleStore';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 
-export const STSMA_EUA_DISCLAIMER =
-  'Sectional title exclusive use areas (EUAs) reflect registered notarial deeds of cession filed at the Deeds Office. ' +
-  'Unregistered parking bays or storerooms may be allocated under private Body Corporate Conduct Rules ' +
-  '(Section 10 of Sectional Titles Schemes Management Act 8 of 2011) and are not certified.';
+export { STSMA_EUA_DISCLAIMER };
 
 export interface GetUnitsOptions {
   parentValuationZar?: number | null;

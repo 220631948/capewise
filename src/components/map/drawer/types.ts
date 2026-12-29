@@ -293,6 +293,8 @@ export interface DrawerTabContext {
   }) => void;
   /** Opens commercial dossier checkout pre-selected to Tier 1 or Tier 2 */
   onOpenCommercialCheckout?: (initialProfile?: DossierProfile) => void;
+  /** Opens role-gated sectional scheme ingest modal (tenant_admin / super_admin only) */
+  onOpenSectionalIngest?: () => void;
   /** Optional suburb-level headroom summary (EXP-01) */
   suburbHeadroom?: {
     suburb: string;

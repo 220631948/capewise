@@ -172,33 +172,36 @@ describe('PBI-015: Per-Tenant Demo Seeding (C-2)', () => {
   });
 });
 
-describe('PBI-015: Live Sandbox Wiring Contract (static source checks)', () => {
+describe('PBI-015: Live API Wiring Contract (static source checks)', () => {
   const readRepoFile = (relativePath: string): string =>
     readFileSync(new URL(`../${relativePath}`, import.meta.url), 'utf8');
 
-  it('11. AuthContext seeds sectionalDemo for claims.tenantId exactly once per tenant', () => {
+  it('11. AuthContext no longer imports or seeds client-side SectionalTitleStore', () => {
     const src = readRepoFile('src/contexts/AuthContext.tsx');
     assert.ok(
-      src.includes("import { sectionalTitleStore } from '@/services/property/SectionalTitleStore'") ||
-        src.includes("import('@/services/property/SectionalTitleStore')"),
-      'AuthContext must import the sectional title store'
+      !src.includes('SectionalTitleStore'),
+      'AuthContext must not import SectionalTitleStore in the client bundle'
     );
     assert.ok(
-      src.includes('sectionalTitleStore.seedDemoForTenant(tenantId)'),
-      'AuthContext must call seedDemoForTenant on first tenant sign-in'
-    );
-    assert.ok(
-      src.includes('seededSectionalDemoTenants'),
-      'AuthContext must guard the seed once per tenant'
+      !src.includes('seedDemoForTenant'),
+      'AuthContext must not seed browser-only demo fixtures'
     );
   });
 
-  it('12. MapPage enriches the drawer feature and mounts SectionalUnitsLayer', () => {
+  it('12. MapPage resolves schemes via live Express APIs and mounts SectionalUnitsLayer', () => {
     const src = readRepoFile('src/pages/app/MapPage.tsx');
+    assert.ok(
+      !src.includes('SectionalTitleStore'),
+      'MapPage must not import SectionalTitleStore in the client bundle'
+    );
     assert.ok(src.includes('sectionalSchemeRecord'), 'MapPage must resolve the scheme record');
     assert.ok(
-      src.includes('sectionalTitleStore.getSchemeByParentErf('),
-      'MapPage must resolve the scheme by parent erf for the signed-in tenant'
+      src.includes('fetchParcelSectionalScheme('),
+      'MapPage must call fetchParcelSectionalScheme for the selected parcel'
+    );
+    assert.ok(
+      src.includes('fetchSchemeUnits('),
+      'MapPage must call fetchSchemeUnits for the resolved scheme'
     );
     assert.ok(src.includes('feature={drawerFeature}'), 'drawer must receive the enriched feature');
     assert.ok(src.includes('<SectionalUnitsLayer'), 'MapPage must mount the sectional units layer');
@@ -208,8 +211,12 @@ describe('PBI-015: Live Sandbox Wiring Contract (static source checks)', () => {
     );
   });
 
-  it("13. SectionalUnitsTab listens for 'capewise:unit-selected'", () => {
+  it("13. SectionalUnitsTab listens for 'capewise:unit-selected' and never imports SectionalTitleStore", () => {
     const src = readRepoFile('src/components/map/drawer/SectionalUnitsTab.tsx');
+    assert.ok(
+      !src.includes('SectionalTitleStore'),
+      'SectionalUnitsTab must not import SectionalTitleStore'
+    );
     assert.ok(
       src.includes("window.addEventListener('capewise:unit-selected'"),
       'SectionalUnitsTab must listen for map marker selection events'

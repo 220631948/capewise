@@ -303,4 +303,140 @@ describe('SectionalUnitsTab', () => {
       dom.window.close();
     }
   });
+
+  it('displays server-computed pqSum, pqIntegrityStatus badge, and STSMA_EUA_DISCLAIMER instead of hardcoded 100.00%', () => {
+    const roundingFeature = {
+      ...featureWithScheme(),
+      sectionalScheme: {
+        ...scheme,
+        pqSum: 0.9994,
+        pqIntegrityStatus: 'PQ_ROUNDING_DISCREPANCY' as const,
+        euaDisclaimer:
+          'Sectional title exclusive use areas (EUAs) reflect registered notarial deeds of cession filed at the Deeds Office.',
+      },
+    } as unknown as ParcelRecord;
+
+    const html = norm(render('tenant_admin', roundingFeature));
+    assert.ok(html.includes('99.94%'), 'must render server-computed pqSum percentage');
+    assert.ok(!html.includes('100.00%'), 'must not render hardcoded 100.00%');
+    assert.ok(html.includes('PQ_ROUNDING_DISCREPANCY'), 'must render pqIntegrityStatus badge');
+    assert.ok(
+      html.includes('registered notarial deeds of cession'),
+      'must render STSMA_EUA_DISCLAIMER on scheme view',
+    );
+    assert.ok(
+      html.includes('reload on server restart'),
+      'must display in-memory operational note',
+    );
+  });
+
+  it('renders HTTP 402 entitlementRequired teaser even when role is non-standard, hiding unit data', () => {
+    const lockedFeature = {
+      ...featureWithScheme(),
+      sectionalScheme: {
+        ...scheme,
+        sections: [],
+        entitlementRequired: true,
+        entitlementMessage: 'Unit roster and participation quota analysis require a Pro or Team subscription.',
+      },
+    } as unknown as ParcelRecord;
+
+    const html = norm(render('standard_user', lockedFeature));
+    assert.ok(html.includes('Upgrade to Pro to view roster'), 'must show upgrade CTA on HTTP 402');
+    assert.ok(
+      html.includes('Unit roster and participation quota analysis require a Pro or Team subscription.'),
+      'must display server 402 entitlement message',
+    );
+    assert.ok(!html.includes('101'), 'must not leak door numbers on HTTP 402');
+  });
+
+  it('unit detail card displays EUA statutoryOrigin labels and server ratesProvenance', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/map',
+    });
+
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevCustomEvent = globalThis.CustomEvent;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const richFeature = {
+      ...featureWithScheme(),
+      sectionalScheme: {
+        ...scheme,
+        pqSum: 1.0,
+        pqIntegrityStatus: 'BALANCED' as const,
+        sections: [
+          {
+            ...scheme.sections[0],
+            monthlyRatesZar: 850,
+            ratesProvenance: 'PROVENANCE_DERIVED_ESTIMATE' as const,
+            exclusiveUseAreas: [
+              {
+                id: 'eua-1',
+                euaType: 'parking',
+                euaIdentifier: 'P12',
+                floorAreaM2: 15,
+                statutoryOrigin: 'NOTARIAL_DEED_OF_CESSION' as const,
+              },
+              {
+                id: 'eua-2',
+                euaType: 'storeroom',
+                euaIdentifier: 'S4',
+                floorAreaM2: 6,
+                statutoryOrigin: 'BODY_CORPORATE_RULE_UNRECORDED' as const,
+              },
+            ],
+          },
+        ],
+      },
+    } as unknown as ParcelRecord;
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as any },
+            React.createElement(SectionalUnitsTab, { feature: richFeature } as any),
+          ),
+        );
+      });
+
+      const selectBtn = container.querySelector(
+        'button[aria-label="Select section 1"]',
+      ) as HTMLButtonElement;
+      assert.ok(selectBtn, 'select section button must render');
+
+      await act(async () => {
+        selectBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      });
+
+      const text = norm(container.textContent ?? '');
+      assert.ok(text.includes('Derived Estimate (PQ × Parent)'), 'must show ratesProvenance label');
+      assert.ok(text.includes('Notarial Deed of Cession'), 'must show Notarial Deed of Cession origin');
+      assert.ok(
+        text.includes('Body Corporate Rule (Unrecorded)'),
+        'must show Body Corporate Rule (Unrecorded) origin',
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
 });

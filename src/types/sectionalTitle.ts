@@ -43,9 +43,16 @@ export type SectionUseType = 'residential' | 'commercial' | 'retail' | 'industri
 
 export type EuaType = 'parking' | 'storeroom' | 'garden' | 'balcony' | 'terrace' | 'yard';
 
+export type EuaStatutoryOrigin = 'NOTARIAL_DEED_OF_CESSION' | 'BODY_CORPORATE_RULE_UNRECORDED';
+
 export type RatesProvenance = 'PROVENANCE_MUNICIPAL_ROLL' | 'PROVENANCE_DERIVED_ESTIMATE' | 'PENDING';
 
 export type PqIntegrityStatus = 'BALANCED' | 'PQ_ROUNDING_DISCREPANCY' | 'PQ_SUM_INTEGRITY_VIOLATION';
+
+export const STSMA_EUA_DISCLAIMER =
+  'Sectional title exclusive use areas (EUAs) reflect registered notarial deeds of cession filed at the Deeds Office. ' +
+  'Unregistered parking bays or storerooms may be allocated under private Body Corporate Conduct Rules ' +
+  '(Section 10 of Sectional Titles Schemes Management Act 8 of 2011) and are not certified.';
 
 export interface SectionalSchemeRecord {
   id: string;
@@ -69,7 +76,7 @@ export interface ExclusiveUseAreaRecord {
   euaType: EuaType;
   euaIdentifier: string; // e.g. "P12", "B4", "G1"
   floorAreaM2: number | null;
-  statutoryOrigin?: 'NOTARIAL_DEED_OF_CESSION' | 'BODY_CORPORATE_RULE_UNRECORDED';
+  statutoryOrigin?: EuaStatutoryOrigin;
   metadata?: Record<string, unknown>;
   createdAt?: string;
   updatedAt?: string;
@@ -147,10 +154,21 @@ export interface SectionalTitleIngestPayload {
         euaType: EuaType;
         euaIdentifier: string;
         floorAreaM2?: number;
+        statutoryOrigin?: EuaStatutoryOrigin;
         metadata?: Record<string, unknown>;
       }>;
     }>;
   };
+}
+
+export interface SectionalSchemeIngestResponse {
+  success: boolean;
+  schemeId: string;
+  schemeNumber: string;
+  pqSum: number;
+  pqIntegrityStatus: PqIntegrityStatus;
+  sectionsCount: number;
+  warnings?: string[];
 }
 
 /**

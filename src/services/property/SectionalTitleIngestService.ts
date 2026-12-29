@@ -222,7 +222,10 @@ export class SectionalTitleIngestService {
         euaType: eua.euaType,
         euaIdentifier: eua.euaIdentifier,
         floorAreaM2: eua.floorAreaM2 ?? null,
-        statutoryOrigin: 'NOTARIAL_DEED_OF_CESSION',
+        statutoryOrigin:
+          eua.statutoryOrigin === 'BODY_CORPORATE_RULE_UNRECORDED'
+            ? 'BODY_CORPORATE_RULE_UNRECORDED'
+            : 'NOTARIAL_DEED_OF_CESSION',
         metadata: eua.metadata,
         createdAt: now,
         updatedAt: now,
