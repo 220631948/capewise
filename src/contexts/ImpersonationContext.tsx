@@ -56,6 +56,7 @@ import { AlertTriangle } from 'lucide-react';
 import { AuthContext } from '@/contexts/AuthContext';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { loadFirebaseModule } from '@/lib/firebaseLazy';
+import { invalidateTenantBrandingCache } from '@/services/branding/brandingCacheStore';
 import {
   VIEW_AS_HEADER_NAME,
   clearStoredViewAsSession,
@@ -80,7 +81,7 @@ export interface ImpersonationContextType {
   error: string | null;
 }
 
-const ImpersonationContext = createContext<ImpersonationContextType | null>(null);
+export const ImpersonationContext = createContext<ImpersonationContextType | null>(null);
 
 export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const authCtx = useContext(AuthContext);
@@ -326,6 +327,7 @@ export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({
           target,
         };
 
+        invalidateTenantBrandingCache();
         saveStoredViewAsSession(sessionState);
         setIsImpersonating(true);
         setImpersonatingAdminUid(adminUid);
@@ -388,6 +390,7 @@ export const ImpersonationProvider: React.FC<{ children: React.ReactNode }> = ({
       setError(errorMsg);
       setToast({ message: errorMsg, type: 'error' });
     } finally {
+      invalidateTenantBrandingCache();
       clearLocalSession();
     }
   }, [fetchSecureJson, clearLocalSession]);
@@ -449,4 +452,8 @@ export const useImpersonation = () => {
   const ctx = useContext(ImpersonationContext);
   if (!ctx) throw new Error('useImpersonation must be used inside ImpersonationProvider');
   return ctx;
+};
+
+export const useOptionalImpersonation = () => {
+  return useContext(ImpersonationContext) ?? null;
 };
