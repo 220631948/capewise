@@ -2,62 +2,52 @@
  * ============================================================
  * FILE: src/contexts/ConnectionHealthContext.tsx
  * PURPOSE:
- *   Monitors connectivity of external data services used by the
- *   platform (Firestore, CCT open-data parcel/zoning endpoints and
- *   Google Earth Engine). Runs checks on mount and every three
- *   minutes, exposing per-service status for UI indicators.
+ *   Monitors connectivity of platform and external data services
+ *   (Firestore, CoCT open-data parcel/zoning endpoints, and API/tile
+ *   health) by polling the cached backend readiness endpoint
+ *   `GET /api/health/services`.
  *
  * RESPONSIBILITIES:
  *   - Maintain the list of monitored services and their status
- *   - Check Firestore via getDocFromServer with retry logic
- *   - Check REST endpoints with GET requests
+ *   - Fetch aggregated readiness from GET /api/health/services with a 3000ms timeout
+ *   - Mark services offline with clear error messages when the readiness fetch fails
+ *   - Keep probing consumer-aware so landing and auth routes issue zero health requests
  *
  * ARCHITECTURE ROLE:
- *   Global provider feeding connection/health status to banners and
- *   status components.
+ *   Global provider feeding connection/health status to banners,
+ *   layout status indicators, and diagnostics panels.
  *
  * KEY ELEMENTS:
  *   - ConnectionHealthProvider, useConnectionHealth
- *   - ServiceHealth / ServiceStatus types (exported)
- *   - INITIAL_SERVICES registry
+ *   - fetchServicesHealth, resolveProbeErrorMessage
+ *   - ServiceHealth / ServiceStatus types, INITIAL_SERVICES (exported)
  *
  * DEPENDENCIES:
- *   - firebase/firestore (doc, getDocFromServer)
- *   - @/lib/firebase (db)
- *   - @/source_connectors/cctOpenDataClient (CCT_OPEN_DATA_CONFIG)
+ *   - react
+ *   - @/config/cctOpenDataConfig (CCT_OPEN_DATA_CONFIG)
  *
  * DATA FLOW:
  *   Input:
  *     children: ReactNode
  *   Output:
- *     services array; periodic checkAllServices() calls
+ *     services array; periodic checkAllServices() calls against GET /api/health/services
  *
  * CHANGE NOTES:
- *   - Checks run on idle-deferred schedule and on a 5-minute interval.
- *   - Added AbortController 3s timeout to fetch probes and Promise.race to Firestore probe to prevent connection stalls.
- *   - 2026-09-04: Detect CoCT proxy 200-with-error JSON (499/500) as degraded so
- *     Systems Normal never hides EGISViewer outages; surfaces Token Required / not started.
- *   - 2026-09-07 perf: Set INITIAL_SERVICES status to 'operational' (optimistic default).
- *     Deferred initial checkAllServices via requestIdleCallback (6000ms timeout) so
- *     6s+ ArcGIS ?f=json probes do not block initial map load and LCP budget.
- *   - 2026-09-08: Memoized getServiceStatus and ConnectionHealthContext value with useMemo to eliminate unneeded re-render cascades in AppLayout and child routes.
- *   - 2026-10-09 (OPT-053 / PERF-023): the probe is now **consumer-aware, not route-aware**. `useConnectionHealth`
- *     registers the calling component for its lifetime; the idle + 5-minute interval effect only arms while at least
- *     one consumer is mounted, so `/`, `/sign-in`, `/sign-up` and `/register-tenant` issue 0 arcgis/health requests
- *     instead of 3. `checkAllServices()` itself stays unconditional — a manual refresh must work at any count.
- *     The effect depends on the zero/non-zero **transition** (`hasConsumers`), never on the raw count: depending on
- *     the count re-armed the schedule on every extra consumer mount and measured 2 probes on `/sources` instead of 1.
+ *   - 2026-12-28: Replaced client-side firebase/firestore and direct ArcGIS probes with
+ *     GET /api/health/services so Firestore outages/timeouts and network errors surface
+ *     as `offline` and public `/sources` visits never load the Firebase client SDK.
+ *   - 2026-10-09 (OPT-053 / PERF-023): consumer-aware scheduling preserved so `/`,
+ *     `/sign-in`, `/sign-up`, and `/register-tenant` issue 0 health requests.
+ *   - 2026-09-08: Memoized getServiceStatus and ConnectionHealthContext value with useMemo.
  *
  * AI AGENT NOTES:
- *   - Firestore reachability treats permission-denied as operational.
- *   - Keep health check timeouts under 3000ms.
- *   - Do NOT relocate the provider into `AppLayout` to save these requests: `/sources` and `/sources/:sourceId` are
- *     public routes that render consumers, and `useConnectionHealth()` throws without a provider — that swap turns an
- *     8 kB saving into a white screen on an indexable page (PERF-023's named prohibited fix).
+ *   - Keep health check timeouts at 3000ms via AbortSignal.timeout(3000).
+ *   - Never import firebase/firestore or firebaseLazy here.
+ *   - Do NOT relocate the provider into `AppLayout`: `/sources` and `/sources/:sourceId`
+ *     are public routes that render consumers via SourcesHealthLayout.
  * ============================================================
  */
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo } from 'react';
-import { loadFirebaseModule, loadFirestore } from '@/lib/firebaseLazy';
 import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
 
 export type ServiceStatus = 'operational' | 'degraded' | 'offline' | 'checking';
@@ -79,6 +69,29 @@ interface ConnectionHealthContextType {
   registerConsumer: () => () => void;
 }
 
+export interface FetchServicesHealthOptions {
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  fallbackServices?: ServiceHealth[];
+}
+
+interface RawServiceHealthItem {
+  id?: unknown;
+  name?: unknown;
+  endpoint?: unknown;
+  status?: unknown;
+  lastChecked?: unknown;
+  httpCode?: unknown;
+  errorMessage?: unknown;
+}
+
+const VALID_STATUSES: ReadonlySet<ServiceStatus> = new Set([
+  'operational',
+  'degraded',
+  'offline',
+  'checking',
+]);
+
 export function resolveProbeErrorMessage(error: unknown): string {
   const errName = error instanceof Error ? error.name : (error as { name?: unknown } | null)?.name;
   if (errName === 'AbortError' || errName === 'TimeoutError') {
@@ -93,7 +106,7 @@ export function resolveProbeErrorMessage(error: unknown): string {
 
 const ConnectionHealthContext = createContext<ConnectionHealthContextType | undefined>(undefined);
 
-const INITIAL_SERVICES: ServiceHealth[] = [
+export const INITIAL_SERVICES: ServiceHealth[] = [
   {
     id: 'firestore',
     name: 'Firebase Database',
@@ -121,8 +134,93 @@ const INITIAL_SERVICES: ServiceHealth[] = [
     endpoint: '/api/health',
     status: 'operational',
     lastChecked: null,
-  }
+  },
 ];
+
+function markAllOffline(
+  fallbackServices: ServiceHealth[],
+  errorMessage: string,
+  httpCode?: number,
+): ServiceHealth[] {
+  const checkedAt = new Date();
+  return fallbackServices.map((service) => ({
+    id: service.id,
+    name: service.name,
+    endpoint: service.endpoint,
+    status: 'offline',
+    lastChecked: checkedAt,
+    ...(typeof httpCode === 'number' ? { httpCode } : {}),
+    errorMessage,
+  }));
+}
+
+function normalizeServiceItem(item: RawServiceHealthItem, checkedAt: Date): ServiceHealth | null {
+  if (typeof item.id !== 'string' || typeof item.name !== 'string' || typeof item.endpoint !== 'string') {
+    return null;
+  }
+  const status: ServiceStatus =
+    typeof item.status === 'string' && VALID_STATUSES.has(item.status as ServiceStatus)
+      ? (item.status as ServiceStatus)
+      : 'offline';
+
+  let lastChecked = checkedAt;
+  if (typeof item.lastChecked === 'string') {
+    const parsed = new Date(item.lastChecked);
+    if (!Number.isNaN(parsed.getTime())) {
+      lastChecked = parsed;
+    }
+  }
+
+  return {
+    id: item.id,
+    name: item.name,
+    endpoint: item.endpoint,
+    status,
+    lastChecked,
+    ...(typeof item.httpCode === 'number' ? { httpCode: item.httpCode } : {}),
+    ...(typeof item.errorMessage === 'string' && item.errorMessage.length > 0
+      ? { errorMessage: item.errorMessage }
+      : {}),
+  };
+}
+
+export async function fetchServicesHealth(
+  options: FetchServicesHealthOptions = {},
+): Promise<ServiceHealth[]> {
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const timeoutMs = options.timeoutMs ?? 3000;
+  const fallbackServices = options.fallbackServices ?? INITIAL_SERVICES;
+
+  try {
+    const response = await fetchImpl('/api/health/services', {
+      method: 'GET',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+
+    if (!response.ok) {
+      return markAllOffline(fallbackServices, `HTTP ${response.status}`, response.status);
+    }
+
+    const payload = (await response.json()) as { services?: unknown } | null;
+    if (!payload || !Array.isArray(payload.services) || payload.services.length === 0) {
+      return markAllOffline(fallbackServices, 'Invalid health response');
+    }
+
+    const now = new Date();
+    const normalized = payload.services
+      .map((entry) => normalizeServiceItem(entry as RawServiceHealthItem, now))
+      .filter((entry): entry is ServiceHealth => entry !== null);
+
+    if (normalized.length === 0) {
+      return markAllOffline(fallbackServices, 'Invalid health response');
+    }
+
+    return normalized;
+  } catch (error: unknown) {
+    return markAllOffline(fallbackServices, resolveProbeErrorMessage(error));
+  }
+}
 
 export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [services, setServices] = useState<ServiceHealth[]>(INITIAL_SERVICES);
@@ -143,124 +241,11 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
     };
   }, []);
 
-  const checkService = async (service: ServiceHealth): Promise<ServiceHealth> => {
-    try {
-      if (service.id === 'firestore') {
-         const t0 = performance.now();
-          let isOk = false;
-          let errMsg = '';
-          
-          try {
-            // Dynamically load Firebase/Firestore only when a consumer triggers a probe
-            const [{ db }, { doc, getDocFromServer }] = await Promise.all([
-              loadFirebaseModule(),
-              loadFirestore(),
-            ]);
-            // Fast check with short timeout
-            const timeoutPromise = new Promise((_, reject) => 
-              setTimeout(() => reject(new Error('timeout')), 3000)
-            );
-            await Promise.race([
-              getDocFromServer(doc(db, 'system', 'health_check')),
-              timeoutPromise
-            ]);
-            isOk = true;
-          } catch (e: any) {
-            errMsg = e.message || String(e);
-            if (['permission-denied', 'not-found', 'unavailable', 'timeout'].includes(e.code || e.message)) {
-              isOk = true;
-            }
-          }
-
-          const t1 = performance.now();
-          if (isOk) {
-             return {
-               ...service,
-               status: (t1 - t0 > 2500) ? 'degraded' : 'operational',
-               lastChecked: new Date(),
-               errorMessage: undefined // eslint-disable-line custom-rules/no-undefined-firestore-payload
-             };
-          } else {
-             return {
-               ...service,
-               status: 'offline',
-               lastChecked: new Date(),
-               errorMessage: errMsg || 'Firestore Unreachable'
-             };
-          }
-       }
-
-      // Use GET with 3s timeout to prevent hanging connections
-      try {
-        const response = await fetch(service.endpoint, { 
-          method: 'GET', 
-          cache: 'no-store',
-          signal: AbortSignal.timeout(3000)
-        });
-        
-        if (response.ok) {
-          // CoCT proxies return HTTP 200 with {error:{code,message}} JSON when EGISViewer
-          // is down (499 Token Required / 500 Service not started). Detect body errors
-          // so Systems Normal never hides an upstream outage.
-          try {
-            const clone = response.clone();
-            const ctype = response.headers.get('content-type') || '';
-            if (ctype.includes('json') || service.id.startsWith('cct-')) {
-              const body: any = await clone.json().catch(() => null);
-              const errCode = body?.error?.code;
-              const errMsg = typeof body?.error === 'string' ? body.error : body?.error?.message;
-              if (errCode === 499 || errCode === 500 || (typeof errMsg === 'string' && (errMsg.includes('Token Required') || errMsg.includes('not started')))) {
-                return {
-                  ...service,
-                  status: 'degraded',
-                  lastChecked: new Date(),
-                  httpCode: response.status,
-                  errorMessage: `CoCT EGISViewer ${errCode ?? 'unavailable'}: ${errMsg}`,
-                };
-              }
-            }
-          } catch {
-            // ignore body probe failures, fall through to operational
-          }
-          return {
-            ...service,
-            status: 'operational',
-            lastChecked: new Date(),
-            httpCode: response.status,
-            errorMessage: undefined, // eslint-disable-line custom-rules/no-undefined-firestore-payload
-          };
-        } else {
-          return {
-            ...service,
-            status: 'offline',
-            lastChecked: new Date(),
-            httpCode: response.status,
-            errorMessage: `HTTP ${response.status}`,
-          };
-        }
-      } catch (e: unknown) {
-        return {
-          ...service,
-          status: 'degraded',
-          lastChecked: new Date(),
-          errorMessage: resolveProbeErrorMessage(e)
-        };
-      }
-    } catch (error) {
-      return {
-        ...service,
-        status: 'offline',
-        lastChecked: new Date(),
-        errorMessage: error instanceof Error ? error.message : 'Network Error',
-      };
-    }
-  };
-
   const checkAllServices = useCallback(async () => {
     if (isCheckingRef.current) return;
     isCheckingRef.current = true;
     try {
-      const updatedServices = await Promise.all(INITIAL_SERVICES.map(checkService));
+      const updatedServices = await fetchServicesHealth();
       setServices(updatedServices);
     } finally {
       isCheckingRef.current = false;
@@ -300,11 +285,15 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
     // Schedule health checks during idle time after map/route is fully painted
     const scheduleIdleCheck = () => {
       if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-        return (window as any).requestIdleCallback(() => {
-          checkAllServices();
+        return (window as unknown as {
+          requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number;
+        }).requestIdleCallback(() => {
+          void checkAllServices();
         }, { timeout: 8000 });
       } else {
-        return setTimeout(checkAllServices, 4000);
+        return setTimeout(() => {
+          void checkAllServices();
+        }, 4000);
       }
     };
 
@@ -317,10 +306,10 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
 
     return () => {
       if (typeof window !== 'undefined' && 'cancelIdleCallback' in window && typeof timerId === 'number') {
-        try { 
-          (window as any).cancelIdleCallback(timerId); 
-        } catch (e) { 
-          void e; 
+        try {
+          (window as unknown as { cancelIdleCallback: (id: number) => void }).cancelIdleCallback(timerId);
+        } catch (e) {
+          void e;
         }
       } else {
         clearTimeout(timerId);
@@ -330,14 +319,14 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
   }, [checkAllServices, hasConsumers]);
 
   const getServiceStatus = useCallback((id: string) => {
-    return services.find(s => s.id === id)?.status || 'offline';
+    return services.find((s) => s.id === id)?.status || 'offline';
   }, [services]);
 
   const value = useMemo(() => ({
     services,
     checkAllServices,
     getServiceStatus,
-    registerConsumer
+    registerConsumer,
   }), [services, checkAllServices, getServiceStatus, registerConsumer]);
 
   return (

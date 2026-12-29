@@ -146,6 +146,7 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
 
   if (globalAlert) {
     const offlineServices = services.filter(s => s.status === 'offline');
+    const degradedServices = services.filter(s => s.status === 'degraded');
     const failedSources = ALL_SOURCES.filter(s => s.status === 'failed' || s.health === 'offline');
     
     // Check WC coverage
@@ -161,7 +162,7 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
       wcTitle = 'Partial Western Cape Coverage';
     }
     
-    if (failedSources.length > 0 || offlineServices.length > 0) {
+    if (failedSources.length > 0 || offlineServices.length > 0 || degradedServices.length > 0) {
       return (
         <div
           role="alert"
@@ -179,6 +180,16 @@ export const DataStatusBanner: React.FC<DataStatusBannerProps> = ({
               </strong>
               <span className="block mb-1 text-fg-secondary">Some sources are currently unavailable or pending integration.</span>
               <ul className="list-disc pl-4 space-y-0.5 text-state-warning dark:text-state-warning/80 font-medium">
+                {offlineServices.map(s => (
+                  <li key={`offline-${s.id}`}>
+                    {s.name}: {s.errorMessage || 'Offline'}
+                  </li>
+                ))}
+                {degradedServices.map(s => (
+                  <li key={`degraded-${s.id}`}>
+                    {s.name}: {s.errorMessage || 'Degraded'}
+                  </li>
+                ))}
                 {failedSources.map(s => (
                   <li key={s.id}>{s.label}: {s.userMessages[0]?.text || "Unavailable"}</li>
                 ))}

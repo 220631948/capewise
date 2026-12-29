@@ -50,7 +50,7 @@
  */
 import React from 'react';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
-import { Activity, CheckCircle2, XCircle, Clock, RefreshCw } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, XCircle, Clock, RefreshCw } from 'lucide-react';
 import { Badge } from './Badge';
 import { Button } from './Button';
 
@@ -69,47 +69,71 @@ export const ConnectionDashboard: React.FC = () => {
             </Button>
          </div>
          <div className="divide-y divide-border-default">
-            {services.map(service => (
-               <div key={service.id} className="p-4 flex flex-wrap items-center justify-between gap-3 hover:bg-muted/50 transition-colors">
-                  <div className="flex items-center gap-4 min-w-0 flex-1">
-                     {service.status === 'operational' ? (
-                        <CheckCircle2 className="h-5 w-5 text-state-success shrink-0" />
-                     ) : service.status === 'offline' ? (
-                        <XCircle className="h-5 w-5 text-state-error shrink-0" />
-                     ) : (
-                        <RefreshCw className="h-5 w-5 text-state-warning animate-spin shrink-0" />
-                     )}
-                     <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium text-fg-primary break-words">
-                           {service.name}
-                        </p>
-                        <p className="text-xs text-fg-secondary font-mono mt-0.5 whitespace-normal break-all">
-                           {service.endpoint}
-                        </p>
+            {services.map(service => {
+               const badgeLabel =
+                  service.status === 'offline'
+                     ? service.errorMessage
+                        ? `OFFLINE (${service.errorMessage})`
+                        : 'OFFLINE'
+                     : service.status === 'degraded'
+                       ? service.errorMessage
+                          ? `DEGRADED (${service.errorMessage})`
+                          : 'DEGRADED'
+                       : service.status;
+
+               return (
+                  <div key={service.id} className="p-4 flex flex-wrap items-center justify-between gap-3 hover:bg-muted/50 transition-colors">
+                     <div className="flex items-center gap-4 min-w-0 flex-1">
+                        {service.status === 'operational' ? (
+                           <CheckCircle2 className="h-5 w-5 text-state-success shrink-0" />
+                        ) : service.status === 'offline' ? (
+                           <XCircle className="h-5 w-5 text-state-error shrink-0" />
+                        ) : service.status === 'degraded' ? (
+                           <AlertTriangle className="h-5 w-5 text-state-warning shrink-0" />
+                        ) : (
+                           <RefreshCw className="h-5 w-5 text-state-warning animate-spin shrink-0" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                           <p className="text-sm font-medium text-fg-primary break-words">
+                              {service.name}
+                           </p>
+                           <p className="text-xs text-fg-secondary font-mono mt-0.5 whitespace-normal break-all">
+                              {service.endpoint}
+                           </p>
+                           {(service.status === 'offline' || service.status === 'degraded') && service.errorMessage && (
+                              <p
+                                 className={`text-xs mt-1 break-words ${
+                                    service.status === 'offline' ? 'text-state-error' : 'text-state-warning'
+                                 }`}
+                              >
+                                 {service.errorMessage}
+                              </p>
+                           )}
+                        </div>
+                     </div>
+                     <div className="text-right flex flex-col items-end gap-1 max-w-full min-w-0">
+                        <Badge
+                           variant={
+                              service.status === 'operational'
+                                 ? 'success'
+                                 : service.status === 'offline'
+                                 ? 'destructive'
+                                 : 'warning'
+                           }
+                           className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 max-w-full whitespace-normal break-words text-left"
+                        >
+                           {badgeLabel}
+                        </Badge>
+                        {service.lastChecked && (
+                           <span className="text-[10px] text-fg-secondary flex items-center gap-1">
+                              <Clock className="h-3 w-3" />
+                              {service.lastChecked.toLocaleTimeString()}
+                           </span>
+                        )}
                      </div>
                   </div>
-                  <div className="text-right flex flex-col items-end gap-1 max-w-full min-w-0">
-                     <Badge
-                        variant={
-                           service.status === 'operational'
-                              ? 'success'
-                              : service.status === 'offline'
-                              ? 'destructive'
-                              : 'warning'
-                        }
-                        className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 max-w-full whitespace-normal break-words text-left"
-                     >
-                        {service.status === 'offline' && service.errorMessage ? `OFFLINE (${service.errorMessage})` : service.status}
-                     </Badge>
-                     {service.lastChecked && (
-                        <span className="text-[10px] text-fg-secondary flex items-center gap-1">
-                           <Clock className="h-3 w-3" />
-                           {service.lastChecked.toLocaleTimeString()}
-                        </span>
-                     )}
-                  </div>
-               </div>
-            ))}
+               );
+            })}
          </div>
       </div>
    );

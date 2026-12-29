@@ -198,6 +198,11 @@ export function installApiFetchInterceptor() {
     return headers;
   };
   
+  const isPublicHealthPath = (apiPath: string): boolean => {
+    const pathname = apiPath.split('?')[0];
+    return pathname === '/api/health' || pathname === '/api/health/services';
+  };
+
   // Patch fetch (always active for both same-origin and cross-origin deployments so
   // /api/* requests carry Firebase Bearer credentials even when apiBase is empty).
   const originalFetch = window.fetch.bind(window);
@@ -206,21 +211,31 @@ export function installApiFetchInterceptor() {
       if (typeof input === 'string') {
         // Early exits for performance
         if (input.startsWith('/api/')) {
+          if (isPublicHealthPath(input)) {
+            return originalFetch(resolveApiUrl(input), init);
+          }
           return (async () => {
             const headers = await attachBearerIfMissing(init?.headers);
             return originalFetch(resolveApiUrl(input), { ...init, headers });
           })();
         }
         if (apiOriginPrefix && input.startsWith(apiOriginPrefix)) {
+          const relativePath = input.substring(apiOrigin!.length);
+          if (isPublicHealthPath(relativePath)) {
+            return originalFetch(resolveApiUrl(relativePath), init);
+          }
           return (async () => {
             const headers = await attachBearerIfMissing(init?.headers);
-            return originalFetch(resolveApiUrl(input.substring(apiOrigin!.length)), { ...init, headers });
+            return originalFetch(resolveApiUrl(relativePath), { ...init, headers });
           })();
         }
         return originalFetch(input, init);
       } else if (input instanceof URL) {
         if (apiOrigin && input.origin === apiOrigin && input.pathname.startsWith('/api/')) {
           const relative = input.pathname + input.search + input.hash;
+          if (isPublicHealthPath(input.pathname)) {
+            return originalFetch(resolveApiUrl(relative), init);
+          }
           return (async () => {
             const headers = await attachBearerIfMissing(init?.headers);
             return originalFetch(resolveApiUrl(relative), { ...init, headers });
@@ -230,15 +245,22 @@ export function installApiFetchInterceptor() {
       } else if (input instanceof Request) {
         const url = input.url;
         if (url.startsWith('/api/')) {
+          if (isPublicHealthPath(url)) {
+            return originalFetch(new Request(resolveApiUrl(url), input), init);
+          }
           return (async () => {
             const headers = await attachBearerIfMissing(init?.headers ?? input.headers);
             return originalFetch(new Request(resolveApiUrl(url), { ...input, headers }), init);
           })();
         }
         if (apiOriginPrefix && url.startsWith(apiOriginPrefix)) {
+          const relativePath = url.substring(apiOrigin!.length);
+          if (isPublicHealthPath(relativePath)) {
+            return originalFetch(new Request(resolveApiUrl(relativePath), input), init);
+          }
           return (async () => {
             const headers = await attachBearerIfMissing(init?.headers ?? input.headers);
-            return originalFetch(new Request(resolveApiUrl(url.substring(apiOrigin!.length)), { ...input, headers }), init);
+            return originalFetch(new Request(resolveApiUrl(relativePath), { ...input, headers }), init);
           })();
         }
         return originalFetch(input, init);
