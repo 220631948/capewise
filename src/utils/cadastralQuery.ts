@@ -75,8 +75,25 @@ const SG21_REGEX = /\b([A-Z]\d{3}[A-Z0-9]{4}\d{13})\b/i;
 const ERF_REGEX =
   /\berf\s+(\d{1,8}(?:-re)?)(?:\b(?:\s*,\s*|\s+(?:in|at)\s+|\s+)([A-Za-z][A-Za-z0-9\s'-]{1,50}?))?(?=\s*(?:,\s*(?:cape\s+town|western\s+cape|south\s+africa)\b|[.,;?!]|$))/i;
 
-const TRAILING_GEO_SUFFIX =
-  /(?:,\s*|\s+)(?:cape\s+town|western\s+cape|south\s+africa)\s*$/i;
+const GEO_SUFFIXES = ['CAPE TOWN', 'WESTERN CAPE', 'SOUTH AFRICA'] as const;
+
+function stripTrailingGeoSuffix(normalizedUpper: string): string {
+  let result = normalizedUpper;
+  let stripped = true;
+  while (stripped) {
+    stripped = false;
+    for (const suffix of GEO_SUFFIXES) {
+      if (result === suffix) {
+        return '';
+      }
+      if (result.endsWith(` ${suffix}`)) {
+        result = result.slice(0, -(suffix.length + 1)).trim();
+        stripped = true;
+      }
+    }
+  }
+  return result;
+}
 
 /**
  * Escapes single quotes for ArcGIS REST SQL string literals (`'` -> `''`).
@@ -146,16 +163,14 @@ export function parseCadastralQuery(raw: string): ParsedCadastralQuery | null {
 
     let suburb: string | undefined;
     if (erfMatch[2]) {
-      const candidate = erfMatch[2]
-        .replace(TRAILING_GEO_SUFFIX, '')
-        .replace(/[^A-Za-z0-9\s'-]/g, '')
+      const normalized = erfMatch[2]
+        .replace(/[^A-Za-z0-9\s'-]/g, ' ')
         .replace(/\s+/g, ' ')
-        .trim();
-      if (
-        candidate.length >= 2 &&
-        !/^(?:cape\s+town|western\s+cape|south\s+africa)$/i.test(candidate)
-      ) {
-        suburb = candidate.toUpperCase();
+        .trim()
+        .toUpperCase();
+      const candidate = stripTrailingGeoSuffix(normalized);
+      if (candidate.length >= 2) {
+        suburb = candidate;
       }
     }
 

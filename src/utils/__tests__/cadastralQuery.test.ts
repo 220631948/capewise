@@ -82,6 +82,23 @@ describe('cadastralQuery parsing and WHERE sanitization', () => {
       erfNo: '1234-RE',
       suburb: 'BO-KAAP',
     });
+    assert.deepEqual(parseCadastralQuery('Erf 1234 Sea Point Cape Town'), {
+      kind: 'erf',
+      erfNo: '1234',
+      suburb: 'SEA POINT',
+    });
+    assert.deepEqual(parseCadastralQuery('Erf 1234 Cape Town'), {
+      kind: 'erf',
+      erfNo: '1234',
+    });
+  });
+
+  it('handles repeated whitespace in linear time without backtracking', () => {
+    const start = performance.now();
+    const res = parseCadastralQuery(`Erf 1234 ${' '.repeat(20000)}!`);
+    const elapsedMs = performance.now() - start;
+    assert.deepEqual(res, { kind: 'erf', erfNo: '1234' });
+    assert.ok(elapsedMs < 250, `Expected linear-time parse, took ${elapsedMs.toFixed(1)}ms`);
   });
 
   it('returns null for regular street addresses and landmarks', () => {

@@ -235,7 +235,11 @@ test('POST /api/geocode/forward returns cct-cadastre for Erf <N> <Suburb>, SG26,
   const seenUrls: string[] = [];
   (globalThis as any).fetch = makeFetch(async (url) => {
     seenUrls.push(url);
-    assert.ok(url.includes('services6.arcgis.com'), `Expected CoCT cadastre URL, got ${url}`);
+    assert.strictEqual(
+      new URL(url).hostname,
+      'services6.arcgis.com',
+      `Expected CoCT cadastre URL, got ${url}`,
+    );
     return {
       type: 'FeatureCollection',
       features: [
@@ -297,7 +301,7 @@ test('POST /api/geocode/forward rejects [0, 0] cadastral centroids and falls bac
   const seenUrls: string[] = [];
   (globalThis as any).fetch = makeFetch(async (url) => {
     seenUrls.push(url);
-    if (url.includes('services6.arcgis.com')) {
+    if (new URL(url).hostname === 'services6.arcgis.com') {
       return {
         type: 'FeatureCollection',
         features: [
@@ -324,8 +328,11 @@ test('POST /api/geocode/forward rejects [0, 0] cadastral centroids and falls bac
     assert.strictEqual(status, 200);
     const body = json as { results: Array<{ lat: number; lng: number; source: string }>; source: string };
     assert.strictEqual(seenUrls.length, 2);
-    assert.ok(seenUrls[0].includes('services6.arcgis.com'));
-    assert.ok(seenUrls[1].includes('nominatim.openstreetmap.org'));
+    assert.strictEqual(new URL(seenUrls[0]).hostname, 'services6.arcgis.com');
+    assert.strictEqual(
+      new URL(seenUrls[1]).hostname,
+      'nominatim.openstreetmap.org',
+    );
     assert.strictEqual(body.source, 'nominatim');
     assert.strictEqual(body.results[0].lng, 18.4653);
     assert.strictEqual(body.results[0].lat, -33.9806);

@@ -68,7 +68,11 @@ describe('osm_geocoder cadastral pre-pass and Nominatim fallback', () => {
       makeDeps(async (input) => {
         const url = String(input);
         calledUrls.push(url);
-        assert.ok(url.includes('services6.arcgis.com'), 'Expected CoCT ArcGIS query');
+        assert.equal(
+          new URL(url).hostname,
+          'services6.arcgis.com',
+          'Expected CoCT ArcGIS query',
+        );
         const parsed = new URL(url);
         assert.equal(
           parsed.searchParams.get('where'),
@@ -111,7 +115,10 @@ describe('osm_geocoder cadastral pre-pass and Nominatim fallback', () => {
 
     const res = await tool.handler({ query: 'Erf 1234 Sea Point' }, baseCtx);
     assert.equal(calledUrls.length, 1);
-    assert.ok(!calledUrls[0].includes('nominatim.openstreetmap.org'));
+    assert.notEqual(
+      new URL(calledUrls[0]).hostname,
+      'nominatim.openstreetmap.org',
+    );
     assert.equal(res.evidence.length, 1);
     assert.equal(res.evidence[0].source, 'cct-open-data');
     assert.equal(res.evidence[0].tier, 1);
@@ -135,7 +142,7 @@ describe('osm_geocoder cadastral pre-pass and Nominatim fallback', () => {
       makeDeps(async (input) => {
         const url = String(input);
         calledUrls.push(url);
-        if (url.includes('services6.arcgis.com')) {
+        if (new URL(url).hostname === 'services6.arcgis.com') {
           return new Response(
             JSON.stringify({
               type: 'FeatureCollection',
@@ -170,8 +177,11 @@ describe('osm_geocoder cadastral pre-pass and Nominatim fallback', () => {
 
     const res = await tool.handler({ query: 'Erf 9999 Gardens' }, baseCtx);
     assert.equal(calledUrls.length, 2);
-    assert.ok(calledUrls[0].includes('services6.arcgis.com'));
-    assert.ok(calledUrls[1].includes('nominatim.openstreetmap.org'));
+    assert.equal(new URL(calledUrls[0]).hostname, 'services6.arcgis.com');
+    assert.equal(
+      new URL(calledUrls[1]).hostname,
+      'nominatim.openstreetmap.org',
+    );
     assert.equal(res.evidence[0].source, 'osm');
     assert.ok(
       res.evidence[0].assertions.some((a) => a.includes('ODbL')),
@@ -205,7 +215,10 @@ describe('osm_geocoder cadastral pre-pass and Nominatim fallback', () => {
 
     const res = await tool.handler({ query: 'Adderley Street, Cape Town' }, baseCtx);
     assert.equal(calledUrls.length, 1);
-    assert.ok(calledUrls[0].includes('nominatim.openstreetmap.org'));
+    assert.equal(
+      new URL(calledUrls[0]).hostname,
+      'nominatim.openstreetmap.org',
+    );
     assert.equal(res.evidence[0].source, 'osm');
     assert.ok(res.evidence[0].assertions.some((a) => a.includes('ODbL')));
   });
