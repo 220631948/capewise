@@ -33,6 +33,8 @@
  * CHANGE NOTES:
  *   - 2026-12-21: Created to replace demo-only CADASTRE_PARCELS_STORE filtering
  *     in GET /api/commercial/lookup/erf with live City of Cape Town cadastre queries.
+ *   - 2026-12-28: Push suburb filter to ArcGIS SQL, omit geometry during disambiguation,
+ *     parallelize single-parcel geometry and zoning enrichment under a shared timeout budget.
  *
  * AI AGENT NOTES:
  *   - Never import or fall back to CADASTRE_PARCELS_STORE / DEMO_FIXTURE_CADASTRE.
@@ -140,11 +142,51 @@ function escapeSqlLiteral(val: string): string {
   return val.replace(/'/g, "''");
 }
 
+function parseObjectId(raw: unknown): number | null {
+  if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 0) {
+    return raw;
+  }
+  if (typeof raw === 'string' && /^\d+$/.test(raw.trim())) {
+    const parsed = Number(raw.trim());
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+async function fetchGeometryForObjectId(
+  objectId: number,
+  fetchFn: typeof fetch,
+  timeoutMs: number
+): Promise<unknown> {
+  if (timeoutMs <= 0) return null;
+  try {
+    const params = new URLSearchParams({
+      f: 'geojson',
+      where: `OBJECTID = ${objectId}`,
+      outFields: 'OBJECTID',
+      returnGeometry: 'true',
+      outSR: '4326',
+      resultRecordCount: '1',
+    });
+
+    const res = await fetchFn(`${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?${params.toString()}`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { features?: Array<{ geometry?: unknown }>; error?: unknown };
+    if (json?.error) return null;
+    return json?.features?.[0]?.geometry ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchZoningForParcel(
   parcel: { landParcelKey?: string; coordinates: [number, number] | null },
   fetchFn: typeof fetch,
   timeoutMs: number
 ): Promise<string> {
+  if (timeoutMs <= 0) return '';
   try {
     const params = new URLSearchParams({
       f: 'geojson',
@@ -198,16 +240,25 @@ export async function lookupLiveCoctErf(
 
   const fetchFn = options?.fetchFn ?? globalThis.fetch;
   const timeoutMs = options?.timeoutMs ?? 12000;
+  const deadline = Date.now() + timeoutMs;
+  const getRemainingTimeoutMs = (): number => Math.max(0, deadline - Date.now());
 
   const escapedErf = escapeSqlLiteral(erfNumber);
+  const whereClause = suburbFilter
+    ? (() => {
+        const escapedSuburb = escapeSqlLiteral(suburbFilter);
+        return `PRTY_NMBR = '${escapedErf}' AND (UPPER(OFC_SBRB_NAME) = '${escapedSuburb}' OR UPPER(ALT_NAME) = '${escapedSuburb}')`;
+      })()
+    : `PRTY_NMBR = '${escapedErf}'`;
+
   const queryParams = new URLSearchParams({
     f: 'geojson',
-    where: `PRTY_NMBR = '${escapedErf}'`,
+    where: whereClause,
     outFields:
       'OBJECTID,SG26_CODE,SL_LAND_PRCL_KEY,ADR_NO,ADR_NO_SFX,STR_NAME,LU_STR_NAME_TYPE,OFC_SBRB_NAME,ALT_NAME,WARD_NAME,PRTY_NMBR,ZONING,Shape__Area',
-    returnGeometry: 'true',
+    returnGeometry: suburbFilter ? 'true' : 'false',
     outSR: '4326',
-    resultRecordCount: '50',
+    resultRecordCount: suburbFilter ? '5' : '50',
   });
 
   const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?${queryParams.toString()}`;
@@ -244,7 +295,7 @@ export async function lookupLiveCoctErf(
 
   const features: any[] = Array.isArray(data?.features) ? data.features : [];
   if (features.length === 0) {
-    return { status: 'not_found' };
+    return suburbFilter ? { status: 'not_found_in_suburb' } : { status: 'not_found' };
   }
 
   const uniqueSuburbs = Array.from(
@@ -276,12 +327,47 @@ export async function lookupLiveCoctErf(
   }
 
   const props = matchedFeature.properties || {};
-  const coordinates = extractCentroidFromGeometry(matchedFeature.geometry);
   const landParcelKey = props.SL_LAND_PRCL_KEY ? String(props.SL_LAND_PRCL_KEY).trim() : undefined;
 
+  let coordinates: [number, number] | null;
   let zoning = String(props.ZONING || '').trim();
-  if (!zoning) {
-    zoning = await fetchZoningForParcel({ landParcelKey, coordinates }, fetchFn, Math.min(timeoutMs, 8000));
+
+  if (suburbFilter) {
+    coordinates = extractCentroidFromGeometry(matchedFeature.geometry);
+    if (!zoning) {
+      zoning = await fetchZoningForParcel(
+        { landParcelKey, coordinates },
+        fetchFn,
+        getRemainingTimeoutMs()
+      );
+    }
+  } else {
+    const objectId = parseObjectId(props.OBJECTID);
+    const remainingMs = getRemainingTimeoutMs();
+
+    if (!zoning && landParcelKey) {
+      const [fetchedGeometry, fetchedZoning] = await Promise.all([
+        objectId !== null
+          ? fetchGeometryForObjectId(objectId, fetchFn, remainingMs)
+          : Promise.resolve(matchedFeature.geometry),
+        fetchZoningForParcel({ landParcelKey, coordinates: null }, fetchFn, remainingMs),
+      ]);
+      coordinates = extractCentroidFromGeometry(fetchedGeometry ?? matchedFeature.geometry);
+      zoning = fetchedZoning;
+    } else {
+      const fetchedGeometry =
+        objectId !== null
+          ? await fetchGeometryForObjectId(objectId, fetchFn, remainingMs)
+          : matchedFeature.geometry;
+      coordinates = extractCentroidFromGeometry(fetchedGeometry ?? matchedFeature.geometry);
+      if (!zoning && coordinates) {
+        zoning = await fetchZoningForParcel(
+          { coordinates },
+          fetchFn,
+          getRemainingTimeoutMs()
+        );
+      }
+    }
   }
 
   const rawArea = Number(props.Shape__Area ?? props['SHAPE.STArea()'] ?? props.AREA_SQM);
