@@ -225,7 +225,7 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
       sg26Code: 'ERF-1029',
       suburb: 'Claremont',
       extentM2: 540,
-      zoningCode: 'MU3',
+      zoningCode: 'MU9',
       municipalValuationZar: 2850000,
       profile: 'TIER_1_FACTUAL',
       generatedAt: FIXED_TIMESTAMP,
