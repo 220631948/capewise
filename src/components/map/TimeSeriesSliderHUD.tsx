@@ -84,6 +84,83 @@ import {
   useOverlayRegistry,
   useHudExclusiveExpandSubscription,
 } from '@/store/overlayRegistryStore';
+import type { SuburbListItem } from '@/types/suburb';
+
+export const GV2025_RESIDENTIAL_RATE_PCT = '0.6996%';
+export const GV2025_EFFECTIVE_DATE = '1 July 2026';
+export const COCT_SUBURB_ROLL_PROVENANCE =
+  'City of Cape Town Open Data Portal — Valuations_Suburbs_for_2022_and_2025 (GV2025)';
+
+export interface LiveSuburbRollSummary {
+  suburbCount: number;
+  totalResidentialProperties: number;
+  medianGv2025Zar: number | null;
+  estimatedMedianGv2022Zar: number | null;
+  avgValueChangePct: number | null;
+  source: string;
+}
+
+export function summarizeLiveSuburbRoll(
+  suburbs: SuburbListItem[],
+  source: string = COCT_SUBURB_ROLL_PROVENANCE
+): LiveSuburbRollSummary | null {
+  if (!Array.isArray(suburbs) || suburbs.length === 0) {
+    return null;
+  }
+
+  const gv2025Values = suburbs
+    .map((s) => s.medianValueZar)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0)
+    .sort((a, b) => a - b);
+
+  const gv2022DerivedValues = suburbs
+    .map((s) => {
+      if (
+        typeof s.medianValueZar === 'number' &&
+        Number.isFinite(s.medianValueZar) &&
+        s.medianValueZar > 0 &&
+        typeof s.valueChangePct === 'number' &&
+        Number.isFinite(s.valueChangePct) &&
+        s.valueChangePct > -100
+      ) {
+        return Math.round(s.medianValueZar / (1 + s.valueChangePct / 100));
+      }
+      return null;
+    })
+    .filter((v): v is number => v !== null && v > 0)
+    .sort((a, b) => a - b);
+
+  const changePcts = suburbs
+    .map((s) => s.valueChangePct)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+
+  const medianOf = (sorted: number[]): number | null => {
+    if (sorted.length === 0) return null;
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 === 0
+      ? Math.round((sorted[mid - 1] + sorted[mid]) / 2)
+      : sorted[mid];
+  };
+
+  const totalResidentialProperties = suburbs.reduce(
+    (sum, s) => sum + (typeof s.propertyCount === 'number' && Number.isFinite(s.propertyCount) ? s.propertyCount : 0),
+    0
+  );
+
+  const avgValueChangePct =
+    changePcts.length > 0
+      ? Math.round((changePcts.reduce((acc, v) => acc + v, 0) / changePcts.length) * 10) / 10
+      : null;
+
+  return {
+    suburbCount: suburbs.length,
+    totalResidentialProperties,
+    medianGv2025Zar: medianOf(gv2025Values),
+    estimatedMedianGv2022Zar: medianOf(gv2022DerivedValues),
+    avgValueChangePct,
+    source: source || COCT_SUBURB_ROLL_PROVENANCE,
+  };
+}
 
 export type TimeSeriesTargetMode = 'all' | 'transactions' | 'urban_layers';
 export type TimeSeriesFilterStrategy = 'exact' | 'cumulative' | 'range';
@@ -104,13 +181,13 @@ const HISTORICAL_EPOCHS = [
   { year: 2010, label: '2010 World Cup Infra', description: 'Major transit & stadium development surge' },
   { year: 2015, label: '2015 MyCiTi Corridor', description: 'BRT expansion & urban infill densification' },
   { year: 2018, label: '2018 CoCT GV Cycle', description: 'Statutory municipal valuation & water conservation' },
-  { year: 2022, label: '2022 Post-Pandemic', description: 'Semigration trend & high-density zoning reforms' },
-  { year: 2026, label: '2026 Present Roll', description: 'Latest Deeds registry & valuation roll' }
+  { year: 2022, label: '2022 GV2022 Roll', description: 'GV2022 municipal valuation roll cycle' },
+  { year: 2026, label: '2026 GV2025 Roll', description: `GV2025 roll (${GV2025_RESIDENTIAL_RATE_PCT} residential rate effective ${GV2025_EFFECTIVE_DATE})` }
 ];
 
-// Synthetic yearly Cape Town benchmark series (model values, not statutory data).
-// gvTariff is the rate as a percentage: 0.63% corresponds to a 0.0063 factor.
-const YEARLY_BENCHMARKS: Record<number, { avgPriceZar: number; volume: number; gvTariff: string; notes: string }> = {
+// Synthetic yearly Cape Town benchmark series (indicative model values, not statutory Deeds data).
+// 2025/2026 gvTariff reflects CoCT's GV2025 residential rate of 0.6996% effective 1 July 2026.
+export const YEARLY_BENCHMARKS: Record<number, { avgPriceZar: number; volume: number; gvTariff: string; notes: string }> = {
   2000: { avgPriceZar: 450000, volume: 180, gvTariff: '0.35%', notes: 'Early Southern Suburbs development expansion' },
   2005: { avgPriceZar: 1100000, volume: 340, gvTariff: '0.42%', notes: 'Coastal property boom across Atlantic Seaboard' },
   2010: { avgPriceZar: 2200000, volume: 510, gvTariff: '0.51%', notes: 'FIFA 2010 Stadium & Green Point revitalization' },
@@ -118,10 +195,10 @@ const YEARLY_BENCHMARKS: Record<number, { avgPriceZar: number; volume: number; g
   2015: { avgPriceZar: 3400000, volume: 620, gvTariff: '0.58%', notes: 'Woodstock & Salt River urban regeneration' },
   2018: { avgPriceZar: 4500000, volume: 590, gvTariff: '0.62%', notes: 'CoCT statutory revaluation roll implementation' },
   2020: { avgPriceZar: 4900000, volume: 410, gvTariff: '0.63%', notes: 'COVID-19 market shift to suburban work-from-home' },
-  2022: { avgPriceZar: 5800000, volume: 730, gvTariff: '0.63%', notes: 'Semigration wave driving Milnerton & Blouberg demand' },
+  2022: { avgPriceZar: 5800000, volume: 730, gvTariff: '0.63%', notes: 'GV2022 municipal valuation roll baseline' },
   2024: { avgPriceZar: 6400000, volume: 820, gvTariff: '0.64%', notes: 'Mixed-use inclusionary housing developments' },
-  2025: { avgPriceZar: 6900000, volume: 890, gvTariff: '0.65%', notes: 'CoCT general valuation roll update' },
-  2026: { avgPriceZar: 7350000, volume: 940, gvTariff: '0.65%', notes: 'Current spatial intelligence valuation baseline' }
+  2025: { avgPriceZar: 6900000, volume: 890, gvTariff: GV2025_RESIDENTIAL_RATE_PCT, notes: `CoCT GV2025 general valuation roll (${GV2025_RESIDENTIAL_RATE_PCT} residential rate effective ${GV2025_EFFECTIVE_DATE})` },
+  2026: { avgPriceZar: 7350000, volume: 940, gvTariff: GV2025_RESIDENTIAL_RATE_PCT, notes: `CoCT GV2025 roll effective ${GV2025_EFFECTIVE_DATE} (${GV2025_RESIDENTIAL_RATE_PCT} residential rate)` }
 };
 
 const MIN_YEAR = 2000;
@@ -142,10 +219,44 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
   const [isMinimized, setIsMinimized] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
+  const [liveSuburbRoll, setLiveSuburbRoll] = useState<LiveSuburbRollSummary | null>(null);
   const playbackTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const activeYearRef = useRef(activeYear);
   activeYearRef.current = activeYear;
+
+  // Hydrate live GV2022/GV2025 suburb roll aggregates from /api/suburbs (fail-soft)
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    const controller = new AbortController();
+
+    async function loadLiveSuburbRoll() {
+      try {
+        const res = await fetch('/api/suburbs?pageSize=100&sort=propertyCount&dir=desc', {
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const payload = (await res.json()) as {
+          suburbs?: SuburbListItem[];
+          source?: string;
+        };
+        if (cancelled) return;
+        const summary = summarizeLiveSuburbRoll(payload.suburbs ?? [], payload.source);
+        if (summary) {
+          setLiveSuburbRoll(summary);
+        }
+      } catch {
+        // Fail-soft: keep indicative model series clearly labeled
+      }
+    }
+
+    loadLiveSuburbRoll();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [isOpen]);
 
   // Auto-play interval ticker
   useEffect(() => {
@@ -277,13 +388,21 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                   <Clock className="w-4 h-4" />
                 </div>
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <h4 className="text-sm font-bold text-fg-primary tracking-wide">Spatial Time-Series Filter</h4>
-                    <span className="text-[11px] font-mono tracking-normal bg-primary-500/10 dark:bg-primary-950 text-primary-700 dark:text-primary-300 border border-primary-500/20 dark:border-primary-800/50 px-2 py-0.5 rounded-md">
-                      CoCT Deeds & GIS
+                    <span className="text-[11px] font-mono tracking-normal bg-state-warning/15 text-state-warning border border-state-warning/30 px-2 py-0.5 rounded-md">
+                      Indicative Model Series
                     </span>
+                    {liveSuburbRoll && (
+                      <span
+                        className="text-[11px] font-mono tracking-normal bg-primary-500/10 dark:bg-primary-950 text-primary-700 dark:text-primary-300 border border-primary-500/20 dark:border-primary-800/50 px-2 py-0.5 rounded-md"
+                        title={liveSuburbRoll.source}
+                      >
+                        GV2022/GV2025 Suburb Roll
+                      </span>
+                    )}
                   </div>
-                  <p className="text-[11px] font-semibold text-surface-500">Filter property transactions & historical urban growth layers by year</p>
+                  <p className="text-[11px] font-semibold text-surface-500">Compare valuation roll cycles & historical urban growth layers by year</p>
                 </div>
               </div>
 
@@ -391,19 +510,49 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
 
                 {/* Benchmark Mini Badge */}
                 <div className="hidden sm:flex items-center gap-3 text-right">
-                  <div>
-                    <div className="text-[11px] font-semibold text-surface-500 font-mono">CoCT Avg Sales Index</div>
-                    <div className="tabular-nums font-mono text-xs font-semibold text-state-success">
-                      R {(benchmark.avgPriceZar / 1000000).toFixed(2)}M
-                    </div>
-                  </div>
-                  <div className="h-6 w-px bg-muted" />
-                  <div>
-                    <div className="text-[11px] font-semibold text-surface-500 font-mono">Registered Deeds</div>
-                    <div className="tabular-nums font-mono text-xs font-semibold text-fg-secondary">
-                      {benchmark.volume} / yr
-                    </div>
-                  </div>
+                  {liveSuburbRoll && activeYear >= 2022 ? (
+                    <>
+                      <div>
+                        <div className="text-[11px] font-semibold text-surface-500 font-mono">
+                          {activeYear >= 2025 ? 'GV2025 Suburb Median' : 'GV2022 Suburb Est.'}
+                        </div>
+                        <div className="tabular-nums font-mono text-xs font-semibold text-state-success">
+                          {activeYear >= 2025 && liveSuburbRoll.medianGv2025Zar != null
+                            ? `R ${(liveSuburbRoll.medianGv2025Zar / 1000000).toFixed(2)}M`
+                            : liveSuburbRoll.estimatedMedianGv2022Zar != null
+                              ? `R ${(liveSuburbRoll.estimatedMedianGv2022Zar / 1000000).toFixed(2)}M`
+                              : `R ${(benchmark.avgPriceZar / 1000000).toFixed(2)}M`}
+                        </div>
+                      </div>
+                      <div className="h-6 w-px bg-muted" />
+                      <div>
+                        <div className="text-[11px] font-semibold text-surface-500 font-mono">
+                          GV2022→2025 Roll
+                        </div>
+                        <div className="tabular-nums font-mono text-xs font-semibold text-fg-secondary">
+                          {liveSuburbRoll.avgValueChangePct != null
+                            ? `${liveSuburbRoll.avgValueChangePct >= 0 ? '+' : ''}${liveSuburbRoll.avgValueChangePct}% (${liveSuburbRoll.suburbCount} suburbs)`
+                            : `${liveSuburbRoll.suburbCount} suburbs`}
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div>
+                        <div className="text-[11px] font-semibold text-surface-500 font-mono">Indicative Model Avg</div>
+                        <div className="tabular-nums font-mono text-xs font-semibold text-state-success">
+                          R {(benchmark.avgPriceZar / 1000000).toFixed(2)}M
+                        </div>
+                      </div>
+                      <div className="h-6 w-px bg-muted" />
+                      <div>
+                        <div className="text-[11px] font-semibold text-surface-500 font-mono">Model Volume Index</div>
+                        <div className="tabular-nums font-mono text-xs font-semibold text-fg-secondary">
+                          {benchmark.volume} / yr
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -541,12 +690,18 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
               <div className="flex items-center gap-2 text-xs text-fg-secondary bg-muted/70 border border-border-default/80 px-3 py-2.5 rounded-xl">
                 <span
                   className="shrink-0 tabular-nums font-mono text-[10px] text-fg-secondary bg-muted/80 border border-border-default/70 px-2 py-0.5 rounded font-semibold"
-                  title="Model benchmark, not a statutory municipal tariff"
+                  title={
+                    activeYear >= 2025
+                      ? `CoCT GV2025 residential rate ${GV2025_RESIDENTIAL_RATE_PCT} effective ${GV2025_EFFECTIVE_DATE}`
+                      : 'Indicative model benchmark, not a statutory municipal tariff'
+                  }
                 >
-                  GV tariff {benchmark.gvTariff} · model benchmark
+                  {activeYear >= 2025
+                    ? `GV2025 rate ${GV2025_RESIDENTIAL_RATE_PCT} · eff. ${GV2025_EFFECTIVE_DATE}`
+                    : `Indicative tariff ${benchmark.gvTariff} · model series`}
                 </span>
                 <span className="truncate">
-                  <strong className="text-fg-primary">{activeYear} Urban Insight:</strong> {benchmark.notes}
+                  <strong className="text-fg-primary">{activeYear} Context:</strong> {benchmark.notes}
                 </span>
               </div>
             )}

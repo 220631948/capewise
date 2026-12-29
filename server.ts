@@ -3874,17 +3874,26 @@ async function startServer() {
         });
       }
 
+      const parsedValuation =
+        marketValuationZar !== undefined && marketValuationZar !== null && marketValuationZar !== ''
+          ? Number(marketValuationZar)
+          : null;
+      const verifiedValuationZar =
+        parsedValuation !== null && Number.isFinite(parsedValuation) && parsedValuation > 0
+          ? parsedValuation
+          : null;
+
       const dossier = await propertySpatialContextService.assemblePropertyDossier({
         erfNumber: String(erfNumber || 'UNKNOWN'),
         coordinates: [numLon, numLat],
-        address,
-        suburb,
-        zoningCode,
-        marketValuationZar: marketValuationZar ? Number(marketValuationZar) : undefined
+        ...(address ? { address } : {}),
+        ...(suburb ? { suburb } : {}),
+        ...(zoningCode ? { zoningCode } : {}),
+        marketValuationZar: verifiedValuationZar,
       });
 
       res.setHeader('content-type', 'application/json');
-      res.setHeader('x-capewise-provenance', 'verified-multi-provider');
+      res.setHeader('x-capewise-provenance', dossier.provenanceSummary.headerValue);
       return res.json(dossier);
     } catch (err) {
       console.error('[SPATIAL-DOSSIER] Assembly error:', err);

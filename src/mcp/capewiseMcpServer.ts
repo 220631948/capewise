@@ -319,20 +319,25 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
         );
       }
 
-      const erf = args.erfNumber || resolvedParcel?.erfNumber || '1029';
-      const addr = args.address || resolvedParcel?.address || `Erf ${erf}, Cape Town`;
-      const suburb = args.suburb || resolvedParcel?.suburb || 'Cafda Village, Retreat';
+      const erf = args.erfNumber || resolvedParcel?.erfNumber || 'UNKNOWN_ERF';
+      const addr =
+        args.address ||
+        resolvedParcel?.address ||
+        (erf !== 'UNKNOWN_ERF' ? `Erf ${erf}, Cape Town` : 'Unresolved Parcel, Cape Town');
+      const suburb = args.suburb || resolvedParcel?.suburb;
       const zoning = args.zoningCode || resolvedParcel?.zoningCode || 'SR1';
-      const valuation = args.marketValuationZar || resolvedParcel?.valuationZar || 1450000;
+      const valuation = args.marketValuationZar ?? resolvedParcel?.valuationZar;
 
       try {
         const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
           erfNumber: erf,
           coordinates: coords,
           address: addr,
-          suburb,
+          ...(suburb ? { suburb } : {}),
           zoningCode: zoning,
-          marketValuationZar: valuation,
+          ...(typeof valuation === 'number' && Number.isFinite(valuation) && valuation > 0
+            ? { marketValuationZar: valuation }
+            : {}),
         });
 
         return {

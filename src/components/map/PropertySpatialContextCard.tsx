@@ -80,6 +80,7 @@ import { Badge } from '@/components/ui/Badge';
 import { DataAttributionModal } from '@/components/gis/DataAttributionModal';
 import {
   PropertySpatialDossier,
+  VerificationTier,
   propertySpatialContextService
 } from '@/services/PropertySpatialContextService';
 import { ErfRecord } from '@/types/spatial';
@@ -89,6 +90,27 @@ import { cn } from '@/lib/utils';
 interface PropertySpatialContextCardProps {
   feature?: ErfRecord | null;
   className?: string;
+}
+
+const VERIFICATION_TIER_LABELS: Record<VerificationTier, string> = {
+  STATUTORY_VERIFIED: 'Statutory Verified',
+  SUBURB_BENCHMARK: 'Suburb Benchmark',
+  INDICATIVE_MODEL: 'Indicative Model',
+  UNVERIFIED: 'Unverified',
+};
+
+function getVerificationTierClassName(tier: VerificationTier): string {
+  switch (tier) {
+    case 'STATUTORY_VERIFIED':
+      return 'bg-state-success/15 text-state-success border-state-success/30';
+    case 'SUBURB_BENCHMARK':
+      return 'bg-state-info/15 text-state-info border-state-info/30';
+    case 'INDICATIVE_MODEL':
+      return 'bg-state-warning/15 text-state-warning border-state-warning/30';
+    case 'UNVERIFIED':
+    default:
+      return 'bg-surface-200 text-surface-700 border-surface-300';
+  }
 }
 
 export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProps> = ({
@@ -150,7 +172,12 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
       const address = feature?.address || `Erf ${erfNumber}`;
       const suburb = feature?.suburb || 'City of Cape Town';
       const zoningCode = feature?.zoning || 'SR1';
-      const marketValuationZar = feature?.lastValuation || 2500000;
+      const marketValuationZar =
+        typeof feature?.lastValuation === 'number' &&
+        Number.isFinite(feature.lastValuation) &&
+        feature.lastValuation > 0
+          ? feature.lastValuation
+          : null;
 
       try {
         let combinedSignal: AbortSignal = abortController.signal;
@@ -253,8 +280,12 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
   const seismicRisk = dossier?.environmentalContext?.seismicRisk;
   const transit = dossier?.transportAccessibility;
   const eo = dossier?.environmentalContext?.earthObservation;
-  const floodIndex = dossier?.environmentalContext?.floodVulnerabilityIndex || 'LOW';
-  const compositeScore = dossier?.compositeIntelligence?.compositeScore || 70;
+  const floodIndex = dossier?.environmentalContext?.floodVulnerabilityIndex ?? 'UNVERIFIED';
+  const floodlineScreening = dossier?.environmentalContext?.floodlineScreening;
+  const statutoryPlanning = dossier?.statutoryPlanning;
+  const aggregateTier: VerificationTier =
+    dossier?.provenanceSummary?.aggregateVerificationTier ?? 'UNVERIFIED';
+  const compositeScore = dossier?.compositeIntelligence?.compositeScore ?? 70;
 
   return (
     <div className={cn('space-y-3', className)}>
@@ -317,8 +348,14 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">
               Composite Intelligence
             </span>
-            <Badge variant="outline" className="text-[10px] px-1.5 py-0">
-              {isLoading ? 'Refreshing…' : 'Verified'}
+            <Badge
+              variant="outline"
+              className={cn(
+                'text-[10px] px-1.5 py-0',
+                !isLoading && getVerificationTierClassName(aggregateTier)
+              )}
+            >
+              {isLoading ? 'Refreshing…' : VERIFICATION_TIER_LABELS[aggregateTier]}
             </Badge>
           </div>
           <div className="flex items-baseline gap-1.5 mt-1">
@@ -340,7 +377,8 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               floodIndex === 'HIGH' ? 'bg-state-error/15 text-state-error' :
               floodIndex === 'ELEVATED' ? 'bg-state-warning/15 text-state-warning' :
               floodIndex === 'MODERATE' ? 'bg-state-info/15 text-state-info' :
-              'bg-state-success/15 text-state-success'
+              floodIndex === 'LOW' ? 'bg-state-success/15 text-state-success' :
+              'bg-surface-200 text-surface-700'
             )}>
               {floodIndex}
             </span>
@@ -350,6 +388,110 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           </span>
         </div>
       </div>
+
+      {/* Statutory Valuation, Suburb Benchmark & Floodline Provenance */}
+      {dossier && (
+        <Card className="p-3 bg-surface-50 border border-surface-200 space-y-2 text-[11px]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700">
+              Municipal Valuation & Floodline Provenance
+            </span>
+            <Badge
+              variant="outline"
+              className={cn(
+                'text-[10px] px-1.5 py-0',
+                getVerificationTierClassName(
+                  statutoryPlanning?.provenance?.municipalValuation?.verificationTier ?? 'UNVERIFIED'
+                )
+              )}
+            >
+              {VERIFICATION_TIER_LABELS[
+                statutoryPlanning?.provenance?.municipalValuation?.verificationTier ?? 'UNVERIFIED'
+              ]}
+            </Badge>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="p-2 rounded-lg bg-surface-100/70 border border-surface-200 space-y-0.5">
+              <div className="text-[10px] font-semibold text-surface-500">Parcel Statutory Valuation</div>
+              <div className="font-mono font-bold text-surface-900">
+                {statutoryPlanning?.municipalValuationZar != null
+                  ? `R ${statutoryPlanning.municipalValuationZar.toLocaleString()}`
+                  : 'Unverified (not available)'}
+              </div>
+              {statutoryPlanning?.estimatedMonthlyRatesZar != null ? (
+                <div className="text-[10px] text-surface-600">
+                  Est. rates: R {statutoryPlanning.estimatedMonthlyRatesZar.toLocaleString()}/mo
+                </div>
+              ) : (
+                <div className="text-[10px] text-surface-500">
+                  {statutoryPlanning?.provenance?.municipalValuation?.disclaimer ||
+                    'Verified parcel valuation required before computing municipal rates.'}
+                </div>
+              )}
+            </div>
+
+            <div className="p-2 rounded-lg bg-surface-100/70 border border-surface-200 space-y-0.5">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] font-semibold text-surface-500">Suburb GV2022/2025 Benchmark</span>
+                <span
+                  className={cn(
+                    'text-[10px] font-semibold px-1.5 py-0 rounded border',
+                    getVerificationTierClassName(
+                      statutoryPlanning?.provenance?.suburbBenchmark?.verificationTier ?? 'UNVERIFIED'
+                    )
+                  )}
+                >
+                  {VERIFICATION_TIER_LABELS[
+                    statutoryPlanning?.provenance?.suburbBenchmark?.verificationTier ?? 'UNVERIFIED'
+                  ]}
+                </span>
+              </div>
+              {statutoryPlanning?.suburbBenchmark?.gv2025MedianZar != null ? (
+                <>
+                  <div className="font-mono font-bold text-surface-900">
+                    R {statutoryPlanning.suburbBenchmark.gv2025MedianZar.toLocaleString()}
+                    {statutoryPlanning.suburbBenchmark.valueChangePct != null && (
+                      <span className="text-[10px] font-normal text-surface-600 ml-1">
+                        ({statutoryPlanning.suburbBenchmark.valueChangePct >= 0 ? '+' : ''}
+                        {statutoryPlanning.suburbBenchmark.valueChangePct}% vs GV2022)
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10px] text-surface-500">
+                    {statutoryPlanning.suburbBenchmark.suburb} median · advisory benchmark only
+                  </div>
+                </>
+              ) : (
+                <div className="text-[10px] text-surface-500">
+                  Suburb valuation benchmark unavailable from City of Cape Town Open Data Portal.
+                </div>
+              )}
+            </div>
+          </div>
+
+          {floodlineScreening && (
+            <div className="p-2 rounded-lg bg-surface-100/70 border border-surface-200 space-y-1">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] font-semibold text-surface-600">
+                  Hydrological & Municipal Floodline Screening
+                </span>
+                <span
+                  className={cn(
+                    'text-[10px] font-semibold px-1.5 py-0 rounded border',
+                    getVerificationTierClassName(floodlineScreening.provenance.verificationTier)
+                  )}
+                >
+                  {VERIFICATION_TIER_LABELS[floodlineScreening.provenance.verificationTier]}
+                </span>
+              </div>
+              <p className="text-[10px] text-surface-600 leading-snug">
+                {floodlineScreening.disclaimer}
+              </p>
+            </div>
+          )}
+        </Card>
+      )}
 
       {/* Sentinel-2 Earth Observation & Environmental Intelligence Card */}
       <Card className="p-3 bg-surface-50 border border-surface-200 space-y-2.5">
