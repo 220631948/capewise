@@ -44,7 +44,8 @@
  *   - ../../services/suburbRegistryService.ts (getSuburbList)
  *   - ../../services/planning/PlanningScreeningService.ts
  *   - ../../services/planning/HousingSuitabilityService.ts
- *   - ../../services/planning/InfrastructureDemandService.ts (DEFAULT_UTILITY_COEFFICIENTS)
+ *   - ../../services/planning/DevelopmentRightsService.ts (DevelopmentRightsService)
+ *   - ../../services/planning/InfrastructureDemandService.ts (InfrastructureDemandService)
  *   - ../../services/planning/PlanningAgentRuntime.ts
  *   - ../../utils/capeTownMunicipalSearch.ts (CAPE_TOWN_MUNICIPAL_AREAS)
  *   - ../authGuard.ts (AuthedRequest)
@@ -86,7 +87,7 @@ import {
   DEFAULT_HOUSING_WEIGHTS,
 } from '../../services/planning/HousingSuitabilityService.ts';
 import { DevelopmentRightsService } from '../../services/planning/DevelopmentRightsService.ts';
-import { DEFAULT_UTILITY_COEFFICIENTS } from '../../services/planning/InfrastructureDemandService.ts';
+import { InfrastructureDemandService } from '../../services/planning/InfrastructureDemandService.ts';
 import { PlanningAgentRuntime } from '../../services/planning/PlanningAgentRuntime.ts';
 import { CAPE_TOWN_MUNICIPAL_AREAS } from '../../utils/capeTownMunicipalSearch.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
@@ -736,53 +737,8 @@ function buildInfrastructureScenario(
   tenantId: string,
   nowIso: string,
 ): { result: InfrastructureScenarioResult; provenance: StudioProvenance } {
-  const coeff = DEFAULT_UTILITY_COEFFICIENTS;
-  const existingUnits = Math.max(100, suburbStats?.propertyCount ?? 2500);
-  const existingPopulation = Math.round(existingUnits * 3.2);
-  const existingWaterKlDay = Number(((existingPopulation * coeff.potableWaterLpdPerCapita) / 1000).toFixed(1));
-  const existingPowerMva = Number(((existingUnits * coeff.electricityPeakKvaPerUnit) / 1000).toFixed(2));
-
   const newUnits = projectedNewUnits;
   const newPop = Math.round(newUnits * 3.4);
-
-  const waterDailyKl = Number(((newPop * coeff.potableWaterLpdPerCapita) / 1000).toFixed(1));
-  const sanitationDailyKl = Number(((newPop * coeff.sanitationFlowLpdPerCapita) / 1000).toFixed(1));
-  const peakPowerMva = Number(((newUnits * coeff.electricityPeakKvaPerUnit) / 1000).toFixed(2));
-  const weeklyWasteTonnes = Number(((newUnits * coeff.solidWasteKgPerWeekPerHousehold) / 1000).toFixed(2));
-  const requiredSchoolClassrooms = Math.ceil((newUnits * (coeff.schoolSeatsPer100Households / 100)) / 35);
-  const weeklyClinicHours = Math.ceil(((newPop * coeff.clinicVisitsPerCapitaAnnual) / 52) * 0.35);
-
-  const waterDeltaPct = Number(((waterDailyKl / Math.max(1, existingWaterKlDay)) * 100).toFixed(1));
-  const sanitationDeltaPct = Number(((sanitationDailyKl / Math.max(1, existingWaterKlDay * 0.8)) * 100).toFixed(1));
-
-  const bottlenecks: InfrastructureScenarioResult['projected']['bottlenecksIdentified'] = [];
-
-  if (waterDeltaPct > 8.0) {
-    bottlenecks.push({
-      network: 'water_reticulation',
-      severity: 'moderate',
-      description: `Projected +${waterDailyKl} kL/day increases potable water demand by +${waterDeltaPct}% above the ${suburb} baseline.`,
-      suggestedCapitalProject: `CoCT Water & Sanitation Directorate: Assess local reticulation feeder main capacity for ${suburb}.`,
-    });
-  }
-
-  if (peakPowerMva > 1.5) {
-    bottlenecks.push({
-      network: 'electrical_substation',
-      severity: 'critical',
-      description: `Peak demand addition of +${peakPowerMva} MVA requires bulk feeder review for the ${suburb} distribution network.`,
-      suggestedCapitalProject: `CoCT Energy Directorate: Conduct 11kV substation firm-capacity assessment for ${suburb}.`,
-    });
-  }
-
-  if (requiredSchoolClassrooms >= 6) {
-    bottlenecks.push({
-      network: 'social_amenity',
-      severity: 'moderate',
-      description: `Projected population growth in ${suburb} requires approximately ${requiredSchoolClassrooms} additional classrooms.`,
-      suggestedCapitalProject: `Western Cape Education Department: Evaluate school capacity expansion within the ${suburb} catchment.`,
-    });
-  }
 
   const input: InfrastructureScenarioInput = {
     scenarioName: `Infill Densification Assessment (${suburb})`,
@@ -791,39 +747,21 @@ function buildInfrastructureScenario(
     projectedNewPopulation: newPop,
     targetDensityUnitsPerHa: 55,
     implementationYear: 2026,
+    ...(suburbStats?.propertyCount ? { suburbPropertyCount: suburbStats.propertyCount } : {}),
   };
 
+  const simulated = InfrastructureDemandService.simulateDemand(input, tenantId);
   const result: InfrastructureScenarioResult = {
-    id: `infra-${Date.now()}`,
-    input,
-    baseline: {
-      existingPopulation,
-      existingUnits,
-      existingWaterKlDay,
-      existingPowerMva,
-    },
-    projected: {
-      waterDailyDemandKilolitres: waterDailyKl,
-      waterBaselineComparisonDeltaPct: waterDeltaPct,
-      sanitationDailyEffluentKilolitres: sanitationDailyKl,
-      sanitationBaselineDeltaPct: sanitationDeltaPct,
-      peakElectricityDemandMva: peakPowerMva,
-      solidWasteWeeklyTonnes: weeklyWasteTonnes,
-      requiredSchoolClassrooms,
-      requiredPrimaryHealthCareHoursWeekly: weeklyClinicHours,
-      bottlenecksIdentified: bottlenecks,
-    },
-    differenceSummary: `Scenario for ${suburb} adds +${newUnits} units (+${newPop} people), increasing potable water demand by +${waterDailyKl} kL/day (+${waterDeltaPct}%) and grid load by +${peakPowerMva} MVA.`,
+    ...simulated,
     confidenceScore: suburbStats ? 85 : 65,
     generatedAt: nowIso,
-    tenantId,
   };
 
   const provenance: StudioProvenance = {
-    source: suburbStats ? `CSIR Red Book Coefficients + ${suburbStats.source}` : 'CSIR Red Book Coefficients (Metro Baseline)',
+    source: suburbStats ? `CSIR Red Book Coefficients + CoCT DC Schedule + ${suburbStats.source}` : 'CSIR Red Book Coefficients + CoCT DC Schedule (Metro Baseline)',
     custodian: 'CapeWise Engineering Model (Advisory)',
     lastUpdated: suburbStats?.lastUpdated ?? nowIso.slice(0, 10),
-    version: 'CSIR-2025.1',
+    version: 'CSIR-2025.1 / CoCT-DC-2025.07',
     availability: 'derived',
     note: suburbStats
       ? `Baseline scaled to ${suburbStats.propertyCount.toLocaleString()} registered properties in ${suburb}.`
