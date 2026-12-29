@@ -38,9 +38,12 @@ import {
   MOTION_PREFERENCE_STORAGE_KEY,
 } from '@/contexts/MotionPreferenceContext';
 import { MotionToggle } from '@/components/MotionToggle';
+import { MotionConfigBridge } from '@/components/MotionConfigBridge';
+import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
 import { A11yManager } from '@/components/landing/cinematic/A11yManager';
 import { PublicLayout } from '@/layouts/PublicLayout';
 import { AuthContext } from '@/contexts/AuthContext';
+import { MotionConfigContext } from 'motion/react';
 
 interface DomHarness {
   dom: JSDOM;
@@ -373,6 +376,62 @@ describe('MotionPreferenceContext & MotionToggle', () => {
       assert.ok(headerBtn.className.includes('min-h-[44px]'), 'MotionToggle must enforce 44px min height');
       assert.ok(headerBtn.className.includes('min-w-[44px]'), 'MotionToggle must enforce 44px min width');
       assert.strictEqual(headerBtn.getAttribute('aria-pressed'), 'false');
+    });
+  });
+
+  it('propagates reducedMotion="always" and "user" via MotionConfigBridge when toggling MotionPreferenceContext', async () => {
+    await withDom(async ({ container, mount }) => {
+      const Probe = () => {
+        const cfg = React.useContext(MotionConfigContext);
+        return React.createElement('span', { 'data-testid': 'motion-cfg-probe' }, cfg.reducedMotion ?? 'unset');
+      };
+
+      await mount(
+        React.createElement(
+          MotionPreferenceProvider,
+          null,
+          React.createElement(MotionToggle),
+          React.createElement(MotionConfigBridge, null, React.createElement(Probe))
+        )
+      );
+
+      const btn = container.querySelector('button[data-testid="motion-toggle"]') as HTMLButtonElement | null;
+      const probe = container.querySelector('[data-testid="motion-cfg-probe"]');
+      assert.ok(btn && probe, 'MotionToggle and MotionConfig probe should render');
+      assert.strictEqual(probe.textContent, 'user');
+
+      await act(async () => {
+        btn.click();
+      });
+      assert.strictEqual(probe.textContent, 'always');
+
+      await act(async () => {
+        btn.click();
+      });
+      assert.strictEqual(probe.textContent, 'user');
+    });
+  });
+
+  it('disables animate-pulse on SkeletonBlock when MotionPreferenceContext reduces motion', async () => {
+    await withDom(async ({ container, mount }) => {
+      await mount(
+        React.createElement(
+          MotionPreferenceProvider,
+          null,
+          React.createElement(MotionToggle),
+          React.createElement(SkeletonBlock, { className: 'test-skeleton-block' })
+        )
+      );
+
+      const btn = container.querySelector('button[data-testid="motion-toggle"]') as HTMLButtonElement | null;
+      const block = container.querySelector('.test-skeleton-block');
+      assert.ok(btn && block, 'MotionToggle and SkeletonBlock should render');
+      assert.ok(block.className.includes('animate-pulse'), 'SkeletonBlock should pulse when motion is active');
+
+      await act(async () => {
+        btn.click();
+      });
+      assert.ok(!block.className.includes('animate-pulse'), 'SkeletonBlock must omit animate-pulse when motion is reduced');
     });
   });
 });
