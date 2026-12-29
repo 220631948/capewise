@@ -15,8 +15,10 @@
  * KEY ELEMENTS: Domain, handler and mounted authentication contract tests.
  * DEPENDENCIES: node:test, node:assert/strict, Express, shared auth guard, PermitWise services.
  * DATA FLOW: Synthetic requests and verified-token fakes produce HTTP and JSON assertions.
- * CHANGE NOTES: 2026-10-27: Adds zoning fail-closed controls — an absent or blank zone yields
- *   400 MISSING_PARCEL_FACTS, and a zone the DMS schedule does not carry (R1, MU3) yields 400
+ * CHANGE NOTES: 2026-12-29: Replaced MU3 with MU9 in the unrecognised-zone fail-closed test
+ *   after MU3 was added to DMS_2015_RULES_MATRIX for hospitality screening.
+ *   2026-10-27: Adds zoning fail-closed controls — an absent or blank zone yields
+ *   400 MISSING_PARCEL_FACTS, and a zone the DMS schedule does not carry (R1, MU9) yields 400
  *   INVALID_SCENARIO_INPUT rather than scoring against the matrix's synthetic fallback envelope.
  *   The three authentication cases now send `zoneCode` explicitly; they previously reached 200
  *   only because the handler defaulted a missing zone to SR1.
@@ -611,7 +613,7 @@ test('departure evaluation rejects an unresolvable zoning code instead of fabric
 });
 
 test('departure evaluation refuses to score a zone the DMS schedule does not carry', async () => {
-  for (const zoneCode of ['R1', 'MU3', 'NOTAZONE']) {
+  for (const zoneCode of ['R1', 'MU9', 'NOTAZONE']) {
     await test(zoneCode, async () => {
       const res = responseCapture();
       await handleDepartureEvaluationRequest(
