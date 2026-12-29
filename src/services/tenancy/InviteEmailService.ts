@@ -9,6 +9,7 @@
  *
  * RESPONSIBILITIES:
  *   - Build clean onboarding email subject, text, and HTML payload with claim link
+ *   - Validate configured INVITE_EMAIL_WEBHOOK_URL against HTTPS and host allowlist
  *   - Dispatch via INVITE_EMAIL_WEBHOOK_URL or RESEND_API_KEY when configured
  *   - Persist outbound email document in Firestore /mail collection for auditability
  *
@@ -26,6 +27,8 @@
  *   Output: Dispatch status and delivery channel metadata
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added HTTPS and OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS validation
+ *     for INVITE_EMAIL_WEBHOOK_URL before outbound dispatch.
  *   - 2026-12-21: Created to replace silent placeholder user document creation.
  * ============================================================
  */
@@ -57,6 +60,58 @@ export interface InviteEmailServiceDeps {
   } | null;
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
+}
+
+interface WebhookValidationResult {
+  valid: boolean;
+  reason?: string;
+}
+
+function validateOutboundEmailWebhookUrl(
+  rawUrl: string,
+  env: Record<string, string | undefined>
+): WebhookValidationResult {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return { valid: false, reason: 'malformed URL' };
+  }
+
+  if (parsed.username || parsed.password) {
+    return { valid: false, reason: 'embedded credentials are not permitted' };
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  const allowLoopbackTest =
+    env.ALLOW_LOOPBACK_EMAIL_WEBHOOK_IN_TESTS === 'true' && hostname === '127.0.0.1';
+
+  if (parsed.protocol !== 'https:' && !(allowLoopbackTest && parsed.protocol === 'http:')) {
+    return { valid: false, reason: 'webhook URL must use https:' };
+  }
+
+  const allowedHosts = new Set(
+    (env.OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS ?? '')
+      .split(',')
+      .map((host) => host.trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  if (allowedHosts.size === 0) {
+    return {
+      valid: false,
+      reason: 'OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS must be configured',
+    };
+  }
+
+  if (!allowedHosts.has(hostname)) {
+    return {
+      valid: false,
+      reason: `host "${hostname}" is not in OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS`,
+    };
+  }
+
+  return { valid: true };
 }
 
 export class InviteEmailService {
@@ -107,7 +162,7 @@ export class InviteEmailService {
     let channel: InviteEmailDispatchResult['channel'] = 'firestore_mail_queue';
 
     const resendApiKey = this.env.RESEND_API_KEY;
-    const webhookUrl = this.env.INVITE_EMAIL_WEBHOOK_URL;
+    const webhookUrl = this.env.INVITE_EMAIL_WEBHOOK_URL?.trim();
 
     if (resendApiKey) {
       const response = await this.fetchImpl('https://api.resend.com/emails', {
@@ -130,6 +185,10 @@ export class InviteEmailService {
       }
       channel = 'resend';
     } else if (webhookUrl) {
+      const validation = validateOutboundEmailWebhookUrl(webhookUrl, this.env);
+      if (!validation.valid) {
+        throw new Error(`Invalid INVITE_EMAIL_WEBHOOK_URL configuration: ${validation.reason}`);
+      }
       const response = await this.fetchImpl(webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
