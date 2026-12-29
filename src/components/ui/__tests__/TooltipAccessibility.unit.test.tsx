@@ -260,7 +260,10 @@ describe('Radix Tooltip keyboard and Escape compliance', () => {
         }
 
         const expandBtn = buttons[0];
-        assert.strictEqual(expandBtn.getAttribute('aria-label'), 'Expand Street View preview');
+        assert.strictEqual(
+          expandBtn.getAttribute('aria-label'),
+          'Property POV (Click to Expand): Street View preview'
+        );
         assert.ok(
           expandBtn.className.includes('reveal-on-hover-or-focus'),
           'Expand Street View button must use reveal-on-hover-or-focus'
@@ -272,7 +275,7 @@ describe('Radix Tooltip keyboard and Escape compliance', () => {
         });
         assert.ok(
           container.textContent?.includes('Ground-Level Visual Reference'),
-          'Activating Expand Street View preview must open the lightbox'
+          'Activating Property POV (Click to Expand) button must open the lightbox'
         );
       } finally {
         globalThis.fetch = origFetch;

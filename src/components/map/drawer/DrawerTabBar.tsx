@@ -66,7 +66,7 @@ export const CANONICAL_DRAWER_TABS: DrawerTab[] = [
   { id: 'overview', label: 'Overview', short: 'Overview' },
   { id: 'planning', label: 'Planning & Rights', short: 'Planning' },
   { id: 'zoning', label: 'Zoning Screen', short: 'Zoning' },
-  { id: 'valuation', label: 'Valuation & Rates', short: 'Value' },
+  { id: 'valuation', label: 'Value & Rates', short: 'Value' },
   { id: 'environment', label: 'Environment', short: 'Enviro' },
   { id: 'deals', label: 'Deals & Notes', short: 'Deals' },
 ];

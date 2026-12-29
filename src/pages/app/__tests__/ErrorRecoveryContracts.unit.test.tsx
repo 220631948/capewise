@@ -455,8 +455,11 @@ describe('Workspace error recovery contracts', () => {
       setInputValue(env!.dom, input, 'Sea Point Rezoning');
     });
 
-    const createBtn = env.container.querySelector('button[aria-label="Create Project"]') as HTMLButtonElement;
+    const createBtn = Array.from(env.container.querySelectorAll('button')).find(
+      (btn) => btn.textContent?.replace(/\s+/g, ' ').trim().startsWith('Create'),
+    ) as HTMLButtonElement;
     assert.ok(createBtn, 'expected Create button');
+    assert.equal(createBtn.getAttribute('aria-label'), null, 'Create button must not set a static aria-label');
 
     await act(async () => {
       // Simulate rapid double-click while pending
@@ -466,6 +469,11 @@ describe('Workspace error recovery contracts', () => {
 
     assert.equal(callCount, 1, 'duplicate clicks while pending must be blocked');
     assert.equal(createBtn.disabled, true, 'Create button must be disabled while pending');
+    assert.equal(createBtn.getAttribute('aria-busy'), 'true', 'Create button must expose aria-busy="true" while pending');
+    assert.ok(
+      createBtn.textContent?.replace(/\s+/g, ' ').trim().startsWith('Creating...'),
+      'Create button accessible name must sync to Creating... while pending',
+    );
 
     await act(async () => {
       rejectPending(new Error('Permission denied writing saved_projects'));

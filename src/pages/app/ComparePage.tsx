@@ -559,17 +559,17 @@ export const ComparePage = () => {
                   variant="outline"
                   size="sm"
                   onClick={() => setExportDialogOpen(true)}
-                  aria-label="Export underwriting dossier"
+                  accessibleDescription="Export underwriting dossier"
                 >
-                  <Download className="w-4 h-4 mr-2" /> Export Dossier
+                  <Download className="w-4 h-4 mr-2" aria-hidden="true" /> Export Dossier
                 </Button>
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={handleCopyCompareLink}
-                  aria-label="Copy comparison link"
+                  accessibleDescription="Copy comparison link"
                 >
-                  <Link2 className="w-4 h-4 mr-2" /> Copy Link
+                  <Link2 className="w-4 h-4 mr-2" aria-hidden="true" /> Copy Link
                 </Button>
                 <Button
                   variant="outline"

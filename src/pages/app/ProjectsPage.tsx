@@ -197,8 +197,8 @@ export const ProjectsPage = ({
                   aria-label="New project name"
                   className="w-full md:w-48 px-3 py-2 bg-surface-50 border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 text-surface-800"
                />
-               <Button onClick={() => handleCreate()} disabled={!newTitle.trim() || isCreating} aria-label="Create Project" className="shrink-0 bg-surface-900 text-white hover:bg-surface-800">
-                  <Plus className="h-4 w-4 mr-2" />
+               <Button onClick={() => handleCreate()} disabled={!newTitle.trim()} loading={isCreating} itemContext="Project" className="shrink-0 bg-surface-900 text-white hover:bg-surface-800">
+                  {!isCreating && <Plus className="h-4 w-4 mr-2" aria-hidden="true" />}
                   {isCreating ? 'Creating...' : 'Create'}
                </Button>
             </div>

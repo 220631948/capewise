@@ -208,9 +208,9 @@ describe('MapCameraPad shared popover controls', () => {
         [-CAMERA_PAN_STEP_PX, 0],
       ]);
 
-      await clickControl('Rotate clockwise');
+      await clickControl('Right: Rotate clockwise');
       assert.strictEqual(statusRegion.textContent, 'Bearing 15 degrees');
-      await clickControl('Rotate counterclockwise');
+      await clickControl('Left: Rotate counterclockwise');
       assert.strictEqual(statusRegion.textContent, 'Bearing 0 degrees');
       assert.deepStrictEqual(rotateCalls, [CAMERA_ROTATE_STEP_DEG, -CAMERA_ROTATE_STEP_DEG]);
 
@@ -301,7 +301,7 @@ describe('MapCameraPad shared popover controls', () => {
 
       // Invoke camera controls from the stack flyout
       const panNorth = container.querySelector('button[aria-label="Pan north"]') as HTMLButtonElement;
-      const rotateCw = container.querySelector('button[aria-label="Rotate clockwise"]') as HTMLButtonElement;
+      const rotateCw = container.querySelector('button[aria-label="Right: Rotate clockwise"]') as HTMLButtonElement;
       const tiltUp = container.querySelector('button[aria-label="Tilt up"]') as HTMLButtonElement;
       assert.ok(panNorth && rotateCw && tiltUp);
 
@@ -374,7 +374,7 @@ describe('MapCameraPad shared popover controls', () => {
         inlineTrigger.click();
       });
       const panEast = container.querySelector('button[aria-label="Pan east"]') as HTMLButtonElement | null;
-      const rotateCw = container.querySelector('button[aria-label="Rotate clockwise"]') as HTMLButtonElement | null;
+      const rotateCw = container.querySelector('button[aria-label="Right: Rotate clockwise"]') as HTMLButtonElement | null;
       assert.ok(panEast && rotateCw);
 
       await act(async () => {

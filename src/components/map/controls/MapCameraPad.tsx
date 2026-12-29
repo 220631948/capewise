@@ -305,7 +305,7 @@ export const MapCameraPadPanel: React.FC<MapCameraPadPanelProps> = ({
           <button
             type="button"
             onClick={() => handleRotate(-CAMERA_ROTATE_STEP_DEG)}
-            aria-label="Rotate counterclockwise"
+            aria-label="Left: Rotate counterclockwise"
             className={cn('min-h-[44px] min-w-[44px]', PAD_BUTTON_CLASS, 'w-full gap-1.5 px-2 text-xs font-medium')}
           >
             <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -314,7 +314,7 @@ export const MapCameraPadPanel: React.FC<MapCameraPadPanelProps> = ({
           <button
             type="button"
             onClick={() => handleRotate(CAMERA_ROTATE_STEP_DEG)}
-            aria-label="Rotate clockwise"
+            aria-label="Right: Rotate clockwise"
             className={cn('min-h-[44px] min-w-[44px]', PAD_BUTTON_CLASS, 'w-full gap-1.5 px-2 text-xs font-medium')}
           >
             <RotateCw className="w-4 h-4 shrink-0" aria-hidden="true" />

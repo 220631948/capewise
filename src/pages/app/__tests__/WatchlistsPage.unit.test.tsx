@@ -604,7 +604,19 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
         },
       });
 
-      const mapBtn = h.doc.querySelector('button[aria-label="View Camps Bay Preview on map"]');
+      const mapBtn = Array.from(h.doc.querySelectorAll('button')).find((b) =>
+        b.textContent?.replace(/\s+/g, ' ').trim().startsWith('View on Map')
+      ) as HTMLButtonElement | undefined;
+      assert.ok(mapBtn, 'Expected View on Map button to render');
+      assert.equal(mapBtn.getAttribute('aria-label'), null, 'View on Map button must not override visible text with aria-label');
+      assert.ok(
+        mapBtn.textContent?.replace(/\s+/g, ' ').trim().startsWith('View on Map'),
+        'View on Map accessible name must begin with visible text'
+      );
+      assert.ok(
+        mapBtn.querySelector('.sr-only')?.textContent?.includes('Camps Bay Preview'),
+        'View on Map button must append watchlist name via sr-only itemContext'
+      );
       await h.click(mapBtn);
 
       assert.ok(navigatedUrl.startsWith('/app/map?'), `Expected /app/map navigation, got: ${navigatedUrl}`);
