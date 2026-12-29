@@ -181,11 +181,11 @@ export function parseViewportBbox(rawBbox: unknown): ParsedBboxResult {
   if (minLng < -180 || maxLng > 180 || minLat < -90 || maxLat > 90) {
     return { ok: false, bbox: null, error: 'Bbox coordinates out of EPSG:4326 range.' };
   }
-  if (minLng >= maxLng || minLat >= maxLat) {
-    return { ok: false, bbox: null, error: 'Bbox min coordinates must be less than max coordinates.' };
-  }
   if (minLng === 0 && minLat === 0 && maxLng === 0 && maxLat === 0) {
     return { ok: false, bbox: null, error: 'Invalid zero bounding box.' };
+  }
+  if (minLng >= maxLng || minLat >= maxLat) {
+    return { ok: false, bbox: null, error: 'Bbox min coordinates must be less than max coordinates.' };
   }
 
   const lngSpan = maxLng - minLng;
@@ -488,7 +488,7 @@ export function createEnvironmentalHazardsLayerHandler(
 
   return async (req: Request, res: ExpressResponse) => {
     // Enforce COCT_COMMERCIAL_CLEARANCE_APPROVED=false: never cache or persist bulk ODP data.
-    res.setHeader('Cache-Control', COCT_COMMERCIAL_CLEARANCE_APPROVED ? 'private, max-age=120' : 'private, no-store');
+    res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
 
     const parsedBbox = parseViewportBbox((req.query as Record<string, unknown>)?.bbox);
