@@ -248,7 +248,7 @@ describe('ScreenTab', () => {
 
 describe('SitesTab', () => {
   it('loads empty tenant state without DEMO_SOLAR_SITE and creates a new roof site via POST /api/solar/sites', async () => {
-    let postBody: any = null;
+    let postBody: Record<string, unknown> | null = null;
 
     const mockFetch: typeof fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString();

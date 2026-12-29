@@ -87,6 +87,36 @@ import {
   SOLAR_DEMO_FIXTURE_NOTICE,
 } from './solarReportDefaults';
 import type { BatteryReplacementSpec } from '../../types/solarFinancing';
+import type {
+  BatterySpec,
+  CustomerTariffClass,
+  IntervalDispatchInput,
+  PvSystemSpec,
+} from '../../types/solarDispatch';
+import type { SolarScreeningDossier } from '../../types/solarReport';
+
+export interface SolarReportResponse {
+  status(code: number): SolarReportResponse;
+  json(body: unknown): unknown;
+}
+
+export interface SolarReportRequest {
+  body?: {
+    siteId?: unknown;
+    intervals?: unknown;
+    pv?: unknown;
+    battery?: unknown;
+    batteryReplacement?: unknown;
+    tariffClass?: unknown;
+    seed?: unknown;
+    tier?: unknown;
+  };
+  query?: Record<string, unknown>;
+  auth?: {
+    decodedToken?: { uid?: string };
+    identity?: { tenantId?: string | null };
+  };
+}
 
 function resolveDossierBatteryReplacement(
   battery: unknown,
@@ -131,7 +161,7 @@ function resolveDossierBatteryReplacement(
   };
 }
 
-export interface SolarReportHandlerDeps {
+export interface SolarReportHandlerDeps<TRes extends SolarReportResponse = SolarReportResponse> {
   /**
    * Supplies the Firestore handle used by ReportSealStore for SEALED tier.
    * server.ts passes its Admin SDK `getDb`; tests pass a capturing stub.
@@ -144,16 +174,19 @@ export interface SolarReportHandlerDeps {
    * Express-compatible error responder. server.ts passes its `planningError`,
    * preserving the `{ success: false, error, code }` contract exactly.
    */
-  errorHandler: (res: any, err: any) => void;
+  errorHandler: (res: TRes, err: unknown) => void;
 }
 
 /**
  * Express handler adapter for POST /api/solar/reports/dossier.
  */
-export function createSolarDossierHandler(
-  deps: SolarReportHandlerDeps
-): (req: any, res: any) => Promise<void> {
-  return async (req: any, res: any): Promise<void> => {
+export function createSolarDossierHandler<
+  TReq extends SolarReportRequest = SolarReportRequest,
+  TRes extends SolarReportResponse = SolarReportResponse,
+>(
+  deps: SolarReportHandlerDeps<TRes>
+): (req: TReq, res: TRes) => Promise<void> {
+  return async (req: TReq, res: TRes): Promise<void> => {
     try {
       const {
         siteId,
@@ -171,21 +204,31 @@ export function createSolarDossierHandler(
         res.status(400).json({ error: 'siteId string is required.', code: 'MISSING_SITE_ID' });
         return;
       }
-      if (!pv || typeof pv !== 'object' || typeof pv.systemCapacityKwp !== 'number') {
+      if (
+        !pv ||
+        typeof pv !== 'object' ||
+        typeof (pv as Partial<PvSystemSpec>).systemCapacityKwp !== 'number'
+      ) {
         res.status(400).json({ error: 'Valid pv specification is required.', code: 'INVALID_PV_SPEC' });
         return;
       }
+      const pvSpec = pv as PvSystemSpec & {
+        azimuthDegrees?: number;
+        tiltDegrees?: number;
+        moduleAreaM2?: number;
+        provenance?: 'USER_AUTHORED' | 'MODELLED';
+      };
 
       const inputIntervals = Array.isArray(intervals) && intervals.length > 0
-        ? intervals
+        ? (intervals as IntervalDispatchInput[])
         : TwoBranchComparisonService.generateSyntheticAnnualSeries();
 
       const comparison = TwoBranchComparisonService.compareBranches({
         siteId,
         intervals: inputIntervals,
-        pv,
-        battery,
-        tariffClass,
+        pv: pvSpec,
+        battery: battery as BatterySpec | undefined,
+        tariffClass: tariffClass as CustomerTariffClass | undefined,
         seed: typeof seed === 'number' ? seed : DEFAULT_SIMULATION_SEED,
       });
 
@@ -219,11 +262,11 @@ export function createSolarDossierHandler(
         projectedCrs: 'EPSG:32734',
         createdAt: new Date().toISOString(),
         pvSystem: {
-          capacityKwp: pv.systemCapacityKwp,
-          azimuthDegrees: pv.azimuthDegrees ?? 180,
-          tiltDegrees: pv.tiltDegrees ?? 30,
-          moduleAreaM2: pv.moduleAreaM2 ?? 25.0,
-          provenance: pv.provenance ?? 'USER_AUTHORED',
+          capacityKwp: pvSpec.systemCapacityKwp,
+          azimuthDegrees: pvSpec.azimuthDegrees ?? 180,
+          tiltDegrees: pvSpec.tiltDegrees ?? 30,
+          moduleAreaM2: pvSpec.moduleAreaM2 ?? 25.0,
+          provenance: pvSpec.provenance ?? 'USER_AUTHORED',
         },
         weatherSource: {
           datasetRange: '2005-2020',
@@ -246,7 +289,7 @@ export function createSolarDossierHandler(
       const permissions = assessPermissions({
         siteId,
         suburb: 'unknown',
-        inverterCapacityKva: pv.systemCapacityKwp,
+        inverterCapacityKva: pvSpec.systemCapacityKwp,
         mainCircuitBreakerRatingKva: SOLAR_DEMO_FIXTURE.mainCircuitBreakerRatingKva,
         exportIntended: coctPlan.exportTariffZarPerKwh > 0,
         offGrid: false,
@@ -254,7 +297,7 @@ export function createSolarDossierHandler(
         distributor: coctPlan.distributor,
       });
 
-      const dossier: any = {
+      const dossier: SolarScreeningDossier = {
         dossierId: `dossier-${siteId}`,
         manifest,
         twoBranchComparison: comparison,
@@ -300,7 +343,7 @@ export function createSolarDossierHandler(
           siteInputs: SOLAR_DEMO_FIXTURE,
         },
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       deps.errorHandler(res, err);
     }
   };
@@ -309,12 +352,15 @@ export function createSolarDossierHandler(
 /**
  * Express handler adapter for GET /api/solar/tariffs/staleness.
  */
-export function createTariffStalenessHandler(
-  deps: Pick<SolarReportHandlerDeps, 'errorHandler'>
-): (req: any, res: any) => Promise<void> {
-  return async (req: any, res: any): Promise<void> => {
+export function createTariffStalenessHandler<
+  TReq extends SolarReportRequest = SolarReportRequest,
+  TRes extends SolarReportResponse = SolarReportResponse,
+>(
+  deps: Pick<SolarReportHandlerDeps<TRes>, 'errorHandler'>
+): (req: TReq, res: TRes) => Promise<void> {
+  return async (req: TReq, res: TRes): Promise<void> => {
     try {
-      const nowParam = req.query.now as string | undefined;
+      const nowParam = req.query?.now as string | undefined;
       const nowMs = nowParam ? new Date(nowParam).getTime() : Date.now();
       if (!Number.isFinite(nowMs)) {
         res.status(400).json({ error: 'Invalid now parameter (ISO 8601).', code: 'INVALID_NOW' });
@@ -327,7 +373,7 @@ export function createTariffStalenessHandler(
         warnings,
         warningCount: warnings.length,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       deps.errorHandler(res, err);
     }
   };
