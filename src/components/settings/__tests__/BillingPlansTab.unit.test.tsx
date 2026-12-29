@@ -134,8 +134,9 @@ describe('BillingPlansTab UI states', () => {
     );
   });
 
-  it('renders Resume Auto-Renewal when cancelAtPeriodEnd is true and calls POST /api/billing/subscription/resume', async () => {
+  it('renders Resume Auto-Renewal when cancelAtPeriodEnd is true and redirects to checkoutUrl on mode: checkout', async () => {
     let resumeCalled = false;
+    let redirectedUrl: string | null = null;
     const mockFetch: typeof fetch = async (input: any, init?: any) => {
       const url = String(input);
       if (url.includes('/api/billing/subscription/resume') && init?.method === 'POST') {
@@ -143,6 +144,8 @@ describe('BillingPlansTab UI states', () => {
         return new Response(
           JSON.stringify({
             success: true,
+            mode: 'checkout',
+            checkoutUrl: 'https://sandbox.payfast.co.za/eng/process?session_id=pf_resume_123',
             subscription: {
               tenantId: 'tenant-1',
               planId: 'pro',
@@ -153,10 +156,10 @@ describe('BillingPlansTab UI states', () => {
               exportsUsed: 10,
               maxUsers: 5,
               monthlyPriceZar: 299,
-              cancelAtPeriodEnd: false,
-              canceledAt: null,
+              cancelAtPeriodEnd: true,
+              canceledAt: '2026-12-10T00:00:00.000Z',
             },
-            message: 'Auto-renewal resumed.',
+            message: 'Complete PayFast checkout to activate a new recurring mandate and resume auto-renewal.',
           }),
           { status: 200 }
         );
@@ -191,7 +194,14 @@ describe('BillingPlansTab UI states', () => {
     };
 
     await withBillingTabDom(
-      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: true },
+      {
+        tenantId: 'tenant-1',
+        tenantName: 'Alpha',
+        canManageBilling: true,
+        onRedirect: (url) => {
+          redirectedUrl = url;
+        },
+      },
       mockFetch,
       async ({ container }) => {
         const cancelBtn = container.querySelector('[data-testid="cancel-auto-renewal-btn"]');
@@ -208,10 +218,64 @@ describe('BillingPlansTab UI states', () => {
         });
 
         assert.equal(resumeCalled, true, 'Clicking Resume Auto-Renewal must invoke POST /api/billing/subscription/resume');
-        assert.ok(
-          container.querySelector('[data-testid="cancel-auto-renewal-btn"]'),
-          'Cancel button should reappear once auto-renewal is resumed'
+        assert.equal(
+          redirectedUrl,
+          'https://sandbox.payfast.co.za/eng/process?session_id=pf_resume_123',
+          'Resume Auto-Renewal must redirect to payload.checkoutUrl when mode is checkout'
         );
+        assert.equal(
+          container.querySelector('[data-testid="cancel-auto-renewal-btn"]'),
+          null,
+          'Cancel button must not reappear before checkout ITN confirms the new mandate'
+        );
+      }
+    );
+  });
+
+  it('renders scheduled pendingPlanId details in the billing summary and marks the target plan card as Scheduled', async () => {
+    const mockFetch: typeof fetch = async (input: any) => {
+      const url = String(input);
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'pro',
+              status: 'active',
+              currentPeriodStart: '2026-12-01T00:00:00.000Z',
+              currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+              exportQuota: 50,
+              exportsUsed: 10,
+              maxUsers: 5,
+              monthlyPriceZar: 299,
+              cancelAtPeriodEnd: false,
+              pendingPlanId: 'enterprise',
+            },
+            seatUsage: { currentUsers: 2, maxUsers: 5 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await withBillingTabDom(
+      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: true },
+      mockFetch,
+      async ({ container }) => {
+        const pendingBanner = container.querySelector('[data-testid="billing-pending-plan-banner"]');
+        const scheduledBadge = container.querySelector('[data-testid="plan-scheduled-badge-enterprise"]');
+
+        assert.ok(pendingBanner, 'Scheduled pendingPlanId banner must render in billing summary');
+        assert.match(pendingBanner.textContent || '', /Scheduled switch to Enterprise/);
+        assert.match(pendingBanner.textContent || '', /R1[,\s\u00a0]?990/);
+        assert.ok(scheduledBadge, 'Enterprise plan card must display a Scheduled badge');
+        assert.match(scheduledBadge.textContent || '', /Scheduled/);
       }
     );
   });

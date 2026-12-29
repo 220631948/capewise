@@ -530,6 +530,11 @@ import {
 } from './src/services/billing/planCatalog.ts';
 import { isPlanTier } from './src/services/billing/types.ts';
 import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
+import {
+  executeCancelSubscription,
+  executeResumeSubscription,
+  executeChangeSubscriptionPlan,
+} from './src/server/routes/billingSubscriptionRoutes.ts';
 import { BillingEntitlementResolver } from './src/services/billing/BillingEntitlementResolver.ts';
 import { InviteEmailService } from './src/services/tenancy/InviteEmailService.ts';
 import {
@@ -3359,7 +3364,7 @@ async function startServer() {
   );
 
   // 7. Cancel recurring auto-renewal at period end (Tenant Admin / Owner only)
-  // Propagates cancellation to PayFast Subscriptions API before mutating Firestore.
+  // Propagates permanent cancellation to PayFast Subscriptions API before mutating Firestore.
   app.post(
     "/api/billing/subscription/cancel",
     billingLimiter,
@@ -3370,91 +3375,34 @@ async function startServer() {
     async (req: express.Request, res: express.Response) => {
       const db = getDb()!;
       const tenantId = getAuthorizedTenantId(res);
+      const { decodedToken, identity } = (req as AuthedRequest).auth;
 
       try {
-        const subStore = new SubscriptionStore({ db });
-        const existing = await subStore.getSubscription(tenantId);
-        if (!existing || existing.planId === 'free') {
-          return res.status(400).json({
-            error: "No active paid subscription to cancel.",
-            code: "NO_ACTIVE_PAID_SUBSCRIPTION",
-          });
-        }
-
-        const token = existing.gatewaySubscriptionToken?.trim() || '';
-        let requiresManualReconciliation = false;
-
-        if (token) {
-          const provider = resolvePaymentProvider(process.env);
-          if (!provider || typeof provider.cancelSubscription !== 'function') {
-            return res.status(503).json({
-              error: "Payment gateway is not configured to cancel recurring mandates.",
-              code: "PSP_NOT_CONFIGURED",
-            });
-          }
-
-          let pspRes;
-          try {
-            pspRes = await provider.cancelSubscription({ token });
-          } catch (pspErr) {
-            if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
-              return res.status(503).json({
-                error: "PayFast merchant credentials are incomplete. Cancellation aborted to prevent billing drift.",
-                code: "PSP_NOT_CONFIGURED",
-              });
-            }
-            console.error('[Billing] Upstream PayFast cancel error:', pspErr);
-            return res.status(502).json({
-              error: "Could not reach PayFast to cancel recurring billing. Your subscription was not modified; please retry.",
-              code: "PSP_CANCEL_FAILED",
-            });
-          }
-
-          if (!pspRes.success) {
-            return res.status(502).json({
-              error: pspRes.message || "PayFast rejected the cancellation request. Your subscription was not modified.",
-              code: "PSP_CANCEL_FAILED",
-            });
-          }
-        } else {
-          // No gateway token stored on tenant record — flag for manual reconciliation
-          requiresManualReconciliation = true;
-        }
-
-        const updated = await subStore.cancelSubscriptionAtPeriodEnd(tenantId, {
-          requiresManualReconciliation,
+        const outcome = await executeCancelSubscription({
+          tenantId,
+          actor: {
+            uid: decodedToken.uid,
+            email: decodedToken.email,
+            role: identity.role || undefined,
+            rawIp: req.ip,
+          },
+          deps: {
+            db,
+            resolveProvider: () => resolvePaymentProvider(process.env),
+            getPaymentService: () => getPaymentGatewayService(db),
+            getCheckoutUrlConfig: () => getCheckoutUrlConfigFromEnv(PORT),
+            auditLog: getAuditLogService(),
+          },
         });
-        const { decodedToken, identity } = (req as AuthedRequest).auth;
-
-        try {
-          await getAuditLogService().logEvent({
-            tenantId,
-            action: 'billing.subscription.cancel_scheduled',
-            outcome: 'success',
-            actor: {
-              uid: decodedToken.uid,
-              email: decodedToken.email,
-              role: identity.role || undefined,
-              rawIp: req.ip,
-            },
-            resourceType: 'subscription',
-            resourceId: tenantId,
-            metadata: {
-              planId: existing.planId,
-              currentPeriodEnd: existing.currentPeriodEnd,
-              gatewayPropagated: Boolean(token),
-              requiresManualReconciliation,
-            },
-          });
-        } catch (auditErr) {
-          console.warn('[Billing] Failed to log cancellation audit event:', auditErr);
+        if (outcome.ok === false) {
+          return res.status(outcome.status).json(outcome.body);
         }
 
         return res.json({
           success: true,
-          subscription: sanitizeSubscriptionForClient(updated),
-          requiresManualReconciliation,
-          message: "Auto-renewal canceled. Your plan remains active until the end of the current billing period.",
+          subscription: sanitizeSubscriptionForClient(outcome.subscription),
+          requiresManualReconciliation: outcome.requiresManualReconciliation,
+          message: outcome.message,
         });
       } catch (err) {
         return sendSafeError(res, err, { message: "Failed to cancel subscription" });
@@ -3462,7 +3410,8 @@ async function startServer() {
     }
   );
 
-  // 7b. Resume auto-renewal before currentPeriodEnd (Tenant Admin / Owner only)
+  // 7b. Resume auto-renewal before currentPeriodEnd via Path B replacement checkout (Tenant Admin / Owner only)
+  // Because PayFast cancellations are permanent, /resume starts a new checkout session rather than calling unpause.
   app.post(
     "/api/billing/subscription/resume",
     billingLimiter,
@@ -3473,96 +3422,36 @@ async function startServer() {
     async (req: express.Request, res: express.Response) => {
       const db = getDb()!;
       const tenantId = getAuthorizedTenantId(res);
+      const { decodedToken, identity } = (req as AuthedRequest).auth;
 
       try {
-        const subStore = new SubscriptionStore({ db });
-        const existing = await subStore.getSubscription(tenantId);
-        if (!existing || existing.planId === 'free') {
-          return res.status(400).json({
-            error: "No paid subscription found to resume.",
-            code: "NO_ACTIVE_PAID_SUBSCRIPTION",
-          });
-        }
-
-        if (!existing.cancelAtPeriodEnd) {
-          return res.status(400).json({
-            error: "Auto-renewal is already active for this workspace.",
-            code: "ALREADY_ACTIVE",
-          });
-        }
-
-        if (existing.currentPeriodEnd && new Date(existing.currentPeriodEnd).getTime() <= Date.now()) {
-          return res.status(400).json({
-            error: "The current billing period has already ended. Please start a new subscription.",
-            code: "PERIOD_ENDED",
-          });
-        }
-
-        const token = existing.gatewaySubscriptionToken?.trim() || '';
-        if (token) {
-          const provider = resolvePaymentProvider(process.env);
-          if (!provider || typeof provider.unpauseSubscription !== 'function') {
-            return res.status(503).json({
-              error: "Payment gateway is not configured to resume recurring mandates.",
-              code: "PSP_NOT_CONFIGURED",
-            });
-          }
-
-          let pspRes;
-          try {
-            pspRes = await provider.unpauseSubscription({ token });
-          } catch (pspErr) {
-            if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
-              return res.status(503).json({
-                error: "PayFast merchant credentials are incomplete.",
-                code: "PSP_NOT_CONFIGURED",
-              });
-            }
-            console.error('[Billing] Upstream PayFast resume error:', pspErr);
-            return res.status(502).json({
-              error: "Could not reach PayFast to resume auto-renewal. Please retry.",
-              code: "PSP_RESUME_FAILED",
-            });
-          }
-
-          if (!pspRes.success) {
-            return res.status(502).json({
-              error: pspRes.message || "PayFast rejected the resume request.",
-              code: "PSP_RESUME_FAILED",
-            });
-          }
-        }
-
-        const updated = await subStore.resumeSubscription(tenantId);
-        const { decodedToken, identity } = (req as AuthedRequest).auth;
-
-        try {
-          await getAuditLogService().logEvent({
-            tenantId,
-            action: 'billing.subscription.resumed',
-            outcome: 'success',
-            actor: {
-              uid: decodedToken.uid,
-              email: decodedToken.email,
-              role: identity.role || undefined,
-              rawIp: req.ip,
-            },
-            resourceType: 'subscription',
-            resourceId: tenantId,
-            metadata: {
-              planId: existing.planId,
-              currentPeriodEnd: existing.currentPeriodEnd,
-              gatewayPropagated: Boolean(token),
-            },
-          });
-        } catch (auditErr) {
-          console.warn('[Billing] Failed to log resume audit event:', auditErr);
+        const outcome = await executeResumeSubscription({
+          tenantId,
+          body: (req.body || {}) as Record<string, unknown>,
+          actor: {
+            uid: decodedToken.uid,
+            email: decodedToken.email,
+            role: identity.role || undefined,
+            rawIp: req.ip,
+          },
+          deps: {
+            db,
+            resolveProvider: () => resolvePaymentProvider(process.env),
+            getPaymentService: () => getPaymentGatewayService(db),
+            getCheckoutUrlConfig: () => getCheckoutUrlConfigFromEnv(PORT),
+            auditLog: getAuditLogService(),
+          },
+        });
+        if (outcome.ok === false) {
+          return res.status(outcome.status).json(outcome.body);
         }
 
         return res.json({
           success: true,
-          subscription: sanitizeSubscriptionForClient(updated),
-          message: "Auto-renewal resumed. Your workspace plan will renew automatically at the next billing date.",
+          mode: outcome.mode,
+          subscription: sanitizeSubscriptionForClient(outcome.subscription),
+          ...outcome.session,
+          message: outcome.message,
         });
       } catch (err) {
         return sendSafeError(res, err, { message: "Failed to resume subscription" });
@@ -3571,9 +3460,9 @@ async function startServer() {
   );
 
   // 7c. Paid-to-paid plan upgrade / downgrade (Tenant Admin / Owner only)
-  // Validates active seat count against PLAN_CATALOG.maxUsers, updates existing PayFast
-  // mandate in place when gatewaySubscriptionToken exists, or records a pending replacement
-  // checkout so the prior mandate is canceled on COMPLETE ITN.
+  // Validates active seat count against PLAN_CATALOG.maxUsers, schedules a deferred in-place
+  // update via pendingPlanId when an active non-canceled PayFast mandate exists, or creates a
+  // Path B replacement checkout session for canceled/tokenless workspaces.
   app.post(
     "/api/billing/subscription/change-plan",
     billingLimiter,
@@ -3584,218 +3473,51 @@ async function startServer() {
     async (req: express.Request, res: express.Response) => {
       const db = getDb()!;
       const tenantId = getAuthorizedTenantId(res);
-
-      const body = req.body || {};
-      if (!isPaidPlanTier(body.planId)) {
-        return res.status(400).json({
-          error: "Invalid target plan tier. Choose pro, team, or enterprise.",
-          code: "INVALID_PLAN_TIER",
-        });
-      }
-
-      const targetPlan = PLAN_CATALOG[body.planId];
+      const { decodedToken, identity } = (req as AuthedRequest).auth;
 
       try {
-        const subStore = new SubscriptionStore({ db });
-        const [existing, tenantSnap] = await Promise.all([
-          subStore.getSubscription(tenantId),
-          db.collection('tenants').doc(tenantId).get(),
-        ]);
-
-        const currentPlanId = existing?.planId && isPlanTier(existing.planId) ? existing.planId : 'free';
-        if (currentPlanId === targetPlan.id && existing?.status === 'active') {
-          return res.status(400).json({
-            error: `Workspace is already on the ${targetPlan.name} plan.`,
-            code: "SAME_PLAN",
-          });
+        const outcome = await executeChangeSubscriptionPlan({
+          tenantId,
+          body: (req.body || {}) as Record<string, unknown>,
+          actor: {
+            uid: decodedToken.uid,
+            email: decodedToken.email,
+            role: identity.role || undefined,
+            rawIp: req.ip,
+          },
+          deps: {
+            db,
+            resolveProvider: () => resolvePaymentProvider(process.env),
+            getPaymentService: () => getPaymentGatewayService(db),
+            getCheckoutUrlConfig: () => getCheckoutUrlConfigFromEnv(PORT),
+            auditLog: getAuditLogService(),
+          },
+        });
+        if (outcome.ok === false) {
+          return res.status(outcome.status).json(outcome.body);
         }
 
-        const currentPlan = PLAN_CATALOG[currentPlanId];
-        const direction: 'upgrade' | 'downgrade' =
-          targetPlan.monthlyPriceZar < currentPlan.monthlyPriceZar ? 'downgrade' : 'upgrade';
-
-        // Enforce active workspace seat limit before downgrading
-        const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
-        const currentUsers = Number(tenantData.currentUsers ?? 1);
-        if (currentUsers > targetPlan.maxUsers) {
-          const seatsToFree = currentUsers - targetPlan.maxUsers;
-          return res.status(409).json({
-            error: `Cannot switch to ${targetPlan.name} (${targetPlan.maxUsers} seats max) while ${currentUsers} workspace seats are active. Remove at least ${seatsToFree} member${seatsToFree === 1 ? '' : 's'} first.`,
-            code: "SEAT_LIMIT_EXCEEDED",
-            currentUsers,
-            targetMaxUsers: targetPlan.maxUsers,
-            seatsToFree,
-          });
-        }
-
-        const provider = resolvePaymentProvider(process.env);
-        if (!provider) {
-          return res.status(503).json({
-            error: "Payment gateway not configured",
-            code: "PSP_NOT_CONFIGURED",
-          });
-        }
-
-        const { decodedToken, identity } = (req as AuthedRequest).auth;
-        const existingToken = existing?.gatewaySubscriptionToken?.trim() || '';
-
-        // Path A: In-place PayFast recurring mandate update when an active paid mandate token exists
-        if (
-          existing &&
-          existing.planId !== 'free' &&
-          existing.status === 'active' &&
-          existingToken &&
-          typeof provider.updateSubscriptionAmount === 'function'
-        ) {
-          let pspRes;
-          try {
-            pspRes = await provider.updateSubscriptionAmount({
-              token: existingToken,
-              amountZar: targetPlan.monthlyPriceZar,
-            });
-          } catch (pspErr) {
-            if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
-              return res.status(503).json({
-                error: "PayFast merchant credentials are incomplete.",
-                code: "PSP_NOT_CONFIGURED",
-              });
-            }
-            console.error('[Billing] Upstream PayFast update error:', pspErr);
-            return res.status(502).json({
-              error: "Could not reach PayFast to update your recurring mandate. Your plan was not changed.",
-              code: "PSP_UPDATE_FAILED",
-            });
-          }
-
-          if (!pspRes.success) {
-            return res.status(502).json({
-              error: pspRes.message || "PayFast rejected the recurring plan update.",
-              code: "PSP_UPDATE_FAILED",
-            });
-          }
-
-          const updated = await subStore.updateSubscriptionPlan(tenantId, targetPlan.id);
-
-          try {
-            await getAuditLogService().logEvent({
-              tenantId,
-              action: 'billing.subscription.plan_changed',
-              outcome: 'success',
-              actor: {
-                uid: decodedToken.uid,
-                email: decodedToken.email,
-                role: identity.role || undefined,
-                rawIp: req.ip,
-              },
-              resourceType: 'subscription',
-              resourceId: tenantId,
-              metadata: {
-                fromPlanId: currentPlanId,
-                toPlanId: targetPlan.id,
-                direction,
-                mode: 'in_place',
-                monthlyPriceZar: targetPlan.monthlyPriceZar,
-                maxUsers: targetPlan.maxUsers,
-                exportQuota: targetPlan.exportQuota,
-              },
-            });
-          } catch (auditErr) {
-            console.warn('[Billing] Failed to log plan change audit event:', auditErr);
-          }
-
+        if (outcome.mode === 'in_place') {
           return res.json({
             success: true,
             mode: 'in_place',
-            direction,
-            subscription: sanitizeSubscriptionForClient(updated),
-            message: `Plan ${direction === 'downgrade' ? 'downgraded' : 'upgraded'} to ${targetPlan.name} (R${targetPlan.monthlyPriceZar}/mo).`,
+            direction: outcome.direction,
+            scheduled: outcome.scheduled,
+            pendingPlanId: outcome.pendingPlanId,
+            effectiveAt: outcome.effectiveAt,
+            subscription: sanitizeSubscriptionForClient(outcome.subscription),
+            message: outcome.message,
           });
-        }
-
-        // Path B: Replacement checkout session (records prior token for automatic cleanup on COMPLETE ITN)
-        const paymentService = getPaymentGatewayService(db);
-        if (!paymentService) {
-          return res.status(503).json({
-            error: 'Payment gateway not configured',
-            code: 'PSP_NOT_CONFIGURED',
-          });
-        }
-
-        const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
-        const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
-          body.returnUrl,
-          '/app/settings?tab=billing&billing=success',
-          checkoutUrlConfig,
-        );
-        if (!validatedReturnUrl.ok) {
-          return res.status(400).json({
-            error: 'Invalid returnUrl: redirect URL must use an allowlisted application origin.',
-            code: INVALID_REDIRECT_URL_CODE,
-          });
-        }
-        const validatedCancelUrl = resolveOptionalCheckoutRedirectUrl(
-          body.cancelUrl,
-          '/app/settings?tab=billing&billing=cancelled',
-          checkoutUrlConfig,
-        );
-        if (!validatedCancelUrl.ok) {
-          return res.status(400).json({
-            error: 'Invalid cancelUrl: redirect URL must use an allowlisted application origin.',
-            code: INVALID_REDIRECT_URL_CODE,
-          });
-        }
-
-        if (existing) {
-          await subStore.recordPendingPlanReplacement(tenantId, targetPlan.id, existingToken || null);
-        }
-
-        const returnUrl = validatedReturnUrl.url;
-        const cancelUrl = validatedCancelUrl.url;
-        const notifyUrl = resolveCheckoutNotifyUrl('/api/billing/webhook', checkoutUrlConfig);
-
-        const session = await paymentService.createSubscriptionCheckoutSession({
-          planId: targetPlan.id,
-          tenantId,
-          userId: String(decodedToken.uid || ''),
-          buyerEmail: String(decodedToken.email || body.buyerEmail || 'buyer@capewise.co.za'),
-          returnUrl,
-          cancelUrl,
-          notifyUrl,
-        });
-
-        try {
-          await getAuditLogService().logEvent({
-            tenantId,
-            action: 'billing.subscription.plan_change_initiated',
-            outcome: 'success',
-            actor: {
-              uid: decodedToken.uid,
-              email: decodedToken.email,
-              role: identity.role || undefined,
-              rawIp: req.ip,
-            },
-            resourceType: 'subscription',
-            resourceId: tenantId,
-            metadata: {
-              fromPlanId: currentPlanId,
-              toPlanId: targetPlan.id,
-              direction,
-              mode: 'checkout',
-              hasPriorToken: Boolean(existingToken),
-            },
-          });
-        } catch (auditErr) {
-          console.warn('[Billing] Failed to log plan change initiation audit event:', auditErr);
         }
 
         return res.json({
           success: true,
           mode: 'checkout',
-          direction,
-          ...session,
+          direction: outcome.direction,
+          ...outcome.session,
         });
       } catch (err) {
-        if (err?.message === 'PSP_NOT_CONFIGURED') {
+        if ((err as { message?: string })?.message === 'PSP_NOT_CONFIGURED') {
           return res.status(503).json({ error: "Payment gateway not configured", code: "PSP_NOT_CONFIGURED" });
         }
         return sendSafeError(res, err, { message: "Failed to change subscription plan" });

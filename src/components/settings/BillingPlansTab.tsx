@@ -93,6 +93,7 @@ export interface SubscriptionSnapshot {
   monthlyPriceZar: number;
   cancelAtPeriodEnd: boolean;
   canceledAt?: string | null;
+  pendingPlanId?: PlanTier | null;
   updatedAt?: string | null;
 }
 
@@ -119,6 +120,7 @@ export interface BillingPlansTabProps {
   billingReturnStatus?: 'success' | 'cancelled' | null;
   onSubscriptionChanged?: () => void;
   getIdTokenOverride?: () => Promise<string>;
+  onRedirect?: (url: string) => void;
 }
 
 function formatDate(iso?: string | null): string {
@@ -163,6 +165,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   billingReturnStatus,
   onSubscriptionChanged,
   getIdTokenOverride,
+  onRedirect,
 }) => {
   const { toast } = useToast();
   const [loading, setLoading] = useState(true);
@@ -325,8 +328,13 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
           ...prev,
           maxUsers: payload.subscription.maxUsers ?? prev.maxUsers,
         }));
+        const isScheduled = Boolean(payload.scheduled || payload.subscription.pendingPlanId);
         toast({
-          title: payload.direction === 'downgrade' ? 'Plan Downgraded' : 'Plan Upgraded',
+          title: isScheduled
+            ? 'Plan Change Scheduled'
+            : payload.direction === 'downgrade'
+              ? 'Plan Downgraded'
+              : 'Plan Upgraded',
           description: payload.message || 'Your workspace subscription has been updated.',
           variant: 'success',
         });
@@ -335,7 +343,11 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       }
 
       if (payload?.checkoutUrl) {
-        window.location.assign(payload.checkoutUrl);
+        if (onRedirect) {
+          onRedirect(payload.checkoutUrl);
+        } else {
+          window.location.assign(payload.checkoutUrl);
+        }
       } else {
         throw new Error('Checkout session did not return a redirect URL.');
       }
@@ -355,16 +367,39 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         throw new Error('Authentication required to resume subscription.');
       }
       const idToken = await currentUser.getIdToken();
+      const origin = window.location.origin;
       const res = await fetch('/api/billing/subscription/resume', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${idToken}`,
         },
+        body: JSON.stringify({
+          returnUrl: `${origin}/app/settings?tab=billing&billing=success`,
+          cancelUrl: `${origin}/app/settings?tab=billing&billing=cancelled`,
+        }),
       });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (payload?.code === 'PSP_NOT_CONFIGURED') {
+          setCheckoutError(
+            'PayFast merchant credentials are not configured on this server yet. Contact your platform administrator to enable live checkout.'
+          );
+          return;
+        }
         throw new Error(payload?.error || 'Failed to resume auto-renewal.');
+      }
+
+      if (payload?.mode === 'checkout') {
+        if (payload?.checkoutUrl) {
+          if (onRedirect) {
+            onRedirect(payload.checkoutUrl);
+          } else {
+            window.location.assign(payload.checkoutUrl);
+          }
+          return;
+        }
+        throw new Error('Resume checkout session did not return a redirect URL.');
       }
 
       if (payload.subscription) {
@@ -450,6 +485,12 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
 
   const activePlanId: PlanTier = subscription?.planId || 'free';
   const activePlan = plans.find((p) => p.id === activePlanId) || plans[0];
+  const scheduledPlan =
+    subscription?.pendingPlanId &&
+    subscription.pendingPlanId !== activePlanId &&
+    !subscription.cancelAtPeriodEnd
+      ? plans.find((p) => p.id === subscription.pendingPlanId) || null
+      : null;
   const exportQuota = subscription?.exportQuota ?? activePlan.exportQuota;
   const exportsUsed = subscription?.exportsUsed ?? 0;
   const exportPct = exportQuota > 0 ? Math.min(100, Math.round((exportsUsed / exportQuota) * 100)) : 0;
@@ -595,11 +636,29 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                 className="text-xs text-primary-700 border-primary-300 hover:bg-primary-50"
               >
                 <RotateCcw className={`w-3.5 h-3.5 mr-1.5 ${resuming ? 'animate-spin' : ''}`} />
-                {resuming ? 'Resuming...' : 'Resume Auto-Renewal'}
+                {resuming ? 'Redirecting to Checkout...' : 'Resume Auto-Renewal'}
               </Button>
             )}
           </div>
         </div>
+
+        {/* Scheduled Plan Change Summary */}
+        {scheduledPlan && (
+          <InlineAlert
+            variant="info"
+            className="p-3.5 rounded-xl gap-2.5"
+            data-testid="billing-pending-plan-banner"
+          >
+            <div className="space-y-0.5 text-xs">
+              <p className="font-bold">
+                Scheduled switch to {scheduledPlan.name} ({formatZar(scheduledPlan.monthlyPriceZar, BILLING_ZAR_OPTIONS)} / month)
+              </p>
+              <p className="text-surface-700 leading-relaxed">
+                Starts on {formatDate(subscription?.currentPeriodEnd)} once payment is confirmed. Your {activePlan.name} plan entitlements remain active until then.
+              </p>
+            </div>
+          </InlineAlert>
+        )}
 
         {/* Live Seat & Export Quota Meters */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -665,6 +724,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           {plans.map((plan) => {
             const isCurrent = plan.id === activePlanId;
+            const isScheduled = scheduledPlan?.id === plan.id;
             const isPaid = plan.id !== 'free';
             const isLoadingThis = upgradingPlan === plan.id;
 
@@ -683,9 +743,17 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="text-sm font-bold text-surface-900">{plan.name}</h4>
-                    {plan.popular && !isCurrent && (
+                    {plan.popular && !isCurrent && !isScheduled && (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary-100 text-primary-700">
                         Popular
+                      </span>
+                    )}
+                    {isScheduled && !isCurrent && (
+                      <span
+                        data-testid={`plan-scheduled-badge-${plan.id}`}
+                        className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-state-info-bg text-state-info"
+                      >
+                        Scheduled
                       </span>
                     )}
                     {isCurrent && (

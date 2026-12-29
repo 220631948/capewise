@@ -221,16 +221,37 @@ describe('BillingEntitlementResolver', () => {
 });
 
 describe('PayFastPaymentProvider Subscriptions API', () => {
-  test('signs Subscriptions API v1 requests alphabetically with passphrase and sends exact HTTP payloads', async () => {
+  test('signs Subscriptions API v1 requests alphabetically with passphrase and enforces permanent cancellation on canceled tokens', async () => {
     const capturedCalls: Array<{ url: string; method: string; headers: Record<string, string>; body?: string }> = [];
+    const canceledTokens = new Set<string>();
 
     const mockFetch: typeof fetch = async (input: any, init?: any) => {
+      const urlStr = String(input);
       capturedCalls.push({
-        url: String(input),
+        url: urlStr,
         method: init?.method || 'GET',
         headers: (init?.headers || {}) as Record<string, string>,
         body: init?.body ? String(init.body) : undefined,
       });
+
+      const match = /\/subscriptions\/([^/?]+)\/(update|cancel|pause|unpause)/.exec(urlStr);
+      const token = match ? decodeURIComponent(match[1]) : '';
+      const action = match ? match[2] : '';
+
+      if (token && canceledTokens.has(token)) {
+        return new Response(
+          JSON.stringify({ code: 400, status: 'failed', data: { response: 'Subscription already canceled' } }),
+          {
+            status: 400,
+            headers: { 'Content-Type': 'application/json' },
+          }
+        );
+      }
+
+      if (token && action === 'cancel') {
+        canceledTokens.add(token);
+      }
+
       return new Response(JSON.stringify({ code: 200, status: 'success', data: { response: true } }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -257,7 +278,7 @@ describe('PayFastPaymentProvider Subscriptions API', () => {
     const expectedSig = crypto.createHash('md5').update(expectedString).digest('hex');
     assert.equal(sig, expectedSig);
 
-    // 1. updateSubscriptionAmount
+    // 1. updateSubscriptionAmount succeeds on an active token
     const updateRes = await provider.updateSubscriptionAmount({
       token: 'pf_test_000001',
       amountZar: 660,
@@ -273,7 +294,7 @@ describe('PayFastPaymentProvider Subscriptions API', () => {
     assert.ok(capturedCalls[0].headers['signature']);
     assert.deepEqual(JSON.parse(capturedCalls[0].body || '{}'), { amount: 66000 });
 
-    // 2. cancelSubscription
+    // 2. cancelSubscription permanently terminates pf_test_000001
     const cancelRes = await provider.cancelSubscription({ token: 'pf_test_000001' });
     assert.equal(cancelRes.success, true);
     assert.equal(capturedCalls[1].method, 'PUT');
@@ -282,14 +303,50 @@ describe('PayFastPaymentProvider Subscriptions API', () => {
       'https://api.payfast.co.za/subscriptions/pf_test_000001/cancel?testing=true'
     );
 
-    // 3. unpauseSubscription
-    const resumeRes = await provider.unpauseSubscription({ token: 'pf_test_000001' });
-    assert.equal(resumeRes.success, true);
-    assert.equal(capturedCalls[2].method, 'PUT');
+    // 3. Subsequent update & unpause on permanently canceled pf_test_000001 MUST fail with 400
+    const postCancelUpdate = await provider.updateSubscriptionAmount({
+      token: 'pf_test_000001',
+      amountZar: 1990,
+    });
+    assert.equal(postCancelUpdate.success, false);
+    assert.equal(postCancelUpdate.statusCode, 400);
+
+    const postCancelUnpause = await provider.unpauseSubscription({ token: 'pf_test_000001' });
+    assert.equal(postCancelUnpause.success, false);
+    assert.equal(postCancelUnpause.statusCode, 400);
+    assert.equal(capturedCalls[3].method, 'PUT');
     assert.equal(
-      capturedCalls[2].url,
+      capturedCalls[3].url,
       'https://api.payfast.co.za/subscriptions/pf_test_000001/unpause?testing=true'
     );
+
+    // 4. unpauseSubscription succeeds on a separate non-canceled token
+    const activeUnpause = await provider.unpauseSubscription({ token: 'pf_test_000002' });
+    assert.equal(activeUnpause.success, true);
+  });
+
+  test('MockPaymentProvider enforces permanent cancellation on canceled tokens', async () => {
+    const mockProvider = new MockPaymentProvider();
+    const activeUpdate = await mockProvider.updateSubscriptionAmount({
+      token: 'pf_mock_0001',
+      amountZar: 660,
+    });
+    assert.equal(activeUpdate.success, true);
+
+    const cancelRes = await mockProvider.cancelSubscription({ token: 'pf_mock_0001' });
+    assert.equal(cancelRes.success, true);
+    assert.equal(mockProvider.isTokenCanceled('pf_mock_0001'), true);
+
+    const afterCancelUpdate = await mockProvider.updateSubscriptionAmount({
+      token: 'pf_mock_0001',
+      amountZar: 1990,
+    });
+    assert.equal(afterCancelUpdate.success, false);
+    assert.equal(afterCancelUpdate.statusCode, 400);
+
+    const afterCancelUnpause = await mockProvider.unpauseSubscription({ token: 'pf_mock_0001' });
+    assert.equal(afterCancelUnpause.success, false);
+    assert.equal(afterCancelUnpause.statusCode, 400);
   });
 
   test('fails closed with PSP_NOT_CONFIGURED when passphrase or merchant credentials are missing', async () => {
@@ -413,6 +470,74 @@ describe('SubscriptionWebhookProcessor prior-token cleanup & SubscriptionStore l
     const tenantSnap = await fakeDb.collection('tenants').doc('tenant-life').get();
     assert.equal(tenantSnap.data()?.maxUsers, 5);
     assert.equal(tenantSnap.data()?.tier, 'standard');
+  });
+
+  test('SubscriptionWebhookProcessor activates deferred pendingPlanId only when renewal ITN amountZar matches PLAN_CATALOG', async () => {
+    const fakeDb = createFakeFirestore();
+    const subStore = new SubscriptionStore({ db: fakeDb as any });
+
+    await fakeDb.collection('tenants').doc('tenant-defer').set({
+      id: 'tenant-defer',
+      maxUsers: 5,
+      tier: 'standard',
+    });
+    await subStore.upsertSubscription({
+      tenantId: 'tenant-defer',
+      planId: 'pro',
+      status: 'active',
+      currentPeriodStart: '2026-12-01T00:00:00.000Z',
+      currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+      exportQuota: 50,
+      exportsUsed: 8,
+      maxUsers: 5,
+      monthlyPriceZar: 299,
+      gatewaySubscriptionToken: 'pf_defer_01',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    });
+
+    const scheduled = await subStore.schedulePendingPlanChange('tenant-defer', 'enterprise');
+    assert.equal(scheduled?.planId, 'pro');
+    assert.equal(scheduled?.exportQuota, 50);
+    assert.equal(scheduled?.pendingPlanId, 'enterprise');
+
+    const processor = new SubscriptionWebhookProcessor({ db: fakeDb as any });
+
+    // Renewal at old Pro amount R299 keeps Pro entitlements and retains pendingPlanId
+    const priorRate = await processor.process({
+      tenantId: 'tenant-defer',
+      planId: 'pro',
+      gatewayPaymentId: 'pf_pay_defer_299',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      amountZar: 299,
+      subscriptionToken: 'pf_defer_01',
+      now: new Date('2027-01-01T00:00:00.000Z'),
+    });
+    assert.equal(priorRate.success, true);
+    assert.equal(priorRate.subscription?.planId, 'pro');
+    assert.equal(priorRate.subscription?.exportQuota, 50);
+    assert.equal(priorRate.subscription?.pendingPlanId, 'enterprise');
+
+    // Renewal at Enterprise amount R1,990 activates Enterprise and clears pendingPlanId
+    const upgraded = await processor.process({
+      tenantId: 'tenant-defer',
+      planId: 'pro',
+      gatewayPaymentId: 'pf_pay_defer_1990',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      amountZar: 1990,
+      subscriptionToken: 'pf_defer_01',
+      now: new Date('2027-02-01T00:00:00.000Z'),
+    });
+    assert.equal(upgraded.success, true);
+    assert.equal(upgraded.subscription?.planId, 'enterprise');
+    assert.equal(upgraded.subscription?.exportQuota, 1000);
+    assert.equal(upgraded.subscription?.maxUsers, 50);
+    assert.equal(upgraded.subscription?.pendingPlanId, null);
+
+    const tenantSnap = await fakeDb.collection('tenants').doc('tenant-defer').get();
+    assert.equal(tenantSnap.data()?.maxUsers, 50);
+    assert.equal(tenantSnap.data()?.tier, 'enterprise');
   });
 });
 

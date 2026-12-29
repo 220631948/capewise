@@ -150,6 +150,7 @@ export class SubscriptionStore {
       ...existing,
       cancelAtPeriodEnd: true,
       canceledAt: nowIso,
+      pendingPlanId: null,
       ...(options?.requiresManualReconciliation !== undefined
         ? { requiresManualReconciliation: options.requiresManualReconciliation }
         : {}),
@@ -225,6 +226,39 @@ export class SubscriptionStore {
           id: existingTenant?.id || tenantId,
           maxUsers: plan.maxUsers,
           tier: plan.id === 'enterprise' ? 'enterprise' : 'standard',
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+
+      return updated;
+    });
+  }
+
+  async schedulePendingPlanChange(
+    tenantId: string,
+    pendingPlanId: PaidPlanTier
+  ): Promise<SubscriptionRecord | null> {
+    const subRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+
+    return this.deps.db.runTransaction(async (transaction) => {
+      const subSnap = await transaction.get(subRef);
+      if (!subSnap.exists) {
+        return null;
+      }
+
+      const existing = subSnap.data() as SubscriptionRecord;
+      const nowIso = new Date().toISOString();
+      const updated: SubscriptionRecord = {
+        ...existing,
+        pendingPlanId,
+        updatedAt: nowIso,
+      };
+
+      transaction.set(
+        subRef,
+        {
+          pendingPlanId,
           updatedAt: nowIso,
         },
         { merge: true }

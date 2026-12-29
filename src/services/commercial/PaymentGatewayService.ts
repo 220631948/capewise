@@ -333,6 +333,11 @@ function appendReturnSessionId(returnUrl: string, sessionId: string): string {
 
 export class MockPaymentProvider implements IPaymentProvider {
   name = 'mock';
+  private canceledTokens = new Set<string>();
+
+  public isTokenCanceled(token: string): boolean {
+    return this.canceledTokens.has(token.trim());
+  }
 
   async createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }> {
     const sessionId = `sess_${crypto.randomBytes(16).toString('hex')}`;
@@ -351,34 +356,79 @@ export class MockPaymentProvider implements IPaymentProvider {
     frequency?: number;
     cycles?: number;
   }): Promise<PayFastSubscriptionActionResult> {
+    const cleanToken = params.token.trim();
+    if (!cleanToken) {
+      return { success: false, statusCode: 400, message: 'MISSING_SUBSCRIPTION_TOKEN' };
+    }
+    if (this.canceledTokens.has(cleanToken)) {
+      return {
+        success: false,
+        statusCode: 400,
+        message: `Mock subscription ${cleanToken} is permanently canceled and cannot be updated`,
+      };
+    }
     return {
       success: true,
       statusCode: 200,
-      message: `Mock subscription ${params.token} updated to R${params.amountZar.toFixed(2)}`,
+      message: `Mock subscription ${cleanToken} updated to R${params.amountZar.toFixed(2)}`,
     };
   }
 
   async cancelSubscription(params: { token: string }): Promise<PayFastSubscriptionActionResult> {
+    const cleanToken = params.token.trim();
+    if (!cleanToken) {
+      return { success: false, statusCode: 400, message: 'MISSING_SUBSCRIPTION_TOKEN' };
+    }
+    if (this.canceledTokens.has(cleanToken)) {
+      return {
+        success: false,
+        statusCode: 400,
+        message: `Mock subscription ${cleanToken} is already permanently canceled`,
+      };
+    }
+    this.canceledTokens.add(cleanToken);
     return {
       success: true,
       statusCode: 200,
-      message: `Mock subscription ${params.token} canceled`,
+      message: `Mock subscription ${cleanToken} canceled`,
     };
   }
 
   async pauseSubscription(params: { token: string; cycles?: number }): Promise<PayFastSubscriptionActionResult> {
+    const cleanToken = params.token.trim();
+    if (!cleanToken) {
+      return { success: false, statusCode: 400, message: 'MISSING_SUBSCRIPTION_TOKEN' };
+    }
+    if (this.canceledTokens.has(cleanToken)) {
+      return {
+        success: false,
+        statusCode: 400,
+        message: `Mock subscription ${cleanToken} is permanently canceled and cannot be paused`,
+      };
+    }
     return {
       success: true,
       statusCode: 200,
-      message: `Mock subscription ${params.token} paused`,
+      message: `Mock subscription ${cleanToken} paused`,
     };
   }
 
   async unpauseSubscription(params: { token: string }): Promise<PayFastSubscriptionActionResult> {
+    const cleanToken = params.token.trim();
+    if (!cleanToken) {
+      return { success: false, statusCode: 400, message: 'MISSING_SUBSCRIPTION_TOKEN' };
+    }
+    if (this.canceledTokens.has(cleanToken)) {
+      return {
+        success: false,
+        statusCode: 400,
+        message: `Mock subscription ${cleanToken} is permanently canceled and cannot be unpaused`,
+      };
+    }
     return {
       success: true,
       statusCode: 200,
-      message: `Mock subscription ${params.token} resumed`,
+      message: `Mock subscription ${cleanToken} resumed`,
     };
   }
 }

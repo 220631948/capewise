@@ -165,7 +165,45 @@ export class SubscriptionWebhookProcessor {
         transaction.get(tenantRef),
       ]);
 
-      const authoritativeAmountZar = plan.monthlyPriceZar;
+      const existingSub = subSnap.exists ? (subSnap.data() as SubscriptionRecord) : null;
+      const incomingToken = typeof input.subscriptionToken === 'string' && input.subscriptionToken.trim()
+        ? input.subscriptionToken.trim()
+        : null;
+
+      // Resolve effective plan for deferred in-place plan changes:
+      // Only activate existingSub.pendingPlanId when the charged ITN amountZar matches
+      // the pending plan's canonical monthlyPriceZar from PLAN_CATALOG.
+      const pendingPlanId =
+        existingSub?.pendingPlanId && isPaidPlanTier(existingSub.pendingPlanId)
+          ? existingSub.pendingPlanId
+          : null;
+      const hasVerifiedAmount =
+        typeof input.amountZar === 'number' && Number.isFinite(input.amountZar) && input.amountZar > 0;
+
+      let effectivePlan = plan;
+      let nextPendingPlanId: PlanTier | null = null;
+
+      if (pendingPlanId) {
+        const pendingPlan = PLAN_CATALOG[pendingPlanId];
+        if (hasVerifiedAmount && Math.abs(input.amountZar! - pendingPlan.monthlyPriceZar) < 0.01) {
+          effectivePlan = pendingPlan;
+          nextPendingPlanId = null;
+        } else if (input.planId !== pendingPlanId) {
+          // Renewal charged at the prior plan price or without a verified matching amount:
+          // keep current plan entitlements and retain pendingPlanId until the target price is paid.
+          effectivePlan = plan;
+          nextPendingPlanId = pendingPlanId;
+        } else if (hasVerifiedAmount && Math.abs(input.amountZar! - pendingPlan.monthlyPriceZar) >= 0.01) {
+          // Reject underpaid or mismatched amount claiming the pending plan tier directly.
+          return {
+            success: false,
+            alreadyProcessed: false,
+            message: 'PENDING_PLAN_AMOUNT_MISMATCH',
+          };
+        }
+      }
+
+      const authoritativeAmountZar = effectivePlan.monthlyPriceZar;
       const vat = calculateVatBreakdownZar(authoritativeAmountZar);
 
       const txRecord: PaymentTransactionRecord = {
@@ -178,43 +216,36 @@ export class SubscriptionWebhookProcessor {
         currency: 'ZAR',
         status: 'succeeded',
         gatewayId: input.gatewayId || 'payfast',
-        planId: plan.id,
+        planId: effectivePlan.id,
         invoiceNumber: buildInvoiceNumber(gatewayPaymentId, now),
-        description: `CapeWise ${plan.name} Monthly Subscription`,
+        description: `CapeWise ${effectivePlan.name} Monthly Subscription`,
         createdAt: nowIso,
       };
 
-      const existingSub = subSnap.exists ? (subSnap.data() as SubscriptionRecord) : null;
-      const incomingToken = typeof input.subscriptionToken === 'string' && input.subscriptionToken.trim()
-        ? input.subscriptionToken.trim()
-        : null;
+      const explicitPriorToken = existingSub?.previousGatewaySubscriptionToken?.trim() || null;
       const candidatePriorToken =
-        existingSub?.previousGatewaySubscriptionToken?.trim() ||
-        existingSub?.gatewaySubscriptionToken?.trim() ||
-        null;
+        explicitPriorToken ||
+        (!existingSub?.cancelAtPeriodEnd ? existingSub?.gatewaySubscriptionToken?.trim() || null : null);
 
       if (candidatePriorToken && incomingToken && candidatePriorToken !== incomingToken) {
         priorTokenToCancel = candidatePriorToken;
-      } else if (
-        existingSub?.previousGatewaySubscriptionToken?.trim() &&
-        existingSub.previousGatewaySubscriptionToken.trim() !== incomingToken
-      ) {
-        priorTokenToCancel = existingSub.previousGatewaySubscriptionToken.trim();
+      } else if (explicitPriorToken && explicitPriorToken !== incomingToken) {
+        priorTokenToCancel = explicitPriorToken;
       }
 
       const nextSubscription: SubscriptionRecord = {
         tenantId,
-        planId: plan.id,
+        planId: effectivePlan.id,
         status: 'active',
         currentPeriodStart: nowIso,
         currentPeriodEnd: addOneMonthIso(now),
-        exportQuota: plan.exportQuota,
+        exportQuota: effectivePlan.exportQuota,
         exportsUsed: 0,
-        maxUsers: plan.maxUsers,
-        monthlyPriceZar: plan.monthlyPriceZar,
+        maxUsers: effectivePlan.maxUsers,
+        monthlyPriceZar: effectivePlan.monthlyPriceZar,
         cancelAtPeriodEnd: false,
         canceledAt: null,
-        pendingPlanId: null,
+        pendingPlanId: nextPendingPlanId,
         previousGatewaySubscriptionToken: null,
         requiresManualReconciliation: false,
         gatewaySubscriptionToken: incomingToken ?? existingSub?.gatewaySubscriptionToken ?? null,
@@ -222,7 +253,7 @@ export class SubscriptionWebhookProcessor {
       };
 
       const existingTenant = tenantSnap.exists ? tenantSnap.data() : {};
-      const nextMaxUsers = plan.maxUsers;
+      const nextMaxUsers = effectivePlan.maxUsers;
 
       // 3. Atomic writes: immutable ledger receipt + subscription update + tenant maxUsers sync
       transaction.set(txRef, txRecord);
@@ -233,7 +264,7 @@ export class SubscriptionWebhookProcessor {
           ...existingTenant,
           id: existingTenant?.id || tenantId,
           maxUsers: nextMaxUsers,
-          tier: plan.id === 'enterprise' ? 'enterprise' : 'standard',
+          tier: effectivePlan.id === 'enterprise' ? 'enterprise' : 'standard',
           updatedAt: nowIso,
         },
         { merge: true }
