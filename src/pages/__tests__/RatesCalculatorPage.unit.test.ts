@@ -635,4 +635,138 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
       dom.window.close();
     }
   });
+
+  it('renders zoning screener cross-link forwarding erf/suburb to /app/map and opens R450 TIER_2_FEASIBILITY checkout when erf is present', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/rates',
+    });
+
+    const keys = [
+      'window',
+      'document',
+      'EventTarget',
+      'Event',
+      'CustomEvent',
+      'NodeFilter',
+      'Node',
+      'Element',
+      'HTMLElement',
+      'HTMLInputElement',
+      'HTMLFormElement',
+      'SVGElement',
+      'MutationObserver',
+      'getComputedStyle',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'IS_REACT_ACT_ENVIRONMENT',
+    ] as const;
+
+    const g = globalThis as Record<string, unknown>;
+    const saved = new Map<string, unknown>();
+    for (const key of keys) {
+      saved.set(key, g[key]);
+    }
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.EventTarget = dom.window.EventTarget;
+    g.Event = dom.window.Event;
+    g.CustomEvent = dom.window.CustomEvent;
+    g.NodeFilter = dom.window.NodeFilter;
+    g.Node = dom.window.Node;
+    g.Element = dom.window.Element;
+    g.HTMLElement = dom.window.HTMLElement;
+    g.HTMLInputElement = dom.window.HTMLInputElement;
+    g.HTMLFormElement = dom.window.HTMLFormElement;
+    g.SVGElement = dom.window.SVGElement;
+    g.MutationObserver = dom.window.MutationObserver;
+    g.getComputedStyle = dom.window.getComputedStyle;
+    g.requestAnimationFrame = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0);
+    g.cancelAnimationFrame = (id: number) => clearTimeout(id);
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+
+    try {
+      // 1. Without erf: links to /app/map?tab=planning and disables direct R450 checkout button
+      const root1 = createRoot(container);
+      await act(async () => {
+        root1.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/rates'] },
+            React.createElement(RatesCalculatorPage)
+          )
+        );
+      });
+
+      const mapLinkNoErf = Array.from<Element>(container.querySelectorAll('a')).find((a) =>
+        (a.textContent || '').includes('Check Zoning on Live Map')
+      );
+      assert.ok(mapLinkNoErf, 'Cross-link to live map must render');
+      assert.strictEqual(mapLinkNoErf.getAttribute('href'), '/app/map?tab=planning');
+
+      const checkoutBtnNoErf = Array.from<Element>(container.querySelectorAll('button')).find((b) =>
+        (b.textContent || '').includes('Order R450 Feasibility Dossier')
+      ) as HTMLButtonElement | undefined;
+      assert.ok(checkoutBtnNoErf, 'Order R450 Feasibility Dossier button must render');
+      assert.strictEqual(checkoutBtnNoErf.disabled, true, 'Checkout button must be disabled without erf');
+
+      await act(async () => {
+        root1.unmount();
+      });
+
+      // 2. With erf & suburb: forwards both to /app/map and enables direct R450 checkout modal
+      const root2 = createRoot(container);
+      await act(async () => {
+        root2.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/rates?erf=4567&suburb=PAARDEN+EILAND'] },
+            React.createElement(RatesCalculatorPage)
+          )
+        );
+      });
+
+      const mapLinkWithErf = Array.from<Element>(container.querySelectorAll('a')).find((a) =>
+        (a.textContent || '').includes('Check Zoning on Live Map')
+      );
+      assert.ok(mapLinkWithErf, 'Cross-link to live map must render with erf');
+      const href = mapLinkWithErf.getAttribute('href') || '';
+      assert.ok(href.includes('/app/map?'), 'Link must point to /app/map');
+      assert.ok(href.includes('erf=4567'), 'Link must forward erf param');
+      assert.ok(href.includes('suburb=PAARDEN+EILAND'), 'Link must forward suburb param');
+      assert.ok(href.includes('tab=planning'), 'Link must select planning tab');
+
+      const checkoutBtnWithErf = Array.from<Element>(container.querySelectorAll('button')).find((b) =>
+        (b.textContent || '').includes('Order R450 Feasibility Dossier')
+      ) as HTMLButtonElement | undefined;
+      assert.ok(checkoutBtnWithErf, 'Order R450 Feasibility Dossier button must render');
+      assert.strictEqual(checkoutBtnWithErf.disabled, false, 'Checkout button must be enabled when erf is entered');
+
+      await act(async () => {
+        checkoutBtnWithErf.click();
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      });
+
+      // Verify lazy-loaded CommercialSnapshotCheckoutModal rendered in document body with R450 Tier 2 preselected
+      const dialogText = dom.window.document.body.textContent || '';
+      assert.ok(
+        dialogText.includes('R450') && dialogText.includes('4567'),
+        'Clicking Order R450 Feasibility Dossier must open CommercialSnapshotCheckoutModal prefilled with erf and R450 tier'
+      );
+
+      await act(async () => {
+        root2.unmount();
+      });
+    } finally {
+      for (const [key, val] of saved.entries()) {
+        g[key] = val;
+      }
+      dom.window.close();
+    }
+  });
 });
