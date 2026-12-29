@@ -9,6 +9,11 @@
  *   - Assert audit/impersonation log collections deny client create/update/delete
  *   - Assert tenant invite redemption stays server-only
  * CHANGE NOTES:
+ *   - 2026-12-29: Updated static contract assertions on /erfs, /source_catalog,
+ *     /propertyEnrichment, and /placeCache to require isTenantUnchanged() and
+ *     isOwnerUnchanged() on update; updated /property_notes, /field_observations,
+ *     and /property_leads to require isTenantUnchanged() on update; added
+ *     /deals/{dealId} update/delete contract test.
  *   - 2026-12-26: Added static contract assertions for superadmin/roles
  *     immutability in isSelfEscalatingCreate(), /users/{uid}, and
  *     /user_profiles/{uid}; tenantId immutability and update/delete split on
@@ -257,7 +262,7 @@ test('Firestore Rules: /ai_configurations/{docId} restricts writes to isSuperAdm
   );
 });
 
-test('Firestore Rules: /erfs, /source_catalog, /propertyEnrichment, and /placeCache split create/update and enforce isDocTenantMember() && isRequestTenantMatch() on update', () => {
+test('Firestore Rules: /erfs, /source_catalog, /propertyEnrichment, and /placeCache split create/update and enforce isDocTenantMember(), isRequestTenantMatch(), isTenantUnchanged(), and isOwnerUnchanged() on update', () => {
   const collections = [
     { name: '/erfs/{erfId}', pattern: /match\s+\/erfs\/\{erfId\}\s*\{([\s\S]*?)\n\s*\}/ },
     { name: '/source_catalog/{sourceId}', pattern: /match\s+\/source_catalog\/\{sourceId\}\s*\{([\s\S]*?)\n\s*\}/ },
@@ -281,8 +286,8 @@ test('Firestore Rules: /erfs, /source_catalog, /propertyEnrichment, and /placeCa
     );
     assert.match(
       body,
-      /allow update:\s*if\s+isDocTenantMember\(\)\s*&&\s*isRequestTenantMatch\(\);/,
-      `${col.name} update must enforce isDocTenantMember() && isRequestTenantMatch()`
+      /allow update:\s*if\s+isDocTenantMember\(\)\s*&&\s*isRequestTenantMatch\(\)\s*&&\s*isTenantUnchanged\(\)\s*&&\s*isOwnerUnchanged\(\);/,
+      `${col.name} update must enforce isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && isOwnerUnchanged()`
     );
     assert.ok(
       !body.includes('isRequestOwnerMatch()'),
@@ -291,7 +296,7 @@ test('Firestore Rules: /erfs, /source_catalog, /propertyEnrichment, and /placeCa
   }
 });
 
-test('Firestore Rules: /property_notes, /field_observations, and /property_leads remove unscoped owner fallbacks and enforce tenant checks on create/read/update', () => {
+test('Firestore Rules: /property_notes, /field_observations, and /property_leads remove unscoped owner fallbacks and enforce tenant checks + isTenantUnchanged() on update', () => {
   const collections = [
     { name: '/property_notes/{noteId}', pattern: /match\s+\/property_notes\/\{noteId\}\s*\{([\s\S]*?)\n\s*\}/ },
     { name: '/field_observations/{obsId}', pattern: /match\s+\/field_observations\/\{obsId\}\s*\{([\s\S]*?)\n\s*\}/ },
@@ -313,16 +318,38 @@ test('Firestore Rules: /property_notes, /field_observations, and /property_leads
       /allow create:\s*if\s+isRequestTenantMatch\(\);/,
       `${col.name} create must enforce isRequestTenantMatch() without unscoped || isRequestOwnerMatch()`
     );
-    assert.match(
-      body,
-      /allow update:\s*if\s+isDocTenantMember\(\)\s*&&\s*isRequestTenantMatch\(\)/,
-      `${col.name} update must enforce isDocTenantMember() && isRequestTenantMatch()`
-    );
+    const updateRule = body.match(/allow update:[^;]+;/)?.[0];
+    assert.ok(updateRule, `${col.name} must define an explicit allow update rule`);
+    assert.ok(updateRule.includes('isDocTenantMember()'), `${col.name} update must enforce isDocTenantMember()`);
+    assert.ok(updateRule.includes('isRequestTenantMatch()'), `${col.name} update must enforce isRequestTenantMatch()`);
+    assert.ok(updateRule.includes('isTenantUnchanged()'), `${col.name} update must enforce isTenantUnchanged()`);
     assert.ok(
       !body.includes('isRequestOwnerMatch()'),
       `${col.name} must not fall back to unscoped isRequestOwnerMatch()`
     );
   }
+});
+
+test('Firestore Rules: /deals/{dealId} enforces isRequestTenantMatch() and isTenantUnchanged() on update without touching request.resource on delete', () => {
+  const dealMatch = rulesContent.match(/match\s+\/deals\/\{dealId\}\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(dealMatch, 'match /deals/{dealId} rule block must exist in firestore.rules');
+  const body = dealMatch[1];
+
+  const updateRule = body.match(/allow update:[^;]+;/)?.[0];
+  assert.ok(updateRule, '/deals/{dealId} must define an explicit allow update rule');
+  assert.ok(updateRule.includes('isDocOwnerInScope()'), '/deals/{dealId} update must allow isDocOwnerInScope()');
+  assert.ok(
+    updateRule.includes("isTenantAdmin(resource.data.get('tenantId', ''))"),
+    '/deals/{dealId} update must allow isTenantAdmin(resource.data.get(\'tenantId\', \'\'))'
+  );
+  assert.ok(updateRule.includes('isRequestTenantMatch()'), '/deals/{dealId} update must enforce isRequestTenantMatch()');
+  assert.ok(updateRule.includes('isTenantUnchanged()'), '/deals/{dealId} update must enforce isTenantUnchanged()');
+
+  const deleteRule = body.match(/allow delete:[^;]+;/)?.[0];
+  assert.ok(deleteRule, '/deals/{dealId} must define an explicit allow delete rule');
+  assert.ok(!deleteRule.includes('request.resource'), '/deals/{dealId} delete must never reference request.resource');
+  assert.ok(!deleteRule.includes('isRequestTenantMatch()'), '/deals/{dealId} delete must not call isRequestTenantMatch()');
+  assert.ok(!deleteRule.includes('isTenantUnchanged()'), '/deals/{dealId} delete must not call isTenantUnchanged()');
 });
 
 test('Firestore Rules: /import_jobs and /import_jobs/{jobId}/rows enforce tenant-scoped isolation and tenantId immutability matching imported_geojson', () => {
