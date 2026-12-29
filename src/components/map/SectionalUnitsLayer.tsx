@@ -592,7 +592,7 @@ function SectionalUnitsLayer({
       'circle-stroke-width': 2,
       'circle-stroke-color': tokens.halo ?? '#ffffff',
       'circle-opacity': 0.9,
-    } as any,
+    } as unknown as NonNullable<Extract<LayerProps, { type: 'circle' }>['paint']>,
   };
 
   const clusterBadgeLayer: LayerProps = {
@@ -610,7 +610,7 @@ function SectionalUnitsLayer({
     },
     paint: {
       'text-color': tokens.label ?? '#0f172a',
-    } as any,
+    } as unknown as NonNullable<Extract<LayerProps, { type: 'symbol' }>['paint']>,
   };
 
   const markerLayer: LayerProps = {
@@ -622,7 +622,7 @@ function SectionalUnitsLayer({
       ['!', ['has', 'point_count']],
       ['>=', ['zoom'], UNIT_MARKER_MIN_ZOOM],
     ],
-    paint: markerPaint as any,
+    paint: markerPaint as unknown as NonNullable<Extract<LayerProps, { type: 'circle' }>['paint']>,
   };
 
   return (
