@@ -86,6 +86,9 @@
  *   - 2026-12-23: Removed static vendor-icons manualChunk so lucide-react icons
  *     code-split per route (keeping 40+ authenticated workspace/routeManifest
  *     icons out of the eager `/` landing preload graph).
+ *   - 2026-12-29: Pinned Vite's virtual `vite/preload-helper.js` helper into
+ *     `vendor-react` (priority 20) so Vite 8 Rolldown cannot absorb it into
+ *     `vendor-motion` and leak `vendor-motion` into the eager `index` chunk.
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -114,6 +117,7 @@ import {defineConfig} from 'vite';
 function manualChunks(id: string): string | undefined {
   // ── React core & router (vendor-react) ─────────────────────────────────────
   if (
+    id.endsWith('vite/preload-helper.js') ||
     id.includes('/node_modules/react/') ||
     id.endsWith('/node_modules/react') ||
     id.includes('/node_modules/react-dom/') ||
@@ -251,7 +255,9 @@ export default defineConfig(() => {
             groups: [
               {
                 name: 'vendor-react',
-                test: /\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)/,
+                // Pin Vite's virtual preload-helper.js in vendor-react so Rolldown
+                // cannot place it in vendor-motion and force index to statically import vendor-motion.
+                test: /(?:\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$)|vite\/preload-helper\.js$)/,
                 priority: 20,
               },
               {
