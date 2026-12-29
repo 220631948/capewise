@@ -36,6 +36,9 @@
  * CHANGE NOTES:
  *   - Subtasks are parented via parentId and ordered within their group
  *   - updateTask/deleteTask apply optimistic local state changes
+ *   - 2026-12-29: Added optional status option to createTask (defaulting to 'todo'),
+ *     exposed refetch: fetchTasks, and rethrew original write errors after
+ *     reconciling in reorderTasks.
  *
  * AI AGENT NOTES:
  *   - priorityScore map drives priority sorting (high=3, medium=2, low=1).
@@ -72,7 +75,29 @@ export interface Task {
   };
 }
 
-export function useTasks() {
+export interface UseTasksDeps {
+  getDocs?: typeof getDocs;
+  setDoc?: typeof setDoc;
+  updateDoc?: typeof updateDoc;
+  deleteDoc?: typeof deleteDoc;
+  collection?: typeof collection;
+  query?: typeof query;
+  where?: typeof where;
+  doc?: typeof doc;
+  serverTimestamp?: typeof serverTimestamp;
+}
+
+export function useTasks(deps?: UseTasksDeps) {
+  const getDocsFn = deps?.getDocs ?? getDocs;
+  const setDocFn = deps?.setDoc ?? setDoc;
+  const updateDocFn = deps?.updateDoc ?? updateDoc;
+  const deleteDocFn = deps?.deleteDoc ?? deleteDoc;
+  const collectionFn = deps?.collection ?? collection;
+  const queryFn = deps?.query ?? query;
+  const whereFn = deps?.where ?? where;
+  const docFn = deps?.doc ?? doc;
+  const serverTimestampFn = deps?.serverTimestamp ?? serverTimestamp;
+
   const { user = null } = useOptionalAuth() ?? {};
   const [tasks, setTasks] = useState<Task[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -90,12 +115,12 @@ export function useTasks() {
     setIsLoading(true);
     setError(null);
     try {
-      const q = query(
-        collection(db, 'tasks'),
-        where('ownerUid', '==', user.uid)
+      const q = queryFn(
+        collectionFn(db, 'tasks'),
+        whereFn('ownerUid', '==', user.uid)
       );
-      const snap = await getDocs(q);
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Task));
+      const snap = await getDocsFn(q);
+      const data = snap.docs.map(d => ({ id: d.id, ...d.data() } as Task));
       
       setTasks(data);
     } catch (err: any) {
@@ -104,7 +129,7 @@ export function useTasks() {
     } finally {
       setIsLoading(false);
     }
-  }, [user]);
+  }, [user, queryFn, collectionFn, whereFn, getDocsFn]);
 
   const filteredAndSortedTasks = useMemo(() => {
     return tasks
@@ -130,7 +155,7 @@ export function useTasks() {
   const createTask = async (
     title: string, 
     description?: string, 
-    options?: { priority?: 'low' | 'medium' | 'high', dueDate?: string, parentId?: string }
+    options?: { status?: Task['status']; priority?: 'low' | 'medium' | 'high'; dueDate?: string; parentId?: string }
   ) => {
     if (!user) return;
     const id = crypto.randomUUID();
@@ -144,24 +169,24 @@ export function useTasks() {
       ownerUid: user.uid,
       title,
       description: description || '',
-      status: 'todo',
+      status: options?.status ?? 'todo',
       priority: options?.priority || 'medium',
       dueDate: options?.dueDate || '',
       parentId: options?.parentId || '',
       order,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+      createdAt: serverTimestampFn(),
+      updatedAt: serverTimestampFn(),
     };
     
-    await setDoc(doc(db, 'tasks', id), newTask);
+    await setDocFn(docFn(db, 'tasks', id), newTask);
     await fetchTasks();
   };
 
   const updateTask = async (id: string, updates: Partial<Task>) => {
     if (!user) return;
-    await updateDoc(doc(db, 'tasks', id), {
+    await updateDocFn(docFn(db, 'tasks', id), {
       ...updates,
-      updatedAt: serverTimestamp()
+      updatedAt: serverTimestampFn()
     });
     // optimistic
     setTasks(prev => prev.map(t => t.id === id ? { ...t, ...updates } : t));
@@ -169,7 +194,7 @@ export function useTasks() {
 
   const deleteTask = async (id: string) => {
     if (!user) return;
-    await deleteDoc(doc(db, 'tasks', id));
+    await deleteDocFn(docFn(db, 'tasks', id));
     setTasks(prev => prev.filter(t => t.id !== id));
   };
 
@@ -191,12 +216,17 @@ export function useTasks() {
     try {
       await Promise.all(
         orderedIds.map((id, index) => 
-          updateDoc(doc(db, 'tasks', id), { order: index, updatedAt: serverTimestamp() })
+          updateDocFn(docFn(db, 'tasks', id), { order: index, updatedAt: serverTimestampFn() })
         )
       );
     } catch (err) {
       console.error('Failed to reorder:', err);
-      await fetchTasks();
+      try {
+        await fetchTasks();
+      } catch {
+        // Preserve original write error if reconciliation fetch also fails
+      }
+      throw err;
     }
   };
 
@@ -205,6 +235,7 @@ export function useTasks() {
     rawTasks: tasks,
     isLoading, 
     error,
+    refetch: fetchTasks,
     filterPriority, 
     setFilterPriority, 
     sortBy, 
