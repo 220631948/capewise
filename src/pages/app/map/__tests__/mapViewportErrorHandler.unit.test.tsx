@@ -52,10 +52,36 @@ describe("createViewportErrorHandler", () => {
     });
 
     handler({ error: new Error("Failed to fetch https://tiles.openaerialmap.org/12/3/4.png") });
+    handler({ error: new Error("Failed to fetch https://openaerialmap.org/12/3/4.png") });
+    handler({ error: Object.assign(new Error("AJAXError: 503"), { url: "https://tiles.openaerialmap.org/12/3/4.png" }) });
+    handler({ error: new Error("Failed to fetch tile"), sourceId: "openaerialmap" });
 
-    assert.equal(oamOfflineCalls, 1);
+    assert.equal(oamOfflineCalls, 4);
     assert.equal(reported.length, 0);
     assert.equal(degraded.length, 0);
+  });
+
+  test("does not misclassify spoofed or unrelated URLs containing openaerialmap.org as OAM", () => {
+    const reported: unknown[] = [];
+    const degraded: MapDegradedState[] = [];
+    let oamOfflineCalls = 0;
+
+    const handler = createViewportErrorHandler({
+      reportError: (err, ctx) => reported.push({ err, ctx }),
+      onOamOffline: () => {
+        oamOfflineCalls += 1;
+      },
+      onDegraded: (state) => degraded.push(state),
+      warn: () => {},
+    });
+
+    handler({ error: new Error("Failed to fetch https://evil.example/?ref=openaerialmap.org") });
+    handler({ error: new Error("Failed to fetch https://openaerialmap.org.evil.example/12/3/4.png") });
+    handler({ error: new Error("Failed to fetch https://notopenaerialmap.org/12/3/4.png") });
+
+    assert.equal(oamOfflineCalls, 0);
+    assert.equal(reported.length, 3);
+    assert.equal(degraded.length, 3);
   });
 
   test("reports worker, style, WebGL, and corrupt-tile errors to Sentry and surfaces degraded state", () => {

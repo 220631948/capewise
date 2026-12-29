@@ -34,6 +34,9 @@
  * CHANGE NOTES:
  *   - 2026-12-28: Created to replace console.warn-only error handling in
  *     MapPage.tsx with structured Sentry reporting and degraded-map recovery.
+ *   - 2026-12-29: Replaced openaerialmap.org substring check with strict
+ *     URL hostname parsing (and sourceId/error.url checks) to prevent
+ *     incomplete URL substring sanitization matches.
  * ============================================================
  */
 
@@ -58,6 +61,7 @@ export interface ViewportErrorLike {
     status?: number;
     name?: string;
     stack?: string;
+    url?: string;
   } | Error | string | unknown;
   sourceId?: string;
   tile?: unknown;
@@ -90,6 +94,9 @@ const DEFAULT_RATE_LIMIT_WINDOW_MS = 60_000;
 const DEFAULT_MAX_REPORTS_PER_WINDOW = 5;
 const DEFAULT_WARN_THROTTLE_MS = 30_000;
 
+const OAM_HOST = "openaerialmap.org";
+const URL_TOKEN_RE = /https?:\/\/[^\s"'<>)\]]+/gi;
+
 const WORKER_ERROR_RE =
   /\b(worker|workerglobalscope|deserializ|failed to construct ['"]?worker['"]?|actor)\b/i;
 const WEBGL_ERROR_RE =
@@ -100,11 +107,45 @@ const CORRUPT_TILE_RE =
   /\b(unimplemented type|protobuf|pbf|corrupt|unable to parse|invalid vector tile|malformed|unexpected end of)\b/i;
 const TRANSIENT_FETCH_RE = /\b(failed to fetch|ajaxerror|networkerror|load failed|aborted)\b/i;
 
+function isOpenAerialMapUrl(rawUrl: string): boolean {
+  let end = rawUrl.length;
+  while (end > 0 && ".,;:".includes(rawUrl[end - 1])) {
+    end -= 1;
+  }
+  try {
+    const { hostname } = new URL(rawUrl.slice(0, end));
+    const lower = hostname.toLowerCase();
+    const normalized = lower.endsWith(".") ? lower.slice(0, -1) : lower;
+    return normalized === OAM_HOST || normalized.endsWith(`.${OAM_HOST}`);
+  } catch {
+    return false;
+  }
+}
+
+function isOpenAerialMapError(
+  message: string,
+  sourceId?: string,
+  errorUrl?: string,
+): boolean {
+  if (sourceId?.toLowerCase() === "openaerialmap") {
+    return true;
+  }
+  if (errorUrl && isOpenAerialMapUrl(errorUrl)) {
+    return true;
+  }
+  const matches = message.match(URL_TOKEN_RE);
+  if (!matches) {
+    return false;
+  }
+  return matches.some((token) => isOpenAerialMapUrl(token));
+}
+
 function extractErrorDetails(evt: ViewportErrorLike): {
   rawError: Error;
   message: string;
   status?: number;
   sourceId?: string;
+  errorUrl?: string;
 } {
   const inner = evt?.error;
   const status =
@@ -114,6 +155,13 @@ function extractErrorDetails(evt: ViewportErrorLike): {
     (typeof evt?.status === "number" ? evt.status : undefined);
 
   const sourceId = typeof evt?.sourceId === "string" ? evt.sourceId : undefined;
+  const errorUrl =
+    typeof inner === "object" &&
+    inner !== null &&
+    "url" in inner &&
+    typeof (inner as { url?: unknown }).url === "string"
+      ? (inner as { url: string }).url
+      : undefined;
 
   let message = "";
   if (inner instanceof Error) {
@@ -138,6 +186,7 @@ function extractErrorDetails(evt: ViewportErrorLike): {
     message,
     status: Number.isFinite(status) ? status : undefined,
     sourceId,
+    errorUrl,
   };
 }
 
@@ -148,10 +197,10 @@ export function classifyViewportError(evt: ViewportErrorLike): {
   status?: number;
   sourceId?: string;
 } {
-  const details = extractErrorDetails(evt);
+  const { errorUrl, ...details } = extractErrorDetails(evt);
   const { message, status, sourceId } = details;
 
-  if (message.includes("openaerialmap.org")) {
+  if (isOpenAerialMapError(message, sourceId, errorUrl)) {
     return { ...details, category: "oam" };
   }
 
