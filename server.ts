@@ -650,6 +650,7 @@ import { createProvisionPersonalWorkspaceHandler } from './src/server/routes/wor
 import { createWorkspacesHandler } from './src/server/routes/workspacesRoutes.ts';
 import { registerSuburbRoutes } from './src/server/routes/suburbRoutes.ts';
 import { warmChoroplethCache } from './src/server/routes/suburbRoutes.ts';
+import { registerOpenDataCatalogRoutes } from './src/server/routes/openDataCatalogRoutes.ts';
 import {
   createGeminiHandler,
   createSpatialAnalyzeHandler,
@@ -5516,6 +5517,7 @@ async function startServer() {
   app.use('/api/raster/stac', mapsLimiter);
   app.use(createNdviRouter());
   registerSuburbRoutes(app);
+  registerOpenDataCatalogRoutes(app);
 
   app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
     const db = getDb();

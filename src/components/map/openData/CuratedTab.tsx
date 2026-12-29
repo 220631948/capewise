@@ -126,30 +126,47 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
             {item.attribution.split('—')[0]}
           </span>
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => handleAddToMap(item)}
-              disabled={activeActionId === item.id}
-              className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white rounded-lg flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-              title="Add as interactive layer to MapLibre"
-            >
-              {activeActionId === item.id ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Layers className="w-3.5 h-3.5" />
-              )}
-              <span>Map</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleOpenSpreadsheet(item)}
-              disabled={activeActionId === item.id}
-              className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-surface-800 hover:bg-surface-700 text-surface-200 rounded-lg flex items-center gap-1 transition-colors cursor-pointer border border-surface-700"
-              title="Open in Cadastre Spreadsheet Workbench"
-            >
-              <TableIcon className="w-3.5 h-3.5 text-state-success" />
-              <span>Table</span>
-            </button>
+            {(() => {
+              const isTableDataset = item.geometryType === 'table';
+              return (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleAddToMap(item)}
+                    disabled={activeActionId === item.id || isTableDataset}
+                    aria-disabled={isTableDataset || undefined}
+                    className={cn(
+                      'min-h-[36px] px-2.5 py-1 text-xs font-semibold rounded-lg flex items-center gap-1 transition-colors',
+                      isTableDataset
+                        ? 'bg-surface-800/60 text-surface-500 border border-surface-700/60 cursor-not-allowed opacity-60'
+                        : 'bg-primary-600 hover:bg-primary-500 text-white cursor-pointer disabled:opacity-50'
+                    )}
+                    title={
+                      isTableDataset
+                        ? 'Tabular dataset — open in Spreadsheet or export CSV'
+                        : 'Add as interactive layer to MapLibre'
+                    }
+                  >
+                    {activeActionId === item.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Layers className="w-3.5 h-3.5" />
+                    )}
+                    <span>Map</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenSpreadsheet(item)}
+                    disabled={activeActionId === item.id}
+                    className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-surface-800 hover:bg-surface-700 text-surface-200 rounded-lg flex items-center gap-1 transition-colors cursor-pointer border border-surface-700 disabled:opacity-50"
+                    title="Open in Cadastre Spreadsheet Workbench"
+                  >
+                    <TableIcon className="w-3.5 h-3.5 text-state-success" />
+                    <span>Table</span>
+                  </button>
+                </>
+              );
+            })()}
           </div>
         </div>
       </article>

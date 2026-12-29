@@ -1159,8 +1159,8 @@ export const MapPage = () => {
 
   // Deep link from the landing story panels (LPD-019, 2026-10-13): /app/map?dataset=<catalogId>
   // loads that verified CoCT open-data layer onto the map on first mount, so a story chapter
-  // hands the visitor the working layer, not just a picture. Runs once; unknown/failed ids are
-  // dropped silently — the map simply opens on its default state.
+  // hands the visitor the working layer, not just a picture. Runs once; failures surface a
+  // toast while keeping the guest map usable.
   const deepLinkDatasetRef = useRef<string | null>(null);
   useEffect(() => {
     if (deepLinkDatasetRef.current !== null) return;
@@ -1169,12 +1169,38 @@ export const MapPage = () => {
     if (!requested) return;
     const dataset = getOpenDatasetById(requested);
     if (!dataset) return;
+    if (dataset.geometryType === 'table') {
+      toast({
+        variant: 'warning',
+        title: 'Tabular Dataset',
+        description: `${dataset.title} is a tabular dataset. Open the Open Data Hub to view it in Spreadsheet or export CSV.`
+      });
+      return;
+    }
     let cancelled = false;
     queryOpenDatasetGeoJson(dataset, { limit: 120 })
-      .then((payload) => { if (!cancelled) handleAddDatasetToMap(dataset, payload); })
-      .catch(() => { /* layer stays unloaded; guest map still usable */ });
+      .then((payload) => {
+        if (cancelled) return;
+        if (payload.recordCount === 0) {
+          toast({
+            variant: 'warning',
+            title: 'No Map Features Returned',
+            description: `${dataset.title} returned 0 features from the live data service.`
+          });
+          return;
+        }
+        handleAddDatasetToMap(dataset, payload);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        toast({
+          variant: 'destructive',
+          title: 'Dataset Layer Unavailable',
+          description: err instanceof Error ? err.message : `Unable to load ${dataset.title} onto the map.`
+        });
+      });
     return () => { cancelled = true; };
-  }, [handleAddDatasetToMap, location.search]);
+  }, [handleAddDatasetToMap, location.search, toast]);
 
 
   const handleUpdateInjectedLayerOpacity = useCallback((layerId: string, opacity: number) => {
@@ -1191,7 +1217,7 @@ export const MapPage = () => {
         if (f.geometry?.type === 'Point') {
           lng = f.geometry.coordinates[0];
           lat = f.geometry.coordinates[1];
-        } else {
+        } else if (f.geometry) {
           const c = turf.centroid(f);
           lng = c.geometry.coordinates[0];
           lat = c.geometry.coordinates[1];

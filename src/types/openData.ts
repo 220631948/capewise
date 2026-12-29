@@ -73,6 +73,16 @@ export interface OpenDatasetItem {
   sourcePortal: 'City of Cape Town ODP' | 'Western Cape Government' | 'CapeWise Internal';
 }
 
+export interface OpenDatasetJoinCoverage {
+  joinKeyField: string;
+  totalRows: number;
+  matchedRows: number;
+  unmatchedRows: number;
+  matchedSuburbs: number;
+  unmatchedSuburbs: number;
+  coverageRatio: number;
+}
+
 export interface OpenDatasetFeaturePayload {
   datasetId: string;
   datasetTitle: string;
@@ -81,4 +91,5 @@ export interface OpenDatasetFeaturePayload {
   recordCount: number;
   geometryType: OpenDatasetGeometryType;
   color: string;
+  joinCoverage?: OpenDatasetJoinCoverage;
 }

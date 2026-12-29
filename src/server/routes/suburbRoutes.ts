@@ -76,11 +76,12 @@ function isChoroplethMetric(value: string): value is ChoroplethMetric {
  * normalised name, never on raw equality, and report the unmatched count
  * instead of silently dropping polygons.
  */
-function normalizeSuburbName(name: string): string {
+export function normalizeSuburbName(name: string): string {
   return name
     .toUpperCase()
     .replace(/[^A-Z0-9]+/g, ' ')
     .replace(/\b(EXT|EXTENSION|INDUSTRIA|VILLAGE)\b/g, '')
+    .replace(/\s+/g, ' ')
     .trim();
 }
 
