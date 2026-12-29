@@ -1026,12 +1026,20 @@ test('areaSummary parallel upstream benchmark: cold latency tracks single longes
   );
 });
 
+function isGeminiApiUrl(rawUrl: string): boolean {
+  try {
+    return new URL(rawUrl).hostname === 'generativelanguage.googleapis.com';
+  } catch {
+    return false;
+  }
+}
+
 test('gemini chat uses payload.prompt when present and falls back to payload.message when prompt is omitted', async () => {
   const capturedBodies: any[] = [];
   await withCustomAreaSummaryServer(
     {
       fetchImpl: async (url, init) => {
-        if (url.includes('generativelanguage.googleapis.com')) {
+        if (isGeminiApiUrl(url)) {
           capturedBodies.push(JSON.parse(String(init?.body ?? '{}')));
           return new Response(
             JSON.stringify({
@@ -1106,7 +1114,7 @@ test('gemini insights forwards responseMimeType and responseSchema into Gemini g
   await withCustomAreaSummaryServer(
     {
       fetchImpl: async (url, init) => {
-        if (url.includes('generativelanguage.googleapis.com')) {
+        if (isGeminiApiUrl(url)) {
           capturedBody = JSON.parse(String(init?.body ?? '{}'));
           return new Response(
             JSON.stringify({
