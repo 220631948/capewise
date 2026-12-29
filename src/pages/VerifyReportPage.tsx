@@ -26,7 +26,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router';
+import { Link, useParams, useNavigate } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import {
   ShieldCheck,
@@ -39,9 +39,11 @@ import {
   Building,
   Scale,
   RefreshCw,
+  ArrowRight,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import type { SanitizedPublicVerification } from '@/services/reports/ReportVerificationService';
+import { buildReassessmentReturnPath } from '@/services/permitwise/dossierReassessmentClient';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 
@@ -355,15 +357,72 @@ export const VerifyReportPage: React.FC = () => {
             </div>
 
             {/* Regulatory Scheme Currency Warning */}
-            {verification.statutoryCurrency && !verification.statutoryCurrency.schemeCurrent && (
-              <div className="bg-state-warning-bg border border-state-warning-border rounded-xl p-4 flex items-start gap-3 text-state-warning">
-                <AlertTriangle className="w-5 h-5 text-state-warning shrink-0 mt-0.5" />
-                <div className="text-xs space-y-1">
-                  <span className="font-semibold text-state-warning">Statutory Scheme Amendment Notice</span>
-                  <p>{verification.statutoryCurrency.advisoryNotice}</p>
+            {verification.statutoryCurrency && !verification.statutoryCurrency.schemeCurrent && (() => {
+              const currency = verification.statutoryCurrency;
+              const supersededBy = currency.supersededBySealId?.trim();
+              const sealIdentifier = verification.shortCode || verification.sealId;
+              const returnTarget = buildReassessmentReturnPath({
+                sealId: sealIdentifier,
+                sg26: verification.parcelId,
+                zoningCode: verification.zoningCode,
+              });
+              const hasServerPrice =
+                typeof currency.discountedPriceZar === 'number' &&
+                Number.isFinite(currency.discountedPriceZar) &&
+                currency.discountedPriceZar > 0;
+              const refreshCtaLabel = hasServerPrice
+                ? `Sign in to refresh dossier (R${currency.discountedPriceZar})`
+                : 'Sign in to refresh dossier';
+
+              return (
+                <div
+                  role="status"
+                  className="bg-state-warning-bg border border-state-warning-border rounded-xl p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4 text-state-warning"
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <AlertTriangle className="w-5 h-5 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+                    <div className="text-xs space-y-1.5 min-w-0">
+                      <span className="font-semibold text-state-warning block">
+                        {supersededBy ? 'Dossier Superseded — Newer Version Available' : 'Statutory Scheme Amendment Notice'}
+                      </span>
+                      {currency.amendmentTitle && (
+                        <p className="font-medium text-surface-100">{currency.amendmentTitle}</p>
+                      )}
+                      <p className="text-surface-200">
+                        {currency.summaryOfChanges || currency.advisoryNotice}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="shrink-0 flex items-center">
+                    {supersededBy ? (
+                      <Link
+                        to={`/verify/${encodeURIComponent(supersededBy)}`}
+                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-500 px-4 py-2 text-xs font-semibold text-surface-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        View superseding dossier ({supersededBy})
+                        <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      </Link>
+                    ) : (
+                      <Link
+                        to={`/sign-in?returnTo=${encodeURIComponent(returnTarget.fullPath)}`}
+                        state={{
+                          from: {
+                            pathname: returnTarget.pathname,
+                            search: returnTarget.search,
+                            hash: returnTarget.hash,
+                          },
+                        }}
+                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-500 px-4 py-2 text-xs font-semibold text-surface-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        {refreshCtaLabel}
+                        <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      </Link>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* Factual Property Summary Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 bg-surface-950/80 p-4 rounded-xl border border-surface-800/80">

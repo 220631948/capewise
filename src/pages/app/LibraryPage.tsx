@@ -58,12 +58,14 @@ import {
   Search,
   ArrowRight,
   Map as MapIcon,
+  RefreshCw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { InlineLink } from '@/components/ui/InlineLink';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { DossierReassessmentPanel } from '@/components/planning/permitwise/DossierReassessmentPanel';
 import { useDrawings } from '@/hooks/useDrawings';
 import { useAnnotations } from '@/hooks/useAnnotations';
 import { useBookmarks } from '@/hooks/useBookmarks';
@@ -72,7 +74,7 @@ import { useWatchlists } from '@/hooks/useWatchlists';
 import { cn } from '@/lib/utils';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
-type LibraryTabId = 'drawings' | 'notes' | 'bookmarks' | 'saved-maps' | 'watchlists';
+type LibraryTabId = 'drawings' | 'notes' | 'bookmarks' | 'saved-maps' | 'watchlists' | 'reassessment';
 
 const LIB_TABS: Array<{ id: LibraryTabId; label: string; route: string; hint: string }> = [
   { id: 'drawings', label: 'Drawings', route: '/app/drawings', hint: 'Custom shapes and boundaries' },
@@ -80,6 +82,12 @@ const LIB_TABS: Array<{ id: LibraryTabId; label: string; route: string; hint: st
   { id: 'bookmarks', label: 'Bookmarks', route: '/app/bookmarks', hint: 'Saved views and properties' },
   { id: 'saved-maps', label: 'Saved Maps', route: '/app/saved-maps', hint: 'Layer configurations' },
   { id: 'watchlists', label: 'Watchlists', route: '/app/watchlists', hint: 'Alerts and criteria' },
+  {
+    id: 'reassessment',
+    label: 'Dossier Refresh',
+    route: '/verify',
+    hint: 'Inspect zoning scheme amendments and refresh sealed workspace dossiers',
+  },
 ];
 
 const TAB_ICONS: Record<LibraryTabId, React.ReactNode> = {
@@ -88,16 +96,20 @@ const TAB_ICONS: Record<LibraryTabId, React.ReactNode> = {
   bookmarks: <Bookmark className="h-4 w-4" aria-hidden />,
   'saved-maps': <MapPin className="h-4 w-4" aria-hidden />,
   watchlists: <Bell className="h-4 w-4" aria-hidden />,
+  reassessment: <RefreshCw className="h-4 w-4" aria-hidden />,
 };
 
 export const LibraryPage: React.FC = () => {
   useRouteMeta({ title: 'Library — CapeWise GIS' });
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = (searchParams.get('tab') as LibraryTabId) || 'drawings';
+  const initialTab = (searchParams.get('tab') as LibraryTabId) || (searchParams.get('sealId') ? 'reassessment' : 'drawings');
   const [activeTab, setActiveTab] = useState<LibraryTabId>(
     LIB_TABS.some((t) => t.id === initialTab) ? initialTab : 'drawings',
   );
+  const reassessmentSealId = searchParams.get('sealId') || '';
+  const reassessmentSg26 = searchParams.get('sg26') || '';
+  const reassessmentZoning = searchParams.get('zoning') || '';
   const [searchQuery, setSearchQuery] = useState('');
 
   const { drawings, isLoading: drawingsLoading, error: drawingsError, fetchDrawings } = useDrawings();
@@ -113,8 +125,9 @@ export const LibraryPage: React.FC = () => {
       bookmarks: bookmarks.length,
       'saved-maps': savedMaps.length,
       watchlists: watchlists.length,
+      reassessment: reassessmentSealId ? 1 : 0,
     }),
-    [drawings.length, annotations.length, bookmarks.length, savedMaps.length, watchlists.length],
+    [drawings.length, annotations.length, bookmarks.length, savedMaps.length, watchlists.length, reassessmentSealId],
   );
 
   const tabLoadingMap: Record<LibraryTabId, boolean> = {
@@ -123,6 +136,7 @@ export const LibraryPage: React.FC = () => {
     bookmarks: bookmarksLoading,
     'saved-maps': mapsLoading,
     watchlists: watchLoading,
+    reassessment: false,
   };
 
   const tabErrorMap: Record<LibraryTabId, string | null> = {
@@ -131,6 +145,7 @@ export const LibraryPage: React.FC = () => {
     bookmarks: bookmarksError,
     'saved-maps': mapsError,
     watchlists: watchError,
+    reassessment: null,
   };
 
   const totalSaved = Object.values(counts).reduce((s, n) => s + n, 0);
@@ -409,6 +424,13 @@ export const LibraryPage: React.FC = () => {
                 </div>
               </div>
             </CollectionStateView>
+          )}
+          {activeTab === 'reassessment' && (
+            <DossierReassessmentPanel
+              initialSealId={reassessmentSealId}
+              initialSg26={reassessmentSg26}
+              initialZoning={reassessmentZoning}
+            />
           )}
           </TabsContent>
         </Tabs>

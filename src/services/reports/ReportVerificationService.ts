@@ -25,6 +25,9 @@
 import type { Request, Response } from 'express';
 import { computeArtifactDigest } from './ReportSealEngine.ts';
 import type { ReportSealRecord, PublicVerificationResult } from './types.ts';
+import type { ReportSealStore } from './ReportSealStore.ts';
+import { StatutoryCurrencyService } from '../permitwise/StatutoryCurrencyService.ts';
+import { isValidSg26 } from '../permitwise/sg26.ts';
 
 // ---------------------------------------------------------------------------
 // Constants & Types
@@ -40,6 +43,16 @@ export interface StatutoryCurrencyResult {
   schemeCurrent: boolean;
   statutoryEffectiveDate: string;
   advisoryNotice?: string;
+  amendmentDetected?: boolean;
+  amendmentTitle?: string;
+  amendmentDate?: string;
+  summaryOfChanges?: string;
+  affectedFields?: string[];
+  assessedSchemeVersion?: string;
+  currentSchemeVersion?: string;
+  discountedReassessmentAvailable?: boolean;
+  discountedPriceZar?: number;
+  supersededBySealId?: string;
 }
 
 export interface DecoupledClaims {
@@ -53,6 +66,7 @@ export interface SanitizedPublicVerification {
   status: 'verified' | 'tampered' | 'unregistered';
   sealId: string;
   shortCode?: string;
+  parcelId?: string;
   erfNumber?: string;
   allotmentArea?: string;
   valuationZar?: number;
@@ -70,6 +84,8 @@ export interface SanitizedPublicVerification {
 
 export interface ReportVerificationDeps {
   getSeal: (sealIdOrShortCode: string) => Promise<ReportSealRecord | null>;
+  sealStore?: ReportSealStore;
+  getSealStore?: () => ReportSealStore | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -154,15 +170,83 @@ export function evaluateStatutoryCurrency(generatedAtIso?: string): StatutoryCur
 }
 
 /**
+ * Evaluates zoning-specific statutory scheme currency for a seal record by
+ * delegating to StatutoryCurrencyService.evaluateCurrency (ADR-0022).
+ * Strips all private tenant metadata and returns only public currency fields.
+ */
+export async function evaluateRecordStatutoryCurrency(
+  record: ReportSealRecord,
+  sealStore?: ReportSealStore
+): Promise<StatutoryCurrencyResult> {
+  try {
+    const report = await StatutoryCurrencyService.evaluateCurrency(
+      {
+        sg26: record.parcelId || 'UNKNOWN',
+        zoningCode: record.zoningCode,
+        sealedAt: record.generatedAt,
+        sealId: record.shortCode || record.id,
+        assessedSchemeVersion: record.statutorySchemeVersion,
+      },
+      sealStore
+    );
+
+    const supersededBySealId = report.supersededBySealId || record.supersededBySealId || undefined;
+    const schemeCurrent = report.isCurrent && !supersededBySealId;
+
+    if (!schemeCurrent) {
+      return {
+        schemeCurrent: false,
+        statutoryEffectiveDate: report.amendmentDate || STATUTORY_SCHEME_AMENDMENT_THRESHOLD,
+        advisoryNotice: supersededBySealId
+          ? 'This dossier has been superseded by a newer reassessment under the current municipal planning scheme.'
+          : report.summaryOfChanges ||
+            'City of Cape Town Municipal Planning By-Law amended since report generation. Cryptographic byte integrity intact; verify current statutory provisions against latest scheme.',
+        amendmentDetected: report.amendmentDetected || Boolean(supersededBySealId),
+        amendmentTitle: report.amendmentTitle,
+        amendmentDate: report.amendmentDate,
+        summaryOfChanges: report.summaryOfChanges,
+        affectedFields: report.affectedFields,
+        assessedSchemeVersion: report.assessedSchemeVersion,
+        currentSchemeVersion: report.currentSchemeVersion,
+        discountedReassessmentAvailable: !supersededBySealId && report.discountedReassessmentAvailable,
+        discountedPriceZar: report.discountedPriceZar,
+        supersededBySealId,
+      };
+    }
+
+    return {
+      schemeCurrent: true,
+      statutoryEffectiveDate: STATUTORY_SCHEME_AMENDMENT_THRESHOLD,
+      amendmentDetected: false,
+      affectedFields: [],
+      assessedSchemeVersion: report.assessedSchemeVersion,
+      currentSchemeVersion: report.currentSchemeVersion,
+      discountedReassessmentAvailable: false,
+      discountedPriceZar: report.discountedPriceZar,
+    };
+  } catch {
+    return evaluateStatutoryCurrency(record.generatedAt);
+  }
+}
+
+/**
  * Strips all internal tenant IDs, user UIDs, and PII owner names while preserving
  * public factual and verification fields (POPIA §5/§6 & Pattern 2 compliance).
  */
 export function sanitizePublicVerification(
   record: ReportSealRecord,
   verification: PublicVerificationResult,
-  options?: { artifactSha256?: string; artifactMatches?: boolean }
+  options?: {
+    artifactSha256?: string;
+    artifactMatches?: boolean;
+    statutoryCurrency?: StatutoryCurrencyResult;
+  }
 ): SanitizedPublicVerification {
-  const statutoryCurrency = evaluateStatutoryCurrency(record.generatedAt);
+  const statutoryCurrency = options?.statutoryCurrency ?? evaluateStatutoryCurrency(record.generatedAt);
+  const publicParcelId =
+    typeof record.parcelId === 'string' && isValidSg26(record.parcelId)
+      ? record.parcelId.trim().toUpperCase()
+      : undefined;
 
   // Derive profile type from record or canonical json
   let profileType: 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' = 'TIER_2_FEASIBILITY';
@@ -204,6 +288,7 @@ export function sanitizePublicVerification(
     status: verification.status,
     sealId: record.id,
     shortCode: record.shortCode,
+    parcelId: publicParcelId,
     erfNumber: record.erfNumber,
     allotmentArea: record.allotmentArea,
     valuationZar: record.valuationZar,
@@ -267,6 +352,9 @@ export async function handleReportVerification(
       return;
     }
 
+    const sealStore = deps.sealStore ?? deps.getSealStore?.();
+    const statutoryCurrency = await evaluateRecordStatutoryCurrency(record, sealStore);
+
     // Check if client provided artifactSha256 query parameter
     const queryArtifactSha = req.query.artifactSha256 ? String(req.query.artifactSha256).trim() : undefined;
     let verification: PublicVerificationResult;
@@ -298,6 +386,7 @@ export async function handleReportVerification(
       const sanitized = sanitizePublicVerification(record, verification, {
         artifactSha256: cleanSha,
         artifactMatches: matches,
+        statutoryCurrency,
       });
       res.json(sanitized);
       return;
@@ -318,7 +407,9 @@ export async function handleReportVerification(
       professionalApprovalClaim: 'Not a substitute for SACPLAN-registered professional advice',
     };
 
-    const sanitized = sanitizePublicVerification(record, verification);
+    const sanitized = sanitizePublicVerification(record, verification, {
+      statutoryCurrency,
+    });
     res.json(sanitized);
   } catch (err: any) {
     res.status(500).json({
@@ -433,9 +524,13 @@ export async function handleArtifactVerification(
         : 'Not applicable — artefact integrity failed, professional approval void',
     };
 
+    const sealStore = deps.sealStore ?? deps.getSealStore?.();
+    const statutoryCurrency = await evaluateRecordStatutoryCurrency(record, sealStore);
+
     const sanitized = sanitizePublicVerification(record, verification, {
       artifactSha256: artifactDigest,
       artifactMatches: matches,
+      statutoryCurrency,
     });
 
     res.json(sanitized);

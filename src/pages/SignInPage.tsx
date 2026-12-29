@@ -138,7 +138,8 @@ export const SignInPage = () => {
 
   useEffect(() => {
     if (user && !isProvisioningWorkspace) {
-      navigate(resolveInternalReturnDestination(location.state?.from), { replace: true });
+      const queryReturnTo = new URLSearchParams(location.search).get('returnTo');
+      navigate(resolveInternalReturnDestination(location.state?.from ?? queryReturnTo), { replace: true });
     }
   }, [user, isProvisioningWorkspace, navigate, location]);
 

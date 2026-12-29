@@ -6551,6 +6551,10 @@ async function startServer() {
 
       return null;
     },
+    getSealStore: () => {
+      const db = getDb();
+      return db ? new ReportSealStore({ db }) : undefined;
+    },
   };
 
   app.get("/api/reports/verify/:sealId", planningLimiter, async (req, res) => {

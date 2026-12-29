@@ -329,4 +329,131 @@ test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) =
     assert.ok(postBlock.includes('planningLimiter'), 'POST artifact route must be rate-limited via planningLimiter');
   });
 
+  await t.test('11. Stale Seal Returns Zoning-Specific Currency, R99 Pricing, and Zero PII', async () => {
+    let statusCode = 200;
+    let responseBody: any = null;
+
+    const staleSeal: ReportSealRecord = {
+      ...MOCK_SEAL_RECORD,
+      id: 'b'.repeat(64),
+      shortCode: 'CW-STALE001',
+      generatedAt: '2018-05-15T10:00:00.000Z',
+      statutorySchemeVersion: 'DMS-2015-v1.0',
+      zoningCode: 'SR1',
+      tenantId: 'tenant-private-secret',
+      generatedByUserId: 'uid-private-secret',
+    };
+
+    const mockReq: any = {
+      params: { sealId: 'CW-STALE001' },
+      query: {},
+    };
+    const mockRes: any = {
+      status(code: number) {
+        statusCode = code;
+        return this;
+      },
+      json(body: any) {
+        responseBody = body;
+        return this;
+      },
+    };
+
+    await handleReportVerification(mockReq, mockRes, {
+      getSeal: async () => staleSeal,
+    });
+
+    assert.strictEqual(statusCode, 200);
+    assert.strictEqual(responseBody.statutoryCurrency.schemeCurrent, false);
+    assert.strictEqual(responseBody.statutoryCurrency.amendmentDetected, true);
+    assert.strictEqual(responseBody.statutoryCurrency.discountedReassessmentAvailable, true);
+    assert.strictEqual(responseBody.statutoryCurrency.discountedPriceZar, 99);
+    assert.ok(responseBody.statutoryCurrency.amendmentTitle);
+    assert.ok(responseBody.statutoryCurrency.summaryOfChanges);
+    assert.ok(Array.isArray(responseBody.statutoryCurrency.affectedFields));
+    assert.strictEqual(responseBody.parcelId, staleSeal.parcelId);
+
+    const serialized = JSON.stringify(responseBody);
+    assert.strictEqual(serialized.includes('tenant-private-secret'), false, 'Must not leak tenantId');
+    assert.strictEqual(serialized.includes('uid-private-secret'), false, 'Must not leak generatedByUserId');
+    assert.strictEqual(serialized.includes('Private Owner PII'), false, 'Must not leak ownerName');
+  });
+
+  await t.test('12. Superseded Seal Returns supersededBySealId from ReportSealStore with Zero PII', async () => {
+    let statusCode = 200;
+    let responseBody: any = null;
+
+    const historicalSeal: ReportSealRecord = {
+      ...MOCK_SEAL_RECORD,
+      id: 'c'.repeat(64),
+      shortCode: 'CW-OLD00001',
+      generatedAt: '2018-05-15T10:00:00.000Z',
+      statutorySchemeVersion: 'DMS-2015-v1.0',
+    };
+
+    const supersedingSeal: ReportSealRecord = {
+      ...MOCK_SEAL_RECORD,
+      id: 'd'.repeat(64),
+      shortCode: 'CW-NEW00002',
+      generatedAt: '2026-10-31T10:00:00.000Z',
+      statutorySchemeVersion: 'DMS-2015-v2.4',
+      supersedesSealId: historicalSeal.id,
+    };
+
+    const seals = new Map<string, ReportSealRecord>([
+      [historicalSeal.id, historicalSeal],
+      [supersedingSeal.id, supersedingSeal],
+    ]);
+
+    const mockSealStore = new ReportSealStore({
+      db: {
+        collection: () => ({
+          doc: (id: string) => ({
+            get: async () => ({
+              exists: seals.has(id.toLowerCase().trim()),
+              data: () => seals.get(id.toLowerCase().trim()),
+            }),
+          }),
+          where: (field: string, _op: string, val: any) => ({
+            limit: () => ({
+              get: async () => {
+                const matches = [...seals.values()].filter((r: any) => r[field] === val);
+                return {
+                  empty: matches.length === 0,
+                  docs: matches.map((m) => ({ data: () => m })),
+                };
+              },
+            }),
+          }),
+        }),
+      } as any,
+    });
+
+    const mockReq: any = {
+      params: { sealId: 'CW-OLD00001' },
+      query: {},
+    };
+    const mockRes: any = {
+      status(code: number) {
+        statusCode = code;
+        return this;
+      },
+      json(body: any) {
+        responseBody = body;
+        return this;
+      },
+    };
+
+    await handleReportVerification(mockReq, mockRes, {
+      getSeal: async () => historicalSeal,
+      sealStore: mockSealStore,
+    });
+
+    assert.strictEqual(statusCode, 200);
+    assert.strictEqual(responseBody.statutoryCurrency.schemeCurrent, false);
+    assert.strictEqual(responseBody.statutoryCurrency.supersededBySealId, 'CW-NEW00002');
+    assert.strictEqual(responseBody.statutoryCurrency.discountedReassessmentAvailable, false);
+    assert.strictEqual(JSON.stringify(responseBody).includes('tenant-secret-uuid-999'), false);
+  });
+
 });
