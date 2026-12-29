@@ -34,7 +34,9 @@
  *     explicit no-coverage card.
  *   - 2026-10-29 (PBI-045): all three badges name the Solar API through one
  *     helper; internal evidence-tier vocabulary removed from user text.
- *   - Estimates use 400W per panel and 1500 kWh/m²·yr assumptions.
+ *   - 2026-12-29: prefer modelled yearlyEnergyDcKwh from the highest-panel
+ *     solarPanelConfigs entry and panelCapacityWatts when present; label
+ *     heuristic roof-area estimates honestly when solarPanelConfigs is absent.
  *   - 503 unavailable renders an explicit card (no invented numbers).
  *
  * AI AGENT NOTES:
@@ -50,18 +52,99 @@ interface SolarPotentialPanelProps {
   center: { lat: number; lng: number };
 }
 
-export type SolarBadgeState = 'available' | 'unavailable' | 'no-coverage';
+export type SolarBadgeState = 'available' | 'heuristic' | 'unavailable' | 'no-coverage';
+
+export interface SolarPanelConfig {
+  panelsCount: number;
+  yearlyEnergyDcKwh: number;
+}
+
+export interface SolarCardMetrics {
+  mode: 'modelled' | 'heuristic';
+  panelsCount: number;
+  panelWatts: number;
+  kw: number;
+  roofArea: number;
+  mwhPerYear: number;
+}
+
+const DEFAULT_PANEL_WATTS = 400;
 
 /** One source label for every state: the data is Google Solar API, not the Maps API. */
 export function solarBadgeLabel(state: SolarBadgeState): string {
   switch (state) {
     case 'available':
       return 'Solar API · modelled estimate';
+    case 'heuristic':
+      return 'Solar API · heuristic estimate';
     case 'unavailable':
       return 'Solar API · unavailable';
     case 'no-coverage':
       return 'Solar API · no coverage';
   }
+}
+
+/**
+ * Derive rooftop capacity (kW) and annual generation (MWh/yr) from Google Solar API
+ * buildingInsights solarPotential. Prefers the highest-panel solarPanelConfigs entry
+ * and provider panelCapacityWatts; falls back to a roof-area heuristic only when
+ * solarPanelConfigs is absent or empty.
+ */
+export function deriveSolarCardMetrics(solar: Record<string, unknown>): SolarCardMetrics {
+  const roofArea =
+    typeof solar.maxArrayAreaMeters2 === 'number' && Number.isFinite(solar.maxArrayAreaMeters2) && solar.maxArrayAreaMeters2 > 0
+      ? solar.maxArrayAreaMeters2
+      : 0;
+
+  const panelWatts =
+    typeof solar.panelCapacityWatts === 'number' && Number.isFinite(solar.panelCapacityWatts) && solar.panelCapacityWatts > 0
+      ? solar.panelCapacityWatts
+      : DEFAULT_PANEL_WATTS;
+
+  const validConfigs: SolarPanelConfig[] = Array.isArray(solar.solarPanelConfigs)
+    ? solar.solarPanelConfigs.filter(
+        (cfg: unknown): cfg is SolarPanelConfig =>
+          cfg != null &&
+          typeof cfg === 'object' &&
+          typeof (cfg as Record<string, unknown>).panelsCount === 'number' &&
+          Number.isFinite((cfg as Record<string, unknown>).panelsCount) &&
+          ((cfg as Record<string, unknown>).panelsCount as number) > 0 &&
+          typeof (cfg as Record<string, unknown>).yearlyEnergyDcKwh === 'number' &&
+          Number.isFinite((cfg as Record<string, unknown>).yearlyEnergyDcKwh) &&
+          ((cfg as Record<string, unknown>).yearlyEnergyDcKwh as number) >= 0
+      )
+    : [];
+
+  const bestConfig = validConfigs.reduce<SolarPanelConfig | null>(
+    (best, curr) => (!best || curr.panelsCount > best.panelsCount ? curr : best),
+    null
+  );
+
+  if (bestConfig) {
+    const panelsCount = bestConfig.panelsCount;
+    return {
+      mode: 'modelled',
+      panelsCount,
+      panelWatts,
+      kw: (panelsCount * panelWatts) / 1000,
+      roofArea,
+      mwhPerYear: bestConfig.yearlyEnergyDcKwh / 1000,
+    };
+  }
+
+  const panelsCount =
+    typeof solar.maxArrayPanelsCount === 'number' && Number.isFinite(solar.maxArrayPanelsCount) && solar.maxArrayPanelsCount > 0
+      ? solar.maxArrayPanelsCount
+      : 0;
+
+  return {
+    mode: 'heuristic',
+    panelsCount,
+    panelWatts,
+    kw: (panelsCount * panelWatts) / 1000,
+    roofArea,
+    mwhPerYear: (roofArea * 0.2 * 1500) / 1000,
+  };
 }
 
 export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center }) => {
@@ -165,10 +248,12 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
     );
   }
 
-  const panelsCount = solar.maxArrayPanelsCount || 0;
-  const kw = panelsCount * 0.4;
-  const roofArea = solar.maxArrayAreaMeters2 || 0;
-  const mwhPerYear = (roofArea * 0.2 * 1500) / 1000;
+  const metrics = deriveSolarCardMetrics(solar);
+  const badgeState: SolarBadgeState = metrics.mode === 'modelled' ? 'available' : 'heuristic';
+  const badgeClassName =
+    metrics.mode === 'modelled'
+      ? 'text-caption uppercase font-bold text-state-warning bg-state-warning/10 px-1.5 py-0.5 rounded border border-state-warning/20'
+      : 'text-caption uppercase font-bold text-fg-secondary bg-surface-200/60 px-1.5 py-0.5 rounded border border-surface-200';
 
   return (
     <Card className="p-4 bg-linear-to-br from-state-warning/10 to-state-warning/5 border border-state-warning/20 shadow-sm">
@@ -177,27 +262,38 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
            <Sun className="h-4 w-4 text-state-warning" />
            <h4 className="text-[11px] font-bold uppercase tracking-wider text-fg-primary">Solar Potential</h4>
          </div>
-          <span className="text-caption uppercase font-bold text-state-warning bg-state-warning/10 px-1.5 py-0.5 rounded border border-state-warning/20">
-            {solarBadgeLabel('available')}
+          <span className={badgeClassName}>
+            {solarBadgeLabel(badgeState)}
           </span>
       </div>
 
       <div className="grid grid-cols-2 gap-3 mb-3">
          <div className="bg-elevated/60 p-2.5 rounded-lg border border-border-default flex flex-col items-center text-center">
             <Zap className="h-4 w-4 text-state-warning mb-1" />
-            <span className="text-sm font-bold text-fg-primary font-mono">{kw.toFixed(1)} kW</span>
+            <span className="text-sm font-bold text-fg-primary font-mono">{metrics.kw.toFixed(1)} kW</span>
             <span className="text-caption uppercase text-surface-500 font-medium">Est. Max Capacity</span>
          </div>
          <div className="bg-elevated/60 p-2.5 rounded-lg border border-border-default flex flex-col items-center text-center">
             <Battery className="h-4 w-4 text-state-success mb-1" />
-            <span className="text-sm font-bold text-fg-primary font-mono">{mwhPerYear.toFixed(1)} MWh</span>
+            <span className="text-sm font-bold text-fg-primary font-mono">{metrics.mwhPerYear.toFixed(1)} MWh</span>
             <span className="text-caption uppercase text-surface-500 font-medium">Annual Generation</span>
          </div>
       </div>
       
       <p className="text-[10px] text-fg-secondary leading-relaxed text-center px-2">
-        Based on ~{panelsCount} viable solar panels on clear roof space ({Math.round(roofArea)} m²).
-        {' '}Heuristic conversion: 400 W/panel, 1500 kWh/m²·yr. Not authoritative engineering.
+        {metrics.mode === 'modelled' ? (
+          <>
+            Based on {metrics.panelsCount} modelled solar panels ({Math.round(metrics.panelWatts)} W/panel) across{' '}
+            {Math.round(metrics.roofArea)} m² of viable roof space using Google Solar API panel configurations.
+            {' '}Not authoritative engineering.
+          </>
+        ) : (
+          <>
+            Based on ~{metrics.panelsCount} viable solar panels on clear roof space ({Math.round(metrics.roofArea)} m²).
+            {' '}Heuristic roof-area estimate ({Math.round(metrics.panelWatts)} W/panel, 1500 kWh/m²·yr) — Solar API
+            panel configurations were unavailable. Not authoritative engineering.
+          </>
+        )}
       </p>
     </Card>
   );

@@ -29,7 +29,7 @@ import {
   SOLAR_CACHE_TTL_MS,
 } from '@/services/solar/solarProviderKey';
 import { envSolarTool } from '@/agent-core/tools/envSolar';
-import { solarBadgeLabel } from '@/components/env/SolarPotentialPanel';
+import { solarBadgeLabel, deriveSolarCardMetrics } from '@/components/env/SolarPotentialPanel';
 import { EVIDENCE_CLASS_TTL_MS } from '@/types/environmental';
 
 const REPO_ROOT = join(new URL(import.meta.url).pathname, '..', '..');
@@ -120,11 +120,25 @@ describe('PBI-045 AC-045-06: both solar call sites request the same quality', ()
     assert.ok(hits >= 2, `expected >= 2 buildSolarInsightsUrl call sites, found ${hits}`);
   });
 
-  it('the builder emits HIGH quality and an encoded key', () => {
-    const url = buildSolarInsightsUrl({ lat: -33.9249, lng: 18.4241, key: 'k', quality: 'HIGH' });
-    assert.ok(url.startsWith('https://solar.googleapis.com/v1/buildingInsights:findClosest?'));
-    assert.ok(url.includes('requiredQuality=HIGH'));
-    assert.ok(url.includes('location.latitude=-33.924900'));
+  it('the builder emits HIGH, MEDIUM, and LOW quality with an encoded key', () => {
+    for (const quality of ['HIGH', 'MEDIUM', 'LOW'] as const) {
+      const url = buildSolarInsightsUrl({ lat: -33.9249, lng: 18.4241, key: 'k', quality });
+      assert.ok(url.startsWith('https://solar.googleapis.com/v1/buildingInsights:findClosest?'));
+      assert.ok(url.includes(`requiredQuality=${quality}`));
+      assert.ok(url.includes('location.latitude=-33.924900'));
+    }
+  });
+
+  it('POST /api/maps/solar enforces AbortSignal.timeout and retries MEDIUM on 404', () => {
+    const routeStart = SERVER.indexOf("app.post('/api/maps/solar'");
+    const routeEnd = SERVER.indexOf("app.all('/api/maps/elevation'", routeStart);
+    assert.ok(routeStart > 0 && routeEnd > routeStart, 'could not locate /api/maps/solar route');
+    const routeSlice = SERVER.slice(routeStart, routeEnd);
+    assert.ok(routeSlice.includes('AbortSignal.timeout('), 'POST /api/maps/solar must pass AbortSignal.timeout');
+    assert.ok(routeSlice.includes("quality: 'HIGH'"), 'POST /api/maps/solar must query HIGH first');
+    assert.ok(routeSlice.includes('response.status === 404'), 'POST /api/maps/solar must retry only on HTTP 404');
+    assert.ok(routeSlice.includes("quality: 'MEDIUM'"), 'POST /api/maps/solar must retry with MEDIUM');
+    assert.ok(!routeSlice.includes("quality: 'LOW'"), 'POST /api/maps/solar must not fall back to LOW');
   });
 });
 
@@ -243,6 +257,62 @@ describe('PBI-045 AC-045-13: all three states share one source label', () => {
 
   it('the unavailable and no-coverage badges stay distinguishable', () => {
     assert.notEqual(solarBadgeLabel('unavailable'), solarBadgeLabel('no-coverage'));
+  });
+
+  it('the modelled and heuristic badges both name the Solar API and stay distinguishable', () => {
+    const modelled = solarBadgeLabel('available');
+    const heuristic = solarBadgeLabel('heuristic');
+    assert.ok(modelled.includes('Solar API'));
+    assert.ok(heuristic.includes('Solar API'));
+    assert.notEqual(modelled, heuristic);
+  });
+});
+
+describe('SolarPotentialPanel deriveSolarCardMetrics: modelled vs heuristic yield', () => {
+  it('uses highest-panel solarPanelConfigs yearlyEnergyDcKwh and panelCapacityWatts when present', () => {
+    const metrics = deriveSolarCardMetrics({
+      maxArrayPanelsCount: 20,
+      maxArrayAreaMeters2: 40,
+      panelCapacityWatts: 425,
+      solarPanelConfigs: [
+        { panelsCount: 8, yearlyEnergyDcKwh: 5600 },
+        { panelsCount: 20, yearlyEnergyDcKwh: 14800 },
+        { panelsCount: 12, yearlyEnergyDcKwh: 8500 },
+      ],
+    });
+    assert.equal(metrics.mode, 'modelled');
+    assert.equal(metrics.panelsCount, 20);
+    assert.equal(metrics.panelWatts, 425);
+    assert.equal(metrics.kw, 8.5);
+    assert.equal(metrics.mwhPerYear, 14.8);
+    assert.equal(metrics.roofArea, 40);
+  });
+
+  it('defaults panelWatts to 400 W when solarPanelConfigs is present without panelCapacityWatts', () => {
+    const metrics = deriveSolarCardMetrics({
+      maxArrayAreaMeters2: 30,
+      solarPanelConfigs: [{ panelsCount: 10, yearlyEnergyDcKwh: 7200 }],
+    });
+    assert.equal(metrics.mode, 'modelled');
+    assert.equal(metrics.panelsCount, 10);
+    assert.equal(metrics.panelWatts, 400);
+    assert.equal(metrics.kw, 4.0);
+    assert.equal(metrics.mwhPerYear, 7.2);
+  });
+
+  it('falls back to heuristic roof-area estimate when solarPanelConfigs is absent or empty', () => {
+    for (const configs of [undefined, []]) {
+      const metrics = deriveSolarCardMetrics({
+        maxArrayPanelsCount: 15,
+        maxArrayAreaMeters2: 30,
+        solarPanelConfigs: configs,
+      });
+      assert.equal(metrics.mode, 'heuristic');
+      assert.equal(metrics.panelsCount, 15);
+      assert.equal(metrics.panelWatts, 400);
+      assert.equal(metrics.kw, 6.0);
+      assert.equal(metrics.mwhPerYear, 9.0);
+    }
   });
 });
 

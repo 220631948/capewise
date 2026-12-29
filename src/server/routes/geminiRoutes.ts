@@ -424,10 +424,14 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           if (solarKeyResolution.deprecated) {
             console.warn('[solar] GOOGLE_SOLAR_API_KEY is deprecated; set GOOGLE_MAPS_PLATFORM_KEY instead.');
           }
+          const solarSignal = AbortSignal.timeout(AREA_SUMMARY_UPSTREAM_TIMEOUTS_MS.googleSolar);
           const solarApiUrl = buildSolarInsightsUrl({ lat, lng: lon, key: solarKey, quality: 'HIGH' });
-          const solarRes = await fetch(solarApiUrl, {
-            signal: AbortSignal.timeout(AREA_SUMMARY_UPSTREAM_TIMEOUTS_MS.googleSolar),
-          });
+          let solarRes = await fetch(solarApiUrl, { signal: solarSignal });
+          if (solarRes.status === 404) {
+            await solarRes.body?.cancel().catch(() => {});
+            const mediumSolarApiUrl = buildSolarInsightsUrl({ lat, lng: lon, key: solarKey, quality: 'MEDIUM' });
+            solarRes = await fetch(mediumSolarApiUrl, { signal: solarSignal });
+          }
           if (solarRes.ok) {
             const solarJson = await solarRes.json();
             return {

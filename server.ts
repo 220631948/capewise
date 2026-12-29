@@ -4159,8 +4159,14 @@ async function startServer() {
         console.warn("Firestore cache read skipped", e);
      }
 
-       const url = buildSolarInsightsUrl({ lat: numLat, lng: numLng, key: apiKey, quality: 'HIGH' });
-       const response = await fetch(url);
+       const SOLAR_FETCH_TIMEOUT_MS = 8_000;
+       const highUrl = buildSolarInsightsUrl({ lat: numLat, lng: numLng, key: apiKey, quality: 'HIGH' });
+       let response = await fetch(highUrl, { signal: AbortSignal.timeout(SOLAR_FETCH_TIMEOUT_MS) });
+       if (response.status === 404) {
+         await response.body?.cancel().catch(() => {});
+         const mediumUrl = buildSolarInsightsUrl({ lat: numLat, lng: numLng, key: apiKey, quality: 'MEDIUM' });
+         response = await fetch(mediumUrl, { signal: AbortSignal.timeout(SOLAR_FETCH_TIMEOUT_MS) });
+       }
        if (!response.ok) {
          return res.status(503).json({
            status: 'unavailable',

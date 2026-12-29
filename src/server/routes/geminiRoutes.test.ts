@@ -1024,3 +1024,136 @@ test('areaSummary parallel upstream benchmark: cold latency tracks single longes
   );
 });
 
+test('areaSummary Google Solar retries once with MEDIUM when HIGH returns 404 and shares AbortSignal', async () => {
+  const store = createInMemoryFirestore();
+  const solarUrls: string[] = [];
+  const solarSignals: Array<AbortSignal | undefined> = [];
+  const expectedHash = await computeExpectedEvidenceHash(VALID_AREA_SUMMARY_BODY.payload.references);
+  const expectedKey = `tenant-1_${expectedHash}`;
+
+  await withCustomAreaSummaryServer(
+    {
+      getDb: () => store.db,
+      fetchImpl: async (url, init) => {
+        if (url.includes('solar.googleapis.com')) {
+          solarUrls.push(url);
+          solarSignals.push(init?.signal ?? undefined);
+          if (url.includes('requiredQuality=HIGH')) {
+            return new Response(JSON.stringify({ error: { code: 404, message: 'Not found' } }), {
+              status: 404,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+          if (url.includes('requiredQuality=MEDIUM')) {
+            return new Response(
+              JSON.stringify({
+                solarPotential: {
+                  maxArrayPanelsCount: 18,
+                  maxArrayAreaMeters2: 36,
+                  maxSunshineHoursPerYear: 1790,
+                  carbonOffsetFactorKgPerMwh: 410,
+                },
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } },
+            );
+          }
+        }
+        return defaultUpstreamResponse(url);
+      },
+    },
+    async (url) => {
+      const res = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+      });
+      assert.equal(res.status, 200);
+      assert.equal(solarUrls.length, 2);
+      assert.ok(solarUrls[0].includes('requiredQuality=HIGH'));
+      assert.ok(solarUrls[1].includes('requiredQuality=MEDIUM'));
+      assert.ok(solarSignals[0] instanceof AbortSignal);
+      assert.equal(solarSignals[0], solarSignals[1], 'HIGH and MEDIUM requests must share the same timeout AbortSignal');
+
+      const cached = store.getCollection('areaSummaries').get(expectedKey);
+      assert.equal(cached?.evidencePack?.environmental?.solar?.status, 'available');
+      assert.equal(cached?.evidencePack?.environmental?.solar?.maxArrayPanelsCount, 18);
+    },
+  );
+});
+
+test('areaSummary Google Solar returns no-building-in-solar-coverage when both HIGH and MEDIUM return 404', async () => {
+  const store = createInMemoryFirestore();
+  const solarUrls: string[] = [];
+  const expectedHash = await computeExpectedEvidenceHash(VALID_AREA_SUMMARY_BODY.payload.references);
+  const expectedKey = `tenant-1_${expectedHash}`;
+
+  await withCustomAreaSummaryServer(
+    {
+      getDb: () => store.db,
+      fetchImpl: async (url) => {
+        if (url.includes('solar.googleapis.com')) {
+          solarUrls.push(url);
+          return new Response(JSON.stringify({ error: { code: 404 } }), {
+            status: 404,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return defaultUpstreamResponse(url);
+      },
+    },
+    async (url) => {
+      const res = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+      });
+      assert.equal(res.status, 200);
+      assert.equal(solarUrls.length, 2);
+      assert.ok(solarUrls[0].includes('requiredQuality=HIGH'));
+      assert.ok(solarUrls[1].includes('requiredQuality=MEDIUM'));
+
+      const cached = store.getCollection('areaSummaries').get(expectedKey);
+      assert.equal(cached?.evidencePack?.environmental?.solar?.status, 'unavailable');
+      assert.equal(cached?.evidencePack?.environmental?.solar?.reason, 'no-building-in-solar-coverage');
+    },
+  );
+});
+
+test('areaSummary Google Solar does not retry MEDIUM on non-404 HTTP errors', async () => {
+  const store = createInMemoryFirestore();
+  const solarUrls: string[] = [];
+  const expectedHash = await computeExpectedEvidenceHash(VALID_AREA_SUMMARY_BODY.payload.references);
+  const expectedKey = `tenant-1_${expectedHash}`;
+
+  await withCustomAreaSummaryServer(
+    {
+      getDb: () => store.db,
+      fetchImpl: async (url) => {
+        if (url.includes('solar.googleapis.com')) {
+          solarUrls.push(url);
+          return new Response(JSON.stringify({ error: { code: 500 } }), {
+            status: 500,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return defaultUpstreamResponse(url);
+      },
+    },
+    async (url) => {
+      const res = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+      });
+      assert.equal(res.status, 200);
+      assert.equal(solarUrls.length, 1);
+      assert.ok(solarUrls[0].includes('requiredQuality=HIGH'));
+
+      const cached = store.getCollection('areaSummaries').get(expectedKey);
+      assert.equal(cached?.evidencePack?.environmental?.solar?.status, 'unavailable');
+      assert.equal(cached?.evidencePack?.environmental?.solar?.reason, 'solar-api-500');
+    },
+  );
+});
+
+

@@ -37,6 +37,8 @@
  *   - The 30-day window is the provider's upper bound, not a target: Google
  *     Maps Platform Service Specific Terms §20.2 permits caching Solar Data for
  *     "up to 30 consecutive calendar days" and then requires deletion.
+ *   - 2026-12-29: added 'MEDIUM' to buildSolarInsightsUrl quality union so
+ *     server routes can fall back from HIGH to MEDIUM on HTTP 404.
  *
  * AI AGENT NOTES:
  *   - Never add a second env name. Extend the resolver, not the call sites.
@@ -82,11 +84,13 @@ export function resolveSolarProviderKey(
   return { key: null, source: 'absent', deprecated: false };
 }
 
+export type SolarImageryQuality = 'HIGH' | 'MEDIUM' | 'LOW';
+
 export function buildSolarInsightsUrl(params: {
   lat: number;
   lng: number;
   key: string;
-  quality: 'LOW' | 'HIGH';
+  quality: SolarImageryQuality;
 }): string {
   const { lat, lng, key, quality } = params;
   return (
