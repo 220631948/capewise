@@ -115,7 +115,7 @@ export interface LandUseIntentMatch {
   explanation: string;
 }
 
-const STATUTORY_DISCLAIMER =
+export const STATUTORY_DISCLAIMER =
   'indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.';
 
 export const DMS_SCHEDULE_VERSION = 'DMS-2015+2026-amendment@2026-10-26-provisional';
@@ -1406,8 +1406,13 @@ const INTENT_MAPPINGS: Array<{
       'boutique hotel',
       'lodge',
       'holiday let',
+      'holiday letting',
       'self-catering',
       'self catering',
+      'airbnb',
+      'short-term rental',
+      'short term rental',
+      'str',
     ],
     statutoryUseName: 'Guest house',
   },
@@ -1521,9 +1526,22 @@ export function resolveStatutoryUseName(query: string): string | null {
     }
   }
 
-  // 2. Keyword alias match from INTENT_MAPPINGS
+  // 2a. Exact keyword alias match from INTENT_MAPPINGS
+  const exactMapping = INTENT_MAPPINGS.find((m) => m.keywords.includes(queryLower));
+  if (exactMapping) {
+    return exactMapping.statutoryUseName;
+  }
+
+  // 2b. Partial / word-boundary keyword alias match from INTENT_MAPPINGS
   const matchedMapping = INTENT_MAPPINGS.find((m) =>
-    m.keywords.some((kw) => queryLower.includes(kw) || kw.includes(queryLower))
+    m.keywords.some((kw) => {
+      if (kw.length <= 3) {
+        const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const boundaryRe = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`);
+        return boundaryRe.test(queryLower);
+      }
+      return queryLower.includes(kw) || (queryLower.length >= 4 && kw.includes(queryLower));
+    })
   );
 
   return matchedMapping ? matchedMapping.statutoryUseName : null;
