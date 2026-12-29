@@ -164,7 +164,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       ? Math.max(0, subscriptionExportQuota - subscriptionExportsUsed)
       : null;
   const formattedPlanLabel = subscriptionPlanId
-    ? subscriptionPlanId.charAt(0).toUpperCase() + subscriptionPlanId.slice(1)
+    ? subscriptionPlanId === 'free'
+      ? 'Free Pilot'
+      : subscriptionPlanId.charAt(0).toUpperCase() + subscriptionPlanId.slice(1)
     : 'Workspace';
 
   useEffect(() => {
@@ -510,20 +512,62 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <span>Checking 24-hour parcel access status…</span>
                 </div>
               ) : effectiveIsEntitled ? (
-                <div className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
-                    <div>
-                      <span className="font-bold">24-Hour Parcel Access Active</span>
-                      <span className="text-[10px] block text-state-success/80">
-                        Unlimited institutional vector PDF re-downloads for Erf {erfLabel} ({DOSSIER_TIERS[selectedProfile].shortLabel})
-                      </span>
+                isSubscriptionEntitled && subscriptionPlanId === 'free' ? (
+                  <div
+                    className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs"
+                    data-testid="free-pilot-entitlement-banner"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
+                      <div>
+                        <span className="font-bold">Free Pilot Export Quota Active</span>
+                        <span className="text-[10px] block text-state-success/80">
+                          {remainingSubscriptionExports !== null && subscriptionExportQuota !== null
+                            ? `${remainingSubscriptionExports} of ${subscriptionExportQuota} Free Pilot exports remaining this monthly cycle`
+                            : 'Free Pilot monthly dossier export quota active'}
+                        </span>
+                      </div>
                     </div>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success-solid text-state-success-on-solid shadow-xs">
+                      FREE PILOT
+                    </span>
                   </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success-solid text-state-success-on-solid shadow-xs">
-                    UNLOCKED
-                  </span>
-                </div>
+                ) : isSubscriptionEntitled ? (
+                  <div
+                    className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs"
+                    data-testid="subscription-entitlement-banner"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
+                      <div>
+                        <span className="font-bold">{formattedPlanLabel} Workspace Subscription Active</span>
+                        <span className="text-[10px] block text-state-success/80">
+                          {remainingSubscriptionExports !== null && subscriptionExportQuota !== null
+                            ? `${remainingSubscriptionExports} of ${subscriptionExportQuota} monthly workspace exports remaining`
+                            : `Included with your ${formattedPlanLabel} workspace plan`}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success-solid text-state-success-on-solid shadow-xs">
+                      UNLOCKED
+                    </span>
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
+                      <div>
+                        <span className="font-bold">24-Hour Parcel Access Active</span>
+                        <span className="text-[10px] block text-state-success/80">
+                          Unlimited institutional vector PDF re-downloads for Erf {erfLabel} ({DOSSIER_TIERS[selectedProfile].shortLabel})
+                        </span>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success-solid text-state-success-on-solid shadow-xs">
+                      UNLOCKED
+                    </span>
+                  </div>
+                )
               ) : subscriptionQuotaExhausted ? (
                 <div
                   className="p-3.5 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning space-y-2"
