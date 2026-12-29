@@ -348,5 +348,24 @@ test('Tenant branding routes must apply rate limiting before authorization middl
   }
 });
 
+test('Development precedent route mounts mapsLimiter and optionalAuth() for bounded guest summaries', () => {
+  const precedentBlockMatch = serverContent.match(
+    /app\.use\(\s*['"]\/api\/planning\/parcels['"]\s*,\s*mapsLimiter\s*\)\s*;\s*app\.use\(\s*createDevelopmentPrecedentRouter\(([^)]*)\)\s*\)/,
+  );
+  assert.ok(
+    precedentBlockMatch,
+    'server.ts must mount /api/planning/parcels behind mapsLimiter before createDevelopmentPrecedentRouter(...)',
+  );
+  const authArg = precedentBlockMatch[1].trim();
+  assert.ok(
+    authArg.includes('optionalAuth('),
+    `createDevelopmentPrecedentRouter must use optionalAuth() so guests receive bounded summaries. Got: ${authArg}`,
+  );
+  assert.ok(
+    !authArg.includes('requireAuth('),
+    `createDevelopmentPrecedentRouter must not use unconditional requireAuth(). Got: ${authArg}`,
+  );
+});
+
 
 

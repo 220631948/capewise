@@ -88,6 +88,8 @@ export interface DevelopmentPrecedentSummary {
   approvedCount: number;
   /** Distinct cases that reached a completion date. */
   completedCount: number;
+  /** Breakdown of cases by derived lifecycle stage. */
+  stageCounts?: Record<DevelopmentPrecedentStage, number>;
   /** Sum of recorded new-work area in m², or null when nothing was recorded. */
   totalRecordedAreaM2: number | null;
   /** Sum of recorded building work value in ZAR, or null. */
@@ -98,6 +100,8 @@ export interface DevelopmentPrecedentSummary {
   latestSubmissionDate: string | null;
 }
 
+export type DevelopmentPrecedentAccessMode = 'full' | 'guest_summary';
+
 export interface DevelopmentPrecedentResult {
   /** The parcel this result describes. */
   parcelSg26: string | null;
@@ -106,7 +110,9 @@ export interface DevelopmentPrecedentResult {
   /** The suburb label used for the lookup, as supplied by the cadastral layer. */
   suburb: string | null;
   evidenceTier: DevelopmentPrecedentEvidenceTier;
-  /** Empty when the tier is not TIER_1_OFFICIAL_REGISTER. */
+  /** Indicates whether individual case records are included ('full') or bounded to summary ('guest_summary'). */
+  accessMode?: DevelopmentPrecedentAccessMode;
+  /** Empty when the tier is not TIER_1_OFFICIAL_REGISTER or when accessMode is 'guest_summary'. */
   records: DevelopmentPrecedentRecord[];
   /** Null when the tier is not TIER_1_OFFICIAL_REGISTER. */
   summary: DevelopmentPrecedentSummary | null;

@@ -265,7 +265,10 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
       />
 
       {/* Statutory Development Precedent — official building-plan approval history */}
-      <DevelopmentPrecedentSection feature={feature} />
+      <DevelopmentPrecedentSection
+        feature={feature}
+        onSignIn={() => navigate('/sign-in')}
+      />
 
       {/* Statutory Hard Blocker & Conditional Gate Screening */}
       <StatutoryBlockerSection

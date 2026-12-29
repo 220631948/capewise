@@ -129,6 +129,46 @@ export function createRequireAuth(
   };
 }
 
+/**
+ * Optional authentication middleware for guest-accessible endpoints that
+ * return enhanced payloads to verified callers. When no Bearer token is
+ * supplied, the request proceeds as an unauthenticated guest (`req.auth`
+ * remains unset). When a Bearer token IS supplied, it is verified strictly
+ * and an invalid/expired token is rejected with HTTP 401.
+ */
+export function createOptionalAuth(
+  deps: AuthGuardDeps,
+  options: { structuredErrors?: boolean } = {}
+): RequestHandler {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const token = extractBearerToken(req);
+      if (!token) {
+        next();
+        return;
+      }
+      let decoded: DecodedIdToken;
+      try {
+        decoded = await deps.verifyToken(token);
+        if (options.structuredErrors && (typeof decoded?.uid !== 'string' || !decoded.uid.trim())) {
+          throw new Error('Invalid verified principal');
+        }
+      } catch {
+        res.status(401).json({
+          error: 'invalid or expired token',
+          ...(options.structuredErrors ? { code: 'UNAUTHENTICATED' } : {}),
+        });
+        return;
+      }
+      const identity = await deps.resolveIdentity(decoded);
+      (req as AuthedRequest).auth = { decodedToken: decoded, identity };
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
 export function createRequireRole(
   roles: readonly string[],
   deps: AuthGuardDeps

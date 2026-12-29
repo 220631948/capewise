@@ -5,7 +5,10 @@
  *          queries — the official building-plan approval history of a parcel.
  * RESPONSIBILITIES:
  *   - Expose GET /api/planning/parcels/:sg26/development-precedent.
- *   - Apply the supplied authentication middleware before any evidence is read.
+ *   - Apply optional authentication middleware behind mapsLimiter: verified
+ *     callers receive the full DevelopmentPrecedentResult (with individual
+ *     cases), while guests receive a bounded summary payload (counts, lifecycle
+ *     stages, dates, provenance, and DEVELOPMENT_PRECEDENT_STATUTORY_NOTICE).
  *   - Return the service's evidence tier unchanged, including the explicit
  *     unavailable state, so an upstream failure never renders as an empty
  *     but authoritative-looking history.
@@ -19,10 +22,13 @@
  *   - ../authGuard (authenticated request shape)
  *   - ../../services/planning/developmentPrecedentService
  * DATA FLOW:
- *   Input:  authenticated request with :sg26 plus erfNumber and suburb query
+ *   Input:  optional-auth request with :sg26 plus erfNumber and suburb query
  *           parameters supplied by the cadastral layer the client already holds.
- *   Output: bounded development-precedent JSON with provenance and notice.
+ *   Output: full development-precedent JSON (authenticated) or bounded guest
+ *           summary JSON (unauthenticated), always with provenance and notice.
  * CHANGE NOTES:
+ *   - 2026-12-28: Replaced unconditional 401 guest rejection with optional-auth
+ *     bounded guest summaries so guests on /app/map can inspect parcel history.
  *   - 2026-11-30: Initial release for the development-precedent vertical.
  * AI AGENT NOTES:
  *   - The route never resolves an erf number from the request body alone.
@@ -42,6 +48,7 @@ import type { AuthedRequest } from '../authGuard.ts';
 import {
   DevelopmentPrecedentInputError,
   queryDevelopmentPrecedent,
+  toGuestDevelopmentPrecedentSummary,
   type DevelopmentPrecedentDependencies,
 } from '../../services/planning/developmentPrecedentService.ts';
 
@@ -50,13 +57,10 @@ export async function handleDevelopmentPrecedentRequest(
   res: Response,
   deps: DevelopmentPrecedentDependencies = {},
 ): Promise<Response> {
-  const authedRequest = req as AuthedRequest;
-  if (!authedRequest.auth && !(req as Request & { user?: unknown }).user) {
-    return res.status(401).json({
-      code: 'UNAUTHENTICATED',
-      message: 'Authentication required.',
-    });
-  }
+  const authedRequest = req as Partial<AuthedRequest>;
+  const isAuthenticated = Boolean(
+    authedRequest.auth || (req as Request & { user?: unknown }).user,
+  );
 
   const parcelSg26 = String(req.params?.sg26 ?? '').trim();
   const erfNumber = req.query?.erfNumber;
@@ -72,17 +76,21 @@ export async function handleDevelopmentPrecedentRequest(
       deps,
     );
 
+    const payload = isAuthenticated
+      ? { ...result, accessMode: 'full' as const }
+      : toGuestDevelopmentPrecedentSummary(result);
+
     if (result.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
       const status = result.unavailableReason === 'timeout' ? 504 : 502;
       return res.status(status).json({
         code: result.unavailableReason === 'timeout' ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_UNAVAILABLE',
         message:
           'The City of Cape Town building-plan register is currently unavailable; no approval history was inferred.',
-        data: result,
+        data: payload,
       });
     }
 
-    return res.status(200).json({ data: result });
+    return res.status(200).json({ data: payload });
   } catch (error) {
     if (error instanceof DevelopmentPrecedentInputError) {
       return res.status(400).json({
@@ -98,13 +106,17 @@ export async function handleDevelopmentPrecedentRequest(
 }
 
 export function createDevelopmentPrecedentRouter(
-  requireAuthMiddleware: (req: Request, res: Response, next: () => void) => unknown,
+  optionalAuthMiddleware: (req: Request, res: Response, next: () => void) => unknown = (
+    _req,
+    _res,
+    next,
+  ) => next(),
   deps: DevelopmentPrecedentDependencies = {},
 ): Router {
   const router = Router();
   router.get(
     '/api/planning/parcels/:sg26/development-precedent',
-    requireAuthMiddleware,
+    optionalAuthMiddleware,
     (req, res) => {
       void handleDevelopmentPrecedentRequest(req, res, deps);
     },

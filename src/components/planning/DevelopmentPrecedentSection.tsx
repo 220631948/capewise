@@ -23,23 +23,37 @@
  *   Input:  ErfRecord of the selected parcel.
  *   Output: rendered card or one of the explicit fallback states.
  * CHANGE NOTES:
+ *   - 2026-12-28: Wired lazy-loaded CommercialSnapshotCheckoutModal pre-filled
+ *     with the selected parcel's erfNumber and suburb for R199/R450 dossier
+ *     triggers, plus optional secondary sign-in callback for guests.
  *   - 2026-12-01: Initial release; mounted in ParcelPlanningTab.
  * AI AGENT NOTES:
  *   - Never collapse an error or an upstream outage into the card's
  *     "no approval history on record" state — those are different claims.
+ *   - CommercialSnapshotCheckoutModal MUST remain lazy-loaded via React.lazy
+ *     so RightDetailDrawer and PlanningTab preserve standalone chunk boundaries.
  * ============================================================
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, WifiOff, Lock } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import type { DevelopmentPrecedentResult } from '@/types/developmentPrecedent';
+import type { DossierProfile } from '@/components/commercial/DossierTierComparisonTable';
+import { AuthContext } from '@/contexts/AuthContext';
 import { DevelopmentPrecedentCard } from './DevelopmentPrecedentCard';
 import {
   extractParcelIdentity,
   fetchDevelopmentPrecedent,
+  type DevelopmentPrecedentClientDeps,
   type DevelopmentPrecedentFetchOutcome,
 } from '@/services/planning/developmentPrecedentClient';
 import { Button } from '@/components/ui/Button';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  })),
+);
 
 type SectionState =
   | { kind: 'loading'; slow: boolean }
@@ -50,13 +64,28 @@ type SectionState =
   | { kind: 'offline' }
   | { kind: 'error'; message: string };
 
+export interface DevelopmentPrecedentSectionProps {
+  feature: ErfRecord;
+  onSignIn?: () => void;
+  clientDeps?: DevelopmentPrecedentClientDeps;
+}
+
 const SLOW_NETWORK_MS = 6000;
 
-export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ feature }) => {
+export const DevelopmentPrecedentSection: React.FC<DevelopmentPrecedentSectionProps> = ({
+  feature,
+  onSignIn,
+  clientDeps,
+}) => {
+  const authContext = useContext(AuthContext);
+  const authUser = authContext?.user ?? null;
+  const authUid = authUser?.uid ?? '';
+
   const identity = useMemo(() => extractParcelIdentity(feature), [feature]);
-  const identityKey = `${identity.sg26 ?? ''}|${identity.erfNumber ?? ''}|${identity.suburb ?? ''}`;
+  const identityKey = `${identity.sg26 ?? ''}|${identity.erfNumber ?? ''}|${identity.suburb ?? ''}|${authUid}`;
 
   const [state, setState] = useState<SectionState>({ kind: 'loading', slow: false });
+  const [checkoutProfile, setCheckoutProfile] = useState<DossierProfile | null>(null);
   const runIdRef = useRef(0);
 
   const run = useCallback(() => {
@@ -66,7 +95,7 @@ export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ 
       if (runIdRef.current === runId) setState({ kind: 'loading', slow: true });
     }, SLOW_NETWORK_MS);
 
-    fetchDevelopmentPrecedent(identity)
+    fetchDevelopmentPrecedent(identity, clientDeps)
       .then((outcome: DevelopmentPrecedentFetchOutcome) => {
         clearTimeout(slowTimer);
         if (runIdRef.current !== runId) return;
@@ -98,14 +127,43 @@ export const DevelopmentPrecedentSection: React.FC<{ feature: ErfRecord }> = ({ 
         if (runIdRef.current !== runId) return;
         setState({ kind: 'error', message: 'Development precedent could not be loaded.' });
       });
-  }, [identity]);
+  }, [identity, clientDeps]);
 
   useEffect(() => {
     run();
   }, [run, identityKey]);
 
+  const canOpenCheckout = Boolean(identity.erfNumber && identity.suburb);
+  const handleOpenDossierCheckout = useCallback(
+    (profile: DossierProfile) => {
+      if (!canOpenCheckout) return;
+      setCheckoutProfile(profile);
+    },
+    [canOpenCheckout],
+  );
+
   if (state.kind === 'ready') {
-    return <DevelopmentPrecedentCard result={state.result} />;
+    return (
+      <>
+        <DevelopmentPrecedentCard
+          result={state.result}
+          onOpenDossierCheckout={canOpenCheckout ? handleOpenDossierCheckout : undefined}
+          onSignIn={onSignIn}
+        />
+        {checkoutProfile && canOpenCheckout && (
+          <Suspense fallback={null}>
+            <CommercialSnapshotCheckoutModal
+              isOpen={true}
+              onClose={() => setCheckoutProfile(null)}
+              erfNumber={identity.erfNumber ?? ''}
+              suburb={identity.suburb ?? ''}
+              user={authUser}
+              initialProfile={checkoutProfile}
+            />
+          </Suspense>
+        )}
+      </>
+    );
   }
 
   if (state.kind === 'empty') {

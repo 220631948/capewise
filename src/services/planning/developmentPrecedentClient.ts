@@ -8,7 +8,9 @@
  * RESPONSIBILITIES:
  *   - Build the /api/planning/parcels/:sg26/development-precedent URL from
  *     the parcel identity the cadastral layer already holds.
- *   - Attach the Firebase ID token (guests degrade to Unauthorized).
+ *   - Optionally attach the Firebase ID token when signed in; guest requests
+ *     without a token receive a bounded summary payload (HTTP 200) rather than
+ *     degrading to Unauthorized.
  *   - Map 200 / 502 / 504 / 401 / 403 / network failure onto distinct
  *     outcomes the drawer section can render without ambiguity.
  *   - Extract the parcel identity (sg26, erf, suburb) from an ErfRecord

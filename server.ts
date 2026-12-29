@@ -543,6 +543,7 @@ import { sectionalTitleService } from './src/services/property/SectionalTitleSer
 import { sectionalTitleStore } from './src/services/property/SectionalTitleStore.ts';
 import { sectionalTitleIngestService } from './src/services/property/SectionalTitleIngestService.ts';
 import {
+  createOptionalAuth,
   createRequireAuth,
   createRequireRole,
   enforceSearchAccess,
@@ -1048,6 +1049,31 @@ async function startServer() {
         return;
       }
       createRequireAuth(deps, options)(req, res, next);
+    };
+  };
+
+  // Optional authentication for public-first endpoints that enrich responses
+  // when a verified Bearer token is supplied while allowing guest requests.
+  const optionalAuth = (options: { structuredErrors?: boolean } = {}): express.RequestHandler => {
+    return (req, res, next) => {
+      if (!extractBearerToken(req)) {
+        next();
+        return;
+      }
+      const db = getDb();
+      const adminAuth = getAdminAuth();
+      if (!adminAuth || !db) {
+        res.status(500).json({
+          error: 'Firebase Admin not initialized',
+          ...(options.structuredErrors ? { code: 'AUTH_PROVIDER_UNAVAILABLE' } : {}),
+        });
+        return;
+      }
+      const deps: AuthGuardDeps = {
+        verifyToken: (idToken) => adminAuth.verifyIdToken(idToken),
+        resolveIdentity: (decoded) => resolveRequesterIdentity(decoded, { db }),
+      };
+      createOptionalAuth(deps, options)(req, res, next);
     };
   };
 
@@ -5510,7 +5536,7 @@ async function startServer() {
   app.use('/api/environmental/risk', mapsLimiter);
   app.use(createEnvironmentalRiskRouter(requireAuth()));
   app.use('/api/planning/parcels', mapsLimiter);
-  app.use(createDevelopmentPrecedentRouter(requireAuth()));
+  app.use(createDevelopmentPrecedentRouter(optionalAuth()));
   app.use('/api/accessibility/scorecard', mapsLimiter);
   app.use(createAccessibilityRouter(undefined, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);

@@ -190,14 +190,42 @@ export function summariseRecords(
     .map((r) => r.buildingWorkValueZar)
     .filter((v): v is number => typeof v === 'number');
 
+  const stageCounts: Record<DevelopmentPrecedentStage, number> = {
+    SUBMITTED: 0,
+    APPROVED: 0,
+    COMMENCED: 0,
+    COMPLETED: 0,
+    UNKNOWN_STAGE: 0,
+  };
+  for (const record of records) {
+    stageCounts[record.stage] = (stageCounts[record.stage] ?? 0) + 1;
+  }
+
   return {
     approvalCount: records.length,
     approvedCount: records.filter((r) => r.stage === 'APPROVED' || r.stage === 'COMMENCED' || r.stage === 'COMPLETED').length,
     completedCount: records.filter((r) => r.stage === 'COMPLETED').length,
+    stageCounts,
     totalRecordedAreaM2: areas.length > 0 ? areas.reduce((sum, v) => sum + v, 0) : null,
     totalRecordedValueZar: values.length > 0 ? values.reduce((sum, v) => sum + v, 0) : null,
     earliestSubmissionDate: submissionDates.length > 0 ? submissionDates[0] : null,
     latestSubmissionDate: submissionDates.length > 0 ? submissionDates[submissionDates.length - 1] : null,
+  };
+}
+
+/**
+ * Produce the bounded guest summary payload from a domain result.
+ * Preserves parcel identity, evidence tier, aggregate summary (counts,
+ * lifecycle stages, dates, recorded area/value), provenance, and the
+ * mandatory statutory notice while withholding individual case rows.
+ */
+export function toGuestDevelopmentPrecedentSummary(
+  result: DevelopmentPrecedentResult,
+): DevelopmentPrecedentResult {
+  return {
+    ...result,
+    accessMode: 'guest_summary',
+    records: [],
   };
 }
 

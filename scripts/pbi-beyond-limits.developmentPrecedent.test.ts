@@ -38,9 +38,14 @@ import {
   normaliseSuburbLabel,
   deriveStage,
   summariseRecords,
+  toGuestDevelopmentPrecedentSummary,
   DevelopmentPrecedentInputError,
   BUILDING_PLAN_REGISTER_ITEM_ID,
+  DEVELOPMENT_PRECEDENT_STATUTORY_NOTICE,
 } from '../src/services/planning/developmentPrecedentService.ts';
+import { handleDevelopmentPrecedentRequest } from '../src/server/routes/developmentPrecedentRoutes.ts';
+import { createOptionalAuth } from '../src/server/authGuard.ts';
+import { fetchDevelopmentPrecedent } from '../src/services/planning/developmentPrecedentClient.ts';
 
 const ENDPOINT = 'https://example.test/building-plans/query';
 
@@ -330,4 +335,205 @@ test('the summary reports null totals when nothing was recorded', () => {
   assert.equal(summary.totalRecordedAreaM2, null);
   assert.equal(summary.totalRecordedValueZar, null);
   assert.equal(summary.earliestSubmissionDate, null);
+  assert.deepEqual(summary.stageCounts, {
+    SUBMITTED: 0,
+    APPROVED: 0,
+    COMMENCED: 0,
+    COMPLETED: 0,
+    UNKNOWN_STAGE: 0,
+  });
+});
+
+test('toGuestDevelopmentPrecedentSummary strips individual records while keeping bounded summary and notice', async () => {
+  const full = await queryDevelopmentPrecedent(
+    { parcelSg26: 'C0670013000204880000000000', erfNumber: '20488-RE', suburb: 'HUNTERS CREEK' },
+    { fetchImpl: stubFetch([ROW]), endpoint: ENDPOINT, now: () => new Date('2026-11-30T00:00:00Z') },
+  );
+  const guest = toGuestDevelopmentPrecedentSummary(full);
+
+  assert.equal(guest.accessMode, 'guest_summary');
+  assert.equal(guest.evidenceTier, 'TIER_1_OFFICIAL_REGISTER');
+  assert.equal(guest.records.length, 0);
+  assert.equal(guest.summary?.approvalCount, 1);
+  assert.equal(guest.summary?.approvedCount, 1);
+  assert.equal(guest.summary?.stageCounts?.APPROVED, 1);
+  assert.equal(guest.statutoryNotice, DEVELOPMENT_PRECEDENT_STATUTORY_NOTICE);
+  assert.equal(guest.provenance.datasetItemId, BUILDING_PLAN_REGISTER_ITEM_ID);
+});
+
+function createMockRes() {
+  let statusCode = 0;
+  let body: any = null;
+  const res: any = {
+    status(code: number) {
+      statusCode = code;
+      return res;
+    },
+    json(payload: unknown) {
+      body = payload;
+      return res;
+    },
+    getStatus: () => statusCode,
+    getBody: () => body,
+  };
+  return res;
+}
+
+test('handleDevelopmentPrecedentRequest returns HTTP 200 bounded guest summary without Bearer token', async () => {
+  const req: any = {
+    params: { sg26: 'C0670013000204880000000000' },
+    query: { erfNumber: '20488-RE', suburb: 'HUNTERS CREEK' },
+    headers: {},
+  };
+  const res = createMockRes();
+
+  await handleDevelopmentPrecedentRequest(req, res, {
+    fetchImpl: stubFetch([ROW]),
+    endpoint: ENDPOINT,
+    now: () => new Date('2026-11-30T00:00:00Z'),
+  });
+
+  assert.equal(res.getStatus(), 200);
+  const data = res.getBody()?.data;
+  assert.equal(data.accessMode, 'guest_summary');
+  assert.equal(data.evidenceTier, 'TIER_1_OFFICIAL_REGISTER');
+  assert.deepEqual(data.records, []);
+  assert.equal(data.summary.approvalCount, 1);
+  assert.equal(data.summary.stageCounts.APPROVED, 1);
+  assert.equal(data.statutoryNotice, DEVELOPMENT_PRECEDENT_STATUTORY_NOTICE);
+  assert.ok(data.provenance.attribution.includes('City of Cape Town'));
+  assert.ok(data.provenance.licence.length > 0);
+});
+
+test('handleDevelopmentPrecedentRequest returns full records array when authenticated', async () => {
+  const req: any = {
+    params: { sg26: 'C0670013000204880000000000' },
+    query: { erfNumber: '20488-RE', suburb: 'HUNTERS CREEK' },
+    headers: { authorization: 'Bearer valid-token' },
+    auth: {
+      decodedToken: { uid: 'u1' },
+      identity: { uid: 'u1', role: 'standard_user', email: 'u1@example.test', isSuperAdmin: false },
+    },
+  };
+  const res = createMockRes();
+
+  await handleDevelopmentPrecedentRequest(req, res, {
+    fetchImpl: stubFetch([ROW]),
+    endpoint: ENDPOINT,
+  });
+
+  assert.equal(res.getStatus(), 200);
+  const data = res.getBody()?.data;
+  assert.equal(data.accessMode, 'full');
+  assert.equal(data.records.length, 1);
+  assert.equal(data.records[0].caseId, '70432035');
+  assert.equal(data.summary.approvalCount, 1);
+});
+
+test('handleDevelopmentPrecedentRequest keeps NO_RECORD_ON_REGISTER and UPSTREAM_UNAVAILABLE distinct for guests', async () => {
+  const noRecordRes = createMockRes();
+  await handleDevelopmentPrecedentRequest(
+    {
+      params: { sg26: 'C0670020000012930000000000' },
+      query: { erfNumber: '1293', suburb: 'SCOTTSDENE' },
+      headers: {},
+    } as any,
+    noRecordRes,
+    { fetchImpl: stubFetch([]), endpoint: ENDPOINT },
+  );
+  assert.equal(noRecordRes.getStatus(), 200);
+  assert.equal(noRecordRes.getBody()?.data?.evidenceTier, 'NO_RECORD_ON_REGISTER');
+  assert.equal(noRecordRes.getBody()?.data?.accessMode, 'guest_summary');
+  assert.equal(noRecordRes.getBody()?.data?.statutoryNotice, DEVELOPMENT_PRECEDENT_STATUTORY_NOTICE);
+
+  const unavailableRes = createMockRes();
+  await handleDevelopmentPrecedentRequest(
+    {
+      params: { sg26: 'C0670020000012930000000000' },
+      query: { erfNumber: '1293', suburb: 'SCOTTSDENE' },
+      headers: {},
+    } as any,
+    unavailableRes,
+    { fetchImpl: stubFetch([], 503), endpoint: ENDPOINT },
+  );
+  assert.equal(unavailableRes.getStatus(), 502);
+  assert.equal(unavailableRes.getBody()?.data?.evidenceTier, 'UPSTREAM_UNAVAILABLE');
+  assert.equal(unavailableRes.getBody()?.data?.accessMode, 'guest_summary');
+  assert.equal(unavailableRes.getBody()?.data?.statutoryNotice, DEVELOPMENT_PRECEDENT_STATUTORY_NOTICE);
+});
+
+test('createOptionalAuth passes guest requests through, attaches req.auth on valid Bearer, and rejects invalid Bearer', async () => {
+  const middleware = createOptionalAuth({
+    verifyToken: async (token) => {
+      if (token === 'good-token') return { uid: 'user-1', email: 'user@example.test' } as any;
+      throw new Error('bad token');
+    },
+    resolveIdentity: async (decoded) => ({
+      uid: decoded.uid,
+      email: decoded.email ?? null,
+      role: 'standard_user',
+      isSuperAdmin: false,
+    }),
+  });
+
+  // 1. Guest (no Authorization header)
+  let guestNextCalled = false;
+  const guestReq: any = { headers: {} };
+  const guestRes = createMockRes();
+  await middleware(guestReq, guestRes, () => {
+    guestNextCalled = true;
+  });
+  assert.equal(guestNextCalled, true);
+  assert.equal(guestReq.auth, undefined);
+
+  // 2. Valid Bearer token
+  let authedNextCalled = false;
+  const authedReq: any = { headers: { authorization: 'Bearer good-token' } };
+  const authedRes = createMockRes();
+  await middleware(authedReq, authedRes, () => {
+    authedNextCalled = true;
+  });
+  assert.equal(authedNextCalled, true);
+  assert.equal(authedReq.auth?.identity?.uid, 'user-1');
+
+  // 3. Invalid Bearer token -> 401
+  let badNextCalled = false;
+  const badReq: any = { headers: { authorization: 'Bearer bad-token' } };
+  const badRes = createMockRes();
+  await middleware(badReq, badRes, () => {
+    badNextCalled = true;
+  });
+  assert.equal(badNextCalled, false);
+  assert.equal(badRes.getStatus(), 401);
+});
+
+test('fetchDevelopmentPrecedent resolves guest summary HTTP 200 responses as ok without a Bearer token', async () => {
+  const full = await queryDevelopmentPrecedent(
+    { parcelSg26: 'C0670013000204880000000000', erfNumber: '20488', suburb: 'HUNTERS CREEK' },
+    { fetchImpl: stubFetch([ROW]), endpoint: ENDPOINT },
+  );
+  const guest = toGuestDevelopmentPrecedentSummary(full);
+
+  let seenAuthHeader: string | null = null;
+  const outcome = await fetchDevelopmentPrecedent(
+    { sg26: 'C0670013000204880000000000', erfNumber: '20488', suburb: 'HUNTERS CREEK' },
+    {
+      getToken: async () => null,
+      fetchImpl: (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        seenAuthHeader = headers['Authorization'] ?? null;
+        return new Response(JSON.stringify({ data: guest }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }) as unknown as typeof fetch,
+    },
+  );
+
+  assert.equal(seenAuthHeader, null);
+  assert.equal(outcome.kind, 'ok');
+  if (outcome.kind === 'ok') {
+    assert.equal(outcome.result.accessMode, 'guest_summary');
+    assert.equal(outcome.result.summary?.approvalCount, 1);
+  }
 });
