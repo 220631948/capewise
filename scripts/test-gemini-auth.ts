@@ -152,13 +152,15 @@ function runGeminiAuthTests(): void {
     'generateText/generateAdvancedReport return null for guests/401',
   );
 
-  // ---- 6. Direct-fetch callers forward the token too ----
+  // ---- 6. Direct-fetch or delegated callers forward the token too ----
   assert(
-    zoningPanel.includes('Authorization') && zoningPanel.includes('Bearer '),
-    'AIZoningPanel sends Authorization Bearer on its insights fetch',
+    (zoningPanel.includes('Authorization') && zoningPanel.includes('Bearer ')) ||
+      zoningPanel.includes('geminiService.generateText('),
+    'AIZoningPanel sends Authorization Bearer via insights fetch or geminiService.generateText',
   );
   assert(
-    zoningPanel.includes('response.status === 401'),
+    zoningPanel.includes('response.status === 401') ||
+      zoningPanel.includes('httpStatus === 401'),
     'AIZoningPanel routes 401 to the existing error UI',
   );
   assert(
