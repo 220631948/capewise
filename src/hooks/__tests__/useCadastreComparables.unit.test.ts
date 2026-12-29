@@ -260,7 +260,7 @@ describe('useCadastreComparables pure engine', () => {
                 ZONING: 'GR4',
                 LU_LGL_STS_DSCR: 'General Residential 4',
                 OFC_SBRB_NAME: 'Green Point',
-                SHAPE_Area: 680,
+                Shape__Area: 680,
                 // Deliberately no STR_NAME to verify no synthetic address is fabricated
               },
             },
@@ -282,8 +282,12 @@ describe('useCadastreComparables pure engine', () => {
 
     const neighbors = await fetchCoctSpatialNeighbors([18.411, -33.908], 2000, mockFetcher);
     assert.ok(requestedUrl.includes('outSR=4326'), 'FeatureServer query must request EPSG:4326');
+    const outFields = new URL(requestedUrl, 'http://localhost').searchParams.get('outFields')?.split(',') ?? [];
+    assert.ok(outFields.includes('Shape__Area'), 'FeatureServer query must request Shape__Area');
+    assert.strictEqual(outFields.includes('SHAPE_Area'), false, 'FeatureServer query must not request nonexistent SHAPE_Area');
     assert.strictEqual(neighbors.length, 1);
     assert.strictEqual(neighbors[0].erfNumber, '77701');
+    assert.strictEqual(neighbors[0].areaSqm, 680, 'must parse Shape__Area into areaSqm');
     assert.strictEqual(neighbors[0].address, null, 'must never fabricate street address');
     assert.strictEqual(neighbors[0].lastSalePrice, null, 'must never fabricate Deeds sale price');
     assert.strictEqual(neighbors[0].transferDate, null, 'must never fabricate transfer date');

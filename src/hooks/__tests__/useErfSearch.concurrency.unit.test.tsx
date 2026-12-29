@@ -148,6 +148,13 @@ async function mountErfHook(container: HTMLElement, user: unknown = null) {
   };
 }
 
+function extractQueryWhereParam(rawUrl: string): string {
+  const parsed = new URL(rawUrl, 'http://localhost');
+  const innerUrl = parsed.searchParams.get('url');
+  const target = innerUrl ? new URL(innerUrl, 'http://localhost') : parsed;
+  return target.searchParams.get('where') ?? '';
+}
+
 function makeCctFeatureResponse(objectId: number, erfNumber: string, streetName: string) {
   return new Response(
     JSON.stringify({
@@ -157,9 +164,9 @@ function makeCctFeatureResponse(objectId: number, erfNumber: string, streetName:
           type: 'Feature',
           properties: {
             OBJECTID: objectId,
-            TAG_VALUE: erfNumber,
-            ADRS_STRT_NAME: streetName,
-            ADRS_SBRB: 'Sea Point',
+            PRTY_NMBR: erfNumber,
+            STR_NAME: streetName,
+            OFC_SBRB_NAME: 'Sea Point',
             ZONING: 'SR1',
           },
           geometry: {
@@ -186,6 +193,7 @@ test('useErfSearch.searchSuggestions ignores out-of-order responses and preserve
   const originalFetch = globalThis.fetch;
 
   const cctDeferreds: Deferred<Response>[] = [];
+  const cctUrls: string[] = [];
 
   globalThis.fetch = (async (inputUrl: RequestInfo | URL) => {
     const url = String(inputUrl);
@@ -195,6 +203,7 @@ test('useErfSearch.searchSuggestions ignores out-of-order responses and preserve
         headers: { 'Content-Type': 'application/json' },
       });
     }
+    cctUrls.push(url);
     const d = createDeferred<Response>();
     cctDeferreds.push(d);
     return await d.promise;
@@ -254,6 +263,15 @@ test('useErfSearch.searchSuggestions ignores out-of-order responses and preserve
       false,
       'stale request results must not appear',
     );
+    assert.ok(cctUrls.length >= 2, 'expected outbound CCT search URLs');
+    for (const cctUrl of cctUrls) {
+      const where = extractQueryWhereParam(cctUrl);
+      assert.ok(where.includes('OFC_SBRB_NAME'), `expected OFC_SBRB_NAME in text search where clause: ${where}`);
+      assert.ok(where.includes('ALT_NAME'), `expected ALT_NAME in text search where clause: ${where}`);
+      assert.equal(where.includes('TAG_VALUE'), false, `must not query nonexistent TAG_VALUE: ${where}`);
+      assert.equal(where.includes('Town_name'), false, `must not query nonexistent Town_name: ${where}`);
+      assert.equal(where.includes('MUNICNAME'), false, `must not query nonexistent MUNICNAME: ${where}`);
+    }
   } finally {
     unmount();
     globalThis.fetch = originalFetch;
@@ -339,6 +357,44 @@ test('useErfSearch.clearResults invalidates in-flight searchSuggestions so late 
 
     assert.equal(getCurrent().results.length, 0, 'late response after clearResults must not repopulate results');
     assert.equal(getCurrent().authNotice, null, 'late response after clearResults must not set authNotice');
+  } finally {
+    unmount();
+    globalThis.fetch = originalFetch;
+    cleanup();
+  }
+});
+
+test('useErfSearch.searchSuggestions sends PRTY_NMBR where clause for numeric erf queries', async () => {
+  const { container, cleanup } = setupDom();
+  const originalFetch = globalThis.fetch;
+
+  const cctUrls: string[] = [];
+  globalThis.fetch = (async (inputUrl: RequestInfo | URL) => {
+    const url = String(inputUrl);
+    if (url.includes('geocode') || url.includes('nominatim')) {
+      return new Response(JSON.stringify({ results: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    cctUrls.push(url);
+    return makeCctFeatureResponse(505, '987654', 'Main Road');
+  }) as typeof fetch;
+
+  const { getCurrent, unmount } = await mountErfHook(container, { uid: 'user-1' });
+  try {
+    await act(async () => {
+      await getCurrent().searchSuggestions('987654');
+    });
+
+    assert.ok(cctUrls.length >= 1, 'expected outbound CCT numeric search URL');
+    const where = extractQueryWhereParam(cctUrls[0]);
+    assert.equal(where, "PRTY_NMBR = '987654'");
+    assert.equal(where.includes('TAG_VALUE'), false, 'must not query nonexistent TAG_VALUE');
+    assert.ok(
+      getCurrent().results.some((r) => r.erfNumber === '987654'),
+      'expected numeric erf result to be parsed from PRTY_NMBR',
+    );
   } finally {
     unmount();
     globalThis.fetch = originalFetch;
