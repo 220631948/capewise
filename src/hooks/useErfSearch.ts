@@ -123,8 +123,13 @@ function buildOfflineParcelRecord(
   const validCenter = toValidGeoPoint(offlineRecord.center.lng, offlineRecord.center.lat);
   if (!validCenter) return null;
 
+  const isLiveSynced =
+    offlineRecord.recordProvenance === OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE;
   const isSynthetic =
     offlineRecord.recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED;
+  if (!isLiveSynced && !isSynthetic) {
+    return null;
+  }
   const isStale = isOfflineRecordStale(offlineRecord);
   const geomType = offlineGeom?.type || 'Polygon';
   const coordinates = (offlineGeom?.coordinates as any) || [[
@@ -143,8 +148,9 @@ function buildOfflineParcelRecord(
     municipality: offlineRecord.municipality,
     address: offlineRecord.address,
     center: validCenter,
-    // Never assign statutory_verified to synthetic seeds or offline cached entries
-    status: isSynthetic ? ('demo' as const) : ('cached_offline' as const),
+    // Never assign statutory_verified to synthetic seeds or offline cached entries;
+    // only verified LIVE_SYNCED_CACHE records may be labeled cached_offline.
+    status: isLiveSynced ? ('cached_offline' as const) : ('demo' as const),
     zoning: offlineRecord.zoningDescription || offlineRecord.zoningCode,
     lastValuation: offlineRecord.valuationZar,
     areaSqm: offlineRecord.extentM2,
@@ -176,7 +182,7 @@ function buildOfflineParcelRecord(
     recordProvenance: offlineRecord.recordProvenance,
     syncedAt: offlineRecord.syncedAt,
     isStale,
-    _isInstantCadastre: !isSynthetic,
+    _isInstantCadastre: isLiveSynced,
     isOffline: true
   } as any;
 }
@@ -610,8 +616,13 @@ export function useErfSearch() {
             if (!valid) return null;
             const rawErf = m.erfNumber || '';
             const sg26Code = rawErf ? formatSg26Code(rawErf) : undefined;
+            const isLiveSynced =
+              m.recordProvenance === OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE;
             const isSynthetic =
               m.recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED;
+            if (!isLiveSynced && !isSynthetic) {
+              return null;
+            }
             const isStaleRecord = isOfflineRecordStale(m);
             return {
               id: m.id,
@@ -621,7 +632,7 @@ export function useErfSearch() {
               municipality: m.municipality,
               address: m.address,
               center: valid,
-              status: isSynthetic ? ('demo' as const) : ('cached_offline' as const),
+              status: isLiveSynced ? ('cached_offline' as const) : ('demo' as const),
               zoning: m.zoningDescription || m.zoningCode,
               sg26Code,
               lastValuation: m.valuationZar,
@@ -638,7 +649,7 @@ export function useErfSearch() {
               recordProvenance: m.recordProvenance,
               syncedAt: m.syncedAt,
               isStale: isStaleRecord,
-              _isInstantCadastre: !isSynthetic,
+              _isInstantCadastre: isLiveSynced,
               isOffline: true
             } as any;
           }).filter(Boolean) as ParcelRecord[];
