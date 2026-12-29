@@ -73,7 +73,7 @@ import {
   type Tenant,
 } from '@/lib/tenancy';
 import { resolveAccentColorHex } from '@/services/branding/pdfBrandingAdapter';
-import { invalidateTenantBrandingCache } from '@/services/branding/clientBranding';
+import { useTenantBrandingContext } from '@/contexts/TenantBrandingContext';
 import { canManageBilling } from '@/lib/roles';
 import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
@@ -168,6 +168,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [upgrading, setUpgrading] = useState(false);
+  const { refreshBranding } = useTenantBrandingContext();
 
   const hasBillingAccess =
     canManageBilling(profile?.role) &&
@@ -542,7 +543,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       setPendingLogoFile(null);
       setLogoRemoved(false);
       setLogoError(null);
-      invalidateTenantBrandingCache();
+      await refreshBranding();
       setTenant((prev) => (prev ? { ...prev, ...settingsPatch } : prev));
       setSuccessMsg('Workspace configurations saved successfully.');
       try {

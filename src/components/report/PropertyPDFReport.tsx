@@ -76,7 +76,7 @@ import { buildDossierModel, buildTaxSection, buildPlanningSection } from '@/serv
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { formatCurrency } from '@/utils/formatters';
 import { Table, TableHead } from '@/components/ui/Table';
-import { useTenantBranding } from '@/services/branding/clientBranding';
+import { useTenantBranding } from '@/contexts/TenantBrandingContext';
 import type { BrandingResolutionInput, ResolvedPdfBranding } from '@/services/branding/types';
 
 interface PropertyPDFReportProps {

@@ -93,7 +93,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { cn } from '@/lib/utils';
 import { calculatePropertyValuation } from '@/services/valuationService';
-import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import { useTenantBrandingContext } from '@/contexts/TenantBrandingContext';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import type { LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
 import { useCompareState } from '@/contexts/CompareContext';
@@ -217,6 +217,7 @@ const ParcelDetailPageContent = () => {
   } = useParcelDetail();
   const navigate = useNavigate();
   const { toast } = useToast();
+  const { getActiveBranding } = useTenantBrandingContext();
   const [activeTab, setActiveTab] = useState('summary');
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
@@ -356,7 +357,7 @@ const ParcelDetailPageContent = () => {
         : [18.4241, -33.9249];
 
       const [resolvedBranding, { buildDossierPdfDocument }] = await Promise.all([
-        fetchActiveTenantBranding(),
+        getActiveBranding(),
         import('@/services/dossierPdfService'),
       ]);
       const pdfBytes = await buildDossierPdfDocument({

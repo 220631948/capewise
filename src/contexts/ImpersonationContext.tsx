@@ -58,7 +58,7 @@ interface ImpersonationContextType {
   error: string | null;
 }
 
-const ImpersonationContext = createContext<ImpersonationContextType | null>(null);
+export const ImpersonationContext = createContext<ImpersonationContextType | null>(null);
 
 export const ImpersonationProvider: React.FC<{children: React.ReactNode}> = ({ children }) => {
   const authCtx = useContext(AuthContext);

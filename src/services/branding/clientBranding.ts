@@ -2,153 +2,142 @@
  * ============================================================
  * FILE: src/services/branding/clientBranding.ts
  * PURPOSE:
- *   Client-side fetcher, cache, and React hook for resolving active tenant
- *   branding from GET /api/tenants/branding for browser PDF and printable
- *   report generators.
+ *   Stateless client-side HTTP fetcher and value-equality utilities for
+ *   resolving active tenant branding from GET /api/tenants/branding.
  *
  * RESPONSIBILITIES:
  *   - Fetch authenticated tenant branding configuration from /api/tenants/branding
- *   - Cache resolved branding in memory with explicit invalidation on save
- *   - Expose useTenantBranding() hook for printable React report components
- *   - Always fall back safely to canonical CapeWise branding when unauthenticated or offline
+ *     with AbortSignal support and zero module-level mutable state
+ *   - Fall back safely to canonical CapeWise branding when unauthenticated,
+ *     aborted, offline, or when the request fails
+ *   - Provide value-equality comparison for ResolvedPdfBranding memoization
  *
  * ARCHITECTURE ROLE:
- *   Browser-side adapter connecting TenantSettingsPage saves with client-side
- *   PDF exports (pdfGenerator, PropertyPDFReport, DealMemoPDFReport, dossierPdfService).
+ *   Pure browser-side transport adapter consumed by TenantBrandingProvider
+ *   (src/contexts/TenantBrandingContext.tsx). All session-scoped caching,
+ *   in-flight deduplication, and request cancellation live in the React provider.
  *
  * KEY ELEMENTS:
- *   - fetchActiveTenantBranding
- *   - invalidateTenantBrandingCache
- *   - useTenantBranding
+ *   - CANONICAL_DEFAULT_BRANDING
+ *   - fetchTenantBranding
+ *   - areResolvedPdfBrandingsEqual
  *
  * DEPENDENCIES:
- *   - react (useEffect, useState)
  *   - @/lib/firebase (auth)
  *   - ./pdfBrandingAdapter (resolvePdfBranding)
+ *   - ./types (BrandingResolvedColors, ResolvedPdfBranding, TenantBrandingConfig)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Removed module-level brandingCache, inflightRequest,
+ *     invalidateTenantBrandingCache, and standalone useTenantBranding hook;
+ *     moved session-scoped state and AbortController lifecycle into
+ *     TenantBrandingProvider (src/contexts/TenantBrandingContext.tsx).
  *   - 2026-12-26: Created client-side branding loader and React hook.
  * ============================================================
  */
 
-import { useEffect, useState } from 'react';
 import { auth } from '@/lib/firebase';
 import { resolvePdfBranding } from './pdfBrandingAdapter';
-import type { ResolvedPdfBranding, TenantBrandingConfig } from './types';
+import type {
+  BrandingResolvedColors,
+  ResolvedPdfBranding,
+  TenantBrandingConfig,
+} from './types';
 
-interface BrandingCacheEntry {
-  uid: string;
-  branding: ResolvedPdfBranding;
-  fetchedAt: number;
-}
+export const CANONICAL_DEFAULT_BRANDING: ResolvedPdfBranding = resolvePdfBranding(null);
 
-const CACHE_TTL_MS = 60_000;
-let brandingCache: BrandingCacheEntry | null = null;
-let inflightRequest: Promise<ResolvedPdfBranding> | null = null;
-
-export function invalidateTenantBrandingCache(): void {
-  brandingCache = null;
-  inflightRequest = null;
-}
-
-export async function fetchActiveTenantBranding(options?: {
+export interface FetchTenantBrandingOptions {
   getIdToken?: () => Promise<string | null>;
-  forceRefresh?: boolean;
-}): Promise<ResolvedPdfBranding> {
-  const defaultBranding = resolvePdfBranding(null);
-  const currentUser = auth?.currentUser ?? null;
-  const uid = currentUser?.uid ?? (options?.getIdToken ? 'injected' : '');
-
-  if (!uid) {
-    return defaultBranding;
-  }
-
-  if (
-    !options?.forceRefresh &&
-    brandingCache &&
-    brandingCache.uid === uid &&
-    Date.now() - brandingCache.fetchedAt < CACHE_TTL_MS
-  ) {
-    return brandingCache.branding;
-  }
-
-  if (!options?.forceRefresh && inflightRequest) {
-    return inflightRequest;
-  }
-
-  const run = async (): Promise<ResolvedPdfBranding> => {
-    try {
-      const idToken = options?.getIdToken
-        ? await options.getIdToken()
-        : typeof currentUser?.getIdToken === 'function'
-          ? await currentUser.getIdToken()
-          : null;
-
-      if (!idToken || typeof fetch !== 'function') {
-        return defaultBranding;
-      }
-
-      const res = await fetch('/api/tenants/branding', {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${idToken}`,
-        },
-      });
-
-      if (!res.ok) {
-        return defaultBranding;
-      }
-
-      const payload = (await res.json().catch(() => null)) as {
-        branding?: Partial<TenantBrandingConfig>;
-        enterpriseEligible?: boolean;
-      } | null;
-
-      const resolved = resolvePdfBranding(payload?.branding ?? null, {
-        enterpriseEligible: payload?.enterpriseEligible !== false,
-      });
-
-      brandingCache = {
-        uid,
-        branding: resolved,
-        fetchedAt: Date.now(),
-      };
-      return resolved;
-    } catch {
-      return defaultBranding;
-    } finally {
-      inflightRequest = null;
-    }
-  };
-
-  inflightRequest = run();
-  return inflightRequest;
+  signal?: AbortSignal;
 }
 
-export function useTenantBranding(
-  explicitBranding?: ResolvedPdfBranding | Partial<TenantBrandingConfig> | null
-): ResolvedPdfBranding {
-  const [fetchedBranding, setFetchedBranding] = useState<ResolvedPdfBranding>(() =>
-    resolvePdfBranding(explicitBranding ?? null)
-  );
+function areColorsEqual(a: BrandingResolvedColors, b: BrandingResolvedColors): boolean {
+  return a.r === b.r && a.g === b.g && a.b === b.b;
+}
 
-  useEffect(() => {
-    if (explicitBranding) {
-      setFetchedBranding(resolvePdfBranding(explicitBranding));
-      return;
+function areBytesEqual(a?: Uint8Array | null, b?: Uint8Array | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+export function areResolvedPdfBrandingsEqual(
+  a: ResolvedPdfBranding,
+  b: ResolvedPdfBranding
+): boolean {
+  if (a === b) return true;
+  return (
+    a.isWhiteLabeled === b.isWhiteLabeled &&
+    a.displayName === b.displayName &&
+    a.displayNameUpper === b.displayNameUpper &&
+    a.badgeText === b.badgeText &&
+    a.primaryColorHex === b.primaryColorHex &&
+    a.secondaryColorHex === b.secondaryColorHex &&
+    a.logoUrl === b.logoUrl &&
+    a.customDisclaimer === b.customDisclaimer &&
+    a.filenamePrefix === b.filenamePrefix &&
+    areColorsEqual(a.primaryRgb, b.primaryRgb) &&
+    areColorsEqual(a.primaryDarkRgb, b.primaryDarkRgb) &&
+    areColorsEqual(a.primaryOnColorRgb, b.primaryOnColorRgb) &&
+    areColorsEqual(a.primaryOnColorMutedRgb, b.primaryOnColorMutedRgb) &&
+    areColorsEqual(a.primaryDarkOnColorRgb, b.primaryDarkOnColorRgb) &&
+    areColorsEqual(a.primaryDarkOnColorMutedRgb, b.primaryDarkOnColorMutedRgb) &&
+    areColorsEqual(a.headerTextRgb, b.headerTextRgb) &&
+    areColorsEqual(a.headerSubtextRgb, b.headerSubtextRgb) &&
+    areColorsEqual(a.darkHeaderTextRgb, b.darkHeaderTextRgb) &&
+    areColorsEqual(a.darkHeaderSubtextRgb, b.darkHeaderSubtextRgb) &&
+    areBytesEqual(a.logoPngBytes, b.logoPngBytes)
+  );
+}
+
+export async function fetchTenantBranding(
+  options?: FetchTenantBrandingOptions
+): Promise<ResolvedPdfBranding> {
+  if (options?.signal?.aborted) {
+    return CANONICAL_DEFAULT_BRANDING;
+  }
+
+  const currentUser = auth?.currentUser ?? null;
+
+  try {
+    const idToken = options?.getIdToken
+      ? await options.getIdToken()
+      : typeof currentUser?.getIdToken === 'function'
+        ? await currentUser.getIdToken()
+        : null;
+
+    if (options?.signal?.aborted || !idToken || typeof fetch !== 'function') {
+      return CANONICAL_DEFAULT_BRANDING;
     }
 
-    let cancelled = false;
-    void fetchActiveTenantBranding().then((resolved) => {
-      if (!cancelled) {
-        setFetchedBranding(resolved);
-      }
+    const res = await fetch('/api/tenants/branding', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+      },
+      signal: options?.signal,
     });
 
-    return () => {
-      cancelled = true;
-    };
-  }, [explicitBranding]);
+    if (options?.signal?.aborted || !res.ok) {
+      return CANONICAL_DEFAULT_BRANDING;
+    }
 
-  return explicitBranding ? resolvePdfBranding(explicitBranding) : fetchedBranding;
+    const payload = (await res.json().catch(() => null)) as {
+      branding?: Partial<TenantBrandingConfig>;
+      enterpriseEligible?: boolean;
+    } | null;
+
+    if (options?.signal?.aborted) {
+      return CANONICAL_DEFAULT_BRANDING;
+    }
+
+    return resolvePdfBranding(payload?.branding ?? null, {
+      enterpriseEligible: payload?.enterpriseEligible !== false,
+    });
+  } catch {
+    return CANONICAL_DEFAULT_BRANDING;
+  }
 }

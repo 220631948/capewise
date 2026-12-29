@@ -109,7 +109,7 @@ import {
 import { type ParcelRecord } from '@/types/domain';
 import { cn } from '@/lib/utils';
 import { downloadBlob } from '@/utils/blobDownload';
-import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import { useTenantBrandingContext } from '@/contexts/TenantBrandingContext';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
@@ -309,6 +309,7 @@ export const PlanningPage: React.FC = () => {
   const [isSubmittingPin, setIsSubmittingPin] = useState<boolean>(false);
 
   // Report generation state
+  const { getActiveBranding } = useTenantBrandingContext();
   const [activeReport, setActiveReport] = useState<AutomatedPlanningReport | null>(null);
   const [isGeneratingReport, setIsGeneratingReport] = useState<boolean>(false);
   const [isExportingReportPdf, setIsExportingReportPdf] = useState<boolean>(false);
@@ -1558,7 +1559,7 @@ export const PlanningPage: React.FC = () => {
                       setReportPdfError(null);
                       try {
                         const [branding, { composePlanningDossierPdf }] = await Promise.all([
-                          fetchActiveTenantBranding(),
+                          getActiveBranding(),
                           import('@/services/cartographicPrintService'),
                         ]);
                         const result = await composePlanningDossierPdf({

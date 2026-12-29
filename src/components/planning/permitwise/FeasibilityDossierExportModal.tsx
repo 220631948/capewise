@@ -62,7 +62,7 @@ import type {
 import { useDossierEntitlement } from '@/hooks/useDossierEntitlement';
 import { auth } from '@/lib/firebase';
 import { downloadBlob, openPdfBytesForPreview } from '@/utils/blobDownload';
-import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import { useTenantBrandingContext } from '@/contexts/TenantBrandingContext';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
@@ -116,6 +116,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   hardBlockers,
   initialProfile = 'TIER_2_FEASIBILITY',
 }) => {
+  const { getActiveBranding } = useTenantBrandingContext();
   const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(initialProfile);
   const [dossier, setDossier] = useState<FeasibilityDossierPayload | null>(null);
   const [isGenerating, setIsGenerating] = useState(true);
@@ -258,7 +259,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     setPdfError(null);
 
     try {
-      const brandingPromise = fetchActiveTenantBranding();
+      const brandingPromise = getActiveBranding();
       const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
       const resolvedBranding = await brandingPromise;
       const pdfBytes = await buildDossierPdfFromPayload(dossier, {
@@ -380,7 +381,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       }
 
       // Generate institutional vector PDF binary (dynamically imported to defer pdf-lib)
-      const brandingPromise = fetchActiveTenantBranding();
+      const brandingPromise = getActiveBranding();
       const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
       const resolvedBranding = await brandingPromise;
       const pdfBytes = await buildDossierPdfFromPayload(dossier, { branding: resolvedBranding });

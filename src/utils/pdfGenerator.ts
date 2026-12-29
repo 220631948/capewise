@@ -64,7 +64,6 @@ import {
   embedBrandingLogoInPdf,
   resolvePdfBranding,
 } from '@/services/branding/pdfBrandingAdapter';
-import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import type {
   BrandingResolutionInput,
   ResolvedPdfBranding,
@@ -129,7 +128,7 @@ export async function buildPropertyPDFReportBytes(
   const resolvedBranding =
     data.branding !== undefined
       ? resolvePdfBranding(data.branding)
-      : await fetchActiveTenantBranding();
+      : resolvePdfBranding(null);
 
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(`${resolvedBranding.displayName} - ERF ${data.erfNumber} Property Report`);

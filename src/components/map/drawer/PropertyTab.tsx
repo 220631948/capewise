@@ -79,6 +79,7 @@ import { detectOwnershipChange } from '@/services/ownershipService';
 import { cn, scrubPopiaData } from '@/lib/utils';
 import { DossierTierComparisonTable } from '@/components/commercial/DossierTierComparisonTable';
 import { useToast } from '@/components/ui/useToast';
+import { useTenantBrandingContext } from '@/contexts/TenantBrandingContext';
 import type { DrawerTabComponentProps } from './types';
 
 export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
@@ -95,6 +96,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
   className,
 }) => {
   const { toast } = useToast();
+  const { getActiveBranding } = useTenantBrandingContext();
   const erfLabel = feature ? `ERF ${feature.erfNumber || feature.id}` : 'this parcel';
   return (
     <div className={cn("space-y-4", className)}>
@@ -123,7 +125,10 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
         onGenerateReport={async () => {
           if (feature) {
             const featAny = feature as any;
-            const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
+            const [branding, { generatePropertyPDFReport }] = await Promise.all([
+              getActiveBranding(),
+              import('@/utils/pdfGenerator'),
+            ]);
             await generatePropertyPDFReport({
               erfNumber: String(feature.erfNumber || feature.id || "N/A"),
               suburb: String(featAny.suburb || feature.allotmentArea || "Cape Town Metro"),
@@ -132,6 +137,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
               lngLat: [feature.center?.lng || featAny.centroidLng || 18.4241, feature.center?.lat || featAny.centroidLat || -33.9249],
               areaSqm: featAny.extentSqm || featAny.areaSqm || null,
               properties: feature as Record<string, any>,
+              branding,
             });
             toast({
               title: "Report generated",

@@ -29,6 +29,7 @@
  *   - @/contexts/CompareContext (CompareProvider)
  *   - @/contexts/EnvironmentalContext (EnvironmentalProvider)
  *   - @/contexts/ImpersonationContext (ImpersonationProvider)
+ *   - @/contexts/TenantBrandingContext (TenantBrandingProvider)
  *   - @/layouts/AppLayout (AppLayout)
  *
  * DATA FLOW:
@@ -36,6 +37,9 @@
  *   Output: Provider-wrapped AppLayout tree
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Mounted TenantBrandingProvider inside ImpersonationProvider
+ *     so active tenant branding is session-scoped to /app/* routes and
+ *     automatically resets on tenant switch, impersonation toggle, or logout.
  *   - Created to scope authenticated providers and diagnostics to /app/*
  *     routes, removing vendor-firebase from dist/index.html eager preloads.
  *   - 2026-12-24: Mounted shared TooltipProvider (delayDuration=200,
@@ -55,6 +59,7 @@ import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
 import { CompareProvider } from '@/contexts/CompareContext';
 import { EnvironmentalProvider } from '@/contexts/EnvironmentalContext';
 import { ImpersonationProvider } from '@/contexts/ImpersonationContext';
+import { TenantBrandingProvider } from '@/contexts/TenantBrandingContext';
 import { DestructiveActionProvider } from '@/contexts/DestructiveActionContext';
 import { AppLayout } from '@/layouts/AppLayout';
 
@@ -87,9 +92,11 @@ export const AppRouteShell: React.FC = () => {
           <CompareProvider>
             <EnvironmentalProvider>
               <ImpersonationProvider>
-                <DestructiveActionProvider>
-                  <AppLayout />
-                </DestructiveActionProvider>
+                <TenantBrandingProvider>
+                  <DestructiveActionProvider>
+                    <AppLayout />
+                  </DestructiveActionProvider>
+                </TenantBrandingProvider>
               </ImpersonationProvider>
             </EnvironmentalProvider>
           </CompareProvider>

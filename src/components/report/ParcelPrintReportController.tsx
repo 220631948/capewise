@@ -10,7 +10,7 @@
  * RESPONSIBILITIES:
  *   - Dynamically import `buildPropertyReportPdfBytes` (keeping `pdf-lib`
  *     and `dossierModel` out of the initial client bundle)
- *   - Resolve active tenant branding via `fetchActiveTenantBranding`
+ *   - Resolve active tenant branding via `useTenantBrandingContext().getActiveBranding`
  *   - Trigger once per monotonically increasing `requestId` without
  *     duplicate exports on re-renders or StrictMode double-effects
  *   - Download the generated A4 vector PDF with a branded filename
@@ -26,7 +26,7 @@
  *
  * DEPENDENCIES:
  *   - react
- *   - @/services/branding/clientBranding (fetchActiveTenantBranding)
+ *   - @/contexts/TenantBrandingContext (useTenantBrandingContext)
  *   - @/services/branding/pdfBrandingAdapter (buildBrandedFilename)
  *   - @/utils/blobDownload (downloadPdfBytes)
  *   - @/components/report/PropertyPDFReport (dynamically imported: buildPropertyReportPdfBytes)
@@ -46,7 +46,7 @@
  */
 
 import React, { useEffect, useRef } from 'react';
-import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import { useTenantBrandingContext } from '@/contexts/TenantBrandingContext';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { downloadPdfBytes } from '@/utils/blobDownload';
 
@@ -67,6 +67,7 @@ export const ParcelPrintReportController: React.FC<ParcelPrintReportControllerPr
   onPrintComplete,
   onPrintError,
 }) => {
+  const { getActiveBranding } = useTenantBrandingContext();
   const lastHandledRequestIdRef = useRef<number>(0);
 
   const onPrintCompleteRef = useRef(onPrintComplete);
@@ -85,7 +86,7 @@ export const ParcelPrintReportController: React.FC<ParcelPrintReportControllerPr
 
     const generateVectorPdf = async () => {
       try {
-        const brandingPromise = fetchActiveTenantBranding();
+        const brandingPromise = getActiveBranding();
         const { buildPropertyReportPdfBytes } = await import(
           '@/components/report/PropertyPDFReport'
         );
@@ -127,7 +128,7 @@ export const ParcelPrintReportController: React.FC<ParcelPrintReportControllerPr
     return () => {
       cancelled = true;
     };
-  }, [requestId, properties, lngLat, layerId]);
+  }, [requestId, properties, lngLat, layerId, getActiveBranding]);
 
   return null;
 };

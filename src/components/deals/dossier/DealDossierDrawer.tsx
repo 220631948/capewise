@@ -83,7 +83,7 @@ import {
   deriveDueDiligenceSummary,
   type DossierDealRecord,
 } from '@/components/deals/dossier/dealDossierDerivations';
-import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import { useTenantBrandingContext } from '@/contexts/TenantBrandingContext';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { downloadPdfBytes } from '@/utils/blobDownload';
 
@@ -130,6 +130,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
 }) => {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const { getActiveBranding } = useTenantBrandingContext();
   const [activeTab, setActiveTab] = useState<DossierTab>('underwriting');
   const [isExportingMemo, setIsExportingMemo] = useState(false);
 
@@ -147,7 +148,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
     if (!deal || isExportingMemo) return;
     setIsExportingMemo(true);
     try {
-      const brandingPromise = fetchActiveTenantBranding();
+      const brandingPromise = getActiveBranding();
       const { buildDealMemoPdfBytes } = await import(
         '@/components/deals/dossier/DealMemoPDFReport'
       );

@@ -32,7 +32,7 @@
  *   - React, lucide-react
  *   - @/components/ui/Dialog, @/components/ui/Button, @/components/ui/useToast
  *   - @/services/cartographicPrintService
- *   - @/services/branding/clientBranding (useTenantBranding)
+ *   - @/contexts/TenantBrandingContext (useTenantBranding)
  *   - @/utils/blobDownload (downloadBlob)
  *   - @/services/legendService (type-only: LegendDescriptor)
  *
@@ -79,7 +79,7 @@ import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
 import { downloadBlob } from '@/utils/blobDownload';
-import { useTenantBranding } from '@/services/branding/clientBranding';
+import { useTenantBranding } from '@/contexts/TenantBrandingContext';
 import type { LegendDescriptor } from '@/services/legendService';
 import {
   composeCartographicMapPdf,

@@ -68,6 +68,7 @@ import { formatZarCompact } from '@/utils/formatters';
 import { appendMediaToken, useMapsMediaToken } from '@/utils/mapsMediaAuth';
 import type { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 import type { PropertyPDFData } from '@/utils/pdfGenerator';
+import { useTenantBrandingContext } from '@/contexts/TenantBrandingContext';
 import {
   buildCadastralThumbnailUrl,
   DEFAULT_POPUP_LOOKUP_TIMEOUT_MS,
@@ -128,6 +129,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
 }) => {
   const { token: streetViewMediaToken, loading: streetViewMediaTokenLoading } =
     useMapsMediaToken('streetview:static');
+  const { getActiveBranding } = useTenantBrandingContext();
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [showStreetViewModal, setShowStreetViewModal] = useState(false);
   const [svHeading, setSvHeading] = useState(0);
@@ -392,6 +394,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
   const handleDownloadPdf = async () => {
     try {
       setIsGeneratingPdf(true);
+      const branding = await getActiveBranding();
       const pdfPayload: PropertyPDFData = {
         erfNumber: String(erfNo),
         suburb: String(suburb),
@@ -401,6 +404,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
         areaSqm: props.SHAPE_Area || props.Shape_Area || null,
         layerName: layerName,
         properties: props,
+        branding,
       };
       if (onGeneratePdf) {
         await onGeneratePdf(pdfPayload);

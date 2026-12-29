@@ -86,6 +86,7 @@ import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useAnnotations, type Annotation } from '@/hooks/useAnnotations';
 import { useProjects } from '@/hooks/useProjects';
 import { useCompareState } from '@/contexts/CompareContext';
+import { useTenantBrandingContext } from '@/contexts/TenantBrandingContext';
 import { auth } from '@/lib/firebase';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
 import { coctFY2025 } from '@/services/SpatialComputationService';
@@ -229,6 +230,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   isInert = false,
 }) => {
   const navigate = useNavigate();
+  const { getActiveBranding } = useTenantBrandingContext();
   const [internalTab, setInternalTab] = useState<RightDetailDrawerTab>('overview');
   const activeTab = externalActiveTab !== undefined ? externalActiveTab : internalTab;
   const normalizedActiveTab = normalizeDrawerTab(activeTab);
@@ -639,7 +641,10 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       });
       return;
     }
-    const { generatePropertyPDFReport } = await import('@/utils/pdfGenerator');
+    const [branding, { generatePropertyPDFReport }] = await Promise.all([
+      getActiveBranding(),
+      import('@/utils/pdfGenerator'),
+    ]);
     await generatePropertyPDFReport({
       erfNumber: String(feature.erfNumber || feature.id || 'N/A'),
       suburb: String(featAny.suburb || feature.allotmentArea || 'Cape Town Metro'),
@@ -648,6 +653,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
       lngLat: [rawLng, rawLat],
       areaSqm: featAny.extentSqm || featAny.areaSqm || null,
       properties: feature as Record<string, any>,
+      branding,
     });
   };
 

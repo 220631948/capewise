@@ -71,7 +71,7 @@ import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { Table, TableHead } from '@/components/ui/Table';
 import { formatZar } from '@/utils/formatters';
 import { Building2, ShieldCheck, MapPin, CheckCircle2, AlertTriangle } from 'lucide-react';
-import { useTenantBranding } from '@/services/branding/clientBranding';
+import { useTenantBranding } from '@/contexts/TenantBrandingContext';
 import type { BrandingResolutionInput, ResolvedPdfBranding } from '@/services/branding/types';
 import {
   DEAL_DOSSIER_ZAR_OPTIONS,
