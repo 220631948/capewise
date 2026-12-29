@@ -13,8 +13,14 @@
  */
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
-import { createMapRefBridge } from "../mapRefBridge";
+import {
+  clampPitch,
+  createMapRefBridge,
+  normalizeBearing,
+} from "../mapRefBridge";
 
 test("keeps the latest absolute target and replays camera modifiers in order", () => {
   const calls: Array<[string, unknown[]]> = [];
@@ -110,22 +116,25 @@ test("coalesces pre-load resize and passes later commands through immediately", 
   assert.deepEqual(calls, ["resize", 'jumpTo:{"zoom":15}', "zoomIn"]);
 });
 
-test("queues pre-load panBy modifiers in order after settled targets and passes through when ready", () => {
+test("queues pre-load panBy and easeTo bearing/pitch modifiers in order and exposes getBearing", () => {
   const calls: Array<[string, unknown[]]> = [];
-  let bearing = 42.5;
   const mapRef = {
-    flyTo: (...args: unknown[]) => calls.push(["flyTo", args]),
+    getBearing: () => 45,
+    getPitch: () => 30,
     jumpTo: (...args: unknown[]) => calls.push(["jumpTo", args]),
+    easeTo: (...args: unknown[]) => calls.push(["easeTo", args]),
     panBy: (...args: unknown[]) => calls.push(["panBy", args]),
-    getBearing: () => bearing,
   };
   const bridge = createMapRefBridge();
 
   assert.equal(bridge.getBearing(), 0);
+  assert.equal(bridge.getPitch(), 0);
 
-  bridge.flyTo({ center: [18.4241, -33.9249], zoom: 14 });
+  bridge.flyTo({ center: [18.4241, -33.9249], zoom: 15 });
   bridge.panBy([0, -120], { duration: 250 });
-  bridge.panBy([120, 0], { duration: 0 });
+  bridge.easeTo({ bearing: 15, duration: 250 });
+  bridge.easeTo({ pitch: 10, duration: 250 });
+  bridge.panBy([120, 0]);
   bridge.attach(mapRef);
 
   assert.equal(bridge.getBearing(), 0);
@@ -133,16 +142,46 @@ test("queues pre-load panBy modifiers in order after settled targets and passes 
 
   bridge.markReady();
 
-  assert.equal(bridge.getBearing(), 42.5);
+  assert.equal(bridge.getBearing(), 45);
+  assert.equal(bridge.getPitch(), 30);
   assert.deepEqual(calls, [
-    ["jumpTo", [{ center: [18.4241, -33.9249], zoom: 14 }]],
+    ["jumpTo", [{ center: [18.4241, -33.9249], zoom: 15 }]],
     ["panBy", [[0, -120], { duration: 250 }]],
-    ["panBy", [[120, 0], { duration: 0 }]],
+    ["easeTo", [{ bearing: 15, duration: 250 }]],
+    ["easeTo", [{ pitch: 10, duration: 250 }]],
+    ["panBy", [[120, 0]]],
   ]);
 
-  bearing = 135;
-  bridge.panBy([-120, 0], { duration: 250 });
-  assert.equal(bridge.getBearing(), 135);
-  assert.deepEqual(calls[3], ["panBy", [[-120, 0], { duration: 250 }]]);
+  bridge.panBy([-120, 0], { duration: 0 });
+  assert.deepEqual(calls[calls.length - 1], ["panBy", [[-120, 0], { duration: 0 }]]);
 });
 
+test("normalizes bearing to 0..359 and clamps pitch to 0..60", () => {
+  assert.equal(normalizeBearing(0), 0);
+  assert.equal(normalizeBearing(-15), 345);
+  assert.equal(normalizeBearing(360), 0);
+  assert.equal(normalizeBearing(375), 15);
+  assert.equal(normalizeBearing(-360), 0);
+
+  assert.equal(clampPitch(-10), 0);
+  assert.equal(clampPitch(0), 0);
+  assert.equal(clampPitch(30), 30);
+  assert.equal(clampPitch(60), 60);
+  assert.equal(clampPitch(85), 60);
+});
+
+test("mapRefBridge.ts contains zero MapLibre or React runtime imports", () => {
+  const source = fs.readFileSync(
+    path.resolve(process.cwd(), "src/components/map/mapRefBridge.ts"),
+    "utf8"
+  );
+  const codeWithoutComments = source
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:\\])\/\/.*$/gm, "$1");
+
+  assert.doesNotMatch(
+    codeWithoutComments,
+    /\bfrom\s+['"](?:maplibre-gl|react-map-gl|react)['"]/,
+    "mapRefBridge.ts must stay free of MapLibre and React runtime imports"
+  );
+});
