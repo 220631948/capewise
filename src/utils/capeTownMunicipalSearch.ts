@@ -256,16 +256,18 @@ export function generateSyntheticErfRecord(erfNum: string, areaHint?: string): P
 
   const pt = point([lng, lat]);
   const buffered = buffer(pt, 0.035, { units: 'kilometers' });
-  const parcelGeometry = buffered ? (buffered.geometry as any) : {
-    type: "Polygon",
-    coordinates: [[
-      [lng - 0.0003, lat - 0.0003],
-      [lng + 0.0003, lat - 0.0003],
-      [lng + 0.0003, lat + 0.0003],
-      [lng - 0.0003, lat + 0.0003],
-      [lng - 0.0003, lat - 0.0003]
-    ]]
-  };
+  const parcelGeometry: GeoJSON.Polygon | GeoJSON.MultiPolygon = buffered
+    ? buffered.geometry
+    : {
+        type: "Polygon",
+        coordinates: [[
+          [lng - 0.0003, lat - 0.0003],
+          [lng + 0.0003, lat - 0.0003],
+          [lng + 0.0003, lat + 0.0003],
+          [lng - 0.0003, lat + 0.0003],
+          [lng - 0.0003, lat - 0.0003]
+        ]]
+      };
 
   const areaSizeSqm = 450 + (erfInt % 1200);
   const valuationZar = Math.round((targetArea.avgLandValueZar * (0.6 + (erfInt % 100) / 100)) / 100000) * 100000;
