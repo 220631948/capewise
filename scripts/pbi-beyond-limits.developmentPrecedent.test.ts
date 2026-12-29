@@ -22,6 +22,9 @@
  *   Output: pass/fail assertions
  * CHANGE NOTES:
  *   - 2026-11-30: Initial release for the development-precedent vertical.
+ *   - 2026-12-28: Add contract tests for ArcGIS payload validation, escaped
+ *     Suburb SQL predicates, bounded pagination, and zero Tier-1 tool evidence
+ *     on masked upstream errors.
  * AI AGENT NOTES:
  *   - Every assertion here encodes a trust rule. If one fails, the product is
  *     overstating municipal evidence and the change must be reverted, not
@@ -40,7 +43,10 @@ import {
   summariseRecords,
   DevelopmentPrecedentInputError,
   BUILDING_PLAN_REGISTER_ITEM_ID,
+  BUILDING_PLAN_MAX_PAGES,
 } from '../src/services/planning/developmentPrecedentService.ts';
+import { createDevelopmentPrecedentTool } from '../src/agent-core/tools/developmentPrecedent.ts';
+import type { AgentEngineDeps, AgentToolContext } from '../src/agent-core/types.ts';
 
 const ENDPOINT = 'https://example.test/building-plans/query';
 
@@ -330,4 +336,265 @@ test('the summary reports null totals when nothing was recorded', () => {
   assert.equal(summary.totalRecordedAreaM2, null);
   assert.equal(summary.totalRecordedValueZar, null);
   assert.equal(summary.earliestSubmissionDate, null);
+});
+
+test('HTTP 200 ArcGIS error payload fails closed as UPSTREAM_UNAVAILABLE (upstream_error)', async () => {
+  const errorFetch = (async () =>
+    new Response(
+      JSON.stringify({
+        error: {
+          code: 400,
+          message: 'Unable to complete operation.',
+          details: ['Invalid query parameter'],
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )) as unknown as typeof fetch;
+
+  const result = await queryDevelopmentPrecedent(
+    { parcelSg26: 'C0670013000204880000000000', erfNumber: 20488, suburb: 'HUNTERS CREEK' },
+    { fetchImpl: errorFetch, endpoint: ENDPOINT },
+  );
+
+  assert.equal(result.evidenceTier, 'UPSTREAM_UNAVAILABLE');
+  assert.equal(result.unavailableReason, 'upstream_error');
+  assert.equal(result.records.length, 0);
+  assert.equal(result.summary, null);
+});
+
+test('HTTP 200 payload with missing or non-array features fails closed as invalid_response', async () => {
+  const malformedPayloads: unknown[] = [
+    {},
+    { features: null },
+    { features: { invalid: true } },
+    [],
+  ];
+
+  for (const body of malformedPayloads) {
+    const malformedFetch = (async () =>
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })) as unknown as typeof fetch;
+
+    const result = await queryDevelopmentPrecedent(
+      { parcelSg26: 'C0670013000204880000000000', erfNumber: 20488, suburb: 'HUNTERS CREEK' },
+      { fetchImpl: malformedFetch, endpoint: ENDPOINT },
+    );
+
+    assert.equal(result.evidenceTier, 'UPSTREAM_UNAVAILABLE');
+    assert.equal(result.unavailableReason, 'invalid_response');
+    assert.equal(result.records.length, 0);
+    assert.equal(result.summary, null);
+  }
+});
+
+test('ArcGIS WHERE clause narrows by escaped Suburb LIKE prefix while preserving client-side matching', async () => {
+  const seenWhereClauses: string[] = [];
+
+  const capturingFetch = (async (input: RequestInfo | URL) => {
+    const url = new URL(typeof input === 'string' ? input : input.toString());
+    seenWhereClauses.push(url.searchParams.get('where') ?? '');
+    return new Response(
+      JSON.stringify({
+        features: [
+          { attributes: { ...ROW, Case_ID: 101, Suburb: "O'CONNOR'S_100% HILL (CAPE)" } },
+          { attributes: { ...ROW, Case_ID: 102, Suburb: "O'CONNOR'S_100% HILL EAST" } },
+        ],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }) as unknown as typeof fetch;
+
+  const result = await queryDevelopmentPrecedent(
+    { parcelSg26: 'C0670013000204880000000000', erfNumber: 20488, suburb: "O'Connor's_100% Hill (Cape)" },
+    { fetchImpl: capturingFetch, endpoint: ENDPOINT },
+  );
+
+  assert.equal(seenWhereClauses.length, 1);
+  assert.equal(
+    seenWhereClauses[0],
+    "ERF_Number = 20488 AND UPPER(Suburb) LIKE 'O''CONNOR''S\\_100\\% HILL%'",
+  );
+  assert.equal(result.evidenceTier, 'TIER_1_OFFICIAL_REGISTER');
+  assert.equal(result.records.length, 1);
+  assert.equal(result.records[0].caseId, '101');
+});
+
+test('multi-page resultOffset pagination collects matches across pages when exceededTransferLimit is true', async () => {
+  const seenOffsets: Array<string | null> = [];
+  const pages = [
+    {
+      exceededTransferLimit: true,
+      features: [
+        { attributes: { ...ROW, Case_ID: 201, Suburb: 'HUNTERS CREEK EXT', Submission_Date: 1551429720000 } },
+        { attributes: { ...ROW, Case_ID: 202, Suburb: 'HUNTERS CREEK', Submission_Date: 1551429720000 } },
+      ],
+    },
+    {
+      exceededTransferLimit: false,
+      features: [
+        { attributes: { ...ROW, Case_ID: 203, Suburb: 'HUNTERS CREEK (CAPE)', Submission_Date: 1583020800000 } },
+      ],
+    },
+  ];
+
+  let pageIndex = 0;
+  const pagedFetch = (async (input: RequestInfo | URL) => {
+    const url = new URL(typeof input === 'string' ? input : input.toString());
+    seenOffsets.push(url.searchParams.get('resultOffset'));
+    const body = pages[pageIndex];
+    pageIndex += 1;
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as unknown as typeof fetch;
+
+  const result = await queryDevelopmentPrecedent(
+    { parcelSg26: 'C0670013000204880000000000', erfNumber: 20488, suburb: 'HUNTERS CREEK' },
+    { fetchImpl: pagedFetch, endpoint: ENDPOINT },
+  );
+
+  assert.deepEqual(seenOffsets, [null, '2']);
+  assert.equal(result.evidenceTier, 'TIER_1_OFFICIAL_REGISTER');
+  assert.deepEqual(
+    result.records.map((r) => r.caseId),
+    ['202', '203'],
+  );
+  assert.equal(result.summary?.approvalCount, 2);
+});
+
+test('pagination fails closed with upstream_error when exceededTransferLimit persists past the page cap', async () => {
+  let requests = 0;
+  const endlessFetch = (async () => {
+    requests += 1;
+    return new Response(
+      JSON.stringify({
+        exceededTransferLimit: true,
+        features: [{ attributes: { ...ROW, Case_ID: 300 + requests } }],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }) as unknown as typeof fetch;
+
+  const result = await queryDevelopmentPrecedent(
+    { parcelSg26: 'C0670013000204880000000000', erfNumber: 20488, suburb: 'HUNTERS CREEK' },
+    { fetchImpl: endlessFetch, endpoint: ENDPOINT },
+  );
+
+  assert.equal(requests, BUILDING_PLAN_MAX_PAGES);
+  assert.equal(result.evidenceTier, 'UPSTREAM_UNAVAILABLE');
+  assert.equal(result.unavailableReason, 'upstream_error');
+  assert.equal(result.records.length, 0);
+  assert.equal(result.summary, null);
+});
+
+test('pagination guards against infinite loops when exceededTransferLimit is true on an empty page', async () => {
+  let requests = 0;
+  const emptyTruncatedFetch = (async () => {
+    requests += 1;
+    return new Response(
+      JSON.stringify({
+        exceededTransferLimit: true,
+        features: [],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }) as unknown as typeof fetch;
+
+  const result = await queryDevelopmentPrecedent(
+    { parcelSg26: 'C0670013000204880000000000', erfNumber: 20488, suburb: 'HUNTERS CREEK' },
+    { fetchImpl: emptyTruncatedFetch, endpoint: ENDPOINT },
+  );
+
+  assert.equal(requests, 1);
+  assert.equal(result.evidenceTier, 'UPSTREAM_UNAVAILABLE');
+  assert.equal(result.unavailableReason, 'upstream_error');
+});
+
+test('pagination enforces one shared timeout budget across pages', async () => {
+  let requests = 0;
+  const slowPagedFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    requests += 1;
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(resolve, 20);
+      init?.signal?.addEventListener('abort', () => {
+        clearTimeout(timer);
+        reject(init.signal?.reason ?? new DOMException('Timed out', 'TimeoutError'));
+      });
+    });
+    return new Response(
+      JSON.stringify({
+        exceededTransferLimit: true,
+        features: [{ attributes: { ...ROW, Case_ID: 400 + requests } }],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }) as unknown as typeof fetch;
+
+  const result = await queryDevelopmentPrecedent(
+    { parcelSg26: 'C0670013000204880000000000', erfNumber: 20488, suburb: 'HUNTERS CREEK' },
+    { fetchImpl: slowPagedFetch, endpoint: ENDPOINT, timeoutMs: 30 },
+  );
+
+  assert.ok(requests >= 1 && requests < BUILDING_PLAN_MAX_PAGES);
+  assert.equal(result.evidenceTier, 'UPSTREAM_UNAVAILABLE');
+  assert.equal(result.unavailableReason, 'timeout');
+});
+
+test('createDevelopmentPrecedentTool emits zero Tier-1 evidence on masked ArcGIS errors', async () => {
+  const ctx: AgentToolContext = {
+    userId: 'user-1',
+    tenantId: 'tenant-1',
+    sessionId: 'session-1',
+    traceId: 'trace-1',
+    budgetRemainingCent: 1000,
+  };
+
+  const maskedResponses: Array<{ label: string; body: unknown; expectedReason: string }> = [
+    {
+      label: 'HTTP 200 payload.error',
+      body: { error: { code: 400, message: 'Unable to perform query operation.' } },
+      expectedReason: 'upstream_error',
+    },
+    {
+      label: 'missing features array',
+      body: { exceededTransferLimit: false },
+      expectedReason: 'invalid_response',
+    },
+    {
+      label: 'empty truncated page',
+      body: { features: [], exceededTransferLimit: true },
+      expectedReason: 'upstream_error',
+    },
+  ];
+
+  for (const scenario of maskedResponses) {
+    const deps: AgentEngineDeps = {
+      fetch: (async () =>
+        new Response(JSON.stringify(scenario.body), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })) as unknown as typeof fetch,
+      now: () => new Date('2026-12-28T00:00:00Z'),
+    };
+
+    const tool = createDevelopmentPrecedentTool(deps);
+    const toolResult = await tool.handler(
+      { erfNumber: '20488', suburb: 'HUNTERS CREEK', parcelSg26: 'C0670013000204880000000000' },
+      ctx,
+    );
+
+    assert.equal(
+      toolResult.evidence.length,
+      0,
+      `Expected zero Tier-1 evidence for ${scenario.label}`,
+    );
+    const jsonPart = toolResult.content.find((item) => item.type === 'json');
+    assert.ok(jsonPart && jsonPart.type === 'json');
+    const data = jsonPart.data as { evidenceTier?: string; unavailableReason?: string | null };
+    assert.equal(data.evidenceTier, 'UPSTREAM_UNAVAILABLE');
+    assert.equal(data.unavailableReason, scenario.expectedReason);
+  }
 });
