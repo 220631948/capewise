@@ -38,6 +38,8 @@
  * ============================================================
  */
 
+import { runConnectorContractProbes } from './probe-connector-contracts.ts';
+
 interface ProbeResult {
   ok: boolean;
   status: number;
@@ -220,6 +222,21 @@ async function runSmokeTests() {
     `Invalid radius error code is 'invalid_radius'`,
     `got ${invalidRadiusRes.data?.code}`
   );
+
+  // --- 5. Upstream Connector Contract Probes (BigQuery dryRun & OpenAQ v3 Schema) ---
+  console.log('\n--- 5. Upstream Connector Contract Probes ---');
+  const contractSummary = await runConnectorContractProbes();
+  for (const outcome of contractSummary.outcomes) {
+    if (outcome.status === 'skipped') {
+      console.log(`  ○ [SKIP] ${outcome.name} — ${outcome.detail}`);
+    } else {
+      assert(
+        outcome.status === 'passed',
+        `Contract probe ${outcome.name}`,
+        outcome.detail,
+      );
+    }
+  }
 
   console.log('\n====================================================');
   console.log(`SMOKE TEST RESULTS: ${passedTests} / ${totalTests} assertions passed.`);

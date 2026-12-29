@@ -59,7 +59,7 @@ import {
   recordTenantQuotaCall,
   QUOTA_RESPONSES,
 } from '../quota/tenantQuotaGuard.ts';
-import { BIGQUERY_MAX_BYTES_BILLED } from './bigqueryAnalyticsRoutes.ts';
+import { buildAreaSummaryOsmQuery } from '../connectors/bigqueryOsmConnector.ts';
 
 /** Maximum permitted bounding box span in degrees (longitude or latitude). */
 export const AREA_SUMMARY_MAX_BBOX_SPAN_DEG = 2;
@@ -266,27 +266,13 @@ export function createAreaSummaryHandler(deps: AreaSummaryRouteDependencies): Re
           client = createClient();
           deps.setBigQueryClient(client);
         }
-        const query = `
-          SELECT count(*) as feature_count, string_agg(type, ', ' LIMIT 5) as types
-          FROM \`bigquery-public-data.geo_openstreetmap.planet_features\`
-          WHERE ST_INTERSECTS(
-            geometry,
-            ST_MAKEPOLYGON(ST_MAKELINE([
-              ST_GEOGPOINT(@minLng, @minLat),
-              ST_GEOGPOINT(@maxLng, @minLat),
-              ST_GEOGPOINT(@maxLng, @maxLat),
-              ST_GEOGPOINT(@minLng, @maxLat),
-              ST_GEOGPOINT(@minLng, @minLat)
-            ]))
-          )
-        `;
-        const [rows] = await client.query({
-          query,
-          params: { minLng, minLat, maxLng, maxLat },
-          parameterMode: 'NAMED',
-          useLegacySql: false,
-          maximumBytesBilled: BIGQUERY_MAX_BYTES_BILLED,
+        const queryOptions = buildAreaSummaryOsmQuery({
+          minLng,
+          minLat,
+          maxLng,
+          maxLat,
         });
+        const [rows] = await client.query(queryOptions);
         bqResults = `Found ${rows[0]?.feature_count || 0} OpenStreetMap features in this area. Types include: ${rows[0]?.types || 'None'}.`;
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
