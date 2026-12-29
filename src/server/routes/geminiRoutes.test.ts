@@ -1029,7 +1029,7 @@ test('chat derives model input from payload.prompt ?? payload.message and keeps 
   await withCustomAreaSummaryServer(
     {
       fetchImpl: async (url, init) => {
-        if (url.includes('generativelanguage.googleapis.com')) {
+        if (new URL(url).hostname === 'generativelanguage.googleapis.com') {
           capturedBodies.push(JSON.parse(String(init?.body ?? '{}')));
           return new Response(
             JSON.stringify({
@@ -1103,7 +1103,7 @@ test('insights forwards responseMimeType and responseSchema to Gemini generateCo
   await withCustomAreaSummaryServer(
     {
       fetchImpl: async (url, init) => {
-        if (url.includes('generativelanguage.googleapis.com')) {
+        if (new URL(url).hostname === 'generativelanguage.googleapis.com') {
           capturedRequest = JSON.parse(String(init?.body ?? '{}'));
           return new Response(
             JSON.stringify({
