@@ -297,6 +297,7 @@ function unavailableResult(
     historicalFiresWithin5km: null,
     activeHotspots: [],
     wuiDistanceMeters: null,
+    wuiBoundaryStatus: 'unavailable',
     dataAvailability: 'unavailable',
     unavailableReason: reason,
     provenance: {
@@ -390,6 +391,7 @@ export async function queryWildfireRisk(
     historicalFiresWithin5km: historicalFiresWithin5Km,
     activeHotspots,
     wuiDistanceMeters,
+    wuiBoundaryStatus: wuiDistanceMeters !== null ? 'available' : 'unavailable',
     dataAvailability: 'available',
     provenance: {
       source: 'NASA FIRMS',

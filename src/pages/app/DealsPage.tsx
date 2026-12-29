@@ -308,14 +308,15 @@ export default function DealsPage() {
   const [isExportBusy, setIsExportBusy] = useState(false);
   const [sortField, setSortField] = useState<'projectName' | 'stage' | 'value' | 'yield' | 'rates' | 'priority'>('value');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
-  const [activeDossierDeal, setActiveDossierDeal] = useState<(DealRecord & {
+  type ActiveDossierDeal = DealRecord & {
     zoning: string;
     floorFactor: number;
     capRate: number;
     monthlyRatesZar: number;
     netAnnualYield: number;
     priority: DealPriority;
-  }) | null>(null);
+  };
+  const [activeDossierDeal, setActiveDossierDeal] = useState<ActiveDossierDeal | null>(null);
 
   // Professional Grid state
   type DealColumnKey = 'address' | 'stage' | 'priority' | 'valuation' | 'rates' | 'yield' | 'assignee' | 'targetDate';
@@ -371,7 +372,7 @@ export default function DealsPage() {
     setActiveDossierDeal(prev => {
       if (!prev) return prev;
       const updated = enrichedDeals.find(d => d.id === prev.id);
-      return updated ? (updated as any) : prev;
+      return updated ? (updated as unknown as ActiveDossierDeal) : prev;
     });
   }, [enrichedDeals]);
 
@@ -520,7 +521,7 @@ export default function DealsPage() {
       : undefined;
 
     if (matched) {
-      const focusErf: any = {
+      const focusErf = {
         id: matched.id,
         erfNumber: matched.erfNumber,
         allotmentArea: matched.allotmentArea,
@@ -889,7 +890,7 @@ export default function DealsPage() {
             onLocate={handleLocateOnMap}
             onAdvance={(id, stage) => handleUpdateStage(id, stage, 'next')}
             onPrev={(id, stage) => handleUpdateStage(id, stage, 'prev')}
-            onSelect={(deal) => setActiveDossierDeal(deal as any)}
+            onSelect={(deal) => setActiveDossierDeal(deal as unknown as ActiveDossierDeal)}
             onBulkMove={(_from, to, ids) => {
               void handleBulkStageMove(ids, to);
             }}
@@ -1210,7 +1211,7 @@ export default function DealsPage() {
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <button
                                 type="button"
-                                onClick={() => setActiveDossierDeal(deal as any)}
+                                onClick={() => setActiveDossierDeal(deal as unknown as ActiveDossierDeal)}
                                 className="flex min-h-6 items-center gap-1.5 text-left font-bold text-surface-700 hover:text-primary-500 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                               >
                                 <GripVertical className="h-3.5 w-3.5 text-surface-600 shrink-0" aria-hidden="true" />
@@ -1316,7 +1317,7 @@ export default function DealsPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => setActiveDossierDeal(deal as any)}
+                                onClick={() => setActiveDossierDeal(deal as unknown as ActiveDossierDeal)}
                                 aria-labelledby={dossierAction.labelledBy}
                                 className="text-[11px] text-surface-700 hover:text-surface-700 inline-flex items-center gap-1 font-mono min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                                 title="Open Deal Intelligence Dossier"
