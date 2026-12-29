@@ -46,6 +46,10 @@ import type {
   DevelopmentPrecedentStage,
   DevelopmentPrecedentSummary,
 } from '@/types/developmentPrecedent';
+import {
+  getSpatialMirrorBackend,
+  type SpatialMirrorBackend,
+} from '../mirror/spatialMirrorStore';
 
 export const BUILDING_PLAN_REGISTER_URL =
   'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Building_Plan_Approvals_2014_to_2025/FeatureServer/0/query';
@@ -93,6 +97,8 @@ export interface DevelopmentPrecedentDependencies {
   now?: () => Date;
   timeoutMs?: number;
   endpoint?: string;
+  mirrorBackend?: SpatialMirrorBackend | null;
+  freshnessThresholdMs?: number;
 }
 
 export interface DevelopmentPrecedentQuery {
@@ -235,6 +241,13 @@ function toRecord(feature: ArcGisFeature, index: number): DevelopmentPrecedentRe
 function buildProvenance(
   endpoint: string,
   retrievedAt: string,
+  mirrorMeta?: {
+    source: 'spatial_mirror' | 'live_arcgis';
+    snapshotId: string | null;
+    syncedAt: string | null;
+    freshnessStatus?: 'fresh' | 'stale' | 'missing';
+    sourceHost?: string | null;
+  },
 ): DevelopmentPrecedentResult['provenance'] {
   return {
     provider: 'City of Cape Town',
@@ -245,6 +258,15 @@ function buildProvenance(
     licence: BUILDING_PLAN_LICENCE,
     attribution: BUILDING_PLAN_ATTRIBUTION,
     registerCoverage: REGISTER_COVERAGE,
+    ...(mirrorMeta
+      ? {
+          source: mirrorMeta.source,
+          snapshotId: mirrorMeta.snapshotId,
+          syncedAt: mirrorMeta.syncedAt,
+          freshnessStatus: mirrorMeta.freshnessStatus,
+          sourceHost: mirrorMeta.sourceHost ?? null,
+        }
+      : {}),
   };
 }
 
@@ -257,6 +279,13 @@ function buildResult(params: {
   unavailableReason: DevelopmentPrecedentResult['unavailableReason'];
   endpoint: string;
   retrievedAt: string;
+  mirrorMeta?: {
+    source: 'spatial_mirror' | 'live_arcgis';
+    snapshotId: string | null;
+    syncedAt: string | null;
+    freshnessStatus?: 'fresh' | 'stale' | 'missing';
+    sourceHost?: string | null;
+  };
 }): DevelopmentPrecedentResult {
   const isOfficial = params.tier === 'TIER_1_OFFICIAL_REGISTER';
   return {
@@ -267,14 +296,14 @@ function buildResult(params: {
     records: isOfficial ? params.records : [],
     summary: isOfficial ? summariseRecords(params.records) : null,
     unavailableReason: isOfficial ? null : params.unavailableReason,
-    provenance: buildProvenance(params.endpoint, params.retrievedAt),
+    provenance: buildProvenance(params.endpoint, params.retrievedAt, params.mirrorMeta),
     statutoryNotice: DEVELOPMENT_PRECEDENT_STATUTORY_NOTICE,
   };
 }
 
 async function readBoundedJson(
   response: Response,
-): Promise<{ features?: ArcGisFeature[] }> {
+): Promise<{ features?: ArcGisFeature[]; exceededTransferLimit?: boolean }> {
   const contentLength = Number(response.headers.get('content-length'));
   if (Number.isFinite(contentLength) && contentLength > MAX_RESPONSE_BYTES) {
     throw new DevelopmentPrecedentUpstreamError(
@@ -304,21 +333,21 @@ async function readBoundedJson(
       'Building-plan register returned an unexpected payload.',
     );
   }
-  return parsed as { features?: ArcGisFeature[] };
+  return parsed as { features?: ArcGisFeature[]; exceededTransferLimit?: boolean };
 }
 
 /**
  * Resolve the official building-plan approval history for one parcel.
  *
- * The lookup keys on the parcel's own erf number and then binds every returned
- * row to the parcel's own suburb, so an identically numbered erf in another
- * suburb can never contribute a record to this parcel's history.
+ * Queries the local spatial mirror by (erfNumber, normalizedSuburb) with no
+ * 200-row cap whenever a mirror backend is registered (or supplied via deps),
+ * returning explicit snapshot provenance without hitting live City of Cape Town
+ * ArcGIS endpoints at request time.
  */
 export async function queryDevelopmentPrecedent(
   query: DevelopmentPrecedentQuery,
   deps: DevelopmentPrecedentDependencies = {},
 ): Promise<DevelopmentPrecedentResult> {
-  const fetchImpl = deps.fetchImpl ?? fetch;
   const now = deps.now ?? (() => new Date());
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const endpoint = deps.endpoint ?? BUILDING_PLAN_REGISTER_URL;
@@ -337,47 +366,156 @@ export async function queryDevelopmentPrecedent(
     );
   }
 
-  const retrievedAt = now().toISOString();
+  const nowDate = now();
+  const retrievedAt = nowDate.toISOString();
   const targetSuburb = normaliseSuburbLabel(suburb);
 
-  const params = new URLSearchParams({
-    where: `ERF_Number = ${Number(erfNumber)}`,
-    outFields: [
-      'Case_ID',
-      'ERF_Number',
-      'Suburb',
-      'Case_Type',
-      'Type_of_Work_Description',
-      'Submission_Date',
-      'Approval_Date',
-      'Commencement_Date',
-      'Completion_Date',
-      'Area_of_New_Work',
-      'Number_of_Units',
-      'Building_Work_Value',
-      'Financial_Year',
-      'District_Office__',
-    ].join(','),
-    resultRecordCount: '200',
-    returnGeometry: 'false',
-    f: 'json',
-  });
+  // Local spatial mirror path: preferred whenever a mirror backend is registered
+  // (unless a caller explicitly injected fetchImpl without a mirrorBackend for wire tests).
+  const mirrorBackend =
+    deps.mirrorBackend !== undefined
+      ? deps.mirrorBackend
+      : deps.fetchImpl
+        ? null
+        : getSpatialMirrorBackend();
 
-  let payload: { features?: ArcGisFeature[] };
-  try {
-    const response = await fetchImpl(`${endpoint}?${params.toString()}`, {
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: { Accept: 'application/json' },
+  if (mirrorBackend) {
+    const mirrorResult = mirrorBackend.queryBuildingPlans(erfNumber, targetSuburb, {
+      now: nowDate,
+      freshnessThresholdMs: deps.freshnessThresholdMs,
     });
 
-    if (!response.ok) {
-      throw new DevelopmentPrecedentUpstreamError(
-        'upstream_error',
-        `Building-plan register responded with HTTP ${response.status}.`,
-      );
+    if (!mirrorResult.snapshot) {
+      return buildResult({
+        query,
+        erfNumber,
+        suburb,
+        tier: 'UPSTREAM_UNAVAILABLE',
+        records: [],
+        unavailableReason: 'mirror_unavailable',
+        endpoint: 'mirror://spatial_mirror/building_plan_approvals',
+        retrievedAt,
+        mirrorMeta: {
+          source: 'spatial_mirror',
+          snapshotId: null,
+          syncedAt: null,
+          freshnessStatus: 'missing',
+          sourceHost: null,
+        },
+      });
     }
 
-    payload = await readBoundedJson(response);
+    const records: DevelopmentPrecedentRecord[] = mirrorResult.records.map((row) => ({
+      caseId: row.caseId,
+      caseType: row.caseType,
+      typeOfWorkDescription: row.typeOfWorkDescription,
+      submissionDate: row.submissionDate,
+      approvalDate: row.approvalDate,
+      commencementDate: row.commencementDate,
+      completionDate: row.completionDate,
+      areaOfNewWorkM2: row.areaOfNewWorkM2,
+      numberOfUnits: row.numberOfUnits,
+      buildingWorkValueZar: row.buildingWorkValueZar,
+      financialYear: row.financialYear,
+      districtOffice: row.districtOffice,
+      stage: row.stage,
+    }));
+
+    return buildResult({
+      query,
+      erfNumber,
+      suburb,
+      tier: records.length > 0 ? 'TIER_1_OFFICIAL_REGISTER' : 'NO_RECORD_ON_REGISTER',
+      records,
+      unavailableReason: null,
+      endpoint: mirrorResult.snapshot.sourceUrl || endpoint,
+      retrievedAt,
+      mirrorMeta: {
+        source: 'spatial_mirror',
+        snapshotId: mirrorResult.snapshot.id,
+        syncedAt: mirrorResult.freshness.syncedAt,
+        freshnessStatus: mirrorResult.freshness.freshnessStatus,
+        sourceHost: mirrorResult.snapshot.sourceHost,
+      },
+    });
+  }
+
+  // If no mirror backend is registered and no explicit fetchImpl was provided,
+  // fail closed instead of issuing uncached runtime ArcGIS queries.
+  if (!deps.fetchImpl) {
+    return buildResult({
+      query,
+      erfNumber,
+      suburb,
+      tier: 'UPSTREAM_UNAVAILABLE',
+      records: [],
+      unavailableReason: 'mirror_unavailable',
+      endpoint: 'mirror://spatial_mirror/building_plan_approvals',
+      retrievedAt,
+      mirrorMeta: {
+        source: 'spatial_mirror',
+        snapshotId: null,
+        syncedAt: null,
+        freshnessStatus: 'missing',
+        sourceHost: null,
+      },
+    });
+  }
+
+  // Explicit fetchImpl path (paginated via resultOffset until exceededTransferLimit is false)
+  const fetchImpl = deps.fetchImpl;
+  const allFeatures: ArcGisFeature[] = [];
+  let resultOffset = 0;
+  const pageSize = 500;
+  const maxPages = 50;
+
+  try {
+    for (let page = 0; page < maxPages; page++) {
+      const params = new URLSearchParams({
+        where: `ERF_Number = ${Number(erfNumber)}`,
+        outFields: [
+          'Case_ID',
+          'ERF_Number',
+          'Suburb',
+          'Case_Type',
+          'Type_of_Work_Description',
+          'Submission_Date',
+          'Approval_Date',
+          'Commencement_Date',
+          'Completion_Date',
+          'Area_of_New_Work',
+          'Number_of_Units',
+          'Building_Work_Value',
+          'Financial_Year',
+          'District_Office__',
+        ].join(','),
+        resultOffset: String(resultOffset),
+        resultRecordCount: String(pageSize),
+        returnGeometry: 'false',
+        f: 'json',
+      });
+
+      const response = await fetchImpl(`${endpoint}?${params.toString()}`, {
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: { Accept: 'application/json' },
+      });
+
+      if (!response.ok) {
+        throw new DevelopmentPrecedentUpstreamError(
+          'upstream_error',
+          `Building-plan register responded with HTTP ${response.status}.`,
+        );
+      }
+
+      const payload = await readBoundedJson(response);
+      const pageFeatures = Array.isArray(payload.features) ? payload.features : [];
+      allFeatures.push(...pageFeatures);
+
+      if (payload.exceededTransferLimit !== true || pageFeatures.length === 0) {
+        break;
+      }
+      resultOffset += pageFeatures.length;
+    }
   } catch (error) {
     if (error instanceof DevelopmentPrecedentUpstreamError) {
       return buildResult({
@@ -389,6 +527,11 @@ export async function queryDevelopmentPrecedent(
         unavailableReason: error.reason,
         endpoint,
         retrievedAt,
+        mirrorMeta: {
+          source: 'live_arcgis',
+          snapshotId: null,
+          syncedAt: null,
+        },
       });
     }
     const reason =
@@ -404,12 +547,15 @@ export async function queryDevelopmentPrecedent(
       unavailableReason: reason,
       endpoint,
       retrievedAt,
+      mirrorMeta: {
+        source: 'live_arcgis',
+        snapshotId: null,
+        syncedAt: null,
+      },
     });
   }
 
-  const features = Array.isArray(payload.features) ? payload.features : [];
-
-  const matched = features
+  const matched = allFeatures
     .filter((feature) => {
       const rowSuburb = parseOptionalString(feature.attributes?.Suburb);
       if (!rowSuburb) return false;
@@ -430,5 +576,10 @@ export async function queryDevelopmentPrecedent(
     unavailableReason: null,
     endpoint,
     retrievedAt,
+    mirrorMeta: {
+      source: 'live_arcgis',
+      snapshotId: null,
+      syncedAt: null,
+    },
   });
 }

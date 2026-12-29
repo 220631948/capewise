@@ -255,6 +255,40 @@ assert(
 
 // 1.9 HTTP API Route Handler Contract (handleHeritageRequest)
 console.log('--- Sub-suite 1.9: HTTP Route Handler Contract (handleHeritageRequest) ---');
+const { DurableSpatialMirrorDb: TestMirrorDb } = await import('../src/services/mirror/durableSpatialMirrorDb.ts');
+const { setSpatialMirrorBackend } = await import('../src/services/mirror/spatialMirrorStore.ts');
+const testMirrorDb = new TestMirrorDb({ storagePath: null });
+const testSnapNow = new Date().toISOString();
+testMirrorDb.beginSnapshot({
+  id: 'test-hpoz-snap-1',
+  datasetKey: 'hpoz_polygons',
+  sourceHost: 'citymaps.capetown.gov.za',
+  sourceUrl: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query',
+  startedAt: testSnapNow,
+});
+testMirrorDb.stageHpozPolygons('test-hpoz-snap-1', [
+  {
+    zoneId: 'odp-hpoz-bokaap',
+    zoneName: 'Bo-Kaap Historic Precinct',
+    grading: 'Grade 1',
+    proclamationGazette: 'Government Gazette No. 42363 (Notice 2019/33)',
+    protectionTier: 'National',
+    regulatoryNotice: 'Declared National Heritage Site under NHRA Section 27.',
+    managementLevel: 'National',
+    statementOfSignificance: null,
+    specialProvisions: null,
+    planNumber: null,
+    fileNumber: null,
+    bbox: { minLng: 18.41, minLat: -33.924, maxLng: 18.417, maxLat: -33.918 },
+    geometry: {
+      type: 'Polygon',
+      coordinates: [[[18.41, -33.924], [18.417, -33.924], [18.417, -33.918], [18.41, -33.918], [18.41, -33.924]]],
+    },
+  },
+]);
+testMirrorDb.commitSnapshot({ snapshotId: 'test-hpoz-snap-1', pageCount: 1, syncedAt: testSnapNow });
+setSpatialMirrorBackend(testMirrorDb);
+
 const testParcelsStore = [
   { id: 'erf-bokaap-1', erfNumber: '1029', center: { lng: 18.4135, lat: -33.9210 } },
   { id: 'erf-durbanville-1', erfNumber: '5001', center: { lng: 18.6480, lat: -33.8340 } },
@@ -374,7 +408,8 @@ assert(testRoutePayload?.code === 'PARCEL_NOT_FOUND', 'Returns PARCEL_NOT_FOUND 
 
 // 1.10 PlanningScreeningService Consolidation & MapLayer Reachability
 console.log('--- Sub-suite 1.10: PlanningScreeningService Consolidation & MapLayer Reachability ---');
-// Case 1.10.A: PlanningScreeningService delegates to HeritageService for Bo-Kaap parcel
+
+// Case 1.10.A: PlanningScreeningService reads production HPOZ mirror for Bo-Kaap parcel
 const boKaapScreening = PlanningScreeningService.evaluateProposal(
   {
     id: 'wcgp-bokaap',
@@ -387,7 +422,10 @@ const boKaapScreening = PlanningScreeningService.evaluateProposal(
     proposedLandUse: 'Residential Multi-Unit',
     estimatedFloorAreaM2: 250,
     estimatedUnits: 2,
-  }
+    proposedHeightM: 8.5,
+  },
+  'capewise-default',
+  { mirrorBackend: testMirrorDb }
 );
 const boKaapHeritageRule = boKaapScreening.ruleEvaluations.find((r) => r.ruleId === 'NHRA-HERITAGE-04');
 assert(boKaapHeritageRule?.status === 'review_required', 'Bo-Kaap parcel flags review_required on NHRA-HERITAGE-04');
@@ -409,7 +447,10 @@ const clearScreening = PlanningScreeningService.evaluateProposal(
     proposedLandUse: 'Residential Multi-Unit',
     estimatedFloorAreaM2: 300,
     estimatedUnits: 2,
-  }
+    proposedHeightM: 8.5,
+  },
+  'capewise-default',
+  { mirrorBackend: testMirrorDb }
 );
 const clearHeritageRule = clearScreening.ruleEvaluations.find((r) => r.ruleId === 'NHRA-HERITAGE-04');
 assert(clearHeritageRule?.status === 'clear', 'Durbanville parcel has status clear for overlay');

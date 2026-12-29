@@ -48,6 +48,7 @@ import type {
   SectionalUnitRecord,
   ExclusiveUseAreaRecord,
 } from '@/types/sectionalTitle';
+import type { SectionalTitlePersistenceAdapter } from '../mirror/spatialMirrorStore';
 
 export const SEA_POINT_DEMO_ERF = 'WCPTC016000000000930000111';
 export const SEA_POINT_SG26_ERF = 'C0160000000009300000000000';
@@ -58,9 +59,62 @@ export class SectionalTitleStore {
   private schemesByParentErf = new Map<string, string>(); // parentErfId -> schemeId
   private sectionsBySchemeId = new Map<string, Map<number, SectionalUnitRecord>>();
   private idempotencyKeys = new Map<string, string>(); // idempotencyKey -> schemeId
+  private persistence: SectionalTitlePersistenceAdapter | null = null;
 
-  constructor() {
+  constructor(persistence?: SectionalTitlePersistenceAdapter | null) {
     this.seedDemonstratorFixtures();
+    if (persistence) {
+      this.attachPersistence(persistence);
+    }
+  }
+
+  /**
+   * Attaches a durable persistence adapter (e.g. DurableSpatialMirrorDb) and
+   * hydrates all previously persisted tenant-scoped schemes and sections into
+   * the store's indexes. Browser callers leave persistence null.
+   */
+  public attachPersistence(adapter: SectionalTitlePersistenceAdapter | null): void {
+    this.persistence = adapter;
+    if (!adapter) return;
+    const persisted = adapter.loadAll();
+    for (const scheme of persisted.schemes) {
+      if (!scheme.tenantId || scheme.tenantId === 'system') continue;
+      this.indexTenantScheme(scheme);
+    }
+    for (const [schemeId, sections] of Object.entries(persisted.sectionsBySchemeId)) {
+      const map = new Map<number, SectionalUnitRecord>();
+      for (const sec of sections) {
+        map.set(sec.sectionNumber, sec);
+      }
+      this.sectionsBySchemeId.set(schemeId, map);
+    }
+    for (const [key, schemeId] of Object.entries(persisted.idempotencyKeys)) {
+      this.idempotencyKeys.set(key.trim(), schemeId);
+    }
+  }
+
+  private indexTenantScheme(scheme: SectionalSchemeRecord): void {
+    const cleanTenant = (scheme.tenantId ?? '').trim();
+    if (!cleanTenant) return;
+    const cleanNumber = scheme.schemeNumber.trim().toUpperCase();
+    const cleanErf = scheme.parentErfId.trim().toUpperCase();
+    this.schemesById.set(scheme.id, scheme);
+    this.schemesByNumber.set(this.tenantScopedKey(cleanTenant, cleanNumber), scheme.id);
+    this.schemesByNumber.set(cleanNumber, scheme.id);
+    this.schemesByParentErf.set(this.tenantScopedKey(cleanTenant, cleanErf), scheme.id);
+    this.schemesByParentErf.set(cleanErf, scheme.id);
+
+    const meta = scheme.metadata as Record<string, unknown> | undefined;
+    if (typeof meta?.sg26Code === 'string') {
+      const sg26 = meta.sg26Code.trim().toUpperCase();
+      this.schemesByParentErf.set(this.tenantScopedKey(cleanTenant, sg26), scheme.id);
+      this.schemesByParentErf.set(sg26, scheme.id);
+    }
+    if (typeof meta?.sg21Code === 'string') {
+      const sg21 = meta.sg21Code.trim().toUpperCase();
+      this.schemesByParentErf.set(this.tenantScopedKey(cleanTenant, sg21), scheme.id);
+      this.schemesByParentErf.set(sg21, scheme.id);
+    }
   }
 
   public seedDemonstratorFixtures(): void {
@@ -255,6 +309,10 @@ export class SectionalTitleStore {
     }
 
     this.sectionsBySchemeId.set(schemeId, sectionsMap);
+    if (this.persistence) {
+      this.persistence.saveScheme(scheme);
+      this.persistence.saveSections(schemeId, Array.from(sectionsMap.values()));
+    }
     return scheme;
   }
 
@@ -304,6 +362,34 @@ export class SectionalTitleStore {
     return this.getSchemeById(id, tenantId);
   }
 
+  /**
+   * Resolve all tenant-owned schemes matching any of the supplied cadastral
+   * parcel keys (prclKey, sg26, sg21, erfNumber). Enforces strict exact-match
+   * tenant isolation — the reserved 'system' tenant is never returned to
+   * non-system callers.
+   */
+  public getSchemesByParentErfIds(
+    parentErfIds: string[],
+    tenantId?: string,
+  ): SectionalSchemeRecord[] {
+    const cleanTenant = (tenantId ?? '').trim();
+    if (!cleanTenant || cleanTenant === 'system' || parentErfIds.length === 0) {
+      return [];
+    }
+    const seen = new Set<string>();
+    const matched: SectionalSchemeRecord[] = [];
+    for (const rawKey of parentErfIds) {
+      const key = (rawKey ?? '').trim();
+      if (!key) continue;
+      const scheme = this.getSchemeByParentErf(key, cleanTenant);
+      if (scheme && scheme.tenantId === cleanTenant && !seen.has(scheme.id)) {
+        seen.add(scheme.id);
+        matched.push(scheme);
+      }
+    }
+    return matched;
+  }
+
   public getSchemeByNumber(schemeNumber: string, tenantId?: string): SectionalSchemeRecord | null {
     if (!schemeNumber || !tenantId) return null;
     const id = this.resolveSchemeIdByNumber(schemeNumber, tenantId.trim());
@@ -349,22 +435,14 @@ export class SectionalTitleStore {
       (err as any).code = 'TENANT_REQUIRED';
       throw err;
     }
-    const cleanNumber = scheme.schemeNumber.trim().toUpperCase();
-    const cleanErf = scheme.parentErfId.trim().toUpperCase();
-    this.schemesById.set(scheme.id, scheme);
-    this.schemesByNumber.set(cleanNumber, scheme.id);
-    this.schemesByParentErf.set(cleanErf, scheme.id);
-
-    const meta = scheme.metadata as Record<string, unknown> | undefined;
-    if (typeof meta?.sg26Code === 'string') {
-      this.schemesByParentErf.set(meta.sg26Code.trim().toUpperCase(), scheme.id);
-    }
-    if (typeof meta?.sg21Code === 'string') {
-      this.schemesByParentErf.set(meta.sg21Code.trim().toUpperCase(), scheme.id);
-    }
+    this.indexTenantScheme(scheme);
 
     if (idempotencyKey) {
       this.idempotencyKeys.set(idempotencyKey.trim(), scheme.id);
+    }
+
+    if (this.persistence) {
+      this.persistence.saveScheme(scheme, idempotencyKey);
     }
   }
 
@@ -385,6 +463,9 @@ export class SectionalTitleStore {
       map.set(sec.sectionNumber, sec);
     }
     this.sectionsBySchemeId.set(schemeId, map);
+    if (this.persistence) {
+      this.persistence.saveSections(schemeId, sections);
+    }
   }
 
   public getSection(schemeId: string, sectionNumber: number): SectionalUnitRecord | null {
@@ -410,6 +491,9 @@ export class SectionalTitleStore {
       }
     }
     this.sectionsBySchemeId.delete(id);
+    if (this.persistence) {
+      this.persistence.deleteScheme(id);
+    }
     return true;
   }
 
@@ -419,6 +503,9 @@ export class SectionalTitleStore {
     this.schemesByParentErf.clear();
     this.sectionsBySchemeId.clear();
     this.idempotencyKeys.clear();
+    if (this.persistence) {
+      this.persistence.clearAll();
+    }
     this.seedDemonstratorFixtures();
   }
 }

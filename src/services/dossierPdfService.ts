@@ -672,7 +672,12 @@ export interface StatutorySummaryPdfOptions {
   coordinates: [number, number];
   provenance: {
     parcelSource: 'live-cadastre' | 'DEMO_FIXTURE_CADASTRE';
-    heritageSource: 'cct-odp-split3-live' | 'cct-hpoz-static-seed' | null;
+    heritageSource:
+      | 'spatial-mirror'
+      | 'spatial-mirror-unavailable'
+      | 'cct-odp-split3-live'
+      | 'cct-hpoz-static-seed'
+      | null;
     datasetId: string | null;
     retrievedAt: string;
   };

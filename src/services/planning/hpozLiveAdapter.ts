@@ -53,17 +53,42 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
 } from '../../utils/coordinateGuards';
+import {
+  getSpatialMirrorBackend,
+  type MirrorFreshnessStatus,
+  type SpatialMirrorBackend,
+} from '../mirror/spatialMirrorStore';
 
-export const ODP_SPLIT_3_HPOZ_URL =
-  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query';
+export const RETIRED_QA_HPOZ_HOST = 'esapqa.capetown.gov.za';
+
+export const PRODUCTION_HPOZ_FEATURESERVER_URL =
+  'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query';
+
+export const ODP_SPLIT_3_HPOZ_URL = PRODUCTION_HPOZ_FEATURESERVER_URL;
 
 export const STATIC_HERITAGE_DATASET_ID = 'cct-heritage-overlay-v1';
 export const STATIC_HERITAGE_DATASET_VERSION_DATE = '2025-06-30';
 export const LIVE_HERITAGE_DATASET_ID = 'DATA-022';
 
 const DEFAULT_TIMEOUT_MS = 12_000;
-const MAX_RESPONSE_BYTES = 3_000_000;
+const MAX_RESPONSE_BYTES = 2_800_000;
+const DEFAULT_HPOZ_PAGE_SIZE = 100;
+const MAX_HPOZ_PAGES = 500;
 const CACHE_TTL_MS = 15 * 60 * 1000;
+
+export function assertNotRetiredQaHost(endpointUrl: string): void {
+  let hostname = '';
+  try {
+    hostname = new URL(endpointUrl).hostname.toLowerCase();
+  } catch {
+    return;
+  }
+  if (hostname === RETIRED_QA_HPOZ_HOST) {
+    throw new Error(
+      `Retired QA host "${RETIRED_QA_HPOZ_HOST}" is disallowed in production screening paths; use ${PRODUCTION_HPOZ_FEATURESERVER_URL}`,
+    );
+  }
+}
 
 export type HeritageVerdict =
   | 'INSIDE_MAPPED_HPOZ'
@@ -72,7 +97,11 @@ export type HeritageVerdict =
   | 'UNKNOWN_COVERAGE'
   | 'REVIEW_REQUIRED';
 
-export type HeritageDataSource = 'cct-odp-split3-live' | 'cct-hpoz-static-seed';
+export type HeritageDataSource =
+  | 'spatial-mirror'
+  | 'spatial-mirror-unavailable'
+  | 'cct-odp-split3-live'
+  | 'cct-hpoz-static-seed';
 
 export interface StructureAgeEvaluation {
   yearBuilt: number | null;
@@ -119,6 +148,12 @@ export interface HeritageStatusResult {
   planNumber?: string | null;
   fileNumber?: string | null;
   liveFallbackReason?: string | null;
+  /** Spatial mirror snapshot provenance & freshness metadata */
+  snapshotId?: string | null;
+  syncedAt?: string | null;
+  sourceHost?: string | null;
+  snapshotFreshness?: MirrorFreshnessStatus;
+  isStale?: boolean;
 }
 
 export interface NormalizedHpozProperties {
@@ -143,6 +178,8 @@ export interface HpozLiveDeps {
   timeoutMs?: number;
   endpoint?: string;
   bypassCache?: boolean;
+  mirrorBackend?: SpatialMirrorBackend | null;
+  freshnessThresholdMs?: number;
 }
 
 interface LiveCacheEntry {
@@ -603,6 +640,171 @@ export function evaluateHeritageAgainstFeatures(
   }
 }
 
+/**
+ * Evaluate HPOZ status synchronously against the local spatial mirror.
+ * Fails closed to UNKNOWN_COVERAGE when the mirror is missing/empty and
+ * marks stale snapshots (`isStale: true`, `advisoryReview: true`) without
+ * ever falling back to the retired 5-box static boundaries.
+ */
+export function evaluateHeritageFromMirror(
+  lngLat: [number, number] | { lat: number; lng: number } | null | undefined,
+  options?: HeritageCheckOptions,
+  deps: {
+    mirrorBackend?: SpatialMirrorBackend | null;
+    now?: () => Date;
+    freshnessThresholdMs?: number;
+  } = {},
+): HeritageStatusResult {
+  const nowDate = (deps.now ?? (() => new Date()))();
+  const retrievedAt = nowDate.toISOString();
+  const section34 = evaluateSection34(options, nowDate);
+  const backend =
+    deps.mirrorBackend !== undefined ? deps.mirrorBackend : getSpatialMirrorBackend();
+
+  const coords = extractCoordinates(lngLat);
+  if (!coords) {
+    return {
+      verdict: 'UNKNOWN_COVERAGE',
+      status: 'unknown',
+      zoneId: null,
+      zoneName: null,
+      grade: null,
+      protectionTier: null,
+      permitRequired: false,
+      advisoryReview: true,
+      distanceMeters: -1,
+      provenanceNote:
+        'Coordinates outside valid EPSG:4326 bounds or uninitialized [0, 0]. Heritage status requires manual review.',
+      proclamationGazette: null,
+      section34,
+      isStructureAge60Plus: section34.isStructureAge60Plus,
+      structureAgeYears: section34.ageYears,
+      datasetId: LIVE_HERITAGE_DATASET_ID,
+      datasetVersionDate: retrievedAt.slice(0, 10),
+      retrievedAt,
+      dataSource: 'spatial-mirror-unavailable',
+      snapshotId: null,
+      syncedAt: null,
+      sourceHost: null,
+      snapshotFreshness: 'missing',
+      isStale: true,
+    };
+  }
+
+  if (!backend) {
+    return {
+      verdict: 'UNKNOWN_COVERAGE',
+      status: 'unknown',
+      zoneId: null,
+      zoneName: null,
+      grade: null,
+      protectionTier: null,
+      permitRequired: false,
+      advisoryReview: true,
+      distanceMeters: -1,
+      provenanceNote:
+        'Local HPOZ spatial mirror is unavailable. Heritage coverage could not be verified; manual review required.',
+      proclamationGazette: null,
+      section34,
+      isStructureAge60Plus: section34.isStructureAge60Plus,
+      structureAgeYears: section34.ageYears,
+      datasetId: LIVE_HERITAGE_DATASET_ID,
+      datasetVersionDate: retrievedAt.slice(0, 10),
+      retrievedAt,
+      dataSource: 'spatial-mirror-unavailable',
+      snapshotId: null,
+      syncedAt: null,
+      sourceHost: null,
+      snapshotFreshness: 'missing',
+      isStale: true,
+      liveFallbackReason: 'Spatial mirror backend not initialized',
+    };
+  }
+
+  const mirrorQuery = backend.queryHpozPolygons({
+    now: nowDate,
+    freshnessThresholdMs: deps.freshnessThresholdMs,
+    point: coords,
+  });
+
+  if (!mirrorQuery.snapshot || mirrorQuery.freshness.freshnessStatus === 'missing') {
+    return {
+      verdict: 'UNKNOWN_COVERAGE',
+      status: 'unknown',
+      zoneId: null,
+      zoneName: null,
+      grade: null,
+      protectionTier: null,
+      permitRequired: false,
+      advisoryReview: true,
+      distanceMeters: -1,
+      provenanceNote:
+        'No active HPOZ snapshot in the local spatial mirror. Heritage coverage is unknown; manual review required.',
+      proclamationGazette: null,
+      section34,
+      isStructureAge60Plus: section34.isStructureAge60Plus,
+      structureAgeYears: section34.ageYears,
+      datasetId: LIVE_HERITAGE_DATASET_ID,
+      datasetVersionDate: retrievedAt.slice(0, 10),
+      retrievedAt,
+      dataSource: 'spatial-mirror-unavailable',
+      snapshotId: null,
+      syncedAt: null,
+      sourceHost: null,
+      snapshotFreshness: 'missing',
+      isStale: true,
+      liveFallbackReason: 'No active HPOZ mirror snapshot',
+    };
+  }
+
+  const normalizedFeatures: NormalizedHpozFeature[] = mirrorQuery.polygons.map((poly) => ({
+    type: 'Feature',
+    id: poly.zoneId,
+    properties: {
+      zoneId: poly.zoneId,
+      zoneName: poly.zoneName,
+      grading: poly.grading,
+      proclamationGazette: poly.proclamationGazette,
+      protectionTier: poly.protectionTier,
+      regulatoryNotice: poly.regulatoryNotice,
+      managementLevel: poly.managementLevel,
+      statementOfSignificance: poly.statementOfSignificance,
+      specialProvisions: poly.specialProvisions,
+      planNumber: poly.planNumber,
+      fileNumber: poly.fileNumber,
+    },
+    geometry: poly.geometry,
+  }));
+
+  const syncedAt = mirrorQuery.freshness.syncedAt;
+  const evaluated = evaluateHeritageAgainstFeatures(
+    coords,
+    normalizedFeatures,
+    options,
+    {
+      datasetId: LIVE_HERITAGE_DATASET_ID,
+      datasetVersionDate: (syncedAt ?? retrievedAt).slice(0, 10),
+      retrievedAt,
+      dataSource: 'spatial-mirror',
+    },
+    nowDate,
+  );
+
+  const isStale = mirrorQuery.freshness.isStale;
+  return {
+    ...evaluated,
+    advisoryReview: evaluated.advisoryReview || isStale,
+    provenanceNote: isStale
+      ? `${evaluated.provenanceNote} Mirror HPOZ snapshot (${syncedAt ?? 'unknown'}) exceeds freshness threshold; manual review required.`
+      : evaluated.provenanceNote,
+    snapshotId: mirrorQuery.snapshot.id,
+    syncedAt,
+    sourceHost: mirrorQuery.snapshot.sourceHost,
+    snapshotFreshness: mirrorQuery.freshness.freshnessStatus,
+    isStale,
+  };
+}
+
 export async function fetchLiveHpozFeatures(
   deps: HpozLiveDeps = {}
 ): Promise<{ features: NormalizedHpozFeature[]; retrievedAt: string }> {
@@ -619,48 +821,74 @@ export async function fetchLiveHpozFeatures(
     throw new Error('fetch is not available for live HPOZ query');
   }
 
-  const baseUrl = deps.endpoint ?? ODP_SPLIT_3_HPOZ_URL;
-  const params = new URLSearchParams({
-    where: '1=1',
-    outFields:
-      'OBJECTID,CNSR_AREA,GZT_NMBR,GZT_DATE,STTS,STMT_SGNF,HPO,GRD,ML,PLAN_NMBR,FILE_NMBR,SPCL_PRVS',
-    returnGeometry: 'true',
-    outSR: '4326',
-    geometryPrecision: '6',
-    f: 'geojson',
-  });
+  const baseUrl = deps.endpoint ?? PRODUCTION_HPOZ_FEATURESERVER_URL;
+  assertNotRetiredQaHost(baseUrl);
 
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const res = await fetchImpl(`${baseUrl}?${params.toString()}`, {
-    method: 'GET',
-    headers: { Accept: 'application/geo+json, application/json' },
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) {
-    throw new Error(`HPOZ live upstream HTTP ${res.status}`);
-  }
-  const rawText = await res.text();
+  const allFeatures: NormalizedHpozFeature[] = [];
+  let offset = 0;
 
-  if (rawText.length > MAX_RESPONSE_BYTES) {
-    throw new Error('HPOZ live response exceeded size budget');
+  for (let page = 0; page < MAX_HPOZ_PAGES; page++) {
+    const params = new URLSearchParams({
+      where: '1=1',
+      outFields:
+        'OBJECTID,CNSR_AREA,GZT_NMBR,GZT_DATE,STTS,STMT_SGNF,HPO,GRD,ML,PLAN_NMBR,FILE_NMBR,SPCL_PRVS',
+      orderByFields: 'OBJECTID ASC',
+      returnGeometry: 'true',
+      outSR: '4326',
+      geometryPrecision: '6',
+      resultOffset: String(offset),
+      resultRecordCount: String(DEFAULT_HPOZ_PAGE_SIZE),
+      f: 'geojson',
+    });
+
+    const res = await fetchImpl(`${baseUrl}?${params.toString()}`, {
+      method: 'GET',
+      headers: { Accept: 'application/geo+json, application/json' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      throw new Error(`HPOZ live upstream HTTP ${res.status}`);
+    }
+    const rawText = await res.text();
+
+    if (new TextEncoder().encode(rawText).byteLength > MAX_RESPONSE_BYTES) {
+      throw new Error('HPOZ live response exceeded size budget');
+    }
+
+    const parsed = JSON.parse(rawText) as Record<string, unknown>;
+    const rawFeatures = Array.isArray(parsed.features) ? parsed.features : [];
+    const pageFeatures = parseLiveHpozGeoJson(parsed);
+    allFeatures.push(...pageFeatures);
+
+    const exceeded =
+      parsed.exceededTransferLimit === true ||
+      Boolean(
+        parsed.properties &&
+          typeof parsed.properties === 'object' &&
+          (parsed.properties as Record<string, unknown>).exceededTransferLimit === true,
+      );
+
+    if (!exceeded || rawFeatures.length === 0) {
+      break;
+    }
+    offset += rawFeatures.length;
   }
 
-  const parsed = JSON.parse(rawText);
-  const features = parseLiveHpozGeoJson(parsed);
-  if (features.length === 0) {
+  if (allFeatures.length === 0) {
     throw new Error('HPOZ live endpoint returned zero valid polygons');
   }
 
   const retrievedAt = nowDate.toISOString();
   if (!deps.endpoint) {
     liveCache = {
-      features,
+      features: allFeatures,
       fetchedAtMs: nowMs,
       retrievedAtIso: retrievedAt,
     };
   }
 
-  return { features, retrievedAt };
+  return { features: allFeatures, retrievedAt };
 }
 
 export async function evaluateHeritageLive(
@@ -670,6 +898,33 @@ export async function evaluateHeritageLive(
 ): Promise<HeritageStatusResult> {
   const nowFn = deps.now ?? (() => new Date());
   const nowDate = nowFn();
+
+  // Prefer the local spatial mirror when registered (unless caller explicitly
+  // passed a fetchImpl without a mirrorBackend for unit-testing live pagination).
+  const mirrorBackend =
+    deps.mirrorBackend !== undefined
+      ? deps.mirrorBackend
+      : deps.fetchImpl
+        ? null
+        : getSpatialMirrorBackend();
+
+  if (mirrorBackend) {
+    return evaluateHeritageFromMirror(lngLat, options, {
+      mirrorBackend,
+      now: nowFn,
+      freshnessThresholdMs: deps.freshnessThresholdMs,
+    });
+  }
+
+  // If no mirror backend is active and no explicit fetchImpl was injected,
+  // fail closed to UNKNOWN_COVERAGE without hitting live ArcGIS or static 5-box fallback.
+  if (!deps.fetchImpl) {
+    return evaluateHeritageFromMirror(lngLat, options, {
+      mirrorBackend: null,
+      now: nowFn,
+      freshnessThresholdMs: deps.freshnessThresholdMs,
+    });
+  }
 
   try {
     const { features, retrievedAt } = await fetchLiveHpozFeatures(deps);
@@ -687,18 +942,34 @@ export async function evaluateHeritageLive(
     );
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
-    return evaluateHeritageAgainstFeatures(
-      lngLat,
-      normalizeStaticHpozFeatures(),
-      options,
-      {
-        datasetId: STATIC_HERITAGE_DATASET_ID,
-        datasetVersionDate: STATIC_HERITAGE_DATASET_VERSION_DATE,
-        retrievedAt: nowDate.toISOString(),
-        dataSource: 'cct-hpoz-static-seed',
-        liveFallbackReason: reason,
-      },
-      nowDate
-    );
+    const section34 = evaluateSection34(options, nowDate);
+    const retrievedAt = nowDate.toISOString();
+    return {
+      verdict: 'UNKNOWN_COVERAGE',
+      status: 'unknown',
+      zoneId: null,
+      zoneName: null,
+      grade: null,
+      protectionTier: null,
+      permitRequired: false,
+      advisoryReview: true,
+      distanceMeters: -1,
+      provenanceNote:
+        'Production HPOZ coverage unavailable and static bounding-box fallback is retired. Manual heritage verification required.',
+      proclamationGazette: null,
+      section34,
+      isStructureAge60Plus: section34.isStructureAge60Plus,
+      structureAgeYears: section34.ageYears,
+      datasetId: LIVE_HERITAGE_DATASET_ID,
+      datasetVersionDate: retrievedAt.slice(0, 10),
+      retrievedAt,
+      dataSource: 'spatial-mirror-unavailable',
+      snapshotId: null,
+      syncedAt: null,
+      sourceHost: null,
+      snapshotFreshness: 'missing',
+      isStale: true,
+      liveFallbackReason: reason,
+    };
   }
 }

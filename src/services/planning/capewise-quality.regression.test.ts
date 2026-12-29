@@ -238,7 +238,39 @@ async function main(): Promise<void> {
   });
 
   // 7. Rule engine: versioned rules, pinned datasets, advisory framing, FAR verdict.
-  await check('rule-engine/versioning-and-verdicts', () => {
+  await check('rule-engine/versioning-and-verdicts', async () => {
+    const { DurableSpatialMirrorDb } = await import('../mirror/durableSpatialMirrorDb');
+    const mirror = new DurableSpatialMirrorDb({ storagePath: null });
+    const nowIso = new Date().toISOString();
+    mirror.beginSnapshot({
+      id: 'reg-hpoz-1',
+      datasetKey: 'hpoz_polygons',
+      sourceHost: 'citymaps.capetown.gov.za',
+      sourceUrl: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query',
+      startedAt: nowIso,
+    });
+    mirror.stageHpozPolygons('reg-hpoz-1', [
+      {
+        zoneId: 'odp-hpoz-bokaap',
+        zoneName: 'Bo-Kaap Historic Precinct',
+        grading: 'Grade 1',
+        proclamationGazette: 'Government Gazette No. 42363',
+        protectionTier: 'National',
+        regulatoryNotice: 'Declared National Heritage Site.',
+        managementLevel: 'National',
+        statementOfSignificance: null,
+        specialProvisions: null,
+        planNumber: null,
+        fileNumber: null,
+        bbox: { minLng: 18.41, minLat: -33.924, maxLng: 18.417, maxLat: -33.918 },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[[18.41, -33.924], [18.417, -33.924], [18.417, -33.918], [18.41, -33.918], [18.41, -33.924]]],
+        },
+      },
+    ]);
+    mirror.commitSnapshot({ snapshotId: 'reg-hpoz-1', pageCount: 1, syncedAt: nowIso });
+
     const okProposal = {
       proposedLandUse: 'Residential Multi-Unit',
       estimatedFloorAreaM2: 350,
@@ -246,7 +278,9 @@ async function main(): Promise<void> {
       proposedHeightM: 8.5,
       parkingBaysProvided: 3,
     };
-    const ok = PlanningScreeningService.evaluateProposal(RETREAT_1029, okProposal, 'tenant_companya');
+    const ok = PlanningScreeningService.evaluateProposal(RETREAT_1029, okProposal, 'tenant_companya', {
+      mirrorBackend: mirror,
+    });
     assert.equal(ok.overallStatus, 'clear');
     assert.equal(ok.tenantId, 'tenant_companya');
     for (const r of ok.ruleEvaluations) {
@@ -259,6 +293,7 @@ async function main(): Promise<void> {
       RETREAT_1029,
       { ...okProposal, estimatedFloorAreaM2: 900, proposedHeightM: 14 },
       'tenant_companya',
+      { mirrorBackend: mirror },
     );
     assert.equal(big.overallStatus, 'constraint_identified');
     assert.ok(big.ruleEvaluations.some((r) => r.ruleId === 'MPBL-FAR-01' && r.status === 'constraint_identified'));

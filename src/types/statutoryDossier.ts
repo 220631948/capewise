@@ -22,7 +22,11 @@ export type StatutoryDossierType = 'rezoning' | 'heritage' | 'valuation_appeal';
 
 export type StatutoryParcelSource = 'live-cadastre' | 'DEMO_FIXTURE_CADASTRE';
 
-export type StatutoryHeritageSource = 'cct-odp-split3-live' | 'cct-hpoz-static-seed';
+export type StatutoryHeritageSource =
+  | 'spatial-mirror'
+  | 'spatial-mirror-unavailable'
+  | 'cct-odp-split3-live'
+  | 'cct-hpoz-static-seed';
 
 export interface StatutoryDossierProvenance {
   parcelSource: StatutoryParcelSource;

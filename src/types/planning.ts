@@ -107,6 +107,15 @@ export interface ScreeningAssessment {
   advisoryDisclaimer: string;
   evaluatedAt: string;
   datasetVersions: Record<string, string>;
+  datasetFreshness?: Record<
+    string,
+    {
+      syncedAt: string | null;
+      freshnessStatus: 'fresh' | 'stale' | 'missing';
+      snapshotId?: string | null;
+      sourceHost?: string | null;
+    }
+  >;
   tenantId: string;
 }
 

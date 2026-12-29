@@ -93,6 +93,38 @@ async function runAllPlanningTests() {
 
   // 2. PlanningScreeningService (Feature 1)
   console.log('\n2. PlanningScreeningService (Statutory Pre-Screening):');
+  const { DurableSpatialMirrorDb: ServicesMirrorDb } = await import('../src/services/mirror/durableSpatialMirrorDb.ts');
+  const servicesMirror = new ServicesMirrorDb({ storagePath: null });
+  const servicesNowIso = new Date().toISOString();
+  servicesMirror.beginSnapshot({
+    id: 'svc-hpoz-1',
+    datasetKey: 'hpoz_polygons',
+    sourceHost: 'citymaps.capetown.gov.za',
+    sourceUrl: 'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query',
+    startedAt: servicesNowIso,
+  });
+  servicesMirror.stageHpozPolygons('svc-hpoz-1', [
+    {
+      zoneId: 'odp-hpoz-bokaap',
+      zoneName: 'Bo-Kaap Historic Precinct',
+      grading: 'Grade 1',
+      proclamationGazette: 'Government Gazette No. 42363',
+      protectionTier: 'National',
+      regulatoryNotice: 'Declared National Heritage Site.',
+      managementLevel: 'National',
+      statementOfSignificance: null,
+      specialProvisions: null,
+      planNumber: null,
+      fileNumber: null,
+      bbox: { minLng: 18.41, minLat: -33.924, maxLng: 18.417, maxLat: -33.918 },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[[18.41, -33.924], [18.417, -33.924], [18.417, -33.918], [18.41, -33.918], [18.41, -33.924]]],
+      },
+    },
+  ]);
+  servicesMirror.commitSnapshot({ snapshotId: 'svc-hpoz-1', pageCount: 1, syncedAt: servicesNowIso });
+
   const compliantProposal = {
     proposedLandUse: 'Residential Multi-Unit',
     estimatedFloorAreaM2: 300,
@@ -100,7 +132,12 @@ async function runAllPlanningTests() {
     proposedHeightM: 8.0,
     parkingBaysProvided: 2
   };
-  const screeningClean = PlanningScreeningService.evaluateProposal(retreatParcel as any, compliantProposal);
+  const screeningClean = PlanningScreeningService.evaluateProposal(
+    retreatParcel as any,
+    compliantProposal,
+    'capewise-default',
+    { mirrorBackend: servicesMirror }
+  );
   assert(screeningClean.overallStatus === 'clear', 'Clear proposal evaluated as clear');
   assert(screeningClean.ruleEvaluations.length >= 3, 'Evaluates FAR, height, and parking rules');
 
@@ -111,7 +148,12 @@ async function runAllPlanningTests() {
     proposedHeightM: 18.0, // Exceeds 10m limit
     parkingBaysProvided: 0
   };
-  const screeningViolating = PlanningScreeningService.evaluateProposal(retreatParcel as any, excessiveProposal);
+  const screeningViolating = PlanningScreeningService.evaluateProposal(
+    retreatParcel as any,
+    excessiveProposal,
+    'capewise-default',
+    { mirrorBackend: servicesMirror }
+  );
   assert(screeningViolating.overallStatus === 'constraint_identified', 'Identifies statutory constraint on excessive proposal');
   assert(screeningViolating.ruleEvaluations.some(r => r.status === 'constraint_identified'), 'Flags height and FAR rule departures');
 

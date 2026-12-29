@@ -31,9 +31,11 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-06: Created for Beyond Limits Cycle 2 GeoAI + DATA-022 vertical.
+ *   - 2026-12-29: Retired QA host esapqa.capetown.gov.za in favour of production
+ *     citymaps.capetown.gov.za and local spatial mirror reads.
  *
  * AI AGENT NOTES:
- *   - Egress host esapqa.capetown.gov.za is already in /api/proxy allowedDomains.
+ *   - Egress host citymaps.capetown.gov.za is in /api/proxy allowedDomains.
  * ============================================================
  */
 
@@ -75,7 +77,7 @@ export function createHeritageLookupTool(
     tier: 'planning',
     costEstimateCent: 0,
     requiresAuth: true,
-    egress: ['esapqa.capetown.gov.za'],
+    egress: ['citymaps.capetown.gov.za'],
     handler: async (
       input,
       ctx: AgentToolContext
@@ -109,7 +111,9 @@ export function createHeritageLookupTool(
         }
       );
 
-      const isLive = result.dataSource === 'cct-odp-split3-live';
+      const isLive =
+        result.dataSource === 'cct-odp-split3-live' ||
+        result.dataSource === 'spatial-mirror';
       const locationPart =
         result.verdict === 'INSIDE_MAPPED_HPOZ'
           ? `INSIDE_MAPPED_HPOZ (${result.zoneName}${result.proclamationGazette ? `, ${result.proclamationGazette}` : ''})`
@@ -117,12 +121,15 @@ export function createHeritageLookupTool(
             ? `WITHIN_50M_BUFFER (${result.distanceMeters}m from ${result.zoneName})`
             : `${result.verdict} (outside 50m of mapped HPOZ; Section 34 NHRA applies province-wide — never heritage-clear)`;
 
-      const summary = `Heritage check [${result.dataSource ?? 'cct-hpoz-static-seed'}]: ${locationPart}. ${result.section34.advisoryNotice}`;
+      const summary = `Heritage check [${result.dataSource ?? 'spatial-mirror-unavailable'}]: ${locationPart}. ${result.section34.advisoryNotice}`;
 
       const evidence: EvidenceItem = {
         id: `${ctx.traceId}:heritage_lookup`,
         source: isLive ? 'cct-open-data' : 'computed',
-        sourceUrl: isLive ? ODP_SPLIT_3_HPOZ_URL : 'local://coctHeritageBoundaries',
+        sourceUrl:
+          result.dataSource === 'spatial-mirror'
+            ? `mirror://spatial_mirror/hpoz_polygons/${result.snapshotId ?? 'active'}`
+            : ODP_SPLIT_3_HPOZ_URL,
         toolName: 'heritage_lookup',
         capturedAt: result.retrievedAt,
         geometryType: 'polygon',

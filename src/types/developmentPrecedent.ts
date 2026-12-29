@@ -111,7 +111,7 @@ export interface DevelopmentPrecedentResult {
   /** Null when the tier is not TIER_1_OFFICIAL_REGISTER. */
   summary: DevelopmentPrecedentSummary | null;
   /** Present only when the tier is UPSTREAM_UNAVAILABLE. */
-  unavailableReason: 'timeout' | 'upstream_error' | 'invalid_response' | null;
+  unavailableReason: 'timeout' | 'upstream_error' | 'invalid_response' | 'mirror_unavailable' | null;
   /** Dated provenance for the exact dataset and query that produced this result. */
   provenance: {
     provider: string;
@@ -123,6 +123,12 @@ export interface DevelopmentPrecedentResult {
     attribution: string;
     /** Documents the register's own coverage window, as published. */
     registerCoverage: string;
+    /** Explicit mirror snapshot provenance when served from the local spatial mirror. */
+    source?: 'spatial_mirror' | 'live_arcgis';
+    snapshotId?: string | null;
+    syncedAt?: string | null;
+    freshnessStatus?: 'fresh' | 'stale' | 'missing';
+    sourceHost?: string | null;
   };
   /** Mandatory notice. Present on every result, including empty ones. */
   statutoryNotice: string;

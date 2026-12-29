@@ -154,7 +154,7 @@ describe('resolveParcelByErf & statutory pipeline contracts', () => {
     assert.strictEqual(clientResult.datasetId, apiBody.assessment.datasetId);
     assert.strictEqual(clientResult.dataSource, apiBody.assessment.dataSource);
 
-    // Direct HeritageService check for outside-mapped parcel never claims "heritage-clear"
+    // Direct HeritageService check when upstream is offline fails closed to UNKNOWN_COVERAGE
     const durbanville = await HeritageService.checkHeritageStatusLive(
       [18.65, -33.83],
       undefined,
@@ -164,10 +164,11 @@ describe('resolveParcelByErf & statutory pipeline contracts', () => {
         },
       }
     );
-    assert.strictEqual(durbanville.verdict, 'OUTSIDE_MAPPED_EXTENT');
+    assert.strictEqual(durbanville.verdict, 'UNKNOWN_COVERAGE');
+    assert.strictEqual(durbanville.advisoryReview, true);
     assert.ok(
-      durbanville.provenanceNote.toLowerCase().includes('does not mean heritage-clear'),
-      'Outside mapped HPOZ must explicitly note it is not heritage-clear'
+      durbanville.provenanceNote.toLowerCase().includes('manual heritage verification required'),
+      'Offline HPOZ check must fail closed and require manual verification'
     );
   });
 

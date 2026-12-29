@@ -541,6 +541,9 @@ import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
 import { sectionalTitleStore } from './src/services/property/SectionalTitleStore.ts';
+import { DurableSpatialMirrorDb } from './src/services/mirror/durableSpatialMirrorDb.ts';
+import { setSpatialMirrorBackend } from './src/services/mirror/spatialMirrorStore.ts';
+import { handleSchemeByCoordinateRequest } from './src/server/routes/schemeCoordinateRoute.ts';
 import { sectionalTitleIngestService } from './src/services/property/SectionalTitleIngestService.ts';
 import {
   createRequireAuth,
@@ -7050,42 +7053,16 @@ async function startServer() {
     }
   });
 
-  // 2. Spatial resolution of sectional scheme by coordinate
+  // 2. Spatial resolution of sectional scheme by coordinate (cadastre polygon join against persisted tenant schemes)
+  const spatialMirrorDb = new DurableSpatialMirrorDb();
+  setSpatialMirrorBackend(spatialMirrorDb);
+  sectionalTitleStore.attachPersistence(spatialMirrorDb);
+
   app.get('/api/schemes/by-coordinate', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
-      const { lng, lat } = req.query;
-      if (lng === undefined || lat === undefined) {
-        return res.status(400).json({ error: 'Coordinates lng and lat are required', code: 'MISSING_COORDINATES' });
-      }
-
-      const numLng = Number(lng);
-      const numLat = Number(lat);
-
-      if (!Number.isFinite(numLng) || !Number.isFinite(numLat)) {
-        return res.status(400).json({
-          error: 'Coordinates lng and lat must be valid numbers',
-          code: 'INVALID_COORDINATES',
-        });
-      }
-
-      if (numLng === 0 && numLat === 0) {
-        return res.status(400).json({
-          error: 'Spatial operations cannot be anchored on Null Island [0,0]',
-          code: 'NULL_ISLAND_REJECTED',
-        });
-      }
-
-      if (numLng < 17.5 || numLng > 20.0 || numLat < -35.0 || numLat > -30.0) {
-        return res.status(400).json({
-          error: 'Coordinates outside Western Cape bounds',
-          code: 'OUT_OF_BOUNDS',
-        });
-      }
-
-      return res.status(404).json({
-        error: 'Sectional title spatial coordinate resolution is not yet implemented (requires cadastre polygon join)',
-        code: 'SCHEME_RESOLVER_NOT_IMPLEMENTED',
-        coordinates: [numLng, numLat],
+      await handleSchemeByCoordinateRequest(req as any, res, {
+        mirrorBackend: spatialMirrorDb,
+        store: sectionalTitleStore,
       });
     } catch (err) {
       sendSafeError(res, err, { code: 'COORDINATE_LOOKUP_FAILED', message: 'Coordinate lookup failed' });

@@ -58,6 +58,8 @@ const VALID_PARCEL_SOURCES = new Set<StatutoryParcelSource>([
 ]);
 
 const VALID_HERITAGE_SOURCES = new Set<StatutoryHeritageSource>([
+  'spatial-mirror',
+  'spatial-mirror-unavailable',
   'cct-odp-split3-live',
   'cct-hpoz-static-seed',
 ]);

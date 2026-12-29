@@ -47,7 +47,14 @@
 
 import { DevelopmentProposalInput, ScreeningAssessment, StatutoryRuleEvaluation, ScreeningStatus } from '@/types/planning';
 import { ErfRecord } from '@/types/spatial';
-import { HeritageService } from './HeritageService.ts';
+import { evaluateHeritageFromMirror } from './hpozLiveAdapter';
+import type { SpatialMirrorBackend } from '../mirror/spatialMirrorStore';
+
+export interface PlanningScreeningOptions {
+  mirrorBackend?: SpatialMirrorBackend | null;
+  now?: () => Date;
+  freshnessThresholdMs?: number;
+}
 
 interface ZoningSchemeParameters {
   maxFloorFactor: number;
@@ -123,7 +130,8 @@ export class PlanningScreeningService {
   public static evaluateProposal(
     parcel: ErfRecord,
     proposal: DevelopmentProposalInput,
-    tenantId = 'capewise-default'
+    tenantId = 'capewise-default',
+    options: PlanningScreeningOptions = {}
   ): ScreeningAssessment {
     const assessmentId = `screen-${parcel.id || parcel.erfNumber}-${Date.now()}`;
     const rawZoning = String(parcel.zoning || parcel.zoningCategory || 'SR1').toUpperCase();
@@ -225,7 +233,7 @@ export class PlanningScreeningService {
       });
     }
 
-    // Rule 4: Heritage Protection Overlay Zone (HPOZ) & Section 34 (consolidated via HeritageService)
+    // Rule 4: Heritage Protection Overlay Zone (HPOZ) & Section 34 (read from production spatial mirror)
     const pAny = parcel as any;
     const parcelCoord: [number, number] | null =
       (Array.isArray(pAny.lngLat) && pAny.lngLat.length >= 2 ? [Number(pAny.lngLat[0]), Number(pAny.lngLat[1])] : null) ||
@@ -234,17 +242,39 @@ export class PlanningScreeningService {
       (Array.isArray(pAny.coordinates?.[0]?.[0]) ? [Number(pAny.coordinates[0][0][0]), Number(pAny.coordinates[0][0][1])] : null) ||
       null;
 
-    const heritageResult = HeritageService.checkHeritageStatus(parcelCoord, {
-      structureAgeYears: (proposal as any).structureAgeYears,
-      yearBuilt: (proposal as any).yearBuilt,
-    });
+    const heritageResult = evaluateHeritageFromMirror(
+      parcelCoord,
+      {
+        structureAgeYears: (proposal as any).structureAgeYears,
+        yearBuilt: (proposal as any).yearBuilt,
+      },
+      {
+        mirrorBackend: options.mirrorBackend,
+        now: options.now,
+        freshnessThresholdMs: options.freshnessThresholdMs,
+      }
+    );
 
     const isInsideHpoz = heritageResult.verdict === 'INSIDE_MAPPED_HPOZ';
     const isBuffer50m = heritageResult.verdict === 'WITHIN_50M_BUFFER';
+    const isUnknownCoverage =
+      heritageResult.verdict === 'UNKNOWN_COVERAGE' ||
+      heritageResult.verdict === 'REVIEW_REQUIRED';
+    const isStaleSnapshot =
+      Boolean(heritageResult.isStale) ||
+      heritageResult.snapshotFreshness === 'stale' ||
+      heritageResult.snapshotFreshness === 'missing';
     const isSec34Triggered = Boolean(heritageResult.section34?.section34Triggered);
     const hasManualHeritageFlag = Boolean(proposal.hasHeritageStructure || (parcel as any).isHeritage);
 
-    if (isInsideHpoz || hasManualHeritageFlag || isSec34Triggered || isBuffer50m) {
+    if (
+      isInsideHpoz ||
+      hasManualHeritageFlag ||
+      isSec34Triggered ||
+      isBuffer50m ||
+      isUnknownCoverage ||
+      isStaleSnapshot
+    ) {
       let thresholdValue = 'Section 34 NHRA / HPOZ statutory review';
       let proposedValue = 'Heritage asset flagged';
       let policyRef = 'National Heritage Resources Act (Act 25 of 1999) & CoCT HPOZ Overlay';
@@ -255,6 +285,16 @@ export class PlanningScreeningService {
         proposedValue = heritageResult.zoneName || 'Inside HPOZ';
         policyRef = heritageResult.proclamationGazette || policyRef;
         followUp = 'Heritage approval required from CoCT and HWC prior to development.';
+      } else if (isUnknownCoverage) {
+        thresholdValue = 'Verified production HPOZ mirror coverage required';
+        proposedValue = 'UNKNOWN_COVERAGE (mirror unavailable or invalid coordinates)';
+        policyRef = 'National Heritage Resources Act (Act 25 of 1999) & CoCT HPOZ Overlay';
+        followUp = 'Refresh the municipal HPOZ mirror snapshot or perform manual heritage verification before relying on this screening.';
+      } else if (isStaleSnapshot) {
+        thresholdValue = 'Fresh production HPOZ mirror snapshot required';
+        proposedValue = `Stale HPOZ snapshot (last synced: ${heritageResult.syncedAt ?? 'unknown'})`;
+        policyRef = 'National Heritage Resources Act (Act 25 of 1999) & CoCT HPOZ Overlay';
+        followUp = 'Run the scheduled HPOZ mirror sync and re-screen; do not treat stale heritage data as clear.';
       } else if (isSec34Triggered) {
         thresholdValue = 'Structure age >= 60 years (NHRA §34)';
         proposedValue = `Structure age: ${heritageResult.section34.ageYears} years (source: ${heritageResult.section34.source})`;
@@ -312,11 +352,21 @@ export class PlanningScreeningService {
       ruleEvaluations,
       summaryNarrative: `Proposal for ${proposal.proposedLandUse} evaluated against ${normalizedZoning} zoning rights on Erf ${parcel.erfNumber || parcel.id}. Overall verdict: ${overallStatus.replace('_', ' ').toUpperCase()}.`,
       advisoryDisclaimer: 'DISCLAIMER: This automated pre-screening report is an informational planning decision-support tool. It does not constitute formal municipal approval or guarantee statutory development rights under the City of Cape Town Municipal Planning By-Law.',
-      evaluatedAt: new Date().toISOString(),
+      evaluatedAt: (options.now ?? (() => new Date()))().toISOString(),
       datasetVersions: {
         zoning_scheme: 'CoCT-MPBL-2024.1',
         cadastre: 'CoCT-Cadastre-2024.3',
-        heritage: 'CoCT-HPOZ-2023.4'
+        heritage: heritageResult.snapshotId
+          ? `CoCT-HPOZ-Mirror:${heritageResult.snapshotId}`
+          : 'CoCT-HPOZ-Mirror:unavailable',
+      },
+      datasetFreshness: {
+        heritage: {
+          syncedAt: heritageResult.syncedAt ?? null,
+          freshnessStatus: heritageResult.snapshotFreshness ?? 'missing',
+          snapshotId: heritageResult.snapshotId ?? null,
+          sourceHost: heritageResult.sourceHost ?? null,
+        },
       },
       tenantId
     };

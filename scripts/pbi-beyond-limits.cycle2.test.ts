@@ -155,15 +155,16 @@ describe('Beyond Limits Cycle 2 — Live ODP_SPLIT_3 Heritage Adapter (DATA-022)
     assert.equal(calls, 1, 'TTL cache must avoid redundant ODP_SPLIT_3 fetch');
   });
 
-  it('falls back honestly to static boundaries when ODP_SPLIT_3 fails', async () => {
+  it('fails closed to UNKNOWN_COVERAGE when ODP_SPLIT_3 fails and static 5-box fallback is retired', async () => {
     const failingFetch = (async () => new Response('Upstream Error', { status: 503 })) as unknown as typeof fetch;
 
     const res = await HeritageService.checkHeritageStatusLive([18.4135, -33.9210], undefined, {
       fetchImpl: failingFetch,
     });
-    assert.equal(res.verdict, 'INSIDE_MAPPED_HPOZ');
-    assert.equal(res.zoneName, 'Bo-Kaap Historic Precinct');
-    assert.equal(res.dataSource, 'cct-hpoz-static-seed');
+    assert.equal(res.verdict, 'UNKNOWN_COVERAGE');
+    assert.equal(res.status, 'unknown');
+    assert.equal(res.advisoryReview, true);
+    assert.equal(res.dataSource, 'spatial-mirror-unavailable');
     assert.match(res.liveFallbackReason ?? '', /503/);
   });
 
