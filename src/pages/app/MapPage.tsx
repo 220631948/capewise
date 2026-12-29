@@ -276,6 +276,9 @@
  *   - 2026-12-21 perf: replaced unfiltered map.queryRenderedFeatures() calls across all five
  *     buffer/radius analysis handlers with queryScopedRenderedFeatures scoped to projected
  *     query bounds and active analysis layers.
+ *   - 2026-12-29: Grounded rightRailViewportStats with computed parcel/valuation/zoning/suburb
+ *     aggregates and updated handleGetVisibleFeatures to use queryScopedRenderedFeatures
+ *     (mode: 'parcel-zoning') with deduplication and client-side POPIA scrubbing.
  *   - 2026-09-14 a11y (LR touch-target audit): collapse button min-h/min-w
  *     44px + header py-1; collapsed rail buttons p-3 (44px targets);
  *     floating GIS controls gap-6 (24px target spacing); top-7 offset
@@ -523,6 +526,10 @@ import { findCapeTownViewpoint, type Viewpoint } from "./map/capeTownViewpoints"
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
 import { queryScopedRenderedFeatures } from "@/utils/scopedViewportQuery";
+import {
+  buildViewportStatsSnapshot,
+  getScopedVisibleParcelFeatures,
+} from "@/utils/marketViewportStats";
 import type { ExportMapContext } from "@/components/map/ExportDataModal";
 import { useSpatialSelection, type SelectionMode } from "@/hooks/useSpatialSelection";
 import { useParametricBuffer } from "@/hooks/useParametricBuffer";
@@ -5420,25 +5427,21 @@ export const MapPage = () => {
     return center ? [center.lng, center.lat] : undefined;
   }, [isRightRailOpen, rightRailCameraKey]);
 
-  const rightRailViewportStats = useMemo(() => {
-    const center = rightRailCameraKey ? mapRef.current?.getCenter() : undefined;
-    return {
-      center: [center?.lng, center?.lat] as [number | undefined, number | undefined],
-      zoom: mapRef.current?.getZoom(),
-      visibleBounds: mapRef.current?.getBounds()?.toArray(),
-      activeLayers,
-      message: 'Aggregated stats for current visible bounds based on active map layers.',
-    };
-  }, [rightRailCameraKey, activeLayers]);
-
   const handleGetVisibleFeatures = useCallback(() => {
     const map = mapRef.current?.getMap();
     if (!map) return [];
-    const features = map.queryRenderedFeatures();
-    return features
-      .map((f: any) => f.properties || {})
-      .filter((p: Record<string, unknown>) => Object.keys(p).length > 2);
+    return getScopedVisibleParcelFeatures(map);
   }, []);
+
+  const rightRailViewportStats = useMemo(() => {
+    const map = rightRailCameraKey ? mapRef.current?.getMap() : undefined;
+    const features = isRightRailOpen ? handleGetVisibleFeatures() : [];
+    return buildViewportStatsSnapshot({
+      map,
+      activeLayers,
+      features,
+    });
+  }, [isRightRailOpen, rightRailCameraKey, activeLayers, handleGetVisibleFeatures]);
 
   const handleGetExportMapContext = useCallback((): ExportMapContext => {
     const map = mapRef.current?.getMap() as unknown as ExportMapContext['map'];
