@@ -32,7 +32,7 @@
  *   - Access is currently a stub; signed-in users always get access.
  *
  * AI AGENT NOTES:
- *   - Mount-guarded state updates prevent setState-after-unmount warnings.
+ *   - Synchronous effect updates access state from auth context.
  * ============================================================
  */
 import { useState, useEffect } from 'react';
@@ -44,24 +44,15 @@ export function useEarthEngineAccess() {
   const [isChecking, setIsChecking] = useState(true);
 
   useEffect(() => {
-    let mounted = true;
     if (!user) {
-      if (mounted) {
-        setHasAccess(false);
-        setIsChecking(false);
-      }
+      setHasAccess(false);
+      setIsChecking(false);
       return;
     }
 
-    if (mounted) {
-      // For this slice, we assume signed-in users represent enabled accounts
-      setHasAccess(true);
-      setIsChecking(false);
-    }
-
-    return () => {
-      mounted = false;
-    };
+    // For this slice, we assume signed-in users represent enabled accounts
+    setHasAccess(true);
+    setIsChecking(false);
   }, [user]);
 
   return { hasAccess, isChecking };

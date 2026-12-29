@@ -181,72 +181,70 @@ const ParcelHoverTooltipInner: React.FC<ParcelHoverTooltipProps> = ({
       className="fixed left-0 top-0 z-[var(--z-dock,40)] pointer-events-none will-change-transform"
     >
       <AnimatePresence>
-        {isVisible && metrics && (
-          <motion.div
-            key="parcel-hover-card"
-            data-testid="parcel-hover-card"
-            data-parcel-hover-card="true"
-            initial={{ opacity: 0, scale: 0.9, y: -5 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.9 }}
-            transition={{ duration: 0.15 }}
-            className="pointer-events-auto w-64 p-3.5 rounded-2xl bg-elevated/90 border border-border-default/70 backdrop-blur-md shadow-2xl text-fg-primary text-xs space-y-2.5"
-          >
-            {/* Header Tag */}
-            <div className="flex items-center justify-between pb-1.5 border-b border-border-default/70">
-              <div className="flex items-center gap-1.5 font-bold text-primary-600 dark:text-primary-400">
-                <Building className="w-3.5 h-3.5" />
-                <span className="tabular-nums font-mono text-xs font-semibold">Erf {metrics.erfNum}</span>
-              </div>
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-state-success/20 text-state-success border border-state-success/30">
-                GV2025 Roll
+        <motion.div
+          key="parcel-hover-card"
+          data-testid="parcel-hover-card"
+          data-parcel-hover-card="true"
+          initial={{ opacity: 0, scale: 0.9, y: -5 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.9 }}
+          transition={{ duration: 0.15 }}
+          className="pointer-events-auto w-64 p-3.5 rounded-2xl bg-elevated/90 border border-border-default/70 backdrop-blur-md shadow-2xl text-fg-primary text-xs space-y-2.5"
+        >
+          {/* Header Tag */}
+          <div className="flex items-center justify-between pb-1.5 border-b border-border-default/70">
+            <div className="flex items-center gap-1.5 font-bold text-primary-600 dark:text-primary-400">
+              <Building className="w-3.5 h-3.5" />
+              <span className="tabular-nums font-mono text-xs font-semibold">Erf {metrics.erfNum}</span>
+            </div>
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-state-success/20 text-state-success border border-state-success/30">
+              GV2025 Roll
+            </span>
+          </div>
+
+          {/* Low-Lying Catchment Alert */}
+          {metrics.isLowLyingCatchment && (
+            <div className="flex items-center justify-between px-2 py-1 rounded bg-primary-950/80 border border-primary-700/60 text-[10px] font-bold text-primary-300">
+              <span className="flex items-center gap-1">
+                <Waves className="w-3 h-3 text-primary-400 shrink-0" />
+                Catchment Basin
               </span>
+              <span className="font-mono text-caption text-primary-200">Shallow Water Table</span>
             </div>
+          )}
 
-            {/* Low-Lying Catchment Alert */}
-            {metrics.isLowLyingCatchment && (
-              <div className="flex items-center justify-between px-2 py-1 rounded bg-primary-950/80 border border-primary-700/60 text-[10px] font-bold text-primary-300">
-                <span className="flex items-center gap-1">
-                  <Waves className="w-3 h-3 text-primary-400 shrink-0" />
-                  Catchment Basin
-                </span>
-                <span className="font-mono text-caption text-primary-200">Shallow Water Table</span>
-              </div>
-            )}
-
-            {/* Suburb & Zoning */}
-            <div className="space-y-1 text-fg-secondary">
-              <div className="flex items-center gap-1.5 text-xs">
-                <MapPin className="w-3.5 h-3.5 text-surface-400 shrink-0" />
-                <span className="truncate">{metrics.suburb}</span>
-              </div>
-              <div className="flex items-center gap-1.5 text-xs">
-                <Tag className="w-3.5 h-3.5 text-state-error shrink-0" />
-                <span className="truncate text-fg-secondary tabular-nums font-mono text-xs">{metrics.zoning}</span>
-              </div>
+          {/* Suburb & Zoning */}
+          <div className="space-y-1 text-fg-secondary">
+            <div className="flex items-center gap-1.5 text-xs">
+              <MapPin className="w-3.5 h-3.5 text-surface-400 shrink-0" />
+              <span className="truncate">{metrics.suburb}</span>
             </div>
+            <div className="flex items-center gap-1.5 text-xs">
+              <Tag className="w-3.5 h-3.5 text-state-error shrink-0" />
+              <span className="truncate text-fg-secondary tabular-nums font-mono text-xs">{metrics.zoning}</span>
+            </div>
+          </div>
 
-            {/* Metrics Grid */}
-            <div className="grid grid-cols-2 gap-1.5 pt-1 text-xs">
-              <div className="p-2 rounded-xl bg-muted/80 border border-border-default/80">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Market Val</div>
-                <div className="tabular-nums font-mono text-xs font-semibold text-state-success">
-                  {metrics.valuation >= 1000000 ? `R ${(metrics.valuation / 1000000).toFixed(2)}M` : `R ${(metrics.valuation / 1000).toFixed(0)}k`}
-                </div>
-              </div>
-              <div className="p-2 rounded-xl bg-muted/80 border border-border-default/80">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Est. Rates</div>
-                <div className="tabular-nums font-mono text-xs font-semibold text-state-warning">R {metrics.monthlyRatesZar.toLocaleString()} / mo</div>
+          {/* Metrics Grid */}
+          <div className="grid grid-cols-2 gap-1.5 pt-1 text-xs">
+            <div className="p-2 rounded-xl bg-muted/80 border border-border-default/80">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Market Val</div>
+              <div className="tabular-nums font-mono text-xs font-semibold text-state-success">
+                {metrics.valuation >= 1000000 ? `R ${(metrics.valuation / 1000000).toFixed(2)}M` : `R ${(metrics.valuation / 1000).toFixed(0)}k`}
               </div>
             </div>
-
-            {/* Footer Area Tag */}
-            <div className="flex items-center justify-between text-xs pt-1 border-t border-border-default/70">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Cadastral Extent:</span>
-              <span className="tabular-nums font-mono text-xs font-semibold text-primary-600 dark:text-primary-400">{metrics.areaSqm.toLocaleString()} m²</span>
+            <div className="p-2 rounded-xl bg-muted/80 border border-border-default/80">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Est. Rates</div>
+              <div className="tabular-nums font-mono text-xs font-semibold text-state-warning">R {metrics.monthlyRatesZar.toLocaleString()} / mo</div>
             </div>
-          </motion.div>
-        )}
+          </div>
+
+          {/* Footer Area Tag */}
+          <div className="flex items-center justify-between text-xs pt-1 border-t border-border-default/70">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">Cadastral Extent:</span>
+            <span className="tabular-nums font-mono text-xs font-semibold text-primary-600 dark:text-primary-400">{metrics.areaSqm.toLocaleString()} m²</span>
+          </div>
+        </motion.div>
       </AnimatePresence>
     </div>
   );

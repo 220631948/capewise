@@ -867,7 +867,7 @@ export async function searchCCTParcels(searchTerm: string) {
   }
 
   const isNumeric = /^\d+$/.test(cleanTerm);
-  let where = `TAG_VALUE LIKE '${escapedTerm.toUpperCase()}%' OR Town_name LIKE '${escapedTerm.toUpperCase()}%'`;
+  let where: string;
   if (isNumeric) {
     where = `TAG_VALUE = '${escapedTerm}'`;
   } else {

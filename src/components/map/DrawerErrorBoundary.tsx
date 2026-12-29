@@ -29,17 +29,16 @@ export interface DrawerErrorBoundaryProps {
 
 interface DrawerErrorBoundaryState {
   hasError: boolean;
-  error: Error | null;
 }
 
 export class DrawerErrorBoundary extends React.Component<
   DrawerErrorBoundaryProps,
   DrawerErrorBoundaryState
 > {
-  state: DrawerErrorBoundaryState = { hasError: false, error: null };
+  state: DrawerErrorBoundaryState = { hasError: false };
 
-  static getDerivedStateFromError(error: Error): DrawerErrorBoundaryState {
-    return { hasError: true, error };
+  static getDerivedStateFromError(): DrawerErrorBoundaryState {
+    return { hasError: true };
   }
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
@@ -59,7 +58,7 @@ export class DrawerErrorBoundary extends React.Component<
 
   componentDidUpdate(prevProps: DrawerErrorBoundaryProps) {
     if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
-      this.setState({ hasError: false, error: null });
+      this.setState({ hasError: false });
     }
   }
 
@@ -77,7 +76,7 @@ export class DrawerErrorBoundary extends React.Component<
           </p>
           <button
             type="button"
-            onClick={() => this.setState({ hasError: false, error: null })}
+            onClick={() => this.setState({ hasError: false })}
             className="px-3.5 py-2 min-h-[44px] bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50"
           >
             Retry Analytics

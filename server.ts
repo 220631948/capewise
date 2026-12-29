@@ -2461,93 +2461,91 @@ async function startServer() {
       return null;
     }
 
-    if (authUser) {
-      // 2. Ensure custom user claims exist.
-      //    Least-privilege default: email is NEVER an authorization input, and an
-      //    email/uid allowlist here would silently re-grant platform privilege to
-      //    any auto-provisioned stub. Existing claims always win; otherwise fall
-      //    back to the stored /users/{uid} profile, then to the base analyst role.
-      //    Platform roles are minted only by the dev-gated seeder or by a
-      //    super-admin role sync, both of which write claims server-side.
-      const currentClaims = authUser.customClaims || {};
-      let profileRole: string | null = null;
-      let profileTenantId: string | null = null;
-      try {
-        if (authUser.uid && db) {
-          const profileSnap = await db.collection('users').doc(authUser.uid).get();
-          const profileData = profileSnap.exists ? profileSnap.data() : null;
-          if (typeof profileData?.role === 'string' && profileData.role) profileRole = profileData.role;
-          if (typeof profileData?.tenantId === 'string' && profileData.tenantId) profileTenantId = profileData.tenantId;
-        }
-      } catch (e) {
-        // Profiles are optional; a read failure must never grant privilege.
+    // 2. Ensure custom user claims exist.
+    //    Least-privilege default: email is NEVER an authorization input, and an
+    //    email/uid allowlist here would silently re-grant platform privilege to
+    //    any auto-provisioned stub. Existing claims always win; otherwise fall
+    //    back to the stored /users/{uid} profile, then to the base analyst role.
+    //    Platform roles are minted only by the dev-gated seeder or by a
+    //    super-admin role sync, both of which write claims server-side.
+    const currentClaims = authUser.customClaims || {};
+    let profileRole: string | null = null;
+    let profileTenantId: string | null = null;
+    try {
+      if (authUser.uid && db) {
+        const profileSnap = await db.collection('users').doc(authUser.uid).get();
+        const profileData = profileSnap.exists ? profileSnap.data() : null;
+        if (typeof profileData?.role === 'string' && profileData.role) profileRole = profileData.role;
+        if (typeof profileData?.tenantId === 'string' && profileData.tenantId) profileTenantId = profileData.tenantId;
       }
+    } catch (e) {
+      // Profiles are optional; a read failure must never grant privilege.
+    }
 
-      const role = currentClaims.role || profileRole || 'standard_user';
-      const tenantId =
-        currentClaims.tenantId ||
-        profileTenantId ||
-        (SUPER_ADMIN_ROLES.includes(role) ? null : 'tenant_companya');
+    const role = currentClaims.role || profileRole || 'standard_user';
+    const tenantId =
+      currentClaims.tenantId ||
+      profileTenantId ||
+      (SUPER_ADMIN_ROLES.includes(role) ? null : 'tenant_companya');
 
-      await getAdminAuth()!.setCustomUserClaims(authUser.uid, {
-        ...currentClaims,
-        role,
-        tenantId,
-        isSuperAdmin: SUPER_ADMIN_ROLES.includes(role)
-      });
+    await getAdminAuth()!.setCustomUserClaims(authUser.uid, {
+      ...currentClaims,
+      role,
+      tenantId,
+      isSuperAdmin: SUPER_ADMIN_ROLES.includes(role)
+    });
 
-      // 3. Ensure record exists in SQL users table if configured
-      if (process.env.SQL_HOST) {
-        try {
+    // 3. Ensure record exists in SQL users table if configured
+    if (process.env.SQL_HOST) {
+      try {
+        await sqlDb.insert(sqlUsersTable)
+          .values({ uid: authUser.uid, email: authUser.email || `${authUser.uid}@companya.com` })
+          .onConflictDoUpdate({
+            target: sqlUsersTable.uid,
+            set: { email: authUser.email || `${authUser.uid}@companya.com` }
+          });
+
+        if (targetUid !== authUser.uid) {
           await sqlDb.insert(sqlUsersTable)
-            .values({ uid: authUser.uid, email: authUser.email || `${authUser.uid}@companya.com` })
+            .values({ uid: targetUid, email: authUser.email || `${targetUid}@companya.com` })
             .onConflictDoUpdate({
               target: sqlUsersTable.uid,
-              set: { email: authUser.email || `${authUser.uid}@companya.com` }
+              set: { email: authUser.email || `${targetUid}@companya.com` }
             });
-
-          if (targetUid !== authUser.uid) {
-            await sqlDb.insert(sqlUsersTable)
-              .values({ uid: targetUid, email: authUser.email || `${targetUid}@companya.com` })
-              .onConflictDoUpdate({
-                target: sqlUsersTable.uid,
-                set: { email: authUser.email || `${targetUid}@companya.com` }
-              });
-          }
-        } catch (sqlErr) {
-          console.warn(`[verifyOrProvisionUser] SQL sync notice for '${targetUid}':`, sqlErr.message);
         }
+      } catch (sqlErr) {
+        console.warn(`[verifyOrProvisionUser] SQL sync notice for '${targetUid}':`, sqlErr.message);
       }
+    }
 
-      // 4. Ensure doc exists in Firestore user collections
-      if (db) {
-        try {
-          const userProfile = {
-            uid: authUser.uid,
-            id: authUser.uid,
-            email: authUser.email || '',
-            fullName: authUser.displayName || targetUid,
-            displayName: authUser.displayName || targetUid,
-            role,
-            tenantId,
-            isSuperAdmin: role === 'super_admin',
-            updatedAt: FieldValue.serverTimestamp(),
-            defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
-            defaultZoom: 12,
-            defaultBasemap: 'hybrid',
-            theme: 'dark-intelligence'
-          };
+    // 4. Ensure doc exists in Firestore user collections
+    if (db) {
+      try {
+        const userProfile = {
+          uid: authUser.uid,
+          id: authUser.uid,
+          email: authUser.email || '',
+          fullName: authUser.displayName || targetUid,
+          displayName: authUser.displayName || targetUid,
+          role,
+          tenantId,
+          isSuperAdmin: role === 'super_admin',
+          updatedAt: FieldValue.serverTimestamp(),
+          defaultMapCenter: { lat: -33.9249, lng: 18.4241 },
+          defaultZoom: 12,
+          defaultBasemap: 'hybrid',
+          theme: 'dark-intelligence'
+        };
 
-          await db.collection('users').doc(authUser.uid).set(userProfile, { merge: true });
-          await db.collection('user_profiles').doc(authUser.uid).set(userProfile, { merge: true });
+        await db.collection('users').doc(authUser.uid).set(userProfile, { merge: true });
+        await db.collection('user_profiles').doc(authUser.uid).set(userProfile, { merge: true });
 
-          if (targetUid !== authUser.uid) {
-            await db.collection('users').doc(targetUid).set({ ...userProfile, uid: authUser.uid, aliasFor: authUser.uid }, { merge: true });
-            await db.collection('user_profiles').doc(targetUid).set({ ...userProfile, uid: authUser.uid, aliasFor: authUser.uid }, { merge: true });
-          }
-        } catch (fsErr) {
-          console.warn(`[verifyOrProvisionUser] Firestore profile notice for '${targetUid}':`, fsErr.message);
+        if (targetUid !== authUser.uid) {
+          await db.collection('users').doc(targetUid).set({ ...userProfile, uid: authUser.uid, aliasFor: authUser.uid }, { merge: true });
+          await db.collection('user_profiles').doc(targetUid).set({ ...userProfile, uid: authUser.uid, aliasFor: authUser.uid }, { merge: true });
         }
+      } catch (fsErr) {
+        console.warn(`[verifyOrProvisionUser] Firestore profile notice for '${targetUid}':`, fsErr.message);
       }
     }
 
@@ -4132,23 +4130,23 @@ async function startServer() {
      
      try {
        const cacheKey = `solar_${numLat.toFixed(5)}_${numLng.toFixed(5)}`;
-      try {
-        const db = getDb();
-        if (db) {
-            const snap = await db.collection('_api_cache').doc(cacheKey).get();
-            if (snap.exists) {
-               const data = snap.data();
-               if (data && isSolarCacheFresh(Number(data.timestamp), Date.now())) {
-                   return res.json(data.payload);
-               }
-               // Google Maps Platform Service Specific Terms §20.2 requires cached
-               // Solar Data to be deleted after 30 consecutive calendar days.
-               await snap.ref.delete();
-            }
-        }
-     } catch (e) {
-        console.warn("Firestore cache read skipped", e);
-     }
+       try {
+         const db = getDb();
+         if (db) {
+           const snap = await db.collection('_api_cache').doc(cacheKey).get();
+           if (snap.exists) {
+             const data = snap.data();
+             if (data && isSolarCacheFresh(Number(data.timestamp), Date.now())) {
+               return res.json(data.payload);
+             }
+             // Google Maps Platform Service Specific Terms §20.2 requires cached
+             // Solar Data to be deleted after 30 consecutive calendar days.
+             await snap.ref.delete();
+           }
+         }
+       } catch (e) {
+         console.warn("Firestore cache read skipped", e);
+       }
 
        const url = buildSolarInsightsUrl({ lat: numLat, lng: numLng, key: apiKey, quality: 'HIGH' });
        const response = await fetch(url);

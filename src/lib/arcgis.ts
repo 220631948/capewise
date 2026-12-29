@@ -276,7 +276,6 @@ export async function fetchArcGISLayerAsGeoJSON(
                  if (onBatch) onBatch(cleanedChunk);
                }
              }
-             success = true;
              break;
            }
 
@@ -353,7 +352,6 @@ export async function fetchArcGISLayerAsGeoJSON(
           // 429 = proxy rate limited; stop paginating instead of retrying
           // (each retry burns another limiter token and 429s again).
           if (req.status === 404 || req.status === 429) {
-             hasMore = false;
              break;
           }
           throw new Error(`Failed to fetch layer: HTTP ${req.status} for URL: ${url}`);
@@ -368,7 +366,6 @@ export async function fetchArcGISLayerAsGeoJSON(
               if (onBatch) onBatch(cleanedChunk);
             }
           }
-          hasMore = false;
           break;
         }
 
@@ -382,7 +379,6 @@ export async function fetchArcGISLayerAsGeoJSON(
         }
 
         if (!data.features || data.features.length === 0) {
-          hasMore = false;
           break;
         }
 

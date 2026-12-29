@@ -243,7 +243,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               }}
               onClear={() => spatialSelection.clear()}
               onClose={() => setIsQueryBuilderOpen(false)}
-              onOpenTable={getSelectionFeatures ? () => setIsAttributeTableOpen(true) : undefined}
+              onOpenTable={() => setIsAttributeTableOpen(true)}
             />
           </Suspense>
         </div>

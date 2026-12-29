@@ -30,17 +30,16 @@ export interface OmniSearchErrorBoundaryProps {
 
 interface OmniSearchErrorBoundaryState {
   hasError: boolean;
-  error: Error | null;
 }
 
 export class OmniSearchErrorBoundary extends Component<
   OmniSearchErrorBoundaryProps,
   OmniSearchErrorBoundaryState
 > {
-  state: OmniSearchErrorBoundaryState = { hasError: false, error: null };
+  state: OmniSearchErrorBoundaryState = { hasError: false };
 
-  static getDerivedStateFromError(error: Error): OmniSearchErrorBoundaryState {
-    return { hasError: true, error };
+  static getDerivedStateFromError(): OmniSearchErrorBoundaryState {
+    return { hasError: true };
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
@@ -59,7 +58,7 @@ export class OmniSearchErrorBoundary extends Component<
   }
 
   handleRetry = () => {
-    this.setState({ hasError: false, error: null });
+    this.setState({ hasError: false });
   };
 
   render() {

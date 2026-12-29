@@ -4419,9 +4419,8 @@ export const MapPage = () => {
           ? drawRef.current?.get(selectedDrawingId)?.geometry 
           : selectedErf?.geometry;
 
-        let annotationId: string | null = null;
         try {
-          annotationId = await createAnnotation({
+          await createAnnotation({
             ...data,
             targetType,
             targetId,
@@ -4605,7 +4604,7 @@ export const MapPage = () => {
         setIsFetchingFeature(false);
       } else if (result.type === 'drawing') {
         const drawing = result.data;
-        let center: [number, number] = [18.4241, -33.9249];
+        let center: [number, number];
         const geom = typeof drawing.geometry === 'string' ? JSON.parse(drawing.geometry) : drawing.geometry;
         
         if (drawing.geometryType === "Point") {
