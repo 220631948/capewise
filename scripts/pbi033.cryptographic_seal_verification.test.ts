@@ -329,4 +329,92 @@ test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) =
     assert.ok(postBlock.includes('planningLimiter'), 'POST artifact route must be rate-limited via planningLimiter');
   });
 
+  await t.test('11. Server-Signed Seal Verification & Non-ECTA Section 13 Disclosure', async () => {
+    const signedRecord = createReportSealRecordWithArtifact(
+      {
+        erfNumber: '1029',
+        allotmentArea: 'Camps Bay',
+        valuationZar: 9500000,
+        monthlyRatesZar: 5127,
+        zoningCode: 'SR1',
+        coordinates: [18.4241, -33.9249],
+        generatedAt: '2026-06-15T10:00:00.000Z',
+        tenantId: 'tenant-signed-test',
+      },
+      {
+        parcelId: 'C01600070000102900000',
+        reportType: 'feasibility_dossier',
+      },
+      SAMPLE_PDF_BYTES
+    );
+
+    assert.ok(signedRecord.signature, 'Signed record must include signature');
+    assert.ok(signedRecord.signatureAlgorithm, 'Signed record must include signatureAlgorithm');
+    assert.ok(signedRecord.keyId, 'Signed record must include keyId');
+
+    let responseBody: any = null;
+    await handleArtifactVerification(
+      { params: { sealId: signedRecord.shortCode }, body: { artifactSha256: SAMPLE_PDF_SHA256 } } as any,
+      { status() { return this; }, json(body: any) { responseBody = body; return this; } } as any,
+      { getSeal: async () => signedRecord }
+    );
+
+    assert.strictEqual(responseBody.status, 'verified');
+    assert.strictEqual(responseBody.artifactVerified, true);
+    assert.strictEqual(responseBody.signatureStatus, 'valid');
+    assert.strictEqual(responseBody.signatureAlgorithm, signedRecord.signatureAlgorithm);
+    assert.strictEqual(responseBody.keyId, signedRecord.keyId);
+    assert.ok(
+      responseBody.claims.issuerAuthenticityClaim.includes('ECTA Section 13'),
+      'Issuer claim must include explicit non-ECTA Section 13 disclosure'
+    );
+    assert.ok(
+      responseBody.attestationText.includes('ECTA Section 13'),
+      'Attestation text must include explicit non-ECTA Section 13 disclosure'
+    );
+
+    // Tampered signature must fail verification with status 'tampered'
+    const badSigRecord: ReportSealRecord = {
+      ...signedRecord,
+      signature: '00'.repeat(32),
+    };
+    let badSigBody: any = null;
+    await handleReportVerification(
+      { params: { sealId: badSigRecord.shortCode }, query: {} } as any,
+      { status() { return this; }, json(body: any) { badSigBody = body; return this; } } as any,
+      { getSeal: async () => badSigRecord }
+    );
+    assert.strictEqual(badSigBody.status, 'tampered');
+    assert.strictEqual(badSigBody.signatureStatus, 'invalid');
+  });
+
+  await t.test('12. Legacy Seal Without pdfBinarySha256 Returns artifact_unregistered (Not tampered)', async () => {
+    const legacySealWithoutArtifact: ReportSealRecord = {
+      ...MOCK_SEAL_RECORD,
+      pdfBinarySha256: undefined,
+    };
+
+    // GET with ?artifactSha256
+    let getBody: any = null;
+    await handleReportVerification(
+      { params: { sealId: legacySealWithoutArtifact.shortCode }, query: { artifactSha256: SAMPLE_PDF_SHA256 } } as any,
+      { status() { return this; }, json(body: any) { getBody = body; return this; } } as any,
+      { getSeal: async () => legacySealWithoutArtifact }
+    );
+    assert.strictEqual(getBody.status, 'artifact_unregistered');
+    assert.strictEqual(getBody.artifactVerified, undefined);
+    assert.strictEqual(getBody.signatureStatus, 'unsigned');
+
+    // POST /artifact
+    let postBody: any = null;
+    await handleArtifactVerification(
+      { params: { sealId: legacySealWithoutArtifact.shortCode }, body: { artifactSha256: SAMPLE_PDF_SHA256 } } as any,
+      { status() { return this; }, json(body: any) { postBody = body; return this; } } as any,
+      { getSeal: async () => legacySealWithoutArtifact }
+    );
+    assert.strictEqual(postBody.status, 'artifact_unregistered');
+    assert.strictEqual(postBody.artifactVerified, undefined);
+    assert.strictEqual(postBody.signatureStatus, 'unsigned');
+  });
+
 });

@@ -41,23 +41,27 @@
  *   formType, seal, summary, pdfBase64 } or a structured error.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Rebranded PDFs as unlodged CapeWise draft preparation packets
+ *     with prominent draft watermark, CW-DRAFT-* reference, unlodged status,
+ *     mandatory non-lodgement disclaimer, and artifact-bound server-signed seals.
  *   - Tenant identity for sealing and quota usage is strictly derived from
  *     verified req.auth.identity.tenantId (missing/empty rejects with 403 TENANT_REQUIRED).
  *   - coctFY2025() is the only permitted source of statutory rates.
  *
  * AI AGENT NOTES:
  *   - Never hardcode a valuation rate here; call coctFY2025().
- *   - Keep the PDF layout constants and the NULL_ISLAND error string verbatim;
- *     both are contract-bearing.
+ *   - Keep the NULL_ISLAND error string verbatim; it is contract-bearing.
+ *   - Never stamp City of Cape Town letterhead or lodged status on generated drafts.
  *   - Do not add middleware here — registration lives in server.ts.
  * ============================================================
  */
 
+import crypto from 'node:crypto';
 import type { RequestHandler } from 'express';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
 import {
   computeCanonicalPayloadDigest,
-  createReportSealRecord,
+  createReportSealRecordWithArtifact,
   deriveShortCode,
 } from '../../services/reports/ReportSealEngine.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
@@ -148,13 +152,14 @@ export function createValuationAppealPacketHandler(
         const selectedComparables = Array.isArray(raw.selectedComparables) ? raw.selectedComparables : [];
 
         const packetId = `mpra-obj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-        const objectionNumber = `COCT-OB-2025-${erfNumber}-${Math.floor(100 + Math.random() * 900)}`;
+        const draftShortId = crypto.randomBytes(3).toString('hex').toUpperCase();
+        const objectionNumber = `CW-DRAFT-${erfNumber}-${draftShortId}`;
         const timestamp = new Date().toISOString().split('.')[0] + 'Z';
 
         // ---------------------------------------------------------
-        // Synthesize 2-page MPRA Objection Dossier PDF via pdf-lib
+        // Synthesize 2-page MPRA Draft Preparation Packet PDF via pdf-lib
         // ---------------------------------------------------------
-        const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+        const { PDFDocument, rgb, StandardFonts, degrees } = await import('pdf-lib');
         const pdfDoc = await PDFDocument.create();
 
         const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
@@ -184,10 +189,26 @@ export function createValuationAppealPacketHandler(
           p.drawText(txt, { x, y, size, font: f, color });
         };
 
+        const DRAFT_WATERMARK_TEXT = 'DRAFT PREPARATION PACKET - NOT LODGED WITH CITY OF CAPE TOWN';
+        const DEFAULT_NON_LODGEMENT_DISCLAIMER =
+          'NON-LODGEMENT NOTICE: This document is an unlodged CapeWise draft preparation packet and has NOT been submitted to the City of Cape Town. Lodge formally via official City of Cape Town e-Services or municipal valuation offices before the statutory closing date.';
+
+        const drawDraftWatermark = (p: any) => {
+          p.drawText(DRAFT_WATERMARK_TEXT, {
+            x: 68,
+            y: 250,
+            size: 16,
+            font: fontBold,
+            color: alertColor,
+            rotate: degrees(42),
+            opacity: 0.14,
+          });
+        };
+
         // ================= PAGE 1 =================
         const page1 = pdfDoc.addPage([pageWidth, pageHeight]);
 
-        // Banner Header
+        // Banner Header (CapeWise / tenant-branded — never municipal letterhead)
         page1.drawRectangle({ x: 0, y: pageHeight - 64, width: pageWidth, height: 64, color: primary });
         const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
           maxWidth: 38,
@@ -203,20 +224,24 @@ export function createValuationAppealPacketHandler(
           });
           p1HeaderX = margin + embeddedLogo.width + 10;
         }
-        drawTextOnPage(page1, 'CITY OF CAPE TOWN - VALUATION SERVICES DIRECTORATE', p1HeaderX, pageHeight - 24, 11, rgb(1, 1, 1), fontBold);
-        drawTextOnPage(page1, 'LOCAL GOVERNMENT: MUNICIPAL PROPERTY RATES ACT (ACT NO. 6 OF 2004)', p1HeaderX, pageHeight - 38, 7.5, rgb(0.9, 0.96, 1), fontBold);
-        drawTextOnPage(page1, `FORM ${isCommercial ? 'B: NON-RESIDENTIAL' : 'A: RESIDENTIAL'} - FORMAL NOTICE OF OBJECTION (SECTION 49)`, p1HeaderX, pageHeight - 52, 8.5, rgb(1, 0.95, 0.7), fontBold);
-        if (resolvedBranding.isWhiteLabeled) {
-          drawTextOnPage(page1, `PREPARED BY: ${resolvedBranding.displayNameUpper.slice(0, 32)}`, pageWidth - margin - 170, pageHeight - 22, 6.5, rgb(1, 1, 1), fontBold);
-        }
+        const headerBrandTitle = resolvedBranding.isWhiteLabeled
+          ? `${resolvedBranding.displayNameUpper.slice(0, 34)} - MPRA DRAFT PREPARATION`
+          : 'CAPEWISE - MPRA SECTION 49 DRAFT PREPARATION PACKET';
+        drawTextOnPage(page1, headerBrandTitle, p1HeaderX, pageHeight - 24, 11, rgb(1, 1, 1), fontBold);
+        drawTextOnPage(page1, 'PREPARATION AID FOR MUNICIPAL PROPERTY RATES ACT (ACT NO. 6 OF 2004)', p1HeaderX, pageHeight - 38, 7.5, rgb(0.9, 0.96, 1), fontBold);
+        drawTextOnPage(page1, `FORM ${isCommercial ? 'B: NON-RESIDENTIAL' : 'A: RESIDENTIAL'} - UNLODGED DRAFT PACKET (NOT AN OFFICIAL MUNICIPAL FILING)`, p1HeaderX, pageHeight - 52, 8, rgb(1, 0.95, 0.7), fontBold);
 
-        let p1Cursor = pageHeight - 82;
+        // Prominent Draft Watermark Banner on Page 1
+        page1.drawRectangle({ x: 0, y: pageHeight - 82, width: pageWidth, height: 18, color: rgb(0.98, 0.92, 0.92) });
+        drawTextOnPage(page1, DRAFT_WATERMARK_TEXT, margin, pageHeight - 76, 7.5, alertColor, fontBold);
+
+        let p1Cursor = pageHeight - 94;
 
         // Tracking Stamp Card
         page1.drawRectangle({ x: margin, y: p1Cursor - 36, width: pageWidth - margin * 2, height: 36, color: cardBg, borderColor: border, borderWidth: 1 });
-        drawTextOnPage(page1, `OFFICIAL OBJECTION NUMBER: ${objectionNumber}`, margin + 12, p1Cursor - 14, 8, primaryDark, fontBold);
-        drawTextOnPage(page1, `DATE LODGED: ${timestamp}  ·  SG 21-DIGIT CODE: ${sg21Code}  ·  STATUS: PENDING ADJUDICATION`, margin + 12, p1Cursor - 27, 6.5, surface700, fontMono);
-        p1Cursor -= 48;
+        drawTextOnPage(page1, `CAPEWISE DRAFT REFERENCE: ${objectionNumber}`, margin + 12, p1Cursor - 14, 8, primaryDark, fontBold);
+        drawTextOnPage(page1, `DRAFT GENERATED: ${timestamp}  ·  SG 21-DIGIT CODE: ${sg21Code}  ·  STATUS: NOT LODGED - SUBMIT VIA CITY OF CAPE TOWN`, margin + 12, p1Cursor - 27, 6, surface700, fontMono);
+        p1Cursor -= 46;
 
         // Section 1: Cadastral Identification
         drawTextOnPage(page1, '1. PROPERTY IDENTIFICATION & CADASTRAL PARTICULARS', margin, p1Cursor, 9, surface900, fontBold);
@@ -304,22 +329,27 @@ export function createValuationAppealPacketHandler(
 
         drawTextOnPage(page1, `PROJECTED 5-YEAR VALUATION CYCLE SAVINGS: R ${fiveYearSavings.toLocaleString()} ZAR (CUMULATIVE TAX RELIEF)`, margin + 12, p1Cursor - 68, 8, primaryDark, fontBold);
 
-        // Page 1 Footer
+        // Page 1 Diagonal Watermark & Footer
+        drawDraftWatermark(page1);
         const footerBrandPrefix = resolvedBranding.isWhiteLabeled
           ? `${resolvedBranding.displayNameUpper}  ·  `
           : '';
         page1.drawRectangle({ x: 0, y: 0, width: pageWidth, height: 24, color: surface900 });
-        drawTextOnPage(page1, `${footerBrandPrefix}CITY OF CAPE TOWN MPRA OBJECTION DOSSIER  ·  ${objectionNumber}  ·  PAGE 1 OF 2`, margin, 9, 6, rgb(0.8, 0.84, 0.88), fontMono);
+        drawTextOnPage(page1, `${footerBrandPrefix}CAPEWISE MPRA DRAFT PREPARATION PACKET (NOT LODGED)  ·  ${objectionNumber}  ·  PAGE 1 OF 2`, margin, 9, 6, rgb(0.8, 0.84, 0.88), fontMono);
 
         // ================= PAGE 2 =================
         const page2 = pdfDoc.addPage([pageWidth, pageHeight]);
 
         // Banner Header
         page2.drawRectangle({ x: 0, y: pageHeight - 48, width: pageWidth, height: 48, color: primaryDark });
-        drawTextOnPage(page2, 'OBJECTION GROUNDS, EVIDENCE SCHEDULE & STATUTORY DECLARATION', margin, pageHeight - 22, 10, rgb(1, 1, 1), fontBold);
-        drawTextOnPage(page2, `ERF ${erfNumber} ${suburb.toUpperCase()}  ·  OBJECTION REF: ${objectionNumber}`, margin, pageHeight - 36, 7, rgb(0.85, 0.92, 1), fontMono);
+        drawTextOnPage(page2, 'DRAFT OBJECTION GROUNDS, EVIDENCE SCHEDULE & DECLARATION TEMPLATE', margin, pageHeight - 22, 9.5, rgb(1, 1, 1), fontBold);
+        drawTextOnPage(page2, `ERF ${erfNumber} ${suburb.toUpperCase()}  ·  DRAFT REF: ${objectionNumber}  ·  NOT LODGED`, margin, pageHeight - 36, 7, rgb(0.85, 0.92, 1), fontMono);
 
-        let p2Cursor = pageHeight - 64;
+        // Prominent Draft Watermark Banner on Page 2
+        page2.drawRectangle({ x: 0, y: pageHeight - 66, width: pageWidth, height: 18, color: rgb(0.98, 0.92, 0.92) });
+        drawTextOnPage(page2, DRAFT_WATERMARK_TEXT, margin, pageHeight - 60, 7.5, alertColor, fontBold);
+
+        let p2Cursor = pageHeight - 80;
 
         // Section 5: Statutory Grounds
         drawTextOnPage(page2, '5. FORMAL STATUTORY GROUNDS OF OBJECTION (MPRA SECTION 49)', margin, p2Cursor, 9, surface900, fontBold);
@@ -428,54 +458,59 @@ export function createValuationAppealPacketHandler(
         page2.drawLine({ start: { x: margin + 370, y: p2Cursor }, end: { x: pageWidth - margin, y: p2Cursor }, color: surface900, thickness: 1 });
         drawTextOnPage(page2, 'COMMISSIONER OF OATHS STAMP', margin + 370, p2Cursor - 10, 6, surface500, fontBold);
 
+        // Mandatory default non-lodgement disclaimer on Page 2 (always rendered)
+        const disclaimerLine1 = DEFAULT_NON_LODGEMENT_DISCLAIMER.slice(0, 118);
+        const disclaimerLine2 = DEFAULT_NON_LODGEMENT_DISCLAIMER.slice(118, 236);
+        const disclaimerLine3 = DEFAULT_NON_LODGEMENT_DISCLAIMER.slice(236);
+        drawTextOnPage(page2, disclaimerLine1, margin, 48, 5.5, alertColor, fontBold);
+        if (disclaimerLine2) {
+          drawTextOnPage(page2, disclaimerLine2, margin, 40, 5.5, surface700);
+        }
+        if (disclaimerLine3) {
+          drawTextOnPage(page2, disclaimerLine3, margin, 33, 5.5, surface700);
+        }
         if (resolvedBranding.customDisclaimer) {
-          drawTextOnPage(page2, resolvedBranding.customDisclaimer.slice(0, 115), margin, 30, 5.5, surface500);
+          drawTextOnPage(page2, resolvedBranding.customDisclaimer.slice(0, 115), margin, 26, 5.2, surface500);
         }
 
-        // Page 2 Footer
+        // Page 2 Diagonal Watermark & Footer
+        drawDraftWatermark(page2);
         page2.drawRectangle({ x: 0, y: 0, width: pageWidth, height: 24, color: surface900 });
-        drawTextOnPage(page2, `${footerBrandPrefix}CITY OF CAPE TOWN MPRA OBJECTION DOSSIER  ·  ${objectionNumber}  ·  PAGE 2 OF 2`, margin, 9, 6, rgb(0.8, 0.84, 0.88), fontMono);
+        drawTextOnPage(page2, `${footerBrandPrefix}CAPEWISE MPRA DRAFT PREPARATION PACKET (NOT LODGED)  ·  ${objectionNumber}  ·  PAGE 2 OF 2`, margin, 9, 6, rgb(0.8, 0.84, 0.88), fontMono);
 
         const pdfBytes = await pdfDoc.save();
         const pdfBase64 = Buffer.from(pdfBytes).toString('base64');
         const filename = buildBrandedFilename(
           resolvedBranding,
-          `mpra_objection_erf_${erfNumber}_${Date.now()}.pdf`,
+          `mpra_draft_objection_erf_${erfNumber}_${Date.now()}.pdf`,
           {
-            defaultFilename: `coct_mpra_objection_erf_${erfNumber}_${Date.now()}.pdf`,
+            defaultFilename: `capewise_mpra_draft_erf_${erfNumber}_${Date.now()}.pdf`,
             lowercase: true,
           }
         );
 
-        // Cryptographic Report Sealing & Usage Tracking (bound to verified auth tenantId)
-        const sealDigest = computeCanonicalPayloadDigest({
+        // Cryptographic Report Sealing & Usage Tracking (bound to verified auth tenantId + pdfBytes)
+        const canonicalSealPayload = {
           erfNumber,
           allotmentArea: suburb,
           valuationZar: proposedValuationZar,
           monthlyRatesZar: proposedRatesMonthly,
           zoningCode: isCommercial ? 'GB1' : 'SR1',
-          coordinates: [coordLng, coordLat],
+          coordinates: [coordLng, coordLat] as [number, number],
           generatedAt: timestamp,
-          tenantId
-        });
+          tenantId,
+        };
+        const sealDigest = computeCanonicalPayloadDigest(canonicalSealPayload);
         const shortCode = deriveShortCode(sealDigest);
-        const sealRecord = createReportSealRecord(
-          {
-            erfNumber,
-            allotmentArea: suburb,
-            valuationZar: proposedValuationZar,
-            monthlyRatesZar: proposedRatesMonthly,
-            zoningCode: isCommercial ? 'GB1' : 'SR1',
-            coordinates: [coordLng, coordLat],
-            generatedAt: timestamp,
-            tenantId
-          },
+        const sealRecord = createReportSealRecordWithArtifact(
+          canonicalSealPayload,
           {
             parcelId: String(raw.parcelId || erfNumber),
             reportType: 'valuation_objection_pack',
             generatedByUserId: (req as any).auth?.identity?.uid,
-            expiresAt: null
-          }
+            expiresAt: null,
+          },
+          pdfBytes
         );
 
         const db = getDb();
@@ -502,6 +537,9 @@ export function createValuationAppealPacketHandler(
             hash: sealDigest,
             shortCode,
             verifiedAt: sealRecord.generatedAt,
+            pdfBinarySha256: sealRecord.pdfBinarySha256,
+            signatureAlgorithm: sealRecord.signatureAlgorithm,
+            keyId: sealRecord.keyId,
           },
           summary: {
             erfNumber,

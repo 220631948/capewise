@@ -443,12 +443,12 @@ export const ValuationAppealsPage: React.FC = () => {
       const result = await ValuationAppealService.generateMpraObjectionPacket(payload);
       ValuationAppealService.downloadObjectionPdf(
         result.pdfBase64,
-        `MPRA-Section49-Objection-Erf${activeParcel.erfNumber}.pdf`
+        result.filename || `CapeWise-MPRA-Section49-Draft-Erf${activeParcel.erfNumber}.pdf`
       );
 
       toast({
-        title: 'Objection Dossier Saved & Ready',
-        description: `Persisted appeal metadata and synthesized MPRA Section 49 packet for Erf ${activeParcel.erfNumber}.`,
+        title: 'Draft Preparation Packet Saved & Downloaded',
+        description: `Draft Ref ${result.objectionNumber} saved for Erf ${activeParcel.erfNumber}. Not lodged with City of Cape Town — submit separately via official municipal channels.`,
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to synthesize objection dossier.';
@@ -548,7 +548,7 @@ export const ValuationAppealsPage: React.FC = () => {
               className="flex items-center gap-1.5"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
-              <span>{isGeneratingPdf ? 'Generating...' : 'Export Objection PDF'}</span>
+              <span>{isGeneratingPdf ? 'Generating Draft...' : 'Export Draft Packet PDF'}</span>
             </Button>
           </div>
         </div>
@@ -568,7 +568,7 @@ export const ValuationAppealsPage: React.FC = () => {
               Statutory Local Government: Municipal Property Rates Act (MPRA Act 6 of 2004) Notice
             </p>
             <p className="mt-1 text-xs leading-relaxed text-surface-600 dark:text-surface-400">
-              City of Cape Town General Valuation 2025 (GV2025) roll objections under Section 49 must be lodged against certified roll entries. CapeWise provides automated statistical overvaluation detection, comparable sales evidence schedules, and standardized Form A (Residential) and Form B (Commercial) documentation synthesis.
+              City of Cape Town General Valuation 2025 (GV2025) roll objections under Section 49 must be lodged directly with the City of Cape Town against certified roll entries. CapeWise generates unlodged draft preparation packets with comparable sales evidence schedules and Form A (Residential) / Form B (Commercial) motivation templates — CapeWise does not submit objections on your behalf.
             </p>
           </div>
         </div>
@@ -964,10 +964,10 @@ export const ValuationAppealsPage: React.FC = () => {
             {/* MPRA Form Selection & Generation Drawer */}
             <div className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm">
               <h2 className="text-base font-semibold text-surface-900">
-                Objection Dossier Synthesis & Export
+                Draft Preparation Packet Synthesis & Export
               </h2>
               <p className="mt-1 text-xs text-surface-600 dark:text-surface-400">
-                Generates a City of Cape Town MPRA Section 49 objection packet with comparable sales and legal motivations.
+                Generates an unlodged CapeWise MPRA Section 49 draft preparation packet with comparable sales and legal motivations for separate submission to the City of Cape Town.
               </p>
 
               <div className="mt-4 space-y-3">
@@ -1035,8 +1035,8 @@ export const ValuationAppealsPage: React.FC = () => {
                     <Download className="h-4 w-4" aria-hidden="true" />
                     <span>
                       {isGeneratingPdf
-                        ? 'Synthesizing Dossier...'
-                        : 'Download MPRA Objection Packet (PDF)'}
+                        ? 'Synthesizing Draft Packet...'
+                        : 'Download Draft Preparation Packet (PDF)'}
                     </span>
                   </Button>
                 </div>

@@ -219,3 +219,142 @@ test('5. Verification card with missing/invalid verifiedAt and scheme warning re
     env.restore();
   }
 });
+
+test('6. Server-signed verified seal renders Server-Signed badge, algorithm/keyId, and ECTA Section 13 disclosure', async () => {
+  const env = installDomGlobals('http://localhost/verify/CW-B2C3D4E5');
+  const prevFetch = globalThis.fetch;
+
+  globalThis.fetch = (async () =>
+    ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        status: 'verified',
+        sealId: 'b'.repeat(64),
+        shortCode: 'CW-B2C3D4E5',
+        erfNumber: '2048',
+        allotmentArea: 'Claremont',
+        zoningCode: 'GR2',
+        valuationZar: 7200000,
+        verifiedAt: '2026-06-15T10:00:00.000Z',
+        attestationText: 'Verified server-signed seal.',
+        profileType: 'TIER_2_FEASIBILITY',
+        artifactVerified: true,
+        signatureStatus: 'valid',
+        signatureAlgorithm: 'Ed25519',
+        keyId: 'capewise-ed25519-2026',
+        claims: {
+          integrityClaim: 'Document SHA-256 fingerprint matches sealed payload.',
+          issuerAuthenticityClaim: 'Cryptographically signed by CapeWise ReportSealEngine using Ed25519 (key capewise-ed25519-2026).',
+          sourceTruthClaim: 'CoCT DMS 2015',
+          professionalApprovalClaim: 'Advisory only',
+        },
+      }),
+    }) as unknown as Response) as typeof fetch;
+
+  const { createRoot } = await import('react-dom/client');
+  const container = env.dom.window.document.getElementById('app')!;
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/verify/CW-B2C3D4E5'] },
+          React.createElement(
+            Routes,
+            null,
+            React.createElement(Route, { path: '/verify/:sealId', element: React.createElement(VerifyReportPage) })
+          )
+        )
+      );
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const text = container.textContent || '';
+    assert.ok(text.includes('Cryptographically Verified'), 'Expected Cryptographically Verified heading');
+    assert.ok(text.includes('Server-Signed'), 'Expected Server-Signed badge');
+    assert.ok(text.includes('Ed25519'), 'Expected signature algorithm display');
+    assert.ok(text.includes('capewise-ed25519-2026'), 'Expected keyId display');
+    assert.ok(text.includes('ECTA Section 13'), 'Expected explicit non-ECTA Section 13 disclosure');
+    assert.ok(!/\b(?:PBI|ADR|SPEC)-\d+/i.test(text), 'Must not expose any PBI-/ADR-/SPEC- token');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    globalThis.fetch = prevFetch;
+    env.restore();
+  }
+});
+
+test('7. Legacy unsigned seal with artifact_unregistered status renders distinct warning and ECTA Section 13 disclosure', async () => {
+  const env = installDomGlobals('http://localhost/verify/CW-C3D4E5F6');
+  const prevFetch = globalThis.fetch;
+
+  globalThis.fetch = (async () =>
+    ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        status: 'artifact_unregistered',
+        sealId: 'c'.repeat(64),
+        shortCode: 'CW-C3D4E5F6',
+        erfNumber: '1029',
+        allotmentArea: 'Camps Bay',
+        zoningCode: 'SR1',
+        valuationZar: 9500000,
+        verifiedAt: '2026-06-15T10:00:00.000Z',
+        attestationText: 'Legacy seal without PDF byte digest.',
+        profileType: 'TIER_1_FACTUAL',
+        artifactVerified: false,
+        signatureStatus: 'unsigned',
+        claims: {
+          integrityClaim: 'This legacy seal record does not have a registered PDF byte digest.',
+          issuerAuthenticityClaim: 'Legacy unsigned ledger entry recorded by CapeWise ReportSealEngine.',
+          sourceTruthClaim: 'CoCT DMS 2015',
+          professionalApprovalClaim: 'Advisory only',
+        },
+      }),
+    }) as unknown as Response) as typeof fetch;
+
+  const { createRoot } = await import('react-dom/client');
+  const container = env.dom.window.document.getElementById('app')!;
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/verify/CW-C3D4E5F6'] },
+          React.createElement(
+            Routes,
+            null,
+            React.createElement(Route, { path: '/verify/:sealId', element: React.createElement(VerifyReportPage) })
+          )
+        )
+      );
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const text = container.textContent || '';
+    assert.ok(text.includes('Legacy Seal — Artifact Hash Not Registered'), 'Expected artifact_unregistered heading');
+    assert.ok(text.includes('artifact-unregistered'), 'Expected artifact-unregistered badge');
+    assert.ok(text.includes('Legacy Unsigned Entry'), 'Expected Legacy Unsigned Entry badge');
+    assert.ok(text.includes('ECTA Section 13'), 'Expected explicit non-ECTA Section 13 disclosure');
+    assert.ok(!/\b(?:PBI|ADR|SPEC)-\d+/i.test(text), 'Must not expose any PBI-/ADR-/SPEC- token');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    globalThis.fetch = prevFetch;
+    env.restore();
+  }
+});

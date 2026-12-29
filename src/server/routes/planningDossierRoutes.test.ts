@@ -48,6 +48,8 @@ import {
 } from './planningDossierRoutes.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
+import { computeArtifactDigest } from '../../services/reports/ReportSealEngine.ts';
+import { handleArtifactVerification } from '../../services/reports/ReportVerificationService.ts';
 
 const realFetch = globalThis.fetch;
 let server: Server | undefined;
@@ -329,6 +331,102 @@ test('dossier generate applies Enterprise white-label branding and falls back cl
     assert.match(json.sha256Digest, /^[0-9a-f]{64}$/);
     const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
     assert.ok(pdf.startsWith('%PDF-'), 'branded PDF must still generate when logo URL is unreachable');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('dossier generate persists pdfBinarySha256 and server signature for byte-level artifact verification', async () => {
+  const reportSeals: Record<string, any> = {};
+  const mockDb = {
+    collection: (col: string) => ({
+      doc: (id: string) => ({
+        get: async () => ({
+          exists: Boolean(col === 'report_seals' && reportSeals[id]),
+          data: () => (col === 'report_seals' ? reportSeals[id] : undefined),
+        }),
+        set: async (data: any) => {
+          if (col === 'report_seals') {
+            reportSeals[id] = data;
+          }
+        },
+        collection: () => ({
+          doc: () => ({
+            get: async () => ({ exists: false, data: () => undefined }),
+          }),
+        }),
+      }),
+      where: () => ({ limit: () => ({ get: async () => ({ empty: true, docs: [] }) }) }),
+    }),
+  };
+
+  const app = express();
+  app.use(express.json());
+  app.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => mockDb,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'signed-dossier-tenant' }),
+    verificationLedger: new Map<string, any>(),
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ erfNumber: '3099', suburb: 'Sea Point', zoningCode: 'GR4', valuationZar: 6200000 }),
+    });
+    assert.equal(res.status, 200);
+    const json: any = await res.json();
+    const sealRecord = reportSeals[json.sha256Digest.toLowerCase()];
+    assert.ok(sealRecord, 'report_seals record must be persisted');
+
+    const pdfBytes = Buffer.from(json.pdfBase64, 'base64');
+    const expectedArtifactDigest = computeArtifactDigest(pdfBytes);
+    assert.equal(sealRecord.pdfBinarySha256, expectedArtifactDigest, 'dossier seal must persist pdfBinarySha256');
+    assert.ok(sealRecord.signature, 'dossier seal must persist server signature');
+    assert.ok(sealRecord.signatureAlgorithm, 'dossier seal must persist signatureAlgorithm');
+    assert.ok(sealRecord.keyId, 'dossier seal must persist keyId');
+
+    // Unmodified PDF verifies
+    let verifiedBody: any = null;
+    await handleArtifactVerification(
+      { params: { sealId: sealRecord.shortCode }, body: { artifactSha256: expectedArtifactDigest } } as any,
+      { status() { return this; }, json(body: any) { verifiedBody = body; return this; } } as any,
+      { getSeal: async () => sealRecord }
+    );
+    assert.equal(verifiedBody.status, 'verified');
+    assert.equal(verifiedBody.artifactVerified, true);
+    assert.equal(verifiedBody.signatureStatus, 'valid');
+
+    // Single-byte modification detects tampering
+    const flipped = Buffer.from(pdfBytes);
+    flipped[10] ^= 0x01;
+    let tamperedBody: any = null;
+    await handleArtifactVerification(
+      { params: { sealId: sealRecord.shortCode }, body: { artifactSha256: computeArtifactDigest(flipped) } } as any,
+      { status() { return this; }, json(body: any) { tamperedBody = body; return this; } } as any,
+      { getSeal: async () => sealRecord }
+    );
+    assert.equal(tamperedBody.status, 'tampered');
+    assert.equal(tamperedBody.artifactVerified, false);
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }

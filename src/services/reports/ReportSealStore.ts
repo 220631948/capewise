@@ -14,10 +14,16 @@
  *     inserted around `getSupersedingSeal`; the method was never disabled. No behaviour change.
  *   - 2026-11-04 (seal persistence): saveSeal now drops `undefined` properties
  *     before writing; Firestore rejects documents containing them.
+ *   - 2026-12-28: Verified server signatures on artifact checks, returned
+ *     'artifact_unregistered' for legacy records lacking pdfBinarySha256, and
+ *     added explicit non-ECTA Section 13 attestation wording.
  * ============================================================
  */
 
-import { computeArtifactDigest } from './ReportSealEngine.js';
+import {
+  computeArtifactDigest,
+  verifyReportSealSignature,
+} from './ReportSealEngine.js';
 import type { ReportSealRecord, PublicVerificationResult } from './types.js';
 
 export interface ReportSealStoreDeps {
@@ -166,20 +172,60 @@ export function verifyArtifactIntegrity(
     };
   }
 
+  const sigResult = verifyReportSealSignature(record);
+  const nonEctaNote =
+    'This is a CapeWise cryptographic attestation and is NOT an accredited advanced electronic signature under ECTA Section 13 (Act 25 of 2002).';
+  const issuerClaim =
+    sigResult.status === 'valid'
+      ? `Server-signed by CapeWise ReportSealEngine (${sigResult.algorithm}, key ${sigResult.keyId}). ${nonEctaNote}`
+      : sigResult.status === 'invalid'
+        ? `Cryptographic signature verification FAILED for CapeWise ReportSealEngine (key ${sigResult.keyId ?? 'unknown'}). ${nonEctaNote}`
+        : sigResult.status === 'unverifiable'
+          ? `Signed by CapeWise ReportSealEngine (${sigResult.algorithm ?? 'unknown'}, key ${sigResult.keyId ?? 'unknown'}), but the signing key is not in the active keyring. ${nonEctaNote}`
+          : `Legacy unsigned ledger entry recorded by CapeWise ReportSealEngine prior to server signing. ${nonEctaNote}`;
+
   const computedDigest = computeArtifactDigest(pdfBytes);
   const storedDigest = record.pdfBinarySha256;
 
-  if (!storedDigest) {
+  if (sigResult.status === 'invalid') {
     return {
-      status: 'unregistered',
+      status: 'tampered',
       sealId: record.id,
       shortCode: record.shortCode,
       verifiedAt: now,
-      attestationText: 'Seal record has no artefact digest — artefact-bound verification unavailable',
-      integrityClaim: 'No pdfBinarySha256 on record — artefact integrity cannot be verified',
-      issuerAuthenticityClaim: 'Seal exists but was issued before artefact binding (pre-PBI-042)',
-      sourceTruthClaim: 'Cannot confirm — no artefact digest on record',
-      professionalApprovalClaim: 'Not applicable — artefact-bound seal not present',
+      signatureStatus: sigResult.status,
+      signatureAlgorithm: sigResult.algorithm,
+      keyId: sigResult.keyId,
+      attestationText: `Seal cryptographic signature verification failed — record may have been altered. ${nonEctaNote}`,
+      integrityClaim: storedDigest
+        ? `SHA-256 of supplied PDF bytes (${computedDigest.slice(0, 16)}…) cannot be trusted because the seal signature is invalid`
+        : 'Seal signature is invalid and no pdfBinarySha256 is registered on record',
+      issuerAuthenticityClaim: issuerClaim,
+      sourceTruthClaim: 'Cannot confirm source truth — seal cryptographic signature failed',
+      professionalApprovalClaim: 'Not applicable — seal signature verification failed',
+    };
+  }
+
+  if (!storedDigest) {
+    return {
+      status: 'artifact_unregistered',
+      sealId: record.id,
+      shortCode: record.shortCode,
+      erfNumber: record.erfNumber,
+      allotmentArea: record.allotmentArea,
+      valuationZar: record.valuationZar,
+      monthlyRatesZar: record.monthlyRatesZar,
+      zoningCode: record.zoningCode,
+      generatedAt: record.generatedAt,
+      verifiedAt: now,
+      signatureStatus: sigResult.status,
+      signatureAlgorithm: sigResult.algorithm,
+      keyId: sigResult.keyId,
+      attestationText: `Legacy seal record has no registered PDF byte hash — byte-level tamper verification is unavailable. ${nonEctaNote}`,
+      integrityClaim: 'No pdfBinarySha256 on record — legacy seal predates PDF byte binding (not marked tampered)',
+      issuerAuthenticityClaim: issuerClaim,
+      sourceTruthClaim: 'Cannot confirm PDF byte provenance — no artefact digest on record',
+      professionalApprovalClaim: 'Not a substitute for SACPLAN-registered professional advice',
     };
   }
 
@@ -195,9 +241,15 @@ export function verifyArtifactIntegrity(
       zoningCode: record.zoningCode,
       generatedAt: record.generatedAt,
       verifiedAt: now,
-      attestationText: 'Artefact digest matches sealed record — document intact',
+      signatureStatus: sigResult.status,
+      signatureAlgorithm: sigResult.algorithm,
+      keyId: sigResult.keyId,
+      attestationText:
+        sigResult.status === 'valid'
+          ? `Artefact digest matches server-signed CapeWise seal — document intact. ${nonEctaNote}`
+          : `Artefact digest matches legacy CapeWise ledger record — document intact. ${nonEctaNote}`,
       integrityClaim: `SHA-256 of PDF bytes (${computedDigest.slice(0, 16)}…) matches sealed record digest`,
-      issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
+      issuerAuthenticityClaim: issuerClaim,
       sourceTruthClaim: 'Data sourced from CoCT DMS 2015 and GV2025 roll',
       professionalApprovalClaim: 'Not a substitute for SACPLAN-registered professional advice',
     };
@@ -208,9 +260,12 @@ export function verifyArtifactIntegrity(
     sealId: record.id,
     shortCode: record.shortCode,
     verifiedAt: now,
-    attestationText: 'PDF bytes differ from sealed digest — document may have been altered',
+    signatureStatus: sigResult.status,
+    signatureAlgorithm: sigResult.algorithm,
+    keyId: sigResult.keyId,
+    attestationText: `PDF bytes differ from sealed digest — document may have been altered. ${nonEctaNote}`,
     integrityClaim: `SHA-256 of supplied PDF bytes (${computedDigest.slice(0, 16)}…) does NOT match sealed record digest (${storedDigest.slice(0, 16)}…)`,
-    issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042) but artefact integrity failed',
+    issuerAuthenticityClaim: `${issuerClaim} Artefact byte integrity failed.`,
     sourceTruthClaim: 'Cannot confirm source truth — artefact bytes have been modified post-seal',
     professionalApprovalClaim: 'Not applicable — artefact integrity failed, professional approval void',
   };

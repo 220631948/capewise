@@ -19,6 +19,7 @@
  *   - Strict POPIA zero-PII presentation
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Rendered server signature verification status, legacy unsigned and artifact_unregistered states, and explicit non-ECTA Section 13 disclosures.
  *   - 2026-12-21: Removed ThemeToggle from dark-locked public verification page.
  *   - 2026-12-11: Guard verifiedAt formatting against Invalid Date, prevent failed inflight cache responses from populating verification state, and strip internal ADR-0022 / PBI-042 markers from UI copy.
  *   - 2026-11-07: Added id/name attributes to seal query and file upload inputs to satisfy accessibility standards.
@@ -71,7 +72,7 @@ export const VerifyReportPage: React.FC = () => {
   const [fileComputing, setFileComputing] = useState(false);
   const [computedFileSha, setComputedFileSha] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
-  const [fileVerificationStatus, setFileVerificationStatus] = useState<'idle' | 'match' | 'tampered'>('idle');
+  const [fileVerificationStatus, setFileVerificationStatus] = useState<'idle' | 'match' | 'tampered' | 'artifact_unregistered'>('idle');
 
   const inflightFetchCache = useRef<Map<string, Promise<SanitizedPublicVerification | null>>>(new Map());
 
@@ -200,6 +201,9 @@ export const VerifyReportPage: React.FC = () => {
         if (postRes.ok && postData.status === 'verified') {
           setFileVerificationStatus('match');
           setVerification(postData);
+        } else if (postRes.ok && postData.status === 'artifact_unregistered') {
+          setFileVerificationStatus('artifact_unregistered');
+          setVerification(postData);
         } else {
           setFileVerificationStatus('tampered');
           if (postData.status) {
@@ -305,16 +309,22 @@ export const VerifyReportPage: React.FC = () => {
                     <ShieldX className="w-7 h-7" />
                   </div>
                 )}
+                {verification.status === 'artifact_unregistered' && (
+                  <div className="w-12 h-12 rounded-xl bg-state-warning-bg border border-state-warning-border flex items-center justify-center text-state-warning">
+                    <AlertTriangle className="w-7 h-7" />
+                  </div>
+                )}
                 {verification.status === 'unregistered' && (
                   <div className="w-12 h-12 rounded-xl bg-state-warning-bg border border-state-warning-border flex items-center justify-center text-state-warning">
                     <AlertTriangle className="w-7 h-7" />
                   </div>
                 )}
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <SectionHeading className="text-xl font-bold text-surface-50">
                       {verification.status === 'verified' && verification.artifactVerified === true && 'Cryptographically Verified'}
                       {verification.status === 'verified' && verification.artifactVerified !== true && 'Registered — Artifact Bytes Not Checked'}
+                      {verification.status === 'artifact_unregistered' && 'Legacy Seal — Artifact Hash Not Registered'}
                       {verification.status === 'tampered' && 'Integrity Mismatch Detected'}
                       {verification.status === 'unregistered' && 'Unregistered Digest'}
                     </SectionHeading>
@@ -328,7 +338,13 @@ export const VerifyReportPage: React.FC = () => {
                       }
                       className="font-semibold uppercase tracking-wider"
                     >
-                      {verification.status === 'verified' && verification.artifactVerified === true ? 'byte-verified' : verification.status === 'verified' ? 'registered-not-checked' : verification.status}
+                      {verification.status === 'verified' && verification.artifactVerified === true
+                        ? 'byte-verified'
+                        : verification.status === 'verified'
+                        ? 'registered-not-checked'
+                        : verification.status === 'artifact_unregistered'
+                        ? 'artifact-unregistered'
+                        : verification.status}
                     </Badge>
                   </div>
                   <p className="text-xs text-surface-400 pt-0.5">
@@ -338,6 +354,10 @@ export const VerifyReportPage: React.FC = () => {
                         : 'PDF bytes matched the sealed record digest'
                       : verification.status === 'verified'
                       ? 'Metadata registered in CapeWise trust ledger; PDF bytes were not compared.'
+                      : verification.status === 'artifact_unregistered'
+                      ? 'This legacy ledger entry does not have a registered PDF byte digest; uploaded file bytes cannot be confirmed against it.'
+                      : verification.status === 'tampered' && verification.signatureStatus === 'invalid'
+                      ? 'Server cryptographic signature verification failed for this seal record.'
                       : verifiedTimestampLabel
                       ? `Evaluation against CapeWise immutable trust ledger at ${verifiedTimestampLabel}`
                       : 'Evaluation against CapeWise immutable trust ledger'}
@@ -413,13 +433,56 @@ export const VerifyReportPage: React.FC = () => {
                   </p>
                 </div>
 
-                <div className="p-3.5 rounded-xl bg-surface-950 border border-surface-800 space-y-1">
-                  <span className="text-xs font-medium text-state-success flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    2. Issuer Authenticity
-                  </span>
+                <div className="p-3.5 rounded-xl bg-surface-950 border border-surface-800 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span
+                      className={`text-xs font-medium flex items-center gap-1.5 ${
+                        verification.signatureStatus === 'valid'
+                          ? 'text-state-success'
+                          : verification.signatureStatus === 'invalid'
+                          ? 'text-state-error'
+                          : 'text-state-warning'
+                      }`}
+                    >
+                      {verification.signatureStatus === 'valid' ? (
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      ) : verification.signatureStatus === 'invalid' ? (
+                        <ShieldX className="w-3.5 h-3.5" />
+                      ) : (
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                      )}
+                      2. Issuer Authenticity
+                    </span>
+                    <Badge
+                      variant={
+                        verification.signatureStatus === 'valid'
+                          ? 'success'
+                          : verification.signatureStatus === 'invalid'
+                          ? 'destructive'
+                          : 'warning'
+                      }
+                      className="text-[10px] font-semibold uppercase tracking-wider"
+                    >
+                      {verification.signatureStatus === 'valid'
+                        ? 'Server-Signed'
+                        : verification.signatureStatus === 'invalid'
+                        ? 'Signature Invalid'
+                        : verification.signatureStatus === 'unverifiable'
+                        ? 'Key Unavailable'
+                        : 'Legacy Unsigned Entry'}
+                    </Badge>
+                  </div>
                   <p className="text-xs text-surface-300 leading-relaxed">
                     {verification.claims?.issuerAuthenticityClaim}
+                  </p>
+                  {verification.signatureAlgorithm && (
+                    <p className="text-[11px] font-mono text-surface-400">
+                      Signature: {verification.signatureAlgorithm}
+                      {verification.keyId ? ` · Key ${verification.keyId}` : ''}
+                    </p>
+                  )}
+                  <p className="text-[11px] text-surface-400 leading-relaxed border-t border-surface-800/80 pt-1.5">
+                    CapeWise seals are cryptographic integrity attestations and are not accredited advanced electronic signatures under ECTA Section 13.
                   </p>
                 </div>
 
@@ -461,6 +524,11 @@ export const VerifyReportPage: React.FC = () => {
                 {fileVerificationStatus === 'match' && (
                   <Badge variant="success" emphasis="solid" className="gap-1 px-3 py-1 font-semibold">
                     <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" /> PDF Verified Intact
+                  </Badge>
+                )}
+                {fileVerificationStatus === 'artifact_unregistered' && (
+                  <Badge variant="warning" emphasis="solid" className="gap-1 px-3 py-1 font-semibold">
+                    <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" /> Legacy Seal (No Artifact Hash)
                   </Badge>
                 )}
                 {fileVerificationStatus === 'tampered' && (

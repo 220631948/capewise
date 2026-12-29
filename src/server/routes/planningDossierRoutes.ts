@@ -68,7 +68,11 @@ import {
 } from '../../services/branding/pdfBrandingAdapter.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
-import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
+import {
+  computeArtifactDigest,
+  deriveShortCode,
+  signSealPayload,
+} from '../../services/reports/ReportSealEngine.ts';
 import {
   FeasibilityDossierService,
   type DossierProfile,
@@ -301,13 +305,17 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       );
 
       // Record in persistent Firestore /report_seals and deduct entitlement quota
+      const pdfBinarySha256 = computeArtifactDigest(pdfBytes);
+      const sealIdLower = sha256Digest.toLowerCase();
+      const signatureEnvelope = signSealPayload(sealIdLower, pdfBinarySha256);
+
       const db = getDb();
       if (db) {
         try {
           const sealStore = new ReportSealStore({ db });
           const shortCode = deriveShortCode(sha256Digest);
           await sealStore.saveSeal({
-            id: sha256Digest.toLowerCase(),
+            id: sealIdLower,
             shortCode,
             parcelId: String(raw.parcelId || erfNumber),
             erfNumber,
@@ -322,6 +330,10 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             expiresAt: null,
             reportType: "due_diligence_dossier",
             canonicalJson,
+            pdfBinarySha256,
+            signature: signatureEnvelope.signature,
+            signatureAlgorithm: signatureEnvelope.signatureAlgorithm,
+            keyId: signatureEnvelope.keyId,
           });
 
           // Deduct subscription quota once unless super_admin or unlocked via per-parcel token

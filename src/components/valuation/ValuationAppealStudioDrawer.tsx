@@ -233,8 +233,8 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
       setGeneratedPacket(result);
 
       toast({
-        title: 'MPRA Objection Packet Assembled',
-        description: `Ref: ${result.objectionNumber} · Projected 5-yr savings: R ${result.summary.projectedFiveYearSavingsZar.toLocaleString()}`,
+        title: 'Draft MPRA Preparation Packet Assembled',
+        description: `Draft Ref: ${result.objectionNumber} · Not lodged with City of Cape Town. Projected 5-yr savings: R ${result.summary.projectedFiveYearSavingsZar.toLocaleString()}`,
         variant: 'default'
       });
     } catch (err: any) {
@@ -671,9 +671,13 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     </div>
                   </div>
 
+                  <p className="text-[11px] text-fg-secondary rounded-lg border border-state-warning-border bg-state-warning-bg px-3 py-2">
+                    Draft preparation only: CapeWise does not lodge objections with the City of Cape Town. Download and submit the completed packet through official City of Cape Town e-Services or municipal walk-in channels.
+                  </p>
+
                   {!objectorForm.isValid && (
                     <p className="text-[11px] text-fg-secondary">
-                      Complete all required objector particulars above before assembling the Section 49 packet.
+                      Complete all required objector particulars above before assembling the draft Section 49 packet.
                     </p>
                   )}
 
@@ -686,12 +690,12 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                     {isGenerating ? (
                       <>
                         <RefreshCw className="w-4 h-4 animate-spin" />
-                        <span>Synthesizing Certified MPRA PDF...</span>
+                        <span>Synthesizing Draft MPRA Packet...</span>
                       </>
                     ) : (
                       <>
                         <FileCheck2 className="w-4 h-4" />
-                        <span>Assemble Official Section 49 Packet (PDF)</span>
+                        <span>Assemble Draft Section 49 Packet (PDF)</span>
                       </>
                     )}
                   </Button>
@@ -703,18 +707,18 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                       animate={{ opacity: 1, y: 0 }}
                       className="p-4 rounded-xl border border-state-success-border bg-state-success-bg space-y-3"
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-state-success flex items-center gap-1.5">
                           <Check className="w-4 h-4 text-state-success" />
-                          Objection Dossier Ready
+                          Draft Preparation Packet Ready (Not Lodged)
                         </span>
                         <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-state-success-border bg-state-success-bg text-state-success">
-                          {generatedPacket.objectionNumber}
+                          Draft Ref: {generatedPacket.objectionNumber}
                         </span>
                       </div>
 
                       <p className="text-[11px] text-state-success/90 dark:text-state-success">
-                        2-page certified MPRA Section 49 Objection notice generated with comparative sales schedule, statutory ground citations, and signature schedule.
+                        2-page draft MPRA Section 49 preparation packet generated with comparative sales schedule, statutory ground citations, and signature block. This draft is not lodged with the City of Cape Town; submit via official municipal channels before the objection window closes.
                       </p>
 
                       <Button
@@ -723,7 +727,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         onClick={handleDownloadPdf}
                       >
                         <Download className="w-4 h-4" />
-                        <span>Download Certified Objection Form (PDF)</span>
+                        <span>Download Draft Preparation Packet (PDF)</span>
                       </Button>
                     </motion.div>
                   )}

@@ -15,16 +15,29 @@
  *
  * INVARIANTS:
  *   - Dual Verification: metadata lookup + artifact byte integrity evaluation.
+ *   - Cryptographic Signature Verification: verifies server-signed seals via
+ *     keyId lookup and distinguishes legacy unsigned entries from invalid signatures.
  *   - Zero-PII POPIA Sanitization: private tenantId, user uid, and owner name
  *     are strictly stripped before serialization.
  *   - Decoupled Claims: integrity, issuer authenticity, source truth, and SACPLAN
  *     advisory are presented separately, never conflated into a generic approval.
+ *   - Legal Boundary: explicitly disclaims ECTA Section 13 accredited advanced
+ *     electronic signature status.
  * ============================================================
  */
 
 import type { Request, Response } from 'express';
-import { computeArtifactDigest } from './ReportSealEngine.ts';
-import type { ReportSealRecord, PublicVerificationResult } from './types.ts';
+import {
+  computeArtifactDigest,
+  verifyReportSealSignature,
+  type SealSignatureVerificationResult,
+} from './ReportSealEngine.ts';
+import type {
+  ReportSealRecord,
+  PublicVerificationResult,
+  SealSignatureAlgorithm,
+  SealSignatureStatus,
+} from './types.ts';
 
 // ---------------------------------------------------------------------------
 // Constants & Types
@@ -35,6 +48,9 @@ import type { ReportSealRecord, PublicVerificationResult } from './types.ts';
  * Reports sealed prior to this date receive an ADR-0022 statutory scheme currency notice.
  */
 export const STATUTORY_SCHEME_AMENDMENT_THRESHOLD = '2026-03-01T00:00:00.000Z';
+
+export const NON_ECTA_SECTION_13_DISCLAIMER =
+  'This is a CapeWise cryptographic attestation and is NOT an accredited advanced electronic signature under ECTA Section 13 (Act 25 of 2002).';
 
 export interface StatutoryCurrencyResult {
   schemeCurrent: boolean;
@@ -50,7 +66,7 @@ export interface DecoupledClaims {
 }
 
 export interface SanitizedPublicVerification {
-  status: 'verified' | 'tampered' | 'unregistered';
+  status: 'verified' | 'tampered' | 'unregistered' | 'artifact_unregistered';
   sealId: string;
   shortCode?: string;
   erfNumber?: string;
@@ -62,6 +78,9 @@ export interface SanitizedPublicVerification {
   generatedAt?: string;
   verifiedAt: string;
   attestationText: string;
+  signatureStatus?: SealSignatureStatus;
+  signatureAlgorithm?: SealSignatureAlgorithm;
+  keyId?: string;
   profileType: 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
   artifactVerified?: boolean;
   claims: DecoupledClaims;
@@ -70,6 +89,30 @@ export interface SanitizedPublicVerification {
 
 export interface ReportVerificationDeps {
   getSeal: (sealIdOrShortCode: string) => Promise<ReportSealRecord | null>;
+}
+
+/**
+ * Formats the issuerAuthenticityClaim consistently based on server signature verification.
+ */
+export function buildIssuerAuthenticityClaim(
+  sigResult: SealSignatureVerificationResult,
+  options?: { artifactTampered?: boolean }
+): string {
+  const tamperedSuffix = options?.artifactTampered
+    ? ' However, submitted PDF bytes failed integrity verification.'
+    : '';
+
+  switch (sigResult.status) {
+    case 'valid':
+      return `Server-signed by CapeWise ReportSealEngine (${sigResult.algorithm}, key ${sigResult.keyId}).${tamperedSuffix} ${NON_ECTA_SECTION_13_DISCLAIMER}`;
+    case 'invalid':
+      return `Cryptographic signature verification FAILED for CapeWise ReportSealEngine (key ${sigResult.keyId ?? 'unknown'}) — issuer authenticity cannot be confirmed. ${NON_ECTA_SECTION_13_DISCLAIMER}`;
+    case 'unverifiable':
+      return `Signed by CapeWise ReportSealEngine (${sigResult.algorithm ?? 'unknown'}, key ${sigResult.keyId ?? 'unknown'}), but the signing key is not present in the active verification keyring.${tamperedSuffix} ${NON_ECTA_SECTION_13_DISCLAIMER}`;
+    case 'unsigned':
+    default:
+      return `Legacy unsigned ledger entry recorded by CapeWise ReportSealEngine prior to server cryptographic signing.${tamperedSuffix} ${NON_ECTA_SECTION_13_DISCLAIMER}`;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -177,15 +220,22 @@ export function sanitizePublicVerification(
     // fallback default
   }
 
+  const sigResult = verifyReportSealSignature(record);
+  const signatureStatus = verification.signatureStatus ?? sigResult.status;
+  const signatureAlgorithm = verification.signatureAlgorithm ?? sigResult.algorithm;
+  const keyId = verification.keyId ?? sigResult.keyId;
+
   // Determine artifact verification status if artifact digest was evaluated
   let artifactVerified: boolean | undefined = undefined;
   if (options?.artifactSha256) {
-    const cleanArtifactSha = options.artifactSha256.toLowerCase().trim();
-    artifactVerified = Boolean(
-      record.pdfBinarySha256 &&
-      record.pdfBinarySha256.toLowerCase() === cleanArtifactSha
-    );
-  } else if (verification.status === 'tampered') {
+    if (record.pdfBinarySha256) {
+      const cleanArtifactSha = options.artifactSha256.toLowerCase().trim();
+      artifactVerified = record.pdfBinarySha256.toLowerCase() === cleanArtifactSha;
+    } else {
+      // Legacy record without pdfBinarySha256: cannot verify or refute bytes
+      artifactVerified = undefined;
+    }
+  } else if (verification.status === 'tampered' && record.pdfBinarySha256) {
     artifactVerified = false;
   }
   // Metadata-only lookups never claim byte verification: artifactVerified
@@ -194,8 +244,10 @@ export function sanitizePublicVerification(
   const claims: DecoupledClaims = {
     integrityClaim: verification.integrityClaim || (record.pdfBinarySha256
       ? `SHA-256 of artefact digest (${record.pdfBinarySha256.slice(0, 16)}…) registered in CapeWise trust ledger`
-      : 'Metadata only: artifact bytes not registered'),
-    issuerAuthenticityClaim: verification.issuerAuthenticityClaim || 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
+      : 'Metadata only: legacy seal has no registered PDF byte hash'),
+    issuerAuthenticityClaim:
+      verification.issuerAuthenticityClaim ||
+      buildIssuerAuthenticityClaim(sigResult, { artifactTampered: artifactVerified === false }),
     sourceTruthClaim: verification.sourceTruthClaim || 'Data sourced from City of Cape Town DMS 2015 and GV2025 General Valuation Roll',
     professionalApprovalClaim: verification.professionalApprovalClaim || 'Advisory pre-feasibility insight only. Not a substitute for statutory approval or SACPLAN-registered professional town planner certificate (Planning Profession Act 36 of 2002).',
   };
@@ -212,11 +264,85 @@ export function sanitizePublicVerification(
     coordinates: record.coordinates,
     generatedAt: record.generatedAt,
     verifiedAt: verification.verifiedAt || new Date().toISOString(),
-    attestationText: verification.attestationText || 'Cryptographically verified against the CapeWise immutable trust ledger',
+    attestationText:
+      verification.attestationText ||
+      `Registered in CapeWise trust ledger. ${NON_ECTA_SECTION_13_DISCLAIMER}`,
+    signatureStatus,
+    ...(signatureAlgorithm ? { signatureAlgorithm } : {}),
+    ...(keyId ? { keyId } : {}),
     profileType,
     artifactVerified,
     claims,
     statutoryCurrency,
+  };
+}
+
+function buildArtifactEvaluationVerification(
+  record: ReportSealRecord,
+  artifactDigest: string,
+  sigResult: SealSignatureVerificationResult
+): PublicVerificationResult {
+  const now = new Date().toISOString();
+
+  if (sigResult.status === 'invalid') {
+    return {
+      status: 'tampered',
+      sealId: record.id,
+      shortCode: record.shortCode,
+      verifiedAt: now,
+      signatureStatus: sigResult.status,
+      signatureAlgorithm: sigResult.algorithm,
+      keyId: sigResult.keyId,
+      attestationText: `Seal cryptographic signature verification failed — record integrity cannot be trusted. ${NON_ECTA_SECTION_13_DISCLAIMER}`,
+      integrityClaim: `Submitted PDF digest (${artifactDigest.slice(0, 16)}…) cannot be trusted because the seal signature is invalid`,
+      issuerAuthenticityClaim: buildIssuerAuthenticityClaim(sigResult),
+      sourceTruthClaim: 'Cannot confirm source truth — seal cryptographic signature failed',
+      professionalApprovalClaim: 'Not applicable — seal signature verification failed',
+    };
+  }
+
+  if (!record.pdfBinarySha256) {
+    return {
+      status: 'artifact_unregistered',
+      sealId: record.id,
+      shortCode: record.shortCode,
+      verifiedAt: now,
+      signatureStatus: sigResult.status,
+      signatureAlgorithm: sigResult.algorithm,
+      keyId: sigResult.keyId,
+      attestationText: `Legacy seal record has no registered PDF byte hash — byte-level tamper verification is unavailable for this older record. ${NON_ECTA_SECTION_13_DISCLAIMER}`,
+      integrityClaim: `No pdfBinarySha256 registered on this legacy seal record; submitted PDF digest (${artifactDigest.slice(0, 16)}…) cannot be compared (not marked tampered).`,
+      issuerAuthenticityClaim: buildIssuerAuthenticityClaim(sigResult),
+      sourceTruthClaim: 'Data metadata sourced from CoCT DMS 2015 and GV2025 roll (PDF byte hash unavailable on legacy seal)',
+      professionalApprovalClaim: 'Not a substitute for SACPLAN-registered professional advice',
+    };
+  }
+
+  const matches = record.pdfBinarySha256.toLowerCase() === artifactDigest;
+
+  return {
+    status: matches ? 'verified' : 'tampered',
+    sealId: record.id,
+    shortCode: record.shortCode,
+    verifiedAt: now,
+    signatureStatus: sigResult.status,
+    signatureAlgorithm: sigResult.algorithm,
+    keyId: sigResult.keyId,
+    attestationText: matches
+      ? sigResult.status === 'valid'
+        ? `Artefact digest matches server-signed CapeWise seal — document intact. ${NON_ECTA_SECTION_13_DISCLAIMER}`
+        : `Artefact digest matches legacy CapeWise ledger record — document intact. ${NON_ECTA_SECTION_13_DISCLAIMER}`
+      : `Artefact digest does NOT match sealed record — document may have been altered. ${NON_ECTA_SECTION_13_DISCLAIMER}`,
+    integrityClaim: matches
+      ? `SHA-256 of PDF bytes (${artifactDigest.slice(0, 16)}…) matches sealed record digest`
+      : `SHA-256 of submitted bytes (${artifactDigest.slice(0, 16)}…) does NOT match sealed record digest`,
+    issuerAuthenticityClaim: buildIssuerAuthenticityClaim(sigResult, { artifactTampered: !matches }),
+    sourceTruthClaim: matches
+      ? 'Data sourced from CoCT DMS 2015 and GV2025 roll'
+      : 'Cannot confirm source truth — artefact bytes have been modified post-seal',
+    professionalApprovalClaim: matches
+      ? 'Not a substitute for SACPLAN-registered professional advice'
+      : 'Not applicable — artefact integrity failed, professional approval void',
   };
 }
 
@@ -267,55 +393,47 @@ export async function handleReportVerification(
       return;
     }
 
+    const sigResult = verifyReportSealSignature(record);
+
     // Check if client provided artifactSha256 query parameter
     const queryArtifactSha = req.query.artifactSha256 ? String(req.query.artifactSha256).trim() : undefined;
-    let verification: PublicVerificationResult;
 
-    if (queryArtifactSha && queryArtifactSha.length === 64) {
-      // Evaluate artifact SHA query directly
+    if (queryArtifactSha && /^[0-9a-fA-F]{64}$/.test(queryArtifactSha)) {
       const cleanSha = queryArtifactSha.toLowerCase();
-      const matches = Boolean(record.pdfBinarySha256 && record.pdfBinarySha256.toLowerCase() === cleanSha);
-      verification = {
-        status: matches ? 'verified' : 'tampered',
-        sealId: record.id,
-        shortCode: record.shortCode,
-        verifiedAt: new Date().toISOString(),
-        attestationText: matches
-          ? 'Artefact digest matches sealed record — document intact'
-          : 'Artefact digest does NOT match sealed record — document may have been altered',
-        integrityClaim: matches
-          ? `SHA-256 of PDF bytes (${cleanSha.slice(0, 16)}…) matches sealed record digest`
-          : `SHA-256 of queried bytes (${cleanSha.slice(0, 16)}…) does NOT match sealed record digest`,
-        issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
-        sourceTruthClaim: matches
-          ? 'Data sourced from CoCT DMS 2015 and GV2025 roll'
-          : 'Cannot confirm source truth — artefact bytes have been modified post-seal',
-        professionalApprovalClaim: matches
-          ? 'Not a substitute for SACPLAN-registered professional advice'
-          : 'Not applicable — artefact integrity failed, professional approval void',
-      };
-
+      const verification = buildArtifactEvaluationVerification(record, cleanSha, sigResult);
       const sanitized = sanitizePublicVerification(record, verification, {
         artifactSha256: cleanSha,
-        artifactMatches: matches,
+        artifactMatches: verification.status === 'verified',
       });
       res.json(sanitized);
       return;
     }
 
     // Default metadata lookup without artifact bytes
-    verification = {
-      status: 'verified',
+    const isSigInvalid = sigResult.status === 'invalid';
+    const verification: PublicVerificationResult = {
+      status: isSigInvalid ? 'tampered' : 'verified',
       sealId: record.id,
       shortCode: record.shortCode,
       verifiedAt: new Date().toISOString(),
-      attestationText: 'Cryptographically registered and verified in CapeWise Trust Ledger',
+      signatureStatus: sigResult.status,
+      signatureAlgorithm: sigResult.algorithm,
+      keyId: sigResult.keyId,
+      attestationText: isSigInvalid
+        ? `Seal cryptographic signature verification failed — ledger entry may have been altered. ${NON_ECTA_SECTION_13_DISCLAIMER}`
+        : sigResult.status === 'valid'
+          ? `Server-signed seal registered in CapeWise Trust Ledger (${sigResult.algorithm}, key ${sigResult.keyId}). ${NON_ECTA_SECTION_13_DISCLAIMER}`
+          : `Legacy unsigned entry registered in CapeWise Trust Ledger. ${NON_ECTA_SECTION_13_DISCLAIMER}`,
       integrityClaim: record.pdfBinarySha256
         ? `Sealed artefact digest on record: ${record.pdfBinarySha256.slice(0, 16)}… Submit document bytes for full verification.`
-        : 'Metadata registered on CapeWise ledger (pre-PBI-042 format)',
-      issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine',
-      sourceTruthClaim: 'Data sourced from City of Cape Town DMS 2015 and GV2025 roll',
-      professionalApprovalClaim: 'Not a substitute for SACPLAN-registered professional advice',
+        : 'Metadata registered on CapeWise ledger (legacy format without PDF byte hash)',
+      issuerAuthenticityClaim: buildIssuerAuthenticityClaim(sigResult),
+      sourceTruthClaim: isSigInvalid
+        ? 'Cannot confirm source truth — seal cryptographic signature failed'
+        : 'Data sourced from City of Cape Town DMS 2015 and GV2025 roll',
+      professionalApprovalClaim: isSigInvalid
+        ? 'Not applicable — seal signature verification failed'
+        : 'Not a substitute for SACPLAN-registered professional advice',
     };
 
     const sanitized = sanitizePublicVerification(record, verification);
@@ -411,31 +529,12 @@ export async function handleArtifactVerification(
       return;
     }
 
-    const matches = Boolean(record.pdfBinarySha256 && record.pdfBinarySha256.toLowerCase() === artifactDigest);
-
-    const verification: PublicVerificationResult = {
-      status: matches ? 'verified' : 'tampered',
-      sealId: record.id,
-      shortCode: record.shortCode,
-      verifiedAt: new Date().toISOString(),
-      attestationText: matches
-        ? 'Artefact digest matches sealed record — document intact'
-        : 'Artefact digest does NOT match sealed record — document may have been altered',
-      integrityClaim: matches
-        ? `SHA-256 of PDF bytes (${artifactDigest.slice(0, 16)}…) matches sealed record digest`
-        : `SHA-256 of submitted bytes (${artifactDigest.slice(0, 16)}…) does NOT match sealed record digest`,
-      issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
-      sourceTruthClaim: matches
-        ? 'Data sourced from CoCT DMS 2015 and GV2025 roll'
-        : 'Cannot confirm source truth — artefact bytes have been modified post-seal',
-      professionalApprovalClaim: matches
-        ? 'Not a substitute for SACPLAN-registered professional advice'
-        : 'Not applicable — artefact integrity failed, professional approval void',
-    };
+    const sigResult = verifyReportSealSignature(record);
+    const verification = buildArtifactEvaluationVerification(record, artifactDigest, sigResult);
 
     const sanitized = sanitizePublicVerification(record, verification, {
       artifactSha256: artifactDigest,
-      artifactMatches: matches,
+      artifactMatches: verification.status === 'verified',
     });
 
     res.json(sanitized);
