@@ -83,9 +83,45 @@ export interface RetryWorkerLogger {
   error: (message: string, ...args: unknown[]) => void;
 }
 
+export interface RetryWorkerDocSnapshot {
+  exists: boolean;
+  id?: string;
+  data: () => Record<string, unknown> | undefined;
+}
+
+export interface RetryWorkerQueryDocSnapshot {
+  id: string;
+  data: () => Record<string, unknown>;
+}
+
+export interface RetryWorkerQuerySnapshot {
+  docs: RetryWorkerQueryDocSnapshot[];
+}
+
+export interface RetryWorkerDocRef {
+  get: () => Promise<RetryWorkerDocSnapshot>;
+  set: (data: Record<string, unknown>, options?: { merge?: boolean }) => Promise<unknown>;
+}
+
+export interface RetryWorkerQuery {
+  where: (field: string, op: '==', value: unknown) => RetryWorkerQuery;
+  limit: (limit: number) => RetryWorkerQuery;
+  get: () => Promise<RetryWorkerQuerySnapshot>;
+}
+
+export interface RetryWorkerCollectionRef {
+  doc: (id: string) => RetryWorkerDocRef;
+  where: (field: string, op: '==', value: unknown) => RetryWorkerQuery;
+}
+
+export interface RetryWorkerTransaction {
+  get: (ref: RetryWorkerDocRef) => Promise<RetryWorkerDocSnapshot>;
+  set: (ref: RetryWorkerDocRef, data: Record<string, unknown>, options?: { merge?: boolean }) => unknown;
+}
+
 export interface RetryWorkerDb {
-  collection: (name: string) => any;
-  runTransaction: <T>(updateFunction: (transaction: any) => Promise<T>) => Promise<T>;
+  collection: (name: string) => RetryWorkerCollectionRef;
+  runTransaction: <T>(updateFunction: (transaction: RetryWorkerTransaction) => Promise<T>) => Promise<T>;
 }
 
 export interface RetryWorkerDeps {
@@ -275,30 +311,37 @@ async function cancelPayFastSubscription(
       signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS),
     });
 
-    let parsedBody: any = null;
+    let parsedBody: unknown = null;
     try {
       parsedBody = await response.json();
     } catch {
       parsedBody = await response.text().catch(() => null);
     }
 
+    const parsedRecord =
+      typeof parsedBody === 'object' && parsedBody !== null
+        ? (parsedBody as Record<string, unknown>)
+        : null;
+
     const apiSuccess =
       response.ok &&
-      (parsedBody === null ||
-        typeof parsedBody !== 'object' ||
-        parsedBody.status === undefined ||
-        String(parsedBody.status).toLowerCase() === 'success');
+      (parsedRecord === null ||
+        parsedRecord.status === undefined ||
+        String(parsedRecord.status).toLowerCase() === 'success');
 
     if (apiSuccess) {
       return { success: true };
     }
 
-    const detail =
-      typeof parsedBody === 'object' && parsedBody !== null
-        ? String(parsedBody?.data?.response || parsedBody?.data?.message || parsedBody?.status || '')
-        : typeof parsedBody === 'string'
-          ? parsedBody
-          : '';
+    const parsedData =
+      parsedRecord && typeof parsedRecord.data === 'object' && parsedRecord.data !== null
+        ? (parsedRecord.data as Record<string, unknown>)
+        : null;
+    const detail = parsedRecord
+      ? String(parsedData?.response || parsedData?.message || parsedRecord.status || '')
+      : typeof parsedBody === 'string'
+        ? parsedBody
+        : '';
     return {
       success: false,
       message: detail || `PAYFAST_HTTP_${response.status}`,
@@ -466,7 +509,7 @@ async function queryCandidateDocIds(
     .limit(batchLimit)
     .get();
   for (const doc of pendingSnap.docs ?? []) {
-    const data = doc.data() as Record<string, any> | undefined;
+    const data = doc.data() as Record<string, unknown> | undefined;
     if (!data) continue;
     const nextRetryAt = typeof data.nextRetryAt === 'string' ? data.nextRetryAt : null;
     if (!nextRetryAt || nextRetryAt <= nowIso) {
@@ -481,7 +524,7 @@ async function queryCandidateDocIds(
       .limit(batchLimit - ids.size)
       .get();
     for (const doc of processingSnap.docs ?? []) {
-      const data = doc.data() as Record<string, any> | undefined;
+      const data = doc.data() as Record<string, unknown> | undefined;
       if (!data) continue;
       const leaseExpiresAt =
         typeof data.leaseExpiresAt === 'string' ? data.leaseExpiresAt : null;
@@ -502,17 +545,17 @@ async function claimJobWithLease(
   workerId: string,
   nowMs: number,
   leaseDurationMs: number
-): Promise<{ claimed: boolean; data?: Record<string, any> }> {
+): Promise<{ claimed: boolean; data?: Record<string, unknown> }> {
   const docRef = db.collection(collectionName).doc(docId);
   const nowIso = new Date(nowMs).toISOString();
   const leaseExpiresAt = new Date(nowMs + leaseDurationMs).toISOString();
 
-  return db.runTransaction(async (transaction: any) => {
+  return db.runTransaction(async (transaction: RetryWorkerTransaction) => {
     const snap = await transaction.get(docRef);
     if (!snap.exists) {
       return { claimed: false };
     }
-    const data = (snap.data() || {}) as Record<string, any>;
+    const data = (snap.data() || {}) as Record<string, unknown>;
     const status = String(data.status || '');
 
     const isEligiblePending =
@@ -547,7 +590,7 @@ async function claimJobWithLease(
 
 async function processBillingCancelJob(
   docId: string,
-  job: Record<string, any>,
+  job: Record<string, unknown>,
   deps: {
     db: RetryWorkerDb;
     env: Record<string, string | undefined>;
@@ -576,10 +619,10 @@ async function processBillingCancelJob(
   if (cancelRes.success) {
     if (tenantId) {
       const subRef = db.collection(SUBSCRIPTIONS_COLLECTION).doc(tenantId);
-      await db.runTransaction(async (transaction: any) => {
+      await db.runTransaction(async (transaction: RetryWorkerTransaction) => {
         const subSnap = await transaction.get(subRef);
         if (subSnap.exists) {
-          const subData = (subSnap.data() || {}) as Record<string, any>;
+          const subData = (subSnap.data() || {}) as Record<string, unknown>;
           const currentPriorToken = String(subData.previousGatewaySubscriptionToken || '').trim();
           if (!currentPriorToken || currentPriorToken === priorToken) {
             transaction.set(
@@ -675,7 +718,7 @@ async function processBillingCancelJob(
 
 async function resolveRecoveryEntitlementMetadata(
   db: RetryWorkerDb,
-  job: Record<string, any>
+  job: Record<string, unknown>
 ): Promise<{ sg26?: string; profile?: string; uid?: string }> {
   let sg26 = typeof job.sg26 === 'string' && job.sg26.trim() ? job.sg26.trim() : undefined;
   let profile =
@@ -696,7 +739,7 @@ async function resolveRecoveryEntitlementMetadata(
     if (!sg26) {
       const sealSnap = await db.collection(REPORT_SEALS_COLLECTION).doc(sealId).get();
       if (sealSnap.exists) {
-        const sealData = sealSnap.data() as Record<string, any> | undefined;
+        const sealData = sealSnap.data() as Record<string, unknown> | undefined;
         if (typeof sealData?.parcelId === 'string' && sealData.parcelId.trim()) {
           sg26 = sealData.parcelId.trim();
         }
@@ -711,9 +754,9 @@ async function resolveRecoveryEntitlementMetadata(
         .limit(5)
         .get();
       const matchedTx = (txSnap.docs ?? [])
-        .map((d: { data: () => Record<string, any> }) => d.data())
+        .map((d: { data: () => Record<string, unknown> }) => d.data())
         .find(
-          (tx: Record<string, any>) =>
+          (tx: Record<string, unknown>) =>
             String(tx.buyerEmail || '').trim().toLowerCase() === buyerEmail
         );
       if (matchedTx) {
@@ -734,7 +777,7 @@ async function resolveRecoveryEntitlementMetadata(
 
 async function processRecoveryEmailJob(
   docId: string,
-  job: Record<string, any>,
+  job: Record<string, unknown>,
   deps: {
     db: RetryWorkerDb;
     env: Record<string, string | undefined>;
@@ -1000,7 +1043,7 @@ export const processRetryOutbox = onSchedule(
   },
   async () => {
     const db: Firestore = getAdminDb();
-    const summary = await processRetryOutboxBatch({ db });
+    const summary = await processRetryOutboxBatch({ db: db as unknown as RetryWorkerDb });
     functionsLogger.info('retry_outbox.batch_complete', summary);
   }
 );

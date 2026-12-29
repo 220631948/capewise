@@ -3087,7 +3087,14 @@ async function startServer() {
       // only verifiable against a real PSP. Without one this route must fail
       // closed instead of writing entitlement records from anonymous requests
       // (the `?? true` this replaces treated a missing provider as verified).
-      const provider = (paymentService as any).provider;
+      const provider = (
+        paymentService as unknown as {
+          provider?: {
+            name?: string;
+            cancelSubscription?: (params: { token: string }) => Promise<{ success: boolean; message?: string }>;
+          };
+        }
+      ).provider;
       if (!provider || provider instanceof MockPaymentProvider) {
         return res.status(503).json({
           error: 'Payment gateway not configured',
@@ -3166,7 +3173,13 @@ async function startServer() {
 
       const pspReference = payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`;
       const amountZar = Number(payload.amount_gross || payload.amountZar || 199);
-      const status = (payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE') ? 'COMPLETE' : (payload.status || 'FAILED');
+      const rawWebhookStatus =
+        payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE'
+          ? 'COMPLETE'
+          : payload.status === 'CANCELLED'
+            ? 'CANCELLED'
+            : 'FAILED';
+      const status: 'COMPLETE' | 'FAILED' | 'CANCELLED' = rawWebhookStatus;
       const buyerEmail = payload.email_address || payload.buyerEmail || 'buyer@example.com';
       const custom_str1 = payload.custom_str1 || payload.uid;
       const custom_str2 = payload.custom_str2 || payload.sg26;
@@ -3180,7 +3193,7 @@ async function startServer() {
           pspReference,
           sessionId: payload.sessionId || pspReference,
           amountZar,
-          status: status as any,
+          status,
           buyerEmail,
           uid: custom_str1,
           sg26: custom_str2,
@@ -7990,10 +8003,10 @@ async function startServer() {
                 })
               );
             }
-          } catch (deliveryErr: any) {
+          } catch (deliveryErr: unknown) {
             console.error(
               `[Commercial Recovery] Unexpected delivery error for seal=${seal.id}:`,
-              deliveryErr?.message || deliveryErr
+              deliveryErr instanceof Error ? deliveryErr.message : deliveryErr
             );
           }
         }

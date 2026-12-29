@@ -89,13 +89,28 @@ export interface SubscriptionWebhookResult {
   retryOutboxJobId?: string;
 }
 
+export interface SubscriptionDocSnapshot {
+  exists: boolean;
+  data: () => unknown;
+}
+
+export interface SubscriptionDocRef {
+  get?: () => Promise<SubscriptionDocSnapshot>;
+  set: (data: unknown, options?: { merge?: boolean }) => Promise<unknown>;
+}
+
+export interface SubscriptionTransaction {
+  get: (ref: SubscriptionDocRef) => Promise<SubscriptionDocSnapshot>;
+  set: (ref: SubscriptionDocRef, data: unknown, options?: { merge?: boolean }) => unknown;
+}
+
 export interface SubscriptionWebhookProcessorDeps {
   db: {
     collection: (name: string) => {
-      doc: (id: string) => any;
-      where?: (field: string, op: string, val: any) => any;
+      doc: (id: string) => SubscriptionDocRef;
+      where?: (field: string, op: string, val: unknown) => unknown;
     };
-    runTransaction: <T>(updateFunction: (transaction: any) => Promise<T>) => Promise<T>;
+    runTransaction: <T>(updateFunction: (transaction: SubscriptionTransaction) => Promise<T>) => Promise<T>;
   };
   cancelPriorSubscription?: (token: string) => Promise<{ success: boolean; message?: string }>;
   retryMaxAttempts?: number;
@@ -152,7 +167,7 @@ export class SubscriptionWebhookProcessor {
     const tenantRef = this.deps.db.collection('tenants').doc(tenantId);
 
     if (input.status === 'CANCELLED') {
-      return this.deps.db.runTransaction(async (transaction: any) => {
+      return this.deps.db.runTransaction(async (transaction: SubscriptionTransaction) => {
         const subSnap = await transaction.get(subRef);
         const existingSub = subSnap.exists ? (subSnap.data() as SubscriptionRecord) : null;
         if (!existingSub) {
@@ -184,7 +199,7 @@ export class SubscriptionWebhookProcessor {
 
     let priorTokenToCancel: string | null = null;
 
-    const txResult = await this.deps.db.runTransaction(async (transaction: any) => {
+    const txResult = await this.deps.db.runTransaction(async (transaction: SubscriptionTransaction) => {
       // 1. Atomic idempotency check by deterministic ledger doc ID
       const existingTxSnap = await transaction.get(txRef);
       if (existingTxSnap.exists) {
@@ -261,7 +276,9 @@ export class SubscriptionWebhookProcessor {
         updatedAt: nowIso,
       };
 
-      const existingTenant = tenantSnap.exists ? tenantSnap.data() : {};
+      const existingTenant = tenantSnap.exists
+        ? ((tenantSnap.data() || {}) as Record<string, unknown>)
+        : {};
       const nextMaxUsers = plan.maxUsers;
 
       // 3. Atomic writes: immutable ledger receipt + subscription update + tenant maxUsers sync
@@ -298,9 +315,12 @@ export class SubscriptionWebhookProcessor {
           if (!cancelSucceeded) {
             cancelError = cancelRes.message || 'PRIOR_TOKEN_CANCEL_FAILED';
           }
-        } catch (cancelErr: any) {
+        } catch (cancelErr: unknown) {
           cancelSucceeded = false;
-          cancelError = cancelErr?.message || 'PRIOR_TOKEN_CANCEL_FAILED';
+          cancelError =
+            cancelErr instanceof Error && cancelErr.message
+              ? cancelErr.message
+              : 'PRIOR_TOKEN_CANCEL_FAILED';
         }
       } else {
         cancelSucceeded = false;
