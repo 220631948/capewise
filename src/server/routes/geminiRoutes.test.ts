@@ -1048,10 +1048,18 @@ async function withResilientGeminiServer(
     return opts.fetchImpl(url, init);
   }) as typeof fetch;
 
+  const resilientTestLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
   const app = express();
   app.use(express.json());
   app.post(
     '/api/gemini',
+    resilientTestLimiter,
     createGeminiHandler({
       adminAuth,
       timeoutMs: opts.timeoutMs,
@@ -1061,6 +1069,7 @@ async function withResilientGeminiServer(
   );
   app.post(
     '/api/spatial-analyze',
+    resilientTestLimiter,
     createSpatialAnalyzeHandler({
       adminAuth,
       timeoutMs: opts.timeoutMs,

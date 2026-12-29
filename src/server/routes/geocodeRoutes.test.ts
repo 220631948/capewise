@@ -364,8 +364,8 @@ test('OpenCage circuit opens after repeated failures and routes directly to Nomi
   const messages: Array<{ message: string; context?: { tags?: Record<string, string> } }> = [];
 
   const mockFetch: typeof fetch = async (input) => {
-    const u = String(input);
-    if (u.includes('api.opencagedata.com')) {
+    const u = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (new URL(u).hostname === 'api.opencagedata.com') {
       openCageCalls += 1;
       throw new Error('connect ECONNREFUSED 10.2.0.5:443');
     }
