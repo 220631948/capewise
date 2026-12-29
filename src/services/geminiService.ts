@@ -458,7 +458,24 @@ export const geminiService = {
 
     yield `### 🌍 Topography & Environment\n`;
     if (context?.solarPotential) {
-       yield `Solar isolation scores indicate solid generation potential. Maximum panels: **${context.solarPotential.maxArrayPanelsCount || 0}**. `;
+       const sp = context.solarPotential;
+       const parts: string[] = [];
+       if (typeof sp.maxArrayPanelsCount === 'number' && Number.isFinite(sp.maxArrayPanelsCount)) {
+         parts.push(`maximum panels: **${sp.maxArrayPanelsCount}**`);
+       }
+       if (typeof sp.estimatedCapacityKw === 'number' && Number.isFinite(sp.estimatedCapacityKw)) {
+         parts.push(`estimated capacity: **${sp.estimatedCapacityKw.toFixed(1)} kW**`);
+       }
+       if (typeof sp.yearlyEnergyDcKwh === 'number' && Number.isFinite(sp.yearlyEnergyDcKwh)) {
+         parts.push(`modelled annual yield: **${(sp.yearlyEnergyDcKwh / 1000).toFixed(1)} MWh/yr**`);
+       }
+       if (typeof sp.maxSunshineHoursPerYear === 'number' && Number.isFinite(sp.maxSunshineHoursPerYear)) {
+         parts.push(`sunshine: **${Math.round(sp.maxSunshineHoursPerYear).toLocaleString()} hrs/yr**`);
+       }
+       if (typeof sp.imageryQuality === 'string' && sp.imageryQuality) {
+         parts.push(`imagery quality: **${sp.imageryQuality}**`);
+       }
+       yield `Google Solar building insights (${parts.length > 0 ? parts.join(', ') : `maximum panels: **${sp.maxArrayPanelsCount || 0}**`}). `;
     }
     if (context?.elevation) {
        yield `Elevation is mapped at **${Math.round(context.elevation)}m** above sea level. `;
@@ -513,7 +530,7 @@ Elevation: ${context.elevation ? `${context.elevation} meters` : 'Unknown'}
             Focus on:
             1. Investment Yield Potential.
             2. Local Area Trends & Amenities (highlight the nearby places).
-            3. Environmental, Topography & Energy (highlight solar potential and elevation ${context?.elevation ? `at ${context.elevation}m` : ''}).
+            3. Environmental, Topography & Energy (cite Google Solar modelled annual yield in MWh/yr, peak kW from panelCapacityWatts, sunshine hours per year, and imagery quality when present, plus elevation ${context?.elevation ? `at ${context.elevation}m` : ''}).
             4. Development Constraints or Risks.
 
             Use Markdown formatting with bold headers.

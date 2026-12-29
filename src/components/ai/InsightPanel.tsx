@@ -66,6 +66,11 @@ import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { AIStreamingText } from './AIStreamingText';
 import { AiProviderBadge } from './AiProviderBadge';
 import type { AiProvider } from '@/lib/firebaseAi';
+import {
+  normalizeSolarSummary,
+  type GoogleSolarBuildingInsightsPayload,
+} from '@/services/solar/googleSolarAdapter';
+import type { SolarImageryQuality } from '@/services/solar/solarProviderKey';
 
 interface InsightPanelProps {
   feature: ParcelRecord;
@@ -76,8 +81,14 @@ interface InsightPanelProps {
 interface MapsInsightContext {
   elevation: number | null;
   solarPotential: {
-    maxArrayPanelsCount: number;
-    maxArrayAreaMeters2: number;
+    maxArrayPanelsCount: number | null;
+    maxArrayAreaMeters2: number | null;
+    maxSunshineHoursPerYear: number | null;
+    carbonOffsetFactorKgPerMwh: number | null;
+    panelCapacityWatts: number | null;
+    yearlyEnergyDcKwh: number | null;
+    estimatedCapacityKw: number | null;
+    imageryQuality: SolarImageryQuality | null;
   } | null;
   nearbyPlaces: Array<{
     displayName: string | undefined;
@@ -126,12 +137,7 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
       setStream(null);
     },
     fetcher: async (signal) => {
-      let solarData: {
-        solarPotential?: {
-          maxArrayPanelsCount: number;
-          maxArrayAreaMeters2: number;
-        };
-      } | null = null;
+      let solarData: GoogleSolarBuildingInsightsPayload | null = null;
       let placesData: {
         places?: Array<{
           displayName?: { text?: string };
@@ -186,12 +192,22 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
 
       if (signal.aborted) return null;
 
+      const normalizedSolar = solarData?.solarPotential
+        ? normalizeSolarSummary(solarData)
+        : null;
+
       return {
         elevation: elevationData?.results?.[0]?.elevation ?? null,
-        solarPotential: solarData?.solarPotential
+        solarPotential: normalizedSolar
           ? {
-              maxArrayPanelsCount: solarData.solarPotential.maxArrayPanelsCount,
-              maxArrayAreaMeters2: solarData.solarPotential.maxArrayAreaMeters2,
+              maxArrayPanelsCount: normalizedSolar.maxArrayPanelsCount,
+              maxArrayAreaMeters2: normalizedSolar.maxArrayAreaMeters2,
+              maxSunshineHoursPerYear: normalizedSolar.maxSunshineHoursPerYear,
+              carbonOffsetFactorKgPerMwh: normalizedSolar.carbonOffsetFactorKgPerMwh,
+              panelCapacityWatts: normalizedSolar.panelCapacityWatts,
+              yearlyEnergyDcKwh: normalizedSolar.yearlyEnergyDcKwh,
+              estimatedCapacityKw: normalizedSolar.estimatedCapacityKw,
+              imageryQuality: normalizedSolar.imageryQuality,
             }
           : null,
         nearbyPlaces: (placesData?.places || []).slice(0, 5).map((p) => ({

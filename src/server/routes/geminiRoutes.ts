@@ -66,7 +66,8 @@ import type { Auth } from 'firebase-admin/auth';
 import { App } from 'firebase-admin/app';
 import { FieldValue, Timestamp, getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { scrubObject } from '../middleware/llmPayloadScrubber.ts';
-import { resolveSolarProviderKey, buildSolarInsightsUrl } from '../../services/solar/solarProviderKey.ts';
+import { resolveSolarProviderKey } from '../../services/solar/solarProviderKey.ts';
+import { fetchGoogleSolarBuildingInsights } from '../../services/solar/googleSolarAdapter.ts';
 import { resolveWardDemographics } from '../../data/wardDemographics.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
 import {
@@ -424,27 +425,39 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           if (solarKeyResolution.deprecated) {
             console.warn('[solar] GOOGLE_SOLAR_API_KEY is deprecated; set GOOGLE_MAPS_PLATFORM_KEY instead.');
           }
-          const solarApiUrl = buildSolarInsightsUrl({ lat, lng: lon, key: solarKey, quality: 'HIGH' });
-          const solarRes = await fetch(solarApiUrl, {
-            signal: AbortSignal.timeout(AREA_SUMMARY_UPSTREAM_TIMEOUTS_MS.googleSolar),
+          const solarResult = await fetchGoogleSolarBuildingInsights({
+            lat,
+            lng: lon,
+            apiKey: solarKey,
+            timeoutMs: AREA_SUMMARY_UPSTREAM_TIMEOUTS_MS.googleSolar,
           });
-          if (solarRes.ok) {
-            const solarJson = await solarRes.json();
+          if (solarResult.ok === true) {
             return {
               status: 'available',
               tier: 1,
               source: 'google-solar-api',
-              maxArrayPanelsCount: solarJson.solarPotential?.maxArrayPanelsCount,
-              maxArrayAreaMeters2: solarJson.solarPotential?.maxArrayAreaMeters2,
-              maxSunshineHoursPerYear: solarJson.solarPotential?.maxSunshineHoursPerYear,
-              carbonOffsetFactorKgPerMwh: solarJson.solarPotential?.carbonOffsetFactorKgPerMwh,
+              imageryQuality: solarResult.imageryQuality,
+              maxArrayPanelsCount: solarResult.summary.maxArrayPanelsCount,
+              maxArrayAreaMeters2: solarResult.summary.maxArrayAreaMeters2,
+              maxSunshineHoursPerYear: solarResult.summary.maxSunshineHoursPerYear,
+              carbonOffsetFactorKgPerMwh: solarResult.summary.carbonOffsetFactorKgPerMwh,
+              panelCapacityWatts: solarResult.summary.panelCapacityWatts,
+              yearlyEnergyDcKwh: solarResult.summary.yearlyEnergyDcKwh,
+              estimatedCapacityKw: solarResult.summary.estimatedCapacityKw,
               retrievedAt: new Date().toISOString(),
             };
+          } else {
+            if (solarResult.reason === 'not-found') {
+              return { status: 'unavailable', reason: 'no-building-in-solar-coverage', tier: 1, retrievedAt: new Date().toISOString() };
+            }
+            if (solarResult.reason === 'timeout') {
+              return { status: 'unavailable', reason: 'solar-api-timeout', tier: 1, retrievedAt: new Date().toISOString() };
+            }
+            if (solarResult.reason === 'http-error') {
+              return { status: 'unavailable', reason: `solar-api-${solarResult.status ?? 'error'}`, tier: 1, retrievedAt: new Date().toISOString() };
+            }
+            return { status: 'unavailable', reason: 'solar-api-network-error', tier: 1, retrievedAt: new Date().toISOString() };
           }
-          if (solarRes.status === 404) {
-            return { status: 'unavailable', reason: 'no-building-in-solar-coverage', tier: 1, retrievedAt: new Date().toISOString() };
-          }
-          return { status: 'unavailable', reason: `solar-api-${solarRes.status}`, tier: 1, retrievedAt: new Date().toISOString() };
         };
 
         const fetchAirQuality = async (): Promise<any> => {

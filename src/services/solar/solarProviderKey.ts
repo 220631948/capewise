@@ -82,11 +82,19 @@ export function resolveSolarProviderKey(
   return { key: null, source: 'absent', deprecated: false };
 }
 
+export type SolarImageryQuality = 'HIGH' | 'MEDIUM' | 'LOW';
+
+export const SOLAR_QUALITY_FALLBACK_ORDER: readonly SolarImageryQuality[] = [
+  'HIGH',
+  'MEDIUM',
+  'LOW',
+] as const;
+
 export function buildSolarInsightsUrl(params: {
   lat: number;
   lng: number;
   key: string;
-  quality: 'LOW' | 'HIGH';
+  quality: SolarImageryQuality;
 }): string {
   const { lat, lng, key, quality } = params;
   return (

@@ -37,6 +37,7 @@ const readText = (rel: string) => readFileSync(join(REPO_ROOT, rel), 'utf8');
 
 const SERVER = readText('server.ts');
 const GEMINI_ROUTES = readText('src/server/routes/geminiRoutes.ts');
+const SOLAR_ADAPTER = readText('src/services/solar/googleSolarAdapter.ts');
 const ENVSOLAR = readText('src/agent-core/tools/envSolar.ts');
 const PANEL = readText('src/components/env/SolarPotentialPanel.tsx');
 const ENVIRONMENTAL = readText('src/types/environmental.ts');
@@ -110,21 +111,27 @@ describe('PBI-045 AC-045-05: both solar call sites share one resolver', () => {
   });
 });
 
-describe('PBI-045 AC-045-06: both solar call sites request the same quality', () => {
-  it('no LOW-quality solar request survives', () => {
+describe('PBI-045 AC-045-06: both solar call sites share the same quality fallback adapter', () => {
+  it('no hardcoded LOW-quality solar URL survives in server.ts', () => {
     assert.ok(!SERVER.includes('requiredQuality=LOW'), 'server.ts still requests requiredQuality=LOW');
   });
 
-  it('both call sites build the URL through the shared builder', () => {
-    const hits = (SERVER + GEMINI_ROUTES).split('buildSolarInsightsUrl(').length - 1;
-    assert.ok(hits >= 2, `expected >= 2 buildSolarInsightsUrl call sites, found ${hits}`);
+  it('both call sites route through the shared adapter backed by buildSolarInsightsUrl', () => {
+    const adapterHits = (SERVER + GEMINI_ROUTES).split('fetchGoogleSolarBuildingInsights(').length - 1;
+    assert.ok(adapterHits >= 2, `expected >= 2 fetchGoogleSolarBuildingInsights call sites, found ${adapterHits}`);
+    assert.ok(
+      SOLAR_ADAPTER.includes('buildSolarInsightsUrl('),
+      'googleSolarAdapter.ts must build URLs through buildSolarInsightsUrl'
+    );
   });
 
-  it('the builder emits HIGH quality and an encoded key', () => {
-    const url = buildSolarInsightsUrl({ lat: -33.9249, lng: 18.4241, key: 'k', quality: 'HIGH' });
-    assert.ok(url.startsWith('https://solar.googleapis.com/v1/buildingInsights:findClosest?'));
-    assert.ok(url.includes('requiredQuality=HIGH'));
-    assert.ok(url.includes('location.latitude=-33.924900'));
+  it('the builder emits HIGH, MEDIUM, and LOW qualities and an encoded key', () => {
+    for (const quality of ['HIGH', 'MEDIUM', 'LOW'] as const) {
+      const url = buildSolarInsightsUrl({ lat: -33.9249, lng: 18.4241, key: 'k', quality });
+      assert.ok(url.startsWith('https://solar.googleapis.com/v1/buildingInsights:findClosest?'));
+      assert.ok(url.includes(`requiredQuality=${quality}`));
+      assert.ok(url.includes('location.latitude=-33.924900'));
+    }
   });
 });
 

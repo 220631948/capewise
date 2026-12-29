@@ -441,9 +441,12 @@ import { VALID_DC_LAND_USE_CATEGORIES } from './src/services/planning/Developmen
 import type { DcLandUseCategory } from './src/types/planning.ts';
 import {
   resolveSolarProviderKey,
-  buildSolarInsightsUrl,
   isSolarCacheFresh,
 } from './src/services/solar/solarProviderKey.ts';
+import {
+  fetchGoogleSolarBuildingInsights,
+  DEFAULT_GOOGLE_SOLAR_TIMEOUT_MS,
+} from './src/services/solar/googleSolarAdapter.ts';
 import {
   GoogleApiValidationError,
   validateSingleSegmentId,
@@ -4148,7 +4151,16 @@ async function startServer() {
             if (snap.exists) {
                const data = snap.data();
                if (data && isSolarCacheFresh(Number(data.timestamp), Date.now())) {
-                   return res.json(data.payload);
+                   const cachedPayload = data.payload;
+                   if (
+                     cachedPayload &&
+                     typeof cachedPayload === 'object' &&
+                     !cachedPayload.imageryQuality &&
+                     typeof data.imageryQuality === 'string'
+                   ) {
+                     return res.json({ ...cachedPayload, imageryQuality: data.imageryQuality });
+                   }
+                   return res.json(cachedPayload);
                }
                // Google Maps Platform Service Specific Terms §20.2 requires cached
                // Solar Data to be deleted after 30 consecutive calendar days.
@@ -4159,21 +4171,33 @@ async function startServer() {
         console.warn("Firestore cache read skipped", e);
      }
 
-       const url = buildSolarInsightsUrl({ lat: numLat, lng: numLng, key: apiKey, quality: 'HIGH' });
-       const response = await fetch(url);
-       if (!response.ok) {
+       const solarResult = await fetchGoogleSolarBuildingInsights({
+         lat: numLat,
+         lng: numLng,
+         apiKey,
+         timeoutMs: DEFAULT_GOOGLE_SOLAR_TIMEOUT_MS,
+       });
+       if (solarResult.ok === false) {
+         const reason =
+           solarResult.reason === 'not-found'
+             ? 'provider-404'
+             : solarResult.reason === 'timeout'
+               ? 'provider-timeout'
+               : solarResult.status !== null
+                 ? `provider-${solarResult.status}`
+                 : 'provider-error';
          return res.status(503).json({
            status: 'unavailable',
-           reason: response.status === 404 ? 'provider-404' : 'low-quality',
+           reason,
            provider: 'google-solar',
-           message: `Google Solar returned HTTP ${response.status}. No values are invented when provider data is unavailable.`,
+           message: solarResult.message,
            tier: 1,
            center: [numLng, numLat],
            retrievedAt: new Date().toISOString(),
          });
        }
-       
-       const payload = await response.json();
+
+       const payload = solarResult.payload;
        res.json(payload);
 
        try {
@@ -4181,6 +4205,7 @@ async function startServer() {
            if (db && payload?.solarPotential) {
                await db.collection('_api_cache').doc(cacheKey).set({
                    payload,
+                   imageryQuality: solarResult.imageryQuality,
                    timestamp: Date.now()
                });
            }

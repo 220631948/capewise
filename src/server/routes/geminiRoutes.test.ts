@@ -1024,3 +1024,142 @@ test('areaSummary parallel upstream benchmark: cold latency tracks single longes
   );
 });
 
+test('areaSummary falls back from HIGH (404) to MEDIUM (200) and forwards modelled yield, sunshine hours, and imageryQuality', async () => {
+  const store = createInMemoryFirestore();
+  const solarQualitiesRequested: string[] = [];
+
+  await withCustomAreaSummaryServer(
+    {
+      getDb: () => store.db,
+      fetchImpl: async (url) => {
+        if (url.includes('solar.googleapis.com')) {
+          const parsed = new URL(url);
+          const quality = parsed.searchParams.get('requiredQuality') ?? '';
+          solarQualitiesRequested.push(quality);
+          if (quality === 'HIGH') {
+            return new Response(JSON.stringify({ error: { code: 404 } }), { status: 404 });
+          }
+          if (quality === 'MEDIUM') {
+            return new Response(
+              JSON.stringify({
+                imageryQuality: 'MEDIUM',
+                solarPotential: {
+                  maxArrayPanelsCount: 24,
+                  maxArrayAreaMeters2: 48,
+                  maxSunshineHoursPerYear: 1850,
+                  carbonOffsetFactorKgPerMwh: 420,
+                  panelCapacityWatts: 450,
+                  solarPanelConfigs: [
+                    { panelsCount: 12, yearlyEnergyDcKwh: 8200 },
+                    { panelsCount: 24, yearlyEnergyDcKwh: 16400 },
+                  ],
+                },
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } },
+            );
+          }
+        }
+        return defaultUpstreamResponse(url);
+      },
+    },
+    async (url) => {
+      const res = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+      });
+      assert.equal(res.status, 200);
+      assert.deepEqual(solarQualitiesRequested, ['HIGH', 'MEDIUM']);
+
+      const expectedHash = await computeExpectedEvidenceHash(VALID_AREA_SUMMARY_BODY.payload.references);
+      const cached = store.getCollection('areaSummaries').get(`tenant-1_${expectedHash}`);
+      assert.ok(cached?.evidencePack?.environmental?.solar);
+      const solar = cached.evidencePack.environmental.solar;
+      assert.equal(solar.status, 'available');
+      assert.equal(solar.imageryQuality, 'MEDIUM');
+      assert.equal(solar.yearlyEnergyDcKwh, 16400);
+      assert.equal(solar.panelCapacityWatts, 450);
+      assert.equal(solar.estimatedCapacityKw, 10.8);
+      assert.equal(solar.maxSunshineHoursPerYear, 1850);
+    },
+  );
+});
+
+test('areaSummary falls back through HIGH and MEDIUM (404) to LOW (200) and reports no-building-in-solar-coverage when all tiers 404', async () => {
+  const storeLow = createInMemoryFirestore();
+  const lowQualities: string[] = [];
+
+  await withCustomAreaSummaryServer(
+    {
+      getDb: () => storeLow.db,
+      fetchImpl: async (url) => {
+        if (url.includes('solar.googleapis.com')) {
+          const quality = new URL(url).searchParams.get('requiredQuality') ?? '';
+          lowQualities.push(quality);
+          if (quality === 'LOW') {
+            return new Response(
+              JSON.stringify({
+                solarPotential: {
+                  maxArrayPanelsCount: 10,
+                  maxArrayAreaMeters2: 20,
+                  maxSunshineHoursPerYear: 1700,
+                  panelCapacityWatts: 400,
+                  solarPanelConfigs: [{ panelsCount: 10, yearlyEnergyDcKwh: 6400 }],
+                },
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } },
+            );
+          }
+          return new Response(JSON.stringify({ error: { code: 404 } }), { status: 404 });
+        }
+        return defaultUpstreamResponse(url);
+      },
+    },
+    async (url) => {
+      const res = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+      });
+      assert.equal(res.status, 200);
+      assert.deepEqual(lowQualities, ['HIGH', 'MEDIUM', 'LOW']);
+      const expectedHash = await computeExpectedEvidenceHash(VALID_AREA_SUMMARY_BODY.payload.references);
+      const solar = storeLow.getCollection('areaSummaries').get(`tenant-1_${expectedHash}`)?.evidencePack?.environmental?.solar;
+      assert.equal(solar.status, 'available');
+      assert.equal(solar.imageryQuality, 'LOW');
+      assert.equal(solar.yearlyEnergyDcKwh, 6400);
+    },
+  );
+
+  const storeAll404 = createInMemoryFirestore();
+  const all404Qualities: string[] = [];
+
+  await withCustomAreaSummaryServer(
+    {
+      getDb: () => storeAll404.db,
+      fetchImpl: async (url) => {
+        if (url.includes('solar.googleapis.com')) {
+          const quality = new URL(url).searchParams.get('requiredQuality') ?? '';
+          all404Qualities.push(quality);
+          return new Response(JSON.stringify({ error: { code: 404 } }), { status: 404 });
+        }
+        return defaultUpstreamResponse(url);
+      },
+    },
+    async (url) => {
+      const res = await realFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer valid-token' },
+        body: JSON.stringify(VALID_AREA_SUMMARY_BODY),
+      });
+      assert.equal(res.status, 200);
+      assert.deepEqual(all404Qualities, ['HIGH', 'MEDIUM', 'LOW']);
+      const expectedHash = await computeExpectedEvidenceHash(VALID_AREA_SUMMARY_BODY.payload.references);
+      const solar = storeAll404.getCollection('areaSummaries').get(`tenant-1_${expectedHash}`)?.evidencePack?.environmental?.solar;
+      assert.equal(solar.status, 'unavailable');
+      assert.equal(solar.reason, 'no-building-in-solar-coverage');
+    },
+  );
+});
+
+

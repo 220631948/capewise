@@ -29,22 +29,30 @@
  *     Request to the solar proxy; rendered solar insight UI.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Replaced flat 400W / 1500 kWh/m²·yr heuristics with Google
+ *     Solar modelled yearlyEnergyDcKwh, panelCapacityWatts-derived peak kW,
+ *     maxSunshineHoursPerYear, and imageryQuality tier badge. Empty
+ *     solarPanelConfigs omits annual generation and displays an explicit notice.
  *   - 2026-10-27: removed the heuristic 5.6 kW / 8.4 MWh fallback and the
  *     false internal-tier badge; missing provider data now renders an
  *     explicit no-coverage card.
  *   - 2026-10-29 (PBI-045): all three badges name the Solar API through one
  *     helper; internal evidence-tier vocabulary removed from user text.
- *   - Estimates use 400W per panel and 1500 kWh/m²·yr assumptions.
  *   - 503 unavailable renders an explicit card (no invented numbers).
  *
  * AI AGENT NOTES:
- *   - Values are rough estimates, not authoritative solar engineering output.
+ *   - Values come strictly from Google Solar API modelled fields; never invent
+ *     capacity or yield when solarPanelConfigs or panelCapacityWatts is absent.
  * ============================================================
  */
 import React, { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/Card';
-import { Sun, Battery, Zap } from 'lucide-react';
+import { Sun, Battery, Zap, Clock } from 'lucide-react';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
+import {
+  normalizeSolarSummary,
+  type GoogleSolarBuildingInsightsPayload,
+} from '@/services/solar/googleSolarAdapter';
 
 interface SolarPotentialPanelProps {
   center: { lat: number; lng: number };
@@ -65,7 +73,7 @@ export function solarBadgeLabel(state: SolarBadgeState): string {
 }
 
 export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center }) => {
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<GoogleSolarBuildingInsightsPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState<string | null>(null);
@@ -165,39 +173,92 @@ export const SolarPotentialPanel: React.FC<SolarPotentialPanelProps> = ({ center
     );
   }
 
-  const panelsCount = solar.maxArrayPanelsCount || 0;
-  const kw = panelsCount * 0.4;
-  const roofArea = solar.maxArrayAreaMeters2 || 0;
-  const mwhPerYear = (roofArea * 0.2 * 1500) / 1000;
+  const summary = normalizeSolarSummary(data);
+  const panelsCount = summary.maxArrayPanelsCount;
+  const roofArea = summary.maxArrayAreaMeters2;
+  const mwhPerYear =
+    summary.yearlyEnergyDcKwh !== null ? summary.yearlyEnergyDcKwh / 1000 : null;
+  const kw = summary.estimatedCapacityKw;
+  const sunshineHours = summary.maxSunshineHoursPerYear;
+
+  const qualityBadgeClass =
+    summary.imageryQuality === 'HIGH'
+      ? 'text-state-success bg-state-success/10 border-state-success/20'
+      : summary.imageryQuality === 'MEDIUM'
+        ? 'text-state-warning bg-state-warning/10 border-state-warning/20'
+        : 'text-surface-500 bg-surface-200/60 border-surface-200';
+
+  const visibleMetricCount =
+    1 + (mwhPerYear !== null ? 1 : 0) + (sunshineHours !== null ? 1 : 0);
+  const metricGridClass =
+    visibleMetricCount >= 3
+      ? 'grid grid-cols-3 gap-2.5 mb-3'
+      : visibleMetricCount === 2
+        ? 'grid grid-cols-2 gap-3 mb-3'
+        : 'grid grid-cols-1 gap-3 mb-3';
 
   return (
     <Card className="p-4 bg-linear-to-br from-state-warning/10 to-state-warning/5 border border-state-warning/20 shadow-sm">
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
          <div className="flex items-center gap-2 text-state-warning">
-           <Sun className="h-4 w-4 text-state-warning" />
+           <Sun className="h-4 w-4 text-state-warning shrink-0" />
            <h4 className="text-[11px] font-bold uppercase tracking-wider text-fg-primary">Solar Potential</h4>
          </div>
-          <span className="text-caption uppercase font-bold text-state-warning bg-state-warning/10 px-1.5 py-0.5 rounded border border-state-warning/20">
-            {solarBadgeLabel('available')}
-          </span>
+         <div className="flex flex-wrap items-center gap-1.5">
+           {summary.imageryQuality && (
+             <span
+               data-testid="solar-imagery-quality-badge"
+               className={`text-caption uppercase font-bold px-1.5 py-0.5 rounded border ${qualityBadgeClass}`}
+             >
+               {summary.imageryQuality} imagery
+             </span>
+           )}
+           <span className="text-caption uppercase font-bold text-state-warning bg-state-warning/10 px-1.5 py-0.5 rounded border border-state-warning/20">
+             {solarBadgeLabel('available')}
+           </span>
+         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 mb-3">
+      <div className={metricGridClass}>
          <div className="bg-elevated/60 p-2.5 rounded-lg border border-border-default flex flex-col items-center text-center">
             <Zap className="h-4 w-4 text-state-warning mb-1" />
-            <span className="text-sm font-bold text-fg-primary font-mono">{kw.toFixed(1)} kW</span>
+            <span className="text-sm font-bold text-fg-primary font-mono">
+              {kw !== null ? `${kw.toFixed(1)} kW` : 'Unavailable'}
+            </span>
             <span className="text-caption uppercase text-surface-500 font-medium">Est. Max Capacity</span>
          </div>
-         <div className="bg-elevated/60 p-2.5 rounded-lg border border-border-default flex flex-col items-center text-center">
-            <Battery className="h-4 w-4 text-state-success mb-1" />
-            <span className="text-sm font-bold text-fg-primary font-mono">{mwhPerYear.toFixed(1)} MWh</span>
-            <span className="text-caption uppercase text-surface-500 font-medium">Annual Generation</span>
-         </div>
+         {mwhPerYear !== null && (
+           <div className="bg-elevated/60 p-2.5 rounded-lg border border-border-default flex flex-col items-center text-center">
+              <Battery className="h-4 w-4 text-state-success mb-1" />
+              <span className="text-sm font-bold text-fg-primary font-mono">{mwhPerYear.toFixed(1)} MWh/yr</span>
+              <span className="text-caption uppercase text-surface-500 font-medium">Annual Generation</span>
+           </div>
+         )}
+         {sunshineHours !== null && (
+           <div className="bg-elevated/60 p-2.5 rounded-lg border border-border-default flex flex-col items-center text-center">
+              <Clock className="h-4 w-4 text-primary-500 mb-1" />
+              <span className="text-sm font-bold text-fg-primary font-mono">
+                {Math.round(sunshineHours).toLocaleString()} hrs/yr
+              </span>
+              <span className="text-caption uppercase text-surface-500 font-medium">Max Sunshine</span>
+           </div>
+         )}
       </div>
-      
+
+      {mwhPerYear === null && (
+        <p
+          data-testid="solar-yield-unavailable-notice"
+          className="mb-2.5 rounded-md border border-surface-200 bg-surface-50 px-2.5 py-2 text-xs text-fg-secondary"
+        >
+          Modelled annual yield is unavailable because Google Solar did not provide panel configuration data for this roof. No heuristic estimate is shown.
+        </p>
+      )}
+
       <p className="text-[10px] text-fg-secondary leading-relaxed text-center px-2">
-        Based on ~{panelsCount} viable solar panels on clear roof space ({Math.round(roofArea)} m²).
-        {' '}Heuristic conversion: 400 W/panel, 1500 kWh/m²·yr. Not authoritative engineering.
+        {panelsCount !== null && roofArea !== null
+          ? `Based on up to ${panelsCount} viable panels on clear roof space (${Math.round(roofArea)} m²)${summary.panelCapacityWatts !== null ? ` at ${Math.round(summary.panelCapacityWatts)} W/panel` : ''}. `
+          : ''}
+        Source: Google Solar API modelled building insights. Not authoritative engineering.
       </p>
     </Card>
   );

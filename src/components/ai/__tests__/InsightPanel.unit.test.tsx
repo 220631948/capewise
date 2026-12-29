@@ -286,4 +286,77 @@ describe('InsightPanel cancellation, race protection, and aiProvider updates', (
       env.cleanup();
     }
   });
+
+  it('forwards modelled yearlyEnergyDcKwh, maxSunshineHoursPerYear, panelCapacityWatts, and imageryQuality to geminiService', async () => {
+    const env = setupJsdom();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(env.container);
+
+    const prevFetch = globalThis.fetch;
+    const prevStream = geminiService.streamParcelInsights;
+    let capturedContext: any = null;
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/maps/solar')) {
+        return new Response(
+          JSON.stringify({
+            imageryQuality: 'MEDIUM',
+            solarPotential: {
+              maxArrayPanelsCount: 20,
+              maxArrayAreaMeters2: 40,
+              maxSunshineHoursPerYear: 1920,
+              carbonOffsetFactorKgPerMwh: 428.9,
+              panelCapacityWatts: 450,
+              solarPanelConfigs: [
+                { panelsCount: 10, yearlyEnergyDcKwh: 7200 },
+                { panelsCount: 20, yearlyEnergyDcKwh: 14600 },
+              ],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ results: [{ elevation: 42 }], places: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    geminiService.streamParcelInsights = (async function* (_parcel, context) {
+      capturedContext = context;
+      yield 'Modelled solar insight';
+    }) as typeof geminiService.streamParcelInsights;
+
+    const parcel = {
+      id: 'erf-solar',
+      erfNumber: '300',
+      center: { lat: -33.92, lng: 18.42 },
+    } as unknown as ParcelRecord;
+
+    try {
+      await act(async () => {
+        root.render(React.createElement(InsightPanel, { feature: parcel }));
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 15));
+      });
+
+      assert.ok(capturedContext?.solarPotential, 'solarPotential must be forwarded');
+      assert.equal(capturedContext.solarPotential.maxArrayPanelsCount, 20);
+      assert.equal(capturedContext.solarPotential.maxArrayAreaMeters2, 40);
+      assert.equal(capturedContext.solarPotential.maxSunshineHoursPerYear, 1920);
+      assert.equal(capturedContext.solarPotential.panelCapacityWatts, 450);
+      assert.equal(capturedContext.solarPotential.yearlyEnergyDcKwh, 14600);
+      assert.equal(capturedContext.solarPotential.estimatedCapacityKw, 9.0);
+      assert.equal(capturedContext.solarPotential.imageryQuality, 'MEDIUM');
+    } finally {
+      globalThis.fetch = prevFetch;
+      geminiService.streamParcelInsights = prevStream;
+      await act(async () => {
+        root.unmount();
+      });
+      env.cleanup();
+    }
+  });
 });
