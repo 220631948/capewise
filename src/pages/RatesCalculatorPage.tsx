@@ -20,13 +20,17 @@
  *   - react, react-router (Link, useSearchParams)
  *   - lucide-react
  *   - @/hooks/useRouteMeta
+ *   - @/contexts/AuthContext (useOptionalAuth)
  *   - @/components/rates/RatesCalculatorPanel
+ *   - @/components/commercial/CommercialSnapshotCheckoutModal (lazy)
  *
  * DATA FLOW:
  *   Input: URL query parameters (val, cat) optional
  *   Output: Rendered .public-editorial rates calculator experience
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Wired lazy CommercialSnapshotCheckoutModal via useOptionalAuth and
+ *     onRequestDossier handoff from RatesCalculatorPanel.
  *   - 2026-11-11: Created for Slice 1A public CoCT FY2026/27 rates calculator route.
  *
  * AI AGENT NOTES:
@@ -34,10 +38,11 @@
  * ============================================================
  */
 
-import React, { useCallback } from 'react';
+import React, { lazy, Suspense, useCallback, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Calculator, Link as LinkIcon } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import {
   RatesCalculatorPanel,
   type RatesCalculatorStateSnapshot,
@@ -50,6 +55,12 @@ import {
 } from '@/utils/ratesCalculatorUrl';
 import { buildHeritageScreenerPath } from '@/utils/heritageScreenerUrl';
 
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
+
 export const RatesCalculatorPage: React.FC = () => {
   useRouteMeta({
     title: 'Cape Town FY2026/27 Municipal Rates Calculator — CapeWise GIS',
@@ -58,6 +69,12 @@ export const RatesCalculatorPage: React.FC = () => {
   });
 
   const [searchParams, setSearchParams] = useSearchParams();
+  const user = useOptionalAuth()?.user ?? null;
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [dossierTarget, setDossierTarget] = useState<{ erfNumber: string; suburb: string }>({
+    erfNumber: '',
+    suburb: '',
+  });
   const hasExplicitUrlParams =
     searchParams.has('val') ||
     searchParams.has('cat') ||
@@ -91,6 +108,17 @@ export const RatesCalculatorPage: React.FC = () => {
       );
     },
     [setSearchParams]
+  );
+
+  const handleRequestDossier = useCallback(
+    (context: { erfNumber: string; suburb: string }) => {
+      setDossierTarget({
+        erfNumber: context.erfNumber.trim(),
+        suburb: context.suburb.trim(),
+      });
+      setCheckoutOpen(true);
+    },
+    []
   );
 
   return (
@@ -134,7 +162,21 @@ export const RatesCalculatorPage: React.FC = () => {
           initialSuburb={initialSuburb}
           hasExplicitUrlParams={hasExplicitUrlParams}
           onStateChange={handleStateChange}
+          onRequestDossier={handleRequestDossier}
         />
+
+        {checkoutOpen && (
+          <Suspense fallback={null}>
+            <CommercialSnapshotCheckoutModal
+              isOpen={checkoutOpen}
+              onClose={() => setCheckoutOpen(false)}
+              user={user}
+              erfNumber={dossierTarget.erfNumber}
+              suburb={dossierTarget.suburb}
+              initialProfile="TIER_1_FACTUAL"
+            />
+          </Suspense>
+        )}
 
         <footer className="rounded-xl border border-surface-800 bg-surface-900 p-5 text-xs text-surface-300 flex flex-wrap items-center justify-between gap-3">
           <span>

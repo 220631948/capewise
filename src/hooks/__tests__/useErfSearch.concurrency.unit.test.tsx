@@ -28,6 +28,10 @@
  *   Output: assertions on results, isSearching, and authNotice state
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added unit tests verifying AbortSignal forwarding and cancellation
+ *     on superseded queries and clearResults for both CCT and geocode fetches, early
+ *     local match publishing before delayed remote responses settle, live-over-local
+ *     deduplication/ranking precedence, and geocode suppression when >= 3 live parcels arrive.
  *   - 2026-12-26: Created concurrency and AbortSignal unit tests for useErfSearch.
  *
  * AI AGENT NOTES:
@@ -339,6 +343,371 @@ test('useErfSearch.clearResults invalidates in-flight searchSuggestions so late 
 
     assert.equal(getCurrent().results.length, 0, 'late response after clearResults must not repopulate results');
     assert.equal(getCurrent().authNotice, null, 'late response after clearResults must not set authNotice');
+  } finally {
+    unmount();
+    globalThis.fetch = originalFetch;
+    cleanup();
+  }
+});
+
+test('useErfSearch.searchSuggestions passes AbortSignal to both CCT and geocode fetches and aborts them on superseded query', async () => {
+  const { container, cleanup } = setupDom();
+  const originalFetch = globalThis.fetch;
+
+  const capturedCalls: Array<{
+    url: string;
+    kind: 'cct' | 'geocode';
+    signal?: AbortSignal;
+    deferred: Deferred<Response>;
+  }> = [];
+
+  globalThis.fetch = (async (inputUrl: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(inputUrl);
+    const kind: 'cct' | 'geocode' =
+      url.includes('geocode') || url.includes('nominatim') ? 'geocode' : 'cct';
+    const deferred = createDeferred<Response>();
+    const signal = init?.signal ?? undefined;
+    capturedCalls.push({ url, kind, signal, deferred });
+
+    if (signal) {
+      if (signal.aborted) {
+        throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+      }
+      signal.addEventListener(
+        'abort',
+        () => {
+          deferred.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+        },
+        { once: true },
+      );
+    }
+
+    return await deferred.promise;
+  }) as typeof fetch;
+
+  const { getCurrent, unmount } = await mountErfHook(container, { uid: 'user-abort-1' });
+  try {
+    let p1!: Promise<void>;
+    let p2!: Promise<void>;
+
+    await act(async () => {
+      p1 = getCurrent().searchSuggestions('zzz-supersede-alpha');
+      await new Promise((r) => setTimeout(r, 25));
+    });
+
+    const firstCct = capturedCalls.find((c) => c.kind === 'cct');
+    const firstGeocode = capturedCalls.find((c) => c.kind === 'geocode');
+    assert.ok(firstCct, 'expected first CCT fetch to start');
+    assert.ok(firstGeocode, 'expected first geocode fetch to start concurrently with CCT');
+    assert.ok(firstCct.signal, 'expected AbortSignal on CCT fetch');
+    assert.ok(firstGeocode.signal, 'expected AbortSignal on geocode fetch');
+    assert.equal(firstCct.signal.aborted, false);
+    assert.equal(firstGeocode.signal.aborted, false);
+
+    // Trigger superseding query
+    const priorCount = capturedCalls.length;
+    await act(async () => {
+      p2 = getCurrent().searchSuggestions('zzz-supersede-beta');
+      await new Promise((r) => setTimeout(r, 25));
+    });
+
+    assert.equal(firstCct.signal.aborted, true, 'superseded CCT fetch signal must abort immediately');
+    assert.equal(firstGeocode.signal.aborted, true, 'superseded geocode fetch signal must abort immediately');
+
+    await act(async () => {
+      await p1;
+    });
+
+    // Resolve second query cleanly
+    const secondCalls = capturedCalls.slice(priorCount);
+    assert.ok(secondCalls.some((c) => c.kind === 'cct'), 'expected second CCT fetch');
+    await act(async () => {
+      for (const call of secondCalls) {
+        if (call.kind === 'cct') {
+          call.deferred.resolve(makeCctFeatureResponse(505, '55555', 'Beta Road'));
+        } else {
+          call.deferred.resolve(
+            new Response(JSON.stringify({ results: [] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
+        }
+      }
+      await p2;
+    });
+
+    assert.equal(getCurrent().isSearching, false);
+    assert.ok(getCurrent().results.some((r) => r.erfNumber === '55555'));
+  } finally {
+    unmount();
+    globalThis.fetch = originalFetch;
+    cleanup();
+  }
+});
+
+test('useErfSearch.clearResults aborts in-flight CCT and geocode fetch signals', async () => {
+  const { container, cleanup } = setupDom();
+  const originalFetch = globalThis.fetch;
+
+  const capturedCalls: Array<{
+    kind: 'cct' | 'geocode';
+    signal?: AbortSignal;
+    deferred: Deferred<Response>;
+  }> = [];
+
+  globalThis.fetch = (async (inputUrl: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(inputUrl);
+    const kind: 'cct' | 'geocode' =
+      url.includes('geocode') || url.includes('nominatim') ? 'geocode' : 'cct';
+    const deferred = createDeferred<Response>();
+    const signal = init?.signal ?? undefined;
+    capturedCalls.push({ kind, signal, deferred });
+
+    if (signal) {
+      if (signal.aborted) {
+        throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+      }
+      signal.addEventListener(
+        'abort',
+        () => {
+          deferred.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+        },
+        { once: true },
+      );
+    }
+
+    return await deferred.promise;
+  }) as typeof fetch;
+
+  const { getCurrent, unmount } = await mountErfHook(container, { uid: 'user-clear-1' });
+  try {
+    let reqPromise!: Promise<void>;
+
+    await act(async () => {
+      reqPromise = getCurrent().searchSuggestions('zzz-clear-abort-signals');
+      await new Promise((r) => setTimeout(r, 25));
+    });
+
+    const cctCall = capturedCalls.find((c) => c.kind === 'cct');
+    const geocodeCall = capturedCalls.find((c) => c.kind === 'geocode');
+    assert.ok(cctCall?.signal, 'expected AbortSignal on CCT fetch');
+    assert.ok(geocodeCall?.signal, 'expected AbortSignal on geocode fetch');
+    assert.equal(cctCall.signal.aborted, false);
+    assert.equal(geocodeCall.signal.aborted, false);
+
+    await act(async () => {
+      getCurrent().clearResults();
+      await reqPromise;
+    });
+
+    assert.equal(cctCall.signal.aborted, true, 'clearResults must abort in-flight CCT fetch');
+    assert.equal(geocodeCall.signal.aborted, true, 'clearResults must abort in-flight geocode fetch');
+    assert.equal(getCurrent().results.length, 0);
+    assert.equal(getCurrent().isSearching, false);
+  } finally {
+    unmount();
+    globalThis.fetch = originalFetch;
+    cleanup();
+  }
+});
+
+test('useErfSearch.searchSuggestions publishes local matches before remote fetches settle and ranks live records above local records', async () => {
+  const { container, cleanup } = setupDom();
+  const originalFetch = globalThis.fetch;
+
+  const cctDeferreds: Deferred<Response>[] = [];
+  const geocodeDeferreds: Deferred<Response>[] = [];
+
+  globalThis.fetch = (async (inputUrl: RequestInfo | URL) => {
+    const url = String(inputUrl);
+    const d = createDeferred<Response>();
+    if (url.includes('geocode') || url.includes('nominatim')) {
+      geocodeDeferreds.push(d);
+    } else {
+      cctDeferreds.push(d);
+    }
+    return await d.promise;
+  }) as typeof fetch;
+
+  const { getCurrent, unmount } = await mountErfHook(container, { uid: 'user-stream-1' });
+  try {
+    let reqPromise!: Promise<void>;
+
+    // "Erf 77123" yields a synchronous local synthetic ERF match immediately
+    await act(async () => {
+      reqPromise = getCurrent().searchSuggestions('Erf 77123', { lat: -33.918, lng: 18.388 });
+      await new Promise((r) => setTimeout(r, 25));
+    });
+
+    // Local match must already be published while remote fetches are still pending
+    assert.equal(getCurrent().isSearching, true, 'isSearching must remain true until remote fetches settle');
+    assert.ok(getCurrent().results.length >= 1, 'expected local matches to render before remote resolution');
+    assert.equal(getCurrent().results[0].erfNumber, '77123');
+    assert.notEqual(getCurrent().results[0].status, 'live', 'early match should be local before CCT resolves');
+    assert.ok(cctDeferreds.length >= 1, 'expected CCT fetch to be in flight');
+    assert.ok(geocodeDeferreds.length >= 1, 'expected geocode fetch to be in flight concurrently');
+
+    // Now resolve remote CCT with a live parcel for the same ERF plus a second live parcel
+    await act(async () => {
+      for (const d of cctDeferreds) {
+        d.resolve(
+          new Response(
+            JSON.stringify({
+              type: 'FeatureCollection',
+              features: [
+                {
+                  type: 'Feature',
+                  properties: {
+                    OBJECTID: 77123,
+                    TAG_VALUE: '77123',
+                    ADRS_STRT_NAME: 'Live Ocean View Drive',
+                    ADRS_SBRB: 'Sea Point',
+                    ZONING: 'SR1',
+                  },
+                  geometry: {
+                    type: 'Polygon',
+                    coordinates: [
+                      [
+                        [18.388, -33.918],
+                        [18.389, -33.918],
+                        [18.389, -33.917],
+                        [18.388, -33.917],
+                        [18.388, -33.918],
+                      ],
+                    ],
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      for (const d of geocodeDeferreds) {
+        d.resolve(
+          new Response(
+            JSON.stringify({
+              results: [
+                {
+                  address: '77123 Geocode Match, Cape Town',
+                  lat: -33.92,
+                  lng: 18.42,
+                  source: 'opencage',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      await reqPromise;
+    });
+
+    assert.equal(getCurrent().isSearching, false);
+    const matching77123 = getCurrent().results.filter((r) => r.erfNumber === '77123');
+    assert.equal(matching77123.length, 1, 'duplicate ERF 77123 should be deduplicated');
+    assert.equal(matching77123[0].status, 'live', 'live CCT parcel must win deduplication over local match');
+    assert.equal(getCurrent().results[0].status, 'live', 'live record must outrank non-live records');
+  } finally {
+    unmount();
+    globalThis.fetch = originalFetch;
+    cleanup();
+  }
+});
+
+test('useErfSearch.searchSuggestions drops geocode results and skips guest authNotice when CCT returns 3+ live parcels', async () => {
+  const { container, cleanup } = setupDom();
+  const originalFetch = globalThis.fetch;
+
+  const cctDeferreds: Deferred<Response>[] = [];
+  const geocodeDeferreds: Deferred<Response>[] = [];
+
+  globalThis.fetch = (async (inputUrl: RequestInfo | URL) => {
+    const url = String(inputUrl);
+    const d = createDeferred<Response>();
+    if (url.includes('geocode') || url.includes('nominatim')) {
+      geocodeDeferreds.push(d);
+    } else {
+      cctDeferreds.push(d);
+    }
+    return await d.promise;
+  }) as typeof fetch;
+
+  // Mount as guest (user = null)
+  const { getCurrent, unmount } = await mountErfHook(container, null);
+  try {
+    let reqPromise!: Promise<void>;
+
+    await act(async () => {
+      reqPromise = getCurrent().searchSuggestions('zzz-three-live-parcels');
+      await new Promise((r) => setTimeout(r, 25));
+    });
+
+    assert.ok(cctDeferreds.length >= 1, 'expected CCT fetch');
+    assert.ok(geocodeDeferreds.length >= 1, 'expected concurrent geocode fetch when local matches < 3');
+
+    await act(async () => {
+      for (const d of cctDeferreds) {
+        d.resolve(
+          new Response(
+            JSON.stringify({
+              type: 'FeatureCollection',
+              features: [1, 2, 3].map((n) => ({
+                type: 'Feature',
+                properties: {
+                  OBJECTID: 900 + n,
+                  TAG_VALUE: `9000${n}`,
+                  ADRS_STRT_NAME: `Live Street ${n}`,
+                  ADRS_SBRB: 'Claremont',
+                  ZONING: 'SR1',
+                },
+                geometry: {
+                  type: 'Polygon',
+                  coordinates: [
+                    [
+                      [18.46 + n * 0.001, -33.98],
+                      [18.461 + n * 0.001, -33.98],
+                      [18.461 + n * 0.001, -33.979],
+                      [18.46 + n * 0.001, -33.979],
+                      [18.46 + n * 0.001, -33.98],
+                    ],
+                  ],
+                },
+              })),
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      for (const d of geocodeDeferreds) {
+        d.resolve(
+          new Response(
+            JSON.stringify({
+              results: [
+                {
+                  address: 'Should Be Dropped Address',
+                  lat: -33.98,
+                  lng: 18.46,
+                  source: 'opencage',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      await reqPromise;
+    });
+
+    assert.equal(getCurrent().isSearching, false);
+    assert.equal(getCurrent().results.length, 3);
+    assert.equal(
+      getCurrent().results.some((r) => r.status === 'geocode'),
+      false,
+      'geocode entries must be dropped when live + local matches >= 3',
+    );
+    assert.equal(getCurrent().authNotice, null, 'guest authNotice must not be set when live + local matches >= 3');
   } finally {
     unmount();
     globalThis.fetch = originalFetch;
