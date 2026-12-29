@@ -177,4 +177,53 @@ describe('PilotInterestPage', () => {
       }
     );
   });
+
+  it('removes stale checkout copy, exposes instant PayFast trigger, and pre-fills B2B partner fields', async () => {
+    await withPilotDom(
+      '/pilot?intent=white_label_enterprise&vertical=estate-agencies&firm=Atlantic%20Realty&seats=16-50&source=partner_estate_agencies',
+      async ({ dom, container, fetchCalls }) => {
+        const text = container.textContent ?? '';
+        assert.ok(
+          !text.includes('Online checkout is not live yet'),
+          'PilotInterestPage must not contain stale "Online checkout is not live yet" copy'
+        );
+
+        const checkoutBtn = container.querySelector(
+          '[data-testid="pilot-instant-checkout-btn"]'
+        ) as HTMLButtonElement | null;
+        assert.ok(checkoutBtn, 'Instant PayFast checkout trigger button must render');
+
+        const enterpriseRadio = container.querySelector(
+          'input[type="radio"][value="white_label_enterprise"]'
+        ) as HTMLInputElement | null;
+        const verticalSelect = container.querySelector(
+          '#pilot-vertical'
+        ) as HTMLSelectElement | null;
+        const seatSelect = container.querySelector('#pilot-seat-range') as HTMLSelectElement | null;
+        const firmInput = container.querySelector('#pilot-firm-name') as HTMLInputElement | null;
+        const emailInput = container.querySelector('#pilot-email') as HTMLInputElement | null;
+        const form = container.querySelector('form') as HTMLFormElement | null;
+
+        assert.ok(enterpriseRadio?.checked, 'white_label_enterprise radio must be selected');
+        assert.strictEqual(verticalSelect?.value, 'estate-agencies');
+        assert.strictEqual(seatSelect?.value, '16-50');
+        assert.strictEqual(firmInput?.value, 'Atlantic Realty');
+        assert.ok(emailInput && form);
+
+        await act(async () => {
+          setInputValue(dom, emailInput, 'principal@atlanticrealty.co.za');
+        });
+        await act(async () => {
+          form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+        });
+
+        assert.strictEqual(fetchCalls.length, 1);
+        assert.strictEqual(fetchCalls[0].body.intent, 'white_label_enterprise');
+        assert.strictEqual(fetchCalls[0].body.vertical, 'estate-agencies');
+        assert.strictEqual(fetchCalls[0].body.firmName, 'Atlantic Realty');
+        assert.strictEqual(fetchCalls[0].body.seatRange, '16-50');
+        assert.strictEqual(fetchCalls[0].body.source, 'partner_estate_agencies');
+      }
+    );
+  });
 });

@@ -163,6 +163,12 @@ const TermsPage = lazy(() =>
 const PilotInterestPage = lazy(() =>
   import('@/pages/PilotInterestPage').then(m => ({ default: m.PilotInterestPage }))
 );
+const PartnersHubPage = lazy(() =>
+  import('@/pages/PartnersHubPage').then(m => ({ default: m.PartnersHubPage }))
+);
+const PartnerVerticalPage = lazy(() =>
+  import('@/pages/PartnerVerticalPage').then(m => ({ default: m.PartnerVerticalPage }))
+);
 const CommercialSuccessPage = lazy(() =>
   import('@/pages/CommercialSuccessPage').then(m => ({ default: m.CommercialSuccessPage }))
 );
@@ -411,6 +417,19 @@ export default function App() {
                     <Route path="/commercial/success" element={<CommercialSuccessPage />} />
                     <Route path="/commercial/cancel" element={<CommercialCancelPage />} />
                     <Route path="/pilot" element={<PilotInterestPage />} />
+                    <Route path="/partners" element={<PartnersHubPage />} />
+                    <Route
+                      path="/partners/estate-agencies"
+                      element={<PartnerVerticalPage vertical="estate-agencies" />}
+                    />
+                    <Route
+                      path="/partners/conveyancers"
+                      element={<PartnerVerticalPage vertical="conveyancers" />}
+                    />
+                    <Route
+                      path="/partners/town-planners"
+                      element={<PartnerVerticalPage vertical="town-planners" />}
+                    />
                     {/* QA-F-006 / ADR-QA-013: unknown paths render an honest
                         404 instead of silently redirecting to the landing page. */}
                     <Route path="*" element={<NotFoundPage />} />

@@ -118,6 +118,7 @@ import {
   Calculator,
   Scale,
   Compass,
+  Home,
   CheckCircle,
   ArrowRight,
   ShieldCheck,
@@ -146,6 +147,8 @@ interface PersonaSolution {
   statAccent: "primary" | "cyan" | "emerald" | "amber";
   ctaText: string;
   ctaLink: string;
+  partnerLink?: string;
+  partnerLinkLabel?: string;
   center: [number, number];
   erfNumber: string;
   zoningCode: string;
@@ -214,24 +217,56 @@ const PERSONAS: PersonaSolution[] = [
     iconColor: "text-accent-emerald-400",
   },
   {
+    id: "agencies",
+    role: "Estate Agencies",
+    badge: "White-Label Packs",
+    icon: Home,
+    headline: "Agency-branded disclosure packs for Cape Town listings",
+    description:
+      "Prepare structured cadastral, zoning, and advisory rates context to support PPRA Section 67 mandatory disclosure packs. Enterprise workspaces export client-facing PDFs with your brokerage name, accent colour, and verifiable SHA-256 report data fingerprints.",
+    capabilities: [
+      "PPRA Section 67 disclosure support packs with parcel & zoning context",
+      "Enterprise white-label PDF headers, accent colours & agency filenames",
+      "Advisory FY2025 municipal rates and valuation roll summaries",
+      "Public /verify report seal lookup for buyers and bond originators",
+    ],
+    statMetric: "White-label PDF",
+    statLabel: "Brokerage branding on Enterprise",
+    statAccent: "primary",
+    ctaText: "Estate Agency Workflow",
+    ctaLink: "/partners/estate-agencies",
+    partnerLink: "/partners/estate-agencies",
+    partnerLinkLabel: "Preview white-label dossier",
+    center: [18.3879, -33.9169],
+    erfNumber: "Erf 1042",
+    zoningCode: "GR4",
+    spatialPipeline: ["Erf & Suburb Lookup", "Disclosure & Rates Pack", "White-Label PDF"],
+    enginePill: "Enterprise white-label · advisory",
+    accentClass: "border-primary-500/40 bg-primary-500/5",
+    iconBg: "bg-primary-500/10",
+    iconColor: "text-primary-400",
+  },
+  {
     id: "legal",
     role: "Conveyancers & Legal",
     badge: "Content Fingerprints",
     icon: Scale,
     headline: "Traceable evidence records and reviewable due diligence packages",
     description:
-      "Trace each finding back to the source it came from, and see plainly where there is none. Each export is recorded with a SHA-256 fingerprint of the report data it was built from — enough to show that two reports drawn from the same record agree, not enough to certify the delivered file's bytes, its contents, or any endorsement by the City or the Surveyor-General.",
+      "Trace each finding back to the source it came from, and see plainly where there is none. Each export is recorded with a SHA-256 fingerprint of the report data it was built from — enough to show that two reports drawn from the same record agree, not enough to certify the delivered file's bytes, its contents, or any endorsement by the City or the Surveyor-General. Enterprise firms can also enable white-label PDF exports.",
     capabilities: [
       "Report preflight checks before you export",
       "SHA-256 content fingerprints on exported reports",
       "Deed history where a licensed source is connected",
-      "General plan diagram layer for reference — no automated diagram-to-cadastre comparison",
+      "Enterprise white-label PDF covers for client diligence packs",
     ],
     statMetric: "Per-export hash",
     statLabel: "Same data, same fingerprint",
     statAccent: "cyan",
     ctaText: "Evidence Workbench (sign in)",
     ctaLink: "/app/dashboard",
+    partnerLink: "/partners/conveyancers",
+    partnerLinkLabel: "Conveyancer partner page",
     center: [18.3792, -33.9515],
     erfNumber: "Erf 1928",
     zoningCode: "GR4",
@@ -252,18 +287,20 @@ const PERSONAS: PersonaSolution[] = [
     icon: Compass,
     headline: "Bring-your-own-layer spatial analysis over open geodata",
     description:
-      "Bring your own layers: GeoJSON imports, proxied ArcGIS REST services and CoCT open-data feeds, rendered in WGS84. We also read the local Hartebeesthoek94 (Lo19/Lo27) frame — coverage is partial, so verify a known control point before relying on a transform.",
+      "Bring your own layers: GeoJSON imports, proxied ArcGIS REST services and CoCT open-data feeds, rendered in WGS84. We also read the local Hartebeesthoek94 (Lo19/Lo27) frame — coverage is partial, so verify a known control point before relying on a transform. Enterprise workspaces include white-label PDF feasibility exports.",
     capabilities: [
       "Geodesic buffer computation with Turf.js offline",
       "ArcGIS REST feature layers, proxied server-side",
       "Custom GeoJSON layer imports with dynamic styling",
-      "Python & Jupyter code generation in the workspace",
+      "Enterprise white-label PDF exports for client screening packs",
     ],
     statMetric: "Client-side math",
     statLabel: "Turf.js, no server round-trip",
     statAccent: "amber",
     ctaText: "Launch Spatial Map",
     ctaLink: "/app/map",
+    partnerLink: "/partners/town-planners",
+    partnerLinkLabel: "Town planner partner page",
     center: [18.4241, -33.9249],
     erfNumber: "Erf 2045",
     zoningCode: "GB5",
@@ -295,7 +332,7 @@ export const CustomerSolutionsSection: React.FC = () => {
           id="solutions-heading"
           title={
             <>
-              Built for four roles across the{" "}
+              Built for five roles across the{" "}
               <span className="text-primary-400">property decision chain.</span>
             </>
           }
@@ -395,6 +432,15 @@ export const CustomerSolutionsSection: React.FC = () => {
                 >
                   Create Your Workspace
                 </Link>
+                {current.partnerLink && current.partnerLink !== current.ctaLink && (
+                  <Link
+                    to={current.partnerLink}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-primary-500/40 bg-primary-500/10 px-4 py-2.5 text-xs font-semibold text-primary-300 transition-all hover:bg-primary-500/20 hover:text-primary-200 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    {current.partnerLinkLabel ?? "Partner workflow"}
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                )}
               </div>
             </div>
 
