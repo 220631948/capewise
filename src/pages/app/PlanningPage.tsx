@@ -71,11 +71,18 @@ import {
   HousingSuitabilityService,
   DEFAULT_HOUSING_WEIGHTS,
 } from '@/services/planning/HousingSuitabilityService';
+import { fetchWithAuthRetry } from '@/utils/apiConfig';
+import {
+  DevelopmentChargesBreakdownPanel,
+  DC_LAND_USE_OPTIONS,
+} from '@/components/planning/BulkServicesDcEstimator';
 import type {
   AutomatedPlanningReport,
   CivicFeedbackCategory,
+  DcLandUseCategory,
   HousingSuitabilityScore,
   HousingSuitabilityWeights,
+  InfrastructureScenarioResult,
   StudioProvenance,
 } from '@/types/planning';
 import {
@@ -185,7 +192,14 @@ export const PlanningPage: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<StudioTab>('observatory');
   const [infraUnitsInput, setInfraUnitsInput] = useState<number>(120);
-  const [appliedInfraUnits, setAppliedInfraUnits] = useState<number>(120);
+  const [infraBaselineUnits, setInfraBaselineUnits] = useState<number>(0);
+  const [infraCommercialGlaM2, setInfraCommercialGlaM2] = useState<number>(0);
+  const [infraLandUse, setInfraLandUse] = useState<DcLandUseCategory>('general_residential');
+  const [infraSsruExemption, setInfraSsruExemption] = useState<boolean>(false);
+  const [liveInfraResult, setLiveInfraResult] = useState<InfrastructureScenarioResult | null>(null);
+  const [isRunningInfraSim, setIsRunningInfraSim] = useState<boolean>(false);
+  const [infraSimError, setInfraSimError] = useState<string | null>(null);
+  const infraSimAbortRef = useRef<AbortController | null>(null);
   const [housingWeights, setHousingWeights] = useState<HousingSuitabilityWeights>(DEFAULT_HOUSING_WEIGHTS);
 
   // Unified server-backed planning workspace hook
@@ -205,8 +219,19 @@ export const PlanningPage: React.FC = () => {
   } = usePlanningWorkspace({
     initialSuburb: incomingErf?.suburb || incomingErf?.allotmentArea || undefined,
     initialErfId: incomingErf?.id || null,
-    infraUnits: appliedInfraUnits,
+    infraUnits: 120,
   });
+
+  useEffect(() => {
+    setLiveInfraResult(null);
+    setInfraSimError(null);
+  }, [selectedGeography]);
+
+  useEffect(() => {
+    return () => {
+      infraSimAbortRef.current?.abort();
+    };
+  }, []);
 
   // Dynamic suburb directory from live GET /api/suburbs
   const {
@@ -283,7 +308,7 @@ export const PlanningPage: React.FC = () => {
 
   // Studio data derived from unified server workspace payload
   const metrics = workspace?.studios.observatory.metrics ?? [];
-  const infraResult = workspace?.studios.infrastructure.result ?? null;
+  const infraResult = liveInfraResult ?? workspace?.studios.infrastructure.result ?? null;
   const hotspots = workspace?.studios.hotspots.clusters ?? [];
   const changes = workspace?.studios.change.observations ?? [];
   const communityPosts = workspace?.studios.community.submissions ?? [];
@@ -342,14 +367,74 @@ export const PlanningPage: React.FC = () => {
     setHousingWeights((prev) => ({ ...prev, [key]: val }));
   };
 
-  const handleRunInfraSimulation = () => {
-    const clamped = Math.max(1, Math.min(50000, Math.round(Number(infraUnitsInput) || 120)));
-    setInfraUnitsInput(clamped);
-    setAppliedInfraUnits(clamped);
-    toast({
-      title: 'Simulation Updated',
-      description: `Recalculating infrastructure demand for +${clamped} units in ${selectedGeography}.`,
-    });
+  const handleRunInfraSimulation = async () => {
+    const clampedUnits = Math.max(0, Math.min(50000, Math.round(Number(infraUnitsInput) || 0)));
+    const clampedBaseline = Math.max(0, Math.min(50000, Math.round(Number(infraBaselineUnits) || 0)));
+    const clampedGla = Math.max(0, Math.min(500000, Math.round(Number(infraCommercialGlaM2) || 0)));
+
+    setInfraUnitsInput(clampedUnits);
+    setInfraBaselineUnits(clampedBaseline);
+    setInfraCommercialGlaM2(clampedGla);
+
+    infraSimAbortRef.current?.abort();
+    const controller = new AbortController();
+    infraSimAbortRef.current = controller;
+
+    setIsRunningInfraSim(true);
+    setInfraSimError(null);
+
+    try {
+      const response = await fetchWithAuthRetry('/api/planning/simulate-infrastructure', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          scenarioName: `Infrastructure & DC Simulation (${selectedGeography})`,
+          targetSuburbOrDistrict: selectedGeography,
+          projectedNewUnits: clampedUnits,
+          baselineUnits: clampedBaseline,
+          commercialFloorAreaM2: clampedGla,
+          landUseCategory: infraLandUse,
+          ssruOrAffordableExemption: infraSsruExemption,
+          targetDensityUnitsPerHa: 55,
+          implementationYear: 2026,
+        }),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        const errPayload = await response.json().catch(() => null);
+        throw new Error(errPayload?.error || `Simulation request failed (HTTP ${response.status}).`);
+      }
+
+      const data = await response.json();
+      if (!data?.result) {
+        throw new Error('Simulation response did not include a result payload.');
+      }
+
+      setLiveInfraResult(data.result as InfrastructureScenarioResult);
+      toast({
+        title: 'Simulation Complete',
+        description: `Calculated infrastructure demand and CoCT Development Charges for ${selectedGeography}.`,
+      });
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Unable to run infrastructure simulation. Please try again.';
+      setInfraSimError(message);
+      toast({
+        title: 'Simulation Failed',
+        description: message,
+        variant: 'destructive',
+      });
+    } finally {
+      setIsRunningInfraSim(false);
+    }
   };
 
   const handleSubmitCommunityPin = async (e: React.SyntheticEvent) => {
@@ -894,34 +979,125 @@ export const PlanningPage: React.FC = () => {
             <StudioProvenanceBar provenance={workspace?.studios.infrastructure.provenance} />
 
             {/* Scenario Configuration Controls */}
-            <div className="p-4 rounded-xl border border-border-default bg-elevated flex flex-wrap items-center gap-4 text-xs">
-              <div>
-                <label htmlFor="infra-units-input" className="block text-[10px] font-semibold text-surface-500 mb-1">Projected New Housing Units</label>
-                <input
-                  id="infra-units-input"
-                  type="number"
-                  min={1}
-                  max={50000}
-                  value={infraUnitsInput}
-                  onChange={(e) => setInfraUnitsInput(Number(e.target.value))}
-                  className="px-3 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-elevated font-mono text-xs w-32 focus:ring-2 focus:ring-primary-500"
-                />
+            <div className="p-4 rounded-xl border border-border-default bg-elevated space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                <div>
+                  <label htmlFor="infra-land-use-select" className="block text-xs font-semibold text-surface-500 mb-1">
+                    Land-Use Category
+                  </label>
+                  <select
+                    id="infra-land-use-select"
+                    value={infraLandUse}
+                    onChange={(e) => setInfraLandUse(e.target.value as DcLandUseCategory)}
+                    className="w-full px-3 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-elevated text-fg-primary text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    {DC_LAND_USE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="infra-baseline-units-input" className="block text-xs font-semibold text-surface-500 mb-1">
+                    Baseline Units
+                  </label>
+                  <input
+                    id="infra-baseline-units-input"
+                    type="number"
+                    min={0}
+                    max={50000}
+                    value={infraBaselineUnits}
+                    onChange={(e) => setInfraBaselineUnits(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-full px-3 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-elevated text-fg-primary font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="infra-units-input" className="block text-xs font-semibold text-surface-500 mb-1">
+                    Proposed Housing Units
+                  </label>
+                  <input
+                    id="infra-units-input"
+                    type="number"
+                    min={0}
+                    max={50000}
+                    value={infraUnitsInput}
+                    onChange={(e) => setInfraUnitsInput(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-full px-3 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-elevated text-fg-primary font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="infra-commercial-gla-input" className="block text-xs font-semibold text-surface-500 mb-1">
+                    Commercial GLA (m²)
+                  </label>
+                  <input
+                    id="infra-commercial-gla-input"
+                    type="number"
+                    min={0}
+                    max={500000}
+                    value={infraCommercialGlaM2}
+                    onChange={(e) => setInfraCommercialGlaM2(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-full px-3 py-1.5 min-h-[44px] rounded-lg border border-border-control bg-elevated text-fg-primary font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  />
+                </div>
+
+                <div className="flex items-end">
+                  <label
+                    htmlFor="infra-ssru-exemption"
+                    className="flex items-center gap-2 min-h-[44px] px-3 py-1.5 rounded-lg border border-border-control bg-elevated text-fg-primary cursor-pointer w-full"
+                  >
+                    <input
+                      id="infra-ssru-exemption"
+                      type="checkbox"
+                      checked={infraSsruExemption}
+                      onChange={(e) => setInfraSsruExemption(e.target.checked)}
+                      className="w-4 h-4 rounded border-border-control text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    />
+                    <span className="font-medium leading-tight">SSRU / Affordable Exemption</span>
+                  </label>
+                </div>
               </div>
 
-              <div className="pt-4">
-                <Button size="sm" onClick={handleRunInfraSimulation} className="text-xs font-semibold min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-                  <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden />
-                  Run Scenario Simulation
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border-default">
+                <Button
+                  size="sm"
+                  disabled={isRunningInfraSim}
+                  onClick={() => void handleRunInfraSimulation()}
+                  className="text-xs font-semibold min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  <RefreshCw className={cn('w-3.5 h-3.5 mr-1.5', isRunningInfraSim && 'animate-spin')} aria-hidden />
+                  {isRunningInfraSim ? 'Running Simulation...' : 'Run Scenario Simulation'}
+                </Button>
+
+                {infraResult && (
+                  <div className="text-right">
+                    <span className="text-xs text-surface-400 block">Model Confidence</span>
+                    <span className="text-xs font-bold text-state-success font-mono">{infraResult.confidenceScore}% Advisory</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {infraSimError && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl border border-state-error-border bg-state-error-bg text-state-error text-xs flex flex-wrap items-center justify-between gap-3"
+              >
+                <span>{infraSimError}</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void handleRunInfraSimulation()}
+                  className="min-h-[44px] cursor-pointer"
+                >
+                  Retry
                 </Button>
               </div>
-
-              {infraResult && (
-                <div className="ml-auto text-right">
-                  <span className="text-[10px] text-surface-400 block">Model Confidence</span>
-                  <span className="text-xs font-bold text-state-success font-mono">{infraResult.confidenceScore}% Advisory</span>
-                </div>
-              )}
-            </div>
+            )}
 
             {infraResult && (
               <>
@@ -963,6 +1139,14 @@ export const PlanningPage: React.FC = () => {
                     </span>
                   </div>
                 </div>
+
+                {/* CoCT Six-Service Development Charges Summary */}
+                {infraResult.developmentCharges && (
+                  <DevelopmentChargesBreakdownPanel
+                    estimate={infraResult.developmentCharges}
+                    suburbLabel={infraResult.input.targetSuburbOrDistrict}
+                  />
+                )}
 
                 {/* Identified Bottlenecks & Capital Projects */}
                 <div className="p-4 rounded-xl border border-border-default bg-elevated space-y-3">
