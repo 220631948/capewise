@@ -20,7 +20,7 @@ import { JSDOM } from 'jsdom';
 
 async function withSolarDom(
   fetchImpl: typeof fetch,
-  renderElement: () => React.ReactElement,
+  renderElement: () => React.ReactElement | Promise<React.ReactElement>,
   fn: (ctx: { dom: JSDOM; container: HTMLElement }) => Promise<void>
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
@@ -33,19 +33,30 @@ async function withSolarDom(
     EventTarget: globalThis.EventTarget,
     Event: globalThis.Event,
     CustomEvent: globalThis.CustomEvent,
+    MouseEvent: globalThis.MouseEvent,
+    KeyboardEvent: globalThis.KeyboardEvent,
     NodeFilter: globalThis.NodeFilter,
+    DocumentFragment: globalThis.DocumentFragment,
     HTMLElement: globalThis.HTMLElement,
     HTMLFormElement: globalThis.HTMLFormElement,
+    HTMLInputElement: globalThis.HTMLInputElement,
+    HTMLSelectElement: globalThis.HTMLSelectElement,
     SVGElement: globalThis.SVGElement,
     Element: globalThis.Element,
     Node: globalThis.Node,
     getComputedStyle: globalThis.getComputedStyle,
     MutationObserver: globalThis.MutationObserver,
+    ResizeObserver: globalThis.ResizeObserver,
     requestAnimationFrame: globalThis.requestAnimationFrame,
     cancelAnimationFrame: globalThis.cancelAnimationFrame,
     fetch: globalThis.fetch,
     IS_REACT_ACT_ENVIRONMENT: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
   };
+
+  const raf = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0) as unknown as number;
+  const caf = (id: number) => clearTimeout(id);
+  (dom.window as unknown as Record<string, unknown>).requestAnimationFrame = raf;
+  (dom.window as unknown as Record<string, unknown>).cancelAnimationFrame = caf;
 
   Object.assign(globalThis, {
     window: dom.window,
@@ -53,21 +64,32 @@ async function withSolarDom(
     EventTarget: dom.window.EventTarget,
     Event: dom.window.Event,
     CustomEvent: dom.window.CustomEvent,
+    MouseEvent: dom.window.MouseEvent,
+    KeyboardEvent: dom.window.KeyboardEvent,
     NodeFilter: dom.window.NodeFilter,
+    DocumentFragment: dom.window.DocumentFragment,
     HTMLElement: dom.window.HTMLElement,
     HTMLFormElement: dom.window.HTMLFormElement,
+    HTMLInputElement: dom.window.HTMLInputElement,
+    HTMLSelectElement: dom.window.HTMLSelectElement,
     SVGElement: dom.window.SVGElement,
     Element: dom.window.Element,
     Node: dom.window.Node,
     getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
     MutationObserver: dom.window.MutationObserver,
-    requestAnimationFrame: (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0) as unknown as number,
-    cancelAnimationFrame: (id: number) => clearTimeout(id),
+    ResizeObserver: class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+    requestAnimationFrame: raf,
+    cancelAnimationFrame: caf,
     fetch: fetchImpl,
     IS_REACT_ACT_ENVIRONMENT: true,
   });
 
   const { createRoot } = await import('react-dom/client');
+  const element = await renderElement();
   const container = dom.window.document.getElementById('app')!;
   const root = createRoot(container);
 
@@ -82,7 +104,7 @@ async function withSolarDom(
             null,
             React.createElement(Route, {
               path: '/app/solar',
-              element: renderElement(),
+              element,
             })
           )
         )
@@ -146,14 +168,19 @@ const SAMPLE_SCREENING_RESPONSE = {
 
 describe('ScreenTab', () => {
   it('fetches /api/solar/screening, clears loading skeleton, and opens ParcelPopup on suburb selection', async () => {
-    const { ScreenTab } = await import('@/components/solar/ScreenTab');
     const mockFetch: typeof fetch = (async () =>
       new Response(JSON.stringify(SAMPLE_SCREENING_RESPONSE), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       })) as typeof fetch;
 
-    await withSolarDom(mockFetch, () => React.createElement(ScreenTab), async ({ dom, container }) => {
+    await withSolarDom(
+      mockFetch,
+      async () => {
+        const { ScreenTab } = await import('@/components/solar/ScreenTab');
+        return React.createElement(ScreenTab);
+      },
+      async ({ dom, container }) => {
       const text = container.textContent ?? '';
       assert.ok(!text.includes('Loading Cape Town solar screening metrics'), 'Loading skeleton must clear');
       assert.ok(text.includes('Cape Town CBD'), 'Must render Cape Town CBD suburb');
@@ -179,7 +206,6 @@ describe('ScreenTab', () => {
   });
 
   it('shows Retry state on network error and recovers when Retry is clicked', async () => {
-    const { ScreenTab } = await import('@/components/solar/ScreenTab');
     let attempt = 0;
     const mockFetch: typeof fetch = (async () => {
       attempt++;
@@ -195,7 +221,13 @@ describe('ScreenTab', () => {
       });
     }) as typeof fetch;
 
-    await withSolarDom(mockFetch, () => React.createElement(ScreenTab), async ({ dom, container }) => {
+    await withSolarDom(
+      mockFetch,
+      async () => {
+        const { ScreenTab } = await import('@/components/solar/ScreenTab');
+        return React.createElement(ScreenTab);
+      },
+      async ({ dom, container }) => {
       assert.ok(container.textContent?.includes('Unable to load solar screening data'), 'Must show error state');
       const retryBtn = Array.from(container.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('Retry')
@@ -216,7 +248,6 @@ describe('ScreenTab', () => {
 
 describe('SitesTab', () => {
   it('loads empty tenant state without DEMO_SOLAR_SITE and creates a new roof site via POST /api/solar/sites', async () => {
-    const { SitesTab } = await import('@/components/solar/SitesTab');
     let postBody: any = null;
 
     const mockFetch: typeof fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -263,7 +294,13 @@ describe('SitesTab', () => {
       return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
     }) as typeof fetch;
 
-    await withSolarDom(mockFetch, () => React.createElement(SitesTab), async ({ dom, container }) => {
+    await withSolarDom(
+      mockFetch,
+      async () => {
+        const { SitesTab } = await import('@/components/solar/SitesTab');
+        return React.createElement(SitesTab);
+      },
+      async ({ dom, container }) => {
       const emptyText = container.textContent ?? '';
       assert.ok(emptyText.includes('No saved solar sites yet'), 'Must render clear empty state');
       assert.ok(!emptyText.includes('Bree Street Commercial Rooftop Array'), 'Must not render DEMO_SOLAR_SITE');
@@ -314,19 +351,478 @@ describe('SitesTab', () => {
 
 describe('SolarPage', () => {
   it('omits all internal tags and contradictory Free, Public, No Login copy', async () => {
-    const { SolarPage } = await import('@/pages/app/SolarPage');
     const mockFetch: typeof fetch = (async () =>
       new Response(JSON.stringify(SAMPLE_SCREENING_RESPONSE), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       })) as typeof fetch;
 
-    await withSolarDom(mockFetch, () => React.createElement(SolarPage), async ({ container }) => {
-      const text = container.textContent ?? '';
-      for (const forbidden of ['FEAT-SOL-001', 'D-10', 'PBI-046', 'D-22/D-23', 'D-24', 'OQ4', 'Free, Public, No Login', 'Public Screening — Free']) {
-        assert.ok(!text.includes(forbidden), `SolarPage must not contain "${forbidden}"`);
+    await withSolarDom(
+      mockFetch,
+      async () => {
+        const { SolarPage } = await import('@/pages/app/SolarPage');
+        return React.createElement(SolarPage);
+      },
+      async ({ container }) => {
+        const text = container.textContent ?? '';
+        for (const forbidden of ['FEAT-SOL-001', 'D-10', 'PBI-046', 'D-22/D-23', 'D-24', 'OQ4', 'Free, Public, No Login', 'Public Screening — Free']) {
+          assert.ok(!text.includes(forbidden), `SolarPage must not contain "${forbidden}"`);
+        }
+        assert.ok(text.includes('Authenticated Workspace'), 'SolarPage must reflect authenticated workspace guard');
       }
-      assert.ok(text.includes('Authenticated Workspace'), 'SolarPage must reflect authenticated workspace guard');
+    );
+  });
+
+  it('hands off a saved site from SitesTab to InsightsTab with pre-filled azimuth and tilt', async () => {
+    const savedSite = {
+      id: 'site_kloof_42',
+      tenantId: 'tenant_alpha',
+      name: 'Kloof Street Office',
+      address: '42 Kloof Street, Cape Town',
+      erfNumber: 'ERF 4242',
+      primaryCrs: 'EPSG:32734',
+      centerCoordinate: [18.412, -33.929],
+      totalRoofAreaM2: 320,
+      createdAt: '2026-12-20T10:00:00Z',
+      updatedAt: '2026-12-20T10:00:00Z',
+      roofCaptures: [
+        {
+          id: 'roof_kloof_north',
+          name: 'North Main Plane',
+          coordinates: [
+            [
+              [18.4119, -33.9289],
+              [18.4121, -33.9289],
+              [18.4121, -33.9291],
+              [18.4119, -33.9291],
+              [18.4119, -33.9289],
+            ],
+          ],
+          estimatedAreaM2: 320,
+          pitchDegrees: 24,
+          azimuthDegrees: 18,
+          crs: 'EPSG:32734',
+          provenance: 'USER_AUTHORED',
+          createdAt: '2026-12-20T10:00:00Z',
+        },
+      ],
+    };
+
+    const mockFetch: typeof fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/solar/screening')) {
+        return new Response(JSON.stringify(SAMPLE_SCREENING_RESPONSE), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/solar/sites')) {
+        return new Response(JSON.stringify({ sites: [savedSite] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/solar/tariffs/plans')) {
+        return new Response(JSON.stringify({ status: 'ok', plans: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/solar/tariffs/staleness')) {
+        return new Response(JSON.stringify({ status: 'ok', warnings: [], warningCount: 0 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+    }) as typeof fetch;
+
+    await withSolarDom(
+      mockFetch,
+      async () => {
+        const { SolarPage } = await import('@/pages/app/SolarPage');
+        return React.createElement(SolarPage);
+      },
+      async ({ dom, container }) => {
+      const sitesTabTrigger = Array.from(container.querySelectorAll('[role="tab"]')).find((el) =>
+        el.textContent?.includes('Sites')
+      ) as HTMLElement | undefined;
+      assert.ok(sitesTabTrigger, 'Sites tab trigger must exist');
+
+      await act(async () => {
+        sitesTabTrigger.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+        sitesTabTrigger.dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true, cancelable: true, button: 0 }));
+        sitesTabTrigger.click();
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      });
+
+      const openInsightsBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Evaluate in Insights')
+      );
+      assert.ok(openInsightsBtn, 'SitesTab must show Evaluate in Insights CTA when a site is loaded');
+
+      await act(async () => {
+        openInsightsBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 80));
+      });
+
+      const siteSelect = container.querySelector('#insights-saved-site') as HTMLSelectElement | null;
+      const azimuthInput = container.querySelector('#insights-azimuth') as HTMLInputElement | null;
+      const tiltInput = container.querySelector('#insights-tilt') as HTMLInputElement | null;
+
+      assert.ok(siteSelect, 'InsightsTab saved-site selector must render after handoff');
+      assert.equal(siteSelect.value, 'site_kloof_42', 'Persisted site must be selected in InsightsTab');
+      assert.equal(azimuthInput?.value, '18', 'Azimuth must pre-fill from primary roof plane');
+      assert.equal(tiltInput?.value, '24', 'Tilt must pre-fill from primary roof plane');
+    });
+  });
+});
+
+describe('InsightsTab', () => {
+  it('renders tariff staleness alerts, pre-fills saved site roof geometry, sends batteryReplacement and tariffClass, and shows synthetic load notice', async () => {
+    const savedSite = {
+      id: 'site_bree_101',
+      tenantId: 'tenant_alpha',
+      name: 'Bree Street Depot',
+      address: '101 Bree Street, Cape Town',
+      erfNumber: 'ERF 101',
+      primaryCrs: 'EPSG:32734',
+      centerCoordinate: [18.42, -33.922],
+      totalRoofAreaM2: 450,
+      createdAt: '2026-12-20T10:00:00Z',
+      updatedAt: '2026-12-20T10:00:00Z',
+      roofCaptures: [
+        {
+          id: 'roof_bree_1',
+          name: 'Primary Roof',
+          coordinates: [
+            [
+              [18.4199, -33.9219],
+              [18.4201, -33.9219],
+              [18.4201, -33.9221],
+              [18.4199, -33.9221],
+              [18.4199, -33.9219],
+            ],
+          ],
+          estimatedAreaM2: 450,
+          pitchDegrees: 22,
+          azimuthDegrees: 35,
+          crs: 'EPSG:32734',
+          provenance: 'USER_AUTHORED',
+          createdAt: '2026-12-20T10:00:00Z',
+        },
+      ],
+    };
+
+    let dispatchBody: {
+      siteId: string;
+      tariffClass?: string;
+      pv: { azimuthDegrees?: number; tiltDegrees?: number };
+    } | null = null;
+    const financingBodies: Array<{
+      batteryReplacement?: { replacementYear: number; replacementCostZar: number };
+    }> = [];
+    let dossierBody: {
+      siteId: string;
+      tariffClass?: string;
+      batteryReplacement?: { replacementYear: number; replacementCostZar: number };
+    } | null = null;
+
+    const mockFetch: typeof fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/solar/sites')) {
+        return new Response(JSON.stringify({ sites: [savedSite] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/solar/tariffs/plans')) {
+        return new Response(
+          JSON.stringify({
+            status: 'ok',
+            plans: [
+              {
+                id: 'coct-residential-home-user-2024-2025',
+                distributor: 'CITY_OF_CAPE_TOWN',
+                tariffName: 'City of Cape Town Home User',
+                tariffClass: 'RESIDENTIAL',
+                effectiveFiscalYear: '2024/2025',
+                effectiveFrom: '2024-07-01',
+                effectiveTo: '2025-06-30',
+                fixedDailyChargeZar: 11.12,
+                isTimeOfUse: false,
+                exportTariffZarPerKwh: 1.25,
+                exportApproved: true,
+                sourceCitation: 'CoCT FY 2024/2025',
+              },
+              {
+                id: 'coct-commercial-small-tou-2024-2025',
+                distributor: 'CITY_OF_CAPE_TOWN',
+                tariffName: 'City of Cape Town Small Power TOU',
+                tariffClass: 'COMMERCIAL_SMALL',
+                effectiveFiscalYear: '2024/2025',
+                effectiveFrom: '2024-07-01',
+                effectiveTo: '2025-06-30',
+                fixedDailyChargeZar: 28.5,
+                isTimeOfUse: true,
+                exportTariffZarPerKwh: 1.25,
+                exportApproved: true,
+                sourceCitation: 'CoCT FY 2024/2025',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/solar/tariffs/staleness')) {
+        return new Response(
+          JSON.stringify({
+            status: 'ok',
+            checkedAt: '2026-12-29T00:00:00.000Z',
+            warningCount: 2,
+            warnings: [
+              {
+                tariffPlanId: 'coct-residential-home-user-2024-2025',
+                distributor: 'CITY_OF_CAPE_TOWN',
+                effectiveFrom: '2024-07-01',
+                effectiveTo: '2025-06-30',
+                severity: 'STALE_EXPIRED',
+                daysUntilExpiry: -180,
+                message: 'City of Cape Town tariff expired on 2025-06-30.',
+              },
+              {
+                tariffPlanId: 'eskom-direct-miniflex-tou-2025-2026',
+                distributor: 'ESKOM_DIRECT',
+                effectiveFrom: '2025-04-01',
+                effectiveTo: '2027-01-15',
+                severity: 'STALE_SOON',
+                daysUntilExpiry: 17,
+                message: 'Eskom Direct tariff expires in 17 days.',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/solar/dispatch/compare') && init?.method === 'POST') {
+        dispatchBody = JSON.parse(String(init.body));
+        return new Response(
+          JSON.stringify({
+            siteId: dispatchBody.siteId,
+            assessmentTimestamp: '2026-12-29T00:00:00.000Z',
+            simulationIntervalCount: 8760,
+            applicableDistributor: null,
+            provenance: 'MODELLED',
+            seed: 42,
+            computeDurationMs: 12,
+            coctBranch: {
+              tariffPlan: {
+                id: 'coct-commercial-small-tou-2024-2025',
+                distributor: 'CITY_OF_CAPE_TOWN',
+                tariffName: 'City of Cape Town Small Power TOU',
+                tariffClass: 'COMMERCIAL_SMALL',
+                effectiveFiscalYear: '2024/2025',
+                sourceCitation: 'CoCT FY 2024/2025',
+              },
+              causalSummary: {
+                totalPvYieldKwh: 8200,
+                selfConsumptionPercent: 74.5,
+                totalGridExportKwh: 1400,
+                totalSavingsZar: 31000,
+              },
+              perfectForesightSummary: {
+                totalSavingsZar: 34500,
+              },
+            },
+            eskomBranch: {
+              tariffPlan: {
+                id: 'eskom-direct-miniflex-tou-2024-2025',
+                distributor: 'ESKOM_DIRECT',
+                tariffName: 'Eskom Miniflex Low Voltage TOU',
+                tariffClass: 'COMMERCIAL_SMALL',
+                effectiveFiscalYear: '2024/2025',
+                sourceCitation: 'Eskom FY 2024/2025',
+              },
+              causalSummary: {
+                totalPvYieldKwh: 8200,
+                selfConsumptionPercent: 74.5,
+                totalGridExportKwh: 0,
+                totalSavingsZar: 28000,
+              },
+              perfectForesightSummary: {
+                totalSavingsZar: 31500,
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/solar/financing/calculate') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        financingBodies.push(body);
+        return new Response(
+          JSON.stringify({
+            baseMetrics: {
+              simplePaybackYears: 5.4,
+              discountedPaybackYears: 7.1,
+              netPresentValueZar: 185000,
+              internalRateOfReturnPercent: 18.2,
+              totalLifetimeSavingsZar: 920000,
+              totalLifetimeNetBenefitZar: 650000,
+              cashFlows: [],
+              provenance: 'MODELLED',
+              assumptions: {
+                lifespanYears: 20,
+                discountRatePercent: 8.5,
+                tariffEscalationPercent: 10,
+                pvDegradationPercent: 0.5,
+                opexPercent: 1,
+                batteryReplacementIncluded: Boolean(body.batteryReplacement),
+              },
+            },
+            scenarios: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/solar/reports/dossier') && init?.method === 'POST') {
+        dossierBody = JSON.parse(String(init.body));
+        return new Response(
+          JSON.stringify({
+            status: 'ok',
+            tier: 'PLAIN',
+            pdfBase64: Buffer.from('%PDF-1.4\n%test\n').toString('base64'),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+    }) as typeof fetch;
+
+    await withSolarDom(
+      mockFetch,
+      async () => {
+        const { InsightsTab } = await import('@/components/solar/InsightsTab');
+        return React.createElement(InsightsTab);
+      },
+      async ({ dom, container }) => {
+      // 1. Verify staleness alert banner renders STALE_EXPIRED and STALE_SOON alerts
+      const initialText = container.textContent ?? '';
+      assert.ok(initialText.includes('Tariff schedule staleness warning'), 'Must render tariff staleness banner');
+      assert.ok(initialText.includes('City of Cape Town tariff expired on 2025-06-30.'), 'Must show STALE_EXPIRED warning');
+      assert.ok(initialText.includes('Eskom Direct tariff expires in 17 days.'), 'Must show STALE_SOON warning');
+
+      // 2. Select saved site and verify roof azimuth & tilt pre-fill
+      const siteSelect = container.querySelector('#insights-saved-site') as HTMLSelectElement | null;
+      assert.ok(siteSelect, 'Saved site selector must exist');
+
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value')?.set;
+        setter?.call(siteSelect, 'site_bree_101');
+        siteSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+      });
+
+      const azimuthInput = container.querySelector('#insights-azimuth') as HTMLInputElement | null;
+      const tiltInput = container.querySelector('#insights-tilt') as HTMLInputElement | null;
+      assert.equal(azimuthInput?.value, '35', 'Azimuth must pre-fill from saved site');
+      assert.equal(tiltInput?.value, '22', 'Tilt must pre-fill from saved site');
+
+      // 3. Select COMMERCIAL_SMALL tariff class
+      const tariffSelect = container.querySelector('#insights-tariff-class') as HTMLSelectElement | null;
+      assert.ok(tariffSelect, 'Tariff class selector must exist');
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value')?.set;
+        setter?.call(tariffSelect, 'COMMERCIAL_SMALL');
+        tariffSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+      });
+
+      // 4. Verify default battery replacement inputs (year 10, R 65,000 for 10 kWh)
+      const replacementYearInput = container.querySelector('#insights-battery-replacement-year') as HTMLInputElement | null;
+      const replacementCostInput = container.querySelector('#insights-battery-replacement-cost') as HTMLInputElement | null;
+      assert.equal(replacementYearInput?.value, '10', 'Default battery replacement year must be 10');
+      assert.equal(replacementCostInput?.value, '65000', 'Default battery replacement cost must be 65000 for 10 kWh');
+
+      // 5. Run assessment
+      const runBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Run Assessment')
+      );
+      assert.ok(runBtn, 'Run Assessment button must exist');
+
+      await act(async () => {
+        runBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+
+      assert.ok(dispatchBody, 'Dispatch compare request must be sent');
+      assert.equal(dispatchBody.siteId, 'site_bree_101', 'Dispatch must send persisted siteId');
+      assert.equal(dispatchBody.tariffClass, 'COMMERCIAL_SMALL', 'Dispatch must send selected tariffClass');
+      assert.equal(dispatchBody.pv.azimuthDegrees, 35, 'Dispatch must send pre-filled azimuth');
+      assert.equal(dispatchBody.pv.tiltDegrees, 22, 'Dispatch must send pre-filled tilt');
+
+      assert.equal(financingBodies.length, 2, 'Both CoCT and Eskom financing requests must be sent');
+      for (const body of financingBodies) {
+        assert.deepEqual(
+          body.batteryReplacement,
+          { replacementYear: 10, replacementCostZar: 65000 },
+          'Both financing requests must include batteryReplacement'
+        );
+      }
+
+      const resultsText = container.textContent ?? '';
+      assert.ok(resultsText.includes('Synthetic Annual Load Profile'), 'Results must label synthetic annual load profile');
+      assert.ok(resultsText.includes('Included in cash flows'), 'Results must indicate battery replacement is included');
+
+      // 6. Switch to Reports sub-tab and download plain dossier
+      const prevCreateObjectURL = URL.createObjectURL;
+      const prevRevokeObjectURL = URL.revokeObjectURL;
+      URL.createObjectURL = () => 'blob:mock-pdf';
+      URL.revokeObjectURL = () => {};
+
+      try {
+        const reportsTab = Array.from(container.querySelectorAll('[role="tab"]')).find((el) =>
+          el.textContent?.includes('Reports')
+        ) as HTMLElement | undefined;
+        assert.ok(reportsTab, 'Reports sub-tab must exist');
+
+        await act(async () => {
+          reportsTab.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+          reportsTab.dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true, cancelable: true, button: 0 }));
+          reportsTab.click();
+        });
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+
+        const downloadPlainBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Download Plain Report')
+        );
+        assert.ok(downloadPlainBtn, 'Download Plain Report button must exist');
+
+        await act(async () => {
+          downloadPlainBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+        });
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 40));
+        });
+
+        assert.ok(dossierBody, 'Dossier request must be sent');
+        assert.equal(dossierBody.siteId, 'site_bree_101', 'Dossier must send persisted siteId');
+        assert.equal(dossierBody.tariffClass, 'COMMERCIAL_SMALL', 'Dossier must send selected tariffClass');
+        assert.deepEqual(
+          dossierBody.batteryReplacement,
+          { replacementYear: 10, replacementCostZar: 65000 },
+          'Dossier must forward batteryReplacement'
+        );
+      } finally {
+        URL.createObjectURL = prevCreateObjectURL;
+        URL.revokeObjectURL = prevRevokeObjectURL;
+      }
     });
   });
 });

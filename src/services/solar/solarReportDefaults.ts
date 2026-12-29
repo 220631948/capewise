@@ -56,6 +56,19 @@ export const SOLAR_REPORT_DEFAULTS_REVIEWED_ON = '2026-11-04';
 export const DEFAULT_SYSTEM_CAPEX_ZAR = 95_000;
 
 /**
+ * Assumed mid-life battery replacement year for 20-year lifecycle modelling.
+ * ASSUMED planning default, not a warranty term.
+ */
+export const DEFAULT_BATTERY_REPLACEMENT_YEAR = 10;
+
+/**
+ * Assumed battery storage CapEx per kWh (ZAR) used to derive default battery
+ * replacement cost when a dossier request configures storage without an
+ * explicit replacement cost. ASSUMED planning default, not a supplier quote.
+ */
+export const DEFAULT_BATTERY_CAPEX_ZAR_PER_KWH = 6_500;
+
+/**
  * Deterministic dispatch seed. Pinning it keeps the two-branch comparison
  * (and therefore the manifest digest) reproducible for identical inputs.
  */

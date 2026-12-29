@@ -79,11 +79,57 @@ import { generateDossierPdf } from './solarDossierPdfService';
 import type { SolarDossierPdfOptions } from './solarDossierPdfService';
 import { resolveServerTenantBranding } from '../branding/enterpriseEligibility';
 import {
+  DEFAULT_BATTERY_CAPEX_ZAR_PER_KWH,
+  DEFAULT_BATTERY_REPLACEMENT_YEAR,
   DEFAULT_SIMULATION_SEED,
   DEFAULT_SYSTEM_CAPEX_ZAR,
   SOLAR_DEMO_FIXTURE,
   SOLAR_DEMO_FIXTURE_NOTICE,
 } from './solarReportDefaults';
+import type { BatteryReplacementSpec } from '../../types/solarFinancing';
+
+function resolveDossierBatteryReplacement(
+  battery: unknown,
+  callerBatteryReplacement: unknown
+): BatteryReplacementSpec | undefined {
+  if (
+    !battery ||
+    typeof battery !== 'object' ||
+    typeof (battery as { capacityKwh?: unknown }).capacityKwh !== 'number'
+  ) {
+    return undefined;
+  }
+
+  const capacityKwh = (battery as { capacityKwh: number }).capacityKwh;
+  if (!Number.isFinite(capacityKwh) || capacityKwh <= 0) {
+    return undefined;
+  }
+
+  if (callerBatteryReplacement && typeof callerBatteryReplacement === 'object') {
+    const candidate = callerBatteryReplacement as {
+      replacementYear?: unknown;
+      replacementCostZar?: unknown;
+    };
+    if (
+      typeof candidate.replacementYear === 'number' &&
+      Number.isFinite(candidate.replacementYear) &&
+      candidate.replacementYear >= 1 &&
+      typeof candidate.replacementCostZar === 'number' &&
+      Number.isFinite(candidate.replacementCostZar) &&
+      candidate.replacementCostZar >= 0
+    ) {
+      return {
+        replacementYear: Math.round(candidate.replacementYear),
+        replacementCostZar: Math.max(0, candidate.replacementCostZar),
+      };
+    }
+  }
+
+  return {
+    replacementYear: DEFAULT_BATTERY_REPLACEMENT_YEAR,
+    replacementCostZar: Math.round(capacityKwh * DEFAULT_BATTERY_CAPEX_ZAR_PER_KWH),
+  };
+}
 
 export interface SolarReportHandlerDeps {
   /**
@@ -109,7 +155,16 @@ export function createSolarDossierHandler(
 ): (req: any, res: any) => Promise<void> {
   return async (req: any, res: any): Promise<void> => {
     try {
-      const { siteId, intervals, pv, battery, tariffClass, seed, tier = 'PLAIN' } = req.body || {};
+      const {
+        siteId,
+        intervals,
+        pv,
+        battery,
+        batteryReplacement,
+        tariffClass,
+        seed,
+        tier = 'PLAIN',
+      } = req.body || {};
       // Attribution comes from the verified token, never from the request body.
       const generatedByUserId = req.auth?.decodedToken?.uid;
       if (!siteId || typeof siteId !== 'string') {
@@ -139,10 +194,15 @@ export function createSolarDossierHandler(
 
       // Build financing metrics from year-1 savings (CoCT causal summary)
       const year1Savings = Math.max(0, comparison.coctBranch.causalSummary.totalSavingsZar);
+      const resolvedBatteryReplacement = resolveDossierBatteryReplacement(
+        battery,
+        batteryReplacement
+      );
       const financing = SolarFinancingEngine.calculateFinancingMetrics({
         systemCapexZar: DEFAULT_SYSTEM_CAPEX_ZAR,
         year1SavingsZar: year1Savings,
         systemLifespanYears: 20,
+        ...(resolvedBatteryReplacement ? { batteryReplacement: resolvedBatteryReplacement } : {}),
       });
 
       // Build evidence manifest (PII-free)
@@ -233,6 +293,7 @@ export function createSolarDossierHandler(
         sealRecord: result.sealRecord ?? null,
         pdfBase64: Buffer.from(result.pdfBytes).toString('base64'),
         generatedAt: dossier.generatedAt,
+        financingMetrics: financing,
         dataQuality: {
           status: 'DEMO_FIXTURE',
           notice: SOLAR_DEMO_FIXTURE_NOTICE,

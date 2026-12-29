@@ -31,6 +31,7 @@ import {
   AlertCircle,
   RefreshCw,
   Loader2,
+  ArrowRight,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Button } from '@/components/ui';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
@@ -349,13 +350,29 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
   );
 };
 
-export const SitesTab: React.FC = () => {
+export interface SitesTabProps {
+  selectedSite?: SolarSite | null;
+  onSelectSite?: (site: SolarSite | null) => void;
+  onOpenInInsights?: (site: SolarSite) => void;
+}
+
+export const SitesTab: React.FC<SitesTabProps> = ({
+  selectedSite: externalSelectedSite = null,
+  onSelectSite,
+  onOpenInInsights,
+}) => {
   const [sites, setSites] = useState<SolarSite[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedSiteId, setSelectedSiteId] = useState<string>('');
-  const [activeRoofId, setActiveRoofId] = useState<string>('');
+  const [selectedSiteId, setSelectedSiteId] = useState<string>(externalSelectedSite?.id ?? '');
+  const [activeRoofId, setActiveRoofId] = useState<string>(externalSelectedSite?.roofCaptures[0]?.id ?? '');
   const [captureDialogOpen, setCaptureDialogOpen] = useState(false);
+
+  useEffect(() => {
+    if (externalSelectedSite?.id) {
+      setSelectedSiteId(externalSelectedSite.id);
+    }
+  }, [externalSelectedSite?.id]);
 
   const loadSites = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -403,6 +420,13 @@ export const SitesTab: React.FC = () => {
   const selectedSite: SolarSite | undefined =
     sites.find((s) => s.id === selectedSiteId) ?? sites[0];
 
+  useEffect(() => {
+    if (!onSelectSite) return;
+    if (selectedSite && selectedSite.id !== externalSelectedSite?.id) {
+      onSelectSite(selectedSite);
+    }
+  }, [selectedSite, externalSelectedSite?.id, onSelectSite]);
+
   const activeRoof: RoofCapture | undefined = selectedSite
     ? selectedSite.roofCaptures.find((r) => r.id === activeRoofId) ?? selectedSite.roofCaptures[0]
     : undefined;
@@ -411,6 +435,7 @@ export const SitesTab: React.FC = () => {
     setSites((prev) => [newSite, ...prev]);
     setSelectedSiteId(newSite.id);
     setActiveRoofId(newSite.roofCaptures[0]?.id ?? '');
+    onSelectSite?.(newSite);
   };
 
   return (
@@ -500,6 +525,7 @@ export const SitesTab: React.FC = () => {
                   onClick={() => {
                     setSelectedSiteId(site.id);
                     setActiveRoofId(site.roofCaptures[0]?.id ?? '');
+                    onSelectSite?.(site);
                   }}
                   className="text-xs"
                 >
@@ -527,11 +553,24 @@ export const SitesTab: React.FC = () => {
                       <span>{selectedSite.erfNumber || 'Cadastral Parcel'}</span>
                     </CardDescription>
                   </div>
-                  <div className="text-right">
-                    <div className="text-xs text-surface-500">Cumulative Roof Area</div>
-                    <div className="text-xl font-extrabold text-surface-900">
-                      {selectedSite.totalRoofAreaM2.toLocaleString()} m²
+                  <div className="flex items-center gap-4">
+                    <div className="text-right">
+                      <div className="text-xs text-surface-500">Cumulative Roof Area</div>
+                      <div className="text-xl font-extrabold text-surface-900">
+                        {selectedSite.totalRoofAreaM2.toLocaleString()} m²
+                      </div>
                     </div>
+                    {onOpenInInsights && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => onOpenInInsights(selectedSite)}
+                        className="gap-1.5 shrink-0"
+                      >
+                        Evaluate in Insights
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                    )}
                   </div>
                 </div>
               </CardHeader>

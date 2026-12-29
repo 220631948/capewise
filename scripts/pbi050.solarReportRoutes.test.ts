@@ -205,6 +205,76 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(store.saved[0].pdfBinarySha256, expectedDigest);
     assert.equal(captured.body.sealRecord.pdfBinarySha256, expectedDigest);
   });
+
+  test('battery capacity > 0 applies default year-10 battery replacement in dossier financing', async () => {
+    const handler = createSolarDossierHandler({ errorHandler });
+    const noBatteryRes = createFakeRes();
+    await handler({ body: PLAIN_BODY, query: {} }, noBatteryRes.res);
+
+    const withBatteryRes = createFakeRes();
+    await handler(
+      {
+        body: {
+          ...PLAIN_BODY,
+          battery: {
+            capacityKwh: 10,
+            maxContinuousPowerKw: 5,
+            roundTripEfficiency: 0.9,
+            minSocPercent: 10,
+            maxSocPercent: 95,
+            initialSocPercent: 50,
+          },
+        },
+        query: {},
+      },
+      withBatteryRes.res
+    );
+
+    assert.equal(noBatteryRes.captured.status, 200);
+    assert.equal(withBatteryRes.captured.status, 200);
+    assert.equal(noBatteryRes.captured.body.financingMetrics.assumptions.batteryReplacementIncluded, false);
+    assert.equal(withBatteryRes.captured.body.financingMetrics.assumptions.batteryReplacementIncluded, true);
+
+    const year10Flow = withBatteryRes.captured.body.financingMetrics.cashFlows.find(
+      (flow: any) => flow.year === 10
+    );
+    assert.ok(year10Flow, 'Year 10 cash flow item must exist');
+    assert.equal(year10Flow.replacementCostZar, 65000, 'Default 10 kWh battery replacement must deduct R 65,000 in year 10');
+  });
+
+  test('caller-supplied batteryReplacement overrides default year and cost in dossier financing', async () => {
+    const handler = createSolarDossierHandler({ errorHandler });
+    const { res, captured } = createFakeRes();
+
+    await handler(
+      {
+        body: {
+          ...PLAIN_BODY,
+          battery: {
+            capacityKwh: 10,
+            maxContinuousPowerKw: 5,
+            roundTripEfficiency: 0.9,
+            minSocPercent: 10,
+            maxSocPercent: 95,
+            initialSocPercent: 50,
+          },
+          batteryReplacement: {
+            replacementYear: 8,
+            replacementCostZar: 52000,
+          },
+        },
+        query: {},
+      },
+      res
+    );
+
+    assert.equal(captured.status, 200);
+    assert.equal(captured.body.financingMetrics.assumptions.batteryReplacementIncluded, true);
+    const year8Flow = captured.body.financingMetrics.cashFlows.find((flow: any) => flow.year === 8);
+    const year10Flow = captured.body.financingMetrics.cashFlows.find((flow: any) => flow.year === 10);
+    assert.equal(year8Flow.replacementCostZar, 52000, 'Caller-supplied replacement cost must be deducted in year 8');
+    assert.equal(year10Flow.replacementCostZar, 0, 'Year 10 must have no duplicate replacement deduction');
+  });
 });
 
 describe('PBI-050 routes: GET /api/solar/tariffs/staleness', () => {
