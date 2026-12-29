@@ -325,7 +325,7 @@ export function createDispatcherFirestoreAdapter(db: Firestore): AlertDispatcher
         .limit(500)
         .get();
       return snap.docs
-        .map((doc) => ({ id: doc.id, ...(doc.data() as Record<string, any>) }) as DispatchableMatchLog)
+        .map((doc) => ({ id: doc.id, ...(doc.data() as Record<string, unknown>) }) as DispatchableMatchLog)
         .filter((log) => !log.digestDispatchedAt);
     },
     getWatchlistsByIds: async (ids: string[]) => {
@@ -336,7 +336,7 @@ export function createDispatcherFirestoreAdapter(db: Firestore): AlertDispatcher
       const snaps = await db.getAll(...refs);
       for (const snap of snaps) {
         if (snap.exists) {
-          map.set(snap.id, { id: snap.id, ...(snap.data() as Record<string, any>) } as DispatchableWatchlist);
+          map.set(snap.id, { id: snap.id, ...(snap.data() as Record<string, unknown>) } as DispatchableWatchlist);
         }
       }
       return map;

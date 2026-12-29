@@ -108,7 +108,7 @@ export interface ParcelEventBaseline {
 
 export interface WatchedParcelRecord {
   id: string;
-  data: Record<string, any>;
+  data: Record<string, unknown>;
 }
 
 export interface PersistedParcelChangeEvent {
@@ -278,7 +278,7 @@ export function diffBuildingPlanRecords(
 
 export function diffParcelAttributes(
   baseline: ParcelEventBaseline | null,
-  property: Record<string, any>,
+  property: Record<string, unknown>,
   nowIso: string
 ): Array<MatchEventContext & { areaChangeM2: number; observationDate: string; baselineDate: string }> {
   if (!baseline) {
@@ -366,7 +366,7 @@ function mapEventTypeToChangeCategory(
   }
 }
 
-function extractCoordinates(property: Record<string, any>): [number, number] | undefined {
+function extractCoordinates(property: Record<string, unknown>): [number, number] | undefined {
   if (
     Array.isArray(property.coordinates) &&
     property.coordinates.length === 2 &&
@@ -401,7 +401,7 @@ export function createPollerFirestoreAdapter(db: Firestore): PollerDbAdapter {
       const snap = await db.collection('erfs').limit(Math.max(1, limit)).get();
       return snap.docs.map((doc) => ({
         id: doc.id,
-        data: (doc.data() || {}) as Record<string, any>,
+        data: (doc.data() || {}) as Record<string, unknown>,
       }));
     },
     getBaseline: async (baselineKey: string) => {
@@ -463,7 +463,11 @@ export async function runMunicipalParcelPoll(
   // Select parcels that match at least one active watchlist and deduplicate by (erfNumber, normalisedSuburb).
   const candidateParcelsByKey = new Map<string, WatchedParcelRecord>();
   for (const erf of erfs) {
-    const erfNum = normaliseErfNumber(erf.data.erfNumber ?? erf.id);
+    const rawErfNum =
+      typeof erf.data.erfNumber === 'string' || typeof erf.data.erfNumber === 'number'
+        ? erf.data.erfNumber
+        : erf.id;
+    const erfNum = normaliseErfNumber(rawErfNum);
     const suburb = typeof erf.data.allotmentArea === 'string'
       ? erf.data.allotmentArea.trim()
       : typeof erf.data.suburb === 'string'
@@ -475,7 +479,7 @@ export async function runMunicipalParcelPoll(
 
     const matchesAnyActiveWatchlist = activeWatchlists.some((doc) => {
       const list = doc.data() || {};
-      return matchesPropertyFilters(list.filters, erf.data);
+      return matchesPropertyFilters(list.filters as Record<string, unknown> | undefined, erf.data);
     });
     if (!matchesAnyActiveWatchlist) {
       continue;
@@ -499,7 +503,11 @@ export async function runMunicipalParcelPoll(
     boundedCandidates,
     maxConcurrency,
     async ([baselineKey, parcel]) => {
-      const erfNumber = normaliseErfNumber(parcel.data.erfNumber ?? parcel.id);
+      const rawParcelErf =
+        typeof parcel.data.erfNumber === 'string' || typeof parcel.data.erfNumber === 'number'
+          ? parcel.data.erfNumber
+          : parcel.id;
+      const erfNumber = normaliseErfNumber(rawParcelErf);
       const suburb = String(parcel.data.allotmentArea || parcel.data.suburb || '').trim();
       if (!erfNumber || !suburb) return;
 

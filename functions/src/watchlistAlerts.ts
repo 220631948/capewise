@@ -161,12 +161,12 @@ export function buildMatchEventKey(
 
 export interface WatchlistFirestoreDoc {
   id: string;
-  data: () => Record<string, any> | undefined;
+  data: () => Record<string, unknown> | undefined;
 }
 
 export interface WatchlistUserDoc {
   exists: boolean;
-  data: () => Record<string, any> | undefined;
+  data: () => Record<string, unknown> | undefined;
 }
 
 export interface WatchlistDbAdapter {
@@ -388,8 +388,8 @@ export function createFirestoreAdapter(db: Firestore): WatchlistDbAdapter {
 }
 
 export function hasWatchedFieldsChanged(
-  before: Record<string, any> | undefined,
-  after: Record<string, any> | undefined
+  before: Record<string, unknown> | undefined,
+  after: Record<string, unknown> | undefined
 ): boolean {
   if (!after) {
     return false;
@@ -422,7 +422,7 @@ function normalizeFilterValues(single?: unknown, list?: unknown): string[] {
   return Array.from(new Set(values));
 }
 
-export function extractPropertyAreaSqm(property: Record<string, any> | undefined): number | null {
+export function extractPropertyAreaSqm(property: Record<string, unknown> | undefined): number | null {
   if (!property) return null;
   const candidates = [
     property.siteArea,
@@ -442,7 +442,7 @@ export function extractPropertyAreaSqm(property: Record<string, any> | undefined
   return null;
 }
 
-export function extractHpozStatus(property: Record<string, any> | undefined): string | null {
+export function extractHpozStatus(property: Record<string, unknown> | undefined): string | null {
   if (!property) return null;
   if (typeof property.hpozStatus === 'string' && property.hpozStatus.trim()) {
     return property.hpozStatus.trim();
@@ -465,7 +465,7 @@ export function extractHpozStatus(property: Record<string, any> | undefined): st
   return null;
 }
 
-export function extractPropertyValuation(property: Record<string, any> | undefined): number | null {
+export function extractPropertyValuation(property: Record<string, unknown> | undefined): number | null {
   if (!property) return null;
   const candidates = [property.lastValuation, property.landValue, property.askingPrice];
   for (const candidate of candidates) {
@@ -550,7 +550,7 @@ function parseLngLatCandidate(candidate: unknown): [number, number] | null {
   return null;
 }
 
-export function extractPropertyCentroid(property: Record<string, any>): [number, number] | null {
+export function extractPropertyCentroid(property: Record<string, unknown>): [number, number] | null {
   const candidates: unknown[] = [
     property.centroid,
     property.center,
@@ -577,8 +577,8 @@ export function extractPropertyCentroid(property: Record<string, any>): [number,
 }
 
 export function matchesPropertyFilters(
-  rawFilters: Record<string, any> | undefined,
-  property: Record<string, any>
+  rawFilters: Record<string, unknown> | undefined,
+  property: Record<string, unknown>
 ): boolean {
   const filters = rawFilters || {};
 
@@ -658,11 +658,14 @@ export function matchesPropertyFilters(
   }
 
   // Check Price against askingPrice, lastValuation, or landValue
-  const priceToCompare = property.askingPrice || property.lastValuation || property.landValue;
+  const rawPrice = property.askingPrice || property.lastValuation || property.landValue;
+  const priceToCompare = rawPrice ? Number(rawPrice) : 0;
+  const minPrice = filters.minPrice ? Number(filters.minPrice) : 0;
+  const maxPrice = filters.maxPrice ? Number(filters.maxPrice) : 0;
   if (priceToCompare) {
-    if (filters.minPrice && priceToCompare < filters.minPrice) return false;
-    if (filters.maxPrice && priceToCompare > filters.maxPrice) return false;
-  } else if (filters.minPrice || filters.maxPrice) {
+    if (minPrice && priceToCompare < minPrice) return false;
+    if (maxPrice && priceToCompare > maxPrice) return false;
+  } else if (minPrice || maxPrice) {
     return false;
   }
 
@@ -670,7 +673,7 @@ export function matchesPropertyFilters(
 }
 
 function isSubscribedToEventType(
-  watchlistData: Record<string, any>,
+  watchlistData: Record<string, unknown>,
   eventType: WatchlistEventType
 ): boolean {
   const configured = watchlistData.eventTypes;
@@ -724,7 +727,7 @@ async function resolveOwnerTenants(
 }
 
 export async function checkWatchlists(
-  property: Record<string, any>,
+  property: Record<string, unknown>,
   propertyId: string,
   dbAdapter?: WatchlistDbAdapter,
   eventContext?: MatchEventContext
@@ -770,7 +773,7 @@ export async function checkWatchlists(
       if (!isSubscribedToEventType(list, eventType)) {
         continue;
       }
-      if (!matchesPropertyFilters(list.filters, property)) {
+      if (!matchesPropertyFilters(list.filters as Record<string, unknown> | undefined, property)) {
         continue;
       }
       candidates.push({
@@ -797,7 +800,7 @@ export async function checkWatchlists(
       if (!isSubscribedToEventType(list, eventType)) {
         continue;
       }
-      if (!matchesPropertyFilters(list.filters, property)) {
+      if (!matchesPropertyFilters(list.filters as Record<string, unknown> | undefined, property)) {
         continue;
       }
       filterMatched.push({ watchlistId: doc.id, ownerUid });
@@ -913,8 +916,8 @@ export async function checkWatchlists(
 }
 
 export function detectPropertyChangeEvents(
-  before: Record<string, any> | undefined,
-  after: Record<string, any>
+  before: Record<string, unknown> | undefined,
+  after: Record<string, unknown>
 ): MatchEventContext[] {
   const now = new Date().toISOString();
   const provenance: MatchEventProvenance = {
@@ -991,8 +994,8 @@ export function detectPropertyChangeEvents(
 }
 
 export async function handlePropertyUpdated(
-  before: Record<string, any> | undefined,
-  after: Record<string, any> | undefined,
+  before: Record<string, unknown> | undefined,
+  after: Record<string, unknown> | undefined,
   propertyId: string,
   dbAdapter?: WatchlistDbAdapter
 ): Promise<Array<Record<string, unknown>>> {

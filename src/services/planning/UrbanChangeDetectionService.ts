@@ -167,7 +167,7 @@ function createFirestoreRepository(): ParcelChangeEventRepository {
         .get();
       return snap.docs.map((doc) => ({
         id: doc.id,
-        ...(doc.data() as Record<string, any>),
+        ...(doc.data() as Record<string, unknown>),
       })) as PersistedParcelChangeRecord[];
     },
     updateEventVerification: async (observationId, status, plannerUid, verifiedAt) => {
@@ -186,7 +186,7 @@ function createFirestoreRepository(): ParcelChangeEventRepository {
       );
       return {
         id: snap.id,
-        ...(snap.data() as Record<string, any>),
+        ...(snap.data() as Record<string, unknown>),
         verificationStatus: status,
         verifiedBy: plannerUid,
         verifiedAt,
