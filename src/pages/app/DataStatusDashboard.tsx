@@ -46,6 +46,7 @@ import { Database, Clock, ShieldCheck, ShieldAlert, CheckCircle2, AlertTriangle,
 import { useToast } from '@/components/ui/useToast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { resolveApiUrl } from '@/utils/apiConfig';
 
 const SOURCES = [
   {
@@ -154,6 +155,8 @@ export const DataStatusDashboard: React.FC = () => {
   const { toast } = useToast();
   const { user } = useAuth();
   const [sources, setSources] = useState(() => SOURCES.map((s) => ({ ...s })));
+  const [isQueueingRecompute, setIsQueueingRecompute] = useState(false);
+  const [queuedJob, setQueuedJob] = useState<{ jobId: string; status: string } | null>(null);
   const activeLiveSources = sources.filter(s => s.type === 'live' && s.status === 'healthy').length;
   const degradedSources = sources.filter(s => s.status === 'degraded').length;
   const failedSources = sources.filter(s => s.status === 'failed').length;
@@ -280,7 +283,15 @@ export const DataStatusDashboard: React.FC = () => {
           <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
              <div className="px-5 py-4 border-b border-surface-200 bg-surface-50 flex items-center justify-between">
                 <h2 className="font-semibold text-surface-900">Background Processing (Cloud Functions)</h2>
-                <span className="text-[10px] bg-primary-100 text-primary-700 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Simulated</span>
+                {queuedJob ? (
+                  <span className="text-[10px] bg-state-success-bg text-state-success px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">
+                    Queued
+                  </span>
+                ) : (
+                  <span className="text-[10px] bg-primary-100 text-primary-700 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">
+                    Event-Driven
+                  </span>
+                )}
              </div>
              <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-3">
@@ -288,32 +299,61 @@ export const DataStatusDashboard: React.FC = () => {
                    <p className="text-xs text-surface-500 leading-relaxed">
                       Recompute the vector tile cache if base cadastral data or imported geometries have changed significantly. This process runs as a background job.
                    </p>
-                   <button 
+                   <button
+                     type="button"
+                     disabled={isQueueingRecompute}
                      onClick={async () => {
+                       setIsQueueingRecompute(true);
                        try {
-                         const resp = await fetch('/api/recompute-tiles', {
+                         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+                         if (typeof user?.getIdToken === 'function') {
+                           const idToken = await user.getIdToken();
+                           if (idToken) {
+                             headers.Authorization = `Bearer ${idToken}`;
+                           }
+                         }
+                         const payload: Record<string, unknown> = { dataCollection: 'wcgp_cadastre' };
+                         if (tenantId && tenantId !== 'unknown') {
+                           payload.tenantId = tenantId;
+                         }
+                         const resp = await fetch(resolveApiUrl('/api/recompute-tiles'), {
                            method: 'POST',
-                           headers: { 'Content-Type': 'application/json' },
-                           body: JSON.stringify({ tenantId, dataCollection: 'wcgp_cadastre' })
+                           headers,
+                           body: JSON.stringify(payload),
                          });
                          const data = await resp.json();
+                         if (resp.ok) {
+                           const jobId = typeof data.jobId === 'string' ? data.jobId : 'pending';
+                           const status = typeof data.status === 'string' ? data.status : 'pending';
+                           setQueuedJob({ jobId, status });
+                         }
                          toast({
-                           title: resp.ok ? "Recomputation Triggered" : "Recomputation Failed",
-                           description: data.message,
-                           variant: resp.ok ? "default" : "destructive"
+                           title: resp.ok ? 'Recomputation Queued' : 'Recomputation Failed',
+                           description: resp.ok && typeof data.jobId === 'string'
+                             ? `Job ${data.jobId} queued for background processing.`
+                             : (data.message || data.error || 'Unable to queue tile recomputation.'),
+                           variant: resp.ok ? 'default' : 'destructive',
                          });
                        } catch {
                          toast({
-                           title: "Recomputation Error",
-                           description: "Failed to trigger recomputation",
-                           variant: "destructive"
+                           title: 'Recomputation Error',
+                           description: 'Failed to queue tile recomputation.',
+                           variant: 'destructive',
                          });
+                       } finally {
+                         setIsQueueingRecompute(false);
                        }
                      }}
-                     className="flex items-center gap-2 bg-primary-600 text-white px-4 py-2 rounded-lg text-xs font-bold hover:bg-primary-700 transition-colors shadow-sm shadow-primary-200"
+                     className="flex items-center gap-2 bg-primary-600 text-white px-4 py-2 rounded-lg text-xs font-bold hover:bg-primary-700 disabled:opacity-60 transition-colors shadow-sm shadow-primary-200"
                    >
-                     <RefreshCw className="h-3.5 w-3.5" /> Recompute wcgp_cadastre tiles
+                     <RefreshCw className={`h-3.5 w-3.5 ${isQueueingRecompute ? 'animate-spin' : ''}`} />
+                     {isQueueingRecompute ? 'Queueing recomputation...' : 'Recompute wcgp_cadastre tiles'}
                    </button>
+                   {queuedJob && (
+                     <p className="text-xs text-state-success font-medium">
+                       Queued job <span className="font-mono">{queuedJob.jobId}</span> ({queuedJob.status}).
+                     </p>
+                   )}
                 </div>
                 <div className="space-y-3 border-l border-surface-100 md:pl-6">
                    <h3 className="text-sm font-bold text-surface-900">GeoJSON Import Queue</h3>

@@ -464,10 +464,10 @@ import { createStaticThumbnailHandler } from './src/server/routes/staticThumbnai
 import {
   createTenantOverlayDescriptorHandler,
   createTenantOverlayRebuildHandler,
+  resolveAuthorizedTenantId,
 } from './src/server/routes/tenantOverlayRoutes.ts';
 import {
-  createAzureTenantOverlayBlobStore,
-  startTenantOverlayWorker,
+  enqueueTileRecomputeJob,
 } from './src/backend/tenantOverlayWorker.ts';
 import { createPropertyTileService } from './src/server/tiles/propertyTileService.ts';
 import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
@@ -1410,43 +1410,44 @@ async function startServer() {
     }
   });
 
-  app.post('/api/recompute-tiles', requireAuth(), async (req, res) => {
+  app.post('/api/recompute-tiles', adminWriteLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+    if (!getAdminApp() || !db) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
-    const { tenantId, dataCollection } = req.body;
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const requestedTenantId = body.tenantId;
+    const rawCollection = typeof body.dataCollection === 'string' ? body.dataCollection.trim() : '';
 
     try {
       // Bearer verify + identity resolution handled by requireAuth (Phase 2).
-      const { isSuperAdmin: isSuper, tenantId: callerTenantId } = (req as AuthedRequest).auth.identity;
-
-      // Require explicit tenantId for non-super callers to prevent cross-tenant mutation
-      if (!isSuper) {
-        if (!tenantId) {
-          return res.status(400).json({ error: "tenantId is required for this operation", code: 'TENANT_ID_REQUIRED' });
-        }
-        if (callerTenantId !== tenantId) {
-          return res.status(403).json({ error: "Forbidden: Cannot recompute tiles for a different tenant" });
-        }
+      const { identity } = (req as AuthedRequest).auth;
+      const resolution = resolveAuthorizedTenantId(identity, requestedTenantId);
+      if ('code' in resolution) {
+        const errorMessage =
+          resolution.code === 'TENANT_FORBIDDEN'
+            ? 'Forbidden: Cannot recompute tiles for a different tenant'
+            : resolution.message;
+        return res.status(resolution.status).json({
+          error: errorMessage,
+          code: resolution.code,
+          message: resolution.message,
+        });
       }
 
-      const targetTenant = tenantId || callerTenantId;
-      console.log(`Triggering vector tile recomputation for ${dataCollection} in tenant ${targetTenant}...`);
-      // In a real environment, this would call tippecanoe or a tile server API
-      // Here we just simulate success
-      setTimeout(async () => {
-        if (db) {
-          await db.collection('system_events').add({
-            type: 'TILE_RECOMPUTED',
-            collection: dataCollection,
-            tenantId: targetTenant,
-            status: 'completed',
-            timestamp: FieldValue.serverTimestamp()
-          });
-        }
-      }, 2000);
+      const safeCollection = rawCollection.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 64);
+      const reason = safeCollection ? `recompute_tiles:${safeCollection}` : 'recompute_tiles';
+      const queued = await enqueueTileRecomputeJob(db as any, resolution.tenantId, {
+        reason,
+      });
 
-      res.json({ success: true, message: "Tile recomputation triggered successfully." });
+      return res.status(202).json({
+        success: true,
+        jobId: queued.jobId,
+        tenantId: queued.tenantId,
+        status: 'pending',
+        consistencyModel: 'eventual',
+        message: 'Tile recomputation queued for background processing.',
+      });
     } catch (err) {
       sendSafeError(res, err);
     }
@@ -5419,18 +5420,9 @@ async function startServer() {
     }),
   );
 
-  // Start background worker for `_jobs` `tile_recompute` tasks when Firestore and Azure Blob are configured.
-  const overlayAzureCfg = getAzureStorageConfig();
-  const overlayDb = getDb();
-  if (overlayAzureCfg && overlayDb) {
-    startTenantOverlayWorker({
-      db: overlayDb as any,
-      blobStore: createAzureTenantOverlayBlobStore({
-        connectionString: overlayAzureCfg.connectionString,
-        container: overlayAzureCfg.container,
-      }),
-    });
-  }
+  // `_jobs` `tile_recompute` tasks are processed asynchronously by the
+  // Firestore-triggered Cloud Function (`onTileRecomputeJobCreated`) in
+  // `functions/src/tenantOverlayJob.ts` rather than an in-process Express poller.
 
   // ==========================================
   // CLOUD SQL & FIREBASE DUAL STORAGE ENDPOINTS
