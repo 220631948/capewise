@@ -37,6 +37,8 @@
  *   - 2026-12-29: Added toggleable Short-Term Rental (STR) Commercial Reclassification
  *     Delta panel using canonical computeStrRatesReclassificationDelta() with side-by-side
  *     Residential vs Commercial cards, SAPOA/budget notices, and parcel zoning handoff.
+ *   - 2026-12-28: Added CoctAddressAutocompleteInput to the editorial live lookup card so
+ *     guests can search by Cape Town street address and immediately trigger handleErfLookup.
  *   - 2026-12-28: Preserved active/resolved erf in /app/map handoff link and added
  *     editorial dossier checkout CTA backed by DOSSIER_TIERS pricing.
  *   - 2026-12-28: Switched tariff imports to Turf-free @/services/municipalRatesService
@@ -87,6 +89,7 @@ import {
 } from '@/services/proformaExportService';
 import { useToast } from '@/components/ui/useToast';
 import { formatZar } from '@/utils/formatters';
+import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
 import {
   VALID_RATES_METER_SIZES_MM,
   buildMapParcelPath,
@@ -952,7 +955,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-primary-400">
-                  Start with a Cape Town Erf (Optional)
+                  Start with a Cape Town Street Address or Erf (Optional)
                 </p>
                 <p className={`text-xs ${subtleTextClass}`}>
                   Look up live City of Cape Town parcel zoning and suburb context to infer rating
@@ -960,6 +963,18 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                 </p>
               </div>
             </div>
+
+            <CoctAddressAutocompleteInput
+              id="rates-street-address-input"
+              label="Search by Cape Town street address"
+              variant="editorial"
+              suburbHint={suburbInput}
+              onSelectMatch={(match) => {
+                setErfInput(match.erfNumber);
+                setSuburbInput(match.suburb);
+                void handleErfLookup(match.erfNumber, match.suburb);
+              }}
+            />
 
             <form
               onSubmit={(e: React.SyntheticEvent) => {
