@@ -54,6 +54,32 @@ export interface RatesCalculatorQueryInput {
   meter?: CoctWaterMeterSizeMm | null;
   erf?: string | null;
   suburb?: string | null;
+  str?: boolean | null;
+  rooms?: number | null;
+  resident?: boolean | null;
+}
+
+export function parseStrShockMode(raw: string | null): boolean {
+  if (!raw) return false;
+  const normalized = raw.trim().toLowerCase();
+  return normalized === '1' || normalized === 'true';
+}
+
+export function parseStrGuestRooms(raw: string | null): number | undefined {
+  if (!raw || raw.trim() === '') return undefined;
+  const parsed = Number(raw);
+  if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 50) {
+    return parsed;
+  }
+  return undefined;
+}
+
+export function parseStrResidentOperator(raw: string | null): boolean | undefined {
+  if (!raw) return undefined;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === '1' || normalized === 'true') return true;
+  if (normalized === '0' || normalized === 'false') return false;
+  return undefined;
 }
 
 export function parseRatesCategory(raw: string | null): CoctRatesCategory | undefined {
@@ -122,6 +148,20 @@ export function buildRatesCalculatorSearchParams(input: RatesCalculatorQueryInpu
   const suburb = typeof input.suburb === 'string' ? input.suburb.trim() : '';
   if (suburb) {
     params.set('suburb', suburb);
+  }
+  if (input.str === true) {
+    params.set('str', '1');
+    if (
+      typeof input.rooms === 'number' &&
+      Number.isInteger(input.rooms) &&
+      input.rooms >= 1 &&
+      input.rooms <= 50
+    ) {
+      params.set('rooms', String(input.rooms));
+    }
+    if (typeof input.resident === 'boolean') {
+      params.set('resident', input.resident ? '1' : '0');
+    }
   }
   return params;
 }

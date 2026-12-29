@@ -42,7 +42,7 @@
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import {
   Calculator,
@@ -62,6 +62,9 @@ import {
   Search,
   MapPin,
   Building2,
+  TrendingUp,
+  ShieldAlert,
+  ArrowRight,
 } from 'lucide-react';
 import {
   COCT_POST_SAPOA_2026_27_FACTORS,
@@ -85,8 +88,24 @@ import {
   parseRatesCategory,
   parseRatesMeterSize,
   parseRatesValuation,
+  parseStrGuestRooms,
+  parseStrResidentOperator,
+  parseStrShockMode,
 } from '@/utils/ratesCalculatorUrl';
+import {
+  computeStrShockComparison,
+  evaluateSr1StrComplianceBand,
+} from '@/components/rates/strShockModel';
+import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
 import type { SuburbListItem } from '@/types/suburb';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
+
+const STR_GUEST_ROOM_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 
 const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
 const MAX_SAVED_SNAPSHOTS = 5;
@@ -98,6 +117,9 @@ export interface RatesCalculatorStateSnapshot {
   meterSizeMm: CoctWaterMeterSizeMm;
   erfNumber?: string;
   suburb?: string;
+  strShockMode?: boolean;
+  strGuestRooms?: number;
+  strResidentOperator?: boolean;
 }
 
 interface RatesDraftRecord {
@@ -107,6 +129,9 @@ interface RatesDraftRecord {
   includeFixedUtilities?: boolean;
   erfNumber?: string;
   suburb?: string;
+  strShockMode?: boolean;
+  strGuestRooms?: number;
+  strResidentOperator?: boolean;
 }
 
 interface LiveErfParcelContext {
@@ -150,6 +175,21 @@ function readRatesDraft(): RatesDraftRecord | null {
     }
     if (typeof obj.suburb === 'string' && obj.suburb.trim()) {
       draft.suburb = obj.suburb.trim();
+    }
+    if (typeof obj.strShockMode === 'boolean') {
+      draft.strShockMode = obj.strShockMode;
+    } else if (typeof obj.strShockMode === 'string') {
+      draft.strShockMode = parseStrShockMode(obj.strShockMode);
+    }
+    const draftRooms = parseStrGuestRooms(
+      obj.strGuestRooms != null ? String(obj.strGuestRooms) : null
+    );
+    if (draftRooms !== undefined) draft.strGuestRooms = draftRooms;
+    if (typeof obj.strResidentOperator === 'boolean') {
+      draft.strResidentOperator = obj.strResidentOperator;
+    } else if (typeof obj.strResidentOperator === 'string') {
+      const draftResident = parseStrResidentOperator(obj.strResidentOperator);
+      if (draftResident !== undefined) draft.strResidentOperator = draftResident;
     }
     return draft;
   } catch {
@@ -280,6 +320,10 @@ export interface RatesCalculatorPanelProps {
   erfNumber?: string;
   initialSuburb?: string;
   zoning?: string;
+  initialStrShockMode?: boolean;
+  initialStrGuestRooms?: number;
+  initialStrResidentOperator?: boolean;
+  user?: { email?: string | null } | null;
   hasExplicitUrlParams?: boolean;
   onStateChange?: (state: RatesCalculatorStateSnapshot) => void;
   uiFlagsOverride?: Partial<RatesUiFlags>;
@@ -318,6 +362,10 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   erfNumber,
   initialSuburb,
   zoning,
+  initialStrShockMode,
+  initialStrGuestRooms,
+  initialStrResidentOperator,
+  user = null,
   hasExplicitUrlParams = false,
   onStateChange,
   uiFlagsOverride,
@@ -366,6 +414,16 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
   const [activeErfNumber, setActiveErfNumber] = useState<string>(resolvedInitialErf);
   const [activeSuburb, setActiveSuburb] = useState<string>(resolvedInitialSuburb);
   const [activeZoning, setActiveZoning] = useState<string>(zoning ?? '');
+  const [strShockMode, setStrShockMode] = useState<boolean>(
+    initialStrShockMode ?? initialDraft?.strShockMode ?? false
+  );
+  const [strGuestRooms, setStrGuestRooms] = useState<number>(
+    initialStrGuestRooms ?? initialDraft?.strGuestRooms ?? 3
+  );
+  const [strResidentOperator, setStrResidentOperator] = useState<boolean>(
+    initialStrResidentOperator ?? initialDraft?.strResidentOperator ?? true
+  );
+  const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState<boolean>(false);
   const [erfInput, setErfInput] = useState<string>(resolvedInitialErf);
   const [suburbInput, setSuburbInput] = useState<string>(resolvedInitialSuburb);
   const [isLookingUpErf, setIsLookingUpErf] = useState<boolean>(false);
@@ -438,6 +496,27 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     }
   }, [isInputEmpty, isInputInvalid, parsedNumber, category, meterSizeMm, includeFixedUtilities]);
 
+  // Instant 0ms STR reclassification shock comparison (Residential vs Commercial)
+  const strShockComparison = useMemo(() => {
+    if (!strShockMode || isInputEmpty || isInputInvalid) return null;
+    try {
+      return computeStrShockComparison({
+        marketValueZar: parsedNumber,
+        meterSizeMm,
+        includeFixedUtilities,
+      });
+    } catch {
+      return null;
+    }
+  }, [strShockMode, isInputEmpty, isInputInvalid, parsedNumber, meterSizeMm, includeFixedUtilities]);
+
+  const sr1ComplianceBand = useMemo(() => {
+    if (!strShockMode) return null;
+    return evaluateSr1StrComplianceBand(strGuestRooms, strResidentOperator);
+  }, [strShockMode, strGuestRooms, strResidentOperator]);
+
+  const tier2DossierSpec = DOSSIER_TIERS.TIER_2_FEASIBILITY;
+
   // URL / local persistence strictly debounced >= 2000ms (never blocks 0ms math)
   useEffect(() => {
     if (typeof window === 'undefined' || !calculation) return;
@@ -455,6 +534,9 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             includeFixedUtilities,
             erfNumber: activeErfNumber || null,
             suburb: activeSuburb || null,
+            strShockMode,
+            strGuestRooms,
+            strResidentOperator,
           })
         );
       } catch {
@@ -467,6 +549,11 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
       };
       if (activeErfNumber) snapshot.erfNumber = activeErfNumber;
       if (activeSuburb) snapshot.suburb = activeSuburb;
+      if (strShockMode) {
+        snapshot.strShockMode = true;
+        snapshot.strGuestRooms = strGuestRooms;
+        snapshot.strResidentOperator = strResidentOperator;
+      }
       onStateChangeRef.current?.(snapshot);
     }, 2000);
 
@@ -475,7 +562,17 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
         clearTimeout(persistTimerRef.current);
       }
     };
-  }, [calculation, category, meterSizeMm, includeFixedUtilities, activeErfNumber, activeSuburb]);
+  }, [
+    calculation,
+    category,
+    meterSizeMm,
+    includeFixedUtilities,
+    activeErfNumber,
+    activeSuburb,
+    strShockMode,
+    strGuestRooms,
+    strResidentOperator,
+  ]);
 
   const resolvedUiState = deriveRatesUiState({
     isLoading: uiFlagsOverride?.isLoading ?? false,
@@ -686,6 +783,9 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
       meter: meterSizeMm,
       erf: activeErfNumber || null,
       suburb: activeSuburb || null,
+      str: strShockMode,
+      rooms: strShockMode ? strGuestRooms : null,
+      resident: strShockMode ? strResidentOperator : null,
     });
     const shareUrl =
       typeof window !== 'undefined' && window.location?.origin
@@ -1216,7 +1316,248 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             })}
           </div>
         </div>
+
+        {/* Optional Short-Term Rental (STR / Airbnb) Reclassification Shock Toggle */}
+        <div
+          className={`mt-4 rounded-lg border p-3.5 transition-colors ${
+            strShockMode
+              ? 'border-state-warning/50 bg-state-warning/10'
+              : isEditorial
+              ? 'border-surface-700/80 bg-surface-800/50'
+              : 'border-surface-200 bg-surface-50'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <p className={`text-xs font-semibold flex items-center gap-1.5 ${headingTextClass}`}>
+                <TrendingUp className="h-3.5 w-3.5 text-state-warning shrink-0" aria-hidden="true" />
+                <span>Short-Term Rental (Airbnb) Reclassification Shock Mode</span>
+              </p>
+              <p className={`text-xs ${subtleTextClass}`}>
+                Compare Residential vs Commercial FY2026/27 rates and check indicative Single Residential 1 room thresholds.
+              </p>
+            </div>
+            <button
+              id="rates-str-shock-toggle"
+              type="button"
+              aria-pressed={strShockMode}
+              onClick={() => setStrShockMode((prev) => !prev)}
+              className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                strShockMode
+                  ? 'border-state-warning bg-state-warning/20 text-state-warning'
+                  : isEditorial
+                  ? 'border-surface-700 bg-surface-900 text-surface-200 hover:border-surface-600'
+                  : 'border-surface-300 bg-surface-100 text-surface-800 hover:border-surface-400'
+              }`}
+            >
+              <span>{strShockMode ? 'STR Shock: On' : 'Compare STR Commercial Shock'}</span>
+            </button>
+          </div>
+        </div>
       </div>
+
+      {/* STR Reclassification Shock & SR1 Indicative Compliance Panel */}
+      {strShockMode && strShockComparison && sr1ComplianceBand && (
+        <section
+          aria-label="Short-term rental reclassification shock comparison"
+          className={cardShellClass}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-surface-700/20">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-state-warning">
+                FY2026/27 Residential vs Commercial Reclassification Shock
+              </p>
+              <h3 className={`mt-0.5 text-base sm:text-lg font-bold ${headingTextClass}`}>
+                Short-Term Rental Municipal Rates Impact
+              </h3>
+            </div>
+            <span className="inline-flex items-center rounded-full border border-state-warning/40 bg-state-warning/10 px-2.5 py-1 text-xs font-mono font-semibold text-state-warning">
+              {strShockComparison.baseFactorMultiplier.toFixed(2)}x Base Rate Factor Jump
+            </span>
+          </div>
+
+          {/* Guest Rooms & Resident Operator Controls */}
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 items-end">
+            <div className="space-y-1">
+              <label
+                htmlFor="rates-str-rooms-select"
+                className={`block text-xs font-semibold uppercase tracking-wider ${subtleTextClass}`}
+              >
+                Guest Rooms Let (SR1 Threshold Check)
+              </label>
+              <select
+                id="rates-str-rooms-select"
+                value={strGuestRooms}
+                onChange={(e) => setStrGuestRooms(Number(e.target.value))}
+                className={`w-full min-h-[44px] rounded-lg border px-3 py-2 font-mono text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${inputSurfaceClass}`}
+              >
+                {STR_GUEST_ROOM_OPTIONS.map((count) => (
+                  <option key={count} value={count}>
+                    {count} {count === 1 ? 'Guest Room' : 'Guest Rooms'}
+                  </option>
+                ))}
+                {strGuestRooms > 10 && (
+                  <option value={strGuestRooms}>{strGuestRooms} Guest Rooms</option>
+                )}
+              </select>
+            </div>
+
+            <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border border-surface-700/30 px-3 py-2 text-xs">
+              <input
+                id="rates-str-resident-checkbox"
+                type="checkbox"
+                checked={strResidentOperator}
+                onChange={(e) => setStrResidentOperator(e.target.checked)}
+                className="h-4 w-4 rounded border-surface-400 text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              />
+              <span className={headingTextClass}>
+                Operator resides permanently on property (SR1 Bed &amp; Breakfast condition)
+              </span>
+            </label>
+          </div>
+
+          {/* Side-by-Side Residential vs Commercial Delta Grid */}
+          <div className="mt-4 grid gap-3 md:grid-cols-3">
+            <div
+              className={`rounded-lg border p-3.5 space-y-1.5 ${
+                isEditorial
+                  ? 'border-surface-700 bg-surface-800/60'
+                  : 'border-surface-200 bg-surface-50'
+              }`}
+            >
+              <p className={`text-xs font-semibold uppercase tracking-wider ${subtleTextClass}`}>
+                Residential Schedule
+              </p>
+              <p className={`text-xl font-extrabold font-mono ${headingTextClass}`}>
+                {formatZar(strShockComparison.residential.monthlyRatesZar, WHOLE_ZAR_OPTIONS)}/mo
+              </p>
+              <p className={`text-xs font-mono ${subtleTextClass}`}>
+                {formatZar(strShockComparison.residential.annualRatesZar, WHOLE_ZAR_OPTIONS)}/yr
+              </p>
+              <p className={`text-[11px] ${subtleTextClass}`}>
+                Factor {strShockComparison.residential.rateFactor} · Exemption{' '}
+                {formatZar(strShockComparison.residential.exemptValueZar, WHOLE_ZAR_OPTIONS)}
+              </p>
+            </div>
+
+            <div
+              className={`rounded-lg border p-3.5 space-y-1.5 ${
+                isEditorial
+                  ? 'border-state-warning/40 bg-surface-800/80'
+                  : 'border-state-warning/40 bg-state-warning/10'
+              }`}
+            >
+              <p className="text-xs font-semibold uppercase tracking-wider text-state-warning">
+                Commercial Reclassified
+              </p>
+              <p className={`text-xl font-extrabold font-mono ${headingTextClass}`}>
+                {formatZar(strShockComparison.commercial.monthlyRatesZar, WHOLE_ZAR_OPTIONS)}/mo
+              </p>
+              <p className={`text-xs font-mono ${subtleTextClass}`}>
+                {formatZar(strShockComparison.commercial.annualRatesZar, WHOLE_ZAR_OPTIONS)}/yr
+              </p>
+              <p className={`text-[11px] ${subtleTextClass}`}>
+                Factor {strShockComparison.commercial.rateFactor} · Exemption{' '}
+                {formatZar(strShockComparison.commercial.exemptValueZar, WHOLE_ZAR_OPTIONS)}
+              </p>
+            </div>
+
+            <div className="rounded-lg border border-state-error/40 bg-state-error/10 p-3.5 space-y-1.5">
+              <p className="text-xs font-semibold uppercase tracking-wider text-state-error">
+                Estimated Reclassification Delta
+              </p>
+              <p className="text-xl font-extrabold font-mono text-state-error">
+                +{formatZar(strShockComparison.monthlyDeltaZar, WHOLE_ZAR_OPTIONS)}/mo
+              </p>
+              <p className="text-xs font-mono font-semibold text-state-error">
+                +{formatZar(strShockComparison.annualDeltaZar, WHOLE_ZAR_OPTIONS)}/yr
+                {strShockComparison.effectiveBillMultiplier !== null
+                  ? ` (${strShockComparison.effectiveBillMultiplier.toFixed(2)}x bill)`
+                  : ''}
+              </p>
+              <p className={`text-[11px] ${subtleTextClass}`}>
+                {strShockComparison.exemptionLossZar > 0
+                  ? `Includes loss of ${formatZar(strShockComparison.exemptionLossZar, WHOLE_ZAR_OPTIONS)} residential exemption`
+                  : 'Above R 8,000,000 residential exemption cap (R 0 residential exemption applied)'}
+              </p>
+            </div>
+          </div>
+
+          {/* SR1 Indicative Compliance Band */}
+          <div
+            role="status"
+            className={`mt-4 rounded-lg border p-3.5 text-xs space-y-1.5 ${
+              sr1ComplianceBand.severity === 'error'
+                ? 'border-state-error/40 bg-state-error/10'
+                : sr1ComplianceBand.severity === 'warning'
+                ? 'border-state-warning/40 bg-state-warning/10'
+                : 'border-state-info/40 bg-state-info/10'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p
+                className={`font-semibold flex items-center gap-1.5 ${
+                  sr1ComplianceBand.severity === 'error'
+                    ? 'text-state-error'
+                    : sr1ComplianceBand.severity === 'warning'
+                    ? 'text-state-warning'
+                    : 'text-state-info'
+                }`}
+              >
+                <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{sr1ComplianceBand.headline}</span>
+              </p>
+              <span className={`font-mono text-[11px] ${subtleTextClass}`}>
+                {sr1ComplianceBand.policyReference}
+              </span>
+            </div>
+            <p className={headingTextClass}>{sr1ComplianceBand.summary}</p>
+            <p className={`text-[11px] ${subtleTextClass}`}>
+              Advisory: {sr1ComplianceBand.disclaimer}
+            </p>
+          </div>
+
+          {/* Advisory PermitWise Tier 2 Dossier Conversion Banner */}
+          <div
+            className={`mt-4 rounded-lg border p-4 flex flex-wrap items-center justify-between gap-3 ${
+              isEditorial
+                ? 'border-primary-500/40 bg-primary-500/10'
+                : 'border-primary-500/30 bg-primary-50'
+            }`}
+          >
+            <div className="space-y-1 max-w-xl">
+              <p className={`text-xs font-semibold uppercase tracking-wider text-primary-500`}>
+                Advisory Zoning &amp; Departure Pre-Screening
+              </p>
+              <p className={`text-sm font-bold ${headingTextClass}`}>
+                {tier2DossierSpec.title}
+              </p>
+              <p className={`text-xs ${subtleTextClass}`}>
+                Confirm parcel-specific DMS 2015 zoning rules, buildable envelope, and Section 42
+                departure screening before applying for Consent Use or Rezoning.
+                {activeErfNumber
+                  ? ` Ready for Erf ${activeErfNumber}${activeSuburb ? ` (${activeSuburb})` : ''}.`
+                  : ''}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsCheckoutModalOpen(true)}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-700 px-4 py-2.5 text-xs font-semibold text-surface-50 hover:bg-primary-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <span>Order {tier2DossierSpec.shortLabel} Dossier</span>
+              <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+            </button>
+          </div>
+
+          {/* Rates Disclaimers (including 0% VAT) */}
+          <ul className={`mt-3 space-y-1 text-[11px] leading-relaxed ${subtleTextClass}`}>
+            {strShockComparison.disclaimers.map((line, idx) => (
+              <li key={idx}>• {line}</li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* Results Panel */}
       {calculation ? (
@@ -1492,6 +1833,19 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
             municipal rates immediately.
           </p>
         </div>
+      )}
+
+      {isCheckoutModalOpen && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={isCheckoutModalOpen}
+            onClose={() => setIsCheckoutModalOpen(false)}
+            erfNumber={activeErfNumber}
+            suburb={activeSuburb}
+            user={user}
+            initialProfile="TIER_2_FEASIBILITY"
+          />
+        </Suspense>
       )}
     </section>
   );

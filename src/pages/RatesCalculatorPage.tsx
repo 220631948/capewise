@@ -47,6 +47,9 @@ import {
   parseRatesCategory,
   parseRatesMeterSize,
   parseRatesValuation,
+  parseStrGuestRooms,
+  parseStrResidentOperator,
+  parseStrShockMode,
 } from '@/utils/ratesCalculatorUrl';
 
 export const RatesCalculatorPage: React.FC = () => {
@@ -62,13 +65,19 @@ export const RatesCalculatorPage: React.FC = () => {
     searchParams.has('cat') ||
     searchParams.has('meter') ||
     searchParams.has('erf') ||
-    searchParams.has('suburb');
+    searchParams.has('suburb') ||
+    searchParams.has('str') ||
+    searchParams.has('rooms') ||
+    searchParams.has('resident');
 
   const initialValuationZar = parseRatesValuation(searchParams.get('val'));
   const initialCategory = parseRatesCategory(searchParams.get('cat'));
   const initialMeterSizeMm = parseRatesMeterSize(searchParams.get('meter'));
   const initialErf = searchParams.get('erf')?.trim() || undefined;
   const initialSuburb = searchParams.get('suburb')?.trim() || undefined;
+  const initialStrShockMode = parseStrShockMode(searchParams.get('str'));
+  const initialStrGuestRooms = parseStrGuestRooms(searchParams.get('rooms'));
+  const initialStrResidentOperator = parseStrResidentOperator(searchParams.get('resident'));
 
   const handleStateChange = useCallback(
     (state: RatesCalculatorStateSnapshot) => {
@@ -78,6 +87,9 @@ export const RatesCalculatorPage: React.FC = () => {
         meter: state.meterSizeMm,
         erf: state.erfNumber ?? null,
         suburb: state.suburb ?? null,
+        str: state.strShockMode ?? false,
+        rooms: state.strShockMode ? (state.strGuestRooms ?? null) : null,
+        resident: state.strShockMode ? (state.strResidentOperator ?? null) : null,
       });
       setSearchParams(
         (prev) => {
@@ -131,6 +143,9 @@ export const RatesCalculatorPage: React.FC = () => {
           initialMeterSizeMm={initialMeterSizeMm}
           erfNumber={initialErf}
           initialSuburb={initialSuburb}
+          initialStrShockMode={initialStrShockMode}
+          initialStrGuestRooms={initialStrGuestRooms}
+          initialStrResidentOperator={initialStrResidentOperator}
           hasExplicitUrlParams={hasExplicitUrlParams}
           onStateChange={handleStateChange}
         />
