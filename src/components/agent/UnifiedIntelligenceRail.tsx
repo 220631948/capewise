@@ -121,11 +121,13 @@ type RunStatus =
 
 class HttpResponseError extends Error {
   readonly status: number;
+  readonly code?: string;
 
-  constructor(status: number, statusText: string) {
-    super(`HTTP error ${status}: ${statusText}`);
+  constructor(status: number, statusText: string, message?: string, code?: string) {
+    super(message || `HTTP error ${status}: ${statusText}`);
     this.name = 'HttpResponseError';
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -162,10 +164,9 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   const isRunning = runStatus === 'running';
   // Replay/resume bookkeeping.
   //
-  // The server's ring buffer (/api/agent/stream) is keyed by the runId we supply
-  // in the request body, which the server echoes back as its buffer key.
-  // Kept in refs, not state: they change on every streamed event and must not
-  // re-render the panel.
+  // The server's ring buffer (/api/agent/stream) mints a server-side runId
+  // returned via X-Agent-Run-Id and the run_start event. Kept in refs, not
+  // state: they change on every streamed event and must not re-render the panel.
   const resumeRunIdRef = useRef<string | null>(null);
   const lastEventIdRef = useRef(-1);
   const resumeQueryRef = useRef<string | null>(null);
@@ -307,7 +308,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         setFinalAnswer(null);
         clearScratchpad();
         collectedFeaturesRef.current = [];
-        resumeRunIdRef.current = crypto.randomUUID();
+        resumeRunIdRef.current = null;
         lastEventIdRef.current = -1;
         resumeQueryRef.current = trimmed;
         resumeViewportCenterRef.current = viewportCenter
@@ -324,15 +325,17 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         const requestPayload: Record<string, unknown> = {
           mode,
           query: trimmed,
-          center: viewportCenter
-            ? { lng: viewportCenter[0], lat: viewportCenter[1] }
-            : undefined,
-          // Fresh runs always mint a new runId with no lastEventId. Only an
-          // explicit Resume after a mid-stream network interruption sends
-          // mode: 'resume', the interrupted runId, and lastEventId (in the body,
-          // not Last-Event-ID, because CORS allowedHeaders omits that header).
-          runId: resumeRunIdRef.current ?? undefined,
         };
+        if (viewportCenter) {
+          requestPayload.center = { lng: viewportCenter[0], lat: viewportCenter[1] };
+        }
+        // Fresh runs let the server mint a server-owned runId returned via
+        // X-Agent-Run-Id and run_start. Only an explicit Resume sends the
+        // interrupted runId and lastEventId (in the body, not Last-Event-ID,
+        // because CORS allowedHeaders omits that header).
+        if (canResume && resumeRunIdRef.current) {
+          requestPayload.runId = resumeRunIdRef.current;
+        }
         if (canResume && lastEventIdRef.current >= 0) {
           requestPayload.lastEventId = lastEventIdRef.current;
         }
@@ -346,8 +349,46 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           signal: controller.signal,
         });
 
-        if (!response.ok || !response.body) {
-          throw new HttpResponseError(response.status, response.statusText);
+        if (!response.ok) {
+          let errorMessage: string | undefined;
+          let errorCode: string | undefined;
+          try {
+            const contentType = response.headers?.get?.('content-type') ?? '';
+            if (contentType.includes('application/json') || typeof response.json === 'function') {
+              const errorBody = (await response.json()) as Record<string, unknown>;
+              if (typeof errorBody?.error === 'string' && errorBody.error.trim().length > 0) {
+                errorMessage = errorBody.error.trim();
+              } else if (
+                typeof errorBody?.message === 'string' &&
+                errorBody.message.trim().length > 0
+              ) {
+                errorMessage = errorBody.message.trim();
+              }
+              if (typeof errorBody?.code === 'string' && errorBody.code.trim().length > 0) {
+                errorCode = errorBody.code.trim();
+              }
+            }
+          } catch {
+            // Fall back to HTTP status text when response body is not JSON
+          }
+          throw new HttpResponseError(
+            response.status,
+            response.statusText,
+            errorMessage,
+            errorCode
+          );
+        }
+
+        if (!response.body) {
+          throw new HttpResponseError(
+            response.status,
+            response.statusText || 'Empty response body'
+          );
+        }
+
+        const serverRunIdHeader = response.headers?.get?.('x-agent-run-id')?.trim();
+        if (serverRunIdHeader) {
+          resumeRunIdRef.current = serverRunIdHeader;
         }
 
         const reader = response.body.getReader();
@@ -383,6 +424,9 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
               const event = JSON.parse(dataStr) as AgentStreamEvent;
 
               if (event.type === 'run_start') {
+                if (typeof event.runId === 'string' && event.runId.trim().length > 0) {
+                  resumeRunIdRef.current = event.runId.trim();
+                }
                 setCurrentPlan(event.plan);
                 setSteps(
                   event.plan.steps.map((s) => ({

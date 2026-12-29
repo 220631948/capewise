@@ -136,7 +136,7 @@ describe('UnifiedIntelligenceRail streaming lifecycle', () => {
     useOverlayRegistry.getState().setActiveMajorOverlay('none');
   });
 
-  it('mints fresh runIds on repeated preset clicks after panning viewportCenter and renders full results', async () => {
+  it('starts fresh runs without client runId after panning viewportCenter and renders full results', async () => {
     const originalFetch = globalThis.fetch;
     const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
 
@@ -145,6 +145,7 @@ describe('UnifiedIntelligenceRail streaming lifecycle', () => {
       const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
       calls.push({ url, body });
 
+      const serverRunId = `server-run-${calls.length}`;
       const center = body.center as { lng: number; lat: number } | undefined;
       const label = center ? `${center.lng.toFixed(4)}, ${center.lat.toFixed(4)}` : 'unknown';
       const ts = new Date().toISOString();
@@ -154,7 +155,7 @@ describe('UnifiedIntelligenceRail streaming lifecycle', () => {
           id: 1,
           event: {
             type: 'run_start',
-            runId: String(body.runId),
+            runId: serverRunId,
             traceId: 'trace-1',
             plan: {
               intent: 'parcel_due_diligence',
@@ -175,7 +176,7 @@ describe('UnifiedIntelligenceRail streaming lifecycle', () => {
           id: 2,
           event: {
             type: 'step_complete',
-            runId: String(body.runId),
+            runId: serverRunId,
             stepId: '1',
             toolName: 'flood_risk',
             ok: true,
@@ -188,7 +189,7 @@ describe('UnifiedIntelligenceRail streaming lifecycle', () => {
           id: 3,
           event: {
             type: 'done',
-            runId: String(body.runId),
+            runId: serverRunId,
             result: {
               traceId: 'trace-1',
               plan: { intent: 'parcel_due_diligence', query: String(body.query), steps: [] },
@@ -206,7 +207,10 @@ describe('UnifiedIntelligenceRail streaming lifecycle', () => {
 
       return new Response(stream, {
         status: 200,
-        headers: { 'Content-Type': 'text/event-stream' },
+        headers: {
+          'Content-Type': 'text/event-stream',
+          'X-Agent-Run-Id': serverRunId,
+        },
       });
     }) as typeof fetch;
 
@@ -249,11 +253,8 @@ describe('UnifiedIntelligenceRail streaming lifecycle', () => {
         assert.equal(calls.length, 2);
         assert.equal(calls[0].body.mode, 'run');
         assert.equal(calls[1].body.mode, 'run');
-        assert.notEqual(
-          calls[0].body.runId,
-          calls[1].body.runId,
-          'Repeated preset submit must mint a fresh runId'
-        );
+        assert.equal(calls[0].body.runId, undefined, 'Fresh run should let server assign runId');
+        assert.equal(calls[1].body.runId, undefined, 'Repeated fresh run should omit runId');
         assert.deepEqual(calls[1].body.center, { lng: 18.5105, lat: -33.9752 });
         assert.ok(
           container.textContent?.includes('Full due diligence complete for 18.5105, -33.9752'),
@@ -276,6 +277,7 @@ describe('UnifiedIntelligenceRail streaming lifecycle', () => {
       const ts = new Date().toISOString();
 
       if (calls.length === 1) {
+        const serverRunId = 'server-assigned-resume-id';
         // First request emits run_start + step 1 then drops connection mid-stream
         const stream = makeSseStream(
           [
@@ -283,7 +285,7 @@ describe('UnifiedIntelligenceRail streaming lifecycle', () => {
               id: 1,
               event: {
                 type: 'run_start',
-                runId: String(body.runId),
+                runId: serverRunId,
                 traceId: 'trace-r',
                 plan: {
                   intent: 'heritage_status',
@@ -304,7 +306,7 @@ describe('UnifiedIntelligenceRail streaming lifecycle', () => {
               id: 2,
               event: {
                 type: 'step_complete',
-                runId: String(body.runId),
+                runId: serverRunId,
                 stepId: '1',
                 toolName: 'heritage_lookup',
                 ok: true,
@@ -318,7 +320,10 @@ describe('UnifiedIntelligenceRail streaming lifecycle', () => {
         );
         return new Response(stream, {
           status: 200,
-          headers: { 'Content-Type': 'text/event-stream' },
+          headers: {
+            'Content-Type': 'text/event-stream',
+            'X-Agent-Run-Id': serverRunId,
+          },
         });
       }
 
@@ -381,8 +386,9 @@ describe('UnifiedIntelligenceRail streaming lifecycle', () => {
         });
 
         assert.equal(calls.length, 2);
+        assert.equal(calls[0].body.runId, undefined);
         assert.equal(calls[1].body.mode, 'resume');
-        assert.equal(calls[1].body.runId, calls[0].body.runId);
+        assert.equal(calls[1].body.runId, 'server-assigned-resume-id');
         assert.equal(calls[1].body.lastEventId, 2);
         assert.ok(
           container.textContent?.includes('heritage_lookup'),
@@ -416,7 +422,7 @@ describe('UnifiedIntelligenceRail streaming lifecycle', () => {
         });
       }
 
-      activeRunId = String(body.runId);
+      activeRunId = 'server-cancel-run-id';
       streamSignal = init?.signal ?? undefined;
 
       // Return an open stream that never closes until aborted
@@ -427,7 +433,10 @@ describe('UnifiedIntelligenceRail streaming lifecycle', () => {
       });
       return new Response(stream, {
         status: 200,
-        headers: { 'Content-Type': 'text/event-stream' },
+        headers: {
+          'Content-Type': 'text/event-stream',
+          'X-Agent-Run-Id': activeRunId,
+        },
       });
     }) as typeof fetch;
 
@@ -464,6 +473,62 @@ describe('UnifiedIntelligenceRail streaming lifecycle', () => {
         assert.ok(streamSignal?.aborted, 'Client fetch AbortSignal must be aborted on Stop');
         assert.equal(cancelCalls.length, 1, 'POST /api/agent/stream/cancel must be called once');
         assert.equal(cancelCalls[0].runId, activeRunId);
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('surfaces structured JSON error messages from non-2xx HTTP responses (e.g. 429/413)', async () => {
+    const originalFetch = globalThis.fetch;
+
+    globalThis.fetch = (async () => {
+      return new Response(
+        JSON.stringify({
+          error: 'Too many active agent runs for this user. Please wait and retry.',
+          code: 'CAPACITY_EXCEEDED',
+        }),
+        {
+          status: 429,
+          statusText: 'Too Many Requests',
+          headers: {
+            'Content-Type': 'application/json',
+            'Retry-After': '15',
+          },
+        }
+      );
+    }) as typeof fetch;
+
+    try {
+      await withDom(async ({ container, mount }) => {
+        await mount(
+          React.createElement(UnifiedIntelligenceRail, {
+            isOpen: true,
+            onClose: () => {},
+            viewportCenter: [18.4241, -33.9249],
+          })
+        );
+
+        const presetBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Full planning due diligence')
+        );
+        assert.ok(presetBtn);
+
+        await act(async () => {
+          presetBtn.click();
+          await new Promise((r) => setTimeout(r, 20));
+        });
+
+        assert.equal(
+          container.querySelector('aside')?.getAttribute('data-run-status'),
+          'errored'
+        );
+        assert.ok(
+          container.textContent?.includes(
+            'Error: Too many active agent runs for this user. Please wait and retry.'
+          ),
+          'UI must display the structured JSON error message from non-2xx responses'
+        );
       });
     } finally {
       globalThis.fetch = originalFetch;

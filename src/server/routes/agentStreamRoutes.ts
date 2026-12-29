@@ -3,47 +3,61 @@
  * FILE: src/server/routes/agentStreamRoutes.ts
  * PURPOSE:
  *   Express handlers for POST /api/agent/stream and POST /api/agent/stream/cancel.
- *   Separates fresh agent run creation from explicit fingerprinted stream
- *   resumption, emits structured terminal session_status events instead of
- *   closing silently with zero events, and propagates AbortSignal cancellation
- *   into AgentEngine and outbound tool fetches.
+ *   Validates authentication, query constraints, session capacity, ownership,
+ *   and request fingerprints BEFORE flushing HTTP 200 SSE headers, delegates
+ *   session lifecycle and bounded replay storage to AgentStreamSessionStore,
+ *   mints server-side UUIDs for fresh runs, and propagates AbortSignal
+ *   cancellation into AgentEngine and outbound tool fetches.
  *
  * RESPONSIBILITIES:
  *   - Compute deterministic SHA-256 request fingerprints over normalized query,
  *     viewport center, radiusMeters, erfNo, and suburb.
- *   - Maintain the 5-minute in-memory AgentRunSession ring buffer with pruning.
- *   - Enforce tenantId and userId authorization on both resume and cancel.
- *   - Support explicit mode ('run' | 'resume') with backwards-compatible defaults.
+ *   - Fail closed on missing auth and isolate tenantless callers by
+ *     decodedToken.uid (matching POST /api/agent/run).
+ *   - Validate query presence, 2000-character query limit, session capacity,
+ *     session existence, ownership, and request fingerprint before opening SSE.
+ *   - Return structured JSON HTTP errors (400, 401, 403, 404, 409, 413, 429
+ *     with Retry-After) prior to streaming.
+ *   - Mint server-owned runIds returned via X-Agent-Run-Id and normalized SSE
+ *     events instead of keying sessions on raw caller runIds.
  *   - Abort active AgentEngine runs and suppress further onStreamEvent emissions
- *     when canceled via POST /api/agent/stream/cancel.
+ *     when canceled via POST /api/agent/stream/cancel or shutdown().
  *
  * ARCHITECTURE ROLE:
  *   Mounted in server.ts behind geminiLimiter and requireAuth(). Extracted into
- *   a standalone route module with injectable engine/clock dependencies for
- *   deterministic HTTP integration testing.
+ *   a standalone route module with injectable engine/store/clock dependencies
+ *   for deterministic HTTP integration testing.
  *
  * KEY ELEMENTS:
  *   - computeAgentRequestFingerprint
  *   - createAgentStreamHandlers
- *   - AgentRunSession, BufferedAgentEvent, AgentStreamRouteDeps
+ *   - AgentStreamRouteDeps
+ *   - Re-exports from ./agentStreamSessionStore.ts
  *
  * DEPENDENCIES:
  *   - node:crypto, express
  *   - ../../agent-core/index.ts (createEngine, AgentStreamEvent)
  *   - ../authGuard.ts (AuthedRequest)
+ *   - ./agentStreamSessionStore.ts (AgentStreamSessionStore, formatSseFrame)
  *
  * DATA FLOW:
  *   Input: Authenticated JSON POSTs to /api/agent/stream and /api/agent/stream/cancel.
- *   Output: SSE event stream (run_start, step_*, evidence_captured, done, error,
- *     session_status) or JSON cancellation response.
+ *   Output: Pre-SSE JSON errors (400/401/403/404/409/413/429), SSE event stream
+ *     with X-Agent-Run-Id header (run_start, step_*, evidence_captured, done,
+ *     error, session_status), or JSON cancellation response.
  *
  * CHANGE NOTES:
  *   - 2026-12-25: Extracted from server.ts and added explicit run/resume modes,
  *     request fingerprinting, structured session_status events, and server-side
  *     AbortController cancellation.
+ *   - 2026-12-28: Extracted bounded AgentStreamSessionStore with caps, replay
+ *     compaction, periodic sweep timer, shutdown(), fail-closed/UID-isolated
+ *     identity extraction, server-minted runIds, and pre-SSE HTTP validation.
  *
  * AI AGENT NOTES:
- *   - Keep the 5-minute TTL pruning bound to prevent unbounded memory growth.
+ *   - Keep all request, capacity, ownership, and fingerprint checks strictly
+ *     before res.writeHead(200, ...) so error responses return proper HTTP
+ *     status codes with application/json bodies.
  *   - Always enforce session.tenantId and session.userId checks before replaying
  *     or canceling any session.
  * ============================================================
@@ -53,8 +67,26 @@ import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import { createEngine, type AgentStreamEvent } from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
+import {
+  AGENT_SESSION_TTL_MS,
+  AgentStreamSessionStore,
+  formatSseFrame,
+  type AgentRunSession,
+  type AgentStreamListener,
+  type AgentStreamSessionStoreOptions,
+  type BufferedAgentEvent,
+} from './agentStreamSessionStore.ts';
 
-export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
+export {
+  AGENT_SESSION_TTL_MS,
+  AgentStreamSessionStore,
+  type AgentRunSession,
+  type AgentStreamListener,
+  type AgentStreamSessionStoreOptions,
+  type BufferedAgentEvent,
+};
+
+export const MAX_AGENT_QUERY_LENGTH = 2000;
 
 export interface AgentStreamFingerprintInput {
   query?: string;
@@ -64,43 +96,16 @@ export interface AgentStreamFingerprintInput {
   suburb?: string;
 }
 
-export interface BufferedAgentEvent {
-  eventId: number;
-  event: AgentStreamEvent;
-  timestamp: number;
-}
-
-export interface AgentStreamListener {
-  write: (chunk: string) => void;
-  close: () => void;
-}
-
-export interface AgentRunSession {
-  runId: string;
-  userId: string;
-  tenantId: string;
-  fingerprint: string;
-  createdAt: number;
-  events: BufferedAgentEvent[];
-  completed: boolean;
-  canceled: boolean;
-  abortController: AbortController;
-  finalResult?: unknown;
-  error?: string;
-  listeners: Set<AgentStreamListener>;
-}
-
-export interface AgentStreamRouteDeps {
+export interface AgentStreamRouteDeps extends AgentStreamSessionStoreOptions {
   createEngine?: typeof createEngine;
-  now?: () => number;
   fetchImpl?: typeof fetch;
-  ttlMs?: number;
+  store?: AgentStreamSessionStore;
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   let out = '';
-  for (let i = 0; i < raw.length && out.length < 2000; i += 1) {
+  for (let i = 0; i < raw.length && out.length < MAX_AGENT_QUERY_LENGTH; i += 1) {
     const code = raw.charCodeAt(i);
     if (
       (code >= 0x00 && code <= 0x08) ||
@@ -193,49 +198,108 @@ function createAbortableFetch(
   }) as typeof fetch;
 }
 
-function formatSseFrame(eventId: number | null, event: AgentStreamEvent): string {
-  const idLine = eventId !== null ? `id: ${eventId}\n` : '';
-  return `${idLine}event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+function openSseStream(res: Response, runId: string) {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+    'X-Agent-Run-Id': runId,
+  });
+  if (typeof (res as unknown as { flushHeaders?: () => void }).flushHeaders === 'function') {
+    (res as unknown as { flushHeaders: () => void }).flushHeaders();
+  }
+
+  const sendSseMessage = (eventId: number | null, event: AgentStreamEvent) => {
+    try {
+      res.write(formatSseFrame(eventId, event));
+    } catch {
+      // Client socket write failure
+    }
+  };
+
+  const keepAlive = setInterval(() => {
+    try {
+      res.write(': keep-alive\n\n');
+    } catch {
+      clearInterval(keepAlive);
+    }
+  }, 15000);
+  if (typeof keepAlive.unref === 'function') {
+    keepAlive.unref();
+  }
+
+  const endResponse = () => {
+    clearInterval(keepAlive);
+    try {
+      res.end();
+    } catch {
+      // Socket already closed
+    }
+  };
+
+  return { sendSseMessage, keepAlive, endResponse };
 }
 
 export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
   const createEngineImpl = deps.createEngine ?? createEngine;
   const now = deps.now ?? (() => Date.now());
   const baseFetch = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
-  const ttlMs = deps.ttlMs ?? AGENT_SESSION_TTL_MS;
 
-  const sessions = new Map<string, AgentRunSession>();
+  const store =
+    deps.store ??
+    new AgentStreamSessionStore({
+      now,
+      newId: deps.newId,
+      ttlMs: deps.ttlMs,
+      maxTotalSessions: deps.maxTotalSessions,
+      maxActiveRunsPerTenant: deps.maxActiveRunsPerTenant,
+      maxActiveRunsPerUser: deps.maxActiveRunsPerUser,
+      maxEventsPerSession: deps.maxEventsPerSession,
+      maxBytesPerSession: deps.maxBytesPerSession,
+      sweepIntervalMs: deps.sweepIntervalMs,
+      retryAfterSeconds: deps.retryAfterSeconds,
+    });
 
-  const pruneSessions = () => {
-    const currentNow = now();
-    for (const [runId, session] of sessions.entries()) {
-      if (currentNow - session.createdAt > ttlMs) {
-        if (!session.completed && !session.abortController.signal.aborted) {
-          session.canceled = true;
-          session.completed = true;
-          session.abortController.abort(new Error('Agent session expired'));
-          for (const listener of session.listeners) {
-            listener.close();
-          }
-          session.listeners.clear();
-        }
-        sessions.delete(runId);
-      }
-    }
-  };
+  const sessions = store.sessions;
+  const pruneSessions = () => store.prune();
+  const shutdown = () => store.shutdown();
 
-  const extractIdentity = (req: Request) => {
-    const auth = (req as AuthedRequest).auth;
+  const extractIdentity = (
+    req: Request
+  ): { verifiedUserId: string; verifiedTenantId: string } | null => {
+    const auth = (req as Partial<AuthedRequest>).auth;
     const decodedToken = auth?.decodedToken;
     const identity = auth?.identity;
-    const verifiedUserId = decodedToken?.uid || 'anonymous';
-    const verifiedTenantId =
-      identity?.tenantId || (decodedToken as Record<string, unknown> | undefined)?.tenantId as string | undefined || 'default';
+    const verifiedUserId =
+      typeof decodedToken?.uid === 'string' ? decodedToken.uid.trim() : '';
+    if (!verifiedUserId) {
+      return null;
+    }
+
+    const identityTenant =
+      typeof identity?.tenantId === 'string' && identity.tenantId.trim().length > 0
+        ? identity.tenantId.trim()
+        : undefined;
+    const rawTokenTenant = (decodedToken as Record<string, unknown> | undefined)?.tenantId;
+    const tokenTenant =
+      typeof rawTokenTenant === 'string' && rawTokenTenant.trim().length > 0
+        ? rawTokenTenant.trim()
+        : undefined;
+
+    const verifiedTenantId = identityTenant || tokenTenant || verifiedUserId;
     return { verifiedUserId, verifiedTenantId };
   };
 
   const streamHandler = async (req: Request, res: Response) => {
-    const { verifiedUserId, verifiedTenantId } = extractIdentity(req);
+    const caller = extractIdentity(req);
+    if (!caller) {
+      return res.status(401).json({
+        error: 'Authentication required',
+        code: 'UNAUTHENTICATED',
+      });
+    }
+    const { verifiedUserId, verifiedTenantId } = caller;
 
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
@@ -257,7 +321,15 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
       const parsedLastEventId = Number(rawLastEventId);
       const lastEventId = Number.isFinite(parsedLastEventId) ? parsedLastEventId : -1;
 
-      const safeQuery = sanitizeStreamQuery(body.query);
+      const rawQuery = body.query;
+      if (typeof rawQuery === 'string' && rawQuery.length > MAX_AGENT_QUERY_LENGTH) {
+        return res.status(413).json({
+          error: `Query too long (max ${MAX_AGENT_QUERY_LENGTH} chars)`,
+          code: 'PAYLOAD_TOO_LARGE',
+        });
+      }
+
+      const safeQuery = sanitizeStreamQuery(rawQuery);
       const safeCenter = parseSafeCenter(body.center);
       const safeRadiusMeters =
         typeof body.radiusMeters === 'number' &&
@@ -274,75 +346,26 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
           ? body.suburb.trim().slice(0, 64)
           : undefined;
 
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache, no-transform',
-        Connection: 'keep-alive',
-        'X-Accel-Buffering': 'no',
-      });
-      if (typeof (res as unknown as { flushHeaders?: () => void }).flushHeaders === 'function') {
-        (res as unknown as { flushHeaders: () => void }).flushHeaders();
-      }
-
-      const sendSseMessage = (eventId: number | null, event: AgentStreamEvent) => {
-        try {
-          res.write(formatSseFrame(eventId, event));
-        } catch {
-          // Client socket write failure
-        }
-      };
-
-      const keepAlive = setInterval(() => {
-        try {
-          res.write(': keep-alive\n\n');
-        } catch {
-          clearInterval(keepAlive);
-        }
-      }, 15000);
-      if (typeof keepAlive.unref === 'function') {
-        keepAlive.unref();
-      }
-
-      const endResponse = () => {
-        clearInterval(keepAlive);
-        try {
-          res.end();
-        } catch {
-          // Socket already closed
-        }
-      };
-
-      pruneSessions();
+      store.prune();
 
       const isExplicitResume = mode === 'resume';
       const isImplicitResume =
-        mode === undefined && Boolean(requestedRunId && sessions.has(requestedRunId));
+        mode === undefined && Boolean(requestedRunId && store.has(requestedRunId));
 
       if (isExplicitResume || isImplicitResume) {
-        if (!requestedRunId || !sessions.has(requestedRunId)) {
-          sendSseMessage(null, {
-            type: 'session_status',
-            runId: requestedRunId ?? '',
-            status: 'not_found',
-            replayedCount: 0,
-            totalEvents: 0,
+        if (!requestedRunId || !store.has(requestedRunId)) {
+          return res.status(404).json({
+            error: 'Agent run session not found or expired.',
             code: 'SESSION_NOT_FOUND',
-            message: 'Agent run session not found or expired.',
-            timestamp: new Date(now()).toISOString(),
           });
-          return endResponse();
         }
 
-        const session = sessions.get(requestedRunId)!;
+        const session = store.get(requestedRunId)!;
         if (session.tenantId !== verifiedTenantId || session.userId !== verifiedUserId) {
-          sendSseMessage(null, {
-            type: 'error',
-            runId: session.runId,
+          return res.status(403).json({
+            error: 'Forbidden: stream belongs to another user or tenant',
             code: 'FORBIDDEN',
-            message: 'Forbidden: stream belongs to another user or tenant',
-            timestamp: new Date(now()).toISOString(),
           });
-          return endResponse();
         }
 
         const incomingFingerprint = computeAgentRequestFingerprint({
@@ -354,16 +377,18 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         });
 
         if (incomingFingerprint !== session.fingerprint) {
-          sendSseMessage(null, {
-            type: 'error',
-            runId: session.runId,
-            code: 'RUN_FINGERPRINT_MISMATCH',
-            message:
+          return res.status(409).json({
+            error:
               'Cannot resume run: request parameters do not match the original session.',
-            timestamp: new Date(now()).toISOString(),
+            code: 'RUN_FINGERPRINT_MISMATCH',
           });
-          return endResponse();
         }
+
+        // All pre-SSE checks passed — open the SSE stream.
+        const { sendSseMessage, keepAlive, endResponse } = openSseStream(
+          res,
+          session.runId
+        );
 
         let replayedCount = 0;
         for (const item of session.events) {
@@ -426,22 +451,13 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         return;
       }
 
-      // Fresh run creation path (mode === 'run' or new runId)
-      if (!safeQuery || safeQuery.trim().length === 0) {
-        sendSseMessage(null, {
-          type: 'error',
-          runId: requestedRunId ?? '',
+      // Fresh run creation path
+      if (typeof rawQuery !== 'string' || safeQuery.trim().length === 0) {
+        return res.status(400).json({
+          error: 'Query is required as a non-empty string',
           code: 'INVALID_QUERY',
-          message: 'Query is required',
-          timestamp: new Date(now()).toISOString(),
         });
-        return endResponse();
       }
-
-      const runId =
-        requestedRunId && !sessions.has(requestedRunId)
-          ? requestedRunId
-          : crypto.randomUUID();
 
       const fingerprint = computeAgentRequestFingerprint({
         query: safeQuery,
@@ -451,25 +467,31 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         suburb: safeSuburb,
       });
 
-      const abortController = new AbortController();
-      const session: AgentRunSession = {
-        runId,
+      const created = store.createSession({
         userId: verifiedUserId,
         tenantId: verifiedTenantId,
         fingerprint,
-        createdAt: now(),
-        events: [],
-        completed: false,
-        canceled: false,
-        abortController,
-        listeners: new Set(),
-      };
-      sessions.set(runId, session);
+      });
+
+      if (created.ok === false) {
+        res.setHeader('Retry-After', String(created.retryAfterSeconds));
+        return res.status(429).json({
+          error: created.message,
+          code: created.code,
+          retryAfterSeconds: created.retryAfterSeconds,
+        });
+      }
+
+      const session = created.session;
+      const runId = session.runId;
+
+      // All pre-SSE checks passed — open the SSE stream with X-Agent-Run-Id.
+      const { keepAlive, endResponse } = openSseStream(res, runId);
 
       let eventSeq = 0;
 
       const engine = createEngineImpl({
-        fetch: createAbortableFetch(baseFetch, abortController.signal),
+        fetch: createAbortableFetch(baseFetch, session.abortController.signal),
         now: () => new Date(now()),
         newId: () => crypto.randomUUID(),
       });
@@ -494,14 +516,15 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
           return;
         }
         eventSeq += 1;
-        const buffered: BufferedAgentEvent = {
-          eventId: eventSeq,
-          event,
-          timestamp: now(),
+        // Normalize event.runId to the server-owned session runId so clients
+        // resuming or canceling from run_start always address the store key.
+        const normalizedEvent: AgentStreamEvent = {
+          ...event,
+          runId: session.runId,
         };
-        session.events.push(buffered);
+        store.appendEvent(session, eventSeq, normalizedEvent);
 
-        const sseFormatted = formatSseFrame(eventSeq, event);
+        const sseFormatted = formatSseFrame(eventSeq, normalizedEvent);
         for (const listener of Array.from(session.listeners)) {
           listener.write(sseFormatted);
         }
@@ -514,7 +537,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
 
       (async () => {
         try {
-          const run = await engine.run(
+          await engine.run(
             {
               query: safeQuery,
               center: safeCenter,
@@ -528,14 +551,13 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
               sessionId: runId,
               traceId: crypto.randomUUID(),
               budgetRemainingCent: 200,
-              signal: abortController.signal,
+              signal: session.abortController.signal,
             },
             onStreamEvent
           );
 
           if (!session.canceled) {
             session.completed = true;
-            session.finalResult = run;
           }
         } catch (err) {
           session.completed = true;
@@ -544,7 +566,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
           }
         } finally {
           primaryListener.close();
-          for (const listener of session.listeners) {
+          for (const listener of Array.from(session.listeners)) {
             listener.close();
           }
           session.listeners.clear();
@@ -552,12 +574,28 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
       })();
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: 'Stream setup failed', code: 'STREAM_ERROR', message });
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Stream setup failed', code: 'STREAM_ERROR', message });
+      } else {
+        try {
+          res.end();
+        } catch {
+          // Socket already closed
+        }
+      }
     }
   };
 
   const cancelHandler = (req: Request, res: Response) => {
-    const { verifiedUserId, verifiedTenantId } = extractIdentity(req);
+    const caller = extractIdentity(req);
+    if (!caller) {
+      return res.status(401).json({
+        error: 'Authentication required',
+        code: 'UNAUTHENTICATED',
+      });
+    }
+    const { verifiedUserId, verifiedTenantId } = caller;
+
     const body = (req.body ?? {}) as Record<string, unknown>;
     const runId =
       typeof body.runId === 'string' && body.runId.trim().length > 0
@@ -568,9 +606,9 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
       return res.status(400).json({ error: 'runId is required', code: 'INVALID_RUN_ID' });
     }
 
-    pruneSessions();
+    store.prune();
 
-    const session = sessions.get(runId);
+    const session = store.get(runId);
     if (!session) {
       return res.status(404).json({
         error: 'Agent run session not found',
@@ -627,6 +665,8 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
     streamHandler,
     cancelHandler,
     sessions,
+    store,
     pruneSessions,
+    shutdown,
   };
 }

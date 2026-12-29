@@ -297,7 +297,7 @@ describe('UnifiedIntelligenceRail run lifecycle', () => {
         await flushMicrotasks();
 
         assert.strictEqual(requests.length, 1);
-        assert.ok(requests[0].runId);
+        assert.strictEqual(requests[0].runId, undefined);
         assert.strictEqual(requests[0].lastEventId, undefined);
         assert.ok(container.textContent?.includes('Answer run #1'));
         assert.strictEqual(
@@ -321,8 +321,7 @@ describe('UnifiedIntelligenceRail run lifecycle', () => {
         await flushMicrotasks();
 
         assert.strictEqual(requests.length, 2);
-        assert.ok(requests[1].runId);
-        assert.notStrictEqual(requests[1].runId, requests[0].runId);
+        assert.strictEqual(requests[1].runId, undefined);
         assert.strictEqual(requests[1].lastEventId, undefined);
         assert.deepStrictEqual(requests[1].center, { lng: 18.4712, lat: -33.9815 });
         assert.ok(container.textContent?.includes('Answer run #2'));
@@ -415,7 +414,8 @@ describe('UnifiedIntelligenceRail run lifecycle', () => {
         await flushMicrotasks();
 
         assert.strictEqual(requests.length, 2);
-        assert.notStrictEqual(requests[1].runId, requests[0].runId);
+        assert.strictEqual(requests[0].runId, undefined);
+        assert.strictEqual(requests[1].runId, undefined);
         assert.strictEqual(requests[1].lastEventId, undefined);
         assert.ok(container.textContent?.includes('Fresh answer after stop'));
         assert.ok(container.textContent?.includes('Plan Execution Steps (2)'));
@@ -497,7 +497,8 @@ describe('UnifiedIntelligenceRail run lifecycle', () => {
         await flushMicrotasks();
 
         assert.strictEqual(requests.length, 2);
-        assert.strictEqual(requests[1].runId, requests[0].runId);
+        assert.strictEqual(requests[0].runId, undefined);
+        assert.strictEqual(requests[1].runId, 'run-net');
         assert.strictEqual(requests[1].lastEventId, 4);
         assert.strictEqual(
           container.querySelector('aside')?.getAttribute('data-run-status'),
@@ -581,7 +582,8 @@ describe('UnifiedIntelligenceRail run lifecycle', () => {
         await flushMicrotasks();
 
         assert.strictEqual(requests.length, 2);
-        assert.notStrictEqual(requests[1].runId, requests[0].runId);
+        assert.strictEqual(requests[0].runId, undefined);
+        assert.strictEqual(requests[1].runId, undefined);
         assert.strictEqual(requests[1].lastEventId, undefined);
         assert.deepStrictEqual(requests[1].center, { lng: 18.6, lat: -34.05 });
         assert.ok(container.textContent?.includes('Fresh viewport answer #2'));
@@ -646,7 +648,8 @@ describe('UnifiedIntelligenceRail run lifecycle', () => {
         await flushMicrotasks();
 
         assert.strictEqual(requests.length, 2);
-        assert.notStrictEqual(requests[1].runId, requests[0].runId);
+        assert.strictEqual(requests[0].runId, undefined);
+        assert.strictEqual(requests[1].runId, undefined);
         assert.strictEqual(requests[1].lastEventId, undefined);
         assert.ok(container.textContent?.includes('Recovered fresh run'));
       });
