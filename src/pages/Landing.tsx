@@ -15,6 +15,7 @@
  *   scrubbing, and strict WCAG 2.2 AA accessibility.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added hash-scroll effect so /pricing -> /#pricing redirects scroll to #pricing.
  *   - 2026-11-09: Gate the cinematic canvas on isWebGL2Available() and wrap it in
  *     MapErrorBoundary. Non-WebGL2 environments keep the static SVG instead of
  *     letting `new maplibregl.Map` throw and take down the landing route.
@@ -23,6 +24,7 @@
  */
 
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router";
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
@@ -150,12 +152,26 @@ export const LandingPage: React.FC = () => {
   });
 
   const { isMotionReduced: isReducedMotion } = useMotionPreference();
+  const { hash } = useLocation();
+
+  useEffect(() => {
+    if (!hash) return;
+    const targetId = hash.slice(1);
+    const target = document.getElementById(targetId);
+    if (target && typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({
+        behavior: isReducedMotion ? "auto" : "smooth",
+        block: "start",
+      });
+    }
+  }, [hash, isReducedMotion]);
 
   // Cinematic State
   const [timelineProgress, setTimelineProgress] = useState<number>(0);
   const [activeActLabel, setActiveActLabel] = useState<string>(CINEMATIC_KEYFRAMES[0].label);
   const [currentPose, setCurrentPose] = useState<CinematicCameraPose>(CINEMATIC_KEYFRAMES[0].camera);
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('CINEMATIC_SCROLL');
+  const [isCommercialSectionVisible, setIsCommercialSectionVisible] = useState<boolean>(false);
   const [isCanvasReady, setIsCanvasReady] = useState<boolean>(false);
   // Perf (PERF-landing, 2026-10-15): WebGL canvas must not compete with LCP.
   // Mount only after window load + browser idle so the initial trace reaches
@@ -258,13 +274,50 @@ export const LandingPage: React.FC = () => {
     }, 1250);
   }, [currentPose]);
 
+  // ── Scope Standard HUD to Cinematic Acts (hide once #commercial-sections enters viewport) ──
+  useEffect(() => {
+    const target = unpinnedContainerRef.current;
+    if (!target) return;
+
+    const updateVisibility = () => {
+      const rect = target.getBoundingClientRect();
+      setIsCommercialSectionVisible(rect.top <= window.innerHeight);
+    };
+
+    updateVisibility();
+
+    let observer: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (!entry) return;
+          setIsCommercialSectionVisible(
+            entry.isIntersecting || entry.boundingClientRect.top <= window.innerHeight
+          );
+        },
+        { threshold: 0 }
+      );
+      observer.observe(target);
+    }
+
+    window.addEventListener('scroll', updateVisibility, { passive: true });
+    window.addEventListener('resize', updateVisibility, { passive: true });
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('scroll', updateVisibility);
+      window.removeEventListener('resize', updateVisibility);
+    };
+  }, []);
+
   const interactionHudRef = useRef<HTMLDivElement | null>(null);
   useScrollPaddingOffset({
     bottom: {
       refs: interactionHudRef,
     },
     enabled: !isReducedMotion,
-    deps: [isReducedMotion, interactionMode],
+    deps: [isReducedMotion, interactionMode, isCommercialSectionVisible],
   });
 
   const handleWaypointSelect = useCallback((pose: CinematicCameraPose) => {
@@ -322,6 +375,7 @@ export const LandingPage: React.FC = () => {
             mode={interactionMode}
             onTakeFlight={handleTakeFlight}
             onResumeFilm={handleResumeFilm}
+            hideStandardHud={isCommercialSectionVisible}
             hudRef={interactionHudRef}
           />
         </ViewportHudShell>

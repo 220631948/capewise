@@ -40,6 +40,9 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; unified PDF dossier export
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Mounted lazy-loaded StrHospitalityWorkbenchTab in a dedicated
+ *     'str_hospitality' tab for deterministic STR compliance, Item 137 parking,
+ *     FY2026/27 commercial rates delta, and fail-closed seasonal yield underwriting.
  *   - 2026-12-27: Wrapped ParcelDetailPage in shared ParcelDetailProvider so child
  *     panels (RatesServicesScorecard, ComparableSalesPanel) read one strict cadastre
  *     lookup; removed duplicate FutureValuationMLPanel mount from market tab;
@@ -135,6 +138,16 @@ const GoogleNearbyPlaces = lazy(() =>
 );
 const UdzTaxSimulatorStudio = lazy(() =>
   import('@/components/tax/UdzTaxSimulatorStudio').then((m) => ({ default: m.UdzTaxSimulatorStudio }))
+);
+const StrHospitalityWorkbenchTab = lazy(() =>
+  import('@/components/property/StrHospitalityWorkbenchTab').then((m) => ({
+    default: m.StrHospitalityWorkbenchTab,
+  }))
+);
+const BulkServicesDcEstimator = lazy(() =>
+  import('@/components/planning/BulkServicesDcEstimator').then((m) => ({
+    default: m.BulkServicesDcEstimator,
+  }))
 );
 const PropertyWorkspacePanel = lazy(() =>
   import('@/components/workspace/PropertyWorkspacePanel').then((m) => ({ default: m.PropertyWorkspacePanel }))
@@ -425,7 +438,9 @@ const ParcelDetailPageContent = () => {
   const tabs = [
     { id: 'summary', label: 'Summary' },
     { id: 'zoning', label: 'Zoning & Land Use' },
+    { id: 'str_hospitality', label: 'STR Hospitality' },
     { id: 'tax_udz', label: 'Tax & UDZ' },
+    { id: 'bulk_services_dc', label: 'Bulk Services DC' },
     { id: 'risk', label: 'Risk Analysis' },
     { id: 'market', label: 'Market & Valuation' },
     { id: 'future_ml', label: '🤖 ML Future Projection' },
@@ -894,6 +909,16 @@ const ParcelDetailPageContent = () => {
               />
             </Suspense>
           </TabsContent>
+          <TabsContent value="str_hospitality" className="mt-0 space-y-6">
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+              <StrHospitalityWorkbenchTab
+                zoningCode={parcelData?.zoning ?? null}
+                officialRollValue={officialRollValue ?? null}
+                erfNumber={parcelData?.erfNumber ?? null}
+                suburb={parcelData?.allotmentArea ?? null}
+              />
+            </Suspense>
+          </TabsContent>
           <TabsContent value="risk" className="mt-0 space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                  {/* Main Gauge Panel */}
@@ -1164,6 +1189,23 @@ const ParcelDetailPageContent = () => {
                       : undefined
                   }
                   onNavigateMapZone={() => navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })}
+                />
+              </Suspense>
+          </TabsContent>
+          <TabsContent value="bulk_services_dc" className="mt-0 space-y-6 bg-elevated rounded-lg border border-border-default p-6 shadow-sm">
+              <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+                <BulkServicesDcEstimator
+                  parcel={
+                    parcelData
+                      ? {
+                          erfNumber: parcelData.erfNumber,
+                          suburb: parcelData.suburb,
+                          allotmentArea: parcelData.allotmentArea,
+                          zoning: parcelData.zoning,
+                          areaSqm: parcelData.properties?.SHAPE_Area,
+                        }
+                      : null
+                  }
                 />
               </Suspense>
           </TabsContent>
