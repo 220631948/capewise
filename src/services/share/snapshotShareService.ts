@@ -198,13 +198,13 @@ function stripUndefinedDeep<T>(value: T): T {
   if (Array.isArray(value)) {
     return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
   }
-  const out: Record<string, unknown> = {};
+  const safeEntries: Array<[string, unknown]> = [];
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
     if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
     if (v === undefined) continue;
-    out[k] = stripUndefinedDeep(v);
+    safeEntries.push([k, stripUndefinedDeep(v)]);
   }
-  return out as T;
+  return Object.fromEntries(safeEntries) as T;
 }
 
 function sanitizeCompareEntries(rawEntries: unknown): ComparisonDossierEntry[] {

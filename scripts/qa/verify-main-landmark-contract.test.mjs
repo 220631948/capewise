@@ -70,6 +70,7 @@ const ALLOWED_MAIN_SHELLS = new Set([
   'src/layouts/PublicLayout.tsx',
   'src/layouts/AppLayout.tsx',
   'src/components/map/MapShell.tsx',
+  'src/components/share/SharedSnapshotChrome.tsx',
 ]);
 
 /** Read a repo-relative file as UTF-8 text. */
@@ -265,7 +266,7 @@ test('only allowlisted top-level shells render <main>, role="main", or id="main-
   assert.deepEqual(
     offenders,
     [],
-    'Only PublicLayout.tsx, AppLayout.tsx, and MapShell.tsx may render <main>, role="main", or id="main-content"',
+    'Only PublicLayout.tsx, AppLayout.tsx, MapShell.tsx, and SharedSnapshotChrome.tsx may render <main>, role="main", or id="main-content"',
   );
 
   for (const allowedShell of ALLOWED_MAIN_SHELLS) {
@@ -392,6 +393,7 @@ test('no-nested-main-landmark allows <main>, role="main", and id="main-content" 
     'src/layouts/PublicLayout.tsx',
     'src/layouts/AppLayout.tsx',
     'src/components/map/MapShell.tsx',
+    'src/components/share/SharedSnapshotChrome.tsx',
     resolve(ROOT, 'src/layouts/AppLayout.tsx'),
     'src/components/layout/__tests__/ShellFixture.unit.test.tsx',
   ];

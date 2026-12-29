@@ -54,6 +54,7 @@ function formatTimestamp(iso: string): string {
 
 export interface SharedSnapshotChromeProps {
   title: string;
+  heading?: React.ReactNode;
   subtitle?: string;
   createdAt: string;
   expiresAt: string;
@@ -64,6 +65,7 @@ export interface SharedSnapshotChromeProps {
 
 export const SharedSnapshotChrome: React.FC<SharedSnapshotChromeProps> = ({
   title,
+  heading,
   subtitle,
   createdAt,
   expiresAt,
@@ -125,9 +127,11 @@ export const SharedSnapshotChrome: React.FC<SharedSnapshotChromeProps> = ({
               >
                 {branding.agencyName}
               </p>
-              <h1 className="text-lg sm:text-xl font-bold tracking-tight truncate">
-                {title}
-              </h1>
+              {heading ?? (
+                <h1 className="text-lg sm:text-xl font-bold tracking-tight truncate">
+                  {title}
+                </h1>
+              )}
               {subtitle && (
                 <p className="text-xs truncate" style={{ color: headerSubtext }}>
                   {subtitle}
@@ -204,21 +208,21 @@ export const SharedSnapshotStateView: React.FC<SharedSnapshotStateViewProps> = (
     return (
       <main
         id="main-content"
-        role="status"
-        aria-live="polite"
         className="min-h-screen bg-surface-50 text-surface-900 flex flex-col"
       >
-        <div className="border-b border-surface-200 bg-surface-100 px-6 py-5">
-          <div className="max-w-5xl mx-auto space-y-2">
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-7 w-72" />
+        <div role="status" aria-live="polite" className="flex-1 flex flex-col">
+          <div className="border-b border-surface-200 bg-surface-100 px-6 py-5">
+            <div className="max-w-5xl mx-auto space-y-2">
+              <Skeleton className="h-4 w-40" />
+              <Skeleton className="h-7 w-72" />
+            </div>
           </div>
-        </div>
-        <div className="max-w-5xl w-full mx-auto p-6 space-y-4">
-          <Skeleton className="h-32 w-full rounded-xl" />
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Skeleton className="h-64 w-full rounded-xl" />
-            <Skeleton className="h-64 w-full rounded-xl" />
+          <div className="max-w-5xl w-full mx-auto p-6 space-y-4">
+            <Skeleton className="h-32 w-full rounded-xl" />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Skeleton className="h-64 w-full rounded-xl" />
+              <Skeleton className="h-64 w-full rounded-xl" />
+            </div>
           </div>
         </div>
       </main>

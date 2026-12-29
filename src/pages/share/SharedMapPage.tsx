@@ -226,6 +226,11 @@ export const SharedMapPage: React.FC<SharedMapPageProps> = ({
   return (
     <SharedSnapshotChrome
       title={snapshot.title}
+      heading={
+        <h1 className="text-lg sm:text-xl font-bold tracking-tight truncate">
+          {snapshot.title}
+        </h1>
+      }
       subtitle={mapPayload.description || 'Interactive read-only map snapshot'}
       createdAt={snapshot.createdAt}
       expiresAt={snapshot.expiresAt}

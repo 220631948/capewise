@@ -214,6 +214,11 @@ export const SharedComparePage: React.FC<SharedComparePageProps> = ({
     <ConnectionHealthProvider>
       <SharedSnapshotChrome
         title={snapshot.title}
+        heading={
+          <h1 className="text-lg sm:text-xl font-bold tracking-tight truncate">
+            {snapshot.title}
+          </h1>
+        }
         subtitle={`Comparing ${items.length} ${items.length === 1 ? 'target' : 'targets'} in read-only mode`}
         createdAt={snapshot.createdAt}
         expiresAt={snapshot.expiresAt}

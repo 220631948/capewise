@@ -25,6 +25,7 @@ const ALLOWED_SHELL_FILES = [
   'src/layouts/PublicLayout.tsx',
   'src/layouts/AppLayout.tsx',
   'src/components/map/MapShell.tsx',
+  'src/components/share/SharedSnapshotChrome.tsx',
 ];
 
 function normalizePath(filePath) {
