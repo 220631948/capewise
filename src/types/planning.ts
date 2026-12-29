@@ -63,6 +63,7 @@
 import { Wgs84Coord } from './spatial';
 import { Evidence } from './evidence-model';
 import type { ParcelRecord } from './domain';
+import type { AccessibilityScorecard, AccessibilityStatus } from './accessibilityScorecard';
 
 // ---------------------------------------------------------------------------
 // 1. AI-Assisted Development Application Pre-Screening (Feature 1)
@@ -173,14 +174,14 @@ export interface DestinationPoint {
   mode: TravelMode;
 }
 
-export type AccessibilityGeometryKind = 'straight-line-estimate';
+export type AccessibilityGeometryKind = 'routed-network' | 'straight-line-estimate';
 
 export interface AccessibilityIsochroneBand {
   timeMinutes: number; // e.g. 5, 10, 15
   mode: TravelMode;
   /**
-   * The band is a radial straight-line distance estimate, not a routed
-   * network isochrone. Consumers must label it accordingly.
+   * Discriminates true street-network routed isochrones from radial
+   * straight-line estimates. Consumers must label bands accordingly.
    */
   geometryKind: AccessibilityGeometryKind;
   polygon: [number, number][][];
@@ -201,6 +202,10 @@ export interface FifteenMinuteCityProfile {
   keyRecommendations: string[];
   evaluatedAt: string;
   networkDatasetVersion: string;
+  routingStatus?: AccessibilityStatus;
+  unavailableReason?: string;
+  provenance?: AccessibilityScorecard['provenance'];
+  scorecard?: AccessibilityScorecard;
 }
 
 // ---------------------------------------------------------------------------

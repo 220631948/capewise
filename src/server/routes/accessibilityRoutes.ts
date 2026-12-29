@@ -34,10 +34,17 @@ export function createAccessibilityRouter(
         origin?: unknown;
         amenities?: unknown;
       };
+      if (body?.amenities !== undefined && !Array.isArray(body.amenities)) {
+        res.status(400).json({
+          code: 'invalid-accessibility-request',
+          message: 'amenities must be an array when provided.'
+        });
+        return;
+      }
       const scorecard = await service.computeScorecard(
         body?.parcelSg26 as string,
         body?.origin as Wgs84Coord,
-        (body?.amenities ?? []) as AccessibilityAmenity[]
+        body?.amenities as AccessibilityAmenity[] | undefined
       );
       res.status(200).json(scorecard);
     } catch (error) {
