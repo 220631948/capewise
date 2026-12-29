@@ -60,6 +60,7 @@ export { AgentEngine };
 export { createDefaultRegistry, findTool } from './tools/registry';
 export { createOsmQueryTool } from './tools/osmQuery';
 export { createOsmGeocoderTool } from './tools/osmGeocoder';
+export { createCadastralResolveTool } from './tools/cadastralResolve';
 export { createStacSentinelNdviTool, stacSentinelNdviTool } from './tools/stacSentinelNdvi';
 export { plan, classifyIntent, extractRadiusMeters } from './planner/deterministicPlanner';
 export { planHybrid, planSync } from './planner/hybridPlanner';

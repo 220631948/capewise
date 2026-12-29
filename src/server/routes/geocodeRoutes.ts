@@ -55,6 +55,11 @@ import {
   isValidLngLat as isValidLngLatGuard,
 } from '../../utils/coordinateGuards';
 import { getOpenCageKey, isOpenCageKeyValid } from '../services/openCageConfig';
+import {
+  CadastralEntityResolver,
+  parseCadastralEntity,
+} from '../../services/cadastralEntityResolver';
+import { getSuburbList } from '../../services/suburbRegistryService';
 
 const MAX_RESULTS = 5;
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
@@ -71,8 +76,12 @@ export interface GeocodeResult {
   address: string;
   lat: number;
   lng: number;
-  source: 'opencage' | 'nominatim';
+  source: 'cct-cadastre' | 'opencage' | 'nominatim';
   confidence?: number;
+  erfNo?: string;
+  suburb?: string;
+  sg26Code?: string;
+  disambiguationRequired?: boolean;
 }
 
 const cacheKey = (kind: 'forward' | 'reverse', payload: string): string => `${kind}:${payload}`;
@@ -174,9 +183,61 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
 
     let results: GeocodeResult[] = [];
     let source: GeocodeResult['source'] = 'nominatim';
+    let disambiguationRequired = false;
+
+    // Stage 0: Cape Town Cadastral Entity Resolution (Erf + Suburb, SG21/SG26,
+    // Sectional Title schemes, and Cape Farm portions) ahead of street geocoders.
+    const parsedCadastral = parseCadastralEntity(q);
+    if (parsedCadastral) {
+      try {
+        const resolver = new CadastralEntityResolver({
+          fetch: globalThis.fetch.bind(globalThis),
+          getSuburbNames: async () => {
+            try {
+              const list = await getSuburbList();
+              return list.map((item) => item.suburb);
+            } catch {
+              return [];
+            }
+          },
+          timeoutMs: UPSTREAM_TIMEOUT_MS,
+        });
+        const resolved = await resolver.resolve(q);
+        if (resolved.found && resolved.candidates.length > 0) {
+          disambiguationRequired = resolved.disambiguationRequired;
+          const mapped: GeocodeResult[] = [];
+          for (const candidate of resolved.candidates.slice(0, MAX_RESULTS)) {
+            const [lng, lat] = candidate.center;
+            if (!isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT)) continue;
+            const labelParts = [
+              candidate.erfNo ? `Erf ${candidate.erfNo}` : null,
+              candidate.address ?? candidate.suburb,
+              candidate.sg26Code ? `[${candidate.sg26Code}]` : null,
+            ].filter(Boolean);
+            mapped.push({
+              address: labelParts.join(', ') || q,
+              lat,
+              lng,
+              source: 'cct-cadastre',
+              confidence: resolved.disambiguationRequired ? 0.7 : 0.98,
+              ...(candidate.erfNo ? { erfNo: candidate.erfNo } : {}),
+              ...(candidate.suburb ? { suburb: candidate.suburb } : {}),
+              ...(candidate.sg26Code ? { sg26Code: candidate.sg26Code } : {}),
+              ...(resolved.disambiguationRequired ? { disambiguationRequired: true } : {}),
+            });
+          }
+          if (mapped.length > 0) {
+            results = mapped;
+            source = 'cct-cadastre';
+          }
+        }
+      } catch (err: any) {
+        console.warn('[GEOCODE_FORWARD] CoCT cadastre lookup failed, falling back to street geocoders:', err?.message ?? err);
+      }
+    }
 
     // Primary: OpenCage (server-side key only)
-    if (isOpenCageKeyValid()) {
+    if (results.length === 0 && isOpenCageKeyValid()) {
       try {
         const key = getOpenCageKey()!; // non-null: isOpenCageKeyValid() is true
         const url = new URL('https://api.opencagedata.com/geocode/v1/json');
@@ -218,7 +279,12 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
 
     results = results.map((r) => ({ ...r, source }));
     cacheSet(key, results);
-    return res.json({ results, source, cached: false });
+    return res.json({
+      results,
+      source,
+      cached: false,
+      ...(disambiguationRequired ? { disambiguationRequired: true } : {}),
+    });
   });
 
   // POST /api/geocode/reverse — [lng, lat] -> address

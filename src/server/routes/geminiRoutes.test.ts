@@ -1024,3 +1024,27 @@ test('areaSummary parallel upstream benchmark: cold latency tracks single longes
   );
 });
 
+test('gemini parseQuery schema includes cadastral fields alongside existing filter keys', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('./geminiRoutes.ts', import.meta.url), 'utf8');
+  for (const field of [
+    'priceMin',
+    'priceMax',
+    'municipality',
+    'zoning',
+    'propertyExtentsMin',
+    'propertyExtentsMax',
+    'keyword',
+    'erfNo',
+    'suburb',
+    'sg26Code',
+    'schemeName',
+    'farmPortion',
+  ]) {
+    assert.ok(
+      src.includes(`- ${field} (`),
+      `parseQuery prompt schema must include field "${field}"`,
+    );
+  }
+});
+

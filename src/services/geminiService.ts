@@ -115,6 +115,11 @@ export interface SpatialQueryFilters {
   propertyExtentsMax?: number;
   keyword?: string;
   withinProject?: boolean;
+  erfNo?: string;
+  suburb?: string;
+  sg26Code?: string;
+  schemeName?: string;
+  farmPortion?: string;
 }
 
 export const geminiService = {

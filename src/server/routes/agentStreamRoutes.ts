@@ -53,6 +53,8 @@ import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import { createEngine, type AgentStreamEvent } from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
+import { createCadastralParcelLookup } from '../../services/cadastralEntityResolver.ts';
+import { getSuburbList } from '../../services/suburbRegistryService.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
 
@@ -95,6 +97,7 @@ export interface AgentStreamRouteDeps {
   now?: () => number;
   fetchImpl?: typeof fetch;
   ttlMs?: number;
+  getSuburbNames?: () => Promise<string[]>;
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
@@ -468,10 +471,28 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
 
       let eventSeq = 0;
 
+      const abortableFetch = createAbortableFetch(baseFetch, abortController.signal);
+      const getSuburbNames =
+        deps.getSuburbNames ??
+        (async () => {
+          try {
+            const list = await getSuburbList();
+            return list.map((item) => item.suburb);
+          } catch {
+            return [];
+          }
+        });
+      const parcelLookup = createCadastralParcelLookup({
+        fetch: abortableFetch,
+        getSuburbNames,
+      });
+
       const engine = createEngineImpl({
-        fetch: createAbortableFetch(baseFetch, abortController.signal),
+        fetch: abortableFetch,
         now: () => new Date(now()),
         newId: () => crypto.randomUUID(),
+        parcelLookup,
+        getSuburbNames,
       });
 
       const primaryListener: AgentStreamListener = {

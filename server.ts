@@ -477,6 +477,8 @@ import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRunti
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type CadastreParcelRecord, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
 import { createEngine } from './src/agent-core/index.ts';
+import { createCadastralParcelLookup } from './src/services/cadastralEntityResolver.ts';
+import { getSuburbList } from './src/services/suburbRegistryService.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
@@ -4941,10 +4943,25 @@ async function startServer() {
       const verifiedUserId = decodedToken.uid;
       const verifiedTenantId = decodedToken.tenantId || decodedToken.uid;
 
+      const boundFetch = globalThis.fetch.bind(globalThis);
+      const getSuburbNames = async () => {
+        try {
+          const list = await getSuburbList();
+          return list.map((item) => item.suburb);
+        } catch {
+          return [];
+        }
+      };
+
       const engine = createEngine({
-        fetch: globalThis.fetch.bind(globalThis),
+        fetch: boundFetch,
         now: () => new Date(),
         newId: () => crypto.randomUUID(),
+        parcelLookup: createCadastralParcelLookup({
+          fetch: boundFetch,
+          getSuburbNames,
+        }),
+        getSuburbNames,
       });
 
       const run = await engine.run(

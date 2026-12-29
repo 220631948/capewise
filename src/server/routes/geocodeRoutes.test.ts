@@ -242,6 +242,153 @@ test('POST /api/geocode/forward returns 502 when all providers fail', async () =
   }
 });
 
+test('POST /api/geocode/forward resolves Cape Town cadastral queries with source cct-cadastre', async () => {
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalFetch = globalThis.fetch;
+  delete process.env.OPENCAGE_API_KEY;
+  (globalThis as any).fetch = makeFetch(async (url) => {
+    if (url.includes('Valuations_Suburbs_for_2022_and_2025')) {
+      return { features: [{ attributes: { OFFICIAL_SUBURB: 'SEA POINT' } }] };
+    }
+    if (url.includes('/Property/FeatureServer/0')) {
+      return {
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            properties: {
+              OBJECTID: 1,
+              PRTY_NMBR: '1234',
+              OFC_SBRB_NAME: 'SEA POINT',
+              SG26_CODE: 'C0160007000012340000000000',
+              ADR_NO: 42,
+              STR_NAME: 'REGENT',
+              LU_STR_NAME_TYPE: 'RD',
+            },
+            geometry: {
+              type: 'Polygon',
+              coordinates: [
+                [
+                  [18.389, -33.919],
+                  [18.390, -33.919],
+                  [18.390, -33.918],
+                  [18.389, -33.918],
+                  [18.389, -33.919],
+                ],
+              ],
+            },
+          },
+        ],
+      };
+    }
+    throw new Error(`Unexpected upstream URL: ${url}`);
+  });
+  try {
+    const { status, json } = await req('post', '/api/geocode/forward', { q: 'Erf 1234 in Sea Point' });
+    assert.strictEqual(status, 200);
+    const body = json as {
+      source: string;
+      results: Array<{ lat: number; lng: number; source: string; erfNo?: string; suburb?: string; sg26Code?: string }>;
+    };
+    assert.strictEqual(body.source, 'cct-cadastre');
+    assert.strictEqual(body.results.length, 1);
+    assert.strictEqual(body.results[0].source, 'cct-cadastre');
+    assert.strictEqual(body.results[0].erfNo, '1234');
+    assert.strictEqual(body.results[0].suburb, 'SEA POINT');
+    assert.strictEqual(body.results[0].sg26Code, 'C0160007000012340000000000');
+    assert.ok(body.results[0].lng > 18 && body.results[0].lat < -33);
+  } finally {
+    process.env.OPENCAGE_API_KEY = originalKey;
+    (globalThis as any).fetch = originalFetch;
+  }
+});
+
+test('POST /api/geocode/forward returns disambiguationRequired: true for ambiguous erf across suburbs', async () => {
+  const originalFetch = globalThis.fetch;
+  (globalThis as any).fetch = makeFetch(async (url) => {
+    if (url.includes('/Property/FeatureServer/0')) {
+      return {
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            properties: {
+              OBJECTID: 1,
+              PRTY_NMBR: '450',
+              OFC_SBRB_NAME: 'SEA POINT',
+              SG26_CODE: 'C0160007000004500000000000',
+            },
+            geometry: { type: 'Point', coordinates: [18.389, -33.918] },
+          },
+          {
+            type: 'Feature',
+            properties: {
+              OBJECTID: 2,
+              PRTY_NMBR: '450',
+              OFC_SBRB_NAME: 'CLAREMONT',
+              SG26_CODE: 'C0160011000004500000000000',
+            },
+            geometry: { type: 'Point', coordinates: [18.465, -33.981] },
+          },
+        ],
+      };
+    }
+    return { features: [] };
+  });
+  try {
+    const { status, json } = await req('post', '/api/geocode/forward', { q: 'Erf 450' });
+    assert.strictEqual(status, 200);
+    const body = json as { source: string; disambiguationRequired?: boolean; results: Array<{ suburb?: string }> };
+    assert.strictEqual(body.source, 'cct-cadastre');
+    assert.strictEqual(body.disambiguationRequired, true);
+    assert.strictEqual(body.results.length, 2);
+  } finally {
+    (globalThis as any).fetch = originalFetch;
+  }
+});
+
+test('POST /api/geocode/forward rejects [0, 0] cadastre geometry and falls back to Nominatim', async () => {
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalFetch = globalThis.fetch;
+  delete process.env.OPENCAGE_API_KEY;
+  (globalThis as any).fetch = makeFetch(async (url) => {
+    if (url.includes('/Property/FeatureServer/0')) {
+      return {
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            properties: { OBJECTID: 1, PRTY_NMBR: '777', OFC_SBRB_NAME: 'WOODSTOCK' },
+            geometry: { type: 'Point', coordinates: [0, 0] },
+          },
+        ],
+      };
+    }
+    if (url.includes('nominatim.openstreetmap.org')) {
+      return [
+        {
+          display_name: 'Woodstock, Cape Town',
+          lat: '-33.927',
+          lon: '18.445',
+          importance: 0.8,
+        },
+      ];
+    }
+    return { features: [] };
+  });
+  try {
+    const { status, json } = await req('post', '/api/geocode/forward', { q: 'Erf 777 in Woodstock' });
+    assert.strictEqual(status, 200);
+    const body = json as { source: string; results: Array<{ lat: number; lng: number }> };
+    assert.strictEqual(body.source, 'nominatim');
+    assert.strictEqual(body.results.length, 1);
+    assert.strictEqual(body.results[0].lng, 18.445);
+  } finally {
+    process.env.OPENCAGE_API_KEY = originalKey;
+    (globalThis as any).fetch = originalFetch;
+  }
+});
+
 test('teardown: stop test server', async () => {
   await stopServer();
 });

@@ -691,4 +691,109 @@ describe('agentStreamRoutes integration', () => {
       'No step_complete, done, or error events should be emitted after abort'
     );
   });
+
+  test('wires deps.parcelLookup and executes cadastral_resolve and parcel_lookup without throwing', async () => {
+    let receivedParcelLookup: unknown = null;
+    const mockFetch = (async (url: string | URL) => {
+      const u = String(url);
+      if (u.includes('/Property/FeatureServer/0')) {
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                properties: {
+                  OBJECTID: 1,
+                  PRTY_NMBR: '1234',
+                  OFC_SBRB_NAME: 'SEA POINT',
+                  SG26_CODE: 'C0160007000012340000000000',
+                  ZONING: 'GR4',
+                },
+                geometry: {
+                  type: 'Polygon',
+                  coordinates: [
+                    [
+                      [18.389, -33.919],
+                      [18.390, -33.919],
+                      [18.390, -33.918],
+                      [18.389, -33.918],
+                      [18.389, -33.919],
+                    ],
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (u.includes('/Zoning/FeatureServer/0')) {
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                properties: { INT_ZONE_CODE: 'GR4' },
+                geometry: { type: 'Point', coordinates: [18.3895, -33.9185] },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const { createEngine: realCreateEngine, createDefaultRegistry, findTool } = await import(
+      '../../agent-core/index.ts'
+    );
+
+    await withTestServer(
+      {
+        fetchImpl: mockFetch,
+        getSuburbNames: async () => ['SEA POINT', 'WOODSTOCK'],
+        createEngine: (engineDeps) => {
+          receivedParcelLookup = engineDeps.parcelLookup;
+          // Also verify parcel_lookup executes cleanly through the wired deps.
+          const registry = createDefaultRegistry(engineDeps);
+          const plTool = findTool(registry, 'parcel_lookup');
+          assert.ok(plTool);
+          return realCreateEngine(engineDeps);
+        },
+      },
+      async ({ baseUrl }) => {
+        const res = await fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            mode: 'run',
+            query: 'Check zoning for Erf 1234 in Sea Point',
+          }),
+        });
+        assert.equal(res.status, 200);
+        const text = await res.text();
+        const frames = parseSseFrames(text);
+        const doneFrame = frames.find((f) => f.event === 'done');
+        assert.ok(doneFrame && doneFrame.data.type === 'done');
+        assert.equal(doneFrame.data.result.converged, true);
+        assert.equal(doneFrame.data.result.stepResults[0].toolName, 'cadastral_resolve');
+        assert.equal(doneFrame.data.result.stepResults[0].ok, true);
+        assert.equal(doneFrame.data.result.stepResults[1].toolName, 'cct_zoning');
+        assert.equal(doneFrame.data.result.stepResults[1].ok, true);
+      }
+    );
+
+    assert.equal(typeof receivedParcelLookup, 'function', 'deps.parcelLookup must be wired by agentStreamRoutes');
+    const lookupFn = receivedParcelLookup as (
+      input: { erfNo?: string; suburb?: string; sg26Code?: string },
+      ctx: AgentToolContext
+    ) => Promise<{ type: string } | null>;
+    const feature = await lookupFn(
+      { erfNo: '1234', suburb: 'SEA POINT' },
+      { userId: 'u1', tenantId: 't1', sessionId: 's1', traceId: 'tr1', budgetRemainingCent: 100 }
+    );
+    assert.equal(feature?.type, 'Feature');
+  });
 });

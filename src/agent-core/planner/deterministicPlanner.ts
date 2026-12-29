@@ -69,6 +69,10 @@ import type {
   RunRequest,
 } from '../types';
 import type { UdzProjectType } from '../../types/tax';
+import {
+  parseCadastralEntity,
+  type ParsedCadastralEntity,
+} from '../../services/cadastralEntityResolver';
 
 const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
   parcels_in_buffer: [
@@ -183,10 +187,12 @@ export function extractErfAndSuburb(
   query: string,
   request?: Pick<RunRequest, 'erfNo' | 'suburb'>
 ): { erfNo?: string; suburb?: string } {
-  const erfMatch = query.match(/\berf\s+(\d+(?:-re)?)\b/i);
-  const erfNo = request?.erfNo?.trim() || (erfMatch ? erfMatch[1].toUpperCase() : undefined);
+  const parsed = parseCadastralEntity(query);
+  const erfNo =
+    request?.erfNo?.trim() ||
+    (parsed?.type === 'erf' ? parsed.erfNo : undefined);
 
-  let suburb = request?.suburb?.trim() || undefined;
+  let suburb = request?.suburb?.trim() || parsed?.suburb || undefined;
   if (!suburb) {
     const subMatch = query.match(
       /\b(?:in|at)\s+([A-Za-z][A-Za-z\s'-]{1,40}?)(?:\s*$|[.,;?!]|\s+(?:built|year|for|with|and|on)\b)/i
@@ -200,6 +206,44 @@ export function extractErfAndSuburb(
   }
 
   return { erfNo, suburb };
+}
+
+export function extractCadastralTarget(
+  query: string,
+  request?: Pick<RunRequest, 'erfNo' | 'suburb'>
+): { entity: ParsedCadastralEntity | null; stepInput: Record<string, unknown> | null } {
+  const parsed = parseCadastralEntity(query);
+  const reqErf = request?.erfNo?.trim();
+  const reqSuburb = request?.suburb?.trim();
+
+  if (parsed) {
+    const stepInput: Record<string, unknown> = { query };
+    if (parsed.erfNo) stepInput.erfNo = reqErf || parsed.erfNo;
+    if (reqSuburb || parsed.suburb) stepInput.suburb = reqSuburb || parsed.suburb;
+    if (parsed.sg26Code) stepInput.sg26Code = parsed.sg26Code;
+    if (parsed.sg21Code) stepInput.sg21Code = parsed.sg21Code;
+    if (parsed.schemeName) stepInput.schemeName = parsed.schemeName;
+    if (parsed.unitNumber) stepInput.unitNumber = parsed.unitNumber;
+    if (parsed.farmNumber) stepInput.farmNumber = parsed.farmNumber;
+    if (parsed.farmPortion) stepInput.farmPortion = parsed.farmPortion;
+    return { entity: parsed, stepInput };
+  }
+
+  if (reqErf) {
+    const stepInput: Record<string, unknown> = { query, erfNo: reqErf };
+    if (reqSuburb) stepInput.suburb = reqSuburb;
+    return {
+      entity: {
+        type: 'erf',
+        raw: query,
+        erfNo: reqErf.toUpperCase(),
+        ...(reqSuburb ? { suburb: reqSuburb.toUpperCase() } : {}),
+      },
+      stepInput,
+    };
+  }
+
+  return { entity: null, stepInput: null };
 }
 
 export function extractRadiusMeters(query: string): number | undefined {
@@ -303,161 +347,208 @@ export function plan(request: RunRequest): AgentPlan {
   const radiusMeters =
     request.radiusMeters ?? extractRadiusMeters(query) ?? 500;
   const center = request.center;
+  const cadastral = extractCadastralTarget(query, request);
+  const hasCadastral = !center && cadastral.stepInput !== null;
 
   const steps: AgentPlanStep[] = [];
+  const pushStep = (
+    toolName: string,
+    input: Record<string, unknown>,
+    rationale: string
+  ): string => {
+    const stepId = String(steps.length + 1);
+    steps.push({ stepId, toolName, input, rationale });
+    return stepId;
+  };
+
+  const resolveCenterExpr = (): unknown => {
+    if (center) return center;
+    if (!cadastral.stepInput) return undefined;
+    const resolveStepId = pushStep(
+      'cadastral_resolve',
+      cadastral.stepInput,
+      'Resolve Cape Town cadastral identifier to validated EPSG:4326 [lng, lat] coordinates and parcel metadata.'
+    );
+    return { $step: resolveStepId, field: 'center' };
+  };
 
   if (intent === 'parcels_in_buffer') {
-    if (!center) {
+    if (!center && !hasCadastral) {
       return fallback(query, 'parcels_in_buffer', 'center coordinates are required');
     }
-    steps.push({
-      stepId: '1',
-      toolName: 'spatial_buffer',
-      input: { center, radiusMeters },
-      rationale: 'Radial buffer around the requested center.',
-    });
-    steps.push({
-      stepId: '2',
-      toolName: 'cct_parcels',
-      input: { polygonJson: { $step: '1', field: 'geometry' }, maxFeatures: 200 },
-      rationale: 'Fetch parcels intersecting the buffer from the CoCT Property layer.',
-    });
-    steps.push({
-      stepId: '3',
-      toolName: 'spatial_intersection',
-      input: {
-        parcels: { $step: '2' },
-        buffer: { $step: '1' },
+    const centerRef = resolveCenterExpr();
+    const bufferStepId = pushStep(
+      'spatial_buffer',
+      { center: centerRef, radiusMeters },
+      'Radial buffer around the requested center.'
+    );
+    const parcelsStepId = pushStep(
+      'cct_parcels',
+      { polygonJson: { $step: bufferStepId, field: 'geometry' }, maxFeatures: 200 },
+      'Fetch parcels intersecting the buffer from the CoCT Property layer.'
+    );
+    pushStep(
+      'spatial_intersection',
+      {
+        parcels: { $step: parcelsStepId },
+        buffer: { $step: bufferStepId },
       },
-      rationale: 'Filter fetched parcels down to the buffer.',
-    });
+      'Filter fetched parcels down to the buffer.'
+    );
   } else if (intent === 'zoning_at_point') {
-    if (!center) {
+    if (!center && !hasCadastral) {
       return fallback(query, 'zoning_at_point', 'center coordinates are required');
     }
-    steps.push({
-      stepId: '1',
-      toolName: 'cct_zoning',
-      input: { lngLat: center },
-      rationale: 'Resolve the zoning code at the queried point.',
-    });
+    const centerRef = resolveCenterExpr();
+    pushStep(
+      'cct_zoning',
+      { lngLat: centerRef },
+      'Resolve the zoning code at the queried point.'
+    );
   } else if (intent === 'valuation_lookup') {
-    steps.push({
-      stepId: '1',
-      toolName: 'cct_valuations',
-      input: { lngLat: center, maxFeatures: 10 },
-      rationale: 'Fetch parcel valuation attributes near the queried point.',
-    });
+    const centerRef = hasCadastral ? resolveCenterExpr() : center;
+    pushStep(
+      'cct_valuations',
+      { lngLat: centerRef, maxFeatures: 10 },
+      'Fetch parcel valuation attributes near the queried point.'
+    );
   } else if (intent === 'tax_udz_inquiry') {
     const { capexZar, projectType } = extractTaxInputs(query);
-    steps.push({
-      stepId: '1',
-      toolName: 'tax_udz_simulator',
-      input: {
+    const centerRef = hasCadastral ? resolveCenterExpr() : center;
+    pushStep(
+      'tax_udz_simulator',
+      {
         capexZar,
         projectType,
-        coord: center,
+        coord: centerRef,
       },
-      rationale: 'Simulate SARS Section 13quad tax depreciation and assess CoCT UDZ spatial eligibility.',
-    });
+      'Simulate SARS Section 13quad tax depreciation and assess CoCT UDZ spatial eligibility.'
+    );
   } else if (intent === 'development_precedent') {
     const { erfNo, suburb } = extractErfAndSuburb(query, request);
     if (erfNo && suburb) {
-      steps.push({
-        stepId: '1',
-        toolName: 'development_precedent',
-        input: { erfNo, suburb },
-        rationale: 'Query official CoCT Building Plan Approvals 2014–2026 register for erf + suburb.',
-      });
+      pushStep(
+        'development_precedent',
+        { erfNo, suburb },
+        'Query official CoCT Building Plan Approvals 2014–2026 register for erf + suburb.'
+      );
+    } else if (cadastral.stepInput) {
+      const resolveStepId = pushStep(
+        'cadastral_resolve',
+        cadastral.stepInput,
+        'Resolve Cape Town cadastral identifier to official erf number, suburb, and SG26 code.'
+      );
+      pushStep(
+        'development_precedent',
+        {
+          erfNo: { $step: resolveStepId, field: 'erfNo' },
+          suburb: { $step: resolveStepId, field: 'suburb' },
+          parcelSg26: { $step: resolveStepId, field: 'sg26Code' },
+        },
+        'Query official CoCT Building Plan Approvals 2014–2026 register using resolved parcel identity.'
+      );
     } else if (center) {
-      steps.push({
-        stepId: '1',
-        toolName: 'cct_valuations',
-        input: { lngLat: center, maxFeatures: 5 },
-        rationale: 'Resolve erf number and suburb at queried point before precedent lookup.',
-      });
+      pushStep(
+        'cct_valuations',
+        { lngLat: center, maxFeatures: 5 },
+        'Resolve erf number and suburb at queried point before precedent lookup.'
+      );
     } else {
       return fallback(query, 'development_precedent', 'erfNo and suburb (or center coordinates) are required');
     }
   } else if (intent === 'heritage_status') {
-    if (!center) {
+    if (!center && !hasCadastral) {
       return fallback(query, 'heritage_status', 'center coordinates are required');
     }
+    const centerRef = resolveCenterExpr();
     const yearBuilt = extractYearBuilt(query);
-    steps.push({
-      stepId: '1',
-      toolName: 'heritage_lookup',
-      input: yearBuilt !== undefined ? { center, yearBuilt } : { center },
-      rationale: 'Evaluate live CoCT HPOZ overlay (ODP_SPLIT_3) and NHRA Section 34 structure age protection.',
-    });
+    pushStep(
+      'heritage_lookup',
+      yearBuilt !== undefined ? { center: centerRef, yearBuilt } : { center: centerRef },
+      'Evaluate live CoCT HPOZ overlay (ODP_SPLIT_3) and NHRA Section 34 structure age protection.'
+    );
   } else if (intent === 'flood_risk_check') {
-    if (!center) {
+    if (!center && !hasCadastral) {
       return fallback(query, 'flood_risk_check', 'center coordinates are required');
     }
-    steps.push({
-      stepId: '1',
-      toolName: 'flood_risk',
-      input: { center, includeCoastalSetback: true },
-      rationale: 'Run Tier-0 flood and coastal setback pre-screen.',
-    });
+    const centerRef = resolveCenterExpr();
+    pushStep(
+      'flood_risk',
+      { center: centerRef, includeCoastalSetback: true },
+      'Run Tier-0 flood and coastal setback pre-screen.'
+    );
   } else if (intent === 'comparable_sales') {
-    if (!center) {
+    if (!center && !hasCadastral) {
       return fallback(query, 'comparable_sales', 'center coordinates are required');
     }
-    steps.push({
-      stepId: '1',
-      toolName: 'cct_comparables',
-      input: { center, radiusMeters, maxFeatures: 10 },
-      rationale: 'Query nearby comparable parcels from the CoCT Property FeatureServer.',
-    });
+    const centerRef = resolveCenterExpr();
+    pushStep(
+      'cct_comparables',
+      { center: centerRef, radiusMeters, maxFeatures: 10 },
+      'Query nearby comparable parcels from the CoCT Property FeatureServer.'
+    );
   } else if (intent === 'parcel_due_diligence') {
-    if (!center) {
+    if (!center && !hasCadastral) {
       return fallback(query, 'parcel_due_diligence', 'center coordinates are required');
+    }
+    let resolveStepId: string | null = null;
+    let centerRef: unknown = center;
+    if (!center && cadastral.stepInput) {
+      resolveStepId = pushStep(
+        'cadastral_resolve',
+        cadastral.stepInput,
+        'Resolve Cape Town cadastral identifier to validated EPSG:4326 [lng, lat] coordinates and parcel metadata.'
+      );
+      centerRef = { $step: resolveStepId, field: 'center' };
     }
     const yearBuilt = extractYearBuilt(query);
     const { erfNo, suburb } = extractErfAndSuburb(query, request);
-    steps.push({
-      stepId: '1',
-      toolName: 'cct_zoning',
-      input: { lngLat: center },
-      rationale: 'Resolve official DMS zoning designation.',
-    });
-    steps.push({
-      stepId: '2',
-      toolName: 'cct_valuations',
-      input: { lngLat: center, maxFeatures: 5 },
-      rationale: 'Resolve official parcel erf, suburb, and ward metadata.',
-    });
-    steps.push({
-      stepId: '3',
-      toolName: 'heritage_lookup',
-      input: yearBuilt !== undefined ? { center, yearBuilt } : { center },
-      rationale: 'Evaluate HPOZ heritage overlay (DATA-022) and NHRA Section 34 status.',
-    });
-    steps.push({
-      stepId: '4',
-      toolName: 'flood_risk',
-      input: { center, includeCoastalSetback: true },
-      rationale: 'Run flood and coastal setback pre-screen.',
-    });
-    if (erfNo && suburb) {
-      steps.push({
-        stepId: '5',
-        toolName: 'development_precedent',
-        input: { erfNo, suburb },
-        rationale: 'Join official CoCT Building Plan Approvals history for erf and suburb.',
-      });
+    pushStep(
+      'cct_zoning',
+      { lngLat: centerRef },
+      'Resolve official DMS zoning designation.'
+    );
+    pushStep(
+      'cct_valuations',
+      { lngLat: centerRef, maxFeatures: 5 },
+      'Resolve official parcel erf, suburb, and ward metadata.'
+    );
+    pushStep(
+      'heritage_lookup',
+      yearBuilt !== undefined ? { center: centerRef, yearBuilt } : { center: centerRef },
+      'Evaluate HPOZ heritage overlay (DATA-022) and NHRA Section 34 status.'
+    );
+    pushStep(
+      'flood_risk',
+      { center: centerRef, includeCoastalSetback: true },
+      'Run flood and coastal setback pre-screen.'
+    );
+    if (resolveStepId) {
+      pushStep(
+        'development_precedent',
+        {
+          erfNo: { $step: resolveStepId, field: 'erfNo' },
+          suburb: { $step: resolveStepId, field: 'suburb' },
+          parcelSg26: { $step: resolveStepId, field: 'sg26Code' },
+        },
+        'Join official CoCT Building Plan Approvals history for resolved erf and suburb.'
+      );
+    } else if (erfNo && suburb) {
+      pushStep(
+        'development_precedent',
+        { erfNo, suburb },
+        'Join official CoCT Building Plan Approvals history for erf and suburb.'
+      );
     }
   } else {
     return fallback(query, intent, undefined);
   }
 
-  steps.push({
-    stepId: String(steps.length + 1),
-    toolName: 'evidence_compile',
-    input: { items: [], notes: `Intents plan for '${query}'` },
-    rationale: 'Bound the run evidence block.',
-  });
+  pushStep(
+    'evidence_compile',
+    { items: [], notes: `Intents plan for '${query}'` },
+    'Bound the run evidence block.'
+  );
 
   return { intent, query, steps };
 }

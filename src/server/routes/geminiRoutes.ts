@@ -200,6 +200,11 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           - propertyExtentsMin (number in square meters)
           - propertyExtentsMax (number in square meters)
           - keyword (string)
+          - erfNo (string, optional Cape Town erf number e.g. '1234' or '20488-RE')
+          - suburb (string, optional Cape Town suburb name e.g. 'Sea Point')
+          - sg26Code (string, optional 21- or 26-character Surveyor-General parcel key)
+          - schemeName (string, optional sectional title scheme name)
+          - farmPortion (string, optional Cape Farm number and portion e.g. 'Portion 4 of Cape Farm 712')
           
           Return ONLY the JSON object.`,
           config: {

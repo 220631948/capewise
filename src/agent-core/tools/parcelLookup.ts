@@ -50,9 +50,15 @@ import type {
   LngLat,
   ToolResult,
 } from '../types';
+import {
+  NULL_ISLAND_EPSILON_1E4,
+  isValidLngLat,
+} from '../../utils/coordinateGuards';
 
 export interface ParcelLookupInput {
   erfNo?: string;
+  suburb?: string;
+  sg26Code?: string;
   lngLat?: LngLat;
 }
 
@@ -62,11 +68,13 @@ export function createParcelLookupTool(
   return {
     name: 'parcel_lookup',
     description:
-      'Look up a single Cape Town land parcel by erf number or [lng, lat] coordinates.',
+      'Look up a single Cape Town land parcel by erf number (with optional suburb), SG26 code, or [lng, lat] coordinates.',
     inputSchema: {
       type: 'object',
       properties: {
         erfNo: { type: 'string' },
+        suburb: { type: 'string' },
+        sg26Code: { type: 'string' },
         lngLat: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
       },
     },
@@ -81,32 +89,53 @@ export function createParcelLookupTool(
       if (!deps.parcelLookup) {
         throw new Error('parcel_lookup is not wired: deps.parcelLookup is missing');
       }
-      if (!input.erfNo && !input.lngLat) {
-        throw new Error('provide erfNo or lngLat');
+      if (!input.erfNo && !input.sg26Code && !input.lngLat) {
+        throw new Error('provide erfNo, sg26Code, or lngLat');
+      }
+      if (input.lngLat) {
+        if (
+          !Array.isArray(input.lngLat) ||
+          input.lngLat.length !== 2 ||
+          !isValidLngLat(input.lngLat[0], input.lngLat[1], NULL_ISLAND_EPSILON_1E4)
+        ) {
+          throw new Error(
+            `Invalid or zero coordinates ${JSON.stringify(input.lngLat)} rejected`
+          );
+        }
       }
       const feature = await deps.parcelLookup(input, ctx);
       if (!feature) {
+        const refLabel = input.sg26Code
+          ? `SG26 ${input.sg26Code}`
+          : input.erfNo
+            ? `erf ${input.erfNo}${input.suburb ? ` in ${input.suburb}` : ''}`
+            : `point ${JSON.stringify(input.lngLat)}`;
         return {
           content: [
             {
               type: 'text',
-              text: `No parcel found for ${input.erfNo ? `erf ${input.erfNo}` : `point ${JSON.stringify(input.lngLat)}`}`,
+              text: `No parcel found for ${refLabel}`,
             },
           ],
           evidence: [],
         };
       }
+      const resolvedVia = input.sg26Code
+        ? `SG26 ${input.sg26Code}`
+        : input.erfNo
+          ? `erf ${input.erfNo}${input.suburb ? ` (${input.suburb})` : ''}`
+          : 'point lookup';
       const evidence: EvidenceItem = {
         id: `${ctx.traceId}:parcel-lookup`,
         source: 'cct-open-data',
         sourceUrl: COCT_PARCEL_SOURCE,
         toolName: 'parcel_lookup',
-        capturedAt: new Date().toISOString(),
+        capturedAt: deps.now().toISOString(),
         geometryType: 'polygon',
         confidence: 'high',
         tier: 1,
         assertions: [
-          `Resolved parcel via ${input.erfNo ? `erf ${input.erfNo}` : 'point lookup'}`,
+          `Resolved parcel via ${resolvedVia}`,
         ],
       };
       return {
