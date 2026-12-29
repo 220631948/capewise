@@ -167,6 +167,19 @@ describe('parseCadastralEntity', () => {
       /rejected by cadastral input guard/
     );
   });
+
+  it('strips trailing noise words and punctuation in linear time on adversarial inputs', () => {
+    assert.equal(normalizeSuburbName('Sea Point zoning', []), 'SEA POINT');
+    assert.equal(normalizeSuburbName('Sea Point due diligence', []), 'SEA POINT');
+    assert.equal(normalizeSuburbName('Sea Point Cape Town', []), 'SEA POINT');
+    assert.equal(normalizeSuburbName('Sea Point?!', []), 'SEA POINT');
+    assert.equal(normalizeSuburbName('Cape Town', []), undefined);
+
+    const start = performance.now();
+    assert.equal(normalizeSuburbName(`${' '.repeat(20_000)}x`, []), undefined);
+    assert.equal(normalizeSuburbName(`${'!'.repeat(20_000)}a`, []), undefined);
+    assert.ok(performance.now() - start < 200, 'normalizeSuburbName must stay linear-time');
+  });
 });
 
 describe('CadastralEntityResolver', () => {

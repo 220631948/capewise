@@ -34,6 +34,8 @@
  * CHANGE NOTES:
  *   - 2026-11-06: Created alongside geocodeRoutes.ts.
  *   - fetch is mocked per-test; no real OpenCage/Nominatim calls occur.
+ *   - 2026-12-29: Check parsed URL hostname for Nominatim mock to satisfy CodeQL
+ *     js/incomplete-url-substring-sanitization.
  *
  * AI AGENT NOTES:
  *   - Do not add requireAuth removal — geocoding is authenticated.
@@ -352,7 +354,8 @@ test('POST /api/geocode/forward rejects [0, 0] cadastre geometry and falls back 
   const originalFetch = globalThis.fetch;
   delete process.env.OPENCAGE_API_KEY;
   (globalThis as any).fetch = makeFetch(async (url) => {
-    if (url.includes('/Property/FeatureServer/0')) {
+    const parsedUrl = new URL(url);
+    if (parsedUrl.pathname.includes('/Property/FeatureServer/0')) {
       return {
         type: 'FeatureCollection',
         features: [
@@ -364,7 +367,7 @@ test('POST /api/geocode/forward rejects [0, 0] cadastre geometry and falls back 
         ],
       };
     }
-    if (url.includes('nominatim.openstreetmap.org')) {
+    if (parsedUrl.hostname === 'nominatim.openstreetmap.org') {
       return [
         {
           display_name: 'Woodstock, Cape Town',

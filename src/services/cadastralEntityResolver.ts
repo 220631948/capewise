@@ -55,6 +55,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-29: Initial unified Cape Town cadastral parser and resolver.
+ *   - 2026-12-29: Replace backtracking trailing noise/punctuation regexes with
+ *     linear-time token/character helpers to satisfy CodeQL js/polynomial-redos.
  *
  * AI AGENT NOTES:
  *   - Keep free of Express, Firebase, and global fetch imports.
@@ -181,8 +183,61 @@ const SAFE_UNIT_PATTERN = /^[A-Z0-9-]{1,16}$/;
 const SQL_INJECTION_PATTERN =
   /(?:--|\/\*|\*\/|;|['"`]|\b(?:union|select|drop|delete|insert|update|exec|where|or\s+1\s*=\s*1)\b)/i;
 
-const TRAILING_NOISE_WORDS =
-  /\s+(?:built|constructed|year|for|with|and|on|within|near|zoning|valuation|heritage|flood|precedent|due\s+diligence|feasibility|comparable|comparables|cape\s+town)\b.*$/i;
+const TRAILING_SINGLE_NOISE_WORDS = new Set([
+  'built',
+  'constructed',
+  'year',
+  'for',
+  'with',
+  'and',
+  'on',
+  'within',
+  'near',
+  'zoning',
+  'valuation',
+  'heritage',
+  'flood',
+  'precedent',
+  'feasibility',
+  'comparable',
+  'comparables',
+]);
+
+const TRAILING_PUNCTUATION_CHARS = new Set(['.', ',', ';', '?', '!']);
+
+function leadingWordToken(token: string): string {
+  const match = /^[a-z0-9_]+/.exec(token.toLowerCase());
+  return match ? match[0] : '';
+}
+
+function stripTrailingNoiseWords(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  const hasLeadingSpace = value.length > 0 && /\s/.test(value[0]);
+  const tokens = trimmed.split(/\s+/);
+  const startIndex = hasLeadingSpace ? 0 : 1;
+  for (let i = startIndex; i < tokens.length; i += 1) {
+    const word = leadingWordToken(tokens[i]);
+    if (TRAILING_SINGLE_NOISE_WORDS.has(word)) {
+      return tokens.slice(0, i).join(' ');
+    }
+    if (word === 'due' && i + 1 < tokens.length && leadingWordToken(tokens[i + 1]) === 'diligence') {
+      return tokens.slice(0, i).join(' ');
+    }
+    if (word === 'cape' && i + 1 < tokens.length && leadingWordToken(tokens[i + 1]) === 'town') {
+      return tokens.slice(0, i).join(' ');
+    }
+  }
+  return tokens.join(' ');
+}
+
+function stripTrailingPunctuation(value: string): string {
+  let end = value.length;
+  while (end > 0 && TRAILING_PUNCTUATION_CHARS.has(value[end - 1])) {
+    end -= 1;
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
 
 /**
  * Escapes single quotes for ArcGIS REST SQL string literals.
@@ -205,11 +260,7 @@ function assertSafeToken(value: string, pattern: RegExp, label: string): string 
 
 function cleanSuburbCandidate(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
-  const cleaned = raw
-    .replace(TRAILING_NOISE_WORDS, '')
-    .replace(/[.,;?!]+$/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const cleaned = stripTrailingPunctuation(stripTrailingNoiseWords(raw)).trim();
   if (cleaned.length < 2) return undefined;
   if (/^cape town(?:\s+cbd)?$/i.test(cleaned)) return undefined;
   if (hasSqlInjectionTokens(cleaned)) return undefined;
@@ -339,9 +390,7 @@ export function parseCadastralEntity(rawQuery: string): ParsedCadastralEntity | 
     );
     if (unitSchemeMatch) {
       const unitNumber = unitSchemeMatch[1].trim().toUpperCase();
-      const rawScheme = unitSchemeMatch[2]
-        .replace(TRAILING_NOISE_WORDS, '')
-        .replace(/\s+/g, ' ')
+      const rawScheme = stripTrailingNoiseWords(unitSchemeMatch[2])
         .trim()
         .toUpperCase();
       if (SAFE_UNIT_PATTERN.test(unitNumber) && SAFE_SCHEME_PATTERN.test(rawScheme)) {
@@ -359,9 +408,7 @@ export function parseCadastralEntity(rawQuery: string): ParsedCadastralEntity | 
       /\b(?:sectional\s+title(?:\s+scheme)?|ss)\s+([A-Za-z0-9][A-Za-z0-9\s&'/-]{1,64}?)(?:\s*$|[.,;?!]|\s+(?:in|at)\s+[A-Za-z]|\s+(?:unit|section)\s+[A-Za-z0-9-]+)/i
     );
     if (schemeOnlyMatch) {
-      const rawScheme = schemeOnlyMatch[1]
-        .replace(TRAILING_NOISE_WORDS, '')
-        .replace(/\s+/g, ' ')
+      const rawScheme = stripTrailingNoiseWords(schemeOnlyMatch[1])
         .trim()
         .toUpperCase();
       const trailingUnit = query.match(/\b(?:unit|section)\s+([A-Za-z0-9-]{1,16})\b/i);
