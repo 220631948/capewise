@@ -19,15 +19,14 @@
  *   MapPage dynamic vector layers, and CadastreDataTableModal workbench.
  *
  * KEY ELEMENTS:
- *   - CityOfCapeTownProvider class (implements GeospatialDataProvider)
- *   - checkHealth(): Verifies upstream ArcGIS proxy connectivity
- *   - discoverLayers(): Returns curated municipal layers and live search hits
+ *   - CityOfCapeTownProvider class (extends OpenDataGeospatialProvider)
+ *   - discoverLayers(): Returns curated municipal layers and live ArcGIS Hub search hits
  *   - fetchGeoJson(): Fetches live GeoJSON with optional bounding box filtering
  *
  * DEPENDENCIES:
- *   - @/types/geospatialProvider (GeospatialDataProvider, DiscoveredGeospatialLayer, etc.)
- *   - @/types/openData (OpenDatasetItem)
- *   - @/services/openDataCatalogService (CURATED_OPEN_DATASETS, queryOpenDatasetGeoJson, searchLiveArcGisHub)
+ *   - ./OpenDataGeospatialProvider (shared Open Data base class)
+ *   - @/types/geospatialProvider (DiscoveredGeospatialLayer)
+ *   - @/services/openDataCatalogService (getOpenDatasetById, queryOpenDatasetGeoJson, searchLiveArcGisHub)
  *   - geojson (FeatureCollection)
  *
  * DATA FLOW:
@@ -38,6 +37,7 @@
  *
  * CHANGE NOTES:
  *   - Integrated into CapeWise Extensible Provider Architecture
+ *   - Extracted shared Open Data mapping, health checks, and metadata lookup to OpenDataGeospatialProvider
  *   - Live proxying routes exclusively through /api/proxy to maintain zero-token client security
  *   - Enforces EPSG:4326 [longitude, latitude] invariants and rejects [0,0] Null-Island
  *
@@ -47,130 +47,53 @@
  * ============================================================
  */
 
-import type {
-  GeospatialDataProvider,
-  DiscoveredGeospatialLayer,
-  GeospatialLayerMetadata,
-  ProviderHealthStatus
-} from '@/types/geospatialProvider';
+import type { DiscoveredGeospatialLayer } from '@/types/geospatialProvider';
 import {
-  CURATED_OPEN_DATASETS,
   getOpenDatasetById,
   queryOpenDatasetGeoJson,
   searchLiveArcGisHub
 } from '@/services/openDataCatalogService';
-import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
-import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
+import { OpenDataGeospatialProvider } from './OpenDataGeospatialProvider';
 
-export class CityOfCapeTownProvider implements GeospatialDataProvider {
-  readonly id = 'cct-arcgis-provider';
-  readonly name = 'City of Cape Town Open Data';
-  readonly sourceType = 'cct_arcgis_hub' as const;
-  readonly description =
-    'Official statutory GIS cadastre, zoning, valuation rolls, and municipal infrastructure from City of Cape Town ArcGIS Online Organization nyYfO9SxHU2ChQd9 and esapqa.capetown.gov.za.';
-  readonly defaultAttribution =
-    'City of Cape Town — Open Data Portal (Spatial Planning & Environment)';
-
-  private curatedLayers: DiscoveredGeospatialLayer[] = [];
-
+export class CityOfCapeTownProvider extends OpenDataGeospatialProvider<'cct_arcgis_hub'> {
   constructor() {
-    this.initializeCuratedCatalog();
-  }
-
-  private initializeCuratedCatalog(): void {
-    const cctItems = CURATED_OPEN_DATASETS.filter(
-      item => item.sourcePortal === 'City of Cape Town ODP'
-    );
-
-    this.curatedLayers = cctItems.map(item => this.mapOpenDatasetToDiscoveredLayer(item));
-  }
-
-  private mapOpenDatasetToDiscoveredLayer(item: OpenDatasetItem): DiscoveredGeospatialLayer {
-    const metadata: GeospatialLayerMetadata = {
-      id: item.id,
-      title: item.title,
-      description: item.description,
-      source: 'cct_arcgis_hub',
-      provenance: 'live_external_layer',
-      attribution: item.attribution || this.defaultAttribution,
-      license: item.license || 'City of Cape Town Open Data Policy',
-      crs: 'EPSG:4326',
-      geometryKind: item.geometryType,
-      renderType: 'vector_geojson',
+    super({
+      id: 'cct-arcgis-provider',
+      name: 'City of Cape Town Open Data',
+      sourceType: 'cct_arcgis_hub',
+      description:
+        'Official statutory GIS cadastre, zoning, valuation rolls, and municipal infrastructure from City of Cape Town ArcGIS Online Organization nyYfO9SxHU2ChQd9 and esapqa.capetown.gov.za.',
+      defaultAttribution:
+        'City of Cape Town — Open Data Portal (Spatial Planning & Environment)',
+      sourcePortal: 'City of Cape Town ODP',
+      defaultLicense: 'City of Cape Town Open Data Policy',
       spatialCoverage: 'City of Cape Town Metropolitan Municipality',
-      updateFrequency: item.updateCycle,
-      defaultColor: item.color,
       defaultOpacity: 0.85,
-      tags: item.tags,
-      fieldDefinitions: item.keyFields.map(f => ({ name: f, type: 'string', alias: f }))
-    };
-
-    return {
-      id: item.id,
-      title: item.title,
-      description: item.description,
-      providerId: this.id,
-      source: 'cct_arcgis_hub',
-      provenance: 'live_external_layer',
-      category: item.category,
-      geometryKind: item.geometryType,
-      renderType: 'vector_geojson',
-      metadata,
-      serviceUrl: `${item.serviceUrl}/${item.layerId}`,
-      isConfigured: true,
-      featureCountEstimate: item.recordCountEstimate,
-      featured: item.featured
-    };
-  }
-
-  async checkHealth(): Promise<ProviderHealthStatus> {
-    const startTime = Date.now();
-    try {
-      // Test proxy reachability via a lightweight ArcGIS server ping
-      const testUrl =
-        'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services?f=json';
-      const proxyUrl = `/api/proxy?url=${encodeURIComponent(testUrl)}`;
-      const res = await fetch(proxyUrl);
-      const latencyMs = Date.now() - startTime;
-
-      if (!res.ok) {
-        return {
-          status: 'degraded',
-          message: `CoCT ArcGIS proxy returned HTTP ${res.status}`,
-          lastChecked: new Date().toISOString(),
-          latencyMs
-        };
+      health: {
+        testUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services?f=json',
+        degradedMessagePrefix: 'CoCT ArcGIS proxy returned HTTP',
+        readyMessage: 'City of Cape Town ArcGIS FeatureServer online and responsive',
+        offlineFallbackMessage: 'Failed to reach CoCT ArcGIS services'
       }
-
-      return {
-        status: 'ready',
-        message: 'City of Cape Town ArcGIS FeatureServer online and responsive',
-        lastChecked: new Date().toISOString(),
-        latencyMs
-      };
-    } catch (err: unknown) {
-      return {
-        status: 'offline',
-        message: err instanceof Error ? err.message : 'Failed to reach CoCT ArcGIS services',
-        lastChecked: new Date().toISOString(),
-        latencyMs: Date.now() - startTime
-      };
-    }
+    });
   }
 
-  async discoverLayers(query?: string, category?: string): Promise<DiscoveredGeospatialLayer[]> {
+  override async discoverLayers(
+    query?: string,
+    category?: string
+  ): Promise<DiscoveredGeospatialLayer[]> {
     const cleanQuery = (query || '').toLowerCase().trim();
 
     // 1. Filter local curated layers
-    const matchedCurated = filterDiscoveredLayers(this.curatedLayers, query, category);
+    const matchedCurated = await super.discoverLayers(query, category);
 
     // 2. If user provided a specific search query with > 2 characters, search remote ArcGIS Hub
     if (cleanQuery.length >= 3) {
       try {
         const liveHits = await searchLiveArcGisHub(cleanQuery);
         const discoveredLive = liveHits
-          .filter(hit => !this.curatedLayers.some(c => c.id === hit.id))
+          .filter(hit => !this.catalogLayers.some(c => c.id === hit.id))
           .map(hit => this.mapOpenDatasetToDiscoveredLayer(hit));
 
         return [...matchedCurated, ...discoveredLive];
@@ -181,10 +104,6 @@ export class CityOfCapeTownProvider implements GeospatialDataProvider {
     }
 
     return matchedCurated;
-  }
-
-  async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
-    return findLayerMetadata(this.curatedLayers, layerId);
   }
 
   async fetchGeoJson(
