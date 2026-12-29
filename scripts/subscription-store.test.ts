@@ -137,3 +137,70 @@ test('SubscriptionStore: resetBillingCycleUsage resets usage and updates period'
   assert.equal(sub.currentPeriodStart, '2026-10-15T00:00:00Z');
   assert.equal(sub.currentPeriodEnd, '2026-11-15T00:00:00Z');
 });
+
+test('SubscriptionStore: recordExportUsage allows canceled subscriptions until currentPeriodEnd and enforces quota', async () => {
+  const fakeDb = createFakeFirestore();
+  const subStore = new SubscriptionStore({ db: fakeDb as any });
+
+  await subStore.upsertSubscription({
+    tenantId: 'tenant-grace',
+    planId: 'pro',
+    status: 'canceled',
+    cancelAtPeriodEnd: true,
+    canceledAt: '2026-12-10T00:00:00Z',
+    currentPeriodStart: '2026-12-01T00:00:00Z',
+    currentPeriodEnd: '2027-01-01T00:00:00Z',
+    exportQuota: 2,
+    exportsUsed: 1,
+    updatedAt: '2026-12-10T00:00:00Z',
+  });
+
+  const beforePeriodEnd = new Date('2026-12-20T00:00:00Z');
+  const firstGraceExport = await subStore.recordExportUsage('tenant-grace', beforePeriodEnd);
+  assert.equal(firstGraceExport.allowed, true);
+  assert.equal(firstGraceExport.remaining, 0);
+
+  // Quota exhausted during grace period must still be rejected
+  const exhaustedGraceExport = await subStore.recordExportUsage('tenant-grace', beforePeriodEnd);
+  assert.equal(exhaustedGraceExport.allowed, false);
+  assert.equal(exhaustedGraceExport.remaining, 0);
+
+  // Reset usage but move past currentPeriodEnd -> must be denied
+  await subStore.upsertSubscription({
+    tenantId: 'tenant-grace',
+    planId: 'pro',
+    status: 'canceled',
+    cancelAtPeriodEnd: true,
+    canceledAt: '2026-12-10T00:00:00Z',
+    currentPeriodStart: '2026-12-01T00:00:00Z',
+    currentPeriodEnd: '2027-01-01T00:00:00Z',
+    exportQuota: 2,
+    exportsUsed: 0,
+    updatedAt: '2026-12-10T00:00:00Z',
+  });
+  const afterPeriodEnd = new Date('2027-01-02T00:00:00Z');
+  const expiredExport = await subStore.recordExportUsage('tenant-grace', afterPeriodEnd);
+  assert.equal(expiredExport.allowed, false);
+  assert.equal(expiredExport.remaining, 0);
+});
+
+test('SubscriptionStore: recordExportUsage denies canceled subscriptions without cancelAtPeriodEnd', async () => {
+  const fakeDb = createFakeFirestore();
+  const subStore = new SubscriptionStore({ db: fakeDb as any });
+
+  await subStore.upsertSubscription({
+    tenantId: 'tenant-hard-canceled',
+    planId: 'pro',
+    status: 'canceled',
+    cancelAtPeriodEnd: false,
+    currentPeriodStart: '2026-12-01T00:00:00Z',
+    currentPeriodEnd: '2027-01-01T00:00:00Z',
+    exportQuota: 10,
+    exportsUsed: 0,
+    updatedAt: '2026-12-10T00:00:00Z',
+  });
+
+  const result = await subStore.recordExportUsage('tenant-hard-canceled', new Date('2026-12-20T00:00:00Z'));
+  assert.equal(result.allowed, false);
+  assert.equal(result.remaining, 0);
+});

@@ -12,7 +12,7 @@
  */
 
 import { PLAN_CATALOG, type PaidPlanTier } from './planCatalog.js';
-import type { SubscriptionRecord } from './types.js';
+import { isSubscriptionEntitledForPeriod, type SubscriptionRecord } from './types.js';
 
 export type SanitizedSubscription<T extends object = SubscriptionRecord> = Omit<
   T,
@@ -84,7 +84,10 @@ export class SubscriptionStore {
     await docRef.set(record, { merge: true });
   }
 
-  async recordExportUsage(tenantId: string): Promise<{ allowed: boolean; remaining: number }> {
+  async recordExportUsage(
+    tenantId: string,
+    now: Date | number = Date.now()
+  ): Promise<{ allowed: boolean; remaining: number }> {
     const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
 
     return this.deps.db.runTransaction(async (transaction) => {
@@ -94,7 +97,7 @@ export class SubscriptionStore {
       }
 
       const data = snap.data() as SubscriptionRecord;
-      if (data.status !== 'active') {
+      if (!isSubscriptionEntitledForPeriod(data, now)) {
         return { allowed: false, remaining: 0 };
       }
 
