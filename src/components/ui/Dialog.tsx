@@ -58,6 +58,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { cn } from "@/lib/utils";
 import { X } from "lucide-react";
 import { IconButton } from "@/components/ui/IconButton";
+import { usePortalContainer } from "@/contexts/PortalContainerContext";
 
 export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
@@ -103,6 +104,7 @@ export interface DialogContentProps
   align?: DialogAlign;
   hideCloseButton?: boolean;
   overlayClassName?: string;
+  portalContainer?: HTMLElement | null;
 }
 
 export const DialogContent = ({
@@ -112,34 +114,40 @@ export const DialogContent = ({
   align = "center",
   hideCloseButton = false,
   overlayClassName,
+  portalContainer,
   ref,
   ...props
-}: DialogContentProps) => (
-  <DialogPortal>
-    <DialogOverlay className={overlayClassName} />
-    <DialogPrimitive.Content
-      ref={ref}
-      className={cn(
-        "fixed z-dialog grid w-[calc(100%-1.5rem)] gap-4 border border-border-default bg-elevated p-4 sm:p-6 text-fg-primary shadow-elevation-3 overlay-modal-motion sm:rounded-xl max-h-[calc(100vh-2rem)] overflow-y-auto",
-        DIALOG_SIZE_CLASSES[size],
-        DIALOG_ALIGN_CLASSES[align],
-        className
-      )}
-      {...props}
-    >
-      {children}
-      {!hideCloseButton && (
-        <DialogPrimitive.Close asChild>
-          <IconButton
-            icon={X}
-            label="Close dialog"
-            className="absolute right-3 top-3"
-          />
-        </DialogPrimitive.Close>
-      )}
-    </DialogPrimitive.Content>
-  </DialogPortal>
-);
+}: DialogContentProps) => {
+  const contextPortalContainer = usePortalContainer();
+  const resolvedPortalContainer = portalContainer ?? contextPortalContainer ?? undefined;
+
+  return (
+    <DialogPortal container={resolvedPortalContainer}>
+      <DialogOverlay className={overlayClassName} />
+      <DialogPrimitive.Content
+        ref={ref}
+        className={cn(
+          "fixed z-dialog grid w-[calc(100%-1.5rem)] gap-4 border border-border-default bg-elevated p-4 sm:p-6 text-fg-primary shadow-elevation-3 overlay-modal-motion sm:rounded-xl max-h-[calc(100vh-2rem)] overflow-y-auto",
+          DIALOG_SIZE_CLASSES[size],
+          DIALOG_ALIGN_CLASSES[align],
+          className
+        )}
+        {...props}
+      >
+        {children}
+        {!hideCloseButton && (
+          <DialogPrimitive.Close asChild>
+            <IconButton
+              icon={X}
+              label="Close dialog"
+              className="absolute right-3 top-3"
+            />
+          </DialogPrimitive.Close>
+        )}
+      </DialogPrimitive.Content>
+    </DialogPortal>
+  );
+};
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
 export const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
