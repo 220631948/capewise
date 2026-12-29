@@ -79,12 +79,20 @@ export interface UserMismatchItem {
   severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'INFO';
   targetUidOrId: string;
   email: string;
-  sqlRecord?: any;
-  authRecord?: any;
-  firestoreRecord?: any;
+  sqlRecord?: unknown;
+  authRecord?: unknown;
+  firestoreRecord?: unknown;
   issueDescription: string;
   impact: string;
   recommendedFix: string;
+}
+
+export interface DiagnosticUserRecord {
+  uid?: string;
+  id?: string | number;
+  email?: string;
+  role?: string;
+  [key: string]: unknown;
 }
 
 export interface MismatchReportResponse {
@@ -94,15 +102,15 @@ export interface MismatchReportResponse {
     totalFirestoreProfiles: number;
     totalMismatches: number;
     usr3ErrorDetected: boolean;
-    usr3Details?: any;
+    usr3Details?: unknown;
     sqlActive: boolean;
     sqlError?: string;
     timestamp: string;
   };
   mismatches: UserMismatchItem[];
-  authUsers: any[];
-  sqlUsers: any[];
-  firestoreUsers?: any[];
+  authUsers: DiagnosticUserRecord[];
+  sqlUsers: DiagnosticUserRecord[];
+  firestoreUsers?: DiagnosticUserRecord[];
 }
 
 export interface UserAuthSqlMismatchPanelProps {
@@ -147,9 +155,9 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
       }
 
       setInternalReport(data);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("[USER_MISMATCH_PANEL_ERR]", err);
-      setError(err.message || 'Error executing diagnostic report');
+      setError(err instanceof Error ? err.message : 'Error executing diagnostic report');
     } finally {
       setInternalLoading(false);
     }
@@ -187,9 +195,9 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
           setFixResults(data);
           // Refresh report after fix
           await handleRefresh();
-        } catch (err: any) {
+        } catch (err: unknown) {
           console.error("[FIX_MISMATCH_ERR]", err);
-          setError(err.message || 'Error executing mismatch reconciliation');
+          setError(err instanceof Error ? err.message : 'Error executing mismatch reconciliation');
         } finally {
           setFixing(false);
         }

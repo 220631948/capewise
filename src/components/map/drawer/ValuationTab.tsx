@@ -45,7 +45,7 @@
  *   - 2026-09-16: Extracted from RightDetailDrawer.tsx (Phase 3 decomposition).
  *   - 2026-11-07: Refined Spatial Studio aesthetic: replaced non-compliant emerald/purple
  *     tokens with state-success and primary-*; formatted currency and figures with
- *     tabular-nums font-mono text-xs font-semibold; applied text-[10px] font-bold uppercase
+ *     tabular-nums font-mono text-xs font-semibold; applied text-caption font-bold uppercase
  *     tracking-wider micro-labels; ensured min-44px touch targets on CMA select dropdowns with focus-ring.
  *   - 2026-11-08: CMA filter toolbar stacks to a single column below the `sm` breakpoint
  *     (was a fixed 3-up `grid-cols-3` that cramped the selects in a narrow drawer) and
@@ -92,16 +92,18 @@ import { MarketSegmentsPanel } from '@/components/segments/MarketSegmentsPanel';
 import { ForecastPanel } from '@/components/forecast/ForecastPanel';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import {
-  computeCoctRates,
-  type CoctRatesCategory,
+  computeMunicipalRatesSafe,
+  type MunicipalRatesSafeCategory,
 } from '@/services/SpatialComputationService';
+import { isProvincialFarmProperties } from '@/services/provincialFarmService';
 import { cn } from '@/lib/utils';
 import { formatZar } from '@/utils/formatters';
 import { buildRatesCalculatorPath } from '@/utils/ratesCalculatorUrl';
 import type { DrawerTabComponentProps } from './types';
 
-function resolveCategoryFromZoning(zoning?: string): CoctRatesCategory {
+function resolveCategoryFromZoning(zoning?: string): MunicipalRatesSafeCategory {
   const z = String(zoning || '').toUpperCase();
+  if (/(?:^|[\s\-_/])(AG|AG1|AG2)|AGRICULTURAL|RURAL|FARM/i.test(z)) return 'agricultural';
   if (/(?:^|[\s\-_/])(GI|IND)|INDUSTRIAL/i.test(z)) return 'industrial';
   if (/(?:^|[\s\-_/])(GB|MU|LB|CI|BUS|COM)|COMMERCIAL|BUSINESS/i.test(z) && !/SINGLE RESIDENTIAL/i.test(z)) {
     return 'commercial';
@@ -134,13 +136,22 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
   const hasVerifiedValuation =
     valuationResult.estimatedValue != null &&
     valuationResult.valuationMethod !== 'Pending Calibration';
+  const isProvincialFarm = React.useMemo(() => isProvincialFarmProperties(feature), [feature]);
   const ratesCategory = resolveCategoryFromZoning(feature.zoning);
-  const postSapoaRates = React.useMemo(() => {
+  const safeRatesOutcome = React.useMemo(() => {
+    if (isProvincialFarm || ratesCategory === 'agricultural') {
+      return computeMunicipalRatesSafe({
+        marketValueZar: rawValuationZar,
+        category: 'agricultural',
+        municipality: (feature as Record<string, any>).municipality ?? (feature as Record<string, any>).properties?.MUNICNAME ?? null,
+        isProvincialFarm,
+      });
+    }
     if (typeof rawValuationZar !== 'number' || !Number.isFinite(rawValuationZar) || rawValuationZar <= 0) {
       return null;
     }
     try {
-      return computeCoctRates({
+      return computeMunicipalRatesSafe({
         marketValueZar: rawValuationZar,
         category: ratesCategory,
         includeFixedUtilities: true,
@@ -148,7 +159,11 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
     } catch {
       return null;
     }
-  }, [rawValuationZar, ratesCategory]);
+  }, [rawValuationZar, ratesCategory, isProvincialFarm, feature]);
+  const postSapoaRates =
+    safeRatesOutcome?.status === 'computed' ? safeRatesOutcome.result : null;
+  const agriculturalRatesPending =
+    safeRatesOutcome?.status === 'pending_verification' ? safeRatesOutcome : null;
 
   const subjectCoordinates = React.useMemo(() => extractParcelLngLat(feature), [feature]);
   const subjectAreaSqm = React.useMemo(() => {
@@ -231,7 +246,19 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
           )}
         </div>
 
-        {(postSapoaRates || coctRatesResult) && (
+        {agriculturalRatesPending ? (
+          <div className="pt-2 border-t border-state-warning/25 text-xs space-y-1">
+            <span className="text-caption font-bold uppercase tracking-wider text-state-warning block">
+              Agricultural Tariff Pending Verification
+            </span>
+            <p className="text-fg-primary leading-relaxed">
+              {agriculturalRatesPending.message}
+            </p>
+            <p className="text-caption text-fg-secondary leading-relaxed">
+              {agriculturalRatesPending.disclaimer}
+            </p>
+          </div>
+        ) : (postSapoaRates || coctRatesResult) && (
           <div className="pt-2 border-t border-primary-500/15 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div className="min-w-0">
               <span className="text-surface-500 block text-caption font-bold uppercase tracking-wider">FY2026/27 Post-SAPOA Monthly Rates:</span>
@@ -260,42 +287,44 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
           </div>
         )}
 
-        <div className="pt-1">
-          {onOpenRatesCalculator ? (
-            <button
-              type="button"
-              onClick={() =>
-                onOpenRatesCalculator({
-                  valuationZar: typeof rawValuationZar === 'number' && rawValuationZar > 0 ? rawValuationZar : undefined,
-                  category: ratesCategory,
-                  label: feature.erfNumber ? `ERF ${feature.erfNumber}` : undefined,
-                })
-              }
-              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-primary-500/30 bg-primary-600 text-surface-50 hover:bg-primary-700 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            >
-              <Calculator className="h-3.5 w-3.5" aria-hidden />
-              <span>Open Rates Calculator</span>
-            </button>
-          ) : (
-            <Link
-              to={buildRatesCalculatorPath({
-                val:
-                  typeof rawValuationZar === 'number' &&
-                  Number.isFinite(rawValuationZar) &&
-                  rawValuationZar > 0
-                    ? rawValuationZar
-                    : null,
-                cat: ratesCategory,
-                erf: feature.erfNumber ?? null,
-                suburb: subjectParcelInput.suburb ?? null,
-              })}
-              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-primary-500/30 bg-primary-600 text-surface-50 hover:bg-primary-700 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            >
-              <Calculator className="h-3.5 w-3.5" aria-hidden />
-              <span>Open Rates Calculator</span>
-            </Link>
-          )}
-        </div>
+        {ratesCategory !== 'agricultural' && (
+          <div className="pt-1">
+            {onOpenRatesCalculator ? (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenRatesCalculator({
+                    valuationZar: typeof rawValuationZar === 'number' && rawValuationZar > 0 ? rawValuationZar : undefined,
+                    category: ratesCategory,
+                    label: feature.erfNumber ? `ERF ${feature.erfNumber}` : undefined,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-primary-500/30 bg-primary-600 text-surface-50 hover:bg-primary-700 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                <Calculator className="h-3.5 w-3.5" aria-hidden />
+                <span>Open Rates Calculator</span>
+              </button>
+            ) : (
+              <Link
+                to={buildRatesCalculatorPath({
+                  val:
+                    typeof rawValuationZar === 'number' &&
+                    Number.isFinite(rawValuationZar) &&
+                    rawValuationZar > 0
+                      ? rawValuationZar
+                      : null,
+                  cat: ratesCategory,
+                  erf: feature.erfNumber ?? null,
+                  suburb: subjectParcelInput.suburb ?? null,
+                })}
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-primary-500/30 bg-primary-600 text-surface-50 hover:bg-primary-700 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                <Calculator className="h-3.5 w-3.5" aria-hidden />
+                <span>Open Rates Calculator</span>
+              </Link>
+            )}
+          </div>
+        )}
 
         {/* Statutory MPRA Lifecycle & Rates Policy Disclosure */}
         <div className="mt-2 pt-2 border-t border-primary-500/15 text-micro text-fg-secondary space-y-1">
@@ -323,9 +352,13 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
       ) : (
         <EmptyState
           title="Insufficient Verified Market Data"
-          description="No verified municipal roll value or calibrated AVM figure is attached to this parcel yet. Run the standalone CoCT FY2026/27 Rates Calculator to model a custom valuation."
+          description={
+            ratesCategory === 'agricultural'
+              ? 'No verified municipal roll value is attached to this agricultural parcel. Confirm the local municipality tariff schedule and agricultural valuation roll before quoting rates.'
+              : 'No verified municipal roll value or calibrated AVM figure is attached to this parcel yet. Run the standalone CoCT FY2026/27 Rates Calculator to model a custom valuation.'
+          }
           action={
-            onOpenRatesCalculator
+            onOpenRatesCalculator && ratesCategory !== 'agricultural'
               ? {
                   label: 'Open Rates Calculator',
                   onClick: () =>

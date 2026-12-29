@@ -106,7 +106,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ServiceHotspotService } from "@/services/planning/ServiceHotspotService";
-import { coctFY2025 } from "@/services/SpatialComputationService";
+import { computeCoctRates } from "@/services/municipalRatesService";
 import { LandingMiniMap } from "./LandingMiniMap";
 import { buildParcelFocusHandoff } from "@/lib/mapNavigationState";
 
@@ -203,22 +203,25 @@ export const LiveMvpGisCard: React.FC = () => {
   }, [current.suburb]);
 
   const valuationMatrix = useMemo(() => {
-    return coctFY2025(current.valuationZar, current.zoningCode);
+    const isNonResidential =
+      current.zoningCode.startsWith("MU") ||
+      current.zoningCode.startsWith("GB") ||
+      current.zoningCode.startsWith("GI");
+    return computeCoctRates({
+      marketValueZar: current.valuationZar,
+      category: isNonResidential ? "commercial" : "residential",
+      includeFixedUtilities: false,
+    });
   }, [current.valuationZar, current.zoningCode]);
 
-  const taxableValuation = valuationMatrix.taxableValueZar;
-  const monthlyRates = valuationMatrix.monthlyPropertyRatesZar;
-  const annualRates = Math.round(monthlyRates * 12);
-  const monthlyWaterBase = valuationMatrix.monthlyWaterBaseZar;
-  const monthlyRefuse = valuationMatrix.monthlyRefuseBaseZar;
-  const totalMonthlyOverhead = valuationMatrix.totalMonthlyUtilityEstimateZar;
-  const rateFactor = valuationMatrix.isCommercial
-    ? valuationMatrix.band.commercialRateFactor
-    : valuationMatrix.band.residentialRateFactor;
+  const taxableValuation = valuationMatrix.rateableValueZar;
+  const monthlyRates = valuationMatrix.monthlyRatesZar;
+  const annualRates = valuationMatrix.annualRatesZar;
+  const rateFactor = valuationMatrix.rateFactor;
 
   // Live SHA-256 on fixture change: hash deterministic payload (address|erf|valuation|coords|zoning|timestamp seed)
   useEffect(() => {
-    const payload = `${current.id}|${current.address}|${current.erfNumber}|${current.valuationZar}|${current.coordinates[0]},${current.coordinates[1]}|${current.zoningCode}|GV2025|CapeWiseGIS`;
+    const payload = `${current.id}|${current.address}|${current.erfNumber}|${current.valuationZar}|${current.coordinates[0]},${current.coordinates[1]}|${current.zoningCode}|FY2026_27|CapeWiseGIS`;
     setDigestInput(payload);
     sha256Hex(payload)
       .then((hex) => setLiveDigest(hex))
@@ -250,7 +253,7 @@ export const LiveMvpGisCard: React.FC = () => {
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white font-display">Interactive Property Intelligence Sandbox</h2>
           <p className="text-surface-300 text-xs sm:text-sm mt-0.5">
-            Municipal rate factors come from the FY2025 band table in this product — advisory. Buffer and zoning math runs live in your browser on the sample parcels.
+            Municipal rate factors model the City of Cape Town FY2026/27 post-SAPOA uniform schedule — advisory. Buffer and zoning math runs live in your browser on the sample parcels.
           </p>
         </div>
 
@@ -370,7 +373,7 @@ export const LiveMvpGisCard: React.FC = () => {
               : "bg-surface-800/80 border border-surface-700/60 text-surface-200 hover:bg-surface-800 hover:text-white"
           }`}
         >
-          <Calculator className="w-3.5 h-3.5" aria-hidden="true" /> Municipal Rates (FY2025 model)
+          <Calculator className="w-3.5 h-3.5" aria-hidden="true" /> Municipal Rates (FY2026/27 model)
         </button>
         <button
           role="tab"
@@ -467,11 +470,15 @@ export const LiveMvpGisCard: React.FC = () => {
 
               <div className="bg-surface-950/80 border border-surface-800 rounded-2xl p-4.5 flex flex-col justify-between">
                 <div>
-                  <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">Total Municipal Utilities</span>
+                  <span className="text-surface-300 text-xs font-mono uppercase tracking-wider font-semibold">Tariff Schedule</span>
                   <div className="text-2xl font-bold text-state-info font-mono mt-1">
-                    R {totalMonthlyOverhead.toLocaleString()} <span className="text-xs text-surface-300 font-sans">/ mo</span>
+                    FY2026/27 <span className="text-xs text-surface-300 font-sans">post-SAPOA</span>
                   </div>
-                  <p className="text-surface-300 text-micro mt-1">Water, electricity-service and refuse components come from the FY2025 band model; actual charges depend on the registered account.</p>
+                  <p className="text-surface-300 text-micro mt-1">Uniform rating factors with R 620,000 residential exemption threshold. Utility availability charges depend on meter size — explore scenarios in the{' '}
+                    <Link to="/rates" className="text-primary-400 underline underline-offset-2 hover:text-primary-300">
+                      Rates Calculator
+                    </Link>.
+                  </p>
                 </div>
                 <div className="pt-3 border-t border-surface-800/80 flex items-center justify-between text-xs text-surface-200">
                   <span className="flex items-center gap-1">
