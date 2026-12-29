@@ -3507,6 +3507,18 @@ async function startServer() {
           });
         }
 
+        const token = existing.gatewaySubscriptionToken?.trim() || '';
+        if (existing.status === 'canceled' || (existing.cancelAtPeriodEnd && Boolean(token))) {
+          return res.status(409).json({
+            error:
+              "This subscription mandate was canceled at PayFast and cannot be resumed in place. Start a new checkout session to resubscribe.",
+            code: "SUBSCRIPTION_CANCELED_RESUBSCRIBE_REQUIRED",
+            action: "resubscribe",
+            checkoutEndpoint: "/api/billing/create-checkout-session",
+            planId: existing.planId,
+          });
+        }
+
         if (!existing.cancelAtPeriodEnd) {
           return res.status(400).json({
             error: "Auto-renewal is already active for this workspace.",
@@ -3519,41 +3531,6 @@ async function startServer() {
             error: "The current billing period has already ended. Please start a new subscription.",
             code: "PERIOD_ENDED",
           });
-        }
-
-        const token = existing.gatewaySubscriptionToken?.trim() || '';
-        if (token) {
-          const provider = resolvePaymentProvider(process.env);
-          if (!provider || typeof provider.unpauseSubscription !== 'function') {
-            return res.status(503).json({
-              error: "Payment gateway is not configured to resume recurring mandates.",
-              code: "PSP_NOT_CONFIGURED",
-            });
-          }
-
-          let pspRes;
-          try {
-            pspRes = await provider.unpauseSubscription({ token });
-          } catch (pspErr) {
-            if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
-              return res.status(503).json({
-                error: "PayFast merchant credentials are incomplete.",
-                code: "PSP_NOT_CONFIGURED",
-              });
-            }
-            console.error('[Billing] Upstream PayFast resume error:', pspErr);
-            return res.status(502).json({
-              error: "Could not reach PayFast to resume auto-renewal. Please retry.",
-              code: "PSP_RESUME_FAILED",
-            });
-          }
-
-          if (!pspRes.success) {
-            return res.status(502).json({
-              error: pspRes.message || "PayFast rejected the resume request.",
-              code: "PSP_RESUME_FAILED",
-            });
-          }
         }
 
         const updated = await subStore.resumeSubscription(tenantId);
@@ -6661,14 +6638,16 @@ async function startServer() {
 
   // ---------------------------------------------------------------------------
   // PermitWise Consent Use & Rezoning Prerequisite Engine (PBI-038 / FEAT-PERM-001)
-  // Authenticated evaluation of statutory consent and rezoning pathways, scale ceilings,
-  // and curated procedural submission checklists
+  // Tiered Public/Private Endpoint:
+  // - Unauthenticated guests: verdict, matched statutory use, scale threshold status,
+  //   headline statutory citation, and locked checklist count (no procedural instructions)
+  // - Authenticated users: full statutory pathways, scale ceilings, and curated MPBL checklists
   // ---------------------------------------------------------------------------
   app.post(
     '/api/permitwise/parcels/:sg26/prerequisite-eval',
     planningLimiter,
     (req, res, next) => {
-      if (process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED !== 'true') {
+      if (process.env.PERMITWISE_PREREQUISITE_ENGINE_ENABLED === 'false') {
         res.status(503).json({
           error: 'PermitWise prerequisite engine is disabled',
           code: 'FEATURE_DISABLED',
@@ -6677,7 +6656,6 @@ async function startServer() {
       }
       next();
     },
-    requireAuth({ structuredErrors: true }),
     async (req, res) => {
       await handleConsentPrerequisiteRequest(req, res, {
         adminAuth: getAdminAuth(),
