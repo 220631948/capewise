@@ -26,7 +26,7 @@
  *   - react, react-router (Link, useLocation)
  *   - lucide-react
  *   - @/contexts/AuthContext (useOptionalAuth, ensureAuthInitialized)
- *   - @/services/SpatialComputationService
+ *   - @/services/municipalRatesService
  *   - @/components/property/coctUtilityTariffs
  *   - @/config/complianceFlags
  *
@@ -38,6 +38,8 @@
  *   - 2026-12-28: Decoupled save authorization from visual variant via useOptionalAuth,
  *     added on-demand ensureAuthInitialized() hydration, immediate draft flush, and
  *     single-use atomic post-sign-in snapshot auto-save.
+ *   - 2026-12-28: Switched tariff imports to Turf-free @/services/municipalRatesService
+ *     to remove vendor-turf from the public /rates route bundle.
  *   - 2026-11-11: Created for Slice 1A post-SAPOA CoCT FY2026/27 rates launch.
  *
  * AI AGENT NOTES:
@@ -72,7 +74,7 @@ import {
   checkValuationSanityZar,
   computeCoctRates,
   type CoctRatesCategory,
-} from '@/services/SpatialComputationService';
+} from '@/services/municipalRatesService';
 import type { CoctWaterMeterSizeMm } from '@/components/property/coctUtilityTariffs';
 import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '@/config/complianceFlags';
 import {
