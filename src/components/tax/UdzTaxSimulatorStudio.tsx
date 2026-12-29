@@ -59,7 +59,7 @@
  * ============================================================
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Table, TableHead } from '@/components/ui/Table';
 import { ErfRecord } from '@/types/spatial';
@@ -73,6 +73,7 @@ import {
 } from '@/services/proformaExportService';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
+import { captureDeletionFocusContext, scheduleRestoreDeletionFocus } from '@/lib/focusFallback';
 import {
   Building,
   ShieldCheck,
@@ -252,8 +253,12 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
     });
   };
 
-  const handleRemovePinnedScenario = (pinId: string) => {
+  const compareScenarioButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  const handleRemovePinnedScenario = (pinId: string, triggerEl?: HTMLElement | null) => {
+    const focusContext = captureDeletionFocusContext(triggerEl ?? document.activeElement);
     setPinnedScenarios((prev) => prev.filter((item) => item.id !== pinId));
+    scheduleRestoreDeletionFocus(focusContext, () => compareScenarioButtonRef.current);
   };
 
   const handleExportCsv = () => {
@@ -768,6 +773,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button
+              ref={compareScenarioButtonRef}
               type="button"
               variant="outline"
               size="sm"
@@ -876,7 +882,11 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => setPinnedScenarios([])}
+              onClick={(e) => {
+                const focusContext = captureDeletionFocusContext(e.currentTarget);
+                setPinnedScenarios([]);
+                scheduleRestoreDeletionFocus(focusContext, () => compareScenarioButtonRef.current);
+              }}
               className="min-h-6 text-xs font-medium text-surface-500 hover:text-state-error transition-colors cursor-pointer"
             >
               Clear All
@@ -917,7 +927,7 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
                   <td className="py-2.5 px-3 text-right">
                     <button
                       type="button"
-                      onClick={() => handleRemovePinnedScenario(pin.id)}
+                      onClick={(e) => handleRemovePinnedScenario(pin.id, e.currentTarget)}
                       aria-label={`Remove ${pin.label}`}
                       className="inline-flex h-7 w-7 items-center justify-center rounded-md text-surface-400 hover:bg-muted hover:text-state-error transition-colors cursor-pointer"
                     >

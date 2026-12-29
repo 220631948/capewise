@@ -79,6 +79,7 @@ import {
   type RatesSnapshotRecord,
 } from '@/services/proformaExportService';
 import { useToast } from '@/components/ui/useToast';
+import { captureDeletionFocusContext, scheduleRestoreDeletionFocus } from '@/lib/focusFallback';
 import { formatZar } from '@/utils/formatters';
 import {
   VALID_RATES_METER_SIZES_MM,
@@ -749,7 +750,10 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     }
   };
 
-  const handleRemoveSnapshot = (snapshotId: string) => {
+  const saveSnapshotButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  const handleRemoveSnapshot = (snapshotId: string, triggerEl?: HTMLElement | null) => {
+    const focusContext = captureDeletionFocusContext(triggerEl ?? document.activeElement);
     const updated = savedSnapshots.filter((item) => item.id !== snapshotId);
     setSavedSnapshots(updated);
     try {
@@ -762,6 +766,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     } catch {
       // Ignore restricted storage environments cleanly
     }
+    scheduleRestoreDeletionFocus(focusContext, () => saveSnapshotButtonRef.current);
   };
 
   const handleLoadSnapshot = (snapshot: RatesSnapshotRecord) => {
@@ -1311,6 +1316,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-surface-700/20">
             <div className="flex flex-wrap items-center gap-2">
               <button
+                ref={saveSnapshotButtonRef}
                 type="button"
                 onClick={handleSaveSnapshot}
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-700 px-4 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
@@ -1452,7 +1458,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleRemoveSnapshot(snap.id)}
+                        onClick={(e) => handleRemoveSnapshot(snap.id, e.currentTarget)}
                         aria-label={`Remove saved snapshot ${formatZar(snap.marketValueZar, WHOLE_ZAR_OPTIONS)} ${snap.category}`}
                         className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                           isEditorial

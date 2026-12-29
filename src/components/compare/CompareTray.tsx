@@ -49,11 +49,12 @@
  *   - Pure UI layer; no data fetching.
  * ============================================================
  */
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router';
 import { Layers, X, Component, Map, LayoutDashboard, Bookmark, ArrowRight, Activity, Eye } from 'lucide-react';
 import { useCompareState, CompareItemType, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { Button } from '@/components/ui/Button';
+import { captureDeletionFocusContext, scheduleRestoreDeletionFocus } from '@/lib/focusFallback';
 
 const PropertyComparisonModal = lazy(() =>
   import('./PropertyComparisonModal').then((m) => ({ default: m.PropertyComparisonModal }))
@@ -62,6 +63,7 @@ const PropertyComparisonModal = lazy(() =>
 export const CompareTray = () => {
   const { compareItems, removeFromCompare, clearCompare } = useCompareState();
   const [isQuickPeekOpen, setIsQuickPeekOpen] = useState(false);
+  const compareNowButtonRef = useRef<HTMLButtonElement | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
   const isCompareRoute = location.pathname.startsWith('/app/compare');
@@ -74,6 +76,12 @@ export const CompareTray = () => {
 
   if (compareItems.length === 0) return null;
   if (isCompareRoute) return null;
+
+  const handleRemoveItem = (id: string, triggerEl?: HTMLElement | null) => {
+    const focusContext = captureDeletionFocusContext(triggerEl ?? document.activeElement);
+    removeFromCompare(id);
+    scheduleRestoreDeletionFocus(focusContext, () => compareNowButtonRef.current);
+  };
 
   const handleClear = () => {
     setIsQuickPeekOpen(false);
@@ -117,7 +125,7 @@ export const CompareTray = () => {
                 <div className="flex flex-col min-w-0">
                   <span className="text-xs font-semibold text-fg-inverse truncate w-full" title={item.title}>{item.title}</span>
                 </div>
-                <button onClick={() => removeFromCompare(item.id)} aria-label={`Remove ${item.title} from compare`} className="shrink-0 ml-auto p-1 text-fg-inverse/80 hover:text-fg-inverse rounded-md hover:bg-fg-inverse/20 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-inverse">
+                <button onClick={(e) => handleRemoveItem(item.id, e.currentTarget)} aria-label={`Remove ${item.title} from compare`} className="shrink-0 ml-auto p-1 text-fg-inverse/80 hover:text-fg-inverse rounded-md hover:bg-fg-inverse/20 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-inverse">
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -145,6 +153,7 @@ export const CompareTray = () => {
               </Button>
             )}
             <Button
+              ref={compareNowButtonRef}
               type="button"
               onClick={handleCompareNow}
               className="bg-primary-400 hover:bg-primary-300 text-inverse border-0 shadow-lg flex-1 md:flex-initial min-h-[44px] focus-visible:ring-offset-inverse"

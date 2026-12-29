@@ -55,7 +55,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Building2,
   Layers,
@@ -88,6 +88,7 @@ import { downloadBlob } from '@/utils/blobDownload';
 import { exportAssemblyCsv, exportAssemblyPdf } from '@/services/proformaExportService';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { IconButton } from '@/components/ui/IconButton';
+import { captureDeletionFocusContext, scheduleRestoreDeletionFocus } from '@/lib/focusFallback';
 
 interface SiteAssemblyStudioProps {
   parcels: AssembledParcel[];
@@ -115,7 +116,14 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   const [aiReport, setAiReport] = useState<StatutoryFeasibilityReport | null>(null);
   const [isAiLoading, setIsAiLoading] = useState<boolean>(false);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const exportGeoJsonButtonRef = useRef<HTMLButtonElement | null>(null);
   const { toast } = useToast();
+
+  const handleRemoveParcel = (parcelId: string, triggerEl?: HTMLElement | null) => {
+    const focusContext = captureDeletionFocusContext(triggerEl ?? document.activeElement);
+    onRemoveParcel(parcelId);
+    scheduleRestoreDeletionFocus(focusContext, () => exportGeoJsonButtonRef.current);
+  };
 
   // Compute merged spatial properties
   const { mergedGeometry, combinedAreaSqm, combinedPerimeterMeters } = useMemo(() => {
@@ -660,7 +668,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   icon={Trash2}
                   label={`Remove Erf ${parcel.erfNumber} from assembly`}
                   title="Remove Parcel"
-                  onClick={() => onRemoveParcel(parcel.id)}
+                  onClick={(e) => handleRemoveParcel(parcel.id, e.currentTarget)}
                   className="text-surface-400 hover:text-state-error hover:bg-surface-200"
                 />
               </div>
@@ -673,6 +681,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
       {/* Studio Footer Action Bar */}
       <div className="p-3 border-t border-surface-200 bg-surface-100/90 flex items-center gap-2">
         <button
+          ref={exportGeoJsonButtonRef}
           type="button"
           onClick={handleExportGeoJson}
           disabled={isExportingPdf}

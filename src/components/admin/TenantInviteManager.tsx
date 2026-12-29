@@ -55,6 +55,7 @@ import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
+import { captureDeletionFocusContext, scheduleRestoreDeletionFocus } from '@/lib/focusFallback';
 import { cn } from '@/lib/utils';
 
 export interface TenantInviteItem {
@@ -83,6 +84,7 @@ export const TenantInviteManager: React.FC = () => {
   const [revokingCode, setRevokingCode] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const invitesHeadingRef = React.useRef<HTMLHeadingElement | null>(null);
 
   // Create form state
   const [role, setRole] = useState<'standard_user' | 'tenant_admin' | 'super_admin'>('standard_user');
@@ -192,7 +194,8 @@ export const TenantInviteManager: React.FC = () => {
     }
   };
 
-  const handleRevoke = async (code: string) => {
+  const handleRevoke = async (code: string, triggerEl?: HTMLElement | null) => {
+    const focusContext = captureDeletionFocusContext(triggerEl ?? document.activeElement);
     setRevokingCode(code);
     try {
       const token = await auth.currentUser?.getIdToken();
@@ -217,6 +220,7 @@ export const TenantInviteManager: React.FC = () => {
       });
 
       await fetchInvites();
+      scheduleRestoreDeletionFocus(focusContext, () => invitesHeadingRef.current);
     } catch (err: any) {
       toast({
         title: 'Revocation Failed',
@@ -390,7 +394,10 @@ export const TenantInviteManager: React.FC = () => {
       {/* Invites List Table */}
       <div className="bg-surface-50 rounded-2xl border border-surface-200 shadow-sm overflow-hidden">
         <div className="p-4 border-b border-surface-200 flex items-center justify-between">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-surface-600 flex items-center gap-2">
+          <h3
+            ref={invitesHeadingRef}
+            className="text-xs font-bold uppercase tracking-wider text-surface-600 flex items-center gap-2"
+          >
             <Users className="w-4 h-4 text-surface-500" />
             Active & Historic Invitations ({invites.length})
           </h3>
@@ -507,7 +514,7 @@ export const TenantInviteManager: React.FC = () => {
                               icon={Trash2}
                               label={`Revoke invitation ${inv.code}`}
                               title="Revoke invitation"
-                              onClick={() => handleRevoke(inv.code)}
+                              onClick={(e) => handleRevoke(inv.code, e.currentTarget)}
                               disabled={revokingCode === inv.code}
                               className="hover:bg-state-error/15 text-state-error"
                             />

@@ -39,6 +39,9 @@
  *     pendingDeleteKeys state, undo toasts, ConfirmDialog modal, backend commits
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Integrated automatic DOM neighbor/landmark focus fallback
+ *     into deferDelete so all deferred deletions recover keyboard focus on the
+ *     next animation frame without per-page ref wiring (WCAG 2.2 SC 2.4.3).
  *   - 2026-12-25: Removed uncoordinated setTimeout on deferred Undo deletes;
  *     default DEFAULT_UNDO_DELAY_MS to Infinity (persistent/user-dismissible)
  *     and bind permanent deletion commit to the Radix Toast onOpenChange(false)
@@ -65,6 +68,7 @@ import React, {
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ToastAction } from '@/components/ui/Toast';
 import { toast as imperativeToast, useToast } from '@/components/ui/useToast';
+import { captureDeletionFocusContext, scheduleRestoreDeletionFocus } from '@/lib/focusFallback';
 
 export const DEFAULT_UNDO_DELAY_MS = Infinity;
 
@@ -136,7 +140,13 @@ const EMPTY_SET: ReadonlySet<string> = new Set();
  */
 const FALLBACK_CONTEXT_VALUE: DestructiveActionContextValue = {
   deferDelete: (options) => {
+    const focusContext = captureDeletionFocusContext(
+      typeof document !== 'undefined' ? document.activeElement : null,
+    );
     options.onOptimisticHide?.();
+    if (focusContext.triggerEl) {
+      scheduleRestoreDeletionFocus(focusContext);
+    }
     const delay = options.delayMs ?? DEFAULT_UNDO_DELAY_MS;
     let settled = false;
     const handle = imperativeToast({
@@ -213,6 +223,7 @@ export const DestructiveActionProvider: React.FC<DestructiveActionProviderProps>
   });
 
   const pendingEntriesRef = useRef<Map<string, PendingDeleteEntry>>(new Map());
+  const focusCancelRef = useRef<Set<() => void>>(new Set());
   const isMountedRef = useRef(true);
 
   const removePendingKey = useCallback((key: string) => {
@@ -265,6 +276,10 @@ export const DestructiveActionProvider: React.FC<DestructiveActionProviderProps>
 
   const deferDelete = useCallback(
     (options: DeferredDeleteOptions) => {
+      const focusContext = captureDeletionFocusContext(
+        typeof document !== 'undefined' ? document.activeElement : null,
+      );
+
       const existing = pendingEntriesRef.current.get(options.key);
       if (existing) {
         pendingEntriesRef.current.delete(options.key);
@@ -278,6 +293,19 @@ export const DestructiveActionProvider: React.FC<DestructiveActionProviderProps>
       });
 
       options.onOptimisticHide?.();
+
+      if (focusContext.triggerEl) {
+        let cancelFn: (() => void) | null = null;
+        cancelFn = scheduleRestoreDeletionFocus(focusContext);
+        if (cancelFn) {
+          const trackedCancel = cancelFn;
+          const wrappedCancel = () => {
+            trackedCancel();
+            focusCancelRef.current.delete(wrappedCancel);
+          };
+          focusCancelRef.current.add(wrappedCancel);
+        }
+      }
 
       const delay = options.delayMs ?? defaultDelayMs;
 
@@ -336,8 +364,11 @@ export const DestructiveActionProvider: React.FC<DestructiveActionProviderProps>
 
   useEffect(() => {
     isMountedRef.current = true;
+    const focusCancels = focusCancelRef.current;
     return () => {
       isMountedRef.current = false;
+      focusCancels.forEach((cancel) => cancel());
+      focusCancels.clear();
       flushPendingDeletes();
     };
   }, [flushPendingDeletes]);
@@ -362,7 +393,7 @@ export const DestructiveActionProvider: React.FC<DestructiveActionProviderProps>
     const result = opts.onConfirm();
     if (result && typeof (result as Promise<void>).then === 'function') {
       setConfirmState((prev) => ({ ...prev, isLoading: true }));
-      void (result as Promise<void>)
+      return (result as Promise<void>)
         .then(() => {
           if (isMountedRef.current) {
             setConfirmState({ open: false, isLoading: false, options: null });

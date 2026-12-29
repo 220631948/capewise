@@ -1883,8 +1883,11 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
       <ConfirmDialog
         open={!!keyToRevoke}
-        onOpenChange={(o) => !o && setKeyToRevoke(null)}
-        onConfirm={() => { void handleRevokeApiKeyConfirm(); }}
+        onOpenChange={(o) => {
+          if (!o && !revokingKey) setKeyToRevoke(null);
+        }}
+        isLoading={revokingKey}
+        onConfirm={handleRevokeApiKeyConfirm}
         title="Revoke API Token"
         description={`Are you sure you want to permanently revoke organization API token "${keyToRevoke?.name}"?`}
         confirmText="Revoke"

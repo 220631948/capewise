@@ -29,6 +29,9 @@
  *     Rendered AlertDialog modal; fires onConfirm/onCancel on button press
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Capture deletion focus context on open and fall back to
+ *     adjacent sibling or ancestor landmark on close when opener unmounts;
+ *     keep dialog open while async onConfirm promises are in flight.
  *   - 2026-10-22: Capture the ordinary opener before focus enters a controlled
  *     dialog; restore it on close unless a caller supplies its own handler.
  *   - 2026-10-17: Forward optional onCloseAutoFocus for confirmations opened
@@ -58,6 +61,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/AlertDialog";
+import {
+  captureDeletionFocusContext,
+  restoreDeletionFocus,
+  type DeletionFocusContext,
+} from "@/lib/focusFallback";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -68,7 +76,7 @@ interface ConfirmDialogProps {
   cancelText?: string;
   variant?: "default" | "destructive";
   isLoading?: boolean;
-  onConfirm: () => void;
+  onConfirm: () => void | Promise<void>;
   onCancel?: () => void;
   onCloseAutoFocus?: React.ComponentPropsWithoutRef<typeof AlertDialogContent>["onCloseAutoFocus"];
 }
@@ -87,14 +95,18 @@ export function ConfirmDialog({
   onCloseAutoFocus,
 }: ConfirmDialogProps) {
   const openerRef = React.useRef<HTMLElement | null>(null);
+  const focusContextRef = React.useRef<DeletionFocusContext | null>(null);
+  const contentRef = React.useRef<HTMLDivElement | null>(null);
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent
+        ref={contentRef}
         aria-busy={isLoading}
         onOpenAutoFocus={() => {
           const active = document.activeElement;
           openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+          focusContextRef.current = captureDeletionFocusContext(openerRef.current);
         }}
         onCloseAutoFocus={(event) => {
           if (onCloseAutoFocus) {
@@ -104,6 +116,17 @@ export function ConfirmDialog({
           if (openerRef.current?.isConnected) {
             event.preventDefault();
             openerRef.current.focus({ preventScroll: true });
+            return;
+          }
+          if (focusContextRef.current?.triggerEl) {
+            event.preventDefault();
+            const closingModalEl =
+              contentRef.current ??
+              (event.target instanceof HTMLElement ? event.target : null);
+            restoreDeletionFocus(focusContextRef.current, null, {
+              ignoreModalEl: closingModalEl,
+              ignoreModalAriaHidden: true,
+            });
           }
         }}
       >
@@ -130,7 +153,25 @@ export function ConfirmDialog({
                 e.preventDefault();
                 return;
               }
-              onConfirm();
+              const result = onConfirm();
+              if (
+                result !== null &&
+                result !== undefined &&
+                typeof (result as PromiseLike<unknown>).then === "function"
+              ) {
+                // Keep the dialog open while the async confirmation runs so any
+                // deleted row unmounts before onCloseAutoFocus restores focus.
+                e.preventDefault();
+                void Promise.resolve(result).then(
+                  () => {
+                    onOpenChange(false);
+                  },
+                  () => {
+                    onOpenChange(false);
+                  },
+                );
+                return;
+              }
               // If not controlled by external isLoading state, close the dialog immediately.
               // When isLoading is true, the dialog remains open displaying the spinner until loading completes.
               if (!isLoading) {

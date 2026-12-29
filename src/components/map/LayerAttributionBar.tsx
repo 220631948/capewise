@@ -64,7 +64,7 @@
  * ============================================================
  */
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ShieldCheck,
@@ -77,6 +77,7 @@ import {
 import type { ProvenanceType, GeospatialLayerSource } from '@/types/geospatialProvider';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
+import { captureDeletionFocusContext, scheduleRestoreDeletionFocus } from '@/lib/focusFallback';
 import { cn } from '@/lib/utils';
 import { DataAttributionModal } from '@/components/gis/DataAttributionModal';
 
@@ -127,10 +128,17 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
   const [isExpanded, setIsExpanded] = useState(false);
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
   const [showProvenanceModal, setShowProvenanceModal] = useState(false);
+  const provenanceButtonRef = useRef<HTMLButtonElement | null>(null);
 
   if (!activeLayers || activeLayers.length === 0) {
     return null;
   }
+
+  const handleRemoveLayer = (layerId: string, triggerEl?: HTMLElement | null) => {
+    const focusContext = captureDeletionFocusContext(triggerEl ?? document.activeElement);
+    onRemoveLayer(layerId);
+    scheduleRestoreDeletionFocus(focusContext, () => provenanceButtonRef.current);
+  };
 
   const selectedLayer = activeLayers.find(l => l.id === selectedLayerId) || activeLayers[0];
 
@@ -159,6 +167,8 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
 
           <div className="flex items-center gap-1.5">
             <button
+              ref={provenanceButtonRef}
+              type="button"
               onClick={() => setShowProvenanceModal(true)}
               className="min-h-6 flex items-center gap-1 px-1.5 py-0.5 rounded bg-muted hover:bg-muted/80 text-[10px] text-fg-primary transition-colors border border-border-default"
               title="View statutory data provenance and legal licenses"
@@ -226,8 +236,8 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                   variant="ghost"
                   icon={X}
                   iconClassName="w-3 h-3"
-                  onClick={() => {
-                    onRemoveLayer(layer.id);
+                  onClick={(e) => {
+                    handleRemoveLayer(layer.id, e.currentTarget);
                   }}
                   className="rounded hover:bg-muted text-fg-secondary hover:text-state-error ml-0.5"
                   title={`Remove ${layer.title} layer`}
@@ -263,7 +273,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                     variant="ghost"
                     size="sm"
                     className="h-6 px-2 text-[10px] text-state-error hover:text-state-error hover:bg-state-error/10"
-                    onClick={() => onRemoveLayer(selectedLayer.id)}
+                    onClick={(e) => handleRemoveLayer(selectedLayer.id, e.currentTarget)}
                   >
                     Remove Layer
                   </Button>

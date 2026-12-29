@@ -62,6 +62,7 @@ export const TenantRolesPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const { toast } = useToast();
   const [roleToDelete, setRoleToDelete] = useState<TenantRole | null>(null);
+  const [deletingRole, setDeletingRole] = useState(false);
   const roleIds = useActionLabelIds('tenant-role');
 
   useEffect(() => {
@@ -82,7 +83,8 @@ export const TenantRolesPage: React.FC = () => {
   };
 
   const handleDeleteRoleConfirm = async () => {
-    if (!profile?.tenantId || !canManage || !roleToDelete) return;
+    if (!profile?.tenantId || !canManage || !roleToDelete || deletingRole) return;
+    setDeletingRole(true);
 
     try {
       await deleteTenantRole(profile.tenantId, roleToDelete.id);
@@ -100,6 +102,7 @@ export const TenantRolesPage: React.FC = () => {
         variant: "destructive",
       });
     } finally {
+      setDeletingRole(false);
       setRoleToDelete(null);
     }
   };
@@ -289,7 +292,10 @@ export const TenantRolesPage: React.FC = () => {
 
       <ConfirmDialog
         open={!!roleToDelete}
-        onOpenChange={(o) => !o && setRoleToDelete(null)}
+        onOpenChange={(o) => {
+          if (!o && !deletingRole) setRoleToDelete(null);
+        }}
+        isLoading={deletingRole}
         onConfirm={handleDeleteRoleConfirm}
         title="Delete Custom Role"
         description={`Are you sure you want to delete the custom role "${roleToDelete?.name}"? This cannot be undone.`}

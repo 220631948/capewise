@@ -62,6 +62,7 @@ import {
 } from '@/services/comparisonDossierService';
 import { Button, IconButton, ProvenanceCard, Skeleton } from '@/components/ui';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { captureDeletionFocusContext, scheduleRestoreDeletionFocus } from '@/lib/focusFallback';
 import type { NormalizedCompareParcelData } from '@/utils/compareParcelData';
 
 export interface LiveCompareColumnProps {
@@ -74,6 +75,7 @@ export interface LiveCompareColumnProps {
   getProjectName: (projectId?: string | null) => string;
   onRemove: (id: string) => void;
   onRetry?: (id: string) => void;
+  fallbackFocusRef?: React.RefObject<HTMLElement | null>;
 }
 
 const ComparisonCard = ({ children }: { children: React.ReactNode }) => (
@@ -113,6 +115,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
   getProjectName,
   onRemove,
   onRetry,
+  fallbackFocusRef,
 }) => {
   const entry = useMemo(() => {
     if (suppliedEntry) return suppliedEntry;
@@ -149,7 +152,11 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
           size="compact"
           icon={X}
           label="Remove from comparison"
-          onClick={() => onRemove(item.id)}
+          onClick={(e) => {
+            const focusContext = captureDeletionFocusContext(e.currentTarget);
+            onRemove(item.id);
+            scheduleRestoreDeletionFocus(focusContext, () => fallbackFocusRef?.current ?? null);
+          }}
           className="absolute -top-2 -right-2 bg-surface-50 border border-surface-200 rounded-full text-surface-400 hover:text-state-error shadow-sm reveal-on-hover-or-focus"
         />
         <div className="flex items-center justify-center gap-2 mb-1">

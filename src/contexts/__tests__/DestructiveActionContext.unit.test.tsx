@@ -85,6 +85,7 @@ async function withHarness(
     Element: g.Element,
     Node: g.Node,
     Event: g.Event,
+    EventTarget: g.EventTarget,
     CustomEvent: g.CustomEvent,
     MouseEvent: g.MouseEvent,
     KeyboardEvent: g.KeyboardEvent,
@@ -103,6 +104,7 @@ async function withHarness(
   g.Element = dom.window.Element;
   g.Node = dom.window.Node;
   g.Event = dom.window.Event;
+  g.EventTarget = dom.window.EventTarget;
   g.CustomEvent = dom.window.CustomEvent;
   g.MouseEvent = dom.window.MouseEvent;
   g.KeyboardEvent = dom.window.KeyboardEvent;
@@ -246,6 +248,7 @@ async function withHarness(
     g.Element = prev.Element;
     g.Node = prev.Node;
     g.Event = prev.Event;
+    g.EventTarget = prev.EventTarget;
     g.CustomEvent = prev.CustomEvent;
     g.MouseEvent = prev.MouseEvent;
     g.KeyboardEvent = prev.KeyboardEvent;
@@ -412,5 +415,27 @@ describe('DestructiveActionContext', () => {
         assert.equal(confirmed, 1);
       },
     );
+  });
+
+  it('automatically recovers keyboard focus to next sibling and then fallback on deferDelete without per-item refs', async () => {
+    await withHarness({}, async (h) => {
+      const firstBtn = h.doc.querySelector('button[aria-label="Delete Camps Bay Bookmark"]') as HTMLButtonElement | null;
+      const secondBtn = h.doc.querySelector('button[aria-label="Delete Sea Point Drawing"]') as HTMLButtonElement | null;
+      assert.ok(firstBtn && secondBtn, 'Both delete buttons should render');
+
+      firstBtn.focus();
+      await h.click(firstBtn);
+      await h.wait(30);
+
+      assert.equal(h.doc.activeElement, secondBtn, 'Focus must automatically move to the next sibling item');
+      assert.notEqual(h.doc.activeElement, h.doc.body);
+
+      await h.click(secondBtn);
+      await h.wait(30);
+
+      const clearAllBtn = h.findButtonByText('Trigger Clear All');
+      assert.equal(h.doc.activeElement, clearAllBtn, 'Focus must move to remaining sibling control after last item unmounts');
+      assert.notEqual(h.doc.activeElement, h.doc.body);
+    });
   });
 });

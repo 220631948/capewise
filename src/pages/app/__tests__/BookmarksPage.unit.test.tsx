@@ -812,4 +812,29 @@ describe('BookmarksPage edit, project assignment, share links, and layer handoff
       });
     });
   });
+
+  it('recovers keyboard focus to the next remaining bookmark card when deleting via deferDelete', async () => {
+    const hook = makeBookmarksHook({});
+    await withDom(async (h) => {
+      await h.mountPage(hook, 250);
+
+      const firstDeleteBtn = h.doc.querySelector(
+        'button[aria-label="Delete bookmark Sea Point Erf 123"]',
+      ) as HTMLButtonElement | null;
+      assert.ok(firstDeleteBtn, 'First bookmark delete button should render');
+
+      firstDeleteBtn.focus();
+      assert.equal(h.doc.activeElement, firstDeleteBtn);
+
+      await h.click(firstDeleteBtn);
+      await h.wait(40);
+
+      assert.equal(firstDeleteBtn.isConnected, false, 'Deleted bookmark button should unmount');
+      assert.notEqual(h.doc.activeElement, h.doc.body, 'Focus must not drop to document.body');
+      assert.ok(
+        Boolean(h.doc.activeElement && h.doc.activeElement.isConnected),
+        'Focus must land on a connected remaining control',
+      );
+    });
+  });
 });

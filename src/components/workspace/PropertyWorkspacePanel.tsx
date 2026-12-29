@@ -120,8 +120,9 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     description: string;
     confirmText?: string;
     variant?: 'default' | 'destructive';
-    onConfirm: () => void;
-  }>({ open: false, title: '', description: '', onConfirm: () => {} });
+    isLoading?: boolean;
+    onConfirm: () => void | Promise<void>;
+  }>({ open: false, title: '', description: '', isLoading: false, onConfirm: () => {} });
   
   // Local state
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
@@ -356,9 +357,11 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
       description: 'Are you certain you wish to delete this intelligence note record? This action cannot be undone.',
       confirmText: 'Delete',
       variant: 'destructive',
+      isLoading: false,
       onConfirm: async () => {
         if (inFlight) return;
         inFlight = true;
+        setConfirmDialog((prev) => ({ ...prev, isLoading: true }));
         try {
           const res = await fetch(`/api/db/property-notes/${noteId}`, {
             method: 'DELETE'
@@ -401,6 +404,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
           });
         } finally {
           inFlight = false;
+          setConfirmDialog((prev) => ({ ...prev, open: false, isLoading: false }));
         }
       },
     });
@@ -2741,11 +2745,15 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
       </div>
       <ConfirmDialog
         open={confirmDialog.open}
-        onOpenChange={(open) => setConfirmDialog(prev => ({ ...prev, open }))}
+        onOpenChange={(open) => {
+          if (!open && confirmDialog.isLoading) return;
+          setConfirmDialog(prev => ({ ...prev, open }));
+        }}
         title={confirmDialog.title}
         description={confirmDialog.description}
         confirmText={confirmDialog.confirmText}
         variant={confirmDialog.variant}
+        isLoading={confirmDialog.isLoading}
         onConfirm={confirmDialog.onConfirm}
       />
     </div>

@@ -98,6 +98,7 @@ export const TenantUsersPage: React.FC = () => {
   const { toast } = useToast();
   const userIds = useActionLabelIds('tenant-user');
   const [userToRemove, setUserToRemove] = useState<any | null>(null);
+  const [removingUser, setRemovingUser] = useState(false);
 
   // UX Search and Filtering State (Miller's Law / Hick's Law)
   const [searchQuery, setSearchQuery] = useState('');
@@ -127,7 +128,8 @@ export const TenantUsersPage: React.FC = () => {
   };
 
   const handleRemoveUserConfirm = async () => {
-    if (!profile?.tenantId || !userToRemove || !canManageTeamMembers(profile?.role)) return;
+    if (!profile?.tenantId || !userToRemove || !canManageTeamMembers(profile?.role) || removingUser) return;
+    setRemovingUser(true);
 
     try {
       await removeMemberFromTenant(profile.tenantId, userToRemove.uid);
@@ -145,6 +147,7 @@ export const TenantUsersPage: React.FC = () => {
         variant: "destructive",
       });
     } finally {
+      setRemovingUser(false);
       setUserToRemove(null);
     }
   };
@@ -463,7 +466,10 @@ export const TenantUsersPage: React.FC = () => {
       )}
       <ConfirmDialog
         open={!!userToRemove}
-        onOpenChange={(o) => !o && setUserToRemove(null)}
+        onOpenChange={(o) => {
+          if (!o && !removingUser) setUserToRemove(null);
+        }}
+        isLoading={removingUser}
         onConfirm={handleRemoveUserConfirm}
         title="Remove Team Member"
         description={`Are you sure you want to remove ${userToRemove?.fullName || userToRemove?.email || 'this user'} from the organization?`}

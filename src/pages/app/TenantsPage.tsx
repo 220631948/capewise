@@ -83,6 +83,7 @@ export const TenantsPage: React.FC = () => {
   const { isSuperAdmin } = useAuth();
   const { toast } = useToast();
   const [tenantToDelete, setTenantToDelete] = useState<any | null>(null);
+  const [deletingTenant, setDeletingTenant] = useState(false);
   const tenantIds = useActionLabelIds('tenant');
 
   const fetchTenants = async () => {
@@ -187,7 +188,8 @@ export const TenantsPage: React.FC = () => {
   };
 
   const handleDeleteTenantConfirm = async () => {
-    if (!tenantToDelete) return;
+    if (!tenantToDelete || deletingTenant) return;
+    setDeletingTenant(true);
     try {
       const tenantRef = doc(db, 'tenants', tenantToDelete.id);
       await firestoreDeleteDoc(tenantRef);
@@ -204,6 +206,7 @@ export const TenantsPage: React.FC = () => {
         variant: "destructive",
       });
     } finally {
+      setDeletingTenant(false);
       setTenantToDelete(null);
     }
   };
@@ -530,7 +533,10 @@ export const TenantsPage: React.FC = () => {
       </Dialog>
       <ConfirmDialog
         open={!!tenantToDelete}
-        onOpenChange={(o) => !o && setTenantToDelete(null)}
+        onOpenChange={(o) => {
+          if (!o && !deletingTenant) setTenantToDelete(null);
+        }}
+        isLoading={deletingTenant}
         onConfirm={handleDeleteTenantConfirm}
         title="Delete Organization"
         description={`Are you sure you want to permanently delete organization "${tenantToDelete?.name}"? This is irreversible.`}

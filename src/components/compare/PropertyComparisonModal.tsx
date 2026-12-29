@@ -56,6 +56,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useCompareState } from '@/contexts/CompareContext';
+import { captureDeletionFocusContext, scheduleRestoreDeletionFocus } from '@/lib/focusFallback';
 import {
   normalizeParcelToDossierEntry,
   type ComparisonDossierEntry,
@@ -96,8 +97,15 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
     clearCompare,
   } = useCompareState();
   const navigate = useNavigate();
+  const closeButtonRef = React.useRef<HTMLButtonElement | null>(null);
 
   if (!open || compareItems.length === 0) return null;
+
+  const handleRemoveItem = (id: string, triggerEl?: HTMLElement | null) => {
+    const focusContext = captureDeletionFocusContext(triggerEl ?? document.activeElement);
+    removeFromCompare(id);
+    scheduleRestoreDeletionFocus(focusContext, () => closeButtonRef.current);
+  };
 
   const handleOpenFullCompare = () => {
     onOpenChange(false);
@@ -151,6 +159,7 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
               Clear All
             </Button>
             <IconButton
+              ref={closeButtonRef}
               type="button"
               icon={X}
               label="Close comparison"
@@ -198,7 +207,7 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
                       size="compact"
                       icon={X}
                       label={`Remove ${entry.title || item.title} from comparison`}
-                      onClick={() => removeFromCompare(item.id)}
+                      onClick={(e) => handleRemoveItem(item.id, e.currentTarget)}
                       className="bg-surface-50/80 hover:bg-state-error/15 hover:text-state-error text-surface-400 rounded-lg shadow-sm backdrop-blur-sm border border-surface-200"
                     />
                   </div>
