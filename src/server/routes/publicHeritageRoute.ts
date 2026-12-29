@@ -158,8 +158,8 @@ export interface PublicHeritageScreenResponse {
   popiaNotice: string;
 }
 
-function getPublicPopiaNotice(): string {
-  if (WD_STAT_01_NO_PI_CLEARED) {
+function getPublicPopiaNotice(cleared: boolean = WD_STAT_01_NO_PI_CLEARED): string {
+  if (cleared) {
     return 'POPIA Notice: Legal counsel clearance verified for non-personal property pack distribution.';
   }
   return 'POPIA Notice: Personal owner details are redacted in public previews. Unqualified bank-submission POPIA warranties remain gated pending legal counsel sign-off (WD-STAT-01).';
