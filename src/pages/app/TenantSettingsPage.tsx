@@ -1594,10 +1594,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   
                   {/* Theme Presets */}
                   <div className="space-y-3">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-surface-600">
+                    <p id="accent-theme-preset-label" className="block text-xs font-bold uppercase tracking-wider text-surface-600">
                       Accent Theme Preset
-                    </label>
-                    <div className="grid grid-cols-4 gap-2">
+                    </p>
+                    <div role="group" aria-labelledby="accent-theme-preset-label" className="grid grid-cols-4 gap-2">
                       {[
                         { id: 'indigo', name: 'Indigo Core', class: 'bg-primary-600 border-primary-200' },
                         { id: 'teal', name: 'Teal Lagoon', class: 'bg-layer-environment border-border-default' },

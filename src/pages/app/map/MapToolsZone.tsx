@@ -106,7 +106,7 @@ export interface MapToolsZoneProps {
   selectedParcelCenter: [number, number] | null;
   intersectionError: string | null;
   setIntersectionError: (err: string | null) => void;
-  toast: any;
+  toast: (options: { title?: string; description?: string; variant?: 'default' | 'destructive' | 'success' }) => unknown;
   mapRef: RefObject<MapRef | null>;
   setIsSpreadsheetOpen: (open: boolean) => void;
   similarParcelsState: any;
@@ -392,8 +392,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                   } else if (parametricBuffer.error) {
                     setIntersectionError(parametricBuffer.error);
                   }
-                } catch (e: any) {
-                  setIntersectionError(e?.message || String(e));
+                } catch (e: unknown) {
+                  setIntersectionError(e instanceof Error ? e.message : String(e));
                 }
               }}
               onClose={() => setIsBufferPanelOpen(false)}
@@ -411,7 +411,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               onRowClick={(feature) => {
                 const f = feature as GeoJSON.Feature;
                 try {
-                  const b = bbox(f as any);
+                  const b = bbox(f);
                   mapRef.current?.fitBounds(
                     [
                       [b[0], b[1]],

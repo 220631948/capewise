@@ -96,7 +96,7 @@ describe('ImpersonationContext persistent static error alert', () => {
         root.render(
           React.createElement(
             AuthContext.Provider,
-            { value: { user: null, hasPermission: () => true } as any },
+            { value: { user: null, hasPermission: () => true } as unknown as React.ContextType<typeof AuthContext> },
             React.createElement(
               ImpersonationProvider,
               null,
