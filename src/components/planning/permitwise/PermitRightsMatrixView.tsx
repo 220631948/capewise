@@ -365,7 +365,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
           <div>
             <span className="block text-surface-500 text-[10px]">Max Coverage</span>
             <span className="font-semibold font-mono text-fg-primary">
-              {zoneRules.maxCoveragePct ? `${zoneRules.maxCoveragePct}%` : '50%'}
+              {zoneRules.maxCoveragePct != null ? `${zoneRules.maxCoveragePct}%` : 'No statutory limit'}
             </span>
           </div>
           <div>

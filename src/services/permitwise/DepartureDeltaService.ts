@@ -61,6 +61,10 @@
  */
 
 import { getDmsZoningRules, DmsZoneRules } from './dms2015RulesMatrix';
+import {
+  resolveCanonicalZoneEnvelope,
+  STATUTORY_CITATIONS,
+} from './DmsScheduleRepository';
 import { isValidSg26 } from './sg26';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
 import {
@@ -105,7 +109,7 @@ export type DepartureDimension =
 export interface DepartureDeltaItem {
   dimension: DepartureDimension;
   label: string;
-  statutoryLimit: number;
+  statutoryLimit: number | null;
   proposedValue: number;
   unit: string;
   deltaAbs: number;
@@ -190,12 +194,17 @@ export class DepartureDeltaService {
     spatialContext?: ParcelSpatialContext
   ): DepartureEvaluationResult {
     const rules: DmsZoneRules = getDmsZoningRules(zoneCode);
+    const hasArea = typeof spatialContext?.areaSqm === 'number' && Number.isFinite(spatialContext.areaSqm) && spatialContext.areaSqm > 0;
+    const envelope = resolveCanonicalZoneEnvelope(
+      rules.code,
+      hasArea ? (spatialContext!.areaSqm as number) : 500,
+    );
 
     // 1. Calculate dimension-by-dimension deltas
     const deltas: DepartureDeltaItem[] = [];
 
     // Dimension A: Height
-    const statHeight = rules.maxHeightM;
+    const statHeight = envelope.topOfRoofHeightM;
     const propHeight = Number(proposal.proposedHeightM) || statHeight;
     const heightDeltaAbs = Number(Math.max(0, propHeight - statHeight).toFixed(2));
     const heightDeltaPct =
@@ -214,14 +223,19 @@ export class DepartureDeltaService {
       deltaPct: heightDeltaPct,
       departureRequired: heightDeparture,
       statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
-      policyItem: `CoCT MPBL Item ${rules.code === 'SR1' ? '22' : '61'} Height Regulations`,
+      policyItem:
+        rules.code === 'SR1'
+          ? `${STATUTORY_CITATIONS.DMS_ITEM_22.dmsItemRef} Height Regulations`
+          : 'CoCT MPBL Item 61 Height Regulations',
       recommendation: heightDeparture
-        ? `Exceeds statutory height by ${heightDeltaAbs}m (+${heightDeltaPct}%). Requires Section 42(b) permanent departure.`
-        : 'Compliant within statutory height limit.',
+        ? `Exceeds statutory height by ${heightDeltaAbs}m (+${heightDeltaPct}%). Requires ${STATUTORY_CITATIONS.MPBL_SECTION_42_B.shortRef} permanent departure.`
+        : envelope.wallplateHeightM !== null
+          ? `Compliant within statutory height limit (${envelope.wallplateHeightM.toFixed(1)}m wallplate / ${statHeight.toFixed(1)}m top of roof).`
+          : 'Compliant within statutory height limit.',
     });
 
     // Dimension B: Floor Factor (FAR)
-    const statFAR = rules.maxFloorFactor;
+    const statFAR = envelope.floorFactor;
     const propFAR = Number(proposal.proposedFloorFactor) || statFAR;
     const farDeltaAbs = Number(Math.max(0, propFAR - statFAR).toFixed(2));
     const farDeltaPct =
@@ -238,40 +252,63 @@ export class DepartureDeltaService {
       deltaPct: farDeltaPct,
       departureRequired: farDeparture,
       statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
-      policyItem: 'CoCT MPBL Scheme Regulations Bulk Control',
+      policyItem:
+        rules.code === 'SR1'
+          ? `${STATUTORY_CITATIONS.DMS_ITEM_22.dmsItemRef} Bulk Control`
+          : 'CoCT MPBL Scheme Regulations Bulk Control',
       recommendation: farDeparture
-        ? `Exceeds permissible floor factor by ${farDeltaAbs} (+${farDeltaPct}%). Requires Section 42(b) bulk departure.`
+        ? `Exceeds permissible floor factor by ${farDeltaAbs} (+${farDeltaPct}%). Requires ${STATUTORY_CITATIONS.MPBL_SECTION_42_B.shortRef} bulk departure.`
         : 'Floor factor conforms within statutory bulk envelope.',
     });
 
     // Dimension C: Ground Coverage
-    const statCoverage = rules.maxCoveragePct;
-    const propCoverage = Number(proposal.proposedCoveragePct) || statCoverage;
-    const covDeltaAbs = Number(Math.max(0, propCoverage - statCoverage).toFixed(1));
-    const covDeltaPct =
-      statCoverage > 0
-        ? Number(((covDeltaAbs / statCoverage) * 100).toFixed(1))
-        : 0;
-    const covDeparture = propCoverage > statCoverage;
+    const statCoverage = envelope.maxCoveragePct;
+    if (statCoverage === null) {
+      const propCoverage =
+        proposal.proposedCoveragePct !== undefined && Number.isFinite(Number(proposal.proposedCoveragePct))
+          ? Number(proposal.proposedCoveragePct)
+          : 0;
+      deltas.push({
+        dimension: 'COVERAGE',
+        label: 'Ground Coverage Maximum',
+        statutoryLimit: null,
+        proposedValue: propCoverage,
+        unit: '%',
+        deltaAbs: 0,
+        deltaPct: 0,
+        departureRequired: false,
+        statutoryAuthority: STATUTORY_CITATIONS.DMS_ITEM_22.fullRef,
+        policyItem: `${STATUTORY_CITATIONS.DMS_ITEM_22.dmsItemRef} Coverage (No Statutory Limit)`,
+        recommendation: `No statutory coverage limit applies in ${rules.code} under ${STATUTORY_CITATIONS.DMS_ITEM_22.shortRef}.`,
+      });
+    } else {
+      const propCoverage = Number(proposal.proposedCoveragePct) || statCoverage;
+      const covDeltaAbs = Number(Math.max(0, propCoverage - statCoverage).toFixed(1));
+      const covDeltaPct =
+        statCoverage > 0
+          ? Number(((covDeltaAbs / statCoverage) * 100).toFixed(1))
+          : 0;
+      const covDeparture = propCoverage > statCoverage;
 
-    deltas.push({
-      dimension: 'COVERAGE',
-      label: 'Ground Coverage Maximum',
-      statutoryLimit: statCoverage,
-      proposedValue: propCoverage,
-      unit: '%',
-      deltaAbs: covDeltaAbs,
-      deltaPct: covDeltaPct,
-      departureRequired: covDeparture,
-      statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
-      policyItem: 'CoCT MPBL Scheme Regulations Coverage Ceilings',
-      recommendation: covDeparture
-        ? `Exceeds maximum allowable coverage by ${covDeltaAbs}% (+${covDeltaPct}%). Requires Section 42(b) coverage departure.`
-        : 'Ground coverage conforms to permissible limit.',
-    });
+      deltas.push({
+        dimension: 'COVERAGE',
+        label: 'Ground Coverage Maximum',
+        statutoryLimit: statCoverage,
+        proposedValue: propCoverage,
+        unit: '%',
+        deltaAbs: covDeltaAbs,
+        deltaPct: covDeltaPct,
+        departureRequired: covDeparture,
+        statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
+        policyItem: 'CoCT MPBL Scheme Regulations Coverage Ceilings',
+        recommendation: covDeparture
+          ? `Exceeds maximum allowable coverage by ${covDeltaAbs}% (+${covDeltaPct}%). Requires ${STATUTORY_CITATIONS.MPBL_SECTION_42_B.shortRef} coverage departure.`
+          : 'Ground coverage conforms to permissible limit.',
+      });
+    }
 
     // Dimension D: Street Boundary Setback (Relaxation is departure!)
-    const statStreetSetback = rules.streetSetbackM ?? 3.5;
+    const statStreetSetback = envelope.streetSetbackM;
     const propStreetSetback =
       proposal.proposedStreetSetbackM !== undefined
         ? Number(proposal.proposedStreetSetbackM)
@@ -295,14 +332,17 @@ export class DepartureDeltaService {
       deltaPct: streetRelaxationPct,
       departureRequired: streetDeparture,
       statutoryAuthority: 'City of Cape Town Municipal Planning By-Law MPBL §42(b)',
-      policyItem: 'CoCT MPBL Street Boundary Setback Regulations',
+      policyItem:
+        rules.code === 'SR1'
+          ? `${STATUTORY_CITATIONS.DMS_ITEM_22.dmsItemRef} Street Boundary Setback Regulations`
+          : 'CoCT MPBL Street Boundary Setback Regulations',
       recommendation: streetDeparture
-        ? `Building line relaxation of ${streetRelaxationAbs}m requested (${streetRelaxationPct}% reduction). Requires Section 42(b) departure.`
+        ? `Building line relaxation of ${streetRelaxationAbs}m requested (${streetRelaxationPct}% reduction). Requires ${STATUTORY_CITATIONS.MPBL_SECTION_42_B.shortRef} departure.`
         : 'Street building line setback complies with statutory requirements.',
     });
 
     // Dimension E: Common Boundary Setback (Relaxation is departure!)
-    const statCommonSetback = rules.commonSetbackM ?? 3.0;
+    const statCommonSetback = envelope.commonSetbackM;
     const propCommonSetback =
       proposal.proposedCommonSetbackM !== undefined
         ? Number(proposal.proposedCommonSetbackM)

@@ -654,9 +654,11 @@ export function buildAssemblyCsv(payload: AssemblyExportPayload): string {
     [
       'Bulk Scenario',
       'Max Coverage (%)',
-      payload.asIsScenario.maxCoveragePercent,
-      payload.proposedScenario.maxCoveragePercent,
-      payload.proposedScenario.maxCoveragePercent - payload.asIsScenario.maxCoveragePercent,
+      payload.asIsScenario.maxCoveragePercent ?? 'No statutory limit',
+      payload.proposedScenario.maxCoveragePercent ?? 'No statutory limit',
+      payload.proposedScenario.maxCoveragePercent !== null && payload.asIsScenario.maxCoveragePercent !== null
+        ? payload.proposedScenario.maxCoveragePercent - payload.asIsScenario.maxCoveragePercent
+        : 'N/A',
       '',
     ],
     [

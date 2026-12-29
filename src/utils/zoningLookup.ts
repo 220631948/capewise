@@ -38,6 +38,13 @@
  *     "SR2-Commercial" still resolve to a base entry.
  * ============================================================
  */
+import {
+  DMS_SR1_MAX_DWELLING_UNITS_PER_ERF,
+  resolveCanonicalSr1Envelope,
+  resolveSr1AreaBand,
+  STATUTORY_CITATIONS,
+} from '@/services/permitwise/DmsScheduleRepository';
+
 export interface ZoningRestrictionDetails {
   code: string;
   name: string;
@@ -56,28 +63,44 @@ export interface ZoningRestrictionDetails {
   developmentOpportunityScore: number; // 0 - 100
 }
 
-const ZONING_DATABASE: Record<string, ZoningRestrictionDetails> = {
-  SR1: {
+const DEFAULT_SR1_BAND = resolveSr1AreaBand(500);
+
+function buildSr1ZoningDetails(areaSqm?: number): ZoningRestrictionDetails {
+  const hasArea = typeof areaSqm === 'number' && Number.isFinite(areaSqm) && areaSqm > 0;
+  const band = hasArea ? resolveSr1AreaBand(areaSqm) : DEFAULT_SR1_BAND;
+  const envelope = hasArea ? resolveCanonicalSr1Envelope(areaSqm) : null;
+
+  return {
     code: 'SR1',
     name: 'Single Residential 1: Conventional Housing',
     category: 'Residential',
-    primaryUses: ['Dwelling house', 'Second dwelling (up to 60m²)', 'Home occupation', 'Bed & Breakfast'],
-    consentUses: ['Crèche / Day care', 'Place of instruction', 'Guest house', 'House shop', 'Place of worship'],
-    maxHeight: '10.0m to wall plate, 11.0m to top of roof pitch',
-    maxCoverage: '50% (350m²-650m² plot) / 60% (<350m²)',
-    far: '1.0',
+    primaryUses: ['Dwelling house', 'Private road', 'Home occupation', 'Open space'],
+    consentUses: ['Place of instruction', 'Place of worship', 'House shop', 'Guest house', 'Institution'],
+    maxHeight: hasArea
+      ? `${band.wallplateHeightM.toFixed(1)}m to wallplate, ${band.topOfRoofHeightM.toFixed(1)}m to top of roof`
+      : '8.0m wallplate / 10.0m top of roof (<=650m²); 9.0m wallplate / 11.0m top of roof (>650m²)',
+    maxCoverage: `No statutory coverage limit (${STATUTORY_CITATIONS.DMS_ITEM_22.shortRef})`,
+    far: envelope
+      ? band.floorFactor !== null
+        ? band.floorFactor.toFixed(1)
+        : `${envelope.floorFactor} (max ${band.maxFloorSpaceSqm}m²)`
+      : '1.0 (<=650m²) / 1,500m² max floor space (>650m²)',
     setbacks: {
-      street: '3.5m (garages 5.0m)',
-      side: '1.5m (0m on 1 boundary for plot <350m²)',
-      rear: '3.0m'
+      street: `${band.streetSetbackM.toFixed(1)}m`,
+      side: `${band.commonSetbackM.toFixed(1)}m`,
+      rear: `${band.commonSetbackM.toFixed(1)}m`,
     },
     restrictionsSummary: [
-      'Maximum 2 dwelling units per registered erf',
-      'Garages and carports must maintain a 5.0m street boundary clearance',
-      'Second dwelling floor area capped at 60m² unless consent is granted'
+      `Up to ${DMS_SR1_MAX_DWELLING_UNITS_PER_ERF} dwelling units per registered erf (main dwelling plus second and third dwelling under ${STATUTORY_CITATIONS.DMS_ITEM_21_B.shortRef})`,
+      `No statutory coverage ceiling under ${STATUTORY_CITATIONS.DMS_ITEM_22.shortRef}; envelope governed by floor space, height, and building lines`,
+      `Area-banded bulk under ${STATUTORY_CITATIONS.DMS_ITEM_22.shortRef}: 1.0 floor factor up to 650m² and 1,500m² maximum floor space above 650m²`,
     ],
-    developmentOpportunityScore: 65
-  },
+    developmentOpportunityScore: 65,
+  };
+}
+
+const ZONING_DATABASE: Record<string, ZoningRestrictionDetails> = {
+  SR1: buildSr1ZoningDetails(),
   SR2: {
     code: 'SR2',
     name: 'Single Residential 2: Incremental Housing',
@@ -337,12 +360,14 @@ const zoningLookupCache = new Map<string, ZoningRestrictionDetails>();
  * Resolves comprehensive City of Cape Town statutory zoning details from any zoning string or code.
  * Optimized with module-level key list and bounded Map cache for O(1) resolution performance.
  */
-export function getZoningDetails(zoningRaw?: string): ZoningRestrictionDetails {
+export function getZoningDetails(zoningRaw?: string, areaSqm?: number): ZoningRestrictionDetails {
+  const hasArea = typeof areaSqm === 'number' && Number.isFinite(areaSqm) && areaSqm > 0;
   if (!zoningRaw) {
-    return ZONING_DATABASE.SR1;
+    return hasArea ? buildSr1ZoningDetails(areaSqm) : ZONING_DATABASE.SR1;
   }
 
-  const cached = zoningLookupCache.get(zoningRaw);
+  const cacheKey = hasArea ? `${zoningRaw}::${Math.round(areaSqm)}` : zoningRaw;
+  const cached = zoningLookupCache.get(cacheKey);
   if (cached) {
     return cached;
   }
@@ -350,11 +375,17 @@ export function getZoningDetails(zoningRaw?: string): ZoningRestrictionDetails {
   const str = zoningRaw.toUpperCase().trim();
   let result: ZoningRestrictionDetails | undefined;
 
+  if (str === 'SR1' || str === 'R1' || str.startsWith('SR1')) {
+    result = hasArea ? buildSr1ZoningDetails(areaSqm) : ZONING_DATABASE.SR1;
+  }
+
   // Direct code match check
-  for (const key of ZONING_KEYS) {
-    if (str.includes(key) || str.startsWith(key)) {
-      result = ZONING_DATABASE[key];
-      break;
+  if (!result) {
+    for (const key of ZONING_KEYS) {
+      if (str.includes(key) || str.startsWith(key)) {
+        result = ZONING_DATABASE[key];
+        break;
+      }
     }
   }
 
@@ -374,8 +405,9 @@ export function getZoningDetails(zoningRaw?: string): ZoningRestrictionDetails {
       result = ZONING_DATABASE.OS1;
     } else {
       // Default fallback
+      const baseSr1 = hasArea ? buildSr1ZoningDetails(areaSqm) : ZONING_DATABASE.SR1;
       result = {
-        ...ZONING_DATABASE.SR1,
+        ...baseSr1,
         name: zoningRaw.length > 3 ? zoningRaw : `Zoning Code (${zoningRaw})`,
         code: str.slice(0, 6) || 'SR1'
       };
@@ -385,7 +417,7 @@ export function getZoningDetails(zoningRaw?: string): ZoningRestrictionDetails {
   if (zoningLookupCache.size >= CACHE_LIMIT) {
     zoningLookupCache.clear();
   }
-  zoningLookupCache.set(zoningRaw, result);
+  zoningLookupCache.set(cacheKey, result);
 
   return result;
 }

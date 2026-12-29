@@ -460,7 +460,11 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                 <div>
                   <div className="flex justify-between text-xs mb-1">
                     <span className="text-surface-500">Ground Coverage</span>
-                    <span className="font-bold text-primary-500">{proposedScenario.maxCoveragePercent}%</span>
+                    <span className="font-bold text-primary-500">
+                      {proposedScenario.maxCoveragePercent !== null
+                        ? `${proposedScenario.maxCoveragePercent}%`
+                        : 'No statutory limit'}
+                    </span>
                   </div>
                   <input
                     type="range"
@@ -468,7 +472,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     min="30"
                     max="100"
                     step="5"
-                    value={proposedScenario.maxCoveragePercent}
+                    value={proposedScenario.maxCoveragePercent ?? 100}
                     onChange={(e) => setCustomCoverage(parseFloat(e.target.value))}
                     className="w-full accent-primary-500"
                   />

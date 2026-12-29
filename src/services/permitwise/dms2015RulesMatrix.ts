@@ -39,6 +39,8 @@
  * ============================================================
  */
 
+import { STATUTORY_CITATIONS } from './statutoryCitations';
+
 export type DmsZoneCategory =
   | 'RESIDENTIAL'
   | 'COMMERCIAL'
@@ -84,7 +86,7 @@ export interface DmsZoneRules {
   prohibitedUses?: string[];
   statutoryNotice: string;
   maxFloorFactor?: number;
-  maxCoveragePct?: number;
+  maxCoveragePct?: number | null;
   maxHeightM?: number;
   streetSetbackM?: number;
   commonSetbackM?: number;
@@ -149,9 +151,9 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     additionalUses: [
       {
         useName: 'Second dwelling',
-        sectionReference: 'CoCT MPBL Item 21(b) / MPBL §35',
+        sectionReference: STATUTORY_CITATIONS.DMS_ITEM_21_B.dmsItemRef,
         conditions: [
-          'MPBL §35',
+          STATUTORY_CITATIONS.DMS_ITEM_21_B.shortRef,
           'Maximum floor space ceiling 120m²',
           'Architectural harmony with main dwelling house',
         ],
@@ -160,35 +162,35 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
             metric: 'floor_area_sqm',
             max: 120,
             policyNote: 'Maximum floor space ceiling 120m²',
-            citation: 'CoCT MPBL Item 21(b) / MPBL §35',
+            citation: STATUTORY_CITATIONS.DMS_ITEM_21_B.dmsItemRef,
           },
         ],
         description: 'Secondary self-contained residential unit ("granny flat").',
       },
       {
         useName: 'Bed and breakfast establishment',
-        sectionReference: 'CoCT MPBL Item 21(b)',
+        sectionReference: STATUTORY_CITATIONS.DMS_ITEM_21_B.dmsItemRef,
         conditions: ['Maximum 3 guest bedrooms', 'Operator must reside on property'],
         scaleConditions: [
           {
             metric: 'guest_rooms',
             max: 3,
             policyNote: 'Maximum 3 guest bedrooms and maximum 6 paying guests',
-            citation: 'CoCT MPBL Item 21(b)',
+            citation: STATUTORY_CITATIONS.DMS_ITEM_21_B.dmsItemRef,
           },
         ],
         description: 'Transient overnight lodging with breakfast for paying guests.',
       },
       {
         useName: 'Home child care',
-        sectionReference: 'CoCT MPBL Item 21(b)',
+        sectionReference: STATUTORY_CITATIONS.DMS_ITEM_21_B.dmsItemRef,
         conditions: ['Maximum 6 children', 'Must not cause public nuisance'],
         scaleConditions: [
           {
             metric: 'children',
             max: 6,
             policyNote: 'Maximum 6 children',
-            citation: 'CoCT MPBL Item 21(b)',
+            citation: STATUTORY_CITATIONS.DMS_ITEM_21_B.dmsItemRef,
           },
         ],
         description: 'Daytime child care within main dwelling.',
@@ -242,7 +244,7 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     ],
     statutoryNotice: STATUTORY_DISCLAIMER,
     maxFloorFactor: 1.0,
-    maxCoveragePct: 50,
+    maxCoveragePct: null,
     maxHeightM: 10.0,
     streetSetbackM: 3.5,
     commonSetbackM: 3.0,

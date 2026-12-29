@@ -67,7 +67,9 @@ export interface BulkScenario {
   blendedFar?: number;
   isContiguous?: boolean;
   maxHeightMeters: number;
-  maxCoveragePercent: number;
+  wallplateHeightMeters?: number | null;
+  maxCoveragePercent: number | null;
+  isCoverageUnbounded?: boolean;
   permissibleGlaSqm: number;
   groundFloorFootprintSqm: number;
   estimatedStoreys: number;

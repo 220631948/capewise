@@ -10,6 +10,10 @@
 
 import crypto from 'node:crypto';
 import { getDmsZoningRules } from './dms2015RulesMatrix';
+import {
+  InMemoryDmsScheduleRepository,
+  type DmsAreaEnvelopeBand,
+} from './DmsScheduleRepository';
 
 export interface StatutorySchemeVersion {
   versionId: string;
@@ -79,20 +83,38 @@ export function listSchemeVersions(): StatutorySchemeVersion[] {
  * Excludes cosmetic text, comments, and non-normative descriptions to prevent
  * false invalidation of historical dossiers.
  */
-export function computeNormativeRuleHash(zoningCode: string, versionId?: string): string {
+export function computeNormativeRuleHash(
+  zoningCode: string,
+  versionId?: string,
+  areaBandsOverride?: readonly DmsAreaEnvelopeBand[],
+): string {
   const normZone = zoningCode?.trim().toUpperCase() || 'SR1';
   const targetVersion = versionId ? getStatutorySchemeVersion(versionId) : getCurrentSchemeVersion();
   const rules = getDmsZoningRules(normZone);
+  const repository = new InMemoryDmsScheduleRepository();
+  const areaBands = areaBandsOverride ?? repository.getAreaBands(rules.code);
 
-  // Canonical normative representation
+  // Canonical normative representation including promulgated area-banded envelopes
   const canonicalNormativeState = {
     code: rules.code,
     category: rules.category,
     maxFloorFactor: rules.maxFloorFactor ?? 1.0,
-    maxCoveragePct: rules.maxCoveragePct ?? 50,
+    maxCoveragePct: rules.maxCoveragePct === undefined ? null : rules.maxCoveragePct,
     maxHeightM: rules.maxHeightM ?? 10.0,
     streetSetbackM: rules.streetSetbackM ?? 3.5,
     commonSetbackM: rules.commonSetbackM ?? 3.0,
+    areaBands: areaBands.map((band) => ({
+      bandId: band.bandId,
+      minAreaExclusiveSqm: band.minAreaExclusiveSqm,
+      maxAreaInclusiveSqm: band.maxAreaInclusiveSqm,
+      floorFactor: band.floorFactor,
+      maxFloorSpaceSqm: band.maxFloorSpaceSqm,
+      maxCoveragePct: band.maxCoveragePct,
+      wallplateHeightM: band.wallplateHeightM,
+      topOfRoofHeightM: band.topOfRoofHeightM,
+      streetSetbackM: band.streetSetbackM,
+      commonSetbackM: band.commonSetbackM,
+    })),
     parkingRules: {
       standardRatio: rules.parkingRules?.standardRatio ?? 1.0,
       pt1Ratio: rules.parkingRules?.pt1Ratio ?? 0.5,

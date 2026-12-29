@@ -53,6 +53,10 @@ import area from '@turf/area';
 import length from '@turf/length';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import { getZoningDetails, type ZoningRestrictionDetails } from '@/utils/zoningLookup';
+import {
+  resolveCanonicalZoneEnvelope,
+  STATUTORY_CITATIONS,
+} from '@/services/permitwise/DmsScheduleRepository';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import type { 
   AssembledParcel, 
@@ -139,6 +143,7 @@ export function calculateBlendedAsIsBulk(parcels: AssembledParcel[]): BulkScenar
   const totalAreaSqm = parcels.reduce((sum, p) => sum + (p.areaSqm || 0), 0);
   let totalPermissibleGlaSqm = 0;
   let totalMaxCoverageSqm = 0;
+  let allCoverageUnbounded = true;
   let weightedMaxHeight = 0;
   let totalGdvZar = 0;
   let totalMonthlyRatesZar = 0;
@@ -148,6 +153,9 @@ export function calculateBlendedAsIsBulk(parcels: AssembledParcel[]): BulkScenar
     const pBulk = calculateScenarioBulk(parcel.areaSqm, parcel.currentZoning);
     totalPermissibleGlaSqm += pBulk.permissibleGlaSqm;
     totalMaxCoverageSqm += pBulk.groundFloorFootprintSqm;
+    if (pBulk.maxCoveragePercent !== null) {
+      allCoverageUnbounded = false;
+    }
     weightedMaxHeight += pBulk.maxHeightMeters * ((parcel.areaSqm || 1) / (totalAreaSqm || 1));
     totalGdvZar += pBulk.estimatedGdvZar;
     totalMonthlyRatesZar += pBulk.monthlyRatesZar;
@@ -155,7 +163,11 @@ export function calculateBlendedAsIsBulk(parcels: AssembledParcel[]): BulkScenar
   }
 
   const blendedFar = totalAreaSqm > 0 ? Number((totalPermissibleGlaSqm / totalAreaSqm).toFixed(2)) : 1.0;
-  const blendedCoveragePercent = totalAreaSqm > 0 ? Math.round((totalMaxCoverageSqm / totalAreaSqm) * 100) : 50;
+  const blendedCoveragePercent = allCoverageUnbounded
+    ? null
+    : totalAreaSqm > 0
+      ? Math.round((totalMaxCoverageSqm / totalAreaSqm) * 100)
+      : null;
 
   // Topological contiguity check: test whether merging geometries produces a unified single Polygon
   const { mergedGeometry } = mergeParcelGeometries(parcels);
@@ -199,30 +211,68 @@ export function calculateScenarioBulk(
   zoningCode: string,
   overrides?: Partial<BulkScenario>
 ): BulkScenario {
-  const zoning: ZoningRestrictionDetails = getZoningDetails(zoningCode);
-  const parsedFar = parseFloat(zoning.far) || 1.0;
-  const far = overrides?.far !== undefined ? overrides.far : parsedFar;
+  const safeArea = Number.isFinite(combinedAreaSqm) && combinedAreaSqm > 0 ? combinedAreaSqm : 0;
+  const normalizedCode = zoningCode?.trim().toUpperCase() || 'SR1';
+  const isCanonicalSr1 = normalizedCode === 'SR1' || normalizedCode === 'R1';
+  const zoning: ZoningRestrictionDetails = getZoningDetails(zoningCode, safeArea > 0 ? safeArea : undefined);
 
-  // Extract height numeric limit from string (e.g. "15.0m to top of roof" -> 15)
-  const heightMatch = zoning.maxHeight.match(/(\d+(\.\d+)?)\s*m/i);
-  const defaultHeight = heightMatch ? parseFloat(heightMatch[1]) : 12.0;
-  const maxHeightMeters = overrides?.maxHeightMeters !== undefined ? overrides.maxHeightMeters : defaultHeight;
+  let far: number;
+  let maxHeightMeters: number;
+  let wallplateHeightMeters: number | null = null;
+  let maxCoveragePercent: number | null;
+  let permissibleGlaSqm: number;
 
-  // Extract coverage percentage (e.g. "60%" -> 60)
-  const coverageMatch = zoning.maxCoverage.match(/(\d+)\s*%/);
-  const defaultCoverage = coverageMatch ? parseFloat(coverageMatch[1]) : 60;
-  const maxCoveragePercent = overrides?.maxCoveragePercent !== undefined ? overrides.maxCoveragePercent : defaultCoverage;
+  if (isCanonicalSr1) {
+    const sr1Envelope = resolveCanonicalZoneEnvelope('SR1', safeArea > 0 ? safeArea : 500);
+    far = overrides?.far !== undefined ? overrides.far : sr1Envelope.floorFactor;
+    maxHeightMeters =
+      overrides?.maxHeightMeters !== undefined
+        ? overrides.maxHeightMeters
+        : sr1Envelope.topOfRoofHeightM;
+    wallplateHeightMeters = sr1Envelope.wallplateHeightM;
+    maxCoveragePercent =
+      overrides?.maxCoveragePercent !== undefined
+        ? overrides.maxCoveragePercent
+        : sr1Envelope.maxCoveragePct;
+    permissibleGlaSqm =
+      safeArea > 0
+        ? overrides?.far !== undefined
+          ? Math.round(safeArea * far)
+          : Math.round(sr1Envelope.permissibleGfaSqm)
+        : 0;
+  } else {
+    const parsedFar = parseFloat(zoning.far) || 1.0;
+    far = overrides?.far !== undefined ? overrides.far : parsedFar;
 
-  // Calculate permissible GLA
-  const permissibleGlaSqm = Math.round(combinedAreaSqm * far);
-  const groundFloorFootprintSqm = Math.round(combinedAreaSqm * (maxCoveragePercent / 100));
-  
+    // Extract height numeric limit from string (e.g. "15.0m to top of roof" -> 15)
+    const heightMatch = zoning.maxHeight.match(/(\d+(\.\d+)?)\s*m/i);
+    const defaultHeight = heightMatch ? parseFloat(heightMatch[1]) : 12.0;
+    maxHeightMeters = overrides?.maxHeightMeters !== undefined ? overrides.maxHeightMeters : defaultHeight;
+
+    // Extract coverage percentage (e.g. "60%" -> 60); null if unbounded
+    const coverageMatch = zoning.maxCoverage.match(/(\d+)\s*%/);
+    const defaultCoverage = coverageMatch ? parseFloat(coverageMatch[1]) : null;
+    maxCoveragePercent = overrides?.maxCoveragePercent !== undefined ? overrides.maxCoveragePercent : defaultCoverage;
+
+    // Calculate permissible GLA
+    permissibleGlaSqm = Math.round(safeArea * far);
+  }
+
+  const effectiveCoverageRatio = maxCoveragePercent !== null ? maxCoveragePercent / 100 : 1.0;
+  const groundFloorFootprintSqm = Math.round(safeArea * effectiveCoverageRatio);
+
   // Floor count estimation (assuming ~3.2m floor-to-floor height)
-  const estimatedStoreys = Math.max(1, Math.min(Math.floor(maxHeightMeters / 3.2), Math.ceil(permissibleGlaSqm / Math.max(1, groundFloorFootprintSqm))));
+  const estimatedStoreys = Math.max(
+    1,
+    Math.min(
+      Math.floor(maxHeightMeters / 3.2),
+      Math.ceil(permissibleGlaSqm / Math.max(1, groundFloorFootprintSqm)),
+    ),
+  );
 
   // Residential density & parking ratios
-  const isResidential = zoning.category === 'Residential' || zoningCode.startsWith('GR') || zoningCode.startsWith('SR') || zoningCode.startsWith('MU');
-  const avgUnitSizeSqm = zoningCode.startsWith('GR4') || zoningCode.startsWith('MU') ? 65 : 120;
+  const isResidential = zoning.category === 'Residential' || normalizedCode.startsWith('GR') || normalizedCode.startsWith('SR') || normalizedCode.startsWith('MU');
+  const avgUnitSizeSqm = normalizedCode.startsWith('GR4') || normalizedCode.startsWith('MU') ? 65 : 120;
   const estimatedResidentialUnits = isResidential ? Math.max(1, Math.floor(permissibleGlaSqm / avgUnitSizeSqm)) : 0;
 
   // Parking calculation (approx 1.25 bays per residential unit, or 2 bays per 100m² commercial)
@@ -239,12 +289,14 @@ export function calculateScenarioBulk(
 
   return {
     id: overrides?.id || `scenario-${zoningCode.toLowerCase()}`,
-    name: overrides?.name || (zoningCode === 'SR1' ? 'Current As-Is Baseline' : `Proposed ${zoningCode} Rezoning`),
+    name: overrides?.name || (normalizedCode === 'SR1' ? 'Current As-Is Baseline' : `Proposed ${zoningCode} Rezoning`),
     zoningCode: zoning.code,
     zoningName: zoning.name,
     far,
     maxHeightMeters,
+    wallplateHeightMeters,
     maxCoveragePercent,
+    isCoverageUnbounded: maxCoveragePercent === null,
     permissibleGlaSqm,
     groundFloorFootprintSqm,
     estimatedStoreys,
@@ -317,16 +369,16 @@ export async function generateStatutoryFeasibility(
       ],
       statutoryHurdles: [
         {
-          title: 'CoCT Municipal Planning By-Law Section 42(a) Rezoning Application',
+          title: `${STATUTORY_CITATIONS.MPBL_SECTION_42_A.fullRef} Rezoning Application`,
           severity: isMajorLift ? 'MEDIUM' : 'LOW',
-          byLawReference: 'CoCT MPBL Item 42(a) & DMS Section 141',
-          description: `Formal land use departure and rezoning from ${asIs.zoningCode} to ${proposed.zoningCode} required through the Spatial Planning & Environment Directorate.`,
+          byLawReference: STATUTORY_CITATIONS.MPBL_SECTION_42_A.shortRef,
+          description: `Formal rezoning from ${asIs.zoningCode} to ${proposed.zoningCode} required under ${STATUTORY_CITATIONS.MPBL_SECTION_42_A.shortRef} through the Spatial Planning & Environment Directorate.`,
           mitigationStrategy: 'Submit integrated Town Planning Motivation Report demonstrating transit corridor proximity and compliance with the Table Bay / Regional Spatial Development Framework (RSDF).'
         },
         {
           title: 'Bulk Infrastructure & Development Charges (DC)',
           severity: isMajorLift ? 'MEDIUM' : 'LOW',
-          byLawReference: 'CoCT Development Charges Policy for Infrastructure (2020)',
+          byLawReference: STATUTORY_CITATIONS.DEVELOPMENT_CHARGES.fullRef,
           description: `Bulk services levy payable on the additional ${comparison.glaDeltaSqm.toLocaleString()} m² GLA for water, sanitation, and electrical grid capacity.`,
           mitigationStrategy: 'Commission water reticulation and electrical grid capacity assessment to negotiate scheduled DC installment payments with the City.'
         },

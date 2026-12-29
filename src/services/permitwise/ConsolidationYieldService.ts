@@ -7,15 +7,21 @@
  *
  * RESPONSIBILITIES:
  *   - Resolve as-is baseline yields across individual cadastral parcels
- *   - Calculate consolidated site envelope under DMS 2015 Item 21 tiered area caps
+ *   - Calculate consolidated site envelope under canonical CoCT DMS 2015 Item 22 area bands
  *   - Dissolve internal common boundary setbacks and compute footprint expansion (Item 22)
  *   - Compute unutilized zoning headroom (Permissible GFA - Built GFA) with fail-closed provenance
  *   - Evaluate context-aware 1,000m² rezoning opportunity ladder (GR2, GR4, MU1, GB1)
- *   - Attach statutory Development Charges advisory citing MPBL Item 139
+ *   - Attach statutory Development Charges advisory citing SPLUMA Section 49 & CoCT MPBL Section 66
  * ============================================================
  */
 
-import { getDmsZoningRules } from './dms2015RulesMatrix';
+import {
+  DMS_SR1_MAX_DWELLING_UNITS_PER_ERF,
+  DMS_SR2_MAX_DWELLING_UNITS_PER_ERF,
+  resolveCanonicalSr1Envelope,
+  resolveCanonicalZoneEnvelope,
+  STATUTORY_CITATIONS,
+} from './DmsScheduleRepository';
 import { evaluateAssembly } from './CadastralAssemblyService';
 import type {
   ConsolidationYieldRequest,
@@ -26,123 +32,47 @@ import type {
   BuiltBulkProvenance,
 } from '../../types/consolidationYield';
 
-interface DmsSr1EnvelopeBand {
-  minArea: number;
-  maxArea: number;
-  maxFloorSpaceSqm: number | ((area: number) => number);
-  coveragePct: number;
-  maxHeightM: number;
-  streetSetbackM: number;
-  commonSetbackM: number;
-}
-
-const SR1_BANDS: DmsSr1EnvelopeBand[] = [
-  {
-    minArea: 0,
-    maxArea: 200,
-    maxFloorSpaceSqm: (a) => a * 1.0,
-    coveragePct: 80,
-    maxHeightM: 10.0,
-    streetSetbackM: 1.5,
-    commonSetbackM: 0.0,
-  },
-  {
-    minArea: 200,
-    maxArea: 350,
-    maxFloorSpaceSqm: (a) => a * 1.0,
-    coveragePct: 75,
-    maxHeightM: 10.0,
-    streetSetbackM: 3.5,
-    commonSetbackM: 0.0,
-  },
-  {
-    minArea: 350,
-    maxArea: 500,
-    maxFloorSpaceSqm: 350,
-    coveragePct: 65,
-    maxHeightM: 10.0,
-    streetSetbackM: 3.5,
-    commonSetbackM: 1.5,
-  },
-  {
-    minArea: 500,
-    maxArea: 650,
-    maxFloorSpaceSqm: 450,
-    coveragePct: 60,
-    maxHeightM: 10.0,
-    streetSetbackM: 3.5,
-    commonSetbackM: 1.5,
-  },
-  {
-    minArea: 650,
-    maxArea: 1000,
-    maxFloorSpaceSqm: 500,
-    coveragePct: 50,
-    maxHeightM: 10.0,
-    streetSetbackM: 3.5,
-    commonSetbackM: 3.0,
-  },
-  {
-    minArea: 1000,
-    maxArea: 2000,
-    maxFloorSpaceSqm: (a) => Math.min(a * 1.0, 1500),
-    coveragePct: 50,
-    maxHeightM: 10.0,
-    streetSetbackM: 3.5,
-    commonSetbackM: 3.0,
-  },
-  {
-    minArea: 2000,
-    maxArea: Number.POSITIVE_INFINITY,
-    maxFloorSpaceSqm: 1500,
-    coveragePct: 40,
-    maxHeightM: 10.0,
-    streetSetbackM: 3.5,
-    commonSetbackM: 3.0,
-  },
-];
-
 export function resolveSr1Envelope(areaSqm: number) {
-  const roundedArea = Math.max(1, areaSqm);
-  const band = SR1_BANDS.find((b) => roundedArea > b.minArea && roundedArea <= b.maxArea) ?? SR1_BANDS[SR1_BANDS.length - 1];
-  const permissibleGfaSqm = typeof band.maxFloorSpaceSqm === 'function'
-    ? band.maxFloorSpaceSqm(roundedArea)
-    : band.maxFloorSpaceSqm;
-  const maxCoverageSqm = Math.round(roundedArea * (band.coveragePct / 100) * 100) / 100;
-  const floorFactor = Math.round((permissibleGfaSqm / roundedArea) * 100) / 100;
-
+  const envelope = resolveCanonicalSr1Envelope(areaSqm);
   return {
-    permissibleGfaSqm: Math.round(permissibleGfaSqm * 100) / 100,
-    floorFactor,
-    coverageRatio: band.coveragePct / 100,
-    maxCoverageSqm,
-    maxHeightMeters: band.maxHeightM,
-    streetSetbackM: band.streetSetbackM,
-    commonSetbackM: band.commonSetbackM,
+    permissibleGfaSqm: envelope.permissibleGfaSqm,
+    floorFactor: envelope.floorFactor,
+    coverageRatio: envelope.coverageRatio,
+    maxCoverageSqm: envelope.maxCoverageSqm,
+    maxCoveragePct: envelope.maxCoveragePct,
+    wallplateHeightM: envelope.wallplateHeightM,
+    topOfRoofHeightM: envelope.topOfRoofHeightM,
+    maxHeightMeters: envelope.maxHeightMeters,
+    streetSetbackM: envelope.streetSetbackM,
+    commonSetbackM: envelope.commonSetbackM,
   };
 }
 
 export function resolveZoneEnvelope(zoningCode: string, areaSqm: number) {
-  const normZone = zoningCode?.trim().toUpperCase() || 'SR1';
-  if (normZone === 'SR1') {
-    return resolveSr1Envelope(areaSqm);
-  }
-
-  const rules = getDmsZoningRules(normZone);
-  const floorFactor = rules.maxFloorFactor ?? 1.0;
-  const coverageRatio = (rules.maxCoveragePct ?? 50) / 100;
-  const permissibleGfaSqm = Math.round(areaSqm * floorFactor * 100) / 100;
-  const maxCoverageSqm = Math.round(areaSqm * coverageRatio * 100) / 100;
-
+  const envelope = resolveCanonicalZoneEnvelope(zoningCode, areaSqm);
   return {
-    permissibleGfaSqm,
-    floorFactor,
-    coverageRatio,
-    maxCoverageSqm,
-    maxHeightMeters: rules.maxHeightM ?? 10.0,
-    streetSetbackM: rules.streetSetbackM ?? 3.5,
-    commonSetbackM: rules.commonSetbackM ?? 3.0,
+    permissibleGfaSqm: envelope.permissibleGfaSqm,
+    floorFactor: envelope.floorFactor,
+    coverageRatio: envelope.coverageRatio,
+    maxCoverageSqm: envelope.maxCoverageSqm,
+    maxCoveragePct: envelope.maxCoveragePct,
+    wallplateHeightM: envelope.wallplateHeightM,
+    topOfRoofHeightM: envelope.topOfRoofHeightM,
+    maxHeightMeters: envelope.maxHeightMeters,
+    streetSetbackM: envelope.streetSetbackM,
+    commonSetbackM: envelope.commonSetbackM,
   };
+}
+
+function resolveBaselineDwellingUnits(zoningCode: string): number {
+  const normZone = zoningCode.trim().toUpperCase();
+  if (normZone === 'SR1' || normZone === 'R1') {
+    return DMS_SR1_MAX_DWELLING_UNITS_PER_ERF;
+  }
+  if (normZone === 'SR2' || normZone === 'R2') {
+    return DMS_SR2_MAX_DWELLING_UNITS_PER_ERF;
+  }
+  return 4;
 }
 
 export class ConsolidationYieldService {
@@ -201,7 +131,7 @@ export class ConsolidationYieldService {
         developmentCharges: {
           applicable: false,
           noticeCode: 'NO_ADDITIONAL_DC_TRIGGERED',
-          statutoryReference: 'City of Cape Town MPBL Item 139',
+          statutoryReference: STATUTORY_CITATIONS.DEVELOPMENT_CHARGES.fullRef,
           assessmentBasis: {
             netAdditionalGfaSqm: 0,
             netAdditionalDwellingUnits: 0,
@@ -251,7 +181,10 @@ export class ConsolidationYieldService {
         maxCoverageSqm: envelope.maxCoverageSqm,
         coverageRatio: envelope.coverageRatio,
         maxHeightMeters: envelope.maxHeightMeters,
-        maxDwellingUnits: zoningCode.startsWith('SR') ? 2 : 4,
+        wallplateHeightMeters: envelope.wallplateHeightM,
+        streetSetbackM: envelope.streetSetbackM,
+        commonSetbackM: envelope.commonSetbackM,
+        maxDwellingUnits: resolveBaselineDwellingUnits(zoningCode),
         estimatedBuiltGfaSqm: estimatedBuiltGfa,
         unutilizedHeadroomSqm: unutilizedHeadroom,
         provenance,
@@ -270,8 +203,11 @@ export class ConsolidationYieldService {
 
     // 3. Compute Consolidated Envelope
     let consolidatedPermissibleGfa = 0;
-    let consolidatedMaxCoverageSqm = 0;
+    let consolidatedMaxCoverageSqm: number | null = 0;
     let consolidatedMaxHeightMeters = 10.0;
+    let consolidatedWallplateHeightMeters: number | null = null;
+    let consolidatedStreetSetbackM = 3.5;
+    let consolidatedCommonSetbackM = 3.0;
     let consolidatedMaxUnits: number;
 
     if (!isSplitZoned) {
@@ -280,19 +216,35 @@ export class ConsolidationYieldService {
       consolidatedPermissibleGfa = unifiedEnvelope.permissibleGfaSqm;
       consolidatedMaxCoverageSqm = unifiedEnvelope.maxCoverageSqm;
       consolidatedMaxHeightMeters = unifiedEnvelope.maxHeightMeters;
-      // In Cape Town MPBL §35, consolidation allows additional units / townhouses
-      consolidatedMaxUnits = primaryZoningCode.startsWith('SR')
-        ? (totalBaselineArea >= 1000 ? 3 : 2)
-        : Math.floor(totalBaselineArea / 100);
+      consolidatedWallplateHeightMeters = unifiedEnvelope.wallplateHeightM;
+      consolidatedStreetSetbackM = unifiedEnvelope.streetSetbackM;
+      consolidatedCommonSetbackM = unifiedEnvelope.commonSetbackM;
+      // Under CoCT DMS Item 21(a)/(b), a single consolidated SR1 erf holds up to 3 dwelling units
+      // (main dwelling house + second dwelling + third dwelling) regardless of erf size.
+      consolidatedMaxUnits =
+        primaryZoningCode === 'SR1' || primaryZoningCode === 'R1'
+          ? DMS_SR1_MAX_DWELLING_UNITS_PER_ERF
+          : primaryZoningCode === 'SR2' || primaryZoningCode === 'R2'
+            ? DMS_SR2_MAX_DWELLING_UNITS_PER_ERF
+            : Math.floor(totalBaselineArea / 100);
     } else {
       // Split-zoned assemblage: compute area-weighted sub-envelope sum
+      let allUnbounded = true;
+      let boundedCoverageSum = 0;
       for (const p of baselineParcels) {
         const sliceEnvelope = resolveZoneEnvelope(p.zoningCode, p.areaSqm);
         consolidatedPermissibleGfa += sliceEnvelope.permissibleGfaSqm;
-        consolidatedMaxCoverageSqm += sliceEnvelope.maxCoverageSqm;
+        if (sliceEnvelope.maxCoverageSqm !== null) {
+          allUnbounded = false;
+          boundedCoverageSum += sliceEnvelope.maxCoverageSqm;
+        } else {
+          boundedCoverageSum += p.areaSqm;
+        }
       }
       consolidatedPermissibleGfa = Math.round(consolidatedPermissibleGfa * 100) / 100;
-      consolidatedMaxCoverageSqm = Math.round(consolidatedMaxCoverageSqm * 100) / 100;
+      consolidatedMaxCoverageSqm = allUnbounded
+        ? null
+        : Math.round(boundedCoverageSum * 100) / 100;
       consolidatedMaxUnits = totalBaselineUnits;
     }
 
@@ -302,7 +254,9 @@ export class ConsolidationYieldService {
     const dissolvedSetbackWidthMeters = 3.0;
     const buildableFootprintExpansionSqm = Math.round(internalCommonBoundaryMeters * dissolvedSetbackWidthMeters * 100) / 100;
 
-    const effectiveFloorFactor = Math.round((consolidatedPermissibleGfa / totalBaselineArea) * 100) / 100;
+    const effectiveFloorFactor = totalBaselineArea > 0
+      ? Math.round((consolidatedPermissibleGfa / totalBaselineArea) * 100) / 100
+      : 0;
 
     // 4. Compute Net Lift
     const gfaLiftSqm = Math.round((consolidatedPermissibleGfa - totalBaselinePermissibleGfa) * 100) / 100;
@@ -310,13 +264,18 @@ export class ConsolidationYieldService {
       ? Math.round((gfaLiftSqm / totalBaselinePermissibleGfa) * 10000) / 100
       : 0;
 
-    const baselineCoverageSqm = baselineParcels.reduce((acc, p) => acc + p.maxCoverageSqm, 0);
+    // For unbounded coverage zones (e.g. SR1 where maxCoverageSqm is null), use parcel area
+    // as the footprint expansion denominator to avoid NaN or divide-by-zero errors.
+    const baselineCoverageSqm = baselineParcels.reduce(
+      (acc, p) => acc + (p.maxCoverageSqm ?? p.areaSqm),
+      0,
+    );
     const footprintExpansionSqm = buildableFootprintExpansionSqm;
     const footprintExpansionPercent = baselineCoverageSqm > 0
       ? Math.round((footprintExpansionSqm / baselineCoverageSqm) * 10000) / 100
       : 0;
 
-    const dwellingUnitLift = Math.max(0, consolidatedMaxUnits - totalBaselineUnits);
+    const dwellingUnitLift = consolidatedMaxUnits - totalBaselineUnits;
 
     // Headroom calculation
     const customBuiltOverride = request.options?.customBuiltFloorSpaceSqm;
@@ -338,22 +297,28 @@ export class ConsolidationYieldService {
 
     const advisories: string[] = [];
     if (!isContiguous) {
-      advisories.push('DISCONTIGUOUS_SITE_ASSEMBLY: Parcels do not share a common physical boundary. Statutory consolidation requires contiguous land.');
+      advisories.push(
+        `DISCONTIGUOUS_SITE_ASSEMBLY: Parcels do not share a common physical boundary. Statutory consolidation under ${STATUTORY_CITATIONS.MPBL_SECTION_42_F.shortRef} requires contiguous land.`,
+      );
     }
     if (isSplitZoned) {
-      advisories.push('SPLIT_ZONING_APPLICATION_REQUIRED: Site contains multiple base zonings. A formal rezoning or consent application under MPBL Section 42(a) is required to establish a uniform development rights regime.');
+      advisories.push(
+        `SPLIT_ZONING_APPLICATION_REQUIRED: Site contains multiple base zonings. A formal rezoning (${STATUTORY_CITATIONS.MPBL_SECTION_42_A.shortRef}) or consent use (${STATUTORY_CITATIONS.MPBL_SECTION_42_I.shortRef}) application is required to establish a uniform development rights regime.`,
+      );
     }
     if (activeProvenance === 'PROVENANCE_ASSUMED_VACANT') {
       advisories.push('BUILT_BULK_UNVERIFIED: Existing building footprint polygons were not resolved. Permissible bulk assumes vacant ground; verify on-site improvements.');
     }
     if (rawHeadroom < 0) {
-      advisories.push('NON_CONFORMING_EXISTING_OVERBULK: Current built floor space exceeds maximum statutory permissible bulk. Existing rights are preserved under MPBL Section 38 non-conforming use protections.');
+      advisories.push(
+        `NON_CONFORMING_EXISTING_OVERBULK: Current built floor space exceeds maximum statutory permissible bulk. Existing rights are preserved under ${STATUTORY_CITATIONS.MPBL_SECTION_37.shortRef} non-conforming use protections.`,
+      );
     }
 
     // 5. Context-Aware 1,000m² Rezoning Opportunity Ladder
     const rezoningLadder = this.buildRezoningLadder(totalBaselineArea, consolidatedPermissibleGfa);
 
-    // 6. Development Charges Advisory (MPBL Item 139)
+    // 6. Development Charges Advisory (SPLUMA Section 49 & CoCT MPBL Section 66)
     const developmentCharges = this.buildDevelopmentChargesAdvisory(gfaLiftSqm, dwellingUnitLift);
 
     return {
@@ -376,6 +341,9 @@ export class ConsolidationYieldService {
         effectiveFloorFactor,
         maxCoverageSqm: consolidatedMaxCoverageSqm,
         maxHeightMeters: consolidatedMaxHeightMeters,
+        wallplateHeightMeters: consolidatedWallplateHeightMeters,
+        streetSetbackM: consolidatedStreetSetbackM,
+        commonSetbackM: consolidatedCommonSetbackM,
         maxDwellingUnits: consolidatedMaxUnits,
         internalSetbackDissolvedMeters: Math.round(internalCommonBoundaryMeters * 100) / 100,
         buildableFootprintExpansionSqm,
@@ -471,7 +439,7 @@ export class ConsolidationYieldService {
     return {
       applicable: isTriggered,
       noticeCode: isTriggered ? 'DEVELOPMENT_CHARGES_APPLICABLE' : 'NO_ADDITIONAL_DC_TRIGGERED',
-      statutoryReference: 'City of Cape Town Municipal Planning By-Law Item 139',
+      statutoryReference: STATUTORY_CITATIONS.DEVELOPMENT_CHARGES.fullRef,
       assessmentBasis: {
         netAdditionalGfaSqm: Math.max(0, gfaLiftSqm),
         netAdditionalDwellingUnits: Math.max(0, dwellingUnitLift),
@@ -484,7 +452,7 @@ export class ConsolidationYieldService {
         ],
       },
       disclaimer:
-        'Development Charges (DCs) are statutory engineering capital contributions levied by the City of Cape Town under MPBL Item 139. Actual monetary liability is determined by municipal civil engineering calculations during building plan approval or consolidation sign-off and is not a CapeWise tariff estimate.',
+        `Development Charges (DCs) are statutory engineering capital contributions levied by the City of Cape Town under ${STATUTORY_CITATIONS.SPLUMA_SECTION_49.shortRef}, ${STATUTORY_CITATIONS.MPBL_SECTION_66.shortRef}, and the CoCT Development Charges Policy. Actual monetary liability is determined by municipal civil engineering calculations during building plan approval or consolidation sign-off (${STATUTORY_CITATIONS.MPBL_SECTION_42_F.shortRef}) and is not a CapeWise tariff estimate.`,
     };
   }
 }
