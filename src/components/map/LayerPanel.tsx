@@ -625,7 +625,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
               <span
                 data-layer-group-heading="true"
                 title={groupName}
-                className="min-w-0 flex-1 truncate leading-tight"
+                className="min-w-0 flex-1 whitespace-normal break-words leading-tight"
               >
                 {groupName}
               </span>

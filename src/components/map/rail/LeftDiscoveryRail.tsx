@@ -378,8 +378,8 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
       {isExpanded && (
         <div id="left-discovery-rail-drawer" className="flex-1 h-full flex flex-col min-w-0 bg-elevated/85 backdrop-blur-md border-r border-border-default/70 shadow-elevation-3 overflow-hidden">
           {/* Header */}
-          <div className="px-3.5 py-2 border-b border-border-default/70 flex items-center justify-between bg-elevated/90 shrink-0 h-13">
-            <h2 className="text-xs font-semibold text-fg-primary font-display truncate">
+          <div className="px-3.5 py-2 border-b border-border-default/70 flex items-center justify-between gap-2 bg-elevated/90 shrink-0 min-h-13 h-auto">
+            <h2 className="min-w-0 text-xs font-semibold text-fg-primary font-display whitespace-normal break-words leading-snug">
               {getToolTitle()}
             </h2>
             <button
@@ -391,7 +391,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
                   setInternalExpanded(false);
                 }
               }}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-surface-500 hover:text-fg-primary hover:bg-muted cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring transition-colors"
+              className="min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center rounded-lg text-surface-500 hover:text-fg-primary hover:bg-muted cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring transition-colors"
               aria-label="Close pane"
               title="Close pane"
             >
