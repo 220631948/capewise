@@ -341,7 +341,6 @@ import {
    SaveMapDialog,
    OsintDrawer,
    OsintVerificationModal,
-   PropertyComparisonModal,
    ExportDataModal,
    PrintMapSheetModal,
    RatesCalculatorModal,
@@ -5597,12 +5596,12 @@ export const MapPage = () => {
                 Non-interactive, so it needs no touch target. */}
               <div
                 className={cn(
-                  "hidden md:flex absolute top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-[var(--z-tool-strip,30)] pointer-events-none items-center gap-2 rounded-lg border border-surface-200/70 bg-surface-50/90 px-2.5 py-1.5 shadow-sm backdrop-blur-md max-w-[240px] lg:max-w-[260px] transition-[left] duration-300",
+                  "hidden md:flex absolute top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-[var(--z-tool-strip,30)] pointer-events-none items-start gap-2 rounded-lg border border-surface-200/70 bg-surface-50/90 px-2.5 py-1.5 shadow-sm backdrop-blur-md max-w-[240px] lg:max-w-[260px] h-auto transition-[left] duration-300",
                   !isPanelExpanded || isMapFullscreen ? "left-16" : "left-4",
                 )}
               >
-                <MapIcon className="h-3.5 w-3.5 shrink-0 text-primary-500" aria-hidden="true" />
-                <span className="truncate text-[11px] font-semibold tracking-tight text-surface-900">
+                <MapIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary-500" aria-hidden="true" />
+                <span className="min-w-0 whitespace-normal break-words leading-snug text-[11px] font-semibold tracking-tight text-surface-900">
                   CapeWise — City of Cape Town Spatial Intelligence
                 </span>
               </div>
@@ -7493,11 +7492,6 @@ export const MapPage = () => {
                   />
                 </Suspense>
               </>
-            )}
-            {compareItems.length > 0 && (
-              <Suspense fallback={null}>
-                <PropertyComparisonModal />
-              </Suspense>
             )}
 
             {/* Hover Parcel Details Tooltip
