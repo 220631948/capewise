@@ -39,7 +39,7 @@
  *   - canManage gate covers super_admin, tenant_admin, owner, and admin
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { ShieldCheck, Info, Plus, Trash2, Edit2, Shield, Settings } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -51,6 +51,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useActionLabelIds } from '@/hooks/useActionLabelIds';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 
 export const TenantRolesPage: React.FC = () => {
   useRouteMeta({ title: 'Roles & Custom Permissions — CapeWise GIS' });
@@ -62,7 +63,21 @@ export const TenantRolesPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const { toast } = useToast();
   const [roleToDelete, setRoleToDelete] = useState<TenantRole | null>(null);
+  const [isDeletingRole, setIsDeletingRole] = useState(false);
   const roleIds = useActionLabelIds('tenant-role');
+  const rolesHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const deletableRoleIds = useMemo(
+    () => roles.filter((r) => !r.isSystem).map((r) => r.id),
+    [roles],
+  );
+  const {
+    registerItemRef: registerRoleRef,
+    prepareDeleteFocus: prepareRoleDeleteFocus,
+    onDialogCloseAutoFocus: handleRoleDialogCloseAutoFocus,
+  } = useListDeletionFocus<HTMLButtonElement>({
+    itemKeys: deletableRoleIds,
+    fallbackRef: rolesHeadingRef,
+  });
 
   useEffect(() => {
     async function loadRoles() {
@@ -82,24 +97,27 @@ export const TenantRolesPage: React.FC = () => {
   };
 
   const handleDeleteRoleConfirm = async () => {
-    if (!profile?.tenantId || !canManage || !roleToDelete) return;
-
+    if (!profile?.tenantId || !canManage || !roleToDelete || isDeletingRole) return;
+    const target = roleToDelete;
+    setIsDeletingRole(true);
     try {
-      await deleteTenantRole(profile.tenantId, roleToDelete.id);
+      await deleteTenantRole(profile.tenantId, target.id);
       const r = await getTenantRoles(profile.tenantId);
+      prepareRoleDeleteFocus(target.id);
       setRoles(r);
       toast({
         title: "Role deleted",
-        description: `Custom role "${roleToDelete.name}" has been successfully deleted.`,
+        description: `Custom role "${target.name}" has been successfully deleted.`,
         variant: "success",
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast({
         title: "Failed to delete role",
-        description: err.message,
+        description: err instanceof Error ? err.message : "Failed to delete role",
         variant: "destructive",
       });
     } finally {
+      setIsDeletingRole(false);
       setRoleToDelete(null);
     }
   };
@@ -144,7 +162,11 @@ export const TenantRolesPage: React.FC = () => {
       {/* Page Header Section */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-surface-100 pb-6">
         <div className="space-y-1">
-          <h1 className="text-3xl font-extrabold text-surface-900 tracking-tight font-display flex items-center gap-2">
+          <h1
+            ref={rolesHeadingRef}
+            tabIndex={-1}
+            className="text-3xl font-extrabold text-surface-900 tracking-tight font-display flex items-center gap-2 focus:outline-none"
+          >
             <Shield className="w-8 h-8 text-primary-600 text-primary-600" />
             Roles & Custom Permissions
           </h1>
@@ -221,6 +243,7 @@ export const TenantRolesPage: React.FC = () => {
                         <ActionItemContext itemName={role.name} />
                       </button>
                       <button
+                        ref={registerRoleRef(role.id)}
                         type="button"
                         onClick={() => handleDeleteRole(role)}
                         aria-labelledby={deleteAction.labelledBy}
@@ -289,8 +312,11 @@ export const TenantRolesPage: React.FC = () => {
 
       <ConfirmDialog
         open={!!roleToDelete}
-        onOpenChange={(o) => !o && setRoleToDelete(null)}
+        onOpenChange={(o) => !o && !isDeletingRole && setRoleToDelete(null)}
         onConfirm={handleDeleteRoleConfirm}
+        isLoading={isDeletingRole}
+        onCloseAutoFocus={handleRoleDialogCloseAutoFocus}
+        fallbackFocusRef={rolesHeadingRef}
         title="Delete Custom Role"
         description={`Are you sure you want to delete the custom role "${roleToDelete?.name}"? This cannot be undone.`}
         confirmText="Delete"
