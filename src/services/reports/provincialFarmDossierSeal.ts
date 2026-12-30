@@ -49,16 +49,18 @@ import {
   type ProvincialFarmDossierPdfInput,
 } from '@/services/dossierPdfService';
 import {
-  computeCanonicalPayloadDigest,
-  createReportSealRecordWithArtifact,
-  deriveShortCode,
-} from '@/services/reports/ReportSealEngine';
+  dossierSealService,
+  type DossierSealQuotaOptions,
+} from '@/services/reports/DossierSealService';
+import type { ReportSealStoreDeps } from '@/services/reports/ReportSealStore';
 import type { CanonicalSealPayload, ReportSealRecord } from '@/services/reports/types';
 
 export interface SealProvincialFarmDossierOptions {
   tenantId: string;
   generatedByUserId?: string;
   expiresAt?: string | null;
+  sealStoreDb?: ReportSealStoreDeps['db'] | null;
+  quota?: DossierSealQuotaOptions | null;
 }
 
 export interface SealedProvincialFarmDossierResult {
@@ -69,7 +71,7 @@ export interface SealedProvincialFarmDossierResult {
 
 /**
  * Renders a Western Cape provincial farm due-diligence PDF and seals its exact
- * output bytes with ReportSealEngine.createReportSealRecordWithArtifact.
+ * output bytes via the shared DossierSealService two-phase pipeline.
  */
 export async function buildAndSealProvincialFarmDossier(
   input: ProvincialFarmDossierPdfInput,
@@ -95,31 +97,27 @@ export async function buildAndSealProvincialFarmDossier(
     tenantId: options.tenantId,
   };
 
-  const payloadDigest = computeCanonicalPayloadDigest(canonicalPayload);
-  const shortCode = deriveShortCode(payloadDigest);
-
-  const pdfBytes = await buildProvincialFarmDossierPdf({
-    ...input,
-    model,
-    generatedAt,
-    sealShortCode: shortCode,
-    sealDigestHex: payloadDigest,
+  const sealed = await dossierSealService.sealDossier({
+    payload: canonicalPayload,
+    parcelId: prclKey,
+    reportType: 'due_diligence_dossier',
+    generatedByUserId: options.generatedByUserId,
+    expiresAt: options.expiresAt ?? null,
+    sealStoreDb: options.sealStoreDb ?? null,
+    quota: options.quota ?? null,
+    renderPdf: async ({ sealId, shortCode }) =>
+      buildProvincialFarmDossierPdf({
+        ...input,
+        model,
+        generatedAt,
+        sealShortCode: shortCode,
+        sealDigestHex: sealId,
+      }),
   });
 
-  const sealRecord = createReportSealRecordWithArtifact(
-    canonicalPayload,
-    {
-      parcelId: prclKey,
-      reportType: 'due_diligence_dossier',
-      generatedByUserId: options.generatedByUserId,
-      expiresAt: options.expiresAt ?? null,
-    },
-    pdfBytes
-  );
-
   return {
-    pdfBytes,
-    sealRecord,
+    pdfBytes: sealed.pdfBytes,
+    sealRecord: sealed.sealRecord,
     model,
   };
 }

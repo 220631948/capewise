@@ -347,9 +347,13 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
 
     test('sealed tier returns valid PDF bytes and a seal record', async () => {
       const dossier = buildDossier(PILOT_FIXTURES[1]);
-      const result = await generateDossierPdf(dossier, { tier: 'SEALED' });
+      const result = await generateDossierPdf(dossier, {
+        tier: 'SEALED',
+        tenantId: 'pilot-tenant-1',
+      });
       assert.equal(result.tier, 'SEALED');
       assert.ok(result.sealRecord, 'seal record must be produced for SEALED tier');
+      assert.equal(result.sealRecord.tenantId, 'pilot-tenant-1');
       assert.equal(typeof result.sealRecord.shortCode, 'string');
       assert.equal(result.sealRecord.shortCode.startsWith('CW-'), true);
       assert.equal(typeof result.sealRecord.id, 'string');
@@ -372,10 +376,12 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
       };
       const result = await generateDossierPdf(dossier, {
         tier: 'SEALED',
-        sealStoreDb: fakeDb,
+        tenantId: 'pilot-tenant-2',
+        sealStoreDb: fakeDb as any,
         generatedByUserId: 'user-1',
       });
       assert.equal(saved.length, 1, 'seal record must be saved to store');
+      assert.equal(saved[0].tenantId, 'pilot-tenant-2');
       assert.equal(saved[0].shortCode, result.sealRecord?.shortCode);
       assert.equal(saved[0].pdfBinarySha256, result.sealRecord?.pdfBinarySha256);
     });

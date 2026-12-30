@@ -282,3 +282,93 @@ test('SubscriptionStore: recordExportUsage denies canceled subscriptions without
   assert.equal(result.allowed, false);
   assert.equal(result.remaining, 0);
 });
+
+test('SubscriptionStore: reserveExportQuota, commitExportReservation, and releaseExportReservation manage quota atomically', async () => {
+  const fakeDb = createFakeFirestore();
+  const subStore = new SubscriptionStore({ db: fakeDb as any });
+  const t0 = new Date('2026-12-15T10:00:00.000Z');
+
+  await subStore.upsertSubscription({
+    tenantId: 'tenant-res-1',
+    planId: 'pro',
+    status: 'active',
+    currentPeriodStart: '2026-12-01T00:00:00.000Z',
+    currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+    exportQuota: 2,
+    exportsUsed: 1,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  });
+
+  // Reserve the last remaining slot
+  const res1 = await subStore.reserveExportQuota('tenant-res-1', { now: t0, ttlMs: 60_000 });
+  assert.equal(res1.allowed, true);
+  assert.ok(res1.reservationId);
+  assert.equal(res1.remaining, 0);
+  assert.equal(res1.exportsUsed, 1);
+  assert.equal(res1.reservedCount, 1);
+
+  // Second concurrent reservation must be denied while first is in-flight
+  const res2 = await subStore.reserveExportQuota('tenant-res-1', { now: t0, ttlMs: 60_000 });
+  assert.equal(res2.allowed, false);
+  assert.equal(res2.remaining, 0);
+  assert.equal(res2.exportsUsed, 1);
+  assert.equal(res2.reservedCount, 1);
+
+  // Releasing the first reservation restores availability and keeps exportsUsed unchanged
+  const released = await subStore.releaseExportReservation('tenant-res-1', res1.reservationId!, { now: t0 });
+  assert.equal(released.released, true);
+  assert.equal(released.exportsUsed, 1);
+  assert.equal(released.remaining, 1);
+
+  // Now a new reservation succeeds and committing increments exportsUsed to 2
+  const res3 = await subStore.reserveExportQuota('tenant-res-1', { now: t0, ttlMs: 60_000 });
+  assert.equal(res3.allowed, true);
+  assert.ok(res3.reservationId);
+
+  const committed = await subStore.commitExportReservation('tenant-res-1', res3.reservationId!, { now: t0 });
+  assert.equal(committed.committed, true);
+  assert.equal(committed.exportsUsed, 2);
+  assert.equal(committed.remaining, 0);
+
+  // Double-commit is idempotent and does not increment exportsUsed again
+  const doubleCommit = await subStore.commitExportReservation('tenant-res-1', res3.reservationId!, { now: t0 });
+  assert.equal(doubleCommit.committed, false);
+  assert.equal(doubleCommit.exportsUsed, 2);
+});
+
+test('SubscriptionStore: expired quota reservations are reclaimed automatically on subsequent transactions', async () => {
+  const fakeDb = createFakeFirestore();
+  const subStore = new SubscriptionStore({ db: fakeDb as any });
+  const t0 = new Date('2026-12-15T10:00:00.000Z');
+  const tExpired = new Date('2026-12-15T10:06:00.000Z'); // past 5-minute TTL
+
+  await subStore.upsertSubscription({
+    tenantId: 'tenant-expiry',
+    planId: 'pro',
+    status: 'active',
+    currentPeriodStart: '2026-12-01T00:00:00.000Z',
+    currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+    exportQuota: 1,
+    exportsUsed: 0,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  });
+
+  // Process crashes after reserving the only slot
+  const crashedRes = await subStore.reserveExportQuota('tenant-expiry', { now: t0, ttlMs: 5 * 60 * 1000 });
+  assert.equal(crashedRes.allowed, true);
+
+  // Before expiry, another request is blocked
+  const blocked = await subStore.reserveExportQuota('tenant-expiry', { now: new Date(t0.getTime() + 60_000) });
+  assert.equal(blocked.allowed, false);
+
+  // After expiry, subsequent transaction automatically reclaims the expired reservation
+  const recovered = await subStore.reserveExportQuota('tenant-expiry', { now: tExpired });
+  assert.equal(recovered.allowed, true);
+  assert.ok(recovered.reservationId);
+  assert.notEqual(recovered.reservationId, crashedRes.reservationId);
+
+  const sub = await subStore.getSubscription('tenant-expiry');
+  assert.equal(Object.keys(sub?.activeReservations || {}).length, 1);
+  assert.ok(sub?.activeReservations?.[recovered.reservationId!]);
+  assert.equal(sub?.activeReservations?.[crashedRes.reservationId!], undefined);
+});

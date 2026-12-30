@@ -68,8 +68,11 @@
 
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import type { SolarScreeningDossier } from '../../types/solarReport';
-import { createReportSealRecordWithArtifact } from '../reports/ReportSealEngine';
-import { ReportSealStore } from '../reports/ReportSealStore';
+import {
+  dossierSealService,
+  type DossierSealQuotaOptions,
+} from '../reports/DossierSealService';
+import type { CanonicalSealPayload, ReportSealRecord } from '../reports/types';
 import {
   embedBrandingLogoInPdf,
   resolvePdfBranding,
@@ -100,6 +103,8 @@ const white = rgb(1, 1, 1);
 
 export interface SolarDossierPdfOptions {
   tier: 'PLAIN' | 'SEALED';
+  /** Authenticated tenant identifier (required for SEALED tier). */
+  tenantId?: string;
   sealStoreDb?: {
     collection: (name: string) => {
       doc: (id: string) => { set: (data: any) => Promise<any> };
@@ -107,6 +112,14 @@ export interface SolarDossierPdfOptions {
     };
   };
   generatedByUserId?: string;
+  /** Optional explicit CapEx (ZAR) hashed into SEALED canonical solar metrics. */
+  systemCapexZar?: number;
+  /** Optional explicit Year-1 savings (ZAR) hashed into SEALED canonical solar metrics. */
+  year1SavingsZar?: number;
+  /** Optional main circuit breaker rating (kVA) hashed into SEALED canonical solar metrics. */
+  mainCircuitBreakerRatingKva?: number;
+  /** Optional transactional quota reservation lifecycle configuration. */
+  quota?: DossierSealQuotaOptions | null;
   /** Optional data-quality notice drawn beside the site coordinates. */
   assumptionsNotice?: string;
   /** Optional tenant white-label branding configuration. */
@@ -118,7 +131,7 @@ export interface SolarDossierPdfOptions {
 export interface SolarDossierPdfResult {
   pdfBytes: Uint8Array;
   tier: 'PLAIN' | 'SEALED';
-  sealRecord?: any;
+  sealRecord?: ReportSealRecord;
 }
 
 /**
@@ -142,7 +155,8 @@ function resolveDeterministicDate(isoString: string): Date {
 async function buildSolarDossierPdfDocument(
   dossier: SolarScreeningDossier,
   options: SolarDossierPdfOptions,
-  resolvedBranding: ResolvedPdfBranding
+  resolvedBranding: ResolvedPdfBranding,
+  precomputedSeal?: { id: string; shortCode: string } | null
 ): Promise<{ pdfDoc: PDFDocument; drawRecords: readonly PdfDrawRecord[] }> {
   const pdfDoc = await PDFDocument.create();
   const fixedDate = resolveDeterministicDate(dossier.generatedAt);
@@ -632,27 +646,33 @@ async function buildSolarDossierPdfDocument(
     );
     engine.advanceCursor(6);
 
+    const effectiveSeal = precomputedSeal ?? dossier.sealRecord ?? null;
+    const isSealedDoc = dossier.isSealed || options.tier === 'SEALED' || Boolean(effectiveSeal);
+
     const sealLeftLines: SealBoxLine[] = [
       { text: `Manifest Digest: ${manifest.sha256Digest?.slice(0, 16) ?? 'n/a'}...`, color: textDark, size: 8 },
       {
-        text: `Sealed: ${dossier.isSealed ? 'YES' : 'NO (plain tier)'}`,
-        color: dossier.isSealed ? successGreen : alertAmber,
+        text: `Sealed: ${isSealedDoc ? 'YES' : 'NO (plain tier)'}`,
+        color: isSealedDoc ? successGreen : alertAmber,
         bold: true,
         size: 8,
       },
       { text: `Dossier ID: ${dossier.dossierId}`, color: textDark, size: 8 },
+      ...(effectiveSeal
+        ? [{ text: `Seal ID: ${effectiveSeal.id}`, color: textDark, size: 7 }]
+        : []),
     ];
 
-    const sealRightLines: SealBoxLine[] | undefined = dossier.sealRecord
+    const sealRightLines: SealBoxLine[] | undefined = effectiveSeal
       ? [
           {
-            text: `Seal Short Code: ${dossier.sealRecord.shortCode}`,
+            text: `Seal Short Code: ${effectiveSeal.shortCode}`,
             bold: true,
             color: primaryDark,
             size: 8.5,
           },
           {
-            text: `Seal ID: ${dossier.sealRecord.id.slice(0, 16)}...`,
+            text: `Seal ID: ${effectiveSeal.id.slice(0, 16)}...`,
             color: textDark,
             size: 8,
           },
@@ -696,18 +716,36 @@ async function buildSolarDossierPdfDocument(
 }
 
 /**
- * Seals a PDF artefact: computes SHA-256 over the bytes, creates a
- * ReportSealRecord bound to the artefact, and stores it via ReportSealStore
- * when a db is supplied.
+ * Builds the domain-complete CanonicalSealPayload for a SEALED solar screening dossier.
  */
-async function sealPdfArtifact(
-  pdfBytes: Uint8Array,
+function buildSolarCanonicalSealPayload(
   dossier: SolarScreeningDossier,
   options: SolarDossierPdfOptions
-): Promise<{ sealRecord: any; pdfBytes: Uint8Array }> {
+): CanonicalSealPayload {
   const manifest = dossier.manifest;
+  const firstCashFlow = Array.isArray(dossier.financingMetrics?.cashFlows)
+    ? dossier.financingMetrics.cashFlows[0]
+    : undefined;
+  const inferredCapexZar = firstCashFlow
+    ? Number((firstCashFlow.netCashFlowZar - firstCashFlow.cumulativeCashFlowZar).toFixed(2))
+    : 0;
+  const systemCapexZar =
+    typeof options.systemCapexZar === 'number' && Number.isFinite(options.systemCapexZar)
+      ? options.systemCapexZar
+      : inferredCapexZar;
+  const year1SavingsZar =
+    typeof options.year1SavingsZar === 'number' && Number.isFinite(options.year1SavingsZar)
+      ? options.year1SavingsZar
+      : firstCashFlow
+        ? firstCashFlow.grossSavingsZar
+        : Math.max(0, dossier.twoBranchComparison?.coctBranch?.causalSummary?.totalSavingsZar ?? 0);
+  const mainCircuitBreakerRatingKva =
+    typeof options.mainCircuitBreakerRatingKva === 'number' &&
+    Number.isFinite(options.mainCircuitBreakerRatingKva)
+      ? options.mainCircuitBreakerRatingKva
+      : 0;
 
-  const payload = {
+  return {
     erfNumber: manifest.erfNumber ?? 'UNKNOWN',
     allotmentArea: manifest.suburb ?? 'UNKNOWN',
     valuationZar: 0,
@@ -715,30 +753,25 @@ async function sealPdfArtifact(
     zoningCode: 'SOLAR_SCREENING',
     coordinates: manifest.coordinates,
     generatedAt: dossier.generatedAt,
-    tenantId: manifest.siteId,
+    tenantId: options.tenantId ?? '',
+    solarMetrics: {
+      manifestSha256Digest: manifest.sha256Digest ?? '',
+      simulationHash: manifest.simulationHash ?? '',
+      pvCapacityKwp: manifest.pvSystem?.capacityKwp ?? 0,
+      systemCapexZar,
+      year1SavingsZar,
+      solarRadiationKwhM2Year: manifest.weatherSource?.solarRadiationKwhM2Year ?? 0,
+      mainCircuitBreakerRatingKva,
+    },
   };
-
-  const sealOptions = {
-    parcelId: manifest.siteId,
-    reportType: 'feasibility_dossier' as const,
-    generatedByUserId: options.generatedByUserId,
-    expiresAt: null,
-  };
-
-  const sealRecord = createReportSealRecordWithArtifact(payload, sealOptions, pdfBytes);
-
-  if (options.sealStoreDb) {
-    const store = new ReportSealStore({ db: options.sealStoreDb });
-    await store.saveSeal(sealRecord);
-  }
-
-  return { sealRecord, pdfBytes };
 }
 
 /**
  * Generates a Solar Screening Dossier PDF.
  * Tier PLAIN: unsealed PDF bytes only.
- * Tier SEALED: PDF bytes + ReportSealRecord (stored when sealStoreDb is provided).
+ * Tier SEALED: two-phase sealing via DossierSealService — pre-computes sealId
+ * and shortCode before rendering so both print in the PDF, binds pdfBinarySha256
+ * to final PDF bytes, and persists via ReportSealStore when sealStoreDb is provided.
  */
 export async function generateDossierPdf(
   dossier: SolarScreeningDossier,
@@ -754,13 +787,30 @@ export async function generateDossierPdf(
     logoPngBytes: prefetchedLogoBytes,
   };
 
-  const { pdfDoc } = await buildSolarDossierPdfDocument(dossier, options, resolvedBranding);
-  const pdfBytes = await pdfDoc.save();
-
   if (options.tier === 'SEALED') {
-    const sealed = await sealPdfArtifact(pdfBytes, dossier, options);
+    const canonicalPayload = buildSolarCanonicalSealPayload(dossier, options);
+    const sealed = await dossierSealService.sealDossier({
+      payload: canonicalPayload,
+      parcelId: dossier.manifest.siteId,
+      reportType: 'feasibility_dossier',
+      generatedByUserId: options.generatedByUserId,
+      expiresAt: null,
+      sealStoreDb: options.sealStoreDb ?? null,
+      quota: options.quota ?? null,
+      renderPdf: async ({ sealId, shortCode }) => {
+        const { pdfDoc } = await buildSolarDossierPdfDocument(
+          dossier,
+          options,
+          resolvedBranding,
+          { id: sealId, shortCode }
+        );
+        return pdfDoc.save();
+      },
+    });
     return { pdfBytes: sealed.pdfBytes, tier: 'SEALED', sealRecord: sealed.sealRecord };
   }
 
+  const { pdfDoc } = await buildSolarDossierPdfDocument(dossier, options, resolvedBranding);
+  const pdfBytes = await pdfDoc.save();
   return { pdfBytes, tier: 'PLAIN' };
 }

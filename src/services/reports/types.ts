@@ -11,11 +11,30 @@
  *   - Public verification payload excludes PII and internal tenant metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added optional domain payload extensions (solarMetrics,
+ *     planningMetrics) to CanonicalSealPayload without modifying canonicalization.
  *   - 2026-12-29: Added optional strAppendixIncluded and strApplicableUseCategory
  *     fields to CanonicalSealPayload for sealed Tier 2 STR hospitality appendices.
  *   - 2026-10-24 (PBI-032): Added 'feasibility_dossier' to reportType union.
  * ============================================================
  */
+
+export interface CanonicalSolarSealMetrics {
+  manifestSha256Digest: string;
+  simulationHash: string;
+  pvCapacityKwp: number;
+  systemCapexZar: number;
+  year1SavingsZar: number;
+  solarRadiationKwhM2Year: number;
+  mainCircuitBreakerRatingKva: number;
+}
+
+export interface CanonicalPlanningSealMetrics {
+  dossierId: string;
+  extentM2: number;
+  suitabilityScore: number;
+  suitabilityTier: string;
+}
 
 export interface CanonicalSealPayload {
   erfNumber: string;
@@ -29,6 +48,10 @@ export interface CanonicalSealPayload {
   /** Optional Tier 2 STR hospitality appendix attestation metadata (omitted when not included). */
   strAppendixIncluded?: boolean;
   strApplicableUseCategory?: string;
+  /** Optional solar screening dossier domain metrics (omitted for non-solar dossiers). */
+  solarMetrics?: CanonicalSolarSealMetrics;
+  /** Optional urban planning dossier domain metrics (omitted for non-planning dossiers). */
+  planningMetrics?: CanonicalPlanningSealMetrics;
 }
 
 export interface ReportSealRecord {
