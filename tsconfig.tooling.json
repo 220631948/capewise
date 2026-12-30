@@ -1,0 +1,37 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "skipLibCheck": true,
+    "jsx": "react-jsx",
+    "paths": {
+      "@/*": [
+        "./src/*"
+      ]
+    },
+    "types": ["node"],
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  },
+  "include": [
+    "vite.config.ts",
+    "playwright.config.ts",
+    "playwright.appmap.config.ts",
+    "e2e-verification/**/*.ts",
+    "e2e-verification/**/*.tsx",
+    "scripts/smoke-test-deployment.ts",
+    "scripts/probe-connector-contracts.ts",
+    "scripts/pmtiles-smoke-test.ts",
+    "scripts/seed.ts",
+    "scripts/qa/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    ".agents/**/*"
+  ]
+}

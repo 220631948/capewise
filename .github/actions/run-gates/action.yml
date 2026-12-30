@@ -29,6 +29,7 @@
 #   - 2026-12-21: expanded ESLint targets to match PR #755 and removed deleted server/ directory to match master (src/ server.ts bin/ scripts/learning/ functions/src/ firestore.rules)
 #   - 2026-12-24: added scripts/qa/ and scripts/data/ targets and enforced --max-warnings=1879
 #   - 2026-12-25: switched TypeScript typecheck step to npm run typecheck (covers bin/ and strict scripts/learning/)
+#   - 2026-12-30: chained tsconfig.tooling.json into npm run typecheck (covers root configs, e2e-verification/, and active operational/QA scripts; remaining legacy scripts/ are ratcheted incrementally)
 #
 # AI AGENT NOTES:
 #   - Every run step in a composite action needs shell: bash

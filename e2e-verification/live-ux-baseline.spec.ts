@@ -202,7 +202,7 @@ async function captureRoute(
        * adornment the field deliberately reserved room for, not a collision
        * (see /sign-in, 2026-11-30).
        */
-      const isAdornment = (field: HTMLElement, adorn: HTMLElement): boolean => {
+      const isAdornment = (field: Element, adorn: Element): boolean => {
         if (!FORM_FIELDS.has(field.tagName)) return false;
         const fs = window.getComputedStyle(field);
         const padL = parseFloat(fs.paddingLeft) || 0;
@@ -355,8 +355,9 @@ function appendRecord(rec: Capture): void {
 
   test('standard_user routes', async ({ page }) => {
     await signInViaUi(page, 'standard_user');
+    const defaultRoleViewports: Array<[number, number]> = [[1440, 900], [390, 844]];
     for (const route of ROLE_ROUTES.standard_user) {
-      const viewports = route === '/app/map' ? VIEWPORTS : [[1440, 900], [390, 844]];
+      const viewports: Array<[number, number]> = route === '/app/map' ? VIEWPORTS : defaultRoleViewports;
       for (const vp of viewports) {
         appendRecord(await captureRoute(page, 'standard_user', route, vp));
       }
@@ -365,8 +366,9 @@ function appendRecord(rec: Capture): void {
 
   test('tenant_admin routes', async ({ page }) => {
     await signInViaUi(page, 'tenant_admin');
+    const roleViewports: Array<[number, number]> = [[1440, 900], [390, 844]];
     for (const route of ROLE_ROUTES.tenant_admin) {
-      for (const vp of [[1440, 900], [390, 844]]) {
+      for (const vp of roleViewports) {
         appendRecord(await captureRoute(page, 'tenant_admin', route, vp));
       }
     }
@@ -374,8 +376,9 @@ function appendRecord(rec: Capture): void {
 
   test('super_admin routes', async ({ page }) => {
     await signInViaUi(page, 'super_admin');
+    const roleViewports: Array<[number, number]> = [[1440, 900], [390, 844]];
     for (const route of ROLE_ROUTES.super_admin) {
-      for (const vp of [[1440, 900], [390, 844]]) {
+      for (const vp of roleViewports) {
         appendRecord(await captureRoute(page, 'super_admin', route, vp));
       }
     }

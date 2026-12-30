@@ -19,6 +19,7 @@ CHANGE NOTES:
   - 2026-12-24: documented that codeql.yml uploads SARIF to GitHub Code Scanning and that
     AGENTS.md lists actionlint and zizmor for local workflow verification.
   - 2026-12-25: switched TypeScript gate to npm run typecheck (root tsconfig.json including bin/ plus strict scripts/learning/tsconfig.json).
+  - 2026-12-30: chained tsconfig.tooling.json into npm run typecheck (covers root configs, e2e-verification/, and active operational/QA scripts) with an incremental legacy ratchet for remaining scripts/ files.
 -->
 
 # Branching and Merge Gate
@@ -65,7 +66,7 @@ Steps that must be green across the four parallel jobs:
 | Job | Step | Command | Purpose |
 | --- | ---- | ------- | ------- |
 | `lint-typecheck-build` | ESLint | `npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules` (via `./.github/actions/run-gates`) | Enforces react-hooks, frontend/backend/QA script targets, warning ceiling, and Firestore rules in one lint gate |
-| `lint-typecheck-build` | TypeScript | `npm run typecheck` (via `./.github/actions/run-gates`) | Must emit zero errors across root `tsconfig.json`, strict `scripts/learning/tsconfig.json`, and strict `bin/tsconfig.json` |
+| `lint-typecheck-build` | TypeScript | `npm run typecheck` (via `./.github/actions/run-gates`) | Must emit zero errors across root `tsconfig.json`, strict `scripts/learning/tsconfig.json`, strict `bin/tsconfig.json`, and `tsconfig.tooling.json` (root configs, `e2e-verification/`, and active operational/QA scripts) |
 | `lint-typecheck-build` | UI Design Tokens | `npm run ui:tokens` | Enforces semantic theme tokens (no raw Tailwind color palettes) |
 | `lint-typecheck-build` | Build | `npm run build` | `vite build` succeeds (Vite `^8.3.5`) |
 | `tests` | Sharded test discovery (shards 1/4–4/4) | `npm run test:discover -- --shard=<1..4>/4` | Deterministically discovers and executes all tracked CI-safe `src/**/*.test.{ts,tsx}`, `scripts/**/*.test.{ts,mjs}`, and legacy `scripts/test-*.ts` suites across 4 parallel shards (`fail-fast: false`), running `ISOLATED_TIMING_TESTS` sequentially on shard 1 only |
@@ -138,6 +139,17 @@ npm --prefix functions run build
 ```
 
 `npm run lint` is `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && npm run typecheck`, matching the CI `lint-typecheck-build` job (via `./.github/actions/run-gates`).
+
+### Tooling TypeScript ratchet (`tsconfig.tooling.json`)
+
+`tsconfig.tooling.json` extends root `tsconfig.json` without weakening any existing project (`tsconfig.json`, `scripts/learning/tsconfig.json`, `bin/tsconfig.json`, or `functions/tsconfig.json`). Newly added scripts under `scripts/qa/**/*.ts` and Playwright suites/fixtures under `e2e-verification/**/*.{ts,tsx}` are typechecked automatically.
+
+Remaining legacy TypeScript files under `scripts/` (for example `scripts/*.test.ts`, one-off ingestion/migration utilities, and legacy verification helpers) are excluded during Phase 1 so rollout does not stall on unrelated script debt. To advance the ratchet:
+
+1. Fix type errors in one legacy script or subfolder under `scripts/`.
+2. Add its path or glob to `include` in `tsconfig.tooling.json`.
+3. Verify `npm run typecheck` exits 0 on Node 24 before opening the PR.
+4. Keep `.agents/**/*` template files excluded (non-runnable skill templates).
 
 When editing files under `.github/workflows/` or `.github/actions/`, also run the workflow linters locally (mirroring `jobs.security-compliance` in `.github/workflows/ci.yml`):
 
