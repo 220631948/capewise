@@ -70,12 +70,12 @@ function makeBaseDeps(overrides: Partial<AgentEngineDeps> = {}): AgentEngineDeps
 }
 
 describe('AgentEngine runtime requiresAuth enforcement', () => {
-  it('inventory matches expected 19 requiresAuth:true and 5 requiresAuth:false tools', () => {
+  it('inventory matches expected 21 requiresAuth:true and 5 requiresAuth:false tools', () => {
     const registry = createDefaultRegistry(makeBaseDeps());
     const authRequired = registry.filter((t) => t.requiresAuth).map((t) => t.name);
     const publicTools = registry.filter((t) => !t.requiresAuth).map((t) => t.name).sort();
 
-    assert.equal(authRequired.length, 19);
+    assert.equal(authRequired.length, 21);
     assert.deepEqual(publicTools, [
       'coct_municipal_rates',
       'env_airquality',
@@ -91,7 +91,7 @@ describe('AgentEngine runtime requiresAuth enforcement', () => {
       .filter((t) => t.requiresAuth)
       .map((t) => t.name);
 
-    assert.equal(authGatedToolNames.length, 19);
+    assert.equal(authGatedToolNames.length, 21);
 
     const badContexts: Array<{ label: string; ctx: AgentToolContext }> = [
       {
