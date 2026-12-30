@@ -9,6 +9,10 @@
  *     DEMO_SOLAR_SITE/tenant_companya, and creates a roof site via POST /api/solar/sites.
  *   - SolarPage omits internal IDs (FEAT-SOL-001, D-10, PBI-046, D-22/D-23, D-24, OQ4)
  *     and contradictory "Free, Public, No Login" copy.
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-29: Defer dynamic imports of SitesTab and SolarPage inside
+ *     withSolarDom so Radix Dialog/Tabs evaluate canUseDOM against JSDOM globals.
  * ============================================================
  */
 
@@ -20,7 +24,7 @@ import { JSDOM } from 'jsdom';
 
 async function withSolarDom(
   fetchImpl: typeof fetch,
-  renderElement: () => React.ReactElement,
+  renderElement: () => React.ReactElement | Promise<React.ReactElement>,
   fn: (ctx: { dom: JSDOM; container: HTMLElement }) => Promise<void>
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
@@ -72,6 +76,7 @@ async function withSolarDom(
   const root = createRoot(container);
 
   try {
+    const element = await renderElement();
     await act(async () => {
       root.render(
         React.createElement(
@@ -82,7 +87,7 @@ async function withSolarDom(
             null,
             React.createElement(Route, {
               path: '/app/solar',
-              element: renderElement(),
+              element,
             })
           )
         )
@@ -146,14 +151,19 @@ const SAMPLE_SCREENING_RESPONSE = {
 
 describe('ScreenTab', () => {
   it('fetches /api/solar/screening, clears loading skeleton, and opens ParcelPopup on suburb selection', async () => {
-    const { ScreenTab } = await import('@/components/solar/ScreenTab');
     const mockFetch: typeof fetch = (async () =>
       new Response(JSON.stringify(SAMPLE_SCREENING_RESPONSE), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       })) as typeof fetch;
 
-    await withSolarDom(mockFetch, () => React.createElement(ScreenTab), async ({ dom, container }) => {
+    await withSolarDom(
+      mockFetch,
+      async () => {
+        const { ScreenTab } = await import('@/components/solar/ScreenTab');
+        return React.createElement(ScreenTab);
+      },
+      async ({ dom, container }) => {
       const text = container.textContent ?? '';
       assert.ok(!text.includes('Loading Cape Town solar screening metrics'), 'Loading skeleton must clear');
       assert.ok(text.includes('Cape Town CBD'), 'Must render Cape Town CBD suburb');
@@ -179,7 +189,6 @@ describe('ScreenTab', () => {
   });
 
   it('shows Retry state on network error and recovers when Retry is clicked', async () => {
-    const { ScreenTab } = await import('@/components/solar/ScreenTab');
     let attempt = 0;
     const mockFetch: typeof fetch = (async () => {
       attempt++;
@@ -195,7 +204,13 @@ describe('ScreenTab', () => {
       });
     }) as typeof fetch;
 
-    await withSolarDom(mockFetch, () => React.createElement(ScreenTab), async ({ dom, container }) => {
+    await withSolarDom(
+      mockFetch,
+      async () => {
+        const { ScreenTab } = await import('@/components/solar/ScreenTab');
+        return React.createElement(ScreenTab);
+      },
+      async ({ dom, container }) => {
       assert.ok(container.textContent?.includes('Unable to load solar screening data'), 'Must show error state');
       const retryBtn = Array.from(container.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('Retry')
@@ -216,7 +231,6 @@ describe('ScreenTab', () => {
 
 describe('SitesTab', () => {
   it('loads empty tenant state without DEMO_SOLAR_SITE and creates a new roof site via POST /api/solar/sites', async () => {
-    const { SitesTab } = await import('@/components/solar/SitesTab');
     let postBody: any = null;
 
     const mockFetch: typeof fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -263,7 +277,13 @@ describe('SitesTab', () => {
       return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
     }) as typeof fetch;
 
-    await withSolarDom(mockFetch, () => React.createElement(SitesTab), async ({ dom, container }) => {
+    await withSolarDom(
+      mockFetch,
+      async () => {
+        const { SitesTab } = await import('@/components/solar/SitesTab');
+        return React.createElement(SitesTab);
+      },
+      async ({ dom, container }) => {
       const emptyText = container.textContent ?? '';
       assert.ok(emptyText.includes('No saved solar sites yet'), 'Must render clear empty state');
       assert.ok(!emptyText.includes('Bree Street Commercial Rooftop Array'), 'Must not render DEMO_SOLAR_SITE');
@@ -314,14 +334,19 @@ describe('SitesTab', () => {
 
 describe('SolarPage', () => {
   it('omits all internal tags and contradictory Free, Public, No Login copy', async () => {
-    const { SolarPage } = await import('@/pages/app/SolarPage');
     const mockFetch: typeof fetch = (async () =>
       new Response(JSON.stringify(SAMPLE_SCREENING_RESPONSE), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       })) as typeof fetch;
 
-    await withSolarDom(mockFetch, () => React.createElement(SolarPage), async ({ container }) => {
+    await withSolarDom(
+      mockFetch,
+      async () => {
+        const { SolarPage } = await import('@/pages/app/SolarPage');
+        return React.createElement(SolarPage);
+      },
+      async ({ container }) => {
       const text = container.textContent ?? '';
       for (const forbidden of ['FEAT-SOL-001', 'D-10', 'PBI-046', 'D-22/D-23', 'D-24', 'OQ4', 'Free, Public, No Login', 'Public Screening — Free']) {
         assert.ok(!text.includes(forbidden), `SolarPage must not contain "${forbidden}"`);

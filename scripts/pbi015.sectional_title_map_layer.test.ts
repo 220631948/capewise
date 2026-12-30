@@ -15,11 +15,14 @@
  *   6. Valid Western Cape coordinate acceptance
  *   7. unitToFeature skips units without usable coordinates
  *   8. Cluster source config: cluster=true, clusterRadius, clusterMaxZoom, promoteId
- *   9. Individual markers render at zoom >= 16, clusters below
+ *   9. Individual markers render at zoom >= 15 (aligned with CLUSTER_MAX_ZOOM), clusters below
+ *  10. markerLayer has no invalid ['zoom'] expression in filter and sets minzoom: CLUSTER_MAX_ZOOM
+ *  11. Pending unit selection buffer consumes once per parentErfId and clears stale cross-parcel entries
  * ============================================================ */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { getLayer, layerDataRights, MAP_LAYER_REGISTRY } from '../src/registry/mapLayerRegistry';
 import {
   SectionalUnitsLayer,
@@ -28,10 +31,16 @@ import {
   CLUSTER_MAX_ZOOM,
   UNIT_MARKER_MIN_ZOOM,
   CLUSTER_RADIUS,
+  buildSectionalUnitsLayers,
   isValidSectionalUnitCoordinate,
   unitToFeature,
   type SectionalUnitsLayerProps,
 } from '../src/components/map/SectionalUnitsLayer';
+import {
+  clearPendingSectionalUnitSelection,
+  consumePendingSectionalUnitSelection,
+  setPendingSectionalUnitSelection,
+} from '../src/components/map/sectionalUnitSelection';
 import type { SectionalUnitRecord } from '../src/types/sectionalTitle';
 
 const WC_COORD: [number, number] = [18.4241, -33.9249]; // Cape Town, EPSG:4326 [lng, lat]
@@ -162,16 +171,74 @@ describe('PBI-015: clustering behavior', () => {
   it('15. cluster source constants are exported for the mounted source', () => {
     assert.equal(CLUSTER_RADIUS, 50);
     assert.equal(CLUSTER_MAX_ZOOM, 15);
-    assert.equal(UNIT_MARKER_MIN_ZOOM, 16);
+    assert.equal(UNIT_MARKER_MIN_ZOOM, 15);
     assert.ok(SECTIONAL_UNITS_LAYER_IDS.source);
     assert.ok(SECTIONAL_UNITS_LAYER_IDS.clusters);
     assert.ok(SECTIONAL_UNITS_LAYER_IDS.clusterBadge);
     assert.ok(SECTIONAL_UNITS_LAYER_IDS.markers);
   });
 
-  it('16. min/max zoom gating: clusters below 16, markers at >= 16', () => {
+  it('16. min/max zoom gating: clusters below 15, markers at >= 15 with no [15, 16) dead zone', () => {
     assert.equal(CLUSTER_MAX_ZOOM, 15);
-    assert.equal(UNIT_MARKER_MIN_ZOOM, 16);
-    assert.ok(UNIT_MARKER_MIN_ZOOM > CLUSTER_MAX_ZOOM);
+    assert.equal(UNIT_MARKER_MIN_ZOOM, 15);
+    assert.equal(UNIT_MARKER_MIN_ZOOM, CLUSTER_MAX_ZOOM);
+  });
+
+  it('17. markerLayer omits forbidden ["zoom"] filter expression and uses minzoom: CLUSTER_MAX_ZOOM', () => {
+    const { clusterLayer, clusterBadgeLayer, markerLayer } = buildSectionalUnitsLayers({
+      accent: '#0e98d9',
+      accentStrong: '#006699',
+      fill: '#0e98d9',
+      halo: '#ffffff',
+      label: '#0f172a',
+    } as Parameters<typeof buildSectionalUnitsLayers>[0]);
+    assert.equal(clusterLayer.maxzoom, CLUSTER_MAX_ZOOM);
+    assert.equal(clusterBadgeLayer.maxzoom, CLUSTER_MAX_ZOOM);
+    assert.equal(markerLayer.minzoom, CLUSTER_MAX_ZOOM);
+    assert.ok(
+      !JSON.stringify(markerLayer.filter).includes('"zoom"'),
+      'markerLayer.filter must not contain a MapLibre ["zoom"] expression',
+    );
+  });
+
+  it('18. bounds/Null-Island error state is not overwritten unconditionally', () => {
+    const src = readFileSync(
+      new URL('../src/components/map/SectionalUnitsLayer.tsx', import.meta.url),
+      'utf8',
+    );
+    assert.match(
+      src,
+      /if \(built\.length === 0 && units\.length > 0\) \{\s*setError\('[^']+'\);\s*setFeatures\(\[\]\);\s*\} else \{\s*setFeatures\(built\);\s*setError\(null\);\s*\}/,
+      'setError(null) must only run in the else branch when valid features exist or units is empty',
+    );
+  });
+
+  it('19. CAPEWISE_UNIT_SELECTED events dispatch with bubbles: true', () => {
+    const src = readFileSync(
+      new URL('../src/components/map/SectionalUnitsLayer.tsx', import.meta.url),
+      'utf8',
+    );
+    assert.match(
+      src,
+      /new CustomEvent\(CAPEWISE_UNIT_SELECTED,\s*\{\s*bubbles:\s*true,/,
+      'CAPEWISE_UNIT_SELECTED must be dispatched with bubbles: true',
+    );
+  });
+});
+
+describe('PBI-015: pending sectional unit selection buffer', () => {
+  it('20. consumes matching parentErfId once and clears afterwards', () => {
+    clearPendingSectionalUnitSelection();
+    setPendingSectionalUnitSelection({ parentErfId: 'erf-1029', unitId: 'sec-1' });
+    assert.equal(consumePendingSectionalUnitSelection('erf-1029'), 'sec-1');
+    assert.equal(consumePendingSectionalUnitSelection('erf-1029'), null);
+  });
+
+  it('21. discards stale pending selection when a different parentErfId consumes', () => {
+    clearPendingSectionalUnitSelection();
+    setPendingSectionalUnitSelection({ parentErfId: 'erf-1029', unitId: 'sec-1' });
+    assert.equal(consumePendingSectionalUnitSelection('erf-2048'), null);
+    // Stale entry must be cleared so returning to erf-1029 does not resurrect it
+    assert.equal(consumePendingSectionalUnitSelection('erf-1029'), null);
   });
 });
