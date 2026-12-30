@@ -191,13 +191,18 @@ export function sanitizePublicVerification(
   // Metadata-only lookups never claim byte verification: artifactVerified
   // stays undefined unless bytes were actually compared against pdfBinarySha256.
 
+  const defaultProfessionalApprovalClaim =
+    record.reportType === 'epc_energy_compliance_pack'
+      ? 'Indicative advisory EPC and SANS 10400-XA screening only. Not a legal Energy Performance Certificate issued by a SANAS-accredited inspection body under SANS 1544 or a substitute for registered professional engineering advice.'
+      : 'Advisory pre-feasibility insight only. Not a substitute for statutory approval or SACPLAN-registered professional town planner certificate (Planning Profession Act 36 of 2002).';
+
   const claims: DecoupledClaims = {
     integrityClaim: verification.integrityClaim || (record.pdfBinarySha256
       ? `SHA-256 of artefact digest (${record.pdfBinarySha256.slice(0, 16)}…) registered in CapeWise trust ledger`
       : 'Metadata only: artifact bytes not registered'),
     issuerAuthenticityClaim: verification.issuerAuthenticityClaim || 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
     sourceTruthClaim: verification.sourceTruthClaim || 'Data sourced from City of Cape Town DMS 2015 and GV2025 General Valuation Roll',
-    professionalApprovalClaim: verification.professionalApprovalClaim || 'Advisory pre-feasibility insight only. Not a substitute for statutory approval or SACPLAN-registered professional town planner certificate (Planning Profession Act 36 of 2002).',
+    professionalApprovalClaim: verification.professionalApprovalClaim || defaultProfessionalApprovalClaim,
   };
 
   return {

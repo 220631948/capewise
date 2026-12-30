@@ -44,7 +44,7 @@ regexes = [
     # src/services/permitwise/statutoryCitationRegistry.ts — typed
     # StatutoryCitationKey enum identifiers assigned to `key:` (generic-api-key
     # rule false positives due to uppercase+digit entropy), not credentials.
-    '''^(NHRA_SECTION_(27|34)|COASTAL_CPZ_100M_EIA|MPBL_SECTION_(42_(A_REZONING|B_DEPARTURE|I_CONSENT_USE)|70_PRE_APP|99_(ADJUDICATION|2_CRITERIA|3_DEPARTURE|MSDF))|DMS_ITEM_137_PARKING)$''',
+    '''^(NHRA_SECTION_(27|34)|COASTAL_CPZ_100M_EIA|MPBL_SECTION_(42_(A_REZONING|B_DEPARTURE|I_CONSENT_USE)|70_PRE_APP|99_(ADJUDICATION|2_CRITERIA|3_DEPARTURE|MSDF))|DMS_ITEM_137_PARKING|DMRE_EPC_SANS_1544)$''',
     # scripts/pbi015.sectional_title_tenant_seed.test.ts — synthetic test
     # idempotencyKey literal for STA s32(4) altered-quota contract test
     # (generic-api-key rule). Intentional fixture value, not a credential.

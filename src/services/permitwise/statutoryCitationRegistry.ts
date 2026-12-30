@@ -45,6 +45,8 @@ export type StatutoryCitationKey =
   | 'SEWER_CAPACITY_MORATORIUM'
   | 'NEM_PAA_PROTECTED_AREA'
   | 'STEEP_SLOPE_GEOTECHNICAL'
+  | 'DMRE_EPC_SANS_1544'
+  | 'SANS_10400_XA_ENERGY_USAGE'
   | 'MPBL_SECTION_35_BASE_RIGHTS'
   | 'MPBL_SECTION_38_NON_CONFORMING_USE'
   | 'MPBL_SECTION_42_GENERAL'
@@ -219,6 +221,41 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
       'CoCT MPBL Schedule 3 (DMS) Item 126; National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-H)',
     verificationNote:
       'Primary source: DMS Item 126 regulates earth banks, retaining structures, and slope modifications; foundation geotechnical engineering falls under the National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-H). Main MPBL has 142 sections.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  DMRE_EPC_SANS_1544: {
+    key: 'DMRE_EPC_SANS_1544',
+    statuteName:
+      'National Energy Act 34 of 2008 & DMRE Regulations for the Mandatory Display and Submission of Energy Performance Certificates for Buildings (GN 700 of 2020, as amended)',
+    sectionRef:
+      'National Energy Act 34 of 2008; DMRE EPC Regulations (GN 700 of 2020, as amended); SANS 1544',
+    fullCitation:
+      'National Energy Act 34 of 2008, DMRE Regulations for the Mandatory Display and Submission of Energy Performance Certificates for Buildings (GN 700 of 2020, as amended), and SANS 1544',
+    noticePrefix: 'DMRE EPC Regulations (GN 700 of 2020) / SANS 1544',
+    checklistLabel: 'Mandatory Energy Performance Certificate (EPC) Display & SANEDI Submission',
+    sourceRef:
+      'National Energy Act 34 of 2008; DMRE EPC Regulations (GN 700 of 2020, as amended); SANS 1544',
+    verificationNote:
+      'Primary source: DMRE Regulations for the Mandatory Display and Submission of Energy Performance Certificates for Buildings (GN 700 of 2020, as amended) under the National Energy Act 34 of 2008 require organs of state occupying buildings with net floor area over 1,000 m2 and private owners of A1, A2, A3, and G1 occupancy buildings over 2,000 m2 to display an Energy Performance Certificate issued by a SANAS-accredited inspection body under SANS 1544.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  SANS_10400_XA_ENERGY_USAGE: {
+    key: 'SANS_10400_XA_ENERGY_USAGE',
+    statuteName:
+      'National Building Regulations and Building Standards Act 103 of 1977 (Part XA: Energy Usage in Buildings)',
+    sectionRef:
+      'National Building Regulations and Building Standards Act 103 of 1977, Part XA (SANS 10400-XA)',
+    fullCitation:
+      'National Building Regulations and Building Standards Act 103 of 1977, Part XA — Energy Usage in Buildings (SANS 10400-XA)',
+    noticePrefix:
+      'National Building Regulations Act 103 of 1977, Part XA (SANS 10400-XA)',
+    checklistLabel: 'SANS 10400-XA Energy Usage & Renewable Water-Heating / Solar Compliance',
+    sourceRef:
+      'National Building Regulations and Building Standards Act 103 of 1977, Part XA (SANS 10400-XA)',
+    verificationNote:
+      'Primary source: Part XA of the National Building Regulations under the National Building Regulations and Building Standards Act 103 of 1977 (deemed-to-satisfy standard SANS 10400-XA) governs building energy usage, climatic zone 4 (Cape Town) reference energy performance, and minimum renewable / non-resistance energy offsets.',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
   },
