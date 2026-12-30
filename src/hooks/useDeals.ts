@@ -60,7 +60,7 @@ import { collection, query, where, doc, deleteDoc } from 'firebase/firestore';
 import { setDoc, updateDoc, getDocs, commitBatchOperations, type BatchWriteOperation } from '@/lib/safeFirestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
-import { useWorkspace } from '@/contexts/WorkspaceContext';
+import { useOptionalWorkspace } from '@/contexts/WorkspaceContext';
 import type { DealRecord, DealStage } from '@/types/domain';
 import { normalizeDealStage } from '@/types/domain';
 import {
@@ -176,7 +176,7 @@ export class DealMutationError extends Error {
 
 export function useDeals(deps?: UseDealsDeps) {
   const { user, claims } = useAuth();
-  const { activeProject } = useWorkspace();
+  const activeProject = useOptionalWorkspace()?.activeProject ?? null;
   const [deals, setDeals] = useState<DealRecord[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

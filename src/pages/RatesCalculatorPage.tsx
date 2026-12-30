@@ -271,6 +271,33 @@ export const RatesCalculatorPage: React.FC = () => {
           </Link>
         </aside>
 
+        <aside
+          aria-label="Municipal land auctions screener"
+          className="rounded-xl border border-border-default bg-elevated p-5 flex flex-wrap items-center justify-between gap-4"
+        >
+          <div className="space-y-1 max-w-2xl">
+            <h2 className="text-sm font-bold text-fg-primary">
+              Bidding on City of Cape Town municipal land disposals?
+            </h2>
+            <p className="text-xs text-fg-secondary">
+              Browse live CoCT MATR auction lots by suburb and reserve price, preview indicative
+              MyCiTi PT2 parking relief and Section 13quat UDZ eligibility, or order a sealed
+              feasibility dossier.
+            </p>
+          </div>
+          <Link
+            to={
+              activeSuburb
+                ? `/land-disposals?suburb=${encodeURIComponent(activeSuburb)}`
+                : '/land-disposals'
+            }
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border-control bg-muted hover:bg-muted/80 px-4 py-2.5 text-xs font-bold text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            Browse Land Auctions
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </Link>
+        </aside>
+
         <footer className="rounded-xl border border-surface-800 bg-surface-900 p-5 text-xs text-surface-300 flex flex-wrap items-center justify-between gap-3">
           <span>
             Estimates are advisory only and do not replace official City of Cape Town municipal
