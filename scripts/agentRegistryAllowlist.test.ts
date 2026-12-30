@@ -179,9 +179,53 @@ describe('validateDagPlan', () => {
     });
     assert.strictEqual(result.valid, false);
   });
+  it('accepts plans calling valuation_estimate, site_assembly_evaluate, consolidation_yield, parcel_mcda_compare, and planning_prescreen', () => {
+    const result = validateDagPlan({
+      query: 'Underwrite valuation, site assembly bulk lift, consolidation yield, MCDA ranking, and planning prescreen for candidate Cape Town parcels',
+      steps: [
+        {
+          stepId: 's1',
+          toolName: 'valuation_estimate',
+          input: { parcelAreaSqm: 600, zoning: 'GR4', coordinates: [18.4241, -33.9249] },
+          rationale: 'estimate market valuation from comparables',
+        },
+        {
+          stepId: 's2',
+          toolName: 'site_assembly_evaluate',
+          input: { parcels: [], proposedZoningCode: 'MU2' },
+          rationale: 'evaluate rezoning bulk lift',
+        },
+        {
+          stepId: 's3',
+          toolName: 'consolidation_yield',
+          input: { parcels: [] },
+          rationale: 'evaluate consolidation yield ladder',
+        },
+        {
+          stepId: 's4',
+          toolName: 'parcel_mcda_compare',
+          input: { items: [] },
+          rationale: 'rank candidate parcels by MCDA score',
+        },
+        {
+          stepId: 's5',
+          toolName: 'planning_prescreen',
+          input: { parcel: {}, proposal: { proposedLandUse: 'Residential', estimatedFloorAreaM2: 400, proposedHeightM: 9 } },
+          rationale: 'run statutory prescreen',
+        },
+        {
+          stepId: 's6',
+          toolName: 'evidence_compile',
+          input: { items: [] },
+          rationale: 'compile underwriting evidence',
+        },
+      ],
+    });
+    assert.strictEqual(result.valid, true, `rejected: ${result.error}`);
+  });
 });
 
-describe('governed underwriting and prescreen tools (24-tool registry)', () => {
+describe('governed underwriting and prescreen tools (25-tool registry)', () => {
   const NEW_TOOLS = [
     'valuation_estimate',
     'site_assembly_evaluate',
@@ -198,10 +242,11 @@ describe('governed underwriting and prescreen tools (24-tool registry)', () => {
     budgetRemainingCent: 5000,
   };
 
-  it('builds 24 tools matching REGISTERED_TOOL_NAMES and syncs LLM_PLANNER_SYSTEM_PROMPT', () => {
+  it('builds 25 tools matching REGISTERED_TOOL_NAMES and syncs LLM_PLANNER_SYSTEM_PROMPT', () => {
     const registry = createDefaultRegistry(stubDeps);
-    assert.strictEqual(registry.length, 24);
-    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 24);
+    assert.strictEqual(registry.length, 25);
+    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 25);
+    assert.ok(REGISTERED_TOOL_NAMES.has('bylaw_rag_search'));
 
     for (const name of NEW_TOOLS) {
       assert.ok(REGISTERED_TOOL_NAMES.has(name), `${name} must be in REGISTERED_TOOL_NAMES`);
@@ -257,7 +302,7 @@ describe('governed underwriting and prescreen tools (24-tool registry)', () => {
 
     await assert.rejects(
       async () =>
-        tool.handler({ parcelAreaSqm: 540, parcelCoordinates: [0, 0] }, toolCtx),
+        tool.handler({ parcelAreaSqm: 540, coordinates: [0, 0] }, toolCtx),
       /Null-Island/i
     );
   });

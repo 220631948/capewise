@@ -56,10 +56,12 @@
  *     DATA-021, Tier-1) and heritage_lookup (live CoCT ODP_SPLIT_3 HPOZ DATA-022
  *     with static seed fallback + NHRA Section 34).
  *   - 2026-12-28: Added per-tool hostname-only HTTPS egress fetch guard in
- *     createDefaultRegistry enforcing tool.egress allowlists (blocks non-HTTPS,
- *     relative URLs, unallowlisted hosts, and empty egress tools). Note: does
- *     not disable HTTP redirects (redirect: 'manual') or resolve DNS to block
- *     private IPs; redirect pivots and DNS rebinding remain residual risks.
+ *     createDefaultRegistry enforcing tool.egress allowlists.
+ *   - 2026-12-29: Upgraded createDefaultRegistry per-tool egress guard to
+ *     createToolEgressFetch (SSRF private-IP DNS validation via resolveHost,
+ *     embedded credential rejection, and manual 3xx redirect blocking).
+ *   - 2026-12-29: Registered thin underwriting adapter pack (valuation_estimate,
+ *     site_assembly_evaluate, parcel_mcda_compare; all Tier-0, zero-cent, zero egress).
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its
@@ -71,6 +73,7 @@
  * ============================================================
  */
 import type { AgentEngineDeps, CapeWiseTool } from '../types';
+import { createToolEgressFetch } from '../security/egressGuard';
 import { spatialBufferTool } from './spatialBuffer';
 import { spatialIntersectionTool } from './spatialIntersection';
 import { createCctFeatureTools } from './cctFeatureTools';
@@ -88,6 +91,7 @@ import { createCctComparablesTool } from './cctComparables';
 import { floodRiskTool } from './floodRisk';
 import { createDevelopmentPrecedentTool } from './developmentPrecedent';
 import { createHeritageLookupTool } from './heritageLookup';
+import { createBylawRagSearchTool } from './bylawRagSearch';
 import { valuationEstimateTool } from './valuationEstimate';
 import { siteAssemblyEvaluateTool } from './siteAssemblyEvaluate';
 import { consolidationYieldTool } from './consolidationYield';
@@ -136,6 +140,7 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'flood_risk',
   'development_precedent',
   'heritage_lookup',
+  'bylaw_rag_search',
   'valuation_estimate',
   'site_assembly_evaluate',
   'consolidation_yield',
@@ -168,20 +173,11 @@ function extractRequestUrl(input: Parameters<typeof fetch>[0]): string {
 }
 
 /**
- * Wraps a fetch implementation to enforce a tool's hostname-only HTTPS egress
- * allowlist (`tool.egress`).
- *
- * Enforces:
- * - Target URL must parse as an absolute URL (relative URLs fail cleanly).
- * - Protocol must be `https:`.
- * - Tools declaring an empty `egress` array are blocked from all fetches.
- * - Target hostname must be an exact case-insensitive match in `allowedHosts`.
- *
- * Residual risks (intentional minimal guard):
- * - Does NOT disable HTTP redirects (`redirect: 'manual'`), so a compromised
- *   or redirecting allowlisted host could still pivot via 3xx responses.
- * - Does NOT perform DNS resolution or private/link-local IP blocking, so DNS
- *   rebinding against allowlisted hostnames remains a residual risk.
+ * Synchronous hostname-only HTTPS egress allowlist wrapper retained for
+ * direct unit-level callers. `createDefaultRegistry` uses the full SSRF-safe
+ * `createToolEgressFetch` from `../security/egressGuard` (which additionally
+ * enforces credential rejection, `resolveHost` private-IP DNS blocking, and
+ * `redirect: 'manual'` 3xx rejection).
  */
 export function createEgressGuardedFetch(
   baseFetch: typeof fetch,
@@ -230,49 +226,75 @@ export function createEgressGuardedFetch(
 }
 
 function buildToolWithEgressGuard<TSchema>(
-  deps: AgentEngineDeps,
-  factory: (guardedDeps: AgentEngineDeps) => CapeWiseTool<TSchema>
+  build: (scopedDeps: AgentEngineDeps) => CapeWiseTool<TSchema>,
+  baseDeps: AgentEngineDeps
 ): CapeWiseTool {
-  const holder: { fetch?: typeof fetch } = {};
-  const lazyGuardedFetch: typeof fetch = (input, init) => {
-    if (!holder.fetch) {
-      throw new Error(
-        'Egress policy blocked request: tool fetch called before registration completed'
-      );
+  let boundFetch: typeof fetch | null = null;
+  const lazyFetch = ((
+    input: Parameters<typeof fetch>[0],
+    init?: Parameters<typeof fetch>[1]
+  ) => {
+    if (!boundFetch) {
+      throw new Error('Egress fetch guard accessed before tool initialization completed');
     }
-    return holder.fetch(input, init);
-  };
-  const tool = factory({ ...deps, fetch: lazyGuardedFetch });
-  holder.fetch = createEgressGuardedFetch(deps.fetch, tool.egress, tool.name);
+    return boundFetch(input, init);
+  }) as typeof fetch;
+
+  const tool = build({
+    ...baseDeps,
+    fetch: lazyFetch,
+  });
+
+  boundFetch = createToolEgressFetch({
+    toolName: tool.name,
+    allowedHosts: tool.egress,
+    baseFetch: baseDeps.fetch,
+    resolveHost: baseDeps.resolveHost,
+  });
+
   return widen(tool);
 }
 
-function buildToolsWithEgressGuard(
-  deps: AgentEngineDeps,
-  factory: (guardedDeps: AgentEngineDeps) => CapeWiseTool[]
+function buildToolsWithSharedEgressGuard(
+  build: (scopedFetch: typeof fetch) => CapeWiseTool[],
+  baseDeps: AgentEngineDeps
 ): CapeWiseTool[] {
-  const holder: { fetch?: typeof fetch } = {};
-  const lazyGuardedFetch: typeof fetch = (input, init) => {
-    if (!holder.fetch) {
+  let boundFetch: typeof fetch | null = null;
+  const lazyFetch = ((
+    input: Parameters<typeof fetch>[0],
+    init?: Parameters<typeof fetch>[1]
+  ) => {
+    if (!boundFetch) {
+      throw new Error('Egress fetch guard accessed before tool group initialization completed');
+    }
+    return boundFetch(input, init);
+  }) as typeof fetch;
+
+  const tools = build(lazyFetch);
+  if (tools.length === 0) {
+    return tools;
+  }
+
+  const canonicalEgress = [...tools[0].egress].map((h) => h.trim().toLowerCase()).sort();
+  for (const tool of tools.slice(1)) {
+    const candidateEgress = [...tool.egress].map((h) => h.trim().toLowerCase()).sort();
+    if (
+      candidateEgress.length !== canonicalEgress.length ||
+      candidateEgress.some((host, idx) => host !== canonicalEgress[idx])
+    ) {
       throw new Error(
-        'Egress policy blocked request: tool fetch called before registration completed'
+        `agent registry egress mismatch: grouped tool "${tool.name}" declares different egress hosts than "${tools[0].name}"`
       );
     }
-    return holder.fetch(input, init);
-  };
-  const tools = factory({ ...deps, fetch: lazyGuardedFetch });
-  const sharedHosts =
-    tools.length === 0
-      ? []
-      : [
-          ...tools
-            .map((t) => new Set(t.egress.map((h) => h.trim().toLowerCase())))
-            .reduce(
-              (acc, next) => new Set([...acc].filter((host) => next.has(host)))
-            ),
-        ];
-  const label = tools.map((t) => t.name).join('/') || 'unknown';
-  holder.fetch = createEgressGuardedFetch(deps.fetch, sharedHosts, label);
+  }
+
+  boundFetch = createToolEgressFetch({
+    toolName: tools.map((t) => t.name).join('/'),
+    allowedHosts: tools[0].egress,
+    baseFetch: baseDeps.fetch,
+    resolveHost: baseDeps.resolveHost,
+  });
+
   return tools;
 }
 
@@ -282,25 +304,22 @@ export function createDefaultRegistry(
   const registry: CapeWiseTool[] = [
     widen(spatialBufferTool),
     widen(spatialIntersectionTool),
-    ...buildToolsWithEgressGuard(deps, (guardedDeps) =>
-      createCctFeatureTools(guardedDeps.fetch)
-    ),
-    buildToolWithEgressGuard(deps, createParcelLookupTool),
-    buildToolWithEgressGuard(deps, createOsmQueryTool),
-    buildToolWithEgressGuard(deps, createOsmGeocoderTool),
-    buildToolWithEgressGuard(deps, createStacSentinelNdviTool),
+    ...buildToolsWithSharedEgressGuard(createCctFeatureTools, deps),
+    buildToolWithEgressGuard(createParcelLookupTool, deps),
+    buildToolWithEgressGuard(createOsmQueryTool, deps),
+    buildToolWithEgressGuard(createOsmGeocoderTool, deps),
+    buildToolWithEgressGuard(createStacSentinelNdviTool, deps),
     widen(envSolarTool),
     widen(envAirQualityTool),
     widen(geminiAreaSummaryTool),
-    buildToolWithEgressGuard(deps, createNeighborhoodProfileTool),
-    buildToolWithEgressGuard(deps, createTaxUdzSimulatorTool),
+    buildToolWithEgressGuard(createNeighborhoodProfileTool, deps),
+    buildToolWithEgressGuard(createTaxUdzSimulatorTool, deps),
     widen(evidenceCompileTool),
-    buildToolWithEgressGuard(deps, (guardedDeps) =>
-      createCctComparablesTool(guardedDeps.fetch)
-    ),
+    buildToolWithEgressGuard((scopedDeps) => createCctComparablesTool(scopedDeps.fetch), deps),
     widen(floodRiskTool),
-    buildToolWithEgressGuard(deps, createDevelopmentPrecedentTool),
-    buildToolWithEgressGuard(deps, createHeritageLookupTool),
+    buildToolWithEgressGuard(createDevelopmentPrecedentTool, deps),
+    buildToolWithEgressGuard(createHeritageLookupTool, deps),
+    buildToolWithEgressGuard(createBylawRagSearchTool, deps),
     widen(valuationEstimateTool),
     widen(siteAssemblyEvaluateTool),
     widen(consolidationYieldTool),

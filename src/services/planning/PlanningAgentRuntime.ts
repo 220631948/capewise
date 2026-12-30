@@ -50,6 +50,10 @@
  *     100-row query cap, evidence sanitization against prompt injection.
  *   - 2026-09-04 review: sanitizer also redacts approval/guarantee claims
  *     so untrusted subjects cannot round-trip into advisory narratives.
+ *   - 2026-12-29: Fail-closed unimplemented planning tools with NOT_IMPLEMENTED
+ *     and status 'warning', separated IMPLEMENTED_PLANNING_TOOLS from
+ *     DEFERRED_PLANNING_TOOLS, and upgraded calculate_spatial_buffer to emit a
+ *     real GeoJSON buffer polygon via modular @turf/buffer + @turf/helpers.
  *
  * AI AGENT NOTES:
  *   - Agent explanation MUST NOT invent statutory regulations or approve development.
@@ -109,7 +113,11 @@ export type AllowedToolName =
   | 'save_planning_evidence'
   | 'synthesize_planning_explanation';
 
-export const ALLOWED_PLANNING_TOOLS: ReadonlyArray<AllowedToolName> = [
+export type ImplementedPlanningToolName = AllowedToolName;
+
+export type DeferredPlanningToolName = Exclude<AllowedToolName, ImplementedPlanningToolName>;
+
+export const IMPLEMENTED_PLANNING_TOOLS: ReadonlyArray<ImplementedPlanningToolName> = [
   'retrieve_parcel',
   'retrieve_dataset_metadata',
   'query_registered_layer',
@@ -123,6 +131,18 @@ export const ALLOWED_PLANNING_TOOLS: ReadonlyArray<AllowedToolName> = [
   'save_planning_evidence',
   'synthesize_planning_explanation',
 ];
+
+export const DEFERRED_PLANNING_TOOLS: ReadonlyArray<DeferredPlanningToolName> = [] as const;
+
+export const ALLOWED_PLANNING_TOOLS: ReadonlyArray<AllowedToolName> = [
+  ...IMPLEMENTED_PLANNING_TOOLS,
+  ...DEFERRED_PLANNING_TOOLS,
+];
+
+export interface PlanningAgentToolCapabilities {
+  implemented: ReadonlyArray<ImplementedPlanningToolName>;
+  deferred: ReadonlyArray<DeferredPlanningToolName>;
+}
 
 // Explicit deny policy: these capabilities are never granted to the agent,
 // even if requested via prompt-injected tool names or params.
@@ -198,13 +218,24 @@ export class PlanningAgentRuntime {
   }
 
   /**
+   * Reports implemented vs deferred planning tools so callers and workspace
+   * APIs expose honest runtime capabilities.
+   */
+  public static getToolCapabilities(): PlanningAgentToolCapabilities {
+    return {
+      implemented: [...IMPLEMENTED_PLANNING_TOOLS],
+      deferred: [...DEFERRED_PLANNING_TOOLS],
+    };
+  }
+
+  /**
    * Validates and executes an allowed tool within the agent security perimeter.
    */
   public static async executeTool(
     toolName: string,
     params: Record<string, any>,
     context: ToolExecutionContext
-  ): Promise<{ success: boolean; result?: any; error?: string }> {
+  ): Promise<{ success: boolean; result?: any; error?: string; code?: string }> {
     const activityId = `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
     // 1. Tool Allowlist Security Check (deny shell/SQL/arbitrary URL/writes/roles/approvals by pattern too)
@@ -334,30 +365,35 @@ export class PlanningAgentRuntime {
 
         case 'calculate_spatial_buffer': {
           DatasetAdapterService.validateCoordinates(params.coordinates);
-          const lng = Array.isArray(params.coordinates)
-            ? Number(params.coordinates[0])
-            : Number(params.coordinates.lng ?? params.coordinates.longitude);
-          const lat = Array.isArray(params.coordinates)
-            ? Number(params.coordinates[1])
-            : Number(params.coordinates.lat ?? params.coordinates.latitude);
+          const rawCoord = params.coordinates;
+          const lng = Array.isArray(rawCoord)
+            ? Number(rawCoord[0])
+            : Number(rawCoord.lng ?? rawCoord.longitude);
+          const lat = Array.isArray(rawCoord)
+            ? Number(rawCoord[1])
+            : Number(rawCoord.lat ?? rawCoord.latitude);
           const radiusMeters = Math.min(MAX_BUFFER_RADIUS_M, Math.max(1, Number(params.radiusMeters) || 500));
           const buffered = buffer(point([lng, lat]), radiusMeters, { units: 'meters' });
-          if (!buffered || !buffered.geometry) {
-            throw new Error('Spatial buffer computation returned an empty geometry.');
+          if (!buffered || (buffered.geometry.type !== 'Polygon' && buffered.geometry.type !== 'MultiPolygon')) {
+            throw new Error(`Failed to compute GeoJSON buffer polygon for coordinates [${lng}, ${lat}]`);
           }
           result = {
-            type: 'Feature',
-            geometry: buffered.geometry,
-            properties: {
-              center: [lng, lat],
-              radiusMeters,
-              type: 'geodesic_buffer_epsg4326',
-              status: 'completed',
+            type: 'Feature' as const,
+            geometry: {
+              type: buffered.geometry.type,
+              coordinates: buffered.geometry.coordinates,
             },
-            center: [lng, lat],
+            properties: {
+              center: [lng, lat] as [number, number],
+              radiusMeters,
+              crs: 'EPSG:4326' as const,
+              type: 'geodesic_buffer_epsg4326' as const,
+              status: 'completed' as const,
+            },
+            center: [lng, lat] as [number, number],
             radiusMeters,
-            type_kind: 'geodesic_buffer_epsg4326',
-            status: 'completed',
+            type_kind: 'geodesic_buffer_epsg4326' as const,
+            status: 'completed' as const,
           };
           break;
         }
@@ -523,8 +559,21 @@ export class PlanningAgentRuntime {
         }
 
         default: {
-          const unmappedTool: never = toolName as never;
-          throw new Error(`Unmapped planning agent tool: ${String(unmappedTool)}`);
+          const notImplementedError = `Tool '${toolName}' is not implemented in PlanningAgentRuntime`;
+          this.activityLog.unshift({
+            id: activityId,
+            timestamp: new Date().toISOString(),
+            action: `Unimplemented tool invocation ${toolName}`,
+            toolInvoked: toolName,
+            inputParamsSummary: JSON.stringify(params).slice(0, 100),
+            status: 'warning',
+            message: notImplementedError,
+          });
+          return {
+            success: false,
+            code: 'NOT_IMPLEMENTED',
+            error: notImplementedError,
+          };
         }
       }
 

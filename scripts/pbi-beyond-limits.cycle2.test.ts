@@ -202,10 +202,16 @@ describe('Beyond Limits Cycle 2 — GeoAI Natural-Language Engine & Prompt Parit
     clearLiveHpozCache();
   });
 
-  it('registers all 24 tools and keeps LLM_PLANNER_SYSTEM_PROMPT 100% synced', () => {
+  it('registers all 25 tools and keeps LLM_PLANNER_SYSTEM_PROMPT 100% synced', () => {
     assert.ok(REGISTERED_TOOL_NAMES.has('development_precedent'));
     assert.ok(REGISTERED_TOOL_NAMES.has('heritage_lookup'));
-    assert.equal(REGISTERED_TOOL_NAMES.size, 24);
+    assert.ok(REGISTERED_TOOL_NAMES.has('bylaw_rag_search'));
+    assert.ok(REGISTERED_TOOL_NAMES.has('valuation_estimate'));
+    assert.ok(REGISTERED_TOOL_NAMES.has('site_assembly_evaluate'));
+    assert.ok(REGISTERED_TOOL_NAMES.has('consolidation_yield'));
+    assert.ok(REGISTERED_TOOL_NAMES.has('parcel_mcda_compare'));
+    assert.ok(REGISTERED_TOOL_NAMES.has('planning_prescreen'));
+    assert.equal(REGISTERED_TOOL_NAMES.size, 25);
 
     for (const toolName of REGISTERED_TOOL_NAMES) {
       assert.ok(

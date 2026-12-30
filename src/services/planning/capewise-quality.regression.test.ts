@@ -75,7 +75,12 @@ import { calculatePriceForecast } from '../forecastService';
 import { PlanningScreeningService } from './PlanningScreeningService';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './HousingSuitabilityService';
 import { DatasetAdapterService } from './DatasetAdapterService';
-import { PlanningAgentRuntime } from './PlanningAgentRuntime';
+import {
+  ALLOWED_PLANNING_TOOLS,
+  DEFERRED_PLANNING_TOOLS,
+  IMPLEMENTED_PLANNING_TOOLS,
+  PlanningAgentRuntime,
+} from './PlanningAgentRuntime';
 import { ServiceHotspotService } from './ServiceHotspotService';
 import { ClimateResilienceService } from './ClimateResilienceService';
 import { InfrastructureDemandService } from './InfrastructureDemandService';
@@ -498,7 +503,7 @@ async function main(): Promise<void> {
     assert.equal(sim.projected.requiredSchoolClassrooms, 2);
   });
 
-  // 17. Agent tool policy: shell/SQL/URL denied and logged; buffer computes GeoJSON polygon.
+  // 17. Agent tool policy: shell/SQL/URL denied and logged; buffer returns real GeoJSON; all 12 tools implemented.
   await check('agent/tool-policy-denial', async () => {
     for (const tool of ['run_shell', 'exec_sql', 'fetch_external_url']) {
       const out = await PlanningAgentRuntime.executeTool(tool, { cmd: 'id' }, CTX);
@@ -507,26 +512,47 @@ async function main(): Promise<void> {
     }
     const log = PlanningAgentRuntime.getActivityLog();
     assert.ok(log.length > 0 && log[0].status === 'rejected_policy');
+
     const okBuf = await PlanningAgentRuntime.executeTool(
       'calculate_spatial_buffer',
       { coordinates: [RETREAT_LNG, RETREAT_LAT], radiusMeters: 500 },
       CTX,
     );
     assert.equal(okBuf.success, true);
-    const bufResult = okBuf.result as {
+    const bufFeature = okBuf.result as {
       type: string;
       radiusMeters: number;
       geometry: { type: string; coordinates: unknown[] };
+      properties: { radiusMeters: number; center: [number, number]; crs: string };
     };
-    assert.equal(bufResult.radiusMeters, 500);
-    assert.equal(bufResult.type, 'Feature');
+    assert.equal(bufFeature.type, 'Feature');
+    assert.equal(bufFeature.radiusMeters, 500);
     assert.ok(
-      bufResult.geometry.type === 'Polygon' || bufResult.geometry.type === 'MultiPolygon',
-      `expected Polygon or MultiPolygon, got ${bufResult.geometry.type}`
+      bufFeature.geometry.type === 'Polygon' || bufFeature.geometry.type === 'MultiPolygon',
+      `expected Polygon or MultiPolygon, got ${bufFeature.geometry.type}`,
     );
-    assert.ok(Array.isArray(bufResult.geometry.coordinates) && bufResult.geometry.coordinates.length > 0);
+    assert.ok(Array.isArray(bufFeature.geometry.coordinates) && bufFeature.geometry.coordinates.length > 0);
+    assert.equal(bufFeature.properties.radiusMeters, 500);
+    assert.deepEqual(bufFeature.properties.center, [RETREAT_LNG, RETREAT_LAT]);
+
+    const cappedBuf = await PlanningAgentRuntime.executeTool(
+      'calculate_spatial_buffer',
+      { coordinates: [RETREAT_LNG, RETREAT_LAT], radiusMeters: 25000 },
+      CTX,
+    );
+    assert.equal(cappedBuf.success, true);
+    assert.equal((cappedBuf.result as { properties: { radiusMeters: number } }).properties.radiusMeters, 5000);
+
     const nullIsland = await PlanningAgentRuntime.executeTool('calculate_spatial_buffer', { coordinates: [0, 0], radiusMeters: 500 }, CTX);
     assert.equal(nullIsland.success, false);
+
+    // Capability partition honesty: all 12 allowlisted planning tools are now implemented (0 deferred).
+    assert.equal(IMPLEMENTED_PLANNING_TOOLS.length, 12);
+    assert.equal(DEFERRED_PLANNING_TOOLS.length, 0);
+    assert.equal(ALLOWED_PLANNING_TOOLS.length, IMPLEMENTED_PLANNING_TOOLS.length + DEFERRED_PLANNING_TOOLS.length);
+    const caps = PlanningAgentRuntime.getToolCapabilities();
+    assert.deepEqual(caps.implemented, IMPLEMENTED_PLANNING_TOOLS);
+    assert.deepEqual(caps.deferred, DEFERRED_PLANNING_TOOLS);
   });
 
   // 17b. All 12 allowlisted planning tools return real deterministic domain outputs (zero acknowledged stubs).

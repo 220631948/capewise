@@ -171,6 +171,31 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
     'statutory prescreen',
     'proposal screening',
   ],
+  bylaw_rag_inquiry: [
+    'mpbl',
+    'dms 2015',
+    'dms ',
+    'bylaw',
+    'by-law',
+    'section 99',
+    'section 42',
+    'spluma',
+    'departure',
+    'height rule',
+    'height rules',
+    'setback rule',
+    'setback rules',
+    'coverage rule',
+    'floor factor',
+    'parcel notes',
+    'property notes',
+    'field notes',
+    'saved notes',
+    'prior notes',
+    'team notes',
+    'field observations',
+    'inspection notes',
+  ],
 };
 
 export function classifyIntent(query: string): AgentIntent {
@@ -190,6 +215,7 @@ export function classifyIntent(query: string): AgentIntent {
     consolidation_yield: 0,
     parcel_mcda_compare: 0,
     planning_prescreen: 0,
+    bylaw_rag_inquiry: 0,
   };
   for (const [intent, keywords] of Object.entries(INTENT_KEYWORDS) as [
     Exclude<AgentIntent, 'unknown'>,
@@ -255,6 +281,23 @@ export function extractRadiusMeters(query: string): number | undefined {
   if (!match) return undefined;
   const value = Number(match[1]);
   return Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+export function extractBylawHints(query: string): {
+  zoningCodes?: string[];
+  sectionRef?: string;
+} {
+  const zoningMatches = new Set<string>();
+  for (const m of query.matchAll(
+    /\b(SR1|SR2|GR1|GR2|GR3|GR4|GR5|GR6|GB1|GB2|GB3|GB4|GB5|GB6|GB7|MU1|MU2|MU3|CO1|CO2|GI1|GI2|TR1|TR2|OS1|OS2|AG)\b/gi
+  )) {
+    zoningMatches.add(m[1].toUpperCase());
+  }
+  const secMatch = query.match(/\b((?:section|item)\s+\d+(?:\([a-z0-9]+\))?(?:-\d+)?)\b/i);
+  return {
+    ...(zoningMatches.size > 0 ? { zoningCodes: Array.from(zoningMatches) } : {}),
+    ...(secMatch ? { sectionRef: secMatch[1] } : {}),
+  };
 }
 
 export const DEFAULT_TAX_CAPEX_ZAR = 10_000_000;
@@ -513,7 +556,7 @@ export function plan(request: RunRequest): AgentPlan {
       input: {
         parcelAreaSqm,
         ...(zoneMatch ? { zoning: zoneMatch[1].toUpperCase() } : {}),
-        ...(center ? { parcelCoordinates: center } : {}),
+        ...(center ? { coordinates: center } : {}),
       },
       rationale: 'Estimate property market value and rank comparable sales deterministically.',
     });
@@ -572,6 +615,28 @@ export function plan(request: RunRequest): AgentPlan {
         },
       },
       rationale: 'Run CoCT MPBL statutory pre-screening for the proposed development.',
+    });
+  } else if (intent === 'bylaw_rag_inquiry') {
+    const { erfNo, suburb } = extractErfAndSuburb(query, request);
+    const { zoningCodes, sectionRef } = extractBylawHints(query);
+    const hasExplicitRadius =
+      request.radiusMeters !== undefined || extractRadiusMeters(query) !== undefined;
+    steps.push({
+      stepId: '1',
+      toolName: 'bylaw_rag_search',
+      input: {
+        query,
+        ...(zoningCodes ? { zoningCodes } : {}),
+        ...(sectionRef ? { sectionRef } : {}),
+        ...(erfNo ? { erfNumber: erfNo } : {}),
+        ...(suburb ? { suburb } : {}),
+        ...(center ? { center } : {}),
+        ...(center && hasExplicitRadius ? { radiusMeters } : {}),
+        includeBylaws: true,
+        includeWorkspaceNotes: true,
+      },
+      rationale:
+        'Retrieve verified DMS 2015 / MPBL / SPLUMA statutory clauses and tenant-scoped parcel notes via lexical and spatial RAG.',
     });
   } else {
     return fallback(query, intent, undefined);

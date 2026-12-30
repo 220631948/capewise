@@ -2,18 +2,48 @@
  * ============================================================
  * FILE: src/agent-core/tools/parcelMcdaCompare.ts
  * PURPOSE:
- *   Tier-0, egress-free CapeWiseTool wrapping assembleComparisonDossier and
- *   scoreComparisonDossierEntries from src/services/comparisonDossierService.ts
- *   for deterministic multi-parcel MCDA ranking.
+ *   Thin server-side Tier-0 agent-core adapter for multi-parcel MCDA comparison
+ *   and ranking. Delegates to assembleComparisonDossier and
+ *   scoreComparisonDossierEntries in src/services/comparisonDossierService.ts
+ *   and emits a Tier-0 computed EvidenceItem with zero external egress.
  *
  * RESPONSIBILITIES:
- *   - Validate any supplied item coordinates against EPSG:4326 and reject
- *     Null-Island [0, 0].
- *   - Assemble the canonical ComparisonDossier and compute MCDA rankings.
+ *   - Validate candidate items (>= 2), optional item coordinates against
+ *     EPSG:4326 (rejecting Null-Island [0, 0]), and non-negative finite weights.
+ *   - Assemble the canonical ComparisonDossier snapshot (capped at 4 items).
+ *   - Score and rank candidate parcels deterministically via MCDA weights.
  *   - Preserve COCT_DMS_2015_STATUTORY_DISCLAIMER in JSON and text outputs.
- *   - Emit a Tier-0 EvidenceItem.
+ *   - Return structured JSON, concise advisory text, and Tier-0 EvidenceItem.
+ *
+ * ARCHITECTURE ROLE:
+ *   Registered as 'parcel_mcda_compare' in src/agent-core/tools/registry.ts
+ *   for LLM-planned and deterministic deal-underwriting workflows.
+ *
+ * KEY ELEMENTS:
+ *   - ParcelMcdaCompareInput / ParcelMcdaCompareOutput
+ *   - parcelMcdaCompareTool: CapeWiseTool implementation
+ *
+ * DEPENDENCIES:
+ *   - ../types (CapeWiseTool, ToolResult, AgentToolContext, EvidenceItem)
+ *   - ../../services/comparisonDossierService (assembleComparisonDossier, scoreComparisonDossierEntries, DEFAULT_SCENARIO_WEIGHTS)
+ *   - ../../utils/coordinateGuards (assertValidLngLat, NULL_ISLAND_EPSILON_EXACT)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     items: DossierSourceItem[], optional hydratedEntries, weights, generatedAt
+ *   Output:
+ *     ToolResult with ParcelMcdaCompareOutput JSON + Tier-0 EvidenceItem
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-29: Created as part of the Tier-0 underwriting adapter pack;
+ *     unified hydratedEntries, weight guards, Null-Island checks, and disclaimer.
+ *
+ * AI AGENT NOTES:
+ *   - Pure server-side Tier-0 computation (costEstimateCent: 0, egress: []).
+ *   - Never invokes browser export helpers or suitabilityDossierService.
  * ============================================================
  */
+
 import type {
   AgentToolContext,
   CapeWiseTool,
@@ -25,6 +55,7 @@ import {
   assembleComparisonDossier,
   scoreComparisonDossierEntries,
   type ComparisonDossier,
+  type ComparisonDossierEntry,
   type DossierSourceItem,
   type ScenarioScore,
   type ScenarioWeights,
@@ -36,6 +67,7 @@ import {
 
 export interface ParcelMcdaCompareInput {
   items: DossierSourceItem[];
+  hydratedEntries?: Record<string, ComparisonDossierEntry>;
   weights?: Partial<ScenarioWeights>;
   generatedAt?: string;
 }
@@ -76,11 +108,22 @@ function validateItemCoordinates(item: DossierSourceItem): void {
 export const parcelMcdaCompareTool: CapeWiseTool<ParcelMcdaCompareInput> = {
   name: 'parcel_mcda_compare',
   description:
-    'Assemble a canonical comparison dossier and deterministically rank 2 to 4 Cape Town candidate parcels by extent, affordability, and evidence completeness using weighted MCDA (Tier-0, egress-free).',
+    'Assemble a multi-parcel comparison dossier (up to 4 candidates) and rank parcels deterministically by weighted MCDA criteria (extent, affordability, evidence) (Tier-0, egress-free).',
   inputSchema: {
     type: 'object',
     properties: {
-      items: { type: 'array', items: { type: 'object' }, minItems: 2, maxItems: 4 },
+      items: {
+        type: 'array',
+        items: { type: 'object' },
+        minItems: 2,
+        description:
+          'Candidate parcel items (at least 2; capped at 4) with id, type, title, and scalar parcel data (extentM2, valuationZar, zoning).',
+      },
+      hydratedEntries: {
+        type: 'object',
+        description:
+          'Optional map of pre-hydrated ComparisonDossierEntry records keyed by item id.',
+      },
       weights: {
         type: 'object',
         properties: {
@@ -88,8 +131,13 @@ export const parcelMcdaCompareTool: CapeWiseTool<ParcelMcdaCompareInput> = {
           affordability: { type: 'number', minimum: 0 },
           evidence: { type: 'number', minimum: 0 },
         },
+        description:
+          'Optional MCDA weights (defaults to extent: 4, affordability: 3, evidence: 3).',
       },
-      generatedAt: { type: 'string' },
+      generatedAt: {
+        type: 'string',
+        description: 'Optional ISO timestamp override for deterministic dossier snapshots.',
+      },
     },
     required: ['items'],
   },
@@ -97,31 +145,54 @@ export const parcelMcdaCompareTool: CapeWiseTool<ParcelMcdaCompareInput> = {
   costEstimateCent: 0,
   requiresAuth: true,
   egress: [],
-  handler: (input, ctx: AgentToolContext): ToolResult => {
-    if (!Array.isArray(input.items) || input.items.length < 2) {
-      throw new Error('parcel_mcda_compare requires at least 2 candidate items');
-    }
-
-    for (const item of input.items) {
-      validateItemCoordinates(item);
+  handler: (input: ParcelMcdaCompareInput, ctx: AgentToolContext): ToolResult => {
+    if (!Array.isArray(input?.items) || input.items.length < 2) {
+      throw new Error('items must contain at least 2 candidate parcels to compare');
     }
 
     const weights: ScenarioWeights = {
       extent: input.weights?.extent ?? DEFAULT_SCENARIO_WEIGHTS.extent,
-      affordability: input.weights?.affordability ?? DEFAULT_SCENARIO_WEIGHTS.affordability,
+      affordability:
+        input.weights?.affordability ?? DEFAULT_SCENARIO_WEIGHTS.affordability,
       evidence: input.weights?.evidence ?? DEFAULT_SCENARIO_WEIGHTS.evidence,
     };
 
+    for (const [key, val] of Object.entries(weights)) {
+      if (!Number.isFinite(val) || val < 0) {
+        throw new Error(`weights.${key} must be a non-negative finite number`);
+      }
+    }
+    if (weights.extent + weights.affordability + weights.evidence <= 0) {
+      throw new Error('At least one MCDA weight must be greater than zero');
+    }
+
+    const normalizedItems: DossierSourceItem[] = input.items.map((item, idx) => ({
+      id: item?.id || `candidate-${idx + 1}`,
+      type: item?.type || 'parcel',
+      title: item?.title || item?.id || `Candidate ${idx + 1}`,
+      subtitle: item?.subtitle,
+      projectId: item?.projectId ?? null,
+      notes: item?.notes,
+      data: item?.data,
+    }));
+
+    for (const item of normalizedItems) {
+      validateItemCoordinates(item);
+    }
+
     const dossier = assembleComparisonDossier(
-      input.items,
-      {},
+      normalizedItems,
+      input.hydratedEntries ?? {},
       weights,
       input.generatedAt
     );
     const scores = scoreComparisonDossierEntries(dossier.entries, weights);
 
     const output: ParcelMcdaCompareOutput = {
-      dossier,
+      dossier: {
+        ...dossier,
+        scores,
+      },
       scores,
       statutoryDisclaimer: dossier.statutoryDisclaimer,
     };
@@ -137,10 +208,10 @@ export const parcelMcdaCompareTool: CapeWiseTool<ParcelMcdaCompareInput> = {
       confidence: 'high',
       tier: 0,
       assertions: [
-        `Ranked ${scores.length} candidate parcels with MCDA weights (extent=${weights.extent}, affordability=${weights.affordability}, evidence=${weights.evidence})`,
+        `Ranked ${scores.length} candidate parcel(s) using MCDA weights (extent=${weights.extent}, affordability=${weights.affordability}, evidence=${weights.evidence}).`,
         top
-          ? `Top ranked candidate: ${top.label} (score ${top.total ?? 'N/A'}/100, rank #${top.rank})`
-          : 'No scorable candidates',
+          ? `Top-ranked candidate: #${top.rank} ${top.label} (score ${top.total ?? 'n/a'}/100).`
+          : 'No candidate scores produced.',
       ],
     };
 
@@ -149,7 +220,9 @@ export const parcelMcdaCompareTool: CapeWiseTool<ParcelMcdaCompareInput> = {
         { type: 'json', data: output },
         {
           type: 'text',
-          text: `MCDA ranked ${scores.length} candidate parcels; #1 is ${top?.label ?? 'none'} (${top?.total ?? 'N/A'}/100). ${dossier.statutoryDisclaimer}`,
+          text: top
+            ? `Ranked ${scores.length} parcels by MCDA score: #1 ${top.label} (${top.total ?? 'n/a'}/100). ${dossier.statutoryDisclaimer}`
+            : `Compared ${scores.length} candidate parcels. ${dossier.statutoryDisclaimer}`,
         },
       ],
       evidence: [evidence],
