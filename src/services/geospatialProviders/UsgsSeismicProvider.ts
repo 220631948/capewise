@@ -274,36 +274,41 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
 
     interface RawSeismicFeature {
       id?: string;
-      geometry?: { coordinates?: unknown };
+      geometry?: { coordinates?: unknown[] };
       properties?: {
         title?: string;
         mag?: number;
-        time?: number;
+        time?: number | string;
       };
     }
 
-    return (features as RawSeismicFeature[])
-      .filter((f): f is RawSeismicFeature & { geometry: { coordinates: [number, number, ...number[]] } } => {
-        const coords = f?.geometry?.coordinates;
-        if (!Array.isArray(coords) || coords.length < 2) return false;
-        const lon = coords[0];
-        const lat = coords[1];
-        return (
-          typeof lon === 'number' &&
-          typeof lat === 'number' &&
-          Number.isFinite(lon) &&
-          Number.isFinite(lat) &&
-          lon >= minLon &&
-          lon <= maxLon &&
-          lat >= minLat &&
-          lat <= maxLat
-        );
-      })
+    const isValidRegionalSeismicFeature = (
+      feature: unknown
+    ): feature is RawSeismicFeature & { geometry: { coordinates: [number, number, ...unknown[]] } } => {
+      const f = feature as RawSeismicFeature | null | undefined;
+      const coords = f?.geometry?.coordinates;
+      if (!Array.isArray(coords) || coords.length < 2) return false;
+      const lon = coords[0];
+      const lat = coords[1];
+      return (
+        typeof lon === 'number' &&
+        typeof lat === 'number' &&
+        Number.isFinite(lon) &&
+        Number.isFinite(lat) &&
+        lon >= minLon &&
+        lon <= maxLon &&
+        lat >= minLat &&
+        lat <= maxLat
+      );
+    };
+
+    return features
+      .filter(isValidRegionalSeismicFeature)
       .map((f) => ({
         id: f.id ?? '',
         title: f.properties?.title || 'Seismic Event',
         magnitude: f.properties?.mag ?? 0,
-        depthKm: f.geometry.coordinates[2] ?? 10,
+        depthKm: typeof f.geometry.coordinates[2] === 'number' ? f.geometry.coordinates[2] : 10,
         coordinates: [f.geometry.coordinates[0], f.geometry.coordinates[1]] as [number, number],
         timestamp: new Date(f.properties?.time || Date.now()).toISOString()
       }));

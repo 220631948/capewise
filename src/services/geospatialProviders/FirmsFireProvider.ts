@@ -308,7 +308,7 @@ export class FirmsFireProvider implements GeospatialDataProvider {
 
     interface RawFireFeature {
       id?: string;
-      geometry?: { coordinates?: unknown };
+      geometry?: { coordinates?: unknown[] };
       properties?: {
         brightness?: number;
         confidence?: FireHotspotRecord['confidence'];
@@ -317,13 +317,22 @@ export class FirmsFireProvider implements GeospatialDataProvider {
       };
     }
 
-    return (features as RawFireFeature[])
-      .filter((f): f is RawFireFeature & { geometry: { coordinates: [number, number, ...number[]] } } =>
+    const isValidFireFeature = (
+      feature: unknown
+    ): feature is RawFireFeature & { geometry: { coordinates: [number, number, ...unknown[]] } } => {
+      const f = feature as RawFireFeature | null | undefined;
+      return (
         Array.isArray(f?.geometry?.coordinates) &&
         f.geometry.coordinates.length >= 2 &&
+        typeof f.geometry.coordinates[0] === 'number' &&
+        typeof f.geometry.coordinates[1] === 'number' &&
         Number.isFinite(f.geometry.coordinates[0]) &&
         Number.isFinite(f.geometry.coordinates[1])
-      )
+      );
+    };
+
+    return features
+      .filter(isValidFireFeature)
       .map((f, idx: number) => ({
         id: f.id || `hotspot_${idx}`,
         coordinates: [f.geometry.coordinates[0], f.geometry.coordinates[1]] as [number, number],
