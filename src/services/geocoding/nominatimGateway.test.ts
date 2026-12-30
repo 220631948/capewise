@@ -5,7 +5,7 @@
  *   End-to-end and unit test suite for the centralized Nominatim gateway
  *   (src/services/geocoding/nominatimGateway.ts) and its integration with
  *   /api/geocode/* routes, csvEnrichmentService, osm_geocoder, and the
- *   PBI-041 licence registry (DATA-034).
+ *   PBI-041 licence registry (DATA-042).
  *
  * RESPONSIBILITIES:
  *   - Verify concurrent calls across /api/geocode/forward, /api/geocode/reverse,
@@ -19,7 +19,7 @@
  *   - Verify osm_geocoder caches repeated queries, coalesces concurrent identical
  *     lookups, and preserves ODbL attribution.
  *   - Verify optional Firestore persistent cache backing and fail-open behavior.
- *   - Verify DATA-034 exists in docs/planning/08-licence-registry.json.
+ *   - Verify DATA-042 exists in docs/planning/08-licence-registry.json.
  *
  * ARCHITECTURE ROLE:
  *   Automated regression and acceptance test suite for the Nominatim gateway.
@@ -535,7 +535,7 @@ describe('Centralized Nominatim Gateway', () => {
     assert.equal(upstreamCalls, 1, 'persistent cache hit must avoid upstream fetch');
   });
 
-  test('docs/planning/08-licence-registry.json includes approved DATA-034 entry for OpenStreetMap Nominatim', () => {
+  test('docs/planning/08-licence-registry.json includes approved DATA-042 entry for OpenStreetMap Nominatim', () => {
     const raw = readFileSync(
       resolve(process.cwd(), 'docs/planning/08-licence-registry.json'),
       'utf8',
@@ -556,9 +556,9 @@ describe('Centralized Nominatim Gateway', () => {
       >;
     };
 
-    const entry = registry.datasets['DATA-034'];
-    assert.ok(entry, 'DATA-034 must exist in docs/planning/08-licence-registry.json');
-    assert.equal(entry.id, 'DATA-034');
+    const entry = registry.datasets['DATA-042'];
+    assert.ok(entry, 'DATA-042 must exist in docs/planning/08-licence-registry.json');
+    assert.equal(entry.id, 'DATA-042');
     assert.match(entry.dataset, /Nominatim/i);
     assert.equal(entry.licence, 'open');
     assert.equal(entry.status, 'open');
