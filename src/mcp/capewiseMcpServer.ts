@@ -93,6 +93,7 @@ import { stacSentinelProvider } from '../services/geospatialProviders/StacSentin
 import { getSuburbList } from '../services/suburbRegistryService.ts';
 import { geminiService } from '../services/geminiService.ts';
 import { jsonSchemaToZodShape, assertSpatialInputsValid } from './jsonSchemaToZod.ts';
+import { createServerAgentDeps } from '../server/services/serverAgentDeps.ts';
 
 /**
  * Principal/tenant/session context bound to an MCP transport session.
@@ -480,10 +481,12 @@ export function createCapewiseMcpServerWithDeps(
     : `mcp-${crypto.randomUUID()}`;
   let sessionBudgetRemainingCent = DEFAULT_MCP_BUDGET_CAP_CENT;
 
+  const liveServerDeps = createServerAgentDeps({
+    getDb: () => null,
+  });
+
   const engineDeps: AgentEngineDeps = {
-    fetch: globalThis.fetch.bind(globalThis),
-    now: () => new Date(),
-    newId: () => crypto.randomUUID(),
+    ...liveServerDeps,
     parcelLookup: createMcpParcelLookup(),
   };
 

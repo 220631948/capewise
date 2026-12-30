@@ -51,10 +51,15 @@ export function planSync(request: RunRequest): AgentPlan {
   return planDeterministic(request);
 }
 
+export interface PlanHybridOptions {
+  availableToolNames?: ReadonlySet<string>;
+}
+
 export async function planHybrid(
   request: RunRequest,
   apiKey?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: PlanHybridOptions
 ): Promise<AgentPlan> {
   if (signal?.aborted) {
     const abortErr = new Error('Agent planning aborted');
@@ -68,7 +73,9 @@ export async function planHybrid(
     return planDeterministic(request);
   }
 
-  const llmPlan = await planWithLlm(request, apiKey, signal);
+  const llmPlan = await planWithLlm(request, apiKey, signal, {
+    availableToolNames: options?.availableToolNames,
+  });
   if (llmPlan && llmPlan.steps.length > 0) {
     return llmPlan;
   }

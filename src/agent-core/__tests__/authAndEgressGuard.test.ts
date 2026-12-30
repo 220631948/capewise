@@ -69,9 +69,35 @@ function makeBaseDeps(overrides: Partial<AgentEngineDeps> = {}): AgentEngineDeps
   };
 }
 
+function makeWiredDeps(overrides: Partial<AgentEngineDeps> = {}): AgentEngineDeps {
+  return makeBaseDeps({
+    parcelLookup: async () => null,
+    neighborhoodLookup: async () => ({
+      status: 'unavailable',
+      places: [],
+      provider: 'none',
+      reason: 'stub',
+    }),
+    solarLookup: async (input) => ({
+      status: 'unavailable',
+      provider: 'google-solar',
+      center: input.center,
+      retrievedAt: '2026-12-29T00:00:00.000Z',
+      reason: 'stub',
+    }),
+    areaSummary: async (input) => ({
+      status: 'unavailable',
+      center: input.center,
+      generatedAt: '2026-12-29T00:00:00.000Z',
+      reason: 'stub',
+    }),
+    ...overrides,
+  });
+}
+
 describe('AgentEngine runtime requiresAuth enforcement', () => {
   it('inventory matches expected 19 requiresAuth:true and 4 requiresAuth:false tools', () => {
-    const registry = createDefaultRegistry(makeBaseDeps());
+    const registry = createDefaultRegistry(makeWiredDeps());
     const authRequired = registry.filter((t) => t.requiresAuth).map((t) => t.name);
     const publicTools = registry.filter((t) => !t.requiresAuth).map((t) => t.name).sort();
 
@@ -85,7 +111,7 @@ describe('AgentEngine runtime requiresAuth enforcement', () => {
   });
 
   it('rejects empty, whitespace, anonymous userId, or empty tenantId before handler or budget commit for every requiresAuth tool', async () => {
-    const defaultRegistry = createDefaultRegistry(makeBaseDeps());
+    const defaultRegistry = createDefaultRegistry(makeWiredDeps());
     const authGatedToolNames = defaultRegistry
       .filter((t) => t.requiresAuth)
       .map((t) => t.name);
@@ -169,7 +195,7 @@ describe('AgentEngine runtime requiresAuth enforcement', () => {
   });
 
   it('allows requiresAuth:false tools to run with empty userId', async () => {
-    const deps = makeBaseDeps();
+    const deps = makeWiredDeps();
     const registry = createDefaultRegistry(deps);
     const engine = new AgentEngine(registry, deps);
 
@@ -419,26 +445,91 @@ describe('Per-tool SSRF-safe egress fetch guard', () => {
     );
   });
 
-  it('falls back cleanly to offline fixtures in neighborhood_profile when relative URL is blocked', async () => {
+  it('omits neighborhood_profile when unwired and uses injected neighborhoodLookup without relative fetches or fixture fallbacks', async () => {
+    const unwiredRegistry = createDefaultRegistry(makeBaseDeps());
+    assert.equal(
+      unwiredRegistry.some((t) => t.name === 'neighborhood_profile'),
+      false,
+      'neighborhood_profile must not be registered when neighborhoodLookup adapter is absent'
+    );
+
     let baseCalled = false;
-    const registry = createDefaultRegistry(
-      makeBaseDeps({
+    const registryUnavailable = createDefaultRegistry(
+      makeWiredDeps({
         fetch: (async () => {
           baseCalled = true;
           return new Response('{}', { status: 200 });
         }) as unknown as typeof fetch,
+        neighborhoodLookup: async () => ({
+          status: 'unavailable',
+          places: [],
+          provider: 'none',
+          reason: 'places_unavailable',
+          message: 'Places provider unavailable',
+        }),
       })
     );
-    const neighborhoodTool = findTool(registry, 'neighborhood_profile');
-    const result = await neighborhoodTool.handler(
+    const neighborhoodTool = findTool(registryUnavailable, 'neighborhood_profile');
+    const unavailableResult = await neighborhoodTool.handler(
       { center: [18.4241, -33.9249], radiusMeters: 1500, parcelId: 'ERF-1' },
       { userId: 'u1', tenantId: 't1', sessionId: 's1', traceId: 'tr-np', budgetRemainingCent: 100 }
     );
 
-    assert.equal(baseCalled, false, 'Relative /api/places/nearbySearch must never reach baseFetch');
-    assert.ok(result.content.length >= 1);
-    const jsonItem = result.content.find((c) => c.type === 'json');
-    assert.ok(jsonItem && jsonItem.type === 'json');
-    assert.equal((jsonItem.data as { provider?: string }).provider, 'fixture');
+    assert.equal(baseCalled, false, 'neighborhood_profile must never call relative /api/places/nearbySearch via baseFetch');
+    assert.deepEqual(unavailableResult.evidence, [], 'unavailable neighborhood_profile must emit empty evidence');
+    const unavailableJson = unavailableResult.content.find((c) => c.type === 'json');
+    assert.ok(unavailableJson && unavailableJson.type === 'json');
+    assert.equal((unavailableJson.data as { status?: string }).status, 'unavailable');
+    assert.equal((unavailableJson.data as { provider?: string }).provider, 'none');
+
+    const registryLive = createDefaultRegistry(
+      makeWiredDeps({
+        fetch: (async () => {
+          baseCalled = true;
+          return new Response('{}', { status: 200 });
+        }) as unknown as typeof fetch,
+        neighborhoodLookup: async (_input, ctx) => {
+          assert.equal(ctx.tenantId, 't1');
+          assert.equal(ctx.traceId, 'tr-np-live');
+          return {
+            status: 'available',
+            provider: 'google-places',
+            cached: false,
+            fetchedAt: '2026-12-29T00:00:00.000Z',
+            places: [
+              {
+                id: 'place-1',
+                name: 'Green Point Park',
+                category: 'parks',
+                types: ['park'],
+                location: [18.411, -33.906],
+                straightLineDistanceMeters: 420,
+                routeDistanceMeters: null,
+                routeDurationMinutes: null,
+                routeUnavailableReason: 'routes_api_unconfigured',
+                source: 'google-places',
+                tier: 'provider',
+                fetchedAt: '2026-12-29T00:00:00.000Z',
+              },
+            ],
+          };
+        },
+      })
+    );
+    const liveTool = findTool(registryLive, 'neighborhood_profile');
+    const liveResult = await liveTool.handler(
+      { center: [18.4241, -33.9249], radiusMeters: 1500, parcelId: 'ERF-1' },
+      { userId: 'u1', tenantId: 't1', sessionId: 's1', traceId: 'tr-np-live', budgetRemainingCent: 100 }
+    );
+    assert.equal(baseCalled, false);
+    assert.ok(liveResult.evidence.length >= 1);
+    assert.ok(
+      liveResult.evidence.some((e) => e.tier === 1),
+      'live neighborhood_profile must include a tier-1 provider evidence item'
+    );
+    const liveJson = liveResult.content.find((c) => c.type === 'json');
+    assert.ok(liveJson && liveJson.type === 'json');
+    assert.equal((liveJson.data as { status?: string; provider?: string }).status, 'available');
+    assert.equal((liveJson.data as { provider?: string }).provider, 'google-places');
   });
 });

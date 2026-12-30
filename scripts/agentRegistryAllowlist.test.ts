@@ -40,6 +40,30 @@ const stubDeps: AgentEngineDeps = {
   newId: () => 'stub-id',
 };
 
+const fullWiredDeps: AgentEngineDeps = {
+  ...stubDeps,
+  parcelLookup: async () => null,
+  neighborhoodLookup: async () => ({
+    status: 'unavailable',
+    places: [],
+    provider: 'none',
+    reason: 'stub',
+  }),
+  solarLookup: async (input) => ({
+    status: 'unavailable',
+    provider: 'google-solar',
+    center: input.center,
+    retrievedAt: new Date().toISOString(),
+    reason: 'stub',
+  }),
+  areaSummary: async (input) => ({
+    status: 'unavailable',
+    center: input.center,
+    generatedAt: new Date().toISOString(),
+    reason: 'stub',
+  }),
+};
+
 describe('registry ↔ planner allowlist', () => {
   it('ALLOWED_TOOL_NAMES is the registry set, not a private copy', () => {
     assert.strictEqual(ALLOWED_TOOL_NAMES, REGISTERED_TOOL_NAMES);
@@ -55,12 +79,31 @@ describe('registry ↔ planner allowlist', () => {
     }
   });
 
-  it('lists no phantom name the registry cannot build', () => {
-    const registry = createDefaultRegistry(stubDeps);
+  it('lists no phantom name the registry cannot build when all optional adapters are wired', () => {
+    const registry = createDefaultRegistry(fullWiredDeps);
     const built = new Set(registry.map((t) => t.name));
     for (const name of REGISTERED_TOOL_NAMES) {
       assert.ok(built.has(name), `REGISTERED_TOOL_NAMES lists "${name}" but no tool has that name`);
     }
+  });
+
+  it('omits unwired optional adapter tools when deps omit them', () => {
+    const registry = createDefaultRegistry(stubDeps);
+    const built = new Set(registry.map((t) => t.name));
+    for (const optionalTool of [
+      'parcel_lookup',
+      'neighborhood_profile',
+      'env_solar',
+      'gemini_area_summary',
+    ]) {
+      assert.strictEqual(
+        built.has(optionalTool),
+        false,
+        `unwired optional tool "${optionalTool}" must be omitted`
+      );
+    }
+    assert.strictEqual(built.has('env_airquality'), true, 'env_airquality uses deps.fetch and remains registered');
+    assert.strictEqual(registry.length, REGISTERED_TOOL_NAMES.size - 4);
   });
 
   it('covers the eight tools that had drifted out of planner reach', () => {
@@ -86,7 +129,7 @@ describe('registry ↔ planner allowlist', () => {
     const had = mutable.has(victim);
     mutable.delete(victim);
     try {
-      assert.throws(() => createDefaultRegistry(stubDeps), /registry drift.*parcel_lookup/);
+      assert.throws(() => createDefaultRegistry(fullWiredDeps), /registry drift.*parcel_lookup/);
     } finally {
       if (had) mutable.add(victim);
     }
@@ -179,7 +222,7 @@ describe('validateDagPlan', () => {
   });
 
   it('builds 23 tools matching REGISTERED_TOOL_NAMES including the 3 underwriting adapters', () => {
-    const registry = createDefaultRegistry(stubDeps);
+    const registry = createDefaultRegistry(fullWiredDeps);
     assert.strictEqual(registry.length, 23);
     assert.strictEqual(REGISTERED_TOOL_NAMES.size, 23);
     for (const name of ['valuation_estimate', 'site_assembly_evaluate', 'parcel_mcda_compare']) {

@@ -127,7 +127,10 @@ describe('agent answer provenance', () => {
   });
 
   it('the real registry still exposes the tools the answer depends on', () => {
-    const built = createDefaultRegistry(deps);
+    const built = createDefaultRegistry({
+      ...deps,
+      parcelLookup: async () => null,
+    });
     for (const name of ['cct_zoning', 'cct_parcels', 'evidence_compile', 'parcel_lookup']) {
       assert.ok(built.some((t) => t.name === name), `${name} must be registered`);
     }

@@ -176,7 +176,10 @@ function extractStepReferences(input: unknown): string[] {
   return refs;
 }
 
-export function validateDagPlan(raw: unknown): DagValidationResult {
+export function validateDagPlan(
+  raw: unknown,
+  allowedToolNames: ReadonlySet<string> = ALLOWED_TOOL_NAMES
+): DagValidationResult {
   if (!raw || typeof raw !== 'object') {
     return { valid: false, error: 'Plan must be a non-null object' };
   }
@@ -213,7 +216,7 @@ export function validateDagPlan(raw: unknown): DagValidationResult {
     }
     seenStepIds.set(step.stepId, i);
 
-    if (!step.toolName || !ALLOWED_TOOL_NAMES.has(step.toolName)) {
+    if (!step.toolName || !allowedToolNames.has(step.toolName)) {
       return { valid: false, error: `Step '${step.stepId}' references unregistered tool: '${step.toolName}'` };
     }
 

@@ -43,47 +43,165 @@
  *   - Emit evidence only from a response you actually received.
  * ============================================================
  */
-import type { AgentToolContext, CapeWiseTool, ToolResult } from '../types';
+import type {
+  AgentEngineDeps,
+  AgentToolContext,
+  CapeWiseTool,
+  EvidenceItem,
+  SolarLookupResult,
+  ToolResult,
+} from '../types';
 
 export interface EnvSolarInput {
   center: [number, number];
   radiusMeters?: number;
 }
 
-export const envSolarTool: CapeWiseTool<EnvSolarInput> = {
-  name: 'env_solar',
-  description: 'Parcel solar potential via Google Solar proxy with explicit unavailable handling.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      center: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: '[lon,lat] EPSG:4326' },
-      radiusMeters: { type: 'number', default: 0 },
-    },
-    required: ['center'],
-  },
-  tier: 'spatial',
-  costEstimateCent: 0,
-  requiresAuth: false,
-  egress: ['solar.googleapis.com'],
-  handler: async (input, _ctx: AgentToolContext): Promise<ToolResult> => {
-    const [lon, lat] = input.center;
-    if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-      throw new Error('SpatialBoundaryFailure: env_solar center out of EPSG:4326 range.');
-    }
-    if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-      throw new Error('SpatialThresholdFailure: Null-Island [0,0] rejected.');
-    }
-    return {
-      content: [{
+const GOOGLE_SOLAR_SOURCE_URL = 'https://solar.googleapis.com/v1/buildingInsights:findClosest';
+
+function isAbortError(err: unknown, signal?: AbortSignal): boolean {
+  return Boolean(
+    signal?.aborted ||
+    (err instanceof Error && err.name === 'AbortError')
+  );
+}
+
+function buildUnavailableResult(
+  center: [number, number],
+  reason: string,
+  message: string,
+  retrievedAt: string
+): ToolResult {
+  return {
+    content: [
+      {
         type: 'json',
         data: {
-          center: [lon, lat],
-          status: 'not-executed',
-          endpoint: '/api/maps/solar',
-          note: 'No solar lookup is performed in agent-core; resolve via POST /api/maps/solar. No evidence is emitted until a provider response is obtained.',
+          status: 'unavailable',
+          provider: 'google-solar',
+          center,
+          reason,
+          message,
+          retrievedAt,
         },
-      }],
-      evidence: [],
-    };
-  },
-};
+      },
+      {
+        type: 'text',
+        text: `Solar potential unavailable at [${center[0].toFixed(4)}, ${center[1].toFixed(4)}]: ${message}`,
+      },
+    ],
+    evidence: [],
+  };
+}
+
+export function createEnvSolarTool(
+  deps?: Partial<AgentEngineDeps>
+): CapeWiseTool<EnvSolarInput> {
+  const now = deps?.now ?? (() => new Date());
+  return {
+    name: 'env_solar',
+    description: 'Parcel solar potential via Google Solar API with explicit unavailable handling.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        center: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: '[lon,lat] EPSG:4326' },
+        radiusMeters: { type: 'number', default: 0 },
+      },
+      required: ['center'],
+    },
+    tier: 'spatial',
+    costEstimateCent: 0,
+    requiresAuth: false,
+    egress: ['solar.googleapis.com'],
+    handler: async (input, ctx: AgentToolContext): Promise<ToolResult> => {
+      const [lon, lat] = input.center;
+      if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
+        throw new Error('SpatialBoundaryFailure: env_solar center out of EPSG:4326 range.');
+      }
+      if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
+        throw new Error('SpatialThresholdFailure: Null-Island [0,0] rejected.');
+      }
+
+      const retrievedAt = now().toISOString();
+      if (!deps?.solarLookup) {
+        return buildUnavailableResult(
+          [lon, lat],
+          'adapter-not-wired',
+          'Solar lookup adapter is not wired in this runtime. No values are emitted without a provider response.',
+          retrievedAt
+        );
+      }
+
+      let solarResult: SolarLookupResult;
+      try {
+        solarResult = await deps.solarLookup(
+          { center: [lon, lat], radiusMeters: input.radiusMeters },
+          ctx
+        );
+      } catch (err: unknown) {
+        if (isAbortError(err, ctx?.signal)) {
+          throw err;
+        }
+        return buildUnavailableResult(
+          [lon, lat],
+          'provider-error',
+          err instanceof Error ? err.message : 'Google Solar lookup failed.',
+          retrievedAt
+        );
+      }
+
+      if (!solarResult || solarResult.status !== 'available') {
+        return buildUnavailableResult(
+          [lon, lat],
+          solarResult?.reason || 'provider-unavailable',
+          solarResult?.message || 'Google Solar data unavailable for this location.',
+          solarResult?.retrievedAt || retrievedAt
+        );
+      }
+
+      const summary = solarResult.summary ?? {};
+      const metricParts: string[] = [];
+      if (typeof summary.maxArrayPanelsCount === 'number') {
+        metricParts.push(`max ${summary.maxArrayPanelsCount} panels`);
+      }
+      if (typeof summary.maxArrayAreaMeters2 === 'number') {
+        metricParts.push(`${summary.maxArrayAreaMeters2.toFixed(1)} m² usable roof array`);
+      }
+      if (typeof summary.maxSunshineHoursPerYear === 'number') {
+        metricParts.push(`${Math.round(summary.maxSunshineHoursPerYear)} sunshine hrs/yr`);
+      }
+      const assertionText =
+        `Google Solar Building Insights at [${lon.toFixed(4)}, ${lat.toFixed(4)}]: ` +
+        (metricParts.length > 0 ? metricParts.join(', ') : 'building solar potential retrieved') +
+        (solarResult.cached ? ' (cached within 30-day policy).' : '.');
+
+      const evidence: EvidenceItem = {
+        id: `${ctx?.traceId || 'env-solar'}:env-solar:${lon.toFixed(4)}:${lat.toFixed(4)}`,
+        source: 'google-solar-api',
+        sourceUrl: GOOGLE_SOLAR_SOURCE_URL,
+        toolName: 'env_solar',
+        capturedAt: solarResult.retrievedAt || now().toISOString(),
+        geometryType: 'point',
+        confidence: 'high',
+        tier: 1,
+        assertions: [assertionText],
+      };
+
+      return {
+        content: [
+          {
+            type: 'json',
+            data: solarResult,
+          },
+          {
+            type: 'text',
+            text: assertionText,
+          },
+        ],
+        evidence: [evidence],
+      };
+    },
+  };
+}
+
+export const envSolarTool: CapeWiseTool<EnvSolarInput> = createEnvSolarTool();

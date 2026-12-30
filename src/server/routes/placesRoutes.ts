@@ -320,6 +320,11 @@ export interface NearbyPlacesEnrichmentOptions {
   db?: Firestore | null;
   concurrency?: number;
   timeoutMs?: number;
+  signal?: AbortSignal;
+  traceId?: string;
+  /** When false, never return CAPE_TOWN_RECORDED_PLACES even if PLACES_FIXTURE_MODE=true. Defaults to true. */
+  allowFixtureMode?: boolean;
+  fetchImpl?: typeof fetch;
 }
 
 export interface NearbyPlacesEnrichmentResult {
@@ -354,7 +359,16 @@ export async function searchNearbyPlacesForEnrichment(
     db = null,
     concurrency,
     timeoutMs = DEFAULT_ENRICHMENT_PLACES_TIMEOUT_MS,
+    signal,
+    allowFixtureMode = true,
+    fetchImpl = globalThis.fetch.bind(globalThis),
   } = options;
+
+  if (signal?.aborted) {
+    const abortErr = new Error('Neighborhood places lookup aborted');
+    abortErr.name = 'AbortError';
+    throw abortErr;
+  }
 
   const numRadius = isAllowedRadius(radiusMeters) ? radiusMeters : 1500;
   const requestedCategories: AmenityCategory[] =
@@ -365,7 +379,7 @@ export async function searchNearbyPlacesForEnrichment(
   const effectiveMaxResults = Math.min(MAX_RESULTS_PER_CATEGORY, Math.max(1, maxResultCount));
   const safeTenantId = sanitizePlacesTenantId(tenantId);
 
-  if (process.env.PLACES_FIXTURE_MODE === 'true') {
+  if (allowFixtureMode && process.env.PLACES_FIXTURE_MODE === 'true') {
     const fixturePlaces: PlaceRecord[] = [];
     const fetchedAt = new Date().toISOString();
     for (const cat of uniqueCategories) {
@@ -447,6 +461,14 @@ export async function searchNearbyPlacesForEnrichment(
   }
 
   const abortController = new AbortController();
+  const onParentAbort = () => abortController.abort();
+  if (signal) {
+    if (signal.aborted) {
+      abortController.abort();
+    } else {
+      signal.addEventListener('abort', onParentAbort, { once: true });
+    }
+  }
   const timeoutHandle = setTimeout(() => abortController.abort(), timeoutMs);
   let nextIndex = 0;
   let fatalReason: string | null = null;
@@ -477,7 +499,7 @@ export async function searchNearbyPlacesForEnrichment(
       };
 
       try {
-        const gRes = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
+        const gRes = await fetchImpl('https://places.googleapis.com/v1/places:searchNearby', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -539,6 +561,13 @@ export async function searchNearbyPlacesForEnrichment(
     await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
   } finally {
     clearTimeout(timeoutHandle);
+    signal?.removeEventListener('abort', onParentAbort);
+  }
+
+  if (signal?.aborted) {
+    const abortErr = new Error('Neighborhood places lookup aborted');
+    abortErr.name = 'AbortError';
+    throw abortErr;
   }
 
   const succeededToPersist: Array<{ cacheKey: string; category: AmenityCategory; places: PlaceRecord[]; fetchedAt: string }> = [];

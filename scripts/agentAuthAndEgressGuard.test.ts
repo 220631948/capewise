@@ -68,9 +68,39 @@ function makeDeps(fetchImpl?: typeof fetch): AgentEngineDeps {
   };
 }
 
+function makeWiredDeps(
+  fetchImpl?: typeof fetch,
+  overrides: Partial<AgentEngineDeps> = {}
+): AgentEngineDeps {
+  return {
+    ...makeDeps(fetchImpl),
+    parcelLookup: async () => null,
+    neighborhoodLookup: async () => ({
+      status: 'unavailable',
+      places: [],
+      provider: 'none',
+      reason: 'stub',
+    }),
+    solarLookup: async (input) => ({
+      status: 'unavailable',
+      provider: 'google-solar',
+      center: input.center,
+      retrievedAt: '2026-12-28T00:00:00Z',
+      reason: 'stub',
+    }),
+    areaSummary: async (input) => ({
+      status: 'unavailable',
+      center: input.center,
+      generatedAt: '2026-12-28T00:00:00Z',
+      reason: 'stub',
+    }),
+    ...overrides,
+  };
+}
+
 describe('AgentEngine.run requiresAuth guard', () => {
   it('registry keeps 19 requiresAuth: true tools and 4 requiresAuth: false tools', () => {
-    const registry = createDefaultRegistry(makeDeps());
+    const registry = createDefaultRegistry(makeWiredDeps());
     const authRequired = registry.filter((t) => t.requiresAuth);
     const publicTools = registry
       .filter((t) => !t.requiresAuth)
@@ -130,7 +160,7 @@ describe('AgentEngine.run requiresAuth guard', () => {
   });
 
   it('blocks all 19 requiresAuth: true tools when called with anonymous userId', async () => {
-    const defaultRegistry = createDefaultRegistry(makeDeps());
+    const defaultRegistry = createDefaultRegistry(makeWiredDeps());
     const authRequiredTools = defaultRegistry.filter((t) => t.requiresAuth);
     assert.strictEqual(authRequiredTools.length, 19);
 
@@ -223,7 +253,7 @@ describe('AgentEngine.run requiresAuth guard', () => {
   });
 
   it('allows env_airquality and env_solar (requiresAuth: false) with empty or anonymous userId', async () => {
-    const defaultRegistry = createDefaultRegistry(makeDeps());
+    const defaultRegistry = createDefaultRegistry(makeWiredDeps());
     for (const toolName of ['env_airquality', 'env_solar']) {
       const realTool = findTool(defaultRegistry, toolName);
       assert.strictEqual(realTool.requiresAuth, false);
@@ -333,15 +363,31 @@ describe('createEgressGuardedFetch and createDefaultRegistry egress guard', () =
     assert.strictEqual(baseCalled, false);
   });
 
-  it('neighborhood_profile relative URL fails egress guard cleanly and falls back to offline fixture', async () => {
+  it('neighborhood_profile uses injected neighborhoodLookup, omits when unwired, and fails closed without fixture fallback', async () => {
+    const unwiredRegistry = createDefaultRegistry(makeDeps());
+    assert.strictEqual(
+      unwiredRegistry.some((t) => t.name === 'neighborhood_profile'),
+      false,
+      'unwired neighborhood_profile must be omitted from createDefaultRegistry'
+    );
+
     let baseCalled = false;
     const mockFetch = (async () => {
       baseCalled = true;
       return new Response('{}', { status: 200 });
     }) as unknown as typeof fetch;
 
-    const registry = createDefaultRegistry(makeDeps(mockFetch));
-    const tool = findTool(registry, 'neighborhood_profile');
+    const registryUnavailable = createDefaultRegistry(
+      makeWiredDeps(mockFetch, {
+        neighborhoodLookup: async () => ({
+          status: 'unavailable',
+          places: [],
+          provider: 'none',
+          reason: 'places_unavailable',
+        }),
+      })
+    );
+    const tool = findTool(registryUnavailable, 'neighborhood_profile');
     const result = await tool.handler(
       { center: [18.4241, -33.9249], radiusMeters: 1500 },
       makeContext()
@@ -350,13 +396,15 @@ describe('createEgressGuardedFetch and createDefaultRegistry egress guard', () =
     assert.strictEqual(
       baseCalled,
       false,
-      'relative /api/places/nearbySearch must be blocked before calling base deps.fetch'
+      'neighborhood_profile must not call base deps.fetch with relative /api/places/nearbySearch'
     );
+    assert.deepStrictEqual(result.evidence, []);
     const jsonContent = result.content.find((c) => c.type === 'json');
     assert.ok(jsonContent && jsonContent.type === 'json');
-    const data = jsonContent.data as { provider: string; totalAmenitiesCount: number };
-    assert.strictEqual(data.provider, 'fixture');
-    assert.ok(data.totalAmenitiesCount > 0);
+    const data = jsonContent.data as { status: string; provider: string; totalAmenitiesCount: number | null };
+    assert.strictEqual(data.status, 'unavailable');
+    assert.strictEqual(data.provider, 'none');
+    assert.strictEqual(data.totalAmenitiesCount, null);
   });
 
   it('registered tools calling allowlisted HTTPS hosts succeed through createDefaultRegistry', async () => {

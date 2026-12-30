@@ -82,9 +82,9 @@ import { createOsmQueryTool } from './osmQuery';
 import { createOsmGeocoderTool } from './osmGeocoder';
 import { evidenceCompileTool } from './evidenceCompile';
 import { createStacSentinelNdviTool } from './stacSentinelNdvi';
-import { envSolarTool } from './envSolar';
-import { envAirQualityTool } from './envAirQuality';
-import { geminiAreaSummaryTool } from './geminiAreaSummary';
+import { createEnvSolarTool } from './envSolar';
+import { createEnvAirQualityTool } from './envAirQuality';
+import { createGeminiAreaSummaryTool } from './geminiAreaSummary';
 import { createNeighborhoodProfileTool } from './neighborhoodProfile';
 import { createTaxUdzSimulatorTool } from './taxUdzSimulator';
 import { createCctComparablesTool } from './cctComparables';
@@ -294,6 +294,36 @@ function buildToolsWithSharedEgressGuard(
   return tools;
 }
 
+export const OPTIONAL_TOOL_ADAPTER_DEPS: Readonly<
+  Record<string, keyof AgentEngineDeps>
+> = {
+  parcel_lookup: 'parcelLookup',
+  neighborhood_profile: 'neighborhoodLookup',
+  env_solar: 'solarLookup',
+  gemini_area_summary: 'areaSummary',
+};
+
+export function isToolWiredForDeps(
+  toolName: string,
+  deps: AgentEngineDeps
+): boolean {
+  const requiredKey = OPTIONAL_TOOL_ADAPTER_DEPS[toolName];
+  if (!requiredKey) {
+    return true;
+  }
+  return typeof deps[requiredKey] === 'function';
+}
+
+export function getWiredToolNames(deps: AgentEngineDeps): Set<string> {
+  const wired = new Set<string>();
+  for (const name of REGISTERED_TOOL_NAMES) {
+    if (isToolWiredForDeps(name, deps)) {
+      wired.add(name);
+    }
+  }
+  return wired;
+}
+
 export function createDefaultRegistry(
   deps: AgentEngineDeps
 ): CapeWiseTool[] {
@@ -301,14 +331,22 @@ export function createDefaultRegistry(
     widen(spatialBufferTool),
     widen(spatialIntersectionTool),
     ...buildToolsWithSharedEgressGuard(createCctFeatureTools, deps),
-    buildToolWithEgressGuard(createParcelLookupTool, deps),
+    ...(isToolWiredForDeps('parcel_lookup', deps)
+      ? [buildToolWithEgressGuard(createParcelLookupTool, deps)]
+      : []),
     buildToolWithEgressGuard(createOsmQueryTool, deps),
     buildToolWithEgressGuard(createOsmGeocoderTool, deps),
     buildToolWithEgressGuard(createStacSentinelNdviTool, deps),
-    widen(envSolarTool),
-    widen(envAirQualityTool),
-    widen(geminiAreaSummaryTool),
-    buildToolWithEgressGuard(createNeighborhoodProfileTool, deps),
+    ...(isToolWiredForDeps('env_solar', deps)
+      ? [buildToolWithEgressGuard(createEnvSolarTool, deps)]
+      : []),
+    buildToolWithEgressGuard(createEnvAirQualityTool, deps),
+    ...(isToolWiredForDeps('gemini_area_summary', deps)
+      ? [buildToolWithEgressGuard(createGeminiAreaSummaryTool, deps)]
+      : []),
+    ...(isToolWiredForDeps('neighborhood_profile', deps)
+      ? [buildToolWithEgressGuard(createNeighborhoodProfileTool, deps)]
+      : []),
     buildToolWithEgressGuard(createTaxUdzSimulatorTool, deps),
     widen(evidenceCompileTool),
     buildToolWithEgressGuard((scopedDeps) => createCctComparablesTool(scopedDeps.fetch), deps),
@@ -323,8 +361,8 @@ export function createDefaultRegistry(
 
   // Drift guard both directions. A tool built here but missing from
   // REGISTERED_TOOL_NAMES would be unreachable to the DAG planner; a name in the
-  // set that no tool builds would make the planner accept plans that then throw
-  // "tool not registered". Fail at engine construction, not mid-run.
+  // set that is wired in deps but not built would make the planner accept plans
+  // that then throw "tool not registered". Fail at engine construction, not mid-run.
   for (const tool of registry) {
     if (!REGISTERED_TOOL_NAMES.has(tool.name)) {
       throw new Error(
@@ -334,6 +372,9 @@ export function createDefaultRegistry(
     }
   }
   for (const name of REGISTERED_TOOL_NAMES) {
+    if (!isToolWiredForDeps(name, deps)) {
+      continue;
+    }
     if (!registry.some((tool) => tool.name === name)) {
       throw new Error(
         `agent registry drift: REGISTERED_TOOL_NAMES lists "${name}" but no registered tool has that name. ` +

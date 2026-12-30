@@ -448,11 +448,6 @@ import {
 import { VALID_DC_LAND_USE_CATEGORIES } from './src/services/planning/DevelopmentChargesService.ts';
 import type { DcLandUseCategory } from './src/types/planning.ts';
 import {
-  resolveSolarProviderKey,
-  buildSolarInsightsUrl,
-  isSolarCacheFresh,
-} from './src/services/solar/solarProviderKey.ts';
-import {
   GoogleApiValidationError,
   validateSingleSegmentId,
   validateTileCoords,
@@ -493,7 +488,8 @@ import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type Cadastr
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { createEngine } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
-import { retrieveBylawsAndNotes } from './src/server/rag/lexicalRagService.ts';
+import { lookupSolarInsights } from './src/server/services/solarLookupService.ts';
+import { createServerAgentDeps } from './src/server/services/serverAgentDeps.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
@@ -4186,84 +4182,33 @@ async function startServer() {
 
   app.post('/api/maps/solar', mapsLimiter, requireAuth(), async (req, res) => {
      const { lat, lng } = req.body;
-     const solarKeyResolution = resolveSolarProviderKey(process.env);
-     const apiKey = solarKeyResolution.key;
-     if (solarKeyResolution.deprecated) {
-       console.warn('[solar] GOOGLE_SOLAR_API_KEY is deprecated; set GOOGLE_MAPS_PLATFORM_KEY instead.');
-     }
-     if (lat === undefined || lng === undefined) return res.status(400).json({ error: "Coordinates required" });
-     const numLat = Number(lat);
-     const numLng = Number(lng);
-     if (!Number.isFinite(numLat) || !Number.isFinite(numLng) || numLng < -180 || numLng > 180 || numLat < -90 || numLat > 90) {
-       return res.status(400).json({ error: "SpatialBoundaryFailure: solar coordinates out of EPSG:4326 range." });
-     }
-     if (Math.abs(numLng) < 0.001 && Math.abs(numLat) < 0.001) {
-       return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island [0,0] rejected for solar lookup." });
-     }
-
-     if (!apiKey) {
-       return res.status(503).json({
-         status: 'unavailable',
-         reason: 'missing-api-key',
-         provider: 'google-solar',
-         message: 'Solar provider not configured. No values are shown without provider data.',
-         tier: 1,
-         center: [numLng, numLat],
-         retrievedAt: new Date().toISOString(),
-       });
-     }
-     
      try {
-       const cacheKey = `solar_${numLat.toFixed(5)}_${numLng.toFixed(5)}`;
-      try {
-        const db = getDb();
-        if (db) {
-            const snap = await db.collection('_api_cache').doc(cacheKey).get();
-            if (snap.exists) {
-               const data = snap.data();
-               if (data && isSolarCacheFresh(Number(data.timestamp), Date.now())) {
-                   return res.json(data.payload);
-               }
-               // Google Maps Platform Service Specific Terms §20.2 requires cached
-               // Solar Data to be deleted after 30 consecutive calendar days.
-               await snap.ref.delete();
-            }
-        }
-     } catch (e) {
-        console.warn("Firestore cache read skipped", e);
-     }
+       const result = await lookupSolarInsights({
+         lat,
+         lng,
+         db: getDb(),
+         env: process.env,
+       });
 
-       const url = buildSolarInsightsUrl({ lat: numLat, lng: numLng, key: apiKey, quality: 'HIGH' });
-       const response = await fetch(url);
-       if (!response.ok) {
+       if (result.status === 'unavailable') {
+         if (result.httpStatus === 400) {
+           return res.status(400).json({ error: result.message });
+         }
          return res.status(503).json({
            status: 'unavailable',
-           reason: response.status === 404 ? 'provider-404' : 'low-quality',
-           provider: 'google-solar',
-           message: `Google Solar returned HTTP ${response.status}. No values are invented when provider data is unavailable.`,
+           reason: result.reason,
+           provider: result.provider,
+           message: result.message,
            tier: 1,
-           center: [numLng, numLat],
-           retrievedAt: new Date().toISOString(),
+           center: result.center,
+           retrievedAt: result.retrievedAt,
          });
        }
-       
-       const payload = await response.json();
-       res.json(payload);
 
-       try {
-           const db = getDb();
-           if (db && payload?.solarPotential) {
-               await db.collection('_api_cache').doc(cacheKey).set({
-                   payload,
-                   timestamp: Date.now()
-               });
-           }
-       } catch (e) {
-           console.warn("Firestore cache write skipped", e);
-       }
-     } catch(err: unknown) {
-        console.error("Solar API Error", err);
-        sendSafeError(res, err);
+       return res.json(result.payload);
+     } catch (err: unknown) {
+       console.error("Solar API Error", err);
+       sendSafeError(res, err);
      }
   });
 
@@ -5028,29 +4973,20 @@ async function startServer() {
         decodedToken.role === 'super_admin' ||
         decodedToken.isSuperAdmin === true;
 
-      const engine = createEngine({
-        fetch: globalThis.fetch.bind(globalThis),
-        now: () => new Date(),
-        newId: () => crypto.randomUUID(),
-        bylawRagSearch: async (ragInput, ragCtx) => {
-          const ragResult = await retrieveBylawsAndNotes(
-            ragInput,
-            {
-              uid: ragCtx.userId,
-              tenantId: ragCtx.tenantId,
-              isSuperAdmin,
-            },
-            { firestoreDb: getDb() }
-          );
-          return {
-            clauses: ragResult.clauses,
-            workspaceRecords: ragResult.workspaceRecords,
-            backend: ragResult.backend,
-            latencyMs: ragResult.latencyMs,
-          };
-        },
-        resolveHost: (hostname) => dnsLookup(hostname, { all: true }),
+      const runAbortController = new AbortController();
+      res.on('close', () => {
+        if (!res.writableEnded) {
+          runAbortController.abort(new Error('Client disconnected'));
+        }
       });
+
+      const engine = createEngine(
+        createServerAgentDeps({
+          getDb,
+          isSuperAdmin,
+          resolveHost: (hostname) => dnsLookup(hostname, { all: true }),
+        })
+      );
 
       const run = await engine.run(
         {
@@ -5069,6 +5005,7 @@ async function startServer() {
           sessionId: String(typeof body.sessionId === 'string' ? body.sessionId : 'cli').slice(0, 64),
           traceId: crypto.randomUUID(),
           budgetRemainingCent: 200,
+          signal: runAbortController.signal,
         }
       );
 
@@ -5082,23 +5019,15 @@ async function startServer() {
   // --- AGENT STREAMING, FINGERPRINTED REPLAY & CANCELLATION (ADR-0016 / D16) ---
   const agentStreamHandlers = createAgentStreamHandlers({
     createEngine,
-    bylawRagSearch: async (ragInput, ragCtx) => {
-      const ragResult = await retrieveBylawsAndNotes(
-        ragInput,
-        {
-          uid: ragCtx.userId,
-          tenantId: ragCtx.tenantId,
-          isSuperAdmin: false,
-        },
-        { firestoreDb: getDb() }
-      );
-      return {
-        clauses: ragResult.clauses,
-        workspaceRecords: ragResult.workspaceRecords,
-        backend: ragResult.backend,
-        latencyMs: ragResult.latencyMs,
-      };
-    },
+    createEngineDeps: ({ fetch: streamFetch, now: streamNow, newId: streamNewId, resolveHost: streamResolveHost }) =>
+      createServerAgentDeps({
+        getDb,
+        fetchImpl: streamFetch,
+        now: streamNow,
+        newId: streamNewId,
+        resolveHost: streamResolveHost,
+        isSuperAdmin: false,
+      }),
   });
 
   app.post('/api/agent/stream', geminiLimiter, requireAuth(), agentStreamHandlers.streamHandler);

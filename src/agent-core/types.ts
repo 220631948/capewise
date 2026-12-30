@@ -227,6 +227,135 @@ export type HostResolver = (
   hostname: string
 ) => Promise<ResolvedHostAddress | ResolvedHostAddress[]>;
 
+export interface NeighborhoodLookupInput {
+  center: LngLat;
+  radiusMeters: number;
+  parcelId?: string;
+  categories?: string[];
+}
+
+export interface NeighborhoodLookupPlace {
+  id: string;
+  name: string;
+  category: string;
+  primaryType?: string;
+  types: string[];
+  formattedAddress?: string;
+  location: LngLat;
+  straightLineDistanceMeters: number;
+  routeDistanceMeters: null;
+  routeDurationMinutes: null;
+  routeUnavailableReason: 'routes_api_unconfigured';
+  rating?: number;
+  userRatingCount?: number;
+  websiteUri?: string;
+  source: 'google-places' | 'osm' | 'fixture';
+  tier: 'provider' | 1;
+  fetchedAt: string;
+}
+
+export interface NeighborhoodLookupResult {
+  status: 'available' | 'unavailable';
+  places: NeighborhoodLookupPlace[];
+  provider: 'google-places' | 'osm' | 'none';
+  cached?: boolean;
+  fetchedAt?: string;
+  reason?: string;
+  message?: string;
+}
+
+export interface SolarLookupInput {
+  center: LngLat;
+  radiusMeters?: number;
+}
+
+export interface SolarLookupResult {
+  status: 'available' | 'unavailable';
+  provider: 'google-solar';
+  center: LngLat;
+  cached?: boolean;
+  retrievedAt: string;
+  reason?: string;
+  message?: string;
+  payload?: Record<string, unknown>;
+  summary?: {
+    maxArrayPanelsCount?: number;
+    maxArrayAreaMeters2?: number;
+    maxSunshineHoursPerYear?: number;
+    carbonOffsetFactorKgPerMwh?: number;
+    wholeRoofAreaMeters2?: number;
+    imageryQuality?: string;
+  };
+}
+
+export interface AirQualityLookupInput {
+  center: LngLat;
+}
+
+export interface AirQualityCurrentReading {
+  timestamp: string;
+  usAqi: number | null;
+  pm25: number | null;
+  pm10: number | null;
+  no2: number | null;
+  o3: number | null;
+  so2: number | null;
+  co: number | null;
+  dominantPollutant: string | null;
+  role: 'current';
+  attribution: string;
+}
+
+export interface AirQualityLookupResult {
+  status: 'available' | 'unavailable';
+  center: LngLat;
+  current: AirQualityCurrentReading | null;
+  measured: Record<string, unknown> | null;
+  historicalNote?: string;
+  evidenceBadge?: {
+    tier: 1;
+    label: 'measured' | 'open-data';
+    source: 'open-aq-measured' | 'open-meteo-air-quality';
+  };
+  retrievedAt: string;
+  warnings?: string[];
+  reason?: string;
+  message?: string;
+}
+
+export interface AreaSummaryInput {
+  center: LngLat;
+  erfNumber?: string;
+  parcelRef?: string;
+  include?: string[];
+}
+
+export interface AreaSummaryEvidenceRow {
+  claim: string;
+  tier: 0 | 1 | 2;
+  sourceId: string | null;
+  tag: string;
+}
+
+export interface AreaSummaryResult {
+  status: 'available' | 'unavailable' | 'quota-exceeded';
+  center: LngLat;
+  facts?: string;
+  interpretation?: string;
+  unavailable?: string[];
+  evidenceTable?: AreaSummaryEvidenceRow[];
+  evidenceHash?: string | null;
+  model?: string;
+  cached?: boolean;
+  fallback?: boolean;
+  quarantined?: boolean;
+  generatedAt: string;
+  reason?: string;
+  message?: string;
+  quotaUsed?: number;
+  quotaLimit?: number;
+}
+
 export interface AgentEngineDeps {
   fetch: typeof fetch;
   now: () => Date;
@@ -236,6 +365,22 @@ export interface AgentEngineDeps {
     input: { erfNo?: string; lngLat?: LngLat },
     ctx: AgentToolContext
   ) => Promise<Feature | FeatureCollection | null>;
+  neighborhoodLookup?: (
+    input: NeighborhoodLookupInput,
+    ctx: AgentToolContext
+  ) => Promise<NeighborhoodLookupResult>;
+  solarLookup?: (
+    input: SolarLookupInput,
+    ctx: AgentToolContext
+  ) => Promise<SolarLookupResult>;
+  airQualityLookup?: (
+    input: AirQualityLookupInput,
+    ctx: AgentToolContext
+  ) => Promise<AirQualityLookupResult>;
+  areaSummary?: (
+    input: AreaSummaryInput,
+    ctx: AgentToolContext
+  ) => Promise<AreaSummaryResult>;
   bylawRagSearch?: (
     input: BylawRagSearchInput,
     ctx: AgentToolContext

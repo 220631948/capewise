@@ -36,6 +36,7 @@ const REPO_ROOT = join(new URL(import.meta.url).pathname, '..', '..');
 const readText = (rel: string) => readFileSync(join(REPO_ROOT, rel), 'utf8');
 
 const SERVER = readText('server.ts');
+const SOLAR_SERVICE = readText('src/server/services/solarLookupService.ts');
 const GEMINI_ROUTES = readText('src/server/routes/geminiRoutes.ts');
 const ENVSOLAR = readText('src/agent-core/tools/envSolar.ts');
 const PANEL = readText('src/components/env/SolarPotentialPanel.tsx');
@@ -104,8 +105,8 @@ describe('PBI-045 AC-045-04: the legacy name is read only inside the resolver', 
 });
 
 describe('PBI-045 AC-045-05: both solar call sites share one resolver', () => {
-  it('resolveSolarProviderKey is called at least twice across server.ts and geminiRoutes.ts', () => {
-    const hits = (SERVER + GEMINI_ROUTES).split('resolveSolarProviderKey(').length - 1;
+  it('resolveSolarProviderKey is called at least twice across solarLookupService.ts and geminiRoutes.ts', () => {
+    const hits = (SERVER + SOLAR_SERVICE + GEMINI_ROUTES).split('resolveSolarProviderKey(').length - 1;
     assert.ok(hits >= 2, `expected >= 2 resolver call sites, found ${hits}`);
   });
 });
@@ -113,10 +114,11 @@ describe('PBI-045 AC-045-05: both solar call sites share one resolver', () => {
 describe('PBI-045 AC-045-06: both solar call sites request the same quality', () => {
   it('no LOW-quality solar request survives', () => {
     assert.ok(!SERVER.includes('requiredQuality=LOW'), 'server.ts still requests requiredQuality=LOW');
+    assert.ok(!SOLAR_SERVICE.includes('requiredQuality=LOW'), 'solarLookupService.ts still requests requiredQuality=LOW');
   });
 
   it('both call sites build the URL through the shared builder', () => {
-    const hits = (SERVER + GEMINI_ROUTES).split('buildSolarInsightsUrl(').length - 1;
+    const hits = (SERVER + SOLAR_SERVICE + GEMINI_ROUTES).split('buildSolarInsightsUrl(').length - 1;
     assert.ok(hits >= 2, `expected >= 2 buildSolarInsightsUrl call sites, found ${hits}`);
   });
 
@@ -155,15 +157,15 @@ describe('PBI-045 AC-045-07: 30-day boundary is exact on both edges', () => {
 describe('PBI-045 AC-045-08: an expired record is deleted, not only overwritten', () => {
   it('the solar cache read path deletes the stale document', () => {
     assert.ok(
-      SERVER.includes('snap.ref.delete()'),
+      (SERVER + SOLAR_SERVICE).includes('snap.ref.delete()'),
       'solar cache read path does not delete the expired document'
     );
   });
 
   it('the deleting comment cites the operative clause', () => {
     assert.ok(
-      /Service Specific Terms.*20\.2|§20\.2/.test(SERVER),
-      'server.ts does not cite Service Specific Terms §20.2 at the deletion site'
+      /Service Specific Terms.*20\.2|§20\.2/.test(SERVER + SOLAR_SERVICE),
+      'solar cache deletion site does not cite Service Specific Terms §20.2'
     );
   });
 });
@@ -189,11 +191,11 @@ describe('PBI-045 AC-045-10: envSolar does not claim tier-1 evidence', () => {
     assert.deepEqual(tiered, [], 'envSolar still emits tier-1 evidence for a lookup it never performs');
   });
 
-  it('reports not-executed and names the proxy endpoint', async () => {
+  it('reports unavailable with empty evidence when solarLookup adapter is unwired', async () => {
     const r: any = await envSolarTool.handler({ center: [18.4241, -33.9249] } as any, {} as any);
     const data = r.content?.[0]?.data ?? {};
-    assert.equal(data.status, 'not-executed');
-    assert.ok(String(data.endpoint ?? '').includes('/api/maps/solar'));
+    assert.equal(data.status, 'unavailable');
+    assert.deepEqual(r.evidence, []);
   });
 });
 

@@ -102,7 +102,18 @@ export interface AgentStreamRouteDeps {
   fetchImpl?: typeof fetch;
   resolveHost?: HostResolver;
   ttlMs?: number;
+  parcelLookup?: AgentEngineDeps['parcelLookup'];
+  neighborhoodLookup?: AgentEngineDeps['neighborhoodLookup'];
+  solarLookup?: AgentEngineDeps['solarLookup'];
+  airQualityLookup?: AgentEngineDeps['airQualityLookup'];
+  areaSummary?: AgentEngineDeps['areaSummary'];
   bylawRagSearch?: AgentEngineDeps['bylawRagSearch'];
+  createEngineDeps?: (context: {
+    fetch: typeof fetch;
+    now: () => Date;
+    newId: () => string;
+    resolveHost: HostResolver;
+  }) => AgentEngineDeps;
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
@@ -495,12 +506,29 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
 
       let eventSeq = 0;
 
+      const abortableFetch = createAbortableFetch(baseFetch, abortController.signal);
+      const baseDeps: AgentEngineDeps = deps.createEngineDeps
+        ? deps.createEngineDeps({
+            fetch: abortableFetch,
+            now: () => new Date(now()),
+            newId: () => crypto.randomUUID(),
+            resolveHost,
+          })
+        : {
+            fetch: abortableFetch,
+            now: () => new Date(now()),
+            newId: () => crypto.randomUUID(),
+            resolveHost,
+          };
+
       const engine = createEngineImpl({
-        fetch: createAbortableFetch(baseFetch, abortController.signal),
-        now: () => new Date(now()),
-        newId: () => crypto.randomUUID(),
+        ...baseDeps,
+        ...(deps.parcelLookup ? { parcelLookup: deps.parcelLookup } : {}),
+        ...(deps.neighborhoodLookup ? { neighborhoodLookup: deps.neighborhoodLookup } : {}),
+        ...(deps.solarLookup ? { solarLookup: deps.solarLookup } : {}),
+        ...(deps.airQualityLookup ? { airQualityLookup: deps.airQualityLookup } : {}),
+        ...(deps.areaSummary ? { areaSummary: deps.areaSummary } : {}),
         ...(deps.bylawRagSearch ? { bylawRagSearch: deps.bylawRagSearch } : {}),
-        resolveHost,
       });
 
       const primaryListener: AgentStreamListener = {

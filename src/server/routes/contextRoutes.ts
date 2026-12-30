@@ -113,6 +113,140 @@ export function createWeatherHandler(): RequestHandler {
   };
 }
 
+export interface AirQualityServiceOptions {
+  lat: number;
+  lon: number;
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+  openAqApiKey?: string;
+  now?: () => Date;
+}
+
+export interface AirQualityServiceResult {
+  status: 'available' | 'unavailable';
+  center: [number, number];
+  current: {
+    timestamp: string;
+    usAqi: number | null;
+    pm25: number | null;
+    pm10: number | null;
+    no2: number | null;
+    o3: number | null;
+    so2: number | null;
+    co: number | null;
+    dominantPollutant: string | null;
+    role: 'current';
+    attribution: string;
+  } | null;
+  measured: MeasuredAirQualityStation | null;
+  historicalStations: unknown[];
+  historicalNote: string;
+  evidenceBadge: {
+    tier: 1;
+    label: 'measured' | 'open-data';
+    source: 'open-aq-measured' | 'open-meteo-air-quality';
+  };
+  retrievedAt: string;
+  warnings: string[];
+}
+
+/**
+ * Reusable server-side air quality lookup (Open-Meteo modelled + optional OpenAQ measured).
+ * Shared by GET /api/context/air-quality and the agent-core env_airquality adapter.
+ */
+export async function lookupAirQuality(
+  options: AirQualityServiceOptions
+): Promise<AirQualityServiceResult> {
+  const {
+    lat,
+    lon,
+    signal,
+    fetchImpl = globalThis.fetch.bind(globalThis),
+    openAqApiKey = process.env.OPENAQ_API_KEY,
+    now = () => new Date(),
+  } = options;
+
+  if (signal?.aborted) {
+    const abortErr = new Error('Air quality lookup aborted');
+    abortErr.name = 'AbortError';
+    throw abortErr;
+  }
+
+  // Fetch Open-Meteo modelled data (always available, labelled as modelled)
+  let openMeteoData: any = null;
+  let openMeteoError: string | null = null;
+  try {
+    const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide&timezone=Africa%2FJohannesburg`;
+    const response = await fetchImpl(url, signal ? { signal } : undefined);
+    if (response.ok) {
+      openMeteoData = await response.json();
+    } else {
+      openMeteoError = `Open-Meteo air-quality returned HTTP ${response.status}`;
+    }
+  } catch (e: any) {
+    if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
+      throw e;
+    }
+    openMeteoError = e.message;
+  }
+
+  if (signal?.aborted) {
+    const abortErr = new Error('Air quality lookup aborted');
+    abortErr.name = 'AbortError';
+    throw abortErr;
+  }
+
+  // Fetch OpenAQ measured station if API key present (Phase 3: measured-primary when nearby)
+  let measured: MeasuredAirQualityStation | null = null;
+  if (openAqApiKey) {
+    try {
+      measured = await fetchMeasuredOpenAqStation({
+        lat,
+        lon,
+        apiKey: openAqApiKey,
+      });
+    } catch {
+      // OpenAQ fetch failed silently; modelled data still available
+    }
+  }
+
+  // Build response with Open-Meteo base + OpenAQ measured when available
+  const current = openMeteoData?.current ?? {};
+  const dominant =
+    (['pm2_5', 'pm10', 'nitrogen_dioxide', 'ozone', 'sulphur_dioxide', 'carbon_monoxide'] as const)
+      .map((k) => ({ k, v: Number(current[k]) }))
+      .filter((e) => Number.isFinite(e.v))
+      .sort((a, b) => b.v - a.v)[0]?.k ?? null;
+
+  const hasModelled = openMeteoData !== null;
+  const hasMeasured = measured !== null;
+  const retrievedAt = now().toISOString();
+
+  return {
+    status: hasModelled || hasMeasured ? 'available' : 'unavailable',
+    center: [lon, lat],
+    current: hasModelled ? {
+      timestamp: openMeteoData?.current?.time ?? retrievedAt,
+      usAqi: openMeteoData?.current?.us_aqi ?? null,
+      pm25: openMeteoData?.current?.pm2_5 ?? null,
+      pm10: openMeteoData?.current?.pm10 ?? null,
+      no2: openMeteoData?.current?.nitrogen_dioxide ?? null,
+      o3: openMeteoData?.current?.ozone ?? null,
+      so2: openMeteoData?.current?.sulphur_dioxide ?? null,
+      co: openMeteoData?.current?.carbon_monoxide ?? null,
+      dominantPollutant: dominant,
+      role: 'current',
+      attribution: 'Open-Meteo air-quality (modelled, CAMS). Not a CoCT station reading.',
+    } : null,
+    measured,
+    historicalStations: [],
+    historicalNote: 'CoCT PM10 station feed (2022-2024 monthly aggregates) is historical context only; Open-Meteo above is current modelled (CAMS). OpenAQ measured stations merged when within 10km.',
+    evidenceBadge: { tier: 1, label: hasMeasured ? 'measured' : 'open-data', source: hasMeasured ? 'open-aq-measured' : 'open-meteo-air-quality' },
+    retrievedAt,
+    warnings: openMeteoError ? [`Open-Meteo: ${openMeteoError}`] : [],
+  };
+}
+
 /** GET /api/context/air-quality — Open-Meteo modelled base, OpenAQ measured when close. */
 export function createAirQualityHandler(): RequestHandler {
   return async (req, res) => {
@@ -127,72 +261,11 @@ export function createAirQualityHandler(): RequestHandler {
         return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island coordinates rejected" });
       }
 
-      // Fetch Open-Meteo modelled data (always available, labelled as modelled)
-      let openMeteoData: any = null;
-      let openMeteoError: string | null = null;
-      try {
-        const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide&timezone=Africa%2FJohannesburg`;
-        const response = await fetch(url);
-        if (response.ok) {
-          openMeteoData = await response.json();
-        } else {
-          openMeteoError = `Open-Meteo air-quality returned HTTP ${response.status}`;
-        }
-      } catch (e: any) {
-        openMeteoError = e.message;
-      }
-
-      // Fetch OpenAQ measured station if API key present (Phase 3: measured-primary when nearby)
-      let measured: MeasuredAirQualityStation | null = null;
-      const openAqKey = process.env.OPENAQ_API_KEY;
-      if (openAqKey) {
-        try {
-          measured = await fetchMeasuredOpenAqStation({
-            lat,
-            lon,
-            apiKey: openAqKey,
-          });
-        } catch {
-          // OpenAQ fetch failed silently; modelled data still available
-        }
-      }
-
-      // Build response with Open-Meteo base + OpenAQ measured when available
-      const current = openMeteoData?.current ?? {};
-      const dominant =
-        (['pm2_5', 'pm10', 'nitrogen_dioxide', 'ozone', 'sulphur_dioxide', 'carbon_monoxide'] as const)
-          .map((k) => ({ k, v: Number(current[k]) }))
-          .filter((e) => Number.isFinite(e.v))
-          .sort((a, b) => b.v - a.v)[0]?.k ?? null;
-
-      const hasModelled = openMeteoData !== null;
-      const hasMeasured = measured !== null;
+      const payload = await lookupAirQuality({ lat, lon });
 
       res.setHeader('content-type', 'application/json');
       res.setHeader('cache-control', 'public, max-age=300');
-      return res.json({
-        status: hasModelled || hasMeasured ? 'available' : 'unavailable',
-        center: [lon, lat],
-        current: hasModelled ? {
-          timestamp: openMeteoData?.current?.time ?? new Date().toISOString(),
-          usAqi: openMeteoData?.current?.us_aqi ?? null,
-          pm25: openMeteoData?.current?.pm2_5 ?? null,
-          pm10: openMeteoData?.current?.pm10 ?? null,
-          no2: openMeteoData?.current?.nitrogen_dioxide ?? null,
-          o3: openMeteoData?.current?.ozone ?? null,
-          so2: openMeteoData?.current?.sulphur_dioxide ?? null,
-          co: openMeteoData?.current?.carbon_monoxide ?? null,
-          dominantPollutant: dominant,
-          role: 'current',
-          attribution: 'Open-Meteo air-quality (modelled, CAMS). Not a CoCT station reading.',
-        } : null,
-        measured: measured,
-        historicalStations: [],
-        historicalNote: 'CoCT PM10 station feed (2022-2024 monthly aggregates) is historical context only; Open-Meteo above is current modelled (CAMS). OpenAQ measured stations merged when within 10km.',
-        evidenceBadge: { tier: 1, label: hasMeasured ? 'measured' : 'open-data', source: hasMeasured ? 'open-aq-measured' : 'open-meteo-air-quality' },
-        retrievedAt: new Date().toISOString(),
-        warnings: openMeteoError ? [`Open-Meteo: ${openMeteoError}`] : [],
-      });
+      return res.json(payload);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'air-quality lookup failed';
       return res.status(503).json({ status: 'unavailable', reason: 'timeout', provider: 'open-meteo-air-quality', message, tier: 1, retrievedAt: new Date().toISOString() });

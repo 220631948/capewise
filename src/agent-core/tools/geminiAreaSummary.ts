@@ -43,7 +43,14 @@
  *   - OSM strings untrusted; prompt sanitisation happens server-side
  * ============================================================
  */
-import type { AgentToolContext, CapeWiseTool, ToolResult } from '../types';
+import type {
+  AgentEngineDeps,
+  AgentToolContext,
+  AreaSummaryResult,
+  CapeWiseTool,
+  EvidenceItem,
+  ToolResult,
+} from '../types';
 
 export interface GeminiAreaSummaryInput {
   center: [number, number];
@@ -52,63 +59,195 @@ export interface GeminiAreaSummaryInput {
   include?: string[];
 }
 
-export const geminiAreaSummaryTool: CapeWiseTool<GeminiAreaSummaryInput> = {
-  name: 'gemini_area_summary',
-  description: 'Synthesise parcel area summary via server-derived evidence references.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      center: {
-        type: 'array',
-        items: { type: 'number' },
-        minItems: 2,
-        maxItems: 2,
-        description: '[lon,lat] EPSG:4326 parcel centroid',
-      },
-      erfNumber: { type: 'string', description: 'Optional CoCT erf identifier' },
-      parcelRef: { type: 'string', description: 'Alternative parcel identifier' },
-      include: {
-        type: 'array',
-        items: { type: 'string' },
-        description: 'Optional evidence sections to include (parcel, zoning, osm, environmental, valuation, demographics)',
-      },
-    },
-    required: ['center'],
-  },
-  tier: 'analytics',
-  costEstimateCent: 0,
-  requiresAuth: true,
-  egress: [],
-  handler: async (input, _ctx: AgentToolContext): Promise<ToolResult> => {
-    const [lon, lat] = input.center;
-    if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-      throw new Error('SpatialBoundaryFailure: gemini_area_summary center out of EPSG:4326 range.');
-    }
-    if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
-      throw new Error('SpatialThresholdFailure: Null-Island [0,0] rejected.');
-    }
-    return {
-      content: [{
+function isAbortError(err: unknown, signal?: AbortSignal): boolean {
+  return Boolean(
+    signal?.aborted ||
+    (err instanceof Error && err.name === 'AbortError')
+  );
+}
+
+function buildUnavailableResult(params: {
+  status: 'unavailable' | 'quota-exceeded';
+  center: [number, number];
+  erfNumber?: string;
+  parcelRef?: string;
+  reason: string;
+  message: string;
+  generatedAt: string;
+  quotaUsed?: number;
+  quotaLimit?: number;
+}): ToolResult {
+  return {
+    content: [
+      {
         type: 'json',
         data: {
+          status: params.status,
+          center: params.center,
+          erfNumber: params.erfNumber,
+          parcelRef: params.parcelRef,
+          reason: params.reason,
+          message: params.message,
+          generatedAt: params.generatedAt,
+          ...(params.quotaUsed !== undefined ? { quotaUsed: params.quotaUsed } : {}),
+          ...(params.quotaLimit !== undefined ? { quotaLimit: params.quotaLimit } : {}),
+        },
+      },
+      {
+        type: 'text',
+        text: `Area summary ${params.status} for [${params.center[0].toFixed(4)}, ${params.center[1].toFixed(4)}]: ${params.message}`,
+      },
+    ],
+    evidence: [],
+  };
+}
+
+export function createGeminiAreaSummaryTool(
+  deps?: Partial<AgentEngineDeps>
+): CapeWiseTool<GeminiAreaSummaryInput> {
+  const now = deps?.now ?? (() => new Date());
+  return {
+    name: 'gemini_area_summary',
+    description: 'Synthesise parcel area summary via server-derived evidence references.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        center: {
+          type: 'array',
+          items: { type: 'number' },
+          minItems: 2,
+          maxItems: 2,
+          description: '[lon,lat] EPSG:4326 parcel centroid',
+        },
+        erfNumber: { type: 'string', description: 'Optional CoCT erf identifier' },
+        parcelRef: { type: 'string', description: 'Alternative parcel identifier' },
+        include: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional evidence sections to include (parcel, zoning, osm, environmental, valuation, demographics)',
+        },
+      },
+      required: ['center'],
+    },
+    tier: 'analytics',
+    costEstimateCent: 0,
+    requiresAuth: true,
+    egress: [],
+    handler: async (input, ctx: AgentToolContext): Promise<ToolResult> => {
+      const [lon, lat] = input.center;
+      if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
+        throw new Error('SpatialBoundaryFailure: gemini_area_summary center out of EPSG:4326 range.');
+      }
+      if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
+        throw new Error('SpatialThresholdFailure: Null-Island [0,0] rejected.');
+      }
+
+      const generatedAt = now().toISOString();
+      if (!deps?.areaSummary) {
+        return buildUnavailableResult({
+          status: 'unavailable',
           center: [lon, lat],
           erfNumber: input.erfNumber,
           parcelRef: input.parcelRef,
-          include: input.include,
-          note: 'Resolve via POST /api/gemini action=areaSummary with references.',
-        },
-      }],
-      evidence: [{
-        id: `ai-summary-${lon.toFixed(4)}-${lat.toFixed(4)}`,
+          reason: 'adapter-not-wired',
+          message: 'Area summary adapter is not wired in this runtime.',
+          generatedAt,
+        });
+      }
+
+      let summaryResult: AreaSummaryResult;
+      try {
+        summaryResult = await deps.areaSummary(
+          {
+            center: [lon, lat],
+            erfNumber: input.erfNumber,
+            parcelRef: input.parcelRef,
+            include: input.include,
+          },
+          ctx
+        );
+      } catch (err: unknown) {
+        if (isAbortError(err, ctx?.signal)) {
+          throw err;
+        }
+        return buildUnavailableResult({
+          status: 'unavailable',
+          center: [lon, lat],
+          erfNumber: input.erfNumber,
+          parcelRef: input.parcelRef,
+          reason: 'provider-error',
+          message: err instanceof Error ? err.message : 'Area summary synthesis failed.',
+          generatedAt,
+        });
+      }
+
+      if (
+        !summaryResult ||
+        summaryResult.status === 'quota-exceeded' ||
+        summaryResult.status !== 'available' ||
+        summaryResult.fallback === true ||
+        summaryResult.quarantined === true
+      ) {
+        const status = summaryResult?.status === 'quota-exceeded' ? 'quota-exceeded' : 'unavailable';
+        return buildUnavailableResult({
+          status,
+          center: [lon, lat],
+          erfNumber: input.erfNumber,
+          parcelRef: input.parcelRef,
+          reason:
+            summaryResult?.reason ||
+            (summaryResult?.quarantined
+              ? 'citation-quarantined'
+              : summaryResult?.fallback
+                ? 'ai-fallback-active'
+                : status),
+          message:
+            summaryResult?.message ||
+            (status === 'quota-exceeded'
+              ? 'Tenant daily AI summary quota exceeded.'
+              : 'AI area summary unavailable without verified model synthesis.'),
+          generatedAt: summaryResult?.generatedAt || generatedAt,
+          quotaUsed: summaryResult?.quotaUsed,
+          quotaLimit: summaryResult?.quotaLimit,
+        });
+      }
+
+      const evidence: EvidenceItem = {
+        id: `${ctx?.traceId || 'ai-summary'}:gemini-area-summary:${lon.toFixed(4)}:${lat.toFixed(4)}`,
         source: 'gemini-area-summary',
         sourceUrl: '',
         toolName: 'gemini_area_summary',
-        capturedAt: new Date().toISOString(),
+        capturedAt: summaryResult.generatedAt || now().toISOString(),
         geometryType: 'none',
         confidence: 'low',
         tier: 2,
-        assertions: ['Tier-2 interpretation only; facts must cite Tier-0/1 evidence ids.'],
-      }],
-    };
-  },
-};
+        assertions: [
+          `Tier-2 AI-generated area summary (${summaryResult.model || 'gemini-3-flash-preview'}${summaryResult.evidenceHash ? `, hash ${summaryResult.evidenceHash.slice(0, 12)}` : ''}); facts must cite Tier-0/1 evidence.`,
+        ],
+      };
+
+      const proseParts: string[] = [];
+      if (summaryResult.facts) proseParts.push(summaryResult.facts);
+      if (summaryResult.interpretation) proseParts.push(summaryResult.interpretation);
+      const summaryText =
+        proseParts.join('\n\n') ||
+        `Area summary generated for [${lon.toFixed(4)}, ${lat.toFixed(4)}].`;
+
+      return {
+        content: [
+          {
+            type: 'json',
+            data: summaryResult,
+          },
+          {
+            type: 'text',
+            text: summaryText,
+          },
+        ],
+        evidence: [evidence],
+      };
+    },
+  };
+}
+
+export const geminiAreaSummaryTool: CapeWiseTool<GeminiAreaSummaryInput> = createGeminiAreaSummaryTool();

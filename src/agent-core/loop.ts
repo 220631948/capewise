@@ -237,9 +237,13 @@ export class AgentEngine {
     const traceId = ctx.traceId || `${this.deps.newId()}`;
     const runId = ctx.sessionId ? `${ctx.sessionId}-${traceId.slice(0, 8)}` : traceId;
 
+    const availableToolNames = new Set(this.registry.map((t) => t.name));
+
     let planned;
     try {
-      planned = await planHybrid(request, undefined, ctx.signal);
+      planned = await planHybrid(request, undefined, ctx.signal, {
+        availableToolNames,
+      });
     } catch (planErr) {
       if (this.isAbortError(planErr, ctx.signal)) {
         throw planErr;
