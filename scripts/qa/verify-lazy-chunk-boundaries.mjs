@@ -101,6 +101,18 @@ export const FORBIDDEN_STATIC_IMPORTS = [
     sourcePrefix: 'RatesCalculatorPage',
     forbiddenPrefixes: ['vendor-turf'],
   },
+  {
+    sourcePrefix: 'Landing',
+    forbiddenPrefixes: ['vendor-turf', 'SpatialComputationService'],
+  },
+  {
+    sourcePrefix: 'CustomerSolutionsSection',
+    forbiddenPrefixes: ['vendor-turf', 'SpatialComputationService'],
+  },
+  {
+    sourcePrefix: 'ParcelSchematicPreview',
+    forbiddenPrefixes: ['vendor-turf', 'SpatialComputationService'],
+  },
 ];
 
 /**
