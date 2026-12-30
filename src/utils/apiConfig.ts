@@ -508,24 +508,34 @@ export function installApiFetchInterceptor() {
   if (!apiBase || typeof XMLHttpRequest === 'undefined') return;
 
   const originalOpen = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function(method: string, url: string | URL, ...rest: any[]) {
+  XMLHttpRequest.prototype.open = function(
+    method: string,
+    url: string | URL,
+    async?: boolean,
+    username?: string | null,
+    password?: string | null
+  ) {
+    const callOriginal = (targetUrl: string | URL) =>
+      async === undefined
+        ? originalOpen.call(this, method, targetUrl, true)
+        : originalOpen.call(this, method, targetUrl, async, username, password);
     try {
       if (typeof url === 'string') {
         if (url.startsWith('/api/')) {
-          return originalOpen.apply(this, [method, resolveApiUrl(url), ...rest] as any);
+          return callOriginal(resolveApiUrl(url));
         }
         if (apiOriginPrefix && url.startsWith(apiOriginPrefix)) {
-          return originalOpen.apply(this, [method, resolveApiUrl(url.substring(apiOrigin!.length)), ...rest] as any);
+          return callOriginal(resolveApiUrl(url.substring(apiOrigin!.length)));
         }
       } else if (url instanceof URL) {
         if (apiOrigin && url.origin === apiOrigin && url.pathname.startsWith('/api/')) {
           const relative = url.pathname + url.search + url.hash;
-          return originalOpen.apply(this, [method, resolveApiUrl(relative), ...rest] as any);
+          return callOriginal(resolveApiUrl(relative));
         }
       }
-    } catch (e) {
+    } catch {
       // Fall through
     }
-    return originalOpen.apply(this, [method, url, ...rest] as any);
+    return callOriginal(url);
   };
 }
