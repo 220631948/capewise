@@ -76,6 +76,7 @@ import { resolveAccentColorHex } from '@/services/branding/pdfBrandingAdapter';
 import { invalidateTenantBrandingCache } from '@/services/branding/clientBranding';
 import { canManageBilling } from '@/lib/roles';
 import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
+import { isPaidPlanTier, type PaidPlanTier } from '@/services/billing/planCatalog';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 import { 
   Shield, 
@@ -102,6 +103,7 @@ import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { ErrorState } from '@/components/ui/ErrorState';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Switch } from '@/components/ui/Switch';
 import { MapsDiagnostics, subscribeMapsDiagnostics, MapsDiagnosticEvent } from '@/utils/mapsDiagnostics';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -116,6 +118,7 @@ import {
 import { useToast } from '@/components/ui/useToast';
 import { getAnalyticsConsent, isAnalyticsEnabled, setAnalyticsConsent } from '@/services/analytics/ga4AnalyticsHelper';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { usePausableDismiss } from '@/hooks/usePausableDismiss';
 import { useAppScrollContainer } from '@/hooks/useAppScrollContainer';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
@@ -176,6 +179,10 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     hasPermission('manage_billing');
 
   const requestedTab = searchParams.get('tab');
+  const rawRequestedPlan = searchParams.get('plan')?.trim().toLowerCase() ?? '';
+  const highlightedPlanId: PaidPlanTier | null = isPaidPlanTier(rawRequestedPlan)
+    ? rawRequestedPlan
+    : null;
   const billingReturnParam = searchParams.get('billing');
   const billingReturnStatus: 'success' | 'cancelled' | null =
     billingReturnParam === 'success' || billingReturnParam === 'cancelled'
@@ -255,7 +262,25 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const logoFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Feedback alerts
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [successNotice, setSuccessNotice] = useState<{
+    id: number;
+    message: string;
+    durationMs: number;
+  } | null>(null);
+  const successNoticeIdRef = useRef(0);
+  const showSuccessNotice = useCallback((message: string, durationMs = 5000) => {
+    successNoticeIdRef.current += 1;
+    setSuccessNotice({ id: successNoticeIdRef.current, message, durationMs });
+  }, []);
+  const clearSuccessNotice = useCallback(() => {
+    setSuccessNotice(null);
+  }, []);
+  const successDismiss = usePausableDismiss({
+    isOpen: Boolean(successNotice),
+    durationMs: successNotice?.durationMs ?? 5000,
+    onDismiss: clearSuccessNotice,
+    resetKey: successNotice?.id ?? null,
+  });
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [profileSyncWarning, setProfileSyncWarning] = useState<ProfileSyncWarningState | null>(null);
   const [retryingProfileSync, setRetryingProfileSync] = useState(false);
@@ -470,7 +495,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     }
     
     setSaving(true);
-    setSuccessMsg(null);
+    clearSuccessNotice();
     setErrorMsg(null);
     setProfileSyncWarning(null);
     try {
@@ -546,7 +571,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       setLogoError(null);
       invalidateTenantBrandingCache();
       setTenant((prev) => (prev ? { ...prev, ...settingsPatch } : prev));
-      setSuccessMsg('Workspace configurations saved successfully.');
+      showSuccessNotice('Workspace configurations saved successfully.', 5000);
       try {
         await updateProfile({ tenantName: trimmedName });
       } catch {
@@ -556,9 +581,6 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
           payload: { tenantName: trimmedName },
         });
       }
-      setTimeout(() => {
-        if (isMountedRef.current) setSuccessMsg(null);
-      }, 5000);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Unexpected error';
       setErrorMsg('Failed to update configurations: ' + message);
@@ -578,7 +600,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     }
 
     setUpgrading(true);
-    setSuccessMsg(null);
+    clearSuccessNotice();
     setErrorMsg(null);
     setProfileSyncWarning(null);
     try {
@@ -601,7 +623,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         }),
         ...upgradePatch,
       }));
-      setSuccessMsg(`Workspace upgraded to organization "${trimmedName}". You can now invite team members.`);
+      showSuccessNotice(`Workspace upgraded to organization "${trimmedName}". You can now invite team members.`, Infinity);
       try {
         await updateProfile({
           tenantName: trimmedName,
@@ -636,7 +658,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       await updateProfile(profileSyncWarning.payload);
       if (!isMountedRef.current) return;
       setProfileSyncWarning(null);
-      setSuccessMsg('Header profile synced successfully.');
+      showSuccessNotice('Header profile synced successfully.', 5000);
     } catch {
       if (!isMountedRef.current) return;
       setProfileSyncWarning((prev) =>
@@ -688,10 +710,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       };
       setApiKeys((prev) => [newKey, ...prev]);
       setNewKeyName('');
-      setSuccessMsg(`Created API token: "${newKey.name}". Copy it now — it will not be shown again.`);
-      setTimeout(() => {
-        if (isMountedRef.current) setSuccessMsg(null);
-      }, 6000);
+      showSuccessNotice(`Created API token: "${newKey.name}". Copy it now — it will not be shown again.`, Infinity);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error && err.message ? err.message : 'Failed to create API key.');
     } finally {
@@ -885,11 +904,22 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         />
       )}
 
-      {successMsg && (
-        <div role="status" aria-live="polite" className="bg-state-success-bg border border-state-success-border text-state-success p-4 rounded-xl flex items-center gap-3 text-sm motion-enter-fade shadow-xs">
-          <Check aria-hidden="true" className="w-5 h-5 text-state-success shrink-0" />
-          <span className="font-medium">{successMsg}</span>
-        </div>
+      {successNotice && (
+        <InlineAlert
+          variant="success"
+          onDismiss={successDismiss.dismiss}
+          dismissLabel="Dismiss confirmation notice"
+          keepOpen={successDismiss.keepOpen}
+          onToggleKeepOpen={
+            Number.isFinite(successNotice.durationMs)
+              ? successDismiss.toggleKeepOpen
+              : undefined
+          }
+          className="p-4 rounded-xl items-center gap-3 text-sm motion-enter-fade shadow-xs"
+          {...successDismiss.containerProps}
+        >
+          <span className="font-medium">{successNotice.message}</span>
+        </InlineAlert>
       )}
 
       {profileSyncWarning && (
@@ -1612,9 +1642,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   
                   {/* Theme Presets */}
                   <div className="space-y-3">
-                    <span className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
+                    <p id="tenant-accent-theme-label" className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
                       Accent Theme Preset
-                    </span>
+                    </p>
                     <div className="grid grid-cols-4 gap-2">
                       {[
                         { id: 'indigo', name: 'Indigo Core', class: 'bg-primary-600 border-primary-200' },
@@ -1776,6 +1806,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 tenantName={tenant?.name || orgName}
                 canManageBilling={hasBillingAccess}
                 billingReturnStatus={billingReturnStatus}
+                highlightedPlanId={highlightedPlanId}
                 onSubscriptionChanged={async () => {
                   if (profile?.tenantId) {
                     const refreshed = await loadTenant(profile.tenantId);
