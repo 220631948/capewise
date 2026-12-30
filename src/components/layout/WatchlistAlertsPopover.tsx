@@ -51,7 +51,12 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Bell, Check, CheckCheck, ExternalLink, MapPin } from 'lucide-react';
-import { useWatchlists, type MatchLog } from '@/hooks/useWatchlists';
+import {
+  useWatchlists,
+  MONITORED_REGISTER_LABELS,
+  type MatchLog,
+  type MonitoredRegister,
+} from '@/hooks/useWatchlists';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -75,7 +80,7 @@ function formatSourceRegisterLabel(sourceRegister?: string): string | null {
   if (!sourceRegister) return null;
   if (sourceRegister === 'building_plans') return 'Building Plans';
   if (sourceRegister === 'zoning') return 'Zoning';
-  return sourceRegister;
+  return MONITORED_REGISTER_LABELS[sourceRegister as MonitoredRegister] ?? sourceRegister;
 }
 
 const MATCHED_TIMESTAMP_FORMATTER = new Intl.DateTimeFormat('en-ZA', {
@@ -279,22 +284,24 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
                           ERF {log.erfNumber}
                         </span>
                         {formatSourceRegisterLabel(log.sourceRegister) && (
-                          <span className="text-caption font-semibold px-1.5 py-0.5 rounded bg-primary-500/15 text-primary-700 dark:text-primary-400 shrink-0">
+                          <span className="text-caption font-semibold px-1.5 py-0.5 rounded-full bg-primary-500/15 text-primary-700 dark:text-primary-400 shrink-0">
                             {formatSourceRegisterLabel(log.sourceRegister)}
                           </span>
                         )}
                       </div>
+                      <p className="text-meta text-surface-600 truncate mt-0.5">
+                        {log.allotmentArea || 'Cape Town'}
+                        {watchlistName ? ` · ${watchlistName}` : ''}
+                      </p>
                       {log.changeSummary && (
                         <p className="text-meta text-surface-700 line-clamp-2 mt-0.5">
                           {log.changeSummary}
                         </p>
                       )}
-                      <p className="text-meta text-surface-600 truncate mt-0.5">
-                        {log.allotmentArea || 'Cape Town'}
-                        {watchlistName ? ` · ${watchlistName}` : ''}
-                      </p>
                       <p className="text-caption font-mono text-surface-500 mt-0.5">
-                        {formatMatchedTimestamp(log.matchedAt)}
+                        {log.retrievedAt
+                          ? `Retrieved ${formatMatchedTimestamp(log.retrievedAt)}`
+                          : formatMatchedTimestamp(log.matchedAt)}
                       </p>
                     </div>
                   </DropdownMenuItem>

@@ -31,19 +31,24 @@
  */
 
 import React from 'react';
-import { Flame, ShieldAlert, AlertTriangle, Info, Clock } from 'lucide-react';
+import { Flame, ShieldAlert, AlertTriangle, Info, Clock, RefreshCw } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import type { EnvironmentalRiskResult } from '@/types/environmentalRisk';
 
 export interface WildfireRiskCardProps {
   assessment: EnvironmentalRiskResult | null;
   isLoading?: boolean;
+  isProvincialFarm?: boolean;
+  onRetry?: () => void;
   className?: string;
 }
 
 export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
   assessment,
   isLoading = false,
+  isProvincialFarm = false,
+  onRetry,
   className,
 }) => {
   if (isLoading) {
@@ -60,6 +65,7 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
   const activeCount = assessment?.activeFiresWithin10km ?? 0;
   const historicalCount = assessment?.historicalFiresWithin5km ?? 0;
   const nearestDistanceM = assessment?.nearestFireDistanceMeters;
+  const wuiDistanceM = assessment?.wuiDistanceMeters ?? null;
 
   // Format distance
   const formattedDistance = nearestDistanceM != null
@@ -68,7 +74,7 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
       : `${Math.round(nearestDistanceM)} m`
     : 'None active within 10 km';
 
-  // PRAR-X Pattern 2: Quad-state mapping with ZERO "clear" or "fire-safe" badges
+  // Quad-state mapping with ZERO "clear" or "fire-safe" badges
   const getBadgeConfig = () => {
     switch (tier) {
       case 'EXTREME':
@@ -118,10 +124,12 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
           </div>
           <div>
             <h5 className="text-sm font-semibold text-fg-primary flex items-center gap-1.5">
-              Wildfire & Fynbos WUI Screener
+              {isProvincialFarm
+                ? 'Rural Wildfire & Veld Exposure Screener'
+                : 'Wildfire & Fynbos WUI Screener'}
             </h5>
             <p className="text-meta text-fg-secondary">
-              NASA FIRMS NRT thermal detection & TMNP interface
+              NASA FIRMS NRT thermal detection &amp; Western Cape veld interface
             </p>
           </div>
         </div>
@@ -139,13 +147,13 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
       </div>
 
       {/* Metrics Grid */}
-      <div className="grid grid-cols-3 gap-2 text-center">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
         <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50">
           <span className="text-caption uppercase font-bold text-fg-secondary">
             Active (72h)
           </span>
           <p className="text-sm font-mono font-bold text-fg-primary mt-0.5">
-            {assessment ? activeCount : '—'}
+            {assessment && tier !== 'UNAVAILABLE' ? activeCount : '—'}
           </p>
         </div>
 
@@ -154,7 +162,7 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
             Nearest Fire
           </span>
           <p className="text-xs font-mono font-semibold text-fg-primary mt-0.5 truncate" title={formattedDistance}>
-            {assessment ? formattedDistance : '—'}
+            {assessment && tier !== 'UNAVAILABLE' ? formattedDistance : '—'}
           </p>
         </div>
 
@@ -163,19 +171,51 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
             5-Yr History
           </span>
           <p className="text-sm font-mono font-bold text-fg-primary mt-0.5">
-            {assessment ? `${historicalCount} fires` : '—'}
+            {assessment && tier !== 'UNAVAILABLE' ? `${historicalCount} fires` : '—'}
+          </p>
+        </div>
+
+        <div className="p-2.5 rounded-lg bg-muted/60 border border-border-default/50">
+          <span className="text-caption uppercase font-bold text-fg-secondary">
+            WUI Distance
+          </span>
+          <p className="text-xs font-mono font-semibold text-fg-secondary mt-0.5">
+            {wuiDistanceM != null ? `${Math.round(wuiDistanceM)} m` : 'Unavailable'}
           </p>
         </div>
       </div>
 
+      {/* Explicit unavailable retry bar */}
+      {tier === 'UNAVAILABLE' && onRetry && (
+        <div className="p-2.5 rounded-lg bg-state-warning/10 border border-state-warning/25 flex items-center justify-between gap-2 text-meta text-fg-secondary">
+          <span>NASA FIRMS feed unavailable. Retry to refresh active hotspot proximity.</span>
+          <Button
+            variant="outline"
+            size="sm"
+            className="min-h-[44px] px-3 text-xs font-semibold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            onClick={onRetry}
+          >
+            <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+            Retry
+          </Button>
+        </div>
+      )}
+
       {/* Statutory & Provenance Notice */}
       <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-meta text-fg-secondary space-y-1">
-        <div className="flex items-center gap-1.5 font-medium text-fg-secondary">
-          <Clock className="h-3.5 w-3.5 text-surface-500 shrink-0" />
-          <span>Fynbos Fire Regime Notice (National Veld & Forest Fire Act 101 of 1998)</span>
+        <div className="flex items-center justify-between gap-1.5 font-medium text-fg-secondary">
+          <span className="flex items-center gap-1.5">
+            <Clock className="h-3.5 w-3.5 text-surface-500 shrink-0" />
+            <span>Western Cape Fire Regime Notice (National Veld &amp; Forest Fire Act 101 of 1998)</span>
+          </span>
+          {assessment?.provenance?.queriedAt && (
+            <span className="font-mono text-caption text-fg-secondary shrink-0">
+              {assessment.provenance.queriedAt.slice(0, 10)}
+            </span>
+          )}
         </div>
         <p className="leading-relaxed text-caption text-fg-secondary">
-          Table Mountain fynbos vegetation has a natural 10–15 year fire cycle. Absence of active thermal anomalies does not guarantee fire immunity. Insurers and developers must verify firebreaks and municipal clearing notices.
+          Western Cape fynbos, renosterveld, and agricultural veld carry recurring seasonal wildfire risk. WUI boundary distance is reported as unavailable until verified against regional fire-protection association maps. Absence of active thermal anomalies does not guarantee fire immunity; confirm statutory firebreaks and FPA membership.
         </p>
       </div>
     </div>

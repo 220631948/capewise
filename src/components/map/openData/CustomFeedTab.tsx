@@ -80,20 +80,20 @@ export const CustomFeedTab: React.FC<CustomFeedTabProps> = ({
   return (
     <div className="col-span-12 p-6 overflow-y-auto max-h-[65vh] space-y-6">
 <div className="col-span-12 p-6 overflow-y-auto max-h-[65vh] space-y-6">
-  <div className="p-4 rounded-xl border border-surface-800 bg-surface-50/60 dark:bg-surface-100/60 max-w-3xl space-y-4">
+  <div className="p-4 rounded-xl border border-border-default bg-elevated max-w-3xl space-y-4">
     <div>
-      <h3 className="text-sm font-bold text-white font-display flex items-center gap-2">
-        <FileCode className="w-4 h-4 text-primary-400" />
+      <h3 className="text-sm font-bold text-fg-primary font-display flex items-center gap-2">
+        <FileCode className="w-4 h-4 text-primary-600 dark:text-primary-400" />
         Remote Spatial Feed Ingestion Engine
       </h3>
-      <p className="text-xs text-surface-400 mt-1">
+      <p className="text-xs text-fg-secondary mt-1">
         Provide any public GeoJSON or OGC Feature endpoint. All features are verified for standard EPSG:4326 bounds and checked against Null-Island [0,0] coordinate drift.
       </p>
     </div>
 
     <div className="space-y-3">
       <div>
-        <label htmlFor="custom-feed-url-input" className="text-xs font-medium text-surface-300 block mb-1">
+        <label htmlFor="custom-feed-url-input" className="text-xs font-medium text-fg-secondary block mb-1">
           GeoJSON Endpoint URL *
         </label>
         <input
@@ -102,12 +102,12 @@ export const CustomFeedTab: React.FC<CustomFeedTabProps> = ({
           value={customFeedUrl}
           onChange={e => setCustomFeedUrl(e.target.value)}
           placeholder="Paste a GeoJSON URL"
-          className="w-full px-3.5 py-2 text-xs font-mono bg-surface-900 border border-border-control rounded-lg text-white placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[40px]"
+          className="w-full px-3.5 py-2 text-xs font-mono bg-canvas border border-border-control rounded-lg text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[40px]"
         />
       </div>
 
       <div>
-        <label htmlFor="custom-feed-title-input" className="text-xs font-medium text-surface-300 block mb-1">
+        <label htmlFor="custom-feed-title-input" className="text-xs font-medium text-fg-secondary block mb-1">
           Custom Layer Title (Optional)
         </label>
         <input
@@ -116,7 +116,7 @@ export const CustomFeedTab: React.FC<CustomFeedTabProps> = ({
           value={customFeedTitle}
           onChange={e => setCustomFeedTitle(e.target.value)}
           placeholder="e.g. Cape Town Sub-Council Planning Boundaries"
-          className="w-full px-3.5 py-2 text-xs bg-surface-900 border border-border-control rounded-lg text-white placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[40px]"
+          className="w-full px-3.5 py-2 text-xs bg-canvas border border-border-control rounded-lg text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[40px]"
         />
       </div>
 
@@ -125,7 +125,7 @@ export const CustomFeedTab: React.FC<CustomFeedTabProps> = ({
           type="button"
           onClick={handleValidateCustomFeed}
           disabled={isValidatingCustomFeed || !customFeedUrl.trim()}
-          className="min-h-[40px] px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs rounded-xl flex items-center gap-2 cursor-pointer shadow-md disabled:opacity-50 transition-colors"
+          className="min-h-[40px] px-4 py-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary font-semibold text-xs rounded-xl flex items-center gap-2 cursor-pointer shadow-md disabled:opacity-50 transition-colors"
         >
           {isValidatingCustomFeed ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
           Validate & Parse Feed
@@ -138,31 +138,31 @@ export const CustomFeedTab: React.FC<CustomFeedTabProps> = ({
       <motion.div
         initial={{ opacity: 0, y: 5 }}
         animate={{ opacity: 1, y: 0 }}
-        className="p-4 rounded-xl border border-state-success/40 bg-state-success/20 space-y-3 pt-4"
+        className="p-4 rounded-xl border border-state-success-border bg-state-success-bg space-y-3 pt-4"
       >
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2 text-state-success">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <h4 className="font-bold text-xs font-display text-white">
+            <h4 className="font-bold text-xs font-display text-fg-primary">
               Feed Validated: {validatedCustomPayload.recordCount} Features Ingested
             </h4>
           </div>
-          <span className="text-caption font-mono px-2 py-0.5 rounded bg-surface-900 text-surface-300 border border-surface-700">
+          <span className="text-caption font-mono px-2 py-0.5 rounded bg-muted text-fg-secondary border border-border-default">
             EPSG:4326 WGS84
           </span>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 text-meta bg-surface-900/60 p-2.5 rounded-lg border border-surface-800 font-mono">
+        <div className="grid grid-cols-3 gap-2 text-meta bg-elevated p-2.5 rounded-lg border border-border-default font-mono">
           <div>
-            <span className="text-surface-500 block text-caption">Feature Count</span>
-            <span className="text-surface-200 font-bold">{validatedCustomPayload.recordCount}</span>
+            <span className="text-fg-secondary block text-caption">Feature Count</span>
+            <span className="text-fg-primary font-bold">{validatedCustomPayload.recordCount}</span>
           </div>
           <div>
-            <span className="text-surface-500 block text-caption">Provenance</span>
-            <span className="text-primary-400 font-bold">LIVE EXTERNAL</span>
+            <span className="text-fg-secondary block text-caption">Provenance</span>
+            <span className="text-primary-600 dark:text-primary-400 font-bold">LIVE EXTERNAL</span>
           </div>
           <div>
-            <span className="text-surface-500 block text-caption">Null-Island Rejection</span>
+            <span className="text-fg-secondary block text-caption">Null-Island Rejection</span>
             <span className="text-state-success font-bold">PASSED (0 errors)</span>
           </div>
         </div>
@@ -171,7 +171,7 @@ export const CustomFeedTab: React.FC<CustomFeedTabProps> = ({
           <button
             type="button"
             onClick={handleAddCustomLayerToMap}
-            className="min-h-[38px] px-3.5 py-1.5 bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="min-h-[38px] px-3.5 py-1.5 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary font-semibold text-xs rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Layers className="w-3.5 h-3.5" />
             Add to Map Canvas
@@ -184,7 +184,7 @@ export const CustomFeedTab: React.FC<CustomFeedTabProps> = ({
                 onClose();
               }
             }}
-            className="min-h-[38px] px-3.5 py-1.5 bg-surface-800 hover:bg-surface-700 text-surface-200 font-semibold text-xs rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer border border-surface-700"
+            className="min-h-[38px] px-3.5 py-1.5 bg-muted hover:bg-canvas text-fg-primary font-semibold text-xs rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer border border-border-default"
           >
             <TableIcon className="w-3.5 h-3.5 text-state-success" />
             Open in Spreadsheet
