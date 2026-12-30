@@ -234,6 +234,9 @@ describe('AgentEngine.run requiresAuth guard', () => {
       const publicTool: CapeWiseTool = {
         ...realTool,
         name: 'cct_zoning',
+        // Override schema because planSync supplies { lngLat } for cct_zoning
+        // while env_airquality/env_solar declare { center }.
+        inputSchema: { type: 'object', properties: {} },
         handler: () => {
           handlerCalled = true;
           return { content: [{ type: 'text', text: `${toolName} ok` }], evidence: [] };
