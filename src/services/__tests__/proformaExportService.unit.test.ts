@@ -14,6 +14,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ANNEXURE6_UNVERIFIED_NOTICE,
+  PROFORMA_ESTIMATE_DISCLAIMER,
   UDZ_DEFAULT_PROVENANCE_NOTE,
   UDZ_LAND_EXCLUSION_WARNING,
   buildAssemblyCsv,
@@ -30,8 +31,11 @@ import { DOSSIER_STATUTORY_DISCLAIMER } from '@/services/dossierPdfService';
 import { computeCoctRates } from '@/services/SpatialComputationService';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
 import {
+  calculateBlendedAsIsBulk,
+  calculateDevelopmentProforma,
   calculateScenarioBulk,
   computeScenarioComparison,
+  createDefaultProformaInputs,
 } from '@/services/siteAssemblyService';
 import type { AssembledParcel, StatutoryFeasibilityReport } from '@/types/siteAssembly';
 
@@ -171,6 +175,79 @@ describe('proformaExportService unit suite', () => {
     const pdfBytesWithAi = await buildAssemblyPdf(payloadWithAi);
     assert.ok(pdfBytesWithAi instanceof Uint8Array && pdfBytesWithAi.length > pdfBytesNoAi.length, 'PDF with AI report must render additional findings');
     assert.ok(Buffer.from(pdfBytesWithAi).toString('latin1').startsWith('%PDF-'));
+  });
+
+  it('includes blended baseline indicators, contiguity status, and proforma breakdown in Assembly CSV and PDF', async () => {
+    const mixedParcels: AssembledParcel[] = [
+      SAMPLE_PARCELS[0],
+      {
+        ...SAMPLE_PARCELS[1],
+        currentZoning: 'GB1',
+        geometry: {
+          type: 'Feature',
+          properties: {},
+          geometry: {
+            type: 'Polygon',
+            coordinates: [
+              [
+                [18.51, -33.91],
+                [18.52, -33.91],
+                [18.52, -33.92],
+                [18.51, -33.92],
+                [18.51, -33.91],
+              ],
+            ],
+          },
+        },
+      },
+    ];
+
+    const asIsScenario = calculateBlendedAsIsBulk(mixedParcels);
+    const proposedScenario = calculateScenarioBulk(1200, 'MU2');
+    const comparison = computeScenarioComparison(asIsScenario, proposedScenario);
+    const proformaInputs = {
+      ...createDefaultProformaInputs(mixedParcels, 'MU2'),
+      developmentChargesZar: 450_000,
+    };
+    const proformaSummary = calculateDevelopmentProforma(
+      proposedScenario.permissibleGlaSqm,
+      proformaInputs,
+    );
+
+    const payload: AssemblyExportPayload = {
+      parcels: mixedParcels,
+      combinedAreaSqm: 1200,
+      combinedPerimeterMeters: 164,
+      asIsScenario,
+      proposedScenario,
+      comparison,
+      proformaInputs,
+      proformaSummary,
+      generatedAt: '2026-12-28T10:00:00.000Z',
+    };
+
+    const csv = buildAssemblyCsv(payload);
+    assert.ok(csv.includes('Blended Multi-Zone Baseline'), 'CSV must include blended baseline indicator');
+    assert.ok(csv.includes('Non-Contiguous (Boundary Warning)'), 'CSV must include contiguity status');
+    assert.ok(csv.includes('Gross Development Value (GDV)'), 'CSV must include GDV proforma row');
+    assert.ok(csv.includes('Total Development Cost'), 'CSV must include Total Development Cost row');
+    assert.ok(csv.includes('Net Development Profit'), 'CSV must include Net Development Profit row');
+    assert.ok(csv.includes('Profit on Cost (%)'), 'CSV must include Profit on Cost row');
+    assert.ok(csv.includes('Profit on GDV (%)'), 'CSV must include Profit on GDV row');
+    assert.ok(csv.includes('Residual Land Value'), 'CSV must include Residual Land Value row');
+    assert.ok(csv.includes(PROFORMA_ESTIMATE_DISCLAIMER), 'CSV must include proforma estimate disclaimer');
+
+    const pdfBytesWithProforma = await buildAssemblyPdf(payload);
+    const pdfBytesWithoutProforma = await buildAssemblyPdf({
+      ...payload,
+      proformaInputs: null,
+      proformaSummary: null,
+    });
+    assert.ok(Buffer.from(pdfBytesWithProforma).toString('latin1').startsWith('%PDF-'));
+    assert.ok(
+      pdfBytesWithProforma.length > pdfBytesWithoutProforma.length,
+      'PDF with proforma breakdown must include additional proforma table content',
+    );
   });
 
   it('builds CoCT FY2026/27 Rates CSV and PDF preserving unverified Annexure 6 exclusion notice', async () => {

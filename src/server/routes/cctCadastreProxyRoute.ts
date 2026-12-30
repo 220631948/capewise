@@ -48,6 +48,8 @@
  *   - 2026-12-28: Reused ProxyLruCache and SingleFlightProxyCoordinator for
  *     5-minute bounded TTL caching, method-scoped single-flight coalescing,
  *     raw UTF-8 Buffer passthrough, Cache-Control headers, and pre-limiter bypass.
+ *   - 2026-12-28: Replaced HTTP 200 error masking with 502/503/504 status codes
+ *     and added POPIA-scrubbed Sentry telemetry on upstream failures.
  *
  * AI AGENT NOTES:
  *   - Never widen CCT_UPSTREAMS without explicit approval.
@@ -56,7 +58,7 @@
  * ============================================================
  */
 
-import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import type { NextFunction, Request, RequestHandler, Response as ExpressResponse } from 'express';
 import {
   DEFAULT_PROXY_CACHE_MAX_ENTRIES,
   DEFAULT_PROXY_CACHE_MAX_ENTRY_BYTES,
@@ -67,6 +69,10 @@ import {
   type CachedProxyEntry,
   type LeaderTicket,
 } from '../http/proxyCoordinator.ts';
+import {
+  captureServerException,
+  captureServerMessage,
+} from '../sentry.ts';
 
 export const CCT_UPSTREAMS: Readonly<Record<string, string>> = Object.freeze({
   parcels:
@@ -127,6 +133,8 @@ export interface CctCadastreProxyDeps {
   cache?: ProxyLruCache;
   coordinator?: SingleFlightProxyCoordinator<CctCadastreFetchOutcome>;
   cacheControl?: string;
+  captureException?: typeof captureServerException;
+  captureMessage?: typeof captureServerMessage;
 }
 
 export interface CctCadastreProxyHandlers {
@@ -300,10 +308,11 @@ export function resolveCctCadastreTargetUrl(
 interface CctCadastreLocals {
   cctCadastreLeaderTicket?: LeaderTicket<CctCadastreFetchOutcome>;
   cctCadastreTargetUrl?: string;
+  cctCadastreUpstreamKey?: string;
   cctCadastreClientAbort?: AbortController;
 }
 
-function attachClientAbort(res: Response): AbortController {
+function attachClientAbort(res: ExpressResponse): AbortController {
   const controller = new AbortController();
   res.on('close', () => {
     if (!res.writableEnded) {
@@ -313,7 +322,7 @@ function attachClientAbort(res: Response): AbortController {
   return controller;
 }
 
-function sendFallbackJson(res: Response, status: number, error: string): void {
+function sendFallbackJson(res: ExpressResponse, status: number, error: string): void {
   res.setHeader('Cache-Control', FALLBACK_CACHE_CONTROL);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.status(status).json({
@@ -324,7 +333,7 @@ function sendFallbackJson(res: Response, status: number, error: string): void {
 }
 
 function sendCachedHit(
-  res: Response,
+  res: ExpressResponse,
   method: string,
   cached: CachedProxyEntry,
   defaultCacheControl: string
@@ -341,7 +350,7 @@ function sendCachedHit(
 }
 
 function sendFetchOutcome(
-  res: Response,
+  res: ExpressResponse,
   method: string,
   outcome: CctCadastreFetchOutcome,
   clientSignal: AbortSignal,
@@ -357,19 +366,19 @@ function sendFetchOutcome(
       sendFallbackJson(res, 400, 'Upstream redirect not followed');
       return;
     case 'upstream_status':
-      sendFallbackJson(res, 200, `Upstream status ${outcome.status}`);
+      sendFallbackJson(res, 502, `Upstream status ${outcome.status}`);
       return;
     case 'non_json':
-      sendFallbackJson(res, 200, 'Expected JSON response from upstream service');
+      sendFallbackJson(res, 502, 'Expected JSON response from upstream service');
       return;
     case 'parse_error':
-      sendFallbackJson(res, 200, 'JSON parse failure');
+      sendFallbackJson(res, 502, 'JSON parse failure');
       return;
     case 'timeout':
-      sendFallbackJson(res, 200, 'Timeout reaching CoCT MapServer');
+      sendFallbackJson(res, 504, 'Timeout reaching CoCT MapServer');
       return;
     case 'unavailable':
-      sendFallbackJson(res, 200, 'Upstream cadastre service unavailable');
+      sendFallbackJson(res, 503, 'Upstream cadastre service unavailable');
       return;
     case 'ok_head':
       res.setHeader('content-type', JSON_CONTENT_TYPE);
@@ -412,9 +421,34 @@ export function createCctCadastreProxyHandlers(
       { kind: 'aborted' },
       { kind: 'retry_through_limiter' }
     );
+  const captureException = deps.captureException ?? captureServerException;
+  const captureMessage = deps.captureMessage ?? captureServerMessage;
+
+  const reportException = (
+    err: unknown,
+    tags: Record<string, string>
+  ): void => {
+    try {
+      captureException(err, { tags });
+    } catch {
+      // Telemetry must never break the proxy response path.
+    }
+  };
+
+  const reportMessage = (
+    message: string,
+    tags: Record<string, string>
+  ): void => {
+    try {
+      captureMessage(message, { level: 'warning', tags });
+    } catch {
+      // Telemetry must never break the proxy response path.
+    }
+  };
 
   const executeUpstreamFetch = async (
     targetUrl: string,
+    upstreamKey: string,
     method: 'GET' | 'HEAD',
     upstreamSignal: AbortSignal
   ): Promise<CctCadastreFetchOutcome> => {
@@ -439,6 +473,10 @@ export function createCctCadastreProxyHandlers(
         signal: combinedSignal,
       });
 
+      if (upstreamSignal.aborted) {
+        return { kind: 'aborted' };
+      }
+
       if (response.status >= 300 && response.status < 400) {
         console.warn(
           `[CCT_CADASTRE_PROXY] Upstream redirect (${response.status}) for ${targetUrl} - not following`
@@ -449,12 +487,28 @@ export function createCctCadastreProxyHandlers(
       const contentType = response.headers.get('content-type') || '';
 
       if (!response.ok) {
+        reportMessage(
+          `CCT cadastre upstream${method === 'HEAD' ? ' HEAD' : ''} returned status ${response.status}`,
+          {
+            route: '/api/cct-cadastre',
+            upstream: upstreamKey,
+            status: String(response.status),
+          }
+        );
         return { kind: 'upstream_status', status: response.status };
       }
 
       if (!isJsonMediaType(contentType)) {
         console.warn(
           `[CCT_CADASTRE_PROXY] Rejected non-JSON upstream Content-Type '${contentType}' for ${targetUrl}`
+        );
+        reportMessage(
+          `CCT cadastre upstream${method === 'HEAD' ? ' HEAD' : ''} returned non-JSON content-type`,
+          {
+            route: '/api/cct-cadastre',
+            upstream: upstreamKey,
+            failureKind: 'non_json',
+          }
         );
         return { kind: 'non_json', contentType };
       }
@@ -466,7 +520,12 @@ export function createCctCadastreProxyHandlers(
       const text = await response.text();
       try {
         JSON.parse(text);
-      } catch {
+      } catch (parseErr: unknown) {
+        reportException(parseErr, {
+          route: '/api/cct-cadastre',
+          upstream: upstreamKey,
+          failureKind: 'json_parse_error',
+        });
         return { kind: 'parse_error' };
       }
 
@@ -488,6 +547,11 @@ export function createCctCadastreProxyHandlers(
         '[CCT_CADASTRE_PROXY_WARN] Upstream CoCT server note:',
         err instanceof Error ? err.message : String(err)
       );
+      reportException(err, {
+        route: '/api/cct-cadastre',
+        upstream: upstreamKey,
+        failureKind: isAbort ? 'timeout' : 'network_error',
+      });
       return isAbort ? { kind: 'timeout' } : { kind: 'unavailable' };
     }
   };
@@ -497,7 +561,7 @@ export function createCctCadastreProxyHandlers(
   // while invalid requests still flow through the limiter before returning 400/405.
   const preLimiterMiddleware: RequestHandler = async (
     req: Request,
-    res: Response,
+    res: ExpressResponse,
     next: NextFunction
   ) => {
     const method = req.method.toUpperCase();
@@ -514,6 +578,7 @@ export function createCctCadastreProxyHandlers(
     }
 
     const targetUrl = resolved.targetUrl;
+    const upstreamKey = resolved.upstreamKey ?? 'parcels';
     const cached = cache.get(targetUrl);
     if (cached) {
       sendCachedHit(res, method, cached, cacheControl);
@@ -545,6 +610,7 @@ export function createCctCadastreProxyHandlers(
     const locals = res.locals as CctCadastreLocals;
     locals.cctCadastreLeaderTicket = reservation.ticket;
     locals.cctCadastreTargetUrl = targetUrl;
+    locals.cctCadastreUpstreamKey = upstreamKey;
     locals.cctCadastreClientAbort = clientAbort;
 
     const releaseIfUnstarted = () => {
@@ -558,7 +624,7 @@ export function createCctCadastreProxyHandlers(
     next();
   };
 
-  const proxyHandler: RequestHandler = async (req: Request, res: Response) => {
+  const proxyHandler: RequestHandler = async (req: Request, res: ExpressResponse) => {
     const method = req.method.toUpperCase();
     if (!ALLOWED_METHODS.has(method)) {
       res.setHeader('Allow', 'GET, HEAD');
@@ -568,6 +634,7 @@ export function createCctCadastreProxyHandlers(
 
     const locals = res.locals as CctCadastreLocals;
     let targetUrl = locals.cctCadastreTargetUrl;
+    let upstreamKey = locals.cctCadastreUpstreamKey;
     if (!targetUrl) {
       const upstreamParam = (req.query as Record<string, unknown>).upstream;
       const resolved = resolveCctCadastreTargetUrl(req.url, upstreamParam);
@@ -580,8 +647,10 @@ export function createCctCadastreProxyHandlers(
         return;
       }
       targetUrl = resolved.targetUrl;
+      upstreamKey = resolved.upstreamKey ?? 'parcels';
     }
 
+    const resolvedUpstreamKey = upstreamKey ?? 'parcels';
     const clientAbort = locals.cctCadastreClientAbort ?? attachClientAbort(res);
     let ticket = locals.cctCadastreLeaderTicket;
 
@@ -607,7 +676,7 @@ export function createCctCadastreProxyHandlers(
 
     const fetchMethod = method as 'GET' | 'HEAD';
     const outcome = await ticket.start((upstreamSignal) =>
-      executeUpstreamFetch(targetUrl, fetchMethod, upstreamSignal)
+      executeUpstreamFetch(targetUrl, resolvedUpstreamKey, fetchMethod, upstreamSignal)
     );
     sendFetchOutcome(res, method, outcome, clientAbort.signal, cacheControl);
   };
