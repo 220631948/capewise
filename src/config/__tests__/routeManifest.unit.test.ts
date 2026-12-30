@@ -45,11 +45,14 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { APP_ROUTE_TABLE } from '../appRouteTable';
+import { APP_ROUTE_TABLE, PUBLIC_TOOL_ROUTE_TABLE } from '../appRouteTable';
 import {
   APP_ROUTE_MANIFEST,
   APP_ROUTE_MANIFEST_BY_PATH,
   BOTTOM_UTILITY_NAV_ITEMS,
+  PUBLIC_TOOL_MANIFEST,
+  UNIFIED_ROUTE_MANIFEST,
+  getMapRailQuickJumps,
   getSidebarGroups,
   searchManifestRoutes,
 } from '../routeManifest';
@@ -269,7 +272,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
   it('guarantees every sidebar item and bottom utility link uses a unique icon', () => {
     const seen = new Map<string, string>();
 
-    for (const entry of APP_ROUTE_MANIFEST) {
+    for (const entry of UNIFIED_ROUTE_MANIFEST) {
       if (!entry.showInSidebar && !entry.previewFlag) continue;
       const existing = seen.get(entry.iconName);
       assert.strictEqual(
@@ -327,13 +330,87 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/app/services/billing',
         '/app/services/valuations',
         '/app/suburbs',
+        '/rates',
+        '/second-dwelling',
+        '/str-screener',
+        '/verify',
       ],
-      'Guest Cmd+K search must expose public-first spatial and suburb preview routes',
+      'Guest Cmd+K search must expose public-first spatial, municipal, and public tool routes',
     );
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['suburbs']?.guard, 'public');
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['areas']?.guard, 'public');
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['areas/:areaId']?.guard, 'public');
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['parcel/:parcelId']?.guard, 'public');
+  });
+
+  it('splits sidebar into Spatial & Planning (<= 6 default routes), Municipal Services, and Public Tools with unified public tool parity', () => {
+    // 1:1 parity between PUBLIC_TOOL_ROUTE_TABLE and PUBLIC_TOOL_MANIFEST
+    assert.deepStrictEqual(
+      PUBLIC_TOOL_ROUTE_TABLE.map((r) => ({
+        path: r.path,
+        fullPath: r.fullPath,
+        canonicalTarget: r.canonicalTarget,
+        disposition: r.disposition,
+        guard: r.guard,
+      })),
+      PUBLIC_TOOL_MANIFEST.map((r) => ({
+        path: r.path,
+        fullPath: r.fullPath,
+        canonicalTarget: r.canonicalTarget,
+        disposition: r.disposition,
+        guard: r.guard,
+      })),
+      'PUBLIC_TOOL_ROUTE_TABLE and PUBLIC_TOOL_MANIFEST must stay strictly synchronized',
+    );
+
+    const standardAccess = {
+      isAuthenticated: true,
+      claims: { role: 'standard_user' },
+      isSuperAdmin: false,
+      isTenantAdmin: false,
+    };
+    const groups = getSidebarGroups(standardAccess, 'general');
+    const spatial = groups.find((g) => g.key === 'spatial');
+    const municipal = groups.find((g) => g.key === 'municipal');
+    const tools = groups.find((g) => g.key === 'tools');
+
+    assert.ok(spatial, 'Spatial & Planning group must exist');
+    assert.ok(
+      spatial.items.length <= 6,
+      `Spatial & Planning must contain <= 6 default routes (found ${spatial.items.length})`,
+    );
+
+    assert.ok(municipal, 'Municipal Services group must exist');
+    assert.deepStrictEqual(
+      municipal.items.map((i) => i.fullPath),
+      ['/app/services/billing', '/app/services/arrears', '/app/services/valuations'],
+    );
+
+    assert.ok(tools, 'Public Tools group must exist');
+    assert.deepStrictEqual(
+      tools.items.map((i) => i.fullPath),
+      ['/rates', '/second-dwelling', '/str-screener', '/verify'],
+    );
+
+    // Keyword search resolves top-level public tools for both guests and signed-in users
+    assert.strictEqual(searchManifestRoutes('Rates Calculator', { isAuthenticated: false })[0]?.fullPath, '/rates');
+    assert.strictEqual(searchManifestRoutes('Airbnb', { isAuthenticated: false })[0]?.fullPath, '/str-screener');
+    assert.strictEqual(searchManifestRoutes('MPBL 35', { isAuthenticated: false })[0]?.fullPath, '/second-dwelling');
+    assert.strictEqual(searchManifestRoutes('SHA-256', { isAuthenticated: false })[0]?.fullPath, '/verify');
+
+    // Map discovery rail quick jumps adapt to authentication state
+    const guestJumps = getMapRailQuickJumps(false);
+    assert.ok(guestJumps.some((j) => j.fullPath === '/app/suburbs' && j.guard === 'public'));
+    assert.ok(guestJumps.some((j) => j.fullPath === '/app/heritage' && j.guard === 'public'));
+    assert.ok(guestJumps.some((j) => j.fullPath === '/app/services/billing' && j.guard === 'public'));
+    assert.ok(guestJumps.some((j) => j.fullPath === '/rates' && j.guard === 'public'));
+    assert.ok(guestJumps.some((j) => j.fullPath === '/app/planning' && j.guard !== 'public'));
+
+    const authJumps = getMapRailQuickJumps(true);
+    assert.deepStrictEqual(
+      authJumps.map((j) => j.fullPath),
+      ['/app/dashboard', '/app/planning', '/app/appeals', '/app/library'],
+    );
   });
 
   it('keeps route_inventory.json synchronized with APP_ROUTE_MANIFEST', () => {

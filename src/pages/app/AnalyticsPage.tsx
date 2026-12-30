@@ -2189,18 +2189,12 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <a
-                href="/app/suburbs"
-                className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-border-default bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              <Link
+                to="/app/suburbs"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-border-default bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 Live Suburbs
-              </a>
-              <a
-                href="/app/areas"
-                className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-border-default bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              >
-                Live Areas
-              </a>
+              </Link>
             </div>
           </div>
         </div>

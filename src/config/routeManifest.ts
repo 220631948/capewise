@@ -59,12 +59,15 @@
 import {
   Activity,
   Banknote,
+  BedDouble,
   Bookmark,
   Boxes,
   Briefcase,
   Building2,
+  Calculator,
   Crown,
   Database,
+  FileCheck2,
   FilePenLine,
   FileText,
   FlaskConical,
@@ -73,6 +76,7 @@ import {
   GitCompareArrows,
   Globe,
   HelpCircle,
+  Home,
   KeyRound,
   Landmark,
   Layers,
@@ -113,6 +117,8 @@ import type {
 export type { RouteDisposition, RouteGuard, RouteRole };
 export type NavGroupKey =
   | 'spatial'
+  | 'municipal'
+  | 'tools'
   | 'pipelines'
   | 'studio'
   | 'lab'
@@ -212,6 +218,8 @@ export interface SidebarNavGroup {
 
 export const NAV_GROUP_DEFINITIONS: readonly NavGroupDefinition[] = [
   { key: 'spatial', label: 'Spatial & Planning', defaultExpanded: true },
+  { key: 'municipal', label: 'Municipal Services', defaultExpanded: false },
+  { key: 'tools', label: 'Public Tools', defaultExpanded: false },
   { key: 'pipelines', label: 'Pipelines & Work', defaultExpanded: false },
   { key: 'studio', label: 'Workspace Library', defaultExpanded: false },
   { key: 'lab', label: 'Diagnostics Lab', isAdminSection: true, defaultExpanded: false },
@@ -361,7 +369,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     description: 'Suburb-level electricity and water billing time series — consumption kWh and billed amount ZAR, 2021 to September 2026, from City of Cape Town open data',
     icon: Banknote,
     iconName: 'Banknote',
-    navGroup: 'spatial',
+    navGroup: 'municipal',
     guard: 'public',
     showInSidebar: true,
     searchable: true,
@@ -376,7 +384,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     description: 'Suburb-level municipal arrears ageing by service type (2025 to September 2026) and prepaid electricity sales by tariff (January 2024 to November 2026), from City of Cape Town open data',
     icon: FileText,
     iconName: 'FileText',
-    navGroup: 'spatial',
+    navGroup: 'municipal',
     guard: 'public',
     showInSidebar: true,
     searchable: true,
@@ -391,7 +399,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     description: 'GV2025 valuation-roll bands across Cape Town suburbs and building-plan approval trends since 2014, from City of Cape Town open data',
     icon: PiggyBank,
     iconName: 'PiggyBank',
-    navGroup: 'spatial',
+    navGroup: 'municipal',
     guard: 'public',
     showInSidebar: true,
     searchable: true,
@@ -1032,8 +1040,93 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
   },
 ] as const;
 
+export const PUBLIC_TOOL_MANIFEST: readonly AppRouteManifestEntry[] = [
+  {
+    path: 'rates',
+    fullPath: '/rates',
+    canonicalTarget: '/rates',
+    disposition: 'nav',
+    label: 'Rates Calculator',
+    description: 'Estimate City of Cape Town FY2026/27 post-SAPOA municipal property rates and utility availability charges',
+    icon: Calculator,
+    iconName: 'Calculator',
+    navGroup: 'tools',
+    guard: 'public',
+    showInSidebar: true,
+    searchable: true,
+    keywords: ['rates', 'calculator', 'municipal', 'sapoa', 'tariff', 'property tax', 'rebate', 'valuation'],
+  },
+  {
+    path: 'second-dwelling',
+    fullPath: '/second-dwelling',
+    canonicalTarget: '/second-dwelling',
+    disposition: 'nav',
+    label: 'Second-Dwelling Screener',
+    description: 'Screen indicative City of Cape Town SR1 and SR2 second-dwelling floor caps, coverage, setbacks, and PT2 parking relief',
+    icon: Home,
+    iconName: 'Home',
+    navGroup: 'tools',
+    guard: 'public',
+    showInSidebar: true,
+    searchable: true,
+    keywords: ['second dwelling', 'granny flat', 'sr1', 'sr2', 'mpbl', 'mpbl 35', 'dms', 'setback', 'coverage', 'pt2', 'screener'],
+  },
+  {
+    path: 'str-screener',
+    fullPath: '/str-screener',
+    canonicalTarget: '/str-screener',
+    disposition: 'nav',
+    label: 'STR Screener',
+    description: 'Screen indicative DMS 2015 short-term rental zoning pathways and FY2026/27 residential-to-commercial rates shock',
+    icon: BedDouble,
+    iconName: 'BedDouble',
+    navGroup: 'tools',
+    guard: 'public',
+    showInSidebar: true,
+    searchable: true,
+    keywords: ['str', 'airbnb', 'short-term rental', 'holiday letting', 'guest house', 'rates shock', 'dms', 'screener'],
+  },
+  {
+    path: 'verify',
+    fullPath: '/verify',
+    canonicalTarget: '/verify',
+    disposition: 'nav',
+    label: 'Verify Report',
+    description: 'Cryptographically verify CapeWise feasibility dossiers and due diligence report seals by shortcode or SHA-256 digest',
+    icon: FileCheck2,
+    iconName: 'FileCheck2',
+    navGroup: 'tools',
+    guard: 'public',
+    showInSidebar: true,
+    searchable: true,
+    keywords: ['verify', 'seal', 'certificate', 'dossier', 'sha-256', 'trust', 'report', 'integrity'],
+  },
+  {
+    path: 'verify/:sealId',
+    fullPath: '/verify/:sealId',
+    canonicalTarget: '/verify/:sealId',
+    disposition: 'subroute',
+    label: 'Verify Report Seal',
+    description: 'Direct cryptographic seal verification detail route',
+    icon: FileCheck2,
+    iconName: 'FileCheck2',
+    guard: 'public',
+    showInSidebar: false,
+    searchable: false,
+    keywords: ['verify', 'seal', 'certificate'],
+  },
+] as const;
+
+export const UNIFIED_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
+  ...APP_ROUTE_MANIFEST,
+  ...PUBLIC_TOOL_MANIFEST,
+] as const;
+
 export const APP_ROUTE_MANIFEST_BY_PATH: Readonly<Record<string, AppRouteManifestEntry>> =
   Object.fromEntries(APP_ROUTE_MANIFEST.map((entry) => [entry.path, entry]));
+
+export const UNIFIED_ROUTE_MANIFEST_BY_FULL_PATH: Readonly<Record<string, AppRouteManifestEntry>> =
+  Object.fromEntries(UNIFIED_ROUTE_MANIFEST.map((entry) => [entry.fullPath, entry]));
 
 function hasResolvedClaimRole(claims: Record<string, unknown> | null | undefined): boolean {
   if (!claims) return false;
@@ -1111,7 +1204,7 @@ export function getSidebarGroups(
   const groups: SidebarNavGroup[] = [];
 
   for (const def of orderedDefs) {
-    const items = APP_ROUTE_MANIFEST.filter(
+    const items = UNIFIED_ROUTE_MANIFEST.filter(
       (entry) =>
         (entry.showInSidebar || isPreviewRouteEnabled(entry, access)) &&
         entry.disposition === 'nav' &&
@@ -1131,6 +1224,42 @@ export function getSidebarGroups(
   return groups;
 }
 
+const GUEST_MAP_RAIL_QUICK_JUMP_PATHS = [
+  '/app/suburbs',
+  '/app/heritage',
+  '/app/services/billing',
+  '/rates',
+  '/app/planning',
+] as const;
+
+const AUTH_MAP_RAIL_QUICK_JUMP_PATHS = [
+  '/app/dashboard',
+  '/app/planning',
+  '/app/appeals',
+  '/app/library',
+] as const;
+
+/**
+ * Returns auth-aware quick-jump shortcuts for LeftDiscoveryRail on /app/map,
+ * derived directly from UNIFIED_ROUTE_MANIFEST. Guests see public municipal
+ * explorers and tools plus a clearly lock-badged planning shortcut instead of
+ * four unbadged sign-in traps.
+ */
+export function getMapRailQuickJumps(isAuthenticated: boolean): AppRouteManifestEntry[] {
+  const paths = isAuthenticated
+    ? AUTH_MAP_RAIL_QUICK_JUMP_PATHS
+    : GUEST_MAP_RAIL_QUICK_JUMP_PATHS;
+
+  const resolved: AppRouteManifestEntry[] = [];
+  for (const fullPath of paths) {
+    const entry = UNIFIED_ROUTE_MANIFEST_BY_FULL_PATH[fullPath];
+    if (entry) {
+      resolved.push(entry);
+    }
+  }
+  return resolved;
+}
+
 /**
  * Searches manifest routes permitted for the current user.
  * When query is empty, returns all permitted searchable routes (useful in 'pages' mode).
@@ -1139,7 +1268,7 @@ export function searchManifestRoutes(
   query: string,
   access: RouteAccessContext,
 ): AppRouteManifestEntry[] {
-  const permitted = APP_ROUTE_MANIFEST.filter(
+  const permitted = UNIFIED_ROUTE_MANIFEST.filter(
     (entry) =>
       (entry.searchable || isPreviewRouteEnabled(entry, access)) &&
       entry.disposition !== 'redirect' &&

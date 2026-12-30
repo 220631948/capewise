@@ -62,7 +62,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router';
-import { MapPin, Menu, X } from 'lucide-react';
+import { ChevronDown, MapPin, Menu, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { MotionToggle } from '@/components/MotionToggle';
 import { useAuth } from '@/contexts/AuthContext';
@@ -71,19 +71,57 @@ import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 import { PortalContainerProvider } from '@/contexts/PortalContainerContext';
 
+const PUBLIC_EXPLORER_LINKS = [
+  { to: '/app/suburbs', label: 'Suburbs & Areas' },
+  { to: '/app/heritage', label: 'Heritage & Environmental' },
+  { to: '/app/services/billing', label: 'Municipal Billing' },
+  { to: '/app/services/arrears', label: 'Arrears & Prepaid' },
+  { to: '/app/services/valuations', label: 'Valuation Services' },
+] as const;
+
+const PUBLIC_TOOL_LINKS = [
+  { to: '/rates', label: 'Rates Calculator' },
+  { to: '/second-dwelling', label: 'Second Dwelling' },
+  { to: '/str-screener', label: 'STR Screener' },
+  { to: '/verify', label: 'Verify Report' },
+] as const;
+
 export const PublicLayout: React.FC = () => {
   const { user, logout } = useAuth();
   const location = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [openMenu, setOpenMenu] = useState<'explorers' | 'tools' | null>(null);
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
   useRouteFocusReset();
   const headerRef = useRef<HTMLElement | null>(null);
+  const desktopNavRef = useRef<HTMLElement | null>(null);
   const [headerChromeHeight, setHeaderChromeHeight] = useState<number | null>(null);
   const [portalContainer, setPortalContainer] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setMobileNavOpen(false);
+    setOpenMenu(null);
   }, [location.pathname]);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenMenu(null);
+      }
+    };
+    const handlePointerDown = (e: MouseEvent) => {
+      if (desktopNavRef.current && !desktopNavRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [openMenu]);
 
   const handleHeaderMeasure = useCallback((height: number) => {
     if (height > 0) {
@@ -133,14 +171,71 @@ export const PublicLayout: React.FC = () => {
               <span className="hidden sm:block text-surface-200 font-light text-[11px] uppercase tracking-[0.2em] mt-0.5">Urban Property Intelligence</span>
             </div>
           </Link>
-          <nav aria-label="Primary" className="hidden md:flex items-center gap-8 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
+          <nav ref={desktopNavRef} aria-label="Primary" className="hidden md:flex items-center gap-5 lg:gap-7 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
             {/* min-h-[44px] satisfies WCAG 2.2 touch target sizing */}
-            <Link to="/app/map" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
-            <Link to="/rates" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Rates Calculator</Link>
-            <Link to="/second-dwelling" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Second Dwelling</Link>
-            <Link to="/str-screener" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">STR Screener</Link>
-            <Link to="/sources" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
-            <Link to="/verify" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Verify Report</Link>
+            <Link to="/app/map" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors whitespace-nowrap">Live Map</Link>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setOpenMenu((prev) => (prev === 'explorers' ? null : 'explorers'))}
+                aria-expanded={openMenu === 'explorers'}
+                aria-controls="public-nav-explorers-menu"
+                className="inline-flex min-h-[44px] py-1.5 px-2 items-center gap-1.5 rounded cursor-pointer uppercase tracking-wider focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors whitespace-nowrap"
+              >
+                <span>Explorers</span>
+                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${openMenu === 'explorers' ? 'rotate-180' : ''}`} aria-hidden="true" />
+              </button>
+              {openMenu === 'explorers' && (
+                <div
+                  id="public-nav-explorers-menu"
+                  className="absolute left-0 top-full mt-2 w-64 rounded-xl border border-surface-800 bg-surface-950/95 p-1.5 shadow-2xl backdrop-blur-xl z-50 flex flex-col gap-0.5"
+                >
+                  {PUBLIC_EXPLORER_LINKS.map((item) => (
+                    <Link
+                      key={item.to}
+                      to={item.to}
+                      onClick={() => setOpenMenu(null)}
+                      className="min-h-[44px] inline-flex items-center px-3 rounded-lg text-xs font-bold text-surface-100 hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setOpenMenu((prev) => (prev === 'tools' ? null : 'tools'))}
+                aria-expanded={openMenu === 'tools'}
+                aria-controls="public-nav-tools-menu"
+                className="inline-flex min-h-[44px] py-1.5 px-2 items-center gap-1.5 rounded cursor-pointer uppercase tracking-wider focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors whitespace-nowrap"
+              >
+                <span>Tools</span>
+                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${openMenu === 'tools' ? 'rotate-180' : ''}`} aria-hidden="true" />
+              </button>
+              {openMenu === 'tools' && (
+                <div
+                  id="public-nav-tools-menu"
+                  className="absolute left-0 top-full mt-2 w-56 rounded-xl border border-surface-800 bg-surface-950/95 p-1.5 shadow-2xl backdrop-blur-xl z-50 flex flex-col gap-0.5"
+                >
+                  {PUBLIC_TOOL_LINKS.map((item) => (
+                    <Link
+                      key={item.to}
+                      to={item.to}
+                      onClick={() => setOpenMenu(null)}
+                      className="min-h-[44px] inline-flex items-center px-3 rounded-lg text-xs font-bold text-surface-100 hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <Link to="/sources" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors whitespace-nowrap">Catalog</Link>
           </nav>
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             <MotionToggle surface="public" />
@@ -197,7 +292,7 @@ export const PublicLayout: React.FC = () => {
             aria-label="Mobile"
             className="md:hidden border-t border-surface-800 bg-surface-950/95 backdrop-blur-xl"
           >
-            <div className="max-w-7xl mx-auto px-4 py-2 flex flex-col gap-1 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
+            <div className="max-w-7xl mx-auto px-4 py-3 flex flex-col gap-1 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono max-h-[75vh] overflow-y-auto">
               <Link
                 to="/app/map"
                 onClick={() => setMobileNavOpen(false)}
@@ -205,40 +300,41 @@ export const PublicLayout: React.FC = () => {
               >
                 Live Map
               </Link>
-              <Link
-                to="/rates"
-                onClick={() => setMobileNavOpen(false)}
-                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              >
-                Rates Calculator
-              </Link>
-              <Link
-                to="/second-dwelling"
-                onClick={() => setMobileNavOpen(false)}
-                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              >
-                Second Dwelling
-              </Link>
-              <Link
-                to="/str-screener"
-                onClick={() => setMobileNavOpen(false)}
-                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              >
-                STR Screener
-              </Link>
+              <span className="px-3 pt-2 pb-1 text-[10px] tracking-[0.2em] text-surface-400">
+                Municipal Explorers
+              </span>
+              {PUBLIC_EXPLORER_LINKS.map((item) => (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  onClick={() => setMobileNavOpen(false)}
+                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  {item.label}
+                </Link>
+              ))}
+              <span className="px-3 pt-2 pb-1 text-[10px] tracking-[0.2em] text-surface-400">
+                Public Tools
+              </span>
+              {PUBLIC_TOOL_LINKS.map((item) => (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  onClick={() => setMobileNavOpen(false)}
+                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  {item.label}
+                </Link>
+              ))}
+              <span className="px-3 pt-2 pb-1 text-[10px] tracking-[0.2em] text-surface-400">
+                Resources
+              </span>
               <Link
                 to="/sources"
                 onClick={() => setMobileNavOpen(false)}
                 className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Catalog
-              </Link>
-              <Link
-                to="/verify"
-                onClick={() => setMobileNavOpen(false)}
-                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              >
-                Verify Report
               </Link>
               {!user ? (
                 <Link
@@ -295,13 +391,27 @@ export const PublicLayout: React.FC = () => {
               their limits are listed in the data catalog.
             </p>
           </div>
-          <div className="flex items-center gap-4 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono flex-wrap">
+          <div className="flex items-center gap-3 sm:gap-4 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono flex-wrap">
             <Link to="/app/map" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
-            <Link to="/rates" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Rates Calculator</Link>
-            <Link to="/second-dwelling" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Second Dwelling</Link>
-            <Link to="/str-screener" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">STR Screener</Link>
+            {PUBLIC_EXPLORER_LINKS.map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                {item.label}
+              </Link>
+            ))}
+            {PUBLIC_TOOL_LINKS.map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                {item.label}
+              </Link>
+            ))}
             <Link to="/sources" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
-            <Link to="/verify" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Verify Report</Link>
             <Link to="/privacy" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Privacy</Link>
             <Link to="/paia" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">PAIA Manual</Link>
             <Link to="/terms" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Terms</Link>
