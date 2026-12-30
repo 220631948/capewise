@@ -106,6 +106,7 @@ import {
   exportAssemblyCsv,
   exportAssemblyPdf,
 } from '@/services/proformaExportService';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { IconButton } from '@/components/ui/IconButton';
 import { useOptionalAuth } from '@/contexts/AuthContext';
@@ -484,6 +485,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   const handleExportPdf = async () => {
     setIsExportingPdf(true);
     try {
+      const branding = await fetchActiveTenantBranding();
       const filename = await exportAssemblyPdf({
         parcels,
         combinedAreaSqm,
@@ -494,6 +496,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
         proformaInputs,
         proformaSummary,
         aiReport,
+        branding,
       });
       toast({
         title: 'PDF Dossier Downloaded',
