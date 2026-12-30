@@ -27,6 +27,7 @@
  *     SchemaValidationResult { isValid, missingFields }
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Replaced explicit `any` types with structural feature and Record<string, unknown> types.
  *   - REQUIRED_FIELDS: erfnumber, municipality, zoning.
  *   - An empty features array is invalid with all fields reported missing.
  *   - 2026-09-07: Added support for CoCT authoritative field names (PRTY_NMBR,
@@ -45,7 +46,14 @@ export interface SchemaValidationResult {
   missingFields: string[];
 }
 
-export function validateVectorTileSchema(features: any[], layerId?: string): SchemaValidationResult {
+interface VectorTileFeatureLike {
+  properties?: Record<string, unknown> | null;
+}
+
+export function validateVectorTileSchema(
+  features: ReadonlyArray<VectorTileFeatureLike> | null | undefined,
+  layerId?: string
+): SchemaValidationResult {
   if (!features || features.length === 0) {
     return { isValid: false, missingFields: ['erfNumber', 'municipality', 'zoning'] };
   }
@@ -75,7 +83,7 @@ export function validateVectorTileSchema(features: any[], layerId?: string): Sch
     const props = features[i].properties || {};
     
     // Some sources might use different casing
-    const lowercaseProps = Object.keys(props).reduce((acc: any, key) => {
+    const lowercaseProps = Object.keys(props).reduce<Record<string, unknown>>((acc, key) => {
       acc[key.toLowerCase()] = props[key];
       return acc;
     }, {});
