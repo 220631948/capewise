@@ -15,14 +15,19 @@
  *   scrubbing, and strict WCAG 2.2 AA accessibility.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added hash-scroll effect so /pricing -> /#pricing redirects scroll to #pricing.
  *   - 2026-11-09: Gate the cinematic canvas on isWebGL2Available() and wrap it in
  *     MapErrorBoundary. Non-WebGL2 environments keep the static SVG instead of
  *     letting `new maplibregl.Map` throw and take down the landing route.
  *   - 2026-12-21: Offset fixed top vignette below mobile header and nav row to preserve nav contrast.
+ *   - 2026-12-29: Gate all 10 commercial sections with IntersectionObserver (rootMargin: '400px 0px')
+ *     and stable minHeight placeholders; warm the top two commercial sections post-idle (respecting
+ *     isCanvasReady and navigator.connection?.saveData) and on A11yManager skip-link focus/click.
  * ============================================================
  */
 
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router";
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
@@ -56,14 +61,24 @@ import type { ScrollDirector } from "@/components/landing/cinematic/ScrollDirect
 import { ReducedMotionFallback } from "@/components/landing/ReducedMotionFallback";
 import { isWebGL2Available } from "@/utils/webgl";
 import { MapErrorBoundary } from "@/components/map/MapErrorBoundary";
+import {
+  COMMERCIAL_SECTION_MIN_HEIGHTS,
+  COMMERCIAL_SECTION_OBSERVER_OPTIONS,
+  shouldPrefetchCommercialSections,
+} from "@/components/landing/commercialSectionGating";
 
 // ── Commercial & Below-the-Fold Sections (Lazy Loaded) ──────────────────────
-const AppScreensExplorer = lazy(() =>
-  import("@/components/landing/AppScreensExplorer").then((m) => ({ default: m.AppScreensExplorer }))
-);
-const CustomerSolutionsSection = lazy(() =>
-  import("@/components/landing/CustomerSolutionsSection").then((m) => ({ default: m.CustomerSolutionsSection }))
-);
+const loadAppScreensExplorer = () =>
+  import("@/components/landing/AppScreensExplorer").then((m) => ({ default: m.AppScreensExplorer }));
+const loadCustomerSolutionsSection = () =>
+  import("@/components/landing/CustomerSolutionsSection").then((m) => ({
+    default: m.CustomerSolutionsSection,
+  }));
+const loadParcelSchematicPreview = () =>
+  import("@/components/landing/ParcelSchematicPreview");
+
+const AppScreensExplorer = lazy(loadAppScreensExplorer);
+const CustomerSolutionsSection = lazy(loadCustomerSolutionsSection);
 const FeatureCards = lazy(() =>
   import("@/components/landing/FeatureCards").then((m) => ({ default: m.FeatureCards }))
 );
@@ -126,8 +141,12 @@ class SectionErrorBoundary extends React.Component<
   }
 }
 
-const SectionSkeleton = () => (
-  <div aria-hidden="true" className="px-4 py-16 sm:px-6">
+const SectionSkeleton = ({ minHeight }: { minHeight?: number }) => (
+  <div
+    aria-hidden="true"
+    style={minHeight ? { minHeight } : undefined}
+    className="px-4 py-16 sm:px-6"
+  >
     <div className="mx-auto max-w-5xl space-y-4">
       <SkeletonBlock height={28} width="38%" rounded="md" />
       <SkeletonBlock lines={3} rounded="lg" />
@@ -136,11 +155,58 @@ const SectionSkeleton = () => (
   </div>
 );
 
-const SectionBoundary = ({ label, children }: { label: string; children: React.ReactNode }) => (
-  <SectionErrorBoundary label={label}>
-    <Suspense fallback={<SectionSkeleton />}>{children}</Suspense>
-  </SectionErrorBoundary>
-);
+const DeferredSection: React.FC<{
+  label: string;
+  minHeight: number;
+  allowLookahead: boolean;
+  children: React.ReactNode;
+}> = ({ label, minHeight, allowLookahead, children }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [shouldMount, setShouldMount] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (shouldMount) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setShouldMount(true);
+      return;
+    }
+
+    const el = containerRef.current;
+    if (!el) return;
+
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        // Before the user scrolls away from y=0, only mount sections that are
+        // genuinely inside the viewport so the 400px lookahead margin never
+        // fetches off-screen chunks on initial hero render.
+        const isInViewport = entry.boundingClientRect.top < window.innerHeight;
+        if (allowLookahead || isInViewport) {
+          setShouldMount(true);
+          observer.disconnect();
+          break;
+        }
+      }
+    }, COMMERCIAL_SECTION_OBSERVER_OPTIONS);
+
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+    };
+  }, [allowLookahead, shouldMount]);
+
+  return (
+    <div ref={containerRef} style={shouldMount ? undefined : { minHeight }}>
+      {shouldMount ? (
+        <SectionErrorBoundary label={label}>
+          <Suspense fallback={<SectionSkeleton minHeight={minHeight} />}>{children}</Suspense>
+        </SectionErrorBoundary>
+      ) : (
+        <div aria-hidden="true" style={{ minHeight }} />
+      )}
+    </div>
+  );
+};
 
 export const LandingPage: React.FC = () => {
   useRouteMeta({
@@ -150,12 +216,26 @@ export const LandingPage: React.FC = () => {
   });
 
   const { isMotionReduced: isReducedMotion } = useMotionPreference();
+  const { hash } = useLocation();
+
+  useEffect(() => {
+    if (!hash) return;
+    const targetId = hash.slice(1);
+    const target = document.getElementById(targetId);
+    if (target && typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({
+        behavior: isReducedMotion ? "auto" : "smooth",
+        block: "start",
+      });
+    }
+  }, [hash, isReducedMotion]);
 
   // Cinematic State
   const [timelineProgress, setTimelineProgress] = useState<number>(0);
   const [activeActLabel, setActiveActLabel] = useState<string>(CINEMATIC_KEYFRAMES[0].label);
   const [currentPose, setCurrentPose] = useState<CinematicCameraPose>(CINEMATIC_KEYFRAMES[0].camera);
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('CINEMATIC_SCROLL');
+  const [isCommercialSectionVisible, setIsCommercialSectionVisible] = useState<boolean>(false);
   const [isCanvasReady, setIsCanvasReady] = useState<boolean>(false);
   // Perf (PERF-landing, 2026-10-15): WebGL canvas must not compete with LCP.
   // Mount only after window load + browser idle so the initial trace reaches
@@ -165,6 +245,14 @@ export const LandingPage: React.FC = () => {
   const [webglAvailable] = useState<boolean>(
     () => typeof window !== 'undefined' && isWebGL2Available(),
   );
+  // Arm the 400px IntersectionObserver lookahead once the visitor scrolls or
+  // navigates to #commercial-sections so initial / load at y=0 fetches zero
+  // off-screen commercial section chunks.
+  const [hasScrolled, setHasScrolled] = useState<boolean>(
+    () =>
+      typeof window !== 'undefined' &&
+      (window.scrollY > 0 || window.location.hash === '#commercial-sections'),
+  );
 
   // References
   const canvasBridgeRef = useRef<CinematicCanvasBridge | null>(null);
@@ -172,6 +260,45 @@ export const LandingPage: React.FC = () => {
   const scrollDirectorRef = useRef<ScrollDirector | null>(null);
   const pinnedContainerRef = useRef<HTMLDivElement | null>(null);
   const unpinnedContainerRef = useRef<HTMLDivElement | null>(null);
+  const topSectionsPrefetchedRef = useRef<boolean>(false);
+
+  const prefetchTopCommercialSections = useCallback(() => {
+    if (topSectionsPrefetchedRef.current) return;
+    topSectionsPrefetchedRef.current = true;
+    void loadAppScreensExplorer();
+    void loadCustomerSolutionsSection();
+    void loadParcelSchematicPreview();
+  }, []);
+
+  const handleSkipLinkIntent = useCallback(
+    (eventKind: 'focus' | 'click') => {
+      prefetchTopCommercialSections();
+      if (eventKind === 'click') {
+        setHasScrolled(true);
+      }
+    },
+    [prefetchTopCommercialSections],
+  );
+
+  useEffect(() => {
+    if (hasScrolled) return;
+    const onScroll = () => {
+      if (window.scrollY > 0) {
+        setHasScrolled(true);
+      }
+    };
+    const onHashChange = () => {
+      if (window.location.hash === '#commercial-sections') {
+        setHasScrolled(true);
+      }
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('hashchange', onHashChange);
+    };
+  }, [hasScrolled]);
 
   // ── Deferred Canvas Mount (window load + requestIdleCallback) ─────────────
   useEffect(() => {
@@ -198,6 +325,42 @@ export const LandingPage: React.FC = () => {
       }
     };
   }, [isReducedMotion, webglAvailable]);
+
+  // ── Post-Idle Prefetch of Top Two Commercial Sections ─────────────────────
+  // Strictly sequenced after CinematicMapCanvas readiness (or after window load
+  // + idle when WebGL / motion is disabled) and skipped under saveData mode.
+  useEffect(() => {
+    if (!shouldPrefetchCommercialSections()) return;
+
+    const webglCanvasEnabled = !isReducedMotion && webglAvailable;
+    if (webglCanvasEnabled && !isCanvasReady) return;
+
+    let idleId: number | null = null;
+    const schedulePrefetch = () => {
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(
+          () => prefetchTopCommercialSections(),
+          { timeout: 2000 },
+        );
+      } else {
+        idleId = window.setTimeout(() => prefetchTopCommercialSections(), 200);
+      }
+    };
+
+    if (webglCanvasEnabled || document.readyState === 'complete') {
+      schedulePrefetch();
+    } else {
+      window.addEventListener('load', schedulePrefetch, { once: true });
+    }
+
+    return () => {
+      window.removeEventListener('load', schedulePrefetch);
+      if (idleId !== null) {
+        if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idleId);
+        else window.clearTimeout(idleId);
+      }
+    };
+  }, [isCanvasReady, isReducedMotion, webglAvailable, prefetchTopCommercialSections]);
 
   // ── Scroll Director Setup (gsap loaded async, after canvas ready) ─────────
   useEffect(() => {
@@ -258,13 +421,50 @@ export const LandingPage: React.FC = () => {
     }, 1250);
   }, [currentPose]);
 
+  // ── Scope Standard HUD to Cinematic Acts (hide once #commercial-sections enters viewport) ──
+  useEffect(() => {
+    const target = unpinnedContainerRef.current;
+    if (!target) return;
+
+    const updateVisibility = () => {
+      const rect = target.getBoundingClientRect();
+      setIsCommercialSectionVisible(rect.top <= window.innerHeight);
+    };
+
+    updateVisibility();
+
+    let observer: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (!entry) return;
+          setIsCommercialSectionVisible(
+            entry.isIntersecting || entry.boundingClientRect.top <= window.innerHeight
+          );
+        },
+        { threshold: 0 }
+      );
+      observer.observe(target);
+    }
+
+    window.addEventListener('scroll', updateVisibility, { passive: true });
+    window.addEventListener('resize', updateVisibility, { passive: true });
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('scroll', updateVisibility);
+      window.removeEventListener('resize', updateVisibility);
+    };
+  }, []);
+
   const interactionHudRef = useRef<HTMLDivElement | null>(null);
   useScrollPaddingOffset({
     bottom: {
       refs: interactionHudRef,
     },
     enabled: !isReducedMotion,
-    deps: [isReducedMotion, interactionMode],
+    deps: [isReducedMotion, interactionMode, isCommercialSectionVisible],
   });
 
   const handleWaypointSelect = useCallback((pose: CinematicCameraPose) => {
@@ -310,7 +510,7 @@ export const LandingPage: React.FC = () => {
       </div>
 
       {/* ── 3. Accessibility & Motion Controls ─────────────────────────────── */}
-      <A11yManager activeActLabel={activeActLabel} />
+      <A11yManager activeActLabel={activeActLabel} onSkipLinkIntent={handleSkipLinkIntent} />
 
       {/* ── 4. Spatial Telemetry & Exploration HUD ──────────────────────────── */}
       {!isReducedMotion && (
@@ -322,6 +522,7 @@ export const LandingPage: React.FC = () => {
             mode={interactionMode}
             onTakeFlight={handleTakeFlight}
             onResumeFilm={handleResumeFilm}
+            hideStandardHud={isCommercialSectionVisible}
             hudRef={interactionHudRef}
           />
         </ViewportHudShell>
@@ -347,72 +548,112 @@ export const LandingPage: React.FC = () => {
         ref={unpinnedContainerRef}
         className="relative z-10 border-t border-surface-50/10 bg-surface-950 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
       >
-        <SectionBoundary label="App workstations and screens">
+        <DeferredSection
+          label="App workstations and screens"
+          minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.appScreensExplorer}
+          allowLookahead={hasScrolled}
+        >
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Platform Workstations · Core Screens & GIS Suites" />
           </div>
           <AppScreensExplorer />
-        </SectionBoundary>
+        </DeferredSection>
 
-        <SectionBoundary label="Industry solutions">
+        <DeferredSection
+          label="Industry solutions"
+          minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.customerSolutions}
+          allowLookahead={hasScrolled}
+        >
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Industry Solutions · Four Roles · Schematic View" />
           </div>
           <CustomerSolutionsSection />
-        </SectionBoundary>
+        </DeferredSection>
 
-        <SectionBoundary label="Platform capabilities">
+        <DeferredSection
+          label="Platform capabilities"
+          minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.featureCards}
+          allowLookahead={hasScrolled}
+        >
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Spatial Analysis · Esri REST + Turf.js" />
           </div>
           <FeatureCards />
-        </SectionBoundary>
+        </DeferredSection>
 
-        <SectionBoundary label="Product capabilities matrix">
+        <DeferredSection
+          label="Product capabilities matrix"
+          minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.productCapabilitiesMatrix}
+          allowLookahead={hasScrolled}
+        >
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Product Specifications · CW Feature Matrix" />
           </div>
           <ProductCapabilitiesMatrix />
-        </SectionBoundary>
+        </DeferredSection>
 
-        <SectionBoundary label="Cape Town spatial story">
+        <DeferredSection
+          label="Cape Town spatial story"
+          minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.spatialStory}
+          allowLookahead={hasScrolled}
+        >
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Cape Town Spatial Fabric · Layer by Layer" />
           </div>
           <SpatialStorySection />
-        </SectionBoundary>
+        </DeferredSection>
 
-        <SectionBoundary label="Architecture and engineering">
+        <DeferredSection
+          label="Architecture and engineering"
+          minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.architectureEngineering}
+          allowLookahead={hasScrolled}
+        >
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="System Architecture · Geodetic Invariants & Multi-Tenancy" />
           </div>
           <ArchitectureEngineeringSection />
-        </SectionBoundary>
+        </DeferredSection>
 
-        <SectionBoundary label="Spatial compute chain">
+        <DeferredSection
+          label="Spatial compute chain"
+          minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.spatialWorkflowStrip}
+          allowLookahead={hasScrolled}
+        >
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Spatial Compute Chain · Five Steps" />
           </div>
           <SpatialWorkflowStrip />
-        </SectionBoundary>
+        </DeferredSection>
 
-        <SectionBoundary label="Product roadmap and backlog">
+        <DeferredSection
+          label="Product roadmap and backlog"
+          minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.productRoadmap}
+          allowLookahead={hasScrolled}
+        >
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Release Status · Active Beta & Strategic Backlog" />
           </div>
           <ProductRoadmapSection />
-        </SectionBoundary>
+        </DeferredSection>
 
-        <SectionBoundary label="Workspace & Access Paths">
+        <DeferredSection
+          label="Workspace & Access Paths"
+          minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.pricing}
+          allowLookahead={hasScrolled}
+        >
           <div className="px-4 sm:px-6 py-2">
             <SectionDivider label="Workspace Access · Free Self-Service & Guest Map" />
           </div>
           <PricingSection />
-        </SectionBoundary>
+        </DeferredSection>
 
-        <SectionBoundary label="Get started">
+        <DeferredSection
+          label="Get started"
+          minHeight={COMMERCIAL_SECTION_MIN_HEIGHTS.cta}
+          allowLookahead={hasScrolled}
+        >
           <CTASection />
-        </SectionBoundary>
+        </DeferredSection>
       </div>
 
       {/* Subtle film-grain noise overlay */}

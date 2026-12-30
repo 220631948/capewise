@@ -57,6 +57,8 @@
  * CHANGE NOTES:
  *   - 2026-09-10: Initial implementation fulfilling outbound MCP server requirements (Decision D19)
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
+ *   - 2026-12-29: Removed hardcoded demo parcel defaults from get_property_dossier and added
+ *     coordinate-based live cadastre resolution with nullable unverified fallback.
  *   - 2026-12-29: Added curated MCP workflow facade (run_spatial_agent, 5 curated agent-core tools,
  *     and 3 statutory prompt templates via server.registerPrompt()) with McpActorContext auth gating,
  *     BudgetGovernor MAX_STEPS=8 enforcement, and geminiService.scrubParcelData PII scrubbing.
@@ -75,6 +77,8 @@ import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import {
   CADASTRE_PARCELS_STORE,
+  queryCCTParcelsByCoords,
+  queryCCTZoningByCoords,
   searchCCTParcels,
 } from '../source_connectors/cctOpenDataClient.ts';
 import { PropertySpatialContextService } from '../services/PropertySpatialContextService.ts';
@@ -362,6 +366,85 @@ function formatAgentToolResult(
   };
 }
 
+export interface CapewiseMcpServerDeps {
+  queryParcelsByCoords?: typeof queryCCTParcelsByCoords;
+  queryZoningByCoords?: typeof queryCCTZoningByCoords;
+}
+
+interface ResolvedLiveCadastreIdentity {
+  erfNumber: string | null;
+  address: string | null;
+  suburb: string | null;
+  zoningCode: string | null;
+  marketValuationZar: number | null;
+}
+
+function normalizeNonEmptyString(value: unknown): string | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
+  }
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function extractLiveCadastreIdentity(
+  parcelFeature: { properties?: Record<string, unknown> } | undefined,
+  zoningFeature?: { properties?: Record<string, unknown> }
+): ResolvedLiveCadastreIdentity {
+  const props = parcelFeature?.properties ?? {};
+  const zoningProps = zoningFeature?.properties ?? {};
+
+  const erfNumber =
+    normalizeNonEmptyString(props.TAG_VALUE) ||
+    normalizeNonEmptyString(props.ERF_NMBR) ||
+    normalizeNonEmptyString(props.PRTY_NMBR) ||
+    normalizeNonEmptyString(props.erf_number) ||
+    normalizeNonEmptyString(props.erfNumber);
+
+  const suburb =
+    normalizeNonEmptyString(props.OFC_SBRB_NAME) ||
+    normalizeNonEmptyString(props.ADRS_SBRB) ||
+    normalizeNonEmptyString(props.suburb);
+
+  let address: string | null = null;
+  if (props.ADRS_STRT_NAME) {
+    const streetPart = `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}`.replace(/\s+/g, ' ').trim();
+    const suburbPart = normalizeNonEmptyString(props.ADRS_SBRB);
+    address = suburbPart ? `${streetPart}, ${suburbPart}` : streetPart || null;
+  } else if (props.STR_NAME) {
+    const numberPart = `${props.ADR_NO || ''}${props.ADR_NO_SFX || ''}`.trim();
+    const streetPart = `${numberPart} ${props.STR_NAME} ${props.LU_STR_NAME_TYPE || ''}`
+      .replace(/\s+/g, ' ')
+      .trim();
+    const suburbPart = normalizeNonEmptyString(props.OFC_SBRB_NAME);
+    address = suburbPart ? `${streetPart}, ${suburbPart}` : streetPart || null;
+  } else {
+    address = normalizeNonEmptyString(props.FULL_ADR) || normalizeNonEmptyString(props.address);
+  }
+
+  const zoningCode =
+    normalizeNonEmptyString(zoningProps.INT_ZONE_CODE) ||
+    normalizeNonEmptyString(zoningProps.CODE_DESC) ||
+    normalizeNonEmptyString(zoningProps.INT_ZONE_DESC) ||
+    normalizeNonEmptyString(props.INT_ZONE_CODE) ||
+    normalizeNonEmptyString(props.ZONING) ||
+    normalizeNonEmptyString(props.zoning);
+
+  const rawValuation = props.MARKET_VALUATION ?? props.VALUATION ?? props.marketValuationZar;
+  const parsedValuation = typeof rawValuation === 'number' ? rawValuation : Number(rawValuation);
+  const marketValuationZar =
+    Number.isFinite(parsedValuation) && parsedValuation > 0 ? parsedValuation : null;
+
+  return {
+    erfNumber,
+    address,
+    suburb,
+    zoningCode,
+    marketValuationZar,
+  };
+}
+
 /**
  * Creates and configures the CapeWise MCP Server with 12 spatial intelligence
  * tools (6 legacy standalone tools, 5 curated agent-core tools, and
@@ -375,6 +458,19 @@ function formatAgentToolResult(
  *   reference data only and auth-gated tools return a structured McpError.
  */
 export function createCapewiseMcpServer(actorContext?: McpActorContext | null): McpServer {
+  return createCapewiseMcpServerWithDeps(actorContext);
+}
+
+/**
+ * Dependency-injectable factory used by unit tests to stub live cadastre lookups
+ * without modifying the public createCapewiseMcpServer(actorContext) signature.
+ */
+export function createCapewiseMcpServerWithDeps(
+  actorContext?: McpActorContext | null,
+  deps?: CapewiseMcpServerDeps
+): McpServer {
+  const queryParcelsByCoords = deps?.queryParcelsByCoords ?? queryCCTParcelsByCoords;
+  const queryZoningByCoords = deps?.queryZoningByCoords ?? queryCCTZoningByCoords;
   const server = new McpServer({
     name: 'capewise-mcp',
     version: '1.0.0',
@@ -560,9 +656,32 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
     async (args) => {
       let coords: [number, number] | null = null;
       let resolvedParcel: (typeof CADASTRE_PARCELS_STORE)[0] | undefined;
+      let liveCadastreIdentity: ResolvedLiveCadastreIdentity | null = null;
 
       if (args.coordinates) {
         coords = assertValidCoordinates(args.coordinates[0], args.coordinates[1]);
+
+        if (!args.erfNumber && !args.address) {
+          try {
+            const parcelData = await queryParcelsByCoords(coords[0], coords[1]);
+            const matchedFeature = parcelData?.features?.[0];
+            if (matchedFeature) {
+              let zoningFeature: { properties?: Record<string, unknown> } | undefined = undefined;
+              const prelim = extractLiveCadastreIdentity(matchedFeature);
+              if (!prelim.zoningCode) {
+                try {
+                  const zoningData = await queryZoningByCoords(coords[0], coords[1]);
+                  zoningFeature = zoningData?.features?.[0];
+                } catch {
+                  // Continue without zoning if upstream zoning query fails
+                }
+              }
+              liveCadastreIdentity = extractLiveCadastreIdentity(matchedFeature, zoningFeature);
+            }
+          } catch {
+            liveCadastreIdentity = null;
+          }
+        }
       } else if (args.erfNumber || args.address) {
         const q = (args.erfNumber || args.address || '').toLowerCase().trim();
         resolvedParcel = CADASTRE_PARCELS_STORE.find(
@@ -583,11 +702,15 @@ export function createCapewiseMcpServer(actorContext?: McpActorContext | null): 
         );
       }
 
-      const erf = args.erfNumber || resolvedParcel?.erfNumber || '1029';
-      const addr = args.address || resolvedParcel?.address || `Erf ${erf}, Cape Town`;
-      const suburb = args.suburb || resolvedParcel?.suburb || 'Cafda Village, Retreat';
-      const zoning = args.zoningCode || resolvedParcel?.zoningCode || 'SR1';
-      const valuation = args.marketValuationZar || resolvedParcel?.valuationZar || 1450000;
+      const erf = args.erfNumber ?? liveCadastreIdentity?.erfNumber ?? resolvedParcel?.erfNumber ?? null;
+      const addr = args.address ?? liveCadastreIdentity?.address ?? resolvedParcel?.address ?? null;
+      const suburb = args.suburb ?? liveCadastreIdentity?.suburb ?? resolvedParcel?.suburb ?? null;
+      const zoning = args.zoningCode ?? liveCadastreIdentity?.zoningCode ?? resolvedParcel?.zoningCode ?? null;
+      const valuation =
+        args.marketValuationZar ??
+        liveCadastreIdentity?.marketValuationZar ??
+        resolvedParcel?.valuationZar ??
+        null;
 
       try {
         const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
