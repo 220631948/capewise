@@ -33,6 +33,7 @@
  * CHANGE NOTES:
  *   - Requires the map instance to be loaded before initialization.
  *   - Mode changes must be applied through the draw API, not directly.
+ *   - 2026-12-29: Added useEffect to sync props.mode to MapboxDraw via changeMode.
  *   - 2026-09-07 perf: added onReady callback for deferred/lazy mounting lifecycle synchronization.
  *   - 2026-12-29: Exported MapboxDrawMode and syncDrawMode helper; synced props.mode
  *     to the MapboxDraw instance on mount and whenever props.mode changes.
@@ -102,7 +103,7 @@ export function syncDrawMode(
 }
 
 export const DrawControl = (props: DrawControlProps) => {
-  const { ref, mode } = props;
+  const { ref } = props;
   const { current: map } = useMap();
   const drawRef = useRef<MapboxDraw | null>(null);
   const propsRef = useRef(props);
@@ -315,8 +316,17 @@ export const DrawControl = (props: DrawControlProps) => {
   }, [map]);
 
   useEffect(() => {
-    syncDrawMode(drawRef.current, mode);
-  }, [mode]);
+    const draw = drawRef.current;
+    if (!draw || !props.mode) return;
+    try {
+      const currentMode = typeof draw.getMode === 'function' ? draw.getMode() : undefined;
+      if (currentMode !== props.mode) {
+        draw.changeMode(props.mode as any);
+      }
+    } catch (err) {
+      console.warn('DrawControl mode sync error:', err);
+    }
+  }, [props.mode, map]);
 
   useImperativeHandle(ref, () => drawRef.current as MapboxDraw, []);
 

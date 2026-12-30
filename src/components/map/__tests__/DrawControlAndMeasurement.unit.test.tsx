@@ -163,8 +163,8 @@ describe('DrawControl mode mapping & sync contract', () => {
       'DrawControl.tsx must export syncDrawMode helper',
     );
     assert.ok(
-      /useEffect\(\(\)\s*=>\s*\{\s*syncDrawMode\(drawRef\.current,\s*mode\);\s*\},\s*\[mode\]\)/.test(drawControlSrc),
-      'DrawControl.tsx must sync props.mode inside useEffect([mode])',
+      /useEffect\(\(\)\s*=>\s*\{[\s\S]*?draw\.changeMode\(props\.mode/.test(drawControlSrc),
+      'DrawControl.tsx must sync props.mode inside useEffect',
     );
     assert.ok(
       drawControlSrc.includes('syncDrawMode(drawRef.current, propsRef.current.mode);'),
@@ -182,8 +182,8 @@ describe('DrawControl mode mapping & sync contract', () => {
       'MapPage.tsx must pass handleModeChange into MapToolsZone instead of raw setDrawMode',
     );
     assert.ok(
-      mapPageSrc.includes('onClearMeasurement={handleClearMeasurement}'),
-      'MapPage.tsx must pass handleClearMeasurement into MapToolsZone',
+      mapPageSrc.includes('onClearMeasurement={handleClearMeasurementDrawings}'),
+      'MapPage.tsx must pass handleClearMeasurementDrawings into MapToolsZone',
     );
     assert.ok(
       mapPageSrc.includes('drawToolsActivated || activeLayers.includes("user_drawings")'),

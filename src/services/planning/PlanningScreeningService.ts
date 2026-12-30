@@ -4,16 +4,17 @@
  * PURPOSE:
  *   Deterministic statutory pre-screening engine for development
  *   applications in the City of Cape Town. Evaluates proposed land uses,
- *   floor areas, heights, parking ratios, and density against official
- *   CoCT Municipal Planning By-Law (MPBL) scheme regulations, heritage
- *   overlays, and environmental thresholds.
+ *   floor areas, heights, parking ratios, and density against the
+ *   schema-validated CoCT Municipal Planning By-Law (DMS 2015) schedule
+ *   loaded via DmsScheduleRepository, plus heritage overlays.
  *
  * RESPONSIBILITIES:
  *   - Evaluate development proposals against deterministic CoCT zoning rules
+ *   - Query DmsScheduleRepository for all 27 standard CoCT DMS 2015 zones and SR1 bands
  *   - Categorize findings into: clear | review_required | constraint_identified | insufficient_data
  *   - Audit floor factor (FAR), maximum permissible height, coverage, and setbacks
  *   - Check heritage overlay triggers (HPOZ) and environmental proximity (BioNet)
- *   - Formulate statutory rule citations, rule versions, and recommended follow-up actions
+ *   - Formulate statutory rule citations, rule versions, and pinned schedule metadata
  *   - Attach statutory advisory disclaimer (pre-screening aid, NOT municipal approval)
  *
  * ARCHITECTURE ROLE:
@@ -22,23 +23,24 @@
  *
  * KEY ELEMENTS:
  *   - evaluateProposal(parcel, proposal, tenantId)
- *   - STATUTORY_ZONING_LIMITS (CoCT MPBL scheme matrix)
  *   - ScreeningAssessment, StatutoryRuleEvaluation
  *
  * DEPENDENCIES:
  *   - @/types/planning (DevelopmentProposalInput, ScreeningAssessment, StatutoryRuleEvaluation)
  *   - @/types/spatial (ErfRecord)
- *   - @/types/evidence-model (createEvidence, EvidenceOrigin, EvidenceResultType)
+ *   - ./HeritageService.ts
+ *   - ../permitwise/DmsScheduleRepository (dmsScheduleRepository, DMS_SCHEDULE_VERSION)
  *
  * DATA FLOW:
  *   Input:
  *     ErfRecord attributes (extent, zoning, erfNumber) + DevelopmentProposalInput
  *   Output:
- *     ScreeningAssessment with rule-by-rule evaluation and evidence audit trail
+ *     ScreeningAssessment with rule-by-rule evaluation and pinned DMS_SCHEDULE_VERSION
  *
  * CHANGE NOTES:
  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
- *   - Implements verified CoCT MPBL 2015/2019 parameters for SR1, GB1, MU, etc.
+ *   - 2026-12-29: Deleted hardcoded STATUTORY_ZONING_LIMITS table; now delegates
+ *     exclusively to DmsScheduleRepository across all 27 CoCT DMS 2015 zones.
  *
  * AI AGENT NOTES:
  *   - Rules are strictly deterministic; never fabricate statutory bylaws.
@@ -48,77 +50,16 @@
 import { DevelopmentProposalInput, ScreeningAssessment, StatutoryRuleEvaluation, ScreeningStatus } from '@/types/planning';
 import { ErfRecord } from '@/types/spatial';
 import { HeritageService } from './HeritageService.ts';
-
-interface ZoningSchemeParameters {
-  maxFloorFactor: number;
-  maxHeightM: number;
-  maxCoveragePct: number;
-  streetSetbackM: number;
-  commonSetbackM: number;
-  minParkingBaysPerUnit: number;
-  description: string;
-}
-
-const STATUTORY_ZONING_LIMITS: Record<string, ZoningSchemeParameters> = {
-  SR1: {
-    maxFloorFactor: 1.0,
-    maxHeightM: 10.0,
-    maxCoveragePct: 50,
-    streetSetbackM: 3.5,
-    commonSetbackM: 1.5,
-    minParkingBaysPerUnit: 1.0,
-    description: 'Single Residential 1: Conventional Housing'
-  },
-  SR2: {
-    maxFloorFactor: 1.2,
-    maxHeightM: 11.0,
-    maxCoveragePct: 60,
-    streetSetbackM: 2.0,
-    commonSetbackM: 1.0,
-    minParkingBaysPerUnit: 0.5,
-    description: 'Single Residential 2: Incremental Housing'
-  },
-  GB1: {
-    maxFloorFactor: 1.5,
-    maxHeightM: 15.0,
-    maxCoveragePct: 75,
-    streetSetbackM: 0.0,
-    commonSetbackM: 0.0,
-    minParkingBaysPerUnit: 1.5,
-    description: 'General Business 1: Local Business & Commercial'
-  },
-  GB5: {
-    maxFloorFactor: 4.0,
-    maxHeightM: 25.0,
-    maxCoveragePct: 100,
-    streetSetbackM: 0.0,
-    commonSetbackM: 0.0,
-    minParkingBaysPerUnit: 1.0,
-    description: 'General Business 5: High Density Commercial / Mixed'
-  },
-  MU1: {
-    maxFloorFactor: 1.5,
-    maxHeightM: 15.0,
-    maxCoveragePct: 75,
-    streetSetbackM: 1.5,
-    commonSetbackM: 1.5,
-    minParkingBaysPerUnit: 1.0,
-    description: 'Mixed Use 1: Intermediate Density Mixed Node'
-  },
-  MU3: {
-    maxFloorFactor: 4.0,
-    maxHeightM: 38.0,
-    maxCoveragePct: 100,
-    streetSetbackM: 0.0,
-    commonSetbackM: 0.0,
-    minParkingBaysPerUnit: 1.25,
-    description: 'Mixed Use 3: High Density Urban Core'
-  }
-};
+import {
+  dmsScheduleRepository,
+  DMS_SCHEDULE_VERSION,
+} from '../permitwise/DmsScheduleRepository';
+import { normalizeDmsZoningCode } from '../permitwise/dms2015RulesMatrix';
 
 export class PlanningScreeningService {
   /**
-   * Pre-screens a development proposal against statutory CoCT Municipal Planning By-Law rules.
+   * Pre-screens a development proposal against statutory CoCT Municipal Planning By-Law rules
+   * sourced from the schema-validated DmsScheduleRepository.
    */
   public static evaluateProposal(
     parcel: ErfRecord,
@@ -126,12 +67,17 @@ export class PlanningScreeningService {
     tenantId = 'capewise-default'
   ): ScreeningAssessment {
     const assessmentId = `screen-${parcel.id || parcel.erfNumber}-${Date.now()}`;
-    const rawZoning = String(parcel.zoning || parcel.zoningCategory || 'SR1').toUpperCase();
-    const normalizedZoning = Object.keys(STATUTORY_ZONING_LIMITS).find(k => rawZoning.includes(k)) || 'SR1';
-    const limits = STATUTORY_ZONING_LIMITS[normalizedZoning] || STATUTORY_ZONING_LIMITS.SR1;
+    const rawZoning = String(parcel.zoning || parcel.zoningCategory || 'SR1');
+    const normalizedZoning = normalizeDmsZoningCode(rawZoning, { defaultToSr1: true });
+    const zoneRules =
+      dmsScheduleRepository.getZoneRules(normalizedZoning) ??
+      dmsScheduleRepository.getZoneRules('SR1')!;
 
     const parcelAreaM2 = Number(parcel.areaSqm || (parcel.properties as any)?.['SHAPE.STArea()'] || 500);
-    const maxPermissibleFloorAreaM2 = Math.round(parcelAreaM2 * limits.maxFloorFactor);
+    const envelope = dmsScheduleRepository.resolveEnvelope(zoneRules.code, parcelAreaM2)!;
+
+    const maxPermissibleFloorAreaM2 = Math.round(envelope.permissibleGfaSqm);
+    const minParkingBaysPerUnit = zoneRules.minParkingBaysPerUnit ?? zoneRules.parkingRules?.standardRatio ?? 1.0;
 
     const ruleEvaluations: StatutoryRuleEvaluation[] = [];
 
@@ -144,39 +90,42 @@ export class PlanningScreeningService {
         ruleVersion: '2024.1',
         category: 'zoning_envelope',
         status: 'constraint_identified',
-        thresholdValue: `Max ${limits.maxFloorFactor} (${maxPermissibleFloorAreaM2}m²)`,
+        thresholdValue: `Max ${envelope.floorFactor} (${maxPermissibleFloorAreaM2}m²)`,
         proposedValue: `${proposedFAR} (${proposal.estimatedFloorAreaM2}m²)`,
         message: `Proposed floor area exceeds permissible zoning limit by ${proposal.estimatedFloorAreaM2 - maxPermissibleFloorAreaM2}m².`,
-        policyReference: `CoCT Municipal Planning By-Law (2015) Item 22 (${limits.description})`,
+        policyReference: `CoCT Municipal Planning By-Law (2015) ${envelope.bylawSection} (${zoneRules.name})`,
         recommendedFollowUp: 'Requires formal Departure Application under Section 42(b) of the MPBL for additional floor factor.'
       });
     } else {
+      const utilizationPct = maxPermissibleFloorAreaM2 > 0
+        ? Math.round((proposal.estimatedFloorAreaM2 / maxPermissibleFloorAreaM2) * 100)
+        : 0;
       ruleEvaluations.push({
         ruleId: 'MPBL-FAR-01',
         ruleName: 'Floor Space Ratio (FAR) Statutory Envelope',
         ruleVersion: '2024.1',
         category: 'zoning_envelope',
         status: 'clear',
-        thresholdValue: `Max ${limits.maxFloorFactor} (${maxPermissibleFloorAreaM2}m²)`,
+        thresholdValue: `Max ${envelope.floorFactor} (${maxPermissibleFloorAreaM2}m²)`,
         proposedValue: `${proposedFAR} (${proposal.estimatedFloorAreaM2}m²)`,
-        message: `Proposed floor area conforms within statutory envelope (${Math.round((proposal.estimatedFloorAreaM2 / maxPermissibleFloorAreaM2) * 100)}% utilized).`,
-        policyReference: `CoCT Municipal Planning By-Law (2015) Item 22`,
+        message: `Proposed floor area conforms within statutory envelope (${utilizationPct}% utilized).`,
+        policyReference: `CoCT Municipal Planning By-Law (2015) ${envelope.bylawSection}`,
         recommendedFollowUp: 'Compliant with primary rights. Proceed to architectural elevation review.'
       });
     }
 
     // Rule 2: Building Height Limit
-    if (proposal.proposedHeightM > limits.maxHeightM) {
+    if (proposal.proposedHeightM > envelope.maxHeightMeters) {
       ruleEvaluations.push({
         ruleId: 'MPBL-HEIGHT-02',
         ruleName: 'Statutory Height Ceiling',
         ruleVersion: '2024.1',
         category: 'zoning_envelope',
         status: 'constraint_identified',
-        thresholdValue: `${limits.maxHeightM}m above existing ground level`,
+        thresholdValue: `${envelope.maxHeightMeters}m above existing ground level`,
         proposedValue: `${proposal.proposedHeightM}m`,
-        message: `Proposed structure height exceeds allowable statutory maximum by ${(proposal.proposedHeightM - limits.maxHeightM).toFixed(1)}m.`,
-        policyReference: 'CoCT MPBL Section 22(c) Height Control Regulations',
+        message: `Proposed structure height exceeds allowable statutory maximum by ${(proposal.proposedHeightM - envelope.maxHeightMeters).toFixed(1)}m.`,
+        policyReference: `CoCT MPBL ${envelope.bylawSection} Height Control Regulations`,
         recommendedFollowUp: 'Requires statutory height departure or revised architectural design reducing vertical profile.'
       });
     } else {
@@ -186,16 +135,16 @@ export class PlanningScreeningService {
         ruleVersion: '2024.1',
         category: 'zoning_envelope',
         status: 'clear',
-        thresholdValue: `${limits.maxHeightM}m`,
+        thresholdValue: `${envelope.maxHeightMeters}m`,
         proposedValue: `${proposal.proposedHeightM}m`,
         message: 'Proposed building height is within statutory envelope limits.',
-        policyReference: 'CoCT MPBL Section 22(c)',
+        policyReference: `CoCT MPBL ${envelope.bylawSection}`,
         recommendedFollowUp: 'Verify final chimney and parapet heights on working drawings.'
       });
     }
 
     // Rule 3: Minimum Parking Allocation
-    const expectedBays = proposal.estimatedUnits ? Math.ceil(proposal.estimatedUnits * limits.minParkingBaysPerUnit) : 1;
+    const expectedBays = proposal.estimatedUnits ? Math.ceil(proposal.estimatedUnits * minParkingBaysPerUnit) : 1;
     const providedBays = proposal.parkingBaysProvided ?? expectedBays;
     if (providedBays < expectedBays) {
       ruleEvaluations.push({
@@ -204,7 +153,7 @@ export class PlanningScreeningService {
         ruleVersion: '2024.1',
         category: 'parking',
         status: 'review_required',
-        thresholdValue: `${expectedBays} bays (${limits.minParkingBaysPerUnit} per unit)`,
+        thresholdValue: `${expectedBays} bays (${minParkingBaysPerUnit} per unit)`,
         proposedValue: `${providedBays} bays`,
         message: `Provided parking shortfall of ${expectedBays - providedBays} bay(s).`,
         policyReference: 'CoCT Parking Minimum Standards By-Law (2020 Amendment)',
@@ -310,11 +259,13 @@ export class PlanningScreeningService {
       proposal,
       overallStatus,
       ruleEvaluations,
-      summaryNarrative: `Proposal for ${proposal.proposedLandUse} evaluated against ${normalizedZoning} zoning rights on Erf ${parcel.erfNumber || parcel.id}. Overall verdict: ${overallStatus.replace('_', ' ').toUpperCase()}.`,
+      summaryNarrative: `Proposal for ${proposal.proposedLandUse} evaluated against ${zoneRules.code} zoning rights on Erf ${parcel.erfNumber || parcel.id}. Overall verdict: ${overallStatus.replace('_', ' ').toUpperCase()}.`,
       advisoryDisclaimer: 'DISCLAIMER: This automated pre-screening report is an informational planning decision-support tool. It does not constitute formal municipal approval or guarantee statutory development rights under the City of Cape Town Municipal Planning By-Law.',
       evaluatedAt: new Date().toISOString(),
       datasetVersions: {
         zoning_scheme: 'CoCT-MPBL-2024.1',
+        dms_schedule: DMS_SCHEDULE_VERSION,
+        dms_schedule_version: DMS_SCHEDULE_VERSION,
         cadastre: 'CoCT-Cadastre-2024.3',
         heritage: 'CoCT-HPOZ-2023.4'
       },

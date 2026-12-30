@@ -329,7 +329,7 @@ describe('geoprocessingDataAdapter — live spatial queries & provenance', () =>
 });
 
 describe('ArcGisSpatialGeoprocessingHUD — provenance badges and demo deal gate', () => {
-  it('renders DEMO_FIXTURE_CADASTRE badge and blocks silent deal creation until explicitly confirmed', async () => {
+  it('renders DEMO_FIXTURE_CADASTRE badge and banner and disables deal creation for fallback records', async () => {
     await withRadixDom(async ({ container, mount }) => {
       const { ArcGisSpatialGeoprocessingHUD } = await import('../ArcGisSpatialGeoprocessingHUD');
       const createdDeals: Array<Record<string, unknown>> = [];
@@ -350,33 +350,19 @@ describe('ArcGisSpatialGeoprocessingHUD — provenance badges and demo deal gate
       assert.ok(headerBadge, 'header provenance badge must render');
       assert.strictEqual(headerBadge.textContent?.trim(), CADASTRE_PARCELS_STORE_PROVENANCE);
 
-      // Click "+ Create Demo Deal" — must NOT silently call onCreateDeal
+      const banner = container.querySelector(`[data-provenance="${CADASTRE_PARCELS_STORE_PROVENANCE}"]`);
+      assert.ok(banner, 'persistent DEMO_FIXTURE_CADASTRE warning banner must render');
+
       const buttons = Array.from(container.querySelectorAll('button'));
-      const createBtn = buttons.find((b) => b.textContent?.includes('Create Demo Deal'));
-      assert.ok(createBtn, 'Create Demo Deal button must render when fallback is active');
+      const createBtn = buttons.find((b) => b.textContent?.includes('Create Deal'));
+      assert.ok(createBtn, 'Create Deal button must render');
+      assert.strictEqual(createBtn.disabled, true, 'Create Deal button must be disabled for synthetic demo fixtures');
 
       await act(async () => {
         createBtn.click();
       });
 
-      assert.strictEqual(createdDeals.length, 0, 'demo deal creation must be blocked pending explicit confirmation');
-
-      const confirmBanner = container.querySelector('[data-testid="demo-deal-confirmation-banner"]');
-      assert.ok(confirmBanner, 'explicit confirmation banner must appear');
-      assert.ok(confirmBanner.textContent?.includes(CADASTRE_PARCELS_STORE_PROVENANCE));
-
-      const confirmBtn = Array.from(confirmBanner.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('Confirm Demo Deal'),
-      );
-      assert.ok(confirmBtn, 'Confirm Demo Deal button must exist');
-
-      await act(async () => {
-        confirmBtn.click();
-      });
-
-      assert.strictEqual(createdDeals.length, 1, 'confirmed demo deal must invoke onCreateDeal');
-      assert.strictEqual(createdDeals[0].dataProvenance, CADASTRE_PARCELS_STORE_PROVENANCE);
-      assert.ok(String(createdDeals[0].notes).includes(CADASTRE_PARCELS_STORE_PROVENANCE));
+      assert.strictEqual(createdDeals.length, 0, 'demo deal creation must be blocked for DEMO_FIXTURE_CADASTRE');
     });
   });
 

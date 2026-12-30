@@ -41,6 +41,10 @@
  *     via onClearMeasurement and reset liveMeasurement; updated onClose to clear both
  *     isMeasuringMode and liveMeasurement while returning to 'select' mode; passed
  *     getSelectionFeatures and mapRef to ArcGisSpatialGeoprocessingHUD for live queries.
+ *   - 2026-12-28: Consolidated top HUD overlays (SpatialActionPill,
+ *     topLeftHudSlot telemetry/scope, and statusOverlaySlot) into a shared
+ *     responsive flex/grid slot band (side-by-side at >=1280px, vertical rows
+ *     below 1280px) to eliminate top-HUD bounding-box collisions.
  *   - 2026-12-26: Converted SiteMeasurementHUD and ArcGisSpatialGeoprocessingHUD to React.lazy() inside existing local Suspense wrappers.
  *    - 2026-11-29 (unslop pass 8/9): the intersecting-parcel count is now quiet mono
  *     text with a centre-dot separator instead of a filled rounded-full pill (L4).
@@ -73,6 +77,8 @@ import type { MapRef } from "react-map-gl/maplibre";
 import { Ruler, Layers, X } from "lucide-react";
 import bbox from "@turf/bbox";
 import { cn } from "@/lib/utils";
+import { InlineAlert } from "@/components/ui/InlineAlert";
+import type { PausableDismissContainerProps } from "@/hooks/usePausableDismiss";
 import { SpatialActionPill } from "@/components/map/toolbars/SpatialActionPill";
 const ParametricBufferPanel = lazy(() => import("@/components/map/buffer/ParametricBufferPanel").then(m => ({ default: m.ParametricBufferPanel })));
 const IntersectionResultsPanel = lazy(() => import("@/components/map/intersection/IntersectionResultsPanel").then(m => ({ default: m.IntersectionResultsPanel })));
@@ -94,6 +100,10 @@ export interface MapToolsZoneProps {
   isMeasuringMode: boolean;
   setIsMeasuringMode: React.Dispatch<React.SetStateAction<boolean>>;
   lassoFeedback: string | null;
+  onDismissLassoFeedback?: () => void;
+  lassoFeedbackKeepOpen?: boolean;
+  onToggleLassoFeedbackKeepOpen?: () => void;
+  lassoFeedbackContainerProps?: PausableDismissContainerProps;
   isBufferPicking: boolean;
   setIsBufferPicking: React.Dispatch<React.SetStateAction<boolean>>;
   isBufferPanelOpen: boolean;
@@ -109,6 +119,8 @@ export interface MapToolsZoneProps {
   setSimilarParcelsState: (state: any) => void;
   liveMeasurement: any;
   setLiveMeasurement: (m: any) => void;
+  /** Deletes drawn measurement features from DrawControl and resets live measurement state. */
+  onClearMeasurement?: () => void;
   selectedErf: any;
   showGeoprocessing: boolean;
   setShowGeoprocessing: (show: boolean) => void;
@@ -120,10 +132,12 @@ export interface MapToolsZoneProps {
   onCreateDeal?: (dealData: any) => Promise<void> | void;
   /** Returns the current vector feature snapshot for attribute/location queries. */
   getSelectionFeatures?: () => GeoJSON.Feature[];
-  /** Deletes active measurement features from DrawControl and resets measurement state. */
-  onClearMeasurement?: () => void;
   /** Copies a shareable map link for the current viewport and active layers. */
   onShareLinkClick?: () => void;
+  /** Top-left orientation telemetry, live traffic, and geographic scope slot. */
+  topLeftHudSlot?: React.ReactNode;
+  /** Map canvas status overlay slot (loading, zoom-gated, empty-state pills). */
+  statusOverlaySlot?: React.ReactNode;
 }
 
 export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
@@ -136,6 +150,10 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   isMeasuringMode,
   setIsMeasuringMode,
   lassoFeedback,
+  onDismissLassoFeedback,
+  lassoFeedbackKeepOpen,
+  onToggleLassoFeedbackKeepOpen,
+  lassoFeedbackContainerProps,
   isBufferPicking,
   setIsBufferPicking,
   isBufferPanelOpen,
@@ -151,6 +169,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   setSimilarParcelsState,
   liveMeasurement,
   setLiveMeasurement,
+  onClearMeasurement,
   selectedErf,
   showGeoprocessing,
   setShowGeoprocessing,
@@ -161,8 +180,9 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   onOpenSpreadsheet,
   onCreateDeal,
   getSelectionFeatures,
-  onClearMeasurement,
   onShareLinkClick,
+  topLeftHudSlot,
+  statusOverlaySlot,
 }) => {
   const [isQueryBuilderOpen, setIsQueryBuilderOpen] = React.useState(false);
   const [isAttributeTableOpen, setIsAttributeTableOpen] = React.useState(false);
@@ -180,55 +200,84 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
       data-zone="map-tools"
       className="absolute inset-0 pointer-events-none isolate z-[var(--z-tool-strip,30)]"
     >
-      {/* Top-Center Spatial Action Pill */}
+      {/* Consolidated Responsive Top HUD Slot Band:
+          - >=1280px (xl): 3-column grid keeping telemetry/scope in col 1 beside centered SpatialActionPill + status pills in col 2
+          - <1280px: clean vertical flex rows (Row 1: SpatialActionPill, Row 2: telemetry/scope, Row 3: status pills) */}
       <div
+        data-overlay-id="map-top-hud-band"
         className={cn(
-          "absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-auto w-[calc(100%-0.75rem)] sm:w-auto max-w-[calc(100vw-0.75rem)] px-1 sm:px-0 transition-[top] duration-300",
+          "pointer-events-none absolute inset-x-[var(--hud-side-inset)] flex flex-col items-center gap-2 transition-[top] duration-300 xl:grid xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] xl:items-start xl:gap-x-3 xl:gap-y-2",
           isSpatialBuilderOpen
             ? "top-[calc(var(--hud-top-inset)+16.75rem)] sm:top-[calc(var(--hud-top-inset)+16.5rem)]"
-            : "top-[calc(var(--hud-top-inset)+4rem)]"
+            : "top-[calc(var(--hud-top-inset)+3.75rem)]"
         )}
       >
-        <SpatialActionPill
-          selectionMode={spatialSelection.mode}
-          onSelectionModeChange={handleSelectionModeChange}
-          selectedCount={spatialSelection.selectedCount}
-          onClearSelection={() => {
-            spatialSelection.clear();
-            setIntersectionError(null);
-            toast({
-              title: "Selection cleared",
-              description: "All selected features have been cleared.",
-            });
-          }}
-          drawMode={drawMode}
-          onDrawModeChange={(mode) => setDrawMode(mode as DrawMode)}
-          isBufferActive={showBuffer}
-          onToggleBuffer={() => setShowBuffer((prev) => !prev)}
-          isMeasuring={isMeasuringMode}
-          onToggleMeasure={() => setIsMeasuringMode((prev) => !prev)}
-          onOpenQueryBuilder={getSelectionFeatures ? () => setIsQueryBuilderOpen((prev) => !prev) : undefined}
-          onOpenAttributeTable={getSelectionFeatures ? () => setIsAttributeTableOpen((prev) => !prev) : undefined}
-          isAttributeTableOpen={isAttributeTableOpen}
-          onSelectByCircle={() => {
-            setShowBuffer(true);
-            setIsBufferPicking(true);
-            setIsBufferPanelOpen(true);
-            toast({
-              title: "Circle selection",
-              description: "Click the map to place the centre, then set the radius in Buffer Tools.",
-            });
-          }}
-          onShareLinkClick={onShareLinkClick}
-        />
-        {lassoFeedback && (
-          <div className="rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 shadow-sm backdrop-blur-md dark:text-primary-300 max-w-full text-center">
-            {lassoFeedback}
+        {/* Slot 1: Top-Center Spatial Action Pill */}
+        <div className="order-1 xl:order-none xl:col-start-2 xl:row-start-1 flex flex-col items-center gap-2 pointer-events-auto max-w-full">
+          <SpatialActionPill
+            selectionMode={spatialSelection.mode}
+            onSelectionModeChange={handleSelectionModeChange}
+            selectedCount={spatialSelection.selectedCount}
+            onClearSelection={() => {
+              spatialSelection.clear();
+              setIntersectionError(null);
+              toast({
+                title: "Selection cleared",
+                description: "All selected features have been cleared.",
+              });
+            }}
+            drawMode={drawMode}
+            onDrawModeChange={(mode) => setDrawMode(mode as DrawMode)}
+            isBufferActive={showBuffer}
+            onToggleBuffer={() => setShowBuffer((prev) => !prev)}
+            isMeasuring={isMeasuringMode}
+            onToggleMeasure={() => setIsMeasuringMode((prev) => !prev)}
+            onOpenQueryBuilder={getSelectionFeatures ? () => setIsQueryBuilderOpen((prev) => !prev) : undefined}
+            onOpenAttributeTable={getSelectionFeatures ? () => setIsAttributeTableOpen((prev) => !prev) : undefined}
+            isAttributeTableOpen={isAttributeTableOpen}
+            onSelectByCircle={() => {
+              setShowBuffer(true);
+              setIsBufferPicking(true);
+              setIsBufferPanelOpen(true);
+              toast({
+                title: "Circle selection",
+                description: "Click the map to place the centre, then set the radius in Buffer Tools.",
+              });
+            }}
+            onShareLinkClick={onShareLinkClick}
+          />
+          {lassoFeedback && (
+            <InlineAlert
+              variant="info"
+              icon={false}
+              onDismiss={onDismissLassoFeedback}
+              dismissLabel="Dismiss selection instruction"
+              keepOpen={lassoFeedbackKeepOpen}
+              onToggleKeepOpen={onToggleLassoFeedbackKeepOpen}
+              className="rounded-full px-3 py-1.5 items-center text-xs font-medium shadow-sm backdrop-blur-md max-w-full"
+              {...lassoFeedbackContainerProps}
+            >
+              <span>{lassoFeedback}</span>
+            </InlineAlert>
+          )}
+          {isBufferPicking && (
+            <div className="rounded-full border border-state-warning/30 bg-state-warning/10 px-3 py-1 text-xs font-bold text-state-warning shadow-sm backdrop-blur-md dark:text-state-warning max-w-full text-center">
+              Buffer picking: click map to set center • EPSG:4326 [lng, lat]
+            </div>
+          )}
+        </div>
+
+        {/* Slot 2: Orientation Telemetry, Live Traffic, and Geographic Scope */}
+        {topLeftHudSlot && (
+          <div className="order-2 w-full min-w-0 xl:order-none xl:col-start-1 xl:row-start-1 xl:row-span-2 pointer-events-none">
+            {topLeftHudSlot}
           </div>
         )}
-        {isBufferPicking && (
-          <div className="rounded-full border border-state-warning/30 bg-state-warning/10 px-3 py-1 text-xs font-bold text-state-warning shadow-sm backdrop-blur-md dark:text-state-warning max-w-full text-center">
-            Buffer picking: click map to set center • EPSG:4326 [lng, lat]
+
+        {/* Slot 3: Canvas Status Overlay (loading, zoom-gated, empty-state, error) */}
+        {statusOverlaySlot && (
+          <div className="order-3 xl:order-none xl:col-start-2 xl:row-start-2 flex flex-col items-center gap-2 max-w-full pointer-events-none">
+            {statusOverlaySlot}
           </div>
         )}
       </div>
@@ -431,7 +480,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               onClose={() => {
                 setIsMeasuringMode(false);
                 setLiveMeasurement(null);
-                setDrawMode("select");
+                setDrawMode('select');
               }}
             />
           </Suspense>

@@ -29,6 +29,8 @@
  *   Output: void (mutates the draw control; may call openBufferPanel)
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added toMapboxDrawMode helper so MapPage can also pass the
+ *     controlled MapboxDraw mode prop to DrawControl alongside applyDrawModeToControl.
  *   - 2026-11-05: Extracted from MapPage.tsx applyDrawModeToControl;
  *     behavior preserved verbatim including the 'edit' fall-through no-op.
  *   - 2026-12-29: Added toMapboxDrawMode helper for controlled DrawControl mode prop sync.
@@ -44,13 +46,16 @@ import type MapboxDraw from "@mapbox/mapbox-gl-draw";
 import type { DrawMode } from "@/components/map/DrawToolbar";
 import type { MapboxDrawMode } from "@/components/map/DrawControl";
 
+export type MapboxDrawControlMode = MapboxDrawMode;
+
 /**
- * Pure mapping from CapeWise DrawMode to MapboxDraw mode name.
- * Returns undefined for 'edit' (preserving the deliberate fall-through no-op).
+ * Pure translation from toolbar DrawMode to the corresponding MapboxDraw mode.
+ * Returns undefined for 'edit' to preserve the deliberate fall-through no-op.
  */
-export function toMapboxDrawMode(mode: DrawMode): MapboxDrawMode | undefined {
+export function toMapboxDrawMode(mode: DrawMode): MapboxDrawControlMode | undefined {
   switch (mode) {
     case "select":
+    case "radius":
       return "simple_select";
     case "point":
       return "draw_point";
@@ -60,8 +65,6 @@ export function toMapboxDrawMode(mode: DrawMode): MapboxDrawMode | undefined {
       return "draw_polygon";
     case "square":
       return "draw_rectangle";
-    case "radius":
-      return "simple_select";
     default:
       return undefined;
   }
@@ -82,27 +85,11 @@ export function applyDrawModeToControl(
   openBufferPanel: () => void,
 ): void {
   if (!draw) return;
-  switch (mode) {
-    case "select":
-      draw.changeMode("simple_select");
-      break;
-    case "point":
-      draw.changeMode("draw_point");
-      break;
-    case "line":
-      draw.changeMode("draw_line_string");
-      break;
-    case "polygon":
-      draw.changeMode("draw_polygon");
-      break;
-    case "square":
-      draw.changeMode("draw_rectangle");
-      break;
-    case "radius":
-      draw.changeMode("simple_select");
-      openBufferPanel();
-      break;
-    default:
-      break; // 'edit' has no direct MapboxDraw mode (matches prior fall-through)
+  const targetMode = toMapboxDrawMode(mode);
+  if (targetMode) {
+    draw.changeMode(targetMode as any);
+  }
+  if (mode === "radius") {
+    openBufferPanel();
   }
 }
