@@ -35,3 +35,4 @@ export * from './dagValidator';
 export * from './deterministicPlanner';
 export * from './llmPlanner';
 export * from './hybridPlanner';
+export * from './stepContract';
