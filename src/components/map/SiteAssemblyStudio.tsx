@@ -43,6 +43,11 @@
  *   - Strictly adheres to Tailwind 4 primary-* and surface-* token contracts
  *   - Includes numeric chart/gauge dimensions to avoid layout warnings
  *   - Migrated alert() dossier notification to useToast (Workstream A, 2026-09-04)
+ *   - 2026-12-29: Wired tiered unauthenticated 2-parcel consolidation yield preview
+ *     via POST /api/permitwise/assembly/consolidation-yield with headline GFA delta card,
+ *     locked sections callout, lazy-loaded R450 TIER_2_FEASIBILITY checkout CTA, plan
+ *     upgrade links (Pro/Team/Enterprise), 3+ parcel guest limit prompt, and indicative
+ *     statutory disclaimer.
  *   - 2026-11-29 (unslop pass 8): M15 removed every decorative Sparkles glyph —
  *     the AI Planning Audit tab now leads with ShieldCheck and both run/generate
  *     actions with FileText (RefreshCw keeps the in-flight spin); M16-class no-op
@@ -55,7 +60,8 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
+import { Link, useInRouterContext } from 'react-router';
 import { 
   Building2,
   Layers,
@@ -70,7 +76,10 @@ import {
   Home, 
   Coins, 
   RefreshCw,
-  Clock
+  Clock,
+  Lock,
+  Info,
+  RotateCcw
 } from 'lucide-react';
 import { 
   mergeParcelGeometries, 
@@ -83,11 +92,20 @@ import type {
   BulkScenario, 
   StatutoryFeasibilityReport 
 } from '@/types/siteAssembly';
+import type { ConsolidationYieldGuestPreview } from '@/types/consolidationYield';
+import { useOptionalAuth } from '@/contexts/AuthContext';
+import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import { downloadBlob } from '@/utils/blobDownload';
 import { exportAssemblyCsv, exportAssemblyPdf } from '@/services/proformaExportService';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { IconButton } from '@/components/ui/IconButton';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
 
 interface SiteAssemblyStudioProps {
   parcels: AssembledParcel[];
@@ -115,7 +133,129 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   const [aiReport, setAiReport] = useState<StatutoryFeasibilityReport | null>(null);
   const [isAiLoading, setIsAiLoading] = useState<boolean>(false);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState<boolean>(false);
+
+  // Guest consolidation yield preview state (unauthenticated visitors on public /app/map)
+  const authContext = useOptionalAuth();
+  const user = authContext?.user ?? null;
+  const isAuthenticated = Boolean(user);
+  const inRouter = useInRouterContext();
+
+  const [guestYieldPreview, setGuestYieldPreview] = useState<ConsolidationYieldGuestPreview | null>(null);
+  const [guestLimitExceeded, setGuestLimitExceeded] = useState<boolean>(false);
+  const [guestLimitMessage, setGuestLimitMessage] = useState<string | null>(null);
+  const [isGuestYieldLoading, setIsGuestYieldLoading] = useState<boolean>(false);
+  const [guestYieldError, setGuestYieldError] = useState<string | null>(null);
+  const [guestYieldRetryTick, setGuestYieldRetryTick] = useState<number>(0);
+
   const { toast } = useToast();
+
+  // Stable key for guest preview re-evaluation when assembled parcels change
+  const guestParcelsSignature = useMemo(
+    () =>
+      parcels
+        .map((p) => `${p.id}:${p.erfNumber}:${p.currentZoning}:${p.areaSqm}`)
+        .join('|'),
+    [parcels]
+  );
+
+  // Request tiered guest consolidation yield preview when 2+ parcels are assembled while signed out
+  useEffect(() => {
+    if (isAuthenticated || parcels.length < 2) {
+      setGuestYieldPreview(null);
+      setGuestLimitExceeded(false);
+      setGuestLimitMessage(null);
+      setIsGuestYieldLoading(false);
+      setGuestYieldError(null);
+      return;
+    }
+
+    let cancelled = false;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+
+    const loadGuestPreview = async () => {
+      setIsGuestYieldLoading(true);
+      setGuestYieldError(null);
+
+      try {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          if (!cancelled) {
+            setGuestYieldPreview(null);
+            setGuestLimitExceeded(false);
+            setGuestYieldError('Offline mode: statutory consolidation preview requires a network connection.');
+          }
+          return;
+        }
+
+        const payload = {
+          parcels: parcels.map((p) => ({
+            sg26: p.id,
+            erfNumber: p.erfNumber,
+            allotmentArea: p.suburb,
+            zoningCode: p.currentZoning,
+            areaSqm: p.areaSqm,
+            geometry: p.geometry,
+          })),
+        };
+
+        const res = await fetch('/api/permitwise/assembly/consolidation-yield', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+          ...(controller ? { signal: controller.signal } : {}),
+        });
+
+        if (cancelled) return;
+
+        const json = await res.json().catch(() => null);
+        if (cancelled) return;
+
+        if (res.ok && json?.success && json?.data?.accessTier === 'GUEST_PREVIEW') {
+          setGuestYieldPreview(json.data as ConsolidationYieldGuestPreview);
+          setGuestLimitExceeded(false);
+          setGuestLimitMessage(null);
+          setGuestYieldError(null);
+        } else if (res.status === 403 && json?.code === 'GUEST_PARCEL_LIMIT_EXCEEDED') {
+          setGuestYieldPreview(null);
+          setGuestLimitExceeded(true);
+          setGuestLimitMessage(
+            typeof json?.error === 'string'
+              ? json.error
+              : 'Guest consolidation preview supports up to 2 parcels. Sign in or upgrade to Pro (R299/mo), Team (R660/mo), or Enterprise (R1,990/mo) to unlock up to 20 parcels.'
+          );
+          setGuestYieldError(null);
+        } else {
+          setGuestYieldPreview(null);
+          setGuestLimitExceeded(false);
+          setGuestYieldError(
+            typeof json?.error === 'string'
+              ? json.error
+              : 'Unable to load statutory consolidation yield preview.'
+          );
+        }
+      } catch (err) {
+        if (cancelled || (err instanceof Error && err.name === 'AbortError')) {
+          return;
+        }
+        setGuestYieldPreview(null);
+        setGuestLimitExceeded(false);
+        setGuestYieldError('Unable to reach the statutory consolidation service right now.');
+      } finally {
+        if (!cancelled) {
+          setIsGuestYieldLoading(false);
+        }
+      }
+    };
+
+    void loadGuestPreview();
+
+    return () => {
+      cancelled = true;
+      controller?.abort();
+    };
+  }, [isAuthenticated, guestParcelsSignature, guestYieldRetryTick, parcels]);
 
   // Compute merged spatial properties
   const { mergedGeometry, combinedAreaSqm, combinedPerimeterMeters } = useMemo(() => {
@@ -327,6 +467,216 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
         {/* TAB 1: BULK & REZONING MODELING */}
         <TabsContent value="bulk" className="mt-0">
           <div className="space-y-4">
+            {/* Tiered Guest Consolidation Yield Preview (Unauthenticated /app/map visitors) */}
+            {!isAuthenticated && parcels.length >= 2 && (
+              <div
+                data-testid="guest-consolidation-yield-section"
+                className="space-y-2.5"
+              >
+                {isGuestYieldLoading && (
+                  <div className="p-3 rounded-xl bg-elevated border border-border-default flex items-center gap-2 text-xs text-fg-secondary">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-primary-500 shrink-0" aria-hidden="true" />
+                    <span>Calculating statutory DMS 2015 consolidation yield preview...</span>
+                  </div>
+                )}
+
+                {!isGuestYieldLoading && guestLimitExceeded && (
+                  <div
+                    data-testid="guest-parcel-limit-card"
+                    className="p-3.5 rounded-xl bg-muted border border-primary-500/30 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-fg-primary">
+                        <Lock className="w-3.5 h-3.5 text-primary-500 shrink-0" aria-hidden="true" />
+                        2-Parcel Guest Preview Limit
+                      </span>
+                      <span className="text-caption font-mono px-1.5 py-0.5 rounded bg-elevated border border-border-default text-fg-secondary">
+                        {parcels.length} selected
+                      </span>
+                    </div>
+                    <p className="text-xs text-fg-secondary leading-relaxed">
+                      {guestLimitMessage ||
+                        'Guest consolidation preview supports up to 2 parcels. Sign in or upgrade to Pro (R299/mo), Team (R660/mo), or Enterprise (R1,990/mo) to unlock multi-parcel assembly for up to 20 parcels.'}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {inRouter ? (
+                        <Link
+                          to="/sign-in"
+                          className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-lg text-xs font-semibold bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary transition-colors focus-ring"
+                        >
+                          Sign in
+                        </Link>
+                      ) : (
+                        <a
+                          href="/sign-in"
+                          className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-lg text-xs font-semibold bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary transition-colors focus-ring"
+                        >
+                          Sign in
+                        </a>
+                      )}
+                      {inRouter ? (
+                        <Link
+                          to="/pricing"
+                          className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-lg text-xs font-semibold border border-border-control bg-elevated hover:bg-muted text-fg-primary transition-colors focus-ring"
+                        >
+                          Upgrade (Pro R299/mo · Team R660/mo · Enterprise R1,990/mo)
+                        </Link>
+                      ) : (
+                        <a
+                          href="/pricing"
+                          className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-lg text-xs font-semibold border border-border-control bg-elevated hover:bg-muted text-fg-primary transition-colors focus-ring"
+                        >
+                          Upgrade (Pro R299/mo · Team R660/mo · Enterprise R1,990/mo)
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {!isGuestYieldLoading && guestYieldPreview && (
+                  <div
+                    data-testid="guest-consolidation-preview-card"
+                    className="p-3.5 rounded-xl bg-elevated border border-primary-500/30 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <TrendingUp className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
+                        <h4 className="text-xs font-bold text-fg-primary">
+                          Statutory Consolidation Yield Preview
+                        </h4>
+                      </div>
+                      <span className="text-caption font-mono px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-950 text-primary-600 dark:text-primary-400 font-semibold">
+                        Guest Preview
+                      </span>
+                    </div>
+
+                    {/* Headline GFA Delta Metrics */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="p-2.5 rounded-lg bg-canvas border border-border-default">
+                        <span className="text-caption uppercase tracking-wider font-semibold text-fg-secondary">
+                          Combined Area
+                        </span>
+                        <div className="text-sm font-bold text-fg-primary mt-0.5">
+                          {guestYieldPreview.baseline.totalAreaSqm.toLocaleString()} m²
+                        </div>
+                        <div className="text-xs text-fg-secondary">
+                          Base zoning: {guestYieldPreview.consolidated.primaryZoningCode}
+                        </div>
+                      </div>
+
+                      <div className="p-2.5 rounded-lg bg-canvas border border-border-default">
+                        <span className="text-caption uppercase tracking-wider font-semibold text-fg-secondary">
+                          Headline GFA Lift
+                        </span>
+                        <div className="text-sm font-bold text-state-success mt-0.5">
+                          {guestYieldPreview.lift.gfaLiftSqm >= 0 ? '+' : ''}
+                          {guestYieldPreview.lift.gfaLiftSqm.toLocaleString()} m²
+                        </div>
+                        <div className="text-xs font-semibold text-state-success">
+                          {guestYieldPreview.lift.gfaLiftPercent >= 0 ? '+' : ''}
+                          {guestYieldPreview.lift.gfaLiftPercent}% vs baseline
+                        </div>
+                      </div>
+
+                      <div className="p-2.5 rounded-lg bg-canvas border border-border-default">
+                        <span className="text-caption uppercase tracking-wider font-semibold text-fg-secondary">
+                          Baseline GFA
+                        </span>
+                        <div className="text-sm font-bold text-fg-primary mt-0.5">
+                          {guestYieldPreview.baseline.totalPermissibleGfaSqm.toLocaleString()} m²
+                        </div>
+                      </div>
+
+                      <div className="p-2.5 rounded-lg bg-canvas border border-border-default">
+                        <span className="text-caption uppercase tracking-wider font-semibold text-fg-secondary">
+                          Consolidated GFA
+                        </span>
+                        <div className="text-sm font-bold text-fg-primary mt-0.5">
+                          {guestYieldPreview.consolidated.permissibleGfaSqm.toLocaleString()} m²
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Locked Sections Callout & R450 TIER_2_FEASIBILITY Checkout CTA */}
+                    <div className="p-2.5 rounded-lg bg-muted border border-primary-500/30 space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-fg-primary">
+                          <Lock className="w-3.5 h-3.5 text-primary-500 shrink-0" aria-hidden="true" />
+                          Full Consolidation Intelligence Locked
+                        </span>
+                        <span className="text-caption font-mono text-fg-secondary">DMS 2015</span>
+                      </div>
+                      <p className="text-xs text-fg-secondary leading-relaxed">
+                        Unlock Item 22 dissolved setback expansion, the 1,000 m² rezoning ladder ({guestYieldPreview.lockedFeatures.rezoningLadderCount} target zones), per-parcel breakdown, and full contiguity advisories.
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="default"
+                          onClick={() => setIsCheckoutOpen(true)}
+                          className="text-xs font-semibold min-h-[44px] px-4 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary cursor-pointer"
+                        >
+                          <FileText className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                          Get R450 Feasibility Dossier
+                        </Button>
+                        {inRouter ? (
+                          <Link
+                            to="/sign-in"
+                            className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-lg text-xs font-semibold border border-border-control bg-elevated hover:bg-muted text-fg-primary transition-colors focus-ring"
+                          >
+                            Sign in
+                          </Link>
+                        ) : (
+                          <a
+                            href="/sign-in"
+                            className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-lg text-xs font-semibold border border-border-control bg-elevated hover:bg-muted text-fg-primary transition-colors focus-ring"
+                          >
+                            Sign in
+                          </a>
+                        )}
+                      </div>
+                      <div className="text-xs text-fg-secondary pt-0.5">
+                        Need up to 20 parcels?{' '}
+                        {inRouter ? (
+                          <Link to="/pricing" className="font-semibold text-primary-600 dark:text-primary-400 hover:underline">
+                            Compare Pro (R299/mo), Team (R660/mo) &amp; Enterprise (R1,990/mo)
+                          </Link>
+                        ) : (
+                          <a href="/pricing" className="font-semibold text-primary-600 dark:text-primary-400 hover:underline">
+                            Compare Pro (R299/mo), Team (R660/mo) &amp; Enterprise (R1,990/mo)
+                          </a>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Indicative Statutory Disclaimer (WD_STAT_01_NO_PI_CLEARED=false / ANNEXURE6_FIXED_UTILITIES_VERIFIED=false) */}
+                    <div className="p-2.5 rounded-lg border border-border-default bg-canvas text-caption text-fg-secondary space-y-1">
+                      <div className="flex items-center gap-1.5 font-semibold text-fg-primary">
+                        <Info className="w-3.5 h-3.5 text-primary-500 shrink-0" aria-hidden="true" />
+                        <span>Indicative Statutory Preview</span>
+                      </div>
+                      <p>{guestYieldPreview.indicativeDisclaimer}</p>
+                    </div>
+                  </div>
+                )}
+
+                {!isGuestYieldLoading && guestYieldError && !guestLimitExceeded && !guestYieldPreview && (
+                  <div className="p-3 rounded-xl bg-elevated border border-border-default flex items-center justify-between gap-2 text-xs text-fg-secondary">
+                    <span>{guestYieldError}</span>
+                    <button
+                      type="button"
+                      onClick={() => setGuestYieldRetryTick((prev) => prev + 1)}
+                      className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg text-xs font-semibold border border-border-control bg-canvas hover:bg-muted text-fg-primary shrink-0 transition-colors"
+                    >
+                      <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                      <span>Retry</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Quick Metric Highlights */}
             <div className="grid grid-cols-2 gap-2">
               <div className="p-3 bg-surface-100/90 rounded-xl border border-surface-200">
@@ -706,6 +1056,19 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
           <span>{isExportingPdf ? 'Building PDF...' : 'PDF Dossier'}</span>
         </button>
       </div>
+      {/* Lazy-loaded R450 Tier 2 Feasibility Dossier Checkout Modal */}
+      {isCheckoutOpen && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={isCheckoutOpen}
+            onClose={() => setIsCheckoutOpen(false)}
+            erfNumber={parcels[0]?.erfNumber || ''}
+            suburb={parcels[0]?.suburb || ''}
+            user={user}
+            initialProfile="TIER_2_FEASIBILITY"
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

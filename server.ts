@@ -47,7 +47,7 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     (validated, never re-derived; fail-closed 503 when the seal ledger is down)
  *   - /api/permitwise/assembly/evaluate: authenticated PBI-030 stateless
  *     Rook-contiguity evaluation of a multi-parcel site assemblage (20-parcel cap)
- *   - /api/permitwise/assembly/consolidation-yield: authenticated PBI-031 consolidation yield & bulk delta
+ *   - /api/permitwise/assembly/consolidation-yield: tiered PBI-031 consolidation yield & bulk delta (2-parcel guest preview + authenticated full view)
  *   - /api/permitwise/parcels/:sg26/scheme-currency: public PBI-035 regulatory scheme currency check
  *   - /api/permitwise/schemes/versions: public PBI-035 promulgated scheme versions list
  *   - /api/permitwise/dossiers/:sealId/reassess: authenticated PBI-035 discounted dossier reassessment
@@ -6849,10 +6849,14 @@ async function startServer() {
 
   // ---------------------------------------------------------------------------
   // PermitWise Multi-Parcel Consolidation Yield Uplift (PBI-031 / FEAT-PERM-003)
-  // Computes statutory consolidation lift, DMS Item 21/22 caps, and DC advisory
+  // Tiered Public/Private Endpoint:
+  // - Unauthenticated guests: 2-parcel cap, redacted GUEST_PREVIEW headline GFA delta
+  // - Authenticated users: up to 20 parcels, full statutory DMS Item 21/22, ladder & DC advisory
   // ---------------------------------------------------------------------------
-  app.post('/api/permitwise/assembly/consolidation-yield', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
-    await handleConsolidationYieldRequest(req, res, {});
+  app.post('/api/permitwise/assembly/consolidation-yield', planningLimiter, async (req, res) => {
+    await handleConsolidationYieldRequest(req, res, {
+      adminAuth: getAdminAuth(),
+    });
   });
 
   // ---------------------------------------------------------------------------

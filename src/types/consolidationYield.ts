@@ -97,8 +97,43 @@ export interface DevelopmentChargesAdvisory {
   disclaimer: string;
 }
 
+export type ConsolidationYieldAccessTier = 'GUEST_PREVIEW' | 'AUTHENTICATED';
+
+export interface ConsolidationYieldGuestPreview {
+  ok: true;
+  accessTier: 'GUEST_PREVIEW';
+  dmsScheduleVersion: string;
+  evaluatedAt: string;
+  totalParcels: number;
+  baseline: {
+    totalAreaSqm: number;
+    totalPermissibleGfaSqm: number;
+    parcels: [];
+  };
+  consolidated: {
+    consolidatedAreaSqm: number;
+    primaryZoningCode: string;
+    isSplitZoned: boolean;
+    permissibleGfaSqm: number;
+  };
+  lift: {
+    gfaLiftSqm: number;
+    gfaLiftPercent: number;
+  };
+  rezoningLadder: [];
+  lockedFeatures: {
+    item22SetbackExpansion: boolean;
+    rezoningLadderCount: number;
+    developmentChargesAdvisory: boolean;
+    perParcelBreakdownCount: number;
+    contiguityAdvisoriesCount: number;
+  };
+  indicativeDisclaimer: string;
+}
+
 export interface ConsolidationYieldResult {
   ok: boolean;
+  accessTier?: ConsolidationYieldAccessTier;
   code?: string;
   message?: string;
   dmsScheduleVersion: string;

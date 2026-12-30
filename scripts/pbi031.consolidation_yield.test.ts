@@ -13,6 +13,9 @@ import {
   ConsolidationYieldService,
   resolveSr1Envelope,
   handleConsolidationYieldRequest,
+  filterConsolidationYieldForGuestView,
+  MAX_GUEST_CONSOLIDATION_PARCELS,
+  MAX_GUEST_GEOMETRY_VERTICES,
 } from '../src/services/permitwise/ConsolidationYieldService';
 import type { CadastralParcelInput } from '../src/types/siteAssembly';
 
@@ -263,12 +266,29 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
     assert.equal(result.code, 'INSUFFICIENT_PARCELS_FOR_ASSEMBLY');
   });
 
-  it('10. HTTP route rejects unauthenticated requests with 401 UNAUTHENTICATED', async () => {
+  it('10. HTTP route returns 200 GUEST_PREVIEW with redacted headline GFA delta for unauthenticated 2-parcel request', async () => {
     let statusCode = 0;
     let responseBody: any = null;
 
+    const parcels: CadastralParcelInput[] = [
+      {
+        sg26: 'C01600010000100100000',
+        erfNumber: '1001',
+        areaSqm: 600,
+        zoningCode: 'SR1',
+        geometry: parcel1Poly,
+      },
+      {
+        sg26: 'C01600010000100200000',
+        erfNumber: '1002',
+        areaSqm: 600,
+        zoningCode: 'SR1',
+        geometry: parcel2Poly,
+      },
+    ];
+
     await handleConsolidationYieldRequest(
-      { body: { parcels: [] } },
+      { body: { parcels } },
       {
         status: (code) => {
           statusCode = code;
@@ -278,8 +298,198 @@ describe('PBI-031: Consolidation Yield & Unutilized Bulk Delta Engine', () => {
       },
     );
 
+    assert.equal(statusCode, 200);
+    assert.equal(responseBody?.success, true);
+    assert.equal(responseBody?.data?.accessTier, 'GUEST_PREVIEW');
+    assert.equal(responseBody?.data?.baseline?.totalAreaSqm, 1200);
+    assert.equal(responseBody?.data?.baseline?.totalPermissibleGfaSqm, 900);
+    assert.equal(responseBody?.data?.consolidated?.permissibleGfaSqm, 1200);
+    assert.equal(responseBody?.data?.lift?.gfaLiftSqm, 300);
+    assert.equal(responseBody?.data?.lift?.gfaLiftPercent, 33.33);
+
+    // Verify redacted fields
+    assert.deepEqual(responseBody?.data?.baseline?.parcels, []);
+    assert.deepEqual(responseBody?.data?.rezoningLadder, []);
+    assert.equal(responseBody?.data?.developmentCharges, undefined);
+    assert.equal(responseBody?.data?.consolidated?.internalSetbackDissolvedMeters, undefined);
+    assert.equal(responseBody?.data?.consolidated?.buildableFootprintExpansionSqm, undefined);
+    assert.equal(responseBody?.data?.lift?.advisories, undefined);
+    assert.equal(responseBody?.data?.lockedFeatures?.rezoningLadderCount, 4);
+    assert.equal(responseBody?.data?.lockedFeatures?.perParcelBreakdownCount, 2);
+    assert.ok(
+      typeof responseBody?.data?.indicativeDisclaimer === 'string' &&
+        responseBody.data.indicativeDisclaimer.includes('Indicative statutory'),
+      'Guest preview must include an indicative statutory disclaimer'
+    );
+  });
+
+  it('10b. HTTP route rejects unauthenticated 3+ parcel requests with 403 GUEST_PARCEL_LIMIT_EXCEEDED', async () => {
+    let statusCode = 0;
+    let responseBody: any = null;
+
+    const parcels: CadastralParcelInput[] = [
+      {
+        sg26: 'C01600010000100100000',
+        erfNumber: '1001',
+        areaSqm: 600,
+        zoningCode: 'SR1',
+        geometry: parcel1Poly,
+      },
+      {
+        sg26: 'C01600010000100200000',
+        erfNumber: '1002',
+        areaSqm: 600,
+        zoningCode: 'SR1',
+        geometry: parcel2Poly,
+      },
+      {
+        sg26: 'C01600010000100300000',
+        erfNumber: '1003',
+        areaSqm: 600,
+        zoningCode: 'SR1',
+        geometry: parcel2Poly,
+      },
+    ];
+
+    await handleConsolidationYieldRequest(
+      { body: { parcels } },
+      {
+        status: (code) => {
+          statusCode = code;
+          return { json: (b) => { responseBody = b; } };
+        },
+        json: (b) => { responseBody = b; },
+      },
+    );
+
+    assert.equal(statusCode, 403);
+    assert.equal(responseBody?.success, false);
+    assert.equal(responseBody?.code, 'GUEST_PARCEL_LIMIT_EXCEEDED');
+    assert.equal(responseBody?.maxGuestParcels, MAX_GUEST_CONSOLIDATION_PARCELS);
+  });
+
+  it('10c. HTTP route rejects unauthenticated requests with out-of-bounds or oversized geometries', async () => {
+    let statusCode = 0;
+    let responseBody: any = null;
+
+    const invalidPoly: Feature<Polygon> = {
+      type: 'Feature',
+      properties: {},
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [0, 0],
+            [18.4, -33.9],
+            [18.41, -33.91],
+            [0, 0],
+          ],
+        ],
+      },
+    };
+
+    await handleConsolidationYieldRequest(
+      {
+        body: {
+          parcels: [
+            { sg26: 'C01600010000100100000', erfNumber: '1001', areaSqm: 600, zoningCode: 'SR1', geometry: invalidPoly },
+            { sg26: 'C01600010000100200000', erfNumber: '1002', areaSqm: 600, zoningCode: 'SR1', geometry: parcel2Poly },
+          ],
+        },
+      },
+      {
+        status: (code) => {
+          statusCode = code;
+          return { json: (b) => { responseBody = b; } };
+        },
+        json: (b) => { responseBody = b; },
+      },
+    );
+
+    assert.equal(statusCode, 400);
+    assert.equal(responseBody?.code, 'INVALID_GUEST_GEOMETRY');
+
+    // Oversized vertex count
+    const hugeRing: number[][] = [];
+    for (let i = 0; i <= MAX_GUEST_GEOMETRY_VERTICES; i++) {
+      hugeRing.push([18.42 + (i % 10) * 0.0001, -33.92 - Math.floor(i / 10) * 0.0001]);
+    }
+    hugeRing.push(hugeRing[0]);
+    const oversizedPoly: Feature<Polygon> = {
+      type: 'Feature',
+      properties: {},
+      geometry: {
+        type: 'Polygon',
+        coordinates: [hugeRing],
+      },
+    };
+
+    statusCode = 0;
+    responseBody = null;
+    await handleConsolidationYieldRequest(
+      {
+        body: {
+          parcels: [
+            { sg26: 'C01600010000100100000', erfNumber: '1001', areaSqm: 600, zoningCode: 'SR1', geometry: oversizedPoly },
+            { sg26: 'C01600010000100200000', erfNumber: '1002', areaSqm: 600, zoningCode: 'SR1', geometry: parcel2Poly },
+          ],
+        },
+      },
+      {
+        status: (code) => {
+          statusCode = code;
+          return { json: (b) => { responseBody = b; } };
+        },
+        json: (b) => { responseBody = b; },
+      },
+    );
+
+    assert.equal(statusCode, 400);
+    assert.equal(responseBody?.code, 'INVALID_GUEST_GEOMETRY');
+  });
+
+  it('10d. HTTP route rejects invalid Bearer tokens with 401 while keeping guest fallback only for unauthenticated callers', async () => {
+    let statusCode = 0;
+    let responseBody: any = null;
+
+    await handleConsolidationYieldRequest(
+      {
+        headers: { authorization: 'Bearer invalid-session-credential' },
+        body: { parcels: [] },
+      },
+      {
+        status: (code) => {
+          statusCode = code;
+          return { json: (b) => { responseBody = b; } };
+        },
+        json: (b) => { responseBody = b; },
+      },
+      {
+        verifyToken: async () => null,
+      },
+    );
+
     assert.equal(statusCode, 401);
-    assert.equal(responseBody?.code, 'UNAUTHENTICATED');
+    assert.equal(responseBody?.success, false);
+  });
+
+  it('10e. filterConsolidationYieldForGuestView redacts sensitive breakdown fields while retaining headline GFA delta', () => {
+    const full = ConsolidationYieldService.evaluateYield({
+      parcels: [
+        { sg26: 'C01600010000100100000', erfNumber: '1001', areaSqm: 600, zoningCode: 'SR1', geometry: parcel1Poly },
+        { sg26: 'C01600010000100200000', erfNumber: '1002', areaSqm: 600, zoningCode: 'SR1', geometry: parcel2Poly },
+      ],
+    });
+    const guest = filterConsolidationYieldForGuestView(full);
+    assert.equal(guest.accessTier, 'GUEST_PREVIEW');
+    assert.equal(guest.baseline.totalAreaSqm, full.baseline.totalAreaSqm);
+    assert.equal(guest.baseline.totalPermissibleGfaSqm, full.baseline.totalPermissibleGfaSqm);
+    assert.equal(guest.consolidated.permissibleGfaSqm, full.consolidated.permissibleGfaSqm);
+    assert.equal(guest.lift.gfaLiftSqm, full.lift.gfaLiftSqm);
+    assert.equal(guest.lift.gfaLiftPercent, full.lift.gfaLiftPercent);
+    assert.deepEqual(guest.baseline.parcels, []);
+    assert.deepEqual(guest.rezoningLadder, []);
+    assert.equal('developmentCharges' in guest, false);
   });
 
   it('11. HTTP route rejects invalid parcel count with 400 INVALID_ASSEMBLY_PAYLOAD', async () => {

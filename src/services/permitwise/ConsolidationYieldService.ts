@@ -16,6 +16,7 @@
  *   - Compute unutilized zoning headroom (Permissible GFA - Built GFA) with fail-closed provenance
  *   - Evaluate context-aware 1,000m² rezoning opportunity ladder (GR2, GR4, MU1, GB1)
  *   - Attach statutory Development Charges advisory citing MPBL Item 139 and pinned DMS_SCHEDULE_VERSION
+ *   - Redact 2-parcel unauthenticated requests into safe GUEST_PREVIEW headline GFA delta responses
  *
  * ARCHITECTURE ROLE:
  *   Domain service & Express route handler for POST /api/permitwise/assembly/consolidation-yield.
@@ -24,10 +25,15 @@
  *   - @turf/area (modular geodesic polygon area calculation)
  *   - ./DmsScheduleRepository (dmsScheduleRepository, DMS_SCHEDULE_VERSION)
  *   - ./dms2015RulesMatrix (normalizeDmsZoningCode, resolveSr1Envelope, resolveZoneEnvelope)
- *   - ./CadastralAssemblyService (evaluateAssembly)
+ *   - ./CadastralAssemblyService (evaluateAssembly, MAX_ASSEMBLY_PARCELS)
+ *   - ./permitwiseRouteAuth (resolvePermitwiseRouteAuth, PermitwiseRouteAuthDeps)
+ *   - ../../utils/coordinateGuards (isValidLngLat, NULL_ISLAND_EPSILON_EXACT)
  *   - ../../types/consolidationYield, ../../types/siteAssembly
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added tiered optional-auth guest consolidation yield preview with 2-parcel cap
+ *     (HTTP 403 GUEST_PARCEL_LIMIT_EXCEEDED), guest geometry size/bounds validation, and
+ *     filterConsolidationYieldForGuestView redaction helper.
  *   - 2026-12-29: Deleted hardcoded SR1_BANDS and rezoning ladder limits; now queries
  *     DmsScheduleRepository exclusively. Fixed assemblyEvaluation-only requests,
  *     split-zone maxHeightMeters, adjoining-zone commonSetbackM dissolved width,
@@ -46,7 +52,17 @@ import {
   resolveSr1Envelope,
   resolveZoneEnvelope,
 } from './dms2015RulesMatrix';
-import { evaluateAssembly } from './CadastralAssemblyService';
+import { evaluateAssembly, MAX_ASSEMBLY_PARCELS } from './CadastralAssemblyService';
+import {
+  resolvePermitwiseRouteAuth,
+  type PermitwiseRouteAuthDeps,
+  type PermitwiseRouteAuthRequest,
+  type PermitwiseRouteAuthResponse,
+} from './permitwiseRouteAuth';
+import {
+  isValidLngLat,
+  NULL_ISLAND_EPSILON_EXACT,
+} from '../../utils/coordinateGuards';
 import type {
   AssemblyEvaluationResult,
   AssemblyParcelSummary,
@@ -55,6 +71,7 @@ import type {
 import type {
   ConsolidationYieldRequest,
   ConsolidationYieldResult,
+  ConsolidationYieldGuestPreview,
   BaselineParcelYield,
   RezoningOpportunityOption,
   DevelopmentChargesAdvisory,
@@ -62,6 +79,13 @@ import type {
 } from '../../types/consolidationYield';
 
 export { resolveSr1Envelope, resolveZoneEnvelope };
+
+export const MAX_GUEST_CONSOLIDATION_PARCELS = 2;
+export const MAX_GUEST_GEOMETRY_VERTICES = 500;
+export const MAX_GUEST_GEOMETRY_BYTES = 32_768;
+
+const GUEST_PREVIEW_INDICATIVE_DISCLAIMER =
+  'Indicative statutory consolidation estimate based on CoCT DMS 2015 development rules. Does not include municipal utility tariffs, Development Charge monetary estimates, or formal zoning certificate warranties. Verify title deed restrictions and municipal approvals before transacting.';
 
 type YieldParcelInput = (CadastralParcelInput | AssemblyParcelSummary) & {
   geometry?: Feature<Polygon | MultiPolygon>;
@@ -562,32 +586,153 @@ export class ConsolidationYieldService {
 }
 
 /**
- * Express handler for POST /api/permitwise/assembly/consolidation-yield.
- * Guarded behind planningLimiter and requireAuth() in server.ts.
+ * Redacts a full consolidation yield evaluation into a safe tiered guest preview.
+ * Exposes only headline GFA delta fields while redacting full Item 22 setback metrics,
+ * rezoning ladder rows, Development Charges details, contiguity advisories, and
+ * per-parcel breakdown arrays.
  */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface ConsolidationRouteDeps {}
+export function filterConsolidationYieldForGuestView(
+  result: ConsolidationYieldResult,
+): ConsolidationYieldGuestPreview {
+  return {
+    ok: true,
+    accessTier: 'GUEST_PREVIEW',
+    dmsScheduleVersion: result.dmsScheduleVersion,
+    evaluatedAt: result.evaluatedAt,
+    totalParcels: result.totalParcels,
+    baseline: {
+      totalAreaSqm: result.baseline.totalAreaSqm,
+      totalPermissibleGfaSqm: result.baseline.totalPermissibleGfaSqm,
+      parcels: [],
+    },
+    consolidated: {
+      consolidatedAreaSqm: result.consolidated.consolidatedAreaSqm,
+      primaryZoningCode: result.consolidated.primaryZoningCode,
+      isSplitZoned: result.consolidated.isSplitZoned,
+      permissibleGfaSqm: result.consolidated.permissibleGfaSqm,
+    },
+    lift: {
+      gfaLiftSqm: result.lift.gfaLiftSqm,
+      gfaLiftPercent: result.lift.gfaLiftPercent,
+    },
+    rezoningLadder: [],
+    lockedFeatures: {
+      item22SetbackExpansion:
+        result.consolidated.internalSetbackDissolvedMeters > 0 ||
+        result.consolidated.buildableFootprintExpansionSqm > 0 ||
+        true,
+      rezoningLadderCount: result.rezoningLadder.length,
+      developmentChargesAdvisory: true,
+      perParcelBreakdownCount: result.baseline.parcels.length,
+      contiguityAdvisoriesCount: result.lift.advisories.length,
+    },
+    indicativeDisclaimer: GUEST_PREVIEW_INDICATIVE_DISCLAIMER,
+  };
+}
+
+/**
+ * Validates parcel geometry size and WGS84 coordinate bounds for unauthenticated
+ * guest requests before running server-side calculations.
+ */
+export function validateGuestParcelGeometries(
+  parcels: readonly YieldParcelInput[],
+): { ok: true } | { ok: false; error: string } {
+  for (let idx = 0; idx < parcels.length; idx++) {
+    const parcel = parcels[idx];
+    if (parcel.geometry === undefined || parcel.geometry === null) {
+      continue;
+    }
+
+    if (!isValidPolygonGeometry(parcel.geometry)) {
+      return {
+        ok: false,
+        error: 'Each guest parcel geometry must be a valid GeoJSON Polygon or MultiPolygon feature.',
+      };
+    }
+
+    const serializedLength = JSON.stringify(parcel.geometry).length;
+    if (serializedLength > MAX_GUEST_GEOMETRY_BYTES) {
+      return {
+        ok: false,
+        error: 'Parcel geometry exceeds guest preview size limits.',
+      };
+    }
+
+    const geom = parcel.geometry.geometry;
+    const rings =
+      geom.type === 'Polygon'
+        ? geom.coordinates
+        : geom.coordinates.flat();
+
+    let vertexCount = 0;
+    for (const ring of rings) {
+      vertexCount += ring.length;
+      if (vertexCount > MAX_GUEST_GEOMETRY_VERTICES) {
+        return {
+          ok: false,
+          error: 'Parcel geometry exceeds guest preview vertex limits.',
+        };
+      }
+      for (const coord of ring) {
+        if (
+          !Array.isArray(coord) ||
+          coord.length < 2 ||
+          !isValidLngLat(coord[0], coord[1], NULL_ISLAND_EPSILON_EXACT)
+        ) {
+          return {
+            ok: false,
+            error: 'Parcel geometry contains invalid or out-of-bounds coordinates.',
+          };
+        }
+      }
+    }
+  }
+
+  return { ok: true };
+}
+
+function resolveSubmittedParcelCount(
+  parcels: Partial<ConsolidationYieldRequest>['parcels'],
+  assemblyEval: Partial<ConsolidationYieldRequest>['assemblyEvaluation'],
+): number {
+  if (Array.isArray(parcels) && parcels.length > 0) {
+    return parcels.length;
+  }
+  if (!assemblyEval) return 0;
+  return Math.max(
+    assemblyEval.totalParcelsSubmitted ?? 0,
+    assemblyEval.parcels?.length ?? 0,
+    assemblyEval.primaryCluster?.parcelSg26s?.length ?? 0,
+  );
+}
+
+/**
+ * Express handler for POST /api/permitwise/assembly/consolidation-yield.
+ * Guarded behind planningLimiter in server.ts with optional auth:
+ * - Unauthenticated guests: up to 2 parcels, redacted GUEST_PREVIEW headline GFA delta
+ * - Authenticated users: up to 20 parcels, full unredacted ConsolidationYieldResult
+ */
+export interface ConsolidationRouteDeps extends PermitwiseRouteAuthDeps {
+  adminAuth?: PermitwiseRouteAuthDeps['adminAuth'];
+  adminApp?: PermitwiseRouteAuthDeps['adminApp'];
+  verifyToken?: PermitwiseRouteAuthDeps['verifyToken'];
+}
 
 export async function handleConsolidationYieldRequest(
-  req: {
+  req: PermitwiseRouteAuthRequest & {
     body?: Partial<ConsolidationYieldRequest> | null;
-    auth?: { decodedToken?: { uid?: unknown } };
   },
-  res: {
-    status: (code: number) => { json: (body: unknown) => unknown };
-    json: (body: unknown) => unknown;
-  },
-  _deps?: ConsolidationRouteDeps,
+  res: PermitwiseRouteAuthResponse,
+  deps?: ConsolidationRouteDeps,
 ): Promise<void> {
-  const uid = req.auth?.decodedToken?.uid;
-  if (typeof uid !== 'string' || uid.trim() === '') {
-    res.status(401).json({
-      success: false,
-      code: 'UNAUTHENTICATED',
-      error: 'Authentication is required to calculate consolidation yield.',
-    });
-    return;
-  }
+  const auth = await resolvePermitwiseRouteAuth(req, res, deps, {
+    mode: 'optional',
+    includeSuccessField: true,
+    unconfiguredGuestWarning:
+      '[PERMITWISE] Auth provider unconfigured for POST consolidation-yield; falling back to unauthenticated guest preview.',
+  });
+  if (!auth.ok) return;
+  const isAuthenticated = auth.authenticated;
 
   const parcels = req.body?.parcels;
   const assemblyEval = req.body?.assemblyEvaluation;
@@ -601,6 +746,45 @@ export async function handleConsolidationYieldRequest(
     return;
   }
 
+  const submittedCount = resolveSubmittedParcelCount(parcels, assemblyEval);
+
+  if (!isAuthenticated && submittedCount > MAX_GUEST_CONSOLIDATION_PARCELS) {
+    res.status(403).json({
+      success: false,
+      code: 'GUEST_PARCEL_LIMIT_EXCEEDED',
+      error:
+        'Guest consolidation preview supports up to 2 parcels. Sign in or upgrade to Pro (R299/mo), Team (R660/mo), or Enterprise (R1,990/mo) to evaluate up to 20 parcels.',
+      maxGuestParcels: MAX_GUEST_CONSOLIDATION_PARCELS,
+      maxAuthenticatedParcels: MAX_ASSEMBLY_PARCELS,
+    });
+    return;
+  }
+
+  if (isAuthenticated && submittedCount > MAX_ASSEMBLY_PARCELS) {
+    res.status(400).json({
+      success: false,
+      code: 'MAX_PARCELS_EXCEEDED',
+      error: `Consolidation yield supports at most ${MAX_ASSEMBLY_PARCELS} cadastral parcels per evaluation.`,
+    });
+    return;
+  }
+
+  if (!isAuthenticated) {
+    const guestParcels: YieldParcelInput[] = Array.isArray(parcels) && parcels.length > 0
+      ? parcels
+      : (assemblyEval ? extractParcelsFromAssemblyEvaluation(assemblyEval) : []);
+
+    const geometryCheck = validateGuestParcelGeometries(guestParcels);
+    if (geometryCheck.ok === false) {
+      res.status(400).json({
+        success: false,
+        code: 'INVALID_GUEST_GEOMETRY',
+        error: geometryCheck.error,
+      });
+      return;
+    }
+  }
+
   try {
     const result = ConsolidationYieldService.evaluateYield(req.body as ConsolidationYieldRequest);
     if (!result.ok) {
@@ -611,6 +795,15 @@ export async function handleConsolidationYieldRequest(
       });
       return;
     }
+
+    if (!isAuthenticated) {
+      res.status(200).json({
+        success: true,
+        data: filterConsolidationYieldForGuestView(result),
+      });
+      return;
+    }
+
     res.status(200).json({ success: true, data: result });
   } catch (_error) {
     res.status(422).json({
