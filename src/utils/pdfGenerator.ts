@@ -44,7 +44,8 @@
  *     imagery unavailable; EPSG:4326 bbox derived from lngLat with Null-Island guard.
  *   - 2026-12-28: Migrated buildPropertyPDFReportBytes to shared pdfTextLayout
  *     (sanitizePdfText, truncateText, wrapTextLines) and coordinateGuards
- *     (isValidLngLat, NULL_ISLAND_EPSILON_EXACT), allowing nullable lngLat.
+ *     (isValidLngLat, NULL_ISLAND_EPSILON_EXACT), allowing optional/nullable lngLat
+ *     so callers never fabricate CBD coordinates.
  *
  * AI AGENT NOTES:
  *   - Imagery chain: JPEG embed, PNG embed, static-thumbnail PNG, then placeholder box.
@@ -94,7 +95,7 @@ export interface PropertyPDFData {
   suburb: string;
   zoningCode: string;
   officialValue?: number | null;
-  lngLat: [number, number] | null;
+  lngLat?: [number, number] | null;
   areaSqm?: number | null;
   layerName?: string;
   properties?: Record<string, any>;

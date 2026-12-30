@@ -49,6 +49,9 @@
  *     equal halves: Area leads at two-thirds width with Zoning DMS compact beside it
  *     (Elevation keeps its full-width row); L18 raised the two remaining 9px
  *     sub-chrome chips (POPIA Compliant, provenance verification status) to 11px.
+ *   - 2026-12-28: Removed CBD coordinate fallback in PDF export, aligned Area resolution
+ *     across SHAPE.STArea()/SHAPE_Area/areaSqm/extentM2/extentSqm, and replaced literal
+ *     Category/Description zoning placeholders with unavailable labels.
  *
  * AI AGENT NOTES:
  *   - Design tokens: surface-*, primary-*, and state-* scales only
@@ -85,6 +88,68 @@ import {
 } from '@/hooks/usePropertyPdfExport';
 import type { DrawerTabComponentProps } from './types';
 
+export function resolveParcelAreaSqm(feature: DrawerTabComponentProps['feature']): number | null {
+  const featAny = feature as unknown as Record<string, unknown>;
+  const areaRaw = (feature.properties?.['SHAPE.STArea()'] as number | undefined)
+    ?? (feature.properties?.SHAPE_Area as number | undefined)
+    ?? feature.areaSqm
+    ?? (feature.properties?.extentM2 as number | undefined)
+    ?? (featAny.extentM2 as number | undefined)
+    ?? (featAny.extentSqm as number | undefined)
+    ?? null;
+  return typeof areaRaw === 'number' && Number.isFinite(areaRaw) && areaRaw > 0
+    ? Math.round(areaRaw)
+    : null;
+}
+
+export function resolveParcelCoordinates(
+  feature: DrawerTabComponentProps['feature']
+): [number, number] | null {
+  const featAny = feature as unknown as Record<string, unknown>;
+  const rawLng = feature.center?.lng
+    ?? (featAny.centroidLng as number | undefined)
+    ?? (Array.isArray(featAny.lngLat) ? (featAny.lngLat[0] as number | undefined) : undefined);
+  const rawLat = feature.center?.lat
+    ?? (featAny.centroidLat as number | undefined)
+    ?? (Array.isArray(featAny.lngLat) ? (featAny.lngLat[1] as number | undefined) : undefined);
+  if (
+    typeof rawLng === 'number' &&
+    typeof rawLat === 'number' &&
+    Number.isFinite(rawLng) &&
+    Number.isFinite(rawLat) &&
+    !(rawLng === 0 && rawLat === 0) &&
+    rawLng >= -180 &&
+    rawLng <= 180 &&
+    rawLat >= -90 &&
+    rawLat <= 90
+  ) {
+    return [rawLng, rawLat];
+  }
+  return null;
+}
+
+export function resolveParcelZoningLabels(feature: DrawerTabComponentProps['feature']): {
+  category: string;
+  code: string;
+  rawCode: string | null;
+} {
+  const featAny = feature as unknown as Record<string, unknown>;
+  const rawZoningCode = feature.zoning ?? (featAny.zoningCode as string | undefined);
+  const rawCode =
+    typeof rawZoningCode === 'string' && rawZoningCode.trim().length > 0
+      ? rawZoningCode.trim()
+      : null;
+  const rawCategory =
+    typeof feature.zoningCategory === 'string' && feature.zoningCategory.trim().length > 0
+      ? feature.zoningCategory.trim()
+      : null;
+  return {
+    category: rawCategory ?? 'Not available',
+    code: rawCode ?? 'Zoning unavailable',
+    rawCode,
+  };
+}
+
 export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
   feature,
   elevation,
@@ -101,6 +166,10 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
   const { toast } = useToast();
   const { exportPropertyPdf, isExporting } = usePropertyPdfExport();
   const erfLabel = feature ? `ERF ${feature.erfNumber || feature.id}` : 'this parcel';
+  const featAny = feature as unknown as Record<string, unknown>;
+  const resolvedAreaSqm = resolveParcelAreaSqm(feature);
+  const { category: zoningCategoryLabel, code: zoningCodeLabel, rawCode: rawZoningCodeLabel } =
+    resolveParcelZoningLabels(feature);
   return (
     <div className={cn("space-y-4", className)}>
       {/* Enhanced Property Overview Card */}
@@ -127,15 +196,17 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
         }}
         onGenerateReport={() => {
           if (!feature) return;
-          const featAny = feature as any;
           void exportPropertyPdf({
             erfNumber: String(feature.erfNumber || feature.id || 'N/A'),
-            suburb: String(featAny.suburb || feature.allotmentArea || 'Cape Town Metro'),
-            zoningCode: String(feature.zoning || 'N/A'),
+            suburb: String((featAny.suburb as string | undefined) || feature.allotmentArea || 'Cape Town Metro'),
+            zoningCode: String(rawZoningCodeLabel || 'N/A'),
             officialValue:
-              feature.lastValuation || featAny.valuation || featAny.marketValueEstimate || null,
+              feature.lastValuation
+              || (featAny.valuation as number | undefined)
+              || (featAny.marketValueEstimate as number | undefined)
+              || null,
             lngLat: resolveParcelExportLngLat(feature),
-            areaSqm: featAny.extentSqm || featAny.areaSqm || null,
+            areaSqm: resolvedAreaSqm,
             properties: feature as Record<string, any>,
           });
         }}
@@ -216,15 +287,19 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
             <Map className="h-3 w-3" /> Area
           </span>
           <p className="tabular-nums font-mono text-xs font-semibold text-fg-primary">
-            {feature.properties?.['SHAPE.STArea()'] ? `${Math.round(feature.properties['SHAPE.STArea()'] as number).toLocaleString()} m²` : 'Not available from source'}
+            {resolvedAreaSqm != null ? `${resolvedAreaSqm.toLocaleString()} m²` : 'Not available from source'}
           </p>
         </div>
         <div className="bg-elevated/80 backdrop-blur-xs p-3 rounded-xl border border-border-default/80">
           <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider flex items-center gap-1.5 mb-1">
             <Tag className="h-3 w-3" /> Zoning DMS
           </span>
-          <p className="tabular-nums font-mono text-xs font-bold text-primary-700 dark:text-primary-300">{feature.zoningCategory || 'Category'}</p>
-          <p className="text-xs font-medium text-fg-secondary truncate" title={feature.zoning || ''}>{feature.zoning || 'Description'}</p>
+          <p className="tabular-nums font-mono text-xs font-bold text-primary-700 dark:text-primary-300">
+            {zoningCategoryLabel ?? 'Not available'}
+          </p>
+          <p className="text-xs font-medium text-fg-secondary truncate" title={zoningCodeLabel ?? 'Zoning unavailable'}>
+            {zoningCodeLabel ?? 'Zoning unavailable'}
+          </p>
         </div>
         {elevation !== null && (
           <div className="bg-elevated/80 backdrop-blur-xs p-3 rounded-xl border border-border-default/80 col-span-2 flex items-center justify-between">

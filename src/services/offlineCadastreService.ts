@@ -8,9 +8,14 @@
  *   network dependencies.
  *
  * RESPONSIBILITIES:
- *   - Manage IndexedDB database 'capewise-cadastre-offline-v1' with partitioned stores:
- *     'records' (lightweight search metadata), 'geometries' (lazy-loaded polygons),
+ *   - Manage IndexedDB database 'capewise-cadastre-offline-v2' with partitioned stores:
+ *     'records' (lightweight search metadata indexed by erfNumber, suburb, shardKey,
+ *     recordProvenance, and syncedAt), 'geometries' (lazy-loaded polygons),
  *     and 'shards' (hierarchical suburb ingestion state).
+ *   - Perform non-blocking best-effort deletion of legacy 'capewise-cadastre-offline-v1'
+ *     once per session at startup.
+ *   - Enforce fail-closed LIVE_SYNCED_CACHE provenance allowlist on production reads
+ *     and prune expired TTL records at startup and during periodic idle sweeps.
  *   - Enforce strict EPSG:4326 [longitude, latitude] spatial invariants, Cape Town
  *     metropolitan bounding box ([18.2, 19.1] lon, [-34.4, -33.5] lat), and Null-Island rejection.
  *   - Execute street synonym normalization ('rd' <-> 'road', 'st' <-> 'street', etc.)
@@ -52,6 +57,11 @@
  *   - Precomputed normalized address/suburb strings and lowercase fields at hydration and IndexedDB
  *     warm load; added in-memory secondary indexes (exact erf, erf prefix, token, token prefix,
  *     address word, suburb) and bounded top-K heap selection to eliminate linear scans and per-query regex passes.
+ *   - Cut over IndexedDB namespace to 'capewise-cadastre-offline-v2' (DB_VERSION = 1) with
+ *     recordProvenance and syncedAt indexes, non-blocking legacy v1 database deletion,
+ *     fail-closed LIVE_SYNCED_CACHE allowlist (isAllowedRecordProvenance), warm-load
+ *     defense-in-depth purge, onblocked in-memory fallback, and automatic startup +
+ *     periodic idle TTL pruning.
  *
  * AI AGENT NOTES:
  *   - Never flip coordinates: EPSG:4326 format is strictly [longitude, latitude].
@@ -196,7 +206,8 @@ export const STREET_SYNONYMS: Record<string, string> = {
   'parkway': 'parkway',
 };
 
-const DB_NAME = 'capewise-cadastre-offline-v1';
+const DB_NAME = 'capewise-cadastre-offline-v2';
+const LEGACY_DB_NAME = 'capewise-cadastre-offline-v1';
 const DB_VERSION = 1;
 const STORE_RECORDS = 'records';
 const STORE_GEOMETRIES = 'geometries';
@@ -247,10 +258,13 @@ let lastSearchMetrics: OfflineSearchMetrics = {
 };
 
 let forcedFallback = false;
+let indexedDbBlocked = false;
 let isInitialized = false;
 let isHydrating = false;
 let initPromise: Promise<void> | null = null;
 let hydrationWorker: Worker | null = null;
+let legacyDbCleanupAttempted = false;
+let stalePruneIntervalId: ReturnType<typeof setInterval> | null = null;
 let maxOfflineRecords = DEFAULT_MAX_OFFLINE_RECORDS;
 let offlineCacheTtlMs = DEFAULT_OFFLINE_CACHE_TTL_MS;
 let workerRequestCounter = 0;
@@ -319,14 +333,78 @@ export function isSyntheticSeedHydrationAllowed(options?: InitializeOfflineCadas
 }
 
 /**
+ * Fail-closed provenance allowlist:
+ * - Production mode (!allowSynthetic) admits only explicit LIVE_SYNCED_CACHE records.
+ * - Explicit demo/test mode (allowSynthetic) additionally admits SYNTHETIC_SEED records.
+ * - Records with missing or unrecognized provenance are always rejected.
+ */
+function isAllowedRecordProvenance(
+  record: Pick<OfflineParcelMetadata, 'recordProvenance'> | null | undefined,
+  allowSynthetic: boolean
+): boolean {
+  if (!record) return false;
+  if (record.recordProvenance === OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE) {
+    return true;
+  }
+  if (
+    allowSynthetic &&
+    record.recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Returns true if a record loaded from IndexedDB is a legacy wcgp-* seed fixture
+ * or lacks explicit verified provenance or a finite syncedAt timestamp.
+ */
+function shouldPurgeOnWarmLoad(rec: OfflineParcelMetadata | null | undefined): boolean {
+  if (!rec) return true;
+  if (LEGACY_SYNTHETIC_SEED_IDS.has(rec.id)) {
+    return true;
+  }
+  const hasVerifiedProvenance =
+    rec.recordProvenance === OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE ||
+    rec.recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED;
+  if (!hasVerifiedProvenance) {
+    return true;
+  }
+  if (typeof rec.syncedAt !== 'number' || !Number.isFinite(rec.syncedAt)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Warm-loads verified records from IndexedDB into in-memory secondary indexes
+ * and deletes any legacy wcgp-* seed fixtures or unverified rows from IndexedDB.
+ */
+async function warmLoadRecordsFromIndexedDb(records: OfflineParcelMetadata[]): Promise<void> {
+  const purgeIds: string[] = [];
+  for (const rec of records) {
+    if (shouldPurgeOnWarmLoad(rec)) {
+      if (rec && typeof rec.id === 'string' && rec.id.length > 0) {
+        purgeIds.push(rec.id);
+      }
+      continue;
+    }
+    indexRecord(rec);
+  }
+  if (purgeIds.length > 0) {
+    await deleteIdsFromIndexedDb(purgeIds);
+  }
+}
+
+/**
  * Returns true if an offline cache record has exceeded the active TTL window
- * or is a synthetic seed fixture.
+ * or does not have verified live_synced_cache provenance.
  */
 export function isOfflineRecordStale(
   record: Pick<OfflineParcelMetadata, 'syncedAt' | 'recordProvenance'>,
   nowMs: number = Date.now()
 ): boolean {
-  if (record.recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED) {
+  if (record.recordProvenance !== OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE) {
     return true;
   }
   if (typeof record.syncedAt !== 'number' || !Number.isFinite(record.syncedAt)) {
@@ -366,6 +444,7 @@ async function deleteIdsFromIndexedDb(ids: string[]): Promise<void> {
       }
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB eviction transaction aborted'));
     });
   } catch (e) {
     console.warn('[OfflineCadastre] IndexedDB eviction delete failed:', e);
@@ -486,16 +565,15 @@ function indexRecord(record: OfflineParcelMetadata): IndexedParcelEntry {
   const addressLower = record.addressLower ?? record.address.toLowerCase();
   const suburbLower = record.suburbLower ?? record.suburb.toLowerCase();
 
-  // Backfill onto record in memory so legacy IndexedDB records never re-normalize
-  if (record.normalizedAddress === undefined) record.normalizedAddress = normalizedAddress;
-  if (record.normalizedSuburb === undefined) record.normalizedSuburb = normalizedSuburb;
-  if (record.addressLower === undefined) record.addressLower = addressLower;
-  if (record.suburbLower === undefined) record.suburbLower = suburbLower;
-  if (record.recordProvenance === undefined) {
-    record.recordProvenance = OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE;
-  }
-  if (record.syncedAt === undefined) {
-    record.syncedAt = Date.now();
+  // Backfill precomputed address/suburb fields only for records that already carry verified provenance
+  const hasVerifiedProvenance =
+    record.recordProvenance === OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE ||
+    record.recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED;
+  if (hasVerifiedProvenance) {
+    if (record.normalizedAddress === undefined) record.normalizedAddress = normalizedAddress;
+    if (record.normalizedSuburb === undefined) record.normalizedSuburb = normalizedSuburb;
+    if (record.addressLower === undefined) record.addressLower = addressLower;
+    if (record.suburbLower === undefined) record.suburbLower = suburbLower;
   }
 
   const tokenSet = new Set<string>(record.normalizedTokens || []);
@@ -723,7 +801,7 @@ export function tokenizeAddress(text: string): string[] {
  * Checks if browser IndexedDB is supported.
  */
 export function isIndexedDbSupported(): boolean {
-  if (forcedFallback) return false;
+  if (forcedFallback || indexedDbBlocked) return false;
   if (typeof window === 'undefined' || typeof indexedDB === 'undefined') return false;
   try {
     return !!indexedDB.open;
@@ -736,7 +814,7 @@ export function isIndexedDbSupported(): boolean {
  * Checks if in-memory fallback is currently active.
  */
 export function isInMemoryFallbackActive(): boolean {
-  return forcedFallback || !isIndexedDbSupported();
+  return forcedFallback || indexedDbBlocked || !isIndexedDbSupported();
 }
 
 /**
@@ -744,10 +822,14 @@ export function isInMemoryFallbackActive(): boolean {
  */
 export function forceInMemoryFallback(active: boolean): void {
   forcedFallback = active;
+  if (!active) {
+    indexedDbBlocked = false;
+  }
 }
 
 /**
- * Opens or upgrades the IndexedDB database.
+ * Opens or initializes the v2 IndexedDB database ('capewise-cadastre-offline-v2', DB_VERSION = 1)
+ * with provenance and TTL indexes, handling onblocked gracefully via in-memory fallback.
  */
 function openOfflineDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -755,17 +837,30 @@ function openOfflineDB(): Promise<IDBDatabase> {
       reject(new Error('IndexedDB unavailable or in fallback mode'));
       return;
     }
+    let settled = false;
     try {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
 
       request.onupgradeneeded = (event) => {
-        const db = (event.target as IDBOpenDBRequest).result;
+        const req = (event.target as IDBOpenDBRequest) || request;
+        const db = req.result;
+        const tx = req.transaction ?? request.transaction;
 
         if (!db.objectStoreNames.contains(STORE_RECORDS)) {
           const recordStore = db.createObjectStore(STORE_RECORDS, { keyPath: 'id' });
           recordStore.createIndex('erfNumber', 'erfNumber', { unique: false });
           recordStore.createIndex('suburb', 'suburb', { unique: false });
           recordStore.createIndex('shardKey', 'shardKey', { unique: false });
+          recordStore.createIndex('recordProvenance', 'recordProvenance', { unique: false });
+          recordStore.createIndex('syncedAt', 'syncedAt', { unique: false });
+        } else if (tx) {
+          const recordStore = tx.objectStore(STORE_RECORDS);
+          if (!recordStore.indexNames.contains('recordProvenance')) {
+            recordStore.createIndex('recordProvenance', 'recordProvenance', { unique: false });
+          }
+          if (!recordStore.indexNames.contains('syncedAt')) {
+            recordStore.createIndex('syncedAt', 'syncedAt', { unique: false });
+          }
         }
 
         if (!db.objectStoreNames.contains(STORE_GEOMETRIES)) {
@@ -777,11 +872,45 @@ function openOfflineDB(): Promise<IDBDatabase> {
         }
       };
 
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-      request.onblocked = () => reject(new Error('IndexedDB blocked'));
+      request.onsuccess = () => {
+        const db = request.result;
+        if (settled) {
+          try {
+            db?.close?.();
+          } catch {
+            // ignore close error on late settlement
+          }
+          return;
+        }
+        settled = true;
+        if (db && typeof db.close === 'function') {
+          db.onversionchange = () => {
+            try {
+              db.close();
+            } catch {
+              // ignore
+            }
+          };
+        }
+        resolve(db);
+      };
+      request.onerror = () => {
+        if (settled) return;
+        settled = true;
+        reject(request.error);
+      };
+      request.onblocked = () => {
+        if (settled) return;
+        settled = true;
+        indexedDbBlocked = true;
+        console.warn('[OfflineCadastre] IndexedDB upgrade blocked by another open tab; falling back to in-memory storage.');
+        reject(new Error('IndexedDB blocked'));
+      };
     } catch (e) {
-      reject(e);
+      if (!settled) {
+        settled = true;
+        reject(e);
+      }
     }
   });
 }
@@ -1030,9 +1159,7 @@ export async function searchOfflineCadastre(
         req.onsuccess = () => resolve((req.result as OfflineParcelMetadata[]) || []);
         req.onerror = () => resolve([]);
       });
-      for (const r of allIndexedRecords) {
-        indexRecord(r);
-      }
+      await warmLoadRecordsFromIndexedDb(allIndexedRecords);
     } catch (e) {
       console.warn('[OfflineCadastre] Failed reading from IndexedDB:', e);
     }
@@ -1290,10 +1417,7 @@ export async function searchOfflineCadastre(
     const entry = inMemoryEntries.get(id);
     if (!entry) continue;
     const record = entry.record;
-    if (
-      !allowSynthetic &&
-      record.recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED
-    ) {
+    if (!isAllowedRecordProvenance(record, allowSynthetic)) {
       continue;
     }
     if (excludeStale && isOfflineRecordStale(record, nowMs)) {
@@ -1438,8 +1562,7 @@ export async function getOfflineRecordById(
   const nowMs = Date.now();
 
   const acceptRecord = (rec: OfflineParcelMetadata | null | undefined): OfflineParcelMetadata | null => {
-    if (!rec) return null;
-    if (!allowSynthetic && rec.recordProvenance === OfflineCadastreRecordProvenance.SYNTHETIC_SEED) {
+    if (!rec || !isAllowedRecordProvenance(rec, allowSynthetic)) {
       return null;
     }
     if (excludeStale && isOfflineRecordStale(rec, nowMs)) {
@@ -1543,6 +1666,12 @@ export async function clearOfflineCadastre(): Promise<void> {
   isInitialized = false;
   isHydrating = false;
   initPromise = null;
+  legacyDbCleanupAttempted = false;
+  indexedDbBlocked = false;
+  if (stalePruneIntervalId !== null) {
+    clearInterval(stalePruneIntervalId);
+    stalePruneIntervalId = null;
+  }
 
   if (isIndexedDbSupported()) {
     try {
@@ -1787,6 +1916,10 @@ export const CORE_CAPE_TOWN_SEED_FIXTURES: CadastreSeedInput[] = [
     recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
   }
 ];
+
+const LEGACY_SYNTHETIC_SEED_IDS = new Set<string>(
+  CORE_CAPE_TOWN_SEED_FIXTURES.map((seed) => seed.id)
+);
 
 function ensureHydrationWorker(): Worker | null {
   if (typeof Worker === 'undefined') return null;
@@ -2064,7 +2197,33 @@ export function geoJsonFeaturesToCadastreSeeds(
 }
 
 /**
- * Initializes the offline cadastre layer by warm-loading existing synced records from IndexedDB.
+ * Triggers a best-effort, non-blocking deletion of the legacy v1 IndexedDB
+ * database once per session so startup never stalls if another tab holds it open.
+ */
+function deleteLegacyOfflineDatabaseOnce(): void {
+  if (legacyDbCleanupAttempted) return;
+  if (!isIndexedDbSupported()) return;
+  if (typeof indexedDB === 'undefined' || typeof indexedDB.deleteDatabase !== 'function') return;
+
+  legacyDbCleanupAttempted = true;
+  try {
+    const request = indexedDB.deleteDatabase(LEGACY_DB_NAME);
+    if (request) {
+      request.onerror = () => {
+        // Ignore cleanup errors so startup never stalls
+      };
+      request.onblocked = () => {
+        // Ignore blocked deletion (another tab may hold legacy v1 open)
+      };
+    }
+  } catch {
+    // Ignore synchronous storage errors during best-effort cleanup
+  }
+}
+
+/**
+ * Initializes the offline cadastre layer by warm-loading existing synced records from IndexedDB,
+ * scheduling non-blocking legacy v1 database cleanup, and pruning expired TTL records.
  * Synthetic seed fixtures are strictly gated to automated tests and explicit demo mode.
  */
 export async function initializeOfflineCadastre(
@@ -2075,19 +2234,26 @@ export async function initializeOfflineCadastre(
 
   const task = (async () => {
     try {
+      deleteLegacyOfflineDatabaseOnce();
+
       if (inMemoryEntries.size === 0 && isIndexedDbSupported()) {
-        const db = await openOfflineDB();
-        const existingRecords = await new Promise<OfflineParcelMetadata[]>((resolve) => {
-          const tx = db.transaction(STORE_RECORDS, 'readonly');
-          const store = tx.objectStore(STORE_RECORDS);
-          const req = store.getAll();
-          req.onsuccess = () => resolve((req.result as OfflineParcelMetadata[]) || []);
-          req.onerror = () => resolve([]);
-        });
-        for (const rec of existingRecords) {
-          indexRecord(rec);
+        try {
+          const db = await openOfflineDB();
+          const existingRecords = await new Promise<OfflineParcelMetadata[]>((resolve) => {
+            const tx = db.transaction(STORE_RECORDS, 'readonly');
+            const store = tx.objectStore(STORE_RECORDS);
+            const req = store.getAll();
+            req.onsuccess = () => resolve((req.result as OfflineParcelMetadata[]) || []);
+            req.onerror = () => resolve([]);
+          });
+          await warmLoadRecordsFromIndexedDb(existingRecords);
+        } catch (dbErr) {
+          console.warn('[OfflineCadastre] IndexedDB warm-load unavailable, using in-memory fallback:', dbErr);
         }
       }
+
+      // Evict expired live-synced cache entries and any unverified rows on startup
+      await pruneStaleOfflineRecords();
 
       if (allowSynthetic) {
         const nowMs = Date.now();
@@ -2111,14 +2277,55 @@ export async function initializeOfflineCadastre(
 }
 
 /**
+ * Schedules a lightweight periodic idle sweep to evict expired offline cache records
+ * during long-lived browser sessions.
+ */
+function schedulePeriodicStalePrune(): void {
+  if (typeof window === 'undefined' || stalePruneIntervalId !== null) return;
+
+  const sweepIntervalMs = Math.max(
+    60_000,
+    Math.min(offlineCacheTtlMs, Math.floor(DEFAULT_OFFLINE_CACHE_TTL_MS / 3))
+  );
+
+  const runIdleSweep = () => {
+    if (inMemoryRecords.size === 0) return;
+    const executePrune = () => {
+      void pruneStaleOfflineRecords().catch((err) => {
+        console.warn('[OfflineCadastre] Periodic TTL prune warning:', err);
+      });
+    };
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      (
+        window as unknown as {
+          requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => void;
+        }
+      ).requestIdleCallback(executePrune, { timeout: 5000 });
+    } else {
+      setTimeout(executePrune, 0);
+    }
+  };
+
+  stalePruneIntervalId = setInterval(runIdleSweep, sweepIntervalMs);
+  if (
+    stalePruneIntervalId &&
+    typeof (stalePruneIntervalId as unknown as { unref?: () => void }).unref === 'function'
+  ) {
+    (stalePruneIntervalId as unknown as { unref: () => void }).unref();
+  }
+}
+
+/**
  * Initiates progressive background readiness on requestIdleCallback: warm-loads any
- * persisted live-synced IndexedDB records and prepares the Web Worker for live batches.
+ * persisted live-synced IndexedDB records, prepares the Web Worker for live batches,
+ * and schedules periodic idle TTL pruning sweeps.
  * Never hydrates CORE_CAPE_TOWN_SEED_FIXTURES in production runtime.
  */
 export function startProgressiveHydration(
   options: InitializeOfflineCadastreOptions = {}
 ): void {
   if (typeof window === 'undefined') return;
+  schedulePeriodicStalePrune();
   if (isInitialized || isHydrating) return;
 
   const scheduleIdle = (callback: () => void) => {
@@ -2139,6 +2346,7 @@ export function startProgressiveHydration(
     const allowSynthetic = isSyntheticSeedHydrationAllowed(options);
 
     if (allowSynthetic && typeof Worker !== 'undefined') {
+      deleteLegacyOfflineDatabaseOnce();
       const nowMs = Date.now();
       const taggedSeeds = CORE_CAPE_TOWN_SEED_FIXTURES.map((seed) => ({
         ...seed,
