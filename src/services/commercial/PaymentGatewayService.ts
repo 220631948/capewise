@@ -761,8 +761,18 @@ export class StripePaymentProvider implements IPaymentProvider {
       return false;
     }
 
-    const payload = typeof rawBody === 'string' ? rawBody : JSON.stringify(rawBody);
-    const signedPayload = `${timestamp}.${payload}`;
+    let payloadBuf: Buffer;
+    if (Buffer.isBuffer(rawBody)) {
+      if (rawBody.length === 0) return false;
+      payloadBuf = rawBody;
+    } else if (rawBody instanceof Uint8Array) {
+      if (rawBody.byteLength === 0) return false;
+      payloadBuf = Buffer.from(rawBody.buffer, rawBody.byteOffset, rawBody.byteLength);
+    } else {
+      const payload = typeof rawBody === 'string' ? rawBody : JSON.stringify(rawBody);
+      payloadBuf = Buffer.from(payload, 'utf-8');
+    }
+    const signedPayload = Buffer.concat([Buffer.from(`${timestamp}.`, 'utf-8'), payloadBuf]);
     const expectedSignature = crypto
       .createHmac('sha256', this.config.webhookSecret)
       .update(signedPayload)
@@ -970,14 +980,27 @@ export class PaymentGatewayService {
   }
 
   /**
+   * Expose the configured payment provider instance for webhook preflight guards.
+   */
+  public getProvider(): IPaymentProvider | undefined {
+    return this.provider;
+  }
+
+  /**
    * Verify an incoming PSP webhook signature via the configured provider.
    * Public wrapper so route handlers can validate webhooks before processing.
+   * Passes exact raw request bytes to StripePaymentProvider when available so
+   * HMAC verification does not depend on JSON re-serialization whitespace.
    */
   public async verifyWebhookSignature(
     headers: Record<string, any>,
-    rawBody: any
+    rawBody: any,
+    rawBuffer?: Buffer
   ): Promise<boolean> {
     if (!this.provider) return false;
+    if (this.provider instanceof StripePaymentProvider && rawBuffer !== undefined) {
+      return this.provider.verifyWebhook(headers, rawBuffer);
+    }
     return this.provider.verifyWebhook(headers, rawBody);
   }
 
