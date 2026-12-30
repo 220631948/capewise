@@ -84,15 +84,15 @@ export const AuditTrail = () => {
   if (!isTenantAdmin) return null;
 
   return (
-    <Card className="bg-surface-900 border-surface-800 text-surface-200">
-      <CardHeader className="border-b border-surface-800 bg-surface-900 px-6 py-4">
+    <Card className="bg-elevated border-border-default text-fg-primary">
+      <CardHeader className="border-b border-border-subtle bg-elevated px-6 py-4">
         <div className="flex items-center gap-3">
            <div className="w-10 h-10 rounded-xl bg-state-success/10 border border-state-success/20 flex items-center justify-center">
               <ShieldCheck className="w-5 h-5 text-state-success" />
            </div>
            <div>
-             <CardTitle className="text-white text-base">Security Audit Trail</CardTitle>
-             <p className="text-xs text-surface-400 font-mono">Tenant Immutable Operations Log</p>
+             <CardTitle className="text-fg-primary text-base">Security Audit Trail</CardTitle>
+             <p className="text-xs text-fg-secondary font-mono">Tenant Immutable Operations Log</p>
            </div>
         </div>
       </CardHeader>
@@ -102,32 +102,32 @@ export const AuditTrail = () => {
             <Loader2 className="w-6 h-6 animate-spin text-state-success" />
           </div>
         ) : logs.length === 0 ? (
-          <div className="text-center py-10 bg-surface-800/20 border-b border-surface-800">
-            <Activity className="w-6 h-6 text-surface-600 mx-auto mb-2" />
-            <p className="text-sm font-medium text-surface-400">No recent security events</p>
+          <div className="text-center py-10 bg-muted/50 border-b border-border-subtle">
+            <Activity className="w-6 h-6 text-fg-muted mx-auto mb-2" />
+            <p className="text-sm font-medium text-fg-secondary">No recent security events</p>
           </div>
         ) : (
-          <div className="divide-y divide-surface-800/50">
+          <div className="divide-y divide-border-subtle">
             {logs.map((log) => (
-              <div key={log.id} className="p-4 hover:bg-surface-800/30 transition-colors">
+              <div key={log.id} className="p-4 hover:bg-muted/50 transition-colors">
                 <div className="flex items-center justify-between mb-1.5">
                    <div className="flex items-center gap-2">
-                     <span className="text-xs font-bold text-white uppercase tracking-wider">{log.action?.replace(/_/g, ' ')}</span>
-                     <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-surface-800 border border-surface-700 font-mono text-surface-400 flex items-center gap-1">
+                     <span className="text-xs font-bold text-fg-primary uppercase tracking-wider">{log.action?.replace(/_/g, ' ')}</span>
+                     <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-muted border border-border-default font-mono text-fg-secondary flex items-center gap-1">
                         <Clock className="w-3 h-3" />
                         {(toFirestoreDate(log.timestamp) ?? new Date()).toLocaleString()}
                      </span>
                    </div>
-                   <span className="text-[10px] uppercase font-mono text-primary-400/80 font-bold bg-primary-950/30 px-2 py-0.5 rounded">
+                   <span className="text-[10px] uppercase font-mono text-primary-700 dark:text-primary-300 font-bold bg-primary-500/10 px-2 py-0.5 rounded">
                      {log.actorEmail} ({log.actorRole})
                    </span>
                 </div>
-                <div className="text-[11px] text-surface-400 flex items-center gap-2">
-                  <FileText className="w-3.5 h-3.5 text-surface-500 shrink-0" />
+                <div className="text-[11px] text-fg-secondary flex items-center gap-2">
+                  <FileText className="w-3.5 h-3.5 text-fg-muted shrink-0" />
                   <span className="truncate">Target ID: {log.targetId} {log.justification ? ` | Justification: ${log.justification}` : ''}</span>
                 </div>
                 {log.metadata && Object.keys(log.metadata).length > 0 && (
-                  <div className="mt-2 text-caption bg-surface-900/50 p-2 rounded border border-surface-800 font-mono text-surface-500 max-w-full overflow-hidden truncate">
+                  <div className="mt-2 text-caption bg-muted/60 p-2 rounded border border-border-subtle font-mono text-fg-muted max-w-full overflow-hidden truncate">
                     {JSON.stringify(log.metadata)}
                   </div>
                 )}

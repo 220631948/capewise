@@ -188,11 +188,11 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
       setDeletionTicketId(String(payload.referenceId || payload.id || ''));
       setIsDeleteDialogOpen(false);
     } catch (err: unknown) {
-      const errMessage = err instanceof Error ? err.message : undefined;
+      const msg = err instanceof Error ? err.message : '';
       setDeletionError(
-        errMessage === 'Failed to fetch'
+        msg === 'Failed to fetch'
           ? 'Could not reach the server. Check your connection and try again.'
-          : errMessage || 'Could not submit account deletion request.',
+          : msg || 'Could not submit account deletion request.',
       );
       setIsDeleteDialogOpen(false);
     } finally {
@@ -285,7 +285,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
       setIsEditing(false);
     } catch (err: unknown) {
       console.error(err);
-      setError((err instanceof Error ? err.message : undefined) || 'Failed to update profile.');
+      setError((err instanceof Error ? err.message : '') || 'Failed to update profile.');
     } finally {
       setIsSaving(false);
     }
@@ -333,7 +333,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
       setIsEditingPrefs(false);
     } catch (err: unknown) {
       console.error(err);
-      setError((err instanceof Error ? err.message : undefined) || 'Failed to update map preferences.');
+      setError((err instanceof Error ? err.message : '') || 'Failed to update map preferences.');
     } finally {
       setIsSaving(false);
     }
@@ -676,7 +676,7 @@ export const ProfilePage = ({ layerPreferencesOverride }: ProfilePageProps = {})
                    <Button
                      type="submit"
                      disabled={isSaving || preferredLayers.length > CRITICAL_LAYER_COUNT}
-                     className="bg-surface-900 text-white hover:bg-surface-800"
+                     className="bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover"
                    >
                       {isSaving ? 'Saving...' : 'Save Preferences'}
                    </Button>
