@@ -35,6 +35,8 @@
  *   Output: Exported types consumed by tab components and RightDetailDrawer
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added optional selectedSectionalUnitId and onClearSelectedSectionalUnit
+ *     to DrawerTabContext for prop-driven sectional unit selection from MapPage.
  *   - 2026-12-25: Added resolveValidDrawerTab to validate activeTab against the
  *     rendered tabs list synchronously and fall back to 'overview'.
  *   - 2026-11-11 (Drawer tabs): Added optional short label to DrawerTab so the tab bar
@@ -293,6 +295,10 @@ export interface DrawerTabContext {
   }) => void;
   /** Opens commercial dossier checkout pre-selected to Tier 1 or Tier 2 */
   onOpenCommercialCheckout?: (initialProfile?: DossierProfile) => void;
+  /** Sectional unit ID selected from the map overlay (PBI-015) */
+  selectedSectionalUnitId?: string | null;
+  /** Clears the map-selected sectional unit ID when returning to roster or switching parcels */
+  onClearSelectedSectionalUnit?: () => void;
   /** Optional suburb-level headroom summary (EXP-01) */
   suburbHeadroom?: {
     suburb: string;
