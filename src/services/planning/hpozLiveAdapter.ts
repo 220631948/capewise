@@ -37,6 +37,10 @@
  * CHANGE NOTES:
  *   - 2026-12-06: Created for Beyond Limits Cycle 2 (DATA-022 live HPOZ wiring +
  *     GeoAI heritage_lookup grounding).
+ *   - 2026-12-30: Added WeakMap-cached AABB spatial index with pre-wrapped Turf
+ *     geometries, conservative lower-bound distance pruning, static feature
+ *     memoization, and single-flight in-flight fetch coalescing with cache
+ *     generation invalidation.
  *
  * AI AGENT NOTES:
  *   - Coordinate order is strictly [longitude, latitude] (EPSG:4326).
@@ -64,6 +68,10 @@ export const LIVE_HERITAGE_DATASET_ID = 'DATA-022';
 const DEFAULT_TIMEOUT_MS = 12_000;
 const MAX_RESPONSE_BYTES = 3_000_000;
 const CACHE_TTL_MS = 15 * 60 * 1000;
+const EARTH_RADIUS_METERS = 6_371_008.8;
+const DEG_TO_RAD = Math.PI / 180;
+const METERS_PER_DEG_LAT = EARTH_RADIUS_METERS * DEG_TO_RAD;
+const AABB_LOWER_BOUND_SAFETY_FACTOR = 0.99;
 
 export type HeritageVerdict =
   | 'INSIDE_MAPPED_HPOZ'
@@ -151,10 +159,56 @@ interface LiveCacheEntry {
   retrievedAtIso: string;
 }
 
+type AabbTuple = readonly [minLng: number, minLat: number, maxLng: number, maxLat: number];
+
+interface IndexedPolygonPart {
+  bbox: AabbTuple;
+  turfPolygon: Feature<Polygon>;
+}
+
+interface IndexedHpozFeature {
+  feature: NormalizedHpozFeature;
+  bbox: AabbTuple;
+  turfGeometry: Feature<Polygon | MultiPolygon>;
+  parts: IndexedPolygonPart[];
+}
+
+export interface HpozEvalMetrics {
+  totalFeatures: number;
+  pointInPolygonCalls: number;
+  distanceCalls: number;
+  aabbPrunedPass1: number;
+  aabbPrunedPass2: number;
+}
+
 let liveCache: LiveCacheEntry | null = null;
+let inFlightFetch: Promise<{ features: NormalizedHpozFeature[]; retrievedAt: string }> | null = null;
+let cacheGeneration = 0;
+
+let memoizedStaticFeatures: NormalizedHpozFeature[] | null = null;
+const featureArrayIndexCache = new WeakMap<NormalizedHpozFeature[], IndexedHpozFeature[]>();
+const singleFeatureIndexCache = new WeakMap<NormalizedHpozFeature, IndexedHpozFeature>();
+
+let lastEvalTotalFeatures = 0;
+let lastEvalPointInPolygonCalls = 0;
+let lastEvalDistanceCalls = 0;
+let lastEvalAabbPrunedPass1 = 0;
+let lastEvalAabbPrunedPass2 = 0;
+
+export function getLastHpozEvalMetrics(): HpozEvalMetrics {
+  return {
+    totalFeatures: lastEvalTotalFeatures,
+    pointInPolygonCalls: lastEvalPointInPolygonCalls,
+    distanceCalls: lastEvalDistanceCalls,
+    aabbPrunedPass1: lastEvalAabbPrunedPass1,
+    aabbPrunedPass2: lastEvalAabbPrunedPass2,
+  };
+}
 
 export function clearLiveHpozCache(): void {
   liveCache = null;
+  inFlightFetch = null;
+  cacheGeneration += 1;
 }
 
 function cleanStr(val: unknown): string | null {
@@ -224,7 +278,10 @@ function isValidGeometry(geom: unknown): geom is Polygon | MultiPolygon {
 }
 
 export function normalizeStaticHpozFeatures(): NormalizedHpozFeature[] {
-  return COCT_HERITAGE_BOUNDARIES.features.map((f) => ({
+  if (memoizedStaticFeatures) {
+    return memoizedStaticFeatures;
+  }
+  const normalized: NormalizedHpozFeature[] = COCT_HERITAGE_BOUNDARIES.features.map((f) => ({
     type: 'Feature',
     id: f.id ?? f.properties.zoneId,
     properties: {
@@ -242,6 +299,9 @@ export function normalizeStaticHpozFeatures(): NormalizedHpozFeature[] {
     },
     geometry: f.geometry,
   }));
+  memoizedStaticFeatures = normalized;
+  getOrBuildFeatureIndex(normalized);
+  return normalized;
 }
 
 export function parseLiveHpozGeoJson(raw: unknown): NormalizedHpozFeature[] {
@@ -364,29 +424,178 @@ export function evaluateSection34(
   };
 }
 
-function pointToFeatureDistanceMeters(
-  evalPt: ReturnType<typeof point>,
-  geom: Polygon | MultiPolygon
-): number {
-  if (geom.type === 'Polygon') {
-    return pointToPolygonDistance(evalPt, polygon(geom.coordinates), { units: 'meters' });
+function computePolygonRingsAabb(rings: Position[][]): AabbTuple {
+  let minLng = Infinity;
+  let minLat = Infinity;
+  let maxLng = -Infinity;
+  let maxLat = -Infinity;
+
+  for (let r = 0; r < rings.length; r++) {
+    const ring = rings[r];
+    for (let i = 0; i < ring.length; i++) {
+      const pt = ring[i];
+      const lng = pt[0];
+      const lat = pt[1];
+      if (lng < minLng) minLng = lng;
+      if (lat < minLat) minLat = lat;
+      if (lng > maxLng) maxLng = lng;
+      if (lat > maxLat) maxLat = lat;
+    }
   }
-  let min = Infinity;
-  for (const rings of geom.coordinates) {
-    const d = pointToPolygonDistance(evalPt, polygon(rings), { units: 'meters' });
-    if (d < min) min = d;
-  }
-  return min;
+
+  return [minLng, minLat, maxLng, maxLat];
 }
 
-function pointInsideFeature(
-  evalPt: ReturnType<typeof point>,
-  geom: Polygon | MultiPolygon
-): boolean {
+function indexSingleFeature(feature: NormalizedHpozFeature): IndexedHpozFeature {
+  const cached = singleFeatureIndexCache.get(feature);
+  if (cached) return cached;
+
+  const geom = feature.geometry;
+  let indexed: IndexedHpozFeature;
+
   if (geom.type === 'Polygon') {
-    return booleanPointInPolygon(evalPt, polygon(geom.coordinates));
+    const bbox = computePolygonRingsAabb(geom.coordinates);
+    const turfPolygon = polygon(geom.coordinates);
+    indexed = {
+      feature,
+      bbox,
+      turfGeometry: turfPolygon,
+      parts: [{ bbox, turfPolygon }],
+    };
+  } else {
+    let minLng = Infinity;
+    let minLat = Infinity;
+    let maxLng = -Infinity;
+    let maxLat = -Infinity;
+    const parts: IndexedPolygonPart[] = new Array(geom.coordinates.length);
+
+    for (let i = 0; i < geom.coordinates.length; i++) {
+      const rings = geom.coordinates[i];
+      const partBbox = computePolygonRingsAabb(rings);
+      if (partBbox[0] < minLng) minLng = partBbox[0];
+      if (partBbox[1] < minLat) minLat = partBbox[1];
+      if (partBbox[2] > maxLng) maxLng = partBbox[2];
+      if (partBbox[3] > maxLat) maxLat = partBbox[3];
+      parts[i] = {
+        bbox: partBbox,
+        turfPolygon: polygon(rings),
+      };
+    }
+
+    indexed = {
+      feature,
+      bbox: [minLng, minLat, maxLng, maxLat],
+      turfGeometry: multiPolygon(geom.coordinates),
+      parts,
+    };
   }
-  return booleanPointInPolygon(evalPt, multiPolygon(geom.coordinates));
+
+  singleFeatureIndexCache.set(feature, indexed);
+  return indexed;
+}
+
+function getOrBuildFeatureIndex(features: NormalizedHpozFeature[]): IndexedHpozFeature[] {
+  const cached = featureArrayIndexCache.get(features);
+  if (cached) return cached;
+
+  const indexed: IndexedHpozFeature[] = new Array(features.length);
+  for (let i = 0; i < features.length; i++) {
+    indexed[i] = indexSingleFeature(features[i]);
+  }
+  featureArrayIndexCache.set(features, indexed);
+  return indexed;
+}
+
+function pointInAabb(lng: number, lat: number, bbox: AabbTuple): boolean {
+  return lng >= bbox[0] && lng <= bbox[2] && lat >= bbox[1] && lat <= bbox[3];
+}
+
+function computeAabbLowerBoundMeters(lng: number, lat: number, bbox: AabbTuple): number {
+  const [minLng, minLat, maxLng, maxLat] = bbox;
+  const dxDeg = lng < minLng ? minLng - lng : lng > maxLng ? lng - maxLng : 0;
+  const dyDeg = lat < minLat ? minLat - lat : lat > maxLat ? lat - maxLat : 0;
+
+  if (dxDeg === 0 && dyDeg === 0) {
+    return 0;
+  }
+
+  const dyMeters = dyDeg * METERS_PER_DEG_LAT;
+  if (dxDeg > 90) {
+    return dyMeters * AABB_LOWER_BOUND_SAFETY_FACTOR;
+  }
+
+  const maxAbsLat = Math.min(90, Math.max(Math.abs(lat), Math.abs(minLat), Math.abs(maxLat)));
+  const dxMeters = dxDeg * METERS_PER_DEG_LAT * Math.cos(maxAbsLat * DEG_TO_RAD);
+  return Math.hypot(dxMeters, dyMeters) * AABB_LOWER_BOUND_SAFETY_FACTOR;
+}
+
+function pointInsideIndexedFeature(
+  evalPt: ReturnType<typeof point>,
+  lng: number,
+  lat: number,
+  item: IndexedHpozFeature
+): boolean {
+  if (!pointInAabb(lng, lat, item.bbox)) {
+    return false;
+  }
+  if (item.parts.length > 1) {
+    let inAnyPart = false;
+    for (let i = 0; i < item.parts.length; i++) {
+      if (pointInAabb(lng, lat, item.parts[i].bbox)) {
+        inAnyPart = true;
+        break;
+      }
+    }
+    if (!inAnyPart) {
+      return false;
+    }
+  }
+  lastEvalPointInPolygonCalls += 1;
+  return booleanPointInPolygon(evalPt, item.turfGeometry);
+}
+
+function pointToIndexedFeatureDistanceMeters(
+  evalPt: ReturnType<typeof point>,
+  lng: number,
+  lat: number,
+  item: IndexedHpozFeature,
+  currentBestMeters: number
+): number {
+  const { parts } = item;
+  if (parts.length === 1) {
+    lastEvalDistanceCalls += 1;
+    return pointToPolygonDistance(evalPt, parts[0].turfPolygon, { units: 'meters' });
+  }
+
+  const partCandidates: Array<{ part: IndexedPolygonPart; lowerBound: number }> = new Array(parts.length);
+  for (let i = 0; i < parts.length; i++) {
+    partCandidates[i] = {
+      part: parts[i],
+      lowerBound: computeAabbLowerBoundMeters(lng, lat, parts[i].bbox),
+    };
+  }
+  partCandidates.sort((a, b) => a.lowerBound - b.lowerBound);
+
+  let min = Infinity;
+  let cutoff = currentBestMeters;
+  for (let i = 0; i < partCandidates.length; i++) {
+    const candidate = partCandidates[i];
+    if (candidate.lowerBound >= cutoff) {
+      break;
+    }
+    lastEvalDistanceCalls += 1;
+    const d = pointToPolygonDistance(evalPt, candidate.part.turfPolygon, { units: 'meters' });
+    if (d <= 0) {
+      return d;
+    }
+    if (d < min) {
+      min = d;
+      if (d < cutoff) {
+        cutoff = d;
+      }
+    }
+  }
+  return min;
 }
 
 function extractCoordinates(
@@ -477,13 +686,11 @@ export function evaluateHeritageAgainstFeatures(
   }
 
   try {
-    const evalPt = point(coords);
-
-    for (const feature of features) {
-      if (pointInsideFeature(evalPt, feature.geometry)) {
-        return buildInsideResult(feature, section34, meta);
-      }
-    }
+    lastEvalTotalFeatures = features.length;
+    lastEvalPointInPolygonCalls = 0;
+    lastEvalDistanceCalls = 0;
+    lastEvalAabbPrunedPass1 = 0;
+    lastEvalAabbPrunedPass2 = 0;
 
     if (features.length === 0) {
       return {
@@ -510,17 +717,59 @@ export function evaluateHeritageAgainstFeatures(
       };
     }
 
+    const evalPt = point(coords);
+    const [lng, lat] = coords;
+    const indexed = getOrBuildFeatureIndex(features);
+
+    for (let i = 0; i < indexed.length; i++) {
+      const callsBefore = lastEvalPointInPolygonCalls;
+      if (pointInsideIndexedFeature(evalPt, lng, lat, indexed[i])) {
+        return buildInsideResult(indexed[i].feature, section34, meta);
+      }
+      if (lastEvalPointInPolygonCalls === callsBefore) {
+        lastEvalAabbPrunedPass1 += 1;
+      }
+    }
+
+    const candidates: Array<{ item: IndexedHpozFeature; lowerBound: number; originalIndex: number }> =
+      new Array(indexed.length);
+    for (let i = 0; i < indexed.length; i++) {
+      candidates[i] = {
+        item: indexed[i],
+        lowerBound: computeAabbLowerBoundMeters(lng, lat, indexed[i].bbox),
+        originalIndex: i,
+      };
+    }
+    candidates.sort((a, b) => a.lowerBound - b.lowerBound || a.originalIndex - b.originalIndex);
+
     let minDistanceMeters = Infinity;
     let nearestFeature = features[0];
+    let nearestOriginalIndex = 0;
 
-    for (const feature of features) {
-      const d = pointToFeatureDistanceMeters(evalPt, feature.geometry);
-      if (d <= 0) {
-        return buildInsideResult(feature, section34, meta);
+    for (let i = 0; i < candidates.length; i++) {
+      const candidate = candidates[i];
+      if (candidate.lowerBound >= minDistanceMeters) {
+        lastEvalAabbPrunedPass2 += candidates.length - i;
+        break;
       }
-      if (d < minDistanceMeters) {
+
+      const d = pointToIndexedFeatureDistanceMeters(
+        evalPt,
+        lng,
+        lat,
+        candidate.item,
+        minDistanceMeters
+      );
+      if (d <= 0) {
+        return buildInsideResult(candidate.item.feature, section34, meta);
+      }
+      if (
+        d < minDistanceMeters ||
+        (d === minDistanceMeters && candidate.originalIndex < nearestOriginalIndex)
+      ) {
         minDistanceMeters = d;
-        nearestFeature = feature;
+        nearestFeature = candidate.item.feature;
+        nearestOriginalIndex = candidate.originalIndex;
       }
     }
 
@@ -609,9 +858,15 @@ export async function fetchLiveHpozFeatures(
   const nowFn = deps.now ?? (() => new Date());
   const nowDate = nowFn();
   const nowMs = nowDate.getTime();
+  const canUseSharedCache = !deps.bypassCache && !deps.endpoint;
 
-  if (!deps.bypassCache && !deps.endpoint && liveCache && nowMs - liveCache.fetchedAtMs < CACHE_TTL_MS) {
-    return { features: liveCache.features, retrievedAt: liveCache.retrievedAtIso };
+  if (canUseSharedCache) {
+    if (liveCache && nowMs - liveCache.fetchedAtMs < CACHE_TTL_MS) {
+      return { features: liveCache.features, retrievedAt: liveCache.retrievedAtIso };
+    }
+    if (inFlightFetch) {
+      return inFlightFetch;
+    }
   }
 
   const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
@@ -619,6 +874,7 @@ export async function fetchLiveHpozFeatures(
     throw new Error('fetch is not available for live HPOZ query');
   }
 
+  const requestGeneration = cacheGeneration;
   const baseUrl = deps.endpoint ?? ODP_SPLIT_3_HPOZ_URL;
   const params = new URLSearchParams({
     where: '1=1',
@@ -631,36 +887,54 @@ export async function fetchLiveHpozFeatures(
   });
 
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const res = await fetchImpl(`${baseUrl}?${params.toString()}`, {
-    method: 'GET',
-    headers: { Accept: 'application/geo+json, application/json' },
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) {
-    throw new Error(`HPOZ live upstream HTTP ${res.status}`);
-  }
-  const rawText = await res.text();
 
-  if (rawText.length > MAX_RESPONSE_BYTES) {
-    throw new Error('HPOZ live response exceeded size budget');
+  let fetchPromise: Promise<{ features: NormalizedHpozFeature[]; retrievedAt: string }> | null = null;
+  fetchPromise = (async (): Promise<{ features: NormalizedHpozFeature[]; retrievedAt: string }> => {
+    try {
+      const res = await fetchImpl(`${baseUrl}?${params.toString()}`, {
+        method: 'GET',
+        headers: { Accept: 'application/geo+json, application/json' },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) {
+        throw new Error(`HPOZ live upstream HTTP ${res.status}`);
+      }
+      const rawText = await res.text();
+
+      if (rawText.length > MAX_RESPONSE_BYTES) {
+        throw new Error('HPOZ live response exceeded size budget');
+      }
+
+      const parsed = JSON.parse(rawText);
+      const features = parseLiveHpozGeoJson(parsed);
+      if (features.length === 0) {
+        throw new Error('HPOZ live endpoint returned zero valid polygons');
+      }
+
+      getOrBuildFeatureIndex(features);
+
+      const retrievedAt = nowDate.toISOString();
+      if (!deps.endpoint && requestGeneration === cacheGeneration) {
+        liveCache = {
+          features,
+          fetchedAtMs: nowMs,
+          retrievedAtIso: retrievedAt,
+        };
+      }
+
+      return { features, retrievedAt };
+    } finally {
+      if (canUseSharedCache && inFlightFetch === fetchPromise) {
+        inFlightFetch = null;
+      }
+    }
+  })();
+
+  if (canUseSharedCache) {
+    inFlightFetch = fetchPromise;
   }
 
-  const parsed = JSON.parse(rawText);
-  const features = parseLiveHpozGeoJson(parsed);
-  if (features.length === 0) {
-    throw new Error('HPOZ live endpoint returned zero valid polygons');
-  }
-
-  const retrievedAt = nowDate.toISOString();
-  if (!deps.endpoint) {
-    liveCache = {
-      features,
-      fetchedAtMs: nowMs,
-      retrievedAtIso: retrievedAt,
-    };
-  }
-
-  return { features, retrievedAt };
+  return fetchPromise;
 }
 
 export async function evaluateHeritageLive(
