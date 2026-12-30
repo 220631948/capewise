@@ -354,4 +354,74 @@ describe('BillingPlansTab UI states', () => {
       }
     );
   });
+
+  it('renders companion /pilot link when PSP is unconfigured and highlights requested plan card for billing admins only', async () => {
+    const mockFetch: typeof fetch = async (input: any) => {
+      const url = String(input);
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'free',
+              status: 'active',
+              currentPeriodStart: null,
+              currentPeriodEnd: null,
+              exportQuota: 5,
+              exportsUsed: 0,
+              maxUsers: 2,
+              monthlyPriceZar: 0,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 1, maxUsers: 2 },
+            plans: listPublicPlans(),
+            pspConfigured: false,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await withBillingTabDom(
+      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: true, highlightedPlanId: 'team' },
+      mockFetch,
+      async ({ container }) => {
+        const bannerLink = container.querySelector(
+          '[data-testid="billing-psp-banner-pilot-link"]'
+        ) as HTMLAnchorElement | null;
+        assert.ok(bannerLink, 'PSP unconfigured banner must include a companion /pilot link');
+        assert.equal(
+          bannerLink.getAttribute('href'),
+          '/pilot?intent=team_workspace&source=billing_plans'
+        );
+
+        const teamCard = container.querySelector('[data-testid="plan-card-team"]');
+        const proCard = container.querySelector('[data-testid="plan-card-pro"]');
+        assert.equal(teamCard?.getAttribute('data-highlighted'), 'true');
+        assert.equal(proCard?.getAttribute('data-highlighted'), null);
+        assert.ok(
+          container.querySelector('[data-testid="plan-highlighted-badge-team"]'),
+          'Highlighted paid plan card must render Selected badge for billing admins'
+        );
+      }
+    );
+
+    await withBillingTabDom(
+      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: false, highlightedPlanId: 'team' },
+      mockFetch,
+      async ({ container }) => {
+        const teamCard = container.querySelector('[data-testid="plan-card-team"]');
+        assert.equal(
+          teamCard?.getAttribute('data-highlighted'),
+          null,
+          'Read-only members must not see highlighted billing upgrade cards'
+        );
+        assert.equal(container.querySelector('[data-testid="plan-highlighted-badge-team"]'), null);
+      }
+    );
+  });
 });
