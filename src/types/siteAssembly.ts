@@ -201,6 +201,22 @@ export interface AssemblyCluster {
   zoningBreakdown: AssemblyZoningSlice[];
 }
 
+export interface AssemblyParcelSummary {
+  sg26: string;
+  erfNumber: string;
+  allotmentArea: string;
+  zoningCode: string;
+  areaSqm: number;
+}
+
+export interface AssemblyAdjoiningPair {
+  sg26A: string;
+  sg26B: string;
+  zoningCodeA: string;
+  zoningCodeB: string;
+  sharedLengthMeters: number;
+}
+
 export interface AssemblyEvaluationResult {
   isContiguous: boolean;
   totalParcelsSubmitted: number;
@@ -211,6 +227,9 @@ export interface AssemblyEvaluationResult {
   totalAssembledAreaSqm: number;
   internalCommonBoundaryLengthMeters: number;
   minimumClusterDistanceMeters?: number;
+  /** Normalized parcel summaries evaluated in this assemblage (enables assemblyEvaluation-only consolidation calls). */
+  parcels?: AssemblyParcelSummary[];
+  adjoiningPairs?: AssemblyAdjoiningPair[];
   advisories: AssemblyAdvisoryNotice[];
   evaluatedAt: string;
   versionPinned: {
