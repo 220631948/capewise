@@ -75,6 +75,10 @@
 #     `gh pr merge --disable-auto` (idempotently) whenever `do-not-merge`,
 #     `manual-review`, `no-automerge`, missing `auto-merge`, or `HIGH_RISK`
 #     is detected so armed PRs are immediately disarmed.
+#   - 2026-12-29: added `vars.PR_AUTOMERGE_PAUSED` pause guard after
+#     eligibility and security_gate so operators can halt new draft
+#     promotion and native auto-merge arming while keeping fail-closed
+#     disarming active.
 #
 # AI AGENT NOTES:
 #   - Never widen security-sensitive path patterns without a PR review
@@ -344,11 +348,37 @@ jobs:
           echo "✓ No security-sensitive paths detected"
           echo "high_risk=false" >> "$GITHUB_OUTPUT"
 
-      - name: Check GitHub App token configuration
+      - name: Check auto-merge pause toggle
         if: >
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
           steps.security_gate.outputs.high_risk == 'false'
+        id: pause_check
+        shell: bash
+        env:
+          PR_AUTOMERGE_PAUSED: ${{ vars.PR_AUTOMERGE_PAUSED }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+        run: |
+          set -euo pipefail
+          AUTOMERGE_PAUSED_NORM=$(printf '%s' "${PR_AUTOMERGE_PAUSED:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+          if [[ "$AUTOMERGE_PAUSED_NORM" == "true" ]]; then
+            echo "::notice::Auto-merge arming is paused via repository variable PR_AUTOMERGE_PAUSED=true. Skipping draft promotion and native auto-merge enablement for PR #$PR_NUMBER (fail-closed disarming remains active)."
+            {
+              echo "## Auto-Merge Jules PRs — Paused"
+              echo ""
+              echo "> ⏸️ **Auto-merge arming paused (\`vars.PR_AUTOMERGE_PAUSED=true\`):** Skipped draft promotion and \`gh pr merge --auto\` for PR #${PR_NUMBER}. Eligibility checks and fail-closed disarming remain active."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "paused=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "paused=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check GitHub App token configuration
+        if: >
+          steps.pr_meta.outputs.skip != 'true' &&
+          steps.eligibility.outputs.eligible == 'true' &&
+          steps.security_gate.outputs.high_risk == 'false' &&
+          steps.pause_check.outputs.paused != 'true'
         id: check_app_token
         shell: bash
         env:
@@ -367,6 +397,7 @@ jobs:
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
           steps.security_gate.outputs.high_risk == 'false' &&
+          steps.pause_check.outputs.paused != 'true' &&
           steps.check_app_token.outputs.configured == 'true'
         id: app_token
         continue-on-error: true
@@ -382,6 +413,7 @@ jobs:
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
           steps.security_gate.outputs.high_risk == 'false' &&
+          steps.pause_check.outputs.paused != 'true' &&
           steps.check_app_token.outputs.configured == 'true' &&
           steps.app_token.outputs.token == ''
         shell: bash
@@ -393,6 +425,7 @@ jobs:
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
           steps.security_gate.outputs.high_risk == 'false' &&
+          steps.pause_check.outputs.paused != 'true' &&
           steps.pr_meta.outputs.is_draft == 'true'
         shell: bash
         env:
@@ -427,7 +460,8 @@ jobs:
         if: >
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
-          steps.security_gate.outputs.high_risk == 'false'
+          steps.security_gate.outputs.high_risk == 'false' &&
+          steps.pause_check.outputs.paused != 'true'
         shell: bash
         env:
           IS_DRAFT: ${{ steps.pr_meta.outputs.is_draft }}
@@ -443,6 +477,7 @@ jobs:
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
           steps.security_gate.outputs.high_risk == 'false' &&
+          steps.pause_check.outputs.paused != 'true' &&
           steps.pr_meta.outputs.is_draft == 'false'
         id: ci_status
         shell: bash
@@ -484,6 +519,7 @@ jobs:
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
           steps.security_gate.outputs.high_risk == 'false' &&
+          steps.pause_check.outputs.paused != 'true' &&
           steps.pr_meta.outputs.is_draft == 'false' &&
           steps.ci_status.outputs.ci_passed == 'true'
         shell: bash

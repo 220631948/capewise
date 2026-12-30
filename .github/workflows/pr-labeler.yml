@@ -17,8 +17,12 @@
 #     - Zero sensitive path matches & no blocking labels ->
 #       add `auto-merge` using minted GitHub App token so GitHub fires
 #       `pull_request: labeled` to trigger `auto-merge-jules.yml`
-#   - Support manual workflow_dispatch single-PR or open-PR backfill
-#     without overriding existing `manual-review` or `do-not-merge` labels
+#   - Support manual workflow_dispatch single-PR or paginated open-PR
+#     backfill (applying both .github/labeler.yml area:* labels via
+#     .github/scripts/match-labeler-rules.mjs and risk labels) without
+#     overriding existing `manual-review` or `do-not-merge` labels
+#   - Run an hourly scheduled drift-recovery sweep over unlabeled open PRs
+#     so missed webhook deliveries heal automatically
 #
 # ARCHITECTURE ROLE:
 #   Read-only except label writes; complements CODEOWNERS-style
@@ -54,6 +58,10 @@
 #     fallback) so applying `auto-merge` triggers `pull_request: labeled` on
 #     `auto-merge-jules.yml`; added fail-closed `gh pr merge --disable-auto`
 #     for sensitive-path matches and `manual-review`/`do-not-merge`/`no-automerge` PRs.
+#   - 2026-12-29: replaced `--limit 200` with paginated `gh api --paginate --slurp`
+#     PR enumeration; extended `workflow_dispatch` and new hourly `schedule`
+#     drift-recovery sweeps to evaluate `.github/labeler.yml` via
+#     `.github/scripts/match-labeler-rules.mjs` and apply missing `area:*` labels.
 #
 # AI AGENT NOTES:
 #   - When adding repo areas, update .github/labeler.yml
@@ -64,25 +72,33 @@ name: PR Labeler
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    # Hourly drift-recovery sweep for unlabeled open PRs (e.g. missed webhooks)
+    - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
       pr_number:
         description: Optional PR number to classify (leave empty to backfill all open PRs)
         required: false
         type: string
+      only_unlabeled:
+        description: Only process open PRs that currently have zero labels
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.inputs.pr_number || 'backfill' }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.inputs.pr_number || 'sweep' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   label:
     name: Apply path and risk labels
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     permissions:
       contents: write
       pull-requests: write
@@ -100,6 +116,7 @@ jobs:
       - name: Check GitHub App token configuration
         if: >-
           github.event_name == 'workflow_dispatch' ||
+          github.event_name == 'schedule' ||
           github.event.pull_request.head.repo.full_name == github.repository
         id: check_app_token
         shell: bash
@@ -117,6 +134,7 @@ jobs:
       - name: Mint GitHub App installation token
         if: >-
           (github.event_name == 'workflow_dispatch' ||
+          github.event_name == 'schedule' ||
           github.event.pull_request.head.repo.full_name == github.repository) &&
           steps.check_app_token.outputs.configured == 'true'
         id: app_token
@@ -131,6 +149,7 @@ jobs:
       - name: Warn on GitHub App token minting failure
         if: >-
           (github.event_name == 'workflow_dispatch' ||
+          github.event_name == 'schedule' ||
           github.event.pull_request.head.repo.full_name == github.repository) &&
           steps.check_app_token.outputs.configured == 'true' &&
           steps.app_token.outputs.token == ''
@@ -145,6 +164,7 @@ jobs:
           REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
           PR_NUMBER_INPUT: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+          ONLY_UNLABELED: ${{ github.event.inputs.only_unlabeled || 'false' }}
         run: |
           set -euo pipefail
 
@@ -167,7 +187,7 @@ jobs:
           }
 
           {
-            echo "## PR Risk Classification — $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo "## PR Path & Risk Classification — $(date -u '+%Y-%m-%d %H:%M UTC')"
             echo ""
             echo "| PR | Base | Risk | Action |"
             echo "|----|------|------|--------|"
@@ -176,6 +196,9 @@ jobs:
           classify_pr() {
             local pr_num="$1"
             local pr_json state is_draft base_ref has_dnm has_mr has_nam has_am has_automerge changed_files risk_reason risk_exit disarm_note
+            local matched_areas area_lbl area_note edit_exit edit_out
+            local -a missing_area_labels=()
+            local -a edit_args=()
 
             if ! pr_json=$(gh pr view "$pr_num" \
               --repo "$REPO" \
@@ -223,6 +246,33 @@ jobs:
               return 0
             fi
 
+            # Evaluate .github/labeler.yml area:* rules on backfill / schedule runs
+            # (actions/labeler handles pull_request events directly).
+            area_note=""
+            if [[ "$EVENT_NAME" != "pull_request" ]]; then
+              if [[ -f .github/scripts/match-labeler-rules.mjs && -f .github/labeler.yml ]]; then
+                if matched_areas=$(printf '%s\n' "$changed_files" | node .github/scripts/match-labeler-rules.mjs --config .github/labeler.yml 2>&1); then
+                  while IFS= read -r area_lbl; do
+                    [[ -z "$area_lbl" ]] && continue
+                    if ! printf '%s\n' "$pr_json" | jq -e --arg lbl "$area_lbl" 'any(.labels[]?; .name == $lbl)' > /dev/null; then
+                      missing_area_labels+=("$area_lbl")
+                    fi
+                  done <<< "$matched_areas"
+                else
+                  echo "::warning::PR #$pr_num: failed to evaluate .github/labeler.yml rules: $matched_areas"
+                fi
+              else
+                echo "::warning::.github/scripts/match-labeler-rules.mjs or .github/labeler.yml missing on default branch; skipping area:* backfill."
+              fi
+            fi
+
+            if [[ ${#missing_area_labels[@]} -gt 0 ]]; then
+              for area_lbl in "${missing_area_labels[@]}"; do
+                edit_args+=(--add-label "$area_lbl")
+              done
+              area_note="; added area labels: $(printf '`%s`, ' "${missing_area_labels[@]}" | sed 's/, $//')"
+            fi
+
             risk_exit=0
             if [[ -f .github/scripts/check-sensitive-paths.sh ]]; then
               risk_reason=$(printf '%s\n' "$changed_files" | bash .github/scripts/check-sensitive-paths.sh 2>&1) || risk_exit=$?
@@ -242,17 +292,29 @@ jobs:
                   disarm_note="; auto-merge disable failed (see logs)"
                 fi
               fi
+              if [[ "$has_mr" == "false" ]]; then
+                edit_args+=(--add-label "manual-review")
+              fi
+              if [[ "$has_am" == "true" ]]; then
+                edit_args+=(--remove-label "auto-merge")
+              fi
+              if [[ ${#edit_args[@]} -gt 0 ]]; then
+                edit_exit=0
+                edit_out=$(gh pr edit "$pr_num" --repo "$REPO" "${edit_args[@]}" 2>&1) || edit_exit=$?
+                if [[ $edit_exit -ne 0 ]]; then
+                  echo "::warning::PR #$pr_num: gh pr edit failed: $edit_out"
+                  echo "| #$pr_num | \`$base_ref\` | 🔴 high | ⚠️ Label update failed (see logs)${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
+                  return 0
+                fi
+              fi
               if [[ "$has_mr" == "false" && "$has_am" == "true" ]]; then
-                gh pr edit "$pr_num" --repo "$REPO" --add-label "manual-review" --remove-label "auto-merge" 2>&1
-                echo "| #$pr_num | \`$base_ref\` | 🔴 high | Added \`manual-review\`, removed \`auto-merge\`${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
+                echo "| #$pr_num | \`$base_ref\` | 🔴 high | Added \`manual-review\`, removed \`auto-merge\`${area_note}${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
               elif [[ "$has_mr" == "false" ]]; then
-                gh pr edit "$pr_num" --repo "$REPO" --add-label "manual-review" 2>&1
-                echo "| #$pr_num | \`$base_ref\` | 🔴 high | Added \`manual-review\`${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
+                echo "| #$pr_num | \`$base_ref\` | 🔴 high | Added \`manual-review\`${area_note}${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
               elif [[ "$has_am" == "true" ]]; then
-                gh pr edit "$pr_num" --repo "$REPO" --remove-label "auto-merge" 2>&1
-                echo "| #$pr_num | \`$base_ref\` | 🔴 high | Removed \`auto-merge\` (\`manual-review\` already set)${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
+                echo "| #$pr_num | \`$base_ref\` | 🔴 high | Removed \`auto-merge\` (\`manual-review\` already set)${area_note}${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
               else
-                echo "| #$pr_num | \`$base_ref\` | 🔴 high | ✅ Already \`manual-review\`${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
+                echo "| #$pr_num | \`$base_ref\` | 🔴 high | ✅ Already \`manual-review\`${area_note}${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
               fi
             elif [[ $risk_exit -eq 0 ]]; then
               if [[ "$has_dnm" == "true" || "$has_mr" == "true" || "$has_nam" == "true" ]]; then
@@ -263,12 +325,37 @@ jobs:
                     disarm_note="; auto-merge disable failed (see logs)"
                   fi
                 fi
-                echo "| #$pr_num | \`$base_ref\` | 🟢 low | ⏭ Preserved existing blocking label${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
+                if [[ ${#edit_args[@]} -gt 0 ]]; then
+                  edit_exit=0
+                  edit_out=$(gh pr edit "$pr_num" --repo "$REPO" "${edit_args[@]}" 2>&1) || edit_exit=$?
+                  if [[ $edit_exit -ne 0 ]]; then
+                    echo "::warning::PR #$pr_num: gh pr edit failed: $edit_out"
+                    echo "| #$pr_num | \`$base_ref\` | 🟢 low | ⚠️ Area label update failed (see logs)${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
+                    return 0
+                  fi
+                fi
+                echo "| #$pr_num | \`$base_ref\` | 🟢 low | ⏭ Preserved existing blocking label${area_note}${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
               elif [[ "$has_am" == "true" ]]; then
-                echo "| #$pr_num | \`$base_ref\` | 🟢 low | ✅ Already \`auto-merge\` |" >> "$GITHUB_STEP_SUMMARY"
+                if [[ ${#edit_args[@]} -gt 0 ]]; then
+                  edit_exit=0
+                  edit_out=$(gh pr edit "$pr_num" --repo "$REPO" "${edit_args[@]}" 2>&1) || edit_exit=$?
+                  if [[ $edit_exit -ne 0 ]]; then
+                    echo "::warning::PR #$pr_num: gh pr edit failed: $edit_out"
+                    echo "| #$pr_num | \`$base_ref\` | 🟢 low | ⚠️ Area label update failed (see logs) |" >> "$GITHUB_STEP_SUMMARY"
+                    return 0
+                  fi
+                fi
+                echo "| #$pr_num | \`$base_ref\` | 🟢 low | ✅ Already \`auto-merge\`${area_note} |" >> "$GITHUB_STEP_SUMMARY"
               else
-                gh pr edit "$pr_num" --repo "$REPO" --add-label "auto-merge" 2>&1
-                echo "| #$pr_num | \`$base_ref\` | 🟢 low | Added \`auto-merge\` |" >> "$GITHUB_STEP_SUMMARY"
+                edit_args+=(--add-label "auto-merge")
+                edit_exit=0
+                edit_out=$(gh pr edit "$pr_num" --repo "$REPO" "${edit_args[@]}" 2>&1) || edit_exit=$?
+                if [[ $edit_exit -ne 0 ]]; then
+                  echo "::warning::PR #$pr_num: gh pr edit failed: $edit_out"
+                  echo "| #$pr_num | \`$base_ref\` | 🟢 low | ⚠️ Label update failed (see logs) |" >> "$GITHUB_STEP_SUMMARY"
+                  return 0
+                fi
+                echo "| #$pr_num | \`$base_ref\` | 🟢 low | Added \`auto-merge\`${area_note} |" >> "$GITHUB_STEP_SUMMARY"
               fi
             else
               if [[ "$has_automerge" == "true" ]]; then
@@ -280,28 +367,44 @@ jobs:
           }
 
           if [[ -n "$PR_NUMBER_INPUT" ]]; then
-            if ! [[ "$PR_NUMBER_INPUT" =~ ^[0-9]+$ ]]; then
+            if ! [[ "$PR_NUMBER_INPUT" =~ ^[1-9][0-9]*$ ]]; then
               echo "::error::Invalid PR number: $PR_NUMBER_INPUT"
               exit 1
             fi
             classify_pr "$PR_NUMBER_INPUT"
-          elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            OPEN_PRS=$(gh pr list \
-              --repo "$REPO" \
-              --state open \
-              --limit 200 \
-              --json number,isDraft,baseRefName \
+          elif [[ "$EVENT_NAME" == "workflow_dispatch" || "$EVENT_NAME" == "schedule" ]]; then
+            RAW_PAGES=$(gh api --paginate --slurp \
+              "repos/$REPO/pulls?state=open&per_page=100" \
               2>&1)
 
-            if ! printf '%s\n' "$OPEN_PRS" | jq -e 'type == "array"' > /dev/null 2>&1; then
-              echo "::error::Failed to list open PRs for backfill: $OPEN_PRS"
+            if ! printf '%s\n' "$RAW_PAGES" | jq -e 'type == "array"' > /dev/null 2>&1; then
+              echo "::error::Failed to list open PRs for backfill: $RAW_PAGES"
               exit 1
             fi
 
-            while IFS= read -r pr_num; do
-              [[ -z "$pr_num" ]] && continue
-              classify_pr "$pr_num"
-            done < <(printf '%s\n' "$OPEN_PRS" | jq -r '.[] | select(.isDraft == false and (.baseRefName == "master" or .baseRefName == "main")) | .number')
+            if [[ "$EVENT_NAME" == "schedule" || "$ONLY_UNLABELED" == "true" ]]; then
+              TARGET_PR_NUMS=$(printf '%s\n' "$RAW_PAGES" | jq -r '
+                (add // [])[]
+                | select(.draft == false and (.base.ref == "master" or .base.ref == "main") and ((.labels // []) | length == 0))
+                | .number
+              ')
+            else
+              TARGET_PR_NUMS=$(printf '%s\n' "$RAW_PAGES" | jq -r '
+                (add // [])[]
+                | select(.draft == false and (.base.ref == "master" or .base.ref == "main"))
+                | .number
+              ')
+            fi
+
+            if [[ -z "$TARGET_PR_NUMS" ]]; then
+              echo "No matching open non-draft PRs to classify (event=$EVENT_NAME, only_unlabeled=$ONLY_UNLABELED)."
+              echo "| - | - | - | ✅ No matching open PRs to classify |" >> "$GITHUB_STEP_SUMMARY"
+            else
+              while IFS= read -r pr_num; do
+                [[ -z "$pr_num" ]] && continue
+                classify_pr "$pr_num"
+              done <<< "$TARGET_PR_NUMS"
+            fi
           else
             echo "::warning::No PR number available for event '$EVENT_NAME'; nothing to classify."
           fi

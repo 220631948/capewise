@@ -64,7 +64,29 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      - name: Check auto-merge pause toggle
+        id: pause_check
+        shell: bash
+        env:
+          PR_AUTOMERGE_PAUSED: ${{ vars.PR_AUTOMERGE_PAUSED }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          AUTOMERGE_PAUSED_NORM=$(printf '%s' "${PR_AUTOMERGE_PAUSED:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+          if [[ "$AUTOMERGE_PAUSED_NORM" == "true" ]]; then
+            echo "::notice::Dependabot auto-merge arming is paused via repository variable PR_AUTOMERGE_PAUSED=true. Skipping PR #$PR_NUMBER."
+            {
+              echo "## Dependabot Automerge — Paused"
+              echo ""
+              echo "> ⏸️ **Auto-merge arming paused (\`vars.PR_AUTOMERGE_PAUSED=true\`):** Skipped \`gh pr merge --auto\` for Dependabot PR #${PR_NUMBER}. Fail-closed disarming via \`pr-automerge-guard.yml\` remains active."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "paused=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "paused=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check GitHub App token configuration
+        if: steps.pause_check.outputs.paused != 'true'
         id: check_app_token
         shell: bash
         env:
@@ -79,7 +101,7 @@ jobs:
           fi
 
       - name: Mint GitHub App installation token
-        if: steps.check_app_token.outputs.configured == 'true'
+        if: steps.pause_check.outputs.paused != 'true' && steps.check_app_token.outputs.configured == 'true'
         id: app_token
         continue-on-error: true
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
@@ -91,6 +113,7 @@ jobs:
 
       - name: Warn on GitHub App token minting failure
         if: >
+          steps.pause_check.outputs.paused != 'true' &&
           steps.check_app_token.outputs.configured == 'true' &&
           steps.app_token.outputs.token == ''
         shell: bash
@@ -98,12 +121,14 @@ jobs:
           echo "::warning::Failed to mint GitHub App installation token; falling back to GITHUB_TOKEN (downstream push workflows may not trigger)."
 
       - name: Dependabot metadata
+        if: steps.pause_check.outputs.paused != 'true'
         id: metadata
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: "${{ secrets.GITHUB_TOKEN }}"
 
       - name: Enable auto-merge for patch/minor only
+        if: steps.pause_check.outputs.paused != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
