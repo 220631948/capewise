@@ -46,7 +46,7 @@
  *   - Keep DrawingStyle and geometryType aligned with useDrawings schema
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useDrawings, Drawing, DrawingStyle } from '@/hooks/useDrawings';
 import { useProjects } from '@/hooks/useProjects';
 import { EditDrawingDialog } from '@/components/drawings/EditDrawingDialog';
@@ -71,6 +71,7 @@ import {
   rectSortingStrategy,
 } from '@dnd-kit/sortable';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 
 export interface DrawingsPageProps {
   drawingsHook?: typeof useDrawings;
@@ -105,6 +106,13 @@ export const DrawingsPage = ({
     d.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
     d.geometryType.toLowerCase().includes(searchQuery.toLowerCase())
   );
+  const drawingsHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const filteredDrawingIds = useMemo(() => filteredDrawings.map((d) => d.id), [filteredDrawings]);
+  const { registerItemRef: registerDrawingRef, focusAfterDelete: focusAfterDrawingDelete } =
+    useListDeletionFocus<HTMLButtonElement>({
+      itemKeys: filteredDrawingIds,
+      fallbackRef: drawingsHeadingRef,
+    });
 
   const handleRequestDelete = (id: string) => {
     const target = localDrawings.find((d) => d.id === id);
@@ -118,6 +126,7 @@ export const DrawingsPage = ({
       errorTitle: 'Failed to delete drawing',
       errorDescriptionFallback: 'Failed to delete drawing.',
       delayMs: deleteDelayMs,
+      onFocusAfterHide: () => focusAfterDrawingDelete(target.id),
       onCommit: () => deleteDrawing(target.id),
       onCommitted: () => {
         setLocalDrawings((prev) => prev.filter((d) => d.id !== target.id));
@@ -186,7 +195,11 @@ export const DrawingsPage = ({
     <div className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col min-h-full">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900 mb-1 flex items-center gap-2">
+          <h1
+            ref={drawingsHeadingRef}
+            tabIndex={-1}
+            className="text-2xl font-bold tracking-tight text-surface-900 mb-1 flex items-center gap-2 focus:outline-none"
+          >
             <Pencil className="h-6 w-6 text-surface-400" />
             My Drawings
           </h1>
@@ -250,6 +263,7 @@ export const DrawingsPage = ({
                     onView={handleViewOnMap}
                     onEdit={setEditingDrawing}
                     onDelete={handleRequestDelete}
+                    deleteButtonRef={registerDrawingRef(drawing.id)}
                     projectName={getProjectName(drawing.projectId)}
                     position={idx + 1}
                     total={filteredDrawings.length}

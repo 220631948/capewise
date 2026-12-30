@@ -42,7 +42,7 @@
  *   - Keep Task schema aligned with useTasks document shape
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useTasks, Task } from '@/hooks/useTasks';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { CheckSquare, GripVertical, Plus, Trash2, Edit2, Check, AlertTriangle, Calendar, Flag, Search, ChevronDown, ChevronRight, ListChecks, Loader2 } from 'lucide-react';
@@ -68,6 +68,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 
 const NEXT_TASK_STATUS: Record<Task['status'], Task['status']> = {
   todo: 'in_progress',
@@ -95,6 +96,7 @@ const SortableTaskItem = ({
   total,
   onMovePrev,
   onMoveNext,
+  deleteButtonRef,
 }: { 
   key?: React.Key;
   task: Task; 
@@ -110,6 +112,7 @@ const SortableTaskItem = ({
   total: number;
   onMovePrev: () => void;
   onMoveNext: () => void;
+  deleteButtonRef?: React.Ref<HTMLButtonElement>;
 }) => {
   const {
     attributes,
@@ -440,7 +443,7 @@ const SortableTaskItem = ({
             <Button variant="ghost" size="icon" aria-label="Edit task" className="h-8 w-8 text-surface-400 hover:text-primary-600 hover:bg-primary-50 shrink-0" onClick={handleStartEdit}>
               <Edit2 className="h-3.5 w-3.5" />
             </Button>
-            <Button variant="ghost" size="icon" aria-label="Delete task" className="h-8 w-8 text-surface-400 hover:text-state-error hover:bg-state-error/15 shrink-0" onClick={() => onDeleteRequest(task.id)}>
+            <Button ref={deleteButtonRef} variant="ghost" size="icon" aria-label="Delete task" className="h-8 w-8 text-surface-400 hover:text-state-error hover:bg-state-error/15 shrink-0" onClick={() => onDeleteRequest(task.id)}>
               <Trash2 className="h-3.5 w-3.5" />
             </Button>
           </div>
@@ -611,24 +614,6 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
       return false;
     }
   };
-
-  const handleDeleteTask = (taskId: string) => {
-    const target = localTasks.find((t) => t.id === taskId);
-    const title = target?.title || 'Untitled Task';
-    deferDelete({
-      key: `task:${taskId}`,
-      title: 'Task deleted',
-      description: `"${title}" has been removed.`,
-      undoAltText: 'Undo task deletion',
-      errorTitle: 'Failed to delete task',
-      errorDescriptionFallback: 'Failed to delete task.',
-      onCommit: () => deleteTask(taskId),
-      onCommitted: () => {
-        setLocalTasks((prev) => prev.filter((t) => t.id !== taskId));
-      },
-    });
-  };
-
   const visibleTasks = localTasks.filter((t) => !isPendingDelete(`task:${t.id}`));
 
   const filteredTasks = visibleTasks
@@ -649,6 +634,42 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
 
   // Organize by hierarchy
   const rootTasks = filteredTasks.filter(t => !t.parentId);
+  const tasksHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const orderedTaskIds = useMemo(() => {
+    const ids: string[] = [];
+    for (const root of rootTasks) {
+      ids.push(root.id);
+      if (expandedTasks[root.id] !== false) {
+        for (const sub of filteredTasks) {
+          if (sub.parentId === root.id) ids.push(sub.id);
+        }
+      }
+    }
+    return ids;
+  }, [rootTasks, filteredTasks, expandedTasks]);
+  const { registerItemRef: registerTaskRef, focusAfterDelete: focusAfterTaskDelete } =
+    useListDeletionFocus<HTMLButtonElement>({
+      itemKeys: orderedTaskIds,
+      fallbackRef: tasksHeadingRef,
+    });
+
+  const handleDeleteTask = (taskId: string) => {
+    const target = localTasks.find((t) => t.id === taskId);
+    const title = target?.title || 'Untitled Task';
+    deferDelete({
+      key: `task:${taskId}`,
+      title: 'Task deleted',
+      description: `"${title}" has been removed.`,
+      undoAltText: 'Undo task deletion',
+      errorTitle: 'Failed to delete task',
+      errorDescriptionFallback: 'Failed to delete task.',
+      onFocusAfterHide: () => focusAfterTaskDelete(taskId),
+      onCommit: () => deleteTask(taskId),
+      onCommitted: () => {
+        setLocalTasks((prev) => prev.filter((t) => t.id !== taskId));
+      },
+    });
+  };
   
   const handleAddSubtask = (parentId: string) => {
     setActiveParentId(parentId);
@@ -661,7 +682,11 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
     <div className="p-6 md:p-8 max-w-4xl mx-auto w-full flex flex-col min-h-full">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900 mb-1 flex items-center gap-2">
+          <h1
+            ref={tasksHeadingRef}
+            tabIndex={-1}
+            className="text-2xl font-bold tracking-tight text-surface-900 mb-1 flex items-center gap-2 focus:outline-none"
+          >
             <CheckSquare className="h-6 w-6 text-primary-500" />
             Tasks
           </h1>
@@ -896,6 +921,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
                           total={rootTasks.length}
                           onMovePrev={() => handleMoveTask(task.id, -1, rootIds)}
                           onMoveNext={() => handleMoveTask(task.id, 1, rootIds)}
+                          deleteButtonRef={registerTaskRef(task.id)}
                         />
                         {/* Render subtasks */}
                         {isExpanded && subTasks.map((subTask, subIdx) => (
@@ -909,6 +935,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
                             total={subTasks.length}
                             onMovePrev={() => handleMoveTask(subTask.id, -1, subTaskIds)}
                             onMoveNext={() => handleMoveTask(subTask.id, 1, subTaskIds)}
+                            deleteButtonRef={registerTaskRef(subTask.id)}
                           />
                         ))}
                       </React.Fragment>

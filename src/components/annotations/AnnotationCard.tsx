@@ -73,6 +73,7 @@ interface AnnotationCardProps {
   onView: (annotation: Annotation) => void;
   projectName?: string;
   headingAs?: 'h2' | 'h3' | 'h4';
+  deleteButtonRef?: React.Ref<HTMLButtonElement>;
 }
 
 export const AnnotationCard: React.FC<AnnotationCardProps> = ({ 
@@ -82,6 +83,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
   onView,
   projectName,
   headingAs = 'h3',
+  deleteButtonRef,
 }) => {
   const HeadingTag = headingAs;
   const getTargetIcon = () => {
@@ -173,6 +175,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
               <span id={viewAction.labelId}>View on Map</span>
            </Button>
            <Button 
+             ref={deleteButtonRef}
              variant="ghost" 
              size="icon" 
              className="h-7 w-7 ml-auto text-surface-400 hover:text-state-error hover:bg-state-error/15"

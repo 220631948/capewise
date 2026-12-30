@@ -30,10 +30,11 @@
  *   - ZoningParameterSliders & AIFeasibilityTab
  *
  * DEPENDENCIES:
- *   - react (useState, useEffect, useMemo)
+ *   - react (useState, useEffect, useMemo, useRef)
  *   - lucide-react
  *   - @/services/siteAssemblyService
  *   - @/services/proformaExportService
+ *   - @/hooks/useListDeletionFocus
  *   - @/hooks/useSiteAssemblies
  *   - @/contexts/AuthContext (useOptionalAuth)
  *   - @/types/siteAssembly
@@ -60,7 +61,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { ToggleButton } from '@/components/ui';
 import {
   Building2,
@@ -109,6 +110,7 @@ import {
 } from '@/services/proformaExportService';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { IconButton } from '@/components/ui/IconButton';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useSiteAssemblies } from '@/hooks/useSiteAssemblies';
 import { formatZar, formatZarCompact } from '@/utils/formatters';
@@ -161,6 +163,16 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   const [isAiLoading, setIsAiLoading] = useState<boolean>(false);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const { toast } = useToast();
+  const emptyAssemblyHeadingRef = useRef<HTMLHeadingElement>(null);
+  const parcelIds = useMemo(() => parcels.map((parcel) => parcel.id), [parcels]);
+  const {
+    registerItemRef: registerParcelRef,
+    focusAfterDelete: focusAfterParcelDelete,
+  } = useListDeletionFocus({
+    itemKeys: parcelIds,
+    fallbackRef: emptyAssemblyHeadingRef,
+    resolveFallback: () => document.getElementById('main-content'),
+  });
 
   const { user = null } = useOptionalAuth() ?? {};
   const {
@@ -588,7 +600,11 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
           <div className="w-12 h-12 rounded-full bg-primary-100 dark:bg-primary-950/60 flex items-center justify-center text-primary-500 mb-3">
             <Building2 className="w-6 h-6" />
           </div>
-          <h4 className="text-sm font-semibold text-fg-primary mb-1">
+          <h4
+            ref={emptyAssemblyHeadingRef}
+            tabIndex={-1}
+            className="text-sm font-semibold text-fg-primary mb-1 focus:outline-none"
+          >
             No Parcels in Assembly
           </h4>
           <p className="text-xs text-fg-secondary max-w-xs">
@@ -616,10 +632,10 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
         className="flex flex-col flex-1 min-h-0"
       >
         {/* Studio Header */}
-        <div className="p-4 border-b border-border-default bg-surface-100/70">
+        <div className="p-4 border-b border-border-default bg-muted">
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-primary-500 flex items-center justify-center text-surface-50 shadow-sm">
+              <div className="w-7 h-7 rounded-lg bg-primary-500 flex items-center justify-center text-fg-on-primary shadow-sm">
                 <Building2 className="w-4 h-4" />
               </div>
               <div>
@@ -642,8 +658,8 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
           </div>
 
           {/* Blended Baseline Indicator */}
-          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-200/60 text-[11px]">
-            <span className="font-semibold text-surface-700">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-muted text-[11px]">
+            <span className="font-semibold text-fg-primary">
               As-Is Baseline:{' '}
               <span className="text-primary-600 dark:text-primary-400">
                 {asIsScenario.zoningCode === 'BLENDED'
@@ -700,7 +716,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
             <div className="space-y-4">
               {/* Quick Metric Highlights */}
               <div className="grid grid-cols-2 gap-2">
-                <div className="p-3 bg-surface-100/90 rounded-xl border border-border-default">
+                <div className="p-3 bg-muted rounded-xl border border-border-default">
                   <span className="text-[10px] uppercase tracking-wider font-semibold text-fg-secondary">
                     Permissible GLA
                   </span>
@@ -719,7 +735,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   </div>
                 </div>
 
-                <div className="p-3 bg-surface-100/90 rounded-xl border border-border-default">
+                <div className="p-3 bg-muted rounded-xl border border-border-default">
                   <span className="text-[10px] uppercase tracking-wider font-semibold text-fg-secondary">
                     Residential Units
                   </span>
@@ -738,7 +754,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   </div>
                 </div>
 
-                <div className="p-3 bg-surface-100/90 rounded-xl border border-border-default">
+                <div className="p-3 bg-muted rounded-xl border border-border-default">
                   <span className="text-[10px] uppercase tracking-wider font-semibold text-fg-secondary">
                     Required Parking
                   </span>
@@ -754,7 +770,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   </div>
                 </div>
 
-                <div className="p-3 bg-surface-100/90 rounded-xl border border-border-default">
+                <div className="p-3 bg-muted rounded-xl border border-border-default">
                   <span className="text-[10px] uppercase tracking-wider font-semibold text-fg-secondary">
                     Projected GDV
                   </span>
@@ -771,11 +787,11 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               </div>
 
               {/* Rezoning Selector Card */}
-              <div className="p-4 bg-surface-100/60 rounded-xl border border-border-default space-y-3">
+              <div className="p-4 bg-muted rounded-xl border border-border-default space-y-3">
                 <div className="flex items-center justify-between">
                   <label
                     htmlFor="assembly-proposed-zoning"
-                    className="text-xs font-bold text-surface-700"
+                    className="text-xs font-bold text-fg-primary"
                   >
                     Proposed Target Zoning
                   </label>
@@ -1205,8 +1221,8 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   }}
                   className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold border transition-colors ${
                     is3dEnvelopeActive
-                      ? 'bg-primary-500 text-surface-50 border-primary-600 shadow-sm'
-                      : 'bg-surface-100 text-surface-700 border-surface-300 hover:bg-surface-200'
+                      ? 'bg-primary-500 text-fg-on-primary border-primary-600 shadow-sm'
+                      : 'bg-muted text-fg-primary border-border-default hover:bg-elevated'
                   }`}
                 >
                   <Box className="w-4 h-4" aria-hidden="true" />
@@ -1217,7 +1233,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   type="button"
                   onClick={handleRunAiEvaluation}
                   disabled={isAiLoading}
-                  className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-surface-50 shadow-sm transition-colors disabled:opacity-50"
+                  className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-fg-on-primary shadow-sm transition-colors disabled:opacity-50"
                 >
                   {isAiLoading ? (
                     <RefreshCw className="w-4 h-4 animate-spin" />
@@ -1234,8 +1250,8 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
           <TabsContent value="ai" className="mt-0">
             <div className="space-y-4">
               {!aiReport ? (
-                <div className="p-6 text-center bg-surface-100/60 rounded-xl border border-border-default">
-                  <FileText className="w-8 h-8 text-surface-400 mx-auto mb-2" />
+                <div className="p-6 text-center bg-muted rounded-xl border border-border-default">
+                  <FileText className="w-8 h-8 text-fg-secondary mx-auto mb-2" />
                   <h4 className="text-xs font-bold text-fg-primary mb-1">
                     AI Planning Review Not Generated
                   </h4>
@@ -1246,7 +1262,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     type="button"
                     onClick={handleRunAiEvaluation}
                     disabled={isAiLoading}
-                    className="inline-flex items-center gap-1.5 py-2 px-4 rounded-lg text-xs font-bold bg-primary-500 text-surface-50 hover:bg-primary-600 transition-colors disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 py-2 px-4 rounded-lg text-xs font-bold bg-primary-500 text-fg-on-primary hover:bg-primary-600 transition-colors disabled:opacity-50"
                   >
                     {isAiLoading ? (
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -1259,7 +1275,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               ) : (
                 <div className="space-y-3">
                   {/* Feasibility Score Card */}
-                  <div className="p-3 bg-surface-100/80 rounded-xl border border-border-default flex items-center justify-between">
+                  <div className="p-3 bg-muted rounded-xl border border-border-default flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <div className="w-11 h-11 rounded-xl bg-primary-100 dark:bg-primary-950/80 flex items-center justify-center text-primary-500 font-black text-lg border border-primary-200 dark:border-primary-800">
                         {aiReport.overallFeasibilityScore}
@@ -1285,12 +1301,12 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   </div>
 
                   {/* Commentary */}
-                  <div className="p-3 bg-surface-100/50 rounded-xl border border-border-default text-xs leading-relaxed text-surface-700">
+                  <div className="p-3 bg-muted rounded-xl border border-border-default text-xs leading-relaxed text-fg-primary">
                     {aiReport.summaryCommentary}
                   </div>
 
                   {/* Recommended Development Mix */}
-                  <div className="p-3 bg-surface-100/50 rounded-xl border border-border-default space-y-2">
+                  <div className="p-3 bg-muted rounded-xl border border-border-default space-y-2">
                     <h5 className="text-[11px] font-bold text-fg-secondary uppercase tracking-wider">
                       Recommended Space Allocation
                     </h5>
@@ -1298,7 +1314,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       {aiReport.recommendedMix.map((mix, idx) => (
                         <div key={idx} className="space-y-1">
                           <div className="flex justify-between text-xs">
-                            <span className="text-surface-700">{mix.category}</span>
+                            <span className="text-fg-primary">{mix.category}</span>
                             <span className="font-bold">
                               {mix.percentage}% ({mix.allocatedGlaSqm.toLocaleString()} m²)
                             </span>
@@ -1382,13 +1398,17 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     </p>
                   </div>
                   <IconButton
+                    ref={registerParcelRef(parcel.id)}
                     type="button"
                     size="sm"
                     variant="ghost"
                     icon={Trash2}
                     label={`Remove Erf ${parcel.erfNumber} from assembly`}
                     title="Remove Parcel"
-                    onClick={() => onRemoveParcel(parcel.id)}
+                    onClick={() => {
+                      focusAfterParcelDelete(parcel.id);
+                      onRemoveParcel(parcel.id);
+                    }}
                     className="text-surface-400 hover:text-state-error hover:bg-surface-200"
                   />
                 </div>
