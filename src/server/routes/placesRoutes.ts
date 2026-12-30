@@ -43,6 +43,9 @@
  *   Output: PlaceRecord[] or structured NeighborhoodErrorResponse JSON
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Exported searchNearbyPlacesForEnrichment helper so
+ *     propertyEnrichmentRoutes.ts can reuse live Google Places / placeCache
+ *     lookups without duplicating provider integration.
  *   - 2026-11-06: Ported to a clean master branch. Mounting changed from a
  *     Router under a pathless app.use(mapsLimiter, router) to explicit
  *     per-route registration. The pathless mount ran the 100 req/min limiter
@@ -160,6 +163,280 @@ async function resolvePlacesTenantId(
     }
   }
   return 'default';
+}
+
+export interface NearbyPlacesEnrichmentOptions {
+  lat: number;
+  lng: number;
+  tenantId: string;
+  parcelId?: string;
+  radiusMeters?: number;
+  categories?: AmenityCategory[];
+  maxResultCount?: number;
+  db?: Firestore | null;
+  concurrency?: number;
+  timeoutMs?: number;
+}
+
+export interface NearbyPlacesEnrichmentResult {
+  status: 'available' | 'unavailable';
+  places: PlaceRecord[];
+  nearbyPoiCount: number | null;
+  provider: 'google-places' | 'fixture' | 'osm' | 'none';
+  cached: boolean;
+  fetchedAt?: string;
+  reason?: string;
+}
+
+const DEFAULT_ENRICHMENT_PLACES_TIMEOUT_MS = 8000;
+
+/**
+ * Reusable server-side nearby POI lookup backed by CapeWise's live Places API
+ * (New) proxy logic and optional fixture mode (no Firestore placeCache writes,
+ * complying with Google Maps Platform Terms of Service).
+ * Returns an explicit unavailable verdict (never fabricated counts) when the
+ * upstream provider is unconfigured or fails.
+ */
+export async function searchNearbyPlacesForEnrichment(
+  options: NearbyPlacesEnrichmentOptions
+): Promise<NearbyPlacesEnrichmentResult> {
+  const {
+    lat,
+    lng,
+    radiusMeters = 1500,
+    categories,
+    maxResultCount = 20,
+    concurrency,
+    timeoutMs = DEFAULT_ENRICHMENT_PLACES_TIMEOUT_MS,
+  } = options;
+
+  const numRadius = isAllowedRadius(radiusMeters) ? radiusMeters : 1500;
+  const requestedCategories: AmenityCategory[] =
+    Array.isArray(categories) && categories.length > 0
+      ? categories.filter((c): c is AmenityCategory => c in CATEGORY_PLACE_TYPES)
+      : (Object.keys(CATEGORY_PLACE_TYPES) as AmenityCategory[]);
+  const uniqueCategories = Array.from(new Set(requestedCategories)).slice(0, MAX_CATEGORY_REQUEST_BUDGET);
+  const effectiveMaxResults = Math.min(MAX_RESULTS_PER_CATEGORY, Math.max(1, maxResultCount));
+
+  if (process.env.PLACES_FIXTURE_MODE === 'true') {
+    const fixturePlaces: PlaceRecord[] = [];
+    const fetchedAt = new Date().toISOString();
+    for (const cat of uniqueCategories) {
+      const recs = getRecordedPlacesForCategory(cat, [lng, lat], numRadius);
+      for (const raw of recs.slice(0, effectiveMaxResults)) {
+        fixturePlaces.push({
+          id: raw.id,
+          name: raw.displayName.text,
+          category: cat,
+          primaryType: raw.primaryType,
+          types: raw.types,
+          formattedAddress: raw.formattedAddress,
+          location: [raw.location.longitude, raw.location.latitude],
+          straightLineDistanceMeters: Math.round(
+            haversineMeters(lat, lng, raw.location.latitude, raw.location.longitude)
+          ),
+          routeDistanceMeters: null,
+          routeDurationMinutes: null,
+          routeUnavailableReason: 'routes_api_unconfigured',
+          rating: raw.rating,
+          userRatingCount: raw.userRatingCount,
+          websiteUri: raw.websiteUri,
+          source: 'fixture',
+          tier: 'provider',
+          fetchedAt,
+        });
+      }
+    }
+    const uniqueIds = new Set(fixturePlaces.map((p) => p.id));
+    return {
+      status: 'available',
+      places: fixturePlaces,
+      nearbyPoiCount: uniqueIds.size,
+      provider: 'fixture',
+      cached: false,
+      fetchedAt,
+    };
+  }
+
+  const apiKey = process.env.GOOGLE_MAPS_PLATFORM_KEY;
+  if (!apiKey || apiKey.includes('YOUR_') || apiKey.trim() === '') {
+    return {
+      status: 'unavailable',
+      places: [],
+      nearbyPoiCount: null,
+      provider: 'none',
+      cached: false,
+      reason: 'Google Maps Platform key not configured on server.',
+    };
+  }
+
+  const abortController = new AbortController();
+  const timeoutHandle = setTimeout(() => abortController.abort(), timeoutMs);
+  let nextIndex = 0;
+  let fatalReason: string | null = null;
+  const outcomes: CategoryFetchOutcome[] = new Array(uniqueCategories.length);
+
+  const runWorker = async (): Promise<void> => {
+    while (nextIndex < uniqueCategories.length) {
+      const idx = nextIndex++;
+      const cat = uniqueCategories[idx];
+      if (abortController.signal.aborted) {
+        outcomes[idx] = {
+          status: 'network_error',
+          category: cat,
+          error: new Error(fatalReason || 'Upstream places lookup aborted'),
+        };
+        continue;
+      }
+
+      const requestBody: Record<string, unknown> = {
+        locationRestriction: {
+          circle: {
+            center: { latitude: lat, longitude: lng },
+            radius: numRadius,
+          },
+        },
+        maxResultCount: effectiveMaxResults,
+        includedTypes: CATEGORY_PLACE_TYPES[cat] as readonly string[],
+      };
+
+      try {
+        const gRes = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': apiKey,
+            'X-Goog-FieldMask': NEARBY_FIELD_MASK,
+          },
+          body: JSON.stringify(requestBody),
+          signal: abortController.signal,
+        });
+
+        if (gRes.status === 429) {
+          fatalReason = 'Google Maps Platform quota exceeded.';
+          abortController.abort();
+          outcomes[idx] = { status: 'quota_exceeded', category: cat };
+          continue;
+        }
+
+        if (gRes.ok) {
+          const gData = await gRes.json();
+          const rawPlaces = Array.isArray(gData?.places) ? gData.places : [];
+          const fetchedAt = new Date().toISOString();
+          const catPlaces: PlaceRecord[] = rawPlaces.map((p: any) => {
+            const pLat = p.location?.latitude ?? lat;
+            const pLon = p.location?.longitude ?? lng;
+            return {
+              id: p.id,
+              name: p.displayName?.text || 'Nearby Place',
+              category: cat,
+              primaryType: p.primaryType,
+              types: p.types || [],
+              formattedAddress: p.formattedAddress,
+              location: [pLon, pLat],
+              straightLineDistanceMeters: Math.round(haversineMeters(lat, lng, pLat, pLon)),
+              routeDistanceMeters: null,
+              routeDurationMinutes: null,
+              routeUnavailableReason: 'routes_api_unconfigured',
+              source: 'google-places',
+              tier: 'provider',
+              fetchedAt,
+            };
+          });
+          outcomes[idx] = { status: 'ok', category: cat, places: catPlaces, fetchedAt };
+        } else {
+          outcomes[idx] = { status: 'non_ok', category: cat, httpStatus: gRes.status, places: [] };
+        }
+      } catch (err: unknown) {
+        const errObj = err instanceof Error ? err : new Error(String(err));
+        if (!fatalReason) {
+          fatalReason = errObj.message;
+        }
+        abortController.abort();
+        outcomes[idx] = { status: 'network_error', category: cat, error: errObj };
+      }
+    }
+  };
+
+  try {
+    const workerCount = Math.min(resolveNearbySearchConcurrency(concurrency), uniqueCategories.length);
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  } finally {
+    clearTimeout(timeoutHandle);
+  }
+
+  let latestFetchedAt: string | undefined;
+  for (const outcome of outcomes) {
+    if (outcome?.status === 'ok') {
+      if (!latestFetchedAt || outcome.fetchedAt > latestFetchedAt) {
+        latestFetchedAt = outcome.fetchedAt;
+      }
+    }
+  }
+
+  if (outcomes.some((o) => o?.status === 'quota_exceeded')) {
+    return {
+      status: 'unavailable',
+      places: [],
+      nearbyPoiCount: null,
+      provider: 'none',
+      cached: false,
+      reason: 'Google Maps Platform quota exceeded.',
+    };
+  }
+
+  const networkErr = outcomes.find(
+    (o): o is Extract<CategoryFetchOutcome, { status: 'network_error' }> => o?.status === 'network_error'
+  );
+  if (networkErr) {
+    return {
+      status: 'unavailable',
+      places: [],
+      nearbyPoiCount: null,
+      provider: 'none',
+      cached: false,
+      reason: networkErr.error.message || 'Failed to connect to Google Places API (New).',
+    };
+  }
+
+  const okCount = outcomes.filter((o) => o?.status === 'ok').length;
+  if (okCount === 0) {
+    const nonOk = outcomes.find((o) => o?.status === 'non_ok');
+    return {
+      status: 'unavailable',
+      places: [],
+      nearbyPoiCount: null,
+      provider: 'none',
+      cached: false,
+      reason:
+        nonOk && nonOk.status === 'non_ok'
+          ? `Google Places API returned HTTP ${nonOk.httpStatus}`
+          : 'Nearby places lookup failed.',
+    };
+  }
+
+  const fetchedByCategory = new Map<AmenityCategory, PlaceRecord[]>();
+  for (const outcome of outcomes) {
+    if (outcome?.status === 'ok') {
+      fetchedByCategory.set(outcome.category, outcome.places);
+    }
+  }
+
+  const places: PlaceRecord[] = [];
+  for (const cat of uniqueCategories) {
+    const catPlaces = fetchedByCategory.get(cat) ?? [];
+    places.push(...catPlaces.slice(0, effectiveMaxResults));
+  }
+  const uniqueIds = new Set(places.map((p) => p.id));
+
+  return {
+    status: 'available',
+    places,
+    nearbyPoiCount: uniqueIds.size,
+    provider: 'google-places',
+    cached: false,
+    fetchedAt: latestFetchedAt ?? new Date().toISOString(),
+  };
 }
 
 export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies): void {

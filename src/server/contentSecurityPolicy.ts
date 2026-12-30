@@ -38,7 +38,7 @@ export const PRODUCTION_CONTENT_SECURITY_POLICY =
   "style-src-attr 'unsafe-inline'; " +
   "font-src 'self' data: https://fonts.gstatic.com; " +
   "img-src 'self' data: blob: https:; " +
-  "connect-src 'self' data: https://*.web.app https://*.firebaseapp.com https://*.googleapis.com https://maps.googleapis.com https://maps.gstatic.com https://www.google.com https://www.gstatic.com https://*.arcgis.com https://*.arcgisonline.com https://*.sentry.io https://*.open-meteo.com https://api.opencagedata.com https://api.openaq.org https://nominatim.openstreetmap.org https://www.openstreetmap.org https://earth-search.aws.element84.com https://s3.amazonaws.com https://*.blob.core.windows.net https://basemaps.cartocdn.com https://tiles.openfreemap.org https://demotiles.maplibre.org https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net; " +
+  "connect-src 'self' data: https://*.web.app https://*.firebaseapp.com https://*.googleapis.com https://maps.googleapis.com https://maps.gstatic.com https://www.google.com https://www.gstatic.com https://*.arcgis.com https://*.arcgisonline.com https://*.sentry.io https://*.open-meteo.com https://api.opencagedata.com https://api.openaq.org https://nominatim.openstreetmap.org https://www.openstreetmap.org https://earth-search.aws.element84.com https://s3.amazonaws.com https://*.blob.core.windows.net https://basemaps.cartocdn.com https://tiles.openfreemap.org https://capewise-fd-dev-api.azurewebsites.net wss://capewise-fd-dev-api.azurewebsites.net; " +
   "frame-src 'self' https://*.firebaseapp.com https://www.google.com https://accounts.google.com; " +
   "worker-src 'self' blob:; " +
   "child-src 'self' blob:; " +

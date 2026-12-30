@@ -316,7 +316,7 @@ export const GoogleMapsCanvas: React.FC<GoogleMapsCanvasProps> = ({
     >
       {/* Top control bar when switching from open GIS layers */}
       {onExitGoogleMode && (
-        <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-border-default bg-surface-50 dark:bg-surface-100">
+        <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-border-default bg-muted">
           <div className="flex items-center gap-2 min-w-0">
             <Compass className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
             <span className="text-xs font-semibold text-fg-primary truncate">
@@ -391,7 +391,7 @@ export const GoogleMapsCanvas: React.FC<GoogleMapsCanvasProps> = ({
       {/* Mandatory Google logo & attribution footer */}
       <div
         data-testid="google-maps-attribution"
-        className="flex items-center justify-between gap-2 px-3 py-1.5 border-t border-border-default bg-surface-50 dark:bg-surface-100 text-[10px] text-fg-secondary"
+        className="flex items-center justify-between gap-2 px-3 py-1.5 border-t border-border-default bg-muted text-[10px] text-fg-secondary"
       >
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="font-bold tracking-tight text-fg-primary">Google</span>
