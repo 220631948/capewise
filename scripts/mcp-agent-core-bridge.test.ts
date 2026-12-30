@@ -136,7 +136,7 @@ describe('MCP Agent-Core Registry Bridge, DAG Runner, Resources & Prompts', () =
       assert.equal(parsedPublic.success, true);
       assert.ok(parsedPublic.statutoryDisclaimer.includes('City of Cape Town'));
 
-      for (const gated of ['parcel_lookup', 'heritage_lookup', 'gemini_area_summary', 'spatial_buffer']) {
+      for (const gated of ['parcel_lookup', 'heritage_lookup', 'neighborhood_profile', 'spatial_buffer']) {
         const args =
           gated === 'parcel_lookup'
             ? { erfNo: '1029' }
@@ -153,7 +153,7 @@ describe('MCP Agent-Core Registry Bridge, DAG Runner, Resources & Prompts', () =
     }
   });
 
-  it('executes parcel_lookup, gemini_area_summary, and run_spatial_agent for verified sessions', async () => {
+  it('executes parcel_lookup and run_spatial_agent for verified sessions', async () => {
     const client = await connectInMemory({
       userId: 'analyst-1',
       tenantId: 'tenant-1',
@@ -170,16 +170,6 @@ describe('MCP Agent-Core Registry Bridge, DAG Runner, Resources & Prompts', () =
       const lookupJson = JSON.parse((lookupRes.content[0] as { text: string }).text);
       assert.equal(lookupJson.content[0].data.properties.erfNumber, '1029');
       assert.equal(lookupJson.content[0].data.properties.owner, undefined);
-
-      const summaryRes = await client.callTool({
-        name: 'gemini_area_summary',
-        arguments: { center: [18.472, -34.058], erfNumber: '1029' },
-      });
-      assert.equal(Boolean(summaryRes.isError), false);
-      const summaryText = (summaryRes.content[0] as { text: string }).text;
-      assert.equal(summaryText.includes('POST /api/gemini'), false);
-      const summaryJson = JSON.parse(summaryText);
-      assert.equal(summaryJson.synthesisMode, 'mcp-server-side');
 
       const runRes = await client.callTool({
         name: 'run_spatial_agent',

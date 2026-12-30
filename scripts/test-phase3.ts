@@ -112,8 +112,8 @@ async function runTests() {
   const cbdCoords: [number, number] = [18.4241, -33.9249];
 
   const aqRes = await envAirQualityTool.handler({ center: cbdCoords }, mockCtx);
-  assert(Array.isArray(aqRes.evidence) && aqRes.evidence.length > 0, 'envAirQuality returns evidence items');
-  assert(aqRes.evidence[0].tier === 1, 'envAirQuality emits Tier-1 evidence');
+  assert(Array.isArray(aqRes.evidence) && aqRes.evidence.length === 0, 'envAirQuality emits no evidence for a lookup it does not perform');
+  assert((aqRes.content[0] as any).data.status === 'not-executed', 'envAirQuality reports not-executed');
   assert(envAirQualityTool.egress?.includes('api.openaq.org') ?? false, 'envAirQuality declares api.openaq.org in egress');
 
   const solarRes = await envSolarTool.handler({ center: cbdCoords }, mockCtx);
@@ -121,8 +121,8 @@ async function runTests() {
   assert((solarRes.content[0] as any).data.status === 'not-executed', 'envSolar reports not-executed');
 
   const aiRes = await geminiAreaSummaryTool.handler({ center: cbdCoords, erfNumber: '1001' }, mockCtx);
-  assert(aiRes.evidence[0].tier === 2, 'geminiAreaSummary emits Tier-2 interpretation evidence');
-  assert(aiRes.evidence[0].source === 'gemini-area-summary', 'geminiAreaSummary source is gemini-area-summary');
+  assert(Array.isArray(aiRes.evidence) && aiRes.evidence.length === 0, 'geminiAreaSummary emits no evidence for a synthesis it does not perform');
+  assert((aiRes.content[0] as any).data.status === 'not-executed', 'geminiAreaSummary reports not-executed');
 
   // 3. StatsSA Census 2022 Ward Demographics Resolution
   console.log('\n--- 3. StatsSA Census 2022 Ward Demographics Resolution ---');

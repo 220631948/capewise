@@ -82,9 +82,6 @@ import { createOsmQueryTool } from './osmQuery';
 import { createOsmGeocoderTool } from './osmGeocoder';
 import { evidenceCompileTool } from './evidenceCompile';
 import { createStacSentinelNdviTool } from './stacSentinelNdvi';
-import { envSolarTool } from './envSolar';
-import { envAirQualityTool } from './envAirQuality';
-import { geminiAreaSummaryTool } from './geminiAreaSummary';
 import { createNeighborhoodProfileTool } from './neighborhoodProfile';
 import { createTaxUdzSimulatorTool } from './taxUdzSimulator';
 import { createCctComparablesTool } from './cctComparables';
@@ -128,9 +125,6 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'osm_query',
   'osm_geocoder',
   'stac_sentinel_ndvi',
-  'env_solar',
-  'env_airquality',
-  'gemini_area_summary',
   'neighborhood_profile',
   'tax_udz_simulator',
   'evidence_compile',
@@ -305,9 +299,6 @@ export function createDefaultRegistry(
     buildToolWithEgressGuard(createOsmQueryTool, deps),
     buildToolWithEgressGuard(createOsmGeocoderTool, deps),
     buildToolWithEgressGuard(createStacSentinelNdviTool, deps),
-    widen(envSolarTool),
-    widen(envAirQualityTool),
-    widen(geminiAreaSummaryTool),
     buildToolWithEgressGuard(createNeighborhoodProfileTool, deps),
     buildToolWithEgressGuard(createTaxUdzSimulatorTool, deps),
     widen(evidenceCompileTool),

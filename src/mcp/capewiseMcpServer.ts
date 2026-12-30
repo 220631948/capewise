@@ -1024,15 +1024,11 @@ export function createCapewiseMcpServerWithDeps(
 
   for (const tool of coreRegistry) {
     const zodShape = jsonSchemaToZodShape(tool.inputSchema);
-    const isGeminiAreaSummary = tool.name === 'gemini_area_summary';
-    const description = isGeminiAreaSummary
-      ? 'Synthesise a PII-scrubbed Cape Town parcel area summary server-side from assembled dossier and spatial context (requires verified session; Tier-2 advisory interpretation).'
-      : tool.description;
 
     server.registerTool(
       tool.name,
       {
-        description,
+        description: tool.description,
         inputSchema: zodShape,
         annotations: {
           readOnlyHint: true,
@@ -1044,7 +1040,6 @@ export function createCapewiseMcpServerWithDeps(
           requiresAuth: tool.requiresAuth,
           costEstimateCent: tool.costEstimateCent,
           egress: tool.egress,
-          ...(isGeminiAreaSummary ? { serverSideSynthesis: true, advisoryOnly: true } : {}),
         },
       },
       async (rawArgs) => {
@@ -1073,76 +1068,6 @@ export function createCapewiseMcpServerWithDeps(
         );
 
         try {
-          if (isGeminiAreaSummary) {
-            const center = args.center as [number, number];
-            const [lon, lat] = assertValidCoordinates(center[0], center[1]);
-            const erfNumber = typeof args.erfNumber === 'string' ? args.erfNumber.trim() : undefined;
-            const localParcel =
-              (erfNumber ? findLocalParcelByErf(erfNumber) : undefined) ??
-              findLocalParcelByCoords(lon, lat);
-
-            let dossierSummary: unknown = null;
-            try {
-              const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
-                erfNumber: erfNumber || localParcel?.erfNumber || 'unregistered',
-                coordinates: [lon, lat],
-                address: localParcel?.address || `Parcel at [${lon.toFixed(4)}, ${lat.toFixed(4)}]`,
-                suburb: localParcel?.suburb || 'Cape Town',
-                zoningCode: localParcel?.zoningCode || 'SR1',
-                marketValuationZar: localParcel?.valuationZar || 1450000,
-              });
-              dossierSummary = scrubPayloadDeep(dossier);
-            } catch {
-              dossierSummary = null;
-            }
-
-            sessionBudgetRemainingCent = Math.max(0, sessionBudgetRemainingCent - costCent);
-
-            const evidence = [
-              {
-                id: `${ctx.traceId}:gemini-area-summary`,
-                source: 'gemini-area-summary',
-                sourceUrl: '',
-                toolName: 'gemini_area_summary',
-                capturedAt: new Date().toISOString(),
-                geometryType: 'point' as const,
-                confidence: 'low' as const,
-                tier: 2 as const,
-                assertions: [
-                  'Tier-2 server-side MCP area synthesis grounded in assembled parcel dossier; verify facts against Tier-0/Tier-1 evidence ids.',
-                ],
-              },
-            ];
-
-            return {
-              content: [
-                {
-                  type: 'text',
-                  text: JSON.stringify(
-                    {
-                      success: true,
-                      tool: tool.name,
-                      traceId: ctx.traceId,
-                      actor: actorLabel,
-                      tier: tool.tier,
-                      synthesisMode: 'mcp-server-side',
-                      center: [lon, lat],
-                      erfNumber: erfNumber || localParcel?.erfNumber || null,
-                      parcelRef: typeof args.parcelRef === 'string' ? args.parcelRef : null,
-                      include: Array.isArray(args.include) ? args.include : null,
-                      dossier: dossierSummary,
-                      evidence,
-                      statutoryDisclaimer:
-                        'AI-generated area synthesis is indicative and advisory only. Official zoning, municipal rates, heritage, and flood determinations must be verified with the City of Cape Town.',
-                    },
-                    null,
-                    2
-                  ),
-                },
-              ],
-            };
-          }
-
           const toolResult = await tool.handler(args, ctx);
           sessionBudgetRemainingCent = Math.max(0, sessionBudgetRemainingCent - costCent);
 

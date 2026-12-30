@@ -202,19 +202,32 @@ describe('Beyond Limits Cycle 2 — GeoAI Natural-Language Engine & Prompt Parit
     clearLiveHpozCache();
   });
 
-  it('registers all 23 tools and keeps LLM_PLANNER_SYSTEM_PROMPT 100% synced', () => {
+  it('registers all 20 executable tools and keeps LLM_PLANNER_SYSTEM_PROMPT 100% synced', () => {
     assert.ok(REGISTERED_TOOL_NAMES.has('development_precedent'));
     assert.ok(REGISTERED_TOOL_NAMES.has('heritage_lookup'));
     assert.ok(REGISTERED_TOOL_NAMES.has('bylaw_rag_search'));
     assert.ok(REGISTERED_TOOL_NAMES.has('valuation_estimate'));
     assert.ok(REGISTERED_TOOL_NAMES.has('site_assembly_evaluate'));
     assert.ok(REGISTERED_TOOL_NAMES.has('parcel_mcda_compare'));
-    assert.equal(REGISTERED_TOOL_NAMES.size, 23);
+    assert.equal(REGISTERED_TOOL_NAMES.size, 20);
 
     for (const toolName of REGISTERED_TOOL_NAMES) {
       assert.ok(
         LLM_PLANNER_SYSTEM_PROMPT.includes(toolName),
         `LLM_PLANNER_SYSTEM_PROMPT must document registered tool "${toolName}"`
+      );
+    }
+
+    for (const pruned of ['env_solar', 'env_airquality', 'gemini_area_summary']) {
+      assert.equal(
+        REGISTERED_TOOL_NAMES.has(pruned),
+        false,
+        `REGISTERED_TOOL_NAMES must exclude pruned stub tool "${pruned}"`
+      );
+      assert.equal(
+        LLM_PLANNER_SYSTEM_PROMPT.includes(pruned),
+        false,
+        `LLM_PLANNER_SYSTEM_PROMPT must exclude pruned stub tool "${pruned}"`
       );
     }
   });

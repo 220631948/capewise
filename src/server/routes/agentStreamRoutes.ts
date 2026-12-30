@@ -59,6 +59,7 @@ import {
   type HostResolver,
 } from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
+import { createServerParcelLookup } from '../services/agentToolAdapters.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
 
@@ -102,6 +103,8 @@ export interface AgentStreamRouteDeps {
   fetchImpl?: typeof fetch;
   resolveHost?: HostResolver;
   ttlMs?: number;
+  parcelLookup?: AgentEngineDeps['parcelLookup'];
+  neighborhoodLookup?: AgentEngineDeps['neighborhoodLookup'];
   bylawRagSearch?: AgentEngineDeps['bylawRagSearch'];
 }
 
@@ -495,10 +498,14 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
 
       let eventSeq = 0;
 
+      const abortableFetch = createAbortableFetch(baseFetch, abortController.signal);
       const engine = createEngineImpl({
-        fetch: createAbortableFetch(baseFetch, abortController.signal),
+        fetch: abortableFetch,
         now: () => new Date(now()),
         newId: () => crypto.randomUUID(),
+        parcelLookup:
+          deps.parcelLookup ?? createServerParcelLookup({ fetchImpl: abortableFetch }),
+        ...(deps.neighborhoodLookup ? { neighborhoodLookup: deps.neighborhoodLookup } : {}),
         ...(deps.bylawRagSearch ? { bylawRagSearch: deps.bylawRagSearch } : {}),
         resolveHost,
       });

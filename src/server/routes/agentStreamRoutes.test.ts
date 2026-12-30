@@ -795,4 +795,57 @@ describe('agentStreamRoutes integration', () => {
       assert.equal(typeof seenResolveHost, 'function');
     });
   });
+
+  test('wires parcelLookup and neighborhoodLookup adapters into createEngine', async () => {
+    let seenParcelLookup: unknown;
+    let seenNeighborhoodLookup: unknown;
+    const customNeighborhoodLookup: NonNullable<AgentStreamRouteDeps['neighborhoodLookup']> = async () => ({
+      status: 'unavailable',
+      places: [],
+      provider: 'none',
+      reason: 'test-unconfigured',
+    });
+
+    const fakeCreateEngine = ((deps: {
+      parcelLookup?: unknown;
+      neighborhoodLookup?: unknown;
+    }) => {
+      seenParcelLookup = deps.parcelLookup;
+      seenNeighborhoodLookup = deps.neighborhoodLookup;
+      return {
+        run: async (
+          request: RunRequest,
+          _ctx: AgentToolContext,
+          onEvent?: AgentStreamCallback
+        ) => {
+          const result = makeFakeResult(request.query, request.center);
+          await onEvent?.({
+            type: 'done',
+            runId: 'run-adapters',
+            result,
+            timestamp: new Date().toISOString(),
+          });
+          return result;
+        },
+      };
+    }) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+    await withTestServer(
+      {
+        createEngine: fakeCreateEngine,
+        neighborhoodLookup: customNeighborhoodLookup,
+      },
+      async ({ baseUrl }) => {
+        const res = await fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: 'Check parcel and amenities', center: { lng: 18.42, lat: -33.92 } }),
+        });
+        assert.equal(res.status, 200);
+        await res.text();
+        assert.equal(typeof seenParcelLookup, 'function');
+        assert.equal(seenNeighborhoodLookup, customNeighborhoodLookup);
+      }
+    );
+  });
 });

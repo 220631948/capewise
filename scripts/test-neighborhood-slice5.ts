@@ -36,7 +36,7 @@
  */
 
 import { createNeighborhoodProfileTool } from '../src/agent-core/tools/neighborhoodProfile';
-import { createDefaultRegistry, findTool } from '../src/agent-core/tools/registry';
+import { createDefaultRegistry, findTool } from '../src/agent-core/index';
 import type { AgentEngineDeps, AgentToolContext } from '../src/agent-core/types';
 
 let totalTests = 0;
@@ -62,6 +62,61 @@ async function runSlice5Tests() {
     fetch: globalThis.fetch,
     now: () => new Date('2026-09-13T12:00:00.000Z'),
     newId: () => 'test-id-123',
+    neighborhoodLookup: async (input) => ({
+      status: 'available',
+      provider: 'google-places',
+      cached: false,
+      places: [
+        {
+          id: 'places/live-edu-1',
+          name: 'Cape Town High School',
+          category: 'education',
+          primaryType: 'school',
+          types: ['school'],
+          formattedAddress: '102 Hatfield St, Cape Town',
+          location: [input.center[0] + 0.001, input.center[1] - 0.001],
+          straightLineDistanceMeters: 145,
+          routeDistanceMeters: null,
+          routeDurationMinutes: null,
+          routeUnavailableReason: 'routes_api_unconfigured',
+          source: 'google-places',
+          tier: 'provider',
+          fetchedAt: '2026-09-13T12:00:00.000Z',
+        },
+        {
+          id: 'places/live-health-1',
+          name: 'Christiaan Barnard Memorial Hospital',
+          category: 'healthcare',
+          primaryType: 'hospital',
+          types: ['hospital'],
+          formattedAddress: 'Cnr DF Malan St, Cape Town',
+          location: [input.center[0] + 0.002, input.center[1] + 0.001],
+          straightLineDistanceMeters: 220,
+          routeDistanceMeters: null,
+          routeDurationMinutes: null,
+          routeUnavailableReason: 'routes_api_unconfigured',
+          source: 'google-places',
+          tier: 'provider',
+          fetchedAt: '2026-09-13T12:00:00.000Z',
+        },
+        {
+          id: 'places/live-transit-1',
+          name: 'Cape Town Station',
+          category: 'transit',
+          primaryType: 'train_station',
+          types: ['train_station'],
+          formattedAddress: 'Adderley St, Cape Town',
+          location: [input.center[0] + 0.0015, input.center[1] + 0.002],
+          straightLineDistanceMeters: 260,
+          routeDistanceMeters: null,
+          routeDurationMinutes: null,
+          routeUnavailableReason: 'routes_api_unconfigured',
+          source: 'google-places',
+          tier: 'provider',
+          fetchedAt: '2026-09-13T12:00:00.000Z',
+        },
+      ],
+    }),
   };
 
   const mockContext: AgentToolContext = {
@@ -150,6 +205,22 @@ async function runSlice5Tests() {
   assert(filteredData.radiusMeters === 800, 'Supports 800m radius');
   const nonTargetWithPlaces = filteredData.categories.filter((c: any) => !['education', 'healthcare'].includes(c.category) && c.count > 0);
   assert(nonTargetWithPlaces.length === 0, 'Respects category filter selection');
+
+  // 6. Fail-closed unavailable when adapter is absent
+  console.log('\n--- 6. Fail-Closed Unavailable Without Adapter ---');
+  const unconfiguredTool = createNeighborhoodProfileTool({
+    fetch: globalThis.fetch,
+    now: () => new Date('2026-09-13T12:00:00.000Z'),
+    newId: () => 'test-id-unconfigured',
+  });
+  const unavailResult = await unconfiguredTool.handler(
+    { center: cbdCenter, radiusMeters: 1500, parcelId: 'ERF_UNAVAIL' },
+    mockContext
+  );
+  const unavailData = (unavailResult.content[0] as any).data;
+  assert(unavailData.status === 'unavailable', 'Reports status: unavailable when adapter is missing');
+  assert(unavailData.provider === 'none', 'Reports provider: none when adapter is missing');
+  assert(unavailResult.evidence.length === 0, 'Emits zero evidence items when adapter is missing');
 
   console.log('====================================================');
   console.log(`SLICE 5 TEST SUMMARY: ${passedTests} / ${totalTests} assertions passed`);

@@ -69,7 +69,7 @@ function makeDeps(fetchImpl?: typeof fetch): AgentEngineDeps {
 }
 
 describe('AgentEngine.run requiresAuth guard', () => {
-  it('registry keeps 19 requiresAuth: true tools and 4 requiresAuth: false tools', () => {
+  it('registry keeps 18 requiresAuth: true tools and 2 requiresAuth: false tools', () => {
     const registry = createDefaultRegistry(makeDeps());
     const authRequired = registry.filter((t) => t.requiresAuth);
     const publicTools = registry
@@ -77,10 +77,8 @@ describe('AgentEngine.run requiresAuth guard', () => {
       .map((t) => t.name)
       .sort();
 
-    assert.strictEqual(authRequired.length, 19);
+    assert.strictEqual(authRequired.length, 18);
     assert.deepStrictEqual(publicTools, [
-      'env_airquality',
-      'env_solar',
       'flood_risk',
       'tax_udz_simulator',
     ]);
@@ -129,10 +127,10 @@ describe('AgentEngine.run requiresAuth guard', () => {
     }
   });
 
-  it('blocks all 19 requiresAuth: true tools when called with anonymous userId', async () => {
+  it('blocks all 18 requiresAuth: true tools when called with anonymous userId', async () => {
     const defaultRegistry = createDefaultRegistry(makeDeps());
     const authRequiredTools = defaultRegistry.filter((t) => t.requiresAuth);
-    assert.strictEqual(authRequiredTools.length, 19);
+    assert.strictEqual(authRequiredTools.length, 18);
 
     // Every auth-required tool, when wired under a deterministic planner step
     // name ('cct_zoning'), must be blocked before its handler runs.
@@ -221,36 +219,6 @@ describe('AgentEngine.run requiresAuth guard', () => {
       'flood_risk should succeed with anonymous userId'
     );
   });
-
-  it('allows env_airquality and env_solar (requiresAuth: false) with empty or anonymous userId', async () => {
-    const defaultRegistry = createDefaultRegistry(makeDeps());
-    for (const toolName of ['env_airquality', 'env_solar']) {
-      const realTool = findTool(defaultRegistry, toolName);
-      assert.strictEqual(realTool.requiresAuth, false);
-
-      let handlerCalled = false;
-      const publicTool: CapeWiseTool = {
-        ...realTool,
-        name: 'cct_zoning',
-        // Override schema because planSync supplies { lngLat } for cct_zoning
-        // while env_airquality/env_solar declare { center }.
-        inputSchema: { type: 'object', properties: {} },
-        handler: () => {
-          handlerCalled = true;
-          return { content: [{ type: 'text', text: `${toolName} ok` }], evidence: [] };
-        },
-      };
-
-      const engine = new AgentEngine([publicTool], makeDeps());
-      const run = await engine.run(
-        { query: 'what is the zoning at this point', center: [18.4241, -33.9249] },
-        makeContext({ userId: 'anonymous' })
-      );
-
-      assert.strictEqual(handlerCalled, true, `${toolName} should run for anonymous user`);
-      assert.strictEqual(run.stepResults[0].ok, true);
-    }
-  });
 });
 
 describe('createEgressGuardedFetch and createDefaultRegistry egress guard', () => {
@@ -333,7 +301,7 @@ describe('createEgressGuardedFetch and createDefaultRegistry egress guard', () =
     assert.strictEqual(baseCalled, false);
   });
 
-  it('neighborhood_profile relative URL fails egress guard cleanly and falls back to offline fixture', async () => {
+  it('neighborhood_profile fails closed with unavailable status and zero evidence when adapter is missing', async () => {
     let baseCalled = false;
     const mockFetch = (async () => {
       baseCalled = true;
@@ -350,13 +318,15 @@ describe('createEgressGuardedFetch and createDefaultRegistry egress guard', () =
     assert.strictEqual(
       baseCalled,
       false,
-      'relative /api/places/nearbySearch must be blocked before calling base deps.fetch'
+      'neighborhood_profile must not issue relative /api/places/nearbySearch fetch to base deps.fetch'
     );
     const jsonContent = result.content.find((c) => c.type === 'json');
     assert.ok(jsonContent && jsonContent.type === 'json');
-    const data = jsonContent.data as { provider: string; totalAmenitiesCount: number };
-    assert.strictEqual(data.provider, 'fixture');
-    assert.ok(data.totalAmenitiesCount > 0);
+    const data = jsonContent.data as { status: string; provider: string; totalAmenitiesCount: number };
+    assert.strictEqual(data.status, 'unavailable');
+    assert.strictEqual(data.provider, 'none');
+    assert.strictEqual(data.totalAmenitiesCount, 0);
+    assert.deepStrictEqual(result.evidence, []);
   });
 
   it('registered tools calling allowlisted HTTPS hosts succeed through createDefaultRegistry', async () => {

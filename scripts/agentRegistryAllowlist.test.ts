@@ -63,18 +63,30 @@ describe('registry ↔ planner allowlist', () => {
     }
   });
 
-  it('covers the eight tools that had drifted out of planner reach', () => {
+  it('covers the live executable tools and excludes pruned proxy-pointer stubs', () => {
     for (const name of [
       'parcel_lookup',
       'cct_comparables',
       'flood_risk',
       'neighborhood_profile',
       'tax_udz_simulator',
-      'gemini_area_summary',
-      'env_airquality',
-      'env_solar',
     ]) {
       assert.ok(REGISTERED_TOOL_NAMES.has(name), `${name} must be plannable`);
+    }
+    for (const pruned of ['gemini_area_summary', 'env_airquality', 'env_solar']) {
+      assert.strictEqual(REGISTERED_TOOL_NAMES.has(pruned), false, `${pruned} must be excluded from REGISTERED_TOOL_NAMES`);
+      assert.strictEqual(ALLOWED_TOOL_NAMES.has(pruned), false, `${pruned} must be excluded from ALLOWED_TOOL_NAMES`);
+      const planResult = validateDagPlan({
+        steps: [
+          {
+            stepId: 's1',
+            toolName: pruned,
+            input: { center: [18.4241, -33.9249] },
+            rationale: 'pruned stub tool should be rejected',
+          },
+        ],
+      });
+      assert.strictEqual(planResult.valid, false, `${pruned} must be rejected by validateDagPlan`);
     }
   });
 
@@ -178,10 +190,10 @@ describe('validateDagPlan', () => {
     assert.strictEqual(result.valid, false);
   });
 
-  it('builds 23 tools matching REGISTERED_TOOL_NAMES including the 3 underwriting adapters', () => {
+  it('builds 20 tools matching REGISTERED_TOOL_NAMES including the 3 underwriting adapters', () => {
     const registry = createDefaultRegistry(stubDeps);
-    assert.strictEqual(registry.length, 23);
-    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 23);
+    assert.strictEqual(registry.length, 20);
+    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 20);
     for (const name of ['valuation_estimate', 'site_assembly_evaluate', 'parcel_mcda_compare']) {
       assert.ok(REGISTERED_TOOL_NAMES.has(name), `${name} must be in REGISTERED_TOOL_NAMES`);
       const tool = registry.find((t) => t.name === name);

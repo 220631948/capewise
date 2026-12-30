@@ -67,6 +67,8 @@ import type {
   Polygon,
   Position,
 } from 'geojson';
+import type { AmenityCategory } from '../services/neighborhood/categoryMap';
+import type { PlaceRecord } from '../types/neighborhood';
 
 export type LngLat = [number, number];
 
@@ -227,6 +229,21 @@ export type HostResolver = (
   hostname: string
 ) => Promise<ResolvedHostAddress | ResolvedHostAddress[]>;
 
+export interface NeighborhoodLookupInput {
+  center: LngLat;
+  radiusMeters: number;
+  parcelId?: string;
+  categories?: AmenityCategory[];
+}
+
+export interface NeighborhoodLookupResult {
+  status: 'available' | 'unavailable';
+  places: PlaceRecord[];
+  provider: 'google-places' | 'osm' | 'hybrid' | 'none';
+  cached?: boolean;
+  reason?: string;
+}
+
 export interface AgentEngineDeps {
   fetch: typeof fetch;
   now: () => Date;
@@ -236,6 +253,10 @@ export interface AgentEngineDeps {
     input: { erfNo?: string; lngLat?: LngLat },
     ctx: AgentToolContext
   ) => Promise<Feature | FeatureCollection | null>;
+  neighborhoodLookup?: (
+    input: NeighborhoodLookupInput,
+    ctx: AgentToolContext
+  ) => Promise<NeighborhoodLookupResult>;
   bylawRagSearch?: (
     input: BylawRagSearchInput,
     ctx: AgentToolContext

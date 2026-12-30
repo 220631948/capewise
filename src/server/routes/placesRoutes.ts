@@ -320,6 +320,7 @@ export interface NearbyPlacesEnrichmentOptions {
   db?: Firestore | null;
   concurrency?: number;
   timeoutMs?: number;
+  allowFixture?: boolean;
 }
 
 export interface NearbyPlacesEnrichmentResult {
@@ -354,6 +355,7 @@ export async function searchNearbyPlacesForEnrichment(
     db = null,
     concurrency,
     timeoutMs = DEFAULT_ENRICHMENT_PLACES_TIMEOUT_MS,
+    allowFixture = true,
   } = options;
 
   const numRadius = isAllowedRadius(radiusMeters) ? radiusMeters : 1500;
@@ -365,7 +367,7 @@ export async function searchNearbyPlacesForEnrichment(
   const effectiveMaxResults = Math.min(MAX_RESULTS_PER_CATEGORY, Math.max(1, maxResultCount));
   const safeTenantId = sanitizePlacesTenantId(tenantId);
 
-  if (process.env.PLACES_FIXTURE_MODE === 'true') {
+  if (allowFixture && process.env.PLACES_FIXTURE_MODE === 'true') {
     const fixturePlaces: PlaceRecord[] = [];
     const fetchedAt = new Date().toISOString();
     for (const cat of uniqueCategories) {

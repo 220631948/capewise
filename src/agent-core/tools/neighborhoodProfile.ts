@@ -58,14 +58,11 @@ import {
   AllowedRadius,
   isAllowedRadius,
   AmenityCategory,
-  classifyPlaceTypes,
 } from '../../services/neighborhood/categoryMap';
-import { CAPE_TOWN_RECORDED_PLACES } from '../../services/neighborhood/fixtures';
 import {
   calculateNeighborhoodProfile,
-  calculateStraightLineDistanceMeters,
 } from '../../services/neighborhoodProfile';
-import { PlaceRecord } from '../../types/neighborhood';
+import type { PlaceRecord } from '../../types/neighborhood';
 import {
   NULL_ISLAND_EPSILON_EXACT,
   assertValidLngLat as assertValidLngLatGuard,
@@ -91,30 +88,37 @@ function assertValidCenter(lngLat: LngLat): void {
   });
 }
 
-function getFixturePlaces(center: [number, number]): PlaceRecord[] {
-  return CAPE_TOWN_RECORDED_PLACES.map(p => {
-    const category = classifyPlaceTypes(p.types, p.primaryType) || 'education';
-    const dist = calculateStraightLineDistanceMeters(center, [p.location.longitude, p.location.latitude]);
-    return {
-      id: p.id,
-      name: p.displayName.text,
-      category,
-      primaryType: p.primaryType,
-      types: p.types,
-      formattedAddress: p.formattedAddress,
-      location: [p.location.longitude, p.location.latitude],
-      straightLineDistanceMeters: dist,
-      routeDistanceMeters: null,
-      routeDurationMinutes: null,
-      routeUnavailableReason: 'routes_api_unconfigured',
-      rating: p.rating,
-      userRatingCount: p.userRatingCount,
-      websiteUri: p.websiteUri,
-      source: 'fixture',
-      tier: 'provider',
-      fetchedAt: new Date().toISOString(),
-    };
-  });
+function buildUnavailableResult(
+  parcelId: string,
+  center: LngLat,
+  radiusMeters: AllowedRadius,
+  reason: string
+): ToolResult {
+  const summaryText = `Neighborhood Profile unavailable for ${parcelId} within ${radiusMeters}m: ${reason}`;
+  return {
+    content: [
+      {
+        type: 'json',
+        data: {
+          status: 'unavailable',
+          parcelId,
+          center,
+          radiusMeters,
+          totalAmenitiesCount: 0,
+          categories: [],
+          nearestIndicators: [],
+          summaryText,
+          provider: 'none',
+          reason,
+        },
+      },
+      {
+        type: 'text',
+        text: summaryText,
+      },
+    ],
+    evidence: [],
+  };
 }
 
 export function createNeighborhoodProfileTool(
@@ -168,42 +172,54 @@ export function createNeighborhoodProfileTool(
 
       const parcelId = input.parcelId || `point_${input.center[0]}_${input.center[1]}`;
 
-      // In agent-core runtime, resolve places via deps.fetch or verified Cape Town CBD fixture fallback
-      let rawPlaces: PlaceRecord[] = [];
-      let provider: 'google-places' | 'osm' | 'fixture' | 'hybrid' = 'fixture';
+      if (!deps.neighborhoodLookup) {
+        return buildUnavailableResult(
+          parcelId,
+          input.center,
+          radius,
+          'Neighborhood places lookup adapter is not configured.'
+        );
+      }
 
+      let lookupResult;
       try {
-        const res = await deps.fetch('/api/places/nearbySearch', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-tenant-id': ctx.tenantId || 'default',
-            'x-places-fixture': 'true',
-          },
-          body: JSON.stringify({
+        lookupResult = await deps.neighborhoodLookup(
+          {
             center: input.center,
             radiusMeters: radius,
             parcelId,
-          }),
-        });
-
-        if (res.ok) {
-          const body = (await res.json()) as any;
-          if (Array.isArray(body.places) && body.places.length > 0) {
-            rawPlaces = body.places;
-            provider = body.provider || 'fixture';
-          }
-        }
-      } catch {
-        // Fallback gracefully to offline fixtures if server fetch fails
-        rawPlaces = getFixturePlaces(input.center);
-        provider = 'fixture';
+            categories: input.categories,
+          },
+          ctx
+        );
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        return buildUnavailableResult(
+          parcelId,
+          input.center,
+          radius,
+          message || 'Neighborhood places provider lookup failed.'
+        );
       }
 
-      if (rawPlaces.length === 0) {
-        rawPlaces = getFixturePlaces(input.center);
-        provider = 'fixture';
+      if (
+        !lookupResult ||
+        lookupResult.status !== 'available' ||
+        lookupResult.provider === 'none' ||
+        (lookupResult.provider as string) === 'fixture'
+      ) {
+        return buildUnavailableResult(
+          parcelId,
+          input.center,
+          radius,
+          lookupResult?.reason || 'Neighborhood places provider is unavailable.'
+        );
       }
+
+      let rawPlaces: PlaceRecord[] = Array.isArray(lookupResult.places)
+        ? lookupResult.places.filter((p) => p.source !== 'fixture')
+        : [];
+      const provider: 'google-places' | 'osm' | 'hybrid' = lookupResult.provider;
 
       // Filter by requested categories if supplied
       if (input.categories && input.categories.length > 0) {
@@ -218,7 +234,7 @@ export function createNeighborhoodProfileTool(
         radius,
         rawPlaces,
         provider,
-        false
+        Boolean(lookupResult.cached)
       );
 
       // Convert domain evidence items to agent-core EvidenceItem format
@@ -246,6 +262,7 @@ export function createNeighborhoodProfileTool(
           {
             type: 'json',
             data: {
+              status: 'available',
               parcelId: profile.parcelId,
               center: profile.center,
               radiusMeters: profile.radiusMeters,

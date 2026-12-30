@@ -70,15 +70,13 @@ function makeBaseDeps(overrides: Partial<AgentEngineDeps> = {}): AgentEngineDeps
 }
 
 describe('AgentEngine runtime requiresAuth enforcement', () => {
-  it('inventory matches expected 19 requiresAuth:true and 4 requiresAuth:false tools', () => {
+  it('inventory matches expected 18 requiresAuth:true and 2 requiresAuth:false tools', () => {
     const registry = createDefaultRegistry(makeBaseDeps());
     const authRequired = registry.filter((t) => t.requiresAuth).map((t) => t.name);
     const publicTools = registry.filter((t) => !t.requiresAuth).map((t) => t.name).sort();
 
-    assert.equal(authRequired.length, 19);
+    assert.equal(authRequired.length, 18);
     assert.deepEqual(publicTools, [
-      'env_airquality',
-      'env_solar',
       'flood_risk',
       'tax_udz_simulator',
     ]);
@@ -90,7 +88,7 @@ describe('AgentEngine runtime requiresAuth enforcement', () => {
       .filter((t) => t.requiresAuth)
       .map((t) => t.name);
 
-    assert.equal(authGatedToolNames.length, 19);
+    assert.equal(authGatedToolNames.length, 18);
 
     const badContexts: Array<{ label: string; ctx: AgentToolContext }> = [
       {
@@ -188,26 +186,6 @@ describe('AgentEngine runtime requiresAuth enforcement', () => {
     );
     assert.equal(taxRun.stepResults[0].toolName, 'tax_udz_simulator');
     assert.equal(taxRun.stepResults[0].ok, true);
-
-    // 3 & 4. env_solar and env_airquality (both requiresAuth: false)
-    for (const publicToolName of ['env_solar', 'env_airquality'] as const) {
-      const realTool = findTool(registry, publicToolName);
-      assert.equal(realTool.requiresAuth, false);
-      const aliasedTool: CapeWiseTool = {
-        ...realTool,
-        name: 'flood_risk',
-      };
-      const publicEngine = new AgentEngine([aliasedTool], deps);
-      const run = await publicEngine.run(
-        { query: 'Check flood risk at this property', center: [18.4241, -33.9249] },
-        { userId: '', tenantId: '', sessionId: 's1', traceId: `t-${publicToolName}`, budgetRemainingCent: 100 }
-      );
-      assert.equal(
-        run.stepResults[0].ok,
-        true,
-        `${publicToolName} should succeed with empty userId`
-      );
-    }
   });
 });
 
@@ -419,7 +397,7 @@ describe('Per-tool SSRF-safe egress fetch guard', () => {
     );
   });
 
-  it('falls back cleanly to offline fixtures in neighborhood_profile when relative URL is blocked', async () => {
+  it('fails closed with unavailable status and zero evidence in neighborhood_profile when adapter is missing', async () => {
     let baseCalled = false;
     const registry = createDefaultRegistry(
       makeBaseDeps({
@@ -435,10 +413,70 @@ describe('Per-tool SSRF-safe egress fetch guard', () => {
       { userId: 'u1', tenantId: 't1', sessionId: 's1', traceId: 'tr-np', budgetRemainingCent: 100 }
     );
 
-    assert.equal(baseCalled, false, 'Relative /api/places/nearbySearch must never reach baseFetch');
+    assert.equal(baseCalled, false, 'neighborhood_profile must never issue a relative fetch to baseFetch');
     assert.ok(result.content.length >= 1);
     const jsonItem = result.content.find((c) => c.type === 'json');
     assert.ok(jsonItem && jsonItem.type === 'json');
-    assert.equal((jsonItem.data as { provider?: string }).provider, 'fixture');
+    const data = jsonItem.data as { status?: string; provider?: string; totalAmenitiesCount?: number };
+    assert.equal(data.status, 'unavailable');
+    assert.equal(data.provider, 'none');
+    assert.equal(data.totalAmenitiesCount, 0);
+    assert.deepEqual(result.evidence, []);
+  });
+
+  it('uses injected neighborhoodLookup adapter without calling baseFetch or hitting egress guard', async () => {
+    let baseCalled = false;
+    let adapterCalled = false;
+    const registry = createDefaultRegistry(
+      makeBaseDeps({
+        fetch: (async () => {
+          baseCalled = true;
+          return new Response('{}', { status: 200 });
+        }) as unknown as typeof fetch,
+        neighborhoodLookup: async () => {
+          adapterCalled = true;
+          return {
+            status: 'available',
+            provider: 'google-places',
+            cached: false,
+            places: [
+              {
+                id: 'places/live-school-1',
+                name: 'Cape Town Primary School',
+                category: 'education',
+                primaryType: 'school',
+                types: ['school'],
+                formattedAddress: '10 Darling St, Cape Town',
+                location: [18.425, -33.925],
+                straightLineDistanceMeters: 120,
+                routeDistanceMeters: null,
+                routeDurationMinutes: null,
+                routeUnavailableReason: 'routes_api_unconfigured',
+                source: 'google-places',
+                tier: 'provider',
+                fetchedAt: '2026-12-29T00:00:00.000Z',
+              },
+            ],
+          };
+        },
+      })
+    );
+
+    const neighborhoodTool = findTool(registry, 'neighborhood_profile');
+    const result = await neighborhoodTool.handler(
+      { center: [18.4241, -33.9249], radiusMeters: 1500, parcelId: 'ERF-1' },
+      { userId: 'u1', tenantId: 't1', sessionId: 's1', traceId: 'tr-np-live', budgetRemainingCent: 100 }
+    );
+
+    assert.equal(baseCalled, false);
+    assert.equal(adapterCalled, true);
+    const jsonItem = result.content.find((c) => c.type === 'json');
+    assert.ok(jsonItem && jsonItem.type === 'json');
+    const data = jsonItem.data as { status?: string; provider?: string; totalAmenitiesCount?: number };
+    assert.equal(data.status, 'available');
+    assert.equal(data.provider, 'google-places');
+    assert.equal(data.totalAmenitiesCount, 1);
+    assert.ok(result.evidence.length >= 2);
+    assert.ok(result.evidence.some((e) => e.tier === 1 && e.source === 'google-places'));
   });
 });

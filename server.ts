@@ -677,6 +677,10 @@ import { createEnvironmentalRiskRouter } from './src/server/routes/environmental
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
 import { createFirestoreWatchlistMonitorStore } from './src/server/services/watchlistMonitorService.ts';
+import {
+  createServerNeighborhoodLookup,
+  createServerParcelLookup,
+} from './src/server/services/agentToolAdapters.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
@@ -5028,10 +5032,13 @@ async function startServer() {
         decodedToken.role === 'super_admin' ||
         decodedToken.isSuperAdmin === true;
 
+      const serverFetch = globalThis.fetch.bind(globalThis);
       const engine = createEngine({
-        fetch: globalThis.fetch.bind(globalThis),
+        fetch: serverFetch,
         now: () => new Date(),
         newId: () => crypto.randomUUID(),
+        parcelLookup: createServerParcelLookup({ fetchImpl: serverFetch }),
+        neighborhoodLookup: createServerNeighborhoodLookup({ getDb }),
         bylawRagSearch: async (ragInput, ragCtx) => {
           const ragResult = await retrieveBylawsAndNotes(
             ragInput,
@@ -5082,6 +5089,8 @@ async function startServer() {
   // --- AGENT STREAMING, FINGERPRINTED REPLAY & CANCELLATION (ADR-0016 / D16) ---
   const agentStreamHandlers = createAgentStreamHandlers({
     createEngine,
+    parcelLookup: createServerParcelLookup({ fetchImpl: globalThis.fetch.bind(globalThis) }),
+    neighborhoodLookup: createServerNeighborhoodLookup({ getDb }),
     bylawRagSearch: async (ragInput, ragCtx) => {
       const ragResult = await retrieveBylawsAndNotes(
         ragInput,

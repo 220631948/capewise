@@ -88,6 +88,9 @@ const RESOLVE_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cj
 export const ALLOWLIST = new Map([
   ['src/db/drizzle.config.ts', 'Drizzle CLI configuration and scripts/pbi043.energySchema.test.ts'],
   ['src/server/functions/seedDatabase.ts', 'CLI-invoked via scripts/seed.ts and scripts/db/run_seed.ts'],
+  ['src/agent-core/tools/envAirQuality.ts', 'Pruned from agent-core registry; retained for direct-import contract tests (scripts/test-phase3.ts, agentToolAdapters.test.ts)'],
+  ['src/agent-core/tools/envSolar.ts', 'Pruned from agent-core registry; retained for direct-import contract tests (scripts/test-phase3.ts, scripts/pbi045.solarHygiene.test.ts)'],
+  ['src/agent-core/tools/geminiAreaSummary.ts', 'Pruned from agent-core registry; retained for direct-import contract tests (scripts/test-phase3.ts, agentToolAdapters.test.ts)'],
 ]);
 
 /**
