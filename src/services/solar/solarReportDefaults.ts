@@ -52,8 +52,15 @@ export const SOLAR_REPORT_DEFAULTS_REVIEWED_ON = '2026-11-04';
 /**
  * Assumed installed cost (ZAR) for the reference PV + battery system used
  * when computing financing metrics. ASSUMED planning default, not a quote.
+ * Restricted strictly to unsealed PLAIN requests when caller omits CapEx.
  */
 export const DEFAULT_SYSTEM_CAPEX_ZAR = 95_000;
+
+/**
+ * Server-side validation bounds (ZAR) for caller-supplied systemCapexZar.
+ */
+export const MIN_SYSTEM_CAPEX_ZAR = 10_000;
+export const MAX_SYSTEM_CAPEX_ZAR = 50_000_000;
 
 /**
  * Deterministic dispatch seed. Pinning it keeps the two-branch comparison
