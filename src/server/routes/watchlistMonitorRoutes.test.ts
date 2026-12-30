@@ -479,4 +479,282 @@ describe('Watchlist monitoring Express routes', () => {
       assert.equal(page2.nextCursor, null);
     });
   });
+
+  it('uses unified watchlist_monitor_snapshots with legacy watchlist_monitor_state read-fallback, stale-key pruning, and deterministic match_logs IDs', async () => {
+    const {
+      buildDeterministicMatchLogId,
+      buildSnapshotId,
+      createFirestoreWatchlistMonitorStore,
+      LEGACY_MONITOR_STATE_COLLECTION,
+      MONITOR_SNAPSHOTS_COLLECTION,
+      runUserWatchlistMonitor,
+    } = await import('../services/watchlistMonitorService.ts');
+    const { createHash } = await import('node:crypto');
+
+    // Seed legacy watchlist_monitor_state with unsorted SHA-256 hash matching BP-2026-001
+    const legacyBpHash = createHash('sha256')
+      .update(
+        JSON.stringify({
+          caseId: 'BP-2026-001',
+          erfNumber: '1234',
+          suburb: 'CAMPS BAY',
+          stage: 'APPROVED',
+          submissionDate: '2026-05-10',
+          approvalDate: '2026-06-15',
+          commencementDate: null,
+          completionDate: null,
+          workDescription: 'New double-storey dwelling',
+          areaNewWorkSqm: 280,
+        }),
+      )
+      .digest('hex');
+
+    const snapshotsDb = new Map<string, Record<string, unknown>>();
+    const legacyStatesDb = new Map<string, Record<string, unknown>>([
+      [
+        'wl-mig',
+        {
+          watchlistId: 'wl-mig',
+          ownerUid: 'alice',
+          lastCheckedAt: '2026-12-28T10:00:00.000Z',
+          recordHashes: {
+            'building_plans:BP-2026-001': legacyBpHash,
+            'building_plans:STALE-OLD-CASE': 'c'.repeat(64),
+          },
+        },
+      ],
+    ]);
+    let legacyStateWrites = 0;
+    const matchLogWrites = new Map<string, Record<string, unknown>>();
+
+    const mockDb: any = {
+      collection(name: string) {
+        if (name === 'watchlists') {
+          return {
+            doc(id: string) {
+              return {
+                async get() {
+                  if (id !== 'wl-mig') return { exists: false };
+                  return {
+                    exists: true,
+                    id,
+                    data: () => ({
+                      ownerUid: 'alice',
+                      name: 'Migrated WL',
+                      alertsEnabled: true,
+                      filters: {
+                        bbox: [18.36, -33.97, 18.40, -33.93],
+                        externalRegisters: ['building_plans', 'zoning'],
+                      },
+                    }),
+                  };
+                },
+              };
+            },
+          };
+        }
+        if (name === 'users') {
+          return {
+            doc(uid: string) {
+              return {
+                async get() {
+                  return { exists: uid === 'alice', data: () => ({ tenantId: 'tenant-a' }) };
+                },
+              };
+            },
+          };
+        }
+        if (name === MONITOR_SNAPSHOTS_COLLECTION) {
+          return {
+            doc(id: string) {
+              return {
+                async get() {
+                  const data = snapshotsDb.get(id);
+                  return { exists: Boolean(data), data: () => data };
+                },
+                async set(data: Record<string, unknown>, opts?: unknown) {
+                  assert.equal(opts, undefined, 'saveSnapshot must overwrite without { merge: true } to prune stale keys');
+                  snapshotsDb.set(id, data);
+                },
+              };
+            },
+          };
+        }
+        if (name === LEGACY_MONITOR_STATE_COLLECTION) {
+          return {
+            doc(id: string) {
+              return {
+                async get() {
+                  const data = legacyStatesDb.get(id);
+                  return { exists: Boolean(data), data: () => data };
+                },
+                async set() {
+                  legacyStateWrites += 1;
+                },
+              };
+            },
+          };
+        }
+        if (name === 'match_logs') {
+          return {
+            doc(id?: string) {
+              assert.ok(id && id.startsWith('ml_'), `Expected deterministic match_logs ID, got ${String(id)}`);
+              return { id };
+            },
+          };
+        }
+        throw new Error(`Unexpected collection: ${name}`);
+      },
+      batch() {
+        const staged: Array<{ id: string; data: Record<string, unknown> }> = [];
+        return {
+          set(ref: { id: string }, data: Record<string, unknown>) {
+            staged.push({ id: ref.id, data });
+          },
+          async commit() {
+            for (const item of staged) {
+              matchLogWrites.set(item.id, item.data);
+            }
+          },
+        };
+      },
+    };
+
+    const store = createFirestoreWatchlistMonitorStore(mockDb);
+    const summary = await runUserWatchlistMonitor(
+      { ownerUid: 'alice', watchlistId: 'wl-mig' },
+      {
+        store,
+        fetchImpl: createStubCoctFetch([]),
+        now: () => new Date('2026-12-29T10:00:00.000Z'),
+      },
+    );
+
+    assert.equal(legacyStateWrites, 0, 'Unified engine must never write to legacy watchlist_monitor_state');
+    // building_plans BP-2026-001 matched legacy hash -> 0 duplicate alerts; zoning is new -> 1 alert
+    assert.equal(summary.createdMatchLogs, 1);
+    assert.equal(matchLogWrites.size, 1);
+
+    const [[writtenId, writtenEntry]] = Array.from(matchLogWrites.entries());
+    assert.equal(writtenEntry.sourceRegister, 'zoning');
+    assert.equal(
+      writtenId,
+      buildDeterministicMatchLogId({
+        watchlistId: 'wl-mig',
+        sourceRegister: 'zoning',
+        erfNumber: String(writtenEntry.erfNumber),
+        changeHash: String(writtenEntry.changeHash),
+      }),
+    );
+
+    const bpSnap = snapshotsDb.get(buildSnapshotId('wl-mig', 'building_plans')) as
+      | { recordHashes: Record<string, string> }
+      | undefined;
+    assert.ok(bpSnap, 'building_plans snapshot must be written to watchlist_monitor_snapshots');
+    assert.deepEqual(
+      Object.keys(bpSnap.recordHashes),
+      ['building_plans:BP-2026-001'],
+      'Stale legacy key STALE-OLD-CASE must be pruned on first successful poll',
+    );
+    assert.match(bpSnap.recordHashes['building_plans:BP-2026-001'], /^[0-9a-f]{64}$/);
+  });
+
+  it('survives deleted cursor watchlists via FieldPath.documentId() and stops cleanly with nextCursor when batch wall-clock budget expires', async () => {
+    const {
+      createFirestoreWatchlistMonitorStore,
+      runBatchWatchlistMonitor,
+    } = await import('../services/watchlistMonitorService.ts');
+
+    let docLookupCalled = false;
+    let capturedOrderBy: unknown;
+    let capturedStartAfter: unknown;
+
+    const mockCursorDb: any = {
+      collection(name: string) {
+        assert.equal(name, 'watchlists');
+        const queryObj = {
+          where() {
+            return queryObj;
+          },
+          orderBy(field: unknown) {
+            capturedOrderBy = field;
+            return queryObj;
+          },
+          limit() {
+            return queryObj;
+          },
+          startAfter(cursor: unknown) {
+            capturedStartAfter = cursor;
+            return queryObj;
+          },
+          async get() {
+            return {
+              docs: [
+                {
+                  id: 'wl-3',
+                  data: () => ({ ownerUid: 'alice', name: 'WL 3', alertsEnabled: true, filters: {} }),
+                },
+              ],
+            };
+          },
+        };
+        return {
+          ...queryObj,
+          doc() {
+            docLookupCalled = true;
+            throw new Error('Must not look up cursor document by ID');
+          },
+        };
+      },
+    };
+
+    const fsStore = createFirestoreWatchlistMonitorStore(mockCursorDb);
+    const page = await fsStore.listAlertEnabledWatchlistsBatch(10, 'wl-2-deleted');
+    assert.equal(docLookupCalled, false, 'Pagination must not depend on cursorSnap.exists');
+    assert.ok(capturedOrderBy, 'Pagination must orderBy FieldPath.documentId()');
+    assert.equal(capturedStartAfter, 'wl-2-deleted');
+    assert.equal(page.watchlists.length, 1);
+    assert.equal(page.watchlists[0].id, 'wl-3');
+
+    // Verify wall-clock budget stops cleanly with resumable nextCursor
+    let fakeNowMs = Date.parse('2026-12-29T10:00:00.000Z');
+    const { store } = createInMemoryStore({
+      watchlists: [
+        {
+          id: 'wl-1',
+          ownerUid: 'alice',
+          name: 'WL 1',
+          alertsEnabled: true,
+          filters: { bbox: [18.36, -33.97, 18.40, -33.93], externalRegisters: ['building_plans'] },
+        },
+        {
+          id: 'wl-2',
+          ownerUid: 'alice',
+          name: 'WL 2',
+          alertsEnabled: true,
+          filters: { bbox: [18.36, -33.97, 18.40, -33.93], externalRegisters: ['building_plans'] },
+        },
+      ],
+      userTenants: { alice: 'tenant-a' },
+    });
+
+    const stubFetch = createStubCoctFetch([]);
+    const budgetSummary = await runBatchWatchlistMonitor(
+      { limit: 10 },
+      {
+        store,
+        maxConcurrentWatchlists: 1,
+        timeBudgetMs: 1_000,
+        now: () => new Date(fakeNowMs),
+        fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
+          fakeNowMs += 1_500;
+          return stubFetch(input, init);
+        }) as typeof fetch,
+      },
+    );
+
+    assert.equal(budgetSummary.processed, 1);
+    assert.equal(budgetSummary.budgetExhausted, true);
+    assert.equal(budgetSummary.nextCursor, 'wl-1');
+  });
 });

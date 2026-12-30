@@ -328,6 +328,153 @@ test('onPropertyUpdated diff guard returns early with 0 Firestore reads when wat
   assert.equal(anyFirestoreCall, false);
 });
 
+test('onPropertyUpdated diff guard compares cloned coordinate objects and GeoPoint-like values structurally with 0 Firestore reads', async () => {
+  class FakeGeoPoint {
+    readonly latitude: number;
+    readonly longitude: number;
+    constructor(lat: number, lng: number) {
+      this.latitude = lat;
+      this.longitude = lng;
+    }
+    isEqual(other: unknown): boolean {
+      return (
+        other instanceof FakeGeoPoint &&
+        Object.is(this.latitude, other.latitude) &&
+        Object.is(this.longitude, other.longitude)
+      );
+    }
+  }
+
+  const makeGetterGeoPoint = (lat: number, lng: number) =>
+    Object.create(
+      {
+        get latitude() {
+          return lat;
+        },
+        get longitude() {
+          return lng;
+        },
+      },
+      {}
+    );
+
+  const before = {
+    erfNumber: '4201',
+    allotmentArea: 'Sea Point',
+    zoning: 'GR4',
+    askingPrice: 4_500_000,
+    tenantId: 'tenant-alpha',
+    centroid: { lng: 18.3875, lat: -33.9182 },
+    center: [18.3875, -33.9182],
+    location: new FakeGeoPoint(-33.9182, 18.3875),
+    coordinates: [
+      [18.387, -33.918],
+      [18.388, -33.919],
+    ],
+    notes: 'Initial broker note',
+  };
+
+  // Simulate Firestore deserializing distinct object/array references when only `notes` changes
+  const afterUnchangedCoords = {
+    erfNumber: '4201',
+    allotmentArea: 'Sea Point',
+    zoning: 'GR4',
+    askingPrice: 4_500_000,
+    tenantId: 'tenant-alpha',
+    centroid: { lat: -33.9182, lng: 18.3875 }, // reordered keys, distinct ref
+    center: [18.3875, -33.9182],
+    location: new FakeGeoPoint(-33.9182, 18.3875),
+    coordinates: [
+      [18.387, -33.918],
+      [18.388, -33.919],
+    ],
+    notes: 'Updated broker note',
+    tags: ['priority'],
+  };
+
+  assert.equal(hasWatchedFieldsChanged(before, afterUnchangedCoords), false);
+
+  // Also test prototype-getter GeoPoint-like objects without isEqual
+  assert.equal(
+    hasWatchedFieldsChanged(
+      { ...before, location: makeGetterGeoPoint(-33.9182, 18.3875) },
+      { ...afterUnchangedCoords, location: makeGetterGeoPoint(-33.9182, 18.3875) }
+    ),
+    false
+  );
+  assert.equal(
+    hasWatchedFieldsChanged(
+      { ...before, location: makeGetterGeoPoint(-33.9182, 18.3875) },
+      { ...afterUnchangedCoords, location: makeGetterGeoPoint(-33.9200, 18.3875) }
+    ),
+    true
+  );
+
+  let anyFirestoreCall = false;
+  const failOnCallAdapter: WatchlistDbAdapter = {
+    getWatchlists: async () => {
+      anyFirestoreCall = true;
+      throw new Error('Must not query watchlists');
+    },
+    getTenantOwnerUids: async () => {
+      anyFirestoreCall = true;
+      throw new Error('Must not query users');
+    },
+    getWatchlistsByOwners: async () => {
+      anyFirestoreCall = true;
+      throw new Error('Must not query watchlists by owners');
+    },
+    getUserDoc: async () => {
+      anyFirestoreCall = true;
+      throw new Error('Must not read user doc');
+    },
+    getUserDocs: async () => {
+      anyFirestoreCall = true;
+      throw new Error('Must not batch-read user docs');
+    },
+    hasExistingMatchLog: async () => {
+      anyFirestoreCall = true;
+      throw new Error('Must not query match_logs');
+    },
+    getExistingMatchLogWatchlistIds: async () => {
+      anyFirestoreCall = true;
+      throw new Error('Must not query match_logs');
+    },
+    commitMatchLogs: async () => {
+      anyFirestoreCall = true;
+      throw new Error('Must not commit match_logs');
+    },
+  };
+
+  const result = await handlePropertyUpdated(before, afterUnchangedCoords, 'erf-4201', failOnCallAdapter);
+  assert.deepEqual(result, []);
+  assert.equal(anyFirestoreCall, false, 'Unrelated updates on geocoded erfs must execute 0 Firestore reads');
+
+  // Actual coordinate mutations must still trigger re-evaluation
+  assert.equal(
+    hasWatchedFieldsChanged(before, { ...afterUnchangedCoords, centroid: { lng: 18.39, lat: -33.9182 } }),
+    true
+  );
+  assert.equal(
+    hasWatchedFieldsChanged(before, { ...afterUnchangedCoords, center: [18.3875, -33.92] }),
+    true
+  );
+  assert.equal(
+    hasWatchedFieldsChanged(before, { ...afterUnchangedCoords, location: new FakeGeoPoint(-33.95, 18.3875) }),
+    true
+  );
+  assert.equal(
+    hasWatchedFieldsChanged(before, {
+      ...afterUnchangedCoords,
+      coordinates: [
+        [18.387, -33.918],
+        [18.389, -33.919],
+      ],
+    }),
+    true
+  );
+});
+
 test('hasWatchedFieldsChanged detects changes across every watched field', () => {
   const base: Record<string, any> = {
     allotmentArea: 'Sea Point',

@@ -38,6 +38,10 @@
  *           nextCursor (for batch pagination)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Forwarded wall-clock budget and bounded concurrency options
+ *     to the unified batch runner; `scheduledSpatialMonitoringAgent` is the
+ *     authoritative scheduled runner while `/batch` provides bounded operator
+ *     backfill sharing the unified `watchlist_monitor_snapshots` schema.
  *   - 2026-12-29: Initial release for Express bbox watchlist monitoring.
  *
  * AI AGENT NOTES:
@@ -67,6 +71,8 @@ export interface WatchlistMonitorRouterDeps {
   fetchImpl?: typeof fetch;
   now?: () => Date;
   timeoutMs?: number;
+  timeBudgetMs?: number;
+  maxConcurrentWatchlists?: number;
 }
 
 function constantTimeSecretMatch(provided: string, expected: string): boolean {
@@ -162,7 +168,13 @@ export async function handleWatchlistMonitorBatch(
   res: Response,
   deps: Pick<
     WatchlistMonitorRouterDeps,
-    'getStore' | 'getSchedulerSecret' | 'fetchImpl' | 'now' | 'timeoutMs'
+    | 'getStore'
+    | 'getSchedulerSecret'
+    | 'fetchImpl'
+    | 'now'
+    | 'timeoutMs'
+    | 'timeBudgetMs'
+    | 'maxConcurrentWatchlists'
   >,
 ): Promise<Response> {
   const configuredSecret = (
@@ -204,6 +216,8 @@ export async function handleWatchlistMonitorBatch(
         fetchImpl: deps.fetchImpl,
         now: deps.now,
         timeoutMs: deps.timeoutMs,
+        timeBudgetMs: deps.timeBudgetMs,
+        maxConcurrentWatchlists: deps.maxConcurrentWatchlists,
       },
     );
     return res.status(200).json(summary);

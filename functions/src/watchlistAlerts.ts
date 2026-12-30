@@ -48,6 +48,10 @@
  *     erfNumber, allotmentArea, matchedAt, read:false) committed in batches of up to 500.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Replaced `Object.is` in `hasWatchedFieldsChanged` with deep
+ *     structural coordinate-aware equality covering `centroid`, `center`,
+ *     `location`, `coordinates`, and `GeoPoint`-like objects so unrelated
+ *     updates to geocoded `erfs` documents exit with zero Firestore reads.
  *   - 2026-12-29: Extended `matchesPropertyFilters` with EPSG:4326 `filters.bbox`
  *     spatial matching against parcel centroids (with WGS84 bounds and Null-Island
  *     rejection) and added centroid/coordinate fields to `WATCHED_PROPERTY_FIELDS`.
@@ -306,6 +310,94 @@ export function createFirestoreAdapter(db: Firestore): WatchlistDbAdapter {
   };
 }
 
+const MAX_DIFF_DEPTH = 8;
+
+function isGeoPointLike(
+  value: unknown
+): value is { latitude: number; longitude: number } {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const obj = value as Record<string, unknown>;
+  return (
+    typeof obj.latitude === 'number' &&
+    typeof obj.longitude === 'number' &&
+    Number.isFinite(obj.latitude) &&
+    Number.isFinite(obj.longitude)
+  );
+}
+
+function areWatchedFieldValuesEqual(
+  a: unknown,
+  b: unknown,
+  depth = 0
+): boolean {
+  if (Object.is(a, b)) {
+    return true;
+  }
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') {
+    return false;
+  }
+  if (depth > MAX_DIFF_DEPTH) {
+    return false;
+  }
+
+  if (a instanceof Date || b instanceof Date) {
+    return a instanceof Date && b instanceof Date && Object.is(a.getTime(), b.getTime());
+  }
+
+  // Handle Firestore GeoPoint / Timestamp instances implementing `.isEqual(other)`
+  const aIsEqual = (a as { isEqual?: unknown }).isEqual;
+  if (typeof aIsEqual === 'function') {
+    try {
+      return Boolean((a as { isEqual: (other: unknown) => boolean }).isEqual(b));
+    } catch {
+      return false;
+    }
+  }
+
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+      return false;
+    }
+    for (let i = 0; i < a.length; i += 1) {
+      if (!areWatchedFieldValuesEqual(a[i], b[i], depth + 1)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  const keysA = Object.keys(a as Record<string, unknown>);
+  const keysB = Object.keys(b as Record<string, unknown>);
+
+  // Handle class-based GeoPoint-like objects whose latitude/longitude are prototype getters
+  if (
+    isGeoPointLike(a) &&
+    isGeoPointLike(b) &&
+    (keysA.length === 0 || keysB.length === 0)
+  ) {
+    return Object.is(a.latitude, b.latitude) && Object.is(a.longitude, b.longitude);
+  }
+
+  if (keysA.length !== keysB.length) {
+    return false;
+  }
+
+  const objA = a as Record<string, unknown>;
+  const objB = b as Record<string, unknown>;
+  for (const key of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(objB, key)) {
+      return false;
+    }
+    if (!areWatchedFieldValuesEqual(objA[key], objB[key], depth + 1)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 export function hasWatchedFieldsChanged(
   before: Record<string, any> | undefined,
   after: Record<string, any> | undefined
@@ -317,7 +409,7 @@ export function hasWatchedFieldsChanged(
     return true;
   }
   for (const field of WATCHED_PROPERTY_FIELDS) {
-    if (!Object.is(before[field], after[field])) {
+    if (!areWatchedFieldValuesEqual(before[field], after[field])) {
       return true;
     }
   }
