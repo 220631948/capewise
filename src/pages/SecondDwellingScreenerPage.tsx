@@ -53,12 +53,14 @@ import {
   parseScreenerParkingZone,
   parseScreenerZoning,
 } from '@/utils/secondDwellingScreenerUrl';
+import { getStatutoryCitation } from '@/services/permitwise/statutoryCitationRegistry';
+
+const DC_POLICY_CITATION = getStatutoryCitation('DEVELOPMENT_CHARGES_POLICY_41358');
 
 export const SecondDwellingScreenerPage: React.FC = () => {
   useRouteMeta({
     title: 'Cape Town Second-Dwelling Screener (MPBL §35) — CapeWise GIS',
-    description:
-      'Check indicative City of Cape Town SR1 and SR2 second-dwelling floor space caps, coverage ceilings, setbacks, height limits, PT2 parking relief, and MPBL Item 139 advisories.',
+    description: `Check indicative City of Cape Town SR1 and SR2 second-dwelling floor space caps, coverage ceilings, setbacks, height limits, PT2 parking relief, and ${DC_POLICY_CITATION.sectionRef} Development Charges advisories.`,
   });
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -123,7 +125,8 @@ export const SecondDwellingScreenerPage: React.FC = () => {
           <p className="text-sm sm:text-base text-fg-secondary leading-relaxed max-w-2xl">
             Screen indicative City of Cape Town MPBL §35 second-dwelling rights for SR1 and SR2
             residential properties — including the 120m² floor cap, height ceilings, 5-tier coverage
-            and setbacks, PT2 parking relief, and MPBL Item 139 Development Charges advisory.
+            and setbacks, PT2 parking relief, and {DC_POLICY_CITATION.sectionRef} Development
+            Charges advisory.
           </p>
         </header>
 

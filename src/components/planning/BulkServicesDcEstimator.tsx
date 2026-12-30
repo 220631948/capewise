@@ -3,21 +3,24 @@
  * FILE: src/components/planning/BulkServicesDcEstimator.tsx
  * PURPOSE:
  *   Interactive City of Cape Town (CoCT) Bulk Services Development
- *   Charges (DC) estimator and itemized six-service breakdown panel.
+ *   Charges (DC) estimator and itemized six-service breakdown panel
+ *   under SPLUMA Section 49, MPBL Sections 66 and 100(2)(b), and
+ *   CoCT Development Charges Policy 41358 (FY 2026/27).
  *   Calls POST /api/planning/simulate-infrastructure to compute
  *   rand-value Development Charges alongside physical utility demand.
  *
  * RESPONSIBILITIES:
- *   - Present parcel suburb, ERF, and zoning context with smart
- *     default land-use category selection
- *   - Capture baseline vs proposed residential units, commercial
- *     GLA (m2), land-use category, and SSRU / affordable housing
- *     exemption toggle
- *   - Invoke POST /api/planning/simulate-infrastructure with auth
- *     retry and AbortController cancellation
+ *   - Present parcel suburb, ERF, zoning, and erf area context
+ *   - Fail closed on unmapped or blank zoning codes by prompting the
+ *     user to select a supported land-use category or request a
+ *     municipal civil-engineer assessment
+ *   - Forward parcel.areaSqm (`erfAreaSqm`) and `zoningCode` to
+ *     POST /api/planning/simulate-infrastructure for SR1 erf-size tiering
+ *   - Gate SSRU / subsidised housing relief behind structured Policy 41358
+ *     eligibility inputs so unverified claims retain full gross liability
  *   - Render itemized six-service CoCT DC charges, totals, physical
- *     utility demand metrics, tariff effective date, and mandatory
- *     MPBL Item 139 advisory disclaimer
+ *     utility demand metrics, tariff provenance, expiry warnings, and
+ *     verified statutory advisory disclaimer
  *
  * ARCHITECTURE ROLE:
  *   - Lazy-loaded inside ParcelDetailPage.tsx ('bulk_services_dc' tab)
@@ -34,6 +37,7 @@
  *   - @/utils/formatters (formatZar)
  *   - @/services/planning/DevelopmentChargesService (inferDcLandUseFromZoning)
  *   - @/services/planning/InfrastructureDemandService (CAPE_TOWN_METRO_BASELINE_LABEL)
+ *   - @/services/permitwise/statutoryCitationRegistry (getStatutoryCitation)
  *   - @/types/planning (DcLandUseCategory, DevelopmentChargesEstimate, InfrastructureScenarioResult)
  *   - @/components/ui/Button, @/components/ui/Badge, lucide-react
  *
@@ -46,11 +50,14 @@
  * CHANGE NOTES:
  *   - 2026-12-28: Initial creation for parcel-level CoCT Development
  *     Charges estimator and Planning Studio 3 DC breakdown.
+ *   - 2026-12-29: Upgraded to FY 2026/27 Policy 41358, registry-backed
+ *     citations, erfAreaSqm forwarding, fail-closed unmapped zoning,
+ *     and structured SSRU / subsidised housing eligibility inputs.
  *
  * AI AGENT NOTES:
  *   - Uses only semantic design tokens from src/index.css.
- *   - Displays mandatory MPBL Item 139 advisory disclaimer and tariff
- *     effective date on all estimates.
+ *   - Displays mandatory Policy 41358 statutory advisory disclaimer and
+ *     tariff effective date on all estimates.
  * ============================================================
  */
 
@@ -73,11 +80,16 @@ import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { formatZar } from '@/utils/formatters';
 import { inferDcLandUseFromZoning } from '@/services/planning/DevelopmentChargesService';
 import { CAPE_TOWN_METRO_BASELINE_LABEL } from '@/services/planning/InfrastructureDemandService';
+import { getStatutoryCitation } from '@/services/permitwise/statutoryCitationRegistry';
 import type {
+  DcApprovedHousingProgramme,
+  DcExemptionPathway,
   DcLandUseCategory,
   DevelopmentChargesEstimate,
   InfrastructureScenarioResult,
 } from '@/types/planning';
+
+const DC_POLICY_CITATION = getStatutoryCitation('DEVELOPMENT_CHARGES_POLICY_41358');
 
 export const DC_LAND_USE_OPTIONS: ReadonlyArray<{
   value: DcLandUseCategory;
@@ -91,6 +103,25 @@ export const DC_LAND_USE_OPTIONS: ReadonlyArray<{
   { value: 'mixed_use', label: 'Mixed-Use (Residential + GLA)' },
 ];
 
+const EXEMPTION_PATHWAY_OPTIONS: ReadonlyArray<{
+  value: DcExemptionPathway;
+  label: string;
+}> = [
+  { value: 'none', label: 'Select a Policy 41358 relief pathway...' },
+  { value: 'ssru_qualifying', label: 'Small-Scale Rental Units (SSRU — ≤ 8 units, ≤ 100 m²)' },
+  { value: 'subsidised_housing_programme', label: 'Approved Subsidised Housing Programme (BNG / FLISP / SHRA / CRU)' },
+];
+
+const APPROVED_PROGRAMME_OPTIONS: ReadonlyArray<{
+  value: DcApprovedHousingProgramme;
+  label: string;
+}> = [
+  { value: 'bng_rdp', label: 'BNG / RDP State-Subsidised Housing' },
+  { value: 'flisp', label: 'FLISP / First Home Finance' },
+  { value: 'social_housing_shra', label: 'SHRA Accredited Social Housing' },
+  { value: 'cru', label: 'Community Residential Units (CRU)' },
+];
+
 export interface DevelopmentChargesBreakdownPanelProps {
   estimate: DevelopmentChargesEstimate;
   suburbLabel?: string;
@@ -100,11 +131,63 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
   estimate,
   suburbLabel,
 }) => {
+  const isUnmapped = estimate.status === 'unmapped_zoning';
   const hasZeroDelta =
-    estimate.netAdditionalUnits === 0 && estimate.netAdditionalCommercialFloorAreaM2 === 0;
+    !isUnmapped &&
+    estimate.netAdditionalUnits === 0 &&
+    estimate.netAdditionalCommercialFloorAreaM2 === 0;
+
+  if (isUnmapped) {
+    return (
+      <div className="space-y-4">
+        <div
+          role="status"
+          className="p-4 rounded-xl border border-state-warning-border bg-state-warning-bg text-state-warning text-xs space-y-1.5"
+        >
+          <div className="font-semibold flex items-center gap-1.5">
+            <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Unmapped Zoning — Manual Land-Use Selection or Civil Engineer Assessment Required</span>
+          </div>
+          <p className="leading-relaxed">
+            {estimate.unmappedZoningReason ||
+              'This parcel zoning does not map to a standard CoCT DC Policy 41358 tariff category. Select a supported land-use category or request a formal assessment from City of Cape Town municipal civil engineers.'}
+          </p>
+        </div>
+
+        <div
+          role="note"
+          aria-label="Policy 41358 Development Charges Advisory Disclaimer"
+          className="p-4 rounded-xl border border-border-default bg-elevated text-fg-secondary text-xs space-y-1"
+        >
+          <div className="font-semibold text-fg-primary flex items-center gap-1.5">
+            <Info className="w-4 h-4 shrink-0 text-primary-600" aria-hidden="true" />
+            <span>{estimate.statutoryReference || DC_POLICY_CITATION.fullCitation} — Advisory Notice</span>
+          </div>
+          <p className="leading-relaxed">{estimate.disclaimer}</p>
+        </div>
+      </div>
+    );
+  }
+
+  const netPayableZar = estimate.netPayableZar ?? 0;
+  const netPayableInclVatZar = estimate.netPayableInclVatZar ?? 0;
+  const estimatedVatZar = estimate.estimatedVatZar ?? 0;
+  const grossTotalZar = estimate.grossTotalZar ?? 0;
+  const exemptionDiscountZar = estimate.exemptionDiscountZar ?? 0;
 
   return (
     <div className="space-y-4">
+      {/* Expired Tariff Schedule Warning */}
+      {estimate.tariffScheduleExpired && estimate.tariffExpiryNotice && (
+        <div
+          role="alert"
+          className="p-3 rounded-lg border border-state-warning-border bg-state-warning-bg text-state-warning text-xs flex items-start gap-2"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>{estimate.tariffExpiryNotice}</span>
+        </div>
+      )}
+
       {/* Top KPI Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="p-4 rounded-xl border border-border-default bg-elevated">
@@ -112,7 +195,7 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
             Net Payable DC (Excl. VAT)
           </span>
           <div className="text-xl font-bold text-fg-primary font-mono mt-1">
-            {formatZar(estimate.netPayableZar)}
+            {formatZar(netPayableZar)}
           </div>
           <span className="text-xs text-fg-secondary mt-1 block">
             {suburbLabel || CAPE_TOWN_METRO_BASELINE_LABEL}
@@ -124,23 +207,25 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
             Est. Total (Incl. {estimate.vatRatePct}% VAT)
           </span>
           <div className="text-xl font-bold text-primary-600 font-mono mt-1">
-            {formatZar(estimate.netPayableInclVatZar)}
+            {formatZar(netPayableInclVatZar)}
           </div>
           <span className="text-xs text-fg-secondary mt-1 block">
-            VAT: {formatZar(estimate.estimatedVatZar)}
+            VAT: {formatZar(estimatedVatZar)}
           </span>
         </div>
 
         <div className="p-4 rounded-xl border border-border-default bg-elevated">
           <span className="text-xs font-semibold uppercase tracking-wide text-fg-secondary block">
-            Gross DC &amp; Exemption
+            Gross DC &amp; Relief
           </span>
           <div className="text-xl font-bold text-fg-primary font-mono mt-1">
-            {formatZar(estimate.grossTotalZar)}
+            {formatZar(grossTotalZar)}
           </div>
           <span className="text-xs text-state-success mt-1 block">
-            {estimate.exemptionDiscountZar > 0
-              ? `Exemption: -${formatZar(estimate.exemptionDiscountZar)}`
+            {exemptionDiscountZar > 0
+              ? `Verified relief: -${formatZar(exemptionDiscountZar)}`
+              : estimate.exemptionStatus === 'unverified'
+              ? 'Relief unverified — full gross retained'
               : 'No exemption applied'}
           </span>
         </div>
@@ -158,7 +243,7 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
         </div>
       </div>
 
-      {/* Zero-delta or Exemption Notice */}
+      {/* Zero-delta Notice */}
       {hasZeroDelta && (
         <div
           role="status"
@@ -172,7 +257,8 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
         </div>
       )}
 
-      {estimate.exemptionReason && (
+      {/* Verified Exemption Notice */}
+      {estimate.exemptionStatus === 'verified' && estimate.exemptionReason && (
         <div
           role="status"
           className="p-3 rounded-lg border border-state-success-border bg-state-success-bg text-state-success text-xs flex items-start gap-2"
@@ -182,18 +268,39 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
         </div>
       )}
 
+      {/* Unverified Exemption Notice (Full Gross Retained) */}
+      {estimate.exemptionStatus === 'unverified' && estimate.exemptionReason && (
+        <div
+          role="status"
+          className="p-3 rounded-lg border border-state-warning-border bg-state-warning-bg text-state-warning text-xs space-y-1.5"
+        >
+          <div className="flex items-start gap-2 font-semibold">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{estimate.exemptionReason}</span>
+          </div>
+          {estimate.exemptionVerificationNotes.length > 0 && (
+            <ul className="list-disc pl-6 space-y-0.5">
+              {estimate.exemptionVerificationNotes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {/* Six-Service Itemized Breakdown Table */}
       <div className="rounded-xl border border-border-default bg-elevated overflow-hidden">
         <div className="px-4 py-3 border-b border-border-default flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-fg-primary">
-              Itemized Six-Service Development Charges
+              Itemized Six-Service Development Charges (Policy 41358)
             </h3>
             <p className="text-xs text-fg-secondary">
               Net delta: +{estimate.netAdditionalUnits} residential units
               {estimate.netAdditionalCommercialFloorAreaM2 > 0
                 ? ` · +${estimate.netAdditionalCommercialFloorAreaM2.toLocaleString()} m² GLA`
                 : ''}
+              {estimate.sr1ErfSizeTierLabel ? ` · ${estimate.sr1ErfSizeTierLabel}` : ''}
             </p>
           </div>
           <Badge variant="secondary" className="text-xs font-mono">
@@ -215,7 +322,10 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
                   Demand Driver
                 </th>
                 <th scope="col" className="px-4 py-2.5 font-semibold text-right">
-                  Unit Rate (Excl. VAT)
+                  Net Demand
+                </th>
+                <th scope="col" className="px-4 py-2.5 font-semibold text-right">
+                  Unit Cost (Excl. VAT)
                 </th>
                 <th scope="col" className="px-4 py-2.5 font-semibold text-right">
                   Gross Charge
@@ -238,7 +348,10 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
                     {item.demandDriver}
                   </td>
                   <td className="px-4 py-2.5 text-right font-mono text-fg-secondary">
-                    {formatZar(item.unitRateZar)}
+                    {item.demandQuantity} {item.engineeringUnit}
+                  </td>
+                  <td className="px-4 py-2.5 text-right font-mono text-fg-secondary">
+                    {formatZar(item.unitEngineeringCostZar)}
                   </td>
                   <td className="px-4 py-2.5 text-right font-mono text-fg-primary">
                     {formatZar(item.grossChargeZar)}
@@ -256,19 +369,19 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-border-default bg-muted font-semibold">
-                <td colSpan={3} className="px-4 py-3 text-fg-primary">
+                <td colSpan={4} className="px-4 py-3 text-fg-primary">
                   Total Estimated Development Charges (Excl. VAT)
                 </td>
                 <td className="px-4 py-3 text-right font-mono text-fg-primary">
-                  {formatZar(estimate.grossTotalZar)}
+                  {formatZar(grossTotalZar)}
                 </td>
                 <td className="px-4 py-3 text-right font-mono text-state-success">
-                  {estimate.exemptionDiscountZar > 0
-                    ? `-${formatZar(estimate.exemptionDiscountZar)}`
+                  {exemptionDiscountZar > 0
+                    ? `-${formatZar(exemptionDiscountZar)}`
                     : 'R 0'}
                 </td>
                 <td className="px-4 py-3 text-right font-mono text-primary-600">
-                  {formatZar(estimate.netPayableZar)}
+                  {formatZar(netPayableZar)}
                 </td>
               </tr>
             </tfoot>
@@ -276,15 +389,15 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
         </div>
       </div>
 
-      {/* MPBL Item 139 Statutory Advisory Disclaimer */}
+      {/* Policy 41358 Statutory Advisory Disclaimer */}
       <div
         role="note"
-        aria-label="MPBL Item 139 Advisory Disclaimer"
+        aria-label="Policy 41358 Development Charges Advisory Disclaimer"
         className="p-4 rounded-xl border border-state-warning-border bg-state-warning-bg text-state-warning text-xs space-y-1"
       >
         <div className="font-semibold flex items-center gap-1.5">
           <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>{estimate.statutoryReference} — Advisory Notice</span>
+          <span>{estimate.statutoryReference || DC_POLICY_CITATION.fullCitation} — Advisory Notice</span>
         </div>
         <p className="leading-relaxed">{estimate.disclaimer}</p>
       </div>
@@ -311,12 +424,21 @@ export const BulkServicesDcEstimator: React.FC<BulkServicesDcEstimatorProps> = (
     CAPE_TOWN_METRO_BASELINE_LABEL;
   const inferredCategory = inferDcLandUseFromZoning(parcel?.zoning);
 
-  const [landUseCategory, setLandUseCategory] = useState<DcLandUseCategory>(inferredCategory);
+  const [landUseCategory, setLandUseCategory] = useState<DcLandUseCategory | ''>(
+    inferredCategory ?? '',
+  );
   const [baselineUnits, setBaselineUnits] = useState<number>(1);
   const [proposedUnits, setProposedUnits] = useState<number>(4);
   const [baselineGlaM2, setBaselineGlaM2] = useState<number>(0);
   const [proposedGlaM2, setProposedGlaM2] = useState<number>(0);
-  const [ssruExemption, setSsruExemption] = useState<boolean>(false);
+
+  // Structured Policy 41358 exemption eligibility state
+  const [reliefRequested, setReliefRequested] = useState<boolean>(false);
+  const [exemptionPathway, setExemptionPathway] = useState<DcExemptionPathway>('none');
+  const [unitFloorAreaM2, setUnitFloorAreaM2] = useState<string>('');
+  const [municipalValuationZar, setMunicipalValuationZar] = useState<string>('');
+  const [approvedProgramme, setApprovedProgramme] = useState<DcApprovedHousingProgramme | ''>('');
+  const [programmeConfirmed, setProgrammeConfirmed] = useState<boolean>(false);
 
   const [result, setResult] = useState<InfrastructureScenarioResult | null>(null);
   const [isCalculating, setIsCalculating] = useState<boolean>(false);
@@ -324,7 +446,7 @@ export const BulkServicesDcEstimator: React.FC<BulkServicesDcEstimatorProps> = (
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    setLandUseCategory(inferDcLandUseFromZoning(parcel?.zoning));
+    setLandUseCategory(inferDcLandUseFromZoning(parcel?.zoning) ?? '');
   }, [parcel?.zoning]);
 
   useEffect(() => {
@@ -347,6 +469,9 @@ export const BulkServicesDcEstimator: React.FC<BulkServicesDcEstimatorProps> = (
         ? `Erf ${parcel.erfNumber} Bulk Services DC Estimate`
         : `Parcel Bulk Services DC Estimate (${resolvedSuburb})`;
 
+      const parsedFloorArea = Number(unitFloorAreaM2);
+      const parsedValuation = Number(municipalValuationZar);
+
       const response = await fetchWithAuthRetry('/api/planning/simulate-infrastructure', {
         method: 'POST',
         headers: {
@@ -355,12 +480,36 @@ export const BulkServicesDcEstimator: React.FC<BulkServicesDcEstimatorProps> = (
         body: JSON.stringify({
           scenarioName: scenarioLabel,
           targetSuburbOrDistrict: resolvedSuburb,
-          landUseCategory,
+          ...(landUseCategory ? { landUseCategory } : {}),
+          ...(parcel?.zoning?.trim() ? { zoningCode: parcel.zoning.trim() } : {}),
+          ...(typeof parcel?.areaSqm === 'number' && parcel.areaSqm > 0
+            ? { erfAreaSqm: Math.round(parcel.areaSqm) }
+            : {}),
           baselineUnits: Math.max(0, Math.round(Number(baselineUnits) || 0)),
           projectedNewUnits: Math.max(0, Math.round(Number(proposedUnits) || 0)),
           baselineCommercialFloorAreaM2: Math.max(0, Math.round(Number(baselineGlaM2) || 0)),
           commercialFloorAreaM2: Math.max(0, Math.round(Number(proposedGlaM2) || 0)),
-          ssruOrAffordableExemption: ssruExemption,
+          ssruOrAffordableExemption: reliefRequested,
+          exemptionEligibility: reliefRequested
+            ? {
+                requested: true,
+                pathway: exemptionPathway,
+                zoningCode: parcel?.zoning?.trim() || null,
+                unitFloorAreaM2:
+                  unitFloorAreaM2.trim() !== '' && Number.isFinite(parsedFloorArea) && parsedFloorArea > 0
+                    ? parsedFloorArea
+                    : null,
+                municipalValuationZar:
+                  municipalValuationZar.trim() !== '' && Number.isFinite(parsedValuation) && parsedValuation > 0
+                    ? parsedValuation
+                    : null,
+                approvedHousingProgramme: approvedProgramme || null,
+                municipalProgrammeConfirmed: programmeConfirmed,
+              }
+            : {
+                requested: false,
+                pathway: 'none',
+              },
           targetDensityUnitsPerHa: 45,
           implementationYear: 2026,
         }),
@@ -404,10 +553,10 @@ export const BulkServicesDcEstimator: React.FC<BulkServicesDcEstimatorProps> = (
         <div>
           <h2 className="text-lg font-bold text-fg-primary flex items-center gap-2">
             <Calculator className="w-5 h-5 text-primary-600" aria-hidden="true" />
-            Bulk Services Development Charges (CoCT)
+            Bulk Services Development Charges (CoCT Policy 41358)
           </h2>
           <p className="text-sm text-fg-secondary mt-1">
-            Estimate indicative City of Cape Town six-service engineering contributions and physical utility demand for this parcel.
+            Estimate indicative FY 2026/27 City of Cape Town six-service engineering contributions and physical utility demand for this parcel.
           </p>
         </div>
 
@@ -431,6 +580,20 @@ export const BulkServicesDcEstimator: React.FC<BulkServicesDcEstimatorProps> = (
         </div>
       </div>
 
+      {/* Unmapped Zoning Notice */}
+      {inferredCategory === null && !landUseCategory && (
+        <div
+          role="status"
+          className="p-3.5 rounded-xl border border-state-warning-border bg-state-warning-bg text-state-warning text-xs flex items-start gap-2"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>
+            Zoning &ldquo;{parcel?.zoning?.trim() || 'Unassigned'}&rdquo; is not mapped to a standard CoCT DC Policy 41358 tariff category.
+            Select a supported land-use category below to run an indicative estimate, or request a formal municipal civil-engineer assessment.
+          </span>
+        </div>
+      )}
+
       {/* Input Form */}
       <form
         onSubmit={runCalculation}
@@ -447,9 +610,10 @@ export const BulkServicesDcEstimator: React.FC<BulkServicesDcEstimatorProps> = (
             <select
               id="parcel-dc-land-use"
               value={landUseCategory}
-              onChange={(e) => setLandUseCategory(e.target.value as DcLandUseCategory)}
+              onChange={(e) => setLandUseCategory(e.target.value as DcLandUseCategory | '')}
               className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated text-fg-primary text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
+              <option value="">Select supported land-use category...</option>
               {DC_LAND_USE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
@@ -538,16 +702,136 @@ export const BulkServicesDcEstimator: React.FC<BulkServicesDcEstimatorProps> = (
               <input
                 id="parcel-dc-ssru-exemption"
                 type="checkbox"
-                checked={ssruExemption}
-                onChange={(e) => setSsruExemption(e.target.checked)}
+                checked={reliefRequested}
+                onChange={(e) => setReliefRequested(e.target.checked)}
                 className="w-4 h-4 rounded border-border-control text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
               <span className="font-medium leading-tight">
-                SSRU / Affordable Housing Exemption
+                Evaluate SSRU / Subsidised Housing Relief
               </span>
             </label>
           </div>
         </div>
+
+        {/* Structured Policy 41358 Eligibility Gate Inputs */}
+        {reliefRequested && (
+          <div className="p-3.5 rounded-lg border border-border-default bg-elevated space-y-3">
+            <div className="text-xs font-semibold text-fg-primary">
+              Policy 41358 Exemption Eligibility Verification
+            </div>
+            <p className="text-xs text-fg-secondary">
+              Discounts apply only when structured eligibility thresholds are satisfied. Unverified claims retain full gross charges.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div>
+                <label
+                  htmlFor="parcel-dc-exemption-pathway"
+                  className="block text-xs font-semibold text-fg-primary mb-1"
+                >
+                  Relief Pathway
+                </label>
+                <select
+                  id="parcel-dc-exemption-pathway"
+                  value={exemptionPathway}
+                  onChange={(e) => setExemptionPathway(e.target.value as DcExemptionPathway)}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated text-fg-primary text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  {EXEMPTION_PATHWAY_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="parcel-dc-unit-floor-area"
+                  className="block text-xs font-semibold text-fg-primary mb-1"
+                >
+                  Avg. Unit Floor Area (m², ≤ 100 m²)
+                </label>
+                <input
+                  id="parcel-dc-unit-floor-area"
+                  type="number"
+                  min={1}
+                  max={10000}
+                  placeholder="e.g. 60"
+                  value={unitFloorAreaM2}
+                  onChange={(e) => setUnitFloorAreaM2(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                />
+              </div>
+
+              {exemptionPathway === 'ssru_qualifying' && (
+                <div>
+                  <label
+                    htmlFor="parcel-dc-municipal-valuation"
+                    className="block text-xs font-semibold text-fg-primary mb-1"
+                  >
+                    Municipal Valuation (ZAR, ≤ R 500,000)
+                  </label>
+                  <input
+                    id="parcel-dc-municipal-valuation"
+                    type="number"
+                    min={1}
+                    max={500000000}
+                    placeholder="e.g. 420000"
+                    value={municipalValuationZar}
+                    onChange={(e) => setMunicipalValuationZar(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  />
+                </div>
+              )}
+
+              {exemptionPathway === 'subsidised_housing_programme' && (
+                <>
+                  <div>
+                    <label
+                      htmlFor="parcel-dc-housing-programme"
+                      className="block text-xs font-semibold text-fg-primary mb-1"
+                    >
+                      Approved Housing Programme
+                    </label>
+                    <select
+                      id="parcel-dc-housing-programme"
+                      value={approvedProgramme}
+                      onChange={(e) =>
+                        setApprovedProgramme(e.target.value as DcApprovedHousingProgramme | '')
+                      }
+                      className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated text-fg-primary text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <option value="">Select housing programme...</option>
+                      {APPROVED_PROGRAMME_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex items-end">
+                    <label
+                      htmlFor="parcel-dc-programme-confirmed"
+                      className="flex items-center gap-2 min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated text-xs text-fg-primary cursor-pointer w-full"
+                    >
+                      <input
+                        id="parcel-dc-programme-confirmed"
+                        type="checkbox"
+                        checked={programmeConfirmed}
+                        onChange={(e) => setProgrammeConfirmed(e.target.checked)}
+                        className="w-4 h-4 rounded border-border-control text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      />
+                      <span className="font-medium leading-tight">
+                        CoCT Human Settlements Approval Confirmed
+                      </span>
+                    </label>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border-default">
           <p className="text-xs text-fg-secondary">
@@ -605,7 +889,7 @@ export const BulkServicesDcEstimator: React.FC<BulkServicesDcEstimatorProps> = (
           </p>
           <p className="text-xs text-fg-secondary max-w-md mx-auto">
             Review the baseline and proposed residential units or commercial GLA above, then select
-            &ldquo;Calculate Development Charges&rdquo; to generate a six-service CoCT estimate for {resolvedSuburb}.
+            &ldquo;Calculate Development Charges&rdquo; to generate a six-service Policy 41358 estimate for {resolvedSuburb}.
           </p>
         </div>
       )}
@@ -661,12 +945,12 @@ export const BulkServicesDcEstimator: React.FC<BulkServicesDcEstimatorProps> = (
               <div className="p-3.5 rounded-xl border border-border-default bg-elevated">
                 <div className="flex items-center gap-1.5 text-xs text-fg-secondary font-medium">
                   <Zap className="w-3.5 h-3.5 text-primary-600" aria-hidden="true" />
-                  Peak Grid Load
+                  Peak Grid Load (Energy Directorate)
                 </div>
                 <div className="text-lg font-bold font-mono text-fg-primary mt-1">
                   +{result.projected.peakElectricityDemandMva} MVA
                 </div>
-                <span className="text-xs text-fg-secondary">ADMD 3.5 kVA/unit</span>
+                <span className="text-xs text-fg-secondary">Separate CoCT Energy Directorate tariff</span>
               </div>
 
               <div className="p-3.5 rounded-xl border border-border-default bg-elevated">
@@ -677,7 +961,7 @@ export const BulkServicesDcEstimator: React.FC<BulkServicesDcEstimatorProps> = (
                 <div className="text-lg font-bold font-mono text-fg-primary mt-1">
                   +{result.projected.solidWasteWeeklyTonnes} t/week
                 </div>
-                <span className="text-xs text-fg-secondary">18 kg/household/week</span>
+                <span className="text-xs text-fg-secondary">Coupled with Policy 41358 DC</span>
               </div>
             </div>
           </div>

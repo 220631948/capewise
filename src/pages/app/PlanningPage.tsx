@@ -398,6 +398,10 @@ export const PlanningPage: React.FC = () => {
           baselineUnits: clampedBaseline,
           commercialFloorAreaM2: clampedGla,
           landUseCategory: infraLandUse,
+          ...(activeParcel?.zoning ? { zoningCode: activeParcel.zoning } : {}),
+          ...(typeof activeParcel?.areaSqm === 'number' && activeParcel.areaSqm > 0
+            ? { erfAreaSqm: Math.round(activeParcel.areaSqm) }
+            : {}),
           ssruOrAffordableExemption: infraSsruExemption,
           targetDensityUnitsPerHa: 55,
           implementationYear: 2026,

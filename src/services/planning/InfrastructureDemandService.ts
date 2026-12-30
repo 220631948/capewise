@@ -42,7 +42,12 @@
  */
 
 import { InfrastructureScenarioInput, InfrastructureScenarioResult, UtilityDemandCoefficients } from '@/types/planning';
-import { DevelopmentChargesService } from './DevelopmentChargesService';
+import {
+  COCT_DC_DEMAND_FACTORS,
+  DevelopmentChargesService,
+  inferDcLandUseFromZoning,
+  resolveSr1ErfSizeTier,
+} from './DevelopmentChargesService';
 
 export const CAPE_TOWN_METRO_BASELINE_LABEL = 'City of Cape Town (Metro)';
 const DEFAULT_METRO_BASELINE_UNITS = 2500;
@@ -90,21 +95,33 @@ export class InfrastructureDemandService {
       ? Math.max(0, Math.round(Number(input.projectedNewPopulation)))
       : Math.round(netUnits * 3.4); // 3.4 persons/household CoCT average
 
+    const resolvedLandUse =
+      input.landUseCategory ?? inferDcLandUseFromZoning(input.zoningCode) ?? null;
+    const hasCustomCoefficients = Boolean(input.coefficients && Object.keys(input.coefficients).length > 0);
+    const useSr1TierFactors =
+      resolvedLandUse === 'single_residential' && netUnits > 0 && !hasCustomCoefficients;
+    const sr1Factors = useSr1TierFactors
+      ? COCT_DC_DEMAND_FACTORS.sr1ByErfSizeTier[resolveSr1ErfSizeTier(input.erfAreaSqm).tier]
+      : null;
+
     // 1. Water Demand Calculation (Kilolitres / day)
-    const waterDailyL = newPop * coeff.potableWaterLpdPerCapita;
-    const waterDailyKl = Number((waterDailyL / 1000).toFixed(1));
+    const waterDailyKl = sr1Factors
+      ? Number((netUnits * sr1Factors.water).toFixed(2))
+      : Number(((newPop * coeff.potableWaterLpdPerCapita) / 1000).toFixed(2));
 
     // 2. Sanitation Effluent (Kilolitres / day)
-    const sanitationDailyL = newPop * coeff.sanitationFlowLpdPerCapita;
-    const sanitationDailyKl = Number((sanitationDailyL / 1000).toFixed(1));
+    const sanitationDailyKl = sr1Factors
+      ? Number((netUnits * sr1Factors.sewerage).toFixed(2))
+      : Number(((newPop * coeff.sanitationFlowLpdPerCapita) / 1000).toFixed(2));
 
     // 3. Peak Electricity Grid Load (MVA)
     const totalKva = netUnits * coeff.electricityPeakKvaPerUnit;
     const peakPowerMva = Number((totalKva / 1000).toFixed(2));
 
     // 4. Solid Waste (Tonnes / week)
-    const weeklyWasteKg = netUnits * coeff.solidWasteKgPerWeekPerHousehold;
-    const weeklyWasteTonnes = Number((weeklyWasteKg / 1000).toFixed(2));
+    const weeklyWasteTonnes = sr1Factors
+      ? Number((netUnits * sr1Factors.solid_waste).toFixed(3))
+      : Number(((netUnits * coeff.solidWasteKgPerWeekPerHousehold) / 1000).toFixed(3));
 
     // 5. Social Amenities (Classrooms and Clinic Hours)
     const requiredSchoolClassrooms = Math.ceil((netUnits * (coeff.schoolSeatsPer100Households / 100)) / 35); // 35 pupils per classroom
@@ -172,11 +189,22 @@ export class InfrastructureDemandService {
 
     const developmentCharges = DevelopmentChargesService.estimate({
       landUseCategory: input.landUseCategory,
+      zoningCode: input.zoningCode,
+      erfAreaSqm: input.erfAreaSqm,
       baselineUnits,
       proposedUnits: rawProposedUnits,
       baselineCommercialFloorAreaM2: input.baselineCommercialFloorAreaM2,
       proposedCommercialFloorAreaM2: input.commercialFloorAreaM2,
       ssruOrAffordableExemption: input.ssruOrAffordableExemption,
+      exemptionEligibility: input.exemptionEligibility,
+      coupledResidentialDemand:
+        netUnits > 0
+          ? {
+              waterKlPerDay: waterDailyKl,
+              sewerageKlPerDay: sanitationDailyKl,
+              solidWasteTonnesPerWeek: weeklyWasteTonnes,
+            }
+          : null,
     });
 
     const normalizedInput: InfrastructureScenarioInput = {

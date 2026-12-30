@@ -445,8 +445,16 @@ import {
   InfrastructureDemandService,
   CAPE_TOWN_METRO_BASELINE_LABEL,
 } from './src/services/planning/InfrastructureDemandService.ts';
-import { VALID_DC_LAND_USE_CATEGORIES } from './src/services/planning/DevelopmentChargesService.ts';
-import type { DcLandUseCategory } from './src/types/planning.ts';
+import {
+  VALID_DC_LAND_USE_CATEGORIES,
+  VALID_APPROVED_HOUSING_PROGRAMMES,
+} from './src/services/planning/DevelopmentChargesService.ts';
+import type {
+  DcApprovedHousingProgramme,
+  DcExemptionEligibilityInput,
+  DcExemptionPathway,
+  DcLandUseCategory,
+} from './src/types/planning.ts';
 import {
   resolveSolarProviderKey,
   buildSolarInsightsUrl,
@@ -6355,7 +6363,59 @@ async function startServer() {
       const landUseCategory = VALID_DC_LAND_USE_CATEGORIES.includes(rawLandUse as DcLandUseCategory)
         ? (rawLandUse as DcLandUseCategory)
         : undefined;
+      const rawZoningCode =
+        typeof b.zoningCode === 'string' && b.zoningCode.trim().length > 0
+          ? sanitizeAgentText(b.zoningCode.trim().toUpperCase(), 32)
+          : undefined;
+      const rawErfAreaSqm =
+        b.erfAreaSqm !== undefined && b.erfAreaSqm !== null && b.erfAreaSqm !== ''
+          ? clampInt(b.erfAreaSqm, 0, 0, 10000000)
+          : 0;
       const rawSuburbCount = b.suburbPropertyCount !== undefined ? clampInt(b.suburbPropertyCount, 0, 0, 500000) : 0;
+
+      const rawElig =
+        b.exemptionEligibility && typeof b.exemptionEligibility === 'object'
+          ? (b.exemptionEligibility as Record<string, unknown>)
+          : null;
+      const allowedPathways: readonly DcExemptionPathway[] = [
+        'none',
+        'ssru_qualifying',
+        'subsidised_housing_programme',
+      ];
+      const parsedPathway: DcExemptionPathway =
+        rawElig && typeof rawElig.pathway === 'string' && allowedPathways.includes(rawElig.pathway as DcExemptionPathway)
+          ? (rawElig.pathway as DcExemptionPathway)
+          : 'none';
+      const parsedProgramme: DcApprovedHousingProgramme | null =
+        rawElig &&
+        typeof rawElig.approvedHousingProgramme === 'string' &&
+        VALID_APPROVED_HOUSING_PROGRAMMES.includes(rawElig.approvedHousingProgramme as DcApprovedHousingProgramme)
+          ? (rawElig.approvedHousingProgramme as DcApprovedHousingProgramme)
+          : null;
+      const exemptionEligibility: DcExemptionEligibilityInput | undefined = rawElig
+        ? {
+            requested: Boolean(rawElig.requested) || Boolean(b.ssruOrAffordableExemption),
+            pathway: parsedPathway,
+            zoningCode:
+              typeof rawElig.zoningCode === 'string' && rawElig.zoningCode.trim().length > 0
+                ? sanitizeAgentText(rawElig.zoningCode.trim().toUpperCase(), 32)
+                : rawZoningCode ?? null,
+            unitFloorAreaM2:
+              rawElig.unitFloorAreaM2 !== undefined &&
+              rawElig.unitFloorAreaM2 !== null &&
+              rawElig.unitFloorAreaM2 !== ''
+                ? clampInt(rawElig.unitFloorAreaM2, 0, 0, 10000)
+                : null,
+            municipalValuationZar:
+              rawElig.municipalValuationZar !== undefined &&
+              rawElig.municipalValuationZar !== null &&
+              rawElig.municipalValuationZar !== ''
+                ? clampInt(rawElig.municipalValuationZar, 0, 0, 500000000)
+                : null,
+            approvedHousingProgramme: parsedProgramme,
+            municipalProgrammeConfirmed: Boolean(rawElig.municipalProgrammeConfirmed),
+          }
+        : undefined;
 
       const input = {
         scenarioName: sanitizeAgentText(b.scenarioName || 'Infill Densification Scenario', 120),
@@ -6374,7 +6434,10 @@ async function startServer() {
         commercialFloorAreaM2: clampInt(b.commercialFloorAreaM2, 0, 0, 500000),
         baselineCommercialFloorAreaM2: clampInt(b.baselineCommercialFloorAreaM2, 0, 0, 500000),
         ...(landUseCategory ? { landUseCategory } : {}),
+        ...(rawZoningCode ? { zoningCode: rawZoningCode } : {}),
+        ...(rawErfAreaSqm > 0 ? { erfAreaSqm: rawErfAreaSqm } : {}),
         ssruOrAffordableExemption: Boolean(b.ssruOrAffordableExemption),
+        ...(exemptionEligibility ? { exemptionEligibility } : {}),
         ...(rawSuburbCount > 0 ? { suburbPropertyCount: rawSuburbCount } : {}),
       };
       const { tenantId } = await resolvePlanningTenant(req);

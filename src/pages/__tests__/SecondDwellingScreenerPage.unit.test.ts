@@ -7,7 +7,8 @@
  *
  * RESPONSIBILITIES:
  *   - Verify SSR rendering of /second-dwelling with MPBL §35 metrics,
- *     MPBL Item 139 5 engineering sectors, R450 Tier 2 CTA, and POPIA notice
+ *     Policy 41358 six engineering services, Energy Directorate note,
+ *     R450 Tier 2 CTA, and POPIA notice
  *   - Verify URL query parameter parsing, validation, and round-trip serialization
  *   - Verify interactive SR1/SR2 screening (120m² vs 50% GFA cap, 5-tier coverage/setbacks,
  *     PT2 zero-bay parking relief) and URL sync
@@ -26,7 +27,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { SecondDwellingScreenerPage } from '@/pages/SecondDwellingScreenerPage';
-import { MPBL_ITEM_139_ENGINEERING_SECTORS } from '@/components/planning/SecondDwellingScreenerPanel';
+import {
+  COCT_POLICY_41358_ENGINEERING_SERVICES,
+  COCT_ENERGY_DIRECTORATE_ELECTRICITY_NOTE,
+} from '@/components/planning/SecondDwellingScreenerPanel';
 import {
   buildSecondDwellingPath,
   buildSecondDwellingSearchParams,
@@ -91,7 +95,7 @@ describe('secondDwellingScreenerUrl pure helpers', () => {
 });
 
 describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
-  it('renders SSR markup with MPBL §35 limits, 5 engineering sectors, R450 Tier 2 CTA, and POPIA notice', () => {
+  it('renders SSR markup with MPBL §35 limits, 6 Policy 41358 engineering services, Energy Directorate note, R450 Tier 2 CTA, and POPIA notice', () => {
     assert.strictEqual(WD_STAT_01_NO_PI_CLEARED, false);
     assert.strictEqual(DOSSIER_TIERS.TIER_2_FEASIBILITY.priceZar, 450);
 
@@ -108,14 +112,22 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
     assert.ok(html.includes('6.0m / 8.0m'), 'Height ceilings 6.0m wall plate / 8.0m roof must render');
     assert.ok(html.includes('60%'), '500m² erf must use 60% coverage band');
     assert.ok(html.includes('0 bays'), 'PT2 parking zone must show 0 bays required');
-    assert.ok(html.includes('MPBL Item 139'));
-    assert.strictEqual(MPBL_ITEM_139_ENGINEERING_SECTORS.length, 5);
-    for (const sector of MPBL_ITEM_139_ENGINEERING_SECTORS) {
+    assert.ok(html.includes('SPLUMA Section 49'));
+    assert.ok(html.includes('MPBL Sections 66 and 100(2)(b)'));
+    assert.ok(html.includes('Policy 41358'));
+    assert.ok(!html.includes('Item 139'), 'Must not render stale Item 139 reference');
+    assert.strictEqual(COCT_POLICY_41358_ENGINEERING_SERVICES.length, 6);
+    for (const sector of COCT_POLICY_41358_ENGINEERING_SERVICES) {
       assert.ok(
         html.includes(sector.label.replace(/&/g, '&amp;')),
-        `Must render MPBL Item 139 engineering sector: ${sector.label}`
+        `Must render Policy 41358 engineering service: ${sector.label}`
       );
     }
+    assert.ok(html.includes('Solid Waste'), 'Must include Solid Waste in the six engineering services');
+    assert.ok(
+      html.includes(COCT_ENERGY_DIRECTORATE_ELECTRICITY_NOTE),
+      'Must render separate CoCT Energy Directorate note for electricity'
+    );
     assert.ok(html.includes('R450'), 'Must display R450 Tier 2 price');
     assert.ok(html.includes(getPopiaWarrantyNotice()), 'Must render WD_STAT_01_NO_PI_CLEARED POPIA notice');
   });

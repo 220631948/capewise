@@ -298,16 +298,50 @@ export type DcLandUseCategory =
 
 export type DcEngineeringServiceId =
   | 'roads'
+  | 'public_transport'
   | 'stormwater'
-  | 'water'
   | 'sewerage'
-  | 'solid_waste'
-  | 'public_transport_community';
+  | 'water'
+  | 'solid_waste';
+
+export type DcSr1ErfSizeTier =
+  | 'sr1_lt_250'
+  | 'sr1_250_to_500'
+  | 'sr1_500_to_1000'
+  | 'sr1_gt_1000';
+
+export type DcExemptionPathway =
+  | 'none'
+  | 'ssru_qualifying'
+  | 'subsidised_housing_programme';
+
+export type DcApprovedHousingProgramme =
+  | 'bng_rdp'
+  | 'flisp'
+  | 'social_housing_shra'
+  | 'cru';
+
+export interface DcExemptionEligibilityInput {
+  requested?: boolean;
+  pathway?: DcExemptionPathway;
+  zoningCode?: string | null;
+  unitFloorAreaM2?: number | null;
+  municipalValuationZar?: number | null;
+  approvedHousingProgramme?: DcApprovedHousingProgramme | null;
+  municipalProgrammeConfirmed?: boolean;
+}
+
+export type DcExemptionStatus = 'not_requested' | 'verified' | 'unverified';
+
+export type DcEstimateStatus = 'calculated' | 'unmapped_zoning';
 
 export interface DevelopmentChargeLineItem {
   serviceId: DcEngineeringServiceId;
   serviceLabel: string;
   demandDriver: string;
+  engineeringUnit: string;
+  demandQuantity: number;
+  unitEngineeringCostZar: number;
   unitRateZar: number;
   grossChargeZar: number;
   exemptionDiscountZar: number;
@@ -315,7 +349,13 @@ export interface DevelopmentChargeLineItem {
 }
 
 export interface DevelopmentChargesEstimate {
-  landUseCategory: DcLandUseCategory;
+  status: DcEstimateStatus;
+  landUseCategory: DcLandUseCategory | null;
+  zoningCode: string | null;
+  erfAreaSqm: number | null;
+  sr1ErfSizeTier: DcSr1ErfSizeTier | null;
+  sr1ErfSizeTierLabel: string | null;
+  unmappedZoningReason: string | null;
   baselineUnits: number;
   proposedUnits: number;
   netAdditionalUnits: number;
@@ -323,15 +363,21 @@ export interface DevelopmentChargesEstimate {
   proposedCommercialFloorAreaM2: number;
   netAdditionalCommercialFloorAreaM2: number;
   ssruOrAffordableExemption: boolean;
+  exemptionStatus: DcExemptionStatus;
   exemptionReason: string | null;
+  exemptionVerificationNotes: string[];
   items: DevelopmentChargeLineItem[];
-  grossTotalZar: number;
-  exemptionDiscountZar: number;
-  netPayableZar: number;
+  grossTotalZar: number | null;
+  exemptionDiscountZar: number | null;
+  netPayableZar: number | null;
   vatRatePct: number;
-  estimatedVatZar: number;
-  netPayableInclVatZar: number;
+  estimatedVatZar: number | null;
+  netPayableInclVatZar: number | null;
   tariffEffectiveDate: string;
+  tariffEffectiveFrom: string;
+  tariffEffectiveTo: string;
+  tariffScheduleExpired: boolean;
+  tariffExpiryNotice: string | null;
   financialYear: string;
   tariffScheduleVersion: string;
   statutoryReference: string;
@@ -348,7 +394,10 @@ export interface InfrastructureScenarioInput {
   baselineUnits?: number;
   baselineCommercialFloorAreaM2?: number;
   landUseCategory?: DcLandUseCategory;
+  zoningCode?: string;
+  erfAreaSqm?: number;
   ssruOrAffordableExemption?: boolean;
+  exemptionEligibility?: DcExemptionEligibilityInput;
   suburbPropertyCount?: number;
   implementationYear: number;
   coefficients?: Partial<UtilityDemandCoefficients>;
