@@ -50,12 +50,18 @@
  *     100-row query cap, evidence sanitization against prompt injection.
  *   - 2026-09-04 review: sanitizer also redacts approval/guarantee claims
  *     so untrusted subjects cannot round-trip into advisory narratives.
+ *   - 2026-12-29: Fail-closed unimplemented planning tools with NOT_IMPLEMENTED
+ *     and status 'warning', separated IMPLEMENTED_PLANNING_TOOLS from
+ *     DEFERRED_PLANNING_TOOLS, and upgraded calculate_spatial_buffer to emit a
+ *     real GeoJSON buffer polygon via modular @turf/buffer + @turf/helpers.
  *
  * AI AGENT NOTES:
  *   - Agent explanation MUST NOT invent statutory regulations or approve development.
  * ============================================================
  */
 
+import buffer from '@turf/buffer';
+import { point } from '@turf/helpers';
 import { PlanningAgentActivity } from '@/types/planning';
 import { DatasetAdapterService } from './DatasetAdapterService';
 
@@ -79,11 +85,23 @@ export type AllowedToolName =
   | 'save_planning_evidence'
   | 'synthesize_planning_explanation';
 
-export const ALLOWED_PLANNING_TOOLS: ReadonlyArray<AllowedToolName> = [
-  'retrieve_parcel',
+export type ImplementedPlanningToolName =
+  | 'retrieve_dataset_metadata'
+  | 'query_registered_layer'
+  | 'calculate_spatial_buffer'
+  | 'synthesize_planning_explanation';
+
+export type DeferredPlanningToolName = Exclude<AllowedToolName, ImplementedPlanningToolName>;
+
+export const IMPLEMENTED_PLANNING_TOOLS: ReadonlyArray<ImplementedPlanningToolName> = [
   'retrieve_dataset_metadata',
   'query_registered_layer',
   'calculate_spatial_buffer',
+  'synthesize_planning_explanation',
+];
+
+export const DEFERRED_PLANNING_TOOLS: ReadonlyArray<DeferredPlanningToolName> = [
+  'retrieve_parcel',
   'calculate_accessibility_isochrones',
   'run_development_prescreen',
   'calculate_hotspot_statistics',
@@ -91,8 +109,17 @@ export const ALLOWED_PLANNING_TOOLS: ReadonlyArray<AllowedToolName> = [
   'simulate_infrastructure_demand',
   'assess_climate_resilience',
   'save_planning_evidence',
-  'synthesize_planning_explanation',
 ];
+
+export const ALLOWED_PLANNING_TOOLS: ReadonlyArray<AllowedToolName> = [
+  ...IMPLEMENTED_PLANNING_TOOLS,
+  ...DEFERRED_PLANNING_TOOLS,
+];
+
+export interface PlanningAgentToolCapabilities {
+  implemented: ReadonlyArray<ImplementedPlanningToolName>;
+  deferred: ReadonlyArray<DeferredPlanningToolName>;
+}
 
 // Explicit deny policy: these capabilities are never granted to the agent,
 // even if requested via prompt-injected tool names or params.
@@ -168,13 +195,24 @@ export class PlanningAgentRuntime {
   }
 
   /**
+   * Reports implemented vs deferred planning tools so callers and workspace
+   * APIs expose honest runtime capabilities.
+   */
+  public static getToolCapabilities(): PlanningAgentToolCapabilities {
+    return {
+      implemented: [...IMPLEMENTED_PLANNING_TOOLS],
+      deferred: [...DEFERRED_PLANNING_TOOLS],
+    };
+  }
+
+  /**
    * Validates and executes an allowed tool within the agent security perimeter.
    */
   public static async executeTool(
     toolName: string,
     params: Record<string, any>,
     context: ToolExecutionContext
-  ): Promise<{ success: boolean; result?: any; error?: string }> {
+  ): Promise<{ success: boolean; result?: any; error?: string; code?: string }> {
     const activityId = `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
     // 1. Tool Allowlist Security Check (deny shell/SQL/arbitrary URL/writes/roles/approvals by pattern too)
@@ -226,12 +264,29 @@ export class PlanningAgentRuntime {
 
         case 'calculate_spatial_buffer': {
           DatasetAdapterService.validateCoordinates(params.coordinates);
+          const rawCoord = params.coordinates;
+          const lng = Array.isArray(rawCoord)
+            ? rawCoord[0]
+            : (rawCoord.lng ?? rawCoord.longitude);
+          const lat = Array.isArray(rawCoord)
+            ? rawCoord[1]
+            : (rawCoord.lat ?? rawCoord.latitude);
           const radiusMeters = Math.min(MAX_BUFFER_RADIUS_M, Math.max(1, Number(params.radiusMeters) || 500));
+          const buffered = buffer(point([lng, lat]), radiusMeters, { units: 'meters' });
+          if (!buffered || (buffered.geometry.type !== 'Polygon' && buffered.geometry.type !== 'MultiPolygon')) {
+            throw new Error(`Failed to compute GeoJSON buffer polygon for coordinates [${lng}, ${lat}]`);
+          }
           result = {
-            center: params.coordinates,
-            radiusMeters,
-            type: 'geodesic_buffer_epsg4326',
-            status: 'completed'
+            type: 'Feature' as const,
+            geometry: {
+              type: buffered.geometry.type,
+              coordinates: buffered.geometry.coordinates,
+            },
+            properties: {
+              center: [lng, lat] as [number, number],
+              radiusMeters,
+              crs: 'EPSG:4326' as const,
+            },
           };
           break;
         }
@@ -243,7 +298,21 @@ export class PlanningAgentRuntime {
         }
 
         default: {
-          result = { executed: toolName, params, acknowledged: true };
+          const notImplementedError = `Tool '${toolName}' is not implemented in PlanningAgentRuntime`;
+          this.activityLog.unshift({
+            id: activityId,
+            timestamp: new Date().toISOString(),
+            action: `Unimplemented tool invocation ${toolName}`,
+            toolInvoked: toolName,
+            inputParamsSummary: JSON.stringify(params).slice(0, 100),
+            status: 'warning',
+            message: notImplementedError,
+          });
+          return {
+            success: false,
+            code: 'NOT_IMPLEMENTED',
+            error: notImplementedError,
+          };
         }
       }
 
