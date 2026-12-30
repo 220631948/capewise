@@ -34,6 +34,10 @@
  *   Output: Verified HTTP responses, stored monitor state, and match_logs
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added tests for deterministic `match_logs` IDs, retry
+ *     idempotency after `saveMonitorState` failure, stale hash pruning and key
+ *     caps, non-merge state writes, `FieldPath.documentId()` deleted-cursor
+ *     pagination, concurrent register queries, and time-bounded batching.
  *   - 2026-12-29: Initial test suite for Express bbox watchlist monitoring.
  * ============================================================
  */
@@ -42,12 +46,19 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import express, { type RequestHandler } from 'express';
+import { FieldPath, type Firestore } from 'firebase-admin/firestore';
 import { createWatchlistMonitorRouter } from './watchlistMonitorRoutes.ts';
-import type {
-  MonitorMatchLogEntry,
-  StoredWatchlist,
-  WatchlistMonitorStateDoc,
-  WatchlistMonitorStore,
+import {
+  boundMonitorStateHashes,
+  buildDeterministicMatchLogId,
+  createFirestoreWatchlistMonitorStore,
+  runBatchWatchlistMonitor,
+  runUserWatchlistMonitor,
+  WATCHLIST_MONITOR_MAX_STATE_KEYS,
+  type MonitorMatchLogEntry,
+  type StoredWatchlist,
+  type WatchlistMonitorStateDoc,
+  type WatchlistMonitorStore,
 } from '../services/watchlistMonitorService.ts';
 import type { AuthedRequest } from '../authGuard.ts';
 
@@ -478,5 +489,326 @@ describe('Watchlist monitoring Express routes', () => {
       assert.equal(page2.createdMatchLogs, 1);
       assert.equal(page2.nextCursor, null);
     });
+  });
+
+  it('uses deterministic match_logs document IDs so retry after saveMonitorState failure writes at most one doc per change', async () => {
+    const writtenMatchLogs = new Map<string, MonitorMatchLogEntry>();
+    let failSaveState = true;
+
+    const mockDb = {
+      collection(name: string) {
+        if (name === 'match_logs') {
+          return {
+            doc(id?: string) {
+              assert.ok(typeof id === 'string' && id.startsWith('ml_'), `Expected deterministic ID, got ${String(id)}`);
+              return { id };
+            },
+          };
+        }
+        if (name === 'watchlist_monitor_state') {
+          return {
+            doc(id: string) {
+              return {
+                async set(data: WatchlistMonitorStateDoc, options?: unknown) {
+                  assert.equal(
+                    options,
+                    undefined,
+                    'saveMonitorState must overwrite without { merge: true } so pruned keys are removed',
+                  );
+                  if (failSaveState) {
+                    throw new Error('Simulated saveMonitorState failure');
+                  }
+                  void id;
+                  void data;
+                },
+              };
+            },
+          };
+        }
+        throw new Error(`Unexpected collection: ${name}`);
+      },
+      batch() {
+        const staged: Array<{ id: string; data: MonitorMatchLogEntry }> = [];
+        return {
+          set(ref: { id: string }, data: MonitorMatchLogEntry) {
+            staged.push({ id: ref.id, data });
+          },
+          async commit() {
+            for (const item of staged) {
+              writtenMatchLogs.set(item.id, item.data);
+            }
+          },
+        };
+      },
+    } as unknown as Firestore;
+
+    const firestoreStore = createFirestoreWatchlistMonitorStore(mockDb);
+    const { store: memStore } = createInMemoryStore({
+      watchlists: [
+        {
+          id: 'wl-idempotent',
+          ownerUid: 'alice',
+          name: 'Idempotent WL',
+          alertsEnabled: true,
+          filters: {
+            bbox: [18.36, -33.97, 18.40, -33.93],
+            externalRegisters: ['building_plans'],
+          },
+        },
+      ],
+      userTenants: { alice: 'tenant-a' },
+    });
+
+    const hybridStore: WatchlistMonitorStore = {
+      ...memStore,
+      commitMatchLogs: firestoreStore.commitMatchLogs,
+      saveMonitorState: firestoreStore.saveMonitorState,
+    };
+
+    const deps = {
+      store: hybridStore,
+      fetchImpl: createStubCoctFetch([]),
+      now: () => new Date('2026-12-30T10:00:00.000Z'),
+    };
+
+    // Run 1: commitMatchLogs succeeds, saveMonitorState fails
+    await assert.rejects(
+      () => runUserWatchlistMonitor({ ownerUid: 'alice', watchlistId: 'wl-idempotent' }, deps),
+      /Simulated saveMonitorState failure/,
+    );
+    assert.equal(writtenMatchLogs.size, 1);
+
+    // Run 2 (retry): saveMonitorState succeeds; deterministic doc ID prevents duplicate match_logs
+    failSaveState = false;
+    await runUserWatchlistMonitor({ ownerUid: 'alice', watchlistId: 'wl-idempotent' }, deps);
+    assert.equal(writtenMatchLogs.size, 1, 'Retry after saveMonitorState failure must produce at most 1 match_logs doc');
+
+    const [docId, savedEntry] = Array.from(writtenMatchLogs.entries())[0];
+    assert.equal(
+      docId,
+      buildDeterministicMatchLogId({
+        watchlistId: savedEntry.watchlistId,
+        sourceRegister: savedEntry.sourceRegister,
+        erfNumber: savedEntry.erfNumber,
+        changeFingerprint: savedEntry.changeHash,
+      }),
+    );
+  });
+
+  it('prunes stale hashes on successful registers, preserves hashes on failed registers, and bounds retained key count', async () => {
+    const { store, monitorStates } = createInMemoryStore({
+      watchlists: [
+        {
+          id: 'wl-prune',
+          ownerUid: 'alice',
+          name: 'Prune WL',
+          alertsEnabled: true,
+          filters: {
+            bbox: [18.36, -33.97, 18.40, -33.93],
+            externalRegisters: ['building_plans', 'zoning'],
+          },
+        },
+      ],
+      userTenants: { alice: 'tenant-a' },
+    });
+
+    // Seed stale keys for both registers
+    monitorStates.set('wl-prune', {
+      watchlistId: 'wl-prune',
+      ownerUid: 'alice',
+      lastCheckedAt: '2026-12-28T10:00:00.000Z',
+      recordHashes: {
+        'building_plans:STALE-BP': 'old-bp-hash',
+        'zoning:STALE-ZONE': 'old-zone-hash',
+      },
+    });
+
+    // Building plans succeeds with BP-2026-001; zoning fails with 503
+    const partialFailFetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/Zoning/FeatureServer/0/query')) {
+        return new Response('Service Unavailable', { status: 503 });
+      }
+      return createStubCoctFetch([])(input);
+    }) as typeof fetch;
+
+    await runUserWatchlistMonitor(
+      { ownerUid: 'alice', watchlistId: 'wl-prune' },
+      { store, fetchImpl: partialFailFetch, now: () => new Date('2026-12-30T10:00:00.000Z') },
+    );
+
+    const updatedState = monitorStates.get('wl-prune');
+    assert.ok(updatedState);
+    assert.equal('building_plans:STALE-BP' in updatedState.recordHashes, false, 'Stale building_plans key must be pruned');
+    assert.ok('building_plans:BP-2026-001' in updatedState.recordHashes, 'Active building_plans key must be retained');
+    assert.equal(
+      updatedState.recordHashes['zoning:STALE-ZONE'],
+      'old-zone-hash',
+      'Failed register keys must be preserved',
+    );
+
+    // Verify boundMonitorStateHashes caps retained keys well below 1 MiB
+    const oversized: Record<string, string> = {};
+    for (let i = 0; i < WATCHLIST_MONITOR_MAX_STATE_KEYS + 200; i += 1) {
+      oversized[`building_plans:BP-${String(i).padStart(5, '0')}`] = 'a'.repeat(24);
+    }
+    const bounded = boundMonitorStateHashes(oversized);
+    assert.equal(Object.keys(bounded).length, WATCHLIST_MONITOR_MAX_STATE_KEYS);
+    assert.ok(Buffer.byteLength(JSON.stringify(bounded), 'utf8') < 256 * 1024);
+  });
+
+  it('listAlertEnabledWatchlistsBatch advances past a deleted cursor ID using FieldPath.documentId()', async () => {
+    const docs = [
+      { id: 'wl-1', data: () => ({ ownerUid: 'a', name: '1', alertsEnabled: true, filters: {} }) },
+      // wl-2 was deleted!
+      { id: 'wl-3', data: () => ({ ownerUid: 'a', name: '3', alertsEnabled: true, filters: {} }) },
+      { id: 'wl-4', data: () => ({ ownerUid: 'a', name: '4', alertsEnabled: true, filters: {} }) },
+    ];
+
+    let capturedOrderBy: unknown;
+    let capturedStartAfter: unknown;
+    let docLookupCalled = false;
+
+    const mockDb = {
+      collection(name: string) {
+        assert.equal(name, 'watchlists');
+        let limitVal = 10;
+        let startAfterVal: string | undefined;
+        const queryObj = {
+          where() {
+            return queryObj;
+          },
+          orderBy(field: unknown) {
+            capturedOrderBy = field;
+            return queryObj;
+          },
+          limit(n: number) {
+            limitVal = n;
+            return queryObj;
+          },
+          startAfter(cursor: unknown) {
+            capturedStartAfter = cursor;
+            startAfterVal = String(cursor);
+            return queryObj;
+          },
+          async get() {
+            const filtered = startAfterVal
+              ? docs.filter((d) => d.id > startAfterVal!)
+              : docs;
+            return { docs: filtered.slice(0, limitVal) };
+          },
+        };
+        return {
+          where: () => queryObj,
+          doc() {
+            docLookupCalled = true;
+            throw new Error('Must not look up cursor document via .doc(cursor).get()');
+          },
+        };
+      },
+    } as unknown as Firestore;
+
+    const store = createFirestoreWatchlistMonitorStore(mockDb);
+    const page = await store.listAlertEnabledWatchlistsBatch(2, 'wl-2');
+
+    assert.equal(docLookupCalled, false, 'Deleted-cursor pagination must not call .doc(cursor).get()');
+    assert.deepEqual(capturedOrderBy, FieldPath.documentId());
+    assert.equal(capturedStartAfter, 'wl-2');
+    assert.deepEqual(
+      page.watchlists.map((w) => w.id),
+      ['wl-3', 'wl-4'],
+      'Pagination must advance past deleted cursor wl-2 instead of restarting at wl-1',
+    );
+    assert.equal(page.nextCursor, null);
+  });
+
+  it('runBatchWatchlistMonitor runs watchlists with bounded concurrency and stops cleanly when wall-clock budget expires', async () => {
+    const watchlists: StoredWatchlist[] = Array.from({ length: 6 }, (_, i) => ({
+      id: `wl-${i + 1}`,
+      ownerUid: 'alice',
+      name: `WL ${i + 1}`,
+      alertsEnabled: true,
+      filters: {
+        bbox: [18.36, -33.97, 18.40, -33.93],
+        externalRegisters: ['building_plans'],
+      },
+    }));
+
+    const { store } = createInMemoryStore({
+      watchlists,
+      userTenants: { alice: 'tenant-a' },
+    });
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let simulatedNowMs = Date.parse('2026-12-30T10:00:00.000Z');
+
+    const delayedFetch = (async (input: string | URL | Request) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      inFlight -= 1;
+      // Advance simulated clock by 60ms per completed upstream call
+      simulatedNowMs += 60;
+      return createStubCoctFetch([])(input);
+    }) as typeof fetch;
+
+    const batchSummary = await runBatchWatchlistMonitor(
+      { limit: 6 },
+      {
+        store,
+        fetchImpl: delayedFetch,
+        now: () => new Date(simulatedNowMs),
+        batchConcurrency: 2,
+        batchBudgetMs: 100,
+      },
+    );
+
+    assert.equal(maxInFlight, 2, 'Watchlists must execute with bounded concurrency = 2');
+    assert.equal(batchSummary.processed, 2, 'Batch must stop cleanly after chunk 1 when budget expires');
+    assert.equal(
+      batchSummary.nextCursor,
+      'wl-2',
+      'nextCursor must return the last completed watchlist ID for resumable pagination',
+    );
+  });
+
+  it('evaluateWatchlist queries building_plans and zoning concurrently via Promise.all', async () => {
+    const { store } = createInMemoryStore({
+      watchlists: [
+        {
+          id: 'wl-concurrent-registers',
+          ownerUid: 'alice',
+          name: 'Concurrent Registers WL',
+          alertsEnabled: true,
+          filters: {
+            bbox: [18.36, -33.97, 18.40, -33.93],
+            externalRegisters: ['building_plans', 'zoning'],
+          },
+        },
+      ],
+      userTenants: { alice: 'tenant-a' },
+    });
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const concurrentFetch = (async (input: string | URL | Request) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      inFlight -= 1;
+      return createStubCoctFetch([])(input);
+    }) as typeof fetch;
+
+    const summary = await runUserWatchlistMonitor(
+      { ownerUid: 'alice', watchlistId: 'wl-concurrent-registers' },
+      { store, fetchImpl: concurrentFetch, now: () => new Date('2026-12-30T10:00:00.000Z') },
+    );
+
+    assert.equal(summary.checkedWatchlists, 1);
+    assert.ok(
+      maxInFlight >= 2,
+      `Expected building_plans and zoning queries to run concurrently (maxInFlight >= 2), got ${maxInFlight}`,
+    );
   });
 });

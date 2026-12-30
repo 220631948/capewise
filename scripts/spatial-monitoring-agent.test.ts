@@ -35,6 +35,9 @@
  *   Output: Verified MonitoringRunSummary, persisted snapshots, and match_logs entries
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added tests for commit-before-snapshot ordering, deterministic
+ *     `match_logs` IDs and cross-engine parity, catch-block `saveSnapshot` failure
+ *     isolation, and snapshot record/size bounding with stale key pruning.
  *   - 2026-12-29: Initial test suite for scheduled spatial monitoring agents.
  * ============================================================
  */
@@ -44,12 +47,20 @@ import assert from 'node:assert/strict';
 import * as functionsIndex from '../functions/src/index.js';
 import {
   assertAllowedOutboundHost,
+  buildDeterministicMatchLogId,
   buildSnapshotId,
+  compactAndBoundSnapshotRecords,
   createSpatialMonitoringFirestoreAdapter,
+  MAX_SNAPSHOT_BYTES,
+  MAX_SNAPSHOT_RECORDS,
   runScheduledSpatialMonitoring,
   type MonitorSnapshotDoc,
+  type NormalizedRegisterRecord,
   type SpatialMonitoringDbAdapter,
 } from '../functions/src/spatialMonitoringAgent.js';
+import {
+  buildDeterministicMatchLogId as buildExpressDeterministicMatchLogId,
+} from '../src/server/services/watchlistMonitorService.ts';
 import {
   geometryIntersectsAoi,
   validateSpatialAoi,
@@ -601,4 +612,258 @@ test('geometryIntersectsAoi handles polygon and radius intersection accurately i
     ),
     false
   );
+});
+
+test('commitMatchLogs runs before saveSnapshot so a commit failure leaves snapshots unchanged and retry delivers alerts', async () => {
+  const callOrder: string[] = [];
+  let failCommit = true;
+
+  const { adapter, snapshots, matchLogs } = createInMemoryAdapter({
+    watchlists: [
+      {
+        id: 'wl-order',
+        data: {
+          ownerUid: 'user-1',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['building_plans'],
+          spatialAoi: CAMPS_BAY_POLYGON_AOI,
+        },
+      },
+    ],
+    users: { 'user-1': { tenantId: 'tenant-a' } },
+  });
+
+  const instrumentedAdapter: SpatialMonitoringDbAdapter = {
+    ...adapter,
+    saveSnapshot: async (snapshotId, snapshot) => {
+      callOrder.push(`saveSnapshot:${snapshotId}`);
+      await adapter.saveSnapshot(snapshotId, snapshot);
+    },
+    commitMatchLogs: async (entries) => {
+      callOrder.push(`commitMatchLogs:${entries.length}`);
+      if (failCommit) {
+        throw new Error('Simulated Firestore batch commit failure');
+      }
+      await adapter.commitMatchLogs(entries);
+    },
+  };
+
+  const fetchImpl = (async () =>
+    new Response(
+      JSON.stringify({
+        features: [
+          {
+            attributes: {
+              Case_ID: 'BP-ORDER-1',
+              ERF_Number: '4400',
+              Suburb: 'CAMPS BAY',
+              Type_of_Work_Description: 'New garage',
+              Approval_Date: '2026-12-20',
+            },
+            geometry: { x: 18.378, y: -33.952 },
+          },
+        ],
+      }),
+      { status: 200 }
+    )) as typeof fetch;
+
+  const snapId = buildSnapshotId('wl-order', 'building_plans');
+  const now = () => new Date('2026-12-30T08:00:00.000Z');
+
+  // Attempt 1: commitMatchLogs fails -> snapshot must NOT be saved
+  await assert.rejects(
+    () =>
+      runScheduledSpatialMonitoring({
+        dbAdapter: instrumentedAdapter,
+        fetchImpl,
+        now,
+      }),
+    /Simulated Firestore batch commit failure/
+  );
+  assert.equal(snapshots.has(snapId), false, 'Snapshot must remain untouched when commitMatchLogs fails');
+  assert.equal(matchLogs.length, 0);
+  assert.deepEqual(callOrder, ['commitMatchLogs:1']);
+
+  // Attempt 2 (retry): commitMatchLogs succeeds first, then saveSnapshot persists baseline
+  failCommit = false;
+  callOrder.length = 0;
+  const retrySummary = await runScheduledSpatialMonitoring({
+    dbAdapter: instrumentedAdapter,
+    fetchImpl,
+    now,
+  });
+
+  assert.equal(retrySummary.alertsWritten, 1);
+  assert.equal(matchLogs.length, 1);
+  assert.equal(snapshots.get(snapId)?.lastSuccessAt, '2026-12-30T08:00:00.000Z');
+  assert.deepEqual(callOrder, ['commitMatchLogs:1', `saveSnapshot:${snapId}`]);
+});
+
+test('Firestore adapter commits deterministic match_logs document IDs matching Express engine format', async () => {
+  const writtenDocs = new Map<string, Record<string, unknown>>();
+  const mockDb: any = {
+    collection(name: string) {
+      assert.equal(name, 'match_logs');
+      return {
+        doc(id?: string) {
+          assert.ok(typeof id === 'string' && id.startsWith('ml_'), `Expected deterministic doc ID, got ${String(id)}`);
+          return { id };
+        },
+      };
+    },
+    batch() {
+      const staged: Array<{ id: string; data: Record<string, unknown> }> = [];
+      return {
+        set(ref: { id: string }, data: Record<string, unknown>) {
+          staged.push({ id: ref.id, data });
+        },
+        async commit() {
+          for (const item of staged) {
+            writtenDocs.set(item.id, item.data);
+          }
+        },
+      };
+    },
+  };
+
+  const adapter = createSpatialMonitoringFirestoreAdapter(mockDb);
+  const entry = {
+    watchlistId: 'wl-shared',
+    ownerUid: 'user-1',
+    erfNumber: '1234',
+    allotmentArea: 'CAMPS BAY',
+    sourceRegister: 'coct_property_zoning',
+    changeSummary: 'zoning: SR1 -> GR4',
+    changeHash: 'abcdef0123456789abcdef01',
+    matchedAt: '2026-12-30T08:00:00.000Z',
+    retrievedAt: '2026-12-30T08:00:00.000Z',
+    read: false,
+  };
+
+  // Writing twice must overwrite the exact same deterministic document ID
+  await adapter.commitMatchLogs([entry]);
+  await adapter.commitMatchLogs([entry]);
+  assert.equal(writtenDocs.size, 1, 'Repeated commit must write at most one match_logs document');
+
+  // Verify cross-engine deterministic ID parity (coct_property_zoning === zoning)
+  const functionsId = buildDeterministicMatchLogId({
+    watchlistId: 'wl-shared',
+    sourceRegister: 'coct_property_zoning',
+    erfNumber: '1234',
+    changeFingerprint: 'abcdef0123456789abcdef01',
+  });
+  const expressId = buildExpressDeterministicMatchLogId({
+    watchlistId: 'wl-shared',
+    sourceRegister: 'zoning',
+    erfNumber: '1234',
+    changeFingerprint: 'abcdef0123456789abcdef01',
+  });
+  assert.equal(functionsId, expressId, 'Both monitoring engines must derive identical deterministic match_logs IDs');
+  assert.ok(writtenDocs.has(functionsId));
+});
+
+test('catch-block saveSnapshot failure logs error without aborting sibling watchlists in mapWithConcurrency', async () => {
+  const { adapter, snapshots, matchLogs } = createInMemoryAdapter({
+    watchlists: [
+      {
+        id: 'wl-failing',
+        data: {
+          ownerUid: 'user-1',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['building_plans'],
+          spatialAoi: CAMPS_BAY_POLYGON_AOI,
+        },
+      },
+      {
+        id: 'wl-sibling',
+        data: {
+          ownerUid: 'user-1',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['hpoz_gazette'],
+          spatialAoi: CAMPS_BAY_POLYGON_AOI,
+        },
+      },
+    ],
+    users: { 'user-1': { tenantId: 'tenant-a' } },
+  });
+
+  const failingCatchAdapter: SpatialMonitoringDbAdapter = {
+    ...adapter,
+    saveSnapshot: async (snapshotId, snapshot) => {
+      if (snapshotId === buildSnapshotId('wl-failing', 'building_plans') && snapshot.status === 'error') {
+        throw new Error('Simulated Firestore error-metadata write failure');
+      }
+      await adapter.saveSnapshot(snapshotId, snapshot);
+    },
+  };
+
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const urlStr = String(input);
+    if (urlStr.includes('Building_Plan_Approvals')) {
+      return new Response('Upstream 502', { status: 502 });
+    }
+    return new Response(
+      JSON.stringify({
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            properties: {
+              OBJECTID: 99,
+              CNSR_AREA: 'Camps Bay HPOZ',
+              STTS: 'Gazetted',
+            },
+            geometry: { type: 'Point', coordinates: [18.378, -33.952] },
+          },
+        ],
+      }),
+      { status: 200 }
+    );
+  }) as typeof fetch;
+
+  const summary = await runScheduledSpatialMonitoring({
+    dbAdapter: failingCatchAdapter,
+    fetchImpl,
+    maxConcurrentWatchlists: 2,
+    now: () => new Date('2026-12-30T08:00:00.000Z'),
+  });
+
+  assert.equal(summary.evaluatedWatchlists, 2);
+  assert.equal(summary.upstreamErrors, 1);
+  assert.equal(summary.alertsWritten, 1, 'Sibling watchlist alert must still be written');
+  assert.equal(matchLogs.length, 1);
+  assert.equal(matchLogs[0].watchlistId, 'wl-sibling');
+  assert.equal(snapshots.get(buildSnapshotId('wl-sibling', 'hpoz_gazette'))?.status, 'ok');
+});
+
+test('compactAndBoundSnapshotRecords enforces record count and byte ceiling well below 1 MiB and prunes stale keys', async () => {
+  const hugeRecords: Record<string, NormalizedRegisterRecord> = {};
+  for (let i = 0; i < MAX_SNAPSHOT_RECORDS + 150; i += 1) {
+    const key = `erf:doc-${String(i).padStart(4, '0')}`;
+    hugeRecords[key] = {
+      recordKey: key,
+      erfNumber: String(10000 + i),
+      allotmentArea: 'CAMPS BAY',
+      fields: {
+        askingPrice: 5_000_000 + i,
+        emptyField: null,
+        longDescription: 'X'.repeat(1000),
+      },
+    };
+  }
+
+  const bounded = compactAndBoundSnapshotRecords(hugeRecords);
+  const keys = Object.keys(bounded);
+  assert.ok(keys.length <= MAX_SNAPSHOT_RECORDS, `Expected <= ${MAX_SNAPSHOT_RECORDS} records, got ${keys.length}`);
+  const serializedBytes = Buffer.byteLength(JSON.stringify(bounded), 'utf8');
+  assert.ok(serializedBytes <= MAX_SNAPSHOT_BYTES, `Expected <= ${MAX_SNAPSHOT_BYTES} bytes, got ${serializedBytes}`);
+  assert.ok(serializedBytes < 1024 * 1024, 'Snapshot must stay well below 1 MiB');
+
+  // Verify null fields stripped and long strings truncated
+  const first = bounded[keys[0]];
+  assert.equal('emptyField' in first.fields, false);
+  assert.ok(String(first.fields.longDescription).length <= 200);
 });
