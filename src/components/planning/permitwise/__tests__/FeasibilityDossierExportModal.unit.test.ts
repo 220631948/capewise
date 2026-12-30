@@ -696,3 +696,147 @@ test('13. Rapid profile switching aborts superseded request via AbortController 
     globalThis.fetch = origFetch;
   }
 });
+
+test('14. Free Pilot entitlement banner shows remaining quota and enables Download Official PDF; exhausted state shows upgrade CTA and PayFast unlock', async () => {
+  const { auth } = await import('@/lib/firebase');
+  await auth.authStateReady();
+
+  const dossierPayload = await FeasibilityDossierService.generateDossier(mockFeature, {
+    profile: 'TIER_2_FEASIBILITY',
+    opportunityScore: 80,
+  });
+
+  const origFetch = globalThis.fetch;
+  const savedUser = auth.currentUser;
+  (auth as any).currentUser = {
+    uid: 'pilot-user-1',
+    email: 'pilot@firm.co.za',
+    getIdToken: async () => 'pilot-id-token',
+  };
+
+  let entitlementResponse: Record<string, unknown> = {
+    entitled: true,
+    entitlementSource: 'subscription',
+    planId: 'free',
+    exportsUsed: 0,
+    exportQuota: 5,
+    quotaExhausted: false,
+  };
+
+  globalThis.fetch = ((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/dossier/compile')) {
+      return Promise.resolve(
+        new Response(JSON.stringify(dossierPayload), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      );
+    }
+    if (url.includes('/api/billing/entitlements/status')) {
+      return Promise.resolve(
+        new Response(JSON.stringify(entitlementResponse), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      );
+    }
+    return Promise.resolve(
+      new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    );
+  }) as typeof fetch;
+
+  const featureWithSg26: ErfRecord = {
+    ...mockFeature,
+    propertyId: 'C016000000000000102900000',
+  };
+
+  try {
+    await withModalDom(async ({ container, document }) => {
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: featureWithSg26,
+              initialProfile: 'TIER_2_FEASIBILITY',
+            })
+          );
+        });
+        await flushMicrotasks(4);
+
+        const freeBanner = document.querySelector('[data-testid="free-pilot-entitlement-banner"]');
+        assert.ok(freeBanner, 'Free Pilot entitlement banner must render when entitled on free plan');
+        assert.ok(
+          (freeBanner.textContent || '').includes('5 of 5 Free Pilot exports remaining'),
+          `Expected remaining Free Pilot quota text, got: ${freeBanner.textContent}`
+        );
+        const downloadBtn = findButtonByText(document, 'Download Official PDF');
+        assert.ok(downloadBtn, 'Download Official PDF button must be rendered for entitled Free Pilot user');
+        assert.equal(downloadBtn.disabled, false, 'Download Official PDF button must be enabled');
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+
+    // Now test exhausted Free Pilot state (5 / 5)
+    entitlementResponse = {
+      entitled: false,
+      entitlementSource: 'subscription',
+      planId: 'free',
+      exportsUsed: 5,
+      exportQuota: 5,
+      quotaExhausted: true,
+      reason: 'QUOTA_EXHAUSTED',
+    };
+
+    await withModalDom(async ({ container, document }) => {
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: featureWithSg26,
+              initialProfile: 'TIER_2_FEASIBILITY',
+            })
+          );
+        });
+        await flushMicrotasks(4);
+
+        const exhaustedBanner = document.querySelector('[data-testid="subscription-quota-exhausted-banner"]');
+        assert.ok(exhaustedBanner, 'Quota exhausted banner must render at 5 / 5');
+        assert.ok(
+          (exhaustedBanner.textContent || '').includes('Monthly Workspace Export Quota Exhausted (5 / 5)'),
+          `Expected 5 / 5 exhausted heading, got: ${exhaustedBanner.textContent}`
+        );
+        assert.ok(
+          (exhaustedBanner.textContent || '').includes('Free Pilot'),
+          `Expected Free Pilot plan label in exhausted banner, got: ${exhaustedBanner.textContent}`
+        );
+        const billingLink = document.querySelector('[data-testid="quota-exhausted-billing-link"]') as HTMLAnchorElement | null;
+        assert.ok(billingLink, 'Manage Billing & Plans link must be present');
+        assert.equal(billingLink.getAttribute('href'), '/app/settings?tab=billing');
+
+        const payfastBtn = findButtonByText(document, 'Unlock PDF with PayFast');
+        assert.ok(payfastBtn, 'Single-parcel PayFast unlock button must remain visible');
+        assert.equal(payfastBtn.disabled, false, 'Single-parcel PayFast unlock button must remain active');
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  } finally {
+    globalThis.fetch = origFetch;
+    (auth as any).currentUser = savedUser;
+  }
+});
