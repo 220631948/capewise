@@ -115,6 +115,7 @@ export interface LexicalRagResponse {
 export interface LexicalRagDeps {
   firestoreDb?: any;
   checkSqlActive?: () => Promise<boolean>;
+  queryClausesFromSql?: (input: LexicalRagQuery) => Promise<RankedBylawClause[] | null>;
   searchWorkspace?: (
     params: WorkspaceSearchParams,
     firestoreDb: any,
@@ -456,34 +457,40 @@ export async function retrieveBylawsAndNotes(
   const sqlReady = await sqlActiveFn();
   let backend: 'postgres' | 'firestore-fallback' = sqlReady ? 'postgres' : 'firestore-fallback';
 
-  let clauses: RankedBylawClause[] = [];
-  if (includeBylaws) {
-    if (sqlReady) {
-      const pgClauses = await queryClausesFromPostgres({ ...input, limit });
-      if (pgClauses && pgClauses.length > 0) {
-        clauses = pgClauses;
-      } else {
-        clauses = rankClausesInMemory({ ...input, limit }, deps.corpus);
-      }
-    } else {
-      clauses = rankClausesInMemory({ ...input, limit }, deps.corpus);
-    }
-  }
+  const queryClausesFn = deps.queryClausesFromSql ?? queryClausesFromPostgres;
+  const clausesPromise: Promise<RankedBylawClause[]> = includeBylaws
+    ? sqlReady
+      ? queryClausesFn({ ...input, limit }).then((pgClauses) =>
+          pgClauses && pgClauses.length > 0
+            ? pgClauses
+            : rankClausesInMemory({ ...input, limit }, deps.corpus)
+        )
+      : Promise.resolve(rankClausesInMemory({ ...input, limit }, deps.corpus))
+    : Promise.resolve([]);
+
+  const wsSearchFn = deps.searchWorkspace ?? searchWorkspaceRecords;
+  const workspacePromise: Promise<{
+    records: WorkspaceRecordHit[];
+    backend: 'postgres' | 'firestore-fallback';
+  } | null> = includeWorkspaceNotes
+    ? wsSearchFn(
+        {
+          query: input.query,
+          propertyId: input.erfNumber,
+          center: validCenter,
+          radiusMeters: input.radiusMeters,
+          limit,
+          sqlActive: sqlReady,
+        },
+        deps.firestoreDb,
+        scope
+      )
+    : Promise.resolve(null);
+
+  const [clauses, wsResult] = await Promise.all([clausesPromise, workspacePromise]);
 
   let workspaceRecords: ScrubbedWorkspaceHit[] = [];
-  if (includeWorkspaceNotes) {
-    const wsSearchFn = deps.searchWorkspace ?? searchWorkspaceRecords;
-    const wsResult = await wsSearchFn(
-      {
-        query: input.query,
-        propertyId: input.erfNumber,
-        center: validCenter,
-        radiusMeters: input.radiusMeters,
-        limit,
-      },
-      deps.firestoreDb,
-      scope
-    );
+  if (wsResult) {
     backend = wsResult.backend;
     workspaceRecords = wsResult.records.map(scrubWorkspaceRecordForLlm);
   }

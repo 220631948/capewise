@@ -39,12 +39,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import type { Server } from 'node:http';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import {
   retrieveBylawsAndNotes,
   rankClausesInMemory,
   scrubWorkspaceRecordForLlm,
 } from './lexicalRagService.ts';
-import { searchWorkspaceRecords } from '../../db/operations.ts';
+import {
+  searchWorkspaceRecords,
+  buildWorkspaceSearchSql,
+  FIRESTORE_FALLBACK_COLLECTION_LIMIT,
+  FIRESTORE_FALLBACK_SELECT_FIELDS,
+} from '../../db/operations.ts';
 import {
   createEngine,
   REGISTERED_TOOL_NAMES,
@@ -130,6 +136,369 @@ describe('SQL migration contract (zero new extensions, reversible)', () => {
     assert.match(downSql, /ALTER TABLE IF EXISTS public\.property_notes DROP COLUMN IF EXISTS search_tsv/i);
     assert.match(downSql, /ALTER TABLE IF EXISTS public\.field_observations DROP COLUMN IF EXISTS search_tsv/i);
     assert.match(downSql, /ALTER TABLE IF EXISTS public\.field_inspections DROP COLUMN IF EXISTS search_tsv/i);
+  });
+
+  const spatialUpSql = fs.readFileSync(
+    path.join(rootDir, 'src/db/migrations/rag_spatial_functional_indexes.sql'),
+    'utf8'
+  );
+  const spatialDownSql = fs.readFileSync(
+    path.join(rootDir, 'src/db/migrations/rag_spatial_functional_indexes.down.sql'),
+    'utf8'
+  );
+
+  it('adds stored generated location_geog columns with strict guards and GIST indexes without CREATE EXTENSION', () => {
+    const executableSql = spatialUpSql
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/--.*$/gm, '');
+    assert.doesNotMatch(executableSql, /\bCREATE\s+EXTENSION\b/i);
+
+    for (const table of ['field_observations', 'field_inspections']) {
+      assert.match(
+        spatialUpSql,
+        new RegExp(`ALTER TABLE public\\.${table}[\\s\\S]*ADD COLUMN IF NOT EXISTS location_geog geography\\(Point, 4326\\) GENERATED ALWAYS AS`, 'i')
+      );
+      assert.match(
+        spatialUpSql,
+        new RegExp(`idx_${table}_location_geog_gist\\s+ON\\s+public\\.${table}\\s+USING\\s+GIST\\s+\\(location_geog\\)`, 'i')
+      );
+    }
+    // Strict numeric regex + WGS84 bounds guard before cast
+    assert.match(spatialUpSql, /btrim\(lat\)\s*~\s*'\^-\?\[0-9\]\+\(\\\.\[0-9\]\+\)\?\$'/);
+    assert.match(spatialUpSql, /BETWEEN -90 AND 90/i);
+    assert.match(spatialUpSql, /BETWEEN -180 AND 180/i);
+  });
+
+  it('adds composite functional lowercase B-tree indexes and partial active property_notes index', () => {
+    assert.match(
+      spatialUpSql,
+      /idx_property_notes_tenant_lower_property[\s\S]*ON public\.property_notes \(tenant_id, lower\(property_id\)\)/i
+    );
+    assert.match(
+      spatialUpSql,
+      /idx_property_notes_active_tenant_lower_property[\s\S]*ON public\.property_notes \(tenant_id, lower\(property_id\), created_at DESC\)[\s\S]*WHERE is_archived = false/i
+    );
+    assert.match(
+      spatialUpSql,
+      /idx_field_observations_tenant_lower_property[\s\S]*ON public\.field_observations \(tenant_id, lower\(property_id\)\)/i
+    );
+    assert.match(
+      spatialUpSql,
+      /idx_field_inspections_tenant_lower_parcel[\s\S]*ON public\.field_inspections \(tenant_id, lower\(parcel_id\)\)/i
+    );
+  });
+
+  it('provides an idempotent, non-destructive down migration for spatial and functional indexes', () => {
+    assert.match(spatialDownSql, /DROP INDEX IF EXISTS public\.idx_field_inspections_location_geog_gist/i);
+    assert.match(spatialDownSql, /DROP INDEX IF EXISTS public\.idx_field_inspections_tenant_lower_parcel/i);
+    assert.match(spatialDownSql, /ALTER TABLE IF EXISTS public\.field_inspections DROP COLUMN IF EXISTS location_geog/i);
+    assert.match(spatialDownSql, /DROP INDEX IF EXISTS public\.idx_field_observations_location_geog_gist/i);
+    assert.match(spatialDownSql, /DROP INDEX IF EXISTS public\.idx_field_observations_tenant_lower_property/i);
+    assert.match(spatialDownSql, /ALTER TABLE IF EXISTS public\.field_observations DROP COLUMN IF EXISTS location_geog/i);
+    assert.match(spatialDownSql, /DROP INDEX IF EXISTS public\.idx_property_notes_active_tenant_lower_property/i);
+    assert.match(spatialDownSql, /DROP INDEX IF EXISTS public\.idx_property_notes_tenant_lower_property/i);
+  });
+});
+
+describe('Unified UNION ALL SQL query, parallel RAG execution, and bounded Firestore fallback', () => {
+  const pgDialect = new PgDialect();
+
+  it('builds a single UNION ALL query using search_tsv and zero inline to_tsvector or ST_MakePoint', () => {
+    const query = buildWorkspaceSearchSql({
+      queryText: 'boundary wall setback',
+      tenantId: 'tenant-alpha',
+      userUid: 'user-a1',
+      isSuperAdmin: false,
+      limit: 8,
+    });
+    const compiled = pgDialect.sqlToQuery(query);
+    const unionCount = (compiled.sql.match(/\bUNION ALL\b/gi) ?? []).length;
+
+    assert.equal(unionCount, 2, 'should combine all 3 tables with 2 UNION ALL operators in one query');
+    assert.doesNotMatch(compiled.sql, /\bto_tsvector\b/i, 'must not recompute to_tsvector inline');
+    assert.doesNotMatch(compiled.sql, /\bST_MakePoint\b/i, 'must not evaluate per-row ST_MakePoint');
+    assert.match(compiled.sql, /pn\.search_tsv @@ websearch_to_tsquery\('english', \$\d+\)/i);
+    assert.match(compiled.sql, /fo\.search_tsv @@ websearch_to_tsquery\('english', \$\d+\)/i);
+    assert.match(compiled.sql, /fi\.search_tsv @@ websearch_to_tsquery\('english', \$\d+\)/i);
+    assert.doesNotMatch(compiled.sql, /\bST_DWithin\b/i, 'lexical-only query should omit ST_DWithin');
+  });
+
+  it('uses functional lowercase B-tree predicates for case-variant Erf/parcel lookups', () => {
+    const query = buildWorkspaceSearchSql({
+      queryText: 'setback',
+      targetPropertyId: 'ERF-1042-AbC',
+      tenantId: 'tenant-alpha',
+      userUid: 'user-a1',
+      isSuperAdmin: false,
+      limit: 6,
+    });
+    const compiled = pgDialect.sqlToQuery(query);
+
+    assert.match(compiled.sql, /lower\(pn\.property_id\) = \$\d+/i);
+    assert.match(compiled.sql, /lower\(fo\.property_id\) = \$\d+/i);
+    assert.match(compiled.sql, /lower\(fi\.parcel_id\) = \$\d+/i);
+    assert.ok(compiled.params.includes('erf-1042-abc'), 'targetPropertyId param should be pre-lowercased');
+  });
+
+  it('uses stored location_geog with ST_DWithin and ST_Distance for spatial radius searches', () => {
+    const query = buildWorkspaceSearchSql({
+      queryText: 'boundary wall',
+      tenantId: 'tenant-alpha',
+      userUid: 'user-a1',
+      isSuperAdmin: false,
+      center: [18.4241, -33.9249],
+      radiusMeters: 500,
+      limit: 8,
+    });
+    const compiled = pgDialect.sqlToQuery(query);
+
+    assert.doesNotMatch(compiled.sql, /\bST_MakePoint\b/i);
+    assert.doesNotMatch(compiled.sql, /\bto_tsvector\b/i);
+    assert.match(compiled.sql, /fo\.location_geog IS NOT NULL/i);
+    assert.match(compiled.sql, /ST_DWithin\(fo\.location_geog,\s*ST_GeogFromText\(\$\d+\),\s*\$\d+::double precision\)/i);
+    assert.match(compiled.sql, /ST_Distance\(fo\.location_geog,\s*ST_GeogFromText\(\$\d+\)\)/i);
+    assert.match(compiled.sql, /fi\.location_geog IS NOT NULL/i);
+    assert.match(compiled.sql, /ST_DWithin\(fi\.location_geog,\s*ST_GeogFromText\(\$\d+\),\s*\$\d+::double precision\)/i);
+    assert.match(compiled.sql, /ST_Distance\(fi\.location_geog,\s*ST_GeogFromText\(\$\d+\)\)/i);
+    assert.ok(compiled.params.includes('SRID=4326;POINT(18.4241 -33.9249)'));
+  });
+
+  it('runs queryClausesFromPostgres and searchWorkspaceRecords concurrently after one isSqlActive check', async () => {
+    let sqlActiveChecks = 0;
+    let clausesFinished = false;
+    let workspaceStartedBeforeClausesFinished = false;
+    let receivedSqlActiveFlag: boolean | undefined;
+
+    const startedAt = Date.now();
+    const res = await retrieveBylawsAndNotes(
+      {
+        query: 'MPBL Section 99 SR1 height',
+        zoningCodes: ['SR1'],
+        erfNumber: '1042',
+      },
+      { uid: 'user-a1', tenantId: 'tenant-alpha', isSuperAdmin: false },
+      {
+        checkSqlActive: async () => {
+          sqlActiveChecks += 1;
+          return true;
+        },
+        queryClausesFromSql: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 60));
+          clausesFinished = true;
+          return [
+            {
+              clauseCode: 'MPBL-2015-SEC-99',
+              instrument: 'MPBL 2015',
+              sectionNumber: 'Section 99',
+              title: 'Criteria for deciding application',
+              zoningTags: ['SR1'],
+              excerpt: 'Desirability criteria under Section 99.',
+              sourceUrl: 'https://www.capetown.gov.za/',
+              score: 1.5,
+            },
+          ];
+        },
+        searchWorkspace: async (params) => {
+          receivedSqlActiveFlag = params.sqlActive;
+          workspaceStartedBeforeClausesFinished = !clausesFinished;
+          await new Promise((resolve) => setTimeout(resolve, 60));
+          return {
+            backend: 'postgres',
+            records: [
+              {
+                id: 'note-pg-1',
+                recordType: 'property_note',
+                propertyId: '1042',
+                tenantId: 'tenant-alpha',
+                userUid: 'user-a1',
+                title: 'SQL note',
+                excerpt: 'Verified SQL note',
+                score: 0.9,
+                createdAt: null,
+              },
+            ],
+          };
+        },
+      }
+    );
+    const elapsedMs = Date.now() - startedAt;
+
+    assert.equal(sqlActiveChecks, 1, 'isSqlActive should be checked exactly once');
+    assert.equal(receivedSqlActiveFlag, true, 'sqlActive readiness should be forwarded to searchWorkspace');
+    assert.equal(
+      workspaceStartedBeforeClausesFinished,
+      true,
+      'workspace search must start concurrently before clause query finishes'
+    );
+    assert.ok(elapsedMs < 115, `concurrent execution expected < 115ms, got ${elapsedMs}ms`);
+    assert.equal(res.backend, 'postgres');
+    assert.equal(res.clauses.length, 1);
+    assert.equal(res.workspaceRecords.length, 1);
+  });
+
+  it('bounds Firestore fallback with .select() and .limit() across all three collections and handles invalid coordinates safely', async () => {
+    const calls: Record<string, { selected?: string[]; limit?: number; readCount: number }> = {};
+
+    const manyNotes = Array.from({ length: 300 }, (_, i) => ({
+      id: `note-${i}`,
+      propertyId: `${1000 + i}`,
+      tenantId: 'tenant-alpha',
+      userUid: 'user-a1',
+      title: `Planning note ${i}`,
+      content: i === 5 ? 'Critical setback height departure on Erf 1005' : `General record ${i}`,
+      isArchived: false,
+      unusedLargeBlob: 'x'.repeat(200),
+    }));
+
+    const obsDocs = [
+      {
+        id: 'obs-valid',
+        propertyId: '1042',
+        tenantId: 'tenant-alpha',
+        userUid: 'user-a1',
+        observationText: 'Boundary wall near target',
+        riskRating: 'medium',
+        lat: '-33.9250',
+        lng: '18.4242',
+      },
+      {
+        id: 'obs-bad-text',
+        propertyId: '1042',
+        tenantId: 'tenant-alpha',
+        userUid: 'user-a1',
+        observationText: 'Boundary wall malformed coord',
+        riskRating: 'low',
+        lat: 'not-a-number',
+        lng: '18.4242',
+      },
+      {
+        id: 'obs-out-of-range',
+        propertyId: '1042',
+        tenantId: 'tenant-alpha',
+        userUid: 'user-a1',
+        observationText: 'Boundary wall out of range coord',
+        riskRating: 'low',
+        lat: '95.5',
+        lng: '200.1',
+      },
+      {
+        id: 'obs-blank-coord',
+        propertyId: '1042',
+        tenantId: 'tenant-alpha',
+        userUid: 'user-a1',
+        observationText: 'Boundary wall blank coord',
+        riskRating: 'low',
+        lat: '   ',
+        lng: '   ',
+      },
+    ];
+
+    const inspDocs = [
+      {
+        id: 'insp-valid',
+        parcelId: '1042',
+        tenantId: 'tenant-alpha',
+        surveyorUserId: 'user-a1',
+        observedLandUse: 'single_residential',
+        buildingCondition: 'good',
+        notes: 'Boundary wall verified on site',
+        lat: '-33.9249',
+        lng: '18.4241',
+      },
+    ];
+
+    const collections: Record<string, Array<Record<string, unknown>>> = {
+      property_notes: manyNotes,
+      field_observations: obsDocs,
+      field_inspections: inspDocs,
+    };
+
+    const fullMockDb = {
+      collection(name: string) {
+        const docs = collections[name] ?? [];
+        const filters: Array<{ field: string; value: unknown }> = [];
+        let selectedFields: string[] | undefined;
+        let limitCap: number | undefined;
+        const queryObj = {
+          where(field: string, _op: string, value: unknown) {
+            filters.push({ field, value });
+            return queryObj;
+          },
+          select(...fields: string[]) {
+            selectedFields = fields;
+            return queryObj;
+          },
+          limit(n: number) {
+            limitCap = n;
+            return queryObj;
+          },
+          async get() {
+            const matched = docs.filter((d) => filters.every((f) => d[f.field] === f.value));
+            const bounded = limitCap !== undefined ? matched.slice(0, limitCap) : matched;
+            calls[name] = { selected: selectedFields, limit: limitCap, readCount: bounded.length };
+            return {
+              forEach(cb: (doc: { id: string; data: () => Record<string, unknown> }) => void) {
+                for (const row of bounded) {
+                  const projected: Record<string, unknown> = selectedFields
+                    ? Object.fromEntries(
+                        selectedFields
+                          .filter((k) => k in row)
+                          .map((k) => [k, row[k]])
+                      )
+                    : { ...row };
+                  cb({ id: String(row.id ?? ''), data: () => projected });
+                }
+              },
+            };
+          },
+        };
+        return queryObj;
+      },
+    };
+
+    // 1. Super-admin query without propertyId must still be bounded by .limit() and .select()
+    const boundedRes = await searchWorkspaceRecords(
+      { query: 'setback height departure', limit: 6, sqlActive: false },
+      fullMockDb,
+      { uid: 'admin-1', tenantId: 'tenant-alpha', isSuperAdmin: true }
+    );
+
+    assert.equal(boundedRes.backend, 'firestore-fallback');
+    for (const [colName, recType] of [
+      ['property_notes', 'property_note'],
+      ['field_observations', 'field_observation'],
+      ['field_inspections', 'field_inspection'],
+    ] as const) {
+      assert.ok(calls[colName], `${colName} should be queried`);
+      assert.deepEqual(calls[colName].selected, [...FIRESTORE_FALLBACK_SELECT_FIELDS[recType]]);
+      assert.ok(
+        typeof calls[colName].limit === 'number' &&
+          calls[colName].limit! > 0 &&
+          calls[colName].limit! <= FIRESTORE_FALLBACK_COLLECTION_LIMIT
+      );
+    }
+    assert.equal(calls.property_notes.readCount, 60, '300 docs should be capped to safeLimit * 10 = 60');
+    assert.ok(boundedRes.records.some((r) => r.id === 'note-5'));
+
+    // 2. Spatial radius search safely skips malformed, out-of-range, and blank coordinates
+    const spatialRes = await searchWorkspaceRecords(
+      {
+        query: 'boundary wall',
+        center: [18.4241, -33.9249],
+        radiusMeters: 500,
+        limit: 8,
+        sqlActive: false,
+      },
+      fullMockDb,
+      { uid: 'user-a1', tenantId: 'tenant-alpha', isSuperAdmin: false }
+    );
+
+    const ids = spatialRes.records.map((r) => r.id);
+    assert.ok(ids.includes('obs-valid'));
+    assert.ok(ids.includes('insp-valid'));
+    assert.ok(!ids.includes('obs-bad-text'));
+    assert.ok(!ids.includes('obs-out-of-range'));
+    assert.ok(!ids.includes('obs-blank-coord'));
   });
 });
 
