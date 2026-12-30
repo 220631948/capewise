@@ -45,6 +45,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-29: Initial implementation for Express bbox watchlist monitoring.
+ *   - 2026-12-30: Added bounded watchlist concurrency, parallel register polling,
+ *     and in-flight tenant cache coalescing.
  *
  * AI AGENT NOTES:
  *   - Never trust client-supplied ownerUid or tenantId; always resolve owner
@@ -70,6 +72,7 @@ export type WatchlistRegisterName = 'building_plans' | 'zoning';
 export const WATCHLIST_MONITOR_UPSTREAM_TIMEOUT_MS = 8_000;
 export const WATCHLIST_MONITOR_DEFAULT_BATCH_LIMIT = 20;
 export const WATCHLIST_MONITOR_MAX_BATCH_LIMIT = 50;
+export const WATCHLIST_MONITOR_DEFAULT_CONCURRENCY = 5;
 
 export class WatchlistMonitorValidationError extends Error {
   public readonly code = 'INVALID_BBOX';
@@ -152,6 +155,7 @@ export interface WatchlistMonitorDeps {
   fetchImpl?: typeof fetch;
   now?: () => Date;
   timeoutMs?: number;
+  concurrency?: number;
 }
 
 export interface WatchlistCheckResult {
@@ -188,6 +192,35 @@ export interface BatchMonitorRunSummary {
   nextCursor: string | null;
   results: WatchlistCheckResult[];
   errors: Array<{ watchlistId: string; error: string }>;
+}
+
+function resolveConcurrency(raw: number | undefined): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return WATCHLIST_MONITOR_DEFAULT_CONCURRENCY;
+  }
+  return Math.max(1, Math.floor(raw));
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+
+  async function runWorker(): Promise<void> {
+    while (nextIndex < items.length) {
+      const currentIndex = nextIndex;
+      nextIndex += 1;
+      results[currentIndex] = await worker(items[currentIndex]);
+    }
+  }
+
+  const workerCount = Math.min(Math.max(1, Math.floor(concurrency)), items.length);
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  return results;
 }
 
 function sha256Hex(payload: unknown): string {
@@ -488,21 +521,31 @@ async function evaluateWatchlist(
     registersOverride !== undefined ? registersOverride : watchlist.filters?.externalRegisters,
   );
 
-  // Verify owner tenant membership via /users/{ownerUid} before writing match_logs
-  const verifiedOwnerTenantId = await deps.store.getUserTenantId(watchlist.ownerUid);
-
-  const prevState = await deps.store.getMonitorState(watchlist.id);
+  // Verify owner tenant membership via /users/{ownerUid} and load prior state in parallel
+  const [verifiedOwnerTenantId, prevState] = await Promise.all([
+    deps.store.getUserTenantId(watchlist.ownerUid),
+    deps.store.getMonitorState(watchlist.id),
+  ]);
   const previousHashes: Record<string, string> = { ...(prevState?.recordHashes ?? {}) };
   const mergedHashes: Record<string, string> = { ...previousHashes };
   const allChanges: DetectedRegisterChange[] = [];
   const upstreamErrors: string[] = [];
 
-  if (registers.includes('building_plans')) {
-    const bpRes = await detectBuildingPlanChanges(bbox, watchlist.filters ?? {}, previousHashes, {
-      fetchImpl,
-      now,
-      timeoutMs,
-    });
+  const registerDeps = { fetchImpl, now, timeoutMs };
+  const filters = watchlist.filters ?? {};
+  const checkBuildingPlans = registers.includes('building_plans');
+  const checkZoning = registers.includes('zoning');
+
+  const [bpRes, zRes] = await Promise.all([
+    checkBuildingPlans
+      ? detectBuildingPlanChanges(bbox, filters, previousHashes, registerDeps)
+      : Promise.resolve(null),
+    checkZoning
+      ? detectZoningChanges(bbox, filters, previousHashes, registerDeps)
+      : Promise.resolve(null),
+  ]);
+
+  if (bpRes) {
     if (bpRes.upstreamError) {
       upstreamErrors.push(bpRes.upstreamError);
     } else {
@@ -511,12 +554,7 @@ async function evaluateWatchlist(
     }
   }
 
-  if (registers.includes('zoning')) {
-    const zRes = await detectZoningChanges(bbox, watchlist.filters ?? {}, previousHashes, {
-      fetchImpl,
-      now,
-      timeoutMs,
-    });
+  if (zRes) {
     if (zRes.upstreamError) {
       upstreamErrors.push(zRes.upstreamError);
     } else {
@@ -597,17 +635,12 @@ export async function runUserWatchlistMonitor(
     targetWatchlists = await deps.store.getWatchlistsByOwner(ownerUid);
   }
 
-  const results: WatchlistCheckResult[] = [];
-  let createdMatchLogs = 0;
-
-  for (const wl of targetWatchlists) {
-    if (wl.ownerUid !== ownerUid) {
-      continue;
-    }
-    const result = await evaluateWatchlist(wl, request.bbox, request.externalRegisters, deps);
-    results.push(result);
-    createdMatchLogs += result.createdMatchLogs;
-  }
+  const ownedWatchlists = targetWatchlists.filter((wl) => wl.ownerUid === ownerUid);
+  const concurrency = resolveConcurrency(deps.concurrency);
+  const results = await mapWithConcurrency(ownedWatchlists, concurrency, (wl) =>
+    evaluateWatchlist(wl, request.bbox, request.externalRegisters, deps),
+  );
+  const createdMatchLogs = results.reduce((sum, result) => sum + result.createdMatchLogs, 0);
 
   return {
     checkedWatchlists: results.filter((r) => !r.skipped).length,
@@ -630,20 +663,40 @@ export async function runBatchWatchlistMonitor(
     request.cursor,
   );
 
+  type BatchItemOutcome =
+    | { ok: true; result: WatchlistCheckResult }
+    | { ok: false; error: { watchlistId: string; error: string } };
+
+  const concurrency = resolveConcurrency(deps.concurrency);
+  const outcomes = await mapWithConcurrency<StoredWatchlist, BatchItemOutcome>(
+    watchlists,
+    concurrency,
+    async (wl) => {
+      try {
+        const result = await evaluateWatchlist(wl, undefined, undefined, deps);
+        return { ok: true, result };
+      } catch (err) {
+        return {
+          ok: false,
+          error: {
+            watchlistId: wl.id,
+            error: err instanceof Error ? err.message : 'Failed to evaluate watchlist.',
+          },
+        };
+      }
+    },
+  );
+
   const results: WatchlistCheckResult[] = [];
   const errors: Array<{ watchlistId: string; error: string }> = [];
   let createdMatchLogs = 0;
 
-  for (const wl of watchlists) {
-    try {
-      const result = await evaluateWatchlist(wl, undefined, undefined, deps);
-      results.push(result);
-      createdMatchLogs += result.createdMatchLogs;
-    } catch (err) {
-      errors.push({
-        watchlistId: wl.id,
-        error: err instanceof Error ? err.message : 'Failed to evaluate watchlist.',
-      });
+  for (const outcome of outcomes) {
+    if ('result' in outcome) {
+      results.push(outcome.result);
+      createdMatchLogs += outcome.result.createdMatchLogs;
+    } else {
+      errors.push(outcome.error);
     }
   }
 
@@ -670,7 +723,7 @@ function toStoredWatchlist(id: string, data: Record<string, unknown> | undefined
 }
 
 export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMonitorStore {
-  const tenantCache = new Map<string, string | null>();
+  const tenantCache = new Map<string, Promise<string | null>>();
 
   return {
     getWatchlistById: async (watchlistId: string) => {
@@ -716,19 +769,26 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
       };
     },
 
-    getUserTenantId: async (ownerUid: string) => {
-      if (tenantCache.has(ownerUid)) {
-        return tenantCache.get(ownerUid) ?? null;
+    getUserTenantId: (ownerUid: string) => {
+      const existing = tenantCache.get(ownerUid);
+      if (existing) {
+        return existing;
       }
-      const userSnap = await db.collection('users').doc(ownerUid).get();
-      if (!userSnap.exists) {
-        tenantCache.set(ownerUid, null);
-        return null;
-      }
-      const rawTenant = userSnap.data()?.tenantId;
-      const tenantId = typeof rawTenant === 'string' && rawTenant.trim() ? rawTenant.trim() : null;
-      tenantCache.set(ownerUid, tenantId);
-      return tenantId;
+      const lookupPromise = (async () => {
+        const userSnap = await db.collection('users').doc(ownerUid).get();
+        if (!userSnap.exists) {
+          return null;
+        }
+        const rawTenant = userSnap.data()?.tenantId;
+        return typeof rawTenant === 'string' && rawTenant.trim() ? rawTenant.trim() : null;
+      })().catch((err) => {
+        if (tenantCache.get(ownerUid) === lookupPromise) {
+          tenantCache.delete(ownerUid);
+        }
+        throw err;
+      });
+      tenantCache.set(ownerUid, lookupPromise);
+      return lookupPromise;
     },
 
     getMonitorState: async (watchlistId: string) => {
