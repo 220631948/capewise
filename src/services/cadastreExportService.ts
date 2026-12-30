@@ -36,6 +36,8 @@
  *   - @/types/domain (LngLatTuple guards), @/services/SpatialComputationService (CoCT math)
  *   - @/utils/geoExport (convertGeoJsonToDxf)
  *   - @/services/coordinateTransformService (wgs84ToLo19, formatLoDisplay)
+ *   - @/services/pdf/pdfTextLayout (sanitizePdfText)
+ *   - @/services/branding/pdfBrandingAdapter (resolveContrastForegroundRgb)
  *
  * DATA FLOW:
  *   Input:
@@ -95,6 +97,22 @@ import type {
   BrandingResolvedColors,
   ResolvedPdfBranding,
 } from '@/services/branding/types';
+
+export const CADASTRE_PDF_PALETTE = {
+  /** WCAG AA primary ink/banner blue (5.93:1 with white, 5.56:1 on cardBg) */
+  primary: { r: 0.012, g: 0.412, b: 0.631 },
+  surface900: { r: 0.06, g: 0.09, b: 0.16 },
+  surface500: { r: 0.39, g: 0.45, b: 0.55 },
+  border: { r: 0.85, g: 0.88, b: 0.92 },
+  cardBg: { r: 0.96, g: 0.97, b: 0.98 },
+  rowEvenBg: { r: 0.98, g: 0.98, b: 0.99 },
+  whiteBg: { r: 1, g: 1, b: 1 },
+  slate: { r: 0.12, g: 0.16, b: 0.23 },
+  /** WCAG AA commercial zoning ink (5.93:1 on alternating row) */
+  commercialZoning: { r: 0.02, g: 0.4, b: 0.62 },
+  /** WCAG AA dark amber residential zoning ink (6.86:1 on alternating row) */
+  residentialZoning: { r: 0.57, g: 0.25, b: 0.05 },
+} as const;
 
 export type { DxfCoordinateMode } from '@/utils/geoExport';
 

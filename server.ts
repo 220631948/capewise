@@ -486,8 +486,10 @@ import { UrbanObservatoryService } from './src/services/planning/UrbanObservator
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type CadastreParcelRecord, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { createEngine } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
+import { retrieveBylawsAndNotes } from './src/server/rag/lexicalRagService.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
@@ -551,7 +553,63 @@ import {
   CommercialRecoveryEmailService,
   RecoveryEmailRateLimiter,
   UNIFORM_RECOVERY_RESPONSE_MESSAGE,
+  type CommercialRecoveryEmailServiceDeps,
 } from './src/services/commercial/CommercialRecoveryEmailService.ts';
+
+async function dispatchCommercialReceiptEmailSafely(params: {
+  db: CommercialRecoveryEmailServiceDeps['db'];
+  transactionId: string;
+  buyerEmail: string;
+  sealId: string;
+  shortCode?: string;
+  entitlementToken: string;
+  erfNumber?: string;
+  suburb?: string;
+  orderId?: string;
+  amountZar?: number;
+  alreadyProcessed?: boolean;
+}): Promise<void> {
+  if (params.alreadyProcessed || !params.entitlementToken || !params.sealId) {
+    return;
+  }
+  const apiBaseUrl = (
+    process.env.API_BASE_URL ||
+    process.env.APP_BASE_URL ||
+    'https://capewise.co.za'
+  ).replace(/\/$/, '');
+  const appBaseUrl = (
+    process.env.APP_BASE_URL ||
+    process.env.API_BASE_URL ||
+    'https://capewise.co.za'
+  ).replace(/\/$/, '');
+  const shortCode =
+    params.shortCode || `CW-${params.sealId.slice(0, 8).toUpperCase()}`;
+  const downloadUrl = `${apiBaseUrl}/api/commercial/artifacts/${encodeURIComponent(params.sealId)}/download?token=${encodeURIComponent(params.entitlementToken)}`;
+  const verificationUrl = `${appBaseUrl}/verify/${encodeURIComponent(params.sealId)}`;
+
+  const emailService = new CommercialRecoveryEmailService({ db: params.db });
+  try {
+    await emailService.dispatchIdempotentPurchaseReceipt({
+      transactionId: params.transactionId,
+      alreadyProcessed: params.alreadyProcessed,
+      toEmail: params.buyerEmail,
+      sealId: params.sealId,
+      shortCode,
+      downloadUrl,
+      verificationUrl,
+      erfNumber: params.erfNumber,
+      suburb: params.suburb,
+      orderId: params.orderId || params.transactionId,
+      amountZar: params.amountZar,
+      expiresInHours: 24,
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(
+      `[Commercial Receipt] Unexpected receipt dispatch error for seal=${params.sealId}: ${msg}`
+    );
+  }
+}
 import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
@@ -1634,7 +1692,7 @@ async function startServer() {
         }
         const hits = snap.docs
           .map(doc => {
-            const data = doc.data() as Record<string, any>;
+            const data = doc.data() as Record<string, unknown>;
             return {
               objectID: doc.id,
               id: doc.id,
@@ -1649,7 +1707,7 @@ async function startServer() {
           })
           .filter(item => {
             // Enforce tenant boundary client-side (defense in depth when index fallback ran).
-            const itemTenant = (item as Record<string, any>).tenantId;
+            const itemTenant = (item as Record<string, unknown>).tenantId;
             if (tenantId) {
               // Tenant-scoped search: keep only docs stamped with the verified
               // tenant. Docs without tenantId predate tenancy — exclude to
@@ -1660,9 +1718,9 @@ async function startServer() {
               return false;
             }
             return (
-              String((item as Record<string, any>).name || '').toLowerCase().includes(q) ||
-              String((item as Record<string, any>).erfNumber || '').toLowerCase().includes(q) ||
-              ((item as Record<string, any>).suburb && String((item as Record<string, any>).suburb).toLowerCase().includes(q))
+              String((item as Record<string, unknown>).name || '').toLowerCase().includes(q) ||
+              String((item as Record<string, unknown>).erfNumber || '').toLowerCase().includes(q) ||
+              ((item as Record<string, unknown>).suburb && String((item as Record<string, unknown>).suburb).toLowerCase().includes(q))
             );
           })
           .slice(0, 25);
@@ -3150,7 +3208,8 @@ async function startServer() {
       const pspReference = payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`;
       const amountZar = Number(payload.amount_gross || payload.amountZar || 199);
       const status = (payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE') ? 'COMPLETE' : (payload.status || 'FAILED');
-      const buyerEmail = payload.email_address || payload.buyerEmail || 'buyer@example.com';
+      const rawBuyerEmail = String(payload.email_address || payload.buyerEmail || '').trim();
+      const buyerEmail = rawBuyerEmail || 'buyer@example.com';
       const custom_str1 = payload.custom_str1 || payload.uid;
       const custom_str2 = payload.custom_str2 || payload.sg26;
       const custom_str3 = payload.custom_str3 || payload.profile || 'TIER_1_FACTUAL';
@@ -3175,6 +3234,27 @@ async function startServer() {
           setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
         ),
       ]);
+
+      if (
+        result.success &&
+        !result.alreadyProcessed &&
+        result.sealId &&
+        result.entitlementToken &&
+        rawBuyerEmail
+      ) {
+        await dispatchCommercialReceiptEmailSafely({
+          db,
+          transactionId: result.orderId || pspReference,
+          buyerEmail: rawBuyerEmail,
+          sealId: result.sealId,
+          entitlementToken: result.entitlementToken,
+          erfNumber: typeof payload.item_name === 'string' ? payload.item_name : undefined,
+          suburb: 'Cape Town',
+          orderId: result.orderId || pspReference,
+          amountZar,
+          alreadyProcessed: result.alreadyProcessed,
+        });
+      }
 
       return res.status(200).json({
         received: true,
@@ -4939,11 +5019,33 @@ async function startServer() {
 
       const verifiedUserId = decodedToken.uid;
       const verifiedTenantId = decodedToken.tenantId || decodedToken.uid;
+      const isSuperAdmin =
+        identity?.role === 'super_admin' ||
+        decodedToken.role === 'super_admin' ||
+        decodedToken.isSuperAdmin === true;
 
       const engine = createEngine({
         fetch: globalThis.fetch.bind(globalThis),
         now: () => new Date(),
         newId: () => crypto.randomUUID(),
+        bylawRagSearch: async (ragInput, ragCtx) => {
+          const ragResult = await retrieveBylawsAndNotes(
+            ragInput,
+            {
+              uid: ragCtx.userId,
+              tenantId: ragCtx.tenantId,
+              isSuperAdmin,
+            },
+            { firestoreDb: getDb() }
+          );
+          return {
+            clauses: ragResult.clauses,
+            workspaceRecords: ragResult.workspaceRecords,
+            backend: ragResult.backend,
+            latencyMs: ragResult.latencyMs,
+          };
+        },
+        resolveHost: (hostname) => dnsLookup(hostname, { all: true }),
       });
 
       const run = await engine.run(
@@ -4976,6 +5078,23 @@ async function startServer() {
   // --- AGENT STREAMING, FINGERPRINTED REPLAY & CANCELLATION (ADR-0016 / D16) ---
   const agentStreamHandlers = createAgentStreamHandlers({
     createEngine,
+    bylawRagSearch: async (ragInput, ragCtx) => {
+      const ragResult = await retrieveBylawsAndNotes(
+        ragInput,
+        {
+          uid: ragCtx.userId,
+          tenantId: ragCtx.tenantId,
+          isSuperAdmin: false,
+        },
+        { firestoreDb: getDb() }
+      );
+      return {
+        clauses: ragResult.clauses,
+        workspaceRecords: ragResult.workspaceRecords,
+        backend: ragResult.backend,
+        latencyMs: ragResult.latencyMs,
+      };
+    },
   });
 
   app.post('/api/agent/stream', geminiLimiter, requireAuth(), agentStreamHandlers.streamHandler);
@@ -7676,6 +7795,22 @@ async function startServer() {
         console.warn('[WEBHOOK_LEDGER] Failed to record transaction:', ledgerErr);
       }
 
+      if (result.success && !result.alreadyProcessed && result.entitlementToken) {
+        await dispatchCommercialReceiptEmailSafely({
+          db,
+          transactionId: result.orderId || pspReference,
+          buyerEmail,
+          sealId: fulfilled.sealRecord.id,
+          shortCode: fulfilled.sealRecord.shortCode,
+          entitlementToken: result.entitlementToken,
+          erfNumber: fulfilled.sealRecord.erfNumber,
+          suburb: fulfilled.sealRecord.allotmentArea,
+          orderId: result.orderId || pspReference,
+          amountZar,
+          alreadyProcessed: result.alreadyProcessed,
+        });
+      }
+
       res.json({
         success: result.success,
         alreadyProcessed: result.alreadyProcessed,
@@ -7761,6 +7896,20 @@ async function startServer() {
         reason: String(reason),
         sg26: fulfilled.sealRecord.parcelId,
         sealId: fulfilled.sealRecord.id,
+      });
+
+      await dispatchCommercialReceiptEmailSafely({
+        db,
+        transactionId: result.orderId,
+        buyerEmail: String(buyerEmail).trim(),
+        sealId: fulfilled.sealRecord.id,
+        shortCode: fulfilled.sealRecord.shortCode,
+        entitlementToken: result.entitlementToken,
+        erfNumber: fulfilled.sealRecord.erfNumber,
+        suburb: fulfilled.sealRecord.allotmentArea,
+        orderId: result.orderId,
+        amountZar: 0,
+        alreadyProcessed: false,
       });
 
       res.json({
@@ -7898,11 +8047,17 @@ async function startServer() {
     try {
       const buyerEmail = String(req.body?.buyerEmail || '').trim().toLowerCase();
       const sealQuery = String(req.body?.sealId || '').trim();
+      const erfQuery = String(req.body?.erfNumber || '').trim();
+      const paymentRefQuery = String(req.body?.paymentReference || '').trim();
+
       if (!buyerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(buyerEmail)) {
         return res.status(400).json({ error: 'A valid email address is required.', code: 'INVALID_BUYER_EMAIL' });
       }
-      if (!sealQuery) {
-        return res.status(400).json({ error: 'Seal ID or short code is required.', code: 'MISSING_SEAL_ID' });
+      if (!sealQuery && !erfQuery && !paymentRefQuery) {
+        return res.status(400).json({
+          error: 'A seal code, Erf number, or payment reference is required.',
+          code: 'MISSING_RECOVERY_IDENTIFIER',
+        });
       }
 
       if (!recoveryEmailRateLimiter.consume(buyerEmail)) {
@@ -7923,48 +8078,144 @@ async function startServer() {
       }
 
       const sealStore = new ReportSealStore({ db });
-      const seal = await sealStore.getSealByIdOrShortCode(sealQuery);
-      if (seal) {
-        const txSnap = await db
-          .collection('commercial_transactions')
-          .where('sealId', '==', seal.id)
-          .where('status', '==', 'PAID')
-          .limit(5)
-          .get();
+      let matchedTx: Record<string, unknown> | undefined;
+      let resolvedSealId = '';
+      let resolvedShortCode = '';
+      let resolvedParcelId: string | undefined;
 
-        const matchedTx = txSnap.docs
-          .map((d: { data: () => Record<string, unknown> }) => d.data())
-          .find((tx: Record<string, unknown>) => String(tx.buyerEmail || '').trim().toLowerCase() === buyerEmail);
+      const isMatchingPaidTx = (tx: Record<string, unknown> | undefined): tx is Record<string, unknown> =>
+        Boolean(
+          tx &&
+            tx.status === 'PAID' &&
+            typeof tx.sealId === 'string' &&
+            tx.sealId.trim().length > 0 &&
+            String(tx.buyerEmail || '').trim().toLowerCase() === buyerEmail
+        );
 
-        if (matchedTx) {
-          const freshToken = gateway.issueEntitlementToken({
-            sealId: seal.id,
-            buyerEmail,
-            sg26: seal.parcelId,
-            profile: matchedTx.profile as DossierProfile,
-            durationHours: 1,
-          });
-          const apiBaseUrl = (
-            process.env.API_BASE_URL ||
-            process.env.APP_BASE_URL ||
-            'https://capewise.co.za'
-          ).replace(/\/$/, '');
-          const downloadUrl = `${apiBaseUrl}/api/commercial/artifacts/${encodeURIComponent(seal.id)}/download?token=${encodeURIComponent(freshToken)}`;
-          const recoveryEmailService = new CommercialRecoveryEmailService({ db });
-          try {
-            await recoveryEmailService.deliverRecoveryLink({
-              toEmail: buyerEmail,
-              sealId: seal.id,
-              shortCode: seal.shortCode,
-              downloadUrl,
-              expiresInMinutes: 60,
-            });
-          } catch (deliveryErr) {
-            console.error(
-              `[Commercial Recovery] Unexpected delivery error for seal=${seal.id}:`,
-              deliveryErr?.message || deliveryErr
-            );
+      if (sealQuery) {
+        const seal = await sealStore.getSealByIdOrShortCode(sealQuery);
+        if (seal) {
+          const txSnap = await db
+            .collection('commercial_transactions')
+            .where('sealId', '==', seal.id)
+            .where('status', '==', 'PAID')
+            .limit(5)
+            .get();
+
+          matchedTx = txSnap.docs
+            .map((d: { data: () => Record<string, unknown> }) => d.data())
+            .find((tx: Record<string, unknown>) => String(tx.buyerEmail || '').trim().toLowerCase() === buyerEmail);
+
+          if (matchedTx) {
+            resolvedSealId = seal.id;
+            resolvedShortCode = seal.shortCode;
+            resolvedParcelId = seal.parcelId;
           }
+        }
+      } else {
+        const txCollection = db.collection('commercial_transactions');
+
+        if (paymentRefQuery) {
+          const directSnap = await txCollection.doc(paymentRefQuery).get();
+          const directData = directSnap.exists
+            ? (directSnap.data() as Record<string, unknown>)
+            : undefined;
+          if (isMatchingPaidTx(directData)) {
+            matchedTx = directData;
+          }
+
+          if (!matchedTx) {
+            const sessionSnap = await txCollection
+              .where('sessionId', '==', paymentRefQuery)
+              .where('status', '==', 'PAID')
+              .limit(5)
+              .get();
+            matchedTx = sessionSnap.docs
+              .map((d: { data: () => Record<string, unknown> }) => d.data())
+              .find(isMatchingPaidTx);
+          }
+
+          if (!matchedTx && !paymentRefQuery.startsWith('pf_')) {
+            const prefixedSnap = await txCollection
+              .where('sessionId', '==', `pf_${paymentRefQuery}`)
+              .where('status', '==', 'PAID')
+              .limit(5)
+              .get();
+            matchedTx = prefixedSnap.docs
+              .map((d: { data: () => Record<string, unknown> }) => d.data())
+              .find(isMatchingPaidTx);
+          }
+
+          if (!matchedTx) {
+            const pspSnap = await txCollection
+              .where('pspReference', '==', paymentRefQuery)
+              .where('status', '==', 'PAID')
+              .limit(5)
+              .get();
+            matchedTx = pspSnap.docs
+              .map((d: { data: () => Record<string, unknown> }) => d.data())
+              .find(isMatchingPaidTx);
+          }
+        }
+
+        if (!matchedTx && erfQuery) {
+          const normalizedErf = erfQuery.replace(/^erf\s*/i, '').trim();
+          if (normalizedErf) {
+            const erfSnap = await txCollection
+              .where('erfNumber', '==', normalizedErf)
+              .where('status', '==', 'PAID')
+              .limit(10)
+              .get();
+            const erfMatches = erfSnap.docs
+              .map((d: { data: () => Record<string, unknown> }) => d.data())
+              .filter(isMatchingPaidTx)
+              .sort((a: Record<string, unknown>, b: Record<string, unknown>) =>
+                String(b.paidAt || '').localeCompare(String(a.paidAt || ''))
+              );
+            matchedTx = erfMatches[0];
+          }
+        }
+
+        if (matchedTx && typeof matchedTx.sealId === 'string') {
+          resolvedSealId = matchedTx.sealId.trim();
+          const seal = await sealStore.getSealById(resolvedSealId);
+          resolvedShortCode =
+            seal?.shortCode || `CW-${resolvedSealId.slice(0, 8).toUpperCase()}`;
+          resolvedParcelId =
+            seal?.parcelId ||
+            (typeof matchedTx.sg26 === 'string' && matchedTx.sg26.trim() ? matchedTx.sg26.trim() : undefined);
+        }
+      }
+
+      if (matchedTx && resolvedSealId) {
+        const freshToken = gateway.issueEntitlementToken({
+          sealId: resolvedSealId,
+          buyerEmail,
+          sg26: resolvedParcelId,
+          profile: matchedTx.profile as DossierProfile,
+          durationHours: 1,
+        });
+        const apiBaseUrl = (
+          process.env.API_BASE_URL ||
+          process.env.APP_BASE_URL ||
+          'https://capewise.co.za'
+        ).replace(/\/$/, '');
+        const downloadUrl = `${apiBaseUrl}/api/commercial/artifacts/${encodeURIComponent(resolvedSealId)}/download?token=${encodeURIComponent(freshToken)}`;
+        const recoveryEmailService = new CommercialRecoveryEmailService({ db });
+        try {
+          await recoveryEmailService.deliverRecoveryLink({
+            toEmail: buyerEmail,
+            sealId: resolvedSealId,
+            shortCode: resolvedShortCode,
+            downloadUrl,
+            expiresInMinutes: 60,
+          });
+        } catch (deliveryErr: unknown) {
+          const msg = deliveryErr instanceof Error ? deliveryErr.message : String(deliveryErr);
+          console.error(
+            `[Commercial Recovery] Unexpected delivery error for seal=${resolvedSealId}:`,
+            msg
+          );
         }
       }
 

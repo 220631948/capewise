@@ -32,7 +32,7 @@
  *   - ../../services/planning/HousingSuitabilityService.ts
  *   - ../../services/SpatialComputationService.ts (coctFY2025)
  *   - ../../services/branding/enterpriseEligibility.ts
- *   - ../../services/branding/pdfBrandingAdapter.ts
+ *   - ../../services/branding/pdfBrandingAdapter.ts (computeContrastRatio, buildBrandedFilename, embedBrandingLogoInPdf)
  *   - ../../services/reports/{ReportSealStore,ReportSealEngine}.ts
  *   - ../../services/billing/SubscriptionStore.ts
  *   - injected: getDb, sanitizeAgentText, clampInt, planningError,
@@ -586,7 +586,6 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         resolvedBranding,
       });
       onDrawRecords?.(drawRecords);
-
       const pdfBase64 = Buffer.from(pdfBytes).toString('base64');
       const filename = buildBrandedFilename(
         resolvedBranding,
