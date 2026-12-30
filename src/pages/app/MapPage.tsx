@@ -1831,6 +1831,11 @@ export const MapPage = () => {
     setEnvelopeScenario(null);
   }, [setAssembledParcels, setEnvelopeScenario, setIs3dEnvelopeActive]);
 
+  const handleLoadAssembledParcels = useCallback((parcels: AssembledParcel[]) => {
+    setAssembledParcels(parcels);
+    setDrawerOpen(true);
+  }, [setAssembledParcels, setDrawerOpen]);
+
   const selectedErfSyncRef = useRef(selectedErf);
   selectedErfSyncRef.current = selectedErf;
   const drawerOpenSyncRef = useRef(drawerOpen);
@@ -8308,6 +8313,7 @@ export const MapPage = () => {
                 onRemoveAssembledParcel={handleRemoveAssembledParcel}
                 onClearAssembly={handleClearAssembly}
                 onAddCurrentFeatureToAssembly={handleAddCurrentFeatureToAssembly}
+                onLoadAssembledParcels={handleLoadAssembledParcels}
                 onLaunchSiteAssembly={handleLaunchMultiParcelAssembly}
                 onToggle3dEnvelope={handleToggle3dEnvelope}
                 is3dEnvelopeActive={is3dEnvelopeActive}

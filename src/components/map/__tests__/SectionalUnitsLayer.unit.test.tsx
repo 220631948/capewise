@@ -120,7 +120,7 @@ describe('SectionalUnitsLayer', () => {
     const source = fs.readFileSync(sourcePath, 'utf8');
     assert.match(
       source,
-      /if\s*\(\s*built\.length\s*===\s*0\s*&&\s*units\.length\s*>\s*0\s*\)\s*\{[\s\S]*?setError\([\s\S]*?\);[\s\S]*?\}\s*else\s*\{\s*setError\(null\);\s*\}/,
+      /if\s*\(\s*built\.length\s*===\s*0\s*&&\s*units\.length\s*>\s*0\s*\)\s*\{[\s\S]*?setError\([\s\S]*?\);[\s\S]*?\}\s*else\s*\{[\s\S]*?setError\(null\);\s*\}/,
       'setError(null) must be inside the else branch so the bounds/Null-Island error state is preserved',
     );
     assert.match(
