@@ -715,7 +715,7 @@ export const geminiService = {
       if (response.status === 429 || data?.isQuotaExceeded) {
         options?.onErrorStatus?.('quota', response.status);
         options?.onHttpStatus?.(429, data);
-        return data?.error ?? null;
+        return null;
       }
       if (!response.ok) {
         options?.onErrorStatus?.('unavailable', response.status);
