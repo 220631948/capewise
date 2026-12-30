@@ -54,8 +54,10 @@
  *     columnMapping, fileName, createdAt, updatedAt }
  *
  * CHANGE NOTES:
- *   - 2026-12-29: Added `?view=summary` to GET /api/import/:jobId/status,
- *     added paginated GET /api/import/:jobId/rows and streaming
+ *   - 2026-12-29: Added `?view=summary` to GET /api/import/:jobId/status
+ *     (skipping Firestore `rows` subcollection reads on summary cache misses),
+ *     cached terminal hydrated Firestore jobs in a per-router read-through
+ *     cache, added paginated GET /api/import/:jobId/rows and streaming
  *     GET /api/import/:jobId/export.csv, and stripped unused
  *     geometry.coordinates from persisted/serialized enrichedRows while
  *     preserving full GeoJSON geometries in imported_geojson/{layerId}/features.
@@ -136,7 +138,7 @@ interface ImportErrorRow {
 }
 
 interface CompactGeometryMeta {
-  type: GeoJSON.GeoJsonTypes;
+  type: GeoJSON.Geometry['type'];
 }
 
 type CompactEnrichedRow = Omit<EnrichedRowResult, 'geometry'> & {
@@ -148,7 +150,6 @@ type RowStatusFilter = 'all' | 'matched' | 'ambiguous' | 'failed' | 'errors';
 type RowsPageCursor =
   | { mode: 'memory'; index: number }
   | { mode: 'chunk'; chunkIndex: number; rowOffset: number };
-
 interface ImportJob {
   jobId: string;
   ownerId: string;
@@ -169,6 +170,8 @@ interface ImportJob {
   fileName: string | null;
   createdAt: number;
   updatedAt: number;
+  cachedAt?: number;
+  expiresAtMs?: number | null;
 }
 
 export interface ImportRouteDependencies {
@@ -320,7 +323,6 @@ function parseChunkRows(chunkData: { rowsJson?: unknown; rows?: unknown } | unde
   }
   return [];
 }
-
 function chunkJsonItems<T>(items: T[], maxItemsPerChunk: number, maxChunkBytes: number): T[][] {
   const chunks: T[][] = [];
   let current: T[] = [];
@@ -436,7 +438,11 @@ function serializeJobSummary(job: Pick<
   };
 }
 
-function hydrateJobFromDoc(docId: string, data: Record<string, unknown>, enrichedRows: CompactEnrichedRow[]): ImportJob {
+function hydrateJobFromDoc(
+  docId: string,
+  data: Record<string, unknown>,
+  enrichedRows: CompactEnrichedRow[],
+): ImportJob {
   const statusRaw = typeof data.status === 'string' ? data.status : 'completed';
   const status: ImportJob['status'] =
     statusRaw === 'queued' || statusRaw === 'running' || statusRaw === 'completed' || statusRaw === 'failed'
@@ -776,26 +782,28 @@ async function loadImportJobFromFirestore(
     return null;
   }
 
-  if (!includeRows) {
-    return hydrateJobFromDoc(snap.id, data, []);
-  }
-
   const enrichedRows: CompactEnrichedRow[] = [];
-  const rowsCol = jobDocRef.collection('rows');
-  if (typeof rowsCol.get === 'function') {
-    const rowsSnap = await rowsCol.get();
-    const sortedDocs = [...rowsSnap.docs].sort((a, b) => {
-      const idxA = Number((a.data()?.chunkIndex as number | undefined) ?? 0);
-      const idxB = Number((b.data()?.chunkIndex as number | undefined) ?? 0);
-      return idxA - idxB;
-    });
-    for (const chunkDoc of sortedDocs) {
-      const chunkData = chunkDoc.data() as { rowsJson?: unknown; rows?: unknown } | undefined;
-      enrichedRows.push(...parseChunkRows(chunkData));
+  if (includeRows) {
+    const rowsCol = jobDocRef.collection('rows');
+    if (typeof rowsCol.get === 'function') {
+      const rowsSnap = await rowsCol.get();
+      const sortedDocs = [...rowsSnap.docs].sort((a, b) => {
+        const idxA = Number((a.data()?.chunkIndex as number | undefined) ?? 0);
+        const idxB = Number((b.data()?.chunkIndex as number | undefined) ?? 0);
+        return idxA - idxB;
+      });
+      for (const chunkDoc of sortedDocs) {
+        const chunkData = chunkDoc.data() as { rowsJson?: unknown; rows?: unknown } | undefined;
+        enrichedRows.push(...parseChunkRows(chunkData));
+      }
     }
   }
 
-  return hydrateJobFromDoc(snap.id, data, enrichedRows);
+  const hydrated = hydrateJobFromDoc(snap.id, data, enrichedRows);
+  if (expiresAtMs !== null) {
+    hydrated.expiresAtMs = expiresAtMs;
+  }
+  return hydrated;
 }
 
 interface PaginatedRowsResult {
@@ -1021,6 +1029,19 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     req.file = undefined;
   }
 
+  // Read-through cache strictly for terminal (completed/failed) fully hydrated Firestore jobs.
+  const hydratedJobCache = new Map<string, ImportJob>();
+
+  // Evict expired terminal job cache entries periodically.
+  setInterval(() => {
+    const now = Date.now();
+    for (const [jobId, job] of hydratedJobCache.entries()) {
+      const lastActiveAt = job.cachedAt ?? job.updatedAt;
+      const ttlExpired = now - lastActiveAt > jobTtlMs;
+      const docExpired = job.expiresAtMs !== undefined && job.expiresAtMs !== null && job.expiresAtMs <= now;
+      if (ttlExpired || docExpired) hydratedJobCache.delete(jobId);
+    }
+  }, 5 * 60 * 1000).unref();
   const csvSchema = z.object({
     rows: z
       .array(z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])))
@@ -1865,17 +1886,40 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
 
     const { jobId } = req.params;
     const normalizedId = Array.isArray(jobId) ? jobId[0] : jobId;
+    const viewParam = Array.isArray(req.query.view) ? req.query.view[0] : req.query.view;
+    const isSummaryView = viewParam === 'summary';
     const callerTenantId = identity.tenantId || identity.uid;
-    const viewSummary = req.query.view === 'summary';
+    const cachedJob = hydratedJobCache.get(normalizedId);
+    if (cachedJob) {
+      const now = Date.now();
+      const lastActiveAt = cachedJob.cachedAt ?? cachedJob.updatedAt;
+      const ttlExpired = now - lastActiveAt > jobTtlMs;
+      const docExpired = cachedJob.expiresAtMs !== undefined && cachedJob.expiresAtMs !== null && cachedJob.expiresAtMs <= now;
+      if (ttlExpired || docExpired) {
+        hydratedJobCache.delete(normalizedId);
+      } else {
+        if (cachedJob.tenantId !== callerTenantId) {
+          return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Import job not found' } });
+        }
+        return res.json(isSummaryView ? serializeJobSummary(cachedJob) : serializeJob(cachedJob));
+      }
+    }
 
     const db = getPersistenceDb();
     if (db) {
       try {
         const persistedJob = await loadImportJobFromFirestore(db, normalizedId, callerTenantId, {
-          includeRows: !viewSummary,
+          includeRows: !isSummaryView,
         });
         if (persistedJob) {
-          return res.json(viewSummary ? serializeJobSummary(persistedJob) : serializeJob(persistedJob));
+          if (isSummaryView) {
+            return res.json(serializeJobSummary(persistedJob));
+          }
+          // Cache fully hydrated terminal Firestore jobs in memory within jobTtlMs to avoid repeated chunk reads.
+          if (persistedJob.status === 'completed' || persistedJob.status === 'failed') {
+            hydratedJobCache.set(normalizedId, { ...persistedJob, cachedAt: Date.now() });
+          }
+          return res.json(serializeJob(persistedJob));
         }
       } catch (err: unknown) {
         console.error('[IMPORT_STATUS] Firestore lookup failed:', err instanceof Error ? err.message : 'unknown');

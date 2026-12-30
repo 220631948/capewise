@@ -332,6 +332,7 @@ export const ImportPage = ({
 
   const pollAttemptsRef = useRef(0);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollGenerationRef = useRef(0);
   const hydratedJobIdRef = useRef<string | null>(null);
   const stallTrackerRef = useRef<StallTracker | null>(null);
   const rowsRequestSeqRef = useRef(0);
@@ -347,6 +348,7 @@ export const ImportPage = ({
   );
 
   const stopPolling = useCallback(() => {
+    pollGenerationRef.current += 1;
     if (pollTimerRef.current) {
       clearTimeout(pollTimerRef.current);
       pollTimerRef.current = null;
@@ -705,6 +707,7 @@ export const ImportPage = ({
   const startPolling = useCallback(
     (jid: string, initialProcessedRows = -1) => {
       stopPolling();
+      const generation = pollGenerationRef.current;
       setPollingStalled(false);
       stallTrackerRef.current = createStallTracker(
         STALL_TIMEOUT_MS,
@@ -712,19 +715,24 @@ export const ImportPage = ({
         initialProcessedRows,
       );
       const poll = async () => {
+        const activeGeneration = generation;
         try {
-          const res = await fetchWithAuthRetry(`/api/import/${encodeURIComponent(jid)}/status?view=summary`);
+          const res = await fetchWithAuthRetry(
+            `/api/import/${encodeURIComponent(jid)}/status?view=summary`,
+          );
+          if (pollGenerationRef.current !== activeGeneration) return;
           const body = (await res.json()) as Partial<ImportJobState> & {
             status?: string;
             error?: { message?: string };
           };
+          if (pollGenerationRef.current !== activeGeneration) return;
           if (!res.ok) {
             setSubmitError(body?.error?.message || `Status check failed (HTTP ${res.status}).`);
             setPollErrorKind('error');
             setStatus('error');
             return;
           }
-          const nextState: ImportJobState = {
+          const summaryState: ImportJobState = {
             rowCount: body.rowCount ?? rows.length,
             processedRows: body.processedRows ?? 0,
             matchedCount: body.matchedCount ?? 0,
@@ -737,24 +745,35 @@ export const ImportPage = ({
             updatedAt: body.updatedAt ?? null,
             warning: body.warning ?? null,
           };
-          setJobResult(nextState);
 
           if (body.status === 'completed' || body.status === 'failed') {
+            stopPolling();
+            setJobResult((prev) => ({
+              ...summaryState,
+              columnMapping: summaryState.columnMapping ?? prev?.columnMapping ?? null,
+            }));
             setPollErrorKind(null);
             setStatus('done');
             setPollingStalled(false);
-            stopPolling();
             void fetchImportHistory();
             void fetchJobRowsPage(jid, 'all', null, false);
             toast({
-              title: body.status === 'completed' ? 'Bulk import completed' : 'Bulk import finished with errors',
-              description: `${nextState.matchedCount} matched, ${nextState.ambiguousCount} ambiguous, ${nextState.failedCount} failed out of ${nextState.rowCount} rows.`,
-              variant: nextState.matchedCount > 0 ? 'default' : 'destructive',
+              title:
+                body.status === 'completed'
+                  ? 'Bulk import completed'
+                  : 'Bulk import finished with errors',
+              description: `${summaryState.matchedCount} matched, ${summaryState.ambiguousCount} ambiguous, ${summaryState.failedCount} failed out of ${summaryState.rowCount} rows.`,
+              variant: summaryState.matchedCount > 0 ? 'default' : 'destructive',
             });
             return;
           }
 
-          const stallDecision = stallTrackerRef.current?.record(nextState.processedRows);
+          setJobResult((prev) => ({
+            ...summaryState,
+            columnMapping: summaryState.columnMapping ?? prev?.columnMapping ?? null,
+          }));
+
+          const stallDecision = stallTrackerRef.current?.record(summaryState.processedRows);
           if (stallDecision?.stalled) {
             setPollingStalled(true);
             setSubmitError('Import progress has stalled. Click Retry Status Check to continue checking this job.');
@@ -764,6 +783,7 @@ export const ImportPage = ({
           }
           pollTimerRef.current = setTimeout(poll, pollIntervalMs);
         } catch (err: unknown) {
+          if (pollGenerationRef.current !== activeGeneration) return;
           const msg = err instanceof Error ? err.message : 'Status poll failed.';
           setSubmitError(msg);
           setPollErrorKind('error');

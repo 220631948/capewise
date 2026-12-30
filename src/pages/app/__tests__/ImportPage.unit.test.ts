@@ -451,3 +451,64 @@ test('ImportPage and map overlay uploaders accept .geojson, .kml, .kmz, and .zip
   const layerPanelSrc = fs.readFileSync(path.resolve('src/components/map/LayerPanel.tsx'), 'utf8');
   assert.match(layerPanelSrc, /SUPPORTED_GIS_OVERLAY_ACCEPT/);
 });
+
+test('ImportPage polls with ?view=summary while running and loads paginated rows on terminal state', () => {
+  const importPageSrc = fs.readFileSync(path.resolve('src/pages/app/ImportPage.tsx'), 'utf8');
+  const startPollingIdx = importPageSrc.indexOf('const startPolling = useCallback');
+  const loadJobIdx = importPageSrc.indexOf('const loadJobById = useCallback', startPollingIdx);
+  assert.ok(startPollingIdx > 0 && loadJobIdx > startPollingIdx, 'expected startPolling block in ImportPage.tsx');
+  const startPollingBlock = importPageSrc.slice(startPollingIdx, loadJobIdx);
+
+  assert.match(
+    startPollingBlock,
+    /fetchWithAuthRetry\s*\(\s*`\/api\/import\/\$\{encodeURIComponent\(jid\)\}\/status\?view=summary`\s*,?\s*\)/,
+    'startPolling must poll /api/import/:jobId/status?view=summary while running',
+  );
+  assert.match(
+    startPollingBlock,
+    /body\.status === 'completed' \|\| body\.status === 'failed'[\s\S]*?fetchJobRowsPage\s*\(\s*jid/,
+    'startPolling must load paginated rows when job reaches completed or failed',
+  );
+});
+
+test('buildEnrichedImportCsvContent produces identical CSV output for compact geometry metadata vs full GeoJSON polygon', () => {
+  const baseRow = {
+    row: 1,
+    status: 'matched' as const,
+    field: null,
+    reason: null,
+    originalRow: { erf: '5001' },
+    erfNumber: '5001',
+    address: '42 SOMERSET RD',
+    suburb: 'GREEN POINT',
+    zoningCode: 'GR4',
+    zoningDescription: 'General Residential 4',
+    extentM2: 650,
+    valuationZar: null,
+    lng: 18.411,
+    lat: -33.909,
+    provenance: 'City of Cape Town Property FeatureServer',
+    verificationStatus: 'verified-source-record',
+    retrievedAt: '2026-12-29T10:00:00.000Z',
+  };
+
+  const fullGeomCsv = buildEnrichedImportCsvContent(
+    [
+      {
+        ...baseRow,
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[[18.41, -33.91], [18.412, -33.91], [18.412, -33.908], [18.41, -33.91]]],
+        } as unknown as EnrichedImportExportRow['geometry'],
+      },
+    ],
+    ['erf'],
+  );
+  const compactGeomCsv = buildEnrichedImportCsvContent(
+    [{ ...baseRow, geometry: { type: 'Polygon' } }],
+    ['erf'],
+  );
+
+  assert.strictEqual(compactGeomCsv, fullGeomCsv, 'CSV export output must be byte-identical after stripping geometry.coordinates');
+});
+
