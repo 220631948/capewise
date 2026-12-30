@@ -188,19 +188,19 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
   };
 
   return (
-    <div className={cn('space-y-4 text-surface-800', className)}>
+    <div className={cn('space-y-4 text-fg-primary', className)}>
       {/* Header & Scheme Identity */}
       <div className="p-4 bg-primary-50 dark:bg-primary-950/30 border border-primary-200/80 dark:border-primary-800/50 rounded-xl">
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary-600 text-surface-50 tracking-wide uppercase">
+            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary-fill text-fg-on-primary tracking-wide uppercase">
               <Layers className="h-3 w-3" />
               <span>City of Cape Town DMS (2015)</span>
             </div>
-            <h3 className="font-bold text-base text-surface-900 flex items-center gap-2">
+            <h3 className="font-bold text-base text-fg-primary flex items-center gap-2">
               <span>{baseZoneParams.baseZone}</span>
             </h3>
-            <p className="text-xs text-surface-600">
+            <p className="text-xs text-fg-secondary">
               {baseZoneParams.name}
             </p>
           </div>
@@ -225,7 +225,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
                 'px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer min-h-[32px]',
                 effectiveApplySetbacks
                   ? 'bg-state-success-solid text-state-success-on-solid border-state-success-border shadow-xs'
-                  : 'bg-surface-100 text-surface-700 border-surface-300 hover:bg-surface-200'
+                  : 'bg-muted text-fg-primary border-border-control hover:bg-elevated'
               )}
             >
               {effectiveApplySetbacks ? 'Setbacks Applied' : 'Apply Setbacks'}
@@ -237,8 +237,8 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
                 className={cn(
                   'px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer min-h-[32px]',
                   is3dEnvelopeActive
-                    ? 'bg-primary-600 text-surface-50 border-primary-600 shadow-xs'
-                    : 'bg-surface-100 text-surface-700 border-surface-300 hover:bg-surface-200'
+                    ? 'bg-primary-fill text-fg-on-primary border-primary-fill shadow-xs'
+                    : 'bg-muted text-fg-primary border-border-control hover:bg-elevated'
                 )}
               >
                 {is3dEnvelopeActive ? '3D Envelope Active' : 'Enable 3D Massing'}
@@ -249,9 +249,9 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
       </div>
 
       {/* Height Mode Switcher */}
-      <div className="flex items-center justify-between p-2 bg-surface-100 rounded-lg text-xs">
-        <span className="text-surface-600 dark:text-surface-400 font-medium">Height Metric:</span>
-        <div className="flex items-center gap-1 bg-surface-200 p-0.5 rounded-md">
+      <div className="flex items-center justify-between p-2 bg-muted rounded-lg text-xs">
+        <span className="text-fg-secondary font-medium">Height Metric:</span>
+        <div className="flex items-center gap-1 bg-canvas border border-border-default p-0.5 rounded-md">
           <button
             type="button"
             aria-pressed={effectiveHeightMode === 'wallPlate'}
@@ -259,8 +259,8 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             className={cn(
               'min-h-6 px-2.5 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer',
               effectiveHeightMode === 'wallPlate'
-                ? 'bg-surface-50 text-primary-600 dark:text-primary-300 shadow-2xs'
-                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900'
+                ? 'bg-elevated text-primary-600 dark:text-primary-300 shadow-2xs'
+                : 'text-fg-secondary hover:text-fg-primary'
             )}
           >
             Wall Plate ({baseZoneParams.maxPermissibleHeightMeters}m)
@@ -272,8 +272,8 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             className={cn(
               'min-h-6 px-2.5 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer',
               effectiveHeightMode === 'roof'
-                ? 'bg-surface-50 text-primary-600 dark:text-primary-300 shadow-2xs'
-                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900'
+                ? 'bg-elevated text-primary-600 dark:text-primary-300 shadow-2xs'
+                : 'text-fg-secondary hover:text-fg-primary'
             )}
           >
             Top of Roof ({baseZoneParams.maxPermissibleHeightRoofMeters}m)
@@ -284,13 +284,13 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
       {/* 4 Core Statutory Bulk Metrics Grid */}
       <div className="grid grid-cols-2 gap-3">
         {/* Metric 1: Building Height */}
-        <div className="p-3 bg-surface-50 border border-surface-200 rounded-xl shadow-2xs">
-          <div className="flex items-center justify-between text-surface-500 dark:text-surface-400 mb-1.5">
+        <div className="p-3 bg-elevated border border-border-default rounded-xl shadow-2xs">
+          <div className="flex items-center justify-between text-fg-secondary mb-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider">Permissible Height</span>
             <Building2 className="h-4 w-4 text-primary-600 dark:text-primary-400" />
           </div>
           <div className="flex items-baseline gap-1.5">
-            <span className="text-xl font-extrabold text-surface-900 font-mono">
+            <span className="text-xl font-extrabold text-fg-primary font-mono">
               {effectiveHeightMode === 'roof'
                 ? bulkEnvelope.maxPermissibleHeightRoofMeters.toFixed(1)
                 : bulkEnvelope.maxPermissibleHeightMeters.toFixed(1)}
@@ -304,50 +304,50 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
         </div>
 
         {/* Metric 2: Floor Factor & GFA */}
-        <div className="p-3 bg-surface-50 border border-surface-200 rounded-xl shadow-2xs">
-          <div className="flex items-center justify-between text-surface-500 dark:text-surface-400 mb-1.5">
+        <div className="p-3 bg-elevated border border-border-default rounded-xl shadow-2xs">
+          <div className="flex items-center justify-between text-fg-secondary mb-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider">Floor Factor (FAR)</span>
             <Maximize2 className="h-4 w-4 text-primary-600 dark:text-primary-400" />
           </div>
           <div className="flex items-baseline gap-1.5">
-            <span className="text-xl font-extrabold text-surface-900 font-mono">
+            <span className="text-xl font-extrabold text-fg-primary font-mono">
               {bulkEnvelope.floorFactor.toFixed(1)}
             </span>
           </div>
-          <p className="text-[11px] font-medium text-surface-600 mt-1">
-            Max GFA: <strong className="text-surface-900">{bulkEnvelope.gfaM2.toLocaleString()} m²</strong>
+          <p className="text-[11px] font-medium text-fg-secondary mt-1">
+            Max GFA: <strong className="text-fg-primary">{bulkEnvelope.gfaM2.toLocaleString()} m²</strong>
           </p>
         </div>
 
         {/* Metric 3: Site Coverage */}
-        <div className="p-3 bg-surface-50 border border-surface-200 rounded-xl shadow-2xs">
-          <div className="flex items-center justify-between text-surface-500 dark:text-surface-400 mb-1.5">
+        <div className="p-3 bg-elevated border border-border-default rounded-xl shadow-2xs">
+          <div className="flex items-center justify-between text-fg-secondary mb-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider">Max Site Coverage</span>
             <Ruler className="h-4 w-4 text-primary-600 dark:text-primary-400" />
           </div>
           <div className="flex items-baseline gap-1.5">
-            <span className="text-xl font-extrabold text-surface-900 font-mono">
+            <span className="text-xl font-extrabold text-fg-primary font-mono">
               {bulkEnvelope.maxCoveragePercent}%
             </span>
           </div>
-          <p className="text-[11px] font-medium text-surface-600 mt-1">
-            Footprint: <strong className="text-surface-900">{bulkEnvelope.maxCoverageFootprintM2.toLocaleString()} m²</strong>
+          <p className="text-[11px] font-medium text-fg-secondary mt-1">
+            Footprint: <strong className="text-fg-primary">{bulkEnvelope.maxCoverageFootprintM2.toLocaleString()} m²</strong>
           </p>
         </div>
 
         {/* Metric 4: Parcel Extent */}
-        <div className="p-3 bg-surface-50 border border-surface-200 rounded-xl shadow-2xs">
-          <div className="flex items-center justify-between text-surface-500 dark:text-surface-400 mb-1.5">
+        <div className="p-3 bg-elevated border border-border-default rounded-xl shadow-2xs">
+          <div className="flex items-center justify-between text-fg-secondary mb-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider">Erf Area</span>
             <Layers className="h-4 w-4 text-primary-600 dark:text-primary-400" />
           </div>
           <div className="flex items-baseline gap-1.5">
-            <span className="text-xl font-extrabold text-surface-900 font-mono">
+            <span className="text-xl font-extrabold text-fg-primary font-mono">
               {bulkEnvelope.parcelAreaM2.toLocaleString()}
             </span>
-            <span className="text-xs text-surface-500 dark:text-surface-400 font-medium">m²</span>
+            <span className="text-xs text-fg-secondary font-medium">m²</span>
           </div>
-          <p className="text-[11px] font-medium text-surface-600 mt-1">
+          <p className="text-[11px] font-medium text-fg-secondary mt-1">
             Footprint ratio: {(bulkEnvelope.maxCoverageFootprintM2 / Math.max(1, bulkEnvelope.parcelAreaM2) * 100).toFixed(0)}%
           </p>
         </div>
@@ -366,47 +366,47 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
       )}
 
       {/* Statutory Setbacks & Building Lines Panel */}
-      <div className="p-4 bg-surface-50 border border-surface-200 rounded-xl space-y-3 shadow-2xs">
+      <div className="p-4 bg-elevated border border-border-default rounded-xl space-y-3 shadow-2xs">
         <div className="flex items-center justify-between">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-surface-700 flex items-center gap-1.5">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary flex items-center gap-1.5">
             <Ruler className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" />
             <span>Statutory Building Lines & Setbacks</span>
           </h4>
-          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-surface-100 text-surface-600 dark:text-surface-400">
+          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-muted text-fg-secondary">
             DMS Section 22
           </span>
         </div>
 
         <div className="space-y-2 text-xs">
           {/* Street Setback */}
-          <div className="flex items-center justify-between p-2 rounded-lg bg-surface-100/70 border border-surface-200/60">
+          <div className="flex items-center justify-between p-2 rounded-lg bg-muted/70 border border-border-default">
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-primary-500" />
-              <span className="font-medium text-surface-800">Street Building Line</span>
+              <span className="font-medium text-fg-primary">Street Building Line</span>
             </div>
-            <span className="font-mono font-bold text-surface-900 px-2 py-0.5 rounded bg-surface-50 border border-surface-200 dark:border-surface-600">
+            <span className="font-mono font-bold text-fg-primary px-2 py-0.5 rounded bg-elevated border border-border-default">
               {bulkEnvelope.setbacks.street}
             </span>
           </div>
 
           {/* Common Boundary Setback */}
-          <div className="flex items-center justify-between p-2 rounded-lg bg-surface-100/70 border border-surface-200/60">
+          <div className="flex items-center justify-between p-2 rounded-lg bg-muted/70 border border-border-default">
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-state-success" />
-              <span className="font-medium text-surface-800">Common Boundary (Side)</span>
+              <span className="font-medium text-fg-primary">Common Boundary (Side)</span>
             </div>
-            <span className="font-mono font-bold text-surface-900 px-2 py-0.5 rounded bg-surface-50 border border-surface-200 dark:border-surface-600">
+            <span className="font-mono font-bold text-fg-primary px-2 py-0.5 rounded bg-elevated border border-border-default">
               {bulkEnvelope.setbacks.commonBoundary}
             </span>
           </div>
 
           {/* Rear Setback */}
-          <div className="flex items-center justify-between p-2 rounded-lg bg-surface-100/70 border border-surface-200/60">
+          <div className="flex items-center justify-between p-2 rounded-lg bg-muted/70 border border-border-default">
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-primary-500" />
-              <span className="font-medium text-surface-800">Rear Boundary Setback</span>
+              <span className="font-medium text-fg-primary">Rear Boundary Setback</span>
             </div>
-            <span className="font-mono font-bold text-surface-900 px-2 py-0.5 rounded bg-surface-50 border border-surface-200 dark:border-surface-600">
+            <span className="font-mono font-bold text-fg-primary px-2 py-0.5 rounded bg-elevated border border-border-default">
               {bulkEnvelope.setbacks.rear}
             </span>
           </div>
@@ -414,41 +414,41 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
 
         {/* Buildable Footprint & Coverage Analysis Sub-panel */}
         {buildableFootprint && (
-          <div className="mt-3 pt-3 border-t border-surface-200 space-y-2.5">
+          <div className="mt-3 pt-3 border-t border-border-default space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 <Ruler className="h-3.5 w-3.5 text-primary-500" />
-                <span className="text-[11px] font-bold text-surface-900">
+                <span className="text-[11px] font-bold text-fg-primary">
                   Buildable Footprint Analysis
                 </span>
               </div>
-              <span className="text-[10px] text-surface-500 dark:text-surface-400">
+              <span className="text-[10px] text-fg-secondary">
                 {effectiveApplySetbacks ? 'Extruding Buildable Footprint' : 'Full Cadastre Extrusion'}
               </span>
             </div>
 
             <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="p-2 rounded-lg bg-surface-100/80 border border-surface-200/60">
-                <span className="block text-[11px] uppercase tracking-wider text-surface-500 dark:text-surface-400">
+              <div className="p-2 rounded-lg bg-muted/80 border border-border-default">
+                <span className="block text-[11px] uppercase tracking-wider text-fg-secondary">
                   Buildable
                 </span>
-                <span className="text-xs font-bold font-mono text-surface-900">
+                <span className="text-xs font-bold font-mono text-fg-primary">
                   {Math.round(buildableFootprint.buildableAreaSqm).toLocaleString()} m²
                 </span>
               </div>
-              <div className="p-2 rounded-lg bg-surface-100/80 border border-surface-200/60">
-                <span className="block text-[11px] uppercase tracking-wider text-surface-500 dark:text-surface-400">
+              <div className="p-2 rounded-lg bg-muted/80 border border-border-default">
+                <span className="block text-[11px] uppercase tracking-wider text-fg-secondary">
                   Max Coverage
                 </span>
-                <span className="text-xs font-bold font-mono text-surface-900">
+                <span className="text-xs font-bold font-mono text-fg-primary">
                   {Math.round(buildableFootprint.coveragePermittedSqm).toLocaleString()} m²
                 </span>
               </div>
-              <div className="p-2 rounded-lg bg-surface-100/80 border border-surface-200/60">
-                <span className="block text-[11px] uppercase tracking-wider text-surface-500 dark:text-surface-400">
+              <div className="p-2 rounded-lg bg-muted/80 border border-border-default">
+                <span className="block text-[11px] uppercase tracking-wider text-fg-secondary">
                   Sterilized
                 </span>
-                <span className="text-xs font-bold font-mono text-surface-900">
+                <span className="text-xs font-bold font-mono text-fg-primary">
                   {buildableFootprint.sterilizedPct}%
                 </span>
               </div>
@@ -467,7 +467,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
           </div>
         )}
 
-        <div className="p-2 bg-surface-100/70 rounded-lg text-[11px] text-surface-500 dark:text-surface-400 flex items-start gap-2">
+        <div className="p-2 bg-muted/70 rounded-lg text-[11px] text-fg-secondary flex items-start gap-2">
           <ShieldAlert className="h-4 w-4 shrink-0 text-primary-600 dark:text-primary-400 mt-0.5" />
           <span>
             Setback clearances define mandatory envelope offsets from cadastral boundaries before vertical massing extrusion.
@@ -476,8 +476,8 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
       </div>
 
       {/* Primary & Consent Uses Summary */}
-      <div className="p-4 bg-surface-50 border border-surface-200 rounded-xl space-y-2.5 shadow-2xs">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-surface-700">
+      <div className="p-4 bg-elevated border border-border-default rounded-xl space-y-2.5 shadow-2xs">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary">
           Permitted Land Uses
         </h4>
         <div className="space-y-1.5 text-xs">
@@ -515,7 +515,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
       </div>
 
       {/* Statutory Disclaimer Notice */}
-      <div className="p-3.5 bg-surface-100 border border-surface-200 rounded-xl text-xs text-surface-600 flex items-start gap-2.5">
+      <div className="p-3.5 bg-muted border border-border-default rounded-xl text-xs text-fg-secondary flex items-start gap-2.5">
         <Info className="h-4 w-4 shrink-0 text-primary-600 dark:text-primary-400 mt-0.5" />
         <p className="leading-relaxed text-[11px]">
           {DMS_STATUTORY_DISCLAIMER}
