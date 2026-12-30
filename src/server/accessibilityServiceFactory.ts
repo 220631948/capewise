@@ -42,7 +42,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { AccessibilityScorecardService } from '../services/urban/AccessibilityScorecardService';
+import {
+  AccessibilityScorecardService,
+  DEFAULT_TIMEOUT_MS
+} from '../services/urban/AccessibilityScorecardService';
 import {
   DEFAULT_WESTERN_CAPE_NETWORK_VERSION,
   ValhallaNetworkProvider
@@ -52,35 +55,59 @@ import {
   type LocalAmenityCatalogSnapshot
 } from '../services/urban/LocalAmenityCatalog';
 import { OsmTransportProvider } from '../services/geospatialProviders/OsmTransportProvider';
+import {
+  AccessibilityHealthMonitor,
+  type AccessibilityHealthMonitorOptions
+} from './accessibilityHealthMonitor';
 
 export interface ConfiguredAccessibilityServices {
   service: AccessibilityScorecardService;
   routingProvider: ValhallaNetworkProvider | null;
   amenityCatalog: LocalAmenityCatalog;
+  healthMonitor: AccessibilityHealthMonitor;
 }
 
 export interface AccessibilityServiceFactoryOptions {
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
+  logger?: Pick<Console, 'warn' | 'error'>;
+  healthMonitorOptions?: Partial<
+    Omit<
+      AccessibilityHealthMonitorOptions,
+      'routingProvider' | 'amenityCatalog' | 'routingConfigError' | 'catalogConfigError'
+    >
+  >;
 }
 
-function loadCatalogSnapshotFromDisk(catalogPath: string): LocalAmenityCatalogSnapshot | undefined {
+interface CatalogLoadResult {
+  snapshot?: LocalAmenityCatalogSnapshot;
+  error?: string;
+}
+
+function loadCatalogSnapshotFromDisk(catalogPath: string): CatalogLoadResult {
+  const resolved = path.resolve(catalogPath);
   try {
-    const resolved = path.resolve(catalogPath);
-    if (!fs.existsSync(resolved)) return undefined;
+    if (!fs.existsSync(resolved)) {
+      return { error: `Amenity catalog snapshot not found at ${resolved}.` };
+    }
     const parsed = JSON.parse(fs.readFileSync(resolved, 'utf8')) as Partial<LocalAmenityCatalogSnapshot>;
-    if (!Array.isArray(parsed.amenities)) return undefined;
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.amenities)) {
+      return { error: `Amenity catalog snapshot at ${resolved} is missing a valid amenities array.` };
+    }
     return {
-      version: typeof parsed.version === 'string' ? parsed.version : DEFAULT_WESTERN_CAPE_NETWORK_VERSION,
-      refreshedAt: typeof parsed.refreshedAt === 'string' ? parsed.refreshedAt : new Date().toISOString(),
-      sourceAttribution:
-        typeof parsed.sourceAttribution === 'string'
-          ? parsed.sourceAttribution
-          : '© OpenStreetMap contributors (ODbL 1.0); City of Cape Town Open Data',
-      amenities: parsed.amenities
+      snapshot: {
+        version: typeof parsed.version === 'string' ? parsed.version : DEFAULT_WESTERN_CAPE_NETWORK_VERSION,
+        refreshedAt: typeof parsed.refreshedAt === 'string' ? parsed.refreshedAt : new Date().toISOString(),
+        sourceAttribution:
+          typeof parsed.sourceAttribution === 'string'
+            ? parsed.sourceAttribution
+            : '© OpenStreetMap contributors (ODbL 1.0); City of Cape Town Open Data',
+        amenities: parsed.amenities
+      }
     };
-  } catch {
-    return undefined;
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    return { error: `Failed to read or parse amenity catalog snapshot at ${resolved}: ${detail}` };
   }
 }
 
@@ -88,12 +115,16 @@ export function createConfiguredAccessibilityScorecardService(
   options: AccessibilityServiceFactoryOptions = {}
 ): ConfiguredAccessibilityServices {
   const env = options.env ?? process.env;
+  const logger = options.logger ?? console;
+  const strictStartup = env.ACCESSIBILITY_STRICT_STARTUP?.trim().toLowerCase() === 'true';
   const routingUrl = env.VALHALLA_ROUTING_URL?.trim();
   const networkVersion = env.VALHALLA_NETWORK_VERSION?.trim() || DEFAULT_WESTERN_CAPE_NETWORK_VERSION;
   const parsedTimeout = Number(env.ACCESSIBILITY_ROUTING_TIMEOUT_MS);
-  const timeoutMs = Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : 250;
+  const timeoutMs =
+    Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : DEFAULT_TIMEOUT_MS;
 
   let routingProvider: ValhallaNetworkProvider | null = null;
+  let routingConfigError: string | null = null;
   if (routingUrl) {
     try {
       routingProvider = new ValhallaNetworkProvider({
@@ -101,18 +132,69 @@ export function createConfiguredAccessibilityScorecardService(
         networkVersion,
         fetchImpl: options.fetchImpl
       });
-    } catch {
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'Invalid VALHALLA_ROUTING_URL configuration.';
+      routingConfigError = reason;
+      if (strictStartup) {
+        logger.error('[ACCESSIBILITY_STARTUP]', {
+          event: 'invalid_routing_url',
+          strictStartup: true,
+          reason
+        });
+        throw new Error(`Accessibility strict startup failed: ${reason}`, { cause: err });
+      }
+      logger.warn('[ACCESSIBILITY_STARTUP]', {
+        event: 'invalid_routing_url',
+        strictStartup: false,
+        reason,
+        fallback: 'routingProvider=null'
+      });
       // Fail closed: leave routingProvider null so scorecard returns status: 'unavailable'.
       routingProvider = null;
     }
   }
 
   const catalogPath = env.ACCESSIBILITY_AMENITY_CATALOG_PATH?.trim();
-  const snapshot = catalogPath ? loadCatalogSnapshotFromDisk(catalogPath) : undefined;
+  let snapshot: LocalAmenityCatalogSnapshot | undefined;
+  let catalogConfigError: string | null = null;
+  if (catalogPath) {
+    const loadResult = loadCatalogSnapshotFromDisk(catalogPath);
+    if (loadResult.error) {
+      catalogConfigError = loadResult.error;
+      if (strictStartup) {
+        logger.error('[ACCESSIBILITY_STARTUP]', {
+          event: 'invalid_catalog_snapshot',
+          strictStartup: true,
+          catalogPath: path.resolve(catalogPath),
+          reason: loadResult.error
+        });
+        throw new Error(`Accessibility strict startup failed: ${loadResult.error}`);
+      }
+      logger.warn('[ACCESSIBILITY_STARTUP]', {
+        event: 'invalid_catalog_snapshot',
+        strictStartup: false,
+        catalogPath: path.resolve(catalogPath),
+        reason: loadResult.error,
+        fallback: 'lazy_catalog_refresh'
+      });
+    } else {
+      snapshot = loadResult.snapshot;
+    }
+  }
+
   const transportProvider = new OsmTransportProvider();
   const amenityCatalog = new LocalAmenityCatalog({
     snapshot,
     transportProvider
+  });
+
+  const healthMonitor = new AccessibilityHealthMonitor({
+    routingProvider,
+    amenityCatalog,
+    routingConfigError,
+    catalogConfigError,
+    logger,
+    ...options.healthMonitorOptions
   });
 
   const service = new AccessibilityScorecardService({
@@ -120,12 +202,14 @@ export function createConfiguredAccessibilityScorecardService(
     timeoutMs,
     transportProvider,
     amenityCatalog,
-    networkVersion
+    networkVersion,
+    onRoutingTimeout: (event) => healthMonitor.recordTimeout(event)
   });
 
   return {
     service,
     routingProvider,
-    amenityCatalog
+    amenityCatalog,
+    healthMonitor
   };
 }

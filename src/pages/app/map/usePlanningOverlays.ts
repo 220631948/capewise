@@ -121,8 +121,13 @@ export function usePlanningOverlays({
         });
 
         if (!response.ok) {
-          const payload = (await response.json().catch(() => ({}))) as { message?: string };
-          throw new Error(payload.message || `Accessibility scorecard request failed (HTTP ${response.status}).`);
+          const payload = (await response.json().catch(() => ({}))) as {
+            message?: string;
+            error?: string;
+          };
+          throw new Error(
+            payload.message || payload.error || `Accessibility scorecard request failed (HTTP ${response.status}).`
+          );
         }
 
         const scorecard = (await response.json()) as AccessibilityScorecard;

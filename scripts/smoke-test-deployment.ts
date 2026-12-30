@@ -118,14 +118,26 @@ async function runSmokeTests() {
   console.log(`Firebase SPA Host: ${FIREBASE_SPA_HOST}`);
   console.log('====================================================\n');
 
-  // --- 1. Azure App Service API Health Probe ---
-  console.log('--- 1. Azure App Service Health Probe ---');
+  // --- 1. Azure App Service API Health & Readiness Probes ---
+  console.log('--- 1. Azure App Service Health & Readiness Probes ---');
   const healthUrl = `${AZURE_API_HOST}/api/health`;
   const healthRes = await probeWithRetry(healthUrl);
   assert(healthRes.ok, `GET ${healthUrl} returned HTTP 200`, `got HTTP ${healthRes.status}`);
   assert(healthRes.data?.status === 'ok', `Health status is 'ok'`, `got ${JSON.stringify(healthRes.data)}`);
   assert(typeof healthRes.data?.timestamp === 'string', `Health timestamp is valid ISO string`);
   console.log(`    API response time: ${healthRes.durationMs}ms`);
+
+  const readyUrl = `${AZURE_API_HOST}/api/health/ready`;
+  const readyRes = await probeWithRetry(readyUrl);
+  assert(readyRes.ok, `GET ${readyUrl} returned HTTP 200`, `got HTTP ${readyRes.status}`);
+  assert(readyRes.data?.ready === true, `Readiness flag is true`, `got ${JSON.stringify(readyRes.data)}`);
+  assert(
+    readyRes.data?.status === 'ok' || readyRes.data?.status === 'degraded',
+    `Readiness status is 'ok' or 'degraded'`,
+    `got ${JSON.stringify(readyRes.data?.status)}`
+  );
+  assert(typeof readyRes.data?.timestamp === 'string', `Readiness timestamp is valid ISO string`);
+  console.log(`    Readiness response time: ${readyRes.durationMs}ms`);
 
   // --- 2. Firebase Hosting SPA Probe ---
   console.log('\n--- 2. Firebase Hosting SPA Probe ---');

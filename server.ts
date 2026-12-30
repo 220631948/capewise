@@ -681,6 +681,7 @@ import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
 import { createConfiguredAccessibilityScorecardService } from './src/server/accessibilityServiceFactory.ts';
+import type { AccessibilityHealthMonitor } from './src/server/accessibilityHealthMonitor.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
@@ -1265,9 +1266,13 @@ async function startServer() {
     createCctCadastreProxyHandler()
   );
 
-  // Health Check — registered unconditionally before the dev/prod branch so
-  // /api/health answers in production (dist) as well as dev (Vite middleware).
-  registerHealthRoute(app, { getAdminApp });
+  // Health Check & Readiness — registered unconditionally before the dev/prod branch so
+  // /api/health and /api/health/ready answer in production (dist) as well as dev (Vite middleware).
+  let accessibilityHealthMonitor: AccessibilityHealthMonitor | null = null;
+  registerHealthRoute(app, {
+    getAdminApp,
+    getAccessibilityHealthMonitor: () => accessibilityHealthMonitor,
+  });
 
   // ---------------------------------------------------------------------------
   // Development auth bootstrap (OPT-IN, default OFF)
@@ -5634,7 +5639,11 @@ async function startServer() {
       requireAuthMiddleware: requireAuth(),
     }),
   );
-  const { service: accessibilityScorecardService } = createConfiguredAccessibilityScorecardService();
+  const {
+    service: accessibilityScorecardService,
+    healthMonitor: configuredAccessibilityHealthMonitor,
+  } = createConfiguredAccessibilityScorecardService();
+  accessibilityHealthMonitor = configuredAccessibilityHealthMonitor;
   app.use('/api/accessibility/scorecard', mapsLimiter);
   app.use(createAccessibilityRouter(accessibilityScorecardService, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);
