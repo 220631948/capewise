@@ -67,7 +67,8 @@ export class PlanningScreeningService {
     tenantId = 'capewise-default'
   ): ScreeningAssessment {
     const assessmentId = `screen-${parcel.id || parcel.erfNumber}-${Date.now()}`;
-    const rawZoning = String(parcel.zoning || parcel.zoningCategory || '').trim();
+    const rawZoningValue = parcel.zoning || parcel.zoningCategory || (parcel as any).zoningCode;
+    const rawZoning = typeof rawZoningValue === 'string' ? rawZoningValue.trim() : '';
     const normalizedZoning = rawZoning
       ? normalizeDmsZoningCode(rawZoning, { defaultToSr1: false })
       : 'UNKNOWN';
@@ -77,8 +78,11 @@ export class PlanningScreeningService {
         : null;
 
     const rawAreaCandidate =
-      parcel.areaSqm ?? (parcel.properties as Record<string, unknown> | undefined)?.['SHAPE.STArea()'];
-    const parsedArea = Number(rawAreaCandidate);
+      parcel.areaSqm ?? (parcel as any).extentM2 ?? (parcel.properties as Record<string, unknown> | undefined)?.['SHAPE.STArea()'];
+    const parsedArea =
+      typeof rawAreaCandidate === 'number' || typeof rawAreaCandidate === 'string'
+        ? Number(rawAreaCandidate)
+        : NaN;
     const hasValidArea = Number.isFinite(parsedArea) && parsedArea > 0;
     const parcelAreaM2 = hasValidArea ? parsedArea : null;
 
@@ -142,7 +146,7 @@ export class PlanningScreeningService {
           proposedValue: `${proposedFAR} (${proposal.estimatedFloorAreaM2}m²)`,
           message: `Proposed floor area conforms within statutory envelope (${utilizationPct}% utilized).`,
           policyReference: `CoCT Municipal Planning By-Law (2015) ${envelope.bylawSection}`,
-          recommendedFollowUp: 'Compliant with primary rights. Proceed to architectural elevation review.'
+          recommendedFollowUp: 'Proceed to architectural elevation review.'
         });
       }
     }

@@ -72,6 +72,8 @@ export interface DmsSr1EnvelopeBand {
   commonSetbackM: number;
 }
 
+export type DmsEnvelopeResolutionStatus = 'EXACT' | 'UNMAPPED_FALLBACK' | 'MISSING_INPUT';
+
 export interface DmsResolvedEnvelope {
   permissibleGfaSqm: number;
   floorFactor: number;
@@ -81,6 +83,7 @@ export interface DmsResolvedEnvelope {
   maxHeightMeters: number;
   streetSetbackM: number;
   commonSetbackM: number;
+  resolutionStatus: DmsEnvelopeResolutionStatus;
 }
 
 export const STATUTORY_DISCLAIMER =
@@ -287,6 +290,7 @@ export function resolveSr1Envelope(areaSqm: number): DmsResolvedEnvelope {
     maxHeightMeters: resolved.maxHeightMeters,
     streetSetbackM: resolved.streetSetbackM,
     commonSetbackM: resolved.commonSetbackM,
+    resolutionStatus: 'EXACT',
   };
 }
 
@@ -303,13 +307,17 @@ export function resolveZoneEnvelope(
     return null;
   }
 
-  const normZone = normalizeDmsZoningCode(zoningCode, { defaultToSr1: false });
+  const rawTrimmed = zoningCode.trim().toUpperCase();
+  if (!rawTrimmed || rawTrimmed === 'UNKNOWN' || rawTrimmed === 'N/A') {
+    return null;
+  }
+
+  const normZone = normalizeDmsZoningCode(rawTrimmed, { defaultToSr1: false });
   if (!normZone || normZone === 'UNKNOWN') {
     return null;
   }
 
   const safeArea = Number.isFinite(areaSqm) && areaSqm > 0 ? areaSqm : 0;
-
   if (normZone === 'SR1') {
     return resolveSr1Envelope(safeArea);
   }
@@ -328,6 +336,7 @@ export function resolveZoneEnvelope(
     maxHeightMeters: resolved.maxHeightMeters,
     streetSetbackM: resolved.streetSetbackM,
     commonSetbackM: resolved.commonSetbackM,
+    resolutionStatus: 'EXACT',
   };
 }
 

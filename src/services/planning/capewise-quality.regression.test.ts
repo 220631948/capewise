@@ -830,6 +830,7 @@ async function main(): Promise<void> {
     assert.equal(sr1Bulk.maxCoverageFootprintM2, 324);
     assert.equal(sr1Params.category, 'Single Residential');
     assert.equal(sr1Params.setbacks.streetMeters, 3.5);
+    assert.equal(sr1Params.setbacks.commonBoundaryMeters, 3.0);
     assert.equal(sr1Bulk.setbacks.commonBoundaryMeters, 1.5);
     assert.ok(sr1Params.primaryUses.includes('Dwelling house'));
 
