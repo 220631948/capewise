@@ -19,8 +19,9 @@ import { JSDOM } from 'jsdom';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { terminate } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import type { User } from 'firebase/auth';
 import { AuthContext } from '@/contexts/AuthContext';
-import { CompareProvider } from '@/contexts/CompareContext';
+import { CompareProvider, COMPARE_STORAGE_KEY, useCompareState } from '@/contexts/CompareContext';
 import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 
@@ -40,14 +41,20 @@ async function withDom(
     'window',
     'document',
     'localStorage',
+    'EventTarget',
     'Event',
+    'CustomEvent',
     'MouseEvent',
     'KeyboardEvent',
+    'NodeFilter',
     'Node',
     'Element',
     'HTMLElement',
+    'HTMLInputElement',
+    'HTMLFormElement',
     'SVGElement',
     'Document',
+    'MutationObserver',
     'getComputedStyle',
   ] as const;
 
@@ -114,8 +121,34 @@ const GUEST_AUTH_VALUE = {
   logPermissionDeniedError: () => {},
 };
 
-describe('ParcelDetailPage guest preview', () => {
-  it('loads public cadastre & coctFY2025 rates, skips /api/maps/* & bookmarks, and shows R199/R450 guest preview CTAs preserving state.from', async () => {
+const AUTHENTICATED_AUTH_VALUE = {
+  ...GUEST_AUTH_VALUE,
+  user: { uid: 'test-uid', email: 'buyer@capewise.co.za' } as User,
+  claims: { tenantId: 'tenant-1', role: 'standard_user' },
+  hasPermission: () => true,
+  role: 'standard_user',
+};
+
+const MOCK_PARCEL = {
+  id: 'cct-104958',
+  erfNumber: '104958',
+  allotmentArea: 'CLAREMONT',
+  address: '24 Main Road, Claremont',
+  zoning: 'Single Residential 1',
+  zoningCategory: 'Residential',
+  center: { lat: -33.9806, lng: 18.4653 },
+  properties: {
+    SHAPE_Area: 620,
+    OFFICIAL_VALUE: 4_500_000,
+  },
+  provenance: {
+    verificationStatus: 'verified-source-record' as const,
+    sourceName: 'City of Cape Town Open Data Portal',
+  },
+};
+
+describe('ParcelDetailPage guest preview & commercial dossier checkout', () => {
+  it('opens CommercialSnapshotCheckoutModal for R199/R450 guest CTAs, gates guest Compare behind inline sign-in prompt, and skips authenticated fetches', async () => {
     const originalFetch = globalThis.fetch;
     const requestedUrls: string[] = [];
 
@@ -128,31 +161,20 @@ describe('ParcelDetailPage guest preview', () => {
       });
     }) as typeof fetch;
 
-    const mockParcel = {
-      id: 'cct-104958',
-      erfNumber: '104958',
-      allotmentArea: 'CLAREMONT',
-      address: '24 Main Road, Claremont',
-      zoning: 'Single Residential 1',
-      zoningCategory: 'Residential',
-      center: { lat: -33.9806, lng: 18.4653 },
-      properties: {
-        SHAPE_Area: 620,
-        OFFICIAL_VALUE: 4_500_000,
-      },
-      provenance: {
-        verificationStatus: 'verified-source-record' as const,
-        sourceName: 'City of Cape Town Open Data Portal',
-      },
-    };
-
     const expectedRates = coctFY2025(4_500_000, 'Single Residential 1');
     const expectedMonthlyRatesText = `R ${Math.round(expectedRates.monthlyPropertyRatesZar).toLocaleString('en-ZA')}/mo`;
 
     try {
-      await withDom('http://localhost/app/parcel/cct-104958', async ({ container, render }) => {
+      await withDom('http://localhost/app/parcel/cct-104958', async ({ dom, container, render }) => {
+        dom.window.localStorage.removeItem(COMPARE_STORAGE_KEY);
         const { ParcelDetailPage } = await import('../ParcelDetailPage');
         let signInLocationState: unknown = null;
+        let compareApi: ReturnType<typeof useCompareState> | null = null;
+
+        const CompareSpy = () => {
+          compareApi = useCompareState();
+          return null;
+        };
 
         const SignInSpy = () => {
           const loc = useLocation();
@@ -170,6 +192,7 @@ describe('ParcelDetailPage guest preview', () => {
               React.createElement(
                 CompareProvider,
                 { autoHydrate: false },
+                React.createElement(CompareSpy),
                 React.createElement(
                   MemoryRouter,
                   { initialEntries: ['/app/parcel/cct-104958'] },
@@ -179,7 +202,7 @@ describe('ParcelDetailPage guest preview', () => {
                     React.createElement(Route, {
                       path: '/app/parcel/:parcelId',
                       element: React.createElement(ParcelDetailPage, {
-                        fetchParcelById: async () => mockParcel as never,
+                        fetchParcelById: async () => MOCK_PARCEL as never,
                       }),
                     }),
                     React.createElement(Route, {
@@ -206,14 +229,16 @@ describe('ParcelDetailPage guest preview', () => {
           container.textContent?.includes('Guest Preview'),
           'must render Guest Preview banner for signed-out visitors',
         );
-        assert.ok(
-          container.textContent?.includes('R199 Snapshot Dossier'),
-          'must render R199 dossier CTA',
+
+        // R199 and R450 CTAs must be buttons (not /sign-in links)
+        const r199Btn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('R199 Snapshot Dossier'),
         );
-        assert.ok(
-          container.textContent?.includes('R450 Feasibility Dossier'),
-          'must render R450 dossier CTA',
+        const r450Btn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('R450 Feasibility Dossier'),
         );
+        assert.ok(r199Btn, 'R199 Snapshot Dossier must render as a button');
+        assert.ok(r450Btn, 'R450 Feasibility Dossier must render as a button');
 
         // Must NOT call authenticated endpoints on guest load
         assert.strictEqual(
@@ -222,26 +247,86 @@ describe('ParcelDetailPage guest preview', () => {
           `guest parcel load must not fire authenticated fetch calls; saw ${JSON.stringify(requestedUrls)}`,
         );
 
-        // Clicking Bookmark Parcel must show inline sign-in prompt instead of opening auth dialog
-        const bookmarkBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-          b.textContent?.includes('Bookmark Parcel'),
-        );
-        assert.ok(bookmarkBtn, 'must render Bookmark Parcel button');
+        // Clicking R199 Snapshot Dossier opens CommercialSnapshotCheckoutModal with TIER_1_FACTUAL and pre-filled metadata
         await act(async () => {
-          bookmarkBtn!.click();
+          r199Btn!.click();
+          await new Promise((r) => setTimeout(r, 80));
         });
+        let dialog = dom.window.document.body.querySelector('[role="dialog"]');
+        assert.ok(dialog, 'clicking R199 Snapshot Dossier must open CommercialSnapshotCheckoutModal');
         assert.ok(
-          container.textContent?.includes('Sign in to bookmark this parcel'),
-          'clicking Bookmark Parcel as guest must show inline sign-in prompt',
+          dialog!.textContent?.includes('104958') && dialog!.textContent?.includes('CLAREMONT'),
+          'checkout modal must pre-fill ERF 104958 and CLAREMONT',
+        );
+        assert.ok(
+          dialog!.textContent?.includes('R199'),
+          'R199 CTA must select TIER_1_FACTUAL (R199) in checkout modal',
         );
 
-        // Clicking a Sign in link must preserve return-URL state.from
-        const signInLink = Array.from(container.querySelectorAll('a')).find(
+        // Close modal
+        const closeBtn1 = (Array.from(dialog!.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
+          b.getAttribute('aria-label')?.toLowerCase().includes('close'),
+        );
+        assert.ok(closeBtn1, 'checkout modal must have a close button');
+        await act(async () => {
+          closeBtn1!.click();
+          await new Promise((r) => setTimeout(r, 30));
+        });
+        assert.strictEqual(
+          dom.window.document.body.querySelector('[role="dialog"]'),
+          null,
+          'closing modal must dismiss checkout dialog',
+        );
+
+        // Clicking R450 Feasibility Dossier opens CommercialSnapshotCheckoutModal with TIER_2_FEASIBILITY
+        await act(async () => {
+          r450Btn!.click();
+          await new Promise((r) => setTimeout(r, 80));
+        });
+        dialog = dom.window.document.body.querySelector('[role="dialog"]');
+        assert.ok(dialog, 'clicking R450 Feasibility Dossier must open CommercialSnapshotCheckoutModal');
+        assert.ok(
+          dialog!.textContent?.includes('104958') && dialog!.textContent?.includes('CLAREMONT'),
+          'R450 checkout modal must pre-fill ERF 104958 and CLAREMONT',
+        );
+        assert.ok(
+          dialog!.textContent?.includes('R450'),
+          'R450 CTA must select TIER_2_FEASIBILITY (R450) in checkout modal',
+        );
+
+        const closeBtn2 = (Array.from(dialog!.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
+          b.getAttribute('aria-label')?.toLowerCase().includes('close'),
+        );
+        await act(async () => {
+          closeBtn2!.click();
+          await new Promise((r) => setTimeout(r, 30));
+        });
+
+        // Clicking Compare as a guest must NOT mutate compare state and must render inline guestAuthPrompt banner
+        const compareBtn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === 'Compare',
+        );
+        assert.ok(compareBtn, 'must render Compare button');
+        await act(async () => {
+          compareBtn!.click();
+        });
+        assert.strictEqual(
+          compareApi!.compareItems.length,
+          0,
+          'clicking Compare as a guest must not call addToCompare or populate CompareTray',
+        );
+        const statusBanner = Array.from(container.querySelectorAll('[role="status"]')).find((el) =>
+          el.textContent?.includes('Sign in to compare parcels'),
+        );
+        assert.ok(statusBanner, 'clicking Compare as a guest must render inline guestAuthPrompt banner');
+
+        // Clicking Sign in link in the inline guestAuthPrompt banner must preserve return-URL state.from
+        const bannerSignInLink = Array.from(statusBanner!.querySelectorAll('a')).find(
           (a) => a.getAttribute('href') === '/sign-in',
         );
-        assert.ok(signInLink, 'must render /sign-in link');
+        assert.ok(bannerSignInLink, 'inline guestAuthPrompt banner must render /sign-in link');
         await act(async () => {
-          signInLink!.click();
+          bannerSignInLink!.click();
         });
         assert.ok(container.textContent?.includes('Sign In Page'), 'must navigate to /sign-in');
         assert.strictEqual(
@@ -249,6 +334,114 @@ describe('ParcelDetailPage guest preview', () => {
           '/app/parcel/cct-104958',
           'sign-in link must preserve state.from return URL',
         );
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('allows signed-in users to open CommercialSnapshotCheckoutModal with account email pre-filled and toggle Compare normally', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ places: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+
+    try {
+      await withDom('http://localhost/app/parcel/cct-104958', async ({ dom, container, render }) => {
+        dom.window.localStorage.removeItem(COMPARE_STORAGE_KEY);
+        const { ParcelDetailPage } = await import('../ParcelDetailPage');
+        let compareApi: ReturnType<typeof useCompareState> | null = null;
+
+        const CompareSpy = () => {
+          compareApi = useCompareState();
+          return null;
+        };
+
+        await render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: AUTHENTICATED_AUTH_VALUE },
+            React.createElement(
+              ConnectionHealthProvider,
+              null,
+              React.createElement(
+                CompareProvider,
+                { autoHydrate: false },
+                React.createElement(CompareSpy),
+                React.createElement(
+                  MemoryRouter,
+                  { initialEntries: ['/app/parcel/cct-104958'] },
+                  React.createElement(
+                    Routes,
+                    null,
+                    React.createElement(Route, {
+                      path: '/app/parcel/:parcelId',
+                      element: React.createElement(ParcelDetailPage, {
+                        fetchParcelById: async () => MOCK_PARCEL as never,
+                      }),
+                    }),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 40));
+        });
+
+        // Signed-in user sees Order Verified Dossier header action and opens checkout with pre-filled email
+        const verifiedDossierBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Order Verified Dossier'),
+        );
+        assert.ok(verifiedDossierBtn, 'signed-in users must see Order Verified Dossier header button');
+
+        await act(async () => {
+          verifiedDossierBtn!.click();
+          await new Promise((r) => setTimeout(r, 80));
+        });
+
+        const dialog = dom.window.document.body.querySelector('[role="dialog"]');
+        assert.ok(dialog, 'clicking Order Verified Dossier must open CommercialSnapshotCheckoutModal');
+        const emailInput = dialog!.querySelector('input[type="email"]') as HTMLInputElement | null;
+        assert.ok(emailInput, 'checkout modal must render buyer email input');
+        assert.strictEqual(
+          emailInput!.value,
+          'buyer@capewise.co.za',
+          'checkout modal must pre-fill signed-in account email',
+        );
+
+        // Close modal
+        const closeBtn = (Array.from(dialog!.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
+          b.getAttribute('aria-label')?.toLowerCase().includes('close'),
+        );
+        await act(async () => {
+          closeBtn!.click();
+          await new Promise((r) => setTimeout(r, 30));
+        });
+
+        // Signed-in user can still toggle Compare normally
+        const compareBtn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === 'Compare',
+        );
+        assert.ok(compareBtn, 'signed-in user must see Compare button');
+        await act(async () => {
+          compareBtn!.click();
+        });
+        assert.strictEqual(compareApi!.compareItems.length, 1, 'authenticated Compare click must add parcel');
+        assert.strictEqual(compareApi!.compareItems[0].id, 'cct-104958');
+
+        const removeCompareBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Remove from Compare'),
+        );
+        assert.ok(removeCompareBtn, 'button label must update to Remove from Compare');
+        await act(async () => {
+          removeCompareBtn!.click();
+        });
+        assert.strictEqual(compareApi!.compareItems.length, 0, 'second Compare click must remove parcel');
       });
     } finally {
       globalThis.fetch = originalFetch;

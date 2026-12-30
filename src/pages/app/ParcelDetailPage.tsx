@@ -40,6 +40,10 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; unified PDF dossier export
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Lazy-loaded and mounted CommercialSnapshotCheckoutModal on
+ *     ParcelDetailPage, wired guest preview R199/R450 buttons and signed-in
+ *     header actions directly to dossier checkout, and gated guest Compare
+ *     clicks behind the inline guestAuthPrompt sign-in banner.
  *   - 2026-12-29: Mounted lazy-loaded StrHospitalityWorkbenchTab in a dedicated
  *     'str_hospitality' tab for deterministic STR compliance, Item 137 parking,
  *     FY2026/27 commercial rates delta, and fail-closed seasonal yield underwriting.
@@ -105,6 +109,7 @@ import { coctFY2025 } from '@/services/SpatialComputationService';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import type { LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
+import type { DossierProfile } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { ParcelDetailProvider, useParcelDetail } from '@/contexts/ParcelDetailContext';
@@ -175,6 +180,11 @@ const LinkToProjectDialog = lazy(() =>
 const ParcelPrintReportController = lazy(() =>
   import('@/components/report/ParcelPrintReportController').then((m) => ({
     default: m.ParcelPrintReportController,
+  }))
+);
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
   }))
 );
 
@@ -254,6 +264,8 @@ const ParcelDetailPageContent = () => {
   const [linkDialogMode, setLinkDialogMode] = useState<LinkProjectMode>('existing');
   const [linkDialogNavigateOnCreate, setLinkDialogNavigateOnCreate] = useState(false);
   const [guestAuthPrompt, setGuestAuthPrompt] = useState<string | null>(null);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutProfile, setCheckoutProfile] = useState<DossierProfile>('TIER_1_FACTUAL');
   const [isDownloadingDossier, setIsDownloadingDossier] = useState(false);
   const [printRequestId, setPrintRequestId] = useState(0);
   const [isPreparingPrint, setIsPreparingPrint] = useState(false);
@@ -292,9 +304,11 @@ const ParcelDetailPageContent = () => {
   };
 
   useEffect(() => {
-    // Reset any pending print state when navigating to a different parcel
+    // Reset any pending print, checkout, or guest prompt state when navigating to a different parcel
     setIsPreparingPrint(false);
     setPrintRequestId(0);
+    setCheckoutOpen(false);
+    setGuestAuthPrompt(null);
   }, [parcelId]);
 
   // Fetch live nearby transit & safety proximity from POST /api/maps/placesNearby (authenticated only)
@@ -361,6 +375,16 @@ const ParcelDetailPageContent = () => {
   }, [bookmarks, parcelId, parcelData?.id]);
 
   const isParcelActionDisabled = isLoading || !parcelData;
+
+  const checkoutErfNumber = String(
+    parcelData?.erfNumber || (parcelId ? parcelId.replace(/^(cct|wcgp)-/i, '') : '')
+  ).trim();
+  const checkoutSuburb = String(parcelData?.allotmentArea || parcelData?.suburb || '').trim();
+
+  const openCommercialCheckout = (profile: DossierProfile) => {
+    setCheckoutProfile(profile);
+    setCheckoutOpen(true);
+  };
 
   const openLinkDialog = (mode: LinkProjectMode, navigateOnCreate: boolean) => {
     if (isParcelActionDisabled) return;
@@ -478,6 +502,10 @@ const ParcelDetailPageContent = () => {
 
   const handleCompareClick = () => {
     if (!parcelId) return;
+    if (!isAuthenticated) {
+      setGuestAuthPrompt('Sign in to compare parcels side-by-side.');
+      return;
+    }
     if (isComparing(parcelId)) {
       removeFromCompare(parcelId);
     } else {
@@ -664,9 +692,33 @@ const ParcelDetailPageContent = () => {
                         <Printer className="w-4 h-4 mr-2" aria-hidden="true" />
                         {isPreparingPrint ? 'Preparing Print View...' : 'Print Parcel Report'}
                       </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onSelect={() => openCommercialCheckout('TIER_1_FACTUAL')}
+                      >
+                        <FileText className="w-4 h-4 mr-2" aria-hidden="true" />
+                        Order Verified Snapshot Dossier (R199)
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onSelect={() => openCommercialCheckout('TIER_2_FEASIBILITY')}
+                      >
+                        <ShieldCheck className="w-4 h-4 mr-2" aria-hidden="true" />
+                        Order Verified Feasibility Dossier (R450)
+                      </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </div>
+              )}
+              {isAuthenticated && !isLoading && parcelData && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-[44px] border-primary-300 bg-primary-50 text-primary-900 hover:bg-primary-100/70 font-semibold"
+                  onClick={() => openCommercialCheckout('TIER_2_FEASIBILITY')}
+                >
+                  <FileText className="w-4 h-4 mr-2" aria-hidden="true" />
+                  Order Verified Dossier
+                </Button>
               )}
               <Button
                 variant="outline"
@@ -692,12 +744,13 @@ const ParcelDetailPageContent = () => {
                 View in 3D
               </Button>
               <Button 
-                variant={isComparing(parcelId!) ? "secondary" : "outline"} 
+                variant={isAuthenticated && isComparing(parcelId!) ? "secondary" : "outline"} 
                 size="sm" 
+                className="min-h-[44px]"
                 onClick={handleCompareClick}
               >
-                <Layers className="w-4 h-4 mr-2" />
-                {isComparing(parcelId!) ? 'Remove from Compare' : 'Compare'}
+                <Layers className="w-4 h-4 mr-2" aria-hidden="true" />
+                {isAuthenticated && isComparing(parcelId!) ? 'Remove from Compare' : 'Compare'}
               </Button>
               <Button 
                 variant="outline" 
@@ -775,7 +828,7 @@ const ParcelDetailPageContent = () => {
                   Guest Preview — Public Cadastre &amp; Municipal Rates
                 </p>
                 <p className="text-sm text-surface-700">
-                  You are viewing public City of Cape Town parcel data and FY2025/26 municipal rates. Sign in to save bookmarks, link projects, run live proximity and AI insights, or order a verified dossier.
+                  You are viewing public City of Cape Town parcel data and FY2025/26 municipal rates. Sign in to save bookmarks, compare parcels, link projects, and run live proximity or AI insights — or order a verified dossier directly below.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
@@ -787,22 +840,22 @@ const ParcelDetailPageContent = () => {
                   <LogIn className="w-4 h-4" aria-hidden="true" />
                   Sign in
                 </Link>
-                <Link
-                  to="/sign-in"
-                  state={signInState}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-surface-50 px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                <button
+                  type="button"
+                  onClick={() => openCommercialCheckout('TIER_1_FACTUAL')}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-surface-50 px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <FileText className="w-4 h-4" aria-hidden="true" />
                   R199 Snapshot Dossier
-                </Link>
-                <Link
-                  to="/sign-in"
-                  state={signInState}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-surface-50 px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openCommercialCheckout('TIER_2_FEASIBILITY')}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-surface-50 px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <FileText className="w-4 h-4" aria-hidden="true" />
                   R450 Feasibility Dossier
-                </Link>
+                </button>
               </div>
             </div>
           )}
@@ -1506,6 +1559,18 @@ const ParcelDetailPageContent = () => {
             />
           </Suspense>
         </PrintReportErrorBoundary>
+      )}
+      {checkoutOpen && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={checkoutOpen}
+            onClose={() => setCheckoutOpen(false)}
+            erfNumber={checkoutErfNumber}
+            suburb={checkoutSuburb}
+            user={user}
+            initialProfile={checkoutProfile}
+          />
+        </Suspense>
       )}
     </Tabs>
   );

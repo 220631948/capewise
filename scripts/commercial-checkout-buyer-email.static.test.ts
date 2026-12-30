@@ -71,6 +71,7 @@ const SERVER_PATH = join(here, '..', 'server.ts');
 const MOUNT_PATHS = [
   join(here, '..', 'src', 'components', 'map', 'RightDetailDrawer.tsx'),
   join(here, '..', 'src', 'components', 'planning', 'permitwise', 'FeasibilityDossierExportModal.tsx'),
+  join(here, '..', 'src', 'pages', 'app', 'ParcelDetailPage.tsx'),
 ];
 
 /** Strip block and line comments so assertions never match documentation. */

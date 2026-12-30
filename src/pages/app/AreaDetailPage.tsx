@@ -36,6 +36,8 @@
  *     Tabbed area analysis UI; compare tray updates; bookmark creation
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Gated guest Compare clicks behind the inline guestPromptAction
+ *     sign-in prompt so unauthenticated visitors do not mutate hidden compare state.
  *   - 2026-12-28: Made AreaDetailPage guest-aware via useAuth(): loads public
  *     GET /api/suburbs stats for guests, skips bookmark/project fetches when
  *     signed out, and gates Bookmark Area, Link to Project, and Area Summary
@@ -191,6 +193,7 @@ export const AreaDetailPage = () => {
       errorStatus: null,
       result: null,
     });
+    setGuestPromptAction(null);
     return () => {
       summaryAbortRef.current?.abort();
       summaryAbortRef.current = null;
@@ -375,6 +378,10 @@ export const AreaDetailPage = () => {
 
   const handleCompareClick = () => {
     if (!areaId) return;
+    if (!isAuthenticated) {
+      setGuestPromptAction('compare this area with other Cape Town suburbs');
+      return;
+    }
     if (isComparing(areaId)) {
       removeFromCompare(areaId);
     } else {
@@ -462,14 +469,14 @@ export const AreaDetailPage = () => {
                 <span>View on map</span>
               </Link>
               <Button
-                variant={isComparing(areaId!) ? "secondary" : "outline"}
+                variant={isAuthenticated && isComparing(areaId!) ? "secondary" : "outline"}
                 size="sm"
                 className="min-h-[44px]"
                 onClick={handleCompareClick}
                 disabled={!areaId}
               >
                 <Layers className="w-4 h-4 mr-2" aria-hidden="true" />
-                {isComparing(areaId!) ? 'Remove from Compare' : 'Compare'}
+                {isAuthenticated && isComparing(areaId!) ? 'Remove from Compare' : 'Compare'}
               </Button>
               <Button
                 variant="outline"

@@ -359,6 +359,19 @@ async function runTests() {
       'ParcelDetailPage.tsx must not mount PropertyPDFReport directly'
     );
 
+    // CommercialSnapshotCheckoutModal should be lazy-loaded, never statically value-imported
+    assert.strictEqual(
+      staticValueImportLines.find((line) =>
+        /from\s+['"]@\/components\/commercial\/CommercialSnapshotCheckoutModal['"]/.test(line)
+      ),
+      undefined,
+      'ParcelDetailPage.tsx must not statically value-import CommercialSnapshotCheckoutModal'
+    );
+    assert.ok(
+      source.includes("import('@/components/commercial/CommercialSnapshotCheckoutModal')"),
+      'Expected CommercialSnapshotCheckoutModal to be lazy-loaded on demand'
+    );
+
     console.log('PASS: Static contract — 14 deferred modules excluded from ParcelDetailPage static imports');
   }
 
