@@ -224,7 +224,7 @@ test('P0-R6: MCP SSE route passes resolved identity to createCapewiseMcpServer',
   assertContains(
     'P0-R6 SSE creates MCP server with actorContext',
     serverContent,
-    'const mcpServer = createCapewiseMcpServer(actorContext);'
+    'const mcpServer = createCapewiseMcpServerWithDeps(actorContext, {'
   );
   assertContains(
     'P0-R6 SSE resolves identity before MCP server creation',
