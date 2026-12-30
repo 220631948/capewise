@@ -110,13 +110,13 @@ const MEASURED_PARAM_LABELS: Array<[keyof AirQualityMeasured['parameters'], stri
 ];
 
 const UnavailableCard: React.FC<{ message: string }> = ({ message }) => (
-  <Card className="p-4 bg-surface-50 border border-surface-200 shadow-none">
+  <Card className="p-4 bg-elevated border border-border-default shadow-none">
     <div className="flex items-center justify-between gap-2 mb-1">
-      <div className="flex items-center gap-2 text-surface-500">
+      <div className="flex items-center gap-2 text-fg-secondary">
         <Wind className="h-4 w-4" />
         <h4 className="text-[11px] font-bold uppercase tracking-wider text-fg-primary">Air Quality</h4>
       </div>
-      <span className="text-caption uppercase font-bold text-surface-500 bg-surface-200/60 px-1.5 py-0.5 rounded border border-surface-200">
+      <span className="text-caption uppercase font-bold text-fg-secondary bg-muted px-1.5 py-0.5 rounded border border-border-default">
         Tier-1 · unavailable
       </span>
     </div>
@@ -124,7 +124,7 @@ const UnavailableCard: React.FC<{ message: string }> = ({ message }) => (
       <AlertCircle className="h-3 w-3 shrink-0" />
       <span>{message}</span>
     </p>
-    <p className="mt-1 text-[10px] text-surface-500">
+    <p className="mt-1 text-[10px] text-fg-secondary">
       Source: Open-Meteo &amp; OpenAQ air-quality feeds. No values invented.
     </p>
   </Card>
@@ -193,9 +193,9 @@ export const AirQualityPanel: React.FC<AirQualityPanelProps> = ({ center }) => {
 
   if (loading) {
     return (
-      <Card className="p-4 bg-surface-50 border border-surface-200 shadow-none animate-pulse">
-        <div className="h-4 w-36 bg-surface-200 rounded mb-4" />
-        <div className="h-10 w-full bg-surface-200 rounded" />
+      <Card className="p-4 bg-elevated border border-border-default shadow-none animate-pulse">
+        <div className="h-4 w-36 bg-muted rounded mb-4" />
+        <div className="h-10 w-full bg-muted rounded" />
       </Card>
     );
   }
@@ -232,9 +232,9 @@ export const AirQualityPanel: React.FC<AirQualityPanelProps> = ({ center }) => {
     : [];
 
   return (
-    <Card className="p-4 bg-surface-50 border border-surface-200 shadow-none">
+    <Card className="p-4 bg-elevated border border-border-default shadow-none">
       <div className="flex items-center justify-between gap-2 mb-3">
-        <div className="flex items-center gap-2 text-surface-500">
+        <div className="flex items-center gap-2 text-fg-secondary">
           <Wind className="h-4 w-4" />
           <h4 className="text-[11px] font-bold uppercase tracking-wider text-fg-primary">Air Quality</h4>
         </div>
@@ -244,33 +244,33 @@ export const AirQualityPanel: React.FC<AirQualityPanelProps> = ({ center }) => {
       </div>
 
       {measured && (
-        <div className="mb-3 p-2.5 rounded-lg bg-surface-100 border border-surface-200">
+        <div className="mb-3 p-2.5 rounded-lg bg-muted border border-border-default">
           <div className="flex items-center justify-between gap-2 mb-1">
             <div className="flex items-center gap-1.5 min-w-0">
               <Radio className="h-3.5 w-3.5 text-state-success shrink-0" />
               <span className="text-xs font-semibold text-fg-primary truncate">{measured.stationName}</span>
             </div>
-            <span className="text-[10px] font-mono text-surface-500 shrink-0">
+            <span className="text-[10px] font-mono text-fg-secondary shrink-0">
               {measured.distanceKm} km away
             </span>
           </div>
-          <p className="text-[10px] text-surface-500 mb-2">
+          <p className="text-[10px] text-fg-secondary mb-2">
             Measured: {measured.measuredAt} · {measured.attribution || 'OpenAQ measured station'}
           </p>
           {measuredReadings.length > 0 ? (
             <div className="grid grid-cols-3 gap-1.5">
               {measuredReadings.map(([label, value]) => (
-                <div key={label} className="bg-surface-50 p-1.5 rounded border border-surface-200 text-center">
-                  <div className="text-caption uppercase font-bold text-surface-500">{label}</div>
+                <div key={label} className="bg-elevated p-1.5 rounded border border-border-default text-center">
+                  <div className="text-caption uppercase font-bold text-fg-secondary">{label}</div>
                   <div className="text-xs font-bold text-fg-primary font-mono">
                     {value}
-                    {measured.unit ? <span className="text-caption font-normal text-surface-500 ml-0.5">{measured.unit}</span> : null}
+                    {measured.unit ? <span className="text-caption font-normal text-fg-secondary ml-0.5">{measured.unit}</span> : null}
                   </div>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="text-[10px] text-surface-500">Station online; no pollutant readings reported.</p>
+            <p className="text-[10px] text-fg-secondary">Station online; no pollutant readings reported.</p>
           )}
         </div>
       )}
@@ -279,25 +279,25 @@ export const AirQualityPanel: React.FC<AirQualityPanelProps> = ({ center }) => {
         <>
           <div className="flex items-baseline gap-2 mb-2">
             <span className="text-2xl font-bold text-fg-primary font-mono">{c.usAqi ?? '—'}</span>
-            <span className="text-[10px] uppercase text-surface-500">US AQI · {c.dominantPollutant ?? 'unknown dominant'}</span>
+            <span className="text-[10px] uppercase text-fg-secondary">US AQI · {c.dominantPollutant ?? 'unknown dominant'}</span>
           </div>
           <div className="grid grid-cols-3 gap-2 mb-2">
             {gases.map(([k, v]) => (
               <div key={k} className="bg-muted p-2 rounded-lg border border-border-default text-center">
-                <div className="text-caption uppercase font-bold text-surface-500">{k}</div>
+                <div className="text-caption uppercase font-bold text-fg-secondary">{k}</div>
                 <div className="text-xs font-bold text-fg-primary font-mono">{v ?? '—'}</div>
               </div>
             ))}
           </div>
-          <p className="text-[10px] text-surface-500">Current: {c.timestamp} · {c.attribution}</p>
+          <p className="text-[10px] text-fg-secondary">Current: {c.timestamp} · {c.attribution}</p>
         </>
       ) : (
-        <p className="text-xs text-fg-secondary bg-surface-100 p-2 rounded-lg border border-surface-200 mb-2">
+        <p className="text-xs text-fg-secondary bg-muted p-2 rounded-lg border border-border-default mb-2">
           Modelled air-quality data is currently unavailable. Showing nearby measured station readings only.
         </p>
       )}
 
-      <p className="mt-1 text-[10px] text-surface-500">Historical: CoCT PM10 stations are 2022–2024 monthly context only.</p>
+      <p className="mt-1 text-[10px] text-fg-secondary">Historical: CoCT PM10 stations are 2022–2024 monthly context only.</p>
     </Card>
   );
 };
