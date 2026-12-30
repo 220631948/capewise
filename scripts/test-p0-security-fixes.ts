@@ -324,7 +324,7 @@ test('P0-R9: enrichment route requires explicit tenantId (no uid fallback)', () 
   assertContains(
     'P0-R9 POST enrichment delegates to tenant-isolated handler',
     serverContent,
-    "createEnrichPropertyContextHandler({ getDb })"
+    "createEnrichPropertyContextHandler({\n    getDb,\n    accessibilityService: accessibilityScorecardService,\n  })"
   );
   assertContains(
     'P0-R9 GET enrichment enforces fail-closed tenant access helper',

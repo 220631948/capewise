@@ -9,8 +9,9 @@
  * RESPONSIBILITIES:
  *   - Render walk score and transit accessibility indicators
  *   - Display categorized amenity counts (schools, clinics, grocery, parks, bus, rail)
- *   - Enforce mandatory statutory disclosure: "Straight-Line Estimate (~5/10/15 min; unrouted)"
- *   - Full WCAG AA contrast and surface-50..950 token discipline
+ *   - Render routed street-network provenance notice when scorecard is available
+ *   - Surface explicit unavailable and error states without fabricated fallbacks
+ *   - Full WCAG AA contrast and design token discipline
  *
  * ARCHITECTURE ROLE:
  *   Urban accessibility scorecard embedded in PropertyTab or PlanningTab inside RightDetailDrawer.
@@ -28,6 +29,8 @@
  *   - 2026-11-07: Authored for PBI-053 feature completion (DEC-FEAT-05).
  *   - 2026-12-28: Removed fabricated Walk Score/Transit/amenity fallbacks and static
  *     "Walkable Metro" badge; gated scorecard rendering on live available status.
+ *   - 2026-12-30: Replaced hardcoded straight-line disclaimer with provenance-driven
+ *     routed pedestrian network notice and added error prop support.
  * ============================================================
  */
 
@@ -50,12 +53,14 @@ import type { AccessibilityScorecard } from '@/types/accessibilityScorecard';
 export interface AccessibilityScorecardCardProps {
   scorecard: AccessibilityScorecard | null;
   isLoading?: boolean;
+  error?: string | null;
   className?: string;
 }
 
 export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProps> = ({
   scorecard,
   isLoading = false,
+  error = null,
   className,
 }) => {
   if (isLoading) {
@@ -109,7 +114,8 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
             Accessibility data unavailable for this parcel
           </p>
           <p className="text-[11px] leading-relaxed text-fg-secondary">
-            {scorecard?.unavailableReason ||
+            {error ||
+              scorecard?.unavailableReason ||
               'Live walkability, transit proximity, and 15-minute amenity counts are not currently connected for this parcel.'}
           </p>
         </div>
@@ -271,14 +277,14 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
         </div>
       </div>
 
-      {/* Mandatory Statutory & Methodological Disclaimer */}
+      {/* Routed Street-Network Provenance Notice */}
       <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-[11px] text-fg-secondary space-y-1">
         <div className="flex items-center gap-1.5 font-medium text-fg-secondary">
-          <AlertCircle className="h-3.5 w-3.5 text-surface-500 shrink-0" />
-          <span>Straight-Line Estimate Notice (SPEC-UPDATE-087)</span>
+          <AlertCircle className="h-3.5 w-3.5 text-fg-secondary shrink-0" />
+          <span>Routed Pedestrian Network ({scorecard.provenance.networkVersion})</span>
         </div>
         <p className="leading-relaxed text-[10px] text-fg-secondary">
-          Isochrone radii represent straight-line geodesic distance estimates (~5/10/15 min walking; unrouted). Terrain slope, perimeter walls, and pedestrian access gates may alter actual walking duration.
+          Isochrones and 15-minute amenity counts are computed on the routed pedestrian street network ({scorecard.provenance.networkVersion}; {scorecard.provenance.evidenceTier}). Terrain slope, perimeter walls, and pedestrian access gates may affect actual walking duration.
         </p>
       </div>
     </div>

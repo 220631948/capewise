@@ -52,6 +52,8 @@
  *   - 2026-12-28: Removed CBD coordinate fallback in PDF export, aligned Area resolution
  *     across SHAPE.STArea()/SHAPE_Area/areaSqm/extentM2/extentSqm, and replaced literal
  *     Category/Description zoning placeholders with unavailable labels.
+ *   - 2026-12-30: Wired AccessibilityScorecardCard to live POST /api/accessibility/scorecard
+ *     fetches with Bearer authentication and AbortController cleanup on parcel change/unmount.
  *
  * AI AGENT NOTES:
  *   - Design tokens: surface-*, primary-*, and state-* scales only
@@ -59,7 +61,7 @@
  * ============================================================
  */
 
-import React from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { 
   Building2, 
   Map, 
@@ -79,9 +81,12 @@ import { ParcelNextActionPanel } from '@/components/property/ParcelNextActionPan
 import { ParcelNotesPanel } from '@/components/property/ParcelNotesPanel';
 import { AccessibilityScorecardCard } from '@/components/property/AccessibilityScorecardCard';
 import { detectOwnershipChange } from '@/services/ownershipService';
+import { AuthContext } from '@/contexts/AuthContext';
+import { auth } from '@/lib/firebase';
 import { cn, scrubPopiaData } from '@/lib/utils';
 import { DossierTierComparisonTable } from '@/components/commercial/DossierTierComparisonTable';
 import { useToast } from '@/components/ui/useToast';
+import type { AccessibilityScorecard } from '@/types/accessibilityScorecard';
 import type { DrawerTabComponentProps } from './types';
 
 export function resolveParcelAreaSqm(feature: DrawerTabComponentProps['feature']): number | null {
@@ -160,11 +165,105 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
   className,
 }) => {
   const { toast } = useToast();
+  const authContext = useContext(AuthContext);
+  const authUser = authContext?.user ?? null;
   const erfLabel = feature ? `ERF ${feature.erfNumber || feature.id}` : 'this parcel';
   const featAny = feature as unknown as Record<string, unknown>;
   const resolvedAreaSqm = resolveParcelAreaSqm(feature);
   const { category: zoningCategoryLabel, code: zoningCodeLabel, rawCode: rawZoningCodeLabel } =
     resolveParcelZoningLabels(feature);
+
+  const parcelCoords = resolveParcelCoordinates(feature);
+  const coordLng = parcelCoords ? parcelCoords[0] : null;
+  const coordLat = parcelCoords ? parcelCoords[1] : null;
+  const parcelSg26 = String(
+    (featAny.sg26 as string | undefined) ||
+      (feature.properties?.sg26Code as string | undefined) ||
+      (feature.properties?.SG26 as string | undefined) ||
+      feature.id ||
+      feature.erfNumber ||
+      '',
+  ).trim();
+
+  const [scorecard, setScorecard] = useState<AccessibilityScorecard | null>(null);
+  const [isLoadingScorecard, setIsLoadingScorecard] = useState(false);
+  const [scorecardError, setScorecardError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (coordLng === null || coordLat === null || !parcelSg26) {
+      setScorecard(null);
+      setScorecardError(null);
+      setIsLoadingScorecard(false);
+      return;
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
+    setIsLoadingScorecard(true);
+    setScorecardError(null);
+    setScorecard(null);
+
+    (async () => {
+      try {
+        const token = authUser?.getIdToken
+          ? await authUser.getIdToken().catch(() => null)
+          : ((await auth?.currentUser?.getIdToken?.().catch(() => null)) ?? null);
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        };
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+
+        const response = await fetch('/api/accessibility/scorecard', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            parcelSg26,
+            origin: [coordLng, coordLat],
+          }),
+          signal: controller.signal,
+        });
+
+        if (!response.ok) {
+          const payload = (await response.json().catch(() => ({}))) as {
+            message?: string;
+            error?: string;
+          };
+          throw new Error(
+            payload.message ||
+              payload.error ||
+              `Accessibility scorecard request failed (HTTP ${response.status}).`,
+          );
+        }
+
+        const data = (await response.json()) as AccessibilityScorecard;
+        if (!cancelled) {
+          setScorecard(data);
+        }
+      } catch (err: unknown) {
+        if (cancelled || (err instanceof Error && err.name === 'AbortError')) {
+          return;
+        }
+        setScorecard(null);
+        setScorecardError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load accessibility scorecard for this parcel.',
+        );
+      } finally {
+        if (!cancelled) {
+          setIsLoadingScorecard(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [feature.id, parcelSg26, coordLng, coordLat, authUser]);
   return (
     <div className={cn("space-y-4", className)}>
       {/* Enhanced Property Overview Card */}
@@ -329,7 +428,12 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
       <ParcelNotesPanel parcel={feature as unknown as Record<string, unknown>} className="mt-3" />
 
       {/* PBI-053: 15-Minute City & Transit Accessibility Scorecard */}
-      <AccessibilityScorecardCard scorecard={null} className="mt-3" />
+      <AccessibilityScorecardCard
+        scorecard={scorecard}
+        isLoading={isLoadingScorecard}
+        error={scorecardError}
+        className="mt-3"
+      />
 
       {/* Raw Source Attributes Expander */}
       <details className="group">

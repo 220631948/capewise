@@ -62,6 +62,8 @@ import {
   type PlanningBigQueryQueryOptions,
 } from './planningWorkspaceRoutes.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
+import type { AccessibilityScorecard } from '../../types/accessibilityScorecard.ts';
+import type { AccessibilityScorecardService } from '../../services/urban/AccessibilityScorecardService.ts';
 
 const FIXED_DATE = new Date('2026-12-27T12:00:00.000Z');
 
@@ -201,6 +203,7 @@ interface StartServerOptions {
   suburbs?: SuburbListItem[];
   fetchImpl?: typeof fetch;
   bqRows?: Array<{ feature_count?: number; amenity_count?: number }>;
+  accessibilityScorecardService?: Pick<AccessibilityScorecardService, 'computeScorecard'>;
 }
 
 async function startTestServer(opts: StartServerOptions = {}) {
@@ -262,6 +265,9 @@ async function startTestServer(opts: StartServerOptions = {}) {
     isCommercialClearanceApproved: () => opts.commercialClearanceApproved ?? false,
     increment: (n: number) => ({ __inc: n }),
     now: () => FIXED_DATE,
+    ...(opts.accessibilityScorecardService
+      ? { accessibilityScorecardService: opts.accessibilityScorecardService }
+      : {}),
   };
 
   const testPlanningLimiter = rateLimit({
@@ -702,5 +708,95 @@ test('stripPopiaPii runs in linear time on adversarial inputs without ReDoS', ()
   assert.equal(
     stripPopiaPii('Contact user+tag@sub.capetown.gov.za. or 082 555 1234, ID 8501015009087.'),
     'Contact [redacted-email]. or [redacted-phone], ID [redacted-id].',
+  );
+});
+
+test('GET /api/planning/workspace returns routed-network bands and real categoryCoverage when accessibilityScorecardService is available', async () => {
+  const makeContour = (halfDeg: number, contour: number): GeoJSON.Feature<GeoJSON.Polygon> => ({
+    type: 'Feature',
+    properties: { contour },
+    geometry: {
+      type: 'Polygon',
+      coordinates: [[
+        [18.389 - halfDeg, -33.916 - halfDeg],
+        [18.389 + halfDeg, -33.916 - halfDeg],
+        [18.389 + halfDeg, -33.916 + halfDeg],
+        [18.389 - halfDeg, -33.916 + halfDeg],
+        [18.389 - halfDeg, -33.916 - halfDeg],
+      ]],
+    },
+  });
+
+  const mockScorecard: AccessibilityScorecard = {
+    parcelSg26: 'suburb-sea-point',
+    status: 'available',
+    walkScore15Min: 80,
+    transitScore15Min: 70,
+    amenitiesWithin15MinWalk: {
+      schools: 2,
+      healthcare: 1,
+      groceryRetail: 5,
+      publicParks: 3,
+      mycitiBusStops: 4,
+      railStations: 0,
+    },
+    isochroneContours: {
+      minutes5: makeContour(0.003, 5),
+      minutes10: makeContour(0.006, 10),
+      minutes15: makeContour(0.009, 15),
+      networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+    },
+    provenance: {
+      networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+      evidenceTier: 'Tier 0',
+    },
+  };
+
+  const { baseUrl } = await startTestServer({
+    accessibilityScorecardService: {
+      async computeScorecard() {
+        return mockScorecard;
+      },
+    },
+  });
+
+  const res = await fetch(`${baseUrl}/api/planning/workspace?suburb=Sea+Point`);
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as Record<string, any>;
+  const accessibility = body.studios.accessibility;
+
+  assert.equal(accessibility.provenance.availability, 'live');
+  assert.equal(accessibility.provenance.version, 'OSM_WESTERN_CAPE_2026_Q4');
+  assert.ok(accessibility.profile, 'expected routed FifteenMinuteCityProfile');
+  assert.equal(accessibility.profile.walkingScore, 80);
+  assert.equal(accessibility.profile.transitScore, 70);
+  assert.equal(accessibility.profile.networkDatasetVersion, 'OSM_WESTERN_CAPE_2026_Q4');
+  assert.equal(accessibility.profile.isochroneBands.length, 3);
+  for (const band of accessibility.profile.isochroneBands) {
+    assert.equal(band.geometryKind, 'routed-network');
+  }
+  const band15 = accessibility.profile.isochroneBands.find((b: any) => b.timeMinutes === 15);
+  assert.equal(band15.categoryCoverage.school, 2);
+  assert.equal(band15.categoryCoverage.clinic, 1);
+  assert.equal(band15.categoryCoverage.food_grocery, 5);
+  assert.equal(band15.categoryCoverage.park_open_space, 3);
+  assert.equal(band15.categoryCoverage.public_transport_stop, 4);
+});
+
+test('GET /api/planning/workspace returns explicit unavailable accessibility state with no synthetic fallback when routing is unavailable', async () => {
+  const { baseUrl } = await startTestServer({
+    commercialClearanceApproved: true,
+  });
+
+  const res = await fetch(`${baseUrl}/api/planning/workspace?suburb=Sea+Point`);
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as Record<string, any>;
+  const accessibility = body.studios.accessibility;
+
+  assert.equal(accessibility.profile, null);
+  assert.equal(accessibility.provenance.availability, 'unavailable');
+  assert.ok(
+    typeof accessibility.provenance.note === 'string' && accessibility.provenance.note.length > 0,
+    'expected explicit unavailability reason',
   );
 });

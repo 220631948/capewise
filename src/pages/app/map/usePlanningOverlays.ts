@@ -34,6 +34,8 @@
  * CHANGE NOTES:
  *   - 2026-11-17: Extracted from MapPage.tsx (M2). Effect bodies are
  *     byte-identical; only the surrounding hook wrapper is new.
+ *   - 2026-12-30: Added retryCounter state so handleRetryPlanningOverlays
+ *     re-triggers POST /api/accessibility/scorecard after a failure.
  *
  * AI AGENT NOTES:
  *   - The `cancelled` guards prevent a stale layer/erf change from writing over
@@ -79,6 +81,7 @@ export function usePlanningOverlays({
   const [planningHotspotsGeoJSON, setPlanningHotspotsGeoJSON] = useState<any>(null);
   const [planningOverlayError, setPlanningOverlayError] = useState<string | null>(null);
   const [planningOverlayLoading, setPlanningOverlayLoading] = useState(false);
+  const [retryCounter, setRetryCounter] = useState(0);
 
   // Load dynamic planning overlays GeoJSON data when activated in LayerPanel
   const selectedCenterStr = selectedErf?.center ? (Array.isArray(selectedErf.center) ? selectedErf.center.join(',') : `${(selectedErf.center as any).lng},${(selectedErf.center as any).lat}`) : '';
@@ -152,7 +155,7 @@ export function usePlanningOverlays({
       cancelled = true;
       controller.abort();
     };
-  }, [activeLayers, selectedErf?.id, selectedErf?.sg26, selectedErf?.center, selectedCenterStr, fetchImpl, getIdToken]);
+  }, [activeLayers, selectedErf?.id, selectedErf?.sg26, selectedErf?.center, selectedCenterStr, fetchImpl, getIdToken, retryCounter]);
 
   useEffect(() => {
     let cancelled = false;
@@ -205,6 +208,7 @@ export function usePlanningOverlays({
     setPlanningFloodlinesGeoJSON(null);
     setPlanningHotspotsGeoJSON(null);
     setPlanningIsochronesGeoJSON(null);
+    setRetryCounter((count) => count + 1);
   }, []);
 
   // Surface planning overlay loading failures (loading/empty/error/stale) via toast, not silent console only
