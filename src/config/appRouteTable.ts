@@ -30,6 +30,8 @@
  *     strict 1:1 parity against APP_ROUTE_MANIFEST by routeManifest.unit.test.ts
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Opened /app/suburbs, /app/areas/:areaId, /app/parcel/:parcelId,
+ *     and /app/areas redirect to guard: 'public' for guest discovery previews.
  *   - 2026-12-23: Split zero-dependency routing table out of routeManifest.ts
  *     so src/App.tsx does not pull 40+ workspace Lucide icons and search
  *     metadata into the eager `/` landing chunk.
@@ -75,7 +77,7 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
   { path: 'planning/wizard', fullPath: '/app/planning/wizard', canonicalTarget: '/app/planning/wizard', disposition: 'nav', guard: 'auth' },
   { path: 'heritage', fullPath: '/app/heritage', canonicalTarget: '/app/heritage', disposition: 'nav', guard: 'public' },
   { path: 'solar', fullPath: '/app/solar', canonicalTarget: '/app/solar', disposition: 'nav', guard: 'auth' },
-  { path: 'suburbs', fullPath: '/app/suburbs', canonicalTarget: '/app/suburbs', disposition: 'nav', guard: 'auth' },
+  { path: 'suburbs', fullPath: '/app/suburbs', canonicalTarget: '/app/suburbs', disposition: 'nav', guard: 'public' },
   { path: 'appeals', fullPath: '/app/appeals', canonicalTarget: '/app/appeals', disposition: 'nav', guard: 'auth' },
 
   // Pipelines & Work
@@ -122,11 +124,11 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
   { path: 'projects/:projectId', fullPath: '/app/projects/:projectId', canonicalTarget: '/app/projects/:projectId', disposition: 'subroute', guard: 'auth' },
   { path: 'team/:uid/edit', fullPath: '/app/team/:uid/edit', canonicalTarget: '/app/team/:uid/edit', disposition: 'subroute', guard: 'role', allowedRoles: TENANT_OR_SUPER_ADMIN },
   { path: 'roles/:roleId/edit', fullPath: '/app/roles/:roleId/edit', canonicalTarget: '/app/roles/:roleId/edit', disposition: 'subroute', guard: 'role', allowedRoles: TENANT_OR_SUPER_ADMIN },
-  { path: 'parcel/:parcelId', fullPath: '/app/parcel/:parcelId', canonicalTarget: '/app/parcel/:parcelId', disposition: 'subroute', guard: 'auth' },
-  { path: 'areas/:areaId', fullPath: '/app/areas/:areaId', canonicalTarget: '/app/areas/:areaId', disposition: 'subroute', guard: 'auth' },
+  { path: 'parcel/:parcelId', fullPath: '/app/parcel/:parcelId', canonicalTarget: '/app/parcel/:parcelId', disposition: 'subroute', guard: 'public' },
+  { path: 'areas/:areaId', fullPath: '/app/areas/:areaId', canonicalTarget: '/app/areas/:areaId', disposition: 'subroute', guard: 'public' },
 
   // Legacy redirect aliases
-  { path: 'areas', fullPath: '/app/areas', canonicalTarget: '/app/suburbs', disposition: 'redirect', guard: 'auth', redirectTo: '/app/suburbs' },
+  { path: 'areas', fullPath: '/app/areas', canonicalTarget: '/app/suburbs', disposition: 'redirect', guard: 'public', redirectTo: '/app/suburbs' },
   { path: 'workspace', fullPath: '/app/workspace', canonicalTarget: '/app/projects', disposition: 'redirect', guard: 'auth', redirectTo: '/app/projects' },
   { path: 'feature-verification', fullPath: '/app/feature-verification', canonicalTarget: '/app/verification', disposition: 'redirect', guard: 'auth', redirectTo: '/app/verification' },
   { path: 'rezoning-wizard', fullPath: '/app/rezoning-wizard', canonicalTarget: '/app/planning/wizard', disposition: 'redirect', guard: 'auth', redirectTo: '/app/planning/wizard' },
