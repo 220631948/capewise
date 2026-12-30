@@ -37,6 +37,8 @@ type StoredDoc = Record<string, unknown>;
 
 function makeInMemoryDb() {
   const store = new Map<string, Map<string, StoredDoc>>();
+  const hashStore = new Map<string, StoredDoc>();
+  let batchCommitCount = 0;
 
   const getTenantMap = (tenantId: string) => {
     let map = store.get(tenantId);
@@ -47,8 +49,81 @@ function makeInMemoryDb() {
     return map;
   };
 
+  type DocRef = {
+    __kind: 'tenant_key' | 'hash';
+    tenantId?: string;
+    id: string;
+    get: () => Promise<{ id: string; exists: boolean; data: () => StoredDoc | undefined }>;
+    set: (payload: StoredDoc, opts?: { merge?: boolean }) => Promise<void>;
+    update: (patch: StoredDoc) => Promise<void>;
+  };
+
+  const applySet = (ref: DocRef, payload: StoredDoc, opts?: { merge?: boolean }) => {
+    if (ref.__kind === 'hash') {
+      const prev = opts?.merge ? hashStore.get(ref.id) ?? {} : {};
+      hashStore.set(ref.id, { ...prev, ...payload });
+      return;
+    }
+    const map = getTenantMap(ref.tenantId!);
+    const prev = opts?.merge ? map.get(ref.id) ?? {} : {};
+    map.set(ref.id, { ...prev, ...payload });
+  };
+
+  const applyUpdate = (ref: DocRef, patch: StoredDoc) => {
+    if (ref.__kind === 'hash') {
+      const existing = hashStore.get(ref.id);
+      if (!existing) throw new Error('Document does not exist');
+      hashStore.set(ref.id, { ...existing, ...patch });
+      return;
+    }
+    const map = getTenantMap(ref.tenantId!);
+    const existing = map.get(ref.id);
+    if (!existing) throw new Error('Document does not exist');
+    map.set(ref.id, { ...existing, ...patch });
+  };
+
   const db = {
+    batch() {
+      const ops: Array<() => void> = [];
+      return {
+        set(ref: DocRef, payload: StoredDoc, opts?: { merge?: boolean }) {
+          ops.push(() => applySet(ref, payload, opts));
+        },
+        update(ref: DocRef, patch: StoredDoc) {
+          ops.push(() => applyUpdate(ref, patch));
+        },
+        async commit() {
+          for (const op of ops) op();
+          batchCommitCount += 1;
+        },
+      };
+    },
     collection(col1: string) {
+      if (col1 === 'api_key_hashes') {
+        return {
+          doc(tokenHash: string): DocRef {
+            const ref: DocRef = {
+              __kind: 'hash',
+              id: tokenHash,
+              async get() {
+                const data = hashStore.get(tokenHash);
+                return {
+                  id: tokenHash,
+                  exists: Boolean(data),
+                  data: () => (data ? { ...data } : undefined),
+                };
+              },
+              async set(payload: StoredDoc, opts?: { merge?: boolean }) {
+                applySet(ref, payload, opts);
+              },
+              async update(patch: StoredDoc) {
+                applyUpdate(ref, patch);
+              },
+            };
+            return ref;
+          },
+        };
+      }
       assert.equal(col1, 'tenants');
       return {
         doc(tenantId: string) {
@@ -65,8 +140,11 @@ function makeInMemoryDb() {
                   }));
                   return { docs };
                 },
-                doc(keyId: string) {
-                  return {
+                doc(keyId: string): DocRef {
+                  const ref: DocRef = {
+                    __kind: 'tenant_key',
+                    tenantId,
+                    id: keyId,
                     async get() {
                       const map = getTenantMap(tenantId);
                       const data = map.get(keyId);
@@ -76,17 +154,14 @@ function makeInMemoryDb() {
                         data: () => (data ? { ...data } : undefined),
                       };
                     },
-                    async set(payload: StoredDoc) {
-                      const map = getTenantMap(tenantId);
-                      map.set(keyId, { ...payload });
+                    async set(payload: StoredDoc, opts?: { merge?: boolean }) {
+                      applySet(ref, payload, opts);
                     },
                     async update(patch: StoredDoc) {
-                      const map = getTenantMap(tenantId);
-                      const existing = map.get(keyId);
-                      if (!existing) throw new Error('Document does not exist');
-                      map.set(keyId, { ...existing, ...patch });
+                      applyUpdate(ref, patch);
                     },
                   };
+                  return ref;
                 },
               };
             },
@@ -96,7 +171,7 @@ function makeInMemoryDb() {
     },
   };
 
-  return { db, store };
+  return { db, store, hashStore, getBatchCommitCount: () => batchCommitCount };
 }
 
 async function withApiKeysServer(
@@ -207,7 +282,7 @@ test('GET/POST/DELETE /api/keys reject non-admin callers with 403', async () => 
 });
 
 test('tenant_admin can create, list without plaintext, and permanently revoke tenant-scoped API keys', async () => {
-  const { db, store } = makeInMemoryDb();
+  const { db, store, hashStore, getBatchCommitCount } = makeInMemoryDb();
   const identities: Record<string, RequesterIdentity> = {
     'tok-admin-a': {
       uid: 'u-admin-a',
@@ -253,13 +328,23 @@ test('tenant_admin can create, list without plaintext, and permanently revoke te
       assert.equal(createBody.key.keyPrefix, 'cw_live_0123');
       assert.equal(createBody.key.last4, 'cdef');
 
-      // Verify Firestore stores only SHA-256 hash and NEVER plaintext token
+      // Verify Firestore stores only SHA-256 hash and NEVER plaintext token,
+      // and atomically populates /api_key_hashes/{tokenHash}
       const stored = store.get('tenant-A')?.get('key-1');
       assert.ok(stored, 'key document must be persisted under tenant-A');
       assert.equal('token' in stored, false, 'plaintext token must never be persisted');
       const expectedHash = crypto.createHash('sha256').update(fixedToken).digest('hex');
       assert.equal(stored.tokenHash, expectedHash);
       assert.equal(stored.status, 'active');
+
+      const hashDoc = hashStore.get(expectedHash);
+      assert.ok(hashDoc, '/api_key_hashes/{tokenHash} must be created atomically');
+      assert.equal('token' in hashDoc, false, 'plaintext token must never be stored in api_key_hashes');
+      assert.equal(hashDoc.keyId, 'key-1');
+      assert.equal(hashDoc.tenantId, 'tenant-A');
+      assert.equal(hashDoc.status, 'active');
+      assert.equal(hashDoc.revokedAt, null);
+      assert.equal(getBatchCommitCount(), 1, 'create must commit atomically via a single batch');
 
       // 2. List keys in tenant-A returns metadata without plaintext or tokenHash
       const listRes = await realFetch(`${baseUrl}/api/keys`, { headers: headersA });
@@ -291,6 +376,15 @@ test('tenant_admin can create, list without plaintext, and permanently revoke te
       });
       assert.equal(revokeRes.status, 200);
       assert.deepEqual(await revokeRes.json(), { success: true, id: 'key-1' });
+
+      // Both /tenants/tenant-A/api_keys/key-1 and /api_key_hashes/{tokenHash} must be revoked atomically
+      const revokedStored = store.get('tenant-A')?.get('key-1');
+      const revokedHash = hashStore.get(expectedHash);
+      assert.equal(revokedStored?.status, 'revoked');
+      assert.equal(revokedHash?.status, 'revoked');
+      assert.ok(typeof revokedHash?.revokedAt === 'string' && revokedHash.revokedAt.length > 0);
+      assert.equal(revokedHash?.revokedBy, 'u-admin-a');
+      assert.equal(getBatchCommitCount(), 2, 'revoke must commit atomically via a single batch');
 
       // 5. Revoked key is excluded from subsequent GET and cannot be revoked again
       const listAfterRevoke = await (await realFetch(`${baseUrl}/api/keys`, { headers: headersA })).json();

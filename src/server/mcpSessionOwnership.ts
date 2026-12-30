@@ -67,19 +67,36 @@ function normalizeNonEmptyString(value: unknown): string | null {
 
 /**
  * Extracts a normalized MCP caller principal from the authenticateMcp result.
- * When `decoded` is present (Firebase ID token), the caller is classified as
- * `'bearer'` with `ownerUid` derived from `decoded.uid` even if downstream
- * profile/role resolution fails. Otherwise the caller is `'api_key'`.
+ * - When `decoded` carries a tenant API key principal (`role === 'api_key'` or
+ *   `uid` starting with `'apikey:'`), the caller is classified as `'api_key'`
+ *   strictly bound to `ownerUid` (`apikey:<keyId>`) and `tenantId`.
+ * - When `decoded` is a verified Firebase ID token, the caller is classified as
+ *   `'bearer'` with `ownerUid` derived from `decoded.uid` even if downstream
+ *   profile/role resolution fails.
+ * - Otherwise (legacy shared `CAPEWISE_MCP_API_KEY`), the caller is an unbound
+ *   `'api_key'` principal (`ownerUid: null, tenantId: null`).
  */
 export function extractMcpCallerPrincipal(
-  decoded?: { uid?: unknown; tenantId?: unknown } | null,
+  decoded?: { uid?: unknown; tenantId?: unknown; role?: unknown } | null,
   resolvedTenantId?: string | null
 ): McpSseCallerPrincipal {
   if (decoded) {
+    const ownerUid = normalizeNonEmptyString(decoded.uid);
+    const tenantId = normalizeNonEmptyString(resolvedTenantId) ?? normalizeNonEmptyString(decoded.tenantId);
+    const isTenantApiKey =
+      decoded.role === 'api_key' ||
+      (ownerUid !== null && ownerUid.startsWith('apikey:'));
+    if (isTenantApiKey) {
+      return {
+        authMode: 'api_key',
+        ownerUid,
+        tenantId,
+      };
+    }
     return {
       authMode: 'bearer',
-      ownerUid: normalizeNonEmptyString(decoded.uid),
-      tenantId: normalizeNonEmptyString(resolvedTenantId) ?? normalizeNonEmptyString(decoded.tenantId),
+      ownerUid,
+      tenantId,
     };
   }
   return {
@@ -92,7 +109,7 @@ export function extractMcpCallerPrincipal(
 /**
  * Verifies whether `caller` is allowed to POST JSON-RPC messages to `session`.
  * Fails closed on mismatched auth modes, missing/mismatched Bearer UIDs,
- * or conflicting non-null tenant IDs.
+ * cross-tenant/cross-key tenant API key requests, or conflicting non-null tenant IDs.
  */
 export function isMcpSessionOwner(
   session: Pick<McpSseSessionRecord, 'authMode' | 'ownerUid' | 'tenantId'>,
@@ -115,7 +132,19 @@ export function isMcpSessionOwner(
     return true;
   }
 
-  // Both session and caller authenticated via API key
+  // Both session and caller authenticated via API key.
+  // Tenant-bound API keys must match ownerUid (apikey:<keyId>) AND tenantId strictly,
+  // and may never cross into legacy shared service-key sessions (or vice versa).
+  const isTenantBoundSession = session.ownerUid !== null || session.tenantId !== null;
+  const isTenantBoundCaller = caller.ownerUid !== null || caller.tenantId !== null;
+  if (isTenantBoundSession || isTenantBoundCaller) {
+    if (!session.ownerUid || !caller.ownerUid || !session.tenantId || !caller.tenantId) {
+      return false;
+    }
+    return session.ownerUid === caller.ownerUid && session.tenantId === caller.tenantId;
+  }
+
+  // Both session and caller authenticated via legacy shared service API key
   return true;
 }
 
