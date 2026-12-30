@@ -12,7 +12,7 @@
  *   - Hash raw API keys with SHA-256 (never persist or log plaintext keys)
  *   - Extract API keys from `x-api-key` or `Authorization: Bearer cw_live_*`
  *   - Verify active keys via `/api_key_hashes/{keyHash}` and reject revoked/invalid keys
- *   - Record `lastUsedAt` on `/tenants/{tenantId}/apiKeys/{keyId}` upon valid use
+ *   - Record `lastUsedAt` on `/tenants/{tenantId}/api_keys/{keyId}` upon valid use
  *   - Compose API key authentication with Firebase ID token `createRequireAuth`
  *
  * ARCHITECTURE ROLE:
@@ -36,6 +36,7 @@
  *           or HTTP 401 on invalid/revoked key.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Unified `lastUsedAt` writes onto canonical `/tenants/{tenantId}/api_keys/{keyId}`.
  *   - 2026-12-24: Initial implementation for tenant-scoped B2B API key auth.
  *
  * AI AGENT NOTES:
@@ -141,7 +142,7 @@ export async function verifyTenantApiKey(
 
   const nowIso = (deps.now ? deps.now() : new Date()).toISOString();
   try {
-    const keyDocRef = db.collection('tenants').doc(tenantId).collection('apiKeys').doc(keyId);
+    const keyDocRef = db.collection('tenants').doc(tenantId).collection('api_keys').doc(keyId);
     if (typeof keyDocRef.set === 'function') {
       await keyDocRef.set({ lastUsedAt: nowIso }, { merge: true });
     } else if (typeof keyDocRef.update === 'function') {
