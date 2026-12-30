@@ -46,6 +46,9 @@
  *     Slide-over JSX, deal updates, stage moves, print dialog trigger
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added "Draft Executive Summary" AI drafting control in the
+ *     Underwriting tab with deterministic fallback, editable review block, and
+ *     reviewed summary forwarding into buildDealMemoPdfBytes.
  *   - 2026-09-25: Created for Task 02 of evidence-to-decision-pipeline campaign.
  *     Implements slide-over DealDossierDrawer with advisory DD banner,
  *     coctFY2025 rates breakdown, and 1-click IC memo print.
@@ -66,7 +69,7 @@
  * ============================================================
  */
 
-import React, { useContext, useState, useMemo } from 'react';
+import React, { useContext, useState, useMemo, useEffect, useId } from 'react';
 import { useNavigate } from 'react-router';
 import type {
   ChecklistEvidenceMetadata,
@@ -97,6 +100,7 @@ import {
   validateDueDiligenceAttachmentFile,
   type DossierDealRecord,
 } from '@/components/deals/dossier/dealDossierDerivations';
+import { draftDealExecutiveSummary } from '@/components/deals/dossier/dealExecutiveSummaryDrafter';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { downloadPdfBytes } from '@/utils/blobDownload';
@@ -118,6 +122,7 @@ import {
   ExternalLink,
   Paperclip,
   Upload,
+  Sparkles,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatZar } from '@/utils/formatters';
@@ -150,6 +155,13 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   const currentReviewerUid = authContext?.user?.uid || deal?.ownerUid || 'analyst';
   const [activeTab, setActiveTab] = useState<DossierTab>('underwriting');
   const [isExportingMemo, setIsExportingMemo] = useState(false);
+  const [executiveSummary, setExecutiveSummary] = useState('');
+  const [isDraftingSummary, setIsDraftingSummary] = useState(false);
+  const executiveSummaryId = useId();
+
+  useEffect(() => {
+    setExecutiveSummary('');
+  }, [deal?.id]);
 
   // Document-backed attestation form state per checklist item
   const [attestingItemId, setAttestingItemId] = useState<string | null>(null);
@@ -199,9 +211,11 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
         '@/components/deals/dossier/DealMemoPDFReport'
       );
       const resolvedBranding = await brandingPromise;
+      const trimmedSummary = executiveSummary.trim();
       const pdfBytes = await buildDealMemoPdfBytes({
         deal,
         branding: resolvedBranding,
+        ...(trimmedSummary ? { executiveSummary: trimmedSummary } : {}),
       });
 
       const parcelSegment = deal.parcelId.replace(/[^a-zA-Z0-9_-]+/g, '_') || 'Parcel';
@@ -351,6 +365,39 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
       setNoiError('Could not save NOI underwriting schedule. Please try again.');
     } finally {
       setIsSavingNoi(false);
+    }
+  };
+
+  const handleDraftExecutiveSummary = async () => {
+    if (isDraftingSummary) return;
+    setIsDraftingSummary(true);
+    try {
+      const ddSummary = {
+        spatialFindings,
+        dueDiligenceList,
+        verifiedCount: documentBackedCount,
+        isAllVerified: isDocumentBackedComplete,
+      };
+      const result = await draftDealExecutiveSummary(deal, ratesData, zoningInfo, ddSummary);
+      setExecutiveSummary(result.text);
+      if (result.source === 'gemini') {
+        toast({
+          title: 'Executive Summary Drafted (Gemini AI)',
+          description: 'Server-mediated IC underwriting overview generated from dossier evidence.',
+        });
+      } else if (result.source === 'fallback') {
+        toast({
+          title: 'Executive Summary Drafted (Deterministic Fallback)',
+          description: 'Generated using rule-based underwriting template (AI unavailable or unauthenticated).',
+        });
+      } else {
+        toast({
+          title: 'Executive Summary Drafted (Fallback)',
+          description: 'Generated using rule-based underwriting template.',
+        });
+      }
+    } finally {
+      setIsDraftingSummary(false);
     }
   };
 
@@ -578,13 +625,13 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
         className="w-full max-w-2xl sm:max-w-2xl bg-surface-900 border-l border-surface-800 shadow-2xl flex flex-col h-full p-0 gap-0"
       >
         {/* Drawer Header */}
-        <div className="p-4 sm:p-5 border-b border-surface-800 bg-surface-900/60 flex items-start justify-between gap-4">
+        <div className="p-4 sm:p-5 border-b border-border-default bg-elevated flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 mb-1 flex-wrap">
-              <span className="p-1 rounded-md bg-primary-500/10 text-primary-400 border border-primary-500/20">
+              <span className="p-1 rounded-md bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20">
                 <Building2 className="w-4 h-4" />
               </span>
-              <SheetTitle id="deal-dossier-title" className="text-base sm:text-lg font-bold font-display text-surface-100 truncate">
+              <SheetTitle id="deal-dossier-title" className="text-base sm:text-lg font-bold font-display text-fg-primary truncate">
                 {deal.projectName}
               </SheetTitle>
               <SheetDescription className="sr-only">
@@ -596,18 +643,18 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                   ? 'bg-state-error/20 text-state-error border-state-error/30'
                   : deal.priority === 'Medium'
                   ? 'bg-state-warning/20 text-state-warning border-state-warning/30'
-                  : 'bg-surface-800 text-surface-300 border-surface-700'
+                  : 'bg-muted text-fg-secondary border-border-default'
               )}>
                 {deal.priority}
               </span>
             </div>
 
-            <div className="flex items-center gap-2 text-xs text-surface-400 font-mono">
-              <MapPin className="w-3.5 h-3.5 text-surface-500 shrink-0" />
-              <span className="text-primary-400 font-semibold">[{deal.parcelId}]</span>
+            <div className="flex items-center gap-2 text-xs text-fg-secondary font-mono">
+              <MapPin className="w-3.5 h-3.5 text-fg-muted shrink-0" />
+              <span className="text-primary-600 dark:text-primary-400 font-semibold">[{deal.parcelId}]</span>
               <span className="truncate">{deal.address || 'Cape Town Metro'}</span>
               {dossier && (
-                <span className="px-1.5 py-0.2 rounded bg-primary-500/10 text-primary-400 border border-primary-500/20 text-[10px]">
+                <span className="px-1.5 py-0.2 rounded bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/20 text-[10px]">
                   v{dossier.snapshotVersion} Snapshot
                 </span>
               )}
@@ -620,10 +667,10 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               variant="outline"
               size="sm"
               onClick={handleInspectMap}
-              className="bg-surface-800 hover:bg-surface-700 border-surface-700 text-surface-200 text-xs gap-1.5 h-8"
+              className="bg-elevated hover:bg-muted border-border-default text-fg-primary text-xs gap-1.5 h-8"
               title="Inspect on Interactive Map"
             >
-              <MapIcon className="w-3.5 h-3.5 text-primary-400" />
+              <MapIcon className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
               <span className="hidden sm:inline">Map</span>
             </Button>
 
@@ -743,15 +790,15 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                     {formatNetAnnualYield(noiSummary?.netAnnualYield)}
                   </span>
                 </div>
-                <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Rates Factor</span>
-                  <span className="text-base font-bold text-primary-400 font-mono">
+                <div className="p-3 bg-muted/60 border border-border-default rounded-xl">
+                  <span className="text-[10px] text-fg-muted block uppercase font-mono">Rates Factor</span>
+                  <span className="text-base font-bold text-primary-600 dark:text-primary-400 font-mono">
                     {((ratesData.rateFactor || 0) * 100).toFixed(2)}%
                   </span>
                 </div>
-                <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Total Overhead</span>
-                  <span className="text-base font-bold text-primary-400 font-mono">
+                <div className="p-3 bg-muted/60 border border-border-default rounded-xl">
+                  <span className="text-[10px] text-fg-muted block uppercase font-mono">Total Overhead</span>
+                  <span className="text-base font-bold text-primary-600 dark:text-primary-400 font-mono">
                     {formatZar(ratesData.totalMonthlyOverhead, DEAL_DOSSIER_ZAR_OPTIONS)}/mo
                   </span>
                 </div>
@@ -799,6 +846,44 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                   <span className="text-surface-200">Total Est. Monthly Municipal Overhead:</span>
                   <span className="text-state-success">{formatZar(ratesData.totalMonthlyOverhead, DEAL_DOSSIER_ZAR_OPTIONS)} / mo</span>
                 </div>
+              </div>
+
+              {/* IC Memo Executive Summary Drafter */}
+              <div className="p-4 bg-muted/60 border border-border-default rounded-xl space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <label
+                      htmlFor={executiveSummaryId}
+                      className="text-xs font-bold text-fg-primary block"
+                    >
+                      IC Memo Executive Summary
+                    </label>
+                    <p className="text-[11px] text-fg-secondary">
+                      Synthesizes rates, fail-closed zoning, and due-diligence risks for the exported IC Memo PDF.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void handleDraftExecutiveSummary()}
+                    disabled={isDraftingSummary}
+                    aria-busy={isDraftingSummary}
+                    className="bg-elevated hover:bg-muted border-border-control text-fg-primary text-xs font-semibold gap-1.5 min-h-[36px]"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                    <span>{isDraftingSummary ? 'Drafting…' : 'Draft Executive Summary'}</span>
+                  </Button>
+                </div>
+
+                <textarea
+                  id={executiveSummaryId}
+                  rows={6}
+                  value={executiveSummary}
+                  onChange={(e) => setExecutiveSummary(e.target.value)}
+                  placeholder="Click Draft Executive Summary to generate an editable underwriting overview and risk list before exporting the IC Memo PDF..."
+                  className="w-full rounded-lg border border-border-control bg-elevated p-2.5 text-xs text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                />
               </div>
 
               {/* NOI Underwriting Schedule */}
@@ -1023,11 +1108,11 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               </div>
 
               {/* Legal Formula Citation */}
-              <div className="p-3 bg-surface-900/40 border border-surface-800/80 rounded-xl flex items-start gap-2 text-[11px] text-surface-400">
-                <ShieldCheck className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" />
+              <div className="p-3 bg-muted/60 border border-border-default rounded-xl flex items-start gap-2 text-[11px] text-fg-secondary">
+                <ShieldCheck className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" />
                 <div>
-                  <div className="font-semibold text-surface-300">Statutory Citation & Compliance</div>
-                  <p className="mt-0.5">{ratesData.formulaRef}. Underwriting values are preserved as timestamped snapshots upon deal creation. CapeWise does not perform live Deeds Office or City of Cape Town registry queries.</p>
+                  <div className="font-semibold text-fg-primary">Statutory Citation & Compliance</div>
+                  <p className="mt-0.5">{ratesData.formulaRef}. Underwriting values are preserved as frozen audit-proof snapshots upon deal creation.</p>
                 </div>
               </div>
               </div>
@@ -1059,9 +1144,9 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               )}
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
-                  <span className="text-[10px] text-surface-400 block uppercase font-mono">Zoning Scheme</span>
-                  <span className="text-base font-bold text-primary-400 font-mono">{zoningInfo.zoningCode}</span>
+                <div className="p-3 bg-muted/60 border border-border-default rounded-xl">
+                  <span className="text-[10px] text-fg-muted block uppercase font-mono">Zoning Scheme</span>
+                  <span className="text-base font-bold text-primary-600 dark:text-primary-400 font-mono">{zoningInfo.zoningCode}</span>
                 </div>
                 <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
                   <span className="text-[10px] text-surface-400 block uppercase font-mono">Floor Factor (FAR)</span>
@@ -1155,14 +1240,14 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
           >
             {activeTab === 'checklist' && (
             <div className="space-y-4">
-              <div className="p-3 bg-surface-900/60 border border-surface-800 rounded-xl">
+              <div className="p-3 bg-muted/60 border border-border-default rounded-xl">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-semibold text-surface-200">Document-Backed Due Diligence Progress</span>
-                  <span className="text-xs font-mono font-bold text-primary-400">
+                  <span className="text-xs font-semibold text-fg-primary">Document-Backed Due Diligence Progress</span>
+                  <span className="text-xs font-mono font-bold text-primary-600 dark:text-primary-400">
                     {dueDiligenceList.length > 0 ? Math.round((documentBackedCount / dueDiligenceList.length) * 100) : 0}%
                   </span>
                 </div>
-                <div className="w-full bg-surface-800 rounded-full h-2 overflow-hidden">
+                <div className="w-full bg-canvas rounded-full h-2 overflow-hidden border border-border-subtle">
                   <div
                     className={cn(
                       'h-full transition-all duration-300',
@@ -1458,9 +1543,9 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               type="button"
               variant="outline"
               onClick={handleInspectMap}
-              className="bg-surface-800 hover:bg-surface-700 border-surface-700 text-surface-200 text-xs gap-1.5 min-h-[44px]"
+              className="bg-elevated hover:bg-muted border-border-default text-fg-primary text-xs gap-1.5 min-h-[44px]"
             >
-              <ExternalLink className="w-4 h-4 text-primary-400" />
+              <ExternalLink className="w-4 h-4 text-primary-600 dark:text-primary-400" />
               <span>Cadastre Map</span>
             </Button>
 
