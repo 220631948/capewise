@@ -120,6 +120,7 @@ export interface BillingPlansTabProps {
   tenantName?: string;
   canManageBilling: boolean;
   billingReturnStatus?: 'success' | 'cancelled' | null;
+  highlightedPlanId?: PaidPlanTier | null;
   onSubscriptionChanged?: () => void;
   getIdTokenOverride?: () => Promise<string>;
   onCheckoutRedirect?: (checkoutUrl: string) => void;
@@ -172,6 +173,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   tenantName,
   canManageBilling,
   billingReturnStatus,
+  highlightedPlanId = null,
   onSubscriptionChanged,
   getIdTokenOverride,
   onCheckoutRedirect,
@@ -182,6 +184,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const [invoicesLoading, setInvoicesLoading] = useState(true);
   const [invoicesError, setInvoicesError] = useState<string | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [checkoutErrorCode, setCheckoutErrorCode] = useState<string | null>(null);
   const [subscription, setSubscription] = useState<SubscriptionSnapshot | null>(null);
   const [seatUsage, setSeatUsage] = useState<{ currentUsers: number; maxUsers: number }>({
     currentUsers: 1,
@@ -297,6 +300,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     );
     setPendingPlanChange(null);
     setCheckoutError(null);
+    setCheckoutErrorCode(null);
     setUpgradingPlan(planId);
     try {
       const authHeaders = await resolveAuthHeaders();
@@ -322,6 +326,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (payload?.code === 'PSP_NOT_CONFIGURED') {
+          setCheckoutErrorCode('PSP_NOT_CONFIGURED');
           setCheckoutError(
             'PayFast merchant credentials are not configured on this server yet. Contact your platform administrator to enable live checkout.'
           );
@@ -369,6 +374,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
 
     setResubscribing(true);
     setCheckoutError(null);
+    setCheckoutErrorCode(null);
     try {
       const authHeaders = await resolveAuthHeaders();
       const origin = window.location.origin;
@@ -416,6 +422,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const handleConfirmCancel = async () => {
     setCanceling(true);
     setCheckoutError(null);
+    setCheckoutErrorCode(null);
     try {
       const currentUser = auth.currentUser;
       if (!currentUser) {
@@ -559,15 +566,35 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       {canManageBilling && !pspConfigured && (
         <div className="p-4 rounded-xl bg-state-warning-bg border border-state-warning-border text-state-warning flex items-start gap-3 text-xs">
           <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
-          <span>
-            PayFast checkout is currently in fail-closed mode because merchant credentials are not configured on this server. Plan upgrades require active PayFast credentials.
-          </span>
+          <div className="space-y-2">
+            <span className="block">
+              PayFast checkout is currently in fail-closed mode because merchant credentials are not configured on this server. Plan upgrades require active PayFast credentials.
+            </span>
+            <a
+              href="/pilot?intent=team_workspace&source=billing_plans"
+              data-testid="billing-psp-banner-pilot-link"
+              className="inline-flex items-center min-h-[44px] px-3 rounded-lg border border-state-warning-border bg-surface-50 text-xs font-semibold text-primary-600 hover:bg-surface-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              Request workspace plan via pilot form
+            </a>
+          </div>
         </div>
       )}
 
       {checkoutError && (
         <InlineAlert variant="error" className="p-4 rounded-xl gap-3 font-medium">
-          <span>{checkoutError}</span>
+          <div className="space-y-2">
+            <span className="block">{checkoutError}</span>
+            {checkoutErrorCode === 'PSP_NOT_CONFIGURED' && (
+              <a
+                href="/pilot?intent=team_workspace&source=billing_plans"
+                data-testid="billing-psp-pilot-link"
+                className="inline-flex items-center min-h-[44px] px-3 rounded-lg border border-surface-300 bg-surface-50 text-xs font-semibold text-primary-600 hover:bg-surface-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                Request workspace plan via pilot form
+              </a>
+            )}
+          </div>
         </InlineAlert>
       )}
 
@@ -727,6 +754,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           {plans.map((plan) => {
             const isCurrent = plan.id === activePlanId;
+            const isHighlighted = Boolean(
+              canManageBilling && highlightedPlanId && plan.id === highlightedPlanId
+            );
             const isPaid = plan.id !== 'free';
             const isLoadingThis = upgradingPlan === plan.id;
 
@@ -734,18 +764,29 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               <div
                 key={plan.id}
                 data-testid={`plan-card-${plan.id}`}
+                data-highlighted={isHighlighted ? 'true' : undefined}
                 className={`rounded-2xl border p-5 flex flex-col justify-between space-y-5 transition ${
                   isCurrent
                     ? 'border-primary-500 bg-primary-50/40 ring-1 ring-primary-500'
-                    : plan.popular
-                      ? 'border-primary-300 bg-surface-50 shadow-sm'
-                      : 'border-surface-200 bg-surface-50'
+                    : isHighlighted
+                      ? 'border-primary-500 bg-primary-50/50 ring-2 ring-primary-500 shadow-md'
+                      : plan.popular
+                        ? 'border-primary-300 bg-surface-50 shadow-sm'
+                        : 'border-surface-200 bg-surface-50'
                 }`}
               >
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="text-sm font-bold text-surface-900">{plan.name}</h4>
-                    {plan.popular && !isCurrent && (
+                    {isHighlighted && !isCurrent && (
+                      <span
+                        data-testid={`plan-highlighted-badge-${plan.id}`}
+                        className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary-600 text-surface-50"
+                      >
+                        Selected
+                      </span>
+                    )}
+                    {plan.popular && !isCurrent && !isHighlighted && (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary-100 text-primary-700">
                         Popular
                       </span>
