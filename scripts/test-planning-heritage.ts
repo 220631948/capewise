@@ -483,7 +483,7 @@ assert(sr1Standard.zoningCategory === 'Residential', 'SR1 categorized as Residen
 assert(sr1Standard.erfAreaSqm === 750, 'Erf area recorded as 750m²');
 assert(sr1Standard.coveragePct === 50, '750m² erf evaluates to 50% site coverage ceiling');
 assert(sr1Standard.maxCoverageSqm === 375, '750m² erf evaluates to 375m² max coverage footprint');
-assert(sr1Standard.maxGfaSqm === 750, '750m² erf evaluates to 750m² statutory GFA');
+assert(sr1Standard.maxGfaSqm === 500, '750m² erf evaluates to 500m² statutory GFA');
 assert(sr1Standard.commercialBulk === null, 'SR1 has no commercial bulk rights');
 assert(sr1Standard.secondaryDwelling !== null, 'SR1 provides secondary dwelling feasibility');
 assert(sr1Standard.secondaryDwelling?.permitted === true, 'Secondary dwelling is permitted for SR1');
@@ -497,7 +497,7 @@ assert(sr1Standard.parkingStandard.mainDwellingBays === 1, 'Main dwelling requir
 assert(sr1Standard.parkingStandard.secondaryDwellingBays === 1, 'Secondary dwelling requires 1 parking bay');
 assert(sr1Standard.parkingStandard.totalBaysRequired === 2, 'Total parking required is 2 bays');
 assert(sr1Standard.setbacks.streetSetbackM === 3.5, '750m² erf street setback is 3.5m');
-assert(sr1Standard.setbacks.commonSetbackM === 1.5, '750m² erf common boundary setback is 1.5m');
+assert(sr1Standard.setbacks.commonSetbackM === 3.0, '750m² erf common boundary setback is 3.0m');
 assert(sr1Standard.secondaryDwelling?.conditions.length === 4, 'Secondary dwelling has 4 standard conditions');
 
 // 2.2 SR1 with 300m² Erf (Small Erf Setbacks & Coverage)
@@ -506,9 +506,9 @@ const sr1Small = DevelopmentRightsService.evaluateDevelopmentRights({
   erfAreaSqm: 300,
 });
 
-assert(sr1Small.coveragePct === 65, '300m² erf evaluates to 65% coverage ceiling');
-assert(sr1Small.maxCoverageSqm === 195, '300m² erf max coverage is 195m² (65% of 300m²)');
-assert(sr1Small.setbacks.streetSetbackM === 2.0, '300m² erf street setback is 2.0m');
+assert(sr1Small.coveragePct === 75, '300m² erf evaluates to 75% coverage ceiling');
+assert(sr1Small.maxCoverageSqm === 225, '300m² erf max coverage is 225m² (75% of 300m²)');
+assert(sr1Small.setbacks.streetSetbackM === 1.5, '300m² erf street setback is 1.5m');
 assert(sr1Small.setbacks.commonSetbackM === 0.0, '300m² erf common boundary setback is 0.0m');
 assert(sr1Small.setbacks.rearSetbackM === 0.0, '300m² erf rear setback is 0.0m');
 assert(sr1Small.secondaryDwelling?.permitted === true, 'Second dwelling permitted on 300m² erf');
@@ -545,14 +545,14 @@ assert(sr1Tiny.setbacks.streetSetbackM === 1.0, '<200m² erf street setback is 1
 assert(sr1Tiny.setbacks.commonSetbackM === 0.0, '<200m² erf common setback is 0.0m');
 
 const sr1Mid = DevelopmentRightsService.evaluateDevelopmentRights({ zoningCode: 'SR1', erfAreaSqm: 450 });
-assert(sr1Mid.coveragePct === 60, '350-500m² erf gets 60% coverage');
-assert(sr1Mid.maxCoverageSqm === 270, '450m² erf gets 270m² coverage');
+assert(sr1Mid.coveragePct === 65, '350-500m² erf gets 65% coverage');
+assert(sr1Mid.maxCoverageSqm === 293, '450m² erf gets 293m² coverage');
 assert(sr1Mid.setbacks.streetSetbackM === 3.5, '450m² erf street setback is 3.5m');
 assert(sr1Mid.setbacks.commonSetbackM === 1.5, '450m² erf common setback is 1.5m');
 
 const sr1Large = DevelopmentRightsService.evaluateDevelopmentRights({ zoningCode: 'SR1', erfAreaSqm: 1200 });
-assert(sr1Large.coveragePct === 40, '>1000m² erf gets 40% coverage');
-assert(sr1Large.maxCoverageSqm === 480, '1200m² erf gets 480m² coverage');
+assert(sr1Large.coveragePct === 50, '1000-2000m² erf gets 50% coverage');
+assert(sr1Large.maxCoverageSqm === 600, '1200m² erf gets 600m² coverage');
 assert(sr1Large.setbacks.streetSetbackM === 4.5, '>1000m² erf street setback is 4.5m');
 assert(sr1Large.setbacks.commonSetbackM === 3.0, '>1000m² erf common setback is 3.0m');
 
@@ -636,11 +636,11 @@ assert(gr2Result.commercialBulk === null, 'GR2 commercialBulk is null');
 
 const gr4Result = DevelopmentRightsService.evaluateDevelopmentRights({ zoningCode: 'GR4', erfAreaSqm: 1000 });
 assert(gr4Result.maxGfaSqm === 1500, 'GR4 on 1000m² permits 1500m² GFA (floor factor 1.5)');
-assert(gr4Result.coveragePct === 50, 'GR4 coverage is 50%');
+assert(gr4Result.coveragePct === 60, 'GR4 coverage is 60%');
 
 const gr5Result = DevelopmentRightsService.evaluateDevelopmentRights({ zoningCode: 'GR5', erfAreaSqm: 1000 });
 assert(gr5Result.maxGfaSqm === 2500, 'GR5 on 1000m² permits 2500m² GFA (floor factor 2.5)');
-assert(gr5Result.coveragePct === 40, 'GR5 coverage is 40%');
+assert(gr5Result.coveragePct === 60, 'GR5 coverage is 60%');
 
 // 2.11 Zoning Normalization & Fuzzy Resolution
 assert(DevelopmentRightsService.normalizeZoningCode('Single Residential 1') === 'SR1', 'Normalizes Single Residential 1 to SR1');
@@ -735,7 +735,7 @@ assert(
 );
 assert(footprint750.isConstrained === false, '750m² standard parcel is not constrained');
 assert(footprint750.setbackMeters.street === 3.5, 'SR1 street setback resolves to 3.5m');
-assert(footprint750.setbackMeters.common === 1.5, 'SR1 common boundary setback resolves to 1.5m');
+assert(footprint750.setbackMeters.common === 3.0, 'SR1 common boundary setback resolves to 3.0m');
 assert(footprint750.coveragePermittedSqm === 375, 'Coverage permitted is 375m² (50% of 750m²)');
 
 // 3.2 Small constrained 80m² parcel polygon (SR1)

@@ -19,4 +19,5 @@
 export * from './schema';
 export * from './energySchema';
 export * from './spatialMirrorSchema';
+export * from './ragSchema';
 export * from './sectionalTitleSchema';
