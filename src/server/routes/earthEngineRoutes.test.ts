@@ -3,47 +3,56 @@
  * FILE: src/server/routes/earthEngineRoutes.test.ts
  * PURPOSE:
  *   Unit and HTTP contract tests for the public /api/earth-engine/* family
- *   backed by open STAC & COG tile services (src/server/routes/earthEngineRoutes.ts)
- *   and EarthEngineProvider path alignment.
+ *   backed by open STAC & COG tile services (src/server/routes/earthEngineRoutes.ts),
+ *   TiTiler-pgSTAC mosaic registration/caching (src/server/openStacMosaicRegistry.ts),
+ *   and EarthEngineProvider health/path alignment.
  *
  * RESPONSIBILITIES:
- *   - Assert /api/earth-engine/status and /api/earth-engine/tiles/* share
- *     identical readiness without requiring GEE credentials
+ *   - Assert /api/earth-engine/status probes upstream mosaic registration with
+ *     short-TTL caching and reports degraded when upstream fails
  *   - Assert disabling or configuring a non-allowlisted host fails closed with
  *     503 and 0 outbound fetches (and never leaks raw env values)
  *   - Assert the catalog serves all four open STAC datasets with honest attribution
- *   - Assert STAC/COG URL generation for sentinel2-ndvi, dynamic-world-landcover,
- *     srtm-elevation, landsat-annual, four-digit years, and :layerId alias
- *   - Assert image/png content type, caching headers, and exact byte passthrough
- *   - Assert upstream non-2xx becomes 502/503 with Cache-Control: no-store and
- *     network/timeout errors become 503
- *   - Assert invalid/unsupported/traversal parameters fail closed with 400 and
- *     0 outbound fetches
- *   - Assert EarthEngineProvider.discoverLayers() and getTileUrlTemplate() return
- *     matching paths for every supported layer ID
+ *   - Assert mosaic registration payloads (collections + optional datetime),
+ *     in-memory caching, single-flight deduplication, and 404 re-registration retry
+ *   - Assert STAC/COG tile URLs include validated {searchid} and asset_as_band=true
+ *     for sentinel2-ndvi
+ *   - Assert proxy hardening: redirect: 'manual' and 3xx rejection, image/*
+ *     Content-Type enforcement, and strict tile payload byte cap
+ *   - Assert EarthEngineProvider.checkHealth surfaces degraded status and
+ *     discoverLayers/getTileUrlTemplate stay aligned
+ *   - Provide an opt-in live contract test against Microsoft Planetary Computer
+ *     gated by LIVE_PLANETARY_COMPUTER_TEST=1
  *
  * ARCHITECTURE ROLE:
- *   Offline node:test suite for the open STAC raster tile proxy contract.
+ *   Offline node:test suite for the open STAC raster tile proxy contract
+ *   (with an opt-in live contract test skipped by default in CI).
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict
  *   - express + node:http (real test server on an ephemeral port)
  *   - ./earthEngineRoutes.ts
+ *   - ../openStacMosaicRegistry.ts
  *   - ../../services/geospatialProviders/EarthEngineProvider.ts
  *
  * DATA FLOW:
  *   Input: HTTP requests issued with realFetch against an Express app mounting
- *   the three route handlers; upstream tile fetches hit an injected/stubbed fetch.
+ *   the three route handlers; upstream fetches hit an injected/stubbed fetch.
  *   Output: Verified status codes, headers, STAC URLs, JSON and PNG bodies.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Updated to verify TiTiler-pgSTAC mosaic registration, caching,
+ *     single-flight deduplication, 404 re-registration, asset_as_band=true,
+ *     redirect/content-type/size proxy hardening, upstream status probing,
+ *     EarthEngineProvider degraded mapping, and opt-in live Planetary Computer check.
  *   - 2026-12-29: Updated from static GEE URL characterization tests to validate
  *     open STAC/COG URL generation, unified readiness, SSRF allowlisting,
  *     upstream timeouts/errors, and EarthEngineProvider path alignment.
  *
  * AI AGENT NOTES:
  *   - These routes are public by contract: never add an auth guard.
- *   - Keep tests deterministic and offline (no live network requests).
+ *   - Keep default CI unit tests deterministic and offline; only run live
+ *     Planetary Computer probes when LIVE_PLANETARY_COMPUTER_TEST=1.
  * ============================================================
  */
 
@@ -56,21 +65,35 @@ import {
   createEarthEngineStatusHandler,
   createEarthEngineCatalogHandler,
   createEarthEngineTileHandler,
+  type EarthEngineStatusHandlerOptions,
   type EarthEngineTileHandlerOptions,
 } from './earthEngineRoutes.ts';
+import {
+  createOpenStacMosaicRegistry,
+  defaultOpenStacMosaicRegistry,
+  type OpenStacMosaicRegistry,
+} from '../openStacMosaicRegistry.ts';
 import { EarthEngineProvider } from '../../services/geospatialProviders/EarthEngineProvider.ts';
 
 // Captured BEFORE any test replaces globalThis.fetch.
 const realFetch = globalThis.fetch;
 
 /** Register the family exactly as server.ts does, same order, same alias form. */
-function mountApp(tileOptions?: EarthEngineTileHandlerOptions) {
+function mountApp(options?: {
+  statusOptions?: EarthEngineStatusHandlerOptions;
+  tileOptions?: EarthEngineTileHandlerOptions;
+  registry?: OpenStacMosaicRegistry;
+}) {
+  const registry = options?.registry ?? createOpenStacMosaicRegistry();
   const app = express();
-  app.get('/api/earth-engine/status', createEarthEngineStatusHandler());
+  app.get(
+    '/api/earth-engine/status',
+    createEarthEngineStatusHandler({ registry, ...options?.statusOptions }),
+  );
   app.get('/api/earth-engine/catalog', createEarthEngineCatalogHandler());
   app.get(
     ['/api/earth-engine/tiles/:layerOrYear/:z/:x/:y', '/api/earth-engine/tiles/:layerId/:z/:x/:y'],
-    createEarthEngineTileHandler(tileOptions),
+    createEarthEngineTileHandler({ registry, ...options?.tileOptions }),
   );
   return app;
 }
@@ -78,9 +101,13 @@ function mountApp(tileOptions?: EarthEngineTileHandlerOptions) {
 let server: http.Server | undefined;
 let baseUrl = '';
 
-async function start(tileOptions?: EarthEngineTileHandlerOptions) {
+async function start(options?: {
+  statusOptions?: EarthEngineStatusHandlerOptions;
+  tileOptions?: EarthEngineTileHandlerOptions;
+  registry?: OpenStacMosaicRegistry;
+}) {
   server?.close();
-  const srv = http.createServer(mountApp(tileOptions));
+  const srv = http.createServer(mountApp(options));
   srv.listen(0);
   await new Promise<void>((resolve) => srv.once('listening', resolve));
   server = srv;
@@ -91,23 +118,105 @@ function client(path: string, init?: RequestInit) {
   return realFetch(`${baseUrl}${path}`, init);
 }
 
-/** Stub only what the handlers fetch; records URLs and replays canned replies. */
-function stubHandlerFetch(
-  reply: { ok?: boolean; status?: number; bytes?: number[]; throwError?: Error } = {},
-) {
-  const calls: Array<{ url: string; init?: RequestInit }> = [];
+interface StubCall {
+  url: string;
+  init?: RequestInit;
+}
+
+interface StubOptions {
+  registerSearchId?: string | ((callIndex: number, body: unknown) => string);
+  registerStatus?: number;
+  registerThrowError?: Error;
+  registerDelayMs?: number;
+  tileStatus?: number | ((callIndex: number, url: string) => number);
+  tileContentType?: string | null;
+  tileContentLength?: string | null;
+  tileBytes?: number[];
+  tileChunks?: Uint8Array[];
+  tileThrowError?: Error;
+}
+
+function makeStreamBody(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) {
+        controller.enqueue(chunk);
+      }
+      controller.close();
+    },
+  });
+}
+
+/**
+ * Stub outbound fetches for both POST /mosaic/register and GET /mosaic/{searchid}/tiles/*.
+ * Records all calls with URL and RequestInit so tests can assert redirect: 'manual',
+ * payload structure, caching, and retry behavior.
+ */
+function stubHandlerFetch(opts: StubOptions = {}) {
+  const calls: StubCall[] = [];
+  let registerCount = 0;
+  let tileCount = 0;
+
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
-    calls.push({ url: String(url), init });
-    if (reply.throwError) {
-      throw reply.throwError;
+    const urlStr = String(url);
+    calls.push({ url: urlStr, init });
+
+    if (urlStr.endsWith('/mosaic/register')) {
+      registerCount += 1;
+      if (opts.registerDelayMs) {
+        await new Promise((r) => setTimeout(r, opts.registerDelayMs));
+      }
+      if (opts.registerThrowError) {
+        throw opts.registerThrowError;
+      }
+      const status = opts.registerStatus ?? 200;
+      const parsedBody =
+        typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+      const searchId =
+        typeof opts.registerSearchId === 'function'
+          ? opts.registerSearchId(registerCount, parsedBody)
+          : (opts.registerSearchId ?? `pc1.1798696926.test${registerCount}`);
+      const headers = new Headers({ 'content-type': 'application/json' });
+      return {
+        ok: status >= 200 && status < 300,
+        status,
+        type: 'basic',
+        headers,
+        body: null,
+        json: async () => ({ searchid: searchId }),
+      };
     }
-    const status = reply.status ?? 200;
+
+    tileCount += 1;
+    if (opts.tileThrowError) {
+      throw opts.tileThrowError;
+    }
+    const status =
+      typeof opts.tileStatus === 'function'
+        ? opts.tileStatus(tileCount, urlStr)
+        : (opts.tileStatus ?? 200);
+    const headers = new Headers();
+    const contentType =
+      opts.tileContentType === undefined ? 'image/png' : opts.tileContentType;
+    if (contentType !== null) {
+      headers.set('content-type', contentType);
+    }
+    if (opts.tileContentLength !== undefined && opts.tileContentLength !== null) {
+      headers.set('content-length', opts.tileContentLength);
+    }
+    const bytes = new Uint8Array(opts.tileBytes ?? [137, 80, 78, 71]);
+    const chunks = opts.tileChunks ?? [bytes];
+
     return {
-      ok: reply.ok ?? (status >= 200 && status < 300),
+      ok: status >= 200 && status < 300,
       status,
-      arrayBuffer: async () => new Uint8Array(reply.bytes ?? [137, 80, 78, 71]).buffer,
+      type: 'basic',
+      headers,
+      body: makeStreamBody(chunks),
+      arrayBuffer: async () => bytes.buffer,
     };
   }) as unknown as typeof fetch;
+
   return calls;
 }
 
@@ -134,19 +243,23 @@ function restoreEnv() {
 
 afterEach(() => {
   globalThis.fetch = realFetch;
+  defaultOpenStacMosaicRegistry.clear();
   server?.close();
   server = undefined;
   restoreEnv();
 });
 
 // ---------------------------------------------------------------------------
-// Unified Readiness (Status + Tiles Parity)
+// Unified Readiness & Upstream Probing
 // ---------------------------------------------------------------------------
 
-test('status and tiles are ready out of the box without GEE credentials', async () => {
+test('status probes upstream mosaic registration and shares cached searchid with tiles', async () => {
   clearEnv();
   await start();
-  const calls = stubHandlerFetch({ bytes: [137, 80, 78, 71] });
+  const calls = stubHandlerFetch({
+    registerSearchId: 'pc1.1798696926.shared01',
+    tileBytes: [137, 80, 78, 71],
+  });
 
   const statusRes = await client('/api/earth-engine/status');
   assert.equal(statusRes.status, 200);
@@ -168,9 +281,67 @@ test('status and tiles are ready out of the box without GEE credentials', async 
     'landsat-annual',
   ]);
 
+  // Second status call within TTL reuses cached probe (still 1 register call total).
+  const statusRes2 = await client('/api/earth-engine/status');
+  assert.equal(statusRes2.status, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://planetarycomputer.microsoft.com/api/data/v1/mosaic/register');
+  assert.equal(calls[0].init?.redirect, 'manual');
+
+  // Tile request for sentinel2-ndvi reuses the searchid warmed by the status probe.
   const tileRes = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/2000/1300');
   assert.equal(tileRes.status, 200);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
+  const tileUrl = new URL(calls[1].url);
+  assert.equal(
+    tileUrl.pathname,
+    '/api/data/v1/mosaic/pc1.1798696926.shared01/tiles/WebMercatorQuad/12/2000/1300@1x.png',
+  );
+  assert.equal(tileUrl.searchParams.get('asset_as_band'), 'true');
+  assert.equal(calls[1].init?.redirect, 'manual');
+});
+
+test('status reports degraded with short-TTL caching when upstream mosaic registration fails and recovers after TTL', async () => {
+  clearEnv();
+  let fakeNow = 1_000_000;
+  const registry = createOpenStacMosaicRegistry({
+    probeCacheTtlMs: 5_000,
+    now: () => fakeNow,
+  });
+  await start({ registry, statusOptions: { probeCacheTtlMs: 5_000 } });
+
+  const failCalls = stubHandlerFetch({ registerStatus: 503 });
+  const degradedRes = await client('/api/earth-engine/status');
+  assert.equal(degradedRes.status, 200);
+  const degradedBody = (await degradedRes.json()) as {
+    configured: boolean;
+    status: string;
+    message: string;
+  };
+  assert.equal(degradedBody.configured, false);
+  assert.equal(degradedBody.status, 'degraded');
+  assert.match(degradedBody.message, /degraded/i);
+  assert.equal(failCalls.length, 1);
+
+  // Within TTL window, cached degraded result is returned without re-probing.
+  fakeNow += 2_000;
+  const cachedDegraded = (await (await client('/api/earth-engine/status')).json()) as {
+    configured: boolean;
+    status: string;
+  };
+  assert.equal(cachedDegraded.status, 'degraded');
+  assert.equal(failCalls.length, 1);
+
+  // After TTL expires and upstream recovers, status returns configured.
+  fakeNow += 4_000;
+  const recoverCalls = stubHandlerFetch({ registerSearchId: 'pc1.1798696926.recovered' });
+  const recoveredBody = (await (await client('/api/earth-engine/status')).json()) as {
+    configured: boolean;
+    status: string;
+  };
+  assert.equal(recoveredBody.configured, true);
+  assert.equal(recoveredBody.status, 'configured');
+  assert.equal(recoverCalls.length, 1);
 });
 
 test('status and tiles both report disabled and make 0 outbound fetches when OPEN_STAC_TILES_DISABLED=true', async () => {
@@ -217,6 +388,7 @@ test('status never leaks legacy GEE credential values if set in env', async () =
   process.env.GOOGLE_EARTH_ENGINE_API = 'EE-API-SECRET-abcdef123456';
   process.env.EE_SERVICE_ACCOUNT = 'service@project.iam.gserviceaccount.com';
   await start();
+  stubHandlerFetch();
 
   const raw = await (await client('/api/earth-engine/status')).text();
   assert.ok(!raw.includes('EE-API-SECRET-abcdef123456'));
@@ -249,55 +421,154 @@ test('catalog serves the four open STAC datasets with honest attribution', async
 });
 
 // ---------------------------------------------------------------------------
-// STAC/COG Tile Proxy URL Generation
+// Mosaic Registration, Caching, Single-Flight & 404 Re-registration
 // ---------------------------------------------------------------------------
 
-test('tiles builds open STAC mosaic URLs for all four layers and four-digit historical years', async () => {
+test('tiles registers and caches mosaic IDs for all four layers and historical years', async () => {
   clearEnv();
   await start();
-  const calls = stubHandlerFetch({ bytes: [137, 80, 78, 71, 13, 10] });
+  const calls = stubHandlerFetch({
+    registerSearchId: (idx) => `pc1.1798696926.layer${idx}`,
+    tileBytes: [137, 80, 78, 71, 13, 10],
+  });
 
   // 1. Historical 4-digit year (MapPage.tsx historical slider contract)
   const yearRes = await client('/api/earth-engine/tiles/2021/12/2000/1300');
   assert.equal(yearRes.status, 200);
-  const yearUrl = new URL(calls[0].url);
+  assert.equal(calls[0].url, 'https://planetarycomputer.microsoft.com/api/data/v1/mosaic/register');
+  assert.equal(calls[0].init?.method, 'POST');
+  assert.deepEqual(JSON.parse(String(calls[0].init?.body)), {
+    collections: ['landsat-c2-l2'],
+    datetime: '2021-01-01T00:00:00Z/2021-12-31T23:59:59Z',
+  });
+  const yearUrl = new URL(calls[1].url);
   assert.equal(yearUrl.origin, 'https://planetarycomputer.microsoft.com');
-  assert.equal(yearUrl.pathname, '/api/data/v1/mosaic/tiles/WebMercatorQuad/12/2000/1300@1x.png');
+  assert.equal(
+    yearUrl.pathname,
+    '/api/data/v1/mosaic/pc1.1798696926.layer1/tiles/WebMercatorQuad/12/2000/1300@1x.png',
+  );
   assert.equal(yearUrl.searchParams.get('collection'), 'landsat-c2-l2');
   assert.equal(yearUrl.searchParams.get('datetime'), '2021-01-01T00:00:00Z/2021-12-31T23:59:59Z');
-  assert.ok(calls[0].init?.signal, 'upstream fetch must pass an abort/timeout signal');
+  assert.ok(calls[1].init?.signal, 'upstream fetch must pass an abort/timeout signal');
+  assert.equal(calls[1].init?.redirect, 'manual');
 
-  // 2. Bare landsat-annual defaults to 2024
+  // 2. Repeated request for 2021 reuses cached searchid (no second /mosaic/register call)
+  const yearRes2 = await client('/api/earth-engine/tiles/2021/12/2001/1300');
+  assert.equal(yearRes2.status, 200);
+  assert.equal(calls.length, 3);
+  assert.equal(
+    new URL(calls[2].url).pathname,
+    '/api/data/v1/mosaic/pc1.1798696926.layer1/tiles/WebMercatorQuad/12/2001/1300@1x.png',
+  );
+
+  // 3. Bare landsat-annual defaults to 2024
   await client('/api/earth-engine/tiles/landsat-annual/12/1/1');
-  const annualUrl = new URL(calls[1].url);
-  assert.equal(annualUrl.searchParams.get('collection'), 'landsat-c2-l2');
-  assert.equal(annualUrl.searchParams.get('datetime'), '2024-01-01T00:00:00Z/2024-12-31T23:59:59Z');
+  assert.deepEqual(JSON.parse(String(calls[3].init?.body)), {
+    collections: ['landsat-c2-l2'],
+    datetime: '2024-01-01T00:00:00Z/2024-12-31T23:59:59Z',
+  });
+  const annualUrl = new URL(calls[4].url);
+  assert.equal(
+    annualUrl.pathname,
+    '/api/data/v1/mosaic/pc1.1798696926.layer2/tiles/WebMercatorQuad/12/1/1@1x.png',
+  );
 
-  // 3. Sentinel-2 NDVI
+  // 4. Sentinel-2 NDVI includes asset_as_band=true
   await client('/api/earth-engine/tiles/sentinel2-ndvi/14/3/4');
-  const ndviUrl = new URL(calls[2].url);
+  assert.deepEqual(JSON.parse(String(calls[5].init?.body)), {
+    collections: ['sentinel-2-l2a'],
+  });
+  const ndviUrl = new URL(calls[6].url);
+  assert.equal(
+    ndviUrl.pathname,
+    '/api/data/v1/mosaic/pc1.1798696926.layer3/tiles/WebMercatorQuad/14/3/4@1x.png',
+  );
   assert.equal(ndviUrl.searchParams.get('collection'), 'sentinel-2-l2a');
   assert.equal(ndviUrl.searchParams.get('expression'), '(B08-B04)/(B08+B04)');
+  assert.equal(ndviUrl.searchParams.get('asset_as_band'), 'true');
   assert.deepEqual(ndviUrl.searchParams.getAll('assets'), ['B08', 'B04']);
 
-  // 4. Land cover (ESA WorldCover via dynamic-world-landcover)
+  // 5. Land cover (ESA WorldCover via dynamic-world-landcover)
   await client('/api/earth-engine/tiles/dynamic-world-landcover/11/100/200');
-  const lcUrl = new URL(calls[3].url);
-  assert.equal(lcUrl.searchParams.get('collection'), 'esa-worldcover');
+  assert.deepEqual(JSON.parse(String(calls[7].init?.body)), {
+    collections: ['esa-worldcover'],
+  });
+  const lcUrl = new URL(calls[8].url);
+  assert.equal(
+    lcUrl.pathname,
+    '/api/data/v1/mosaic/pc1.1798696926.layer4/tiles/WebMercatorQuad/11/100/200@1x.png',
+  );
   assert.deepEqual(lcUrl.searchParams.getAll('assets'), ['map']);
 
-  // 5. Elevation (Copernicus DEM GLO-30 via srtm-elevation)
+  // 6. Elevation (Copernicus DEM GLO-30 via srtm-elevation)
   await client('/api/earth-engine/tiles/srtm-elevation/10/50/60');
-  const demUrl = new URL(calls[4].url);
-  assert.equal(demUrl.searchParams.get('collection'), 'cop-dem-glo-30');
+  assert.deepEqual(JSON.parse(String(calls[9].init?.body)), {
+    collections: ['cop-dem-glo-30'],
+  });
+  const demUrl = new URL(calls[10].url);
+  assert.equal(
+    demUrl.pathname,
+    '/api/data/v1/mosaic/pc1.1798696926.layer5/tiles/WebMercatorQuad/10/50/60@1x.png',
+  );
   assert.deepEqual(demUrl.searchParams.getAll('assets'), ['data']);
 });
+
+test('concurrent tile requests share a single in-flight mosaic registration call', async () => {
+  clearEnv();
+  await start();
+  const calls = stubHandlerFetch({
+    registerDelayMs: 30,
+    registerSearchId: (idx) => `pc1.1798696926.flight${idx}`,
+  });
+
+  const responses = await Promise.all([
+    client('/api/earth-engine/tiles/sentinel2-ndvi/12/2257/2458'),
+    client('/api/earth-engine/tiles/sentinel2-ndvi/12/2258/2458'),
+    client('/api/earth-engine/tiles/sentinel2-ndvi/12/2257/2459'),
+  ]);
+
+  for (const res of responses) {
+    assert.equal(res.status, 200);
+  }
+  const registerCalls = calls.filter((c) => c.url.endsWith('/mosaic/register'));
+  const tileCalls = calls.filter((c) => c.url.includes('/tiles/WebMercatorQuad/'));
+  assert.equal(registerCalls.length, 1, 'concurrent tile requests must deduplicate mosaic registration');
+  assert.equal(tileCalls.length, 3);
+  for (const call of tileCalls) {
+    assert.match(call.url, /\/mosaic\/pc1\.1798696926\.flight1\/tiles\/WebMercatorQuad\//);
+  }
+});
+
+test('expired mosaic search ID returning HTTP 404 invalidates cache, re-registers once, and returns 200', async () => {
+  clearEnv();
+  await start();
+  const calls = stubHandlerFetch({
+    registerSearchId: (idx) => `pc1.1798696926.v${idx}`,
+    tileStatus: (tileIdx) => (tileIdx === 1 ? 404 : 200),
+    tileBytes: [137, 80, 78, 71, 42],
+  });
+
+  const res = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/2257/2458');
+  assert.equal(res.status, 200);
+  assert.deepEqual([...new Uint8Array(await res.arrayBuffer())], [137, 80, 78, 71, 42]);
+
+  const registerCalls = calls.filter((c) => c.url.endsWith('/mosaic/register'));
+  const tileCalls = calls.filter((c) => c.url.includes('/tiles/WebMercatorQuad/'));
+  assert.equal(registerCalls.length, 2, 'must re-register once after 404');
+  assert.equal(tileCalls.length, 2, 'must retry tile fetch once with refreshed searchid');
+  assert.match(tileCalls[0].url, /\/mosaic\/pc1\.1798696926\.v1\/tiles\//);
+  assert.match(tileCalls[1].url, /\/mosaic\/pc1\.1798696926\.v2\/tiles\//);
+});
+
+// ---------------------------------------------------------------------------
+// Proxy Hardening (Redirects, Content-Type, Byte Cap, Errors)
+// ---------------------------------------------------------------------------
 
 test('tiles returns the upstream bytes as image/png with caching headers', async () => {
   clearEnv();
   await start();
   const png = [137, 80, 78, 71, 13, 10, 26, 10];
-  stubHandlerFetch({ bytes: png });
+  stubHandlerFetch({ tileBytes: png });
 
   const res = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/1');
   assert.equal(res.status, 200);
@@ -310,11 +581,75 @@ test('tiles returns the upstream bytes as image/png with caching headers', async
   );
 });
 
-test('tiles maps upstream HTTP failures to 502/503 with no-store cache header', async () => {
+test('tiles rejects 3xx redirects with HTTP 502 and Cache-Control: no-store', async () => {
   clearEnv();
   await start();
 
-  stubHandlerFetch({ status: 404, ok: false });
+  // 1. Tile fetch returns 302 redirect
+  const tileRedirectCalls = stubHandlerFetch({ tileStatus: 302 });
+  const tileRedirectRes = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/1');
+  assert.equal(tileRedirectRes.status, 502);
+  assert.equal(tileRedirectRes.headers.get('cache-control'), 'no-store');
+  assert.equal(tileRedirectCalls[1].init?.redirect, 'manual');
+
+  // 2. Mosaic registration returns 307 redirect
+  const regRedirectCalls = stubHandlerFetch({ registerStatus: 307 });
+  const regRedirectRes = await client('/api/earth-engine/tiles/srtm-elevation/12/1/1');
+  assert.equal(regRedirectRes.status, 502);
+  assert.equal(regRedirectRes.headers.get('cache-control'), 'no-store');
+  assert.equal(regRedirectCalls[0].init?.redirect, 'manual');
+});
+
+test('tiles rejects non-image Content-Type payloads with HTTP 502 and Cache-Control: no-store', async () => {
+  clearEnv();
+  await start();
+
+  for (const badType of ['text/html; charset=utf-8', 'application/json', null]) {
+    stubHandlerFetch({ tileContentType: badType });
+    const res = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/1');
+    assert.equal(res.status, 502, `expected 502 for content-type ${String(badType)}`);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+  }
+});
+
+test('tiles aborts payloads exceeding maxTileBytes (via Content-Length or streamed chunks) with HTTP 502', async () => {
+  clearEnv();
+  await start({ tileOptions: { maxTileBytes: 16 } });
+
+  // 1. Declared Content-Length exceeds cap
+  stubHandlerFetch({
+    tileContentLength: '1024',
+    tileBytes: [137, 80, 78, 71],
+  });
+  const headerCapRes = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/1');
+  assert.equal(headerCapRes.status, 502);
+  assert.equal(headerCapRes.headers.get('cache-control'), 'no-store');
+
+  // 2. Streamed chunks without Content-Length exceed cap
+  stubHandlerFetch({
+    tileContentLength: null,
+    tileChunks: [new Uint8Array(10), new Uint8Array(10)],
+  });
+  const streamCapRes = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/2');
+  assert.equal(streamCapRes.status, 502);
+  assert.equal(streamCapRes.headers.get('cache-control'), 'no-store');
+
+  // 3. Payload exactly at limit succeeds
+  stubHandlerFetch({
+    tileContentLength: null,
+    tileChunks: [new Uint8Array(8), new Uint8Array(8)],
+  });
+  const okRes = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/3');
+  assert.equal(okRes.status, 200);
+  assert.equal((await okRes.arrayBuffer()).byteLength, 16);
+});
+
+test('tiles maps persistent upstream HTTP failures to 502/503 with no-store cache header', async () => {
+  clearEnv();
+  await start();
+
+  // Persistent 404 after single retry returns 502
+  stubHandlerFetch({ tileStatus: 404 });
   const notFoundRes = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/1');
   assert.equal(notFoundRes.status, 502);
   assert.equal(notFoundRes.headers.get('cache-control'), 'no-store');
@@ -323,7 +658,7 @@ test('tiles maps upstream HTTP failures to 502/503 with no-store cache header', 
     code: 'UPSTREAM_ERROR',
   });
 
-  stubHandlerFetch({ status: 503, ok: false });
+  stubHandlerFetch({ tileStatus: 503 });
   const unavailableRes = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/1');
   assert.equal(unavailableRes.status, 503);
   assert.equal(unavailableRes.headers.get('cache-control'), 'no-store');
@@ -335,7 +670,7 @@ test('tiles returns 503 when upstream tile renderer is unreachable or times out'
 
   const timeoutErr = new Error('The operation timed out');
   timeoutErr.name = 'TimeoutError';
-  stubHandlerFetch({ throwError: timeoutErr });
+  stubHandlerFetch({ tileThrowError: timeoutErr });
 
   const res = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/1');
   assert.equal(res.status, 503);
@@ -348,20 +683,25 @@ test('tiles returns 503 when upstream tile renderer is unreachable or times out'
 test('tile handler falls back to layerId when the route binds that param name', async () => {
   clearEnv();
 
+  const registry = createOpenStacMosaicRegistry();
   const app = express();
-  app.get('/api/earth-engine/tiles/:layerId/:z/:x/:y', createEarthEngineTileHandler());
+  app.get('/api/earth-engine/tiles/:layerId/:z/:x/:y', createEarthEngineTileHandler({ registry }));
   const srv = http.createServer(app);
   srv.listen(0);
   await new Promise<void>((resolve) => srv.once('listening', resolve));
   try {
-    const calls = stubHandlerFetch();
+    const calls = stubHandlerFetch({ registerSearchId: 'pc1.1798696926.alias01' });
     const res = await realFetch(
       `http://127.0.0.1:${(srv.address() as { port: number }).port}/api/earth-engine/tiles/sentinel2-ndvi/9/8/7`,
     );
     assert.equal(res.status, 200);
-    const fetched = new URL(calls[0].url);
-    assert.equal(fetched.pathname, '/api/data/v1/mosaic/tiles/WebMercatorQuad/9/8/7@1x.png');
+    const fetched = new URL(calls[1].url);
+    assert.equal(
+      fetched.pathname,
+      '/api/data/v1/mosaic/pc1.1798696926.alias01/tiles/WebMercatorQuad/9/8/7@1x.png',
+    );
     assert.equal(fetched.searchParams.get('collection'), 'sentinel-2-l2a');
+    assert.equal(fetched.searchParams.get('asset_as_band'), 'true');
   } finally {
     srv.close();
   }
@@ -412,8 +752,31 @@ test('tiles fails closed with 400 and 0 outbound fetches on traversal, query inj
 });
 
 // ---------------------------------------------------------------------------
-// EarthEngineProvider Path Alignment & Attribution
+// EarthEngineProvider Health & Path Alignment
 // ---------------------------------------------------------------------------
+
+test('EarthEngineProvider.checkHealth maps server degraded status to degraded and marks layers unavailable', async () => {
+  globalThis.fetch = (async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      configured: false,
+      status: 'degraded',
+      message: 'Open STAC tile service degraded: upstream unreachable.',
+    }),
+  })) as unknown as typeof fetch;
+
+  const provider = new EarthEngineProvider();
+  const health = await provider.checkHealth();
+  assert.equal(health.status, 'degraded');
+  assert.match(health.message, /degraded/i);
+
+  const layers = await provider.discoverLayers();
+  assert.equal(layers.length, 4);
+  for (const layer of layers) {
+    assert.equal(layer.isConfigured, false);
+  }
+});
 
 test('EarthEngineProvider.discoverLayers and getTileUrlTemplate return matching paths for every supported layer ID', async () => {
   globalThis.fetch = (async () => ({
@@ -445,3 +808,42 @@ test('EarthEngineProvider.discoverLayers and getTileUrlTemplate return matching 
   );
   assert.match(landcover.title, /ESA WorldCover/);
 });
+
+// ---------------------------------------------------------------------------
+// Opt-in Live Microsoft Planetary Computer Contract Check
+// Run with: LIVE_PLANETARY_COMPUTER_TEST=1 npx tsx --test src/server/routes/earthEngineRoutes.test.ts
+// ---------------------------------------------------------------------------
+
+test(
+  'live Planetary Computer contract: all four layers return HTTP 200 image/png at 12/2257/2458',
+  { skip: process.env.LIVE_PLANETARY_COMPUTER_TEST !== '1' },
+  async () => {
+    clearEnv();
+    await start({
+      tileOptions: { timeoutMs: 25_000, fetchImpl: realFetch },
+      statusOptions: { timeoutMs: 25_000, fetchImpl: realFetch },
+    });
+
+    const statusRes = await client('/api/earth-engine/status');
+    assert.equal(statusRes.status, 200);
+    const statusBody = (await statusRes.json()) as { configured: boolean; status: string };
+    assert.equal(statusBody.configured, true);
+    assert.equal(statusBody.status, 'configured');
+
+    const layers = [
+      'sentinel2-ndvi',
+      'dynamic-world-landcover',
+      'srtm-elevation',
+      'landsat-annual-2024',
+    ];
+    for (const layer of layers) {
+      const res = await client(`/api/earth-engine/tiles/${layer}/12/2257/2458`);
+      assert.equal(res.status, 200, `expected HTTP 200 for live layer ${layer}`);
+      assert.equal(res.headers.get('content-type'), 'image/png', `expected image/png for ${layer}`);
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      assert.ok(bytes.byteLength > 100, `expected non-empty PNG bytes for ${layer}, got ${bytes.byteLength}`);
+      // PNG magic bytes: 89 50 4E 47
+      assert.deepEqual([...bytes.slice(0, 4)], [137, 80, 78, 71], `expected PNG signature for ${layer}`);
+    }
+  },
+);

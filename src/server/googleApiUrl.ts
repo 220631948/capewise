@@ -27,11 +27,12 @@
  * KEY ELEMENTS:
  *   - GoogleApiValidationError
  *   - OPEN_STAC_TILE_HOST_ALLOWLIST, DEFAULT_OPEN_STAC_TILE_BASE_URL
- *   - validateSingleSegmentId, validateTileCoords, validateCoordinates,
- *     validatePhotoMaxWidth, validateOpenStacTileBaseUrl,
+ *   - validateSingleSegmentId, validateOpenStacSearchId, validateTileCoords,
+ *     validateCoordinates, validatePhotoMaxWidth, validateOpenStacTileBaseUrl,
  *     resolveEarthEngineMapId, resolveOpenStacTileSpec
  *   - buildMapsTileUrl, buildElevationUrl, buildPlaceDetailUrl,
- *     buildPlacePhotoUrl, buildEarthEngineTileUrl, buildOpenStacTileUrl
+ *     buildPlacePhotoUrl, buildOpenStacMosaicRegisterUrl,
+ *     buildEarthEngineTileUrl, buildOpenStacTileUrl
  *
  * DEPENDENCIES:
  *   - node:crypto (SHA-256 hashing for cache keys)
@@ -43,6 +44,9 @@
  *           throws GoogleApiValidationError (safe for HTTP 400) on bad input
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added validateOpenStacSearchId, buildOpenStacMosaicRegisterUrl,
+ *     OpenStacTileSpec.assetAsBand (enabled for sentinel2-ndvi), and required a
+ *     validated {searchId} path segment in buildOpenStacTileUrl for TiTiler-pgSTAC.
  *   - 2026-12-26: Added buildPlacesNearbyCacheKey using SHA-256 hex digest over
  *     canonical { latitude, longitude, radius } fields to prevent Firestore
  *     document path injection from standard base64 '/' characters.
@@ -62,6 +66,7 @@
 import crypto from 'node:crypto';
 
 const SINGLE_SEGMENT_PATTERN = /^[A-Za-z0-9_-]+$/;
+const OPEN_STAC_SEARCH_ID_PATTERN = /^[A-Za-z0-9._-]+$/;
 const NON_NEGATIVE_INT_PATTERN = /^\d+$/;
 const STRICT_NUMBER_PATTERN = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const FOUR_DIGIT_YEAR_PATTERN = /^\d{4}$/;
@@ -96,6 +101,7 @@ export interface OpenStacTileSpec {
   collection: string;
   assets: string[];
   expression?: string;
+  assetAsBand?: boolean;
   colormapName?: string;
   rescale?: string;
   datetime?: string;
@@ -154,6 +160,24 @@ export function validateSingleSegmentId(
   }
   if (!SINGLE_SEGMENT_PATTERN.test(raw)) {
     throw new GoogleApiValidationError(`Invalid ${fieldName}: contains disallowed characters.`);
+  }
+  return raw;
+}
+
+/**
+ * Validate a TiTiler-pgSTAC mosaic search ID as a strict single URL path
+ * segment. Permits alphanumeric characters, dots, hyphens, and underscores
+ * (e.g. Planetary Computer IDs such as `pc1.<timestamp>.<hash>`) while
+ * blocking dot-dot traversal, slashes, query delimiters, and percent encoding.
+ */
+export function validateOpenStacSearchId(raw: unknown, maxLength = 256): string {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > maxLength) {
+    throw new GoogleApiValidationError(
+      `Invalid searchId: must be a non-empty string up to ${maxLength} characters.`,
+    );
+  }
+  if (!OPEN_STAC_SEARCH_ID_PATTERN.test(raw) || raw === '.' || raw.includes('..')) {
+    throw new GoogleApiValidationError('Invalid searchId: contains disallowed characters or traversal sequence.');
   }
   return raw;
 }
@@ -348,6 +372,7 @@ export function resolveOpenStacTileSpec(rawMapId: unknown): OpenStacTileSpec {
       collection: 'sentinel-2-l2a',
       assets: ['B08', 'B04'],
       expression: '(B08-B04)/(B08+B04)',
+      assetAsBand: true,
       colormapName: 'rdylgn',
       rescale: '-0.2,0.8',
       attribution: 'European Space Agency (Copernicus Sentinel-2 L2A) via Open STAC',
@@ -436,21 +461,34 @@ export function buildPlacePhotoUrl(params: {
   return assertUrlContract(url, 'https://maps.googleapis.com', '/maps/api/place/photo', true);
 }
 
+export function buildOpenStacMosaicRegisterUrl(baseUrl?: string): string {
+  const validatedBase = validateOpenStacTileBaseUrl(
+    baseUrl ?? DEFAULT_OPEN_STAC_TILE_BASE_URL,
+  );
+  const baseParsed = new URL(validatedBase);
+  const basePath = baseParsed.pathname.replace(/\/+$/, '');
+  const registerPath = `${basePath}/mosaic/register`;
+  const url = new URL(registerPath, baseParsed.origin);
+  return assertUrlContract(url, baseParsed.origin, registerPath, true);
+}
+
 export function buildOpenStacTileUrl(params: {
   mapId: unknown;
+  searchId: unknown;
   z: unknown;
   x: unknown;
   y: unknown;
   baseUrl?: string;
 }): string {
   const spec = resolveOpenStacTileSpec(params.mapId);
+  const searchId = validateOpenStacSearchId(params.searchId);
   const { z, x, y } = validateTileCoords(params.z, params.x, params.y);
   const validatedBase = validateOpenStacTileBaseUrl(
     params.baseUrl ?? DEFAULT_OPEN_STAC_TILE_BASE_URL,
   );
   const baseParsed = new URL(validatedBase);
   const basePath = baseParsed.pathname.replace(/\/+$/, '');
-  const expectedPrefix = `${basePath}/mosaic/tiles/WebMercatorQuad/`;
+  const expectedPrefix = `${basePath}/mosaic/${encodeURIComponent(searchId)}/tiles/WebMercatorQuad/`;
 
   const url = new URL(
     `${expectedPrefix}${encodeURIComponent(String(z))}/${encodeURIComponent(String(x))}/${encodeURIComponent(String(y))}@1x.png`,
@@ -463,6 +501,9 @@ export function buildOpenStacTileUrl(params: {
   }
   if (spec.expression) {
     url.searchParams.set('expression', spec.expression);
+  }
+  if (spec.assetAsBand) {
+    url.searchParams.set('asset_as_band', 'true');
   }
   if (spec.colormapName) {
     url.searchParams.set('colormap_name', spec.colormapName);
@@ -482,6 +523,7 @@ export function buildOpenStacTileUrl(params: {
  */
 export function buildEarthEngineTileUrl(params: {
   mapId: unknown;
+  searchId: unknown;
   z: unknown;
   x: unknown;
   y: unknown;

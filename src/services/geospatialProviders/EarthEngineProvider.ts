@@ -38,6 +38,9 @@
  *     DiscoveredGeospatialLayer specs and tile URL templates
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Mapped server `status: 'degraded'` responses in checkHealth()
+ *     to ProviderHealthStatus `status: 'degraded'` so EarthEngineTab reports
+ *     Service Unavailable instead of Active (Open STAC) during upstream outages.
  *   - 2026-12-29: Aligned dynamic-world-landcover tileUrlTemplate with
  *     getTileUrlTemplate() and updated catalog metadata and attribution to
  *     reflect open STAC/COG sources (ESA WorldCover 10m, Copernicus DEM
@@ -91,15 +94,22 @@ export class EarthEngineProvider implements GeospatialDataProvider {
       }
 
       const data = await res.json();
-      this.isConfiguredOnServer = Boolean(data.configured);
+      const isDegraded = data.status === 'degraded';
+      this.isConfiguredOnServer = Boolean(data.configured) && !isDegraded;
       this.serverStatusMessage =
         data.message ||
         (this.isConfiguredOnServer
           ? 'Open STAC & COG tile service active on server'
-          : 'Open STAC tile service is currently disabled or unavailable on the server.');
+          : isDegraded
+            ? 'Open STAC tile service is temporarily degraded or unreachable on the server.'
+            : 'Open STAC tile service is currently disabled or unavailable on the server.');
 
       return {
-        status: this.isConfiguredOnServer ? 'ready' : 'unconfigured',
+        status: isDegraded
+          ? 'degraded'
+          : this.isConfiguredOnServer
+            ? 'ready'
+            : 'unconfigured',
         message: this.serverStatusMessage,
         lastChecked: new Date().toISOString(),
         latencyMs,

@@ -43,6 +43,7 @@ import {
   GoogleApiValidationError,
   DEFAULT_OPEN_STAC_TILE_BASE_URL,
   validateSingleSegmentId,
+  validateOpenStacSearchId,
   validateTileCoords,
   validateCoordinates,
   validatePhotoMaxWidth,
@@ -53,6 +54,7 @@ import {
   buildElevationUrl,
   buildPlaceDetailUrl,
   buildPlacePhotoUrl,
+  buildOpenStacMosaicRegisterUrl,
   buildEarthEngineTileUrl,
   buildOpenStacTileUrl,
   buildPlacesNearbyCacheKey,
@@ -292,6 +294,55 @@ test('validateOpenStacTileBaseUrl allows allowlisted HTTPS hosts and rejects SSR
   }
 });
 
+test('validateOpenStacSearchId accepts dot-delimited search IDs and rejects traversal or injection', () => {
+  assert.equal(
+    validateOpenStacSearchId('pc1.1798696926.b6b359af94b845049088684a4d2cb88f'),
+    'pc1.1798696926.b6b359af94b845049088684a4d2cb88f',
+  );
+  assert.equal(validateOpenStacSearchId('mosaic_id-01.v2'), 'mosaic_id-01.v2');
+
+  const badIds: unknown[] = [
+    '',
+    '.',
+    '..',
+    'abc..def',
+    '../etc/passwd',
+    'abc/def',
+    'abc\\def',
+    'abc?extra=1',
+    'abc&extra=1',
+    'abc#frag',
+    'abc%2fdef',
+    'abc def',
+    'a'.repeat(257),
+    null,
+    undefined,
+    12345,
+  ];
+  for (const bad of badIds) {
+    assert.throws(
+      () => validateOpenStacSearchId(bad),
+      GoogleApiValidationError,
+      `expected rejection for ${JSON.stringify(bad)}`,
+    );
+  }
+});
+
+test('buildOpenStacMosaicRegisterUrl builds verified register endpoint and rejects non-allowlisted hosts', () => {
+  assert.equal(
+    buildOpenStacMosaicRegisterUrl(),
+    'https://planetarycomputer.microsoft.com/api/data/v1/mosaic/register',
+  );
+  assert.equal(
+    buildOpenStacMosaicRegisterUrl('https://titiler.xyz/stac/'),
+    'https://titiler.xyz/stac/mosaic/register',
+  );
+  assert.throws(
+    () => buildOpenStacMosaicRegisterUrl('https://evil.example.com/api/data/v1'),
+    GoogleApiValidationError,
+  );
+});
+
 test('resolveEarthEngineMapId and buildOpenStacTileUrl construct verified open STAC URLs and reject invalid inputs', () => {
   assert.equal(resolveEarthEngineMapId('2021'), 'landsat-annual-2021');
   assert.equal(resolveEarthEngineMapId('landsat-annual'), 'landsat-annual-2024');
@@ -300,31 +351,54 @@ test('resolveEarthEngineMapId and buildOpenStacTileUrl construct verified open S
   assert.equal(resolveEarthEngineMapId('dynamic-world-landcover'), 'dynamic-world-landcover');
   assert.equal(resolveEarthEngineMapId('srtm-elevation'), 'srtm-elevation');
 
+  const testSearchId = 'pc1.1798696926.b6b359af94b845049088684a4d2cb88f';
+
   const landsatUrl = new URL(
     buildEarthEngineTileUrl({
       mapId: resolveEarthEngineMapId('2021'),
+      searchId: testSearchId,
       z: '12',
       x: '2000',
       y: '1300',
     }),
   );
   assert.equal(landsatUrl.origin, 'https://planetarycomputer.microsoft.com');
-  assert.equal(landsatUrl.pathname, '/api/data/v1/mosaic/tiles/WebMercatorQuad/12/2000/1300@1x.png');
+  assert.equal(
+    landsatUrl.pathname,
+    `/api/data/v1/mosaic/${testSearchId}/tiles/WebMercatorQuad/12/2000/1300@1x.png`,
+  );
   assert.equal(landsatUrl.searchParams.get('collection'), 'landsat-c2-l2');
   assert.deepEqual(landsatUrl.searchParams.getAll('assets'), ['red', 'green', 'blue']);
   assert.equal(landsatUrl.searchParams.get('datetime'), '2021-01-01T00:00:00Z/2021-12-31T23:59:59Z');
+  assert.equal(landsatUrl.searchParams.get('asset_as_band'), null);
 
   const ndviUrl = new URL(
-    buildOpenStacTileUrl({ mapId: 'sentinel2-ndvi', z: 14, x: 3, y: 4 }),
+    buildOpenStacTileUrl({
+      mapId: 'sentinel2-ndvi',
+      searchId: testSearchId,
+      z: 14,
+      x: 3,
+      y: 4,
+    }),
+  );
+  assert.equal(
+    ndviUrl.pathname,
+    `/api/data/v1/mosaic/${testSearchId}/tiles/WebMercatorQuad/14/3/4@1x.png`,
   );
   assert.equal(ndviUrl.searchParams.get('collection'), 'sentinel-2-l2a');
   assert.equal(ndviUrl.searchParams.get('expression'), '(B08-B04)/(B08+B04)');
+  assert.equal(ndviUrl.searchParams.get('asset_as_band'), 'true');
+
+  const ndviSpec = resolveOpenStacTileSpec('sentinel2-ndvi');
+  assert.equal(ndviSpec.assetAsBand, true);
 
   const worldCoverSpec = resolveOpenStacTileSpec('dynamic-world-landcover');
   assert.equal(worldCoverSpec.collection, 'esa-worldcover');
+  assert.equal(worldCoverSpec.assetAsBand, undefined);
 
   const demSpec = resolveOpenStacTileSpec('srtm-elevation');
   assert.equal(demSpec.collection, 'cop-dem-glo-30');
+  assert.equal(demSpec.assetAsBand, undefined);
 
   assert.throws(
     () => resolveEarthEngineMapId('../../canary-proj/maps/canary'),
@@ -340,8 +414,31 @@ test('resolveEarthEngineMapId and buildOpenStacTileUrl construct verified open S
   );
   assert.throws(
     () =>
+      buildOpenStacTileUrl({
+        mapId: 'sentinel2-ndvi',
+        searchId: '',
+        z: 12,
+        x: 2257,
+        y: 2458,
+      }),
+    GoogleApiValidationError,
+  );
+  assert.throws(
+    () =>
+      buildOpenStacTileUrl({
+        mapId: 'sentinel2-ndvi',
+        searchId: '../evil',
+        z: 12,
+        x: 2257,
+        y: 2458,
+      }),
+    GoogleApiValidationError,
+  );
+  assert.throws(
+    () =>
       buildEarthEngineTileUrl({
         mapId: 'sentinel2-ndvi',
+        searchId: testSearchId,
         z: '1',
         x: '2',
         y: '3',
