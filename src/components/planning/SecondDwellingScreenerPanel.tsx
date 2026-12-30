@@ -496,7 +496,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           </div>
           <Link
             to="/app/map"
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-default bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             Find parcel on Live Map
@@ -563,7 +563,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               <button
                 type="button"
                 onClick={() => void handleParcelLookup()}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-default bg-muted px-3 py-1.5 text-xs font-semibold text-fg-primary hover:border-primary-500 shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-muted px-3 py-1.5 text-xs font-semibold text-fg-primary hover:border-primary-500 shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                 Retry
@@ -647,7 +647,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           <button
             type="button"
             onClick={() => void handleCopyShareLink()}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-default bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             {copyStatus === 'copied'
@@ -792,7 +792,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
             </Link>
             <Link
               to="/sign-in"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-default bg-muted px-4 py-2 text-sm font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2 text-sm font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
               Sign in for full statutory matrix
@@ -818,7 +818,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                 {evaluation.erfAreaSqm.toLocaleString('en-ZA')}m² Erf)
               </h2>
             </div>
-            <span className="inline-flex items-center gap-1.5 rounded-lg border border-border-default bg-muted px-3 py-1.5 text-xs font-mono text-fg-secondary">
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-border-control bg-muted px-3 py-1.5 text-xs font-mono text-fg-secondary">
               <Home className="w-3.5 h-3.5 text-primary-400" aria-hidden="true" />
               {evaluation.zoningCode === 'SR2'
                 ? 'Primary Right (Item 26(a))'
@@ -1050,7 +1050,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
             href={SAMPLE_SEA_POINT_PDF_HREF}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-default bg-muted px-4 py-2.5 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2.5 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <FileDown className="w-4 h-4 shrink-0" aria-hidden="true" />
             View Sample PDF (Sea Point)

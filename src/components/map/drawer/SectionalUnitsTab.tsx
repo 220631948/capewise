@@ -43,15 +43,28 @@
  *   Output: Roster view / unit detail view; upgrade CTA click
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Consume pending unit selection from sectionalUnitSelection on
+ *     lazy mount for the active feature.id, clear stale pending selections on
+ *     parcel switch, filter incoming capewise:unit-selected events by parentErfId,
+ *     and sync selectedUnitId from selectedSectionalUnitId prop with
+ *     onClearSelectedSectionalUnit callback on back-to-roster/parcel switch.
  *   - 2026-12-28: Switched to live `/api/schemes/:schemeId/units` consumption,
  *     removed parent-erf valuation gating in favour of per-unit municipal roll
  *     valuations, replaced hardcoded 100.00% Total PQ with computed pqSum and
  *     pqIntegrityStatus, added per-EUA statutory origin badges, and surfaced
  *     the STSMA s10(7)(a) & s10(7)(b) disclaimer.
+ *   - 2026-12-25: Reset selectedUnitId and searchQuery whenever feature.id changes
+ *     and documented the per-parcel reset convention for drawer tabs.
+ *   - 2026-11-30: Created SectionalUnitsTab as the 'Scheme Units' tab.
+ *     Free/Pro roster split, blurred teaser, PQ% derived valuation,
+ *     coctFY2025() rates, rates-unavailable advisory badge, unit detail
+ *     drill-in, WCAG AA keyboard/focus treatment, token-safe surfaces.
+ *   - 2026-11-30: Added 'capewise:unit-selected' window-event listener so
+ *     SectionalUnitsLayer marker clicks open this tab's unit detail view.
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Search, UserCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
@@ -72,6 +85,10 @@ import { useEntitlement } from '@/hooks/useEntitlement';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { formatZar } from '@/utils/formatters';
+import {
+  clearPendingSectionalUnitSelection,
+  consumePendingSectionalUnitSelection,
+} from '../sectionalUnitSelection';
 
 export interface SectionalScheme {
   id: string;
@@ -183,21 +200,51 @@ interface SectionalUnitsTabProps extends DrawerTabComponentProps {
 
 export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
   feature,
+  selectedSectionalUnitId,
+  onClearSelectedSectionalUnit,
   className,
 }) => {
-  const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
+  const [selectedUnitId, setSelectedUnitId] = useState<string | null>(
+    selectedSectionalUnitId ?? null,
+  );
   const [searchQuery, setSearchQuery] = useState('');
+  const featureId = String(feature.id);
+  const prevFeatureIdRef = useRef<string | null>(null);
   const [liveDetail, setLiveDetail] = useState<SectionalSchemeDetailResponse | null>(null);
   const [liveLoading, setLiveLoading] = useState(false);
 
   // Per-parcel reset convention: drawer tabs remain mounted across parcel
   // switches (RightDetailDrawerContent has no feature.id key), so any local
   // tab state must reset explicitly in a useEffect keyed on feature.id.
+  // Also consumes any pending unit selection recorded before lazy mount for
+  // this feature.id and discards stale selections from other parcels.
   useEffect(() => {
-    setSelectedUnitId(null);
-    setSearchQuery('');
-    setLiveDetail(null);
-  }, [feature.id]);
+    const isParcelSwitch =
+      prevFeatureIdRef.current !== null && prevFeatureIdRef.current !== featureId;
+    prevFeatureIdRef.current = featureId;
+
+    if (isParcelSwitch) {
+      setLiveDetail(null);
+    }
+
+    const pendingUnitId = consumePendingSectionalUnitSelection(featureId);
+    if (pendingUnitId !== null) {
+      setSelectedUnitId(pendingUnitId);
+      setSearchQuery('');
+    } else if (isParcelSwitch) {
+      setSelectedUnitId(null);
+      setSearchQuery('');
+      onClearSelectedSectionalUnit?.();
+    }
+  }, [featureId, onClearSelectedSectionalUnit]);
+
+  // Sync map-selected unit ID prop on mount and update so first-click opens
+  // the unit detail card immediately without relying solely on window events.
+  useEffect(() => {
+    if (selectedSectionalUnitId !== undefined) {
+      setSelectedUnitId(selectedSectionalUnitId);
+    }
+  }, [selectedSectionalUnitId]);
 
   // Map integration: SectionalUnitsLayer dispatches 'capewise:unit-selected'
   // on marker click. Mirror the selected unit so the map click opens this
@@ -205,13 +252,22 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handler = (event: Event) => {
-      const detail = (event as CustomEvent<{ unit?: { id?: string } }>).detail;
+      const detail = (
+        event as CustomEvent<{ unit?: { id?: string }; parentErfId?: string | null }>
+      ).detail;
+      const eventParentErfId = detail?.parentErfId;
+      if (eventParentErfId != null && String(eventParentErfId) !== featureId) {
+        return;
+      }
       const unitId = detail?.unit?.id;
-      if (unitId) setSelectedUnitId(unitId);
+      if (unitId) {
+        clearPendingSectionalUnitSelection();
+        setSelectedUnitId(String(unitId));
+      }
     };
     window.addEventListener('capewise:unit-selected', handler);
     return () => window.removeEventListener('capewise:unit-selected', handler);
-  }, []);
+  }, [featureId]);
 
   // No AuthProvider (e.g. standalone render): fail-closed to standard_user.
   const auth = useOptionalAuth();
@@ -650,7 +706,10 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         <div className="flex items-center justify-between">
           <button
             type="button"
-            onClick={() => setSelectedUnitId(null)}
+            onClick={() => {
+              setSelectedUnitId(null);
+              onClearSelectedSectionalUnit?.();
+            }}
             className="-mr-2 inline-flex items-center justify-center p-1.5 text-xs font-bold uppercase tracking-wider text-surface-500 hover:text-fg-primary rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             aria-label="Back to roster — sectional units"
           >
@@ -752,7 +811,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         </p>
       </section>
     );
-  }, [selectedUnitId, sections, feature.zoning, euaDisclaimer]);
+  }, [selectedUnitId, sections, feature.zoning, euaDisclaimer, onClearSelectedSectionalUnit]);
 
   const rosterOrDetail = selectedUnitId ? unitDetail : (
     <>
