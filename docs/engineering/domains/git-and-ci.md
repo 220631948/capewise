@@ -5,6 +5,9 @@ PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and 
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
 LAST-VERIFIED: 2026-12-28 (CI runs five parallel jobs: lint-typecheck-build, 4-leg sharded test:discover matrix, security-compliance including pinned SHA-256-verified gitleaks CLI via ./.github/actions/setup-gitleaks + scripts/quality/security-gate.sh, qa:test-scripts/docs:specs/docs:mermaid/qa:reachability/qa:ci-parity/security:env-names and actionlint/zizmor workflow linting, a11y-audit, and functions-build, gated by jobs.gate; shared setup-node-npm, setup-gitleaks & run-gates actions with actions/setup-node@v4 reading .nvmrc for Node 24 LTS; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps; jules-pr-reconcile.yml includes read-only conflict-triage job; .gitattributes limits merge=union to CHANGELOG.md)
 CHANGE NOTES:
+  - 2026-12-30: documented hardened CodeQL concurrency cancellation for push/pull_request,
+    paths-ignore filters for non-code docs/artifacts, and the maintainer runbook to re-enable
+    workflow 349927159 and dispatch a master scan.
   - 2026-12-28: replaced `gitleaks/gitleaks-action` documentation with `./.github/actions/setup-gitleaks` (pinned `gitleaks` `v8.30.1`, SHA-256 verified) and `scripts/quality/security-gate.sh` (`--range`/`--full` git history + `--dir .` working tree).
   - 2026-12-25: sharded `npm run test:discover` across the 4-leg CI `tests` matrix (`--shard=1/4`..`4/4`), pointed `test:all` to `npm run test:discover`, and documented `npm run test:discover` in local gate docs.
   - 2026-12-25: documented automated conflict-triage job, hot-file/wave labels, `.gitattributes` union-merge scope, `package-lock.json` regeneration, and clean branch recreation for historical secret-scan findings.
@@ -78,12 +81,30 @@ Steps that must be green across the four parallel jobs:
 are consumed by `.github/workflows/ci.yml` so Node/npm setup, pinned Gitleaks CLI
 installation, and lint/typecheck gate definitions cannot drift between workflows.
 
-A second workflow, **`CodeQL Security Analysis`** (`.github/workflows/codeql.yml`), runs
-SAST and uploads SARIF results to GitHub Code Scanning (with job-scoped `security-events: write`
-and a fail-closed check confirming non-empty `.sarif` output in `sarif-results/`). Verify it too
-before merge. For local workflow verification (mirroring `jobs.security-compliance` in
-`.github/workflows/ci.yml`), `AGENTS.md` → "Quality gates" lists `actionlint` and
-`zizmor --no-online-audits .github/workflows/`.
+A second workflow, **`CodeQL Security Analysis`** (`.github/workflows/codeql.yml`, workflow ID `349927159`), runs
+SAST (`queries: security-extended,security-and-quality`) and uploads SARIF results to GitHub Code Scanning
+(`upload: always`, job-scoped `security-events: write`, and a fail-closed check confirming non-empty `.sarif`
+output in `sarif-results/`). Both `push` and `pull_request` triggers skip non-code paths via `paths-ignore`
+(`**/*.md`, `docs/**`, `qa_artifacts/**`, `artifacts/**`, `research/**`, `planning/**`, `e2e-verification/**`)
+and share a branch-scoped concurrency group (`${{ github.workflow }}-${{ github.ref }}`) with
+`cancel-in-progress: true` so rapid `master` merges never exhaust Actions runners, while `schedule` and
+`workflow_dispatch` runs remain isolated by `github.run_id` with cancellation disabled. Keep GitHub Code Security
+Default Setup disabled so Advanced Setup SARIF uploads do not conflict. Regression invariants are guarded by
+`scripts/qa/verify-codeql-workflow.test.mjs` (auto-discovered by `npm run test:discover`). For local workflow
+verification (mirroring `jobs.security-compliance` in `.github/workflows/ci.yml`), `AGENTS.md` → "Quality gates"
+lists `actionlint` and `zizmor --no-online-audits .github/workflows/ .github/actions/`.
+
+**Operational recovery (re-enabling workflow `349927159`):** Because GitHub Actions workflow enabled/disabled
+state lives outside git, a repository maintainer with Actions write permissions must re-enable the workflow
+after configuration fixes merge and trigger a fresh `master` scan to clear any unscanned commit backlog:
+
+```bash
+gh workflow enable codeql.yml --repo 220631948/capewise
+gh workflow run codeql.yml --repo 220631948/capewise --ref master
+```
+
+Alternatively, open **Actions → CodeQL Security Analysis** in the GitHub UI, click **Enable workflow**, and
+click **Run workflow** on `master`, then confirm a fresh Code Scanning analysis uploads for `master` `HEAD`.
 
 A third workflow, **`Security Scan`** (`.github/workflows/security-scan.yml`), runs a weekly
 `npm audit --audit-level=high` (schedule `0 6 * * 1`, plus `workflow_dispatch`). It complements

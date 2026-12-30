@@ -30,7 +30,9 @@
 #     GitHub Code Scanning SARIF upload for PR and trunk alert gating
 #
 # CHANGE NOTES:
-#   - Concurrency cancels superseded pull_request runs per workflow+ref and isolates non-PR runs by github.run_id so trunk pushes are never cancelled or dropped
+#   - Concurrency cancels superseded pull_request and push runs per workflow+ref
+#     while isolating schedule and workflow_dispatch runs by github.run_id with
+#     cancellation disabled so scheduled and manual scans always finish.
 #   - 2026-10-02: actions/pull-requests permissions were mis-indented under
 #     concurrency, making every run fail as a workflow-file issue; moved to
 #     permissions where they belong (codeql-action/init needs actions:read)
@@ -46,11 +48,18 @@
 #     `security-events: write` (with `contents: read`, `actions: read`,
 #     `pull-requests: read`) to `jobs.analyze` for zizmor compliance.
 #   - 2026-12-25: retired legacy main branch from push/pull_request triggers.
+#   - 2026-12-30: added paths-ignore filters for non-code docs/artifacts on push
+#     and pull_request, and extended branch-scoped concurrency cancellation to
+#     push events while keeping schedule and workflow_dispatch isolated by
+#     github.run_id without cancellation.
 #
 # AI AGENT NOTES:
 #   - Repository Code Security settings must keep Default Setup disabled
 #     (so it does not conflict with Advanced Setup uploads), and branch
 #     ruleset 22940676 enforcement is a repository settings change.
+#   - Re-enabling a manually disabled workflow (ID 349927159) requires
+#     maintainer Actions write permissions via GitHub Actions settings or
+#     `gh workflow enable codeql.yml` followed by `gh workflow run codeql.yml --ref master`.
 # ============================================================
 
 name: "CodeQL Security Analysis"
@@ -58,8 +67,24 @@ name: "CodeQL Security Analysis"
 on:
   push:
     branches: [ master ]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'qa_artifacts/**'
+      - 'artifacts/**'
+      - 'research/**'
+      - 'planning/**'
+      - 'e2e-verification/**'
   pull_request:
     branches: [ master ]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'qa_artifacts/**'
+      - 'artifacts/**'
+      - 'research/**'
+      - 'planning/**'
+      - 'e2e-verification/**'
   schedule:
     - cron: '0 6 * * 1'
   workflow_dispatch:
@@ -68,8 +93,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' || github.event_name == 'push') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
   analyze:
