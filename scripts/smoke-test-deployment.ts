@@ -44,6 +44,7 @@
  */
 
 import { pathToFileURL } from 'node:url';
+import { runConnectorContractProbes } from './probe-connector-contracts.ts';
 
 export interface ProbeResult {
   ok: boolean;
@@ -322,6 +323,24 @@ export async function runSmokeTests(opts: SmokeTestOptions = {}): Promise<SmokeT
     `got ${Array.isArray(choroplethRes.data?.features) ? '0 features' : typeof choroplethRes.data?.features}`
   );
   log(`    Choropleth response time: ${choroplethRes.durationMs}ms`);
+  // --- 6. Upstream Connector Contract Probes (BigQuery dryRun & OpenAQ v3 Schema) ---
+  console.log('\n--- 6. Upstream Connector Contract Probes ---');
+  const contractSummary = await runConnectorContractProbes();
+  for (const outcome of contractSummary.outcomes) {
+    if (outcome.status === 'skipped') {
+      console.log(`  ○ [SKIP] ${outcome.name} — ${outcome.detail}`);
+    } else {
+      assert(
+        outcome.status === 'passed',
+        `Contract probe ${outcome.name}`,
+        outcome.detail,
+      );
+    }
+  }
+
+  console.log('\n====================================================');
+  console.log(`SMOKE TEST RESULTS: ${passedTests} / ${totalTests} assertions passed.`);
+  console.log('====================================================\n');
 
   log('\n====================================================');
   log(`SMOKE TEST RESULTS: ${passedTests} / ${totalTests} assertions passed.`);

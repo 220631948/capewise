@@ -188,6 +188,8 @@ export interface RightDetailDrawerProps {
   is3dEnvelopeActive?: boolean;
   activeTab?: RightDetailDrawerTab;
   onTabChange?: (tab: RightDetailDrawerTab) => void;
+  selectedSectionalUnitId?: string | null;
+  onClearSelectedSectionalUnit?: () => void;
   onOpenRatesCalculator?: (prefill?: {
     valuationZar?: number;
     category?: 'residential' | 'commercial' | 'industrial';
@@ -224,6 +226,8 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   is3dEnvelopeActive = false,
   activeTab: externalActiveTab,
   onTabChange,
+  selectedSectionalUnitId,
+  onClearSelectedSectionalUnit,
   onOpenRatesCalculator,
   isActive = true,
   isInert = false,
@@ -741,6 +745,8 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     compDateWindowMonths,
     setCompDateWindowMonths,
     onOpenRatesCalculator,
+    selectedSectionalUnitId,
+    onClearSelectedSectionalUnit,
     onOpenCommercialCheckout: (profile?: DossierProfile) => {
       setCommercialInitialProfile(profile ?? 'TIER_1_FACTUAL');
       setIsCommercialModalOpen(true);
