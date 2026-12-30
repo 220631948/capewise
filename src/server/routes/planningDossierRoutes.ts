@@ -41,6 +41,10 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Enforced server-side Sentinel-2 NDVI and NASA FIRMS wildfire
+ *     enrichment (ignoring untrusted client EO payloads), server-side tenant
+ *     branding resolution, and pre-seal subscription quota gating (HTTP 402
+ *     QUOTA_EXHAUSTED) in the provincial farm branch.
  *   - 2026-12-29: Hardened PDF generation in createPlanningDossierHandler with
  *     sanitizePdfText, WCAG 2.1 AA banner/card contrast tokens, wrapTextLines
  *     disclaimer wrapping, and multi-page overflow/footer guards.
@@ -82,6 +86,12 @@ import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
 import { buildAndSealProvincialFarmDossier } from '../../services/reports/provincialFarmDossierSeal.ts';
+import type {
+  ProvincialFarmNdviSnapshot,
+  ProvincialFarmWildfireSnapshot,
+} from '../../services/dossierPdfService.ts';
+import { NdviStacService } from '../../services/earthObservation/ndviService.ts';
+import { queryWildfireRisk } from '../../services/environmental/wildfireRiskService.ts';
 import {
   FeasibilityDossierService,
   type DossierProfile,
@@ -102,10 +112,109 @@ export interface PlanningDossierDependencies {
   planningError: (res: any, err: any) => void;
   resolvePlanningTenant: (req: any) => Promise<{ tenantId: string }>;
   verificationLedger: VerificationLedgerWritable;
+  /** Optional injectable Sentinel-2 STAC service for provincial farm EO enrichment. */
+  ndviService?: Pick<NdviStacService, 'searchScenes'>;
+  /** Optional injectable NASA FIRMS wildfire query for provincial farm EO enrichment. */
+  wildfireRiskQuery?: typeof queryWildfireRisk;
+  /** Optional per-provider timeout (ms) for server-side provincial farm EO lookups. */
+  farmEoTimeoutMs?: number;
+}
+
+const DEFAULT_FARM_EO_TIMEOUT_MS = 5_000;
+const FARM_NDVI_LOOKBACK_DAYS = 90;
+const FARM_NDVI_MAX_CLOUD_COVER = 30;
+const FARM_NDVI_BUFFER_METERS = 500;
+
+function buildFarmNdviBbox(coordLng: number, coordLat: number): [number, number, number, number] {
+  const dLat = FARM_NDVI_BUFFER_METERS / 111_320;
+  const dLng = FARM_NDVI_BUFFER_METERS / (111_320 * Math.max(0.1, Math.cos((coordLat * Math.PI) / 180)));
+  return [
+    Math.max(-180, coordLng - dLng),
+    Math.max(-90, coordLat - dLat),
+    Math.min(180, coordLng + dLng),
+    Math.min(90, coordLat + dLat),
+  ];
+}
+
+async function fetchServerFarmNdviSnapshot(
+  ndviService: Pick<NdviStacService, 'searchScenes'>,
+  coordinates: [number, number],
+  timestamp: string
+): Promise<ProvincialFarmNdviSnapshot | null> {
+  try {
+    const endDate = new Date(timestamp);
+    const startDate = new Date(endDate.getTime() - FARM_NDVI_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
+    const dateRange = `${startDate.toISOString().slice(0, 10)}/${endDate.toISOString().slice(0, 10)}`;
+    const scenes = await ndviService.searchScenes({
+      bbox: buildFarmNdviBbox(coordinates[0], coordinates[1]),
+      date: dateRange,
+      maxCloudCover: FARM_NDVI_MAX_CLOUD_COVER,
+      expression: '(B08-B04)/(B08+B04)',
+    });
+    if (!Array.isArray(scenes) || scenes.length === 0) {
+      return null;
+    }
+    const sorted = [...scenes].sort((a, b) => Date.parse(b.acquisitionDate) - Date.parse(a.acquisitionDate));
+    const latest = sorted[0];
+    const previous = sorted[1];
+    return {
+      sceneId: latest.id,
+      acquisitionDate: latest.acquisitionDate,
+      cloudCoverPercent: latest.cloudCoverPercent,
+      ndviScore: null,
+      sceneCount: sorted.length,
+      previousAcquisitionDate: previous?.acquisitionDate ?? null,
+      retrievedAt: latest.provenance.retrievedAt,
+    };
+  } catch (err) {
+    console.warn('[EO] Server-side Sentinel-2 NDVI lookup unavailable for provincial farm dossier:', err);
+    return null;
+  }
+}
+
+async function fetchServerFarmWildfireSnapshot(
+  wildfireQuery: typeof queryWildfireRisk,
+  parcelSg26: string,
+  coordinates: [number, number],
+  timeoutMs: number
+): Promise<ProvincialFarmWildfireSnapshot | null> {
+  try {
+    const result = await wildfireQuery(
+      {
+        parcelSg26,
+        coordinates,
+      },
+      { timeoutMs }
+    );
+    if (result.dataAvailability !== 'available' || result.riskTier === 'UNAVAILABLE') {
+      return null;
+    }
+    return {
+      riskTier: result.riskTier,
+      activeFiresWithin10km: result.activeFiresWithin10km,
+      historicalFiresWithin5km: result.historicalFiresWithin5km,
+      nearestFireDistanceMeters: result.nearestFireDistanceMeters,
+      wuiDistanceMeters: result.wuiDistanceMeters,
+      queriedAt: result.provenance.queriedAt,
+    };
+  } catch (err) {
+    console.warn('[EO] Server-side NASA FIRMS wildfire lookup unavailable for provincial farm dossier:', err);
+    return null;
+  }
 }
 
 export function createPlanningDossierHandler(deps: PlanningDossierDependencies): RequestHandler {
-  const { getDb, sanitizeAgentText, clampInt, planningError, resolvePlanningTenant, verificationLedger } = deps;
+  const {
+    getDb,
+    sanitizeAgentText,
+    clampInt,
+    planningError,
+    resolvePlanningTenant,
+    verificationLedger,
+    farmEoTimeoutMs = DEFAULT_FARM_EO_TIMEOUT_MS,
+    ndviService = new NdviStacService({ timeoutMs: farmEoTimeoutMs }),
+    wildfireRiskQuery = queryWildfireRisk,
+  } = deps;
   return async (req, res) => {
     try {
       const { tenantId } = await resolvePlanningTenant(req);
@@ -136,28 +245,74 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         Boolean(raw.PRCL_KEY || raw.prclKey || raw.FARM_NAME || raw.farmName);
 
       if (isProvincialFarmRequest) {
+        if (!isWithinWgs84Bounds(coordLng, coordLat) || isNullIsland(coordLng, coordLat, NULL_ISLAND_EPSILON_EXACT)) {
+          return res.status(400).json({
+            success: false,
+            error: 'Provincial farm dossier requires valid EPSG:4326 [longitude, latitude] coordinates.',
+            code: 'INVALID_COORDINATES',
+          });
+        }
+
+        const db = getDb();
+        const isSuperAdmin =
+          (req as any).auth?.identity?.role === 'super_admin' ||
+          Boolean((req as any).auth?.identity?.isSuperAdmin);
+
+        // Atomically deduct subscription quota before EO enrichment, seal persistence, or returning PDF
+        if (db && !isSuperAdmin && !(req as any).isTokenEntitled && typeof db.runTransaction === 'function') {
+          const subStore = new SubscriptionStore({ db });
+          const usage = await subStore.recordExportUsage(tenantId);
+          if (!usage.allowed) {
+            return res.status(402).json({
+              error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
+              code: 'QUOTA_EXHAUSTED',
+              planId: usage.planId,
+              exportsUsed: usage.exportsUsed,
+              exportQuota: usage.exportQuota,
+              currentPeriodEnd: usage.currentPeriodEnd,
+              upgradeUrl: '/app/settings?tab=billing',
+            });
+          }
+        }
+
         const timestamp = new Date().toISOString();
+        const rawProps =
+          raw.properties && typeof raw.properties === 'object'
+            ? (raw.properties as Record<string, unknown>)
+            : {};
         const farmProperties: Record<string, unknown> = {
-          ...(raw.properties && typeof raw.properties === 'object' ? raw.properties : {}),
-          PRCL_KEY: raw.PRCL_KEY ?? raw.prclKey ?? raw.parcelId,
-          FARM_NAME: raw.FARM_NAME ?? raw.farmName,
-          PORTION_NO: raw.PORTION_NO ?? raw.portionNo ?? erfNumber,
-          RD_name: raw.RD_name ?? raw.rdName,
-          DISTRICT: raw.DISTRICT ?? raw.district,
-          MUNICNAME: raw.MUNICNAME ?? raw.municipality ?? raw.suburb,
-          CSG_link: raw.CSG_link ?? raw.csgLink,
-          AREA_M2: raw.AREA_M2 ?? raw.areaM2 ?? extentM2,
-          ZONING: raw.zoningCode ?? raw.zoning ?? 'Agricultural',
+          ...rawProps,
+          PRCL_KEY: raw.PRCL_KEY ?? raw.prclKey ?? rawProps.PRCL_KEY ?? raw.parcelId,
+          FARM_NAME: raw.FARM_NAME ?? raw.farmName ?? rawProps.FARM_NAME,
+          PORTION_NO: raw.PORTION_NO ?? raw.portionNo ?? rawProps.PORTION_NO ?? erfNumber,
+          RD_name: raw.RD_name ?? raw.rdName ?? rawProps.RD_name,
+          DISTRICT: raw.DISTRICT ?? raw.district ?? rawProps.DISTRICT,
+          MUNICNAME: raw.MUNICNAME ?? raw.municipality ?? rawProps.MUNICNAME ?? raw.suburb,
+          CSG_link: raw.CSG_link ?? raw.csgLink ?? rawProps.CSG_link,
+          AREA_M2: raw.AREA_M2 ?? raw.areaM2 ?? rawProps.AREA_M2 ?? extentM2,
+          ZONING: raw.zoningCode ?? raw.zoning ?? rawProps.ZONING ?? 'Agricultural',
           isProvincialFarm: true,
           jurisdictionMode: 'provincial_farm',
         };
 
+        const farmParcelKey = String(farmProperties.PRCL_KEY || raw.parcelId || erfNumber || 'wcgp-farm').trim();
+        const farmCoordinates: [number, number] = [coordLng, coordLat];
+
+        // Fetch authoritative Earth Observation telemetry and tenant branding server-side in parallel.
+        // Client-supplied raw.ndvi and raw.wildfire are intentionally ignored for sealed exports.
+        const [serverNdvi, serverWildfire, resolvedBranding] = await Promise.all([
+          fetchServerFarmNdviSnapshot(ndviService, farmCoordinates, timestamp),
+          fetchServerFarmWildfireSnapshot(wildfireRiskQuery, farmParcelKey, farmCoordinates, farmEoTimeoutMs),
+          resolveServerTenantBranding(db, tenantId),
+        ]);
+
         const sealed = await buildAndSealProvincialFarmDossier(
           {
             properties: farmProperties,
-            coordinates: [coordLng, coordLat],
-            ndvi: raw.ndvi ?? null,
-            wildfire: raw.wildfire ?? null,
+            coordinates: farmCoordinates,
+            ndvi: serverNdvi,
+            wildfire: serverWildfire,
+            branding: resolvedBranding,
             generatedAt: timestamp,
           },
           {
@@ -166,15 +321,10 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           },
         );
 
-        const db = getDb();
         if (db) {
           try {
             const sealStore = new ReportSealStore({ db });
             await sealStore.saveSeal(sealed.sealRecord);
-            if ((req as any).auth?.identity?.role !== 'super_admin' && !(req as any).isTokenEntitled) {
-              const subStore = new SubscriptionStore({ db });
-              await subStore.recordExportUsage(tenantId);
-            }
           } catch (sealErr) {
             console.warn('[SEAL] Failed to persist provincial farm report seal to Firestore:', sealErr);
           }
@@ -183,7 +333,14 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         const dossierId = `CW-FARM-${sealed.sealRecord.shortCode}`;
         const safeFarmSlug = (sealed.model.farmMetadata?.prclKey || erfNumber || 'farm')
           .replace(/[^a-zA-Z0-9_-]/g, '_');
-        const filename = `CapeWise_Provincial_Farm_Dossier_${safeFarmSlug}.pdf`;
+        const filename = buildBrandedFilename(
+          resolvedBranding,
+          `provincial_farm_dossier_${safeFarmSlug}.pdf`,
+          {
+            defaultFilename: `CapeWise_Provincial_Farm_Dossier_${safeFarmSlug}.pdf`,
+            lowercase: false,
+          }
+        );
         const pdfBase64 = Buffer.from(sealed.pdfBytes).toString('base64');
 
         verificationLedger.set(sealed.sealRecord.id.toLowerCase(), {

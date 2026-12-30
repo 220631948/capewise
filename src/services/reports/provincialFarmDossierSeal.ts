@@ -34,6 +34,9 @@
  *     { pdfBytes, sealRecord, model } with pdfBinarySha256 bound to pdfBytes
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Included Sentinel-2 NDVI summary, NASA FIRMS wildfire summary,
+ *     and SALA/DWS WARMS agricultural compliance fields in CanonicalSealPayload
+ *     so EO or compliance mutations change the canonical SHA-256 digest and short code.
  *   - 2026-12-29: Created to seal Western Cape provincial farm PDF dossiers
  *     using ReportSealEngine.createReportSealRecordWithArtifact.
  *
@@ -53,7 +56,13 @@ import {
   createReportSealRecordWithArtifact,
   deriveShortCode,
 } from '@/services/reports/ReportSealEngine';
-import type { CanonicalSealPayload, ReportSealRecord } from '@/services/reports/types';
+import type {
+  CanonicalSealAgriculturalCompliance,
+  CanonicalSealNdviSummary,
+  CanonicalSealPayload,
+  CanonicalSealWildfireSummary,
+  ReportSealRecord,
+} from '@/services/reports/types';
 
 export interface SealProvincialFarmDossierOptions {
   tenantId: string;
@@ -84,6 +93,43 @@ export async function buildAndSealProvincialFarmDossier(
     );
 
   const prclKey = model.farmMetadata?.prclKey || `wcgp-${model.erfNumber}`;
+
+  const rawAcquisitionDate = input.ndvi?.acquisitionDate?.trim() || null;
+  const ndviAvailable = Boolean(rawAcquisitionDate);
+  const ndviSummary: CanonicalSealNdviSummary = {
+    available: ndviAvailable,
+    acquisitionDate: rawAcquisitionDate,
+    cloudCoverPercent:
+      ndviAvailable &&
+      typeof input.ndvi?.cloudCoverPercent === 'number' &&
+      Number.isFinite(input.ndvi.cloudCoverPercent)
+        ? Number(input.ndvi.cloudCoverPercent.toFixed(2))
+        : null,
+  };
+
+  const rawRiskTier = input.wildfire?.riskTier?.trim() || null;
+  const wildfireAvailable = Boolean(
+    rawRiskTier && rawRiskTier.toUpperCase() !== 'UNAVAILABLE'
+  );
+  const wildfireSummary: CanonicalSealWildfireSummary = {
+    available: wildfireAvailable,
+    riskTier: wildfireAvailable ? rawRiskTier : 'UNAVAILABLE',
+    activeFiresWithin10km:
+      wildfireAvailable &&
+      typeof input.wildfire?.activeFiresWithin10km === 'number' &&
+      Number.isFinite(input.wildfire.activeFiresWithin10km)
+        ? input.wildfire.activeFiresWithin10km
+        : null,
+  };
+
+  const agriculturalCompliance: CanonicalSealAgriculturalCompliance = {
+    salaStatus: model.agriculturalCompliance?.sala.status ?? 'unverified_insufficient_data',
+    warmsOverallStatus:
+      model.agriculturalCompliance?.warms.overallStatus ??
+      'unverified_manual_confirmation_required',
+    warmsVerifiedCount: model.agriculturalCompliance?.warms.verifiedCount ?? 0,
+  };
+
   const canonicalPayload: CanonicalSealPayload = {
     erfNumber: model.farmMetadata?.portionNo || model.erfNumber,
     allotmentArea: model.allotmentArea,
@@ -93,6 +139,9 @@ export async function buildAndSealProvincialFarmDossier(
     coordinates: [input.coordinates[0], input.coordinates[1]],
     generatedAt,
     tenantId: options.tenantId,
+    ndviSummary,
+    wildfireSummary,
+    agriculturalCompliance,
   };
 
   const payloadDigest = computeCanonicalPayloadDigest(canonicalPayload);

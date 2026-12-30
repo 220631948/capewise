@@ -345,12 +345,109 @@ describe('Provincial Farm Dossier Model & Cryptographically Sealed Rural PDF', (
     assert.equal(sealed.model.jurisdictionMode, 'provincial_farm');
     assert.equal(sealed.model.omitUrbanSections, true);
 
-    // Direct PDF builder matches format cleanly too
+    // Direct PDF builder without server seal stamps UNSEALED DRAFT and omits CW- / verify URL
+    const unsealedRecords: Array<{ text: string }> = [];
     const directBytes = await buildProvincialFarmDossierPdf({
       properties: farmProps,
       coordinates: farmCoords,
       generatedAt: '2026-09-15T08:00:00Z',
+      onLayoutAudit: (records) => {
+        for (const r of records) unsealedRecords.push({ text: r.text });
+      },
     });
     assert.equal(Buffer.from(directBytes.slice(0, 5)).toString('ascii'), '%PDF-');
+    const allUnsealedText = unsealedRecords.map((r) => r.text).join('\n');
+    assert.ok(allUnsealedText.includes('UNSEALED DRAFT'), 'Expected UNSEALED DRAFT notice when seal is absent');
+    assert.ok(!/CW-[A-F0-9]{8}/.test(allUnsealedText), 'Unsealed farm PDF must never print a CW- seal code');
+    assert.ok(
+      !allUnsealedText.includes('https://capewise.io/verify/'),
+      'Unsealed farm PDF must never print a verification URL'
+    );
+  });
+
+  it('produces a different canonical SHA-256 digest and short code when NDVI, wildfire, SALA, or DWS WARMS fields change', async () => {
+    const baseInput = {
+      properties: farmProps,
+      coordinates: farmCoords,
+      generatedAt: '2026-09-15T08:00:00Z',
+      ndvi: {
+        sceneId: 'S2A_34HBH_20260914_0_L2A',
+        acquisitionDate: '2026-09-14',
+        cloudCoverPercent: 4.2,
+        ndviScore: null,
+        sceneCount: 2,
+        previousAcquisitionDate: '2026-08-15',
+        retrievedAt: '2026-09-15T08:00:00Z',
+      },
+      wildfire: {
+        riskTier: 'MODERATE',
+        activeFiresWithin10km: 2,
+        historicalFiresWithin5km: 3,
+        nearestFireDistanceMeters: 11_400,
+        wuiDistanceMeters: null,
+        queriedAt: '2026-09-15T08:00:00Z',
+      },
+    };
+    const sealOpts = { tenantId: 'tenant-rural-test', generatedByUserId: 'user-rural-test' };
+
+    const baseline = await buildAndSealProvincialFarmDossier(baseInput, sealOpts);
+
+    // 1. Mutate NDVI acquisition date / cloud cover / availability
+    const changedNdvi = await buildAndSealProvincialFarmDossier(
+      {
+        ...baseInput,
+        ndvi: { ...baseInput.ndvi, acquisitionDate: '2026-09-10', cloudCoverPercent: 18.5 },
+      },
+      sealOpts
+    );
+    assert.notEqual(changedNdvi.sealRecord.id, baseline.sealRecord.id);
+    assert.notEqual(changedNdvi.sealRecord.shortCode, baseline.sealRecord.shortCode);
+
+    const unavailableNdvi = await buildAndSealProvincialFarmDossier(
+      { ...baseInput, ndvi: null },
+      sealOpts
+    );
+    assert.notEqual(unavailableNdvi.sealRecord.id, baseline.sealRecord.id);
+    assert.notEqual(unavailableNdvi.sealRecord.shortCode, baseline.sealRecord.shortCode);
+
+    // 2. Mutate wildfire risk tier / active fire count / availability
+    const changedWildfire = await buildAndSealProvincialFarmDossier(
+      {
+        ...baseInput,
+        wildfire: { ...baseInput.wildfire, riskTier: 'HIGH', activeFiresWithin10km: 5 },
+      },
+      sealOpts
+    );
+    assert.notEqual(changedWildfire.sealRecord.id, baseline.sealRecord.id);
+    assert.notEqual(changedWildfire.sealRecord.shortCode, baseline.sealRecord.shortCode);
+
+    const unavailableWildfire = await buildAndSealProvincialFarmDossier(
+      { ...baseInput, wildfire: null },
+      sealOpts
+    );
+    assert.notEqual(unavailableWildfire.sealRecord.id, baseline.sealRecord.id);
+    assert.notEqual(unavailableWildfire.sealRecord.shortCode, baseline.sealRecord.shortCode);
+
+    // 3. Mutate SALA status via verified exclusion notice
+    const changedSala = await buildAndSealProvincialFarmDossier(
+      {
+        ...baseInput,
+        properties: { ...farmProps, verifiedSalaExclusionNotice: 'GN-2026-441' },
+      },
+      sealOpts
+    );
+    assert.notEqual(changedSala.sealRecord.id, baseline.sealRecord.id);
+    assert.notEqual(changedSala.sealRecord.shortCode, baseline.sealRecord.shortCode);
+
+    // 4. Mutate DWS WARMS overall status & verified count via verified registration
+    const changedWarms = await buildAndSealProvincialFarmDossier(
+      {
+        ...baseInput,
+        properties: { ...farmProps, verifiedWarmsRegistrationNo: 'WARMS-WC-88412' },
+      },
+      sealOpts
+    );
+    assert.notEqual(changedWarms.sealRecord.id, baseline.sealRecord.id);
+    assert.notEqual(changedWarms.sealRecord.shortCode, baseline.sealRecord.shortCode);
   });
 });

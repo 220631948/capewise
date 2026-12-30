@@ -431,6 +431,34 @@ async function runTests() {
     console.log('PASS: ParcelDetailContext ownership, single ML panel mount, and consolidated PDF export');
   }
 
+  // Test 9: Provincial Farm Dossier Downloads Route Through Server Endpoint
+  {
+    const parcelDetailSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/pages/app/ParcelDetailPage.tsx'),
+      'utf8'
+    );
+
+    assert.ok(
+      parcelDetailSrc.includes("fetchWithAuthRetry('/api/planning/dossier/generate'"),
+      'Provincial farm downloads in ParcelDetailPage must call POST /api/planning/dossier/generate'
+    );
+    assert.ok(
+      !parcelDetailSrc.includes('buildProvincialFarmDossierPdf'),
+      'ParcelDetailPage must not invoke buildProvincialFarmDossierPdf locally in the browser'
+    );
+    assert.ok(
+      !parcelDetailSrc.includes('provincialFarmDossierSeal') && !parcelDetailSrc.includes('node:crypto'),
+      'ParcelDetailPage must never import provincialFarmDossierSeal or node:crypto'
+    );
+    assert.ok(
+      parcelDetailSrc.includes('response.status === 401') &&
+        parcelDetailSrc.includes('response.status === 402'),
+      'ParcelDetailPage must handle HTTP 401 and HTTP 402 responses cleanly'
+    );
+
+    console.log('PASS: Provincial farm dossier downloads route through server endpoint with 401/402 handling');
+  }
+
   console.log('All ParcelDetailPage unit tests passed successfully.');
 }
 

@@ -729,3 +729,421 @@ test('dossier generate enforces atomic Free Pilot 5-export cap across concurrent
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 });
+
+test('provincial farm dossier fetches EO server-side, ignores spoofed client EO, resolves branding, and persists seal', async () => {
+  const store = new Map<string, Record<string, unknown>>();
+  const farmLedger = new Map<string, Record<string, unknown>>();
+
+  interface FakeDocRef {
+    get: () => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+    set: (data: Record<string, unknown>, options?: { merge?: boolean }) => Promise<void>;
+    collection: () => {
+      doc: () => { get: () => Promise<{ exists: boolean; data: () => undefined }> };
+    };
+  }
+
+  const makeDocRef = (col: string, id: string): FakeDocRef => {
+    const key = `${col}/${id}`;
+    return {
+      get: async () => {
+        if (col === 'tenants' && id === 'farm-ent-tenant') {
+          return {
+            exists: true,
+            data: () => ({
+              id: 'farm-ent-tenant',
+              name: 'Winelands Agri Advisors',
+              tier: 'enterprise',
+              settings: { themeAccent: 'emerald', whiteLabeling: true },
+            }),
+          };
+        }
+        if (col === 'subscriptions' && id === 'farm-ent-tenant') {
+          const existing = store.get(key);
+          if (existing) return { exists: true, data: () => ({ ...existing }) };
+          return {
+            exists: true,
+            data: () => ({
+              tenantId: 'farm-ent-tenant',
+              planId: 'enterprise',
+              plan: 'enterprise',
+              status: 'active',
+              exportQuota: 100,
+              exportsUsed: 0,
+            }),
+          };
+        }
+        const val = store.get(key);
+        return { exists: val !== undefined, data: () => (val ? { ...val } : undefined) };
+      },
+      set: async (data: Record<string, unknown>, options?: { merge?: boolean }) => {
+        if (options?.merge && store.has(key)) {
+          store.set(key, { ...store.get(key), ...data });
+        } else {
+          store.set(key, { ...data });
+        }
+      },
+      collection: () => ({
+        doc: () => ({ get: async () => ({ exists: false, data: () => undefined }) }),
+      }),
+    };
+  };
+
+  interface FakeTransaction {
+    get: (ref: FakeDocRef) => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+    set: (ref: FakeDocRef, data: Record<string, unknown>, options?: { merge?: boolean }) => Promise<void>;
+    update: (ref: FakeDocRef, data: Record<string, unknown>) => Promise<void>;
+  }
+
+  const farmDb = {
+    collection: (col: string) => ({ doc: (id: string) => makeDocRef(col, id) }),
+    runTransaction: async <T>(updateFn: (tx: FakeTransaction) => Promise<T>): Promise<T> => {
+      const tx: FakeTransaction = {
+        get: async (ref) => ref.get(),
+        set: (ref, data, options) => ref.set(data, options),
+        update: (ref, data) => ref.set(data, { merge: true }),
+      };
+      return await updateFn(tx);
+    },
+  };
+
+  let ndviCalled = false;
+  let wildfireCalled = false;
+  const farmApp = express();
+  farmApp.use(express.json());
+  farmApp.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => farmDb,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'farm-ent-tenant' }),
+    verificationLedger: farmLedger,
+    ndviService: {
+      searchScenes: async () => {
+        ndviCalled = true;
+        return [
+          {
+            id: 'S2B_SERVER_SCENE_20261210',
+            acquisitionDate: '2026-12-10T08:30:00Z',
+            cloudCoverPercent: 6.5,
+            assets: { red: 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/b04.tif', nir: 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/b08.tif' },
+            provenance: {
+              evidenceTier: 1,
+              provider: 'Element84 Earth Search',
+              collection: 'sentinel-2-l2a',
+              attribution: 'Copernicus Sentinel-2 (ESA) via Element84 STAC',
+              retrievedAt: '2026-12-30T05:00:00Z',
+              sceneId: 'S2B_SERVER_SCENE_20261210',
+              acquisitionDate: '2026-12-10T08:30:00Z',
+              assetUrls: { red: 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/b04.tif', nir: 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/b08.tif' },
+            },
+          },
+        ];
+      },
+    },
+    wildfireRiskQuery: async (query) => {
+      wildfireCalled = true;
+      return {
+        parcelSg26: query.parcelSg26,
+        wildfireRiskScore: 62,
+        riskTier: 'HIGH',
+        nearestFireDistanceMeters: 4200,
+        activeFiresWithin10km: 3,
+        historicalFiresWithin5km: 7,
+        activeHotspots: [],
+        wuiDistanceMeters: null,
+        wuiBoundaryStatus: 'unavailable',
+        dataAvailability: 'available',
+        provenance: {
+          source: 'NASA FIRMS',
+          evidenceTier: 'Tier 1',
+          attribution: 'NASA FIRMS VIIRS/MODIS',
+          queriedAt: '2026-12-30T05:00:00Z',
+          queryWindowHours: 72,
+          endpoint: 'https://firms.modaps.eosdis.nasa.gov/test',
+        },
+      };
+    },
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = farmApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        jurisdictionMode: 'provincial_farm',
+        isProvincialFarm: true,
+        PRCL_KEY: 'W053C009000000000162000440',
+        FARM_NAME: 'BEAUFORT WEST Farm',
+        PORTION_NO: '44/162',
+        coordinates: [22.5829, -32.3567],
+        // Spoofed client EO payloads that must be completely ignored
+        ndvi: { acquisitionDate: '2020-01-01', cloudCoverPercent: 0.1 },
+        wildfire: { riskTier: 'LOW', activeFiresWithin10km: 0 },
+      }),
+    });
+
+    assert.equal(res.status, 200);
+    assert.equal(ndviCalled, true, 'Server must query NdviStacService');
+    assert.equal(wildfireCalled, true, 'Server must query queryWildfireRisk');
+
+    const json = (await res.json()) as {
+      success: boolean;
+      jurisdictionMode: string;
+      shortCode: string;
+      sha256Digest: string;
+      pdfBase64: string;
+    };
+    assert.equal(json.success, true);
+    assert.equal(json.jurisdictionMode, 'provincial_farm');
+    assert.match(json.shortCode, /^CW-[A-F0-9]{8}$/);
+    assert.ok(farmLedger.has(json.sha256Digest.toLowerCase()), 'Seal must be recorded in verificationLedger');
+    assert.ok(store.has(`report_seals/${json.sha256Digest.toLowerCase()}`), 'Seal must be persisted in ReportSealStore');
+
+    // Canonical payload must reflect server-fetched EO, never spoofed client EO
+    const persistedSeal = store.get(`report_seals/${json.sha256Digest.toLowerCase()}`);
+    assert.ok(persistedSeal);
+    const parsedCanonical = JSON.parse(String(persistedSeal.canonicalJson));
+    assert.equal(parsedCanonical.ndviSummary.available, true);
+    assert.equal(parsedCanonical.ndviSummary.acquisitionDate, '2026-12-10T08:30:00Z');
+    assert.equal(parsedCanonical.ndviSummary.cloudCoverPercent, 6.5);
+    assert.equal(parsedCanonical.wildfireSummary.available, true);
+    assert.equal(parsedCanonical.wildfireSummary.riskTier, 'HIGH');
+    assert.equal(parsedCanonical.wildfireSummary.activeFiresWithin10km, 3);
+
+    // PDF text must include server-fetched EO, brand name, and real seal code
+    const pdfBytes = Buffer.from(json.pdfBase64, 'base64');
+    const ops = await extractPdfPageTextOps(pdfBytes);
+    const allText = ops.flat().map((o) => o.text).join('\n');
+    assert.ok(allText.includes(json.shortCode), 'Rendered PDF must print the server seal shortCode');
+    assert.ok(allText.includes('2026-12-10'), 'Rendered PDF must print server-fetched Sentinel-2 scene date');
+    assert.ok(allText.includes('HIGH tier'), 'Rendered PDF must print server-fetched wildfire risk tier');
+    assert.ok(!allText.includes('2020-01-01'), 'Rendered PDF must not contain spoofed client NDVI date');
+    assert.ok(!allText.includes('LOW tier'), 'Rendered PDF must not contain spoofed client wildfire tier');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('provincial farm dossier records explicit unavailable EO state on upstream timeout without fabricating metrics', async () => {
+  const farmLedger = new Map<string, Record<string, unknown>>();
+  const farmApp = express();
+  farmApp.use(express.json());
+  farmApp.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => undefined,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'farm-timeout-tenant' }),
+    verificationLedger: farmLedger,
+    ndviService: {
+      searchScenes: async () => {
+        throw new Error('STAC search timed out after 5000ms');
+      },
+    },
+    wildfireRiskQuery: async (query) => ({
+      parcelSg26: query.parcelSg26,
+      wildfireRiskScore: null,
+      riskTier: 'UNAVAILABLE',
+      nearestFireDistanceMeters: null,
+      activeFiresWithin10km: null,
+      historicalFiresWithin5km: null,
+      activeHotspots: [],
+      wuiDistanceMeters: null,
+      wuiBoundaryStatus: 'unavailable',
+      dataAvailability: 'unavailable',
+      unavailableReason: 'timeout',
+      provenance: {
+        source: 'NASA FIRMS',
+        evidenceTier: 'Tier 1',
+        attribution: 'NASA FIRMS VIIRS/MODIS',
+        queriedAt: '2026-12-30T05:00:00Z',
+        queryWindowHours: 72,
+        endpoint: 'https://firms.modaps.eosdis.nasa.gov/test',
+      },
+    }),
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = farmApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        jurisdictionMode: 'provincial_farm',
+        isProvincialFarm: true,
+        PRCL_KEY: 'W053C009000000000162000440',
+        FARM_NAME: 'KAROO TIMEOUT FARM',
+        coordinates: [22.5829, -32.3567],
+      }),
+    });
+
+    assert.equal(res.status, 200);
+    const json = (await res.json()) as { sha256Digest: string; pdfBase64: string };
+    const ledgerEntry = farmLedger.get(json.sha256Digest.toLowerCase());
+    assert.ok(ledgerEntry, 'Ledger entry must exist');
+    const canonical = JSON.parse(String(ledgerEntry.canonicalPayload));
+    assert.equal(canonical.ndviSummary.available, false);
+    assert.equal(canonical.ndviSummary.acquisitionDate, null);
+    assert.equal(canonical.wildfireSummary.available, false);
+    assert.equal(canonical.wildfireSummary.riskTier, 'UNAVAILABLE');
+    assert.equal(canonical.wildfireSummary.activeFiresWithin10km, null);
+
+    const ops = await extractPdfPageTextOps(Buffer.from(json.pdfBase64, 'base64'));
+    const allText = ops.flat().map((o) => o.text).join('\n');
+    assert.ok(allText.includes('Unavailable'), 'PDF must display explicit Unavailable state for timed-out EO');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('provincial farm dossier returns HTTP 402 QUOTA_EXHAUSTED with zero seal or ledger writes when quota is exhausted', async () => {
+  const store = new Map<string, Record<string, unknown>>([
+    [
+      'subscriptions/exhausted-farm-tenant',
+      {
+        tenantId: 'exhausted-farm-tenant',
+        planId: 'free',
+        status: 'active',
+        exportQuota: 5,
+        exportsUsed: 5,
+        currentPeriodEnd: '2027-01-31T00:00:00Z',
+      },
+    ],
+  ]);
+  const farmLedger = new Map<string, Record<string, unknown>>();
+
+  interface QuotaDocRef {
+    get: () => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+    set: (data: Record<string, unknown>, options?: { merge?: boolean }) => Promise<void>;
+  }
+
+  const makeDocRef = (col: string, id: string): QuotaDocRef => {
+    const key = `${col}/${id}`;
+    return {
+      get: async () => {
+        const val = store.get(key);
+        return { exists: val !== undefined, data: () => (val ? { ...val } : undefined) };
+      },
+      set: async (data: Record<string, unknown>, options?: { merge?: boolean }) => {
+        if (options?.merge && store.has(key)) {
+          store.set(key, { ...store.get(key), ...data });
+        } else {
+          store.set(key, { ...data });
+        }
+      },
+    };
+  };
+
+  interface QuotaTx {
+    get: (ref: QuotaDocRef) => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+    set: (ref: QuotaDocRef, data: Record<string, unknown>, options?: { merge?: boolean }) => Promise<void>;
+    update: (ref: QuotaDocRef, data: Record<string, unknown>) => Promise<void>;
+  }
+
+  const exhaustedDb = {
+    collection: (col: string) => ({ doc: (id: string) => makeDocRef(col, id) }),
+    runTransaction: async <T>(updateFn: (tx: QuotaTx) => Promise<T>): Promise<T> => {
+      const tx: QuotaTx = {
+        get: async (ref) => ref.get(),
+        set: (ref, data, options) => ref.set(data, options),
+        update: (ref, data) => ref.set(data, { merge: true }),
+      };
+      return await updateFn(tx);
+    },
+  };
+
+  let eoCalled = false;
+  const farmApp = express();
+  farmApp.use(express.json());
+  farmApp.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => exhaustedDb,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'exhausted-farm-tenant' }),
+    verificationLedger: farmLedger,
+    ndviService: {
+      searchScenes: async () => {
+        eoCalled = true;
+        return [];
+      },
+    },
+    wildfireRiskQuery: async () => {
+      eoCalled = true;
+      throw new Error('Should not be called when quota is exhausted');
+    },
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = farmApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        jurisdictionMode: 'provincial_farm',
+        isProvincialFarm: true,
+        PRCL_KEY: 'W053C009000000000162000440',
+        FARM_NAME: 'QUOTA TEST FARM',
+        coordinates: [22.5829, -32.3567],
+      }),
+    });
+
+    assert.equal(res.status, 402);
+    const body = (await res.json()) as { code: string; exportsUsed: number; exportQuota: number };
+    assert.equal(body.code, 'QUOTA_EXHAUSTED');
+    assert.equal(body.exportsUsed, 5);
+    assert.equal(body.exportQuota, 5);
+    assert.equal(eoCalled, false, 'EO providers must not be queried after quota rejection');
+    assert.equal(farmLedger.size, 0, 'Zero entries must be written to verificationLedger on 402');
+    const sealKeys = Array.from(store.keys()).filter((k) => k.startsWith('report_seals/'));
+    assert.equal(sealKeys.length, 0, 'Zero rows must be written to ReportSealStore on 402');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});

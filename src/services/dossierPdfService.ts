@@ -37,6 +37,9 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Removed local fallback non-cryptographic seal generator from
+ *     buildProvincialFarmDossierPdf; unsealed calls now stamp an explicit
+ *     UNSEALED DRAFT notice with no CW- seal code or verification URL.
  *   - 2026-12-29: Added optional Tier 2 SHORT-TERM RENTAL & HOSPITALITY COMPLIANCE APPENDIX
  *     rendering via PdfDocumentEngine with Item 137 parking, FY2026/27 rates reclassification
  *     delta cards, and explicit assumption/safe-harbor disclaimers (zero governance markers/PII).
@@ -1080,17 +1083,9 @@ export async function buildProvincialFarmDossierPdf(
     { isProvincialFarm: true, municipality, district }
   );
 
-  const fallbackSeed = JSON.stringify({
-    jurisdictionMode: 'provincial_farm',
-    prclKey,
-    farmTitle,
-    portionNo,
-    coordinates: input.coordinates,
-    generatedAt,
-  });
-  const fallbackDigest = computeSimpleVerificationDigest(fallbackSeed);
-  const shortCode = input.sealShortCode?.trim() || fallbackDigest.shortCode;
-  const digestHex = input.sealDigestHex?.trim() || fallbackDigest.digestHex;
+  const sealShortCode = input.sealShortCode?.trim() || null;
+  const sealDigestHex = input.sealDigestHex?.trim() || null;
+  const isCertifiedSealed = Boolean(sealShortCode && sealDigestHex);
 
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(sanitizePdfText(`Western Cape Provincial Farm Due Diligence - ${farmTitle} (${portionNo})`));
@@ -1101,7 +1096,13 @@ export async function buildProvincialFarmDossierPdf(
         : 'CapeWise Spatial Intelligence Engine'
     )
   );
-  pdfDoc.setSubject(sanitizePdfText(`Provincial Farm Due Diligence [${shortCode}] - ${prclKey}`));
+  pdfDoc.setSubject(
+    sanitizePdfText(
+      isCertifiedSealed
+        ? `Provincial Farm Due Diligence [${sealShortCode}] - ${prclKey}`
+        : `Provincial Farm Due Diligence [UNSEALED DRAFT] - ${prclKey}`
+    )
+  );
   pdfDoc.setCreationDate(new Date(generatedAt));
 
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -1134,7 +1135,9 @@ export async function buildProvincialFarmDossierPdf(
     bottomGap: 14,
     logo: embeddedLogo,
     metaLines: [
-      { text: `SEAL CODE: ${shortCode}`, bold: true, size: 8.5 },
+      isCertifiedSealed
+        ? { text: `SEAL CODE: ${sealShortCode}`, bold: true, size: 8.5 }
+        : { text: 'STATUS: UNSEALED DRAFT', bold: true, size: 8.5 },
       { text: `GENERATED: ${generatedAt.slice(0, 10)}`, bold: false, size: 7.5 },
     ],
   });
@@ -1259,14 +1262,17 @@ export async function buildProvincialFarmDossierPdf(
       })`
     : 'Unavailable — live Sentinel-2 STAC scene not retrieved at export time';
 
-  const wildfireSummary = input.wildfire?.riskTier
-    ? `${input.wildfire.riskTier} tier | Active (72h within 10km): ${
-        input.wildfire.activeFiresWithin10km ?? 'Unavailable'
+  const hasWildfireData = Boolean(
+    input.wildfire?.riskTier && input.wildfire.riskTier.trim().toUpperCase() !== 'UNAVAILABLE'
+  );
+  const wildfireSummary = hasWildfireData
+    ? `${input.wildfire!.riskTier} tier | Active (72h within 10km): ${
+        input.wildfire!.activeFiresWithin10km ?? 'Unavailable'
       } | 5-yr history (5km): ${
-        input.wildfire.historicalFiresWithin5km ?? 'Unavailable'
+        input.wildfire!.historicalFiresWithin5km ?? 'Unavailable'
       } | WUI boundary distance: ${
-        input.wildfire.wuiDistanceMeters != null
-          ? `${input.wildfire.wuiDistanceMeters} m`
+        input.wildfire!.wuiDistanceMeters != null
+          ? `${input.wildfire!.wuiDistanceMeters} m`
           : 'Unavailable (not measured)'
       }`
     : 'Unavailable — NASA FIRMS thermal telemetry not retrieved at export time';
@@ -1375,7 +1381,9 @@ export async function buildProvincialFarmDossierPdf(
     noticeText:
       'WESTERN CAPE STATUTORY NOTICE: Non-authoritative rural due-diligence brief. Confirm SALA, DWS WARMS, and municipal rates independently.',
     noticeColor: palette.textMuted,
-    verificationText: `VERIFY: https://capewise.io/verify/${shortCode}  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}  |  DIGEST: ${digestHex}`,
+    verificationText: isCertifiedSealed
+      ? `VERIFY: https://capewise.io/verify/${sealShortCode}  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}  |  DIGEST: ${sealDigestHex}`
+      : `UNSEALED DRAFT — NOT REGISTERED IN TRUST LEDGER  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}`,
     verificationColor: palette.primaryDark,
     pageNumberColor: palette.textMuted,
     noticeSize: 6.2,

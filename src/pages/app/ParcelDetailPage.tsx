@@ -40,6 +40,9 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; unified PDF dossier export
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Routed provincial farm dossier downloads through
+ *     POST /api/planning/dossier/generate with auth credentials and clean
+ *     HTTP 401/402 handling instead of local unsealed PDF generation.
  *   - 2026-12-29: Mounted lazy-loaded StrHospitalityWorkbenchTab in a dedicated
  *     'str_hospitality' tab for deterministic STR compliance, Item 137 parking,
  *     FY2026/27 commercial rates delta, and fail-closed seasonal yield underwriting.
@@ -410,14 +413,25 @@ const ParcelDetailPageContent = () => {
       const coordinates: [number, number] = hasValidCenter
         ? [parcelData.center.lng, parcelData.center.lat]
         : [18.4241, -33.9249];
+      const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
 
-      const [resolvedBranding, dossierPdfModule] = await Promise.all([
-        fetchActiveTenantBranding(),
-        import('@/services/dossierPdfService'),
-      ]);
-
-      const pdfBytes = isProvincialFarm
-        ? await dossierPdfModule.buildProvincialFarmDossierPdf({
+      if (isProvincialFarm) {
+        const response = await fetchWithAuthRetry('/api/planning/dossier/generate', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          credentials: 'include',
+          body: JSON.stringify({
+            parcelId: parcelId || erfNumber,
+            erfNumber,
+            suburb,
+            zoningCode: parcelData?.zoning || 'Agricultural',
+            extentM2: parcelData?.properties?.AREA_M2 ?? parcelData?.properties?.SHAPE_Area ?? undefined,
+            valuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? undefined,
+            coordinates,
+            jurisdictionMode: 'provincial_farm',
+            isProvincialFarm: true,
             properties: {
               ...(parcelData?.properties ?? {}),
               erfNumber,
@@ -427,25 +441,98 @@ const ParcelDetailPageContent = () => {
               jurisdictionMode: 'provincial_farm',
               isProvincialFarm: true,
             },
-            coordinates,
-            branding: resolvedBranding,
-          })
-        : await dossierPdfModule.buildDossierPdfDocument({
-            erfNumber,
-            suburb,
-            coordinates,
-            zoningCode: parcelData?.zoning || undefined,
-            extentM2: parcelData?.properties?.SHAPE_Area ?? null,
-            municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
-            marketEstimateZar: valuation?.estimatedValue ?? null,
-            branding: resolvedBranding,
+          }),
+        });
+
+        if (response.status === 401) {
+          setGuestAuthPrompt('Sign in to generate and download a certified provincial farm dossier.');
+          toast({
+            title: 'Sign In Required',
+            description: 'Please sign in to generate a certified Western Cape provincial farm dossier.',
+            variant: 'destructive',
           });
+          return;
+        }
+
+        if (response.status === 402) {
+          let quotaErrorMessage =
+            'Your monthly dossier export quota has been exhausted. Upgrade your workspace plan in Billing & Plans to continue.';
+          try {
+            const quotaPayload = (await response.json()) as { error?: string };
+            if (quotaPayload?.error) {
+              quotaErrorMessage = quotaPayload.error;
+            }
+          } catch {
+            // Keep default upgrade prompt when body is not JSON
+          }
+          toast({
+            title: 'Monthly Export Quota Reached',
+            description: quotaErrorMessage,
+            variant: 'destructive',
+          });
+          return;
+        }
+
+        if (!response.ok) {
+          let serverMessage = 'Unable to generate certified provincial farm dossier.';
+          try {
+            const errPayload = (await response.json()) as { error?: string };
+            if (errPayload?.error) serverMessage = errPayload.error;
+          } catch {
+            // Keep fallback error copy
+          }
+          throw new Error(serverMessage);
+        }
+
+        const payload = (await response.json()) as {
+          pdfBase64?: string;
+          filename?: string;
+          shortCode?: string;
+        };
+        if (!payload?.pdfBase64) {
+          throw new Error('Server did not return a PDF payload for this provincial farm dossier.');
+        }
+
+        const binaryStr = window.atob(payload.pdfBase64);
+        const pdfBytes = new Uint8Array(binaryStr.length);
+        for (let i = 0; i < binaryStr.length; i += 1) {
+          pdfBytes[i] = binaryStr.charCodeAt(i);
+        }
+
+        const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+        const filename =
+          typeof payload.filename === 'string' && payload.filename.trim()
+            ? payload.filename.trim()
+            : `capewise-provincial-farm-dossier-${safeErf}.pdf`;
+        downloadBlob(blob, filename);
+
+        toast({
+          title: 'Provincial Farm Dossier Downloaded',
+          description: payload.shortCode
+            ? `Certified Western Cape agricultural dossier for ${String(parcelData?.properties?.FARM_NAME ?? erfNumber)} (Seal ${payload.shortCode}).`
+            : `Generated Western Cape agricultural due-diligence PDF for ${String(parcelData?.properties?.FARM_NAME ?? erfNumber)}.`,
+        });
+        return;
+      }
+
+      const [resolvedBranding, dossierPdfModule] = await Promise.all([
+        fetchActiveTenantBranding(),
+        import('@/services/dossierPdfService'),
+      ]);
+
+      const pdfBytes = await dossierPdfModule.buildDossierPdfDocument({
+        erfNumber,
+        suburb,
+        coordinates,
+        zoningCode: parcelData?.zoning || undefined,
+        extentM2: parcelData?.properties?.SHAPE_Area ?? null,
+        municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
+        marketEstimateZar: valuation?.estimatedValue ?? null,
+        branding: resolvedBranding,
+      });
 
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-      const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
-      const baseSlug = isProvincialFarm
-        ? `provincial-farm-dossier-${safeErf}.pdf`
-        : `feasibility-dossier-erf-${safeErf}.pdf`;
+      const baseSlug = `feasibility-dossier-erf-${safeErf}.pdf`;
       const filename = buildBrandedFilename(
         resolvedBranding,
         baseSlug,
@@ -457,12 +544,8 @@ const ParcelDetailPageContent = () => {
       downloadBlob(blob, filename);
 
       toast({
-        title: isProvincialFarm
-          ? 'Provincial Farm Dossier Downloaded'
-          : 'Feasibility Dossier Downloaded',
-        description: isProvincialFarm
-          ? `Generated Western Cape agricultural due-diligence PDF for ${String(parcelData?.properties?.FARM_NAME ?? erfNumber)}.`
-          : `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
+        title: 'Feasibility Dossier Downloaded',
+        description: `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
       });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Unable to generate PDF dossier.';

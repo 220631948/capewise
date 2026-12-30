@@ -11,11 +11,31 @@
  *   - Public verification payload excludes PII and internal tenant metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added optional ndviSummary, wildfireSummary, and agriculturalCompliance
+ *     fields to CanonicalSealPayload for provincial farm dossier attestation.
  *   - 2026-12-29: Added optional strAppendixIncluded and strApplicableUseCategory
  *     fields to CanonicalSealPayload for sealed Tier 2 STR hospitality appendices.
  *   - 2026-10-24 (PBI-032): Added 'feasibility_dossier' to reportType union.
  * ============================================================
  */
+
+export interface CanonicalSealNdviSummary {
+  available: boolean;
+  acquisitionDate: string | null;
+  cloudCoverPercent: number | null;
+}
+
+export interface CanonicalSealWildfireSummary {
+  available: boolean;
+  riskTier: string | null;
+  activeFiresWithin10km: number | null;
+}
+
+export interface CanonicalSealAgriculturalCompliance {
+  salaStatus: string;
+  warmsOverallStatus: string;
+  warmsVerifiedCount: number;
+}
 
 export interface CanonicalSealPayload {
   erfNumber: string;
@@ -29,6 +49,10 @@ export interface CanonicalSealPayload {
   /** Optional Tier 2 STR hospitality appendix attestation metadata (omitted when not included). */
   strAppendixIncluded?: boolean;
   strApplicableUseCategory?: string;
+  /** Optional provincial farm Earth Observation & agricultural compliance attestation fields (omitted for urban dossiers). */
+  ndviSummary?: CanonicalSealNdviSummary;
+  wildfireSummary?: CanonicalSealWildfireSummary;
+  agriculturalCompliance?: CanonicalSealAgriculturalCompliance;
 }
 
 export interface ReportSealRecord {
