@@ -2,379 +2,371 @@
  * ============================================================
  * FILE: src/components/map/__tests__/OpenDataPortalExplorerModal.unit.test.tsx
  * PURPOSE:
- *   Component tests verifying that OpenDataPortalExplorerModal disables map
- *   injection for tabular datasets and surfaces destructive error or warning
- *   toasts (never green success or info toasts) when upstream queries fail
- *   or return 0 features.
+ *   Unit tests verifying honest toast feedback, preview error alerts, and
+ *   tabular-dataset UI guards in OpenDataPortalExplorerModal and CuratedTab:
+ *   - Map button disabled for geometryType: 'table' datasets in CuratedTab and inspector
+ *   - Warning toast (never green success or info) when a query returns 0 features/rows
+ *   - Destructive error toast and role="alert" banner when an upstream query fails (HTTP 503)
+ *   - Success toast and layer injection when spatial features are returned
+ *   - Spreadsheet opening with live rows for tabular datasets
  *
  * RESPONSIBILITIES:
- *   - Verify "Map" button is disabled for table datasets in CuratedTab and inspector
- *   - Verify upstream query failure emits destructive toast and shows error in preview pane
- *   - Verify 0-feature query result emits warning toast and does not invoke map/spreadsheet callbacks
+ *   - Render OpenDataPortalExplorerModal in JSDOM with mocked fetch
+ *   - Inspect emitted toasts via useToast state, preview pane alerts, and callbacks
  *
  * ARCHITECTURE ROLE:
- *   Component unit test suite discovered by scripts/qa/run-discovered-tests.mjs.
+ *   Offline CI-safe UI unit test discovered by npm run test:discover.
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict, jsdom, react, react-dom/client
+ *   - @/components/map/OpenDataPortalExplorerModal
+ *   - @/components/ui/useToast
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-29: Unified test coverage from PR #1752 and PR #1754.
  * ============================================================
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 
-async function withDom(
-  fn: (ctx: {
-    dom: JSDOM;
-    container: HTMLElement;
-    mount: (element: React.ReactElement) => Promise<void>;
-  }) => Promise<void>
+interface ModalHarness {
+  doc: Document;
+  act: typeof import('react').act;
+  getToasts: () => Array<{ variant?: string | null; title?: unknown; description?: unknown }>;
+  clearToasts: () => void;
+  addCalls: Array<{ datasetId: string; count: number }>;
+  spreadsheetCalls: Array<{ datasetId: string; count: number }>;
+}
+
+async function withModalDom(
+  fetchImpl: (url: string) => Promise<Response>,
+  fn: (h: ModalHarness) => Promise<void>,
 ): Promise<void> {
-  const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
-    url: 'http://localhost/app/map',
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: 'http://localhost/',
   });
 
-  const globals = [
-    'window',
-    'document',
-    'EventTarget',
-    'Event',
-    'CustomEvent',
-    'MouseEvent',
-    'KeyboardEvent',
-    'NodeFilter',
-    'DocumentFragment',
-    'HTMLElement',
-    'HTMLButtonElement',
-    'HTMLInputElement',
-    'SVGElement',
-    'Element',
-    'Node',
-    'MutationObserver',
-    'ResizeObserver',
-    'getComputedStyle',
-    'requestAnimationFrame',
-    'cancelAnimationFrame',
-    'IS_REACT_ACT_ENVIRONMENT',
-  ] as const;
+  const g = globalThis as Record<string, unknown>;
+  const prev = {
+    window: g.window,
+    document: g.document,
+    HTMLElement: g.HTMLElement,
+    HTMLButtonElement: g.HTMLButtonElement,
+    HTMLInputElement: g.HTMLInputElement,
+    SVGElement: g.SVGElement,
+    Element: g.Element,
+    Node: g.Node,
+    NodeFilter: g.NodeFilter,
+    DocumentFragment: g.DocumentFragment,
+    EventTarget: g.EventTarget,
+    Event: g.Event,
+    CustomEvent: g.CustomEvent,
+    MouseEvent: g.MouseEvent,
+    KeyboardEvent: g.KeyboardEvent,
+    FocusEvent: g.FocusEvent,
+    MutationObserver: g.MutationObserver,
+    ResizeObserver: g.ResizeObserver,
+    IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
+    getComputedStyle: g.getComputedStyle,
+    requestAnimationFrame: g.requestAnimationFrame,
+    cancelAnimationFrame: g.cancelAnimationFrame,
+    fetch: g.fetch,
+  };
 
-  const prev = new Map<string, unknown>();
-  for (const key of globals) {
-    prev.set(key, (globalThis as Record<string, unknown>)[key]);
-  }
-  const prevNavigator = globalThis.navigator;
-  const prevLocalStorage = globalThis.localStorage;
-
-  class MockResizeObserver {
+  g.window = dom.window;
+  g.document = dom.window.document;
+  g.HTMLElement = dom.window.HTMLElement;
+  g.HTMLButtonElement = dom.window.HTMLButtonElement;
+  g.HTMLInputElement = dom.window.HTMLInputElement;
+  g.SVGElement = dom.window.SVGElement;
+  g.Element = dom.window.Element;
+  g.Node = dom.window.Node;
+  g.NodeFilter = dom.window.NodeFilter;
+  g.DocumentFragment = dom.window.DocumentFragment;
+  g.EventTarget = dom.window.EventTarget;
+  g.Event = dom.window.Event;
+  g.CustomEvent = dom.window.CustomEvent;
+  g.MouseEvent = dom.window.MouseEvent;
+  g.KeyboardEvent = dom.window.KeyboardEvent;
+  g.FocusEvent = dom.window.FocusEvent;
+  g.MutationObserver = dom.window.MutationObserver;
+  g.ResizeObserver = class {
     observe() {}
     unobserve() {}
     disconnect() {}
+  };
+  g.IS_REACT_ACT_ENVIRONMENT = true;
+  g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+  const raf = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0) as unknown as number;
+  const caf = (id: number) => clearTimeout(id);
+  dom.window.requestAnimationFrame = raf;
+  dom.window.cancelAnimationFrame = caf;
+  g.requestAnimationFrame = raf;
+  g.cancelAnimationFrame = caf;
+  g.fetch = ((input: string | URL | Request) => fetchImpl(String(input))) as typeof fetch;
+
+  const React = await import('react');
+  const { act } = React;
+  const { createRoot } = await import('react-dom/client');
+  const { OpenDataPortalExplorerModal } = await import('@/components/map/OpenDataPortalExplorerModal');
+  const { useToast } = await import('@/components/ui/useToast');
+
+  let latestToasts: Array<{ variant?: string | null; title?: unknown; description?: unknown }> = [];
+  let dismissAll: (() => void) | null = null;
+  const addCalls: Array<{ datasetId: string; count: number }> = [];
+  const spreadsheetCalls: Array<{ datasetId: string; count: number }> = [];
+
+  function ToastObserver() {
+    const { toasts, dismiss } = useToast();
+    latestToasts = toasts;
+    dismissAll = () => dismiss();
+    return null;
   }
 
-  (globalThis as Record<string, unknown>).window = dom.window;
-  (globalThis as Record<string, unknown>).document = dom.window.document;
-  (globalThis as Record<string, unknown>).EventTarget = dom.window.EventTarget;
-  (globalThis as Record<string, unknown>).Event = dom.window.Event;
-  (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
-  (globalThis as Record<string, unknown>).MouseEvent = dom.window.MouseEvent;
-  (globalThis as Record<string, unknown>).KeyboardEvent = dom.window.KeyboardEvent;
-  (globalThis as Record<string, unknown>).NodeFilter = dom.window.NodeFilter;
-  (globalThis as Record<string, unknown>).DocumentFragment = dom.window.DocumentFragment;
-  (globalThis as Record<string, unknown>).HTMLElement = dom.window.HTMLElement;
-  (globalThis as Record<string, unknown>).HTMLButtonElement = dom.window.HTMLButtonElement;
-  (globalThis as Record<string, unknown>).HTMLInputElement = dom.window.HTMLInputElement;
-  (globalThis as Record<string, unknown>).SVGElement = dom.window.SVGElement;
-  (globalThis as Record<string, unknown>).Element = dom.window.Element;
-  (globalThis as Record<string, unknown>).Node = dom.window.Node;
-  (globalThis as Record<string, unknown>).MutationObserver = dom.window.MutationObserver;
-  (globalThis as Record<string, unknown>).ResizeObserver = MockResizeObserver;
-  (globalThis as Record<string, unknown>).getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
-  (globalThis as Record<string, unknown>).requestAnimationFrame = (cb: FrameRequestCallback) =>
-    setTimeout(() => cb(Date.now()), 0);
-  (globalThis as Record<string, unknown>).cancelAnimationFrame = (id: number) => clearTimeout(id);
-  Object.defineProperty(globalThis, 'navigator', {
-    value: dom.window.navigator,
-    configurable: true,
-    writable: true,
-  });
-  Object.defineProperty(globalThis, 'localStorage', {
-    value: dom.window.localStorage,
-    configurable: true,
-    writable: true,
-  });
-  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
-
-  const { createRoot } = await import('react-dom/client');
-  const container = dom.window.document.getElementById('app')!;
+  const container = dom.window.document.getElementById('root')!;
   const root = createRoot(container);
 
-  const mount = async (element: React.ReactElement) => {
-    await act(async () => {
-      root.render(element);
-    });
-  };
+  await act(async () => {
+    root.render(
+      React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(ToastObserver),
+        React.createElement(OpenDataPortalExplorerModal, {
+          isOpen: true,
+          onClose: () => {},
+          onAddDatasetToMap: (ds, payload) => {
+            addCalls.push({ datasetId: ds.id, count: payload?.recordCount ?? 0 });
+          },
+          onOpenInSpreadsheet: (ds, payload) => {
+            spreadsheetCalls.push({ datasetId: ds.id, count: payload.recordCount });
+          },
+        }),
+      ),
+    );
+  });
 
   try {
-    await fn({ dom, container, mount });
+    await fn({
+      doc: dom.window.document,
+      act,
+      getToasts: () => latestToasts,
+      clearToasts: () => {
+        dismissAll?.();
+      },
+      addCalls,
+      spreadsheetCalls,
+    });
   } finally {
     await act(async () => {
+      dismissAll?.();
       root.unmount();
     });
-    for (const key of globals) {
-      (globalThis as Record<string, unknown>)[key] = prev.get(key);
-    }
-    Object.defineProperty(globalThis, 'navigator', {
-      value: prevNavigator,
-      configurable: true,
-      writable: true,
-    });
-    Object.defineProperty(globalThis, 'localStorage', {
-      value: prevLocalStorage,
-      configurable: true,
-      writable: true,
-    });
+    Object.assign(g, prev);
     dom.window.close();
   }
 }
 
-async function flushMicrotasks(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  });
+function findCardByTitle(doc: Document, titleSubstring: string): HTMLElement {
+  const articles = Array.from(doc.querySelectorAll('article'));
+  const card = articles.find((a) => a.textContent?.includes(titleSubstring));
+  assert.ok(card, `Could not find dataset card containing "${titleSubstring}"`);
+  return card as HTMLElement;
 }
 
-describe('OpenDataPortalExplorerModal tabular & error UX', () => {
-  it('disables Map injection for table datasets in CuratedTab and the inspector pane', async () => {
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async () =>
-      new globalThis.Response(
-        JSON.stringify({
-          type: 'FeatureCollection',
-          features: [
-            { type: 'Feature', id: 1, geometry: null, properties: { SUBURB: 'SEA POINT', BILLING_ZAR: 15000 } }
-          ]
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      )) as typeof fetch;
+function findButtonByText(root: ParentNode, text: string): HTMLButtonElement {
+  const buttons = Array.from(root.querySelectorAll('button'));
+  const btn = buttons.find((b) => b.textContent?.trim() === text);
+  assert.ok(btn, `Could not find button with text "${text}"`);
+  return btn as HTMLButtonElement;
+}
 
-    try {
-      await withDom(async ({ dom, mount }) => {
-        const { OpenDataPortalExplorerModal } = await import('../OpenDataPortalExplorerModal');
-        let addToMapCalls = 0;
+describe('OpenDataPortalExplorerModal honest toasts & tabular guards', () => {
+  it('disables Map overlay button for tabular datasets in CuratedTab and inspector while keeping Table enabled', async () => {
+    await withModalDom(
+      async () =>
+        new Response(
+          JSON.stringify({
+            features: [{ attributes: { OFFICIAL_SUBURB: 'SEA POINT', GV2025_VAL: 6400000 } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      async ({ doc, act, addCalls }) => {
+        const valuationsCard = findCardByTitle(doc, 'Municipal Valuations Roll');
+        assert.ok(valuationsCard.textContent?.includes('TABLE'), 'Expected TABLE badge on tabular dataset');
+        const mapBtn = findButtonByText(valuationsCard, 'Map');
+        const tableBtn = findButtonByText(valuationsCard, 'Table');
 
-        await mount(
-          React.createElement(OpenDataPortalExplorerModal, {
-            isOpen: true,
-            onClose: () => {},
-            onAddDatasetToMap: () => {
-              addToMapCalls += 1;
-            },
-          })
-        );
+        assert.equal(mapBtn.disabled, true, 'Map button must be disabled for tabular datasets');
+        assert.equal(tableBtn.disabled, false, 'Table button must remain enabled for tabular datasets');
 
-        const articles = Array.from<HTMLElement>(dom.window.document.querySelectorAll('article'));
-        const waterCard = articles.find((a) => a.textContent?.includes('Suburb-Level Water Billing'));
-        assert.ok(waterCard, 'Expected Suburb-Level Water Billing card in CuratedTab');
-        assert.ok(waterCard.textContent?.includes('TABLE'), 'Expected TABLE badge on tabular dataset');
-
-        const mapBtn = Array.from<HTMLButtonElement>(waterCard.querySelectorAll('button')).find(
-          (b) => b.textContent?.trim() === 'Map'
-        );
-        assert.ok(mapBtn, 'Expected Map button on card');
-        assert.equal(mapBtn.disabled, true, 'Map button must be disabled for table datasets');
-
-        // Inspect the table dataset and check the inspector's "Add to Map" button
-        const titleBtn = waterCard.querySelector('h3 button') as HTMLButtonElement | null;
+        const titleBtn = valuationsCard.querySelector('h3 button') as HTMLButtonElement | null;
         assert.ok(titleBtn);
         await act(async () => {
           titleBtn.click();
+          await new Promise((r) => setTimeout(r, 25));
         });
-        await flushMicrotasks();
 
-        const aside = dom.window.document.querySelector('aside');
+        const aside = doc.querySelector('aside');
         assert.ok(aside, 'Expected inspector aside pane');
-        const inspectorAddBtn = Array.from<HTMLButtonElement>(aside.querySelectorAll('button')).find((b) =>
-          b.textContent?.includes('Add to Map')
-        );
+        const inspectorAddBtn = Array.from(aside.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Add to Map'),
+        ) as HTMLButtonElement | undefined;
         assert.ok(inspectorAddBtn, 'Expected Add to Map button in inspector');
-        assert.equal(inspectorAddBtn.disabled, true, 'Inspector Add to Map button must be disabled for table datasets');
-        assert.equal(addToMapCalls, 0);
-      });
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+        assert.equal(
+          inspectorAddBtn.disabled,
+          true,
+          'Inspector Add to Map button must be disabled for table datasets',
+        );
+        assert.equal(addCalls.length, 0);
+      },
+    );
   });
 
-  it('displays destructive error toast and preview error message when upstream query fails', async () => {
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async () =>
-      new globalThis.Response('Service Unavailable', { status: 503, statusText: 'Service Unavailable' })) as typeof fetch;
+  it('shows warning toast (not green success or info) when a dataset returns 0 features/rows', async () => {
+    await withModalDom(
+      async () =>
+        new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      async ({ doc, act, getToasts, addCalls, spreadsheetCalls }) => {
+        const parcelsCard = findCardByTitle(doc, 'Cadastral Land Parcels');
+        const mapBtn = findButtonByText(parcelsCard, 'Map');
 
-    try {
-      await withDom(async ({ dom, mount }) => {
-        const { OpenDataPortalExplorerModal } = await import('../OpenDataPortalExplorerModal');
-        const { useToast } = await import('@/components/ui/useToast');
+        await act(async () => {
+          mapBtn.click();
+          await new Promise((r) => setTimeout(r, 25));
+        });
 
-        let latestToasts: Array<{ variant?: string | null; title?: React.ReactNode }> = [];
-        let dismissAll: () => void = () => {};
-        const ToastObserver: React.FC = () => {
-          const { toasts, dismiss } = useToast();
-          latestToasts = toasts;
-          dismissAll = () => dismiss();
-          return null;
-        };
+        assert.equal(addCalls.length, 0, '0-feature payload must not inject a map layer');
+        const latestMapToast = getToasts()[0];
+        assert.ok(latestMapToast, 'Expected a toast to be emitted');
+        assert.equal(latestMapToast.variant, 'warning');
+        assert.match(String(latestMapToast.description), /0 mappable features/i);
 
-        let addToMapCalls = 0;
-        await mount(
-          React.createElement(
-            React.Fragment,
-            null,
-            React.createElement(ToastObserver),
-            React.createElement(OpenDataPortalExplorerModal, {
-              isOpen: true,
-              onClose: () => {},
-              onAddDatasetToMap: () => {
-                addToMapCalls += 1;
-              },
-            })
-          )
+        const tableBtn = findButtonByText(parcelsCard, 'Table');
+        await act(async () => {
+          tableBtn.click();
+          await new Promise((r) => setTimeout(r, 25));
+        });
+
+        assert.equal(spreadsheetCalls.length, 0, '0-row payload must not open spreadsheet');
+        assert.equal(getToasts()[0]?.variant, 'warning');
+        assert.equal(
+          getToasts().some((t) => t.variant === 'info'),
+          false,
+          'Must not emit info toast when 0 rows are returned for spreadsheet',
         );
+      },
+    );
+  });
 
-        const articles = Array.from<HTMLElement>(dom.window.document.querySelectorAll('article'));
-        const mycitiCard = articles.find((a) => a.textContent?.includes('MyCiTi Bus Stations'));
-        assert.ok(mycitiCard);
+  it('shows destructive error toast and preview alert when upstream returns HTTP 503', async () => {
+    await withModalDom(
+      async () => new Response('Service Unavailable', { status: 503, statusText: 'Service Unavailable' }),
+      async ({ doc, act, getToasts, addCalls }) => {
+        const parcelsCard = findCardByTitle(doc, 'Cadastral Land Parcels');
+        const titleBtn = parcelsCard.querySelector('h3 button') as HTMLButtonElement | null;
+        assert.ok(titleBtn);
 
-        // Trigger inspect -> should fail with HTTP 503 and show alert in preview pane + destructive toast
-        const titleBtn = mycitiCard.querySelector('h3 button') as HTMLButtonElement;
         await act(async () => {
           titleBtn.click();
+          await new Promise((r) => setTimeout(r, 25));
         });
-        await flushMicrotasks();
 
-        const alertEl = dom.window.document.querySelector('aside [role="alert"]');
+        const alertEl = doc.querySelector('aside [role="alert"]');
         assert.ok(alertEl, 'Expected role="alert" error banner in preview pane');
         assert.match(alertEl.textContent ?? '', /Upstream request failed/i);
         assert.ok(
-          latestToasts.some((t) => t.variant === 'destructive'),
-          'Expected destructive toast on preview failure'
-        );
-        assert.equal(
-          latestToasts.some((t) => t.variant === 'success'),
-          false,
-          'Must not emit green success toast on upstream error'
+          getToasts().some((t) => t.variant === 'destructive'),
+          'Expected destructive toast on preview failure',
         );
 
-        // Trigger Map button -> should emit destructive toast, never success
-        const mapBtn = Array.from<HTMLButtonElement>(mycitiCard.querySelectorAll('button')).find(
-          (b) => b.textContent?.trim() === 'Map'
-        );
-        assert.ok(mapBtn);
-        assert.equal(mapBtn.disabled, false);
+        const mapBtn = findButtonByText(parcelsCard, 'Map');
         await act(async () => {
           mapBtn.click();
+          await new Promise((r) => setTimeout(r, 25));
         });
-        await flushMicrotasks();
 
-        assert.equal(addToMapCalls, 0);
-        assert.equal(latestToasts[0]?.variant, 'destructive');
-        assert.equal(
-          latestToasts.some((t) => t.variant === 'success'),
-          false,
-          'Must not emit success toast when Map query fails'
-        );
-        await act(async () => {
-          dismissAll();
-        });
-      });
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+        assert.equal(addCalls.length, 0);
+        const latest = getToasts()[0];
+        assert.ok(latest);
+        assert.equal(latest.variant, 'destructive');
+        assert.match(String(latest.description), /503/);
+      },
+    );
   });
 
-  it('displays warning toast instead of success/info toast when query returns 0 features', async () => {
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async () =>
-      new globalThis.Response(
-        JSON.stringify({ type: 'FeatureCollection', features: [] }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      )) as typeof fetch;
-
-    try {
-      await withDom(async ({ dom, mount }) => {
-        const { OpenDataPortalExplorerModal } = await import('../OpenDataPortalExplorerModal');
-        const { useToast } = await import('@/components/ui/useToast');
-
-        let latestToasts: Array<{ variant?: string | null; title?: React.ReactNode }> = [];
-        let dismissAll: () => void = () => {};
-        const ToastObserver: React.FC = () => {
-          const { toasts, dismiss } = useToast();
-          latestToasts = toasts;
-          dismissAll = () => dismiss();
-          return null;
-        };
-
-        let addToMapCalls = 0;
-        let spreadsheetCalls = 0;
-        await mount(
-          React.createElement(
-            React.Fragment,
-            null,
-            React.createElement(ToastObserver),
-            React.createElement(OpenDataPortalExplorerModal, {
-              isOpen: true,
-              onClose: () => {},
-              onAddDatasetToMap: () => {
-                addToMapCalls += 1;
+  it('loads tabular rows into spreadsheet workbench with info toast when rows are present', async () => {
+    await withModalDom(
+      async () =>
+        new Response(
+          JSON.stringify({
+            features: [
+              {
+                attributes: { OBJECTID: 1, OFFICIAL_SUBURB: 'CLAREMONT', GV2025_VAL: 4500000 },
               },
-              onOpenInSpreadsheet: () => {
-                spreadsheetCalls += 1;
-              },
-            })
-          )
-        );
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      async ({ doc, act, getToasts, spreadsheetCalls }) => {
+        const valuationsCard = findCardByTitle(doc, 'Municipal Valuations Roll');
+        const tableBtn = findButtonByText(valuationsCard, 'Table');
 
-        const articles = Array.from<HTMLElement>(dom.window.document.querySelectorAll('article'));
-        const mycitiCard = articles.find((a) => a.textContent?.includes('MyCiTi Bus Stations'));
-        assert.ok(mycitiCard);
-
-        const mapBtn = Array.from<HTMLButtonElement>(mycitiCard.querySelectorAll('button')).find(
-          (b) => b.textContent?.trim() === 'Map'
-        );
-        assert.ok(mapBtn);
-        await act(async () => {
-          mapBtn.click();
-        });
-        await flushMicrotasks();
-
-        assert.equal(addToMapCalls, 0);
-        assert.equal(latestToasts[0]?.variant, 'warning');
-        assert.equal(
-          latestToasts.some((t) => t.variant === 'success'),
-          false,
-          'Must not emit success toast when 0 features are returned'
-        );
-
-        const tableBtn = Array.from<HTMLButtonElement>(mycitiCard.querySelectorAll('button')).find(
-          (b) => b.textContent?.trim() === 'Table'
-        );
-        assert.ok(tableBtn);
         await act(async () => {
           tableBtn.click();
+          await new Promise((r) => setTimeout(r, 25));
         });
-        await flushMicrotasks();
 
-        assert.equal(spreadsheetCalls, 0);
-        assert.equal(latestToasts[0]?.variant, 'warning');
-        assert.equal(
-          latestToasts.some((t) => t.variant === 'info'),
-          false,
-          'Must not emit info toast when 0 rows are returned for spreadsheet'
-        );
+        assert.equal(spreadsheetCalls.length, 1);
+        assert.equal(spreadsheetCalls[0].datasetId, 'cct-valuations-2022-2025');
+        assert.equal(spreadsheetCalls[0].count, 1);
+        const latest = getToasts()[0];
+        assert.ok(latest);
+        assert.equal(latest.variant, 'info');
+        assert.match(String(latest.description), /Synced 1 rows/i);
+      },
+    );
+  });
+
+  it('adds spatial dataset to map and shows success toast when features are returned', async () => {
+    await withModalDom(
+      async () =>
+        new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                id: 1,
+                geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
+                properties: { STOP_NAME: 'Civic Centre' },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      async ({ doc, act, getToasts, addCalls }) => {
+        const mycitiCard = findCardByTitle(doc, 'MyCiTi Bus Stations');
+        const mapBtn = findButtonByText(mycitiCard, 'Map');
+
         await act(async () => {
-          dismissAll();
+          mapBtn.click();
+          await new Promise((r) => setTimeout(r, 25));
         });
-      });
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+
+        assert.equal(addCalls.length, 1);
+        assert.equal(addCalls[0].datasetId, 'cct-myciti-stations');
+        assert.equal(addCalls[0].count, 1);
+        const latest = getToasts()[0];
+        assert.ok(latest);
+        assert.equal(latest.variant, 'success');
+        assert.match(String(latest.description), /Successfully loaded 1 features/i);
+      },
+    );
   });
 });

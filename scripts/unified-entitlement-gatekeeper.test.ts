@@ -520,6 +520,8 @@ describe('Unified Entitlement Gatekeeper — Paywall, Fail-Closed 503, Atomicity
           body: JSON.stringify({
             siteId: `forged-site-id-${i}`,
             pv: { systemCapacityKwp: 6.0 },
+            coordinates: [18.4233, -33.9189],
+            systemCapexZar: 140_000,
             tier: 'SEALED',
           }),
         }).then(async (r) => ({ status: r.status, body: (await r.json()) as any }))
@@ -631,7 +633,13 @@ describe('Unified Entitlement Gatekeeper — Paywall, Fail-Closed 503, Atomicity
       const solarRes = await fetch(`${srv.baseUrl}/api/solar/reports/dossier`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-test-tenant': 'tenant-comp' },
-        body: JSON.stringify({ siteId: 'site-fail', pv: { systemCapacityKwp: 5 }, tier: 'SEALED' }),
+        body: JSON.stringify({
+          siteId: 'site-fail',
+          pv: { systemCapacityKwp: 5 },
+          coordinates: [18.4233, -33.9189],
+          systemCapexZar: 140_000,
+          tier: 'SEALED',
+        }),
       });
       assert.equal(solarRes.status, 500);
       assert.equal(
