@@ -2839,7 +2839,7 @@ async function startServer() {
   });
 
   const retiredAdminInviteHandler = createRetiredAdminInviteHandler();
-  app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, retiredAdminInviteHandler);
+  app.post('/api/admin/invite', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), retiredAdminInviteHandler);
 
   const writeForcePasswordResetAuditEvent = async (entry: ForcePasswordResetAuditEntry) => {
     try {
@@ -2878,7 +2878,7 @@ async function startServer() {
     logAuditEvent: writeForcePasswordResetAuditEvent,
   });
 
-  app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);
+  app.post('/api/admin/force-password-reset', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), forcePasswordResetHandler);
 
   const enrichPropertyContextHandler = createEnrichPropertyContextHandler({ getDb });
   app.post('/api/property/context/enrich', requireAuth(), (req, res, next) =>
