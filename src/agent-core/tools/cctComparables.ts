@@ -190,12 +190,14 @@ export function createCctComparablesTool(
     handler: async (input, ctx: AgentToolContext): Promise<ToolResult> => {
       assertValidCenter(input.center);
 
-      const radiusMeters = Number.isFinite(input.radiusMeters)
-        ? Math.min(Math.max(input.radiusMeters, 100), 10_000)
-        : 1000;
-      const maxFeatures = Number.isFinite(input.maxFeatures)
-        ? Math.min(Math.max(input.maxFeatures, 1), 50)
-        : 10;
+      const radiusMeters =
+        typeof input.radiusMeters === 'number' && Number.isFinite(input.radiusMeters)
+          ? Math.min(Math.max(input.radiusMeters, 100), 10_000)
+          : 1000;
+      const maxFeatures =
+        typeof input.maxFeatures === 'number' && Number.isFinite(input.maxFeatures)
+          ? Math.min(Math.max(input.maxFeatures, 1), 50)
+          : 10;
 
       // Build a buffer polygon around the center to find intersecting parcels.
       const { default: buffer } = await import('@turf/buffer');

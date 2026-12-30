@@ -46,6 +46,9 @@
  *     Slide-over JSX, deal updates, stage moves, print dialog trigger
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added "Draft Executive Summary" AI drafting control in the
+ *     Underwriting tab with deterministic fallback, editable review block, and
+ *     reviewed summary forwarding into buildDealMemoPdfBytes.
  *   - 2026-09-25: Created for Task 02 of evidence-to-decision-pipeline campaign.
  *     Implements slide-over DealDossierDrawer with advisory DD banner,
  *     coctFY2025 rates breakdown, and 1-click IC memo print.
@@ -66,7 +69,7 @@
  * ============================================================
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useId } from 'react';
 import { useNavigate } from 'react-router';
 import type { DealRecord, DealStage } from '@/types/domain';
 import { DEAL_STAGE_LABELS, nextDealStage, prevDealStage } from '@/types/domain';
@@ -83,6 +86,7 @@ import {
   deriveDueDiligenceSummary,
   type DossierDealRecord,
 } from '@/components/deals/dossier/dealDossierDerivations';
+import { draftDealExecutiveSummary } from '@/components/deals/dossier/dealExecutiveSummaryDrafter';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { downloadPdfBytes } from '@/utils/blobDownload';
@@ -102,6 +106,7 @@ import {
   CheckSquare,
   Square,
   ExternalLink,
+  Sparkles,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatZar } from '@/utils/formatters';
@@ -132,6 +137,13 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<DossierTab>('underwriting');
   const [isExportingMemo, setIsExportingMemo] = useState(false);
+  const [executiveSummary, setExecutiveSummary] = useState('');
+  const [isDraftingSummary, setIsDraftingSummary] = useState(false);
+  const executiveSummaryId = useId();
+
+  useEffect(() => {
+    setExecutiveSummary('');
+  }, [deal?.id]);
 
   const { execute: executeStageChange, isPending: isStageActionPending } = useAsyncAction(
     async (dealId: string, targetStage: DealStage) => {
@@ -152,9 +164,11 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
         '@/components/deals/dossier/DealMemoPDFReport'
       );
       const resolvedBranding = await brandingPromise;
+      const trimmedSummary = executiveSummary.trim();
       const pdfBytes = await buildDealMemoPdfBytes({
         deal,
         branding: resolvedBranding,
+        ...(trimmedSummary ? { executiveSummary: trimmedSummary } : {}),
       });
 
       const parcelSegment = deal.parcelId.replace(/[^a-zA-Z0-9_-]+/g, '_') || 'Parcel';
@@ -193,6 +207,39 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
 
   const { spatialFindings, dueDiligenceList, verifiedCount, isAllVerified } =
     deriveDueDiligenceSummary(dossier);
+
+  const handleDraftExecutiveSummary = async () => {
+    if (isDraftingSummary) return;
+    setIsDraftingSummary(true);
+    try {
+      const ddSummary = {
+        spatialFindings,
+        dueDiligenceList,
+        verifiedCount,
+        isAllVerified,
+      };
+      const result = await draftDealExecutiveSummary(deal, ratesData, zoningInfo, ddSummary);
+      setExecutiveSummary(result.text);
+      if (result.source === 'gemini') {
+        toast({
+          title: 'Executive Summary Drafted (Gemini AI)',
+          description: 'Server-mediated IC underwriting overview generated from dossier evidence.',
+        });
+      } else if (result.source === 'fallback') {
+        toast({
+          title: 'Executive Summary Drafted (Deterministic Fallback)',
+          description: 'Generated using rule-based underwriting template (AI unavailable or unauthenticated).',
+        });
+      } else {
+        toast({
+          title: 'Executive Summary Drafted (Fallback)',
+          description: 'Generated using rule-based underwriting template.',
+        });
+      }
+    } finally {
+      setIsDraftingSummary(false);
+    }
+  };
 
   const handleToggleChecklistItem = async (itemId: string) => {
     if (!dossier || !onUpdateDeal) return;
@@ -498,6 +545,44 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                   <span className="text-surface-200">Total Est. Monthly Municipal Overhead:</span>
                   <span className="text-state-success">{formatZar(ratesData.totalMonthlyOverhead, DEAL_DOSSIER_ZAR_OPTIONS)} / mo</span>
                 </div>
+              </div>
+
+              {/* IC Memo Executive Summary Drafter */}
+              <div className="p-4 bg-muted/60 border border-border-default rounded-xl space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <label
+                      htmlFor={executiveSummaryId}
+                      className="text-xs font-bold text-fg-primary block"
+                    >
+                      IC Memo Executive Summary
+                    </label>
+                    <p className="text-[11px] text-fg-secondary">
+                      Synthesizes rates, fail-closed zoning, and due-diligence risks for the exported IC Memo PDF.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void handleDraftExecutiveSummary()}
+                    disabled={isDraftingSummary}
+                    aria-busy={isDraftingSummary}
+                    className="bg-elevated hover:bg-muted border-border-control text-fg-primary text-xs font-semibold gap-1.5 min-h-[36px]"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                    <span>{isDraftingSummary ? 'Drafting…' : 'Draft Executive Summary'}</span>
+                  </Button>
+                </div>
+
+                <textarea
+                  id={executiveSummaryId}
+                  rows={6}
+                  value={executiveSummary}
+                  onChange={(e) => setExecutiveSummary(e.target.value)}
+                  placeholder="Click Draft Executive Summary to generate an editable underwriting overview and risk list before exporting the IC Memo PDF..."
+                  className="w-full rounded-lg border border-border-control bg-elevated p-2.5 text-xs text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                />
               </div>
 
               {/* Legal Formula Citation */}

@@ -31,6 +31,8 @@
  *   Output: assertions on DOM state, inputs, inline alert, and toast queue
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Dynamically import AddDealDialog after setupDom() so Radix
+ *     Dialog evaluates canUseDOM against JSDOM globals instead of Node.
  *   - 2026-12-25: Created unit test suite for AddDealDialog error handling and mutation guards.
  *
  * AI AGENT NOTES:
@@ -43,7 +45,6 @@ import test from 'node:test';
 import React, { act } from 'react';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
-import { AddDealDialog } from '../AddDealDialog';
 import { formatDealErrorMessage } from '../dealErrorUtils';
 import { AuthContext } from '@/contexts/AuthContext';
 import { WorkspaceContext } from '@/contexts/WorkspaceContext';
@@ -156,7 +157,10 @@ test('formatDealErrorMessage strips stack traces and translates Firestore codes 
 
 test('AddDealDialog keeps dialog open with preserved form state and inline error on createDeal rejection, then retries cleanly', async () => {
   const { dom, container, cleanup } = setupDom();
-  const { createRoot } = await import('react-dom/client');
+  const [{ createRoot }, { AddDealDialog }] = await Promise.all([
+    import('react-dom/client'),
+    import('../AddDealDialog'),
+  ]);
   const root = createRoot(container);
 
   let latestToasts: Array<{ title?: React.ReactNode; description?: React.ReactNode; variant?: string }> = [];
@@ -282,7 +286,10 @@ test('AddDealDialog keeps dialog open with preserved form state and inline error
 
 test('AddDealDialog blocks rapid double-click submissions and prevents closing while a write is in flight', async () => {
   const { dom, container, cleanup } = setupDom();
-  const { createRoot } = await import('react-dom/client');
+  const [{ createRoot }, { AddDealDialog }] = await Promise.all([
+    import('react-dom/client'),
+    import('../AddDealDialog'),
+  ]);
   const root = createRoot(container);
 
   let createCalls = 0;
