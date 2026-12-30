@@ -58,7 +58,12 @@ const cadDxfRequestSchema = z.object({
 });
 
 function sanitizeFileSlug(raw?: string | null): string {
-  const cleaned = (raw ?? 'parcel').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  const normalized = (raw ?? 'parcel').replace(/[^a-zA-Z0-9_-]+/g, '-');
+  let start = 0;
+  let end = normalized.length;
+  while (start < end && normalized[start] === '-') start += 1;
+  while (end > start && normalized[end - 1] === '-') end -= 1;
+  const cleaned = normalized.slice(start, end);
   return (cleaned || 'parcel').slice(0, 40);
 }
 
