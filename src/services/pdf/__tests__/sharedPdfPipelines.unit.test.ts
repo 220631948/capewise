@@ -52,7 +52,9 @@ import { PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { buildPropertyReportPdfBytes } from '@/services/pdf/propertyReportPdfBuilder';
 import { buildDealMemoPdfBytes } from '@/services/pdf/dealMemoPdfBuilder';
 import {
+  buildDossierPdfDocument,
   buildDossierPdfFromPayload,
+  buildProvincialFarmDossierPdf,
   DEFAULT_ADVISORY_WATERMARK_TEXT,
 } from '@/services/dossierPdfService';
 import { FeasibilityDossierService } from '@/services/permitwise/FeasibilityDossierService';
@@ -361,5 +363,70 @@ describe('Shared pdf-lib Vector Report Pipelines', () => {
       assert.doesNotMatch(src, /react-to-print/, `${relPath} must not import react-to-print`);
       assert.doesNotMatch(src, /window\.print\s*\(/, `${relPath} must not invoke window.print()`);
     }
+  });
+
+  test('6. Guest previewOnly PDFs stamp diagonal watermark, omit gated sections/seals, and render upgrade callout across municipal, provincial farm, and print reports', async () => {
+    // 6a. Municipal dossier previewOnly
+    const municipalPreviewBytes = await buildDossierPdfDocument({
+      erfNumber: '104958',
+      suburb: 'Claremont',
+      coordinates: [18.4653, -33.9806],
+      zoningCode: 'SR1',
+      extentM2: 620,
+      municipalValuationZar: 4_500_000,
+      previewOnly: true,
+    });
+    const municipalPreviewPages = await extractPageTexts(municipalPreviewBytes);
+    assert.equal(municipalPreviewPages.length, 1, 'Municipal preview PDF must stay a single-page summary');
+    const municipalText = municipalPreviewPages.join('\n');
+    assert.ok(municipalText.includes('PREVIEW ONLY - UPGRADE FOR FULL DOSSIER'), 'Municipal preview must carry diagonal watermark');
+    assert.ok(municipalText.includes('UPGRADE TO FULL SEALED DOSSIER'), 'Municipal preview must include upgrade callout');
+    assert.ok(!municipalText.includes('https://capewise.io/verify/CW-'), 'Municipal preview must not contain cryptographic verification URL');
+    assert.ok(!municipalText.includes('PERMITWISE DEVELOPMENT FEASIBILITY'), 'Municipal preview must omit Page 2 feasibility envelope');
+
+    // 6b. Provincial farm previewOnly
+    const farmPreviewBytes = await buildProvincialFarmDossierPdf({
+      properties: {
+        PRCL_KEY: 'C06700000000012300001',
+        FARM_NAME: 'KLEIN CONSTANTIA',
+        PORTION_NO: '1',
+        RD_name: 'Cape RD',
+        DISTRICT: 'Cape Winelands',
+        AREA_M2: 120_000,
+        jurisdictionMode: 'provincial_farm',
+        isProvincialFarm: true,
+      },
+      coordinates: [18.41, -34.03],
+      previewOnly: true,
+    });
+    const farmPreviewPages = await extractPageTexts(farmPreviewBytes);
+    const farmText = farmPreviewPages.join('\n');
+    assert.ok(farmText.includes('PREVIEW ONLY - UPGRADE FOR FULL DOSSIER'), 'Provincial farm preview must carry diagonal watermark');
+    assert.ok(farmText.includes('UPGRADE TO FULL SEALED DOSSIER'), 'Provincial farm preview must include upgrade callout');
+    assert.ok(!farmText.includes('1. SUBDIVISION OF AGRICULTURAL LAND ACT 70 OF 1970'), 'Provincial farm preview must omit gated SALA section');
+    assert.ok(!farmText.includes('2. DWS WARMS & NATIONAL WATER ACT'), 'Provincial farm preview must omit gated WARMS section');
+    assert.ok(!farmText.includes('3. EARTH OBSERVATION (SENTINEL-2 NDVI)'), 'Provincial farm preview must omit gated NDVI/wildfire section');
+    assert.ok(!farmText.includes('VERIFY: https://capewise.io/verify/'), 'Provincial farm preview must omit verification URL');
+
+    // 6c. Property print report previewOnly
+    const printPreviewBytes = await buildPropertyReportPdfBytes({
+      properties: {
+        erfNumber: '104958',
+        allotmentArea: 'CLAREMONT',
+        zoning: 'SR1',
+        SHAPE_Area: 620,
+        OFFICIAL_VALUE: 4_500_000,
+      },
+      lngLat: [18.4653, -33.9806],
+      layerId: 'parcels',
+      previewOnly: true,
+    });
+    const printPreviewPages = await extractPageTexts(printPreviewBytes);
+    assert.equal(printPreviewPages.length, 1, 'Print report preview must be single-page redacted summary');
+    const printText = printPreviewPages.join('\n');
+    assert.ok(printText.includes('PREVIEW ONLY - UPGRADE FOR FULL DOSSIER'), 'Print report preview must carry diagonal watermark');
+    assert.ok(printText.includes('UPGRADE TO FULL SEALED DOSSIER'), 'Print report preview must include upgrade callout');
+    assert.ok(!printText.includes('UDZ TAX POSITION'), 'Print report preview must omit UDZ tax section');
+    assert.ok(!printText.includes('STATUTORY DEVELOPMENT RIGHTS'), 'Print report preview must omit statutory development rights section');
   });
 });

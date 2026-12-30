@@ -85,8 +85,13 @@ import { buildAndSealProvincialFarmDossier } from '../../services/reports/provin
 import {
   FeasibilityDossierService,
   type DossierProfile,
+  type FeasibilityDossierPayload,
   type StrDossierAppendixOptions,
 } from '../../services/permitwise/FeasibilityDossierService.ts';
+import {
+  doesProfileCover,
+  type TokenVerificationResult,
+} from '../../services/commercial/PaymentGatewayService.ts';
 import {
   isNullIsland,
   isWithinWgs84Bounds,
@@ -535,6 +540,8 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
 export interface PermitwiseDossierCompileDependencies {
   planningError: (res: any, err: any) => void;
+  verifyAuthToken?: (idToken: string) => Promise<{ uid: string; email?: string | null }>;
+  verifyEntitlementToken?: (token: string) => TokenVerificationResult;
 }
 
 const VALID_DOSSIER_PROFILES = new Set<DossierProfile>(['TIER_1_FACTUAL', 'TIER_2_FEASIBILITY']);
@@ -551,7 +558,7 @@ function sanitizeOptionalString(value: unknown, maxLen: number): string | undefi
 export function createPermitwiseDossierCompileHandler(
   deps: PermitwiseDossierCompileDependencies
 ): RequestHandler {
-  const { planningError } = deps;
+  const { planningError, verifyAuthToken, verifyEntitlementToken } = deps;
 
   return async (req, res) => {
     try {
@@ -756,6 +763,133 @@ export function createPermitwiseDossierCompileHandler(
             parkingArea: parkingAreaCandidate,
           };
         }
+      }
+
+      // Dual-mode authorization: require either a verified Firebase Bearer session
+      // or a verified commercial entitlement token bound to this parcel & profile
+      // for full TIER_1_FACTUAL / TIER_2_FEASIBILITY compilation.
+      const authHeader =
+        typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
+      const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader);
+      const bearerToken = bearerMatch?.[1]?.trim() || '';
+
+      const rawEntitlementHeader = req.headers['x-capewise-entitlement-token'];
+      const headerEntitlementToken =
+        typeof rawEntitlementHeader === 'string' ? rawEntitlementHeader.trim() : '';
+      const bodyEntitlementToken =
+        typeof raw.entitlementToken === 'string' ? raw.entitlementToken.trim() : '';
+      const entitlementToken = headerEntitlementToken || bodyEntitlementToken;
+
+      let isFullAuthorized = false;
+      let authSessionUid: string | null = null;
+      let authAttemptFailed = false;
+
+      if (bearerToken) {
+        if (!verifyAuthToken) {
+          authAttemptFailed = true;
+        } else {
+          try {
+            const decoded = await verifyAuthToken(bearerToken);
+            if (decoded && typeof decoded.uid === 'string' && decoded.uid.trim()) {
+              isFullAuthorized = true;
+              authSessionUid = decoded.uid.trim();
+            } else {
+              authAttemptFailed = true;
+            }
+          } catch {
+            authAttemptFailed = true;
+          }
+        }
+      }
+
+      if (!isFullAuthorized && entitlementToken) {
+        if (!verifyEntitlementToken) {
+          return res.status(403).json({
+            error: 'Entitlement token verification is unavailable.',
+            code: 'ENTITLEMENT_VERIFICATION_UNAVAILABLE',
+          });
+        }
+        const verification = verifyEntitlementToken(entitlementToken);
+        if (!verification || !verification.valid) {
+          return res.status(403).json({
+            error: 'Commercial entitlement token is invalid or expired.',
+            code: verification?.reason || 'ENTITLEMENT_INVALID',
+          });
+        }
+        const tokenSg26 = typeof verification.sg26 === 'string' ? verification.sg26.trim() : '';
+        if (!tokenSg26 || tokenSg26.toUpperCase() !== sg26.toUpperCase()) {
+          return res.status(403).json({
+            error: 'Entitlement token does not match the requested parcel.',
+            code: 'ENTITLEMENT_PARCEL_MISMATCH',
+          });
+        }
+        if (!doesProfileCover(verification.profile, profile)) {
+          return res.status(403).json({
+            error: 'Entitlement token does not cover the requested dossier profile.',
+            code: 'ENTITLEMENT_PROFILE_MISMATCH',
+          });
+        }
+        const tokenUid = typeof verification.uid === 'string' ? verification.uid.trim() : '';
+        if (tokenUid && authSessionUid && tokenUid !== authSessionUid) {
+          return res.status(403).json({
+            error: 'Entitlement token is bound to a different user.',
+            code: 'ENTITLEMENT_USER_MISMATCH',
+          });
+        }
+        isFullAuthorized = true;
+      }
+
+      if (!isFullAuthorized && authAttemptFailed) {
+        return res.status(401).json({
+          error: 'Invalid or expired authentication token.',
+          code: 'INVALID_AUTH_TOKEN',
+        });
+      }
+
+      if (!isFullAuthorized) {
+        const basePayload = await FeasibilityDossierService.generateDossier(sanitizedFeature, {
+          profile: 'TIER_1_FACTUAL',
+        });
+        const previewPayload: FeasibilityDossierPayload = {
+          dossierId: `PREVIEW-${basePayload.property.erfNumber || sg26}`,
+          dossierProfile: 'TIER_1_FACTUAL',
+          previewOnly: true,
+          generatedAt: basePayload.generatedAt,
+          property: {
+            erfNumber: basePayload.property.erfNumber,
+            sg26Code: basePayload.property.sg26Code,
+            suburb: basePayload.property.suburb,
+            municipality: basePayload.property.municipality,
+            extentM2: basePayload.property.extentM2,
+            ...(basePayload.property.address ? { address: basePayload.property.address } : {}),
+            registeredOwner: 'Redacted (Preview Only)',
+          },
+          municipalRates: {
+            valuationStatus: basePayload.municipalRates.valuationStatus,
+            valuationZar: basePayload.municipalRates.valuationZar,
+            promulgatedModel: basePayload.municipalRates.promulgatedModel,
+            interimUniformModel: basePayload.municipalRates.interimUniformModel,
+            judicialNotice: basePayload.municipalRates.judicialNotice,
+          },
+          zoning: {
+            code: basePayload.zoning.code,
+            schemeName: basePayload.zoning.schemeName,
+            category: basePayload.zoning.category,
+            primaryRights: [
+              'Upgrade to R199 Snapshot or R450 Feasibility Dossier for full DMS 2015 rights schedule',
+            ],
+            consentUses: [],
+            prohibitedUses: [],
+          },
+          legalAndProvenance: {
+            cryptographicSealSha256: '',
+            shortCode: 'PREVIEW-ONLY',
+            statutoryDisclaimer: basePayload.legalAndProvenance.statutoryDisclaimer,
+            dataLicenseAttribution: basePayload.legalAndProvenance.dataLicenseAttribution,
+            cadastralSource: basePayload.legalAndProvenance.cadastralSource,
+          },
+        };
+        return res.json(previewPayload);
       }
 
       const payload = await FeasibilityDossierService.generateDossier(sanitizedFeature, {

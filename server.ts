@@ -6899,12 +6899,29 @@ async function startServer() {
     await PermitwiseJobService.handleGetJobStatus(req, res);
   });
 
-  // Server-side feasibility dossier compilation (guest-accessible, rate-limited,
-  // strictly validated) so ReportSealEngine / node:crypto never enter browser bundles.
+  // Server-side feasibility dossier compilation (rate-limited, dual-mode auth:
+  // authenticated session or verified commercial entitlement token unlocks full
+  // dossiers; unauthenticated guests receive redacted previewOnly summaries).
   app.post(
     '/api/permitwise/parcels/:sg26/dossier/compile',
     planningLimiter,
-    createPermitwiseDossierCompileHandler({ planningError })
+    createPermitwiseDossierCompileHandler({
+      planningError,
+      verifyAuthToken: async (idToken) => {
+        const adminAuth = getAdminAuth();
+        if (!adminAuth) {
+          throw new Error('AUTH_PROVIDER_UNAVAILABLE');
+        }
+        return await adminAuth.verifyIdToken(idToken);
+      },
+      verifyEntitlementToken: (token) => {
+        const paymentService = getPaymentGatewayService(getDb());
+        if (!paymentService) {
+          return { valid: false, reason: 'MALFORMED' };
+        }
+        return paymentService.verifyEntitlementToken(token);
+      },
+    })
   );
 
   // PBI-032: authenticated registration of the client-computed feasibility

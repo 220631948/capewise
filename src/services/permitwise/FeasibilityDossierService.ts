@@ -143,6 +143,8 @@ export interface MunicipalRatesModelResult {
 export interface FeasibilityDossierPayload {
   dossierId: string;
   dossierProfile: DossierProfile;
+  /** True when compiled for an unauthenticated preview request with redacted statutory/seal fields. */
+  previewOnly?: boolean;
   generatedAt: string;
   property: {
     erfNumber: string;

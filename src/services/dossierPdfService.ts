@@ -67,7 +67,7 @@
 import type { RGB } from 'pdf-lib';
 import type { FeasibilityDossierPayload } from '@/services/permitwise/FeasibilityDossierService';
 import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
-import { resolveApiUrl } from '@/utils/apiConfig';
+import { fetchWithAuthRetry, resolveApiUrl } from '@/utils/apiConfig';
 import {
   embedBrandingLogoInPdf,
   resolvePdfBranding,
@@ -110,6 +110,10 @@ export interface DossierPdfReportOptions {
   notes?: string;
   generatedBy?: string;
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  /** When true, generates a redacted, visibly watermarked preview summary PDF. */
+  previewOnly?: boolean;
+  /** Optional commercial entitlement token forwarded to /dossier/compile. */
+  entitlementToken?: string;
 }
 
 export interface DossierPdfOptions {
@@ -123,6 +127,8 @@ export interface DossierPdfOptions {
    * or a non-empty string (used for unentitled feasibility preview/print flows).
    */
   advisoryWatermark?: boolean | string;
+  /** When true, omits gated feasibility/STR sections, strips seal codes, and adds preview watermark. */
+  previewOnly?: boolean;
 }
 
 type RgbFactory = (red: number, green: number, blue: number) => RGB;
@@ -212,11 +218,16 @@ export async function buildDossierPdfFromPayload(
   const resolvedBranding = resolvePdfBranding(options?.branding ?? null);
   const palette = createDossierPalette(rgb, resolvedBranding);
 
-  const isProfileA = payload.dossierProfile === 'TIER_1_FACTUAL';
+  const isPreviewOnly = Boolean(payload.previewOnly || options?.previewOnly);
+  const isProfileA = isPreviewOnly || payload.dossierProfile === 'TIER_1_FACTUAL';
   const pdfDoc = await PDFDocument.create();
 
   const brandName = resolvedBranding.isWhiteLabeled ? resolvedBranding.displayName : 'CapeWise';
-  const titlePrefix = isProfileA ? `${brandName} Factual Snapshot` : `${brandName} Feasibility Dossier`;
+  const titlePrefix = isPreviewOnly
+    ? `${brandName} Watermarked Preview`
+    : isProfileA
+      ? `${brandName} Factual Snapshot`
+      : `${brandName} Feasibility Dossier`;
   pdfDoc.setTitle(
     sanitizePdfText(`${titlePrefix} - Erf ${payload.property.erfNumber} ${payload.property.suburb}`)
   );
@@ -229,7 +240,9 @@ export async function buildDossierPdfFromPayload(
   );
   pdfDoc.setSubject(
     sanitizePdfText(
-      `Property Intelligence Report: Erf ${payload.property.erfNumber} [${payload.legalAndProvenance.shortCode}]`
+      isPreviewOnly
+        ? `Watermarked Public Cadastre Preview: Erf ${payload.property.erfNumber}`
+        : `Property Intelligence Report: Erf ${payload.property.erfNumber} [${payload.legalAndProvenance.shortCode}]`
     )
   );
   pdfDoc.setCreationDate(new Date(payload.generatedAt));
@@ -252,9 +265,11 @@ export async function buildDossierPdfFromPayload(
     maxHeight: 40,
   });
 
-  const subtitle = isProfileA
-    ? 'VERIFIED PROPERTY & ZONING FACTUAL SNAPSHOT (SCHEDULE 3 DMS 2015)'
-    : 'DEVELOPMENT MANAGEMENT SCHEME FEASIBILITY & ZONING DOSSIER';
+  const subtitle = isPreviewOnly
+    ? 'WATERMARKED PUBLIC CADASTRE PREVIEW (UNSEALED SUMMARY)'
+    : isProfileA
+      ? 'VERIFIED PROPERTY & ZONING FACTUAL SNAPSHOT (SCHEDULE 3 DMS 2015)'
+      : 'DEVELOPMENT MANAGEMENT SCHEME FEASIBILITY & ZONING DOSSIER';
 
   engine.drawHeaderBar({
     backgroundColor: palette.primaryColor,
@@ -270,7 +285,13 @@ export async function buildDossierPdfFromPayload(
     bottomGap: 12,
     logo: embeddedLogo,
     metaLines: [
-      { text: `SHORT CODE: ${payload.legalAndProvenance.shortCode}`, bold: true, size: 9 },
+      {
+        text: isPreviewOnly
+          ? 'STATUS: PREVIEW ONLY'
+          : `SHORT CODE: ${payload.legalAndProvenance.shortCode}`,
+        bold: true,
+        size: 9,
+      },
       { text: `DATE: ${payload.generatedAt.slice(0, 10)} UTC`, bold: false, size: 7.5 },
     ],
   });
@@ -429,9 +450,28 @@ export async function buildDossierPdfFromPayload(
   });
 
   // =========================================================================
+  // PREVIEW UPGRADE CALLOUT (Unauthenticated / Redacted Preview Only)
+  // =========================================================================
+  if (isPreviewOnly) {
+    engine.drawAlertBanner({
+      title: 'UPGRADE TO FULL SEALED DOSSIER (R199 SNAPSHOT / R450 FEASIBILITY):',
+      body: 'This watermarked preview includes redacted public cadastre summary fields only. Order the R199 Snapshot Dossier or R450 Feasibility Dossier on CapeWise to unlock complete DMS 2015 zoning rights, Section 42 departure screening, 3D bulk envelope, STR hospitality underwriting, and a cryptographically verifiable seal.',
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.primaryColor,
+      titleColor: palette.primaryDark,
+      bodyColor: palette.textDark,
+      titleSize: 7.2,
+      bodySize: 6.6,
+      paddingX: 10,
+      paddingY: 8,
+      bottomGap: 10,
+    });
+  }
+
+  // =========================================================================
   // PAGE 2 (Profile B Only): 3D Massing, Departures & Scoring
   // =========================================================================
-  if (!isProfileA && payload.statutoryEnvelope) {
+  if (!isPreviewOnly && !isProfileA && payload.statutoryEnvelope) {
     engine.addPage(0);
 
     engine.drawHeaderBar({
@@ -561,7 +601,7 @@ export async function buildDossierPdfFromPayload(
   }
 
   // Optional Tier 2 Short-Term Rental & Hospitality Compliance Appendix
-  if (payload.dossierProfile === 'TIER_2_FEASIBILITY' && payload.strHospitalityAppendix) {
+  if (!isPreviewOnly && payload.dossierProfile === 'TIER_2_FEASIBILITY' && payload.strHospitalityAppendix) {
     const appendix = payload.strHospitalityAppendix;
     engine.drawSectionHeading({
       text: 'APPENDIX A: SHORT-TERM RENTAL & HOSPITALITY COMPLIANCE',
@@ -652,18 +692,22 @@ export async function buildDossierPdfFromPayload(
     noticeText:
       'STATUTORY NOTICE: Automated spatial intelligence under CoCT Policy 27781. Not a formal s42 zoning certificate or SACPLAN advice.',
     noticeColor: palette.textMuted,
-    verificationText: `VERIFICATION: https://capewise.io/verify/${payload.legalAndProvenance.shortCode}   |   SEAL: ${payload.legalAndProvenance.cryptographicSealSha256.slice(0, 16)}...`,
+    verificationText: isPreviewOnly
+      ? 'WATERMARKED PREVIEW - NOT CERTIFIED OR SEALED  |  Order full R199 / R450 sealed dossier at capewise.io'
+      : `VERIFICATION: https://capewise.io/verify/${payload.legalAndProvenance.shortCode}   |   SEAL: ${payload.legalAndProvenance.cryptographicSealSha256.slice(0, 16)}...`,
     verificationColor: palette.primaryDark,
     pageNumberColor: palette.textMuted,
     noticeSize: 6.5,
     verificationSize: 6.5,
   });
 
-  if (options?.advisoryWatermark) {
+  if (options?.advisoryWatermark || isPreviewOnly) {
     const watermarkLabel =
-      typeof options.advisoryWatermark === 'string' && options.advisoryWatermark.trim().length > 0
+      typeof options?.advisoryWatermark === 'string' && options.advisoryWatermark.trim().length > 0
         ? options.advisoryWatermark.trim()
-        : DEFAULT_ADVISORY_WATERMARK_TEXT;
+        : isPreviewOnly
+          ? 'PREVIEW ONLY - UPGRADE FOR FULL DOSSIER'
+          : DEFAULT_ADVISORY_WATERMARK_TEXT;
     const totalPages = pdfDoc.getPageCount();
     for (let i = 0; i < totalPages; i++) {
       drawDiagonalWatermark(pdfDoc.getPage(i), fontBold, watermarkLabel, rgb, degrees);
@@ -710,16 +754,22 @@ export async function buildDossierPdfDocument(
     extentM2 = 540,
     municipalValuationZar = 0,
     branding,
+    previewOnly = false,
+    entitlementToken,
   } = options;
 
   let payload: FeasibilityDossierPayload;
   if (typeof window !== 'undefined' && typeof fetch === 'function') {
     const parcelId = `ERF-${erfNumber}`;
-    const resp = await fetch(
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (entitlementToken && entitlementToken.trim()) {
+      headers['x-capewise-entitlement-token'] = entitlementToken.trim();
+    }
+    const resp = await fetchWithAuthRetry(
       resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(parcelId)}/dossier/compile`),
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           feature: {
             id: parcelId,
@@ -745,9 +795,36 @@ export async function buildDossierPdfDocument(
     payload = body as unknown as FeasibilityDossierPayload;
   } else {
     payload = await buildLocalTier1FallbackPayload(options);
+    if (previewOnly) {
+      payload = {
+        ...payload,
+        previewOnly: true,
+        property: {
+          ...payload.property,
+          registeredOwner: 'Redacted (Preview Only)',
+        },
+        zoning: {
+          ...payload.zoning,
+          primaryRights: [
+            'Upgrade to R199 Snapshot or R450 Feasibility Dossier for full DMS 2015 rights schedule',
+          ],
+          consentUses: [],
+          prohibitedUses: [],
+        },
+        legalAndProvenance: {
+          ...payload.legalAndProvenance,
+          cryptographicSealSha256: '',
+          shortCode: 'PREVIEW-ONLY',
+        },
+      };
+    }
   }
 
-  return await buildDossierPdfFromPayload(payload, branding !== undefined ? { branding } : undefined);
+  const resolvedPreviewOnly = Boolean(previewOnly || payload.previewOnly);
+  return await buildDossierPdfFromPayload(payload, {
+    ...(branding !== undefined ? { branding } : {}),
+    ...(resolvedPreviewOnly ? { previewOnly: true, advisoryWatermark: 'PREVIEW ONLY - UPGRADE FOR FULL DOSSIER' } : {}),
+  });
 }
 
 export interface StatutorySummaryPdfOptions {
@@ -1023,6 +1100,10 @@ export interface ProvincialFarmDossierPdfInput {
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
   /** Optional layout audit callback */
   onLayoutAudit?: (records: readonly PdfDrawRecord[]) => void;
+  /** When true, omits gated SALA/WARMS/NDVI/rates sections, strips seal codes, and adds preview watermark. */
+  previewOnly?: boolean;
+  /** Optional diagonal advisory watermark text or toggle. */
+  advisoryWatermark?: boolean | string;
 }
 
 /**
@@ -1039,7 +1120,8 @@ export async function buildProvincialFarmDossierPdf(
     throw new RangeError('Provincial farm dossier requires valid EPSG:4326 [longitude, latitude] coordinates.');
   }
 
-  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const { PDFDocument, rgb, StandardFonts, degrees } = await import('pdf-lib');
+  const isPreviewOnly = Boolean(input.previewOnly);
   const resolvedBranding = resolvePdfBranding(input.branding);
   const palette = createDossierPalette(rgb, resolvedBranding);
 
@@ -1126,7 +1208,9 @@ export async function buildProvincialFarmDossierPdf(
     subtitleColor: palette.primaryOnColorMuted,
     title: resolvedBranding.isWhiteLabeled
       ? resolvedBranding.displayNameUpper
-      : 'WESTERN CAPE PROVINCIAL FARM DUE DILIGENCE DOSSIER',
+      : isPreviewOnly
+        ? 'WESTERN CAPE PROVINCIAL FARM PREVIEW (UNSEALED)'
+        : 'WESTERN CAPE PROVINCIAL FARM DUE DILIGENCE DOSSIER',
     subtitle: `${farmTitle.toUpperCase()}  |  PORTION ${portionNo}`,
     titleSize: 13,
     subtitleSize: 8.5,
@@ -1134,7 +1218,11 @@ export async function buildProvincialFarmDossierPdf(
     bottomGap: 14,
     logo: embeddedLogo,
     metaLines: [
-      { text: `SEAL CODE: ${shortCode}`, bold: true, size: 8.5 },
+      {
+        text: isPreviewOnly ? 'STATUS: PREVIEW ONLY' : `SEAL CODE: ${shortCode}`,
+        bold: true,
+        size: 8.5,
+      },
       { text: `GENERATED: ${generatedAt.slice(0, 10)}`, bold: false, size: 7.5 },
     ],
   });
@@ -1169,6 +1257,21 @@ export async function buildProvincialFarmDossierPdf(
     ],
   });
 
+  if (isPreviewOnly) {
+    engine.drawAlertBanner({
+      title: 'UPGRADE TO FULL SEALED DOSSIER (R199 SNAPSHOT / R450 FEASIBILITY):',
+      body: 'This watermarked preview includes redacted public SG21 farm cadastre summary fields only. Order a sealed dossier on CapeWise to unlock SALA Act 70 of 1970 compliance screening, DWS WARMS Section 21 water checklist, Sentinel-2 NDVI & wildfire telemetry, agricultural tariff verification, and a cryptographic seal.',
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.primaryColor,
+      titleColor: palette.primaryDark,
+      bodyColor: palette.textDark,
+      titleSize: 7.2,
+      bodySize: 6.7,
+      paddingX: 10,
+      paddingY: 8,
+      bottomGap: 12,
+    });
+  } else {
   // Section 1: SALA Act 70 of 1970 Screening
   engine.drawSectionHeading({
     text: '1. SUBDIVISION OF AGRICULTURAL LAND ACT 70 OF 1970 (SALA) SCREENING',
@@ -1347,6 +1450,7 @@ export async function buildProvincialFarmDossierPdf(
       bottomGap: 10,
     });
   }
+  }
 
   // Western Cape Statutory Disclaimer Banner (Zero CoCT DMS 2015 / UDZ leakage)
   engine.drawAlertBanner({
@@ -1375,12 +1479,27 @@ export async function buildProvincialFarmDossierPdf(
     noticeText:
       'WESTERN CAPE STATUTORY NOTICE: Non-authoritative rural due-diligence brief. Confirm SALA, DWS WARMS, and municipal rates independently.',
     noticeColor: palette.textMuted,
-    verificationText: `VERIFY: https://capewise.io/verify/${shortCode}  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}  |  DIGEST: ${digestHex}`,
+    verificationText: isPreviewOnly
+      ? 'WATERMARKED PREVIEW - NOT CERTIFIED OR SEALED  |  Order full R199 / R450 sealed dossier at capewise.io'
+      : `VERIFY: https://capewise.io/verify/${shortCode}  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}  |  DIGEST: ${digestHex}`,
     verificationColor: palette.primaryDark,
     pageNumberColor: palette.textMuted,
     noticeSize: 6.2,
     verificationSize: 6.2,
   });
+
+  if (input.advisoryWatermark || isPreviewOnly) {
+    const watermarkLabel =
+      typeof input.advisoryWatermark === 'string' && input.advisoryWatermark.trim().length > 0
+        ? input.advisoryWatermark.trim()
+        : isPreviewOnly
+          ? 'PREVIEW ONLY - UPGRADE FOR FULL DOSSIER'
+          : DEFAULT_ADVISORY_WATERMARK_TEXT;
+    const totalPages = pdfDoc.getPageCount();
+    for (let i = 0; i < totalPages; i++) {
+      drawDiagonalWatermark(pdfDoc.getPage(i), fontBold, watermarkLabel, rgb, degrees);
+    }
+  }
 
   input.onLayoutAudit?.(engine.getDrawRecords());
   return await pdfDoc.save();

@@ -65,6 +65,7 @@ import {
   createPdfCursor,
   createPdfPalette,
   drawBrandedHeaderBanner,
+  drawDiagonalWatermark,
   drawSectionHeading,
   drawStandardizedFooters,
   drawStatusPill,
@@ -85,6 +86,10 @@ export interface PropertyReportPdfOptions {
   constructionYear?: number | null;
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
   generatedAt?: Date | string;
+  /** When true, omits gated feasibility/tax/statutory sections and stamps a diagonal preview watermark. */
+  previewOnly?: boolean;
+  /** Optional diagonal advisory watermark text or toggle. */
+  advisoryWatermark?: boolean | string;
 }
 
 const UNKNOWN_LABEL = 'Unknown - insufficient data';
@@ -340,7 +345,8 @@ function drawValuationTrajectoryChart(
 export async function buildPropertyReportPdfBytes(
   options: PropertyReportPdfOptions
 ): Promise<Uint8Array> {
-  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const { PDFDocument, rgb, StandardFonts, degrees } = await import('pdf-lib');
+  const isPreviewOnly = Boolean(options.previewOnly);
   const resolvedBranding = resolvePdfBranding(options.branding ?? null);
   const palette = createPdfPalette(rgb, resolvedBranding);
 
@@ -393,9 +399,11 @@ export async function buildPropertyReportPdfBytes(
     title: resolvedBranding.isWhiteLabeled
       ? resolvedBranding.displayNameUpper
       : 'CAPEWISE URBAN PROPERTY INTELLIGENCE',
-    subtitle: 'CAPE TOWN URBAN PROPERTY INTELLIGENCE REPORT',
+    subtitle: isPreviewOnly
+      ? 'WATERMARKED PUBLIC CADASTRE PREVIEW (UNSEALED)'
+      : 'CAPE TOWN URBAN PROPERTY INTELLIGENCE REPORT',
     rightLines: [
-      { text: 'SPATIAL RECORD', bold: true },
+      { text: isPreviewOnly ? 'PREVIEW ONLY' : 'SPATIAL RECORD', bold: true },
       { text: `DATE: ${safeDate.toISOString().slice(0, 10)} UTC` },
     ],
   });
@@ -456,6 +464,14 @@ export async function buildPropertyReportPdfBytes(
   );
   cursor.y = cadastralBottom - 14;
 
+  if (isPreviewOnly) {
+    drawCalloutBox(
+      cursor,
+      'UPGRADE TO FULL SEALED DOSSIER (R199 SNAPSHOT / R450 FEASIBILITY)',
+      'This watermarked preview contains redacted public cadastre summary fields only. Order the R199 Snapshot Dossier or R450 Feasibility Dossier on CapeWise to unlock valuation trajectories, environmental risk screening, UDZ Section 13quad tax schedules, DMS 2015 development rights, and HPOZ heritage clearance.',
+      'info'
+    );
+  } else {
   // =========================================================================
   // SECTION 2: VALUATION PROFILE & DECADAL TRAJECTORY
   // =========================================================================
@@ -757,16 +773,30 @@ export async function buildPropertyReportPdfBytes(
     'Development rights are governed by the City of Cape Town Development Management Scheme (DMS 2015). Confirm all rights, zoning certificates, and setbacks with the City of Cape Town before submitting building plans or financial commitments.',
     'warning'
   );
+  }
 
   // Standardized repeatable footers on all pages
   drawStandardizedFooters(pdfDoc, {
     fontRegular,
     fontBold,
     palette,
-    statutoryNotice: `CONFIDENTIALITY & CAVEAT: Prepared for ${resolvedBranding.displayName}. Figures appear only where official records exist; unknown fields stay unknown.`,
+    statutoryNotice: isPreviewOnly
+      ? 'WATERMARKED PREVIEW - NOT CERTIFIED OR SEALED. Order full R199 / R450 sealed dossier at capewise.io.'
+      : `CONFIDENTIALITY & CAVEAT: Prepared for ${resolvedBranding.displayName}. Figures appear only where official records exist; unknown fields stay unknown.`,
     secondaryLine: `ERF ${model.erfNumber} (${model.allotmentArea})  |  COORDS: [${options.lngLat[0].toFixed(5)}, ${options.lngLat[1].toFixed(5)}]  |  GENERATED: ${safeDate.toISOString().slice(0, 10)}`,
     customDisclaimer: resolvedBranding.customDisclaimer,
   });
+
+  if (options.advisoryWatermark || isPreviewOnly) {
+    const watermarkLabel =
+      typeof options.advisoryWatermark === 'string' && options.advisoryWatermark.trim().length > 0
+        ? options.advisoryWatermark.trim()
+        : 'PREVIEW ONLY - UPGRADE FOR FULL DOSSIER';
+    const totalPages = pdfDoc.getPageCount();
+    for (let i = 0; i < totalPages; i++) {
+      drawDiagonalWatermark(pdfDoc.getPage(i), fontBold, watermarkLabel, rgb, degrees);
+    }
+  }
 
   return await pdfDoc.save();
 }
