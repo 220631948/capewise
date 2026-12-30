@@ -24,6 +24,8 @@
  *   - ./statutoryVersions (StatutorySchemeVersion, getCurrentSchemeVersion, getStatutorySchemeVersion)
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added MPBL_SECTION_137_ZONING_CERTIFICATE (MPBL Section 137)
+ *     for official municipal zoning and clearance certificates.
  *   - 2026-12-28: Created to centralize verified primary-source citations and
  *     remediate defective blocker and checklist statutory citations.
  * ============================================================
@@ -60,6 +62,7 @@ export type StatutoryCitationKey =
   | 'MPBL_SECTION_99_2_CRITERIA'
   | 'MPBL_SECTION_99_3_DEPARTURE'
   | 'MPBL_SECTION_99_MSDF'
+  | 'MPBL_SECTION_137_ZONING_CERTIFICATE'
   | 'DMS_SCHEDULE_3_SDP'
   | 'DMS_ITEM_137_PARKING';
 
@@ -416,6 +419,19 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
       'Primary source: MPBL Section 99 requires consistency with the Municipal Spatial Development Framework (MSDF 2023).',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [99],
+  },
+  MPBL_SECTION_137_ZONING_CERTIFICATE: {
+    key: 'MPBL_SECTION_137_ZONING_CERTIFICATE',
+    statuteName: 'City of Cape Town Municipal Planning By-Law (2015)',
+    sectionRef: 'MPBL Section 137',
+    fullCitation: 'City of Cape Town Municipal Planning By-Law (2015) Section 137',
+    noticePrefix: 'MPBL Section 137',
+    checklistLabel: 'Municipal Zoning & Clearance Certificate',
+    sourceRef: 'CoCT MPBL 2015 Section 137',
+    verificationNote:
+      'Primary source: MPBL Section 137 governs municipal clearance and zoning certificates issued by the City of Cape Town Development Management Department.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [137],
   },
   DMS_SCHEDULE_3_SDP: {
     key: 'DMS_SCHEDULE_3_SDP',

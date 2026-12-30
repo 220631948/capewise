@@ -45,7 +45,10 @@ import {
   getDmsZoningParams,
 } from '@/services/ZoningEnvelopeMassingService.ts';
 import { DevelopmentRightsService } from '@/services/planning/DevelopmentRightsService.ts';
-import { evaluateStrHospitalityCompliance } from '@/services/permitwise/StrHospitalityComplianceService.ts';
+import {
+  STR_STATUTORY_SAFE_HARBOR_NOTICE,
+  evaluateStrHospitalityCompliance,
+} from '@/services/permitwise/StrHospitalityComplianceService.ts';
 import { computeStrRatesReclassificationDelta } from '@/services/municipalRatesService.ts';
 import { calculateStrSeasonalYield } from '@/services/strYieldService.ts';
 import { FeasibilityDossierService } from '@/services/permitwise/FeasibilityDossierService.ts';
@@ -220,7 +223,65 @@ async function runTests() {
     assert.strictEqual(sr1GuestHouse.status, 'CONSENT_USE_REQUIRED');
     assert.strictEqual(sr1GuestHouse.applicableUseCategory, 'Guest house');
     assert.ok(sr1GuestHouse.requiredApplication.includes('42(i)'));
-    assert.strictEqual(sr1GuestHouse.parking!.totalBaysRequired, 5); // ceil(6 * 0.75) = 5
+    assert.strictEqual(sr1GuestHouse.parking!.ratioPerGuestRoom, 1.0);
+    assert.strictEqual(sr1GuestHouse.parking!.totalBaysRequired, 6); // ceil(6 * 1.0) = 6 under DMS Item 137 PT1
+    assert.ok(sr1GuestHouse.summary.includes('no fixed 6-room statutory ceiling'));
+
+    // Safe-harbor notice cites MPBL Section 137 (not Section 13) and preserves PPA Section 41
+    assert.ok(STR_STATUTORY_SAFE_HARBOR_NOTICE.includes('MPBL Section 137 zoning certificate'));
+    assert.ok(!STR_STATUTORY_SAFE_HARBOR_NOTICE.includes('Section 13 zoning certificate'));
+    assert.ok(STR_STATUTORY_SAFE_HARBOR_NOTICE.includes('Section 41 of the Planning Profession Act 36 of 2002'));
+
+    // GR3-GR6 Hotel consent (> 6 bedrooms) cites Item 40(c), never hardcoded Item 41(c)
+    for (const grZone of ['GR3', 'GR4', 'GR5', 'GR6']) {
+      const grHotel = evaluateStrHospitalityCompliance({
+        zoningCode: grZone,
+        guestBedrooms: 10,
+        payingGuests: 20,
+        residentOperator: false,
+        parkingZone: 'Standard',
+      });
+      assert.strictEqual(grHotel.status, 'CONSENT_USE_REQUIRED');
+      assert.strictEqual(grHotel.applicableUseCategory, 'Hotel');
+      assert.strictEqual(grHotel.policyReference, 'CoCT MPBL Item 40(c)');
+      assert.ok(!grHotel.summary.includes('Item 41(c)'));
+    }
+
+    // DMS Item 137 hospitality parking ratios: PT1 B&B/Guest house (1.0/room) & Standard/PT1 Hotel (0.75/0.5 + 20/10 per 100 m2 public-room GLA)
+    const pt1BnbParking = DevelopmentRightsService.calculateHospitalityParking({
+      useCategory: 'BED_AND_BREAKFAST',
+      guestRooms: 3,
+      parkingZone: 'PT1',
+      residentOperator: true,
+    });
+    assert.strictEqual(pt1BnbParking.ratioPerGuestRoom, 1.0);
+    assert.strictEqual(pt1BnbParking.guestRoomBays, 3);
+    assert.strictEqual(pt1BnbParking.operatorDwellingBays, 1);
+    assert.strictEqual(pt1BnbParking.totalBaysRequired, 4);
+
+    const stdHotelParking = DevelopmentRightsService.calculateHospitalityParking({
+      useCategory: 'HOTEL',
+      guestRooms: 10,
+      parkingZone: 'Standard',
+      publicRoomGlaSqm: 100,
+    });
+    assert.strictEqual(stdHotelParking.ratioPerGuestRoom, 0.75);
+    assert.strictEqual(stdHotelParking.guestRoomBays, 8); // ceil(10 * 0.75) = 8
+    assert.strictEqual(stdHotelParking.publicRoomRatioPer100Sqm, 20);
+    assert.strictEqual(stdHotelParking.publicRoomBays, 20); // (100 / 100) * 20 = 20
+    assert.strictEqual(stdHotelParking.totalBaysRequired, 28);
+
+    const pt1HotelParking = DevelopmentRightsService.calculateHospitalityParking({
+      useCategory: 'HOTEL',
+      guestRooms: 10,
+      parkingZone: 'PT1',
+      publicRoomGlaSqm: 150,
+    });
+    assert.strictEqual(pt1HotelParking.ratioPerGuestRoom, 0.5);
+    assert.strictEqual(pt1HotelParking.guestRoomBays, 5); // ceil(10 * 0.5) = 5
+    assert.strictEqual(pt1HotelParking.publicRoomRatioPer100Sqm, 10);
+    assert.strictEqual(pt1HotelParking.publicRoomBays, 15); // (150 / 100) * 10 = 15
+    assert.strictEqual(pt1HotelParking.totalBaysRequired, 20);
 
     // PT2 parking area -> 0 minimum off-street bays
     const pt2Parking = DevelopmentRightsService.calculateHospitalityParking({
@@ -240,6 +301,7 @@ async function runTests() {
     });
     assert.strictEqual(gb2Hotel.status, 'PERMITTED_PRIMARY');
     assert.strictEqual(gb2Hotel.applicableUseCategory, 'Hotel');
+    assert.strictEqual(gb2Hotel.policyReference, 'CoCT MPBL Item 59(a)');
     console.log('PASS: Deterministic STR compliance, DMS Item 137 parking (Standard/PT1/PT2), and fail-closed ZONING_UNAVAILABLE');
   }
 

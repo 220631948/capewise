@@ -41,6 +41,9 @@
  *     DevelopmentRightsResult (zoning, coverage, GFA, setbacks, secondaryDwelling, commercialBulk, parkingStandard, dmsScheduleVersion)
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Corrected DMS Item 137 hospitality parking ratios (PT1 B&B and
+ *     Guest house set to 1.0 bay/room; Standard/PT1 Hotel set to 0.75/0.5 bays per
+ *     bedroom plus 20/10 bays per 100 m2 public-room GLA).
  *   - 2026-12-29: Added DMS Item 137 per-guest-room hospitality parking schedule
  *     (calculateHospitalityParking) across Standard, PT1, and PT2 zones.
  *   - 2026-09-14: Created for Planning Scheme & Heritage Spatial Register Package (Task 2).
@@ -72,6 +75,9 @@ export interface HospitalityParkingSchedule {
   guestRooms: number;
   ratioPerGuestRoom: number;
   guestRoomBays: number;
+  publicRoomGlaSqm: number;
+  publicRoomRatioPer100Sqm: number;
+  publicRoomBays: number;
   operatorDwellingBays: number;
   totalBaysRequired: number;
   policyReference: string;
@@ -486,10 +492,15 @@ export class DevelopmentRightsService {
     guestRooms: number;
     parkingZone: 'Standard' | 'PT1' | 'PT2';
     residentOperator?: boolean;
+    publicRoomGlaSqm?: number;
   }): HospitalityParkingSchedule {
     const safeRooms = Number.isFinite(options.guestRooms)
       ? Math.max(0, Math.floor(options.guestRooms))
       : 0;
+    const safePublicRoomGlaSqm =
+      typeof options.publicRoomGlaSqm === 'number' && Number.isFinite(options.publicRoomGlaSqm)
+        ? Math.max(0, options.publicRoomGlaSqm)
+        : 0;
     const { useCategory, parkingZone } = options;
     const residentOperator = options.residentOperator ?? (useCategory === 'BED_AND_BREAKFAST');
 
@@ -500,6 +511,9 @@ export class DevelopmentRightsService {
         guestRooms: safeRooms,
         ratioPerGuestRoom: 0,
         guestRoomBays: 0,
+        publicRoomGlaSqm: safePublicRoomGlaSqm,
+        publicRoomRatioPer100Sqm: 0,
+        publicRoomBays: 0,
         operatorDwellingBays: 0,
         totalBaysRequired: 0,
         policyReference: 'CoCT DMS Item 137 (PT2 Zone — zero off-street minimum)',
@@ -508,20 +522,31 @@ export class DevelopmentRightsService {
     }
 
     const ratioTable: Record<HospitalityParkingUseCategory, { Standard: number; PT1: number }> = {
-      BED_AND_BREAKFAST: { Standard: 1.0, PT1: 0.75 },
-      GUEST_HOUSE: { Standard: 1.25, PT1: 0.75 },
-      HOTEL: { Standard: 1.0, PT1: 0.5 },
+      BED_AND_BREAKFAST: { Standard: 1.0, PT1: 1.0 },
+      GUEST_HOUSE: { Standard: 1.25, PT1: 1.0 },
+      HOTEL: { Standard: 0.75, PT1: 0.5 },
+    };
+
+    const hotelPublicRoomRatioTable: { Standard: number; PT1: number } = {
+      Standard: 20,
+      PT1: 10,
     };
 
     const ratioPerGuestRoom = ratioTable[useCategory][parkingZone];
     const guestRoomBays = Math.ceil(safeRooms * ratioPerGuestRoom);
+    const publicRoomRatioPer100Sqm =
+      useCategory === 'HOTEL' ? hotelPublicRoomRatioTable[parkingZone] : 0;
+    const publicRoomBays =
+      useCategory === 'HOTEL' && safePublicRoomGlaSqm > 0
+        ? Math.ceil((safePublicRoomGlaSqm / 100) * publicRoomRatioPer100Sqm)
+        : 0;
     const operatorDwellingBays =
       useCategory === 'BED_AND_BREAKFAST' && residentOperator
         ? (parkingZone === 'Standard' ? 2 : 1)
         : useCategory === 'GUEST_HOUSE' && residentOperator
           ? 1
           : 0;
-    const totalBaysRequired = guestRoomBays + operatorDwellingBays;
+    const totalBaysRequired = guestRoomBays + publicRoomBays + operatorDwellingBays;
 
     const categoryLabel =
       useCategory === 'BED_AND_BREAKFAST'
@@ -530,16 +555,24 @@ export class DevelopmentRightsService {
           ? 'Guest house'
           : 'Hotel';
 
+    const publicRoomSummary =
+      useCategory === 'HOTEL'
+        ? ` plus ${publicRoomRatioPer100Sqm} bays per 100 m² public-room GLA (${publicRoomBays} public-room bay${publicRoomBays === 1 ? '' : 's'} for ${safePublicRoomGlaSqm} m² GLA)`
+        : '';
+
     return {
       useCategory,
       parkingZone,
       guestRooms: safeRooms,
       ratioPerGuestRoom,
       guestRoomBays,
+      publicRoomGlaSqm: safePublicRoomGlaSqm,
+      publicRoomRatioPer100Sqm,
+      publicRoomBays,
       operatorDwellingBays,
       totalBaysRequired,
       policyReference: `CoCT DMS Item 137 (${parkingZone} Area)`,
-      rationale: `${categoryLabel} in ${parkingZone} area: ${ratioPerGuestRoom} bay(s) per guest room (${guestRoomBays} guest bay${guestRoomBays === 1 ? '' : 's'})${operatorDwellingBays > 0 ? ` plus ${operatorDwellingBays} resident operator bay${operatorDwellingBays === 1 ? '' : 's'}` : ''}.`,
+      rationale: `${categoryLabel} in ${parkingZone} area: ${ratioPerGuestRoom} bay(s) per ${useCategory === 'HOTEL' ? 'bedroom' : 'guest room'} (${guestRoomBays} guest bay${guestRoomBays === 1 ? '' : 's'})${publicRoomSummary}${operatorDwellingBays > 0 ? ` plus ${operatorDwellingBays} resident operator bay${operatorDwellingBays === 1 ? '' : 's'}` : ''}.`,
     };
   }
 }

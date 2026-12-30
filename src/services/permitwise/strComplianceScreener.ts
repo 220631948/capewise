@@ -34,6 +34,10 @@
  *   Output: Indicative DMS 2015 pathway determination and FY2026/27 rates shock
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Removed boarding house from PRIMARY_RIGHT, failed closed on
+ *     empty/unrecognized zones, added optional payingGuests + DMS Item 24(a)
+ *     6-guest and 30-consecutive-day checks, and replaced unverified 6-room
+ *     Guest house statutory ceiling language with advisory guidance.
  *   - 2026-12-28: Created for public /str-screener compliance and rates-shock route.
  *
  * AI AGENT NOTES:
@@ -70,10 +74,13 @@ export const STR_SUPPORTED_ZONES: readonly StrZoneOption[] = Object.values(
   category: zone.category,
 }));
 
+export type StrScreenerPathway = RegulatoryStatus | 'ZONING_UNAVAILABLE';
+
 export interface StrComplianceInput {
   zoneCode: string;
   guestRooms: number;
   residentOperator: boolean;
+  payingGuests?: number;
 }
 
 export interface StrComplianceResult {
@@ -81,8 +88,9 @@ export interface StrComplianceResult {
   zoneName: string;
   zoneCategory: DmsZoneCategory;
   guestRooms: number;
+  payingGuests?: number | null;
   residentOperator: boolean;
-  pathway: RegulatoryStatus;
+  pathway: StrScreenerPathway;
   pathwayLabel: string;
   canonicalUseName: string;
   applicationType: string | null;
@@ -126,16 +134,83 @@ function extractGuestRoomCeiling(
   return typeof match?.max === 'number' && Number.isFinite(match.max) ? match.max : null;
 }
 
+const BNB_MAX_PAYING_GUESTS = 6;
+const TRANSIENT_GUEST_MAX_CONSECUTIVE_DAYS = 30;
+const GUEST_HOUSE_NO_STATUTORY_CEILING_ADVISORY =
+  'DMS 2015 Schedule 3 sets no fixed 6-room statutory ceiling for a Guest house; scale, on-site parking, and whether larger operations are assessed as a Hotel are determined by the City of Cape Town during municipal assessment.';
+
+function normalizePayingGuests(raw?: number): number | null {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return null;
+  }
+  if (raw < 1) {
+    return 1;
+  }
+  return Math.min(200, Math.round(raw));
+}
+
 /**
  * Evaluates an indicative CoCT DMS 2015 short-term rental compliance pathway
- * from base zoning, guest room count, and resident-operator status.
+ * from base zoning, guest room count, optional paying guest count, and
+ * resident-operator status. Fails closed when zoneCode is blank or unrecognized.
  */
 export function screenStrCompliance(input: StrComplianceInput): StrComplianceResult {
   const guestRooms = normalizeGuestRooms(input.guestRooms);
+  const payingGuests = normalizePayingGuests(input.payingGuests);
   const residentOperator = Boolean(input.residentOperator);
-  const rules = getDmsZoningRules(input.zoneCode || 'SR1');
+  const rawZoneCode = typeof input.zoneCode === 'string' ? input.zoneCode.trim() : '';
 
-  // Single Residential 1 (SR1): explicit B&B (Additional Use) vs Guest House (Consent Use) vs Rezoning
+  if (!rawZoneCode) {
+    return {
+      zoneCode: 'ZONING_UNAVAILABLE',
+      zoneName: 'Base zoning unavailable',
+      zoneCategory: 'OTHER',
+      guestRooms,
+      payingGuests,
+      residentOperator,
+      pathway: 'ZONING_UNAVAILABLE',
+      pathwayLabel: 'Base Zoning Unavailable',
+      canonicalUseName: 'Unavailable',
+      applicationType: null,
+      statutoryCitation: 'CoCT DMS 2015 Schedule 3',
+      summary:
+        'Parcel base zoning is blank or unverified. CapeWise fails closed and does not assume SR1 or confirm short-term rental rights until a valid City of Cape Town base zone is supplied.',
+      conditions: [
+        'Confirm the official parcel base zoning via a City of Cape Town MPBL Section 137 zoning certificate before operating',
+        'No transient accommodation pathway is assumed without a verified DMS 2015 base zone',
+      ],
+      maxGuestRoomsForPathway: null,
+      maxPayingGuestsNote: null,
+      disclaimer: STATUTORY_DISCLAIMER,
+    };
+  }
+
+  const rules = getDmsZoningRules(rawZoneCode);
+  if (rules.category === 'OTHER') {
+    return {
+      zoneCode: 'ZONING_UNAVAILABLE',
+      zoneName: `Unrecognized base zone (${rawZoneCode})`,
+      zoneCategory: 'OTHER',
+      guestRooms,
+      payingGuests,
+      residentOperator,
+      pathway: 'ZONING_UNAVAILABLE',
+      pathwayLabel: 'Base Zoning Unavailable',
+      canonicalUseName: 'Unavailable',
+      applicationType: null,
+      statutoryCitation: 'CoCT DMS 2015 Schedule 3',
+      summary: `Zoning code "${rawZoneCode}" is not recognized in the CoCT DMS 2015 schedule. CapeWise fails closed and does not default to SR1 or infer short-term rental rights.`,
+      conditions: [
+        'Confirm the official parcel base zoning via a City of Cape Town MPBL Section 137 zoning certificate before operating',
+        'Verify any overlay zones, title deed restrictions, and sectional title conduct rules with a registered town planner',
+      ],
+      maxGuestRoomsForPathway: null,
+      maxPayingGuestsNote: null,
+      disclaimer: STATUTORY_DISCLAIMER,
+    };
+  }
+
+  // Single Residential 1 (SR1): explicit B&B (Additional Use) vs Guest House (Consent Use)
   if (rules.code === 'SR1') {
     const bnbRule = rules.additionalUses.find(
       (u) => u.useName.toLowerCase() === 'bed and breakfast establishment'
@@ -145,32 +220,34 @@ export function screenStrCompliance(input: StrComplianceInput): StrComplianceRes
     );
 
     const bnbMaxRooms = extractGuestRoomCeiling(bnbRule?.scaleConditions) ?? 3;
-    const guestHouseMaxRooms = extractGuestRoomCeiling(guestHouseRule?.scaleConditions) ?? 6;
     const bnbCitation = sanitizeCitation(bnbRule?.sectionReference || 'CoCT MPBL Item 21(b)');
     const guestHouseCitation = sanitizeCitation(
       guestHouseRule?.sectionReference || 'CoCT MPBL Item 21(c)'
     );
     const bnbScaleNote =
       bnbRule?.scaleConditions?.find((sc) => sc.metric === 'guest_rooms')?.policyNote ||
-      'Maximum 3 guest bedrooms and maximum 6 paying guests';
+      `Maximum ${bnbMaxRooms} guest bedrooms and maximum ${BNB_MAX_PAYING_GUESTS} paying guests (transient stays up to ${TRANSIENT_GUEST_MAX_CONSECUTIVE_DAYS} consecutive days under CoCT MPBL Item 24(a))`;
+    const exceedsPayingGuestCap = payingGuests !== null && payingGuests > BNB_MAX_PAYING_GUESTS;
 
-    if (guestRooms <= bnbMaxRooms && residentOperator) {
+    if (guestRooms <= bnbMaxRooms && !exceedsPayingGuestCap && residentOperator) {
       return {
         zoneCode: rules.code,
         zoneName: rules.name,
         zoneCategory: rules.category,
         guestRooms,
+        payingGuests,
         residentOperator,
         pathway: 'ADDITIONAL_USE',
         pathwayLabel: 'Indicative Additional Use Compliance',
         canonicalUseName: bnbRule?.useName || 'Bed and breakfast establishment',
         applicationType: null,
         statutoryCitation: bnbCitation,
-        summary: `Letting ${guestRooms} guest ${guestRooms === 1 ? 'room' : 'rooms'} with a resident operator falls within SR1 Additional Use limits for a Bed and breakfast establishment under ${bnbCitation}.`,
+        summary: `Letting ${guestRooms} guest ${guestRooms === 1 ? 'room' : 'rooms'}${payingGuests !== null ? ` for up to ${payingGuests} paying ${payingGuests === 1 ? 'guest' : 'guests'}` : ''} with a resident operator falls within SR1 Additional Use limits for a Bed and breakfast establishment under ${bnbCitation} and CoCT MPBL Item 24(a).`,
         conditions: [
           'Operator or owner must permanently reside on the property',
-          `Maximum ${bnbMaxRooms} guest bedrooms available for transient letting`,
-          'Maximum 6 paying guests accommodated at any one time',
+          `Maximum ${bnbMaxRooms} guest bedrooms available for transient letting (CoCT MPBL Item 24(a))`,
+          `Maximum ${BNB_MAX_PAYING_GUESTS} paying guests accommodated at any one time (CoCT MPBL Item 24(a))`,
+          `Transient guests may not stay for more than ${TRANSIENT_GUEST_MAX_CONSECUTIVE_DAYS} consecutive days`,
           'Confirm title deed restrictions, servitude clauses, and body corporate rules before operating',
         ],
         maxGuestRoomsForPathway: bnbMaxRooms,
@@ -179,81 +256,63 @@ export function screenStrCompliance(input: StrComplianceInput): StrComplianceRes
       };
     }
 
-    if (guestRooms <= guestHouseMaxRooms) {
-      const reason = !residentOperator
-        ? `Operating without a resident on-site operator does not satisfy SR1 Additional Use B&B conditions under ${bnbCitation}.`
-        : `Letting ${guestRooms} guest rooms exceeds the SR1 Additional Use ceiling of ${bnbMaxRooms} guest bedrooms under ${bnbCitation}.`;
-
-      return {
-        zoneCode: rules.code,
-        zoneName: rules.name,
-        zoneCategory: rules.category,
-        guestRooms,
-        residentOperator,
-        pathway: 'CONSENT_REQUIRED',
-        pathwayLabel: 'Section 42(i) Consent Use Required',
-        canonicalUseName: guestHouseRule?.useName || 'Guest house',
-        applicationType: sanitizeCitation(
-          guestHouseRule?.applicationType || 'Section 42(i) Consent Use'
-        ),
-        statutoryCitation: guestHouseCitation,
-        summary: `${reason} Indicative pathway requires a Section 42(i) Consent Use application for a Guest house under ${guestHouseCitation} (up to ${guestHouseMaxRooms} guest rooms).`,
-        conditions: [
-          'Formal municipal Section 42(i) Consent Use application with neighbour notification',
-          `Guest house ceiling of ${guestHouseMaxRooms} guest rooms under ${guestHouseCitation}`,
-          'On-site parking provision and title deed restrictive condition check required',
-          'Municipal rates category may be reviewed toward Commercial tariffs upon consent approval',
-        ],
-        maxGuestRoomsForPathway: guestHouseMaxRooms,
-        maxPayingGuestsNote: null,
-        disclaimer: STATUTORY_DISCLAIMER,
-      };
-    }
+    const reason = !residentOperator
+      ? `Operating without a resident on-site operator does not satisfy SR1 Additional Use B&B conditions under ${bnbCitation} and CoCT MPBL Item 24(a).`
+      : exceedsPayingGuestCap
+        ? `Accommodating ${payingGuests} paying guests exceeds the SR1 Additional Use B&B limit of ${BNB_MAX_PAYING_GUESTS} paying guests under CoCT MPBL Item 24(a).`
+        : `Letting ${guestRooms} guest rooms exceeds the SR1 Additional Use ceiling of ${bnbMaxRooms} guest bedrooms under ${bnbCitation} and CoCT MPBL Item 24(a).`;
 
     return {
       zoneCode: rules.code,
       zoneName: rules.name,
       zoneCategory: rules.category,
       guestRooms,
+      payingGuests,
       residentOperator,
-      pathway: 'REZONING_REQUIRED',
-      pathwayLabel: 'Section 42(a) Rezoning Required',
-      canonicalUseName: 'Guest house / Hotel (exceeds 6 guest rooms)',
-      applicationType: 'Section 42(a) Rezoning Application',
-      statutoryCitation: 'CoCT MPBL Section 42(a)',
-      summary: `Operating ${guestRooms} guest rooms exceeds the SR1 Guest house consent ceiling of ${guestHouseMaxRooms} rooms. Indicative pathway requires a formal Section 42(a) Rezoning or departure application.`,
+      pathway: 'CONSENT_REQUIRED',
+      pathwayLabel: 'Section 42(i) Consent Use Required',
+      canonicalUseName: guestHouseRule?.useName || 'Guest house',
+      applicationType: sanitizeCitation(
+        guestHouseRule?.applicationType || 'Section 42(i) Consent Use'
+      ),
+      statutoryCitation: guestHouseCitation,
+      summary: `${reason} Indicative pathway requires a Section 42(i) Consent Use application for a Guest house under ${guestHouseCitation}. ${GUEST_HOUSE_NO_STATUTORY_CEILING_ADVISORY}`,
       conditions: [
-        `Exceeds the ${guestHouseMaxRooms}-room Guest house scale limit in ${rules.code}`,
-        'Requires formal Section 42(a) Rezoning application to an appropriate commercial or general residential zone',
-        'Traffic, parking, bulk, and title deed restrictive condition verification required',
+        'Formal municipal Section 42(i) Consent Use application with neighbour notification',
+        GUEST_HOUSE_NO_STATUTORY_CEILING_ADVISORY,
+        `Transient guests may not stay for more than ${TRANSIENT_GUEST_MAX_CONSECUTIVE_DAYS} consecutive days`,
+        'On-site parking provision and title deed restrictive condition check required',
+        'Municipal rates category may be reviewed toward Commercial tariffs upon consent approval',
       ],
-      maxGuestRoomsForPathway: guestHouseMaxRooms,
+      maxGuestRoomsForPathway: null,
       maxPayingGuestsNote: null,
       disclaimer: STATUTORY_DISCLAIMER,
     };
   }
 
   // Non-SR1 zones: derive indicative pathway directly from DMS_2015_RULES_MATRIX
-  const primaryHotelOrBoarding = rules.primaryUses.find((u) => {
+  // Only Hotel or Guest house confer a transient accommodation primary right (Boarding house is long-term lodging).
+  const primaryTransientAccommodation = rules.primaryUses.find((u) => {
     const lower = u.useName.toLowerCase();
-    return lower === 'hotel' || lower === 'boarding house';
+    return lower === 'hotel' || lower === 'guest house';
   });
-  if (primaryHotelOrBoarding) {
+  if (primaryTransientAccommodation) {
     const citation = sanitizeCitation(
-      primaryHotelOrBoarding.sectionReference || 'CoCT DMS 2015 Part 2'
+      primaryTransientAccommodation.sectionReference || 'CoCT DMS 2015 Part 2'
     );
     return {
       zoneCode: rules.code,
       zoneName: rules.name,
       zoneCategory: rules.category,
       guestRooms,
+      payingGuests,
       residentOperator,
       pathway: 'PRIMARY_RIGHT',
       pathwayLabel: 'Primary Right Accommodation Zone',
-      canonicalUseName: primaryHotelOrBoarding.useName,
+      canonicalUseName: primaryTransientAccommodation.useName,
       applicationType: null,
       statutoryCitation: citation,
-      summary: `${rules.code} (${rules.name}) lists ${primaryHotelOrBoarding.useName} as a primary right under ${citation}, subject to building plan compliance, fire safety, and body corporate rules.`,
+      summary: `${rules.code} (${rules.name}) lists ${primaryTransientAccommodation.useName} as a primary right under ${citation}, subject to building plan compliance, fire safety, and body corporate rules.`,
       conditions: [
         `Primary right under ${citation}`,
         'Verify sectional title conduct rules, fire compliance, and liquor or business licensing',
@@ -277,6 +336,7 @@ export function screenStrCompliance(input: StrComplianceInput): StrComplianceRes
       zoneName: rules.name,
       zoneCategory: rules.category,
       guestRooms,
+      payingGuests,
       residentOperator,
       pathway: 'CONSENT_REQUIRED',
       pathwayLabel: 'Section 42(i) Consent Use Required',
@@ -299,49 +359,28 @@ export function screenStrCompliance(input: StrComplianceInput): StrComplianceRes
     const citation = sanitizeCitation(
       consentGuestHouse.sectionReference || 'CoCT MPBL Section 42(i)'
     );
-    if (guestRooms <= 6) {
-      return {
-        zoneCode: rules.code,
-        zoneName: rules.name,
-        zoneCategory: rules.category,
-        guestRooms,
-        residentOperator,
-        pathway: 'CONSENT_REQUIRED',
-        pathwayLabel: 'Section 42(i) Consent Use Required',
-        canonicalUseName: consentGuestHouse.useName,
-        applicationType: sanitizeCitation(
-          consentGuestHouse.applicationType || 'Section 42(i) Consent Use'
-        ),
-        statutoryCitation: citation,
-        summary: `Guest house use in ${rules.code} (${rules.name}) requires a Section 42(i) Consent Use application under ${citation}.`,
-        conditions: [
-          `Formal municipal Section 42(i) Consent Use application under ${citation}`,
-          'Verify title deed restrictions and sectional title body corporate rules',
-          'Commercial reclassification may apply if operated as a commercial accommodation establishment',
-        ],
-        maxGuestRoomsForPathway: 6,
-        maxPayingGuestsNote: null,
-        disclaimer: STATUTORY_DISCLAIMER,
-      };
-    }
-
     return {
       zoneCode: rules.code,
       zoneName: rules.name,
       zoneCategory: rules.category,
       guestRooms,
+      payingGuests,
       residentOperator,
-      pathway: 'REZONING_REQUIRED',
-      pathwayLabel: 'Section 42(a) Rezoning Required',
-      canonicalUseName: 'Guest house / Hotel (exceeds 6 guest rooms)',
-      applicationType: 'Section 42(a) Rezoning Application',
-      statutoryCitation: 'CoCT MPBL Section 42(a)',
-      summary: `Operating ${guestRooms} guest rooms exceeds standard 6-room Guest house consent scale in ${rules.code}. Indicative pathway requires a Section 42(a) Rezoning application.`,
+      pathway: 'CONSENT_REQUIRED',
+      pathwayLabel: 'Section 42(i) Consent Use Required',
+      canonicalUseName: consentGuestHouse.useName,
+      applicationType: sanitizeCitation(
+        consentGuestHouse.applicationType || 'Section 42(i) Consent Use'
+      ),
+      statutoryCitation: citation,
+      summary: `Guest house use in ${rules.code} (${rules.name}) requires a Section 42(i) Consent Use application under ${citation}. ${GUEST_HOUSE_NO_STATUTORY_CEILING_ADVISORY}`,
       conditions: [
-        `Exceeds standard 6-room Guest house consent scale in ${rules.code}`,
-        'Requires formal Section 42(a) Rezoning or departure assessment by a registered town planner',
+        `Formal municipal Section 42(i) Consent Use application under ${citation}`,
+        GUEST_HOUSE_NO_STATUTORY_CEILING_ADVISORY,
+        'Verify title deed restrictions and sectional title body corporate rules',
+        'Commercial reclassification may apply if operated as a commercial accommodation establishment',
       ],
-      maxGuestRoomsForPathway: 6,
+      maxGuestRoomsForPathway: null,
       maxPayingGuestsNote: null,
       disclaimer: STATUTORY_DISCLAIMER,
     };
@@ -352,6 +391,7 @@ export function screenStrCompliance(input: StrComplianceInput): StrComplianceRes
     zoneName: rules.name,
     zoneCategory: rules.category,
     guestRooms,
+    payingGuests,
     residentOperator,
     pathway: 'REZONING_REQUIRED',
     pathwayLabel: 'Section 42(a) Rezoning Required',

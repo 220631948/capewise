@@ -12,9 +12,9 @@
  *   - Evaluate STR / transient accommodation compliance across all supported DMS 2015 base zones
  *   - Fail closed to ZONING_UNAVAILABLE with zero permitted rights and null parking when zoning is absent or unrecognized
  *   - Enforce SR1 Bed and breakfast establishment limits (max 3 guest rooms, max 6 paying guests, resident operator under CoCT MPBL Item 21(b))
- *   - Enforce SR1 Guest house Section 42(i) Consent Use threshold (4 to 6 guest rooms under CoCT MPBL Item 21(c))
+ *   - Enforce SR1 Guest house Section 42(i) Consent Use pathway under CoCT MPBL Item 21(c) with advisory scale guidance (no fixed 6-room statutory ceiling in DMS Schedule 3)
  *   - Delegate DMS Item 137 parking bay math to DevelopmentRightsService.calculateHospitalityParking()
- *   - Attach Planning Profession Act 36 of 2002 Section 41 non-reserved safe-harbor disclaimer
+ *   - Attach Planning Profession Act 36 of 2002 Section 41 non-reserved safe-harbor disclaimer (referencing MPBL Section 137 zoning certificates)
  *
  * ARCHITECTURE ROLE:
  *   Pure, Turf-free domain service consumed by StrHospitalityWorkbenchTab,
@@ -36,6 +36,9 @@
  *     Deterministic StrComplianceEvaluation with status, required application, conditions, and Item 137 parking schedule
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Updated safe-harbor notice to cite MPBL Section 137, replaced
+ *     hardcoded Item 41(c) fallback with zone Schedule 3 references, and replaced
+ *     unverified 6-room statutory Guest house ceiling language with advisory guidance.
  *   - 2026-12-29: Created for STR compliance, rates delta, and yield workbench.
  *
  * AI AGENT NOTES:
@@ -97,7 +100,10 @@ export interface StrComplianceEvaluation {
 }
 
 export const STR_STATUTORY_SAFE_HARBOR_NOTICE =
-  'Indicative planning intelligence derived from City of Cape Town Development Management Scheme (DMS 2015) Schedule 3 and Item 137. In accordance with Section 41 of the Planning Profession Act 36 of 2002, this output is non-reserved spatial information and does not constitute a formal Section 13 zoning certificate or professional town planning advice. Verify restrictive title deed conditions, body corporate conduct rules, and overlay zones before operating.';
+  'Indicative planning intelligence derived from City of Cape Town Development Management Scheme (DMS 2015) Schedule 3 and Item 137. In accordance with Section 41 of the Planning Profession Act 36 of 2002, this output is non-reserved spatial information and does not constitute a formal MPBL Section 137 zoning certificate or professional town planning advice. Verify restrictive title deed conditions, body corporate conduct rules, and overlay zones before operating.';
+
+const GUEST_HOUSE_NO_STATUTORY_CEILING_ADVISORY =
+  'DMS 2015 Schedule 3 sets no fixed 6-room statutory ceiling for a Guest house; room count, on-site parking, and whether larger operations are assessed as a Hotel are determined by the City of Cape Town during municipal assessment.';
 
 function mapUseCategoryToParkingKey(
   category: StrApplicableUseCategory
@@ -242,44 +248,10 @@ export function evaluateStrHospitalityCompliance(
     };
   }
 
-  // 3. Guest house pathway (4-6 rooms or non-resident operator, up to 6 guest rooms)
-  if (safeBedrooms <= 6 && ghConsent) {
-    const thresholdStatus: StrThresholdStatus = !input.residentOperator
-      ? 'OPERATOR_RESIDENCY_BREACH'
-      : 'EXCEEDS_BNB_THRESHOLD';
-    const parking = DevelopmentRightsService.calculateHospitalityParking({
-      useCategory: 'GUEST_HOUSE',
-      guestRooms: safeBedrooms,
-      parkingZone,
-      residentOperator: input.residentOperator,
-    });
-
-    const triggerReason = !input.residentOperator
-      ? 'Non-owner-occupied / non-resident operation cannot qualify as a Bed and breakfast establishment under CoCT MPBL Item 21(b).'
-      : `Proposed scale (${safeBedrooms} guest bedrooms, ${safeGuests} paying guests) exceeds the Bed and breakfast ceiling of 3 guest bedrooms and 6 paying guests.`;
-
-    return {
-      status: 'CONSENT_USE_REQUIRED',
-      zoningCode: rules.code,
-      zoningName: rules.name,
-      applicableUseCategory: 'Guest house',
-      statutoryThresholdStatus: thresholdStatus,
-      requiredApplication: ghConsent.applicationType || 'Section 42(i) Consent Use',
-      policyReference: ghConsent.sectionReference || 'CoCT MPBL Item 21(c)',
-      summary: `${triggerReason} Under ${rules.code}, operating ${safeBedrooms} guest room${safeBedrooms === 1 ? '' : 's'} requires a Section 42(i) Consent Use for Guest house (${ghConsent.sectionReference || 'CoCT MPBL Item 21(c)'}, maximum 6 guest rooms).`,
-      conditions: [
-        'Requires formal Section 42(i) Consent Use approval from the City of Cape Town before trading',
-        'Maximum 6 guest rooms under municipal guest house practice',
-        'Public participation and neighbouring owner notification apply',
-        parking.rationale,
-      ],
-      parking,
-      statutoryDisclaimer: STR_STATUTORY_SAFE_HARBOR_NOTICE,
-    };
-  }
-
-  // 4. Hotel consent pathway (> 6 rooms in GR3/GR4/GR5/GR6)
+  // 3. Hotel consent pathway in zones that list Hotel as a consent use (e.g. GR3-GR6) for larger operations
   if (safeBedrooms > 6 && hotelConsent) {
+    const hotelCitation =
+      hotelConsent.sectionReference || rules.bylawSection || 'CoCT DMS 2015 Schedule 3';
     const parking = DevelopmentRightsService.calculateHospitalityParking({
       useCategory: 'HOTEL',
       guestRooms: safeBedrooms,
@@ -292,12 +264,13 @@ export function evaluateStrHospitalityCompliance(
       zoningCode: rules.code,
       zoningName: rules.name,
       applicableUseCategory: 'Hotel',
-      statutoryThresholdStatus: 'EXCEEDS_GUEST_HOUSE_THRESHOLD',
+      statutoryThresholdStatus: 'EXCEEDS_BNB_THRESHOLD',
       requiredApplication: hotelConsent.applicationType || 'Section 42(i) Consent Use',
-      policyReference: hotelConsent.sectionReference || 'CoCT MPBL Item 41(c)',
-      summary: `Operations exceeding 6 guest rooms (${safeBedrooms} rooms proposed) are classified as a Hotel. Under ${rules.code}, Hotel requires a Section 42(i) Consent Use (${hotelConsent.sectionReference || 'CoCT MPBL Item 41(c)'}).`,
+      policyReference: hotelCitation,
+      summary: `Larger transient lodging operations (${safeBedrooms} guest bedrooms proposed) in ${rules.code} (${rules.name}) require a Section 42(i) Consent Use (${hotelCitation}). ${GUEST_HOUSE_NO_STATUTORY_CEILING_ADVISORY}`,
       conditions: [
-        'Requires formal Section 42(i) Consent Use application for Hotel',
+        `Requires formal Section 42(i) Consent Use application under ${hotelCitation}`,
+        GUEST_HOUSE_NO_STATUTORY_CEILING_ADVISORY,
         'Traffic impact, liquor/business licensing, and fire compliance apply',
         parking.rationale,
       ],
@@ -306,10 +279,48 @@ export function evaluateStrHospitalityCompliance(
     };
   }
 
-  // 5. Exceeds Guest House ceiling (> 6 rooms) on residential/local business zones -> Rezoning required
-  if (safeBedrooms > 6 && (ghConsent || bnbAdditional)) {
+  // 4. Guest house consent pathway (exceeds B&B limits or non-resident operator)
+  if (ghConsent) {
+    const thresholdStatus: StrThresholdStatus = !input.residentOperator
+      ? 'OPERATOR_RESIDENCY_BREACH'
+      : 'EXCEEDS_BNB_THRESHOLD';
+    const ghCitation =
+      ghConsent.sectionReference || rules.bylawSection || 'CoCT DMS 2015 Schedule 3';
     const parking = DevelopmentRightsService.calculateHospitalityParking({
-      useCategory: 'HOTEL',
+      useCategory: 'GUEST_HOUSE',
+      guestRooms: safeBedrooms,
+      parkingZone,
+      residentOperator: input.residentOperator,
+    });
+
+    const triggerReason = !input.residentOperator
+      ? 'Non-owner-occupied / non-resident operation cannot qualify as a Bed and breakfast establishment under CoCT MPBL Item 21(b) and Item 24(a).'
+      : `Proposed scale (${safeBedrooms} guest bedrooms, ${safeGuests} paying guests) exceeds the Bed and breakfast ceiling of 3 guest bedrooms and 6 paying guests under CoCT MPBL Item 24(a).`;
+
+    return {
+      status: 'CONSENT_USE_REQUIRED',
+      zoningCode: rules.code,
+      zoningName: rules.name,
+      applicableUseCategory: 'Guest house',
+      statutoryThresholdStatus: thresholdStatus,
+      requiredApplication: ghConsent.applicationType || 'Section 42(i) Consent Use',
+      policyReference: ghCitation,
+      summary: `${triggerReason} Under ${rules.code}, operating ${safeBedrooms} guest room${safeBedrooms === 1 ? '' : 's'} requires a Section 42(i) Consent Use for Guest house (${ghCitation}). ${GUEST_HOUSE_NO_STATUTORY_CEILING_ADVISORY}`,
+      conditions: [
+        'Requires formal Section 42(i) Consent Use approval from the City of Cape Town before trading',
+        GUEST_HOUSE_NO_STATUTORY_CEILING_ADVISORY,
+        'Public participation and neighbouring owner notification apply',
+        parking.rationale,
+      ],
+      parking,
+      statutoryDisclaimer: STR_STATUTORY_SAFE_HARBOR_NOTICE,
+    };
+  }
+
+  // 5. Fallback when only B&B Additional Use exists without Guest house or Hotel consent
+  if (bnbAdditional) {
+    const parking = DevelopmentRightsService.calculateHospitalityParking({
+      useCategory: 'GUEST_HOUSE',
       guestRooms: safeBedrooms,
       parkingZone,
       residentOperator: input.residentOperator,
@@ -319,13 +330,16 @@ export function evaluateStrHospitalityCompliance(
       status: 'REZONING_OR_DEPARTURE_REQUIRED',
       zoningCode: rules.code,
       zoningName: rules.name,
-      applicableUseCategory: 'Hotel',
-      statutoryThresholdStatus: 'EXCEEDS_GUEST_HOUSE_THRESHOLD',
+      applicableUseCategory: 'Guest house',
+      statutoryThresholdStatus: !input.residentOperator
+        ? 'OPERATOR_RESIDENCY_BREACH'
+        : 'EXCEEDS_BNB_THRESHOLD',
       requiredApplication: 'Section 42(a) Rezoning Application',
-      policyReference: `${ghConsent?.sectionReference || 'CoCT DMS 2015'} / CoCT MPBL Section 42(a)`,
-      summary: `Proposed ${safeBedrooms} guest rooms exceeds the 6-room Guest house ceiling under ${rules.code} (${rules.name}). A formal Section 42(a) Rezoning Application (e.g. to General Business or Mixed Use) is required.`,
+      policyReference: `${bnbAdditional.sectionReference || rules.bylawSection || 'CoCT DMS 2015 Schedule 3'} / CoCT MPBL Section 42(a)`,
+      summary: `Proposed ${safeBedrooms} guest rooms (${safeGuests} paying guests) exceeds Bed and breakfast Additional Use limits under ${rules.code} (${rules.name}), and neither Guest house nor Hotel is listed as a consent use. A formal Section 42(a) Rezoning Application is required.`,
       conditions: [
-        'Exceeds maximum 6 guest rooms permitted via Guest house consent',
+        'Exceeds Bed and breakfast Additional Use limits without a listed Guest house consent pathway in this base zone',
+        GUEST_HOUSE_NO_STATUTORY_CEILING_ADVISORY,
         'Requires formal Section 42(a) Rezoning Application and Municipal Planning Tribunal approval',
         parking.rationale,
       ],

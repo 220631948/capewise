@@ -116,7 +116,7 @@ describe('statutoryCitationRegistry', () => {
     assert.ok(!Number.isNaN(Date.parse(chk.retrievedAt)));
 
     const allowed = getAllowedMpblSections();
-    for (const expectedSection of [35, 38, 42, 47, 48, 49, 50, 65, 66, 70, 71, 79, 80, 81, 82, 99]) {
+    for (const expectedSection of [35, 38, 42, 47, 48, 49, 50, 65, 66, 70, 71, 79, 80, 81, 82, 99, 137]) {
       assert.ok(allowed.has(expectedSection), `Expected MPBL section ${expectedSection} to be allowlisted`);
     }
     assert.ok(!allowed.has(161), 'Nonexistent MPBL section 161 must not be allowlisted');
