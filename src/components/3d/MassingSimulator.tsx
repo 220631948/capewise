@@ -46,15 +46,15 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
   // Baseline DMS 2015 params
   const baseParams = useMemo(() => getDmsZoningParams(zoningCode), [zoningCode]);
   const baseBulk = useMemo(
-    () => calculateStatutoryBulk({ parcelAreaM2, zoningCode }),
-    [parcelAreaM2, zoningCode]
+    () => (baseParams ? calculateStatutoryBulk({ parcelAreaM2, zoningCode }) : null),
+    [baseParams, parcelAreaM2, zoningCode]
   );
 
   // User simulation overrides
-  const [simHeight, setSimHeight] = useState<number>(baseBulk.maxPermissibleHeightMeters);
-  const [simCoverage, setSimCoverage] = useState<number>(baseBulk.maxCoveragePercent);
-  const [streetSetback, setStreetSetback] = useState<number>(baseParams.setbacks.streetMeters);
-  const [commonSetback, setCommonSetback] = useState<number>(baseParams.setbacks.commonBoundaryMeters);
+  const [simHeight, setSimHeight] = useState<number>(baseBulk?.maxPermissibleHeightMeters ?? 0);
+  const [simCoverage, setSimCoverage] = useState<number>(baseBulk?.maxCoveragePercent ?? 0);
+  const [streetSetback, setStreetSetback] = useState<number>(baseBulk?.setbacks.streetMeters ?? 0);
+  const [commonSetback, setCommonSetback] = useState<number>(baseBulk?.setbacks.commonBoundaryMeters ?? 0);
   const [solarHour, setSolarHour] = useState<number>(12); // Solar hour (12 = solar noon)
   const [solarMonth, setSolarMonth] = useState<number>(6); // 6 = June (Winter solstice, longest shadow)
 
@@ -106,13 +106,36 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
   }, [solarHour, solarMonth]);
 
   const handleReset = () => {
+    if (!baseBulk) return;
     setSimHeight(baseBulk.maxPermissibleHeightMeters);
     setSimCoverage(baseBulk.maxCoveragePercent);
-    setStreetSetback(baseParams.setbacks.streetMeters);
-    setCommonSetback(baseParams.setbacks.commonBoundaryMeters);
+    setStreetSetback(baseBulk.setbacks.streetMeters);
+    setCommonSetback(baseBulk.setbacks.commonBoundaryMeters);
     setSolarHour(12);
     setSolarMonth(6);
   };
+
+  if (!baseParams || !baseBulk) {
+    return (
+      <div
+        className={cn(
+          'w-full flex flex-col gap-3 p-4 bg-elevated border border-state-warning-border rounded-xl shadow-sm text-fg-primary',
+          className
+        )}
+        role="status"
+      >
+        <div className="flex items-center gap-2 text-state-warning">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <h3 className="font-semibold text-sm text-fg-primary">
+            Massing Simulator Unavailable — Unmapped Zoning Code
+          </h3>
+        </div>
+        <p className="text-xs text-fg-secondary leading-relaxed">
+          Zoning designation <span className="font-mono font-semibold text-fg-primary">{zoningCode || 'Unavailable'}</span> is not codified in the City of Cape Town DMS 2015 base-zone schedule. Statutory massing cannot be simulated without substituting unrelated zone rules.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div

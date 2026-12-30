@@ -58,7 +58,6 @@ import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
 import { geminiService } from '@/services/geminiService';
 import {
   DMS_STATUTORY_DISCLAIMER,
-  getDmsZoningParams,
   resolveExactDmsZoningParams,
 } from '@/services/ZoningEnvelopeMassingService';
 import { DevelopmentRightsService } from '@/services/planning/DevelopmentRightsService';
@@ -159,7 +158,7 @@ export function buildAIZoningPrompt(params: {
   ];
 
   if (exactDms) {
-    const resolvedDms = getDmsZoningParams(exactDms.code);
+    const resolvedDms = exactDms;
     const rights = DevelopmentRightsService.evaluateDevelopmentRights({
       zoningCode: exactDms.code,
       erfAreaSqm,

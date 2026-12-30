@@ -442,6 +442,7 @@ import type { RightDetailDrawerTab } from "@/components/map/RightDetailDrawer";
 import type { RightRailTab } from "@/components/map/rail/MapRightRail";
 import {
   createZoningEnvelopeFeature,
+  getDmsZoningParams,
   get3DMassingCameraConfig,
   get2DOverviewCameraConfig,
 } from "@/services/ZoningEnvelopeMassingService";
@@ -2159,8 +2160,8 @@ export const MapPage = () => {
     const isMassingTabActive = drawerOpen && rightDrawerTab === 'massing3d';
     if (!isMassingTabActive && !is3dEnvelopeActive && !is3DMap) return null;
 
-    // 1. Primary path: Single selected parcel
-    if (selectedErf?.geometry) {
+    // 1. Primary path: Single selected parcel (fail-closed: skip extrusion when zoning is missing or unmapped)
+    if (selectedErf?.geometry && selectedErf.zoning && getDmsZoningParams(selectedErf.zoning)) {
       try {
         const featAny = selectedErf as Record<string, any>;
         const rawArea = selectedErf.areaSqm || featAny?.['SHAPE.STArea()'] || featAny?.extentSqm || 500;
@@ -2168,7 +2169,7 @@ export const MapPage = () => {
           id: selectedErf.id,
           erfNumber: selectedErf.erfNumber,
           areaSqm: Number(rawArea) > 0 ? Number(rawArea) : 500,
-          zoning: selectedErf.zoning || 'SR1',
+          zoning: selectedErf.zoning,
           geometry: selectedErf.geometry,
           applySetbacks: is3dSetbacksActive
         });
@@ -2181,15 +2182,16 @@ export const MapPage = () => {
       }
     }
 
-    // 2. Multi-parcel assembly path
+    // 2. Multi-parcel assembly path (fail-closed: skip extrusion when zoning is missing or unmapped)
     if (assembledParcels.length > 0) {
+      const assembledZoning = envelopeScenario?.zoningCode || assembledParcels[0]?.currentZoning || '';
       const { mergedGeometry, combinedAreaSqm } = mergeParcelGeometries(assembledParcels);
-      if (mergedGeometry) {
+      if (mergedGeometry && assembledZoning && getDmsZoningParams(assembledZoning)) {
         try {
           const envelopeFeat = createZoningEnvelopeFeature({
             id: 'assembled-site',
             areaSqm: combinedAreaSqm,
-            zoning: envelopeScenario?.zoningCode || assembledParcels[0]?.currentZoning || 'SR1',
+            zoning: assembledZoning,
             geometry: mergedGeometry.geometry,
             applySetbacks: is3dSetbacksActive
           });

@@ -246,6 +246,13 @@ function classifyParcel(zoningCode?: string): {
   ruleVersion: string;
 } {
   const params = getDmsZoningParams(zoningCode);
+  if (!params) {
+    return {
+      allowsAdditionalDwelling: false,
+      category: null,
+      ruleVersion: RULE_SET_VERSION,
+    };
+  }
   const category = params.category as ZoningCategory;
   const allowsAdditionalDwelling =
     category === 'Single Residential' || category === 'General Residential';

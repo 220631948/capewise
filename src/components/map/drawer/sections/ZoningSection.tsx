@@ -133,15 +133,48 @@ export const ZoningSection: React.FC<ZoningSectionProps> = ({
   const zoningRaw = asString(feature.zoning);
   const zoningCategory = asString(feature.zoningCategory);
   const zoningScheme = asString(feature.zoningScheme) ?? SCHEME_DEFAULT;
-  const baseCode = extractBaseCode(zoningRaw, zoningCategory) ?? zoningEnvelope.zoningCode;
-  const envelopeCode = zoningEnvelope.zoningCode || baseCode;
+  const baseCode = extractBaseCode(zoningRaw, zoningCategory) ?? zoningEnvelope?.zoningCode;
+  const envelopeCode = zoningEnvelope?.zoningCode || baseCode;
 
   const marketValuation = feature.lastValuation ?? feature.marketValuation ?? feature.valuationZar ?? null;
   const extentM2 = feature.areaSqm ?? feature.extentSqm ?? feature.extentM2 ?? null;
-  const usesRaw = zoningEnvelope.primaryUses;
+  const usesRaw = zoningEnvelope?.primaryUses ?? '';
   const permittedUses = usesRaw.split(',').map((u: string) => u.trim()).filter(Boolean);
 
   const zoningFeaturePresent = feature.zoningFeature != null;
+
+  if (!zoningEnvelope) {
+    return (
+      <div className={cn('flex flex-col gap-4 py-4', className)} role="status">
+        <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-state-warning-border space-y-3 shadow-xs">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Scale className="h-4 w-4 text-state-warning shrink-0" aria-hidden="true" />
+              <h4 className="text-xs font-bold text-fg-primary uppercase tracking-wider truncate">
+                Zoning Parameters Unavailable
+              </h4>
+            </div>
+            <span className={cn(
+              'text-xs font-mono font-bold px-2.5 py-0.5 rounded-full border shrink-0',
+              zoningCategoryToken(baseCode)
+            )}>
+              {baseCode ?? zoningRaw ?? 'UNMAPPED'}
+            </span>
+          </div>
+          <p className="text-xs text-fg-secondary leading-relaxed">
+            {zoningRaw
+              ? `Zoning designation "${zoningRaw}" is not codified in the City of Cape Town DMS 2015 base-zone schedule.`
+              : 'No City of Cape Town DMS 2015 zoning designation was returned for this parcel.'}{' '}
+            Indicative floor factor, height, coverage, and setback limits are withheld rather than substituting Single Residential (SR1) rules.
+          </p>
+          <p className="text-[11px] text-fg-secondary leading-relaxed border-t border-border-default/60 pt-2 flex items-start gap-1.5">
+            <Info className="h-3 w-3 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+            Obtain a formal Section 13 Zoning Certificate from the City of Cape Town Land Use Management office to confirm statutory development rights.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={cn('flex flex-col gap-4 py-4', className)}>

@@ -226,7 +226,7 @@ export interface DrawerTabContext {
   /** Low-lying catchment flag */
   isLowLyingCatchment: boolean;
 
-  /** DMS zoning envelope */
+  /** DMS zoning envelope (null when parcel zoning is missing or unmapped in DMS 2015) */
   zoningEnvelope: {
     zoningCode: string;
     floorFactor: number;
@@ -239,7 +239,7 @@ export interface DrawerTabContext {
     boundarySetbackM: number;
     primaryUses: string;
     disclaimer: string;
-  };
+  } | null;
 
   /** Property risk */
   propertyRisk: any | null;

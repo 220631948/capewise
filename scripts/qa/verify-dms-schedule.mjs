@@ -157,6 +157,17 @@ export function verifyDmsScheduleDocument(scheduleDoc, schemaDoc) {
         if (zone && typeof zone === 'object' && zone.code !== key) {
           errors.push(`$.zones.${key}.code: expected "${key}", got "${zone.code}"`);
         }
+        if (
+          zone &&
+          typeof zone === 'object' &&
+          typeof zone.maxHeightM === 'number' &&
+          typeof zone.maxHeightRoofM === 'number' &&
+          zone.maxHeightRoofM < zone.maxHeightM
+        ) {
+          errors.push(
+            `$.zones.${key}.maxHeightRoofM: (${zone.maxHeightRoofM}) must be >= maxHeightM (${zone.maxHeightM})`
+          );
+        }
       }
     }
 

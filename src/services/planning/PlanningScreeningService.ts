@@ -67,111 +67,178 @@ export class PlanningScreeningService {
     tenantId = 'capewise-default'
   ): ScreeningAssessment {
     const assessmentId = `screen-${parcel.id || parcel.erfNumber}-${Date.now()}`;
-    const rawZoning = String(parcel.zoning || parcel.zoningCategory || 'SR1');
-    const normalizedZoning = normalizeDmsZoningCode(rawZoning, { defaultToSr1: true });
-    const zoneRules =
-      dmsScheduleRepository.getZoneRules(normalizedZoning) ??
-      dmsScheduleRepository.getZoneRules('SR1')!;
+    const rawZoning = String(parcel.zoning ?? parcel.zoningCategory ?? '').trim();
+    const normalizedZoning = rawZoning
+      ? normalizeDmsZoningCode(rawZoning, { defaultToSr1: false })
+      : '';
+    const zoneRules = normalizedZoning
+      ? dmsScheduleRepository.getZoneRules(normalizedZoning)
+      : null;
 
-    const parcelAreaM2 = Number(parcel.areaSqm || (parcel.properties as any)?.['SHAPE.STArea()'] || 500);
-    const envelope = dmsScheduleRepository.resolveEnvelope(zoneRules.code, parcelAreaM2)!;
+    const rawArea = parcel.areaSqm ?? (parcel.properties as any)?.['SHAPE.STArea()'];
+    const parsedArea = typeof rawArea === 'number' ? rawArea : Number(rawArea);
+    const parcelAreaM2 = Number.isFinite(parsedArea) && parsedArea > 0 ? parsedArea : null;
 
-    const maxPermissibleFloorAreaM2 = Math.round(envelope.permissibleGfaSqm);
-    const minParkingBaysPerUnit = zoneRules.minParkingBaysPerUnit ?? zoneRules.parkingRules?.standardRatio ?? 1.0;
+    const envelope =
+      zoneRules && parcelAreaM2 !== null
+        ? dmsScheduleRepository.resolveEnvelope(zoneRules.code, parcelAreaM2)
+        : null;
 
     const ruleEvaluations: StatutoryRuleEvaluation[] = [];
 
     // Rule 1: Floor Space Ratio / Floor Factor
-    const proposedFAR = parcelAreaM2 > 0 ? Number((proposal.estimatedFloorAreaM2 / parcelAreaM2).toFixed(2)) : 1.0;
-    if (proposal.estimatedFloorAreaM2 > maxPermissibleFloorAreaM2) {
+    if (!zoneRules || parcelAreaM2 === null || !envelope) {
+      const missingReasons: string[] = [];
+      if (!rawZoning) {
+        missingReasons.push('parcel zoning is missing');
+      } else if (!zoneRules) {
+        missingReasons.push(`zoning code "${rawZoning}" is not mapped in the CoCT DMS 2015 schedule`);
+      }
+      if (parcelAreaM2 === null) {
+        missingReasons.push('parcel area (m²) is missing or non-positive');
+      }
       ruleEvaluations.push({
         ruleId: 'MPBL-FAR-01',
         ruleName: 'Floor Space Ratio (FAR) Statutory Envelope',
         ruleVersion: '2024.1',
         category: 'zoning_envelope',
-        status: 'constraint_identified',
-        thresholdValue: `Max ${envelope.floorFactor} (${maxPermissibleFloorAreaM2}m²)`,
-        proposedValue: `${proposedFAR} (${proposal.estimatedFloorAreaM2}m²)`,
-        message: `Proposed floor area exceeds permissible zoning limit by ${proposal.estimatedFloorAreaM2 - maxPermissibleFloorAreaM2}m².`,
-        policyReference: `CoCT Municipal Planning By-Law (2015) ${envelope.bylawSection} (${zoneRules.name})`,
-        recommendedFollowUp: 'Requires formal Departure Application under Section 42(b) of the MPBL for additional floor factor.'
+        status: 'insufficient_data',
+        thresholdValue: 'Unavailable (manual verification required)',
+        proposedValue: `${proposal.estimatedFloorAreaM2}m²`,
+        message: `Cannot evaluate Floor Space Ratio because ${missingReasons.join(' and ')}.`,
+        policyReference: 'CoCT Municipal Planning By-Law (2015) DMS Schedule',
+        recommendedFollowUp: 'Confirm base zoning via a Section 13 Zoning Certificate and verify surveyed erf extent before screening bulk.',
       });
     } else {
-      const utilizationPct = maxPermissibleFloorAreaM2 > 0
-        ? Math.round((proposal.estimatedFloorAreaM2 / maxPermissibleFloorAreaM2) * 100)
-        : 0;
-      ruleEvaluations.push({
-        ruleId: 'MPBL-FAR-01',
-        ruleName: 'Floor Space Ratio (FAR) Statutory Envelope',
-        ruleVersion: '2024.1',
-        category: 'zoning_envelope',
-        status: 'clear',
-        thresholdValue: `Max ${envelope.floorFactor} (${maxPermissibleFloorAreaM2}m²)`,
-        proposedValue: `${proposedFAR} (${proposal.estimatedFloorAreaM2}m²)`,
-        message: `Proposed floor area conforms within statutory envelope (${utilizationPct}% utilized).`,
-        policyReference: `CoCT Municipal Planning By-Law (2015) ${envelope.bylawSection}`,
-        recommendedFollowUp: 'Compliant with primary rights. Proceed to architectural elevation review.'
-      });
+      const maxPermissibleFloorAreaM2 = Math.round(envelope.permissibleGfaSqm);
+      const proposedFAR = Number((proposal.estimatedFloorAreaM2 / parcelAreaM2).toFixed(2));
+      if (proposal.estimatedFloorAreaM2 > maxPermissibleFloorAreaM2) {
+        ruleEvaluations.push({
+          ruleId: 'MPBL-FAR-01',
+          ruleName: 'Floor Space Ratio (FAR) Statutory Envelope',
+          ruleVersion: '2024.1',
+          category: 'zoning_envelope',
+          status: 'constraint_identified',
+          thresholdValue: `Max ${envelope.floorFactor} (${maxPermissibleFloorAreaM2}m²)`,
+          proposedValue: `${proposedFAR} (${proposal.estimatedFloorAreaM2}m²)`,
+          message: `Proposed floor area exceeds permissible zoning limit by ${proposal.estimatedFloorAreaM2 - maxPermissibleFloorAreaM2}m².`,
+          policyReference: `CoCT Municipal Planning By-Law (2015) ${envelope.bylawSection} (${zoneRules.name})`,
+          recommendedFollowUp: 'Requires formal Departure Application under Section 42(b) of the MPBL for additional floor factor.'
+        });
+      } else {
+        const utilizationPct = maxPermissibleFloorAreaM2 > 0
+          ? Math.round((proposal.estimatedFloorAreaM2 / maxPermissibleFloorAreaM2) * 100)
+          : 0;
+        ruleEvaluations.push({
+          ruleId: 'MPBL-FAR-01',
+          ruleName: 'Floor Space Ratio (FAR) Statutory Envelope',
+          ruleVersion: '2024.1',
+          category: 'zoning_envelope',
+          status: 'clear',
+          thresholdValue: `Max ${envelope.floorFactor} (${maxPermissibleFloorAreaM2}m²)`,
+          proposedValue: `${proposedFAR} (${proposal.estimatedFloorAreaM2}m²)`,
+          message: `Proposed floor area conforms within statutory envelope (${utilizationPct}% utilized).`,
+          policyReference: `CoCT Municipal Planning By-Law (2015) ${envelope.bylawSection}`,
+          recommendedFollowUp: 'Compliant with primary rights. Proceed to architectural elevation review.'
+        });
+      }
     }
 
     // Rule 2: Building Height Limit
-    if (proposal.proposedHeightM > envelope.maxHeightMeters) {
+    if (!zoneRules) {
       ruleEvaluations.push({
         ruleId: 'MPBL-HEIGHT-02',
         ruleName: 'Statutory Height Ceiling',
         ruleVersion: '2024.1',
         category: 'zoning_envelope',
-        status: 'constraint_identified',
-        thresholdValue: `${envelope.maxHeightMeters}m above existing ground level`,
+        status: 'insufficient_data',
+        thresholdValue: 'Unavailable (manual verification required)',
         proposedValue: `${proposal.proposedHeightM}m`,
-        message: `Proposed structure height exceeds allowable statutory maximum by ${(proposal.proposedHeightM - envelope.maxHeightMeters).toFixed(1)}m.`,
-        policyReference: `CoCT MPBL ${envelope.bylawSection} Height Control Regulations`,
-        recommendedFollowUp: 'Requires statutory height departure or revised architectural design reducing vertical profile.'
+        message: rawZoning
+          ? `Cannot evaluate height limit because zoning code "${rawZoning}" is not mapped in the CoCT DMS 2015 schedule.`
+          : 'Cannot evaluate height limit because parcel zoning is missing.',
+        policyReference: 'CoCT Municipal Planning By-Law (2015) Height Control Regulations',
+        recommendedFollowUp: 'Obtain a Section 13 Zoning Certificate to confirm statutory wall-plate and roof height limits.',
       });
     } else {
-      ruleEvaluations.push({
-        ruleId: 'MPBL-HEIGHT-02',
-        ruleName: 'Statutory Height Ceiling',
-        ruleVersion: '2024.1',
-        category: 'zoning_envelope',
-        status: 'clear',
-        thresholdValue: `${envelope.maxHeightMeters}m`,
-        proposedValue: `${proposal.proposedHeightM}m`,
-        message: 'Proposed building height is within statutory envelope limits.',
-        policyReference: `CoCT MPBL ${envelope.bylawSection}`,
-        recommendedFollowUp: 'Verify final chimney and parapet heights on working drawings.'
-      });
+      const maxHeightMeters = envelope?.maxHeightMeters ?? zoneRules.maxHeightM ?? 10.0;
+      const bylawSection = envelope?.bylawSection ?? zoneRules.bylawSection ?? 'CoCT DMS 2015';
+      if (proposal.proposedHeightM > maxHeightMeters) {
+        ruleEvaluations.push({
+          ruleId: 'MPBL-HEIGHT-02',
+          ruleName: 'Statutory Height Ceiling',
+          ruleVersion: '2024.1',
+          category: 'zoning_envelope',
+          status: 'constraint_identified',
+          thresholdValue: `${maxHeightMeters}m above existing ground level`,
+          proposedValue: `${proposal.proposedHeightM}m`,
+          message: `Proposed structure height exceeds allowable statutory maximum by ${(proposal.proposedHeightM - maxHeightMeters).toFixed(1)}m.`,
+          policyReference: `CoCT MPBL ${bylawSection} Height Control Regulations`,
+          recommendedFollowUp: 'Requires statutory height departure or revised architectural design reducing vertical profile.'
+        });
+      } else {
+        ruleEvaluations.push({
+          ruleId: 'MPBL-HEIGHT-02',
+          ruleName: 'Statutory Height Ceiling',
+          ruleVersion: '2024.1',
+          category: 'zoning_envelope',
+          status: 'clear',
+          thresholdValue: `${maxHeightMeters}m`,
+          proposedValue: `${proposal.proposedHeightM}m`,
+          message: 'Proposed building height is within statutory envelope limits.',
+          policyReference: `CoCT MPBL ${bylawSection}`,
+          recommendedFollowUp: 'Verify final chimney and parapet heights on working drawings.'
+        });
+      }
     }
 
     // Rule 3: Minimum Parking Allocation
-    const expectedBays = proposal.estimatedUnits ? Math.ceil(proposal.estimatedUnits * minParkingBaysPerUnit) : 1;
-    const providedBays = proposal.parkingBaysProvided ?? expectedBays;
-    if (providedBays < expectedBays) {
+    if (!zoneRules) {
       ruleEvaluations.push({
         ruleId: 'MPBL-PARK-03',
         ruleName: 'Standard Municipal Parking Requirement',
         ruleVersion: '2024.1',
         category: 'parking',
-        status: 'review_required',
-        thresholdValue: `${expectedBays} bays (${minParkingBaysPerUnit} per unit)`,
-        proposedValue: `${providedBays} bays`,
-        message: `Provided parking shortfall of ${expectedBays - providedBays} bay(s).`,
+        status: 'insufficient_data',
+        thresholdValue: 'Unavailable (zoning required)',
+        proposedValue: proposal.parkingBaysProvided !== undefined ? `${proposal.parkingBaysProvided} bays` : 'Not specified',
+        message: rawZoning
+          ? `Cannot determine minimum parking ratio because zoning code "${rawZoning}" is not mapped in the CoCT DMS 2015 schedule.`
+          : 'Cannot determine minimum parking ratio because parcel zoning is missing.',
         policyReference: 'CoCT Parking Minimum Standards By-Law (2020 Amendment)',
-        recommendedFollowUp: 'Determine if PT1 or PT2 public transport priority zone applies to permit reduced parking ratios.'
+        recommendedFollowUp: 'Confirm parcel zoning and PT1/PT2 public transport area status before finalizing bay count.',
       });
     } else {
-      ruleEvaluations.push({
-        ruleId: 'MPBL-PARK-03',
-        ruleName: 'Standard Municipal Parking Requirement',
-        ruleVersion: '2024.1',
-        category: 'parking',
-        status: 'clear',
-        thresholdValue: `${expectedBays} bays`,
-        proposedValue: `${providedBays} bays`,
-        message: 'Parking provision meets or exceeds statutory municipal minimum.',
-        policyReference: 'CoCT Parking Minimum Standards By-Law',
-        recommendedFollowUp: 'Ensure bay dimensions comply with 5.0m x 2.5m standard.'
-      });
+      const minParkingBaysPerUnit = zoneRules.minParkingBaysPerUnit ?? zoneRules.parkingRules?.standardRatio ?? 1.0;
+      const expectedBays = proposal.estimatedUnits ? Math.ceil(proposal.estimatedUnits * minParkingBaysPerUnit) : 1;
+      const providedBays = proposal.parkingBaysProvided ?? expectedBays;
+      if (providedBays < expectedBays) {
+        ruleEvaluations.push({
+          ruleId: 'MPBL-PARK-03',
+          ruleName: 'Standard Municipal Parking Requirement',
+          ruleVersion: '2024.1',
+          category: 'parking',
+          status: 'review_required',
+          thresholdValue: `${expectedBays} bays (${minParkingBaysPerUnit} per unit)`,
+          proposedValue: `${providedBays} bays`,
+          message: `Provided parking shortfall of ${expectedBays - providedBays} bay(s).`,
+          policyReference: 'CoCT Parking Minimum Standards By-Law (2020 Amendment)',
+          recommendedFollowUp: 'Determine if PT1 or PT2 public transport priority zone applies to permit reduced parking ratios.'
+        });
+      } else {
+        ruleEvaluations.push({
+          ruleId: 'MPBL-PARK-03',
+          ruleName: 'Standard Municipal Parking Requirement',
+          ruleVersion: '2024.1',
+          category: 'parking',
+          status: 'clear',
+          thresholdValue: `${expectedBays} bays`,
+          proposedValue: `${providedBays} bays`,
+          message: 'Parking provision meets or exceeds statutory municipal minimum.',
+          policyReference: 'CoCT Parking Minimum Standards By-Law',
+          recommendedFollowUp: 'Ensure bay dimensions comply with 5.0m x 2.5m standard.'
+        });
+      }
     }
 
     // Rule 4: Heritage Protection Overlay Zone (HPOZ) & Section 34 (consolidated via HeritageService)
@@ -228,6 +295,22 @@ export class PlanningScreeningService {
         policyReference: policyRef,
         recommendedFollowUp: followUp,
       });
+    } else if (heritageResult.verdict === 'UNKNOWN_COVERAGE') {
+      ruleEvaluations.push({
+        ruleId: 'NHRA-HERITAGE-04',
+        ruleName: 'National Heritage Resources Act (Section 34 / HPOZ)',
+        ruleVersion: '2023.4',
+        category: 'heritage',
+        status: 'insufficient_data',
+        thresholdValue: 'Valid EPSG:4326 parcel coordinates required',
+        proposedValue: 'Coordinates unavailable / unverified',
+        message:
+          heritageResult.provenanceNote ||
+          'Parcel coordinates are missing or invalid; HPOZ heritage coverage could not be verified.',
+        policyReference: 'National Heritage Resources Act (Act 25 of 1999) & CoCT HPOZ Overlay',
+        recommendedFollowUp:
+          'Supply valid EPSG:4326 parcel coordinates and verify HPOZ / NHRA Section 34 status manually with CoCT Environment & Heritage Management.',
+      });
     } else {
       ruleEvaluations.push({
         ruleId: 'NHRA-HERITAGE-04',
@@ -250,7 +333,11 @@ export class PlanningScreeningService {
       overallStatus = 'constraint_identified';
     } else if (ruleEvaluations.some(r => r.status === 'review_required')) {
       overallStatus = 'review_required';
+    } else if (ruleEvaluations.some(r => r.status === 'insufficient_data')) {
+      overallStatus = 'insufficient_data';
     }
+
+    const displayZoneCode = zoneRules?.code ?? (rawZoning || 'UNSPECIFIED');
 
     return {
       id: assessmentId,
@@ -259,7 +346,7 @@ export class PlanningScreeningService {
       proposal,
       overallStatus,
       ruleEvaluations,
-      summaryNarrative: `Proposal for ${proposal.proposedLandUse} evaluated against ${zoneRules.code} zoning rights on Erf ${parcel.erfNumber || parcel.id}. Overall verdict: ${overallStatus.replace('_', ' ').toUpperCase()}.`,
+      summaryNarrative: `Proposal for ${proposal.proposedLandUse} evaluated against ${displayZoneCode} zoning rights on Erf ${parcel.erfNumber || parcel.id}. Overall verdict: ${overallStatus.replace('_', ' ').toUpperCase()}.`,
       advisoryDisclaimer: 'DISCLAIMER: This automated pre-screening report is an informational planning decision-support tool. It does not constitute formal municipal approval or guarantee statutory development rights under the City of Cape Town Municipal Planning By-Law.',
       evaluatedAt: new Date().toISOString(),
       datasetVersions: {

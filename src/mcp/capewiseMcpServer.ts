@@ -48,6 +48,8 @@
  *     Structured CallToolResult containing formatted JSON text content or structured McpError
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Mapped UnmappedZoningCodeError in compute_zoning_envelope to
+ *     McpError(ErrorCode.InvalidParams) so unmapped zoning codes fail closed.
  *   - 2026-09-10: Initial implementation fulfilling outbound MCP server requirements (Decision D19)
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
  *   - 2026-12-29: Removed hardcoded demo parcel defaults from get_property_dossier and added
@@ -86,6 +88,7 @@ import { PropertySpatialContextService } from '../services/PropertySpatialContex
 import {
   calculateStatutoryBulk,
   DMS_STATUTORY_DISCLAIMER,
+  UnmappedZoningCodeError,
 } from '../services/ZoningEnvelopeMassingService.ts';
 import { SpatialComputationService } from '../services/SpatialComputationService.ts';
 import { OsmTransportProvider } from '../services/geospatialProviders/OsmTransportProvider.ts';
@@ -804,7 +807,11 @@ export function createCapewiseMcpServerWithDeps(
         };
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes('SpatialThresholdFailure') || msg.includes('SpatialBoundaryFailure')) {
+        if (
+          err instanceof UnmappedZoningCodeError ||
+          msg.includes('SpatialThresholdFailure') ||
+          msg.includes('SpatialBoundaryFailure')
+        ) {
           throw new McpError(ErrorCode.InvalidParams, msg);
         }
         throw new McpError(ErrorCode.InternalError, `Failed computing zoning envelope: ${msg}`);

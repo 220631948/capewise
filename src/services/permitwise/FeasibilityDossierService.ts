@@ -34,6 +34,9 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Guarded nullable getDmsZoningParams and sourced statutoryEnvelope
+ *     streetSetbackM / commonSetbackM from bulk.setbacks so SR1 area-tiered setbacks
+ *     match DmsScheduleRepository identically.
  *   - 2026-12-29: Added optional strHospitalityAppendix on TIER_2_FEASIBILITY dossiers
  *     combining deterministic DMS 2015 STR compliance, Item 137 parking, and FY2026/27
  *     residential-to-commercial rates reclassification delta with explicit disclaimers.
@@ -288,6 +291,9 @@ export class FeasibilityDossierService {
       payload.statutoryEnvelope = zoningResolved
         ? (() => {
             const baseParams = getDmsZoningParams(zoningCode);
+            if (!baseParams) {
+              return undefined;
+            }
             const bulk = calculateStatutoryBulk({ parcelAreaM2: extentM2, zoningCode });
             return {
               permissibleHeightM: bulk.maxPermissibleHeightMeters,
@@ -295,8 +301,8 @@ export class FeasibilityDossierService {
               floorFactor: bulk.floorFactor,
               maxCoveragePercent: bulk.maxCoveragePercent,
               maxCoverageFootprintM2: bulk.maxCoverageFootprintM2,
-              streetSetbackM: baseParams.setbacks.streetMeters,
-              commonSetbackM: baseParams.setbacks.commonBoundaryMeters,
+              streetSetbackM: bulk.setbacks.streetMeters,
+              commonSetbackM: bulk.setbacks.commonBoundaryMeters,
               isFloorSpaceCapped: bulk.isFloorSpaceCapped,
             };
           })()

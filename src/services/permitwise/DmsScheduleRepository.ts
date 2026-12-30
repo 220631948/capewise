@@ -100,6 +100,9 @@ export interface DmsZoneRules {
   maxFloorFactor?: number;
   maxCoveragePct?: number;
   maxHeightM?: number;
+  maxHeightRoofM?: number;
+  typicalStoreyHeightM?: number;
+  permitsResidentialDwellings?: boolean;
   streetSetbackM?: number;
   commonSetbackM?: number;
   rearSetbackM?: number;
@@ -135,10 +138,14 @@ export interface ResolvedZoneEnvelope {
   areaSqm: number;
   permissibleGfaSqm: number;
   floorFactor: number;
+  maxFloorSpaceCapM2: number | null;
   coveragePct: number;
   coverageRatio: number;
   maxCoverageSqm: number;
   maxHeightMeters: number;
+  maxHeightRoofMeters: number;
+  typicalStoreyHeightM: number;
+  permitsResidentialDwellings: boolean;
   streetSetbackM: number;
   commonSetbackM: number;
   rearSetbackM: number;
@@ -284,6 +291,15 @@ export function validateDmsSchedule(candidate: unknown): DmsScheduleDocument {
     }
     if (!isFinitePositive(z.maxHeightM)) {
       throw new Error(`DMS 2015 zone "${key}" missing valid maxHeightM.`);
+    }
+    if (!isFinitePositive(z.maxHeightRoofM) || z.maxHeightRoofM < (z.maxHeightM as number)) {
+      throw new Error(`DMS 2015 zone "${key}" missing valid maxHeightRoofM (>= maxHeightM).`);
+    }
+    if (!isFinitePositive(z.typicalStoreyHeightM)) {
+      throw new Error(`DMS 2015 zone "${key}" missing valid typicalStoreyHeightM.`);
+    }
+    if (typeof z.permitsResidentialDwellings !== 'boolean') {
+      throw new Error(`DMS 2015 zone "${key}" missing boolean permitsResidentialDwellings.`);
     }
     if (
       !isFiniteNonNegative(z.streetSetbackM) ||
@@ -441,10 +457,14 @@ export class InMemoryDmsScheduleRepository implements DmsScheduleRepository {
         areaSqm: safeArea,
         permissibleGfaSqm,
         floorFactor,
+        maxFloorSpaceCapM2: band.maxFloorSpaceSqm,
         coveragePct: band.coveragePct,
         coverageRatio,
         maxCoverageSqm,
         maxHeightMeters: band.maxHeightM,
+        maxHeightRoofMeters: Math.max(band.maxHeightM, rules.maxHeightRoofM ?? band.maxHeightM),
+        typicalStoreyHeightM: rules.typicalStoreyHeightM ?? 3.3,
+        permitsResidentialDwellings: rules.permitsResidentialDwellings ?? true,
         streetSetbackM: band.streetSetbackM,
         commonSetbackM: band.commonSetbackM,
         rearSetbackM: band.rearSetbackM,
@@ -458,16 +478,21 @@ export class InMemoryDmsScheduleRepository implements DmsScheduleRepository {
     const coverageRatio = coveragePct / 100;
     const permissibleGfaSqm = Math.round(safeArea * floorFactor * 100) / 100;
     const maxCoverageSqm = Math.round(safeArea * coverageRatio * 100) / 100;
+    const maxHeightMeters = rules.maxHeightM ?? 10.0;
 
     return {
       zoneCode: rules.code,
       areaSqm: safeArea,
       permissibleGfaSqm,
       floorFactor,
+      maxFloorSpaceCapM2: null,
       coveragePct,
       coverageRatio,
       maxCoverageSqm,
-      maxHeightMeters: rules.maxHeightM ?? 10.0,
+      maxHeightMeters,
+      maxHeightRoofMeters: Math.max(maxHeightMeters, rules.maxHeightRoofM ?? maxHeightMeters),
+      typicalStoreyHeightM: rules.typicalStoreyHeightM ?? 3.3,
+      permitsResidentialDwellings: rules.permitsResidentialDwellings ?? false,
       streetSetbackM: rules.streetSetbackM ?? 3.5,
       commonSetbackM: rules.commonSetbackM ?? 3.0,
       rearSetbackM: rules.rearSetbackM ?? rules.commonSetbackM ?? 3.0,

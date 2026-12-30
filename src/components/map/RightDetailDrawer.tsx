@@ -513,25 +513,28 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     return evaluateFloodAndWaterTableRisk(sub, elevation, feature.floodHazardArea, c);
   }, [feature, elevation]);
 
-  // DMS 2015 Zoning Development Envelope
+  // DMS 2015 Zoning Development Envelope (fail-closed null when zoning is missing or unmapped)
   const zoningEnvelope = useMemo(() => {
+    const zCode = (feature?.zoning ?? '').trim();
+    if (!zCode) return null;
+    const params = getDmsZoningParams(zCode);
+    if (!params) return null;
+
     const rawArea = feature?.areaSqm || (feature?.properties as any)?.['SHAPE.STArea()'] || 500;
     const numArea = Number(rawArea) > 0 ? Number(rawArea) : 500;
-    const zCode = feature?.zoning || 'SR1';
-    const params = getDmsZoningParams(zCode);
     const bulk = calculateStatutoryBulk({ parcelAreaM2: numArea, zoningCode: zCode });
 
     return {
       zoningCode: params.code,
-      floorFactor: params.floorFactor,
+      floorFactor: bulk.floorFactor,
       maxPermissibleBulkM2: bulk.gfaM2,
-      maxHeightM: params.maxPermissibleHeightMeters,
-      coveragePct: params.maxCoveragePercent,
+      maxHeightM: bulk.maxPermissibleHeightMeters,
+      coveragePct: bulk.maxCoveragePercent,
       maxFootprintM2: bulk.maxCoverageFootprintM2,
       secondDwellingAllowed:
         params.category === 'Single Residential' || params.category === 'General Residential',
-      streetSetbackM: params.setbacks.streetMeters,
-      boundarySetbackM: params.setbacks.commonBoundaryMeters,
+      streetSetbackM: bulk.setbacks.streetMeters,
+      boundarySetbackM: bulk.setbacks.commonBoundaryMeters,
       primaryUses: params.primaryUses.join(', '),
       disclaimer: bulk.statutoryDisclaimer,
     };
@@ -1139,15 +1142,17 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
                 : feature.areaSqm
                 ? DataConfidenceTier.COMPUTED
                 : DataConfidenceTier.UNAVAILABLE,
-              zoningEnvelope: {
-                zoningCode: zoningEnvelope.zoningCode,
-                description: String(feature.zoningCategory || zoningEnvelope.zoningCode),
-                floorFactor: zoningEnvelope.floorFactor,
-                maxHeightMeters: zoningEnvelope.maxHeightM,
-                maxCoveragePercent: zoningEnvelope.coveragePct,
-                primaryPermittedUses: [zoningEnvelope.primaryUses],
-                riskTier: feature.zoningFeature ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED,
-              },
+              zoningEnvelope: zoningEnvelope
+                ? {
+                    zoningCode: zoningEnvelope.zoningCode,
+                    description: String(feature.zoningCategory || zoningEnvelope.zoningCode),
+                    floorFactor: zoningEnvelope.floorFactor,
+                    maxHeightMeters: zoningEnvelope.maxHeightM,
+                    maxCoveragePercent: zoningEnvelope.coveragePct,
+                    primaryPermittedUses: [zoningEnvelope.primaryUses],
+                    riskTier: feature.zoningFeature ? DataConfidenceTier.VERIFIED : DataConfidenceTier.COMPUTED,
+                  }
+                : undefined,
               notes: `Zoning: ${feature.zoning || 'N/A'} • Extent: ${
                 feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 0
               }m²`,

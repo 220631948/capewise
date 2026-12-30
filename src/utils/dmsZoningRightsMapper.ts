@@ -24,6 +24,8 @@
  *   - @/services/ZoningEnvelopeMassingService (getDmsZoningParams, DmsBaseZoneParams)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Updated MappedDmsZoningRights.baseParams to DmsBaseZoneParams | null
+ *     and required a resolved base-zone schedule entry for zoningResolved.
  *   - 2026-12-27: Extracted duplicated DMS 2015 zoning resolution and mapping from
  *     FeasibilityDossierService.ts and dossierPdfService.ts.
  * ============================================================
@@ -47,7 +49,7 @@ export interface DossierZoningRights {
 export interface MappedDmsZoningRights {
   zoningResolved: boolean;
   zoning: DossierZoningRights;
-  baseParams: DmsBaseZoneParams;
+  baseParams: DmsBaseZoneParams | null;
 }
 
 /**
@@ -59,9 +61,10 @@ export function mapDmsZoningRights(zoningCode: string): MappedDmsZoningRights {
   const rules = getDmsZoningRules(normalizedCode);
   const baseParams = getDmsZoningParams(normalizedCode);
 
-  // An unresolved zone (absent code, or a code the DMS matrix does not carry)
+  // An unresolved zone (absent code, or a code the DMS schedule does not carry)
   // must fail closed: `category === 'OTHER'` is the matrix's unrecognised marker.
-  const zoningResolved = normalizedCode.length > 0 && rules.category !== 'OTHER';
+  const zoningResolved =
+    normalizedCode.length > 0 && rules.category !== 'OTHER' && baseParams !== null;
 
   return {
     zoningResolved,
@@ -71,7 +74,7 @@ export function mapDmsZoningRights(zoningCode: string): MappedDmsZoningRights {
       schemeName: zoningResolved
         ? rules.name
         : 'Not confirmed against the CoCT DMS 2015 scheme map',
-      category: zoningResolved ? rules.category || baseParams.category : 'UNAVAILABLE',
+      category: zoningResolved ? rules.category || baseParams?.category || 'UNAVAILABLE' : 'UNAVAILABLE',
       primaryRights: zoningResolved ? rules.primaryUses.map((u) => u.useName) : [],
       consentUses: zoningResolved ? rules.consentUses.map((u) => u.useName) : [],
       prohibitedUses: zoningResolved
