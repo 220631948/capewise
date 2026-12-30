@@ -18,6 +18,11 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ArcGisConnectorError,
+  CCT_CONNECTOR_FIELD_PROJECTIONS,
+  clearArcGisMetadataCache,
+  negotiateArcGisOutFields,
+  queryArcGisFeatureLayer,
   queryCCTParcelsByCoords,
   queryCCTZoningByCoords,
   queryCctStreetAddressNumbers,
@@ -32,18 +37,22 @@ import {
   SUBURB_WARDS_OUT_FIELDS,
   SUBURB_WARDS_GEOJSON_OUT_FIELDS,
   SUBURB_WARDS_MAX_ALLOWABLE_OFFSET,
+  SUBURB_WARDS_ENDPOINT,
   type CctSuburbWardRecord,
 } from '../src/source_connectors/cctOpenDataClient';
+import { validateConnectorFieldsAgainstMetadata } from './verify-open-data-catalog';
 
 const originalFetch = globalThis.fetch as typeof fetch | undefined;
 
 describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
   beforeEach(() => {
+    clearArcGisMetadataCache();
     globalThis.fetch = originalFetch;
     process.env.VITE_API_BASE_URL = 'http://localhost:3000';
   });
 
   afterEach(() => {
+    clearArcGisMetadataCache();
     globalThis.fetch = originalFetch!;
   });
 
@@ -183,20 +192,75 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
     assert.equal((result.features[0].properties as { WARD_NAME?: string }).WARD_NAME, 'Sea Point');
   });
 
-  test('AC-6: queryAllCctSuburbWardsGeoJson service unavailable returns empty FeatureCollection', async () => {
+  test('AC-6: queryAllCctSuburbWardsGeoJson surfaces typed ArcGisConnectorError on HTTP 500 and HTTP 200 ArcGIS error', async () => {
     mockFetchServerError();
-    const result = await queryAllCctSuburbWardsGeoJson();
-    assert.equal(result.type, 'FeatureCollection');
-    assert.equal(result.features.length, 0);
+    await assert.rejects(
+      () => queryAllCctSuburbWardsGeoJson(),
+      (err: unknown) => {
+        assert.ok(err instanceof ArcGisConnectorError, 'expected ArcGisConnectorError on HTTP 500');
+        assert.equal(err.kind, 'transport');
+        assert.equal(err.httpStatus, 500);
+        return true;
+      },
+    );
+
+    clearArcGisMetadataCache();
+    mockFetch(
+      {
+        error: {
+          code: 400,
+          extendedCode: -2147467259,
+          message: 'Unable to complete operation.',
+          details: [],
+        },
+      },
+      200,
+      'application/geo+json',
+    );
+    await assert.rejects(
+      () => queryAllCctSuburbWardsGeoJson(),
+      (err: unknown) => {
+        assert.ok(err instanceof ArcGisConnectorError, 'expected ArcGisConnectorError on HTTP 200 ArcGIS error');
+        assert.equal(err.kind, 'arcgis-error');
+        assert.equal(err.arcgisCode, 400);
+        assert.equal(err.extendedCode, -2147467259);
+        assert.match(err.message, /Unable to complete operation/);
+        return true;
+      },
+    );
   });
 
   test('AC-7: all eight ArcGIS query functions use explicit outFields, prune ward geometry, and simplify ward GeoJSON', async () => {
-    const capturedUrls: URL[] = [];
+    assert.equal(SUBURB_WARDS_OUT_FIELDS, 'OBJECTID,WARD_NAME,WARD_YEAR');
+    assert.equal(SUBURB_WARDS_GEOJSON_OUT_FIELDS, 'OBJECTID,WARD_NAME,WARD_YEAR');
+
+    const capturedQueryUrls: URL[] = [];
+    const metadataRequests: string[] = [];
+
+    const metadataByEndpoint: Record<string, string[]> = {
+      Property: PARCEL_OUT_FIELDS.split(','),
+      Zoning: ZONING_OUT_FIELDS.split(','),
+      ODP_SPLIT_6: STREET_ADDRESS_OUT_FIELDS.split(','),
+      ODP_SPLIT_5: ['OBJECTID', 'WARD_NAME', 'WARD_YEAR', 'Shape__Area', 'Shape__Length'],
+    };
+
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const proxyUrl = new URL(String(input));
       const upstream = proxyUrl.searchParams.get('url');
       assert.ok(upstream, 'proxiedFetch must pass upstream ArcGIS url query parameter');
-      capturedUrls.push(new URL(upstream));
+      const upstreamUrl = new URL(upstream);
+
+      if (!upstreamUrl.pathname.endsWith('/query')) {
+        metadataRequests.push(upstreamUrl.href);
+        const matchKey = Object.keys(metadataByEndpoint).find((k) => upstreamUrl.pathname.includes(k));
+        const fields = (matchKey ? metadataByEndpoint[matchKey] : ['OBJECTID']).map((name) => ({ name }));
+        return new Response(JSON.stringify({ name: matchKey ?? 'Layer', fields }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+
+      capturedQueryUrls.push(upstreamUrl);
       return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
         status: 200,
         headers: { 'content-type': 'application/geo+json' },
@@ -212,9 +276,11 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
     await queryCCTParcelById('987654');
     await searchCCTParcels('Observatory');
 
-    assert.equal(capturedUrls.length, 8, 'expected 8 outgoing ArcGIS queries');
+    assert.equal(capturedQueryUrls.length, 8, 'expected 8 outgoing ArcGIS queries');
+    // 4 distinct endpoints (Property, Zoning, ODP_SPLIT_6/1, ODP_SPLIT_5/6) cached across 8 queries.
+    assert.equal(metadataRequests.length, 4, 'expected exactly 4 cached ?f=json metadata probes across 8 queries');
 
-    for (const u of capturedUrls) {
+    for (const u of capturedQueryUrls) {
       assert.notEqual(u.searchParams.get('outFields'), '*', `wildcard outFields=* forbidden on ${u.href}`);
       assert.ok(
         (u.searchParams.get('outFields') ?? '').length > 0,
@@ -231,7 +297,7 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
       allSuburbWardsGeoJson,
       parcelById,
       searchParcels,
-    ] = capturedUrls;
+    ] = capturedQueryUrls;
 
     assert.equal(parcelByCoords.searchParams.get('outFields'), PARCEL_OUT_FIELDS);
     assert.equal(parcelByCoords.searchParams.get('returnGeometry'), 'true');
@@ -260,5 +326,170 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
 
     assert.equal(searchParcels.searchParams.get('outFields'), PARCEL_OUT_FIELDS);
     assert.equal(searchParcels.searchParams.get('returnGeometry'), 'true');
+  });
+
+  test('AC-8: metadata field negotiation strips missing optional fields with structured warning and caches schema', async () => {
+    const warnings: unknown[][] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+
+    let metadataFetches = 0;
+    const queryOutFields: string[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const upstream = new URL(new URL(String(input)).searchParams.get('url')!);
+      if (!upstream.pathname.endsWith('/query')) {
+        metadataFetches += 1;
+        // Upstream dropped optional WARD_YEAR column.
+        return new Response(
+          JSON.stringify({
+            name: 'Ward',
+            fields: [{ name: 'OBJECTID' }, { name: 'WARD_NAME' }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      queryOutFields.push(upstream.searchParams.get('outFields') ?? '');
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: {
+                type: 'Polygon',
+                coordinates: [[[18.4, -33.9], [18.45, -33.9], [18.45, -33.95], [18.4, -33.95], [18.4, -33.9]]],
+              },
+              properties: { OBJECTID: 654, WARD_NAME: '5' },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/geo+json' } },
+      );
+    }) as typeof fetch;
+
+    try {
+      const fc1 = await queryAllCctSuburbWardsGeoJson();
+      const fc2 = await queryAllCctSuburbWardsGeoJson();
+
+      assert.equal(fc1.features.length, 1);
+      assert.equal(fc2.features.length, 1);
+      assert.equal(metadataFetches, 1, 'metadata ?f=json must be cached across repeated ward queries');
+      assert.deepEqual(queryOutFields, ['OBJECTID,WARD_NAME', 'OBJECTID,WARD_NAME']);
+      assert.ok(warnings.length >= 1, 'expected structured schema-drift warning when optional field is dropped');
+      const driftPayload = warnings[0][1] as { event?: string; droppedFields?: string[] };
+      assert.equal(driftPayload?.event, 'arcgis_schema_drift');
+      assert.deepEqual(driftPayload?.droppedFields, ['WARD_YEAR']);
+    } finally {
+      console.warn = originalWarn;
+    }
+  });
+
+  test('AC-9: metadata field negotiation fails fast with schema error when required OBJECTID or WARD_NAME is missing', async () => {
+    let queryCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const upstream = new URL(new URL(String(input)).searchParams.get('url')!);
+      if (!upstream.pathname.endsWith('/query')) {
+        return new Response(
+          JSON.stringify({
+            name: 'Ward',
+            fields: [{ name: 'OBJECTID' }, { name: 'WARD_YEAR' }], // Missing required WARD_NAME
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      queryCalls += 1;
+      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/geo+json' },
+      });
+    }) as typeof fetch;
+
+    await assert.rejects(
+      () =>
+        negotiateArcGisOutFields({
+          endpoint: SUBURB_WARDS_ENDPOINT,
+          requestedFields: SUBURB_WARDS_GEOJSON_OUT_FIELDS,
+          requiredFields: ['OBJECTID', 'WARD_NAME'],
+        }),
+      (err: unknown) => {
+        assert.ok(err instanceof ArcGisConnectorError);
+        assert.equal(err.kind, 'schema');
+        assert.match(err.message, /WARD_NAME/);
+        return true;
+      },
+    );
+
+    await assert.rejects(
+      () => queryAllCctSuburbWardsGeoJson(),
+      (err: unknown) => err instanceof ArcGisConnectorError && err.kind === 'schema',
+    );
+    assert.equal(queryCalls, 0, 'must fail fast before issuing /query when required fields are absent');
+  });
+
+  test('AC-10: queryArcGisFeatureLayer rejects HTTP 200 ArcGIS errors across non-ward endpoints', async () => {
+    mockFetch(
+      { error: { code: 400, message: 'Invalid field in outFields', details: ['WARD_CODE'] } },
+      200,
+      'application/json',
+    );
+
+    await assert.rejects(
+      () =>
+        queryArcGisFeatureLayer({
+          endpoint: SUBURB_WARDS_ENDPOINT,
+          outFields: SUBURB_WARDS_OUT_FIELDS,
+          requiredFields: ['OBJECTID', 'WARD_NAME'],
+          queryParams: { f: 'geojson', where: '1=1' },
+        }),
+      (err: unknown) => {
+        assert.ok(err instanceof ArcGisConnectorError);
+        assert.equal(err.kind, 'arcgis-error');
+        assert.equal(err.arcgisCode, 400);
+        assert.deepEqual(err.details, ['WARD_CODE']);
+        return true;
+      },
+    );
+  });
+
+  test('AC-11: verify-open-data-catalog validates connector outFields projections against ArcGIS metadata', () => {
+    const wardSpec = CCT_CONNECTOR_FIELD_PROJECTIONS.find((p) => p.id === 'suburb_wards_geojson');
+    assert.ok(wardSpec, 'suburb_wards_geojson must be registered in CCT_CONNECTOR_FIELD_PROJECTIONS');
+
+    const passResult = validateConnectorFieldsAgainstMetadata(wardSpec, {
+      status: 200,
+      ok: true,
+      body: {
+        name: 'Ward',
+        fields: [
+          { name: 'OBJECTID' },
+          { name: 'WARD_NAME' },
+          { name: 'WARD_YEAR' },
+          { name: 'Shape__Area' },
+        ],
+      },
+    });
+    assert.equal(passResult.passed, true);
+    assert.deepEqual(passResult.missingFields, []);
+
+    const failResult = validateConnectorFieldsAgainstMetadata(
+      {
+        ...wardSpec,
+        outFields: 'OBJECTID,WARD_NAME,WARD_CODE,SUB_COUNCIL',
+      },
+      {
+        status: 200,
+        ok: true,
+        body: {
+          name: 'Ward',
+          fields: [{ name: 'OBJECTID' }, { name: 'WARD_NAME' }, { name: 'WARD_YEAR' }],
+        },
+      },
+    );
+    assert.equal(failResult.passed, false);
+    assert.deepEqual(failResult.missingFields, ['WARD_CODE', 'SUB_COUNCIL']);
+    assert.match(failResult.errors[0] ?? '', /WARD_CODE, SUB_COUNCIL/);
   });
 });

@@ -30,7 +30,7 @@
  *   - SUBURB_BOUNDARY_LAYER_IDS (source + fill/line/symbol/hover layer ids)
  *   - isRenderableSuburbGeometry (Null-Island guard, exported for tests)
  *   - SuburbBoundaryStatus (load state union)
- *   - Ward feature-id: `ward-<objectId>` for feature-state lookups
+ *   - Ward feature-id: promoted uppercase `OBJECTID` via `<Source promoteId="OBJECTID">` for feature-state lookups
  *
  * DEPENDENCIES:
  *   - react-map-gl/maplibre (useMap, type MapMouseEvent, Source, Layer)
@@ -122,6 +122,17 @@ const EMPTY_COLLECTION: FeatureCollection = {
   features: [],
 };
 
+function readWardObjectId(props: Record<string, unknown> | null | undefined): number | null {
+  if (!props) return null;
+  const raw = props.OBJECTID;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim() !== '') {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
 const HOVER_LAYER: LayerProps = {
   id: SUBURB_BOUNDARY_LAYER_IDS.hover,
   type: 'line',
@@ -153,7 +164,7 @@ export default function SuburbBoundaryLayer({
     activeSuburbs,
     isInScope,
   } = useGeographicScope();
-  const hoveredWardIdRef = useRef<string | null>(null);
+  const hoveredWardIdRef = useRef<number | null>(null);
 
   const publishStatus = (next: SuburbBoundaryStatus, detail?: { featureCount?: number; message?: string }) => {
     statusRef.current = next;
@@ -175,6 +186,13 @@ export default function SuburbBoundaryLayer({
     queryAllCctSuburbWardsGeoJson()
       .then((collection) => {
         if (cancelled) return;
+        const arcgisError = (collection as { error?: { code?: number; message?: string } } | undefined)?.error;
+        if (arcgisError) {
+          const message = arcgisError.message || 'ArcGIS ward geometry request failed';
+          setGeometry(EMPTY_COLLECTION);
+          publishStatusRef.current('error', { message });
+          return;
+        }
         const rawFeatures = Array.isArray(collection?.features) ? collection.features : [];
         const features = rawFeatures.filter((f) => isRenderableSuburbGeometry((f as { geometry?: unknown })?.geometry));
         const truncated = (collection as { exceededTransferLimit?: boolean } | undefined)?.exceededTransferLimit === true;
@@ -232,19 +250,19 @@ export default function SuburbBoundaryLayer({
           layers: [SUBURB_BOUNDARY_LAYER_IDS.fill],
         });
         const props = features.length > 0
-          ? (features[0].properties as { objectId?: number; WARD_NAME?: string })
+          ? (features[0].properties as Record<string, unknown> | undefined)
           : null;
-        const wardId = props ? `ward-${props.objectId}` : null;
+        const wardId = readWardObjectId(props);
 
         if (wardId !== hoveredWardIdRef.current) {
-          if (hoveredWardIdRef.current) {
+          if (hoveredWardIdRef.current !== null) {
             mapInstance.setFeatureState(
               { source: SUBURB_BOUNDARY_LAYER_IDS.source, id: hoveredWardIdRef.current },
               { hover: false }
             );
           }
           hoveredWardIdRef.current = wardId;
-          if (wardId) {
+          if (wardId !== null) {
             mapInstance.setFeatureState(
               { source: SUBURB_BOUNDARY_LAYER_IDS.source, id: wardId },
               { hover: true }
@@ -265,14 +283,13 @@ export default function SuburbBoundaryLayer({
       });
       if (features.length === 0) return;
 
-      const props = features[0].properties as { objectId?: number; WARD_NAME?: string };
-      const wardName = props.WARD_NAME;
-      const objectId = props.objectId;
-      if (!wardName || !objectId) return;
+      const props = features[0].properties as Record<string, unknown> | undefined;
+      const wardName = typeof props?.WARD_NAME === 'string' ? props.WARD_NAME : null;
+      const objectId = readWardObjectId(props);
+      if (!wardName || objectId === null) return;
 
-      const wardId = `ward-${objectId}`;
       mapInstance.setFeatureState(
-        { source: SUBURB_BOUNDARY_LAYER_IDS.source, id: wardId },
+        { source: SUBURB_BOUNDARY_LAYER_IDS.source, id: objectId },
         { selected: true }
       );
 
@@ -288,7 +305,7 @@ export default function SuburbBoundaryLayer({
     const handleMouseLeave = () => {
       cancelPendingHoverFrame();
       const prevWardId = hoveredWardIdRef.current;
-      if (!prevWardId) return;
+      if (prevWardId === null) return;
       hoveredWardIdRef.current = null;
       mapInstance.setFeatureState(
         { source: SUBURB_BOUNDARY_LAYER_IDS.source, id: prevWardId },
@@ -317,12 +334,13 @@ export default function SuburbBoundaryLayer({
     const mapInstance = mapRef.current?.getMap();
     if (!mapInstance) return;
     geometry.features.forEach((f) => {
-      const props = f.properties as { WARD_NAME?: string; objectId?: number };
-      const wardName = props.WARD_NAME;
-      if (!wardName) return;
+      const props = f.properties as Record<string, unknown> | null | undefined;
+      const wardName = typeof props?.WARD_NAME === 'string' ? props.WARD_NAME : null;
+      const objectId = readWardObjectId(props);
+      if (!wardName || objectId === null) return;
       const selected = isInScope(wardName);
       mapInstance.setFeatureState(
-        { source: SUBURB_BOUNDARY_LAYER_IDS.source, id: `ward-${props.objectId}` },
+        { source: SUBURB_BOUNDARY_LAYER_IDS.source, id: objectId },
         { selected }
       );
     });
@@ -361,7 +379,7 @@ export default function SuburbBoundaryLayer({
       source: SUBURB_BOUNDARY_LAYER_IDS.source,
       minzoom: 11,
       layout: {
-        'text-field': ['coalesce', ['get', 'WARD_NAME'], ['get', 'WARD_CODE'], ''],
+        'text-field': ['coalesce', ['get', 'WARD_NAME'], ''],
         'text-font': ['Noto Sans Bold'],
         'text-size': 11,
         'text-allow-overlap': false,
@@ -378,7 +396,12 @@ export default function SuburbBoundaryLayer({
   if (!visible || geometry.features.length === 0) return null;
 
   return (
-    <Source id={SUBURB_BOUNDARY_LAYER_IDS.source} type="geojson" data={geometry}>
+    <Source
+      id={SUBURB_BOUNDARY_LAYER_IDS.source}
+      type="geojson"
+      data={geometry}
+      promoteId="OBJECTID"
+    >
       <Layer {...fillLayer} />
       <Layer {...lineLayer} />
       <Layer {...symbolLayer} />
