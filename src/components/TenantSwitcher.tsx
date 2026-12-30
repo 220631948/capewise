@@ -111,6 +111,7 @@ import { AlertTriangle, Building2, ChevronDown, Check, Loader2, RefreshCw, Shiel
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/lib/utils';
 import { auditService } from '@/services/AuditService';
+import { invalidateTenantBrandingCache } from '@/services/branding/clientBranding';
 import { useAppStore } from '@/store/appStore';
 import { useToast } from '@/components/ui/useToast';
 
@@ -280,6 +281,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
       if (typeof window !== 'undefined') {
         localStorage.removeItem('gis_layers_cache_key');
       }
+      invalidateTenantBrandingCache();
 
       // 4. Update the DB Profile properties for tenant scoping
       await updateProfile({
@@ -312,6 +314,8 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
         );
       }
 
+      invalidateTenantBrandingCache();
+
       // Update global Zustand store with active tenants
       useAppStore.setState({ isMapFullscreen: false });
 
@@ -336,6 +340,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
             tenantId: previousTenantId,
             tenantName: activeTenant.name,
           });
+          invalidateTenantBrandingCache();
           rolledBack = true;
           console.warn(
             `[TenantSwitcher] Rolled tenant profile back to ${previousTenantId} after a failed switch to ${serverSettledTenantId}.`
