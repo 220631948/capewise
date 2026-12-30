@@ -71,6 +71,7 @@ import {
   exportUdzPdf,
   type UdzScenarioPin,
 } from '@/services/proformaExportService';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import {
@@ -282,12 +283,14 @@ export const UdzTaxSimulatorStudio: React.FC<UdzTaxSimulatorStudioProps> = ({
   const handleExportPdf = async () => {
     setIsExportingPdf(true);
     try {
+      const branding = await fetchActiveTenantBranding();
       const filename = await exportUdzPdf({
         amortization,
         eligibility,
         erfNumber: feature?.erfNumber ?? null,
         suburb: feature?.suburb ?? null,
         pinnedScenarios,
+        branding,
       });
       toast({
         title: 'UDZ Report PDF Downloaded',

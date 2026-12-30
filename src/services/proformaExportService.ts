@@ -30,6 +30,8 @@
  *
  * DEPENDENCIES:
  *   - pdf-lib (dynamically imported inside async PDF builders only)
+ *   - @/services/branding/pdfBrandingAdapter (resolvePdfBranding, embedBrandingLogoInPdf, buildBrandedFilename, computeContrastRatio, darkenRgb)
+ *   - @/services/branding/types (BrandingResolutionInput, BrandingResolvedColors, ResolvedPdfBranding)
  *   - @/services/pdf/pdfTextLayout (sanitizePdfText, wrapTextLines)
  *   - @/services/dossierStatutoryConstants (DOSSIER_STATUTORY_DISCLAIMER)
  *   - @/utils/blobDownload (downloadBlob)
@@ -40,11 +42,16 @@
  *   Input:
  *     Typed studio calculation payloads (assembly scenarios, CoCT rates
  *     results + snapshots, UDZ amortization schedules + pinned scenarios)
+ *     plus optional Enterprise tenant branding configuration
  *   Output:
  *     RFC 4180 CSV strings, pdf-lib Uint8Array PDF documents, and browser
  *     Blob downloads via downloadBlob()
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Hardened pdf-lib writer in place with WCAG 2.1 AA contrast
+ *     tokens (>= 4.5:1), Enterprise white-label branding (logos, headers,
+ *     author, filenames, full custom disclaimers), font-metric wrapping in
+ *     headers/key-value pairs/tables, and dynamic footer reservation/overflow.
  *   - 2026-12-26: Created to replace the stub PDF toast in SiteAssemblyStudio
  *     and wire real PDF + CSV exports across all three feasibility studios.
  *
@@ -56,7 +63,19 @@
  * ============================================================
  */
 
-import type { PDFDocument, PDFFont, PDFPage, RGB } from 'pdf-lib';
+import type { PDFDocument, PDFFont, PDFImage, PDFPage, RGB } from 'pdf-lib';
+import {
+  buildBrandedFilename,
+  computeContrastRatio,
+  darkenRgb,
+  embedBrandingLogoInPdf,
+  resolvePdfBranding,
+} from '@/services/branding/pdfBrandingAdapter';
+import type {
+  BrandingResolutionInput,
+  BrandingResolvedColors,
+  ResolvedPdfBranding,
+} from '@/services/branding/types';
 import {
   sanitizePdfText,
   wrapTextLines,
@@ -99,6 +118,7 @@ export interface AssemblyExportPayload {
   proformaSummary?: DevelopmentProformaSummary | null;
   aiReport?: StatutoryFeasibilityReport | null;
   generatedAt?: string;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
 }
 
 export interface RatesSnapshotRecord {
@@ -122,6 +142,7 @@ export interface RatesExportPayload {
   annexure6FixedVerified: boolean;
   snapshots?: RatesSnapshotRecord[];
   generatedAt?: string;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
 }
 
 export interface UdzScenarioPin {
@@ -146,6 +167,7 @@ export interface UdzExportPayload {
   suburb?: string | null;
   pinnedScenarios?: UdzScenarioPin[];
   generatedAt?: string;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
 }
 
 export const ANNEXURE6_UNVERIFIED_NOTICE =
@@ -235,6 +257,98 @@ const PROFORMA_WRAP_OPTIONS: WrapTextLinesOptions = {
   sanitizeOptions: PROFORMA_SANITIZE_OPTIONS,
 };
 
+const PROFORMA_STRICT_WRAP_OPTIONS: WrapTextLinesOptions = {
+  emptyFallback: [''],
+  splitOverlongTokens: true,
+  sanitizeOptions: PROFORMA_SANITIZE_OPTIONS,
+};
+
+const PROFORMA_FOOTER_WRAP_OPTIONS: WrapTextLinesOptions = {
+  emptyFallback: [''],
+  preserveNewlines: true,
+  splitOverlongTokens: true,
+  sanitizeOptions: {
+    ...PROFORMA_SANITIZE_OPTIONS,
+    preserveNewlines: true,
+  },
+};
+
+const WCAG_AA_NORMAL_CONTRAST = 4.5;
+const DEFAULT_MIN_BOTTOM_Y = 62;
+const FOOTER_FONT_SIZE = 7.0;
+const FOOTER_LINE_HEIGHT = 9.0;
+const FOOTER_BOTTOM_PADDING = 14;
+const FOOTER_RULE_GAP = 10;
+const FOOTER_BODY_CLEARANCE = 14;
+const FOOTER_PAGE_NUM_WIDTH = 64;
+const MAX_INLINE_FOOTER_LINES = 8;
+
+export interface ProformaThemeTokens {
+  primary: BrandingResolvedColors;
+  primaryDark: BrandingResolvedColors;
+  headerText: BrandingResolvedColors;
+  headerSubtext: BrandingResolvedColors;
+  surfaceLight: BrandingResolvedColors;
+  border: BrandingResolvedColors;
+  textDark: BrandingResolvedColors;
+  textMuted: BrandingResolvedColors;
+  warningBg: BrandingResolvedColors;
+  warningText: BrandingResolvedColors;
+  successText: BrandingResolvedColors;
+}
+
+const SURFACE_LIGHT_RGB: BrandingResolvedColors = { r: 0.96, g: 0.97, b: 0.98 };
+const BORDER_RGB: BrandingResolvedColors = { r: 0.84, g: 0.87, b: 0.91 };
+const TEXT_DARK_RGB: BrandingResolvedColors = { r: 0.10, g: 0.14, b: 0.18 };
+const TEXT_MUTED_RGB: BrandingResolvedColors = { r: 0.36, g: 0.41, b: 0.48 };
+const WARNING_BG_RGB: BrandingResolvedColors = { r: 0.99, g: 0.96, b: 0.88 };
+// Deep ochre-amber (#804705) yields ~6.72:1 contrast on WARNING_BG_RGB (>= 4.5:1 AA).
+const WARNING_TEXT_RGB: BrandingResolvedColors = { r: 0.50, g: 0.28, b: 0.02 };
+// Deep emerald (#0a7040) yields ~5.76:1 on SURFACE_LIGHT_RGB and ~6.17:1 on white (>= 4.5:1 AA).
+const SUCCESS_TEXT_RGB: BrandingResolvedColors = { r: 0.04, g: 0.44, b: 0.25 };
+
+function resolveContrastSafeHeadingInk(
+  candidate: BrandingResolvedColors,
+  surface: BrandingResolvedColors,
+  fallback: BrandingResolvedColors
+): BrandingResolvedColors {
+  let current = { ...candidate };
+  for (let step = 0; step < 6; step += 1) {
+    if (computeContrastRatio(current, surface) >= WCAG_AA_NORMAL_CONTRAST) {
+      return current;
+    }
+    current = darkenRgb(current, 0.72);
+  }
+  return { ...fallback };
+}
+
+/**
+ * Resolves the WCAG 2.1 AA contrast-compliant RGB palette tokens used by
+ * `proformaExportService` for default CapeWise or Enterprise white-label branding.
+ */
+export function resolveProformaThemeTokens(
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null
+): ProformaThemeTokens {
+  const resolved = resolvePdfBranding(branding);
+  return {
+    primary: { ...resolved.primaryRgb },
+    primaryDark: resolveContrastSafeHeadingInk(
+      resolved.primaryDarkRgb,
+      SURFACE_LIGHT_RGB,
+      TEXT_DARK_RGB
+    ),
+    headerText: { ...resolved.primaryOnColorRgb },
+    headerSubtext: { ...resolved.primaryOnColorMutedRgb },
+    surfaceLight: { ...SURFACE_LIGHT_RGB },
+    border: { ...BORDER_RGB },
+    textDark: { ...TEXT_DARK_RGB },
+    textMuted: { ...TEXT_MUTED_RGB },
+    warningBg: { ...WARNING_BG_RGB },
+    warningText: { ...WARNING_TEXT_RGB },
+    successText: { ...SUCCESS_TEXT_RGB },
+  };
+}
+
 function formatZarPdf(val: number | null | undefined): string {
   return sanitizePdfText(formatZar(val, WHOLE_ZAR_OPTIONS), PROFORMA_SANITIZE_OPTIONS);
 }
@@ -268,6 +382,8 @@ function formatAcquisitionModeLabel(mode: UdzAcquisitionMode): string {
 interface PdfTheme {
   primary: RGB;
   primaryDark: RGB;
+  headerText: RGB;
+  headerSubtext: RGB;
   surfaceLight: RGB;
   border: RGB;
   textDark: RGB;
@@ -277,23 +393,96 @@ interface PdfTheme {
   successText: RGB;
 }
 
+interface EmbeddedBrandingLogo {
+  image: PDFImage;
+  width: number;
+  height: number;
+}
+
 interface PdfWriterContext {
   doc: PDFDocument;
   page: PDFPage;
   fontRegular: PDFFont;
   fontBold: PDFFont;
   theme: PdfTheme;
+  branding: ResolvedPdfBranding;
+  embeddedLogo: EmbeddedBrandingLogo | null;
   pageWidth: number;
   pageHeight: number;
   marginX: number;
+  minBottomY: number;
   cursorY: number;
   title: string;
   subtitle: string;
 }
 
+function combineFooterDisclaimer(
+  statutoryNote: string,
+  customDisclaimer?: string
+): string {
+  const base = statutoryNote.trim();
+  const custom = customDisclaimer?.trim();
+  if (!custom) return base;
+  if (base.includes(custom)) return base;
+  return base ? `${base}\n${custom}` : custom;
+}
+
+function computeFooterBandMetrics(lineCount: number): {
+  firstLineY: number;
+  ruleY: number;
+  minBottomY: number;
+} {
+  const clampedLines = Math.max(1, lineCount);
+  const firstLineY = FOOTER_BOTTOM_PADDING + (clampedLines - 1) * FOOTER_LINE_HEIGHT;
+  const ruleY = firstLineY + FOOTER_RULE_GAP;
+  const minBottomY = Math.max(DEFAULT_MIN_BOTTOM_Y, ruleY + FOOTER_BODY_CLEARANCE);
+  return { firstLineY, ruleY, minBottomY };
+}
+
 function drawHeaderBanner(ctx: PdfWriterContext): void {
-  const { page, pageWidth, pageHeight, marginX, fontBold, fontRegular, theme } = ctx;
-  const bannerHeight = 64;
+  const { page, pageWidth, pageHeight, marginX, fontBold, fontRegular, theme, embeddedLogo } = ctx;
+  const logoGap = 12;
+  const textX = embeddedLogo ? marginX + embeddedLogo.width + logoGap : marginX;
+  const textMaxWidth = Math.max(120, pageWidth - textX - marginX);
+
+  const titleSize = 14;
+  const titleLineHeight = 17;
+  const subtitleSize = 8.5;
+  const subtitleLineHeight = 11.5;
+
+  const titleLines = wrapTextLines(
+    ctx.title,
+    fontBold,
+    titleSize,
+    textMaxWidth,
+    undefined,
+    PROFORMA_STRICT_WRAP_OPTIONS
+  );
+  const subtitleLines = ctx.subtitle.trim()
+    ? wrapTextLines(
+        ctx.subtitle,
+        fontRegular,
+        subtitleSize,
+        textMaxWidth,
+        undefined,
+        PROFORMA_STRICT_WRAP_OPTIONS
+      )
+    : [];
+
+  const topPad = 16;
+  const gapBetween = subtitleLines.length > 0 ? 4 : 0;
+  const bottomPad = 14;
+  const textBlockHeight =
+    titleLines.length * titleLineHeight +
+    gapBetween +
+    subtitleLines.length * subtitleLineHeight;
+  const minHeightForLogo = embeddedLogo ? embeddedLogo.height + 24 : 0;
+  const bannerHeight = Math.max(
+    64,
+    Math.ceil(topPad + textBlockHeight + bottomPad),
+    Math.ceil(minHeightForLogo)
+  );
+
   page.drawRectangle({
     x: 0,
     y: pageHeight - bannerHeight,
@@ -302,28 +491,47 @@ function drawHeaderBanner(ctx: PdfWriterContext): void {
     color: theme.primary,
   });
 
-  page.drawText(sanitizePdfText(ctx.title, PROFORMA_SANITIZE_OPTIONS), {
-    x: marginX,
-    y: pageHeight - 28,
-    size: 14,
-    font: fontBold,
-    color: theme.surfaceLight,
-  });
+  if (embeddedLogo) {
+    page.drawImage(embeddedLogo.image, {
+      x: marginX,
+      y: pageHeight - bannerHeight + (bannerHeight - embeddedLogo.height) / 2,
+      width: embeddedLogo.width,
+      height: embeddedLogo.height,
+    });
+  }
 
-  page.drawText(sanitizePdfText(ctx.subtitle, PROFORMA_SANITIZE_OPTIONS), {
-    x: marginX,
-    y: pageHeight - 46,
-    size: 8.5,
-    font: fontRegular,
-    color: theme.surfaceLight,
-  });
+  let textY = pageHeight - 28;
+  for (const line of titleLines) {
+    page.drawText(line, {
+      x: textX,
+      y: textY,
+      size: titleSize,
+      font: fontBold,
+      color: theme.headerText,
+    });
+    textY -= titleLineHeight;
+  }
+
+  if (subtitleLines.length > 0) {
+    // Align first subtitle baseline to pageHeight - 46 for single-line titles.
+    textY -= 1;
+    for (const line of subtitleLines) {
+      page.drawText(line, {
+        x: textX,
+        y: textY,
+        size: subtitleSize,
+        font: fontRegular,
+        color: theme.headerSubtext,
+      });
+      textY -= subtitleLineHeight;
+    }
+  }
 
   ctx.cursorY = pageHeight - bannerHeight - 20;
 }
 
 function ensureSpace(ctx: PdfWriterContext, neededHeight: number): void {
-  const minBottomY = 62;
-  if (ctx.cursorY - neededHeight >= minBottomY) {
+  if (ctx.cursorY - neededHeight >= ctx.minBottomY) {
     return;
   }
   ctx.page = ctx.doc.addPage([ctx.pageWidth, ctx.pageHeight]);
@@ -355,45 +563,117 @@ function drawKeyValuePairs(
 ): void {
   const contentWidth = ctx.pageWidth - ctx.marginX * 2;
   const colWidth = contentWidth / 2;
+  const colTextWidth = Math.max(40, colWidth - 12);
+  const labelSize = 7.5;
+  const labelLineHeight = 10;
+  const valueSize = 9;
+  const valueLineHeight = 12;
 
   for (let i = 0; i < pairs.length; i += 2) {
-    ensureSpace(ctx, 26);
     const left = pairs[i];
     const right = pairs[i + 1];
 
-    ctx.page.drawText(sanitizePdfText(left[0], PROFORMA_SANITIZE_OPTIONS), {
-      x: ctx.marginX,
-      y: ctx.cursorY,
-      size: 7.5,
-      font: ctx.fontRegular,
-      color: ctx.theme.textMuted,
-    });
-    ctx.page.drawText(sanitizePdfText(left[1], PROFORMA_SANITIZE_OPTIONS), {
-      x: ctx.marginX,
-      y: ctx.cursorY - 11,
-      size: 9,
-      font: ctx.fontBold,
-      color: ctx.theme.textDark,
-    });
+    const leftLabelLines = wrapTextLines(
+      left[0],
+      ctx.fontRegular,
+      labelSize,
+      colTextWidth,
+      undefined,
+      PROFORMA_STRICT_WRAP_OPTIONS
+    );
+    const leftValueLines = wrapTextLines(
+      left[1],
+      ctx.fontBold,
+      valueSize,
+      colTextWidth,
+      undefined,
+      PROFORMA_STRICT_WRAP_OPTIONS
+    );
+    const leftHeight =
+      leftLabelLines.length * labelLineHeight +
+      1 +
+      leftValueLines.length * valueLineHeight +
+      3;
 
-    if (right) {
-      ctx.page.drawText(sanitizePdfText(right[0], PROFORMA_SANITIZE_OPTIONS), {
-        x: ctx.marginX + colWidth,
-        y: ctx.cursorY,
-        size: 7.5,
+    const rightLabelLines = right
+      ? wrapTextLines(
+          right[0],
+          ctx.fontRegular,
+          labelSize,
+          colTextWidth,
+          undefined,
+          PROFORMA_STRICT_WRAP_OPTIONS
+        )
+      : [];
+    const rightValueLines = right
+      ? wrapTextLines(
+          right[1],
+          ctx.fontBold,
+          valueSize,
+          colTextWidth,
+          undefined,
+          PROFORMA_STRICT_WRAP_OPTIONS
+        )
+      : [];
+    const rightHeight = right
+      ? rightLabelLines.length * labelLineHeight +
+        1 +
+        rightValueLines.length * valueLineHeight +
+        3
+      : 0;
+
+    const rowHeight = Math.max(26, leftHeight, rightHeight);
+    ensureSpace(ctx, rowHeight);
+
+    let leftY = ctx.cursorY;
+    for (const line of leftLabelLines) {
+      ctx.page.drawText(line, {
+        x: ctx.marginX,
+        y: leftY,
+        size: labelSize,
         font: ctx.fontRegular,
         color: ctx.theme.textMuted,
       });
-      ctx.page.drawText(sanitizePdfText(right[1], PROFORMA_SANITIZE_OPTIONS), {
-        x: ctx.marginX + colWidth,
-        y: ctx.cursorY - 11,
-        size: 9,
+      leftY -= labelLineHeight;
+    }
+    leftY -= 1;
+    for (const line of leftValueLines) {
+      ctx.page.drawText(line, {
+        x: ctx.marginX,
+        y: leftY,
+        size: valueSize,
         font: ctx.fontBold,
         color: ctx.theme.textDark,
       });
+      leftY -= valueLineHeight;
     }
 
-    ctx.cursorY -= 26;
+    if (right) {
+      let rightY = ctx.cursorY;
+      for (const line of rightLabelLines) {
+        ctx.page.drawText(line, {
+          x: ctx.marginX + colWidth,
+          y: rightY,
+          size: labelSize,
+          font: ctx.fontRegular,
+          color: ctx.theme.textMuted,
+        });
+        rightY -= labelLineHeight;
+      }
+      rightY -= 1;
+      for (const line of rightValueLines) {
+        ctx.page.drawText(line, {
+          x: ctx.marginX + colWidth,
+          y: rightY,
+          size: valueSize,
+          font: ctx.fontBold,
+          color: ctx.theme.textDark,
+        });
+        rightY -= valueLineHeight;
+      }
+    }
+
+    ctx.cursorY -= rowHeight;
   }
 }
 
@@ -406,18 +686,27 @@ function drawParagraph(
   const font = options?.bold ? ctx.fontBold : ctx.fontRegular;
   const color = options?.color ?? ctx.theme.textDark;
   const maxWidth = ctx.pageWidth - ctx.marginX * 2;
-  const lines = wrapTextLines(text, font, size, maxWidth, undefined, PROFORMA_WRAP_OPTIONS);
+  const lines = wrapTextLines(
+    text,
+    font,
+    size,
+    maxWidth,
+    undefined,
+    PROFORMA_FOOTER_WRAP_OPTIONS
+  );
   const lineHeight = size + 3.5;
 
   for (const line of lines) {
     ensureSpace(ctx, lineHeight + 2);
-    ctx.page.drawText(line, {
-      x: ctx.marginX,
-      y: ctx.cursorY,
-      size,
-      font,
-      color,
-    });
+    if (line.length > 0) {
+      ctx.page.drawText(line, {
+        x: ctx.marginX,
+        y: ctx.cursorY,
+        size,
+        font,
+        color,
+      });
+    }
     ctx.cursorY -= lineHeight;
   }
   ctx.cursorY -= 4;
@@ -429,8 +718,23 @@ function drawCalloutBox(
   body: string
 ): void {
   const maxWidth = ctx.pageWidth - ctx.marginX * 2 - 16;
-  const lines = wrapTextLines(body, ctx.fontRegular, 8, maxWidth, undefined, PROFORMA_WRAP_OPTIONS);
-  const boxHeight = 20 + lines.length * 11 + 8;
+  const headingLines = wrapTextLines(
+    heading,
+    ctx.fontBold,
+    8.5,
+    maxWidth,
+    undefined,
+    PROFORMA_STRICT_WRAP_OPTIONS
+  );
+  const lines = wrapTextLines(
+    body,
+    ctx.fontRegular,
+    8,
+    maxWidth,
+    undefined,
+    PROFORMA_STRICT_WRAP_OPTIONS
+  );
+  const boxHeight = 8 + headingLines.length * 12 + lines.length * 11 + 8;
   ensureSpace(ctx, boxHeight + 8);
 
   const boxBottomY = ctx.cursorY - boxHeight + 10;
@@ -445,14 +749,16 @@ function drawCalloutBox(
   });
 
   let textY = ctx.cursorY - 4;
-  ctx.page.drawText(sanitizePdfText(heading, PROFORMA_SANITIZE_OPTIONS), {
-    x: ctx.marginX + 8,
-    y: textY,
-    size: 8.5,
-    font: ctx.fontBold,
-    color: ctx.theme.warningText,
-  });
-  textY -= 12;
+  for (const headingLine of headingLines) {
+    ctx.page.drawText(headingLine, {
+      x: ctx.marginX + 8,
+      y: textY,
+      size: 8.5,
+      font: ctx.fontBold,
+      color: ctx.theme.warningText,
+    });
+    textY -= 12;
+  }
 
   for (const line of lines) {
     ctx.page.drawText(line, {
@@ -474,101 +780,184 @@ function drawTable(
   colWidths: ReadonlyArray<number>,
   rows: ReadonlyArray<ReadonlyArray<string>>
 ): void {
-  const rowHeight = 16;
+  const fontSize = 7.5;
+  const lineHeight = 10;
+  const cellPadX = 3;
+
+  const wrappedHeaders = headers.map((header, idx) =>
+    wrapTextLines(
+      header,
+      ctx.fontBold,
+      fontSize,
+      Math.max(12, colWidths[idx] - cellPadX * 2),
+      undefined,
+      PROFORMA_STRICT_WRAP_OPTIONS
+    )
+  );
+  const headerLineCount = Math.max(1, ...wrappedHeaders.map((lines) => lines.length));
+  const headerRowHeight = Math.max(16, headerLineCount * lineHeight + 6);
+
   const drawHeaderRow = () => {
-    ensureSpace(ctx, rowHeight * 2);
+    ensureSpace(ctx, headerRowHeight + 16);
     ctx.page.drawRectangle({
       x: ctx.marginX,
-      y: ctx.cursorY - 12,
+      y: ctx.cursorY - headerRowHeight + 4,
       width: ctx.pageWidth - ctx.marginX * 2,
-      height: rowHeight,
+      height: headerRowHeight,
       color: ctx.theme.surfaceLight,
     });
-    let x = ctx.marginX + 4;
-    headers.forEach((header, idx) => {
-      ctx.page.drawText(sanitizePdfText(header, PROFORMA_SANITIZE_OPTIONS), {
-        x,
-        y: ctx.cursorY - 7,
-        size: 7.5,
-        font: ctx.fontBold,
-        color: ctx.theme.primaryDark,
-      });
+    let x = ctx.marginX + cellPadX;
+    wrappedHeaders.forEach((lines, idx) => {
+      let y = ctx.cursorY - 7;
+      for (const line of lines) {
+        ctx.page.drawText(line, {
+          x,
+          y,
+          size: fontSize,
+          font: ctx.fontBold,
+          color: ctx.theme.primaryDark,
+        });
+        y -= lineHeight;
+      }
       x += colWidths[idx];
     });
-    ctx.cursorY -= rowHeight + 2;
+    ctx.cursorY -= headerRowHeight + 2;
   };
 
   drawHeaderRow();
 
   for (const row of rows) {
-    if (ctx.cursorY - rowHeight < 62) {
+    const wrappedCells = row.map((cell, idx) =>
+      wrapTextLines(
+        cell,
+        ctx.fontRegular,
+        fontSize,
+        Math.max(12, colWidths[idx] - cellPadX * 2),
+        undefined,
+        PROFORMA_STRICT_WRAP_OPTIONS
+      )
+    );
+    const maxLines = Math.max(1, ...wrappedCells.map((lines) => lines.length));
+    const dynamicRowHeight = Math.max(16, maxLines * lineHeight + 6);
+
+    if (ctx.cursorY - dynamicRowHeight < ctx.minBottomY) {
       ctx.page = ctx.doc.addPage([ctx.pageWidth, ctx.pageHeight]);
       drawHeaderBanner(ctx);
       drawHeaderRow();
     }
 
-    let x = ctx.marginX + 4;
-    row.forEach((cell, idx) => {
-      const safeCell = sanitizePdfText(cell, PROFORMA_SANITIZE_OPTIONS);
-      const maxChars = Math.max(8, Math.floor((colWidths[idx] - 6) / 4.2));
-      const truncated =
-        safeCell.length > maxChars ? `${safeCell.slice(0, maxChars - 3)}...` : safeCell;
-      ctx.page.drawText(truncated, {
-        x,
-        y: ctx.cursorY - 6,
-        size: 7.5,
-        font: ctx.fontRegular,
-        color: ctx.theme.textDark,
-      });
+    let x = ctx.marginX + cellPadX;
+    wrappedCells.forEach((lines, idx) => {
+      let y = ctx.cursorY - 6;
+      for (const line of lines) {
+        ctx.page.drawText(line, {
+          x,
+          y,
+          size: fontSize,
+          font: ctx.fontRegular,
+          color: ctx.theme.textDark,
+        });
+        y -= lineHeight;
+      }
       x += colWidths[idx];
     });
 
+    const dividerY = ctx.cursorY - dynamicRowHeight + 5;
     ctx.page.drawLine({
-      start: { x: ctx.marginX, y: ctx.cursorY - 11 },
-      end: { x: ctx.pageWidth - ctx.marginX, y: ctx.cursorY - 11 },
+      start: { x: ctx.marginX, y: dividerY },
+      end: { x: ctx.pageWidth - ctx.marginX, y: dividerY },
       thickness: 0.35,
       color: ctx.theme.border,
     });
-    ctx.cursorY -= rowHeight;
+    ctx.cursorY -= dynamicRowHeight;
   }
 
   ctx.cursorY -= 8;
 }
 
 function finalizeFooters(ctx: PdfWriterContext, footerNote: string): void {
+  const fullFooterNote = combineFooterDisclaimer(
+    footerNote,
+    ctx.branding.customDisclaimer
+  );
+  const footerTextWidth = Math.max(
+    120,
+    ctx.pageWidth - ctx.marginX * 2 - FOOTER_PAGE_NUM_WIDTH
+  );
+  const fullNoteLines = wrapTextLines(
+    fullFooterNote,
+    ctx.fontRegular,
+    FOOTER_FONT_SIZE,
+    footerTextWidth,
+    undefined,
+    PROFORMA_FOOTER_WRAP_OPTIONS
+  );
+  const fullMetrics = computeFooterBandMetrics(fullNoteLines.length);
+  const needsOverflowPage =
+    fullNoteLines.length > MAX_INLINE_FOOTER_LINES ||
+    fullMetrics.minBottomY > ctx.minBottomY;
+
+  let perPageNoteLines = fullNoteLines;
+  let perPageMetrics = fullMetrics;
+
+  if (needsOverflowPage) {
+    // Append a dedicated overflow page containing every line of the statutory
+    // and agency disclaimers so nothing is truncated or overlapped with body text.
+    const compactNotice =
+      'Complete statutory and agency disclaimers are reproduced in full on the final page of this report.';
+    perPageNoteLines = wrapTextLines(
+      compactNotice,
+      ctx.fontRegular,
+      FOOTER_FONT_SIZE,
+      footerTextWidth,
+      undefined,
+      PROFORMA_FOOTER_WRAP_OPTIONS
+    );
+    perPageMetrics = computeFooterBandMetrics(perPageNoteLines.length);
+    ctx.minBottomY = perPageMetrics.minBottomY;
+
+    ctx.page = ctx.doc.addPage([ctx.pageWidth, ctx.pageHeight]);
+    drawHeaderBanner(ctx);
+    drawSectionHeading(ctx, 'Statutory & Agency Disclaimers');
+    drawParagraph(ctx, footerNote, { size: 8.5, color: ctx.theme.textDark });
+    if (ctx.branding.customDisclaimer?.trim()) {
+      drawSectionHeading(ctx, `${ctx.branding.displayName} Notice`);
+      drawParagraph(ctx, ctx.branding.customDisclaimer.trim(), {
+        size: 8.5,
+        color: ctx.theme.textDark,
+      });
+    }
+  }
+
   const pages = ctx.doc.getPages();
   const total = pages.length;
   pages.forEach((page, index) => {
     const { width } = page.getSize();
     page.drawLine({
-      start: { x: ctx.marginX, y: 46 },
-      end: { x: width - ctx.marginX, y: 46 },
+      start: { x: ctx.marginX, y: perPageMetrics.ruleY },
+      end: { x: width - ctx.marginX, y: perPageMetrics.ruleY },
       thickness: 0.5,
       color: ctx.theme.border,
     });
-    const noteLines = wrapTextLines(
-      footerNote,
-      ctx.fontRegular,
-      6.2,
-      width - ctx.marginX * 2 - 60,
-      undefined,
-      PROFORMA_WRAP_OPTIONS
-    );
-    let y = 37;
-    for (const line of noteLines.slice(0, 3)) {
-      page.drawText(line, {
-        x: ctx.marginX,
-        y,
-        size: 6.2,
-        font: ctx.fontRegular,
-        color: ctx.theme.textMuted,
-      });
-      y -= 8;
+    let y = perPageMetrics.firstLineY;
+    for (const line of perPageNoteLines) {
+      if (line.length > 0) {
+        page.drawText(line, {
+          x: ctx.marginX,
+          y,
+          size: FOOTER_FONT_SIZE,
+          font: ctx.fontRegular,
+          color: ctx.theme.textMuted,
+        });
+      }
+      y -= FOOTER_LINE_HEIGHT;
     }
-    page.drawText(`Page ${index + 1} of ${total}`, {
-      x: width - ctx.marginX - 48,
-      y: 22,
-      size: 7,
+    const pageLabel = `Page ${index + 1} of ${total}`;
+    const labelWidth = ctx.fontRegular.widthOfTextAtSize(pageLabel, FOOTER_FONT_SIZE);
+    page.drawText(pageLabel, {
+      x: width - ctx.marginX - labelWidth,
+      y: FOOTER_BOTTOM_PADDING,
+      size: FOOTER_FONT_SIZE,
       font: ctx.fontRegular,
       color: ctx.theme.textMuted,
     });
@@ -579,30 +968,66 @@ async function createPdfContext(
   title: string,
   subtitle: string,
   metadataTitle: string,
-  generatedAt?: string
+  generatedAt?: string,
+  brandingInput?: ResolvedPdfBranding | BrandingResolutionInput | null,
+  expectedFooterNote?: string
 ): Promise<PdfWriterContext> {
   const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const resolvedBranding = resolvePdfBranding(brandingInput);
   const doc = await PDFDocument.create();
   doc.setTitle(sanitizePdfText(metadataTitle, PROFORMA_SANITIZE_OPTIONS));
-  doc.setAuthor('CapeWise Urban Property Intelligence');
+  doc.setAuthor(sanitizePdfText(resolvedBranding.displayName, PROFORMA_SANITIZE_OPTIONS));
   doc.setCreationDate(generatedAt ? new Date(generatedAt) : new Date());
 
   const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
   const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
   const [pageWidth, pageHeight] = [595.28, 841.89];
+  const marginX = 36;
   const page = doc.addPage([pageWidth, pageHeight]);
 
+  const embeddedLogo = await embedBrandingLogoInPdf(doc, resolvedBranding, {
+    maxWidth: 40,
+    maxHeight: 40,
+  });
+
+  const tokens = resolveProformaThemeTokens(resolvedBranding);
   const theme: PdfTheme = {
-    primary: rgb(0.05, 0.60, 0.85),
-    primaryDark: rgb(0.03, 0.40, 0.60),
-    surfaceLight: rgb(0.96, 0.97, 0.98),
-    border: rgb(0.84, 0.87, 0.91),
-    textDark: rgb(0.10, 0.14, 0.18),
-    textMuted: rgb(0.40, 0.45, 0.52),
-    warningBg: rgb(0.99, 0.96, 0.88),
-    warningText: rgb(0.68, 0.42, 0.05),
-    successText: rgb(0.08, 0.55, 0.34),
+    primary: rgb(tokens.primary.r, tokens.primary.g, tokens.primary.b),
+    primaryDark: rgb(tokens.primaryDark.r, tokens.primaryDark.g, tokens.primaryDark.b),
+    headerText: rgb(tokens.headerText.r, tokens.headerText.g, tokens.headerText.b),
+    headerSubtext: rgb(
+      tokens.headerSubtext.r,
+      tokens.headerSubtext.g,
+      tokens.headerSubtext.b
+    ),
+    surfaceLight: rgb(tokens.surfaceLight.r, tokens.surfaceLight.g, tokens.surfaceLight.b),
+    border: rgb(tokens.border.r, tokens.border.g, tokens.border.b),
+    textDark: rgb(tokens.textDark.r, tokens.textDark.g, tokens.textDark.b),
+    textMuted: rgb(tokens.textMuted.r, tokens.textMuted.g, tokens.textMuted.b),
+    warningBg: rgb(tokens.warningBg.r, tokens.warningBg.g, tokens.warningBg.b),
+    warningText: rgb(tokens.warningText.r, tokens.warningText.g, tokens.warningText.b),
+    successText: rgb(tokens.successText.r, tokens.successText.g, tokens.successText.b),
   };
+
+  let minBottomY = DEFAULT_MIN_BOTTOM_Y;
+  if (expectedFooterNote) {
+    const combinedFooter = combineFooterDisclaimer(
+      expectedFooterNote,
+      resolvedBranding.customDisclaimer
+    );
+    const footerTextWidth = Math.max(120, pageWidth - marginX * 2 - FOOTER_PAGE_NUM_WIDTH);
+    const expectedLines = wrapTextLines(
+      combinedFooter,
+      fontRegular,
+      FOOTER_FONT_SIZE,
+      footerTextWidth,
+      undefined,
+      PROFORMA_FOOTER_WRAP_OPTIONS
+    );
+    if (expectedLines.length <= MAX_INLINE_FOOTER_LINES) {
+      minBottomY = computeFooterBandMetrics(expectedLines.length).minBottomY;
+    }
+  }
 
   const ctx: PdfWriterContext = {
     doc,
@@ -610,9 +1035,12 @@ async function createPdfContext(
     fontRegular,
     fontBold,
     theme,
+    branding: resolvedBranding,
+    embeddedLogo,
     pageWidth,
     pageHeight,
-    marginX: 36,
+    marginX,
+    minBottomY,
     cursorY: pageHeight - 84,
     title,
     subtitle,
@@ -870,11 +1298,20 @@ export function buildAssemblyCsv(payload: AssemblyExportPayload): string {
 
 export async function buildAssemblyPdf(payload: AssemblyExportPayload): Promise<Uint8Array> {
   const generatedAt = payload.generatedAt ?? new Date().toISOString();
+  const resolvedBranding = resolvePdfBranding(payload.branding);
+  const brandUpper = resolvedBranding.isWhiteLabeled
+    ? resolvedBranding.displayNameUpper
+    : 'CAPEWISE';
+  const brandTitle = resolvedBranding.isWhiteLabeled
+    ? resolvedBranding.displayName
+    : 'CapeWise';
   const ctx = await createPdfContext(
-    'CAPEWISE SITE ASSEMBLY DOSSIER',
+    `${brandUpper} SITE ASSEMBLY DOSSIER`,
     `${payload.parcels.length} Assembled Erven | ${formatNumPdf(Math.round(payload.combinedAreaSqm))} m2 Merged Extent | Generated ${formatDateSlug(generatedAt)}`,
-    `CapeWise Site Assembly Dossier - ${payload.parcels.length} Parcels`,
-    generatedAt
+    `${brandTitle} Site Assembly Dossier - ${payload.parcels.length} Parcels`,
+    generatedAt,
+    resolvedBranding,
+    DOSSIER_STATUTORY_DISCLAIMER
   );
 
   const baselineLabel = getAssemblyBaselineLabel(payload.asIsScenario);
@@ -1055,8 +1492,17 @@ export function exportAssemblyCsv(payload: AssemblyExportPayload): string {
 }
 
 export async function exportAssemblyPdf(payload: AssemblyExportPayload): Promise<string> {
-  const bytes = await buildAssemblyPdf(payload);
-  const filename = `capewise-assembly-dossier-${formatDateSlug(payload.generatedAt)}.pdf`;
+  const resolvedBranding = resolvePdfBranding(payload.branding);
+  const bytes = await buildAssemblyPdf({ ...payload, branding: resolvedBranding });
+  const dateSlug = formatDateSlug(payload.generatedAt);
+  const filename = buildBrandedFilename(
+    resolvedBranding,
+    `assembly-dossier-${dateSlug}.pdf`,
+    {
+      defaultFilename: `capewise-assembly-dossier-${dateSlug}.pdf`,
+      lowercase: true,
+    }
+  );
   downloadBlob(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), filename);
   return filename;
 }
@@ -1125,11 +1571,20 @@ export async function buildRatesPdf(payload: RatesExportPayload): Promise<Uint8A
     !payload.annexure6FixedVerified || calculation.utilitiesStatus !== 'VERIFIED';
 
   const erfLabel = payload.erfNumber ? `Erf ${payload.erfNumber}` : 'Custom Valuation';
+  const resolvedBranding = resolvePdfBranding(payload.branding);
+  const brandUpper = resolvedBranding.isWhiteLabeled
+    ? resolvedBranding.displayNameUpper
+    : 'CAPEWISE';
+  const brandTitle = resolvedBranding.isWhiteLabeled
+    ? resolvedBranding.displayName
+    : 'CapeWise';
   const ctx = await createPdfContext(
-    'CAPEWISE MUNICIPAL RATES ESTIMATE (FY2026/27)',
+    `${brandUpper} MUNICIPAL RATES ESTIMATE (FY2026/27)`,
     `City of Cape Town Post-SAPOA Uniform Factors | ${erfLabel}${payload.zoning ? ` (${payload.zoning})` : ''} | Generated ${formatDateSlug(generatedAt)}`,
-    `CapeWise CoCT FY2026/27 Rates Estimate - ${erfLabel}`,
-    generatedAt
+    `${brandTitle} CoCT FY2026/27 Rates Estimate - ${erfLabel}`,
+    generatedAt,
+    resolvedBranding,
+    DOSSIER_STATUTORY_DISCLAIMER
   );
 
   drawSectionHeading(ctx, 'Property Rates Summary (0% VAT)');
@@ -1193,9 +1648,18 @@ export function exportRatesCsv(payload: RatesExportPayload): string {
 }
 
 export async function exportRatesPdf(payload: RatesExportPayload): Promise<string> {
-  const bytes = await buildRatesPdf(payload);
+  const resolvedBranding = resolvePdfBranding(payload.branding);
+  const bytes = await buildRatesPdf({ ...payload, branding: resolvedBranding });
   const erfSlug = sanitizeFilenameSegment(payload.erfNumber);
-  const filename = `capewise-rates-fy2026-27-${erfSlug}-${formatDateSlug(payload.generatedAt)}.pdf`;
+  const dateSlug = formatDateSlug(payload.generatedAt);
+  const filename = buildBrandedFilename(
+    resolvedBranding,
+    `rates-fy2026-27-${erfSlug}-${dateSlug}.pdf`,
+    {
+      defaultFilename: `capewise-rates-fy2026-27-${erfSlug}-${dateSlug}.pdf`,
+      lowercase: true,
+    }
+  );
   downloadBlob(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), filename);
   return filename;
 }
@@ -1280,11 +1744,21 @@ export async function buildUdzPdf(payload: UdzExportPayload): Promise<Uint8Array
       : `Outside UDZ - Nearest: ${eligibility.nearestZoneName} (${(eligibility.distanceMeters / 1000).toFixed(1)} km)`
     : 'Not evaluated (no parcel coordinates provided)';
 
+  const resolvedBranding = resolvePdfBranding(payload.branding);
+  const brandUpper = resolvedBranding.isWhiteLabeled
+    ? resolvedBranding.displayNameUpper
+    : 'CAPEWISE';
+  const brandTitle = resolvedBranding.isWhiteLabeled
+    ? resolvedBranding.displayName
+    : 'CapeWise';
+  const footerNote = `${amortization.statutoryReference} | ${DOSSIER_STATUTORY_DISCLAIMER}`;
   const ctx = await createPdfContext(
-    'CAPEWISE SARS SECTION 13QUAT UDZ TAX REPORT',
+    `${brandUpper} SARS SECTION 13QUAT UDZ TAX REPORT`,
     `${parcelLabel} | ${formatProjectTypeLabel(amortization.projectType)} | Generated ${formatDateSlug(generatedAt)}`,
-    `CapeWise UDZ Section 13quat Tax Report - ${parcelLabel}`,
-    generatedAt
+    `${brandTitle} UDZ Section 13quat Tax Report - ${parcelLabel}`,
+    generatedAt,
+    resolvedBranding,
+    footerNote
   );
 
   drawSectionHeading(ctx, 'Spatial Eligibility & Model Assumptions');
@@ -1343,7 +1817,7 @@ export async function buildUdzPdf(payload: UdzExportPayload): Promise<Uint8Array
   drawSectionHeading(ctx, 'Statutory Reference & Disclaimer');
   drawParagraph(ctx, `${amortization.statutoryReference}. ${amortization.disclaimer}`, { size: 8 });
 
-  finalizeFooters(ctx, `${amortization.statutoryReference} | ${DOSSIER_STATUTORY_DISCLAIMER}`);
+  finalizeFooters(ctx, footerNote);
   return ctx.doc.save();
 }
 
@@ -1356,9 +1830,18 @@ export function exportUdzCsv(payload: UdzExportPayload): string {
 }
 
 export async function exportUdzPdf(payload: UdzExportPayload): Promise<string> {
-  const bytes = await buildUdzPdf(payload);
+  const resolvedBranding = resolvePdfBranding(payload.branding);
+  const bytes = await buildUdzPdf({ ...payload, branding: resolvedBranding });
   const erfSlug = sanitizeFilenameSegment(payload.erfNumber);
-  const filename = `capewise-udz-13quat-${erfSlug}-${formatDateSlug(payload.generatedAt)}.pdf`;
+  const dateSlug = formatDateSlug(payload.generatedAt);
+  const filename = buildBrandedFilename(
+    resolvedBranding,
+    `udz-13quat-${erfSlug}-${dateSlug}.pdf`,
+    {
+      defaultFilename: `capewise-udz-13quat-${erfSlug}-${dateSlug}.pdf`,
+      lowercase: true,
+    }
+  );
   downloadBlob(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), filename);
   return filename;
 }

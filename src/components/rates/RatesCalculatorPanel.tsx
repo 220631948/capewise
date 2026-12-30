@@ -87,6 +87,7 @@ import {
   exportRatesPdf,
   type RatesSnapshotRecord,
 } from '@/services/proformaExportService';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { useToast } from '@/components/ui/useToast';
 import { formatZar } from '@/utils/formatters';
 import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
@@ -827,6 +828,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
     if (!calculation) return;
     setIsExportingPdf(true);
     try {
+      const branding = await fetchActiveTenantBranding();
       const filename = await exportRatesPdf({
         calculation,
         erfNumber: activeErfNumber || null,
@@ -835,6 +837,7 @@ export const RatesCalculatorPanel: React.FC<RatesCalculatorPanelProps> = ({
         includeFixedUtilities,
         annexure6FixedVerified: ANNEXURE6_FIXED_UTILITIES_VERIFIED,
         snapshots: savedSnapshots,
+        branding,
       });
       toast({
         title: 'Rates PDF Downloaded',
