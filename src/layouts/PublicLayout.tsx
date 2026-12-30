@@ -202,49 +202,49 @@ export const PublicLayout: React.FC = () => {
               <Link
                 to="/app/map"
                 onClick={() => setMobileNavOpen(false)}
-                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-elevated hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Live Map
               </Link>
               <Link
                 to="/rates"
                 onClick={() => setMobileNavOpen(false)}
-                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-elevated hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Rates Calculator
               </Link>
               <Link
                 to="/second-dwelling"
                 onClick={() => setMobileNavOpen(false)}
-                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-elevated hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Second Dwelling
               </Link>
               <Link
                 to="/str-screener"
                 onClick={() => setMobileNavOpen(false)}
-                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-elevated hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 STR Screener
               </Link>
               <Link
                 to="/street-alerts"
                 onClick={() => setMobileNavOpen(false)}
-                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-elevated hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Street Alerts
               </Link>
               <Link
                 to="/sources"
                 onClick={() => setMobileNavOpen(false)}
-                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-elevated hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Catalog
               </Link>
               <Link
                 to="/verify"
                 onClick={() => setMobileNavOpen(false)}
-                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-elevated hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Verify Report
               </Link>
@@ -252,7 +252,7 @@ export const PublicLayout: React.FC = () => {
                 <Link
                   to="/sign-in"
                   onClick={() => setMobileNavOpen(false)}
-                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-elevated hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Sign In
                 </Link>
@@ -267,7 +267,7 @@ export const PublicLayout: React.FC = () => {
                       console.error("Logout failed:", err);
                     }
                   }}
-                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg text-left hover:bg-surface-900 hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg text-left hover:bg-elevated hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Sign Out
                 </button>
