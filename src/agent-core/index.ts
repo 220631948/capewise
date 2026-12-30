@@ -67,5 +67,12 @@ export { planHybrid, planSync } from './planner/hybridPlanner';
 export { validateDagPlan, ALLOWED_TOOL_NAMES } from './planner/dagValidator';
 export { planWithLlm } from './planner/llmPlanner';
 export { BudgetGovernor, MAX_STEPS, formatZarCents, sanitizeCent } from './governor/BudgetGovernor';
+export {
+  createToolEgressFetch,
+  isPrivateIpAddress,
+  EgressPolicyError,
+  type EgressPolicyErrorCode,
+  type ToolEgressFetchOptions,
+} from './security/egressGuard';
 export * from './types';
 export type { AgentEngineDeps };

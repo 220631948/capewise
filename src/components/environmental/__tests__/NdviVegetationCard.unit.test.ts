@@ -51,3 +51,32 @@ test('NdviVegetationCard indicates active layer state', () => {
 
   assert.ok(html.includes('NDVI Dynamic Tile Layer Active'));
 });
+
+test('NdviVegetationCard renders explicit unavailable state when called with no props', () => {
+  const html = renderToStaticMarkup(React.createElement(NdviVegetationCard, {}));
+
+  assert.ok(html.includes('Data unavailable'));
+  assert.ok(html.includes('Vegetation index data unavailable for this parcel'));
+  assert.ok(!html.includes('+0.42'), 'must not render fabricated default +0.42');
+  assert.ok(!html.includes('+0.38'), 'must not render fabricated fallback +0.38');
+  assert.ok(!html.includes('2026-10-28'), 'must not render fabricated default date');
+  assert.ok(!html.includes('2.4%'), 'must not render fabricated cloud cover');
+  assert.ok(!html.includes('STAC L2A'), 'must not render STAC L2A badge without live score');
+});
+
+test('NdviVegetationCard renders explicit unavailable state when ndviScore is null', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(NdviVegetationCard, {
+      ndviScore: null,
+      sceneDate: '2026-10-25',
+      cloudCoverPct: 1.8,
+    })
+  );
+
+  assert.ok(html.includes('Data unavailable'));
+  assert.ok(!html.includes('+0.42'), 'must not render fabricated default +0.42');
+  assert.ok(!html.includes('+0.38'), 'must not render fabricated fallback +0.38');
+  assert.ok(!html.includes('2026-10-28'), 'must not render fabricated default date');
+  assert.ok(!html.includes('2.4%'), 'must not render fabricated cloud cover');
+  assert.ok(!html.includes('STAC L2A'), 'must not render STAC L2A badge when ndviScore is null');
+});
