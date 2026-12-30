@@ -132,6 +132,13 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
     assert.strictEqual(assessment.hasFatalBlocker, true);
     assert.strictEqual(assessment.scoreCap, 25);
     assert.ok(assessment.statutoryNotices.some((n) => n.includes('Roads Ordinance 19 of 1976')));
+    assert.ok(assessment.statutoryNotices.some((n) => n.includes('Constitution Section 25(2)-(3)')));
+    assert.ok(assessment.statutoryNotices.some((n) => n.includes('MPBL Sections 49, 50, and 66')));
+    const roadFinding = assessment.findings.find((f) => f.key === 'STATUTORY_ROAD_RESERVATION');
+    assert.ok(roadFinding?.statute.includes('Constitution Section 25(2)-(3)'));
+    assert.ok(roadFinding?.statute.includes('MPBL Sections 49, 50, and 66'));
+    assert.ok(!JSON.stringify(roadFinding).includes('CoCT Transport By-Law'));
+    assert.ok(!JSON.stringify(roadFinding).toLowerCase().includes('uncompensated land surrender'));
   });
 
   await t.test('8. Sewer Moratorium: Density Dependent Behavior', () => {
@@ -149,6 +156,11 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
     assert.strictEqual(fatalAssessment.hasFatalBlocker, true);
     assert.strictEqual(fatalAssessment.scoreCap, 25);
     assert.strictEqual(fatalAssessment.verdict, 'AUTHORITATIVE_FATAL_BLOCKER');
+    const sewerFatal = fatalAssessment.findings.find((f) => f.key === 'INFRASTRUCTURE_SEWER_MORATORIUM_FATAL');
+    assert.ok(sewerFatal?.statute.includes('City of Cape Town Water By-Law'));
+    assert.ok(sewerFatal?.statute.includes('MPBL Section 66'));
+    assert.ok(sewerFatal?.statute.includes('MPBL Section 99(2)(g)'));
+    assert.ok(!JSON.stringify(sewerFatal).includes('42(e)'));
 
     // No density addition -> CONDITIONAL GATE (Score deduction -15)
     const zeroDensityProposal: ProposalContext = { additionalUnits: 0, additionalFar: 0 };
@@ -157,6 +169,10 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
     assert.strictEqual(condAssessment.scoreCap, null);
     assert.strictEqual(condAssessment.totalScoreDeductions, 15);
     assert.strictEqual(condAssessment.verdict, 'CONDITIONAL_CLEARANCE_REQUIRED');
+    const sewerCond = condAssessment.findings.find((f) => f.key === 'INFRASTRUCTURE_SEWER_MORATORIUM_CONDITIONAL');
+    assert.ok(sewerCond?.statutoryNotice.includes('MPBL Section 66'));
+    assert.ok(sewerCond?.statutoryNotice.includes('Section 99(2)(g)'));
+    assert.ok(!JSON.stringify(sewerCond).includes('42(e)'));
   });
 
   await t.test('9. Conditional Gate: NHRA §34 Structure Age Unknown vs Known', () => {
@@ -351,7 +367,36 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
     assert.strictEqual((result as any).effectiveRiskScore, 100, 'Effective risk score must be pinned to 100 for fatal blocker');
   });
 
-  await t.test('14. Fail-Closed Sub-Screener Evidence Guard Rejects Empty, Partial, and UNKNOWN_COVERAGE', () => {
+  await t.test('14. Verified Statutory Citations for Coastal 100m CPZ and Steep Slope (>25% Grade)', () => {
+    const context: SpatialBlockerContext = {
+      isHeritageProtected: false,
+      isFloodLineHazard: false,
+      isCoastalHazardZone: false,
+      isCoastalSetbackZone: true,
+      slopePercentage: 30,
+      evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+    };
+    const assessment = StatutoryHardBlockerService.evaluate('C01600070000102900000', context);
+    assert.strictEqual(assessment.verdict, 'CONDITIONAL_CLEARANCE_REQUIRED');
+    assert.strictEqual(assessment.totalScoreDeductions, 30);
+
+    const cpzFinding = assessment.findings.find((f) => f.key === 'COASTAL_NEM_ICMA_CPZ');
+    assert.strictEqual(cpzFinding?.active, true);
+    assert.ok(cpzFinding?.statute.includes('NEM:ICMA (Act 24 of 2008) Section 17'));
+    assert.ok(cpzFinding?.statute.includes('NEMA (Act 107 of 1998) Section 24(2)'));
+    assert.ok(cpzFinding?.statute.includes('GN R983'));
+    assert.ok(!JSON.stringify(cpzFinding).includes('NEMA §17'));
+
+    const slopeFinding = assessment.findings.find((f) => f.key === 'SLOPE_GEOTECHNICAL_BURDEN');
+    assert.strictEqual(slopeFinding?.active, true);
+    assert.ok(slopeFinding?.statute.includes('CoCT MPBL Schedule 3 (DMS) Item 126'));
+    assert.ok(slopeFinding?.statute.includes('National Building Regulations and Building Standards Act 103 of 1977'));
+    assert.ok(slopeFinding?.statute.includes('SANS 10400-H'));
+    assert.ok(!JSON.stringify(slopeFinding).includes('MPBL §161'));
+    assert.ok(!JSON.stringify(slopeFinding).includes('DMS Section 161'));
+  });
+
+  await t.test('15. Fail-Closed Sub-Screener Evidence Guard Rejects Empty, Partial, and UNKNOWN_COVERAGE', () => {
     const sg26 = 'C01600070000102900000';
 
     // Empty subScreeners object must fail closed even with SERVER_VERIFIED_SPATIAL
@@ -406,7 +451,7 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
     assert.strictEqual(fullSub.verdict, 'NO_IDENTIFIED_BLOCKERS_ADVISORY');
   });
 
-  await t.test('15. CADASTRE_PARCELS_STORE and handleStatutoryBlockerRequest Fail-Closed Provenance & Undefined Hazard Flags', async () => {
+  await t.test('16. CADASTRE_PARCELS_STORE and handleStatutoryBlockerRequest Fail-Closed Provenance & Undefined Hazard Flags', async () => {
     // Every demo fixture record in CADASTRE_PARCELS_STORE must explicitly declare isAuthoritative: false
     assert.ok(CADASTRE_PARCELS_STORE.length > 0);
     for (const record of CADASTRE_PARCELS_STORE) {
