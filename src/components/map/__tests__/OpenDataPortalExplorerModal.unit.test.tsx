@@ -369,4 +369,104 @@ describe('OpenDataPortalExplorerModal honest toasts & tabular guards', () => {
       },
     );
   });
+
+  it('disables Download GeoJSON for tabular datasets in inspector while keeping Download CSV enabled', async () => {
+    await withModalDom(
+      async () =>
+        new Response(
+          JSON.stringify({
+            features: [{ attributes: { OFFICIAL_SUBURB: 'RONDEBOSCH', GV2025_VAL: 5100000 } }],
+            exceededTransferLimit: false,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      async ({ doc, act }) => {
+        const valuationsCard = findCardByTitle(doc, 'Municipal Valuations Roll');
+        const titleBtn = valuationsCard.querySelector('h3 button') as HTMLButtonElement | null;
+        assert.ok(titleBtn);
+
+        await act(async () => {
+          titleBtn.click();
+          await new Promise((r) => setTimeout(r, 25));
+        });
+
+        const aside = doc.querySelector('aside');
+        assert.ok(aside, 'Expected inspector aside pane');
+        const geoJsonBtn = Array.from(aside.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Download GeoJSON'),
+        ) as HTMLButtonElement | undefined;
+        const csvBtn = Array.from(aside.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Download CSV'),
+        ) as HTMLButtonElement | undefined;
+
+        assert.ok(geoJsonBtn, 'Expected Download GeoJSON button');
+        assert.ok(csvBtn, 'Expected Download CSV button');
+        assert.equal(geoJsonBtn.disabled, true, 'Download GeoJSON must be disabled for tabular datasets');
+        assert.equal(csvBtn.disabled, false, 'Download CSV must remain enabled for tabular datasets');
+      },
+    );
+  });
+
+  it('never reuses the 15-row preview sample for Add to Map or Spreadsheet after inspecting a dataset', async () => {
+    const requestedLimits: number[] = [];
+    await withModalDom(
+      async (url) => {
+        const upstream = new URL(decodeURIComponent(url.replace('/api/proxy?url=', '')));
+        const limit = Number(upstream.searchParams.get('resultRecordCount') ?? '0');
+        requestedLimits.push(limit);
+        const features = Array.from({ length: limit }, (_, idx) => ({
+          type: 'Feature',
+          id: idx + 1,
+          geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
+          properties: { STOP_NAME: `Stop ${idx + 1}` },
+        }));
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features,
+            exceededTransferLimit: false,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+      async ({ doc, act, addCalls, spreadsheetCalls }) => {
+        const mycitiCard = findCardByTitle(doc, 'MyCiTi Bus Stations');
+        const titleBtn = mycitiCard.querySelector('h3 button') as HTMLButtonElement | null;
+        assert.ok(titleBtn);
+
+        // 1. Preview loads 15 rows
+        await act(async () => {
+          titleBtn.click();
+          await new Promise((r) => setTimeout(r, 30));
+        });
+
+        const aside = doc.querySelector('aside');
+        assert.ok(aside);
+        assert.match(aside.textContent ?? '', /15 rows/);
+
+        // 2. Add to Map must fetch 100 rows, NOT reuse 15-row preview
+        const inspectorAddBtn = Array.from(aside.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Add to Map'),
+        ) as HTMLButtonElement;
+        await act(async () => {
+          inspectorAddBtn.click();
+          await new Promise((r) => setTimeout(r, 30));
+        });
+        assert.equal(addCalls.length, 1);
+        assert.equal(addCalls[0].count, 100);
+
+        // 3. Spreadsheet must fetch 250 rows, NOT reuse 15-row preview
+        const inspectorSheetBtn = Array.from(aside.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Spreadsheet'),
+        ) as HTMLButtonElement;
+        await act(async () => {
+          inspectorSheetBtn.click();
+          await new Promise((r) => setTimeout(r, 30));
+        });
+        assert.equal(spreadsheetCalls.length, 1);
+        assert.equal(spreadsheetCalls[0].count, 250);
+        assert.deepEqual(requestedLimits, [15, 100, 250]);
+      },
+    );
+  });
 });

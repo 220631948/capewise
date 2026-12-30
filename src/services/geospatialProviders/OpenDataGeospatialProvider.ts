@@ -41,6 +41,7 @@
  *     Normalized DiscoveredGeospatialLayer arrays, GeospatialLayerMetadata, and ProviderHealthStatus
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Updated getLayerMetadata and added resolveLayerById to resolve live-discovered layers via unified openDataCatalogRepository.
  *   - Extracted shared Open Data layer mapping, catalog loading, metadata lookup,
  *     and /api/proxy health checks from CityOfCapeTownProvider and WesternCapeProvider
  *
@@ -59,7 +60,10 @@ import type {
   GeospatialLayerMetadata,
   ProviderHealthStatus
 } from '@/types/geospatialProvider';
-import { CURATED_OPEN_DATASETS } from '@/services/openDataCatalogService';
+import {
+  CURATED_OPEN_DATASETS,
+  openDataCatalogRepository
+} from '@/services/openDataCatalogService';
 import type { OpenDatasetItem } from '@/types/openData';
 import type { FeatureCollection } from 'geojson';
 import { filterDiscoveredLayers, findLayerMetadata } from './providerLayerHelpers';
@@ -198,8 +202,28 @@ export abstract class OpenDataGeospatialProvider<
     return filterDiscoveredLayers(this.catalogLayers, query, category);
   }
 
+  async resolveLayerById(layerId: string): Promise<DiscoveredGeospatialLayer | null> {
+    const curated = this.catalogLayers.find(l => l.id === layerId);
+    if (curated) {
+      return curated;
+    }
+
+    const dataset = await openDataCatalogRepository.resolveDatasetById(layerId);
+    if (!dataset || dataset.sourcePortal !== this.sourcePortal) {
+      return null;
+    }
+
+    return this.mapOpenDatasetToDiscoveredLayer(dataset);
+  }
+
   async getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null> {
-    return findLayerMetadata(this.catalogLayers, layerId);
+    const curatedMetadata = findLayerMetadata(this.catalogLayers, layerId);
+    if (curatedMetadata) {
+      return curatedMetadata;
+    }
+
+    const resolved = await this.resolveLayerById(layerId);
+    return resolved ? resolved.metadata : null;
   }
 
   abstract fetchGeoJson(

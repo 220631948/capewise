@@ -47,6 +47,7 @@
  *     Aggregated DiscoveredGeospatialLayer arrays and health reports
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Updated resolveLayer to prefer provider.resolveLayerById so live-discovered layers resolve both after search and on cold lookup.
  *   - Built to fulfill the CapeWise Extensible Provider Architecture specification
  *   - Automatically seeds City of Cape Town, Western Cape, Earth Engine, and OpenGeoJson providers
  *   - 2026-09-09: Registered OpenMeteoWeatherProvider, FirmsFireProvider, UsgsSeismicProvider, OsmTransportProvider
@@ -209,6 +210,14 @@ export class GeospatialProviderRegistry {
   ): Promise<{ layer: DiscoveredGeospatialLayer; provider: GeospatialDataProvider } | null> {
     for (const provider of this.providers.values()) {
       try {
+        if (typeof provider.resolveLayerById === 'function') {
+          const resolved = await provider.resolveLayerById(layerId);
+          if (resolved) {
+            return { layer: resolved, provider };
+          }
+          continue;
+        }
+
         const layers = await provider.discoverLayers();
         const found = layers.find(l => l.id === layerId);
         if (found) {

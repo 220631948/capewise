@@ -41,6 +41,7 @@ import React from 'react';
 import { Layers, Loader2, TableIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { OpenDatasetItem } from '@/types/openData';
+import { getDatasetCapabilities } from '@/services/openDataCatalogService';
 
 export interface CuratedTabProps {
   filteredCurated: OpenDatasetItem[];
@@ -67,7 +68,9 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
       No datasets match your search criteria. Try a different search term or category.
     </div>
   ) : (
-    filteredCurated.map(item => (
+    filteredCurated.map(item => {
+      const capabilities = getDatasetCapabilities(item);
+      return (
       <article
         key={item.id}
         className={cn(
@@ -130,10 +133,10 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
             <button
               type="button"
               onClick={() => handleAddToMap(item)}
-              disabled={item.geometryType === 'table' || activeActionId === item.id}
+              disabled={!capabilities.canAddToMap || activeActionId === item.id}
               className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary rounded-lg flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               title={
-                item.geometryType === 'table'
+                !capabilities.canAddToMap
                   ? 'Tabular dataset — open in Spreadsheet or export CSV instead'
                   : 'Add as interactive layer to MapLibre'
               }
@@ -148,8 +151,8 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
             <button
               type="button"
               onClick={() => handleOpenSpreadsheet(item)}
-              disabled={activeActionId === item.id}
-              className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-muted hover:bg-canvas text-fg-primary rounded-lg flex items-center gap-1 transition-colors cursor-pointer border border-border-default disabled:opacity-50"
+              disabled={!capabilities.canOpenSpreadsheet || activeActionId === item.id}
+              className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-muted hover:bg-canvas text-fg-primary rounded-lg flex items-center gap-1 transition-colors cursor-pointer border border-border-default disabled:opacity-50 disabled:cursor-not-allowed"
               title="Open in Cadastre Spreadsheet Workbench"
             >
               <TableIcon className="w-3.5 h-3.5 text-state-success" />
@@ -158,7 +161,8 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
           </div>
         </div>
       </article>
-    ))
+      );
+    })
   )}
 </div>
     </div>

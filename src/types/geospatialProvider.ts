@@ -181,6 +181,11 @@ export interface GeospatialDataProvider {
   getLayerMetadata(layerId: string): Promise<GeospatialLayerMetadata | null>;
 
   /**
+   * Optional direct resolver for a specific layer ID (including live-discovered layers).
+   */
+  resolveLayerById?(layerId: string): Promise<DiscoveredGeospatialLayer | null>;
+
+  /**
    * Optional GeoJSON fetcher for vector layers.
    */
   fetchGeoJson?(

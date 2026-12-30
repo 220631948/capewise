@@ -37,6 +37,7 @@
  *     Normalized DiscoveredGeospatialLayer metadata and EPSG:4326 FeatureCollections
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Updated fetchGeoJson to resolve curated and live-discovered cct-live-* layers via unified resolveOpenDatasetById.
  *   - Integrated into CapeWise Extensible Provider Architecture
  *   - Extracted shared Open Data mapping, health checks, and metadata lookup to OpenDataGeospatialProvider
  *   - Live proxying routes exclusively through /api/proxy to maintain zero-token client security
@@ -50,8 +51,8 @@
 
 import type { DiscoveredGeospatialLayer } from '@/types/geospatialProvider';
 import {
-  getOpenDatasetById,
   queryOpenDatasetGeoJson,
+  resolveOpenDatasetById,
   searchLiveArcGisHub
 } from '@/services/openDataCatalogService';
 import type { FeatureCollection } from 'geojson';
@@ -116,8 +117,8 @@ export class CityOfCapeTownProvider extends OpenDataGeospatialProvider<'cct_arcg
       whereClause?: string;
     }
   ): Promise<FeatureCollection> {
-    // ⚡ O(1) Map lookup instead of O(N) array search
-    const item = getOpenDatasetById(layerId);
+    // Resolve from unified curated + TTL-cached live ArcGIS Hub catalog repository
+    const item = await resolveOpenDatasetById(layerId);
     if (!item) {
       throw new Error(`Layer ${layerId} not found in City of Cape Town catalog`);
     }

@@ -39,6 +39,7 @@ import React from 'react';
 import { Loader2, Layers } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { OpenDatasetItem } from '@/types/openData';
+import { getDatasetCapabilities } from '@/services/openDataCatalogService';
 
 export interface LiveSearchTabProps {
   liveSearchResults: OpenDatasetItem[];
@@ -66,7 +67,9 @@ export const LiveSearchTab: React.FC<LiveSearchTabProps> = ({
   </div>
 
   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-    {liveSearchResults.map(item => (
+    {liveSearchResults.map(item => {
+      const capabilities = getDatasetCapabilities(item);
+      return (
       <article
         key={item.id}
         className={cn(
@@ -102,15 +105,21 @@ export const LiveSearchTab: React.FC<LiveSearchTabProps> = ({
           <button
             type="button"
             onClick={() => handleAddToMap(item)}
-            disabled={activeActionId === item.id}
-            className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary rounded-lg flex items-center gap-1 cursor-pointer"
+            disabled={!capabilities.canAddToMap || activeActionId === item.id}
+            title={
+              !capabilities.canAddToMap
+                ? 'Tabular dataset — open in Spreadsheet or export CSV instead'
+                : 'Add as interactive layer to MapLibre'
+            }
+            className="min-h-[36px] px-2.5 py-1 text-xs font-semibold bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary rounded-lg flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Layers className="w-3.5 h-3.5" />
             <span>Add to Map</span>
           </button>
         </div>
       </article>
-    ))}
+      );
+    })}
   </div>
 </div>
     </div>

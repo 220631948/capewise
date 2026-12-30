@@ -45,6 +45,7 @@
  *     Layer addition callbacks, spreadsheet data sync, and browser file exports
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Replaced previewPayload reuse with mode-keyed OpenDataQueryOrchestrator, added paginated export progress/cancellation and truncation notices, and enforced shared getDatasetCapabilities across inspector controls.
  *   - 2026-12-29: Disabled map overlay injection for tabular datasets, added explicit error state in preview pane, and replaced 0-record success/info toasts with warning toasts while surfacing destructive error toasts on upstream failures.
  *   - 2026-11-08: Added flex-wrap and min-h-[44px] touch target to category chips to prevent clipping "Civic & Community" (UI-004).
  *   - Multi-provider architecture: Unified Hub uniting CoCT, WCG, Earth Engine, and Open GeoJSON
@@ -62,7 +63,7 @@
  * ============================================================
  */
 
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { CuratedTab } from './openData/CuratedTab';
 import { LiveSearchTab } from './openData/LiveSearchTab';
 import { EarthEngineTab } from './openData/EarthEngineTab';
@@ -87,13 +88,17 @@ import type { OpenDatasetItem, OpenDatasetCategory, OpenDatasetFeaturePayload } 
 import type { DiscoveredGeospatialLayer, ProviderHealthStatus } from '@/types/geospatialProvider';
 import {
   CURATED_OPEN_DATASETS,
-  queryOpenDatasetGeoJson,
-  queryOpenDatasetTable,
-  tablePayloadToFeaturePayload,
+  getDatasetCapabilities,
   searchLiveArcGisHub,
   exportDatasetToGeoJson,
   exportDatasetToCsv
 } from '@/services/openDataCatalogService';
+import {
+  createOpenDataQueryOrchestrator,
+  isAbortError,
+  type OpenDataQueryOrchestrator,
+  type OpenDataQueryProgress
+} from '@/services/openDataQueryOrchestrator';
 import { geospatialProviderRegistry } from '@/services/geospatialProviders/GeospatialProviderRegistry';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
@@ -137,6 +142,30 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   const [liveSearchResults, setLiveSearchResults] = useState<OpenDatasetItem[]>([]);
   const [isSearchingLive, setIsSearchingLive] = useState(false);
   const [activeActionId, setActiveActionId] = useState<string | null>(null);
+  const [queryProgress, setQueryProgress] = useState<OpenDataQueryProgress | null>(null);
+  const orchestratorRef = useRef<OpenDataQueryOrchestrator>(createOpenDataQueryOrchestrator());
+  const activeAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!isOpen && activeAbortRef.current) {
+      activeAbortRef.current.abort();
+      activeAbortRef.current = null;
+      setQueryProgress(null);
+    }
+    return () => {
+      if (activeAbortRef.current) {
+        activeAbortRef.current.abort();
+        activeAbortRef.current = null;
+      }
+    };
+  }, [isOpen]);
+
+  const cancelActiveQuery = useCallback(() => {
+    if (activeAbortRef.current) {
+      activeAbortRef.current.abort();
+      activeAbortRef.current = null;
+    }
+  }, []);
 
   // Earth Engine state
   const [eeHealth, setEeHealth] = useState<ProviderHealthStatus | null>(null);
@@ -203,17 +232,6 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
     }
   }, [activeTab, searchQuery, executeLiveSearch, loadEarthEngineData]);
 
-  const fetchDatasetPayload = async (
-    dataset: OpenDatasetItem,
-    limit: number
-  ): Promise<OpenDatasetFeaturePayload> => {
-    if (dataset.geometryType === 'table') {
-      const tablePayload = await queryOpenDatasetTable(dataset, { limit });
-      return tablePayloadToFeaturePayload(tablePayload);
-    }
-    return queryOpenDatasetGeoJson(dataset, { limit });
-  };
-
   // Load preview features when a dataset is selected for inspection
   const handleInspect = async (dataset: OpenDatasetItem) => {
     setInspectingDataset(dataset);
@@ -221,7 +239,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
     setPreviewError(null);
     setIsLoadingPreview(true);
     try {
-      const payload = await fetchDatasetPayload(dataset, 15);
+      const payload = await orchestratorRef.current.fetch(dataset, 'preview');
       setPreviewPayload(payload);
     } catch (err) {
       const message =
@@ -239,7 +257,8 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
   // Add dataset to map
   const handleAddToMap = async (dataset: OpenDatasetItem) => {
-    if (dataset.geometryType === 'table') {
+    const capabilities = getDatasetCapabilities(dataset);
+    if (!capabilities.canAddToMap) {
       toast({
         variant: 'warning',
         title: 'Tabular Dataset',
@@ -250,13 +269,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
     setActiveActionId(dataset.id);
     try {
-      let payload =
-        previewPayload?.datasetId === dataset.id && previewPayload.recordCount > 0
-          ? previewPayload
-          : null;
-      if (!payload) {
-        payload = await queryOpenDatasetGeoJson(dataset, { limit: 100 });
-      }
+      const payload = await orchestratorRef.current.fetch(dataset, 'map');
 
       if (payload.recordCount === 0) {
         toast({
@@ -290,15 +303,22 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
   // Open dataset in Spreadsheet Workbench
   const handleOpenSpreadsheet = async (dataset: OpenDatasetItem) => {
+    const capabilities = getDatasetCapabilities(dataset);
+    if (!capabilities.canOpenSpreadsheet) {
+      return;
+    }
+
+    cancelActiveQuery();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
     setActiveActionId(dataset.id);
+    setQueryProgress(null);
+
     try {
-      let payload =
-        previewPayload?.datasetId === dataset.id && previewPayload.recordCount > 0
-          ? previewPayload
-          : null;
-      if (!payload) {
-        payload = await fetchDatasetPayload(dataset, 250);
-      }
+      const payload = await orchestratorRef.current.fetch(dataset, 'spreadsheet', {
+        signal: controller.signal,
+        onProgress: progress => setQueryProgress(progress)
+      });
 
       if (payload.recordCount === 0) {
         toast({
@@ -314,12 +334,26 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
         onClose();
       }
 
+      const truncationNotice = payload.truncated
+        ? ' Result reached the spreadsheet safety limit; additional records exist upstream.'
+        : '';
+
       toast({
-        variant: 'info',
-        title: 'Opened in Spreadsheet Workbench',
-        description: `Synced ${payload.recordCount} rows into the data table viewer.`
+        variant: payload.truncated ? 'warning' : 'info',
+        title: payload.truncated
+          ? 'Opened in Spreadsheet Workbench (Truncated)'
+          : 'Opened in Spreadsheet Workbench',
+        description: `Synced ${payload.recordCount} rows into the data table viewer.${truncationNotice}`
       });
     } catch (err) {
+      if (isAbortError(err)) {
+        toast({
+          variant: 'info',
+          title: 'Spreadsheet Load Cancelled',
+          description: `Cancelled loading rows for ${dataset.title}.`
+        });
+        return;
+      }
       toast({
         variant: 'destructive',
         title: 'Spreadsheet Sync Failed',
@@ -327,6 +361,10 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
           err instanceof Error ? err.message : `Failed to load attributes for ${dataset.title}.`
       });
     } finally {
+      if (activeAbortRef.current === controller) {
+        activeAbortRef.current = null;
+      }
+      setQueryProgress(null);
       setActiveActionId(null);
     }
   };
@@ -393,14 +431,28 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
   // Export handlers
   const handleExportGeoJson = async (dataset: OpenDatasetItem) => {
+    const capabilities = getDatasetCapabilities(dataset);
+    if (!capabilities.canExportGeoJson) {
+      toast({
+        variant: 'warning',
+        title: 'Tabular Dataset',
+        description: `${dataset.title} has no map geometry. Export CSV instead.`
+      });
+      return;
+    }
+
+    cancelActiveQuery();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+    setActiveActionId(dataset.id);
+    setQueryProgress(null);
+
     try {
-      let payload =
-        previewPayload?.datasetId === dataset.id && previewPayload.recordCount > 0
-          ? previewPayload
-          : null;
-      if (!payload) {
-        payload = await queryOpenDatasetGeoJson(dataset, { limit: 500 });
-      }
+      const payload = await orchestratorRef.current.fetch(dataset, 'export', {
+        signal: controller.signal,
+        onProgress: progress => setQueryProgress(progress)
+      });
+
       if (payload.recordCount === 0) {
         toast({
           variant: 'warning',
@@ -409,30 +461,59 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
         });
         return;
       }
+
       exportDatasetToGeoJson(payload);
+
+      const truncationNotice = payload.truncated
+        ? ' Export reached the safety cap; additional records exist in the upstream service.'
+        : '';
+
       toast({
-        variant: 'success',
-        title: 'GeoJSON Exported',
-        description: formatExportToastSummary('geojson', payload.recordCount)
+        variant: payload.truncated ? 'warning' : 'success',
+        title: payload.truncated ? 'GeoJSON Exported (Truncated)' : 'GeoJSON Exported',
+        description: `${formatExportToastSummary('geojson', payload.recordCount)}${truncationNotice}`
       });
     } catch (err) {
+      if (isAbortError(err)) {
+        toast({
+          variant: 'info',
+          title: 'Export Cancelled',
+          description: `Cancelled GeoJSON export for ${dataset.title}.`
+        });
+        return;
+      }
       toast({
         variant: 'destructive',
         title: 'Export Failed',
         description: err instanceof Error ? err.message : 'Could not generate GeoJSON file.'
       });
+    } finally {
+      if (activeAbortRef.current === controller) {
+        activeAbortRef.current = null;
+      }
+      setQueryProgress(null);
+      setActiveActionId(null);
     }
   };
 
   const handleExportCsv = async (dataset: OpenDatasetItem) => {
+    const capabilities = getDatasetCapabilities(dataset);
+    if (!capabilities.canExportCsv) {
+      return;
+    }
+
+    cancelActiveQuery();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+    setActiveActionId(dataset.id);
+    setQueryProgress(null);
+
     try {
-      let payload =
-        previewPayload?.datasetId === dataset.id && previewPayload.recordCount > 0
-          ? previewPayload
-          : null;
-      if (!payload) {
-        payload = await fetchDatasetPayload(dataset, 500);
-      }
+      const payload = await orchestratorRef.current.fetch(dataset, 'export', {
+        signal: controller.signal,
+        onProgress: progress => setQueryProgress(progress)
+      });
+
       if (payload.recordCount === 0) {
         toast({
           variant: 'warning',
@@ -441,20 +522,44 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
         });
         return;
       }
+
       exportDatasetToCsv(payload);
+
+      const truncationNotice = payload.truncated
+        ? ' Export reached the safety cap; additional records exist in the upstream service.'
+        : '';
+
       toast({
-        variant: 'success',
-        title: 'CSV Exported',
-        description: `Downloaded ${payload.recordCount} attribute rows.`
+        variant: payload.truncated ? 'warning' : 'success',
+        title: payload.truncated ? 'CSV Exported (Truncated)' : 'CSV Exported',
+        description: `Downloaded ${payload.recordCount} attribute rows.${truncationNotice}`
       });
     } catch (err) {
+      if (isAbortError(err)) {
+        toast({
+          variant: 'info',
+          title: 'Export Cancelled',
+          description: `Cancelled CSV export for ${dataset.title}.`
+        });
+        return;
+      }
       toast({
         variant: 'destructive',
         title: 'Export Failed',
         description: err instanceof Error ? err.message : 'Could not generate CSV file.'
       });
+    } finally {
+      if (activeAbortRef.current === controller) {
+        activeAbortRef.current = null;
+      }
+      setQueryProgress(null);
+      setActiveActionId(null);
     }
   };
+
+  const inspectingCapabilities = inspectingDataset
+    ? getDatasetCapabilities(inspectingDataset)
+    : null;
 
   if (!isOpen) return null;
 
@@ -723,16 +828,38 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
                   {/* Action Buttons */}
                   <div className="pt-4 border-t border-border-default space-y-2">
+                    {queryProgress && queryProgress.datasetId === inspectingDataset.id && (
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-muted border border-border-default text-[11px] font-mono text-fg-secondary"
+                      >
+                        <span className="flex items-center gap-1.5 min-w-0 truncate">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-primary-600 dark:text-primary-400" />
+                          <span className="truncate">
+                            Fetching page {queryProgress.pagesFetched}/{queryProgress.maxPages} ({queryProgress.rowsFetched} rows)
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={cancelActiveQuery}
+                          className="min-h-[28px] px-2 py-0.5 rounded bg-canvas hover:bg-elevated border border-border-default text-fg-primary font-semibold cursor-pointer shrink-0"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => handleAddToMap(inspectingDataset)}
                         disabled={
-                          inspectingDataset.geometryType === 'table' ||
+                          !inspectingCapabilities?.canAddToMap ||
                           activeActionId === inspectingDataset.id
                         }
                         title={
-                          inspectingDataset.geometryType === 'table'
+                          !inspectingCapabilities?.canAddToMap
                             ? 'Tabular dataset — open in Spreadsheet or export CSV instead'
                             : 'Add as interactive layer to MapLibre'
                         }
@@ -744,8 +871,11 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                       <button
                         type="button"
                         onClick={() => handleOpenSpreadsheet(inspectingDataset)}
-                        disabled={activeActionId === inspectingDataset.id}
-                        className="min-h-[44px] px-3 py-2 bg-muted hover:bg-canvas text-fg-primary font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-border-default"
+                        disabled={
+                          !inspectingCapabilities?.canOpenSpreadsheet ||
+                          activeActionId === inspectingDataset.id
+                        }
+                        className="min-h-[44px] px-3 py-2 bg-muted hover:bg-canvas text-fg-primary font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-border-default disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <TableIcon className="w-4 h-4 text-state-success" />
                         Spreadsheet
@@ -756,7 +886,16 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                       <button
                         type="button"
                         onClick={() => handleExportGeoJson(inspectingDataset)}
-                        className="min-h-[36px] px-2 py-1 bg-muted hover:bg-canvas text-fg-primary text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-border-default cursor-pointer"
+                        disabled={
+                          !inspectingCapabilities?.canExportGeoJson ||
+                          activeActionId === inspectingDataset.id
+                        }
+                        title={
+                          !inspectingCapabilities?.canExportGeoJson
+                            ? 'Tabular dataset — GeoJSON export is unavailable; download CSV instead'
+                            : 'Download dataset as GeoJSON'
+                        }
+                        className="min-h-[36px] px-2 py-1 bg-muted hover:bg-canvas text-fg-primary text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-border-default cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Download className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
                         Download GeoJSON
@@ -764,7 +903,11 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                       <button
                         type="button"
                         onClick={() => handleExportCsv(inspectingDataset)}
-                        className="min-h-[36px] px-2 py-1 bg-muted hover:bg-canvas text-fg-primary text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-border-default cursor-pointer"
+                        disabled={
+                          !inspectingCapabilities?.canExportCsv ||
+                          activeActionId === inspectingDataset.id
+                        }
+                        className="min-h-[36px] px-2 py-1 bg-muted hover:bg-canvas text-fg-primary text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-border-default cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <FileSpreadsheet className="w-3.5 h-3.5 text-state-warning" />
                         Download CSV
