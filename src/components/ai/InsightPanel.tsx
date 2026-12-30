@@ -69,8 +69,8 @@ import type { AiProvider } from '@/lib/firebaseAi';
 
 interface InsightPanelProps {
   feature: ParcelRecord;
-  valuationResult?: any;
-  riskAssessment?: any;
+  valuationResult?: unknown;
+  riskAssessment?: unknown;
 }
 
 interface MapsInsightContext {
