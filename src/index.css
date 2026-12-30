@@ -860,7 +860,8 @@
   scroll-padding-left: var(--scroll-padding-left, var(--scroll-padding-frozen-cols));
 }
 
-.scroll-pad-has-bottom-bar:has([data-fixed-bottom-bar="true"]) {
+.scroll-pad-has-bottom-bar:has([data-fixed-bottom-bar="true"]),
+main:has([data-fixed-bottom-bar="true"]) .scroll-pad-has-bottom-bar {
   scroll-padding-bottom: var(--scroll-padding-bottom, var(--scroll-padding-bottom-bar));
 }
 
