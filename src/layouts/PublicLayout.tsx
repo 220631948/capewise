@@ -134,13 +134,14 @@ export const PublicLayout: React.FC = () => {
               <span className="hidden sm:block lg:hidden xl:block text-surface-200 font-light text-[11px] uppercase tracking-[0.2em] mt-0.5">Urban Property Intelligence</span>
             </div>
           </Link>
-          <nav aria-label="Primary" className="hidden lg:flex items-center lg:gap-1 xl:gap-6 text-[11px] xl:text-xs font-bold text-surface-200 uppercase lg:tracking-normal xl:tracking-wider font-mono">
+          <nav aria-label="Primary" className="hidden lg:flex items-center lg:gap-0.5 xl:gap-2 2xl:gap-6 text-[11px] xl:text-xs font-bold text-surface-200 uppercase lg:tracking-normal xl:tracking-normal 2xl:tracking-wider font-mono">
             {/* min-h-[44px] satisfies WCAG 2.2 touch target sizing */}
-            <Link to="/app/map" className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
-            <Link to="/rates" className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Rates Calculator</Link>
-            <Link to="/str-screener" className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">STR Screener</Link>
-            <Link to="/sources" className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
-            <Link to="/verify" className="inline-flex min-h-[44px] py-1.5 px-1.5 xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Verify Report</Link>
+            <Link to="/app/map" className="inline-flex min-h-[44px] py-1.5 px-1.5 2xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
+            <Link to="/rates" className="inline-flex min-h-[44px] py-1.5 px-1.5 2xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Rates Calculator</Link>
+            <Link to="/second-dwelling" className="inline-flex min-h-[44px] py-1.5 px-1.5 2xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Second Dwelling</Link>
+            <Link to="/str-screener" className="inline-flex min-h-[44px] py-1.5 px-1.5 2xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">STR Screener</Link>
+            <Link to="/sources" className="inline-flex min-h-[44px] py-1.5 px-1.5 2xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
+            <Link to="/verify" className="inline-flex min-h-[44px] py-1.5 px-1.5 2xl:px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Verify Report</Link>
           </nav>
           <div className="flex items-center gap-1.5 sm:gap-3 lg:gap-2 xl:gap-3 shrink-0">
             <MotionToggle surface="public" />
@@ -211,6 +212,13 @@ export const PublicLayout: React.FC = () => {
                 className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Rates Calculator
+              </Link>
+              <Link
+                to="/second-dwelling"
+                onClick={() => setMobileNavOpen(false)}
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                Second Dwelling
               </Link>
               <Link
                 to="/str-screener"
@@ -291,6 +299,7 @@ export const PublicLayout: React.FC = () => {
           <div className="flex items-center gap-4 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono flex-wrap">
             <Link to="/app/map" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
             <Link to="/rates" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Rates Calculator</Link>
+            <Link to="/second-dwelling" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Second Dwelling</Link>
             <Link to="/str-screener" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">STR Screener</Link>
             <Link to="/sources" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
             <Link to="/verify" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Verify Report</Link>
