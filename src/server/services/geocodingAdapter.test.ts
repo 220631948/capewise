@@ -409,13 +409,13 @@ describe('/api/proxy and 08-licence-registry.json guardrails', () => {
     const registry = JSON.parse(raw) as {
       datasets: Record<string, { provider: string; status: string; licence: string; attribution: string }>;
     };
-    const data034 = registry.datasets['DATA-034'];
-    const data035 = registry.datasets['DATA-035'];
-    assert.ok(data034, 'DATA-034 (Self-Hosted OSM Nominatim) must be registered');
-    assert.ok(data035, 'DATA-035 (OpenCage Commercial Geocoding API) must be registered');
-    assert.equal(data034.status, 'open');
-    assert.equal(data035.status, 'open');
-    assert.match(data034.attribution, /OpenStreetMap contributors.*ODbL/);
-    assert.match(data035.attribution, /OpenStreetMap contributors.*ODbL/);
+    const data042 = registry.datasets['DATA-042'];
+    const data043 = registry.datasets['DATA-043'];
+    assert.ok(data042, 'DATA-042 (Self-Hosted OSM Nominatim) must be registered');
+    assert.ok(data043, 'DATA-043 (OpenCage Commercial Geocoding API) must be registered');
+    assert.equal(data042.status, 'open');
+    assert.equal(data043.status, 'open');
+    assert.match(data042.attribution, /OpenStreetMap contributors.*ODbL/);
+    assert.match(data043.attribution, /OpenStreetMap contributors.*ODbL/);
   });
 });

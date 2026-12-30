@@ -115,6 +115,6 @@ If `NODE_ENV=production` and neither `OPENCAGE_API_KEY` nor a valid private `GEO
 
 ## 5. Attribution & Licensing
 
-Both OpenCage (OSM-derived results) and self-hosted Nominatim are registered in [`docs/planning/08-licence-registry.json`](../planning/08-licence-registry.json) (`DATA-034`, `DATA-035`). All UI surfaces, reports, and agent evidence items must preserve OpenStreetMap ODbL attribution:
+Both OpenCage (OSM-derived results) and self-hosted Nominatim are registered in [`docs/planning/08-licence-registry.json`](../planning/08-licence-registry.json) (`DATA-042`, `DATA-043`). All UI surfaces, reports, and agent evidence items must preserve OpenStreetMap ODbL attribution:
 
 > `© OpenStreetMap contributors (ODbL)`
