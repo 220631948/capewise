@@ -89,6 +89,9 @@ export type AgentIntent =
   | 'heritage_status'
   | 'flood_risk_check'
   | 'comparable_sales'
+  | 'development_pipeline'
+  | 'grid_capacity'
+  | 'spectral_vegetation'
   | 'parcel_due_diligence'
   | 'bylaw_rag_inquiry'
   | 'unknown';
