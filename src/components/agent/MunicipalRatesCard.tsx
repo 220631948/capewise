@@ -35,11 +35,14 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-29: Initial creation for chained parcel-to-rates workflow.
+ *   - 2026-12-30: Migrated legacy surface-* classes to semantic theme tokens
+ *     (bg-elevated, bg-canvas, bg-muted, text-fg-primary, text-fg-secondary,
+ *     border-border-default) to stay within the ui:tokens legacy ceiling.
  *
  * AI AGENT NOTES:
- *   - Use only semantic tokens from src/index.css (surface-*, primary-*,
- *     state-*, focus-ring). Never raw hex, white/black/slate/zinc/indigo,
- *     or surface-950.
+ *   - Use only semantic tokens from src/index.css (bg-canvas/elevated/muted,
+ *     text-fg-primary/secondary, border-border-default, primary-*, state-*,
+ *     focus-ring). Never raw hex, white/black/slate/zinc/indigo, or surface-950.
  *   - Keep all copy >= 11px and free of internal governance markers.
  * ============================================================
  */
@@ -108,21 +111,21 @@ export const MunicipalRatesCard: React.FC<MunicipalRatesCardProps> = ({
       aria-label="City of Cape Town Municipal Rates Estimate"
       data-testid="municipal-rates-card"
       className={cn(
-        'rounded-xl border border-surface-200 bg-surface-50 p-3.5 space-y-3 text-xs text-surface-800',
+        'rounded-xl border border-border-default bg-elevated p-3.5 space-y-3 text-xs text-fg-primary',
         className
       )}
     >
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-2 pb-2 border-b border-surface-200">
+      <div className="flex flex-wrap items-start justify-between gap-2 pb-2 border-b border-border-default">
         <div className="flex items-center gap-2 min-w-0">
           <div className="p-1.5 rounded-lg bg-primary-50 text-primary-600 shrink-0">
             <Calculator className="w-4 h-4" aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <h3 className="text-xs font-bold text-surface-900 leading-tight">
+            <h3 className="text-xs font-bold text-fg-primary leading-tight">
               CoCT Municipal Rates Summary
             </h3>
-            <p className="text-[11px] text-surface-500">
+            <p className="text-[11px] text-fg-secondary">
               {marketValueZar !== null
                 ? `Market Value: ${formatZarWhole(marketValueZar)}`
                 : 'Market Value Required'}
@@ -187,30 +190,30 @@ export const MunicipalRatesCard: React.FC<MunicipalRatesCardProps> = ({
           {/* FY2026/27 Post-SAPOA Primary Figures */}
           <div className="grid grid-cols-2 gap-2">
             <div className="rounded-lg border border-primary-200 bg-primary-50/50 p-2.5">
-              <p className="text-[11px] font-medium text-surface-600">
+              <p className="text-[11px] font-medium text-fg-secondary">
                 FY2026/27 Monthly Rates
               </p>
               <p
                 data-testid="fy2026-monthly-rates"
-                className="text-sm font-bold text-surface-900 mt-0.5 font-mono"
+                className="text-sm font-bold text-fg-primary mt-0.5 font-mono"
               >
                 {formatZarWhole(fy2026PostSapoa.monthlyRatesZar)}
               </p>
-              <p className="text-[11px] text-surface-500 mt-0.5">
+              <p className="text-[11px] text-fg-secondary mt-0.5">
                 Post-SAPOA (0% VAT)
               </p>
             </div>
-            <div className="rounded-lg border border-surface-200 bg-surface-100/60 p-2.5">
-              <p className="text-[11px] font-medium text-surface-600">
+            <div className="rounded-lg border border-border-default bg-muted p-2.5">
+              <p className="text-[11px] font-medium text-fg-secondary">
                 FY2026/27 Annual Rates
               </p>
               <p
                 data-testid="fy2026-annual-rates"
-                className="text-sm font-bold text-surface-900 mt-0.5 font-mono"
+                className="text-sm font-bold text-fg-primary mt-0.5 font-mono"
               >
                 {formatZarWhole(fy2026PostSapoa.annualRatesZar)}
               </p>
-              <p className="text-[11px] text-surface-500 mt-0.5">
+              <p className="text-[11px] text-fg-secondary mt-0.5">
                 Exempt: {formatZarWhole(fy2026PostSapoa.exemptValueZar)}
               </p>
             </div>
@@ -220,10 +223,10 @@ export const MunicipalRatesCard: React.FC<MunicipalRatesCardProps> = ({
           {fy2025 && monthlyDeltaZar !== null && annualDeltaZar !== null && (
             <div
               data-testid="fy2025-comparison-block"
-              className="rounded-lg border border-surface-200 bg-surface-100/40 p-2.5 space-y-2"
+              className="rounded-lg border border-border-default bg-muted p-2.5 space-y-2"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-surface-800">
+                <span className="text-[11px] font-semibold text-fg-primary">
                   FY2025 vs FY2026/27 Post-SAPOA Impact
                 </span>
                 <span
@@ -245,32 +248,32 @@ export const MunicipalRatesCard: React.FC<MunicipalRatesCardProps> = ({
               </div>
 
               <dl className="grid grid-cols-2 gap-2 text-[11px]">
-                <div className="rounded bg-surface-50 px-2 py-1.5 border border-surface-200/70">
-                  <dt className="text-surface-500">FY2025 Monthly</dt>
-                  <dd className="font-mono font-semibold text-surface-900">
+                <div className="rounded bg-canvas px-2 py-1.5 border border-border-default">
+                  <dt className="text-fg-secondary">FY2025 Monthly</dt>
+                  <dd className="font-mono font-semibold text-fg-primary">
                     {formatZarWhole(fy2025.monthlyRatesZar)}
                   </dd>
                 </div>
-                <div className="rounded bg-surface-50 px-2 py-1.5 border border-surface-200/70">
-                  <dt className="text-surface-500">FY2025 Annual</dt>
-                  <dd className="font-mono font-semibold text-surface-900">
+                <div className="rounded bg-canvas px-2 py-1.5 border border-border-default">
+                  <dt className="text-fg-secondary">FY2025 Annual</dt>
+                  <dd className="font-mono font-semibold text-fg-primary">
                     {formatZarWhole(fy2025.annualRatesZar)}
                   </dd>
                 </div>
-                <div className="rounded bg-surface-50 px-2 py-1.5 border border-surface-200/70">
-                  <dt className="text-surface-500">Monthly Delta</dt>
+                <div className="rounded bg-canvas px-2 py-1.5 border border-border-default">
+                  <dt className="text-fg-secondary">Monthly Delta</dt>
                   <dd
                     data-testid="monthly-delta-value"
-                    className="font-mono font-semibold text-surface-900"
+                    className="font-mono font-semibold text-fg-primary"
                   >
                     {formatSignedZar(monthlyDeltaZar)}
                   </dd>
                 </div>
-                <div className="rounded bg-surface-50 px-2 py-1.5 border border-surface-200/70">
-                  <dt className="text-surface-500">Annual Delta</dt>
+                <div className="rounded bg-canvas px-2 py-1.5 border border-border-default">
+                  <dt className="text-fg-secondary">Annual Delta</dt>
                   <dd
                     data-testid="annual-delta-value"
-                    className="font-mono font-semibold text-surface-900"
+                    className="font-mono font-semibold text-fg-primary"
                   >
                     {formatSignedZar(annualDeltaZar)}
                   </dd>
@@ -296,32 +299,32 @@ export const MunicipalRatesCard: React.FC<MunicipalRatesCardProps> = ({
               <span className="text-[11px] font-semibold text-state-warning">
                 Fixed Utilities Excluded
               </span>
-              <code className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-surface-50 border border-state-warning-border text-state-warning">
+              <code className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-canvas border border-state-warning-border text-state-warning">
                 PENDING_PRIMARY_ANNEXURE6_PDF
               </code>
             </div>
-            <p className="text-[11px] text-surface-700 leading-relaxed">
+            <p className="text-[11px] text-fg-primary leading-relaxed">
               Fixed water, sanitation, and refuse availability charges await primary City of Cape Town FY2026/27 Annexure 6 tariff PDF verification and are excluded from numeric totals.
             </p>
           </div>
         </div>
       ) : utilitiesStatus === 'EXCLUDED' ? (
-        <div className="rounded-lg border border-surface-200 bg-surface-100/60 px-2.5 py-2 flex items-center gap-2 text-[11px] text-surface-600">
-          <Info className="w-3.5 h-3.5 text-surface-500 shrink-0" aria-hidden="true" />
+        <div className="rounded-lg border border-border-default bg-muted px-2.5 py-2 flex items-center gap-2 text-[11px] text-fg-secondary">
+          <Info className="w-3.5 h-3.5 text-fg-secondary shrink-0" aria-hidden="true" />
           <span>Fixed utility availability charges excluded (property rates only).</span>
         </div>
       ) : null}
 
       {/* Statutory Disclaimers */}
       {disclaimers.length > 0 && (
-        <div className="pt-2 border-t border-surface-200 space-y-1">
-          <p className="text-[11px] font-semibold text-surface-700 flex items-center gap-1">
-            <AlertTriangle className="w-3.5 h-3.5 text-surface-500 shrink-0" aria-hidden="true" />
+        <div className="pt-2 border-t border-border-default space-y-1">
+          <p className="text-[11px] font-semibold text-fg-primary flex items-center gap-1">
+            <AlertTriangle className="w-3.5 h-3.5 text-fg-secondary shrink-0" aria-hidden="true" />
             <span>Statutory Disclaimers</span>
           </p>
           <ul
             data-testid="rates-disclaimers"
-            className="space-y-1 pl-4 list-disc text-[11px] text-surface-600 leading-relaxed"
+            className="space-y-1 pl-4 list-disc text-[11px] text-fg-secondary leading-relaxed"
           >
             {disclaimers.map((disclaimer, idx) => (
               <li key={idx}>{disclaimer}</li>
