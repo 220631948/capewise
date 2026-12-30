@@ -58,7 +58,7 @@ const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 type AuthContextValue = NonNullable<React.ComponentProps<typeof AuthContext.Provider>['value']>;
 
-function makeAuthValue(): AuthContextValue {
+function makeAuthValue(overrides: Partial<AuthContextValue> = {}): AuthContextValue {
   return {
     user: null,
     claims: null,
@@ -76,6 +76,7 @@ function makeAuthValue(): AuthContextValue {
     role: null,
     refreshCustomClaims: async () => {},
     logPermissionDeniedError: () => {},
+    ...overrides,
   };
 }
 
@@ -185,7 +186,11 @@ async function withDomEnv(
     getToasts: () => ToastSnapshot[];
     dismissToasts: () => void;
     getSignInNavigation: () => { pathname: string; state: unknown } | null;
-    renderInRouter: (element: React.ReactElement, routePath?: string) => Promise<void>;
+    renderInRouter: (
+      element: React.ReactElement,
+      routePath?: string,
+      authOverrides?: Partial<AuthContextValue>
+    ) => Promise<void>;
   }) => Promise<void>
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
@@ -265,12 +270,16 @@ async function withDomEnv(
     return null;
   }
 
-  async function renderInRouter(element: React.ReactElement, routePath = '/app/heritage') {
+  async function renderInRouter(
+    element: React.ReactElement,
+    routePath = '/app/heritage',
+    authOverrides: Partial<AuthContextValue> = {}
+  ) {
     await act(async () => {
       root.render(
         React.createElement(
           AuthContext.Provider,
-          { value: makeAuthValue() },
+          { value: makeAuthValue(authOverrides) },
           React.createElement(
             MemoryRouter,
             { initialEntries: [initialUrl] },
@@ -486,7 +495,7 @@ describe('HeritagePage screening deduplication, failure toast gating, and PDF ex
     }
   });
 
-  it('exports HeritagePage PDF via downloadBlob with application/pdf Blob and 1000ms deferred URL.revokeObjectURL', async () => {
+  it('exports HeritagePage PDF directly for signed-in users via downloadBlob with application/pdf Blob and 1000ms deferred URL.revokeObjectURL', async () => {
     const origCheckLive = HeritageService.checkHeritageStatusLive;
     const origCreateObjectURL = URL.createObjectURL;
     const origRevokeObjectURL = URL.revokeObjectURL;
@@ -508,7 +517,9 @@ describe('HeritagePage screening deduplication, failure toast gating, and PDF ex
 
     try {
       await withDomEnv('/app/heritage', async ({ container, renderInRouter }) => {
-        await renderInRouter(React.createElement(HeritagePage));
+        await renderInRouter(React.createElement(HeritagePage), '/app/heritage', {
+          user: { uid: 'signed-in-user-1', email: 'planner@capewise.test' } as AuthContextValue['user'],
+        });
 
         await waitForCondition(() => {
           const btn = Array.from(container.querySelectorAll('button')).find((b) =>
@@ -559,6 +570,76 @@ describe('HeritagePage screening deduplication, failure toast gating, and PDF ex
       HeritageService.checkHeritageStatusLive = origCheckLive;
       URL.createObjectURL = origCreateObjectURL;
       URL.revokeObjectURL = origRevokeObjectURL;
+    }
+  });
+
+  it('gates guest PDF export behind a sign-in or R450 sealed-dossier prompt without creating a PDF Blob', async () => {
+    const origCheckLive = HeritageService.checkHeritageStatusLive;
+    const origCreateObjectURL = URL.createObjectURL;
+
+    HeritageService.checkHeritageStatusLive = async () => buildMockAssessment();
+
+    const createdBlobs: Blob[] = [];
+    URL.createObjectURL = ((obj: Blob | MediaSource) => {
+      createdBlobs.push(obj as Blob);
+      return 'blob:should-not-happen';
+    }) as typeof URL.createObjectURL;
+
+    try {
+      await withDomEnv('/app/heritage?erf=1423', async ({ container, getSignInNavigation, renderInRouter }) => {
+        await renderInRouter(React.createElement(HeritagePage));
+
+        await waitForCondition(() => {
+          const btn = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes('Export PDF')
+          );
+          return Boolean(btn && !btn.disabled);
+        });
+
+        const exportBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Export PDF')
+        );
+        assert.ok(exportBtn, 'Export PDF button must be present for guests');
+
+        await act(async () => {
+          exportBtn.click();
+        });
+
+        await waitForCondition(() =>
+          Boolean(container.textContent?.includes('Sign in or order a sealed dossier to export PDF'))
+        );
+
+        assert.equal(createdBlobs.length, 0, 'Guests must NOT receive a direct PDF Blob download');
+        assert.ok(
+          container.textContent?.includes('Sign in to Export PDF'),
+          'Guest export gate must offer a Sign in to Export PDF action'
+        );
+        assert.ok(
+          container.textContent?.includes('Order Sealed Dossier (R450)'),
+          'Guest export gate must offer an Order Sealed Dossier (R450) action'
+        );
+
+        const signInExportBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Sign in to Export PDF')
+        );
+        assert.ok(signInExportBtn, 'Expected Sign in to Export PDF button');
+
+        await act(async () => {
+          signInExportBtn.click();
+        });
+
+        const nav = getSignInNavigation();
+        assert.ok(nav, 'Expected navigation to /sign-in');
+        assert.equal(nav.pathname, '/sign-in');
+        assert.deepEqual((nav.state as { from?: unknown })?.from, {
+          pathname: '/app/heritage',
+          search: '?erf=1423',
+          hash: '',
+        });
+      });
+    } finally {
+      HeritageService.checkHeritageStatusLive = origCheckLive;
+      URL.createObjectURL = origCreateObjectURL;
     }
   });
 
@@ -672,6 +753,15 @@ describe('HeritagePage screening deduplication, failure toast gating, and PDF ex
           container.textContent?.includes(getPopiaWarrantyNotice()),
           'getPopiaWarrantyNotice() must remain visible'
         );
+        assert.equal(
+          container.textContent?.includes('Live ODP_SPLIT_3 unavailable'),
+          false,
+          'Live proxied screening must not show static fallback warning above the R450 CTA'
+        );
+        assert.ok(
+          container.textContent?.includes('cct-odp-split3-live'),
+          'Provenance badge should display live cct-odp-split3-live dataSource'
+        );
 
         const ctaBtn = Array.from(container.querySelectorAll('button')).find((b) =>
           b.textContent?.includes('Order Sealed Dossier (R450)')
@@ -708,7 +798,7 @@ describe('HeritagePage screening deduplication, failure toast gating, and PDF ex
     }
   });
 
-  it('hides renovation deal-killer CTA for outside-HPOZ parcels with verified <60yr structures while keeping statutory + POPIA notices visible', async () => {
+  it('renders due-diligence R450 CTA with adapted headline for outside-HPOZ parcels with verified <60yr structures while keeping statutory + POPIA notices visible', async () => {
     const origCheckLive = HeritageService.checkHeritageStatusLive;
     HeritageService.checkHeritageStatusLive = async () =>
       buildMockAssessment({
@@ -731,17 +821,30 @@ describe('HeritagePage screening deduplication, failure toast gating, and PDF ex
       });
 
     try {
-      await withDomEnv('/app/heritage?erf=1423', async ({ container, renderInRouter }) => {
+      await withDomEnv('/app/heritage?erf=1423', async ({ dom, container, renderInRouter }) => {
         await renderInRouter(React.createElement(HeritagePage));
 
         await waitForCondition(() =>
           Boolean(container.textContent?.includes('Outside Mapped HPOZ Extent (Not Heritage-Clear)'))
         );
 
-        assert.equal(
+        assert.ok(
           container.textContent?.includes('Order Sealed Dossier (R450)'),
+          'R450 PermitWise due-diligence CTA must appear for outside-HPOZ parcels as well'
+        );
+        assert.ok(
+          container.textContent?.includes('Confirm Full Permit & Zoning Due Diligence'),
+          'Outside-HPOZ CTA must adapt its headline to full permit & zoning due diligence'
+        );
+        assert.equal(
+          container.textContent?.includes('Flagged Heritage Risk on Erf'),
           false,
-          'Renovation deal-killer CTA should not appear when no HPOZ, buffer, Section 34, or unverified age warning is present'
+          'Outside-HPOZ CTA must not display the flagged-heritage-risk headline'
+        );
+        assert.equal(
+          container.textContent?.includes('Live ODP_SPLIT_3 unavailable'),
+          false,
+          'Live outside-HPOZ screening must not display a static fallback warning'
         );
         assert.ok(
           container.textContent?.includes(HERITAGE_STATUTORY_DISCLAIMER),
@@ -750,6 +853,23 @@ describe('HeritagePage screening deduplication, failure toast gating, and PDF ex
         assert.ok(
           container.textContent?.includes(getPopiaWarrantyNotice()),
           'getPopiaWarrantyNotice() must remain visible'
+        );
+
+        const ctaBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Order Sealed Dossier (R450)')
+        );
+        assert.ok(ctaBtn, 'Expected R450 due-diligence CTA button');
+        await act(async () => {
+          ctaBtn.click();
+        });
+        await waitForCondition(
+          () => Boolean(dom.window.document.body.textContent?.includes('Commercial Checkout')),
+          3000,
+          25
+        );
+        assert.ok(
+          dom.window.document.body.textContent?.includes('Commercial Checkout'),
+          'Clicking outside-HPOZ due-diligence R450 CTA should open CommercialSnapshotCheckoutModal'
         );
       });
     } finally {

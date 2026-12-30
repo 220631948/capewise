@@ -11,8 +11,10 @@
  *   - Persist and retrieve versioned rezoning, heritage, and valuation appeal
  *     dossiers linked to a project and parcel.
  *   - Query GET /api/planning/heritage/:parcelId with live coordinates and
- *     fall back cleanly to HeritageService.checkHeritageStatusLive when
- *     offline or unauthenticated.
+ *     fall back cleanly to HeritageService.checkHeritageStatusLive routed
+ *     through `/api/proxy?url=...` on the configured API origin when
+ *     offline or unauthenticated (preserving CSP compliance and 15-minute
+ *     in-browser HPOZ layer caching).
  *
  * ARCHITECTURE ROLE:
  *   Shared client service consumed by HeritagePage, RezoningWizard,
@@ -26,6 +28,7 @@ import {
   type HeritageCheckOptions,
   type HeritageStatusResult,
 } from '@/services/planning/HeritageService';
+import { ODP_SPLIT_3_HPOZ_URL } from '@/services/planning/hpozLiveAdapter';
 import type {
   SaveStatutoryDossierInput,
   StatutoryDossierRecord,
@@ -172,10 +175,61 @@ export async function saveStatutoryDossier<TPayload = Record<string, unknown>>(
   return body.dossier;
 }
 
+const ODP_SPLIT_3_URL_PARSED = new URL(ODP_SPLIT_3_HPOZ_URL);
+
+function isOdpSplit3HpozUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return (
+      parsed.origin === ODP_SPLIT_3_URL_PARSED.origin &&
+      parsed.pathname === ODP_SPLIT_3_URL_PARSED.pathname
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Rewrites a live upstream HPOZ FeatureServer URL through the public
+ * `/api/proxy?url=...` endpoint on the configured API origin (mirroring
+ * `proxiedFetch` in `cctOpenDataClient.ts`) so unauthenticated browsers
+ * comply with production CSP `connect-src` without weakening CSP rules.
+ */
+export function buildProxiedHpozUrl(targetUrl: string, apiBaseUrl?: string): string {
+  const configuredBase = apiBaseUrl ?? getApiBaseUrl();
+  const origin = configuredBase || (typeof window !== 'undefined' ? window.location.origin : '');
+  if (!origin) {
+    return targetUrl;
+  }
+  if (targetUrl.startsWith('/')) {
+    return `${origin}${targetUrl}`;
+  }
+  const proxyUrl = new URL('/api/proxy', origin);
+  proxyUrl.searchParams.set('url', targetUrl);
+  return proxyUrl.toString();
+}
+
+function createProxiedHpozFetch(fetchImpl: typeof fetch, apiBaseUrl?: string): typeof fetch {
+  return (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const rawUrl =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
+
+    if (isOdpSplit3HpozUrl(rawUrl)) {
+      return fetchImpl(buildProxiedHpozUrl(rawUrl, apiBaseUrl), init);
+    }
+
+    return fetchImpl(input, init);
+  };
+}
+
 /**
  * Fetches live heritage assessment via GET /api/planning/heritage/:parcelId
  * with explicit EPSG:4326 coordinates, falling back to HeritageService.checkHeritageStatusLive
- * if unauthenticated or if the API endpoint is unreachable.
+ * routed through `/api/proxy?url=...` if unauthenticated or if the API endpoint is unreachable.
  */
 export async function fetchLiveHeritageScreening(
   parcelId: string,
@@ -219,11 +273,11 @@ export async function fetchLiveHeritageScreening(
         }
       }
     } catch {
-      // Fall through to direct HeritageService.checkHeritageStatusLive evaluation
+      // Fall through to proxied HeritageService.checkHeritageStatusLive evaluation
     }
   }
 
   return HeritageService.checkHeritageStatusLive(coordinates, options, {
-    fetchImpl,
+    fetchImpl: createProxiedHpozFetch(fetchImpl, deps.apiBaseUrl),
   });
 }

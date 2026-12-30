@@ -16,7 +16,14 @@ import {
   CADASTRE_PARCELS_STORE_PROVENANCE,
 } from '../../source_connectors/cctOpenDataClient.ts';
 import { HeritageService, handleHeritageRequest } from '../planning/HeritageService.ts';
-import { fetchLiveHeritageScreening } from '../statutoryDossierClient.ts';
+import {
+  ODP_SPLIT_3_HPOZ_URL,
+  clearLiveHpozCache,
+} from '../planning/hpozLiveAdapter.ts';
+import {
+  buildProxiedHpozUrl,
+  fetchLiveHeritageScreening,
+} from '../statutoryDossierClient.ts';
 import { buildStatutorySummaryPdf } from '../dossierPdfService.ts';
 
 describe('resolveParcelByErf & statutory pipeline contracts', () => {
@@ -169,6 +176,118 @@ describe('resolveParcelByErf & statutory pipeline contracts', () => {
       durbanville.provenanceNote.toLowerCase().includes('does not mean heritage-clear'),
       'Outside mapped HPOZ must explicitly note it is not heritage-clear'
     );
+  });
+
+  it('routes unauthenticated guest HPOZ fetches through /api/proxy on the API origin and reuses 15-minute browser cache', async () => {
+    clearLiveHpozCache();
+
+    const liveHpozGeoJson = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          id: 101,
+          geometry: {
+            type: 'Polygon',
+            coordinates: [
+              [
+                [18.410, -33.924],
+                [18.418, -33.924],
+                [18.418, -33.918],
+                [18.410, -33.918],
+                [18.410, -33.924],
+              ],
+            ],
+          },
+          properties: {
+            OBJECTID: 101,
+            CNSR_AREA: 'Bo-Kaap HPOZ Live',
+            GZT_NMBR: 'PG 8120',
+            GZT_DATE: '2019-03-29',
+            STTS: 'Promulgated',
+            GRD: 'Grade 1',
+            HPO: 'HPOZ',
+            ML: 'National',
+            STMT_SGNF: 'Historic Bo-Kaap precinct',
+          },
+        },
+      ],
+    };
+
+    const requestedUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      const url =
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      requestedUrls.push(url);
+      return new Response(JSON.stringify(liveHpozGeoJson), {
+        status: 200,
+        headers: { 'Content-Type': 'application/geo+json' },
+      });
+    };
+
+    try {
+      const apiOrigin = 'https://capewise-fd-dev-api.azurewebsites.net';
+      const firstResult = await fetchLiveHeritageScreening(
+        'erf-1423',
+        [18.4135, -33.9210],
+        undefined,
+        {
+          getToken: async () => null,
+          apiBaseUrl: apiOrigin,
+          fetchImpl: mockFetch,
+        }
+      );
+
+      assert.strictEqual(firstResult.verdict, 'INSIDE_MAPPED_HPOZ');
+      assert.strictEqual(firstResult.dataSource, 'cct-odp-split3-live');
+      assert.strictEqual(firstResult.liveFallbackReason, null);
+      assert.strictEqual(firstResult.zoneName, 'Bo-Kaap HPOZ Live');
+      assert.strictEqual(requestedUrls.length, 1, 'Expected exactly one proxied upstream fetch');
+
+      const parsedProxyReq = new URL(requestedUrls[0]);
+      assert.strictEqual(parsedProxyReq.origin, apiOrigin);
+      assert.strictEqual(parsedProxyReq.pathname, '/api/proxy');
+      const proxiedTarget = parsedProxyReq.searchParams.get('url');
+      assert.ok(proxiedTarget, 'Expected ?url= query parameter on /api/proxy request');
+      assert.strictEqual(
+        new URL(proxiedTarget).origin + new URL(proxiedTarget).pathname,
+        ODP_SPLIT_3_HPOZ_URL
+      );
+
+      // Subsequent screening within 15-minute TTL must reuse in-browser cache without re-fetching
+      const secondResult = await fetchLiveHeritageScreening(
+        'erf-5001',
+        [18.6480, -33.8340],
+        { yearBuilt: 2018 },
+        {
+          getToken: async () => null,
+          apiBaseUrl: apiOrigin,
+          fetchImpl: mockFetch,
+        }
+      );
+
+      assert.strictEqual(secondResult.verdict, 'OUTSIDE_MAPPED_EXTENT');
+      assert.strictEqual(secondResult.dataSource, 'cct-odp-split3-live');
+      assert.strictEqual(secondResult.liveFallbackReason, null);
+      assert.strictEqual(
+        requestedUrls.length,
+        1,
+        'Second guest screening within 15 minutes must reuse in-browser HPOZ cache'
+      );
+
+      // Helper contract check
+      const built = buildProxiedHpozUrl(`${ODP_SPLIT_3_HPOZ_URL}?f=geojson`, apiOrigin);
+      assert.strictEqual(
+        built,
+        `${apiOrigin}/api/proxy?url=${encodeURIComponent(`${ODP_SPLIT_3_HPOZ_URL}?f=geojson`)}`
+      );
+    } finally {
+      clearLiveHpozCache();
+    }
   });
 
   it('builds a valid vector PDF summary with provenance and statutory disclaimer', async () => {
