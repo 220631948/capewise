@@ -11,7 +11,7 @@
  *   - Query NASA EOSDIS FIRMS VIIRS active fire detections for Western Cape
  *   - Parse thermal hotspot records (latitude, longitude, brightness, confidence)
  *   - Calculate nearest fire hotspot distance to selected property parcel
- *   - Provide fail-soft seasonal fire risk index when satellite feed is quiet or offline
+ *   - Propagate upstream outages and missing configuration to DataGovernor for STALE/UNAVAILABLE handling
  *   - Maintain EPSG:4326 and Null-Island guardrails
  *
  * ARCHITECTURE ROLE:
@@ -92,44 +92,61 @@ export class FirmsFireProvider implements GeospatialDataProvider {
 
   // Western Cape Bounding Box: [minLon, minLat, maxLon, maxLat]
   private readonly WESTERN_CAPE_BBOX: [number, number, number, number] = [17.5, -35.0, 24.5, -30.5];
+  private static readonly FETCH_TIMEOUT_MS = 10_000;
+  private static readonly HEALTH_TIMEOUT_MS = 4_000;
 
   public async checkHealth(): Promise<ProviderHealthStatus> {
-    const start = Date.now();
+    const startMs = Date.now();
+    const lastChecked = new Date().toISOString();
+
     let targetUrl: string;
     try {
       targetUrl = this.resolveFiresEndpointUrl();
     } catch (err: unknown) {
       return {
         status: 'unconfigured',
-        message: (err as Error)?.message || 'FIRMS API endpoint is not configured',
-        lastChecked: new Date().toISOString(),
-        latencyMs: Date.now() - start
+        message: err instanceof Error ? err.message : 'FIRMS fires endpoint is not configured',
+        lastChecked,
+        latencyMs: Date.now() - startMs
       };
     }
 
     try {
-      const res = await fetch(targetUrl, { signal: AbortSignal.timeout(5000) });
-      const latencyMs = Date.now() - start;
-      if (!res.ok) {
+      const res = await fetch(targetUrl, {
+        signal: AbortSignal.timeout(FirmsFireProvider.HEALTH_TIMEOUT_MS)
+      });
+      const latencyMs = Date.now() - startMs;
+
+      if (res.ok) {
         return {
-          status: 'degraded',
-          message: `FIRMS proxy returned HTTP ${res.status}`,
-          lastChecked: new Date().toISOString(),
+          status: 'ready',
+          message: 'FIRMS Western Cape active fire monitoring service operational',
+          lastChecked,
           latencyMs
         };
       }
+
+      if (res.status >= 500) {
+        return {
+          status: 'offline',
+          message: `FIRMS fires endpoint returned HTTP ${res.status}`,
+          lastChecked,
+          latencyMs
+        };
+      }
+
       return {
-        status: 'ready',
-        message: 'FIRMS Western Cape active fire monitoring service operational',
-        lastChecked: new Date().toISOString(),
+        status: 'degraded',
+        message: `FIRMS fires endpoint returned HTTP ${res.status}`,
+        lastChecked,
         latencyMs
       };
     } catch (err: unknown) {
       return {
         status: 'offline',
-        message: (err as Error)?.message || 'Failed to reach FIRMS active fire endpoint',
-        lastChecked: new Date().toISOString(),
-        latencyMs: Date.now() - start
+        message: err instanceof Error ? err.message : 'Failed to reach FIRMS fires endpoint',
+        lastChecked,
+        latencyMs: Date.now() - startMs
       };
     }
   }
@@ -264,29 +281,52 @@ export class FirmsFireProvider implements GeospatialDataProvider {
   }
 
   /**
-   * Fetches active VIIRS hotspots from server proxy with fail-loud timeout & status enforcement.
+   * Fetches active VIIRS hotspots from the server fires proxy via DataGovernor.governedFetchJson.
+   * Throws structured errors on missing configuration, non-OK HTTP responses,
+   * invalid JSON payloads, or network/timeout failures so DataGovernor can
+   * serve STALE cache or mark the layer UNAVAILABLE without cache poisoning.
    */
   public async fetchActiveHotspots(): Promise<FireHotspotRecord[]> {
     const targetUrl = this.resolveFiresEndpointUrl();
 
+    interface RawFireFeature {
+      id?: string;
+      geometry?: { coordinates?: unknown[] };
+      properties?: {
+        brightness?: number;
+        confidence?: FireHotspotRecord['confidence'];
+        acq_date?: string;
+        satellite?: string;
+      };
+    }
+
+    const isValidFireFeature = (
+      feature: unknown
+    ): feature is RawFireFeature & { geometry: { coordinates: [number, number, ...unknown[]] } } => {
+      const f = feature as RawFireFeature | null | undefined;
+      return (
+        Array.isArray(f?.geometry?.coordinates) &&
+        f.geometry.coordinates.length >= 2 &&
+        typeof f.geometry.coordinates[0] === 'number' &&
+        typeof f.geometry.coordinates[1] === 'number' &&
+        Number.isFinite(f.geometry.coordinates[0]) &&
+        Number.isFinite(f.geometry.coordinates[1]) &&
+        !(Math.abs(f.geometry.coordinates[0]) < 0.001 && Math.abs(f.geometry.coordinates[1]) < 0.001)
+      );
+    };
+
     return dataGovernor.governedFetchJson<FireHotspotRecord[]>(targetUrl, {
-      timeoutMs: 8_000,
+      timeoutMs: FirmsFireProvider.FETCH_TIMEOUT_MS,
       providerName: 'FirmsFireProvider',
       validate: (raw: unknown) => {
-        const data = raw as { features?: unknown } | null;
-        if (!data || !Array.isArray(data.features)) {
-          throw new Error('[FirmsFireProvider] Invalid FIRMS response payload: missing features array.');
+        const features = (raw as { features?: unknown } | null)?.features;
+        if (!Array.isArray(features)) {
+          throw new Error('[FirmsFireProvider] Invalid GeoJSON payload from fires endpoint: missing features array');
         }
 
-        return data.features
-          .filter((f: any) =>
-            Array.isArray(f?.geometry?.coordinates) &&
-            f.geometry.coordinates.length >= 2 &&
-            Number.isFinite(f.geometry.coordinates[0]) &&
-            Number.isFinite(f.geometry.coordinates[1]) &&
-            !(Math.abs(f.geometry.coordinates[0]) < 0.001 && Math.abs(f.geometry.coordinates[1]) < 0.001)
-          )
-          .map((f: any, idx: number) => ({
+        return features
+          .filter(isValidFireFeature)
+          .map((f, idx: number) => ({
             id: f.id || `hotspot_${idx}`,
             coordinates: [f.geometry.coordinates[0], f.geometry.coordinates[1]] as [number, number],
             brightnessKelvin: f.properties?.brightness || 320,

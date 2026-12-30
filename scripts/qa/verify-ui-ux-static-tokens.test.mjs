@@ -577,4 +577,155 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.match(unlockedPass.stdout, /✔ PASS @font-face "JetBrains Mono": declared 400 800 \(expected 400 800\)/);
     });
   });
+
+  test('fails on dark:(from|via|to)-surface-(700|800|900) gradient stops, unprefixed dark surface + light text, and text-white on light surface (direct & conditional inherited)', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const appDir = path.join(srcDir, 'pages', 'app');
+      fs.mkdirSync(appDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(appDir, 'ContrastRegressions.tsx'),
+        [
+          'export const DarkGrad = () => (',
+          '  <div className="bg-linear-to-r from-primary-50 dark:from-surface-700 dark:via-surface-900 dark:to-surface-800">Grad</div>',
+          ');',
+          'export const UnprefixedDarkDirect = () => (',
+          '  <button type="button" className="bg-surface-900 text-white">Save</button>',
+          ');',
+          'export const UnprefixedDarkInherited = () => (',
+          '  <div className="bg-linear-to-br from-primary-900 to-surface-900"><span className="text-primary-200">Badge</span></div>',
+          ');',
+          'export const WhiteOnLightDirect = () => (',
+          '  <div className="bg-surface-50 text-white">Invisible</div>',
+          ');',
+          'export const WhiteOnLightConditionalInherited = ({ active }: { active: boolean }) => (',
+          '  <div className={active ? "bg-primary-50" : "bg-surface-100"}><h3 className="text-white">Title</h3></div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for dark gradient stops, dark-surface + light-text, and text-white on light surface');
+      assert.match(failRes.stdout, /PASS Light Mode: Overlay scrim foreground \(overlay-fg on overlay-scrim\)/);
+      assert.match(failRes.stdout, /PASS Dark Mode: Overlay scrim foreground \(overlay-fg on overlay-scrim\)/);
+      assert.match(failRes.stdout, /Dark-mode double-inverted surface background or gradient stop .*:\s*3/);
+      assert.match(failRes.stdout, /Unprefixed dark surface-\(800\|900\) paired with non-inverting light text .*:\s*2/);
+      assert.match(failRes.stdout, /text-white over light bg-surface-\(50\|100\|200\) .*:\s*2/);
+
+      fs.writeFileSync(
+        path.join(appDir, 'ContrastRegressions.tsx'),
+        [
+          'export const SemanticGrad = () => (',
+          '  <div className="bg-linear-to-r from-primary-50 via-elevated to-canvas dark:from-primary-900/40 dark:via-elevated dark:to-canvas">Grad</div>',
+          ');',
+          'export const SemanticButton = () => (',
+          '  <button type="button" className="bg-primary-fill text-fg-on-primary">Save</button>',
+          ');',
+          'export const OverlayBadge = () => (',
+          '  <div className="bg-overlay-scrim/85 text-overlay-fg">Photo HUD</div>',
+          ');',
+          'export const SemanticCardTitle = ({ active }: { active: boolean }) => (',
+          '  <div className={active ? "bg-primary-50" : "bg-elevated"}><h3 className="text-fg-primary">Title</h3></div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic and overlay-scrim replacements to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Dark-mode double-inverted surface background or gradient stop .*:\s*0/);
+      assert.match(passRes.stdout, /Unprefixed dark surface-\(800\|900\) paired with non-inverting light text .*:\s*0/);
+      assert.match(passRes.stdout, /text-white over light bg-surface-\(50\|100\|200\) .*:\s*0/);
+    });
+  });
+
+  test('enforces the ratcheted legacy surface-* reference ceiling', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(srcDir, 'LegacyPanel.tsx'),
+        'export const LegacyPanel = () => <div className="bg-surface-50 border-surface-200 text-surface-900">Panel</div>;\n'
+      );
+
+      const failRes = runGate(srcDir, ['--max-legacy-surface-refs', '2']);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit when legacy surface-* ceiling is exceeded');
+      assert.match(failRes.stdout, /✖ FAIL Legacy surface-\* reference ceiling exceeded: 3 > 2/);
+
+      const passRes = runGate(srcDir, ['--max-legacy-surface-refs', '3']);
+      assert.strictEqual(passRes.status, 0, `Expected pass at exact ceiling, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /✔ Legacy surface-\* reference ceiling: 3 \/ 3/);
+    });
+  });
+
+  test('verifies @theme --shadow-2xs..2xl and --shadow-elevation-1/2/3 resolve via :root/.dark tokens and flags raw box-shadow rules in CSS', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(srcDir, 'CleanCard.tsx'),
+        'export const CleanCard = () => <div className="bg-elevated text-fg-primary shadow-md shadow-primary-600/20">Card</div>;\n'
+      );
+
+      const realCss = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
+
+      // 1. Real src/index.css must pass all shadow contract checks
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected src/index.css to pass shadow contract, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /✔ PASS @theme --shadow-2xs: resolves via --shadow-color-2xs in :root and \.dark/);
+      assert.match(passRes.stdout, /✔ PASS @theme --shadow-md: resolves via --shadow-color-md, --shadow-color-md-secondary in :root and \.dark/);
+      assert.match(passRes.stdout, /✔ PASS @theme --shadow-2xl: resolves via --shadow-color-2xl in :root and \.dark/);
+      assert.match(passRes.stdout, /✔ PASS @theme --shadow-elevation-2: resolves via --elevation-2 in :root and \.dark/);
+      assert.match(passRes.stdout, /✔ PASS Raw hardcoded box-shadow declarations in CSS: 0/);
+
+      // 2. Hardcoded box-shadow and unbacked @theme --shadow-md must fail
+      const brokenCssPath = path.join(tmpDir, 'broken-shadows.css');
+      const brokenCss = realCss
+        .replace(
+          '--shadow-md: 0 4px 6px -1px var(--shadow-color-md), 0 2px 4px -2px var(--shadow-color-md-secondary);',
+          '--shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);'
+        )
+        .replace(
+          'box-shadow: var(--elevation-2);',
+          'box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.1);'
+        );
+      fs.writeFileSync(brokenCssPath, brokenCss);
+
+      const failRes = runGate(srcDir, ['--css-path', brokenCssPath]);
+      assert.notStrictEqual(failRes.status, 0, 'Expected hardcoded @theme shadow and raw box-shadow rule to fail');
+      assert.match(failRes.stdout, /✖ FAIL @theme --shadow-md: .*does not reference any :root\/\.dark custom property/);
+      assert.match(failRes.stdout, /✖ FAIL Raw hardcoded box-shadow declarations in CSS: 1/);
+
+      // 3. Missing .dark custom property backing must fail
+      const missingDarkCssPath = path.join(tmpDir, 'missing-dark-shadow.css');
+      const missingDarkCss = realCss.replace('--shadow-color-2xl: rgb(0 0 0 / 0.55);', '');
+      fs.writeFileSync(missingDarkCssPath, missingDarkCss);
+
+      const missingDarkFail = runGate(srcDir, ['--css-path', missingDarkCssPath]);
+      assert.notStrictEqual(missingDarkFail.status, 0, 'Expected missing .dark --shadow-color-2xl to fail');
+      assert.match(missingDarkFail.stdout, /✖ FAIL @theme --shadow-2xl: missing in \.dark \(--shadow-color-2xl\)/);
+
+      // 4. Comma-separated var() box-shadows pass and pathological malformed var() input fails in linear time
+      const multiVarCssPath = path.join(tmpDir, 'multi-var-shadow.css');
+      fs.writeFileSync(
+        multiVarCssPath,
+        `${realCss}\n.stacked-shadow { box-shadow: var(--elevation-1), var(--elevation-2, none); }\n`
+      );
+      const multiVarPass = runGate(srcDir, ['--css-path', multiVarCssPath]);
+      assert.strictEqual(multiVarPass.status, 0, `Expected comma-separated var() box-shadow to pass, got:\n${multiVarPass.stdout}`);
+
+      const adversarialCssPath = path.join(tmpDir, 'adversarial-shadow.css');
+      const adversarialVal = `var(---,${'( )var(---,'.repeat(40)}!`;
+      fs.writeFileSync(
+        adversarialCssPath,
+        `${realCss}\n.adversarial-shadow { box-shadow: ${adversarialVal}; }\n`
+      );
+      const t0 = performance.now();
+      const adversarialFail = runGate(srcDir, ['--css-path', adversarialCssPath]);
+      const elapsedMs = performance.now() - t0;
+      assert.notStrictEqual(adversarialFail.status, 0, 'Expected malformed adversarial var() box-shadow to fail');
+      assert.match(adversarialFail.stdout, /✖ FAIL Raw hardcoded box-shadow declarations in CSS: 1/);
+      assert.ok(elapsedMs < 5000, `Expected linear-time parsing of adversarial box-shadow, took ${elapsedMs.toFixed(1)}ms`);
+    });
+  });
 });
