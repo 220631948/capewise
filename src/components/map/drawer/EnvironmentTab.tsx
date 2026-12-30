@@ -53,7 +53,7 @@ import { EnvironmentalHazardCard } from '@/components/planning/EnvironmentalHaza
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import type { EnvironmentalHazardResult } from '@/types/environmentalHazard';
 import { WildfireRiskCard } from '@/components/environmental/WildfireRiskCard';
-import { NdviVegetationCard } from '@/components/environmental/NdviVegetationCard';
+import { SpectralVegetationSection } from '@/components/environmental/SpectralVegetationSection';
 import type { EnvironmentalRiskResult } from '@/types/environmentalRisk';
 import type { NormalizedStacScene } from '@/types/earthObservation';
 import {
@@ -221,22 +221,23 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       />
 
       {/* Sentinel-2 STAC Dynamic NDVI Vegetation Health */}
-      <NdviVegetationCard
-        sceneDate={latestNdviScene?.acquisitionDate ?? null}
-        cloudCoverPct={latestNdviScene?.cloudCoverPercent ?? null}
-        sceneId={latestNdviScene?.id ?? null}
-        sceneCount={ndviState?.scenes?.length ?? null}
-        previousSceneDate={previousNdviScene?.acquisitionDate ?? null}
-        previousCloudCoverPct={previousNdviScene?.cloudCoverPercent ?? null}
-        retrievedAt={latestNdviScene?.provenance?.retrievedAt ?? ndviState?.retrievedAt ?? null}
+      <SpectralVegetationSection
+        feature={feature}
         isProvincialFarm={isProvincialFarm}
-        unavailableReason={
+        fallbackSceneDate={latestNdviScene?.acquisitionDate ?? null}
+        fallbackCloudCoverPct={latestNdviScene?.cloudCoverPercent ?? null}
+        fallbackSceneId={latestNdviScene?.id ?? null}
+        fallbackSceneCount={ndviState?.scenes?.length ?? null}
+        fallbackPreviousSceneDate={previousNdviScene?.acquisitionDate ?? null}
+        fallbackPreviousCloudCoverPct={previousNdviScene?.cloudCoverPercent ?? null}
+        fallbackRetrievedAt={latestNdviScene?.provenance?.retrievedAt ?? ndviState?.retrievedAt ?? null}
+        fallbackUnavailableReason={
           !ndviBboxParam
             ? 'Valid EPSG:4326 parcel coordinates are required to query Sentinel-2 STAC scenes.'
             : (ndviState?.unavailableReason ?? null)
         }
-        onRetry={ndviBboxParam ? () => setNdviRetryTick((n) => n + 1) : undefined}
-        isLoading={isNdviLoading}
+        onRetryMetadata={ndviBboxParam ? () => setNdviRetryTick((n) => n + 1) : undefined}
+        isMetadataLoading={isNdviLoading}
       />
 
       {/* Statutory Flood Risk, Catchment Basin & Groundwater Intelligence */}

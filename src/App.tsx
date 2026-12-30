@@ -190,6 +190,9 @@ const Map3DPage = lazy(() => import('@/pages/app/Map3DPage').then(m => ({ defaul
 const ProjectDetailPage = lazy(() => import('@/pages/app/ProjectDetailPage').then(m => ({ default: m.ProjectDetailPage })));
 const ParcelDetailPage = lazy(() => import('@/pages/app/ParcelDetailPage').then(m => ({ default: m.ParcelDetailPage })));
 const SuburbIndexPage = lazy(() => import('@/pages/app/SuburbIndexPage').then(m => ({ default: m.SuburbIndexPage })));
+const ServicesValuationsPage = lazy(() => import('@/pages/app/ServicesValuationsPage').then(m => ({ default: m.ServicesValuationsPage })));
+const BillingExplorerPage = lazy(() => import('@/pages/app/BillingExplorerPage').then(m => ({ default: m.BillingExplorerPage })));
+const ArrearsPrepaidPage = lazy(() => import('@/pages/app/services/ArrearsPrepaidPage').then(m => ({ default: m.ArrearsPrepaidPage })));
 const AreaDetailPage = lazy(() => import('@/pages/app/AreaDetailPage').then(m => ({ default: m.AreaDetailPage })));
 const ComparePage = lazy(() => import('@/pages/app/ComparePage').then(m => ({ default: m.ComparePage })));
 const ProfilePage = lazy(() => import('@/pages/app/ProfilePage').then(m => ({ default: m.ProfilePage })));
@@ -252,6 +255,9 @@ const APP_ROUTE_COMPONENTS: Readonly<Record<string, React.ComponentType>> = {
   'parcel/:parcelId': ParcelDetailPage,
   deals: DealsPage,
   suburbs: SuburbIndexPage,
+  'services/billing': BillingExplorerPage,
+  'services/arrears': ArrearsPrepaidPage,
+  'services/valuations': ServicesValuationsPage,
   'areas/:areaId': AreaDetailPage,
   compare: ComparePage,
   verification: FeatureVerificationPage,

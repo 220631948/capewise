@@ -1,7 +1,7 @@
 {
   "registryVersion": 1,
-  "lastUpdated": "2026-12-06",
-  "source": "PBI-041 licence gate — machine-readable registry covering DATA-013..030 across solar, CoCT ODP, WCG, and EO layers",
+  "lastUpdated": "2026-12-30",
+  "source": "PBI-041 licence gate \u2014 machine-readable registry covering DATA-013..033 across solar, CoCT ODP, WCG, and EO layers",
   "datasets": {
     "DATA-013": {
       "id": "DATA-013",
@@ -44,7 +44,7 @@
     "DATA-016": {
       "id": "DATA-016",
       "provider": "JRC PVGIS (European Commission)",
-      "dataset": "PVGIS v6 — TMY and PV performance",
+      "dataset": "PVGIS v6 \u2014 TMY and PV performance",
       "commercialRights": "Unresolved. PVGIS-5 guidance states free/unrestricted; v6 current ToS not confirmed",
       "redistribution": "Caching permitted in practice; retention/redistribution unconfirmed",
       "status": "REVIEW",
@@ -71,7 +71,7 @@
       "id": "DATA-018",
       "provider": "Google",
       "dataset": "Solar API (existing production integration)",
-      "commercialRights": "Paid/licensed provider — classification not recorded anywhere before now",
+      "commercialRights": "Paid/licensed provider \u2014 classification not recorded anywhere before now",
       "redistribution": "Restricted to product output; not redistributable as data",
       "status": "REVIEW",
       "licence": "restricted",
@@ -90,7 +90,7 @@
       "licence": "city-owned",
       "reviewRequired": false,
       "commercialUse": "permitted-with-attribution",
-      "attribution": "Required — City of Cape Town Open Data Portal",
+      "attribution": "Required \u2014 City of Cape Town Open Data Portal",
       "notes": "Added 2026-11-30 during the beyond-limits review. The gate previously covered zero City of Cape Town datasets while the shipping map layers drew on exactly these services. Source: https://www.arcgis.com/sharing/rest/content/items/7c59bb7a1b724d11a70d3db591233df1 (retrieved 2026-11-29); terms: https://www.capetown.gov.za/General/Terms-of-use-open-data"
     },
     "DATA-020": {
@@ -103,7 +103,7 @@
       "licence": "city-owned",
       "reviewRequired": false,
       "commercialUse": "permitted-with-attribution",
-      "attribution": "Required — City of Cape Town Open Data Portal",
+      "attribution": "Required \u2014 City of Cape Town Open Data Portal",
       "notes": "Added 2026-11-30 during the beyond-limits review. The separate CoCT Zoning Viewer disclaimer cited by the map layer registry governs that viewer application, not these published FeatureServers; the two are distinct instruments and the registry must cite the correct one."
     },
     "DATA-021": {
@@ -116,7 +116,7 @@
       "licence": "city-owned",
       "reviewRequired": false,
       "commercialUse": "permitted-with-attribution",
-      "attribution": "Required — City of Cape Town Open Data Portal",
+      "attribution": "Required \u2014 City of Cape Town Open Data Portal",
       "notes": "Added 2026-11-30 during the beyond-limits review. Backs the development-precedent vertical. Verified live 2026-11-30: 247845 records, submission dates 2007-03-06 to 2026-06-23, key fields ERF_Number, Suburb, Case_ID, Submission_Date, Approval_Date, Area_of_New_Work, Number_of_Units, Building_Work_Value, Financial_Year. Source: https://www.arcgis.com/sharing/rest/content/items/a9a32e2ecc074b318ee0ad136fb7e2af"
     },
     "DATA-022": {
@@ -129,7 +129,7 @@
       "licence": "city-owned",
       "reviewRequired": false,
       "commercialUse": "permitted-with-attribution",
-      "attribution": "Required — City of Cape Town Open Data Portal",
+      "attribution": "Required \u2014 City of Cape Town Open Data Portal",
       "notes": "Added 2026-11-30 during the beyond-limits review. Supersedes the static src/data/coctHeritageBoundaries.ts seed for heritage protection geometry, because the official layer carries the gazette reference and level of significance that the seed lacks. Verified live 2026-11-30: 42 polygons with GZT_NMBR, GZT_DATE, ML, GRD, STMT_SGNF fields."
     },
     "DATA-023": {
@@ -142,7 +142,7 @@
       "licence": "city-owned",
       "reviewRequired": false,
       "commercialUse": "permitted-with-attribution",
-      "attribution": "Required — City of Cape Town Open Data Portal",
+      "attribution": "Required \u2014 City of Cape Town Open Data Portal",
       "notes": "Added 2026-11-30 during the beyond-limits review. Verified live 2026-11-28 by docs/research/2026-11-28-cct-odp-dataset-verification.md: 12 address fields including FULL_ADR, STR_NAME, ADR_NO, OFC_SBRB_NAME."
     },
     "DATA-024": {
@@ -155,7 +155,7 @@
       "licence": "city-owned",
       "reviewRequired": false,
       "commercialUse": "permitted-with-attribution",
-      "attribution": "Required — City of Cape Town Open Data Portal",
+      "attribution": "Required \u2014 City of Cape Town Open Data Portal",
       "notes": "Added 2026-12-06 during Beyond Limits Cycle 2 mapLayerRegistry parity wiring. Backs suburb_boundaries (118 wards)."
     },
     "DATA-025": {
@@ -168,7 +168,7 @@
       "licence": "city-owned",
       "reviewRequired": false,
       "commercialUse": "permitted-with-attribution",
-      "attribution": "Required — City of Cape Town Open Data Portal",
+      "attribution": "Required \u2014 City of Cape Town Open Data Portal",
       "notes": "Added 2026-12-06 during Beyond Limits Cycle 2 mapLayerRegistry parity wiring. Covers schools, health_care, odp_health, libraries, odp_libraries, parks, odp_parks, sports_grounds, electricity_substations, informal_trading, taxi_routes, train_stations, odp_myciti_stops."
     },
     "DATA-026": {
@@ -181,7 +181,7 @@
       "licence": "city-owned",
       "reviewRequired": false,
       "commercialUse": "permitted-with-attribution",
-      "attribution": "Required — City of Cape Town (Catchment & Coastal Management) & DWS",
+      "attribution": "Required \u2014 City of Cape Town (Catchment & Coastal Management) & DWS",
       "notes": "Added 2026-12-06 during Beyond Limits Cycle 2 mapLayerRegistry parity wiring. Backs environmental_hazards."
     },
     "DATA-027": {
@@ -194,7 +194,7 @@
       "licence": "city-owned",
       "reviewRequired": false,
       "commercialUse": "permitted-with-attribution",
-      "attribution": "Required — City of Cape Town & National Treasury (SARS Section 13quad)",
+      "attribution": "Required \u2014 City of Cape Town & National Treasury (SARS Section 13quad)",
       "notes": "Added 2026-12-06 during Beyond Limits Cycle 2 mapLayerRegistry parity wiring. Backs cct-udz-boundary."
     },
     "DATA-028": {
@@ -207,7 +207,7 @@
       "licence": "custom",
       "reviewRequired": true,
       "commercialUse": "unverified",
-      "attribution": "Required — Western Cape Government",
+      "attribution": "Required \u2014 Western Cape Government",
       "notes": "Added 2026-12-06 during Beyond Limits Cycle 2 mapLayerRegistry parity wiring. Backs wcg-provincial-cadastre."
     },
     "DATA-029": {
@@ -220,27 +220,75 @@
       "licence": "restricted",
       "reviewRequired": true,
       "commercialUse": "blocked-pending-review",
-      "attribution": "Required — © Google Traffic",
+      "attribution": "Required \u2014 \u00a9 Google Traffic",
       "notes": "Added 2026-12-06 during Beyond Limits Cycle 2 mapLayerRegistry parity wiring. Backs google-traffic."
     },
     "DATA-030": {
       "id": "DATA-030",
       "provider": "ESA Copernicus / Microsoft Planetary Computer / Element84",
-      "dataset": "Sentinel-2 L2A STAC Tiles (/api/raster/stac/tiles)",
+      "dataset": "Sentinel-2 L2A STAC Tiles (/api/raster/stac/tiles) and COG Pixel Sampling (/api/raster/stac/sample)",
       "commercialRights": "Copernicus Sentinel data is free and open under Copernicus Terms; STAC tile rendering host (TITILER_URL) and attribution terms under review.",
       "redistribution": "Permitted with ESA Copernicus attribution once raster host is verified.",
       "status": "REVIEW",
       "licence": "open",
       "reviewRequired": true,
       "commercialUse": "unverified",
-      "attribution": "Required — ESA Copernicus Sentinel-2",
-      "notes": "Added 2026-12-06 during Beyond Limits Cycle 2 mapLayerRegistry parity wiring. Backs sentinel2_ndvi."
+      "attribution": "Required \u2014 ESA Copernicus Sentinel-2",
+      "notes": "Added 2026-12-06 during Beyond Limits Cycle 2 mapLayerRegistry parity wiring. Backs sentinel2_ndvi. Updated 2026-12-25 (Cycle 3): server-only HTTP Range COG sampling (B04/B08/B03/B12/SCL) via Element84 Earth Search (sentinel-cogs.s3.us-west-2.amazonaws.com) verified live on S2B_34HBH_20261225_0_L2A; status stays REVIEW pending formal TITILER_URL raster-host review."
+    },
+    "DATA-031": {
+      "id": "DATA-031",
+      "provider": "City of Cape Town",
+      "dataset": "Submitted BDM Cases & Submitted Land Use Cases (ODP_SPLIT_11 / FeatureServer / 1 & 2)",
+      "commercialRights": "Published on the City of Cape Town Open Data Portal under City of Cape Town Open Data Terms of Use and Open Data Policy 27781 v3 (freely used, shared, and built on with attribution; no personal owner fields published).",
+      "redistribution": "Viewing, rendering, and analytical use permitted under open-data terms with attribution; municipal status records are indicative and must be verified with the City.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required \u2014 City of Cape Town Open Data Portal (Development Management)",
+      "notes": "Added 2026-12-25 (Beyond Limits Cycle 3). Verified live HTTP 200 on citymaps.capetown.gov.za (esapqa returned HTTP 503 during probe). Fields verified: OBJECTID, SL_PSRM_CASE_KEY, CASE_CAT, CASE_TYPE, CASE_STS, UPD_DATE, SL_LAND_PRCL_SG_KEY. Zero personal owner fields. Backs bdm_submitted_cases and lum_submitted_cases. Raw f=json returns EPSG:3857; runtime queries enforce inSR=4326&outSR=4326&f=geojson."
+    },
+    "DATA-032": {
+      "id": "DATA-032",
+      "provider": "City of Cape Town",
+      "dataset": "Electricity Transmission & Distribution Capacity (ODP_SPLIT_12 / FeatureServer / 36 & 37)",
+      "commercialRights": "Published on the City of Cape Town Open Data Portal under City of Cape Town Open Data Terms of Use and Open Data Policy 27781 v3 (freely used, shared, and built on with attribution).",
+      "redistribution": "Viewing, rendering, and analytical use permitted under open-data terms with attribution; grid capacity figures are indicative snapshots and do not constitute formal connection approval.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required \u2014 City of Cape Town Open Data Portal (Energy & Climate Change Directorate)",
+      "notes": "Added 2026-12-25 (Beyond Limits Cycle 3). Verified live HTTP 200 on citymaps.capetown.gov.za (esapqa returned HTTP 503 during probe). Layer 36 fields: OBJECTID, Status, GlobalID, Voltage_kV, Instld_MVA, NumSpreBkr, Year, Substation. Layer 37 fields: OBJECTID, MAINSUBSTATION, VOLTAGE, Instld_MVA, Firm_MVA, Firm, Spare, Trfr, NumSpreBkr, TX_DX, I3ph_kA1/2, Year. Backs electricity_transmission_capacity and electricity_distribution_capacity. Unmapped Cape Town areas may fall inside Eskom direct-supply zones."
+    },
+    "DATA-033": {
+      "id": "DATA-033",
+      "provider": "City of Cape Town",
+      "dataset": "Valuations_Suburbs_for_2022_and_2025 (services6.arcgis.com / FeatureServer / 0)",
+      "commercialRights": "Published on the City of Cape Town Open Data Portal under City of Cape Town Open Data Terms of Use.",
+      "redistribution": "Viewing and rendering permitted under open-data terms; redistribution of derived extracts requires attribution.",
+      "status": "city-owned",
+      "licence": "city-owned",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required \u2014 City of Cape Town Open Data Portal",
+      "notes": "Added 2026-12-27 (PR #1090, renumbered DATA-033 on 2026-12-30 to avoid DATA-031 collision with BDM/LUM pipeline). Backs the GV2025 suburb valuation bands on /app/services/valuations and public GET /api/suburbs."
     }
   },
   "gateRules": {
-    "failOnStatus": ["RESTRICTED", "UNKNOWN", "blocked-pending-review"],
-    "warnOnStatus": ["REVIEW"],
-    "passOnStatus": ["open", "city-owned"],
+    "failOnStatus": [
+      "RESTRICTED",
+      "UNKNOWN",
+      "blocked-pending-review"
+    ],
+    "warnOnStatus": [
+      "REVIEW"
+    ],
+    "passOnStatus": [
+      "open",
+      "city-owned"
+    ],
     "positiveControlFixture": "scripts/quality/fixtures/unlicensed-dataset.json",
     "positiveControlExpectedExit": 1
   }
