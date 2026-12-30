@@ -116,140 +116,12 @@ export interface EvaluateDevelopmentRightsOptions {
   parkingZone?: 'Standard' | 'PT1' | 'PT2';
 }
 
-interface CommercialZoneConfig {
-  floorFactor: number;
-  maxHeightM: number;
-  coverageCeilingPct: number;
-  primaryUses: string[];
-}
-
-const COMMERCIAL_ZONES_CONFIG: Record<string, CommercialZoneConfig> = {
-  GB1: {
-    floorFactor: 1.5,
-    maxHeightM: 15.0,
-    coverageCeilingPct: 100,
-    primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
-  },
-  GB2: {
-    floorFactor: 2.0,
-    maxHeightM: 15.0,
-    coverageCeilingPct: 100,
-    primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
-  },
-  GB3: {
-    floorFactor: 2.0,
-    maxHeightM: 25.0,
-    coverageCeilingPct: 100,
-    primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
-  },
-  GB4: {
-    floorFactor: 2.5,
-    maxHeightM: 25.0,
-    coverageCeilingPct: 100,
-    primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
-  },
-  GB5: {
-    floorFactor: 4.0,
-    maxHeightM: 25.0,
-    coverageCeilingPct: 100,
-    primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
-  },
-  GB6: {
-    floorFactor: 6.0,
-    maxHeightM: 38.0,
-    coverageCeilingPct: 100,
-    primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
-  },
-  GB7: {
-    floorFactor: 12.0,
-    maxHeightM: 60.0,
-    coverageCeilingPct: 100,
-    primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
-  },
-  MU1: {
-    floorFactor: 1.5,
-    maxHeightM: 15.0,
-    coverageCeilingPct: 100,
-    primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
-  },
-  MU2: {
-    floorFactor: 4.0,
-    maxHeightM: 25.0,
-    coverageCeilingPct: 100,
-    primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
-  },
-  MU3: {
-    floorFactor: 4.0,
-    maxHeightM: 38.0,
-    coverageCeilingPct: 100,
-    primaryUses: ['Business premises', 'Offices', 'Flats (upper floors)', 'Retail', 'Restaurant'],
-  },
-};
-
-interface GeneralResidentialConfig {
-  floorFactor: number;
-  coveragePct: number;
-  maxHeightM: number;
-  streetSetbackM: number;
-  commonSetbackM: number;
-  rearSetbackM: number;
-}
-
-const GENERAL_RESIDENTIAL_CONFIG: Record<string, GeneralResidentialConfig> = {
-  GR1: {
-    floorFactor: 0.9,
-    coveragePct: 50,
-    maxHeightM: 10.0,
-    streetSetbackM: 3.0,
-    commonSetbackM: 3.0,
-    rearSetbackM: 3.0,
-  },
-  GR2: {
-    floorFactor: 1.0,
-    coveragePct: 60,
-    maxHeightM: 15.0,
-    streetSetbackM: 4.5,
-    commonSetbackM: 3.0,
-    rearSetbackM: 3.0,
-  },
-  GR3: {
-    floorFactor: 1.0,
-    coveragePct: 50,
-    maxHeightM: 15.0,
-    streetSetbackM: 4.5,
-    commonSetbackM: 3.0,
-    rearSetbackM: 3.0,
-  },
-  GR4: {
-    floorFactor: 1.5,
-    coveragePct: 50,
-    maxHeightM: 24.0,
-    streetSetbackM: 4.5,
-    commonSetbackM: 4.5,
-    rearSetbackM: 4.5,
-  },
-  GR5: {
-    floorFactor: 2.5,
-    coveragePct: 40,
-    maxHeightM: 35.0,
-    streetSetbackM: 4.5,
-    commonSetbackM: 4.5,
-    rearSetbackM: 4.5,
-  },
-  GR6: {
-    floorFactor: 3.0,
-    coveragePct: 40,
-    maxHeightM: 50.0,
-    streetSetbackM: 4.5,
-    commonSetbackM: 4.5,
-    rearSetbackM: 4.5,
-  },
-};
-
-// PERF OPTIMIZATION (⚡ Bolt): Bounded Map cache for O(1) zoning code normalization
-// across repeated spatial, 3D envelope, and development rights evaluations (>60x speedup).
-const NORMALIZE_ZONING_CACHE_LIMIT = 500;
-const normalizeZoningCache = new Map<string, string>();
+import {
+  DMS_2015_RULES_MATRIX,
+  normalizeDmsZoningCode,
+  resolveSr1Envelope,
+  type DmsZoneRules,
+} from '../permitwise/dms2015RulesMatrix';
 
 export class DevelopmentRightsService {
   /**
@@ -282,27 +154,44 @@ export class DevelopmentRightsService {
       );
     }
 
-    // 2. Commercial / Mixed-Use (GB1-GB7, MU1-MU3) — Commercial Bulk Rights
-    if (normalizedCode in COMMERCIAL_ZONES_CONFIG) {
-      return this.evaluateCommercialRights(
+    const rules = Object.prototype.hasOwnProperty.call(DMS_2015_RULES_MATRIX, normalizedCode)
+      ? DMS_2015_RULES_MATRIX[normalizedCode]
+      : null;
+
+    if (rules) {
+      // 2. Commercial / Mixed-Use (GB1-GB7, MU1-MU3, LB1-LB2) — Commercial Bulk Rights
+      if (rules.category === 'COMMERCIAL' || rules.category === 'MIXED_USE') {
+        return this.evaluateCommercialRights(
+          normalizedCode,
+          rules,
+          category,
+          safeErfArea,
+          parkingZone
+        );
+      }
+
+      // 3. General Residential (GR1-GR6)
+      if (rules.category === 'RESIDENTIAL') {
+        return this.evaluateGeneralResidentialRights(
+          normalizedCode,
+          rules,
+          category,
+          safeErfArea,
+          parkingZone
+        );
+      }
+
+      // 4. Industrial / Open Space / Community (GI1-2, OS1-3, CO1-2) from canonical registry
+      return this.evaluateRegistryZoneRights(
         normalizedCode,
+        rules,
         category,
         safeErfArea,
         parkingZone
       );
     }
 
-    // 3. General Residential (GR1-GR6)
-    if (normalizedCode in GENERAL_RESIDENTIAL_CONFIG) {
-      return this.evaluateGeneralResidentialRights(
-        normalizedCode,
-        category,
-        safeErfArea,
-        parkingZone
-      );
-    }
-
-    // 4. Other / Industrial / Open Space Default Fallback
+    // 5. Fallback for unlisted zones
     return this.evaluateFallbackRights(
       normalizedCode,
       category,
@@ -313,81 +202,9 @@ export class DevelopmentRightsService {
 
   /**
    * Normalizes arbitrary zoning strings into authoritative DMS 2015 zoning codes.
-   * Optimized with module-level bounded Map cache for O(1) resolution performance.
    */
   public static normalizeZoningCode(zoningRaw: string): string {
-    if (!zoningRaw) return 'SR1';
-
-    const cached = normalizeZoningCache.get(zoningRaw);
-    if (cached) return cached;
-
-    const clean = zoningRaw.trim().toUpperCase();
-
-    let result = clean;
-
-    // Regex code match
-    const codeMatch = clean.match(/\b(SR[12]|GR[1-6]|GB[1-7]|MU[1-3]|GI[12]|OS[1-3]|LB[12]|CO[12])\b/);
-    if (codeMatch) {
-      result = codeMatch[1];
-    } else if (clean.includes('SINGLE RESIDENTIAL 2') || clean.includes('SR 2') || clean.includes('SR-2') || clean.includes('INCREMENTAL')) {
-      result = 'SR2';
-    } else if (clean.includes('SINGLE RESIDENTIAL') || clean.includes('SR 1') || clean.includes('SR-1')) {
-      result = 'SR1';
-    } else {
-      let foundLoopMatch = false;
-      for (let i = 1; i <= 7; i++) {
-        if (clean.includes(`GENERAL BUSINESS ${i}`) || clean.includes(`GB ${i}`) || clean.includes(`GB-${i}`)) {
-          result = `GB${i}`;
-          foundLoopMatch = true;
-          break;
-        }
-      }
-      if (!foundLoopMatch) {
-        for (let i = 1; i <= 3; i++) {
-          if (
-            clean.includes(`MIXED USE ${i}`) ||
-            clean.includes(`MU ${i}`) ||
-            clean.includes(`MU-${i}`) ||
-            clean.includes(`MIXED-USE ${i}`)
-          ) {
-            result = `MU${i}`;
-            foundLoopMatch = true;
-            break;
-          }
-        }
-      }
-      if (!foundLoopMatch) {
-        for (let i = 1; i <= 6; i++) {
-          if (clean.includes(`GENERAL RESIDENTIAL ${i}`) || clean.includes(`GR ${i}`) || clean.includes(`GR-${i}`)) {
-            result = `GR${i}`;
-            foundLoopMatch = true;
-            break;
-          }
-        }
-      }
-
-      if (!foundLoopMatch) {
-        // Keyword heuristics
-        if (clean.includes('BUSINESS') || clean.includes('COMMERCIAL') || clean.includes('RETAIL')) {
-          result = 'GB1';
-        } else if (clean.includes('MIXED')) {
-          result = 'MU1';
-        } else if (clean.includes('INDUSTRIAL') || clean.includes('FACTORY')) {
-          result = 'GI1';
-        } else if (clean.includes('OPEN SPACE') || clean.includes('PARK') || clean.includes('CONSERVATION')) {
-          result = 'OS1';
-        } else if (clean.includes('RESIDENTIAL')) {
-          result = 'SR1';
-        }
-      }
-    }
-
-    if (normalizeZoningCache.size >= NORMALIZE_ZONING_CACHE_LIMIT) {
-      normalizeZoningCache.clear();
-    }
-    normalizeZoningCache.set(zoningRaw, result);
-
-    return result;
+    return normalizeDmsZoningCode(zoningRaw, { defaultToSr1: true });
   }
 
   /**
@@ -415,7 +232,8 @@ export class DevelopmentRightsService {
   }
 
   /**
-   * Evaluates SR1 / SR2 residential rights and MPBL §35 secondary dwelling feasibility.
+   * Evaluates SR1 / SR2 residential rights and MPBL §35 secondary dwelling feasibility
+   * using the canonical DMS 2015 registry.
    */
   private static evaluateSingleResidentialRights(
     zoningCode: string,
@@ -424,41 +242,30 @@ export class DevelopmentRightsService {
     existingGfaSqm: number | undefined,
     parkingZone: 'Standard' | 'PT1' | 'PT2'
   ): DevelopmentRightsResult {
-    // 1. Site Coverage Ceiling & Building Line Setbacks by Erf Extent
     let coveragePct: number;
     let streetSetbackM: number;
     let commonSetbackM: number;
     let rearSetbackM: number;
+    let maxCoverageSqm: number;
+    let maxGfaSqm: number;
 
-    if (erfAreaSqm < 200) {
-      coveragePct = 80;
-      streetSetbackM = 1.0;
-      commonSetbackM = 0.0;
-      rearSetbackM = 0.0;
-    } else if (erfAreaSqm <= 350) {
-      coveragePct = 65;
-      streetSetbackM = 2.0;
-      commonSetbackM = 0.0;
-      rearSetbackM = 0.0;
-    } else if (erfAreaSqm <= 500) {
-      coveragePct = 60;
-      streetSetbackM = 3.5;
-      commonSetbackM = 1.5;
-      rearSetbackM = 1.5;
-    } else if (erfAreaSqm <= 1000) {
-      coveragePct = 50;
-      streetSetbackM = 3.5;
-      commonSetbackM = 1.5;
-      rearSetbackM = 1.5;
+    if (zoningCode === 'SR2') {
+      const sr2Rules = DMS_2015_RULES_MATRIX.SR2;
+      coveragePct = sr2Rules.maxCoveragePct ?? 80;
+      streetSetbackM = sr2Rules.streetSetbackM ?? 1.0;
+      commonSetbackM = sr2Rules.commonSetbackM ?? 0.0;
+      rearSetbackM = commonSetbackM;
+      maxCoverageSqm = erfAreaSqm > 0 ? Math.round((erfAreaSqm * coveragePct) / 100) : 0;
+      maxGfaSqm = erfAreaSqm > 0 ? Math.round(erfAreaSqm * (sr2Rules.maxFloorFactor ?? 1.0)) : 0;
     } else {
-      coveragePct = 40;
-      streetSetbackM = 4.5;
-      commonSetbackM = 3.0;
-      rearSetbackM = 3.0;
+      const sr1Envelope = resolveSr1Envelope(erfAreaSqm);
+      coveragePct = sr1Envelope.coveragePct;
+      streetSetbackM = sr1Envelope.streetSetbackM;
+      commonSetbackM = sr1Envelope.commonSetbackM;
+      rearSetbackM = sr1Envelope.commonSetbackM;
+      maxCoverageSqm = erfAreaSqm > 0 ? Math.round((erfAreaSqm * coveragePct) / 100) : 0;
+      maxGfaSqm = erfAreaSqm > 0 ? Math.round(sr1Envelope.permissibleGfaSqm) : 0;
     }
-
-    const maxCoverageSqm = erfAreaSqm > 0 ? Math.round((erfAreaSqm * coveragePct) / 100) : 0;
-    const maxGfaSqm = erfAreaSqm > 0 ? Math.min(1500, Math.round(erfAreaSqm * 1.0)) : 0;
 
     // 2. Secondary Dwelling Feasibility (MPBL §35)
     // Floor space cap: Math.min(120, existingGfaSqm ? Math.round(existingGfaSqm * 0.5) : 120)
@@ -513,40 +320,47 @@ export class DevelopmentRightsService {
   }
 
   /**
-   * Evaluates Commercial / Mixed-Use rights (GB1-GB7, MU1-MU3).
+   * Evaluates Commercial / Mixed-Use rights (GB1-GB7, MU1-MU3, LB1-LB2)
+   * from the canonical DMS 2015 registry.
    */
   private static evaluateCommercialRights(
     zoningCode: string,
+    rules: DmsZoneRules,
     zoningCategory: DevelopmentRightsResult['zoningCategory'],
     erfAreaSqm: number,
     parkingZone: 'Standard' | 'PT1' | 'PT2'
   ): DevelopmentRightsResult {
-    const config = COMMERCIAL_ZONES_CONFIG[zoningCode] || COMMERCIAL_ZONES_CONFIG.GB1;
-    const maxPermissibleGfaSqm = erfAreaSqm > 0 ? Math.round(erfAreaSqm * config.floorFactor) : 0;
+    const floorFactor = rules.maxFloorFactor ?? 1.5;
+    const maxHeightM = rules.maxHeightM ?? 15.0;
+    const coverageCeilingPct = rules.maxCoveragePct ?? 100;
+    const maxPermissibleGfaSqm = erfAreaSqm > 0 ? Math.round(erfAreaSqm * floorFactor) : 0;
     const maxCoverageSqm =
-      erfAreaSqm > 0 ? Math.round((erfAreaSqm * config.coverageCeilingPct) / 100) : 0;
+      erfAreaSqm > 0 ? Math.round((erfAreaSqm * coverageCeilingPct) / 100) : 0;
 
     const commercialBulk: CommercialBulkRights = {
-      floorFactor: config.floorFactor,
+      floorFactor,
       maxPermissibleGfaSqm,
-      maxHeightM: config.maxHeightM,
-      primaryUses: config.primaryUses,
-      coverageCeilingPct: config.coverageCeilingPct,
+      maxHeightM,
+      primaryUses: rules.primaryUses.map((u) => u.useName),
+      coverageCeilingPct,
     };
+
+    const streetSetbackM = rules.streetSetbackM ?? 0.0;
+    const commonSetbackM = rules.commonSetbackM ?? 0.0;
 
     return {
       zoningCode,
       zoningCategory,
       erfAreaSqm,
       maxCoverageSqm,
-      coveragePct: config.coverageCeilingPct,
+      coveragePct: coverageCeilingPct,
       maxGfaSqm: maxPermissibleGfaSqm,
       secondaryDwelling: null,
       commercialBulk,
       setbacks: {
-        streetSetbackM: 0.0,
-        commonSetbackM: 0.0,
-        rearSetbackM: 0.0,
+        streetSetbackM,
+        commonSetbackM,
+        rearSetbackM: commonSetbackM,
       },
       parkingStandard: {
         zone: parkingZone,
@@ -558,17 +372,21 @@ export class DevelopmentRightsService {
   }
 
   /**
-   * Evaluates General Residential rights (GR1-GR6).
+   * Evaluates General Residential rights (GR1-GR6) from the canonical DMS 2015 registry.
    */
   private static evaluateGeneralResidentialRights(
     zoningCode: string,
+    rules: DmsZoneRules,
     zoningCategory: DevelopmentRightsResult['zoningCategory'],
     erfAreaSqm: number,
     parkingZone: 'Standard' | 'PT1' | 'PT2'
   ): DevelopmentRightsResult {
-    const config = GENERAL_RESIDENTIAL_CONFIG[zoningCode] || GENERAL_RESIDENTIAL_CONFIG.GR2;
-    const maxGfaSqm = erfAreaSqm > 0 ? Math.round(erfAreaSqm * config.floorFactor) : 0;
-    const maxCoverageSqm = erfAreaSqm > 0 ? Math.round((erfAreaSqm * config.coveragePct) / 100) : 0;
+    const floorFactor = rules.maxFloorFactor ?? 1.0;
+    const coveragePct = rules.maxCoveragePct ?? 60;
+    const streetSetbackM = rules.streetSetbackM ?? 4.5;
+    const commonSetbackM = rules.commonSetbackM ?? 4.5;
+    const maxGfaSqm = erfAreaSqm > 0 ? Math.round(erfAreaSqm * floorFactor) : 0;
+    const maxCoverageSqm = erfAreaSqm > 0 ? Math.round((erfAreaSqm * coveragePct) / 100) : 0;
     const dwellingBays = parkingZone === 'PT2' ? 0 : 1;
 
     return {
@@ -576,20 +394,61 @@ export class DevelopmentRightsService {
       zoningCategory,
       erfAreaSqm,
       maxCoverageSqm,
-      coveragePct: config.coveragePct,
+      coveragePct,
       maxGfaSqm,
       secondaryDwelling: null,
       commercialBulk: null,
       setbacks: {
-        streetSetbackM: config.streetSetbackM,
-        commonSetbackM: config.commonSetbackM,
-        rearSetbackM: config.rearSetbackM,
+        streetSetbackM,
+        commonSetbackM,
+        rearSetbackM: commonSetbackM,
       },
       parkingStandard: {
         zone: parkingZone,
         mainDwellingBays: dwellingBays,
         secondaryDwellingBays: 0,
         totalBaysRequired: dwellingBays,
+      },
+    };
+  }
+
+  /**
+   * Evaluates Industrial, Open Space, and Community zones (GI1-2, OS1-3, CO1-2)
+   * directly from the canonical DMS 2015 registry.
+   */
+  private static evaluateRegistryZoneRights(
+    zoningCode: string,
+    rules: DmsZoneRules,
+    zoningCategory: DevelopmentRightsResult['zoningCategory'],
+    erfAreaSqm: number,
+    parkingZone: 'Standard' | 'PT1' | 'PT2'
+  ): DevelopmentRightsResult {
+    const coveragePct = rules.maxCoveragePct ?? 50;
+    const floorFactor = rules.maxFloorFactor ?? 1.0;
+    const streetSetbackM = rules.streetSetbackM ?? 5.0;
+    const commonSetbackM = rules.commonSetbackM ?? 3.0;
+    const maxCoverageSqm = erfAreaSqm > 0 ? Math.round((erfAreaSqm * coveragePct) / 100) : 0;
+    const maxGfaSqm = erfAreaSqm > 0 ? Math.round(erfAreaSqm * floorFactor) : 0;
+
+    return {
+      zoningCode,
+      zoningCategory,
+      erfAreaSqm,
+      maxCoverageSqm,
+      coveragePct,
+      maxGfaSqm,
+      secondaryDwelling: null,
+      commercialBulk: null,
+      setbacks: {
+        streetSetbackM,
+        commonSetbackM,
+        rearSetbackM: commonSetbackM,
+      },
+      parkingStandard: {
+        zone: parkingZone,
+        mainDwellingBays: 0,
+        secondaryDwellingBays: 0,
+        totalBaysRequired: 0,
       },
     };
   }
