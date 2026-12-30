@@ -121,6 +121,16 @@ export const RailBookmarksPanel = lazy(() =>
 export const RailProjectsPanel = lazy(() =>
   import("@/components/map/rail/RailProjectsPanel").then((m) => ({ default: m.RailProjectsPanel }))
 );
+export const ProvincialFarmQuickScreener = lazy(() =>
+  import("@/components/commercial/ProvincialFarmQuickScreener").then((m) => ({
+    default: m.ProvincialFarmQuickScreener,
+  }))
+);
+export const CommercialSnapshotCheckoutModal = lazy(() =>
+  import("@/components/commercial/CommercialSnapshotCheckoutModal").then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
 
 /**
  * The deferred-chrome registry: the four map overlays that are no longer eagerly parsed

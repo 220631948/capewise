@@ -49,10 +49,13 @@
  */
 
 import { buildDossierPdfFromPayload } from '../../services/dossierPdfService.js';
-import {
-  FeasibilityDossierService,
-  type DossierProfile,
-} from '../../services/permitwise/FeasibilityDossierService.js';
+import { FeasibilityDossierService } from '../../services/permitwise/FeasibilityDossierService.js';
+import type {
+  DossierProfile,
+  ProvincialFarmCheckoutMetadata,
+} from '../../services/commercial/PaymentGatewayService.js';
+import { resolveProvincialFarmByKeyOrName } from '../../services/provincialFarmService.js';
+import { buildAndSealProvincialFarmDossier } from '../../services/reports/provincialFarmDossierSeal.js';
 import {
   canonicalizeObject,
   computeArtifactDigest,
@@ -209,6 +212,7 @@ export interface FulfillSealedDossierParams {
   address?: string;
   valuationZar?: number | null;
   coordinates?: [number, number] | null;
+  provincialFarm?: ProvincialFarmCheckoutMetadata;
   tenantId?: string;
   generatedByUserId?: string;
   fixedTimestamp?: string;
@@ -219,6 +223,7 @@ export interface FulfillSealedDossierResult {
   pdfBytes: Uint8Array;
   pdfBinarySha256: string;
   blobPath: string;
+  dossierId?: string;
 }
 
 function resolveSafeCoordinates(coords?: [number, number] | null): [number, number] {
@@ -255,6 +260,111 @@ export async function fulfillAndStoreSealedDossier(
   const coordinates = resolveSafeCoordinates(params.coordinates);
   const sg26Code =
     params.sg26Code || `C01600000000${erfNumber.replace(/[^0-9]/g, '').padStart(8, '0')}00000`;
+
+  if (params.profile === 'PROVINCIAL_FARM') {
+    const farmMeta = params.provincialFarm ?? {};
+    const lookupToken = (
+      farmMeta.prclKey ||
+      params.sg26Code ||
+      farmMeta.farmName ||
+      erfNumber ||
+      ''
+    ).trim();
+
+    let resolvedFarm = null;
+    if (lookupToken) {
+      try {
+        resolvedFarm = await resolveProvincialFarmByKeyOrName(lookupToken);
+      } catch {
+        resolvedFarm = null;
+      }
+    }
+
+    const prclKey =
+      farmMeta.prclKey ||
+      resolvedFarm?.prclKey ||
+      params.sg26Code ||
+      `wcgp-${erfNumber || 'farm'}`;
+    const farmName =
+      farmMeta.farmName ||
+      resolvedFarm?.farmName ||
+      (erfNumber ? `Farm ${erfNumber}` : 'Western Cape Farm');
+    const portionNo =
+      farmMeta.portionNo ||
+      resolvedFarm?.portionNo ||
+      erfNumber ||
+      'Unverified';
+    const district =
+      farmMeta.district ||
+      resolvedFarm?.district ||
+      suburb ||
+      'Western Cape';
+    const municipality =
+      farmMeta.municipality ||
+      resolvedFarm?.municipality ||
+      suburb ||
+      district;
+    const rdName = farmMeta.rdName || resolvedFarm?.rdName || undefined;
+    const areaM2 =
+      farmMeta.areaM2 ??
+      resolvedFarm?.areaM2 ??
+      (params.extentM2 && params.extentM2 > 0 ? params.extentM2 : null);
+    const csgLink = farmMeta.csgLink ?? resolvedFarm?.csgLink ?? null;
+    const farmCoordinates = resolveSafeCoordinates(
+      farmMeta.coordinates ?? resolvedFarm?.coordinates ?? params.coordinates
+    );
+
+    const farmProperties: Record<string, unknown> = {
+      ...(resolvedFarm?.rawProperties ?? {}),
+      PRCL_KEY: prclKey,
+      FARM_NAME: farmName,
+      PORTION_NO: portionNo,
+      ...(rdName ? { RD_name: rdName } : {}),
+      DISTRICT: district,
+      MUNICNAME: municipality,
+      ...(csgLink ? { CSG_link: csgLink } : {}),
+      ...(areaM2 !== null ? { AREA_M2: areaM2 } : {}),
+      ZONING: params.zoningCode || 'Agricultural',
+      isProvincialFarm: true,
+      jurisdictionMode: 'provincial_farm',
+    };
+
+    const sealed = await buildAndSealProvincialFarmDossier(
+      {
+        properties: farmProperties,
+        coordinates: farmCoordinates,
+        generatedAt: params.fixedTimestamp,
+      },
+      {
+        tenantId: params.tenantId || 'public',
+        generatedByUserId: params.generatedByUserId,
+      }
+    );
+
+    const pdfBinarySha256 =
+      sealed.sealRecord.pdfBinarySha256 || computeArtifactDigest(sealed.pdfBytes);
+    const shortSuffix = sealed.sealRecord.shortCode.replace(/^CW-/i, '');
+    const dossierId = `CW-FARM-${shortSuffix}`;
+
+    const blobPath = await deps.blobStore.uploadPdf(sealed.sealRecord.id, sealed.pdfBytes, {
+      sealId: sealed.sealRecord.id,
+      shortCode: sealed.sealRecord.shortCode,
+      pdfBinarySha256,
+      erfNumber: sealed.sealRecord.erfNumber,
+      suburb: sealed.sealRecord.allotmentArea,
+      profile: 'PROVINCIAL_FARM',
+    });
+
+    await deps.sealStore.saveSeal(sealed.sealRecord);
+
+    return {
+      sealRecord: sealed.sealRecord,
+      pdfBytes: sealed.pdfBytes,
+      pdfBinarySha256,
+      blobPath,
+      dossierId,
+    };
+  }
 
   const erfRecord: ErfRecord = {
     id: sg26Code,

@@ -76,7 +76,33 @@ import {
   validateCheckoutRedirectUrl,
 } from '../../server/http/checkoutUrls.ts';
 
-export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'PROVINCIAL_FARM';
+
+export const DOSSIER_PROFILE_PRICES_ZAR: Record<DossierProfile, number> = {
+  TIER_1_FACTUAL: 199,
+  TIER_2_FEASIBILITY: 450,
+  PROVINCIAL_FARM: 399,
+};
+
+export function isValidDossierProfile(value: unknown): value is DossierProfile {
+  return (
+    value === 'TIER_1_FACTUAL' ||
+    value === 'TIER_2_FEASIBILITY' ||
+    value === 'PROVINCIAL_FARM'
+  );
+}
+
+export interface ProvincialFarmCheckoutMetadata {
+  prclKey?: string;
+  farmName?: string;
+  portionNo?: string;
+  district?: string;
+  municipality?: string;
+  rdName?: string;
+  areaM2?: number | null;
+  csgLink?: string | null;
+  coordinates?: [number, number] | null;
+}
 
 export interface CreateCheckoutParams {
   profile: DossierProfile;
@@ -90,6 +116,7 @@ export interface CreateCheckoutParams {
   sg26?: string;
   upgradeFromOrderId?: string;
   priorPaidAmountZar?: number;
+  provincialFarm?: ProvincialFarmCheckoutMetadata;
   metadata?: Record<string, any>;
 }
 
@@ -200,16 +227,18 @@ export interface CreateProviderSessionParams {
   customStr2?: string;
   customStr3?: string;
   customStr4?: string;
+  customStr5?: string;
   customFields?: {
     erfNumber?: string;
     suburb?: string;
     profile?: DossierProfile;
     sg26?: string;
+    provincialFarmSummary?: string;
   };
   subscription?: PaymentSessionSubscriptionOptions;
 }
 
-const DOSSIER_PROFILE_RANK: Record<DossierProfile, number> = {
+const URBAN_DOSSIER_PROFILE_RANK: Record<'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY', number> = {
   TIER_1_FACTUAL: 1,
   TIER_2_FEASIBILITY: 2,
 };
@@ -217,15 +246,20 @@ const DOSSIER_PROFILE_RANK: Record<DossierProfile, number> = {
 /**
  * Check whether an entitlement token's dossier profile covers the requested profile.
  * TIER_2_FEASIBILITY covers both TIER_2_FEASIBILITY and TIER_1_FACTUAL;
- * TIER_1_FACTUAL covers only TIER_1_FACTUAL. Unknown or missing profiles fail closed.
+ * TIER_1_FACTUAL covers only TIER_1_FACTUAL;
+ * PROVINCIAL_FARM is an isolated rural SKU that covers only PROVINCIAL_FARM.
+ * Unknown or missing profiles fail closed.
  */
 export function doesProfileCover(
   tokenProfile: string | undefined,
   requestedProfile: string | undefined
 ): boolean {
   if (!tokenProfile || !requestedProfile) return false;
-  const tokenRank = DOSSIER_PROFILE_RANK[tokenProfile as DossierProfile];
-  const requestedRank = DOSSIER_PROFILE_RANK[requestedProfile as DossierProfile];
+  if (tokenProfile === 'PROVINCIAL_FARM' || requestedProfile === 'PROVINCIAL_FARM') {
+    return tokenProfile === 'PROVINCIAL_FARM' && requestedProfile === 'PROVINCIAL_FARM';
+  }
+  const tokenRank = URBAN_DOSSIER_PROFILE_RANK[tokenProfile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY'];
+  const requestedRank = URBAN_DOSSIER_PROFILE_RANK[requestedProfile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY'];
   if (!tokenRank || !requestedRank) return false;
   return tokenRank >= requestedRank;
 }
@@ -619,11 +653,13 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     const customStr2 = params.customStr2 ?? params.customFields?.suburb;
     const customStr3 = params.customStr3 ?? params.customFields?.profile;
     const customStr4 = params.customStr4 ?? params.customFields?.sg26;
+    const customStr5 = params.customStr5 ?? params.customFields?.provincialFarmSummary;
 
     if (customStr1) orderedParams.custom_str1 = customStr1;
     if (customStr2) orderedParams.custom_str2 = customStr2;
     if (customStr3) orderedParams.custom_str3 = customStr3;
     if (customStr4) orderedParams.custom_str4 = customStr4;
+    if (customStr5) orderedParams.custom_str5 = customStr5.slice(0, 250);
 
     if (params.subscription) {
       orderedParams.subscription_type = String(params.subscription.subscriptionType);
@@ -872,7 +908,10 @@ export class PaymentGatewayService {
    * Determine ZAR pricing based on profile and upgrade state.
    */
   public calculatePriceZar(profile: DossierProfile, priorPaidAmountZar?: number): { amountZar: number; isUpgrade: boolean } {
-    const basePrice = profile === 'TIER_1_FACTUAL' ? 199 : 450;
+    if (!isValidDossierProfile(profile)) {
+      throw new Error(`INVALID_DOSSIER_PROFILE: ${String(profile)}`);
+    }
+    const basePrice = DOSSIER_PROFILE_PRICES_ZAR[profile];
     if (priorPaidAmountZar && priorPaidAmountZar > 0 && profile === 'TIER_2_FEASIBILITY') {
       const upgradeDelta = Math.max(0, basePrice - priorPaidAmountZar);
       return { amountZar: upgradeDelta, isUpgrade: true };
@@ -990,10 +1029,30 @@ export class PaymentGatewayService {
     }
     const { amountZar, isUpgrade } = this.calculatePriceZar(params.profile, params.priorPaidAmountZar);
     const reference = `ord_${crypto.randomBytes(16).toString('hex')}`;
+    const farmMeta = params.provincialFarm;
+    const farmLabel = farmMeta?.farmName
+      ? `${farmMeta.farmName}${farmMeta.portionNo ? ` Ptn ${farmMeta.portionNo}` : ''}${farmMeta.district ? ` (${farmMeta.district})` : ''}`
+      : `${params.erfNumber} ${params.suburb}`;
     const itemName =
       params.profile === 'TIER_1_FACTUAL'
         ? `CapeWise Factual Snapshot (Erf ${params.erfNumber} ${params.suburb})`
-        : `CapeWise Feasibility Dossier (Erf ${params.erfNumber} ${params.suburb})`;
+        : params.profile === 'PROVINCIAL_FARM'
+          ? `CapeWise Provincial Farm Dossier (${farmLabel})`
+          : `CapeWise Feasibility Dossier (Erf ${params.erfNumber} ${params.suburb})`;
+
+    const provincialFarmSummary =
+      params.profile === 'PROVINCIAL_FARM' && farmMeta
+        ? [
+            farmMeta.prclKey || params.sg26 || '',
+            farmMeta.farmName || '',
+            farmMeta.portionNo || params.erfNumber || '',
+            farmMeta.district || '',
+            farmMeta.municipality || params.suburb || '',
+          ]
+            .map((v) => String(v).replace(/\|/g, ' ').trim())
+            .join('|')
+            .slice(0, 250)
+        : undefined;
 
     const session = await this.provider.createSession({
       amountZar,
@@ -1007,7 +1066,8 @@ export class PaymentGatewayService {
         erfNumber: params.erfNumber,
         suburb: params.suburb,
         profile: params.profile,
-        sg26: params.sg26,
+        sg26: params.sg26 || farmMeta?.prclKey,
+        provincialFarmSummary,
       },
     });
 

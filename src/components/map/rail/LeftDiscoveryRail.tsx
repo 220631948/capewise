@@ -76,7 +76,8 @@ import {
   ChevronRight,
   Compass,
   Menu,
-  X
+  X,
+  Sprout
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -84,7 +85,8 @@ export type LeftDiscoveryTool =
   | 'layers' 
   | 'filters' 
   | 'bookmarks' 
-  | 'projects';
+  | 'projects'
+  | 'farms';
 
 export interface LeftDiscoveryRailProps {
   /** Content for the layers panel (Property Intelligence / active layers) */
@@ -95,6 +97,8 @@ export interface LeftDiscoveryRailProps {
   bookmarksContent?: React.ReactNode;
   /** Optional content for projects pane */
   projectsContent?: React.ReactNode;
+  /** Optional content for Western Cape provincial farm screener pane */
+  farmsContent?: React.ReactNode;
   /** Currently active tool */
   activeTool?: LeftDiscoveryTool;
   /** Tool change handler */
@@ -113,6 +117,7 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
   filterContent,
   bookmarksContent,
   projectsContent,
+  farmsContent,
   activeTool: externalActiveTool,
   onToolChange: externalOnToolChange,
   isExpanded: externalIsExpanded,
@@ -160,6 +165,8 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
         return bookmarksContent ?? null;
       case 'projects':
         return projectsContent ?? null;
+      case 'farms':
+        return farmsContent ?? null;
       default:
         return layerPanelContent;
     }
@@ -175,6 +182,8 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
         return 'Saved Bookmarks';
       case 'projects':
         return 'Project Drawings';
+      case 'farms':
+        return 'Western Cape Farm Screener';
       default:
         return 'Layers & Cadastre';
     }
@@ -268,6 +277,25 @@ export const LeftDiscoveryRail: React.FC<LeftDiscoveryRailProps> = ({
               )}
             >
               <FolderKanban className="w-5 h-5" />
+            </button>
+          )}
+
+          {farmsContent && (
+            <button
+              type="button"
+              onClick={() => handleToolClick('farms')}
+              aria-pressed={activeTool === 'farms' && isExpanded}
+              aria-label="Western Cape Farm Screener"
+              title="Western Cape Farm Screener"
+              className={cn(
+                'flex w-12 h-12 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition-colors cursor-pointer',
+                'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring',
+                activeTool === 'farms' && isExpanded
+                  ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-l-2 border-primary-500 ring-1 ring-primary-500/30 font-semibold'
+                  : 'text-fg-secondary hover:bg-muted hover:text-fg-primary border-l-2 border-transparent'
+              )}
+            >
+              <Sprout className="w-5 h-5" />
             </button>
           )}
 

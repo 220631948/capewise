@@ -96,11 +96,25 @@ import {
 
 export type { DossierProfile };
 
+export interface ProvincialFarmCheckoutMetadata {
+  prclKey?: string;
+  farmName?: string;
+  portionNo?: string;
+  district?: string;
+  municipality?: string;
+  rdName?: string;
+  areaM2?: number | null;
+  csgLink?: string | null;
+  coordinates?: [number, number] | null;
+}
+
 export interface CommercialSnapshotCheckoutModalProps {
   isOpen: boolean;
   onClose: () => void;
   erfNumber: string;
   suburb: string;
+  /** Optional Western Cape provincial farm metadata for PROVINCIAL_FARM checkout. */
+  provincialFarm?: ProvincialFarmCheckoutMetadata | null;
   /** Signed-in account email, when one exists. Optional: guests supply their own. */
   user?: { email?: string | null } | null;
   initialProfile?: DossierProfile;
@@ -137,6 +151,9 @@ const INPUT_EDITABLE_ERROR_CODES = new Set([
 
 export function getDossierAcknowledgementCopy(profile: DossierProfile): string {
   const tier = DOSSIER_TIERS[profile];
+  if (profile === 'PROVINCIAL_FARM') {
+    return `I acknowledge that ${tier.title} (${tier.shortLabel}) is a preliminary Western Cape rural compliance brief compiled from provincial cadastral records. It is not a Ministerial consent or exclusion certificate under the Subdivision of Agricultural Land Act 70 of 1970 (SALA) and not a DWS WARMS or National Water Act Section 21 water-use verification; independent confirmation must be obtained from DALRRD, DWS, and a conveyancer.`;
+  }
   if (profile === 'TIER_2_FEASIBILITY') {
     return `I acknowledge that ${tier.title} (${tier.shortLabel}) is a mathematical pre-feasibility screening based on indicative municipal data and requires independent verification by a registered town planner, architect, or conveyancer before relying on it for development or investment decisions.`;
   }
@@ -149,17 +166,26 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   user,
   erfNumber: initialErfNumber,
   suburb,
+  provincialFarm,
   initialProfile = 'TIER_1_FACTUAL',
   portalContainer,
   onComplete,
 }) => {
   const [parcelUnlockedOnError, setParcelUnlockedOnError] = useState(false);
-  const isParcelLocked = initialErfNumber.trim().length > 0 && !parcelUnlockedOnError;
   const [state, setState] = useState<CheckoutState>('idle');
   const [erfNumber, setErfNumber] = useState<string>(initialErfNumber);
   const [buyerEmail, setBuyerEmail] = useState<string>('');
   const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(initialProfile);
   const [selectedSuburb, setSelectedSuburb] = useState<string>(suburb);
+  const [farmPrclKey, setFarmPrclKey] = useState<string>(provincialFarm?.prclKey ?? '');
+  const [farmName, setFarmName] = useState<string>(provincialFarm?.farmName ?? '');
+  const [farmPortionNo, setFarmPortionNo] = useState<string>(provincialFarm?.portionNo ?? '');
+  const [farmDistrict, setFarmDistrict] = useState<string>(provincialFarm?.district ?? '');
+  const [farmMunicipality, setFarmMunicipality] = useState<string>(provincialFarm?.municipality ?? '');
+  const isProvincialFarm = selectedProfile === 'PROVINCIAL_FARM';
+  const isParcelLocked = isProvincialFarm
+    ? Boolean((provincialFarm?.prclKey || provincialFarm?.farmName) && !parcelUnlockedOnError)
+    : initialErfNumber.trim().length > 0 && !parcelUnlockedOnError;
   const [ambiguousSuburbs, setAmbiguousSuburbs] = useState<string[]>([]);
   const [session, setSession] = useState<{
     sessionId: string;
@@ -182,8 +208,13 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setErfNumber(initialErfNumber);
     setSelectedProfile(initialProfile);
     setSelectedSuburb(suburb);
+    setFarmPrclKey(provincialFarm?.prclKey ?? '');
+    setFarmName(provincialFarm?.farmName ?? '');
+    setFarmPortionNo(provincialFarm?.portionNo ?? '');
+    setFarmDistrict(provincialFarm?.district ?? '');
+    setFarmMunicipality(provincialFarm?.municipality ?? '');
     setParcelUnlockedOnError(false);
-  }, [initialErfNumber, initialProfile, suburb, isOpen]);
+  }, [initialErfNumber, initialProfile, suburb, provincialFarm, isOpen]);
 
   // Prefill the buyer email from the signed-in account when the modal opens.
   // Guests see an empty field and must supply one; it is required server-side.
@@ -198,7 +229,9 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   // Prefill from the signed-in account when one exists; guests type their own.
   // A valid email is also required by the PSP session, so validate before enabling the CTA.
   const buyerEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail.trim());
-  const erfNumberValid = erfNumber.trim().length > 0;
+  const erfNumberValid = isProvincialFarm
+    ? farmPrclKey.trim().length > 0 || farmName.trim().length > 0
+    : erfNumber.trim().length > 0;
   const clearError = useCallback(() => {
     setError(null);
     setState((prev) => (prev === 'error' ? 'idle' : prev));
@@ -219,8 +252,12 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   // Step 2: Create checkout session (defined before handleLookup so dependency closure stays fresh)
   const handleCreateSession = useCallback(
     async (lookupResult?: any, suburbOverride?: string) => {
-      const targetSuburb = suburbOverride || lookupResult?.suburb || selectedSuburb;
-      const resolvedErf = lookupResult?.erfNumber || erfNumber.trim();
+      const targetSuburb = isProvincialFarm
+        ? farmMunicipality.trim() || farmDistrict.trim() || selectedSuburb || 'Western Cape'
+        : suburbOverride || lookupResult?.suburb || selectedSuburb;
+      const resolvedErf = isProvincialFarm
+        ? farmPortionNo.trim() || farmPrclKey.trim() || farmName.trim()
+        : lookupResult?.erfNumber || erfNumber.trim();
       setState('session');
       setIsLoading(true);
 
@@ -231,18 +268,34 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           ...(targetSuburb ? { suburb: targetSuburb } : {}),
         }).toString();
 
+        const checkoutPayload: Record<string, unknown> = {
+          profile: selectedProfile,
+          erfNumber: resolvedErf,
+          suburb: targetSuburb,
+          sg26: isProvincialFarm ? farmPrclKey.trim() || undefined : lookupResult?.sg26Code,
+          buyerEmail: buyerEmail.trim(),
+          returnUrl: window.location.origin + '/commercial/success',
+          cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
+        };
+
+        if (isProvincialFarm) {
+          checkoutPayload.provincialFarm = {
+            prclKey: farmPrclKey.trim() || undefined,
+            farmName: farmName.trim() || undefined,
+            portionNo: farmPortionNo.trim() || undefined,
+            district: farmDistrict.trim() || undefined,
+            municipality: farmMunicipality.trim() || undefined,
+            rdName: provincialFarm?.rdName,
+            areaM2: provincialFarm?.areaM2,
+            csgLink: provincialFarm?.csgLink,
+            coordinates: provincialFarm?.coordinates,
+          };
+        }
+
         const response = await fetch(resolveApiUrl('/api/commercial/checkout/snapshot'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            profile: selectedProfile,
-            erfNumber: resolvedErf,
-            suburb: targetSuburb,
-            sg26: lookupResult?.sg26Code,
-            buyerEmail: buyerEmail.trim(),
-            returnUrl: window.location.origin + '/commercial/success',
-            cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
-          }),
+          body: JSON.stringify(checkoutPayload),
         });
 
         if (!response.ok) {
@@ -270,12 +323,41 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         setIsLoading(false);
       }
     },
-    [selectedProfile, erfNumber, selectedSuburb, buyerEmail]
+    [
+      isProvincialFarm,
+      selectedProfile,
+      erfNumber,
+      selectedSuburb,
+      buyerEmail,
+      farmPrclKey,
+      farmName,
+      farmPortionNo,
+      farmDistrict,
+      farmMunicipality,
+      provincialFarm,
+    ]
   );
 
-  // Step 1: Lookup erf to disambiguate before checkout
+  // Step 1: Lookup erf to disambiguate before checkout (skipped for PROVINCIAL_FARM)
   const handleLookup = useCallback(
     async (suburbOverride?: string) => {
+      if (isProvincialFarm) {
+        setError(null);
+        if (!buyerEmailValid) {
+          setState('idle');
+          setIsLoading(false);
+          setError({
+            message: 'Enter a valid email address so we can send your receipt and download link.',
+            code: 'INVALID_BUYER_EMAIL',
+            retryable: false,
+          });
+          buyerEmailInputRef.current?.focus();
+          return;
+        }
+        await handleCreateSession();
+        return;
+      }
+
       const targetSuburb = suburbOverride ?? selectedSuburb;
       setState('lookup');
       setIsLoading(true);
@@ -348,7 +430,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         setIsLoading(false);
       }
     },
-    [erfNumber, selectedSuburb, buyerEmailValid, handleCreateSession]
+    [isProvincialFarm, erfNumber, selectedSuburb, buyerEmailValid, handleCreateSession]
   );
 
   // Step 3: Handle payment completion (called after return from payment provider)
@@ -540,8 +622,140 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           {/* State: Idle / Lookup / Session / Editable Error */}
           {showCheckoutForm && (
             <div className="space-y-4">
-              {/* Erf info — locked when launched from a selected map parcel, editable for guest self-serve */}
-              {isParcelLocked ? (
+              {/* Parcel info — Provincial Farm metadata or Cape Town Erf inputs */}
+              {isProvincialFarm ? (
+                isParcelLocked ? (
+                  <div className="p-3 bg-muted rounded-lg border border-border-default space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Building2 className="w-5 h-5 text-state-success shrink-0" aria-hidden="true" />
+                        <div className="min-w-0">
+                          <p className="text-xs text-fg-secondary">Western Cape Provincial Farm</p>
+                          <p className="text-sm font-semibold text-fg-primary truncate">
+                            {farmName || 'Provincial Farm'}{farmPortionNo ? ` · Portion ${farmPortionNo}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-[11px] font-mono text-fg-secondary">
+                        {farmDistrict || farmMunicipality || 'Western Cape'}
+                      </span>
+                    </div>
+                    {farmPrclKey && (
+                      <p className="text-[11px] font-mono text-fg-secondary break-all">
+                        PRCL_KEY: {farmPrclKey}
+                      </p>
+                    )}
+                    {farmMunicipality && farmMunicipality !== farmDistrict && (
+                      <p className="text-[11px] text-fg-secondary">
+                        Municipality: {farmMunicipality}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-3 p-3 bg-muted rounded-lg border border-border-default">
+                    <p className="text-xs font-semibold text-fg-primary">
+                      Western Cape Provincial Farm Parcel Details
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1 sm:col-span-2">
+                        <label
+                          htmlFor="checkout-farm-prcl-key"
+                          className="block text-xs font-medium text-fg-secondary"
+                        >
+                          SG21 Parcel Key (PRCL_KEY)
+                        </label>
+                        <input
+                          type="text"
+                          id="checkout-farm-prcl-key"
+                          value={farmPrclKey}
+                          onChange={(e) => {
+                            setFarmPrclKey(e.target.value);
+                            if (error) clearError();
+                          }}
+                          placeholder="e.g. W053C009000000000162000440"
+                          className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="checkout-farm-name"
+                          className="block text-xs font-medium text-fg-secondary"
+                        >
+                          Farm Name
+                        </label>
+                        <input
+                          type="text"
+                          id="checkout-farm-name"
+                          value={farmName}
+                          onChange={(e) => {
+                            setFarmName(e.target.value);
+                            if (error) clearError();
+                          }}
+                          placeholder="e.g. Rustenberg"
+                          className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="checkout-farm-portion"
+                          className="block text-xs font-medium text-fg-secondary"
+                        >
+                          Portion Number
+                        </label>
+                        <input
+                          type="text"
+                          id="checkout-farm-portion"
+                          value={farmPortionNo}
+                          onChange={(e) => {
+                            setFarmPortionNo(e.target.value);
+                            if (error) clearError();
+                          }}
+                          placeholder="e.g. RE/162 or 4/162"
+                          className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="checkout-farm-district"
+                          className="block text-xs font-medium text-fg-secondary"
+                        >
+                          District
+                        </label>
+                        <input
+                          type="text"
+                          id="checkout-farm-district"
+                          value={farmDistrict}
+                          onChange={(e) => {
+                            setFarmDistrict(e.target.value);
+                            if (error) clearError();
+                          }}
+                          placeholder="e.g. Cape Winelands"
+                          className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="checkout-farm-municipality"
+                          className="block text-xs font-medium text-fg-secondary"
+                        >
+                          Local Municipality
+                        </label>
+                        <input
+                          type="text"
+                          id="checkout-farm-municipality"
+                          value={farmMunicipality}
+                          onChange={(e) => {
+                            setFarmMunicipality(e.target.value);
+                            if (error) clearError();
+                          }}
+                          placeholder="e.g. Stellenbosch"
+                          className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-elevated text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )
+              ) : isParcelLocked ? (
                 <div className="flex items-center space-x-3 p-3 bg-muted rounded-lg border border-border-default">
                   <Building2 className="w-5 h-5 text-fg-primary shrink-0" />
                   <div>

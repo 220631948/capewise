@@ -805,5 +805,64 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(isValidOrderLookupToken('pf_ord_' + 'g'.repeat(32)), false);
       assert.equal(isValidOrderLookupToken(''), false);
     });
+
+    test('26. PROVINCIAL_FARM pricing is server-authoritative (R399) and isolated from urban tiers', () => {
+      assert.deepEqual(gateway.calculatePriceZar('PROVINCIAL_FARM'), { amountZar: 399, isUpgrade: false });
+      assert.deepEqual(gateway.calculatePriceZar('PROVINCIAL_FARM', 'TIER_2_FEASIBILITY'), {
+        amountZar: 399,
+        isUpgrade: false,
+      });
+      assert.equal(doesProfileCover('PROVINCIAL_FARM', 'PROVINCIAL_FARM'), true);
+      assert.equal(doesProfileCover('TIER_2_FEASIBILITY', 'PROVINCIAL_FARM'), false);
+      assert.equal(doesProfileCover('PROVINCIAL_FARM', 'TIER_1_FACTUAL'), false);
+      assert.equal(doesProfileCover('PROVINCIAL_FARM', 'TIER_2_FEASIBILITY'), false);
+    });
+
+    test('27. PROVINCIAL_FARM PayFast checkout session carries R399 price, custom_str3=PROVINCIAL_FARM, and custom_str5 metadata', async () => {
+      const pfProvider = new PayFastPaymentProvider({
+        merchantId: '10000100',
+        merchantKey: '46f0cd694581a',
+        passphrase: 'test_passphrase_secret',
+        isSandbox: true,
+      });
+      const pfGateway = new PaymentGatewayService({
+        provider: pfProvider,
+        db: mockDb as any,
+        secretKey,
+      });
+
+      const session = await pfGateway.createCheckoutSession({
+        profile: 'PROVINCIAL_FARM',
+        erfNumber: 'RE/162',
+        suburb: 'Stellenbosch',
+        sg26: 'W053C009000000000162000440',
+        buyerEmail: 'rural.buyer@example.com',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+        provincialFarm: {
+          prclKey: 'W053C009000000000162000440',
+          farmName: 'Rustenberg',
+          portionNo: 'RE/162',
+          district: 'Cape Winelands',
+          municipality: 'Stellenbosch',
+        },
+      });
+
+      assert.equal(session.amountZar, 399);
+      assert.equal(session.profile, 'PROVINCIAL_FARM');
+
+      const checkoutUrl = new URL(session.checkoutUrl);
+      assert.equal(checkoutUrl.searchParams.get('amount'), '399.00');
+      assert.equal(checkoutUrl.searchParams.get('custom_str3'), 'PROVINCIAL_FARM');
+      assert.ok((checkoutUrl.searchParams.get('item_name') || '').includes('Provincial Farm'));
+      const customStr5 = checkoutUrl.searchParams.get('custom_str5') || '';
+      assert.ok(customStr5.length > 0 && customStr5.length <= 250);
+      const [prclKey, farmName, portionNo, district, municipality] = customStr5.split('|');
+      assert.equal(prclKey, 'W053C009000000000162000440');
+      assert.equal(farmName, 'Rustenberg');
+      assert.equal(portionNo, 'RE/162');
+      assert.equal(district, 'Cape Winelands');
+      assert.equal(municipality, 'Stellenbosch');
+    });
   });
 });

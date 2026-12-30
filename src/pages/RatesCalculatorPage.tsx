@@ -51,6 +51,15 @@ import {
   type RatesCalculatorStateSnapshot,
 } from '@/components/rates/RatesCalculatorPanel';
 import {
+  ProvincialFarmQuickScreener,
+  toProvincialFarmCheckoutMetadata,
+} from '@/components/commercial/ProvincialFarmQuickScreener';
+import type {
+  DossierProfile,
+  ProvincialFarmCheckoutMetadata,
+} from '@/components/commercial/CommercialSnapshotCheckoutModal';
+import type { ProvincialFarmRecord } from '@/services/provincialFarmService';
+import {
   buildRatesCalculatorSearchParams,
   parseRatesCategory,
   parseRatesMeterSize,
@@ -76,11 +85,13 @@ export const RatesCalculatorPage: React.FC = () => {
   const [dossierTarget, setDossierTarget] = useState<{
     erfNumber: string;
     suburb: string;
-    initialProfile: 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+    initialProfile: DossierProfile;
+    provincialFarm?: ProvincialFarmCheckoutMetadata | null;
   }>({
     erfNumber: '',
     suburb: '',
     initialProfile: 'TIER_1_FACTUAL',
+    provincialFarm: null,
   });
   const hasExplicitUrlParams =
     searchParams.has('val') ||
@@ -136,6 +147,7 @@ export const RatesCalculatorPage: React.FC = () => {
         erfNumber: context.erfNumber.trim(),
         suburb: context.suburb.trim(),
         initialProfile: 'TIER_1_FACTUAL',
+        provincialFarm: null,
       });
       setCheckoutOpen(true);
     },
@@ -147,9 +159,20 @@ export const RatesCalculatorPage: React.FC = () => {
       erfNumber: activeErf,
       suburb: activeSuburb,
       initialProfile: 'TIER_2_FEASIBILITY',
+      provincialFarm: null,
     });
     setCheckoutOpen(true);
   }, [activeErf, activeSuburb]);
+
+  const handleBuyProvincialFarmDossier = useCallback((farm: ProvincialFarmRecord) => {
+    setDossierTarget({
+      erfNumber: farm.portionNo || farm.prclKey,
+      suburb: farm.municipality || farm.district,
+      initialProfile: 'PROVINCIAL_FARM',
+      provincialFarm: toProvincialFarmCheckoutMetadata(farm),
+    });
+    setCheckoutOpen(true);
+  }, []);
 
   return (
     <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
@@ -246,6 +269,11 @@ export const RatesCalculatorPage: React.FC = () => {
           )}
         </section>
 
+        <ProvincialFarmQuickScreener
+          variant="editorial"
+          onBuyDossier={handleBuyProvincialFarmDossier}
+        />
+
         <aside
           aria-label="Short-term rental compliance screener"
           className="rounded-xl border border-primary-500/30 bg-surface-900 p-5 flex flex-wrap items-center justify-between gap-4"
@@ -298,6 +326,7 @@ export const RatesCalculatorPage: React.FC = () => {
             user={user}
             erfNumber={dossierTarget.erfNumber}
             suburb={dossierTarget.suburb}
+            provincialFarm={dossierTarget.provincialFarm}
             initialProfile={dossierTarget.initialProfile}
           />
         </Suspense>

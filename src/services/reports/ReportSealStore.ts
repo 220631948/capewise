@@ -71,19 +71,32 @@ export class ReportSealStore {
 
   async getSealByShortCode(shortCode: string): Promise<ReportSealRecord | null> {
     const formatted = shortCode.toUpperCase().trim();
-    const codeToSearch = formatted.startsWith('CW-') ? formatted : `CW-${formatted}`;
-
-    const querySnap = await this.deps.db
-      .collection(this.collectionName)
-      .where('shortCode', '==', codeToSearch)
-      .limit(1)
-      .get();
-
-    if (querySnap.empty || querySnap.docs.length === 0) {
-      return null;
+    const candidates = new Set<string>();
+    if (formatted.startsWith('CW-FARM-CW-')) {
+      candidates.add(formatted);
+      candidates.add(formatted.replace(/^CW-FARM-/, ''));
+    } else if (formatted.startsWith('CW-FARM-')) {
+      candidates.add(formatted);
+      candidates.add(`CW-${formatted.slice('CW-FARM-'.length)}`);
+    } else if (formatted.startsWith('CW-')) {
+      candidates.add(formatted);
+    } else {
+      candidates.add(`CW-${formatted}`);
     }
 
-    return querySnap.docs[0].data() as ReportSealRecord;
+    for (const codeToSearch of candidates) {
+      const querySnap = await this.deps.db
+        .collection(this.collectionName)
+        .where('shortCode', '==', codeToSearch)
+        .limit(1)
+        .get();
+
+      if (!querySnap.empty && querySnap.docs.length > 0) {
+        return querySnap.docs[0].data() as ReportSealRecord;
+      }
+    }
+
+    return null;
   }
 
   async getSealByIdOrShortCode(query: string): Promise<ReportSealRecord | null> {

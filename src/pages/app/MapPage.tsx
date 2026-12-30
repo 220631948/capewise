@@ -369,6 +369,8 @@ import {
    LeftDiscoveryRail,
    RailBookmarksPanel,
    RailProjectsPanel,
+   ProvincialFarmQuickScreener,
+   CommercialSnapshotCheckoutModal,
  } from "./map/mapLazyChrome";
  export { deferredMapChrome } from "./map/mapLazyChrome";
 import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
@@ -1089,6 +1091,38 @@ export const MapPage = () => {
     category?: 'residential' | 'commercial' | 'industrial';
     label?: string;
   } | null>(null);
+  const [provincialFarmCheckout, setProvincialFarmCheckout] = useState<{
+    prclKey?: string;
+    farmName?: string;
+    portionNo?: string;
+    district?: string;
+    municipality?: string;
+    rdName?: string;
+    areaM2?: number | null;
+    csgLink?: string | null;
+    coordinates?: [number, number] | null;
+  } | null>(null);
+
+  const handleFocusProvincialFarm = useCallback(
+    (farm: { coordinates: [number, number] | null }) => {
+      if (
+        farm.coordinates &&
+        Number.isFinite(farm.coordinates[0]) &&
+        Number.isFinite(farm.coordinates[1]) &&
+        !(farm.coordinates[0] === 0 && farm.coordinates[1] === 0)
+      ) {
+        const [lng, lat] = farm.coordinates;
+        setViewState((prev) => ({
+          ...prev,
+          longitude: lng,
+          latitude: lat,
+          zoom: Math.max(prev.zoom ?? 11, 12.5),
+        }));
+      }
+    },
+    [setViewState]
+  );
+
   const openRatesCalculator = React.useCallback(
     (prefill?: {
       valuationZar?: number;
@@ -5983,6 +6017,29 @@ export const MapPage = () => {
                 />
               </Suspense>
             }
+            farmsContent={
+              <div className="p-3 bg-canvas/90 overflow-y-auto h-full">
+                <Suspense fallback={<div className="p-4 text-xs text-surface-400">Loading farm screener...</div>}>
+                  <ProvincialFarmQuickScreener
+                    variant="workspace"
+                    onFocusFarm={handleFocusProvincialFarm}
+                    onBuyDossier={(farm) => {
+                      setProvincialFarmCheckout({
+                        prclKey: farm.prclKey,
+                        farmName: farm.farmName,
+                        portionNo: farm.portionNo,
+                        district: farm.district,
+                        municipality: farm.municipality,
+                        rdName: farm.rdName,
+                        areaM2: farm.areaM2,
+                        csgLink: farm.csgLink,
+                        coordinates: farm.coordinates,
+                      });
+                    }}
+                  />
+                </Suspense>
+              </div>
+            }
             layerPanelContent={
               <MapWorkspacePanels
                 isExpanded={isPanelExpanded}
@@ -8376,6 +8433,20 @@ export const MapPage = () => {
             activeFilterCount={activeFilterCount}
             selectedParcelId={selectedErf ? String(selectedErf.id) : null}
             compareTrayIds={compareItems.map(ci => ci.id)}
+          />
+        </Suspense>
+      )}
+
+      {provincialFarmCheckout && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={Boolean(provincialFarmCheckout)}
+            onClose={() => setProvincialFarmCheckout(null)}
+            user={optionalAuth?.user ?? null}
+            erfNumber={provincialFarmCheckout.portionNo || provincialFarmCheckout.prclKey || ''}
+            suburb={provincialFarmCheckout.municipality || provincialFarmCheckout.district || 'Western Cape'}
+            provincialFarm={provincialFarmCheckout}
+            initialProfile="PROVINCIAL_FARM"
           />
         </Suspense>
       )}

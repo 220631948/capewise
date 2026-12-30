@@ -29,12 +29,13 @@ import { WD_STAT_01_NO_PI_CLEARED } from '@/config/complianceFlags';
 import { cn } from '@/lib/utils';
 import { Table, TableHead } from '@/components/ui/Table';
 
-export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'PROVINCIAL_FARM';
 
 export interface DossierTierSpec {
   id: DossierProfile;
   title: string;
   shortLabel: string;
+  scopeBadge: string;
   priceZar: number;
   statutoryBasis: string;
   summary: string;
@@ -45,6 +46,7 @@ export const DOSSIER_TIERS: Record<DossierProfile, DossierTierSpec> = {
     id: 'TIER_1_FACTUAL',
     title: 'Tier 1 — Official Property & Valuation Fact Pack',
     shortLabel: 'Tier 1 (R199)',
+    scopeBadge: 'Cape Town Urban',
     priceZar: 199,
     statutoryBasis: 'Section 41 Factual Record Safe Harbor (Act 36 of 2002)',
     summary:
@@ -54,10 +56,21 @@ export const DOSSIER_TIERS: Record<DossierProfile, DossierTierSpec> = {
     id: 'TIER_2_FEASIBILITY',
     title: 'Tier 2 — PermitWise Development Feasibility & Sealed Report',
     shortLabel: 'Tier 2 (R450)',
+    scopeBadge: 'Cape Town Urban',
     priceZar: 450,
     statutoryBasis: 'Full DMS Massing & Section 42 Departure Screening',
     summary:
       'Adds buildable floor-area envelope, environmental hazard screening, Section 42 departure delta analysis, hard-blocker checks, and verification seal.',
+  },
+  PROVINCIAL_FARM: {
+    id: 'PROVINCIAL_FARM',
+    title: 'Western Cape Provincial Farm Compliance Dossier',
+    shortLabel: 'Provincial Farm (R399)',
+    scopeBadge: 'Western Cape Rural',
+    priceZar: 399,
+    statutoryBasis: 'SALA Act 70 of 1970 & DWS WARMS (NWA Section 21) Screening',
+    summary:
+      'SG21 farm portion cadastre, fail-closed SALA Act 70 of 1970 trigger screening, DWS WARMS Section 21 water-use checklist, and CW-FARM verification seal.',
   },
 };
 
@@ -65,16 +78,18 @@ export interface DossierFeatureRow {
   label: string;
   tier1: boolean | string;
   tier2: boolean | string;
+  provincialFarm: boolean | string;
 }
 
 const COMPARISON_ROWS: DossierFeatureRow[] = [
-  { label: 'One-time parcel price', tier1: 'R199', tier2: 'R450' },
-  { label: 'Cadastral extent & DMS zoning', tier1: true, tier2: true },
-  { label: 'GV2025 & post-SAPOA annual rates', tier1: true, tier2: true },
-  { label: 'Environmental hazard screening', tier1: false, tier2: true },
-  { label: 'Buildable envelope & setbacks', tier1: false, tier2: true },
-  { label: 'Section 42 departure & blockers', tier1: false, tier2: true },
-  { label: 'Verification seal (/verify/:sealId)', tier1: true, tier2: true },
+  { label: 'One-time parcel price', tier1: 'R199', tier2: 'R450', provincialFarm: 'R399' },
+  { label: 'Jurisdiction scope', tier1: 'CoCT Urban', tier2: 'CoCT Urban', provincialFarm: 'WC Rural' },
+  { label: 'Cadastral extent & DMS zoning', tier1: true, tier2: true, provincialFarm: false },
+  { label: 'GV2025 & post-SAPOA annual rates', tier1: true, tier2: true, provincialFarm: false },
+  { label: 'Buildable envelope & Section 42 checks', tier1: false, tier2: true, provincialFarm: false },
+  { label: 'SG21 farm cadastre & SALA Act 70 screening', tier1: false, tier2: false, provincialFarm: true },
+  { label: 'DWS WARMS & NWA Section 21 checklist', tier1: false, tier2: false, provincialFarm: true },
+  { label: 'Verification seal (/verify/:sealId)', tier1: true, tier2: true, provincialFarm: true },
 ];
 
 export const SAMPLE_SEA_POINT_PDF_HREF = '/samples/capewise-sample-sea-point.pdf';
@@ -126,7 +141,11 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
   variant = 'full',
   className,
 }) => {
-  const tiers = [DOSSIER_TIERS.TIER_1_FACTUAL, DOSSIER_TIERS.TIER_2_FEASIBILITY];
+  const tiers = [
+    DOSSIER_TIERS.TIER_1_FACTUAL,
+    DOSSIER_TIERS.TIER_2_FEASIBILITY,
+    DOSSIER_TIERS.PROVINCIAL_FARM,
+  ];
   const isCompact = variant === 'compact';
 
   return (
@@ -139,9 +158,10 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
       )}
     >
       {/* Interactive Tier Selector Cards */}
-      <div className={cn('grid gap-2', isCompact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2')}>
+      <div className={cn('grid gap-2', isCompact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3')}>
         {tiers.map((tier) => {
           const isSelected = selectedProfile === tier.id;
+          const isRural = tier.id === 'PROVINCIAL_FARM';
           const baseCardClass = cn(
             'w-full min-h-[44px] rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
             isSelected
@@ -152,6 +172,16 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
           const inner = (
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
+                <span
+                  className={cn(
+                    'inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide mb-1',
+                    isRural
+                      ? 'bg-state-success/15 text-state-success border border-state-success/30'
+                      : 'bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/30'
+                  )}
+                >
+                  {tier.scopeBadge}
+                </span>
                 <p className="text-xs font-bold text-fg-primary">{tier.title}</p>
                 <p className="text-[11px] text-fg-secondary mt-0.5">{tier.summary}</p>
                 <p className="text-[10px] font-medium text-primary-700 dark:text-primary-300 mt-1">
@@ -203,6 +233,9 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
             <TableHead className="h-auto py-2 px-2.5 text-center font-bold text-primary-600 dark:text-primary-400">
               Tier 2 (R450)
             </TableHead>
+            <TableHead className="h-auto py-2 px-2.5 text-center font-bold text-state-success">
+              Provincial Farm (R399)
+            </TableHead>
           </tr>
         </thead>
         <tbody className="divide-y divide-border-default bg-elevated">
@@ -216,6 +249,9 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
               </td>
               <td className="py-1.5 px-2.5 text-center">
                 {renderCellValue(row.tier2, 'Tier 2')}
+              </td>
+              <td className="py-1.5 px-2.5 text-center">
+                {renderCellValue(row.provincialFarm, 'Provincial Farm')}
               </td>
             </tr>
           ))}

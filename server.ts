@@ -7562,11 +7562,78 @@ async function startServer() {
     }
   });
 
-  // 4b. Commercial checkout session — creates payment session for Profile A or B.
+  // 4b. Commercial checkout session — creates payment session for Tier 1, Tier 2, or Provincial Farm.
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
-      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26 } = req.body || {};
-      if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
+      const {
+        profile,
+        erfNumber,
+        suburb,
+        buyerEmail,
+        returnUrl,
+        cancelUrl,
+        sg26,
+        provincialFarm,
+      } = req.body || {};
+
+      const isProvincialFarm = profile === 'PROVINCIAL_FARM';
+      if (
+        profile !== 'TIER_1_FACTUAL' &&
+        profile !== 'TIER_2_FEASIBILITY' &&
+        profile !== 'PROVINCIAL_FARM'
+      ) {
+        return res.status(400).json({
+          error: 'Invalid dossier profile',
+          code: 'INVALID_DOSSIER_PROFILE',
+        });
+      }
+
+      const farmMeta =
+        isProvincialFarm && provincialFarm && typeof provincialFarm === 'object'
+          ? {
+              prclKey: typeof provincialFarm.prclKey === 'string' ? provincialFarm.prclKey.trim() : undefined,
+              farmName: typeof provincialFarm.farmName === 'string' ? provincialFarm.farmName.trim() : undefined,
+              portionNo: typeof provincialFarm.portionNo === 'string' ? provincialFarm.portionNo.trim() : undefined,
+              district: typeof provincialFarm.district === 'string' ? provincialFarm.district.trim() : undefined,
+              municipality: typeof provincialFarm.municipality === 'string' ? provincialFarm.municipality.trim() : undefined,
+              rdName: typeof provincialFarm.rdName === 'string' ? provincialFarm.rdName.trim() : undefined,
+              areaM2:
+                typeof provincialFarm.areaM2 === 'number' && Number.isFinite(provincialFarm.areaM2)
+                  ? provincialFarm.areaM2
+                  : null,
+              csgLink: typeof provincialFarm.csgLink === 'string' ? provincialFarm.csgLink.trim() : null,
+              coordinates:
+                Array.isArray(provincialFarm.coordinates) &&
+                provincialFarm.coordinates.length === 2 &&
+                Number.isFinite(Number(provincialFarm.coordinates[0])) &&
+                Number.isFinite(Number(provincialFarm.coordinates[1]))
+                  ? ([Number(provincialFarm.coordinates[0]), Number(provincialFarm.coordinates[1])] as [number, number])
+                  : null,
+            }
+          : undefined;
+
+      const resolvedErfNumber = isProvincialFarm
+        ? String(farmMeta?.portionNo || farmMeta?.prclKey || erfNumber || '').trim()
+        : String(erfNumber || '').trim();
+      const resolvedSuburb = isProvincialFarm
+        ? String(farmMeta?.municipality || farmMeta?.district || suburb || 'Western Cape').trim()
+        : String(suburb || '').trim();
+      const resolvedSg26 = isProvincialFarm
+        ? String(farmMeta?.prclKey || sg26 || '').trim() || undefined
+        : sg26
+          ? String(sg26)
+          : undefined;
+
+      const hasProvincialIdentity = Boolean(
+        farmMeta?.prclKey || farmMeta?.farmName || resolvedErfNumber
+      );
+
+      if (
+        !buyerEmail ||
+        !returnUrl ||
+        !cancelUrl ||
+        (isProvincialFarm ? !hasProvincialIdentity : !resolvedErfNumber || !resolvedSuburb)
+      ) {
         return res.status(400).json({
           error: 'Missing required checkout fields',
           code: 'MISSING_CHECKOUT_FIELDS',
@@ -7597,14 +7664,15 @@ async function startServer() {
       const notifyUrl = resolveCheckoutNotifyUrl('/api/commercial/webhook/payment', checkoutUrlConfig);
 
       const session = await gateway.createCheckoutSession({
-        profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
-        erfNumber: String(erfNumber),
-        suburb: String(suburb),
+        profile,
+        erfNumber: resolvedErfNumber,
+        suburb: resolvedSuburb,
         buyerEmail: String(buyerEmail),
         returnUrl: validatedReturnUrl.url,
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
-        sg26: sg26 ? String(sg26) : undefined,
+        sg26: resolvedSg26,
+        ...(farmMeta ? { provincialFarm: farmMeta } : {}),
       });
 
       res.json(session);
@@ -7691,12 +7759,56 @@ async function startServer() {
       const buyerEmail = String(rawBody.email_address || rawBody.buyerEmail || '').trim();
       const erfNumber = String(rawBody.custom_str1 || rawBody.erfNumber || '').trim();
       const suburb = String(rawBody.custom_str2 || rawBody.suburb || 'Cape Town').trim();
+      const rawProfile = String(rawBody.custom_str3 || rawBody.profile || 'TIER_1_FACTUAL').trim();
       const profile = (
-        String(rawBody.custom_str3 || rawBody.profile || 'TIER_1_FACTUAL').trim() === 'TIER_2_FEASIBILITY'
+        rawProfile === 'TIER_2_FEASIBILITY'
           ? 'TIER_2_FEASIBILITY'
-          : 'TIER_1_FACTUAL'
-      ) as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+          : rawProfile === 'PROVINCIAL_FARM'
+            ? 'PROVINCIAL_FARM'
+            : 'TIER_1_FACTUAL'
+      ) as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'PROVINCIAL_FARM';
       const sg26 = rawBody.custom_str4 || rawBody.sg26 ? String(rawBody.custom_str4 || rawBody.sg26).trim() : undefined;
+
+      // Parse optional provincial farm metadata from webhook payload or PayFast custom_str5
+      let provincialFarmMeta:
+        | {
+            prclKey?: string;
+            farmName?: string;
+            portionNo?: string;
+            district?: string;
+            municipality?: string;
+            rdName?: string;
+            areaM2?: number | null;
+            csgLink?: string | null;
+            coordinates?: [number, number] | null;
+          }
+        | undefined;
+      if (profile === 'PROVINCIAL_FARM') {
+        const directFarm =
+          rawBody.provincialFarm && typeof rawBody.provincialFarm === 'object'
+            ? rawBody.provincialFarm
+            : rawBody.metadata?.provincialFarm && typeof rawBody.metadata.provincialFarm === 'object'
+              ? rawBody.metadata.provincialFarm
+              : null;
+        const customParts =
+          typeof rawBody.custom_str5 === 'string' && rawBody.custom_str5.trim()
+            ? rawBody.custom_str5.split('|').map((part: string) => part.trim())
+            : [];
+        provincialFarmMeta = {
+          prclKey: directFarm?.prclKey || customParts[0] || sg26 || undefined,
+          farmName: directFarm?.farmName || customParts[1] || undefined,
+          portionNo: directFarm?.portionNo || customParts[2] || erfNumber || undefined,
+          district: directFarm?.district || customParts[3] || undefined,
+          municipality: directFarm?.municipality || customParts[4] || suburb || undefined,
+          rdName: directFarm?.rdName || undefined,
+          areaM2: typeof directFarm?.areaM2 === 'number' ? directFarm.areaM2 : null,
+          csgLink: typeof directFarm?.csgLink === 'string' ? directFarm.csgLink : null,
+          coordinates:
+            Array.isArray(directFarm?.coordinates) && directFarm.coordinates.length === 2
+              ? [Number(directFarm.coordinates[0]), Number(directFarm.coordinates[1])]
+              : null,
+        };
+      }
 
       // Verify cryptographic signature via the configured payment provider
       const signatureValid = await gateway.verifyWebhookSignature(headers, rawBody);
@@ -7742,9 +7854,9 @@ async function startServer() {
         });
       }
 
-      // Enrich with live CoCT parcel metadata when available (non-fatal if upstream times out during webhook)
+      // Enrich with live CoCT parcel metadata for urban Cape Town tiers only (skip for provincial farms)
       let liveParcel: Awaited<ReturnType<typeof lookupLiveCoctErf>> | null = null;
-      if (erfNumber) {
+      if (profile !== 'PROVINCIAL_FARM' && erfNumber) {
         try {
           liveParcel = await lookupLiveCoctErf(erfNumber, suburb);
         } catch {
@@ -7764,6 +7876,7 @@ async function startServer() {
           zoningCode: matchedParcel?.zoning,
           address: matchedParcel?.address,
           coordinates: matchedParcel?.coordinates,
+          ...(provincialFarmMeta ? { provincialFarm: provincialFarmMeta } : {}),
           tenantId: rawBody.uid ? `tenant_${rawBody.uid}` : 'public',
         },
         { sealStore, blobStore }
@@ -7831,6 +7944,7 @@ async function startServer() {
         entitlementToken: result.entitlementToken,
         sealId: fulfilled.sealRecord.id,
         shortCode: fulfilled.sealRecord.shortCode,
+        ...(fulfilled.dossierId ? { dossierId: fulfilled.dossierId } : {}),
         orderId: result.orderId,
         downloadUrl: `/api/commercial/artifacts/${fulfilled.sealRecord.id}/download`,
       });
@@ -7888,7 +8002,7 @@ async function startServer() {
         {
           erfNumber: matchedParcel?.erfNumber || String(erfNumber),
           suburb: matchedParcel?.suburb || String(suburb),
-          profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
+          profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'PROVINCIAL_FARM',
           sg26Code: matchedParcel?.sg26Code,
           extentM2: matchedParcel?.extentM2,
           zoningCode: matchedParcel?.zoning,
@@ -7905,7 +8019,7 @@ async function startServer() {
         buyerEmail: String(buyerEmail),
         erfNumber: fulfilled.sealRecord.erfNumber,
         suburb: fulfilled.sealRecord.allotmentArea,
-        profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
+        profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'PROVINCIAL_FARM',
         reason: String(reason),
         sg26: fulfilled.sealRecord.parcelId,
         sealId: fulfilled.sealRecord.id,

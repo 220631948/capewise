@@ -70,6 +70,7 @@ interface OrderEntitlement {
   downloadUrl: string;
   erfNumber?: string;
   suburb?: string;
+  profile?: string;
 }
 
 export const POLL_INTERVAL_MS = 3000;
@@ -139,15 +140,21 @@ export const CommercialSuccessPage: React.FC = () => {
       if (!isMountedRef.current) return;
       if (data?.status === 'PAID' && data?.sealId && data?.entitlementToken) {
         pollAttemptsRef.current = 0;
+        const baseShortCode = data.shortCode || `CW-${String(data.sealId).slice(0, 8).toUpperCase()}`;
+        const displayShortCode =
+          data.profile === 'PROVINCIAL_FARM' && !baseShortCode.startsWith('CW-FARM-')
+            ? `CW-FARM-${baseShortCode.replace(/^CW-/i, '')}`
+            : baseShortCode;
         setEntitlement({
           sealId: data.sealId,
-          shortCode: data.shortCode || `CW-${String(data.sealId).slice(0, 8).toUpperCase()}`,
+          shortCode: displayShortCode,
           entitlementToken: data.entitlementToken,
           downloadUrl:
             data.downloadUrl ||
             `/api/commercial/artifacts/${encodeURIComponent(data.sealId)}/download?token=${encodeURIComponent(data.entitlementToken)}`,
           erfNumber: data.erfNumber,
           suburb: data.suburb,
+          profile: data.profile,
         });
         setStatus('ready');
       } else if (data?.status === 'FAILED' || data?.status === 'CANCELLED') {
