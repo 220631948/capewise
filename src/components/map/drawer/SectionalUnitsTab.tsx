@@ -43,8 +43,11 @@
  *   Output: Roster view / unit detail view; upgrade CTA click
  *
  * CHANGE NOTES:
- *   - 2026-12-29: Sync selectedUnitId from selectedSectionalUnitId prop on mount and
- *     update, invoke onClearSelectedSectionalUnit on back-to-roster/parcel switch.
+ *   - 2026-12-29: Consume pending unit selection from sectionalUnitSelection on
+ *     lazy mount for the active feature.id, clear stale pending selections on
+ *     parcel switch, filter incoming capewise:unit-selected events by parentErfId,
+ *     and sync selectedUnitId from selectedSectionalUnitId prop with
+ *     onClearSelectedSectionalUnit callback on back-to-roster/parcel switch.
  *   - 2026-12-28: Switched to live `/api/schemes/:schemeId/units` consumption,
  *     removed parent-erf valuation gating in favour of per-unit municipal roll
  *     valuations, replaced hardcoded 100.00% Total PQ with computed pqSum and
@@ -82,6 +85,10 @@ import { useEntitlement } from '@/hooks/useEntitlement';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { formatZar } from '@/utils/formatters';
+import {
+  clearPendingSectionalUnitSelection,
+  consumePendingSectionalUnitSelection,
+} from '../sectionalUnitSelection';
 
 export interface SectionalScheme {
   id: string;
@@ -201,22 +208,35 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
     selectedSectionalUnitId ?? null,
   );
   const [searchQuery, setSearchQuery] = useState('');
-  const prevFeatureIdRef = useRef(feature.id);
+  const featureId = String(feature.id);
+  const prevFeatureIdRef = useRef<string | null>(null);
   const [liveDetail, setLiveDetail] = useState<SectionalSchemeDetailResponse | null>(null);
   const [liveLoading, setLiveLoading] = useState(false);
 
   // Per-parcel reset convention: drawer tabs remain mounted across parcel
   // switches (RightDetailDrawerContent has no feature.id key), so any local
   // tab state must reset explicitly in a useEffect keyed on feature.id.
+  // Also consumes any pending unit selection recorded before lazy mount for
+  // this feature.id and discards stale selections from other parcels.
   useEffect(() => {
-    if (prevFeatureIdRef.current !== feature.id) {
-      prevFeatureIdRef.current = feature.id;
+    const isParcelSwitch =
+      prevFeatureIdRef.current !== null && prevFeatureIdRef.current !== featureId;
+    prevFeatureIdRef.current = featureId;
+
+    if (isParcelSwitch) {
+      setLiveDetail(null);
+    }
+
+    const pendingUnitId = consumePendingSectionalUnitSelection(featureId);
+    if (pendingUnitId !== null) {
+      setSelectedUnitId(pendingUnitId);
+      setSearchQuery('');
+    } else if (isParcelSwitch) {
       setSelectedUnitId(null);
       setSearchQuery('');
-      setLiveDetail(null);
       onClearSelectedSectionalUnit?.();
     }
-  }, [feature.id, onClearSelectedSectionalUnit]);
+  }, [featureId, onClearSelectedSectionalUnit]);
 
   // Sync map-selected unit ID prop on mount and update so first-click opens
   // the unit detail card immediately without relying solely on window events.
@@ -232,13 +252,22 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handler = (event: Event) => {
-      const detail = (event as CustomEvent<{ unit?: { id?: string } }>).detail;
+      const detail = (
+        event as CustomEvent<{ unit?: { id?: string }; parentErfId?: string | null }>
+      ).detail;
+      const eventParentErfId = detail?.parentErfId;
+      if (eventParentErfId != null && String(eventParentErfId) !== featureId) {
+        return;
+      }
       const unitId = detail?.unit?.id;
-      if (unitId) setSelectedUnitId(unitId);
+      if (unitId) {
+        clearPendingSectionalUnitSelection();
+        setSelectedUnitId(String(unitId));
+      }
     };
     window.addEventListener('capewise:unit-selected', handler);
     return () => window.removeEventListener('capewise:unit-selected', handler);
-  }, []);
+  }, [featureId]);
 
   // No AuthProvider (e.g. standalone render): fail-closed to standard_user.
   const auth = useOptionalAuth();
