@@ -30,6 +30,8 @@
  *   Output: assertions on rendered buttons, toast notifications, and boolean return values
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added unit test for Draft Executive Summary button, editable
+ *     summary rendering, and Gemini AI / Deterministic Fallback toast feedback.
  *   - 2026-12-25: Created unit tests for DealDossierDrawer stage mutation guards and single-owner toasts.
  *   - 2026-12-29: Dynamically import DealDossierDrawer after setupDom() installs JSDOM globals so @radix-ui/utils canUseDOM evaluates true and SheetPortal mounts.
  *
@@ -47,6 +49,7 @@ import { JSDOM } from 'jsdom';
 import { runDirectStageUpdate } from '../dealStageMutation';
 import { useToast } from '@/components/ui/useToast';
 import { DealMutationError } from '@/hooks/useDeals';
+import { geminiService } from '@/services/geminiService';
 import type { DealRecord, DealStage } from '@/types/domain';
 
 function setupDom() {
@@ -327,6 +330,85 @@ test('DealDossierDrawer + DealsPage stage handler emits only destructive Update 
     assert.equal(latestToasts[0].title, 'Update Failed');
     assert.equal(latestToasts[0].variant, 'destructive');
   } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('DealDossierDrawer Draft Executive Summary populates editable textarea with fallback and Gemini AI toasts', async () => {
+  const { dom, container, cleanup } = setupDom();
+  const { DealDossierDrawer } = await import('../dossier/DealDossierDrawer');
+  const root = createRoot(container);
+
+  let latestToasts: Array<{ title?: React.ReactNode; description?: React.ReactNode; variant?: string }> = [];
+  let dismissAll!: () => void;
+  const origGenerateText = geminiService.generateText;
+
+  function Harness() {
+    const { toasts, dismiss } = useToast();
+    latestToasts = toasts;
+    dismissAll = () => dismiss();
+    return React.createElement(DealDossierDrawer, {
+      deal: SAMPLE_DEAL,
+      isOpen: true,
+      onClose: () => {},
+    });
+  }
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/app/deals'] },
+          React.createElement(Harness),
+        ),
+      );
+    });
+
+    await act(async () => {
+      dismissAll();
+    });
+
+    const draftBtn = Array.from<HTMLButtonElement>(
+      dom.window.document.querySelectorAll('button'),
+    ).find((b) => /Draft Executive Summary/i.test(b.textContent ?? ''));
+    assert.ok(draftBtn, 'Draft Executive Summary button must render in Underwriting tab');
+
+    const textarea = dom.window.document.querySelector('textarea') as HTMLTextAreaElement | null;
+    assert.ok(textarea, 'Editable executive summary textarea must render');
+
+    // 1. Fallback when AI returns null
+    geminiService.generateText = async () => null;
+    await act(async () => {
+      draftBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    assert.match(textarea.value, /EXECUTIVE SUMMARY: Observatory Mixed-Use/);
+    assert.match(textarea.value, /STATUTORY ADVISORY/i);
+    assert.equal(latestToasts[0]?.title, 'Executive Summary Drafted (Deterministic Fallback)');
+
+    // 2. Gemini AI success path
+    await act(async () => {
+      dismissAll();
+    });
+    geminiService.generateText = async () =>
+      'Observatory Mixed-Use is an R 8.2M acquisition opportunity with unverified zoning rights pending certified DMS 2015 confirmation.';
+    await act(async () => {
+      draftBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    assert.match(textarea.value, /Observatory Mixed-Use is an R 8\.2M acquisition opportunity/);
+    assert.match(textarea.value, /STATUTORY ADVISORY/i);
+    assert.equal(latestToasts[0]?.title, 'Executive Summary Drafted (Gemini AI)');
+  } finally {
+    geminiService.generateText = origGenerateText;
     await act(async () => {
       root.unmount();
     });
