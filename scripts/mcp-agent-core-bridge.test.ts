@@ -17,8 +17,10 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import {
   createCapewiseMcpServer,
+  createCapewiseMcpServerWithDeps,
   buildAgentToolContext,
   DEFAULT_MCP_BUDGET_CAP_CENT,
+  type CapewiseMcpServerDeps,
   type McpActorContext,
 } from '../src/mcp/capewiseMcpServer.ts';
 import { jsonSchemaToZodShape, assertSpatialInputsValid } from '../src/mcp/jsonSchemaToZod.ts';
@@ -26,8 +28,13 @@ import { REGISTERED_TOOL_NAMES, MAX_STEPS } from '../src/agent-core/index.ts';
 
 const execFileAsync = promisify(execFile);
 
-async function connectInMemory(actor?: McpActorContext | null): Promise<Client> {
-  const server = createCapewiseMcpServer(actor);
+async function connectInMemory(
+  actor?: McpActorContext | null,
+  deps?: CapewiseMcpServerDeps
+): Promise<Client> {
+  const server = deps
+    ? createCapewiseMcpServerWithDeps(actor, deps)
+    : createCapewiseMcpServer(actor);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   const client = new Client({ name: 'mcp-bridge-test', version: '1.0.0' }, { capabilities: {} });
@@ -254,6 +261,126 @@ describe('MCP Agent-Core Registry Bridge, DAG Runner, Resources & Prompts', () =
       }
     } finally {
       await client.close();
+    }
+  });
+
+  it('blocks private, loopback, and empty DNS responses on bridged egress tools without calling fetch and allows public IPs', async () => {
+    const verifiedActor: McpActorContext = {
+      userId: 'analyst-ssrf-1',
+      tenantId: 'tenant-1',
+      role: 'analyst',
+      isSuperAdmin: false,
+      sessionId: 'sess-ssrf-1',
+    };
+
+    const blockedCases: Array<{
+      label: string;
+      records: Array<{ address: string; family: number }>;
+      expectedMsgPattern: RegExp;
+    }> = [
+      {
+        label: 'cloud metadata IP 169.254.169.254',
+        records: [{ address: '169.254.169.254', family: 4 }],
+        expectedMsgPattern: /private IP|169\.254\.169\.254/i,
+      },
+      {
+        label: 'loopback IP 127.0.0.1',
+        records: [{ address: '127.0.0.1', family: 4 }],
+        expectedMsgPattern: /private IP|127\.0\.0\.1/i,
+      },
+      {
+        label: 'empty DNS response',
+        records: [],
+        expectedMsgPattern: /no addresses|DNS/i,
+      },
+      {
+        label: 'mixed public and private DNS records',
+        records: [
+          { address: '93.184.216.34', family: 4 },
+          { address: '169.254.169.254', family: 4 },
+        ],
+        expectedMsgPattern: /private IP|169\.254\.169\.254/i,
+      },
+    ];
+
+    for (const testCase of blockedCases) {
+      let fetchCalls = 0;
+      const resolvedHosts: string[] = [];
+      const stubFetch = (async () => {
+        fetchCalls += 1;
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }) as typeof fetch;
+
+      const client = await connectInMemory(verifiedActor, {
+        fetch: stubFetch,
+        resolveHost: async (hostname) => {
+          resolvedHosts.push(hostname);
+          return testCase.records;
+        },
+      });
+      try {
+        const res = await client.callTool({
+          name: 'osm_geocoder',
+          arguments: { query: 'Cape Town City Hall' },
+        });
+        assert.equal(res.isError, true, `Expected ${testCase.label} to be blocked`);
+        assert.equal(fetchCalls, 0, `Expected fetch not to be called for ${testCase.label}`);
+        assert.deepEqual(resolvedHosts, ['nominatim.openstreetmap.org']);
+        const msg = (res.content[0] as { text: string }).text;
+        assert.match(msg, testCase.expectedMsgPattern, `Unexpected error for ${testCase.label}: ${msg}`);
+      } finally {
+        await client.close();
+      }
+    }
+
+    let allowedFetchCalls = 0;
+    const allowedResolvedHosts: string[] = [];
+    const allowedFetch = (async () => {
+      allowedFetchCalls += 1;
+      return new Response(
+        JSON.stringify([
+          {
+            place_id: 1,
+            osm_type: 'node',
+            osm_id: 1001,
+            lat: '-33.9258',
+            lon: '18.4232',
+            display_name: 'Cape Town City Hall, Cape Town, South Africa',
+            category: 'amenity',
+            type: 'townhall',
+            importance: 0.75,
+          },
+        ]),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }
+      );
+    }) as typeof fetch;
+
+    const allowedClient = await connectInMemory(verifiedActor, {
+      fetch: allowedFetch,
+      resolveHost: async (hostname) => {
+        allowedResolvedHosts.push(hostname);
+        return [{ address: '93.184.216.34', family: 4 }];
+      },
+    });
+    try {
+      const res = await allowedClient.callTool({
+        name: 'osm_geocoder',
+        arguments: { query: 'Cape Town City Hall' },
+      });
+      assert.equal(Boolean(res.isError), false, 'Expected public IP DNS response to be allowed');
+      assert.equal(allowedFetchCalls, 1, 'Expected stub fetch to be called once for public IP');
+      assert.deepEqual(allowedResolvedHosts, ['nominatim.openstreetmap.org']);
+      const parsed = JSON.parse((res.content[0] as { text: string }).text);
+      assert.equal(parsed.success, true);
+      assert.equal(parsed.tool, 'osm_geocoder');
+    } finally {
+      await allowedClient.close();
     }
   });
 

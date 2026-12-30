@@ -52,6 +52,9 @@
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
  *   - 2026-12-29: Removed hardcoded demo parcel defaults from get_property_dossier and added
  *     coordinate-based live cadastre resolution with nullable unverified fallback.
+ *   - 2026-12-30: Wired DNS host resolution (resolveHost via node:dns/promises) and injectable
+ *     fetch/resolveHost into engineDeps so bridged agent-core tools and run_spatial_agent
+ *     enforce SSRF private/metadata IP checks.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -62,6 +65,7 @@
  */
 
 import crypto from 'node:crypto';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
@@ -74,6 +78,7 @@ import {
   type AgentToolContext,
   type CapeWiseTool,
   type Feature,
+  type HostResolver,
 } from '../agent-core/index.ts';
 import {
   CADASTRE_PARCELS_STORE,
@@ -157,6 +162,8 @@ function isVerifiedActor(actorContext?: McpActorContext | null): actorContext is
 export interface CapewiseMcpServerDeps {
   queryParcelsByCoords?: typeof queryCCTParcelsByCoords;
   queryZoningByCoords?: typeof queryCCTZoningByCoords;
+  resolveHost?: HostResolver;
+  fetch?: typeof fetch;
 }
 
 interface ResolvedLiveCadastreIdentity {
@@ -466,6 +473,9 @@ export function createCapewiseMcpServerWithDeps(
 ): McpServer {
   const queryParcelsByCoords = deps?.queryParcelsByCoords ?? queryCCTParcelsByCoords;
   const queryZoningByCoords = deps?.queryZoningByCoords ?? queryCCTZoningByCoords;
+  const resolveHost: HostResolver =
+    deps?.resolveHost ?? ((hostname: string) => dnsLookup(hostname, { all: true }));
+  const fetchImpl: typeof fetch = deps?.fetch ?? globalThis.fetch.bind(globalThis);
   const server = new McpServer({
     name: 'capewise-mcp',
     version: '1.0.0',
@@ -481,7 +491,8 @@ export function createCapewiseMcpServerWithDeps(
   let sessionBudgetRemainingCent = DEFAULT_MCP_BUDGET_CAP_CENT;
 
   const engineDeps: AgentEngineDeps = {
-    fetch: globalThis.fetch.bind(globalThis),
+    fetch: fetchImpl,
+    resolveHost,
     now: () => new Date(),
     newId: () => crypto.randomUUID(),
     parcelLookup: createMcpParcelLookup(),
