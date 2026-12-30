@@ -28,11 +28,14 @@
  * ARCHITECTURE ROLE:
  *   Dynamically imported (lazy-loaded) by src/pages/app/ImportPage.tsx
  *   and src/hooks/useTenantData.ts so GIS parsing logic never bloats
- *   the initial landing page or map bundle.
+ *   the initial landing page or map bundle. Shared pure helpers
+ *   (format detection, WKT extraction, ring closure, coordinate mapping)
+ *   are also imported by src/server/services/gisUploadService.ts.
  *
  * KEY ELEMENTS:
  *   - GisImportError, NormalizedGisOverlayResult, NormalizedGisBulkResult
  *   - detectGisFileFormat, stripGisExtension
+ *   - extractWktParam, extractWktPrimaryName, ensureClosedRing, mapGeometryCoordinates
  *   - parseGisBufferToOverlay, normalizeGisFileForBulkImport
  *   - detectPrjCrs, reprojectCoordinateToWgs84
  *
@@ -46,6 +49,9 @@
  *   Output: Validated WGS84 GeoJSON FeatureCollection and/or normalized CsvRow[]
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Exported extractWktParam, extractWktPrimaryName, ensureClosedRing,
+ *     and mapGeometryCoordinates (with WKT matching/trimming options) for reuse by
+ *     src/server/services/gisUploadService.ts.
  *   - 2026-12-26: Initial implementation for browser-side GIS normalization
  *     across /app/import and map overlay uploaders.
  *
@@ -311,21 +317,48 @@ const WGS84_F = 1 / 298.257223563;
 const WGS84_E2 = 2 * WGS84_F - WGS84_F * WGS84_F;
 const WGS84_EP2 = WGS84_E2 / (1 - WGS84_E2);
 
-function extractWktParam(wkt: string, paramName: string): number | null {
+export interface ExtractWktParamOptions {
+  doubleQuoteOnly?: boolean;
+}
+
+export interface ExtractWktPrimaryNameOptions {
+  doubleQuoteOnly?: boolean;
+  trim?: boolean;
+}
+
+export function extractWktParam(
+  wkt: string,
+  paramName: string,
+  options?: ExtractWktParamOptions,
+): number | null {
   const escaped = paramName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`PARAMETER\\s*\\[\\s*["']${escaped}["']\\s*,\\s*([+-]?\\d+(?:\\.\\d+)?)`, 'i');
+  const quotePattern = options?.doubleQuoteOnly ? '"' : '["\']';
+  const re = new RegExp(
+    `PARAMETER\\s*\\[\\s*${quotePattern}${escaped}${quotePattern}\\s*,\\s*([+-]?\\d+(?:\\.\\d+)?)`,
+    'i',
+  );
   const match = wkt.match(re);
   if (!match) return null;
   const val = Number(match[1]);
   return Number.isFinite(val) ? val : null;
 }
 
-function extractWktPrimaryName(wkt: string): string {
-  const projMatch = wkt.match(/PROJCS\s*\[\s*["']([^"']+)["']/i);
-  if (projMatch) return projMatch[1];
-  const gcsMatch = wkt.match(/GEOGCS\s*\[\s*["']([^"']+)["']/i);
-  if (gcsMatch) return gcsMatch[1];
-  return 'Unknown CRS';
+export function extractWktPrimaryName(
+  wkt: string,
+  options?: ExtractWktPrimaryNameOptions,
+): string {
+  const projRe = options?.doubleQuoteOnly
+    ? /PROJCS\s*\[\s*"([^"]+)"/i
+    : /PROJCS\s*\[\s*["']([^"']+)["']/i;
+  const gcsRe = options?.doubleQuoteOnly
+    ? /GEOGCS\s*\[\s*"([^"]+)"/i
+    : /GEOGCS\s*\[\s*["']([^"']+)["']/i;
+  const rawName = wkt.match(projRe)?.[1] ?? wkt.match(gcsRe)?.[1];
+  if (rawName === undefined) return 'Unknown CRS';
+  if (options?.trim) {
+    return rawName.trim() || 'Unknown CRS';
+  }
+  return rawName;
 }
 
 /**
@@ -531,7 +564,7 @@ export function reprojectCoordinateToWgs84(
   );
 }
 
-function mapGeometryCoordinates(
+export function mapGeometryCoordinates(
   geom: GeoJSON.Geometry,
   fn: (coord: [number, number]) => [number, number],
 ): GeoJSON.Geometry {
@@ -931,7 +964,9 @@ function parseKmlCoordinates(coordText: string): [number, number][] {
   return coords;
 }
 
-function ensureClosedRing(ring: [number, number][]): [number, number][] {
+export function ensureClosedRing(ring: [number, number][]): [number, number][];
+export function ensureClosedRing(ring: number[][]): number[][];
+export function ensureClosedRing(ring: number[][]): number[][] {
   if (ring.length < 3) return ring;
   const first = ring[0];
   const last = ring[ring.length - 1];

@@ -72,6 +72,7 @@ import {
   getNominatimUserAgent,
   scheduleNominatimRequest,
 } from '../../utils/nominatimPolicy';
+import { buildCombinedSignal, readBoundedJson } from './boundedFetch';
 
 export interface OsmGeocoderInput {
   query?: string;
@@ -97,6 +98,7 @@ const NOMINATIM_BASE = 'https://nominatim.openstreetmap.org';
 const DEFAULT_LIMIT = 3;
 const MAX_LIMIT = 5;
 const TIMEOUT_MS = 15000;
+export const MAX_GEOCODER_QUERY_LENGTH = 200;
 
 interface LngLatInput {
   lat: number;
@@ -159,12 +161,23 @@ export function createOsmGeocoderTool(
     let endpoint: string;
     let mode: 'forward' | 'reverse';
     if (hasQuery) {
+      if (query.length > MAX_GEOCODER_QUERY_LENGTH) {
+        throw new Error(
+          `osm_geocoder query exceeds maximum length of ${MAX_GEOCODER_QUERY_LENGTH} characters`
+        );
+      }
       endpoint = `${NOMINATIM_BASE}/search?format=jsonv2&limit=${limit}&q=${encodeURIComponent(query)}`;
       mode = 'forward';
     } else {
       assertValidLngLat({ lat: input.lat as number, lon: input.lon as number });
       endpoint = `${NOMINATIM_BASE}/reverse?format=jsonv2&lat=${input.lat}&lon=${input.lon}`;
       mode = 'reverse';
+    }
+
+    if (ctx.signal?.aborted) {
+      const abortErr = new Error('osm_geocoder aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
     }
 
     const userAgent = getNominatimUserAgent();
@@ -177,16 +190,17 @@ export function createOsmGeocoderTool(
           'User-Agent': userAgent,
           Referer: 'https://capewise-fd-dev.web.app',
         },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: buildCombinedSignal(TIMEOUT_MS, ctx.signal),
       }),
     );
     if (!res.ok) {
       throw new Error(`Nominatim HTTP ${res.status} (${mode} geocode)`);
     }
-    const raw: NominatimResult | NominatimResult[] | { error: string } =
-      mode === 'forward'
-        ? ((await res.json()) as NominatimResult[])
-        : ((await res.json()) as NominatimResult | { error: string });
+    const raw = await readBoundedJson<
+      NominatimResult | NominatimResult[] | { error: string }
+    >(res, {
+      label: 'Nominatim response',
+    });
 
     const results =
       mode === 'forward'
@@ -245,7 +259,7 @@ export function createOsmGeocoderTool(
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string' },
+        query: { type: 'string', maxLength: MAX_GEOCODER_QUERY_LENGTH },
         lat: { type: 'number' },
         lon: { type: 'number' },
         limit: { type: 'number', minimum: 1, maximum: 5 },
