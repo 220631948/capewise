@@ -282,3 +282,37 @@ test('SubscriptionStore: recordExportUsage denies canceled subscriptions without
   assert.equal(result.allowed, false);
   assert.equal(result.remaining, 0);
 });
+
+test('SubscriptionStore: refundExportUsage decrements exportsUsed atomically and floors at 0', async () => {
+  const fakeDb = createFakeFirestore();
+  const subStore = new SubscriptionStore({ db: fakeDb as any });
+
+  // Missing tenant document returns refunded: false
+  const missing = await subStore.refundExportUsage('missing-tenant');
+  assert.deepEqual(missing, { refunded: false, exportsUsed: 0 });
+
+  await subStore.upsertSubscription({
+    tenantId: 'tenant-refund',
+    planId: 'pro',
+    status: 'active',
+    currentPeriodStart: '2026-12-01T00:00:00Z',
+    currentPeriodEnd: '2027-01-01T00:00:00Z',
+    exportQuota: 5,
+    exportsUsed: 2,
+    updatedAt: '2026-12-10T00:00:00Z',
+  });
+
+  const first = await subStore.refundExportUsage('tenant-refund');
+  assert.deepEqual(first, { refunded: true, exportsUsed: 1 });
+
+  const second = await subStore.refundExportUsage('tenant-refund');
+  assert.deepEqual(second, { refunded: true, exportsUsed: 0 });
+
+  // Already at 0 -> does not go negative
+  const third = await subStore.refundExportUsage('tenant-refund');
+  assert.deepEqual(third, { refunded: false, exportsUsed: 0 });
+
+  const stored = await subStore.getSubscription('tenant-refund');
+  assert.equal(stored?.exportsUsed, 0);
+});
+

@@ -8,6 +8,10 @@
  *   - Collection: /subscriptions/{tenantId}
  *   - Atomic decrement via Firestore runTransaction.
  *   - DI ready (injectable db).
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-30: Added atomic refundExportUsage(tenantId) to roll back a
+ *     deducted export unit when downstream cryptographic seal persistence fails.
  * ============================================================
  */
 
@@ -235,6 +239,46 @@ export class SubscriptionStore {
         planId: data.planId,
         currentPeriodEnd: data.currentPeriodEnd || undefined,
       };
+    });
+  }
+
+  async refundExportUsage(
+    tenantId: string,
+    options?: { now?: Date | number } | Date | number
+  ): Promise<{ refunded: boolean; exportsUsed: number }> {
+    const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
+
+    return this.deps.db.runTransaction(async (transaction) => {
+      const rawNow =
+        options instanceof Date || typeof options === 'number'
+          ? options
+          : options?.now;
+      const now =
+        rawNow instanceof Date
+          ? rawNow
+          : typeof rawNow === 'number'
+            ? new Date(rawNow)
+            : new Date();
+      const nowIso = now.toISOString();
+
+      const snap = await transaction.get(docRef);
+      if (!snap.exists) {
+        return { refunded: false, exportsUsed: 0 };
+      }
+
+      const data = snap.data() as SubscriptionRecord;
+      const currentUsed = Number(data.exportsUsed || 0);
+      if (currentUsed <= 0) {
+        return { refunded: false, exportsUsed: 0 };
+      }
+
+      const nextUsed = currentUsed - 1;
+      transaction.update(docRef, {
+        exportsUsed: nextUsed,
+        updatedAt: nowIso,
+      });
+
+      return { refunded: true, exportsUsed: nextUsed };
     });
   }
 

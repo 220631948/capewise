@@ -41,6 +41,11 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Unified tenant branding resolution, branded filename
+ *     generation, atomic quota enforcement (with consistent super-admin and
+ *     token bypass), and fail-closed seal persistence with quota refund
+ *     coordination across both provincial farm and urban CoCT branches via
+ *     finalizeDossierQuotaAndSeal.
  *   - 2026-12-29: Hardened PDF generation in createPlanningDossierHandler with
  *     sanitizePdfText, WCAG 2.1 AA banner/card contrast tokens, wrapTextLines
  *     disclaimer wrapping, and multi-page overflow/footer guards.
@@ -64,7 +69,7 @@
  * ============================================================
  */
 
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler, Response } from 'express';
 import crypto from 'crypto';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from '../../services/planning/HousingSuitabilityService.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
@@ -79,7 +84,8 @@ import {
   wrapTextLines,
 } from '../../services/pdf/pdfTextLayout.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
-import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
+import type { ReportSealRecord } from '../../services/reports/types.ts';
+import { SubscriptionStore, type SubscriptionStoreDeps } from '../../services/billing/SubscriptionStore.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
 import { buildAndSealProvincialFarmDossier } from '../../services/reports/provincialFarmDossierSeal.ts';
 import {
@@ -102,6 +108,130 @@ export interface PlanningDossierDependencies {
   planningError: (res: any, err: any) => void;
   resolvePlanningTenant: (req: any) => Promise<{ tenantId: string }>;
   verificationLedger: VerificationLedgerWritable;
+}
+
+export interface DossierVerificationLedgerEntry {
+  dossierId: string;
+  sha256Digest: string;
+  canonicalPayload: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+  tenantId: string;
+}
+
+export interface FinalizeDossierQuotaAndSealInput {
+  db: {
+    collection: (name: string) => {
+      doc: (id: string) => unknown;
+      where: (field: string, op: string, val: unknown) => unknown;
+    };
+    runTransaction?: <T>(updateFunction: (transaction: unknown) => Promise<T>) => Promise<T>;
+  } | null | undefined;
+  req: Request & {
+    auth?: { identity?: { uid?: string; role?: string; isSuperAdmin?: boolean } };
+    isTokenEntitled?: boolean;
+  };
+  res: Response;
+  tenantId: string;
+  sealRecord: ReportSealRecord;
+  verificationLedger: VerificationLedgerWritable;
+  ledgerEntry: DossierVerificationLedgerEntry;
+  logLabel?: string;
+}
+
+export type FinalizeDossierQuotaAndSealResult =
+  | { ok: true }
+  | {
+      ok: false;
+      status: 402 | 503;
+      code: 'QUOTA_EXHAUSTED' | 'QUOTA_PERSISTENCE_FAILED' | 'SEAL_PERSISTENCE_FAILED';
+    };
+
+function isTransactionalDb(
+  db: unknown
+): db is SubscriptionStoreDeps['db'] {
+  return Boolean(
+    db &&
+    typeof db === 'object' &&
+    typeof (db as { collection?: unknown }).collection === 'function' &&
+    typeof (db as { runTransaction?: unknown }).runTransaction === 'function'
+  );
+}
+
+/**
+ * Shared atomic quota enforcement and fail-closed seal persistence pipeline
+ * for both provincial farm and urban CoCT dossier branches.
+ */
+export async function finalizeDossierQuotaAndSeal(
+  input: FinalizeDossierQuotaAndSealInput
+): Promise<FinalizeDossierQuotaAndSealResult> {
+  const { db, req, res, tenantId, sealRecord, verificationLedger, ledgerEntry, logLabel } = input;
+  const identity = req?.auth?.identity;
+  const isSuperAdmin =
+    identity?.role === 'super_admin' ||
+    Boolean(identity?.isSuperAdmin);
+  const isTokenEntitled = Boolean(req?.isTokenEntitled);
+
+  let quotaDeducted = false;
+  let subStore: SubscriptionStore | null = null;
+
+  // Atomically deduct subscription quota before persisting any seal or returning PDF bytes
+  if (!isSuperAdmin && !isTokenEntitled && isTransactionalDb(db)) {
+    subStore = new SubscriptionStore({ db });
+    let usage;
+    try {
+      usage = await subStore.recordExportUsage(tenantId);
+    } catch (quotaErr) {
+      console.error('[QUOTA] Failed to record dossier export usage in Firestore:', quotaErr);
+      res.status(503).json({
+        success: false,
+        error: 'Unable to verify and record dossier export quota right now. Please retry shortly.',
+        code: 'QUOTA_PERSISTENCE_FAILED',
+      });
+      return { ok: false, status: 503, code: 'QUOTA_PERSISTENCE_FAILED' };
+    }
+
+    if (!usage.allowed) {
+      res.status(402).json({
+        error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
+        code: 'QUOTA_EXHAUSTED',
+        planId: usage.planId,
+        exportsUsed: usage.exportsUsed,
+        exportQuota: usage.exportQuota,
+        currentPeriodEnd: usage.currentPeriodEnd,
+        upgradeUrl: '/app/settings?tab=billing',
+      });
+      return { ok: false, status: 402, code: 'QUOTA_EXHAUSTED' };
+    }
+    quotaDeducted = true;
+  }
+
+  // Fail closed on durable Firestore seal persistence; refund deducted quota on failure
+  if (db) {
+    const sealStore = new ReportSealStore({ db });
+    try {
+      await sealStore.saveSeal(sealRecord);
+    } catch (sealErr) {
+      console.error(`[SEAL] Failed to persist ${logLabel ?? 'report'} seal to Firestore:`, sealErr);
+      if (quotaDeducted && subStore) {
+        try {
+          await subStore.refundExportUsage(tenantId);
+        } catch (refundErr) {
+          console.error('[QUOTA] Failed to refund export usage after seal persistence failure:', refundErr);
+        }
+      }
+      res.status(503).json({
+        success: false,
+        error: 'Unable to register cryptographic dossier seal right now. Your export quota was not consumed. Please retry shortly.',
+        code: 'SEAL_PERSISTENCE_FAILED',
+      });
+      return { ok: false, status: 503, code: 'SEAL_PERSISTENCE_FAILED' };
+    }
+  }
+
+  // Record in memory ledger only after durable Firestore seal persistence succeeds
+  verificationLedger.set(sealRecord.id.toLowerCase(), ledgerEntry);
+  return { ok: true };
 }
 
 export function createPlanningDossierHandler(deps: PlanningDossierDependencies): RequestHandler {
@@ -129,6 +259,9 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       if (coordLng === 0 && coordLat === 0) {
         return res.status(400).json({ success: false, error: 'Spatial operations cannot be anchored on Null Island [0,0]', code: 'NULL_ISLAND' });
       }
+
+      // Resolve Tenant White-Label Branding once per request with Enterprise tier enforcement
+      const resolvedBranding = await resolveServerTenantBranding(getDb(), tenantId);
 
       const isProvincialFarmRequest =
         raw.jurisdictionMode === 'provincial_farm' ||
@@ -159,6 +292,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             ndvi: raw.ndvi ?? null,
             wildfire: raw.wildfire ?? null,
             generatedAt: timestamp,
+            branding: resolvedBranding,
           },
           {
             tenantId,
@@ -166,39 +300,44 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           },
         );
 
-        const db = getDb();
-        if (db) {
-          try {
-            const sealStore = new ReportSealStore({ db });
-            await sealStore.saveSeal(sealed.sealRecord);
-            if ((req as any).auth?.identity?.role !== 'super_admin' && !(req as any).isTokenEntitled) {
-              const subStore = new SubscriptionStore({ db });
-              await subStore.recordExportUsage(tenantId);
-            }
-          } catch (sealErr) {
-            console.warn('[SEAL] Failed to persist provincial farm report seal to Firestore:', sealErr);
-          }
-        }
-
         const dossierId = `CW-FARM-${sealed.sealRecord.shortCode}`;
         const safeFarmSlug = (sealed.model.farmMetadata?.prclKey || erfNumber || 'farm')
           .replace(/[^a-zA-Z0-9_-]/g, '_');
-        const filename = `CapeWise_Provincial_Farm_Dossier_${safeFarmSlug}.pdf`;
-        const pdfBase64 = Buffer.from(sealed.pdfBytes).toString('base64');
+        const filename = buildBrandedFilename(
+          resolvedBranding,
+          `Provincial_Farm_Dossier_${safeFarmSlug}.pdf`,
+          {
+            defaultFilename: `CapeWise_Provincial_Farm_Dossier_${safeFarmSlug}.pdf`,
+          }
+        );
 
-        verificationLedger.set(sealed.sealRecord.id.toLowerCase(), {
-          dossierId,
-          sha256Digest: sealed.sealRecord.id.toUpperCase(),
-          canonicalPayload: sealed.sealRecord.canonicalJson,
-          metadata: {
-            jurisdictionMode: 'provincial_farm',
-            prclKey: sealed.model.farmMetadata?.prclKey ?? null,
-            farmName: sealed.model.farmMetadata?.farmName ?? null,
-            pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
-          },
-          createdAt: timestamp,
+        const finalized = await finalizeDossierQuotaAndSeal({
+          db: getDb(),
+          req,
+          res,
           tenantId,
+          sealRecord: sealed.sealRecord,
+          verificationLedger,
+          ledgerEntry: {
+            dossierId,
+            sha256Digest: sealed.sealRecord.id.toUpperCase(),
+            canonicalPayload: sealed.sealRecord.canonicalJson,
+            metadata: {
+              jurisdictionMode: 'provincial_farm',
+              prclKey: sealed.model.farmMetadata?.prclKey ?? null,
+              farmName: sealed.model.farmMetadata?.farmName ?? null,
+              pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+            },
+            createdAt: timestamp,
+            tenantId,
+          },
+          logLabel: 'provincial farm report',
         });
+        if (!finalized.ok) {
+          return;
+        }
+
+        const pdfBase64 = Buffer.from(sealed.pdfBytes).toString('base64');
 
         return res.json({
           success: true,
@@ -276,8 +415,6 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
       const fontMono = await pdfDoc.embedFont(StandardFonts.Courier);
 
-      // Fetch Tenant White-Label Branding with Enterprise tier enforcement
-      const resolvedBranding = await resolveServerTenantBranding(getDb(), tenantId);
       const primary = rgb(
         resolvedBranding.primaryRgb.r,
         resolvedBranding.primaryRgb.g,
@@ -450,65 +587,44 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         }
       );
 
-      // Record in persistent Firestore /report_seals and deduct entitlement quota
-      const db = getDb();
-      const isSuperAdmin =
-        (req as any).auth?.identity?.role === "super_admin" ||
-        Boolean((req as any).auth?.identity?.isSuperAdmin);
-
-      // Atomically deduct subscription quota before persisting seal or returning PDF
-      if (db && !isSuperAdmin && !(req as any).isTokenEntitled && typeof db.runTransaction === 'function') {
-        const subStore = new SubscriptionStore({ db });
-        const usage = await subStore.recordExportUsage(tenantId);
-        if (!usage.allowed) {
-          return res.status(402).json({
-            error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
-            code: 'QUOTA_EXHAUSTED',
-            planId: usage.planId,
-            exportsUsed: usage.exportsUsed,
-            exportQuota: usage.exportQuota,
-            currentPeriodEnd: usage.currentPeriodEnd,
-            upgradeUrl: '/app/settings?tab=billing',
-          });
-        }
+      // Atomically deduct entitlement quota, persist Firestore /report_seals (fail-closed), and record ledger
+      const shortCode = deriveShortCode(sha256Digest);
+      const finalized = await finalizeDossierQuotaAndSeal({
+        db: getDb(),
+        req,
+        res,
+        tenantId,
+        sealRecord: {
+          id: sha256Digest.toLowerCase(),
+          shortCode,
+          parcelId: String(raw.parcelId || erfNumber),
+          erfNumber,
+          allotmentArea: suburb,
+          valuationZar,
+          monthlyRatesZar,
+          zoningCode,
+          coordinates: [coordLng, coordLat],
+          tenantId,
+          generatedByUserId: (req as any).auth?.identity?.uid,
+          generatedAt: timestamp,
+          expiresAt: null,
+          reportType: 'due_diligence_dossier',
+          canonicalJson,
+        },
+        verificationLedger,
+        ledgerEntry: {
+          dossierId,
+          sha256Digest,
+          canonicalPayload: canonicalJson,
+          metadata: canonicalObject,
+          createdAt: timestamp,
+          tenantId,
+        },
+        logLabel: 'report',
+      });
+      if (!finalized.ok) {
+        return;
       }
-
-      if (db) {
-        try {
-          const sealStore = new ReportSealStore({ db });
-          const shortCode = deriveShortCode(sha256Digest);
-          await sealStore.saveSeal({
-            id: sha256Digest.toLowerCase(),
-            shortCode,
-            parcelId: String(raw.parcelId || erfNumber),
-            erfNumber,
-            allotmentArea: suburb,
-            valuationZar,
-            monthlyRatesZar,
-            zoningCode,
-            coordinates: [coordLng, coordLat],
-            tenantId,
-            generatedByUserId: (req as any).auth?.identity?.uid,
-            generatedAt: timestamp,
-            expiresAt: null,
-            reportType: "due_diligence_dossier",
-            canonicalJson,
-          });
-        } catch (sealErr) {
-          console.warn("[SEAL] Failed to persist report seal to Firestore:", sealErr);
-        }
-      }
-
-      // Record in memory ledger for backward compatibility
-      const record = {
-        dossierId,
-        sha256Digest,
-        canonicalPayload: canonicalJson,
-        metadata: canonicalObject,
-        createdAt: timestamp,
-        tenantId
-      };
-      verificationLedger.set(sha256Digest.toLowerCase(), record);
 
       res.json({
         success: true,
