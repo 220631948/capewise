@@ -6440,6 +6440,7 @@ async function startServer() {
         commercialFloorAreaM2: clampInt(b.commercialFloorAreaM2, 0, 0, 500000),
         baselineCommercialFloorAreaM2: clampInt(b.baselineCommercialFloorAreaM2, 0, 0, 500000),
         ...(landUseCategory ? { landUseCategory } : {}),
+        enableConversionCredit: Boolean(b.enableConversionCredit),
         ssruOrAffordableExemption: Boolean(b.ssruOrAffordableExemption),
         ...(rawSuburbCount > 0 ? { suburbPropertyCount: rawSuburbCount } : {}),
       };

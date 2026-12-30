@@ -310,6 +310,7 @@ export interface DevelopmentChargeLineItem {
   demandDriver: string;
   unitRateZar: number;
   grossChargeZar: number;
+  conversionCreditZar?: number;
   exemptionDiscountZar: number;
   netChargeZar: number;
 }
@@ -322,6 +323,10 @@ export interface DevelopmentChargesEstimate {
   baselineCommercialFloorAreaM2: number;
   proposedCommercialFloorAreaM2: number;
   netAdditionalCommercialFloorAreaM2: number;
+  conversionCreditEnabled: boolean;
+  surrenderedCommercialFloorAreaM2: number;
+  conversionCreditTotalZar: number;
+  conversionCreditReason: string | null;
   ssruOrAffordableExemption: boolean;
   exemptionReason: string | null;
   items: DevelopmentChargeLineItem[];
@@ -348,6 +353,7 @@ export interface InfrastructureScenarioInput {
   baselineUnits?: number;
   baselineCommercialFloorAreaM2?: number;
   landUseCategory?: DcLandUseCategory;
+  enableConversionCredit?: boolean;
   ssruOrAffordableExemption?: boolean;
   suburbPropertyCount?: number;
   implementationYear: number;

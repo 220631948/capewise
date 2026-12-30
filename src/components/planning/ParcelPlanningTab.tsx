@@ -123,6 +123,12 @@ const FeasibilityDossierExportModal = lazy(() =>
   }))
 );
 
+const AdaptiveReuseWorkbench = lazy(() =>
+  import('./AdaptiveReuseWorkbench').then((m) => ({
+    default: m.AdaptiveReuseWorkbench,
+  }))
+);
+
 const SubViewLoadingFallback: React.FC = () => (
   <div
     className="flex flex-col gap-3"
@@ -153,8 +159,8 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
 }) => {
   const navigate = useNavigate();
 
-  // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029)
-  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'>('rights_matrix');
+  // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029 / Adaptive Reuse)
+  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'adaptive_reuse' | 'feasibility_dossier'>('rights_matrix');
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   // Construction Year state for Section 34 NHRA Screener
@@ -289,7 +295,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         value={activeSubView}
         onValueChange={(value) =>
           setActiveSubView(
-            value as 'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'
+            value as 'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'adaptive_reuse' | 'feasibility_dossier'
           )
         }
         className="space-y-4"
@@ -329,6 +335,13 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
           </TabsTrigger>
           <TabsTrigger
             variant="segmented"
+            value="adaptive_reuse"
+            className="px-1 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-fg-inverse data-[state=active]:border-primary-500"
+          >
+            Adaptive Reuse
+          </TabsTrigger>
+          <TabsTrigger
+            variant="segmented"
             value="feasibility_dossier"
             className="px-1 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-surface-50 data-[state=active]:border-primary-500"
           >
@@ -362,6 +375,18 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
               feature={feature}
               onNavigateToDepartures={() => setActiveSubView('departure_deltas')}
               onNavigateToDossier={() => setIsExportModalOpen(true)}
+            />
+          </Suspense>
+        </TabsContent>
+
+        {/* Sub-View 5: Adaptive Reuse Feasibility Workbench */}
+        <TabsContent value="adaptive_reuse" className="mt-0">
+          <Suspense fallback={<SubViewLoadingFallback />}>
+            <AdaptiveReuseWorkbench
+              feature={feature}
+              onNavigateMapZone={() =>
+                navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })
+              }
             />
           </Suspense>
         </TabsContent>

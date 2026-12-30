@@ -82,6 +82,8 @@ import {
   UdzEligibilityResult,
   UdzAmortizationResult,
   UdzCalculationInput,
+  UdzComparisonInput,
+  UdzRefurbishmentComparisonResult,
   UdzYearSchedule,
   assertValidWgs84Coord
 } from '@/types/tax';
@@ -288,6 +290,67 @@ export class UdzTaxService {
       })),
       statutoryReference: SARS_UDZ_METADATA.actName,
       disclaimer: 'Advisory tax simulation under SARS Section 13quad. Final claims require formal documentation — including a certificate issued by the municipality confirming that the building is located within an urban development zone, and the exclusion of land cost from qualifying expenditure — and verification by a registered tax practitioner.'
+    };
+  }
+
+  /**
+   * Evaluates SARS Section 13quat refurbishment (20% over 5 years; 30% developer deemed capex)
+   * side-by-side against new erection (20% + 8% over 11 years; 55% developer deemed capex)
+   * using SARS_UDZ_METADATA statutory rates.
+   */
+  public static compareRefurbishmentVsNewErection(
+    input: UdzComparisonInput
+  ): UdzRefurbishmentComparisonResult {
+    const purchaseMode = input.purchaseMode ?? 'direct_cost';
+    const refurbCapex = Math.max(0, Number(input.refurbishmentCapexZar) || 0);
+    const newErectionCapex =
+      input.newErectionCapexZar !== undefined
+        ? Math.max(0, Number(input.newErectionCapexZar) || 0)
+        : refurbCapex;
+
+    const refurbishment = UdzTaxService.calculateAmortization({
+      capexZar: refurbCapex,
+      projectType: 'refurbishment',
+      acquisitionMode: purchaseMode === 'developer_purchase' ? 'developer_refurb' : 'direct_cost',
+      marginalTaxRatePercent: input.marginalTaxRatePercent,
+      discountRatePercent: input.discountRatePercent,
+    });
+
+    const newErection = UdzTaxService.calculateAmortization({
+      capexZar: newErectionCapex,
+      projectType: 'new_erection',
+      acquisitionMode: purchaseMode === 'developer_purchase' ? 'developer_new' : 'direct_cost',
+      marginalTaxRatePercent: input.marginalTaxRatePercent,
+      discountRatePercent: input.discountRatePercent,
+    });
+
+    const npvDeltaZar = refurbishment.npvTaxSavingsZar - newErection.npvTaxSavingsZar;
+    const totalTaxSavingsDeltaZar = refurbishment.totalTaxSavingsZar - newErection.totalTaxSavingsZar;
+    const paybackAdvantageYears =
+      SARS_UDZ_METADATA.rates.newErection.periodYears -
+      SARS_UDZ_METADATA.rates.refurbishment.periodYears;
+
+    const preferredStrategy: 'refurbishment' | 'new_erection' | 'neutral' =
+      npvDeltaZar > 0 ? 'refurbishment' : npvDeltaZar < 0 ? 'new_erection' : 'neutral';
+
+    const summary =
+      preferredStrategy === 'refurbishment'
+        ? `Refurbishment delivers higher NPV tax shield by R ${npvDeltaZar.toLocaleString('en-ZA')} over ${SARS_UDZ_METADATA.rates.refurbishment.periodYears} years (${paybackAdvantageYears} years faster than new erection).`
+        : preferredStrategy === 'new_erection'
+          ? `New erection delivers higher NPV tax shield by R ${Math.abs(npvDeltaZar).toLocaleString('en-ZA')} (reflecting ${newErection.deemedQualifyingPercent}% vs ${refurbishment.deemedQualifyingPercent}% qualifying capex).`
+          : 'Refurbishment and new erection yield equal NPV tax savings under the entered assumptions.';
+
+    return {
+      purchaseMode,
+      refurbishment,
+      newErection,
+      npvDeltaZar,
+      totalTaxSavingsDeltaZar,
+      paybackAdvantageYears,
+      preferredStrategy,
+      summary,
+      statutoryReference: SARS_UDZ_METADATA.actName,
+      disclaimer: refurbishment.disclaimer,
     };
   }
 

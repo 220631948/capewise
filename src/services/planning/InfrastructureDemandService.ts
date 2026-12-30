@@ -176,6 +176,7 @@ export class InfrastructureDemandService {
       proposedUnits: rawProposedUnits,
       baselineCommercialFloorAreaM2: input.baselineCommercialFloorAreaM2,
       proposedCommercialFloorAreaM2: input.commercialFloorAreaM2,
+      enableConversionCredit: Boolean(input.enableConversionCredit),
       ssruOrAffordableExemption: input.ssruOrAffordableExemption,
     });
 

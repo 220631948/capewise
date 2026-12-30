@@ -174,6 +174,8 @@ export interface DevelopmentChargesInput {
   proposedUnits?: number;
   baselineCommercialFloorAreaM2?: number;
   proposedCommercialFloorAreaM2?: number;
+  enableConversionCredit?: boolean;
+  baselineCommercialCategory?: 'commercial_office' | 'commercial_retail' | 'industrial';
   ssruOrAffordableExemption?: boolean;
 }
 
@@ -223,6 +225,12 @@ export class DevelopmentChargesService {
     const proposedGla = roundZar(sanitizeNonNegative(input.proposedCommercialFloorAreaM2, 0));
     const netAdditionalGla = roundZar(Math.max(0, proposedGla - baselineGla));
 
+    const conversionCreditEnabled = Boolean(input.enableConversionCredit);
+    const surrenderedCommercialFloorAreaM2 = conversionCreditEnabled
+      ? roundZar(Math.max(0, baselineGla - proposedGla))
+      : 0;
+    const surrenderedGlaBlocks = surrenderedCommercialFloorAreaM2 / 100;
+
     const ssruOrAffordableExemption = Boolean(input.ssruOrAffordableExemption);
 
     const resRateProfile: 'single_residential' | 'general_residential' =
@@ -235,10 +243,20 @@ export class DevelopmentChargesService {
         ? 'commercial_office'
         : 'commercial_retail';
 
+    const surrenderedRateProfile: 'commercial_office' | 'commercial_retail' | 'industrial' =
+      input.baselineCommercialCategory
+        ? input.baselineCommercialCategory
+        : landUseCategory === 'industrial'
+        ? 'industrial'
+        : landUseCategory === 'commercial_retail'
+        ? 'commercial_retail'
+        : 'commercial_office';
+
     const appliesResidential =
       landUseCategory === 'single_residential' ||
       landUseCategory === 'general_residential' ||
-      landUseCategory === 'mixed_use';
+      landUseCategory === 'mixed_use' ||
+      (conversionCreditEnabled && netAdditionalUnits > 0);
 
     const appliesNonResidential =
       landUseCategory === 'commercial_office' ||
@@ -253,14 +271,28 @@ export class DevelopmentChargesService {
     const items: DevelopmentChargeLineItem[] = COCT_DC_SERVICES.map((service) => {
       const resRate = COCT_DC_UNIT_RATES_ZAR.residentialPerUnit[resRateProfile][service.id];
       const nonResRate = COCT_DC_UNIT_RATES_ZAR.nonResidentialPer100m2Gla[nonResRateProfile][service.id];
+      const surrenderedRate =
+        COCT_DC_UNIT_RATES_ZAR.nonResidentialPer100m2Gla[surrenderedRateProfile][service.id];
 
       const residentialGross = roundZar(effectiveNetUnits * resRate);
       const nonResidentialGross = roundZar(effectiveNetGlaBlocks * nonResRate);
       const grossChargeZar = roundZar(residentialGross + nonResidentialGross);
 
-      // SSRU / affordable housing exemption applies to the qualifying residential component
-      const exemptionDiscountZar = ssruOrAffordableExemption ? residentialGross : 0;
-      const netChargeZar = roundZar(Math.max(0, grossChargeZar - exemptionDiscountZar));
+      const surrenderedCreditAvailable =
+        conversionCreditEnabled && surrenderedGlaBlocks > 0
+          ? roundZar(surrenderedGlaBlocks * surrenderedRate)
+          : 0;
+      const conversionCreditZar =
+        conversionCreditEnabled && residentialGross > 0
+          ? roundZar(Math.min(residentialGross, surrenderedCreditAvailable))
+          : 0;
+
+      // SSRU / affordable housing exemption applies to the remaining qualifying residential component
+      const postCreditResidential = roundZar(Math.max(0, residentialGross - conversionCreditZar));
+      const exemptionDiscountZar = ssruOrAffordableExemption ? postCreditResidential : 0;
+      const netChargeZar = roundZar(
+        Math.max(0, grossChargeZar - conversionCreditZar - exemptionDiscountZar),
+      );
 
       const unitRateZar =
         effectiveNetUnits > 0 && effectiveNetGlaBlocks === 0
@@ -277,16 +309,27 @@ export class DevelopmentChargesService {
         demandDriver: service.demandDriver,
         unitRateZar,
         grossChargeZar,
+        conversionCreditZar,
         exemptionDiscountZar,
         netChargeZar,
       };
     });
 
     const grossTotalZar = roundZar(items.reduce((sum, item) => sum + item.grossChargeZar, 0));
+    const conversionCreditTotalZar = roundZar(
+      items.reduce((sum, item) => sum + (item.conversionCreditZar ?? 0), 0),
+    );
     const exemptionDiscountZar = roundZar(items.reduce((sum, item) => sum + item.exemptionDiscountZar, 0));
-    const netPayableZar = roundZar(Math.max(0, grossTotalZar - exemptionDiscountZar));
+    const netPayableZar = roundZar(items.reduce((sum, item) => sum + item.netChargeZar, 0));
     const estimatedVatZar = roundZar(netPayableZar * (COCT_DC_TARIFF_META.vatRatePct / 100));
     const netPayableInclVatZar = roundZar(netPayableZar + estimatedVatZar);
+
+    const conversionCreditReason =
+      conversionCreditEnabled && surrenderedCommercialFloorAreaM2 > 0 && conversionCreditTotalZar > 0
+        ? `Cross-use conversion credit applied: ${surrenderedCommercialFloorAreaM2.toLocaleString('en-ZA')} m² surrendered commercial GLA offset against proposed residential demand per engineering service (floored at R 0 per service).`
+        : conversionCreditEnabled
+        ? 'Cross-use conversion credit enabled (no surrendered commercial GLA offset applicable).'
+        : null;
 
     const exemptionReason =
       ssruOrAffordableExemption && exemptionDiscountZar > 0
@@ -303,6 +346,10 @@ export class DevelopmentChargesService {
       baselineCommercialFloorAreaM2: baselineGla,
       proposedCommercialFloorAreaM2: proposedGla,
       netAdditionalCommercialFloorAreaM2: netAdditionalGla,
+      conversionCreditEnabled,
+      surrenderedCommercialFloorAreaM2,
+      conversionCreditTotalZar,
+      conversionCreditReason,
       ssruOrAffordableExemption,
       exemptionReason,
       items,
