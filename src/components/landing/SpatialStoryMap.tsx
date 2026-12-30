@@ -97,14 +97,9 @@
 
 import React, { useEffect } from "react";
 import { motion } from "motion/react";
+import type { StoryCameraState } from "@/data/storyChapters";
 
-export interface StoryCameraState {
-  id: string;
-  center: [number, number];
-  zoom: number;
-  pitch: number;
-  bearing: number;
-}
+export type { StoryCameraState };
 
 export interface SpatialStoryMapProps {
   points: StoryCameraState[];

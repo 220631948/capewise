@@ -48,6 +48,8 @@ import {
 } from '@/services/openDataCatalogService';
 import { WesternCapeProvider } from '@/services/geospatialProviders/WesternCapeProvider';
 import { STORY_CHAPTERS } from '@/components/landing/SpatialStorySection';
+import { MAP_LAYERS } from '@/registry/mapLayerRegistry';
+import { WcgpAdminBoundariesSource, WcgpZoningSource } from '@/sources/WcgpSources';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 
@@ -62,6 +64,7 @@ describe('GIS endpoint centralization contract', () => {
     'src/services/openDataCatalogService.ts',
     'src/services/geospatialProviders/WesternCapeProvider.ts',
     'src/sources/OdpAmenitySources.ts',
+    'src/sources/WcgpSources.ts',
     'src/registry/mapLayerRegistry.ts',
   ];
 
@@ -178,5 +181,31 @@ describe('GIS endpoint centralization contract', () => {
     } finally {
       globalThis.fetch = prevFetch;
     }
+  });
+
+  it('WcgpSources uses centralized WCG_SERVICES URLs and verified live layer IDs', () => {
+    const adminTiles = (WcgpAdminBoundariesSource.mapLibreSource as { tiles?: string[] }).tiles ?? [];
+    assert.equal(adminTiles.length, 1);
+    assert.ok(adminTiles[0].startsWith(`${WCG_SERVICES.adminBoundariesMapServer}/export?`));
+    assert.ok(adminTiles[0].includes('layers=show:16,18'));
+    assert.equal(adminTiles[0].includes('show:13,17'), false);
+
+    const zoningTiles = (WcgpZoningSource.mapLibreSource as { tiles?: string[] }).tiles ?? [];
+    assert.equal(zoningTiles.length, 1);
+    assert.ok(
+      zoningTiles[0].startsWith(
+        `${WCG_SERVICES.provincialSpatialDevelopmentFrameworksMapServer}/export?`,
+      ),
+    );
+    assert.equal(zoningTiles[0].includes('show:0'), false);
+    assert.equal(WcgpZoningSource.status, 'offline');
+  });
+
+  it('registers electricity_substations as Polygon with preserved ID and aliases', () => {
+    const elec = MAP_LAYERS.find((layer) => layer.id === 'electricity_substations');
+    assert.ok(elec, 'Expected electricity_substations in MAP_LAYERS');
+    assert.equal(elec.geometryType, 'Polygon');
+    assert.equal(elec.url, COCT_ODP_LAYERS.electricitySubstations.url);
+    assert.deepEqual(elec.aliases, ['electricity_generation', 'substations', 'power_lines']);
   });
 });

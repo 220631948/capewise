@@ -89,6 +89,7 @@ import {
 } from '../lib/verifiedOverrides';
 import { useVerifiedLocations } from './useVerifiedLocations';
 import { getViewportBBox } from '../utils/getViewportBBox';
+import { COCT_ODP_LAYERS } from '../registry/gisEndpoints';
 
 export interface VectorLayerConfig {
   id: string;
@@ -187,8 +188,8 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   },
   {
     id: 'electricity_substations',
-    name: 'Electricity Generation',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/0',
+    name: 'Electricity Generation & Distribution Districts',
+    url: COCT_ODP_LAYERS.electricitySubstations.url,
     color: '#fbbf24',
     icon: 'zap',
     fields: '*',

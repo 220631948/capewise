@@ -306,4 +306,10 @@ export const WCG_SERVICES = Object.freeze({
     wcgMapServer('SpatialDataWarehouse/SG_PlanningCadastre'),
     2,
   ),
+  adminBoundariesMapServer: wcgMapServer(
+    'SpatialDataWarehouse/AfriGIS_MainAdminBoundaries',
+  ),
+  provincialSpatialDevelopmentFrameworksMapServer: wcgMapServer(
+    'DEADP/WC_Provincial_Spatial_Development_Frameworks',
+  ),
 });
