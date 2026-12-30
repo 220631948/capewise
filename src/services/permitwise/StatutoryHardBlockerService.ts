@@ -1,11 +1,13 @@
 /**
  * FILE: src/services/permitwise/StatutoryHardBlockerService.ts
  * PURPOSE: Domain evaluator for statutory hard blockers and conditional development gates
- *          under the National Heritage Resources Act (Act 25 of 1999), NEM:ICMA 24 of 2008,
- *          City of Cape Town Stormwater By-Law, Roads Ordinance 19 of 1976, and MPBL Section 42.
- * LAST-VERIFIED: 2026-10-27
+ *          backed by verified primary-source citations in ./statutoryCitationRegistry.
+ * LAST-VERIFIED: 2026-12-28
  * ARCHITECTURE ROLE: Single source of truth for statutory feasibility and opportunity caps.
  * CHANGE NOTES:
+ *   - 2026-12-28: Resolved all finding `statute` and `statutoryNotice` fields from
+ *     `./statutoryCitationRegistry`, remediating coastal CPZ, road reserve widening,
+ *     sewer capacity moratorium, and steep slope geotechnical citations.
  *   - 2026-10-27: BlockerEvidenceStatus gained DEMO_FIXTURE_SPATIAL. AUTHORITATIVE_FATAL_BLOCKER
  *     still requires SERVER_VERIFIED_SPATIAL, so a fatal blocker detected from the synthetic
  *     cadastre fixture now yields PROVISIONAL_SCENARIO_CAP instead of a statutory prohibition.
@@ -15,10 +17,12 @@
 
 import { isValidSg26 } from './sg26';
 import { resolvePermitwiseRouteAuth } from './permitwiseRouteAuth';
+import { validatePermitwiseSg26Param } from './permitwiseRouteHelpers';
+import { PermitWiseScreeningOrchestrator } from './PermitWiseScreeningOrchestrator';
 import {
-  validatePermitwiseSg26Param,
-  findParcelInStore,
-} from './permitwiseRouteHelpers';
+  formatStatutoryNotice,
+  getStatutoryCitation,
+} from './statutoryCitationRegistry';
 
 export { isValidSg26 };
 
@@ -45,7 +49,8 @@ export interface SubScreenerAdapters {
       | 'INSIDE_MAPPED_HPOZ'
       | 'WITHIN_50M_BUFFER'
       | 'OUTSIDE_MAPPED_EXTENT'
-      | 'UNKNOWN_COVERAGE';
+      | 'UNKNOWN_COVERAGE'
+      | 'REVIEW_REQUIRED';
     grade?: string;
     isStructureAge60Plus?: boolean | null;
     structureAgeYears?: number | null;
@@ -58,7 +63,12 @@ export interface SubScreenerAdapters {
     };
   };
   environmentalScreener?: {
-    verdict?: 'HAZARD_INTERSECTS' | 'BUFFER_PROXIMITY' | 'NO_MAPPED_INTERSECTION';
+    verdict?:
+      | 'HAZARD_INTERSECTS'
+      | 'BUFFER_PROXIMITY'
+      | 'NO_MAPPED_INTERSECTION'
+      | 'UNKNOWN'
+      | 'UNKNOWN_COVERAGE';
     hazardTypes?: Array<'100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'>;
   };
   consentPrerequisiteEngine?: {
@@ -158,14 +168,16 @@ export class StatutoryHardBlockerService {
     findings.push({
       key: 'HERITAGE_GRADE_1_OR_2',
       name: 'Provincial / National Heritage Site (Grade 1/2)',
-      statute: 'National Heritage Resources Act (Act 25 of 1999) NHRA §27',
+      statute: getStatutoryCitation('NHRA_SECTION_27').fullCitation,
       severity: 'FATAL_BLOCKER',
       reason:
         'Erf intersects a declared National or Provincial Heritage Site. Demolition, alteration, or vertical massing is strictly prohibited without ministerial heritage consent.',
       active: isHeritageFatal,
       scoreDeduction: 0,
-      statutoryNotice:
-        'NHRA §27: Declared National/Provincial Heritage Site. Strict statutory bar on unauthorized development or demolition.',
+      statutoryNotice: formatStatutoryNotice(
+        'NHRA_SECTION_27',
+        'Declared National/Provincial Heritage Site. Strict statutory bar on unauthorized development or demolition.'
+      ),
     });
 
     // 2. Heritage: Structure Age >= 60 Years (CONDITIONAL_GATE)
@@ -185,14 +197,16 @@ export class StatutoryHardBlockerService {
     findings.push({
       key: 'HERITAGE_STRUCTURE_60YR',
       name: 'Heritage Resource Protection (Structure Age >= 60 Years)',
-      statute: 'National Heritage Resources Act (Act 25 of 1999) NHRA §34',
+      statute: getStatutoryCitation('NHRA_SECTION_34').fullCitation,
       severity: 'CONDITIONAL_GATE',
       reason:
         'Structures older than 60 years carry statutory heritage protection. Demolition or structural alteration requires a prior permit from Heritage Western Cape (HWC).',
       active: isHeritageSec34,
       scoreDeduction: 10,
-      statutoryNotice:
-        'NHRA §34: Alteration or demolition of structures older than 60 years requires a prior permit from Heritage Western Cape.',
+      statutoryNotice: formatStatutoryNotice(
+        'NHRA_SECTION_34',
+        'Alteration or demolition of structures older than 60 years requires a prior permit from Heritage Western Cape.'
+      ),
     });
 
     // 3. Coastal: Seaward of High-Risk Hazard / Wave Run-Up Line (FATAL_BLOCKER)
@@ -204,15 +218,16 @@ export class StatutoryHardBlockerService {
     findings.push({
       key: 'COASTAL_HAZARD_BUFFER',
       name: 'High Risk Coastal Hazard Setback Line',
-      statute:
-        'National Environmental Management: Integrated Coastal Management Act 24 of 2008 & CoCT Coastal By-Law',
+      statute: getStatutoryCitation('NEM_ICMA_COASTAL_HAZARD').fullCitation,
       severity: 'FATAL_BLOCKER',
       reason:
         'Erf lies seaward of the Coastal Hazard Setback Line (1:50yr wave run-up/erosion risk). Permanent building footprint expansion is prohibited.',
       active: isCoastalFatal,
       scoreDeduction: 0,
-      statutoryNotice:
-        'NEM:ICMA: Development seaward of coastal erosion/hazard line is statutorily prohibited.',
+      statutoryNotice: formatStatutoryNotice(
+        'NEM_ICMA_COASTAL_HAZARD',
+        'Development seaward of coastal erosion/hazard line is statutorily prohibited.'
+      ),
     });
 
     // 4. Coastal: 100m Coastal Protection Zone (CPZ, Landward of Hazard) (CONDITIONAL_GATE)
@@ -225,15 +240,16 @@ export class StatutoryHardBlockerService {
     findings.push({
       key: 'COASTAL_NEM_ICMA_CPZ',
       name: 'NEM:ICMA Coastal Protection Zone (100m Buffer)',
-      statute:
-        'National Environmental Management: Integrated Coastal Management Act 24 of 2008 NEMA §17',
+      statute: getStatutoryCitation('COASTAL_CPZ_100M_EIA').fullCitation,
       severity: 'CONDITIONAL_GATE',
       reason:
-        'Erf sits within the 100m Coastal Protection Zone. Development triggers NEMA Environmental Impact Assessment / Basic Assessment screening.',
+        'Erf sits within the 100m Coastal Protection Zone. Development triggers Environmental Impact Assessment / Basic Assessment screening under the 2014 EIA Regulations.',
       active: isCoastalCpz,
       scoreDeduction: 10,
-      statutoryNotice:
-        'NEMA §17 / Coastal Management: Development within 100m of the High-Water Mark triggers an Environmental Impact Assessment (EIA) / Basic Assessment.',
+      statutoryNotice: formatStatutoryNotice(
+        'COASTAL_CPZ_100M_EIA',
+        'Development within 100m of the High-Water Mark triggers an Environmental Impact Assessment (EIA) / Basic Assessment.'
+      ),
     });
 
     // 5. Stormwater: 1:100 Year Stormwater Hazard Corridor (FATAL_BLOCKER)
@@ -245,14 +261,16 @@ export class StatutoryHardBlockerService {
     findings.push({
       key: 'STORMWATER_100YR_FLOODLINE',
       name: '1:100 Year Stormwater Hazard Corridor',
-      statute: 'City of Cape Town Stormwater Management By-Law (2020 Amendment)',
+      statute: getStatutoryCitation('COCT_STORMWATER_100YR_FLOOD').fullCitation,
       severity: 'FATAL_BLOCKER',
       reason:
         'Cadastral boundary intersects the official 1:100 year flood hazard line. Habitable floor space and basement excavations are statutorily prohibited below design flood level.',
       active: isFloodFatal,
       scoreDeduction: 0,
-      statutoryNotice:
-        'CoCT Stormwater By-Law: Habitable structures prohibited below the 1:100 year flood level.',
+      statutoryNotice: formatStatutoryNotice(
+        'COCT_STORMWATER_100YR_FLOOD',
+        'Habitable structures prohibited below the 1:100 year flood level.'
+      ),
     });
 
     // 6. Transport: Gazetted Road Reserve Widening Reservation (FATAL_BLOCKER)
@@ -261,14 +279,16 @@ export class StatutoryHardBlockerService {
     findings.push({
       key: 'STATUTORY_ROAD_RESERVATION',
       name: 'Statutory Transport Road Reserve Widening',
-      statute: 'Roads Ordinance 19 of 1976 and CoCT Transport By-Law',
+      statute: getStatutoryCitation('ROAD_RESERVE_WIDENING').fullCitation,
       severity: 'FATAL_BLOCKER',
       reason:
-        'A gazetted public road reservation traverses the site boundary, requiring uncompensated land surrender prior to building plan approval.',
+        'A gazetted public road reservation traverses the site boundary. Compulsory acquisition for road reserve widening requires just and equitable compensation; proportional road-widening cession applies only as a lawful development condition.',
       active: isRoadFatal,
       scoreDeduction: 0,
-      statutoryNotice:
-        'Roads Ordinance 19 of 1976: Road reserve widening requires uncompensated land surrender.',
+      statutoryNotice: formatStatutoryNotice(
+        'ROAD_RESERVE_WIDENING',
+        'Compulsory acquisition for road reserve widening requires just and equitable compensation; cession without compensation applies only as a proportional development condition.'
+      ),
     });
 
     // 7. Infrastructure: Sewer Moratorium (Density-Dependent: FATAL vs CONDITIONAL)
@@ -287,27 +307,31 @@ export class StatutoryHardBlockerService {
     findings.push({
       key: 'INFRASTRUCTURE_SEWER_MORATORIUM_FATAL',
       name: 'Critical Infrastructure Sewer Capacity Moratorium (Density Restricted)',
-      statute: 'City of Cape Town Water & Sanitation By-Law & MPBL §42(e)',
+      statute: getStatutoryCitation('SEWER_CAPACITY_MORATORIUM').fullCitation,
       severity: 'FATAL_BLOCKER',
       reason:
         'Erf is within a catchment under a wastewater treatment works (WWTW) moratorium. Development adding net residential units or bulk floor area is prohibited until plant expansion is commissioned.',
       active: isSewerFatal,
       scoreDeduction: 0,
-      statutoryNotice:
-        'MPBL §42(e): Bulk infrastructure moratorium bars additional sewer connections.',
+      statutoryNotice: formatStatutoryNotice(
+        'SEWER_CAPACITY_MORATORIUM',
+        'Bulk infrastructure capacity moratorium bars additional sewer connections until plant capacity is confirmed.'
+      ),
     });
 
     findings.push({
       key: 'INFRASTRUCTURE_SEWER_MORATORIUM_CONDITIONAL',
       name: 'Infrastructure Catchment Review (Non-Density Modification)',
-      statute: 'City of Cape Town Water & Sanitation By-Law & MPBL §42(e)',
+      statute: getStatutoryCitation('SEWER_CAPACITY_MORATORIUM').fullCitation,
       severity: 'CONDITIONAL_GATE',
       reason:
         'Erf is within an infrastructure-constrained catchment. Non-density modifications require municipal bulk water & sanitation clearance prior to plan approval.',
       active: isSewerConditional,
       scoreDeduction: 15,
-      statutoryNotice:
-        'CoCT Water & Sanitation / MPBL §42(e): Non-density modification in active WWTW catchment requires municipal bulk service capacity clearance.',
+      statutoryNotice: formatStatutoryNotice(
+        'SEWER_CAPACITY_MORATORIUM',
+        'Non-density modification in active WWTW catchment requires municipal bulk service capacity clearance.'
+      ),
     });
 
     // 8. Protected Nature Reserve / Mountain Catchment (FATAL_BLOCKER)
@@ -316,14 +340,16 @@ export class StatutoryHardBlockerService {
     findings.push({
       key: 'PROTECTED_NATURE_RESERVE',
       name: 'Gazetted Nature Reserve / Mountain Catchment',
-      statute: 'National Environmental Management: Protected Areas Act 57 of 2003',
+      statute: getStatutoryCitation('NEM_PAA_PROTECTED_AREA').fullCitation,
       severity: 'FATAL_BLOCKER',
       reason:
         'Erf intersects a gazetted national or provincial protected area. Urban development and land subdivision are statutorily prohibited.',
       active: isReserveFatal,
       scoreDeduction: 0,
-      statutoryNotice:
-        'NEM:PAA: Urban development prohibited inside gazetted nature reserves and mountain catchments.',
+      statutoryNotice: formatStatutoryNotice(
+        'NEM_PAA_PROTECTED_AREA',
+        'Urban development prohibited inside gazetted nature reserves and mountain catchments.'
+      ),
     });
 
     // 9. Topographic Slope: > 25% Grade (CONDITIONAL_GATE unless in nature reserve)
@@ -334,14 +360,16 @@ export class StatutoryHardBlockerService {
     findings.push({
       key: 'SLOPE_GEOTECHNICAL_BURDEN',
       name: 'Severe Topographic Slope Constraint (>25% Grade)',
-      statute: 'City of Cape Town Municipal Planning By-Law MPBL §161',
+      statute: getStatutoryCitation('STEEP_SLOPE_GEOTECHNICAL').fullCitation,
       severity: 'CONDITIONAL_GATE',
       reason:
-        'Slope exceeds 25% grade. Development requires certified geotechnical foundation engineering investigation and Council slope departure approval.',
+        'Slope exceeds 25% grade. Development requires certified geotechnical foundation engineering investigation and earthworks / retaining structure compliance review.',
       active: isSteepSlope,
       scoreDeduction: 20,
-      statutoryNotice:
-        'DMS Section 161: Slopes exceeding 25% require certified geotechnical engineering investigation and Council slope departure approval.',
+      statutoryNotice: formatStatutoryNotice(
+        'STEEP_SLOPE_GEOTECHNICAL',
+        'Slopes exceeding 25% require certified geotechnical foundation engineering investigation and earthworks compliance review.'
+      ),
     });
 
     // Compute Totals & Verdict
@@ -381,15 +409,31 @@ export class StatutoryHardBlockerService {
       statutoryNotices.push(sec34Notice);
     }
 
-    // Fail-closed evidence sufficiency: the three primary hazard layers must be attested
-    // (or supplied via sub-screeners) before any "no identified blockers" advisory is
-    // emitted. A parcel nobody screened must never read as a screened-clean parcel.
+    // Fail-closed evidence sufficiency: each of the three primary hazard layers
+    // (heritage, coastal, flood) must be individually attested via explicit flags
+    // or a valid mapped sub-screener verdict before any "no identified blockers"
+    // advisory is emitted. Empty subScreeners objects and UNKNOWN_COVERAGE/UNKNOWN
+    // verdicts fail closed to INSUFFICIENT_EVIDENCE.
+    const heritageSubScreenerAttested = Boolean(
+      heritageScreener?.verdict &&
+        heritageScreener.verdict !== 'UNKNOWN_COVERAGE' &&
+        heritageScreener.verdict !== 'REVIEW_REQUIRED'
+    );
+    const environmentalSubScreenerAttested = Boolean(
+      environmentalScreener?.verdict &&
+        environmentalScreener.verdict !== 'UNKNOWN' &&
+        environmentalScreener.verdict !== 'UNKNOWN_COVERAGE'
+    );
     const hasHeritageAttested =
-      context?.isHeritageProtected !== undefined || context?.isHeritageGrade1Or2 !== undefined;
-    const hasCoastalAttested = context?.isCoastalHazardZone !== undefined;
-    const hasFloodAttested = context?.isFloodLineHazard !== undefined;
+      context?.isHeritageProtected !== undefined ||
+      context?.isHeritageGrade1Or2 !== undefined ||
+      heritageSubScreenerAttested;
+    const hasCoastalAttested =
+      context?.isCoastalHazardZone !== undefined || environmentalSubScreenerAttested;
+    const hasFloodAttested =
+      context?.isFloodLineHazard !== undefined || environmentalSubScreenerAttested;
     const hasCoreLayerEvidence =
-      Boolean(context?.subScreeners) || (hasHeritageAttested && hasCoastalAttested && hasFloodAttested);
+      hasHeritageAttested && hasCoastalAttested && hasFloodAttested;
 
     if (hasFatalBlocker) {
       scoreCap = 25;
@@ -443,7 +487,7 @@ import type { Auth } from 'firebase-admin/auth';
 export interface BlockerRouteDeps {
   verifyToken?: (token: string) => Promise<any>;
   adminAuth?: Auth | null;
-  parcelsStore?: any[];
+  orchestrator?: PermitWiseScreeningOrchestrator;
 }
 
 /**
@@ -483,38 +527,23 @@ export async function handleStatutoryBlockerRequest(
 
     // Extract spatial context and proposal from request body
     const body = req.body || {};
-    let spatialContext: SpatialBlockerContext = body.spatialContext || {};
     const proposal: ProposalContext = body.proposal || {};
 
-    // If parcel exists in parcelsStore, augment server-verified evidence
-    const found = findParcelInStore(deps?.parcelsStore, cleanSg26, 'exactSpatial');
-    if (found) {
-      const props = found.properties || found;
-      spatialContext = {
-        ...spatialContext,
-        isHeritageGrade1Or2: Boolean(props.isHeritageGrade1Or2 ?? props.isHeritage),
-        heritageGrade: props.heritageGrade ?? spatialContext.heritageGrade,
-        isCoastalHazardZone: Boolean(props.isCoastalHazardZone ?? props.isCoastalSetback),
-        isCoastalSetbackZone: Boolean(props.isCoastalSetbackZone),
-        isFloodLineHazard: Boolean(props.isFloodLineHazard ?? props.isFloodline100Yr),
-        hasRoadReservation: Boolean(props.hasRoadReservation),
-        hasCriticalInfrastructureMoratorium: Boolean(
-          props.hasCriticalInfrastructureMoratorium ??
-            props.infrastructureTier === 'CRITICAL_MORATORIUM'
-        ),
-        slopePercentage: props.slopePercentage ?? spatialContext.slopePercentage,
-        isProtectedNatureReserve: Boolean(props.isProtectedNatureReserve),
-        // A record flagged non-authoritative is a synthetic demo fixture, not surveyed
-        // evidence; grading it SERVER_VERIFIED would let a demo data point issue an
-        // authoritative statutory prohibition (PBI-029 evidence tiers).
-        evidenceProvenance:
-          props.isAuthoritative === false ? 'DEMO_FIXTURE_SPATIAL' : 'SERVER_VERIFIED_SPATIAL',
-      };
-    }
+    // Assemble immutable AttestedSpatialEvidence via PermitWiseScreeningOrchestrator
+    const orchestrator =
+      deps?.orchestrator ??
+      PermitWiseScreeningOrchestrator.fromParcelStore(undefined, {
+        defaultMatchMode: 'exactSpatial',
+      });
+    const evidence = await orchestrator.screenParcel(cleanSg26, {
+      userSpatialContext: body.spatialContext,
+      proposal,
+      matchMode: 'exactSpatial',
+    });
 
     const assessment = StatutoryHardBlockerService.evaluate(
       cleanSg26,
-      spatialContext,
+      evidence.spatialContext,
       proposal
     );
 

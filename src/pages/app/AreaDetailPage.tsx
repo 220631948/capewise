@@ -325,8 +325,11 @@ export const AreaDetailPage = () => {
             terrainStats:
               rawData.terrainStats && typeof rawData.terrainStats === 'object'
                 ? (rawData.terrainStats as {
-                    avgElevation?: string;
-                    maxSlope?: string;
+                    avgElevation?: number | string | null;
+                    maxSlope?: number | string | null;
+                    unitElevation?: string;
+                    unitSlope?: string;
+                    sampleCount?: number;
                     provenance?: string;
                   })
                 : undefined,

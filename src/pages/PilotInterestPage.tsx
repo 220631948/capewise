@@ -2,13 +2,12 @@
  * ============================================================
  * FILE: src/pages/PilotInterestPage.tsx
  * PURPOSE:
- *   Public dossier-request and pilot-interest form. Until a payment provider is
- *   configured and one payment has succeeded end to end, CapeWise cannot sell a
- *   self-serve dossier checkout: every checkout session currently terminates in
- *   PSP_NOT_CONFIGURED and every issued download still 404s. This page is the
- *   honest replacement — it captures the same qualified intent (email, intent,
- *   optional parcel reference) into a leads collection so a human can reply,
- *   without pretending a purchase flow exists.
+ *   Public assisted-request and dedicated-workspace enquiry form (/pilot).
+ *   Self-serve PayFast checkout is available for instant single-parcel dossiers
+ *   at /pricing and for monthly ZAR workspace plans in Settings > Billing.
+ *   This page captures assisted dossier requests, custom multi-parcel scopes,
+ *   and dedicated tenant workspace enquiries into the leads collection so a
+ *   human can confirm scope by email before any payment is arranged.
  *
  * RESPONSIBILITIES:
  *   - Collect a valid email address and a selected intent from a logged-out visitor
@@ -45,6 +44,9 @@
  *     PricingSection CTA repoint. The R199 entry price stays real and visible on
  *     the landing page; this page is what "request" actually means until the PSP
  *     is live.
+ *   - 2026-12-29: Reconciled checkout availability copy with PricingSection and SupportPage
+ *     (removed stale "Online checkout is not live yet" claim; directed instant self-serve
+ *     buyers to /pricing and kept /pilot for assisted/custom workspace requests).
  *   - 2026-12-21: Added query parameter pre-fill for intent, erf, and sanitized
  *     source so in-app upgrade prompts land on /pilot with context preserved.
  *
@@ -112,7 +114,7 @@ export const PilotInterestPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [intent, setIntent] = useState<string>(() => resolveInitialIntent(searchParams.get('intent')));
   const [erfNumber, setErfNumber] = useState<string>(() => (searchParams.get('erf') ?? '').trim());
-  const [suburb, setSuburb] = useState('');
+  const [suburb, setSuburb] = useState<string>(() => (searchParams.get('suburb') ?? '').trim());
   const [note, setNote] = useState('');
   const [status, setStatus] = useState<Status>('idle');
   const [errorMessage, setErrorMessage] = useState('');
@@ -182,9 +184,18 @@ export const PilotInterestPage: React.FC = () => {
             Request a dossier
           </h1>
           <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
-            Online checkout is not live yet. Leave an email address and we will confirm your request
-            by email before any payment is arranged. Rate figures in every report are advisory and
-            must be confirmed against the current municipal valuation roll.
+            Need an assisted dossier, custom multi-parcel scope, or dedicated tenant workspace?
+            Leave an email address below and we will confirm your request by email before any
+            payment is arranged. For instant self-serve PayFast checkout (single-parcel dossiers
+            from R199 or monthly ZAR workspace plans), visit{' '}
+            <Link
+              to="/pricing"
+              className="text-primary-400 hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              Pricing
+            </Link>
+            . Rate figures in every report are advisory and must be confirmed against the current
+            municipal valuation roll.
           </p>
         </header>
 

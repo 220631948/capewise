@@ -306,6 +306,31 @@ export function checkReachability(rootDir = process.cwd(), allowlist = ALLOWLIST
     }
   }
 
+  // Transitive dependencies of intentionally retained UI_ALLOWLIST modules
+  // (e.g. LiveMvpGisCard.tsx -> LandingMiniMap.tsx) are not orphaned.
+  const uiAllowlistDeps = new Set();
+  const uiAllowlistQueue = [];
+  for (const rel of UI_ALLOWLIST.keys()) {
+    const absPath = path.resolve(rootDir, rel);
+    if (fs.existsSync(absPath) && fs.statSync(absPath).isFile()) {
+      uiAllowlistQueue.push(absPath);
+    }
+  }
+  while (uiAllowlistQueue.length > 0) {
+    const currentAbs = uiAllowlistQueue.pop();
+    const specs = extractSpecifiers(currentAbs);
+    for (const spec of specs) {
+      const resolved = resolveSpecifier(spec, currentAbs, rootDir);
+      if (!resolved) continue;
+      const rel = toPosix(path.relative(rootDir, resolved));
+      if (rel.startsWith('..') || rel.startsWith('node_modules/')) continue;
+      if (!UI_ALLOWLIST.has(rel) && !uiAllowlistDeps.has(rel)) {
+        uiAllowlistDeps.add(rel);
+        uiAllowlistQueue.push(resolved);
+      }
+    }
+  }
+
   const { nonUi: nonUiCandidates, ui: uiCandidates } = collectCandidateFiles(rootDir);
   const unreachable = [];
   const allowlisted = [];
@@ -323,7 +348,7 @@ export function checkReachability(rootDir = process.cwd(), allowlist = ALLOWLIST
   }
 
   for (const rel of uiCandidates) {
-    if (reachable.has(rel)) continue;
+    if (reachable.has(rel) || uiAllowlistDeps.has(rel)) continue;
     if (UI_ALLOWLIST.has(rel)) {
       uiAllowlisted.push(rel);
     } else {

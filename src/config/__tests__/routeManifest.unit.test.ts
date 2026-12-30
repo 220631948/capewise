@@ -222,11 +222,12 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.strictEqual(searchManifestRoutes('Workspaces', tenantAdminAccess)[0]?.fullPath, '/app/workspaces');
     assert.strictEqual(searchManifestRoutes('Rezoning', standardAccess)[0]?.fullPath, '/app/planning/wizard');
     // Experimental statutory pre-screeners live in 'lab' with Preview badges;
-    // Valuation Appeals stays in primary 'spatial' navigation.
+    // Heritage & Environmental and Valuation Appeals live in primary 'spatial' navigation.
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['planning/wizard']?.navGroup, 'lab');
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['planning/wizard']?.badge, 'Preview');
-    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['heritage']?.navGroup, 'lab');
-    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['heritage']?.badge, 'Preview');
+    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['heritage']?.navGroup, 'spatial');
+    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['heritage']?.guard, 'public');
+    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['heritage']?.badge, undefined);
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['appeals']?.navGroup, 'spatial');
   });
 
@@ -307,12 +308,19 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.ok(groupKeys.has('pipelines'), 'Pipelines & Work must remain visible in admin browseMode');
     assert.ok(groupKeys.has('studio'), 'Workspace Library must remain visible in admin browseMode');
 
-    // Guests only see public routes in Cmd+K search
+    // Guests see public routes in Spatial & Planning sidebar and Cmd+K search
+    const guestSpatialGroup = getSidebarGroups({ isAuthenticated: false }, 'general').find(
+      (g) => g.key === 'spatial',
+    );
+    assert.ok(
+      guestSpatialGroup?.items.some((item) => item.fullPath === '/app/heritage'),
+      'Guest Spatial & Planning sidebar group must expose /app/heritage',
+    );
     const guestSearch = searchManifestRoutes('', { isAuthenticated: false });
     assert.deepStrictEqual(
       guestSearch.map((r) => r.fullPath).sort(),
-      ['/app/map', '/app/map3d', '/app/suburbs'],
-      'Guest Cmd+K search must expose public-first map and suburb preview routes',
+      ['/app/heritage', '/app/map', '/app/map3d', '/app/suburbs'],
+      'Guest Cmd+K search must expose public-first spatial and suburb preview routes',
     );
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['suburbs']?.guard, 'public');
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['areas']?.guard, 'public');

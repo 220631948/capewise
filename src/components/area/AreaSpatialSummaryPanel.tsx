@@ -60,8 +60,11 @@ export interface AreaSummaryResponseData {
   data: {
     bbox: [number, number, number, number];
     terrainStats?: {
-      avgElevation?: string;
-      maxSlope?: string;
+      avgElevation?: number | string | null;
+      maxSlope?: number | string | null;
+      unitElevation?: string;
+      unitSlope?: string;
+      sampleCount?: number;
       provenance?: string;
     };
     bigquery?: string;
@@ -286,11 +289,18 @@ export const AreaSpatialSummaryPanel: React.FC<AreaSpatialSummaryPanelProps> = (
                   <p className="text-xs font-mono text-surface-800">
                     [{state.result.data.bbox.map((n) => Number(n).toFixed(4)).join(', ')}]
                   </p>
-                  {state.result.data.terrainStats?.avgElevation && (
-                    <p className="text-xs text-surface-500 pt-1">
-                      Terrain: {state.result.data.terrainStats.avgElevation}
-                    </p>
-                  )}
+                  {state.result.data.terrainStats &&
+                    state.result.data.terrainStats.avgElevation != null && (
+                      <p className="text-xs text-surface-600 pt-1 font-mono">
+                        Terrain:{' '}
+                        {typeof state.result.data.terrainStats.avgElevation === 'number'
+                          ? `${state.result.data.terrainStats.avgElevation.toFixed(1)} ${state.result.data.terrainStats.unitElevation ?? 'm'} avg elevation`
+                          : state.result.data.terrainStats.avgElevation}
+                        {typeof state.result.data.terrainStats.maxSlope === 'number'
+                          ? ` · ${state.result.data.terrainStats.maxSlope.toFixed(1)}° max slope`
+                          : ''}
+                      </p>
+                    )}
                 </div>
               </div>
 

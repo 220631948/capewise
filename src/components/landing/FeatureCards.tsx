@@ -177,15 +177,15 @@ const FEATURES: FeatureItem[] = [
   },
   {
     icon: Calculator,
-    title: "FY2025 Municipal Rates Model",
-    desc: "Sliding-tier monthly property rates from this product's own FY2025 band table, with the residential exemption and a multi-year fiscal comparison. A model to work from — confirm current tariffs with the City.",
+    title: "FY2026/27 Municipal Rates Model",
+    desc: "Uniform post-SAPOA monthly property rates under the City of Cape Town FY2026/27 rating schedule, including the R 620,000 residential exemption threshold and multi-year fiscal comparison. A model to work from — confirm current tariffs with the City.",
     badge: "Rates Model",
-    href: "/app/map",
-    ctaText: "Explore Rate Model (sign in)",
+    href: "/rates",
+    ctaText: "Open Rates Calculator",
     techMeta: [
-      { label: "FY2025 band model", color: "emerald" },
-      { label: "Sliding Tier", color: "primary" },
-      { label: "Residential Exemption", color: "cyan" },
+      { label: "FY2026/27 post-SAPOA", color: "emerald" },
+      { label: "Uniform Factors", color: "primary" },
+      { label: "R 620k Exemption", color: "cyan" },
     ],
     accent: "emerald",
     iconBg: "bg-accent-emerald-500/10",
@@ -257,7 +257,7 @@ export const FeatureCards: React.FC = () => {
               <span className="text-primary-400">acquisition workflow in one workspace.</span>
             </>
           }
-          subtitle="Cadastral and zoning layers for Cape Town and the Western Cape in one workspace, with rate figures computed from this product's FY2025 band table rather than read from a valuation layer. Coverage is partial, and a lookup that comes back short is shown as unresolved."
+          subtitle="Cadastral and zoning layers for Cape Town and the Western Cape in one workspace, with rate figures modelled on the City of Cape Town FY2026/27 post-SAPOA uniform rating schedule rather than read from a valuation layer. Coverage is partial, and a lookup that comes back short is shown as unresolved."
         >
           <div className="mt-4 flex justify-center">
             <DataSourceChip />
