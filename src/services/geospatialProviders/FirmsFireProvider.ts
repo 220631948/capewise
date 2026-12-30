@@ -306,14 +306,34 @@ export class FirmsFireProvider implements GeospatialDataProvider {
       throw new Error('[FirmsFireProvider] Invalid GeoJSON payload from fires endpoint: missing features array');
     }
 
-    return features
-      .filter((f: any) =>
+    interface RawFireFeature {
+      id?: string;
+      geometry?: { coordinates?: unknown[] };
+      properties?: {
+        brightness?: number;
+        confidence?: FireHotspotRecord['confidence'];
+        acq_date?: string;
+        satellite?: string;
+      };
+    }
+
+    const isValidFireFeature = (
+      feature: unknown
+    ): feature is RawFireFeature & { geometry: { coordinates: [number, number, ...unknown[]] } } => {
+      const f = feature as RawFireFeature | null | undefined;
+      return (
         Array.isArray(f?.geometry?.coordinates) &&
         f.geometry.coordinates.length >= 2 &&
+        typeof f.geometry.coordinates[0] === 'number' &&
+        typeof f.geometry.coordinates[1] === 'number' &&
         Number.isFinite(f.geometry.coordinates[0]) &&
         Number.isFinite(f.geometry.coordinates[1])
-      )
-      .map((f: any, idx: number) => ({
+      );
+    };
+
+    return features
+      .filter(isValidFireFeature)
+      .map((f, idx: number) => ({
         id: f.id || `hotspot_${idx}`,
         coordinates: [f.geometry.coordinates[0], f.geometry.coordinates[1]] as [number, number],
         brightnessKelvin: f.properties?.brightness || 320,

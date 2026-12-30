@@ -49,6 +49,9 @@
  *     ValuationAnomalyAnalysis model, calculated property rates savings, downloadable MPRA packet
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added "Draft with AI" MPRA Section 49 motivation button backed
+ *     by ValuationAppealService.draftMpraObjectionMotivation with deterministic
+ *     fallback and toast feedback.
  *   - 2026-12-29: Added explicit historical-schedule notice explaining that appeal
  *     simulations still use FY2025 band math (R 300,000 exemption) for GV2025 objection
  *     packet compatibility while /rates models FY2026/27 post-SAPOA uniform factors.
@@ -83,6 +86,7 @@ import {
   Radar,
   CheckCircle2,
   ShieldAlert,
+  Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
@@ -242,6 +246,7 @@ export const ValuationAppealsPage: React.FC = () => {
   );
   const [formType, setFormType] = useState<MpraObjectionFormType>('FORM_A_RESIDENTIAL');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [isDraftingMotivation, setIsDraftingMotivation] = useState(false);
 
   useEffect(() => {
     if (!urlProjectId && workspace?.activeProject?.id) {
@@ -577,6 +582,38 @@ export const ValuationAppealsPage: React.FC = () => {
     if (mpraLifecycle.stage === 'SECTION_54_VAB_APPEAL') return 'SECTION_54_VAB';
     if (mpraLifecycle.stage === 'SECTION_78_SUPPLEMENTARY') return 'SECTION_78';
     return 'SECTION_49';
+  };
+
+  const handleDraftMotivation = async () => {
+    if (!hasVerifiedRollValuation || !analysis || isDraftingMotivation) return;
+    setIsDraftingMotivation(true);
+    try {
+      const result = await ValuationAppealService.draftMpraObjectionMotivation(analysis, {
+        formType,
+        proposedValuationOverrideZar: effectiveProposedValue,
+        selectedGroundCodes: selectedGrounds,
+        selectedComparables,
+      });
+      setMotivationText(result.text);
+      if (result.source === 'gemini') {
+        toast({
+          title: 'Objection Motivation Drafted (Gemini AI)',
+          description: 'Server-mediated MPRA Section 49 draft generated from verified anomaly evidence.',
+        });
+      } else if (result.source === 'fallback') {
+        toast({
+          title: 'Objection Motivation Drafted (Deterministic Fallback)',
+          description: 'Generated using rule-based MPRA Section 49 template (AI unavailable or unauthenticated).',
+        });
+      } else {
+        toast({
+          title: 'Objection Motivation Drafted (Fallback)',
+          description: 'Generated using rule-based MPRA Section 49 template.',
+        });
+      }
+    } finally {
+      setIsDraftingMotivation(false);
+    }
   };
 
   const handleGeneratePacket = async () => {
@@ -1434,14 +1471,29 @@ export const ValuationAppealsPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label htmlFor={motivationTextareaId} className="text-xs font-medium text-fg-secondary block mb-1.5">
-                    Objection Motivation Summary
-                  </label>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label htmlFor={motivationTextareaId} className="text-xs font-medium text-fg-secondary">
+                      Objection Motivation Summary
+                    </label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void handleDraftMotivation()}
+                      disabled={!hasVerifiedRollValuation || !analysis || isDraftingMotivation}
+                      aria-busy={isDraftingMotivation}
+                      className="min-h-[36px] text-xs font-semibold gap-1.5"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                      <span>{isDraftingMotivation ? 'Drafting…' : 'Draft with AI'}</span>
+                    </Button>
+                  </div>
                   <textarea
                     id={motivationTextareaId}
-                    rows={3}
+                    rows={6}
                     value={motivationText}
                     onChange={(e) => setMotivationText(e.target.value)}
+                    placeholder="Draft or enter MPRA Section 49 objection motivation..."
                     className="w-full rounded-xl border border-border-control bg-elevated p-2.5 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   />
                 </div>
