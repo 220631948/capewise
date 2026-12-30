@@ -7,7 +7,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SubscriptionStore } from '../src/services/billing/SubscriptionStore.js';
+import { SubscriptionStore, countActiveTenantUsers } from '../src/services/billing/SubscriptionStore.js';
 import type { SubscriptionRecord } from '../src/services/billing/types.js';
 
 interface FakeDoc {
@@ -82,6 +82,7 @@ test('SubscriptionStore: upsertSubscription stores and retrieves properly', asyn
 test('SubscriptionStore: recordExportUsage tracks quota and rejects when exhausted', async () => {
   const fakeDb = createFakeFirestore();
   const subStore = new SubscriptionStore({ db: fakeDb as any });
+  const now = new Date('2026-10-20T00:00:00Z');
 
   await subStore.upsertSubscription({
     tenantId: 'tenant-quota',
@@ -95,17 +96,17 @@ test('SubscriptionStore: recordExportUsage tracks quota and rejects when exhaust
   });
 
   // 1st export
-  const use1 = await subStore.recordExportUsage('tenant-quota');
+  const use1 = await subStore.recordExportUsage('tenant-quota', { now });
   assert.equal(use1.allowed, true);
   assert.equal(use1.remaining, 1);
 
   // 2nd export (exhausting limit)
-  const use2 = await subStore.recordExportUsage('tenant-quota');
+  const use2 = await subStore.recordExportUsage('tenant-quota', { now });
   assert.equal(use2.allowed, true);
   assert.equal(use2.remaining, 0);
 
   // 3rd export (should be rejected)
-  const use3 = await subStore.recordExportUsage('tenant-quota');
+  const use3 = await subStore.recordExportUsage('tenant-quota', { now });
   assert.equal(use3.allowed, false);
   assert.equal(use3.remaining, 0);
 });
@@ -281,4 +282,71 @@ test('SubscriptionStore: recordExportUsage denies canceled subscriptions without
   });
   assert.equal(result.allowed, false);
   assert.equal(result.remaining, 0);
+});
+
+test('SubscriptionStore: cancelSubscriptionAtPeriodEnd preserves currentPeriodEnd and expires automatically past period end without webhook', async () => {
+  const fakeDb = createFakeFirestore();
+  const subStore = new SubscriptionStore({ db: fakeDb as any });
+
+  await subStore.upsertSubscription({
+    tenantId: 'tenant-self-cancel',
+    planId: 'pro',
+    status: 'active',
+    currentPeriodStart: '2026-12-01T00:00:00Z',
+    currentPeriodEnd: '2027-01-01T00:00:00Z',
+    exportQuota: 50,
+    exportsUsed: 0,
+    updatedAt: '2026-12-01T00:00:00Z',
+  });
+
+  const canceled = await subStore.cancelSubscriptionAtPeriodEnd('tenant-self-cancel');
+  assert.ok(canceled);
+  assert.equal(canceled.status, 'active');
+  assert.equal(canceled.cancelAtPeriodEnd, true);
+  assert.equal(canceled.currentPeriodEnd, '2027-01-01T00:00:00Z');
+
+  // Before currentPeriodEnd, paid exports continue working
+  const beforeEnd = await subStore.recordExportUsage('tenant-self-cancel', {
+    now: new Date('2026-12-31T23:59:59Z'),
+  });
+  assert.equal(beforeEnd.allowed, true);
+  assert.equal(beforeEnd.remaining, 49);
+
+  // At or after currentPeriodEnd, exports are denied even if no CANCELLED webhook arrived
+  const atEnd = await subStore.recordExportUsage('tenant-self-cancel', {
+    now: new Date('2027-01-01T00:00:00Z'),
+  });
+  assert.equal(atEnd.allowed, false);
+  assert.equal(atEnd.remaining, 0);
+});
+
+test('countActiveTenantUsers counts only active non-alias members in users collection for tenantId', async () => {
+  const docs = [
+    { id: 'u1', data: () => ({ uid: 'u1', tenantId: 'tenant-seats', role: 'tenant_admin' }) },
+    { id: 'u2', data: () => ({ uid: 'u2', tenantId: 'tenant-seats', role: 'standard_user', status: 'active' }) },
+    { id: 'u3', data: () => ({ uid: 'u3', tenantId: 'tenant-seats', role: 'standard_user' }) },
+    { id: 'u4', data: () => ({ uid: 'u4', tenantId: 'tenant-seats', role: 'standard_user' }) },
+    { id: 'u5', data: () => ({ uid: 'u5', tenantId: 'tenant-seats', disabled: true }) },
+    { id: 'u6', data: () => ({ uid: 'u6', tenantId: 'tenant-seats', status: 'removed' }) },
+    { id: 'u7', data: () => ({ uid: 'u7', tenantId: 'tenant-seats', aliasFor: 'u1' }) },
+  ];
+
+  const fakeDb = {
+    collection: (name: string) => {
+      assert.equal(name, 'users');
+      return {
+        where: (field: string, op: string, value: string) => {
+          assert.equal(field, 'tenantId');
+          assert.equal(op, '==');
+          assert.equal(value, 'tenant-seats');
+          return {
+            get: async () => ({ docs }),
+          };
+        },
+      };
+    },
+  };
+
+  const count = await countActiveTenantUsers(fakeDb, 'tenant-seats');
+  assert.equal(count, 4);
 });

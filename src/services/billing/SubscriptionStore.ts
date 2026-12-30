@@ -30,6 +30,38 @@ export function isFreePlanPeriodExpired(
   return Number.isFinite(parsed) && parsed <= nowMs;
 }
 
+const INACTIVE_USER_STATUSES = new Set([
+  'disabled',
+  'inactive',
+  'removed',
+  'revoked',
+  'deleted',
+  'suspended',
+]);
+
+/**
+ * Computes the authoritative active workspace seat count from the Firestore
+ * `users` collection for a given tenantId, ignoring disabled/inactive/alias records.
+ */
+export async function countActiveTenantUsers(
+  db: { collection: (name: string) => any },
+  tenantId: string
+): Promise<number> {
+  const usersSnap = await db.collection('users').where('tenantId', '==', tenantId).get();
+  if (!usersSnap || !Array.isArray(usersSnap.docs)) {
+    return typeof usersSnap?.size === 'number' ? usersSnap.size : 0;
+  }
+  return usersSnap.docs.filter((doc: any) => {
+    const data = typeof doc.data === 'function' ? doc.data() : doc;
+    if (!data) return false;
+    if (data.disabled === true || data.isActive === false) return false;
+    if (typeof data.aliasFor === 'string' && data.aliasFor.trim().length > 0) return false;
+    const status = typeof data.status === 'string' ? data.status.trim().toLowerCase() : '';
+    if (status && INACTIVE_USER_STATUSES.has(status)) return false;
+    return true;
+  }).length;
+}
+
 export interface RecordExportUsageResult {
   allowed: boolean;
   remaining: number;

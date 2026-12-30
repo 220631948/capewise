@@ -171,8 +171,24 @@ test('generate-packet ignores spoofed x-tenant-id header and seals/charges verif
   const store: Record<string, Record<string, any>> = {
     report_seals: {},
     subscriptions: {
-      'tenant-a': { tenantId: 'tenant-a', status: 'active', exportsUsed: 0, exportQuota: 10 },
-      'tenant-b': { tenantId: 'tenant-b', status: 'active', exportsUsed: 0, exportQuota: 10 },
+      'tenant-a': {
+        tenantId: 'tenant-a',
+        planId: 'pro',
+        status: 'active',
+        currentPeriodStart: '2026-12-01T00:00:00.000Z',
+        currentPeriodEnd: '2099-01-01T00:00:00.000Z',
+        exportsUsed: 0,
+        exportQuota: 10,
+      },
+      'tenant-b': {
+        tenantId: 'tenant-b',
+        planId: 'pro',
+        status: 'active',
+        currentPeriodStart: '2026-12-01T00:00:00.000Z',
+        currentPeriodEnd: '2099-01-01T00:00:00.000Z',
+        exportsUsed: 0,
+        exportQuota: 10,
+      },
     },
   };
 
@@ -320,8 +336,11 @@ test('generate-packet applies Enterprise white-label branding with unreachable l
               exists: true,
               data: () => ({
                 tenantId: 'ent-val-tenant',
+                planId: 'enterprise',
                 plan: 'enterprise',
                 status: 'active',
+                currentPeriodStart: '2026-12-01T00:00:00.000Z',
+                currentPeriodEnd: '2099-01-01T00:00:00.000Z',
                 exportsUsed: 0,
                 exportQuota: 20,
               }),
@@ -354,7 +373,18 @@ test('generate-packet applies Enterprise white-label branding with unreachable l
     }),
     runTransaction: async <T>(fn: (tx: any) => Promise<T>): Promise<T> => {
       const tx = {
-        get: async () => ({ exists: true, data: () => ({ exportsUsed: 0, exportQuota: 20 }) }),
+        get: async () => ({
+          exists: true,
+          data: () => ({
+            tenantId: 'ent-val-tenant',
+            planId: 'enterprise',
+            status: 'active',
+            currentPeriodStart: '2026-12-01T00:00:00.000Z',
+            currentPeriodEnd: '2099-01-01T00:00:00.000Z',
+            exportsUsed: 0,
+            exportQuota: 20,
+          }),
+        }),
         update: () => {},
       };
       return fn(tx);
@@ -388,6 +418,149 @@ test('generate-packet applies Enterprise white-label branding with unreachable l
     assert.ok(json.seal.hash && json.seal.shortCode);
     const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
     assert.ok(pdf.startsWith('%PDF-'), 'branded valuation appeal PDF must generate despite unreachable logo');
+  } finally {
+    await new Promise<void>((resolve) => started.server.close(() => resolve()));
+  }
+});
+
+test('generate-packet reserves quota atomically before rendering, returns 402 when exhausted, and propagates store errors', async () => {
+  const store = new Map<string, Record<string, any>>();
+  store.set('subscriptions/val-quota-tenant', {
+    tenantId: 'val-quota-tenant',
+    planId: 'pro',
+    status: 'active',
+    currentPeriodStart: '2026-12-01T00:00:00.000Z',
+    currentPeriodEnd: '2099-01-01T00:00:00.000Z',
+    exportQuota: 2,
+    exportsUsed: 0,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  });
+
+  let txLock: Promise<void> = Promise.resolve();
+  let failTransaction = false;
+  let pdfRenderCount = 0;
+
+  const makeDocRef = (col: string, id: string) => {
+    const key = `${col}/${id}`;
+    return {
+      get: async () => ({
+        exists: store.has(key),
+        data: () => (store.has(key) ? { ...store.get(key) } : undefined),
+      }),
+      set: async (data: Record<string, any>, options?: { merge?: boolean }) => {
+        if (options?.merge && store.has(key)) {
+          store.set(key, { ...store.get(key), ...data });
+        } else {
+          store.set(key, { ...data });
+        }
+      },
+      collection: () => ({
+        doc: () => ({
+          get: async () => ({ exists: false, data: () => undefined }),
+        }),
+      }),
+    };
+  };
+
+  const transactionalDb = {
+    collection: (col: string) => ({
+      doc: (id: string) => makeDocRef(col, id),
+    }),
+    runTransaction: async <T>(updateFn: (tx: any) => Promise<T>): Promise<T> => {
+      if (failTransaction) {
+        throw new Error('SUBSCRIPTION_STORE_FAILURE');
+      }
+      const prev = txLock;
+      let release!: () => void;
+      txLock = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await prev;
+      try {
+        const tx = {
+          get: async (ref: any) => ref.get(),
+          set: (ref: any, data: any, options?: any) => ref.set(data, options),
+          update: (ref: any, data: any) => ref.set(data, { merge: true }),
+        };
+        return await updateFn(tx);
+      } finally {
+        release();
+      }
+    },
+  };
+
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    (req as any).auth = {
+      identity: {
+        uid: 'val-u1',
+        tenantId: 'val-quota-tenant',
+        role: req.headers['x-test-super-admin'] === 'true' ? 'super_admin' : 'standard_user',
+        isSuperAdmin: req.headers['x-test-super-admin'] === 'true',
+      },
+    };
+    next();
+  });
+  app.post(
+    '/api/valuation/appeal/generate-packet',
+    createValuationAppealPacketHandler({
+      getDb: () => transactionalDb,
+      sanitizeAgentText,
+      clampInt: (v, def, min, max) => {
+        const n = v === undefined ? def : Number(v);
+        if (!Number.isFinite(n)) return def;
+        return Math.min(max, Math.max(min, Math.floor(n)));
+      },
+      planningError: (res, err) => {
+        res.status(err?.status || 500).json({
+          success: false,
+          error: err?.message || 'Planning request failed',
+          code: err?.code || 'PLANNING_ERROR',
+        });
+      },
+      onDrawRecords: () => {
+        pdfRenderCount += 1;
+      },
+    })
+  );
+
+  const started = await startServerFor(app);
+  try {
+    // 4 concurrent requests against a 2-export quota -> exactly 2 rendered and 2 rejected with 402 pre-render
+    const responses = await Promise.all(
+      Array.from({ length: 4 }, (_, idx) =>
+        realFetch(`${started.baseUrl}/api/valuation/appeal/generate-packet`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ erfNumber: String(5000 + idx), suburb: 'Claremont' }),
+        }).then(async (res) => ({ status: res.status, body: (await res.json()) as any }))
+      )
+    );
+    assert.equal(responses.filter((r) => r.status === 200).length, 2);
+    const rejected = responses.filter((r) => r.status === 402);
+    assert.equal(rejected.length, 2);
+    assert.equal(rejected[0].body.code, 'QUOTA_EXHAUSTED');
+    assert.equal(pdfRenderCount, 2, 'PDF must NOT be rendered for quota-exhausted requests');
+
+    // super_admin bypass works even when quota is exhausted
+    const saRes = await realFetch(`${started.baseUrl}/api/valuation/appeal/generate-packet`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-test-super-admin': 'true' },
+      body: JSON.stringify({ erfNumber: '5999', suburb: 'Claremont' }),
+    });
+    assert.equal(saRes.status, 200);
+    assert.equal(pdfRenderCount, 3);
+
+    // Unexpected store error propagates as HTTP 500 instead of being swallowed
+    failTransaction = true;
+    const errRes = await realFetch(`${started.baseUrl}/api/valuation/appeal/generate-packet`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ erfNumber: '6000', suburb: 'Claremont' }),
+    });
+    assert.equal(errRes.status, 500);
+    assert.equal(pdfRenderCount, 3, 'PDF must NOT be rendered when quota reservation errors');
   } finally {
     await new Promise<void>((resolve) => started.server.close(() => resolve()));
   }

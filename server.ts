@@ -499,6 +499,7 @@ import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
 import {
   SubscriptionStore,
+  countActiveTenantUsers,
   isFreePlanPeriodExpired,
   sanitizeSubscriptionForClient,
 } from "./src/services/billing/SubscriptionStore.ts";
@@ -3214,7 +3215,7 @@ async function startServer() {
           received: true,
           success: subResult.success,
           alreadyProcessed: subResult.alreadyProcessed,
-          subscription: subResult.subscription,
+          subscription: sanitizeSubscriptionForClient(subResult.subscription),
           invoiceNumber: subResult.transaction?.invoiceNumber,
         });
       }
@@ -3690,9 +3691,9 @@ async function startServer() {
 
       try {
         const subStore = new SubscriptionStore({ db });
-        const [existing, tenantSnap] = await Promise.all([
+        const [existing, currentUsers] = await Promise.all([
           subStore.getSubscription(tenantId),
-          db.collection('tenants').doc(tenantId).get(),
+          countActiveTenantUsers(db, tenantId),
         ]);
 
         const currentPlanId = existing?.planId && isPlanTier(existing.planId) ? existing.planId : 'free';
@@ -3707,9 +3708,7 @@ async function startServer() {
         const direction: 'upgrade' | 'downgrade' =
           targetPlan.monthlyPriceZar < currentPlan.monthlyPriceZar ? 'downgrade' : 'upgrade';
 
-        // Enforce active workspace seat limit before downgrading
-        const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
-        const currentUsers = Number(tenantData.currentUsers ?? 1);
+        // Enforce authoritative active workspace seat limit from users collection before downgrading
         if (currentUsers > targetPlan.maxUsers) {
           const seatsToFree = currentUsers - targetPlan.maxUsers;
           return res.status(409).json({

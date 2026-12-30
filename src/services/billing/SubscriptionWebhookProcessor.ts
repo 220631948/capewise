@@ -114,11 +114,34 @@ export class SubscriptionWebhookProcessor {
 
     if (input.status === 'CANCELLED') {
       return this.deps.db.runTransaction(async (transaction: any) => {
-        const subSnap = await transaction.get(subRef);
+        const [subSnap, tenantSnap] = await Promise.all([
+          transaction.get(subRef),
+          transaction.get(tenantRef),
+        ]);
         const existingSub = subSnap.exists ? (subSnap.data() as SubscriptionRecord) : null;
         if (!existingSub) {
           return { success: true, alreadyProcessed: false, message: 'SUBSCRIPTION_NOT_FOUND' };
         }
+
+        const incomingToken =
+          typeof input.subscriptionToken === 'string' && input.subscriptionToken.trim()
+            ? input.subscriptionToken.trim()
+            : null;
+        const existingToken =
+          typeof existingSub.gatewaySubscriptionToken === 'string' &&
+          existingSub.gatewaySubscriptionToken.trim()
+            ? existingSub.gatewaySubscriptionToken.trim()
+            : null;
+
+        if (incomingToken && existingToken && incomingToken !== existingToken) {
+          return {
+            success: true,
+            alreadyProcessed: false,
+            message: 'STALE_SUBSCRIPTION_TOKEN_IGNORED',
+            subscription: existingSub,
+          };
+        }
+
         const updatedSub: SubscriptionRecord = {
           ...existingSub,
           status: 'canceled',
@@ -126,7 +149,18 @@ export class SubscriptionWebhookProcessor {
           canceledAt: existingSub.canceledAt || nowIso,
           updatedAt: nowIso,
         };
+        const existingTenant = tenantSnap.exists ? tenantSnap.data() : {};
         transaction.set(subRef, updatedSub, { merge: true });
+        transaction.set(
+          tenantRef,
+          {
+            ...existingTenant,
+            id: existingTenant?.id || tenantId,
+            maxUsers: PLAN_CATALOG.free.maxUsers,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
         return {
           success: true,
           alreadyProcessed: false,

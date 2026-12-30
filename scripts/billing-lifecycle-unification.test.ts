@@ -631,6 +631,95 @@ describe('SubscriptionWebhookProcessor prior-token cleanup & SubscriptionStore l
     assert.equal(metered.remaining, 194);
   });
 
+  test('CANCELLED ITN ignores mismatched stale subscriptionToken and preserves active subscription and tenant maxUsers', async () => {
+    const fakeDb = createFakeFirestore();
+    const subStore = new SubscriptionStore({ db: fakeDb as any });
+
+    await subStore.upsertSubscription({
+      tenantId: 'tenant-upgraded',
+      planId: 'team',
+      status: 'active',
+      currentPeriodStart: '2026-12-01T00:00:00.000Z',
+      currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+      exportQuota: 200,
+      exportsUsed: 2,
+      maxUsers: 15,
+      monthlyPriceZar: 660,
+      gatewaySubscriptionToken: 'tok_new_team',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    });
+    await fakeDb.collection('tenants').doc('tenant-upgraded').set({
+      id: 'tenant-upgraded',
+      maxUsers: 15,
+      tier: 'standard',
+    });
+
+    const processor = new SubscriptionWebhookProcessor({ db: fakeDb as any });
+    const staleResult = await processor.process({
+      tenantId: 'tenant-upgraded',
+      planId: 'pro',
+      gatewayPaymentId: 'pf_stale_cancel_1',
+      gatewayId: 'payfast',
+      status: 'CANCELLED',
+      subscriptionToken: 'tok_old_pro',
+      now: new Date('2026-12-15T10:00:00.000Z'),
+    });
+
+    assert.equal(staleResult.success, true);
+    assert.equal(staleResult.message, 'STALE_SUBSCRIPTION_TOKEN_IGNORED');
+    assert.equal(staleResult.subscription?.status, 'active');
+    assert.equal(staleResult.subscription?.planId, 'team');
+    assert.equal(staleResult.subscription?.gatewaySubscriptionToken, 'tok_new_team');
+
+    const storedSub = await subStore.getSubscription('tenant-upgraded');
+    assert.equal(storedSub?.status, 'active');
+    assert.equal(storedSub?.planId, 'team');
+    const storedTenant = await fakeDb.collection('tenants').doc('tenant-upgraded').get();
+    assert.equal(storedTenant.data()?.maxUsers, 15);
+  });
+
+  test('CANCELLED ITN with matching subscriptionToken cancels subscription and resets tenants/{tenantId}.maxUsers to 2 atomically', async () => {
+    const fakeDb = createFakeFirestore();
+    const subStore = new SubscriptionStore({ db: fakeDb as any });
+
+    await subStore.upsertSubscription({
+      tenantId: 'tenant-matching-cancel',
+      planId: 'team',
+      status: 'active',
+      currentPeriodStart: '2026-12-01T00:00:00.000Z',
+      currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+      exportQuota: 200,
+      exportsUsed: 5,
+      maxUsers: 15,
+      monthlyPriceZar: 660,
+      gatewaySubscriptionToken: 'tok_team_active',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    });
+    await fakeDb.collection('tenants').doc('tenant-matching-cancel').set({
+      id: 'tenant-matching-cancel',
+      maxUsers: 15,
+      tier: 'standard',
+    });
+
+    const processor = new SubscriptionWebhookProcessor({ db: fakeDb as any });
+    const cancelResult = await processor.process({
+      tenantId: 'tenant-matching-cancel',
+      planId: 'team',
+      gatewayPaymentId: 'pf_match_cancel_1',
+      gatewayId: 'payfast',
+      status: 'CANCELLED',
+      subscriptionToken: 'tok_team_active',
+      now: new Date('2026-12-15T10:00:00.000Z'),
+    });
+
+    assert.equal(cancelResult.success, true);
+    assert.equal(cancelResult.subscription?.status, 'canceled');
+    assert.equal(cancelResult.subscription?.cancelAtPeriodEnd, true);
+
+    const storedTenant = await fakeDb.collection('tenants').doc('tenant-matching-cancel').get();
+    assert.equal(storedTenant.data()?.maxUsers, 2);
+  });
+
   test('POST /api/billing/subscription/resume rejects canceled PayFast subscriptions with 409 instead of calling unpauseSubscription', () => {
     const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
     const start = serverSrc.indexOf('"/api/billing/subscription/resume"');

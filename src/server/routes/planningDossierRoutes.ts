@@ -130,6 +130,28 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         return res.status(400).json({ success: false, error: 'Spatial operations cannot be anchored on Null Island [0,0]', code: 'NULL_ISLAND' });
       }
 
+      const db = getDb();
+      const isSuperAdmin =
+        (req as any).auth?.identity?.role === 'super_admin' ||
+        Boolean((req as any).auth?.identity?.isSuperAdmin);
+
+      // Atomically reserve subscription export quota before PDF rendering (provincial farm & CoCT branches)
+      if (db && !isSuperAdmin && !(req as any).isTokenEntitled && typeof db.runTransaction === 'function') {
+        const subStore = new SubscriptionStore({ db });
+        const usage = await subStore.recordExportUsage(tenantId);
+        if (!usage.allowed) {
+          return res.status(402).json({
+            error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
+            code: 'QUOTA_EXHAUSTED',
+            planId: usage.planId,
+            exportsUsed: usage.exportsUsed,
+            exportQuota: usage.exportQuota,
+            currentPeriodEnd: usage.currentPeriodEnd,
+            upgradeUrl: '/app/settings?tab=billing',
+          });
+        }
+      }
+
       const isProvincialFarmRequest =
         raw.jurisdictionMode === 'provincial_farm' ||
         raw.isProvincialFarm === true ||
@@ -166,15 +188,10 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           },
         );
 
-        const db = getDb();
         if (db) {
           try {
             const sealStore = new ReportSealStore({ db });
             await sealStore.saveSeal(sealed.sealRecord);
-            if ((req as any).auth?.identity?.role !== 'super_admin' && !(req as any).isTokenEntitled) {
-              const subStore = new SubscriptionStore({ db });
-              await subStore.recordExportUsage(tenantId);
-            }
           } catch (sealErr) {
             console.warn('[SEAL] Failed to persist provincial farm report seal to Firestore:', sealErr);
           }
@@ -450,29 +467,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         }
       );
 
-      // Record in persistent Firestore /report_seals and deduct entitlement quota
-      const db = getDb();
-      const isSuperAdmin =
-        (req as any).auth?.identity?.role === "super_admin" ||
-        Boolean((req as any).auth?.identity?.isSuperAdmin);
-
-      // Atomically deduct subscription quota before persisting seal or returning PDF
-      if (db && !isSuperAdmin && !(req as any).isTokenEntitled && typeof db.runTransaction === 'function') {
-        const subStore = new SubscriptionStore({ db });
-        const usage = await subStore.recordExportUsage(tenantId);
-        if (!usage.allowed) {
-          return res.status(402).json({
-            error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
-            code: 'QUOTA_EXHAUSTED',
-            planId: usage.planId,
-            exportsUsed: usage.exportsUsed,
-            exportQuota: usage.exportQuota,
-            currentPeriodEnd: usage.currentPeriodEnd,
-            upgradeUrl: '/app/settings?tab=billing',
-          });
-        }
-      }
-
+      // Record in persistent Firestore /report_seals
       if (db) {
         try {
           const sealStore = new ReportSealStore({ db });

@@ -12,6 +12,7 @@ import {
   VALID_SUBSCRIPTION_STATUSES,
   isPlanTier,
   isSubscriptionActive,
+  isSubscriptionEntitledForPeriod,
 } from '../src/services/billing/types.js';
 import type {
   PlanTier,
@@ -75,4 +76,81 @@ test('PaymentGateway interface shape is structurally sound and provider-agnostic
   const webhook = mockGateway.verifyWebhook('mock_body', {});
   assert.equal(webhook.valid, true);
   assert.equal(webhook.tenantId, 'tenant-test-1');
+});
+
+test('isSubscriptionEntitledForPeriod enforces currentPeriodEnd on paid active and canceled subscriptions while preserving free rollover', () => {
+  const now = Date.parse('2026-12-30T12:00:00.000Z');
+  const futureEnd = '2027-01-15T00:00:00.000Z';
+  const equalEnd = '2026-12-30T12:00:00.000Z';
+  const pastEnd = '2026-12-15T00:00:00.000Z';
+
+  // Paid active subscriptions
+  assert.equal(
+    isSubscriptionEntitledForPeriod({ planId: 'pro', status: 'active', currentPeriodEnd: futureEnd }, now),
+    true
+  );
+  assert.equal(
+    isSubscriptionEntitledForPeriod({ planId: 'pro', status: 'active', currentPeriodEnd: equalEnd }, now),
+    false
+  );
+  assert.equal(
+    isSubscriptionEntitledForPeriod({ planId: 'team', status: 'active', currentPeriodEnd: pastEnd }, now),
+    false
+  );
+  assert.equal(
+    isSubscriptionEntitledForPeriod({ planId: 'enterprise', status: 'active', currentPeriodEnd: '' }, now),
+    false
+  );
+
+  // Paid canceled with cancelAtPeriodEnd=true
+  assert.equal(
+    isSubscriptionEntitledForPeriod(
+      { planId: 'pro', status: 'canceled', cancelAtPeriodEnd: true, currentPeriodEnd: futureEnd },
+      now
+    ),
+    true
+  );
+  assert.equal(
+    isSubscriptionEntitledForPeriod(
+      { planId: 'pro', status: 'canceled', cancelAtPeriodEnd: true, currentPeriodEnd: equalEnd },
+      now
+    ),
+    false
+  );
+  assert.equal(
+    isSubscriptionEntitledForPeriod(
+      { planId: 'pro', status: 'canceled', cancelAtPeriodEnd: true, currentPeriodEnd: pastEnd },
+      now
+    ),
+    false
+  );
+
+  // Paid canceled without cancelAtPeriodEnd
+  assert.equal(
+    isSubscriptionEntitledForPeriod(
+      { planId: 'pro', status: 'canceled', cancelAtPeriodEnd: false, currentPeriodEnd: futureEnd },
+      now
+    ),
+    false
+  );
+
+  // Free active subscriptions remain entitled so isFreePlanPeriodExpired can roll over the 30-day cycle
+  assert.equal(
+    isSubscriptionEntitledForPeriod({ planId: 'free', status: 'active', currentPeriodEnd: pastEnd }, now),
+    true
+  );
+  assert.equal(
+    isSubscriptionEntitledForPeriod({ planId: 'free', status: 'active', currentPeriodEnd: '' }, now),
+    true
+  );
+
+  // Other non-active statuses
+  assert.equal(
+    isSubscriptionEntitledForPeriod({ planId: 'pro', status: 'past_due', currentPeriodEnd: futureEnd }, now),
+    false
+  );
+  assert.equal(
+    isSubscriptionEntitledForPeriod({ planId: 'pro', status: 'incomplete', currentPeriodEnd: futureEnd }, now),
+    false
+  );
 });
