@@ -50,6 +50,8 @@
  *     for Beyond Limits Cycle 2 GeoAI queries.
  *   - 2026-12-25: Added optional AbortSignal to AgentToolContext and structured
  *     session_status event variant to AgentStreamEvent for replay/cancel parity.
+ *   - 2026-12-29: Added municipal_rates_estimate to AgentIntent for CoCT
+ *     municipal property rates calculations.
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 [lng, lat] is the only portable coordinate convention here.

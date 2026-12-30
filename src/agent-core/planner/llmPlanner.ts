@@ -39,6 +39,8 @@
  *   - 2026-12-25: Added optional AbortSignal parameter to cancel planning early.
  *   - 2026-12-29: Added valuation_estimate, site_assembly_evaluate, and
  *     parcel_mcda_compare to LLM_PLANNER_SYSTEM_PROMPT (22 registered tools).
+ *   - 2026-12-29: Synced SYSTEM_PROMPT with all 24 tools in REGISTERED_TOOL_NAMES
+ *     by adding coct_municipal_rates.
  *
  * AI AGENT NOTES:
  *   - Always validate output with validateDagPlan before returning.

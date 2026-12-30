@@ -34,6 +34,7 @@
  *   - ./osmGeocoder (createOsmGeocoderTool)
  *   - ./evidenceCompile (evidenceCompileTool)
  *   - ./taxUdzSimulator (createTaxUdzSimulatorTool)
+ *   - ./coctMunicipalRates (createCoctMunicipalRatesTool)
  *   - ../types (CapeWiseTool, AgentEngineDeps)
  *
  * DATA FLOW:
@@ -62,6 +63,8 @@
  *     embedded credential rejection, and manual 3xx redirect blocking).
  *   - 2026-12-29: Registered thin underwriting adapter pack (valuation_estimate,
  *     site_assembly_evaluate, parcel_mcda_compare; all Tier-0, zero-cent, zero egress).
+ *   - 2026-12-29: Registered coct_municipal_rates (Tier-0, zero-cent, zero-egress
+ *     CoCT FY2026/27 post-SAPOA and FY2025 municipal rates calculator).
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its
