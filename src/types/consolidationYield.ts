@@ -101,6 +101,7 @@ export interface ConsolidationYieldResult {
   ok: boolean;
   code?: string;
   message?: string;
+  dmsScheduleVersion: string;
   evaluatedAt: string;
   totalParcels: number;
   isContiguous: boolean;
