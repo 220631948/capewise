@@ -91,19 +91,21 @@ function setInputValue(dom: JSDOM, input: HTMLInputElement, value: string): void
 }
 
 describe('PilotInterestPage', () => {
-  it('hydrates intent, erf, and sanitized source from query parameters', async () => {
+  it('hydrates intent, erf, suburb, and sanitized source from query parameters', async () => {
     await withPilotDom(
-      '/pilot?intent=team_workspace&erf=1029&source=sectional-units',
+      '/pilot?intent=team_workspace&erf=1029&suburb=Sea%20Point&source=sectional-units',
       async ({ dom, container, fetchCalls }) => {
         const teamRadio = container.querySelector(
           'input[type="radio"][value="team_workspace"]'
         ) as HTMLInputElement | null;
         const erfInput = container.querySelector('#pilot-erf') as HTMLInputElement | null;
+        const suburbInput = container.querySelector('#pilot-suburb') as HTMLInputElement | null;
         const emailInput = container.querySelector('#pilot-email') as HTMLInputElement | null;
         const form = container.querySelector('form') as HTMLFormElement | null;
 
         assert.ok(teamRadio?.checked, 'team_workspace radio must be selected from intent query param');
         assert.strictEqual(erfInput?.value, '1029', 'erfNumber must be pre-filled from erf query param');
+        assert.strictEqual(suburbInput?.value, 'Sea Point', 'suburb must be pre-filled from suburb query param');
         assert.ok(emailInput && form, 'email input and form must render');
 
         await act(async () => {
@@ -117,6 +119,7 @@ describe('PilotInterestPage', () => {
         assert.strictEqual(fetchCalls[0].url, '/api/leads/interest');
         assert.strictEqual(fetchCalls[0].body.intent, 'team_workspace');
         assert.strictEqual(fetchCalls[0].body.erfNumber, '1029');
+        assert.strictEqual(fetchCalls[0].body.suburb, 'Sea Point');
         assert.strictEqual(fetchCalls[0].body.source, 'sectional-units');
       }
     );

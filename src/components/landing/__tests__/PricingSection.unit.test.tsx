@@ -160,29 +160,36 @@ describe('PricingSection', () => {
     );
   });
 
-  it('renders live checkout CTAs and routes guests to /sign-up in live_checkout mode', async () => {
+  it('renders live checkout CTAs and routes guests to /sign-up?plan=<tier> for paid plans in live_checkout mode', async () => {
     await withPricingDom(
       { authOverride: { user: null, role: null }, checkoutModeOverride: 'live_checkout' },
       async ({ container }) => {
         const text = container.textContent ?? '';
         assert.ok(text.includes('Buy instant dossier'), 'live_checkout mode must render Buy instant dossier CTA');
 
-        const planLinks = Array.from(
-          container.querySelectorAll('[data-testid="zar-plan-grid"] a[href]')
-        ) as HTMLAnchorElement[];
-        assert.strictEqual(planLinks.length, 4, 'all four ZAR plan cards must render a link CTA');
-        for (const link of planLinks) {
+        // Paid plans include ?plan=<tier>; free pilot stays on bare /sign-up
+        const expectedGuestHrefs: Record<string, string> = {
+          free: '/sign-up',
+          pro: '/sign-up?plan=pro',
+          team: '/sign-up?plan=team',
+          enterprise: '/sign-up?plan=enterprise',
+        };
+        for (const [planId, expectedHref] of Object.entries(expectedGuestHrefs)) {
+          const link = container.querySelector(
+            `[data-testid="plan-card-${planId}"] a[href]`
+          ) as HTMLAnchorElement | null;
+          assert.ok(link, `plan-card-${planId} must render a link CTA`);
           assert.strictEqual(
             link.getAttribute('href'),
-            '/sign-up',
-            'logged-out subscription card CTA must route to /sign-up in live_checkout mode'
+            expectedHref,
+            `logged-out ${planId} CTA must route to ${expectedHref} in live_checkout mode`
           );
         }
       }
     );
   });
 
-  it('routes subscription card CTAs to /app/settings?tab=billing for billing admins in live_checkout mode', async () => {
+  it('routes subscription card CTAs to /app/settings?tab=billing&plan=<tier> for billing admins on paid tiers in live_checkout mode', async () => {
     const fakeAdminUser = { uid: 'admin-1', email: 'admin@firm.co.za' } as unknown as User;
     await withPricingDom(
       {
@@ -194,15 +201,21 @@ describe('PricingSection', () => {
         },
       },
       async ({ container }) => {
-        const planLinks = Array.from(
-          container.querySelectorAll('[data-testid="zar-plan-grid"] a[href]')
-        ) as HTMLAnchorElement[];
-        assert.strictEqual(planLinks.length, 4, 'all four ZAR plan cards must render a link CTA');
-        for (const link of planLinks) {
+        const expectedAdminHrefs: Record<string, string> = {
+          free: '/app/settings?tab=billing',
+          pro: '/app/settings?tab=billing&plan=pro',
+          team: '/app/settings?tab=billing&plan=team',
+          enterprise: '/app/settings?tab=billing&plan=enterprise',
+        };
+        for (const [planId, expectedHref] of Object.entries(expectedAdminHrefs)) {
+          const link = container.querySelector(
+            `[data-testid="plan-card-${planId}"] a[href]`
+          ) as HTMLAnchorElement | null;
+          assert.ok(link, `plan-card-${planId} must render a link CTA`);
           assert.strictEqual(
             link.getAttribute('href'),
-            '/app/settings?tab=billing',
-            'billing admin subscription card CTA must route to /app/settings?tab=billing'
+            expectedHref,
+            `billing admin ${planId} CTA must route to ${expectedHref}`
           );
         }
       }
