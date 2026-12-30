@@ -402,6 +402,8 @@ export type ClimateHazardType =
   | 'drought_water_stress' 
   | 'slope_instability';
 
+export type ResilienceDataStatus = 'available' | 'partial' | 'unavailable';
+
 export interface HazardRiskFactor {
   hazard: ClimateHazardType;
   exposureRating: 'None' | 'Low' | 'Moderate' | 'Severe' | 'Critical';
@@ -410,6 +412,85 @@ export interface HazardRiskFactor {
   returnPeriodYears?: number; // e.g. 50, 100
   regulatoryConstraintNote: string;
   mitigationRequirement: string;
+  dataStatus?: ResilienceDataStatus;
+  unavailableReason?: string | null;
+  dataSources?: string[];
+}
+
+export interface PluvialFloodScreeningResult {
+  status: ResilienceDataStatus;
+  score: number | null;
+  exposureRating: 'None' | 'Low' | 'Moderate' | 'Severe' | 'Critical' | 'Unavailable';
+  intersectsFloodLine: boolean | null;
+  floodZoneCount: number | null;
+  nearWetland: boolean | null;
+  wetlandCount: number | null;
+  imperviousRatio: number;
+  unavailableReason: string | null;
+  sources: string[];
+}
+
+export interface DroughtWaterStressScreeningResult {
+  status: ResilienceDataStatus;
+  score: number | null;
+  exposureRating: 'None' | 'Low' | 'Moderate' | 'Severe' | 'Critical' | 'Unavailable';
+  suburbWaterBillingStatus: ResilienceDataStatus;
+  billingTrendDeltaPct: number | null;
+  latestBillingPeriod: string | null;
+  sentinelNdwi: number | null;
+  sentinelClearSkyPixels: number | null;
+  sentinelSceneDate: string | null;
+  aquiferCatchmentName: string;
+  inCapeFlatsAquiferZone: boolean;
+  waterTableDepthEstimate: string;
+  unavailableReason: string | null;
+  sources: string[];
+}
+
+export interface MusipDetentionSizingInputs {
+  parcelAreaM2: number;
+  existingImperviousRatio: number;
+  proposedImperviousRatio: number;
+  preDevelopmentRunoffCoefficient: number;
+  postDevelopmentRunoffCoefficient: number;
+  designRainfallDepthMm: number;
+}
+
+export interface MusipScreeningResult {
+  status: 'available' | 'unavailable';
+  musipTriggered: boolean;
+  imperviousThresholdM2: number;
+  proposedImperviousAreaM2: number | null;
+  isGreenfieldConversion: boolean;
+  triggerReasons: string[];
+  detentionVolumeM3: number | null;
+  formulaInputs: MusipDetentionSizingInputs | null;
+  formulaSummary: string;
+  statutoryDisclaimer: string;
+}
+
+export interface BoreholeChecklistItem {
+  id: 'municipal_registration' | 'property_signage' | 'abstraction_metering' | 'dual_plumbing_separation';
+  title: string;
+  requirement: string;
+  mandatory: boolean;
+}
+
+export interface BoreholeRegistrationChecklist {
+  inCapeFlatsAquiferZone: boolean;
+  inShallowWaterTableZone: boolean;
+  aquiferCatchmentName: string;
+  waterTableDepthEstimate: string;
+  waterTableCaution: string | null;
+  items: BoreholeChecklistItem[];
+}
+
+export interface StormwaterWaterResilienceProfile {
+  pluvialFlood: PluvialFloodScreeningResult;
+  droughtWaterStress: DroughtWaterStressScreeningResult;
+  musip: MusipScreeningResult;
+  boreholeChecklist: BoreholeRegistrationChecklist;
+  statutoryDisclaimer: string;
 }
 
 export interface ParcelClimateResilienceProfile {
@@ -424,6 +505,7 @@ export interface ParcelClimateResilienceProfile {
   emergencyEvacuationRouteAccess: 'Optimal' | 'Constrained' | 'Vulnerable';
   evaluatedAt: string;
   sourceDatasetVersions: Record<string, string>;
+  stormwaterWaterResilience?: StormwaterWaterResilienceProfile;
 }
 
 // ---------------------------------------------------------------------------

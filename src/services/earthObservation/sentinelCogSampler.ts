@@ -836,7 +836,7 @@ export function createCogReflectanceSampler(deps: SentinelCogDeps = {}) {
     scene: StacSceneSummary,
     lon: number,
     lat: number,
-  ): Promise<{ nir: number; red: number } | null> => {
+  ): Promise<{ nir: number; red: number; ndwi?: number | null; clearSkyPixels?: number | null } | null> => {
     if (!isValidLngLat(lon, lat, NULL_ISLAND_EPSILON_1E4)) return null;
     if (!scene.assets.redUrl || !scene.assets.nirUrl) return null;
 
@@ -870,6 +870,8 @@ export function createCogReflectanceSampler(deps: SentinelCogDeps = {}) {
     return {
       nir: sampled.measuredReflectance.nir,
       red: sampled.measuredReflectance.red,
+      ndwi: sampled.ndwi ? sampled.ndwi.mean : null,
+      clearSkyPixels: sampled.scl?.validPixels ?? null,
     };
   };
 }

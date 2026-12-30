@@ -6373,7 +6373,28 @@ async function startServer() {
       assertPlanningId(planningParamId(req));
       const parcel = resolvePlanningParcel(planningParamId(req));
       if (!parcel) return res.status(404).json({ error: 'Parcel not found', code: 'PARCEL_NOT_FOUND' });
-      const profile = await ClimateResilienceService.assessParcelResilience(parcel as any);
+
+      const rawImpervious = req.query.proposedImperviousRatio;
+      let proposedImperviousRatio: number | undefined;
+      if (rawImpervious !== undefined) {
+        const parsed = Number(rawImpervious);
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+          const e: Error & { status?: number; code?: string } = new Error(
+            'proposedImperviousRatio must be a finite number between 0 and 1',
+          );
+          e.status = 400;
+          e.code = 'INVALID_PARAMETER';
+          throw e;
+        }
+        proposedImperviousRatio = parsed;
+      }
+
+      const host = req.get('host');
+      const earthObservationBaseUrl = host ? `${req.protocol}://${host}` : `http://127.0.0.1:${PORT}`;
+      const profile = await ClimateResilienceService.assessParcelResilience(parcel as any, {
+        proposedImperviousRatio,
+        earthObservationBaseUrl,
+      });
       res.json({ success: true, profile });
     } catch (err) {
       planningError(res, err);
