@@ -176,11 +176,11 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
         {/* Scrollable Content */}
         <div className="flex-1 space-y-4 overflow-y-auto p-6">
           {/* Statutory Caveat Banner */}
-          <div className="flex gap-3 rounded-lg border border-state-warning/20 bg-state-warning/10 p-3.5 text-xs text-state-warning">
+          <div className="flex gap-3 rounded-lg border border-state-warning-border bg-state-warning-bg p-3.5 text-xs text-state-warning">
             <Info className="h-4 w-4 shrink-0 text-state-warning" />
             <div className="space-y-1">
               <p className="font-semibold">Statutory Advisory Notice</p>
-              <p className="leading-relaxed opacity-90">
+              <p className="leading-relaxed">
                 CapeWise GIS aggregates data from official municipal, provincial, and global open sources for intelligence and analysis purposes. While rigorous geometric and topological validations are applied, spatial outputs do not constitute official statutory planning permissions, land survey certificates, or binding legal rates determinations.
               </p>
             </div>

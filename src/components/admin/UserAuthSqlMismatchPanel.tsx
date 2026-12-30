@@ -323,11 +323,11 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
 
           <div className={`p-3.5 rounded-lg border flex items-center justify-between ${
             report.summary.usr3ErrorDetected 
-              ? 'bg-state-error/10 border-state-error/25 text-state-error' 
-              : 'bg-state-success/10 border-state-success/25 text-state-success'
+              ? 'bg-state-error-bg border-state-error-border text-state-error' 
+              : 'bg-state-success-bg border-state-success-border text-state-success'
           }`}>
             <div>
-              <span className="text-[10px] font-mono uppercase font-bold block opacity-80">usr-3 Impersonation Blocker</span>
+              <span className="text-[10px] font-mono uppercase font-bold block">usr-3 Impersonation Blocker</span>
               <span className="text-xs font-bold block mt-0.5">
                 {report.summary.usr3ErrorDetected ? '⚠️ MISMATCH DETECTED' : '✅ READY / RESOLVED'}
               </span>
