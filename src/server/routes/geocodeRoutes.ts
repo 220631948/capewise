@@ -36,6 +36,9 @@
  *   Output: { results: GeocodeResult[] } or { result: GeocodeResult }; 400/401/429/502 JSON errors.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Fixed Nominatim single-object reverse normalization, unified
+ *     OpenCage/Nominatim confidence to [0, 1], persisted reverse cache writes,
+ *     and made Nominatim User-Agent contact configurable via environment.
  *   - 2026-11-06: New file. Replaces client-side geocodingService.ts key exposure.
  *   - OpenCage skipped entirely when the server key is missing/placeholder; Nominatim fallback always available.
  *   - Nominatim requires a compliant User-Agent header per OSM usage policy.
@@ -101,6 +104,36 @@ const cacheSet = (key: string, results: GeocodeResult[]): void => {
   }
 };
 
+/** Test helper: clears the in-memory geocode TTL cache. */
+export function clearGeocodeCacheForTesting(): void {
+  geocodeCache.clear();
+}
+
+const DEFAULT_NOMINATIM_CONTACT = 'https://capewise-fd-dev.web.app';
+
+/**
+ * Builds a compliant OSM Nominatim User-Agent header using configurable
+ * server environment variables instead of a placeholder contact address.
+ */
+export function getNominatimUserAgent(): string {
+  const customUserAgent = process.env.NOMINATIM_USER_AGENT?.trim();
+  if (customUserAgent) {
+    return customUserAgent;
+  }
+  const contact =
+    process.env.NOMINATIM_CONTACT_EMAIL?.trim() ||
+    process.env.NOMINATIM_CONTACT?.trim() ||
+    DEFAULT_NOMINATIM_CONTACT;
+  return `CapeWise/1.0 (${contact})`;
+}
+
+const clampConfidence = (value: unknown): number | undefined => {
+  if (value == null) return undefined;
+  const num = Number(value);
+  if (!Number.isFinite(num)) return undefined;
+  return Math.min(1, Math.max(0, num));
+};
+
 const upstreamFetchJson = async (url: string, headers: Record<string, string>): Promise<any> => {
   const response = await fetch(url, { headers, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
   const text = await response.text();
@@ -122,7 +155,7 @@ const normalizeOpenCage = (data: any): GeocodeResult[] => {
       lat,
       lng,
       source: 'opencage',
-      confidence: r.confidence != null ? r.confidence / 10 : undefined,
+      confidence: r.confidence != null ? clampConfidence(Number(r.confidence) / 10) : undefined,
     });
   }
   return results;
@@ -130,7 +163,13 @@ const normalizeOpenCage = (data: any): GeocodeResult[] => {
 
 const normalizeNominatim = (data: any): GeocodeResult[] => {
   const results: GeocodeResult[] = [];
-  const items = Array.isArray(data) ? data : data?.results ?? [];
+  const items = Array.isArray(data)
+    ? data
+    : Array.isArray(data?.results)
+      ? data.results
+      : data && typeof data === 'object' && !('error' in data) && (data.lat != null || data.lon != null)
+        ? [data]
+        : [];
   for (const r of items.slice(0, MAX_RESULTS)) {
     const lat = Number(r?.lat);
     const lng = Number(r?.lon);
@@ -140,7 +179,7 @@ const normalizeNominatim = (data: any): GeocodeResult[] => {
       lat,
       lng,
       source: 'nominatim',
-      confidence: r.importance != null ? r.importance * 10 : undefined,
+      confidence: clampConfidence(r.importance),
     });
   }
   return results;
@@ -248,7 +287,7 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
         url.searchParams.set('accept-language', 'en');
         const data = await upstreamFetchJson(url.toString(), {
           'Accept': 'application/json',
-          'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)',
+          'User-Agent': getNominatimUserAgent(),
         });
         results = normalizeNominatim(data);
         source = 'nominatim';
@@ -320,7 +359,7 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
         url.searchParams.set('accept-language', 'en');
         const data = await upstreamFetchJson(url.toString(), {
           'Accept': 'application/json',
-          'User-Agent': 'CapeWise/1.0 (contact: ops@capewise.example)',
+          'User-Agent': getNominatimUserAgent(),
         });
         const results = normalizeNominatim(data);
         if (results.length > 0) {
@@ -332,6 +371,10 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
           error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Geocoding providers unavailable', details: err.message },
         });
       }
+    }
+
+    if (result) {
+      cacheSet(key, [result]);
     }
 
     return res.json({ result, cached: false });
