@@ -36,6 +36,9 @@
  * CHANGE NOTES:
  *   - 2026-12-29: Created to fix OpenAQ v2/v3 contract mismatch where v3 `/latest`
  *     flat `sensorsId` readings were ignored and empty readings were badged `measured`.
+ *   - 2026-12-29: Preserved per-parameter `sensor.parameter.units` via `parameterUnits`
+ *     and an accurate `unit` summary, and added `onWarning` diagnostics for non-OK
+ *     HTTP responses and Zod schema validation failures.
  * ============================================================
  */
 
@@ -119,6 +122,7 @@ export type OpenAqV3LocationsResponse = z.infer<typeof OpenAqV3LocationsResponse
 export type OpenAqV3LatestResponse = z.infer<typeof OpenAqV3LatestResponseSchema>;
 
 export type MeasuredPollutantParameters = Partial<Record<SupportedOpenAqParameter, number>>;
+export type MeasuredPollutantUnits = Partial<Record<SupportedOpenAqParameter, string>>;
 
 export interface MeasuredAirQualityStation {
   stationId: number | string;
@@ -127,6 +131,7 @@ export interface MeasuredAirQualityStation {
   coordinates: [number, number];
   measuredAt: string;
   parameters: MeasuredPollutantParameters;
+  parameterUnits: MeasuredPollutantUnits;
   unit: string;
   attribution: 'OpenAQ measured station';
   role: 'measured';
@@ -181,24 +186,29 @@ export function decodeOpenAqV3MeasuredStation(
     return null;
   }
 
-  const sensorToParam = new Map<string, SupportedOpenAqParameter>();
+  const sensorToMeta = new Map<string, { param: SupportedOpenAqParameter; unit: string | null }>();
   for (const sensor of location.sensors) {
     const paramName = normalizeParameterName(sensor.parameter.name);
     if (paramName) {
-      sensorToParam.set(String(sensor.id), paramName);
+      const rawUnit = typeof sensor.parameter.units === 'string' ? sensor.parameter.units.trim() : '';
+      sensorToMeta.set(String(sensor.id), {
+        param: paramName,
+        unit: rawUnit.length > 0 ? rawUnit : null,
+      });
     }
   }
 
-  if (sensorToParam.size === 0) {
+  if (sensorToMeta.size === 0) {
     return null;
   }
 
   const parameters: MeasuredPollutantParameters = {};
+  const parameterUnits: MeasuredPollutantUnits = {};
   let latestValidTimestampMs = 0;
 
   for (const reading of latest.results) {
-    const paramName = sensorToParam.get(String(reading.sensorsId));
-    if (!paramName) continue;
+    const meta = sensorToMeta.get(String(reading.sensorsId));
+    if (!meta) continue;
     if (typeof reading.value !== 'number' || !Number.isFinite(reading.value)) continue;
 
     const rawIso = extractIsoTimestamp(reading.datetime);
@@ -206,13 +216,19 @@ export function decodeOpenAqV3MeasuredStation(
     if (!Number.isFinite(readingMs) || readingMs <= 0) continue;
     if (nowMs - readingMs > maxAgeMs) continue;
 
-    parameters[paramName] = reading.value;
+    parameters[meta.param] = reading.value;
+    if (meta.unit !== null) {
+      parameterUnits[meta.param] = meta.unit;
+    } else {
+      delete parameterUnits[meta.param];
+    }
     if (readingMs > latestValidTimestampMs) {
       latestValidTimestampMs = readingMs;
     }
   }
 
   // Non-empty finite pollutant guard: never emit `measured` provenance without at least one real reading
+  const mappedParamKeys = Object.keys(parameters) as SupportedOpenAqParameter[];
   const finiteValues = Object.values(parameters).filter(
     (v): v is number => typeof v === 'number' && Number.isFinite(v),
   );
@@ -232,6 +248,19 @@ export function decodeOpenAqV3MeasuredStation(
     return null;
   }
 
+  const reportedUnits = mappedParamKeys
+    .map((key) => parameterUnits[key])
+    .filter((u): u is string => typeof u === 'string' && u.length > 0);
+  const distinctUnits = new Set(reportedUnits);
+  let unitSummary: string;
+  if (distinctUnits.size === 1 && reportedUnits.length === mappedParamKeys.length) {
+    unitSummary = reportedUnits[0];
+  } else if (distinctUnits.size === 0) {
+    unitSummary = 'unknown';
+  } else {
+    unitSummary = 'mixed';
+  }
+
   return {
     stationId: location.id,
     stationName: location.name ?? `OpenAQ Station ${location.id}`,
@@ -239,7 +268,8 @@ export function decodeOpenAqV3MeasuredStation(
     coordinates: [location.coordinates.longitude, location.coordinates.latitude],
     measuredAt: new Date(resolvedMs).toISOString(),
     parameters,
-    unit: 'µg/m³',
+    parameterUnits,
+    unit: unitSummary,
     attribution: 'OpenAQ measured station',
     role: 'measured',
   };
@@ -255,6 +285,7 @@ export interface FetchOpenAqStationOptions {
   timeoutMs?: number;
   nowMs?: number;
   fetchImpl?: typeof fetch;
+  onWarning?: (warning: string) => void;
 }
 
 /**
@@ -276,11 +307,16 @@ export async function fetchMeasuredOpenAqStation(
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!locRes.ok) {
+    opts.onWarning?.(`locations returned HTTP ${locRes.status}`);
     return null;
   }
 
   const parsedLocations = OpenAqV3LocationsResponseSchema.safeParse(await locRes.json());
-  if (!parsedLocations.success || parsedLocations.data.results.length === 0) {
+  if (!parsedLocations.success) {
+    opts.onWarning?.('locations response failed schema validation');
+    return null;
+  }
+  if (parsedLocations.data.results.length === 0) {
     return null;
   }
 
@@ -291,11 +327,13 @@ export async function fetchMeasuredOpenAqStation(
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!latestRes.ok) {
+    opts.onWarning?.(`latest readings returned HTTP ${latestRes.status}`);
     return null;
   }
 
   const parsedLatest = OpenAqV3LatestResponseSchema.safeParse(await latestRes.json());
   if (!parsedLatest.success) {
+    opts.onWarning?.('latest readings response failed schema validation');
     return null;
   }
 

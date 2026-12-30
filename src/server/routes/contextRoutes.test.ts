@@ -44,6 +44,9 @@
  *   - 2026-12-29: Added GET/POST 503 unavailability tests for null, undefined,
  *     and UNAVAILABLE GovernedResponse payloads plus a server.ts wiring
  *     regression test asserting contextRouteDeps binds stacSentinelProvider.
+ *   - 2026-12-29: Updated weather and air-quality tests to verify AbortSignal
+ *     timeouts, HTTP 503 with Cache-Control: no-store on outages, OpenAQ warning
+ *     propagation, preserved sensor parameterUnits/unit, and production redaction.
  *
  * AI AGENT NOTES:
  *   - These routes are public by contract: never add an auth guard to satisfy a
@@ -225,13 +228,24 @@ test('air-quality keeps its distinct bounds message and Null-Island rejection', 
 // Weather success contract
 // ---------------------------------------------------------------------------
 
-test('weather passes the provider payload through with a 5-minute public cache', async () => {
+test('weather passes the provider payload through with a 5-minute public cache and AbortSignal timeout', async () => {
   await start(unusedProvider);
   const payload = { current: { temperature_2m: 21.4, weather_code: 1 } };
-  const calls = stubHandlerFetch([{ json: payload }]);
+  const calls: string[] = [];
+  let sawSignal = false;
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push(String(url));
+    if (init?.signal instanceof AbortSignal) sawSignal = true;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => payload,
+    };
+  }) as unknown as typeof fetch;
 
   const res = await client('/api/context/weather?lat=-33.92&lon=18.42');
   assert.equal(res.status, 200);
+  assert.equal(sawSignal, true, 'weather upstream fetch must attach AbortSignal timeout');
   assert.deepEqual(await res.json(), payload);
   assert.equal(res.headers.get('cache-control'), 'public, max-age=300');
   assert.match(res.headers.get('content-type') ?? '', /^application\/json/);
@@ -240,12 +254,60 @@ test('weather passes the provider payload through with a 5-minute public cache',
   assert.match(calls[0], /timezone=Africa%2FJohannesburg$/);
 });
 
-test('weather surfaces an upstream HTTP status instead of inventing data', async () => {
+test('weather surfaces an upstream HTTP status with Cache-Control: no-store instead of inventing data', async () => {
   await start(unusedProvider);
   stubHandlerFetch([{ status: 503, json: { error: 'upstream' } }]);
   const res = await client('/api/context/weather?lat=-33.92&lon=18.42');
   assert.equal(res.status, 503);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
   assert.deepEqual(await res.json(), { error: 'Open-Meteo returned HTTP 503' });
+});
+
+test('weather maps timeout and transport errors to HTTP 503 with Cache-Control: no-store and structured provenance', async () => {
+  await start(unusedProvider);
+
+  globalThis.fetch = (async () => {
+    throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  }) as unknown as typeof fetch;
+  const timeoutRes = await client('/api/context/weather?lat=-33.92&lon=18.42');
+  assert.equal(timeoutRes.status, 503);
+  assert.equal(timeoutRes.headers.get('cache-control'), 'no-store');
+  const timeoutBody = (await timeoutRes.json()) as {
+    status: string;
+    reason: string;
+    provider: string;
+    provenance: { source: string; status: string; reason: string };
+  };
+  assert.equal(timeoutBody.status, 'unavailable');
+  assert.equal(timeoutBody.reason, 'timeout');
+  assert.equal(timeoutBody.provider, 'open-meteo-weather');
+  assert.deepEqual(timeoutBody.provenance, {
+    source: 'Open-Meteo',
+    status: 'unavailable',
+    reason: 'timeout',
+  });
+
+  const prevEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  try {
+    globalThis.fetch = (async () => {
+      throw new Error('ECONNREFUSED internal-secret-host');
+    }) as unknown as typeof fetch;
+    const errRes = await client('/api/context/weather?lat=-33.92&lon=18.42');
+    assert.equal(errRes.status, 503);
+    assert.equal(errRes.headers.get('cache-control'), 'no-store');
+    const errBody = (await errRes.json()) as {
+      status: string;
+      reason: string;
+      error: string;
+    };
+    assert.equal(errBody.status, 'unavailable');
+    assert.equal(errBody.reason, 'upstream_error');
+    assert.equal(errBody.error, 'Open-Meteo weather upstream unavailable');
+    assert.doesNotMatch(errBody.error, /internal-secret-host/);
+  } finally {
+    process.env.NODE_ENV = prevEnv;
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -278,36 +340,98 @@ test('air-quality answers modelled tier-1 evidence with [lon, lat] center and no
   assert.match(body.current.attribution, /Not a CoCT station reading/);
 });
 
-test('air-quality warns when the modelled upstream fails and degrades to unavailable', async () => {
+test('air-quality returns HTTP 503 with Cache-Control: no-store and honest provenance when modelled upstream fails', async () => {
   delete process.env.OPENAQ_API_KEY;
   await start(unusedProvider);
   stubHandlerFetch([{ status: 500, json: { error: 'boom' } }]);
 
   const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
-  assert.equal(res.status, 200);
+  assert.equal(res.status, 503);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
   const body: any = await res.json();
   assert.equal(body.status, 'unavailable');
+  assert.equal(body.reason, 'upstream_error');
   assert.equal(body.current, null);
+  assert.equal(body.measured, null);
+  assert.notEqual(body.evidenceBadge?.label, 'open-data');
+  assert.equal(body.evidenceBadge?.tier, undefined);
+  assert.deepEqual(body.provenance, {
+    source: 'open-meteo-air-quality',
+    status: 'unavailable',
+    reason: 'upstream_error',
+  });
   assert.deepEqual(body.warnings, ['Open-Meteo: Open-Meteo air-quality returned HTTP 500']);
 });
 
-test('air-quality swallows an upstream throw into a warning and still answers 200 unavailable', async () => {
+test('air-quality returns HTTP 503 with Cache-Control: no-store and classified reason on upstream throw or timeout', async () => {
   delete process.env.OPENAQ_API_KEY;
   await start(unusedProvider);
+
   globalThis.fetch = (async () => {
     throw new Error('network blown');
   }) as unknown as typeof fetch;
 
-  // The Open-Meteo call sits in its own try/catch inside the handler, so a
-  // transport throw becomes openMeteoError, not the outer 503. That is the
-  // pre-existing behaviour this extraction preserves verbatim: the outer
-  // 503/reason:'timeout' branch is NOT reachable from a fetch throw.
   const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
-  assert.equal(res.status, 200);
+  assert.equal(res.status, 503);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
   const body: any = await res.json();
   assert.equal(body.status, 'unavailable');
+  assert.equal(body.reason, 'upstream_error');
   assert.equal(body.current, null);
+  assert.equal(body.measured, null);
+  assert.notEqual(body.evidenceBadge?.label, 'open-data');
   assert.deepEqual(body.warnings, ['Open-Meteo: network blown']);
+
+  globalThis.fetch = (async () => {
+    throw new DOMException('timed out', 'TimeoutError');
+  }) as unknown as typeof fetch;
+
+  const timeoutRes = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+  assert.equal(timeoutRes.status, 503);
+  assert.equal(timeoutRes.headers.get('cache-control'), 'no-store');
+  const timeoutBody = (await timeoutRes.json()) as {
+    status: string;
+    reason: string;
+    provenance: { source: string; status: string; reason: string };
+  };
+  assert.equal(timeoutBody.status, 'unavailable');
+  assert.equal(timeoutBody.reason, 'timeout');
+  assert.deepEqual(timeoutBody.provenance, {
+    source: 'open-meteo-air-quality',
+    status: 'unavailable',
+    reason: 'timeout',
+  });
+});
+
+test('air-quality returns HTTP 503 with both provider warnings when Open-Meteo and OpenAQ both fail', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+    stubHandlerFetch([
+      { status: 502, json: { error: 'open-meteo down' } },
+      { status: 429, json: { message: 'rate limited' } },
+    ]);
+
+    const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(res.status, 503);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    const body = (await res.json()) as {
+      status: string;
+      reason: string;
+      evidenceBadge?: { tier?: number; label?: string };
+      warnings: string[];
+    };
+    assert.equal(body.status, 'unavailable');
+    assert.equal(body.reason, 'upstream_error');
+    assert.notEqual(body.evidenceBadge?.label, 'open-data');
+    assert.equal(body.evidenceBadge?.tier, undefined);
+    assert.deepEqual(body.warnings, [
+      'Open-Meteo: Open-Meteo air-quality returned HTTP 502',
+      'OpenAQ: locations returned HTTP 429',
+    ]);
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -383,6 +507,7 @@ test('air-quality merges a fresh OpenAQ station within 10km and promotes the bad
     assert.deepEqual(body.measured.parameters.no2, 14.0);
     assert.equal(body.measured.parameters.o3, undefined, 'only returned parameters are mapped');
     assert.equal(body.measured.unit, 'µg/m³');
+    assert.deepEqual(body.measured.parameterUnits, { pm25: 'µg/m³', no2: 'µg/m³' });
     assert.equal(body.measured.role, 'measured');
     assert.equal(body.measured.attribution, 'OpenAQ measured station');
     assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'measured', source: 'open-aq-measured' });
@@ -621,32 +746,152 @@ test('air-quality rejects v2-style nested measurements payload via Zod and falls
   }
 });
 
-test('air-quality still answers modelled data when the OpenAQ lookup itself fails', async () => {
+test('air-quality attaches AbortSignal timeout to all three upstream fetches and preserves distinct OpenAQ sensor units', async () => {
   process.env.OPENAQ_API_KEY = 'TESTKEY';
   try {
     await start(unusedProvider);
-    let n = 0;
-    globalThis.fetch = (async (url: any) => {
-      n += 1;
-      if (n === 1) {
+    const iso = STATION_ISO(30 * 60 * 1000);
+    const signalFlags: boolean[] = [];
+    let callIdx = 0;
+    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      callIdx += 1;
+      signalFlags.push(init?.signal instanceof AbortSignal);
+      if (callIdx === 1) {
         return {
           ok: true,
           status: 200,
           json: async () => ({
-            current: { time: '2026-11-06T06:00', us_aqi: 41, pm2_5: 8.2, pm10: 12.1, nitrogen_dioxide: 5, ozone: 60, sulphur_dioxide: 1, carbon_monoxide: 220 },
+            current: {
+              time: '2026-11-06T06:00', us_aqi: 41, pm2_5: 8.2, pm10: 12.1,
+              nitrogen_dioxide: 5.0, ozone: 60.4, sulphur_dioxide: 1.1, carbon_monoxide: 220,
+            },
           }),
         };
+      }
+      if (callIdx === 2) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            results: [{
+              id: 2178,
+              name: 'Mixed Units Station',
+              coordinates: { latitude: -33.92, longitude: 18.42 },
+              sensors: [
+                { id: 101, parameter: { name: 'pm25', units: 'µg/m³' } },
+                { id: 102, parameter: { name: 'co', units: 'ppm' } },
+                { id: 103, parameter: { name: 'o3', units: 'ppb' } },
+              ],
+              datetimeLast: { utc: iso },
+            }],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          results: [
+            { sensorsId: 101, value: 9.2, datetime: { utc: iso } },
+            { sensorsId: 102, value: 0.4, datetime: { utc: iso } },
+            { sensorsId: 103, value: 32.5, datetime: { utc: iso } },
+          ],
+        }),
+      };
+    }) as unknown as typeof fetch;
+
+    const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'public, max-age=300');
+    assert.deepEqual(signalFlags, [true, true, true], 'all three air-quality upstream fetches must attach AbortSignal');
+
+    const body = (await res.json()) as {
+      measured: { unit: string; parameterUnits: Record<string, string> };
+    };
+    assert.equal(body.measured.unit, 'mixed');
+    assert.deepEqual(body.measured.parameterUnits, {
+      pm25: 'µg/m³',
+      co: 'ppm',
+      o3: 'ppb',
+    });
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+test('air-quality still answers modelled HTTP 200 with warnings when OpenAQ throws, returns non-OK, or fails validation', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+    const modelledPayload = {
+      current: { time: '2026-11-06T06:00', us_aqi: 41, pm2_5: 8.2, pm10: 12.1, nitrogen_dioxide: 5, ozone: 60, sulphur_dioxide: 1, carbon_monoxide: 220 },
+    };
+
+    // 1. OpenAQ throws transport error
+    let n = 0;
+    globalThis.fetch = (async () => {
+      n += 1;
+      if (n === 1) {
+        return { ok: true, status: 200, json: async () => modelledPayload };
       }
       throw new Error('openaq down');
     }) as unknown as typeof fetch;
 
-    const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
-    assert.equal(res.status, 200, 'an OpenAQ outage must not fail the endpoint');
-    const body: any = await res.json();
-    assert.equal(body.status, 'available');
-    assert.equal(body.measured, null);
-    assert.equal(body.current.usAqi, 41);
-    assert.deepEqual(body.warnings, [], 'an OpenAQ failure is swallowed, not surfaced as a modelled warning');
+    const throwRes = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(throwRes.status, 200, 'an OpenAQ outage must not fail the endpoint');
+    const throwBody = (await throwRes.json()) as {
+      status: string;
+      measured: unknown;
+      current: { usAqi: number };
+      warnings: string[];
+    };
+    assert.equal(throwBody.status, 'available');
+    assert.equal(throwBody.measured, null);
+    assert.equal(throwBody.current.usAqi, 41);
+    assert.deepEqual(throwBody.warnings, ['OpenAQ: openaq down']);
+
+    // 2. OpenAQ returns HTTP 429
+    stubHandlerFetch([
+      { json: modelledPayload },
+      { status: 429, json: { message: 'too many requests' } },
+    ]);
+    const rateLimitRes = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(rateLimitRes.status, 200);
+    const rateLimitBody = (await rateLimitRes.json()) as {
+      status: string;
+      measured: unknown;
+      warnings: string[];
+    };
+    assert.equal(rateLimitBody.status, 'available');
+    assert.equal(rateLimitBody.measured, null);
+    assert.deepEqual(rateLimitBody.warnings, ['OpenAQ: locations returned HTTP 429']);
+
+    // 3. OpenAQ returns invalid JSON
+    let j = 0;
+    globalThis.fetch = (async () => {
+      j += 1;
+      if (j === 1) {
+        return { ok: true, status: 200, json: async () => modelledPayload };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw new SyntaxError('Unexpected token < in JSON');
+        },
+      };
+    }) as unknown as typeof fetch;
+    const invalidJsonRes = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(invalidJsonRes.status, 200);
+    const invalidJsonBody = (await invalidJsonRes.json()) as {
+      status: string;
+      measured: unknown;
+      warnings: string[];
+    };
+    assert.equal(invalidJsonBody.status, 'available');
+    assert.equal(invalidJsonBody.measured, null);
+    assert.equal(invalidJsonBody.warnings.length, 1);
+    assert.match(invalidJsonBody.warnings[0], /^OpenAQ:/);
   } finally {
     delete process.env.OPENAQ_API_KEY;
   }

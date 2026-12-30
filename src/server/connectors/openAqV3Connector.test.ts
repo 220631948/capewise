@@ -181,7 +181,121 @@ test('fetchMeasuredOpenAqStation calls v3 endpoints with X-API-Key and returns n
 
   assert.ok(station !== null);
   assert.equal(station.parameters.no2, 15.2);
+  assert.deepEqual(station.parameterUnits, { no2: 'µg/m³' });
+  assert.equal(station.unit, 'µg/m³');
   assert.equal(seenUrls.length, 2);
   assert.deepEqual(seenKeys, ['demo-key', 'demo-key']);
   assert.match(seenUrls[1], /\/v3\/locations\/2178\/latest$/);
+});
+
+test('decodeOpenAqV3MeasuredStation preserves distinct per-parameter units and summarizes accurately', () => {
+  const mixed = decodeOpenAqV3MeasuredStation({
+    queryLat: -33.9249,
+    queryLon: 18.4241,
+    location: {
+      ...BASE_LOCATION,
+      sensors: [
+        { id: 1, parameter: { name: 'pm25', units: 'µg/m³' } },
+        { id: 2, parameter: { name: 'co', units: 'ppm' } },
+        { id: 3, parameter: { name: 'o3', units: 'ppb' } },
+      ],
+    },
+    latest: {
+      results: [
+        { datetime: { utc: FRESH_ISO }, value: 8.5, sensorsId: 1 },
+        { datetime: { utc: FRESH_ISO }, value: 0.3, sensorsId: 2 },
+        { datetime: { utc: FRESH_ISO }, value: 41.0, sensorsId: 3 },
+      ],
+    },
+    nowMs: NOW_MS,
+  });
+
+  assert.ok(mixed !== null);
+  assert.equal(mixed.unit, 'mixed');
+  assert.deepEqual(mixed.parameterUnits, { pm25: 'µg/m³', co: 'ppm', o3: 'ppb' });
+
+  const homogeneousPpb = decodeOpenAqV3MeasuredStation({
+    queryLat: -33.9249,
+    queryLon: 18.4241,
+    location: {
+      ...BASE_LOCATION,
+      sensors: [{ id: 3, parameter: { name: 'o3', units: 'ppb' } }],
+    },
+    latest: {
+      results: [{ datetime: { utc: FRESH_ISO }, value: 41.0, sensorsId: 3 }],
+    },
+    nowMs: NOW_MS,
+  });
+  assert.ok(homogeneousPpb !== null);
+  assert.equal(homogeneousPpb.unit, 'ppb');
+  assert.deepEqual(homogeneousPpb.parameterUnits, { o3: 'ppb' });
+
+  const missingUnits = decodeOpenAqV3MeasuredStation({
+    queryLat: -33.9249,
+    queryLon: 18.4241,
+    location: {
+      ...BASE_LOCATION,
+      sensors: [{ id: 4, parameter: { name: 'pm25' } }],
+    },
+    latest: {
+      results: [{ datetime: { utc: FRESH_ISO }, value: 9.0, sensorsId: 4 }],
+    },
+    nowMs: NOW_MS,
+  });
+  assert.ok(missingUnits !== null);
+  assert.equal(missingUnits.unit, 'unknown');
+  assert.deepEqual(missingUnits.parameterUnits, {});
+});
+
+test('fetchMeasuredOpenAqStation reports non-OK HTTP and Zod failures via onWarning but stays quiet when no stations are nearby', async () => {
+  const warnings: string[] = [];
+
+  // 1. Non-OK /locations
+  await fetchMeasuredOpenAqStation({
+    lat: -33.9249,
+    lon: 18.4241,
+    apiKey: 'demo-key',
+    fetchImpl: (async () => new Response('rate limit', { status: 429 })) as unknown as typeof fetch,
+    onWarning: (w) => warnings.push(w),
+  });
+  assert.deepEqual(warnings, ['locations returned HTTP 429']);
+
+  // 2. Empty /locations results (normal: no warning)
+  warnings.length = 0;
+  await fetchMeasuredOpenAqStation({
+    lat: -33.9249,
+    lon: 18.4241,
+    apiKey: 'demo-key',
+    fetchImpl: (async () =>
+      new Response(JSON.stringify({ results: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as unknown as typeof fetch,
+    onWarning: (w) => warnings.push(w),
+  });
+  assert.deepEqual(warnings, []);
+
+  // 3. Zod validation failure on /latest
+  warnings.length = 0;
+  let step = 0;
+  await fetchMeasuredOpenAqStation({
+    lat: -33.9249,
+    lon: 18.4241,
+    apiKey: 'demo-key',
+    fetchImpl: (async () => {
+      step += 1;
+      if (step === 1) {
+        return new Response(JSON.stringify({ results: [BASE_LOCATION] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ results: [{ bad: true }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as unknown as typeof fetch,
+    onWarning: (w) => warnings.push(w),
+  });
+  assert.deepEqual(warnings, ['latest readings response failed schema validation']);
 });

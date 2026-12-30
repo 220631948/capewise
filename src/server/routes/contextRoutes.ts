@@ -44,9 +44,11 @@
  *     AbortSignal.timeout to upstream fetches.
  *   - Null-Island rejection uses |lon| < 0.001 && |lat| < 0.001, per §3 of the
  *     handbook; the exact error strings are contract-bearing and must not drift.
- *   - air-quality answers 503 with reason 'timeout' for ANY throw, not only
- *     timeouts — preserved from the original, do not "fix" it here.
- *   - OpenAQ failures are swallowed by design: modelled data still answers.
+ *   - air-quality returns HTTP 503 with Cache-Control: no-store and classified
+ *     reason ('timeout' or 'upstream_error') when both providers fail or an
+ *     unexpected error occurs.
+ *   - OpenAQ failures are recorded in warnings while modelled data still answers
+ *     HTTP 200 when Open-Meteo succeeds.
  *   - earth-observation maps Spatial*Failure messages to 400, everything else
  *     to 500, so the provider must keep throwing those literal prefixes.
  *   - 2026-12-29: Validated OpenAQ v3 /locations and /latest responses with Zod,
@@ -56,6 +58,10 @@
  *   - 2026-12-29: Guarded earth-observation GET/POST against null, undefined,
  *     and UNAVAILABLE / data:null GovernedResponse payloads (returns HTTP 503
  *     with status: 'unavailable' and omits x-capewise-provenance).
+ *   - 2026-12-29: Hardened createWeatherHandler() and createAirQualityHandler()
+ *     with 10s AbortSignal.timeout, Cache-Control: no-store and HTTP 503
+ *     structured unavailable provenance on outages, timeout vs upstream_error
+ *     classification, and OpenAQ v3 warning propagation.
  *
  * AI AGENT NOTES:
  *   - These routes are PUBLIC by design: never add requireAuth()/adminRequireRole()
@@ -66,12 +72,18 @@
  * ============================================================
  */
 
-import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
+import { safeErrorMessage } from '../http/sendSafeError.ts';
 import type { RequestHandler, Response } from 'express';
 import {
   fetchMeasuredOpenAqStation,
   type MeasuredAirQualityStation,
 } from '../connectors/openAqV3Connector.ts';
+
+function isTimeoutOrAbortError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null || !('name' in err)) return false;
+  const name = (err as { name?: unknown }).name;
+  return name === 'TimeoutError' || name === 'AbortError';
+}
 
 export interface StacObservationProvider {
   getParcelObservation(lon: number, lat: number): Promise<unknown>;
@@ -98,8 +110,9 @@ export function createWeatherHandler(): RequestHandler {
 
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&timezone=Africa%2FJohannesburg`;
 
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
       if (!response.ok) {
+        res.setHeader('cache-control', 'no-store');
         return res.status(response.status).json({ error: `Open-Meteo returned HTTP ${response.status}` });
       }
 
@@ -107,8 +120,22 @@ export function createWeatherHandler(): RequestHandler {
       res.setHeader('content-type', 'application/json');
       res.setHeader('cache-control', 'public, max-age=300'); // 5 min
       return res.json(data);
-    } catch (err: any) {
-      return sendSafeError(res, err);
+    } catch (err: unknown) {
+      const isTimeout = isTimeoutOrAbortError(err);
+      const reason = isTimeout ? 'timeout' : 'upstream_error';
+      res.setHeader('cache-control', 'no-store');
+      return res.status(503).json({
+        status: 'unavailable',
+        reason,
+        provider: 'open-meteo-weather',
+        error: safeErrorMessage(err, { status: 503, message: 'Open-Meteo weather upstream unavailable' }),
+        provenance: {
+          source: 'Open-Meteo',
+          status: 'unavailable',
+          reason,
+        },
+        retrievedAt: new Date().toISOString(),
+      });
     }
   };
 }
@@ -130,20 +157,27 @@ export function createAirQualityHandler(): RequestHandler {
       // Fetch Open-Meteo modelled data (always available, labelled as modelled)
       let openMeteoData: any = null;
       let openMeteoError: string | null = null;
+      let openMeteoTimedOut = false;
       try {
         const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide&timezone=Africa%2FJohannesburg`;
-        const response = await fetch(url);
+        const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
         if (response.ok) {
           openMeteoData = await response.json();
         } else {
           openMeteoError = `Open-Meteo air-quality returned HTTP ${response.status}`;
         }
-      } catch (e: any) {
-        openMeteoError = e.message;
+      } catch (e: unknown) {
+        openMeteoTimedOut = isTimeoutOrAbortError(e);
+        openMeteoError = safeErrorMessage(e, {
+          status: 503,
+          message: openMeteoTimedOut ? 'Open-Meteo air-quality request timed out' : 'Open-Meteo air-quality upstream unavailable',
+        });
       }
 
       // Fetch OpenAQ measured station if API key present (Phase 3: measured-primary when nearby)
       let measured: MeasuredAirQualityStation | null = null;
+      let openAqWarning: string | null = null;
+      let openAqTimedOut = false;
       const openAqKey = process.env.OPENAQ_API_KEY;
       if (openAqKey) {
         try {
@@ -151,11 +185,22 @@ export function createAirQualityHandler(): RequestHandler {
             lat,
             lon,
             apiKey: openAqKey,
+            onWarning: (warning) => {
+              openAqWarning = warning;
+            },
           });
-        } catch {
-          // OpenAQ fetch failed silently; modelled data still available
+        } catch (e: unknown) {
+          openAqTimedOut = isTimeoutOrAbortError(e);
+          openAqWarning = safeErrorMessage(e, {
+            status: 503,
+            message: openAqTimedOut ? 'request timed out' : 'lookup failed',
+          });
         }
       }
+
+      const warnings: string[] = [];
+      if (openMeteoError) warnings.push(`Open-Meteo: ${openMeteoError}`);
+      if (openAqWarning) warnings.push(`OpenAQ: ${openAqWarning}`);
 
       // Build response with Open-Meteo base + OpenAQ measured when available
       const current = openMeteoData?.current ?? {};
@@ -167,14 +212,37 @@ export function createAirQualityHandler(): RequestHandler {
 
       const hasModelled = openMeteoData !== null;
       const hasMeasured = measured !== null;
+      const retrievedAt = new Date().toISOString();
 
       res.setHeader('content-type', 'application/json');
+      if (!hasModelled && !hasMeasured) {
+        const reason = openMeteoTimedOut || openAqTimedOut ? 'timeout' : 'upstream_error';
+        res.setHeader('cache-control', 'no-store');
+        return res.status(503).json({
+          status: 'unavailable',
+          reason,
+          provider: 'open-meteo-air-quality',
+          message: 'Air-quality upstream providers are currently unavailable.',
+          center: [lon, lat],
+          current: null,
+          measured: null,
+          evidenceBadge: { label: 'unavailable', source: 'open-meteo-air-quality' },
+          provenance: {
+            source: 'open-meteo-air-quality',
+            status: 'unavailable',
+            reason,
+          },
+          retrievedAt,
+          warnings,
+        });
+      }
+
       res.setHeader('cache-control', 'public, max-age=300');
       return res.json({
-        status: hasModelled || hasMeasured ? 'available' : 'unavailable',
+        status: 'available',
         center: [lon, lat],
         current: hasModelled ? {
-          timestamp: openMeteoData?.current?.time ?? new Date().toISOString(),
+          timestamp: openMeteoData?.current?.time ?? retrievedAt,
           usAqi: openMeteoData?.current?.us_aqi ?? null,
           pm25: openMeteoData?.current?.pm2_5 ?? null,
           pm10: openMeteoData?.current?.pm10 ?? null,
@@ -190,12 +258,26 @@ export function createAirQualityHandler(): RequestHandler {
         historicalStations: [],
         historicalNote: 'CoCT PM10 station feed (2022-2024 monthly aggregates) is historical context only; Open-Meteo above is current modelled (CAMS). OpenAQ measured stations merged when within 10km.',
         evidenceBadge: { tier: 1, label: hasMeasured ? 'measured' : 'open-data', source: hasMeasured ? 'open-aq-measured' : 'open-meteo-air-quality' },
-        retrievedAt: new Date().toISOString(),
-        warnings: openMeteoError ? [`Open-Meteo: ${openMeteoError}`] : [],
+        retrievedAt,
+        warnings,
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'air-quality lookup failed';
-      return res.status(503).json({ status: 'unavailable', reason: 'timeout', provider: 'open-meteo-air-quality', message, tier: 1, retrievedAt: new Date().toISOString() });
+      const isTimeout = isTimeoutOrAbortError(err);
+      const reason = isTimeout ? 'timeout' : 'upstream_error';
+      const message = safeErrorMessage(err, { status: 503, message: 'Air-quality lookup failed' });
+      res.setHeader('cache-control', 'no-store');
+      return res.status(503).json({
+        status: 'unavailable',
+        reason,
+        provider: 'open-meteo-air-quality',
+        message,
+        provenance: {
+          source: 'open-meteo-air-quality',
+          status: 'unavailable',
+          reason,
+        },
+        retrievedAt: new Date().toISOString(),
+      });
     }
   };
 }
