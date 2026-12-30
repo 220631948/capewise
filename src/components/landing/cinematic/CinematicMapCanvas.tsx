@@ -22,6 +22,10 @@
  *   - Single WebGL canvas budget: no secondary map instances
  *   - EPSG:4326 [longitude, latitude] coordinates only
  *   - Raster-DEM uses genuine tile PNG template (zero decode errors)
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-30: Wired map.on('error')/map.off('error') to useMapResilience
+ *     reportMapError and exposed onDegradedChange for ReducedMotionFallback.
  * ============================================================
  */
 
@@ -47,6 +51,7 @@ import { heroSceneData } from '../heroSceneData';
 
 export interface CinematicMapCanvasProps {
   onReady?: () => void;
+  onDegradedChange?: (degraded: boolean) => void;
   initialProgress?: number;
   interactive?: boolean;
   className?: string;
@@ -66,6 +71,7 @@ const INITIAL_POSE = CINEMATIC_KEYFRAMES[0].camera;
 
 export const CinematicMapCanvas = ({
   onReady,
+  onDegradedChange,
   interactive = false,
   className = '',
   ref,
@@ -180,14 +186,26 @@ export const CinematicMapCanvas = ({
     interactiveRef.current = interactive;
     const onReadyRef = useRef(onReady);
     onReadyRef.current = onReady;
+    const onDegradedChangeRef = useRef(onDegradedChange);
+    onDegradedChangeRef.current = onDegradedChange;
     const setupTerrainAndSourcesRef = useRef<(() => void) | null>(null);
 
-    const { attachCanvas, remountKey } = useMapResilience({
+    const {
+      attachCanvas,
+      remountKey,
+      reportMapError,
+      isDegraded,
+      isContextLost,
+    } = useMapResilience({
       surface: 'cinematic-map',
       onContextRestored: () => {
         setupTerrainAndSourcesRef.current?.();
       },
     });
+
+    useEffect(() => {
+      onDegradedChangeRef.current?.(isDegraded);
+    }, [isDegraded]);
 
     useEffect(() => {
       const container = containerRef.current;
@@ -417,9 +435,14 @@ export const CinematicMapCanvas = ({
         }
       };
 
+      const handleMapError = (event: unknown) => {
+        reportMapError(event);
+      };
+
       setupTerrainAndSourcesRef.current = setupTerrainAndSources;
       map.on('load', setupTerrainAndSources);
       map.on('styledata', setupTerrainAndSources);
+      map.on('error', handleMapError);
 
       attachCanvas(map.getCanvas() ?? null);
       mapRef.current = map;
@@ -428,16 +451,21 @@ export const CinematicMapCanvas = ({
         isReadyRef.current = false;
         setupTerrainAndSourcesRef.current = null;
         focusGuard.disconnect();
+        map.off('error', handleMapError);
+        map.off('load', setupTerrainAndSources);
+        map.off('styledata', setupTerrainAndSources);
         attachCanvas(null);
         map.remove();
         mapRef.current = null;
       };
-    }, [attachCanvas, remountKey]);  
+    }, [attachCanvas, remountKey, reportMapError]);
 
     return (
       <div
         ref={containerRef}
         aria-hidden="true"
+        data-map-degraded={isDegraded ? 'true' : undefined}
+        data-map-context-lost={isContextLost ? 'true' : undefined}
         className={`fixed! inset-0 h-screen w-screen z-0 overflow-hidden ${
           interactive ? 'pointer-events-auto' : 'pointer-events-none'
         } ${className}`}

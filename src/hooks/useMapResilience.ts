@@ -18,9 +18,10 @@
  *     `captureException` with deduplication and rate limiting
  *
  * ARCHITECTURE ROLE:
- *   Shared map resilience hook consumed by `MapViewportModule.tsx` and
- *   `CinematicMapCanvas.tsx`. Contains ZERO `maplibre-gl` imports so it
- *   never breaks the lazy chunk boundaries verified by `npm run qa:lazy-chunks`.
+ *   Shared map resilience hook consumed directly by `MapPage.tsx`,
+ *   `CinematicMapCanvas.tsx`, and `OverviewMiniMap.tsx`. Contains ZERO
+ *   `maplibre-gl` imports so it never breaks the lazy chunk boundaries
+ *   verified by `npm run qa:lazy-chunks`.
  *
  * KEY ELEMENTS:
  *   - MapResilienceStatus, MapResilienceError, MapResilienceSnapshot
@@ -36,6 +37,8 @@
  *   Output: resilience status, remountKey, attachCanvas, reportMapError, triggerRemount
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Hoisted primary map ownership to MapPage.tsx and wired
+ *     CinematicMapCanvas.tsx and OverviewMiniMap.tsx directly to this hook.
  *   - 2026-12-28: Extracted from landing-only WebGL listeners in
  *     CinematicMapCanvas.tsx into a shared hook for all map surfaces.
  * ============================================================

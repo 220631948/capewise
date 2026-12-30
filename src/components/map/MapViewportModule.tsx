@@ -23,6 +23,8 @@
  *   Input: map options, child layers, callbacks, and MapRefBridge.
  *   Output: mounted MapLibre canvas; onLoad releases queued camera intents.
  * CHANGE NOTES:
+ *   - 2026-12-30: Hoisted useMapResilience ownership to MapPage; replaced
+ *     internal hook and onResilienceChange with onCanvasChange + remountKey.
  *   - 2026-10-30: MapLibre/CSS stay inside the dynamic chunk; named React
  *     wrappers are used instead of raw MapLibre constructors.
  * AI AGENT NOTES:
@@ -32,11 +34,10 @@
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useCallback } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import Map, { AttributionControl } from "react-map-gl/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { maplibregl, maplibreWorkerUrl, defaultTransformRequest } from "@/utils/maplibreConfig";
-import { useMapResilience, type MapResilienceSnapshot } from "@/hooks/useMapResilience";
 import { cn } from "@/lib/utils";
 import type { MapRefBridge } from "./mapRefBridge";
 
@@ -58,7 +59,7 @@ type MapViewportModuleProps = {
   onLoad?: (event: any) => void;
   onIdle?: (event: any) => void;
   onError?: (event: any) => void;
-  onResilienceChange?: (snapshot: MapResilienceSnapshot) => void;
+  onCanvasChange?: (canvas: EventTarget | null) => void;
   remountKey?: number;
   mapStyle?: unknown;
   interactiveLayerIds?: string[];
@@ -87,18 +88,25 @@ const MapViewportModule = React.memo(function MapViewportModule({
   onLoad,
   onIdle,
   onError,
-  onResilienceChange,
-  remountKey: externalRemountKey = 0,
+  onCanvasChange,
+  remountKey = 0,
   mapStyle,
   interactiveLayerIds,
   terrain,
   style,
   children,
 }: MapViewportModuleProps) {
-  const { attachCanvas, remountKey } = useMapResilience({
-    surface: "app-map",
-    onStateChange: onResilienceChange,
-  });
+  const onCanvasChangeRef = useRef(onCanvasChange);
+
+  useEffect(() => {
+    onCanvasChangeRef.current = onCanvasChange;
+  }, [onCanvasChange]);
+
+  useEffect(() => {
+    return () => {
+      onCanvasChangeRef.current?.(null);
+    };
+  }, []);
 
   const handleMapRef = useCallback((mapRef: unknown | null) => {
     bridge.attach(mapRef);
@@ -106,8 +114,8 @@ const MapViewportModule = React.memo(function MapViewportModule({
       (mapRef as { getMap?: () => { getCanvas?: () => HTMLCanvasElement } } | null)?.getMap?.()?.getCanvas?.() ??
       (mapRef as { getCanvas?: () => HTMLCanvasElement } | null)?.getCanvas?.() ??
       null;
-    attachCanvas(canvas);
-  }, [attachCanvas, bridge]);
+    onCanvasChange?.(canvas);
+  }, [onCanvasChange, bridge]);
 
   const handleLoad = useCallback((event: any) => {
     const canvas =
@@ -115,16 +123,16 @@ const MapViewportModule = React.memo(function MapViewportModule({
       (bridge.getMap() as { getCanvas?: () => HTMLCanvasElement } | null)?.getCanvas?.() ??
       null;
     if (canvas) {
-      attachCanvas(canvas);
+      onCanvasChange?.(canvas);
     }
     bridge.markReady();
     onLoad?.(event);
-  }, [attachCanvas, bridge, onLoad]);
+  }, [onCanvasChange, bridge, onLoad]);
 
   return (
     <div className={cn("w-full h-full relative", className)}>
       <Map
-          key={`${externalRemountKey}-${remountKey}`}
+          key={remountKey}
           ref={handleMapRef}
           id={id}
           mapLib={maplibregl}

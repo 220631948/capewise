@@ -77,6 +77,10 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Hoisted useMapResilience({ surface: 'app-map' }) directly into
+ *     MapPage, binding reload/dismiss banner actions to triggerRemount()/clearDegradedState(),
+ *     routing handleViewportError through reportMapError(), and passing onCanvasChange +
+ *     remountKey to MapViewportModule.
  *   - 2026-12-28: Required Alt+Shift modifier (Digit1..Digit4) for map selection mode shortcuts
  *     and hardened editable target filtering (SELECT, contenteditable ancestors, ARIA
  *     textbox/combobox/listbox roles) via exported helpers `isEditableKeyboardTarget` and
@@ -614,8 +618,7 @@ import {
 } from './map/useMapSessionBinding';
 import { useMapViewportState, INITIAL_VIEW_STATE } from './map/useMapViewportState';
 import { resolveMapGlyphsUrl } from '@/utils/mapGlyphsConfig';
-import { reportMapLibreError } from '@/utils/maplibreErrorClassifier';
-import type { MapResilienceSnapshot } from '@/hooks/useMapResilience';
+import { useMapResilience } from '@/hooks/useMapResilience';
 
 export {
   peekPlanningOverlayServices,
@@ -4402,52 +4405,26 @@ export const MapPage = () => {
     const { lng, lat } = evt.lngLat;
     setContextMenu({ x: evt.point.x, y: evt.point.y, lng, lat });
   }, [setContextMenu]);
-  const [mapResilienceState, setMapResilienceState] = useState<MapResilienceSnapshot>({
-    status: 'healthy',
-    isDegraded: false,
-    isContextLost: false,
-    lastError: null,
-    remountKey: 0,
+  const {
+    isDegraded: isMapDegraded,
+    isContextLost: isMapContextLost,
+    remountKey: mapCanvasRemountKey,
+    attachCanvas: attachMapCanvas,
+    reportMapError: reportAppMapError,
+    triggerRemount: triggerMapRemount,
+    clearDegradedState: clearMapDegradedState,
+  } = useMapResilience({
+    surface: 'app-map',
   });
-  const [mapCanvasRemountKey, setMapCanvasRemountKey] = useState(0);
-
-  const handleMapResilienceChange = useCallback((snapshot: MapResilienceSnapshot) => {
-    setMapResilienceState((prev) => {
-      if (
-        prev.status === snapshot.status &&
-        prev.isDegraded === snapshot.isDegraded &&
-        prev.isContextLost === snapshot.isContextLost &&
-        prev.remountKey === snapshot.remountKey &&
-        prev.lastError?.message === snapshot.lastError?.message &&
-        prev.lastError?.category === snapshot.lastError?.category
-      ) {
-        return prev;
-      }
-      return snapshot;
-    });
-  }, []);
 
   const handleRemountMapCanvas = useCallback(() => {
-    setMapResilienceState({
-      status: 'healthy',
-      isDegraded: false,
-      isContextLost: false,
-      lastError: null,
-      remountKey: 0,
-    });
+    triggerMapRemount();
     setIsMapReady(false);
-    setMapCanvasRemountKey((count) => count + 1);
-  }, [setIsMapReady]);
+  }, [triggerMapRemount, setIsMapReady]);
 
   const handleDismissMapDegradedBanner = useCallback(() => {
-    setMapResilienceState((prev) => ({
-      ...prev,
-      status: 'healthy',
-      isDegraded: false,
-      isContextLost: false,
-      lastError: null,
-    }));
-  }, []);
+    clearMapDegradedState();
+  }, [clearMapDegradedState]);
 
   const handleViewportError = useCallback((err: any) => {
     const msg = err?.error?.message || String(err?.error || '');
@@ -4458,18 +4435,8 @@ export const MapPage = () => {
       }
       return;
     }
-    const { classification } = reportMapLibreError('app-map', err);
+    const { classification } = reportAppMapError(err);
     if (classification.critical) {
-      setMapResilienceState((prev) => ({
-        ...prev,
-        status: prev.status === 'context-lost' ? 'context-lost' : 'degraded',
-        isDegraded: true,
-        lastError: {
-          category: classification.category,
-          message: classification.message,
-          timestamp: Date.now(),
-        },
-      }));
       console.warn(`[MapLibre] Critical ${classification.category} error:`, classification.message);
       return;
     }
@@ -4478,7 +4445,7 @@ export const MapPage = () => {
     } else {
       console.warn('[MapLibre] Handled map event:', msg || err);
     }
-  }, [setActiveLayers, setOamHealth]);
+  }, [reportAppMapError, setActiveLayers, setOamHealth]);
   const fetchParcelAtCoordinates = useCallback(async (lng: number, lat: number) => {
     if (isFetchingFeatureRef.current) return;
     await executeMapParcelLookup({
@@ -6241,7 +6208,7 @@ export const MapPage = () => {
                       mapRef.current?.resize();
                     }}
                   >
-                  {mapResilienceState.isDegraded && (
+                  {isMapDegraded && (
                     <div
                       role="alert"
                       data-testid="map-degraded-banner"
@@ -6249,12 +6216,12 @@ export const MapPage = () => {
                     >
                       <div className="min-w-0 flex-1">
                         <p className="font-semibold">
-                          {mapResilienceState.isContextLost
+                          {isMapContextLost
                             ? 'Map graphics context interrupted'
                             : 'Map rendering issue detected'}
                         </p>
                         <p className="mt-0.5 text-surface-700 dark:text-surface-800">
-                          {mapResilienceState.isContextLost
+                          {isMapContextLost
                             ? 'Your device paused map rendering. Reload the map to restore interactive layers.'
                             : 'Some map layers could not be rendered cleanly. Reload the map to recover.'}
                         </p>
@@ -6312,7 +6279,7 @@ export const MapPage = () => {
                         padding={dynamicCameraPadding}
                         preserveDrawingBuffer={true}
                         initialViewState={initialViewStateRef.current}
-                        onResilienceChange={handleMapResilienceChange}
+                        onCanvasChange={attachMapCanvas}
                         remountKey={mapCanvasRemountKey}
                       onMove={onMove}
                       onMoveEnd={onMoveEnd}
