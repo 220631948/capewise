@@ -2,21 +2,12 @@
  * ============================================================
  * FILE: src/pages/PilotInterestPage.tsx
  * PURPOSE:
-<<<<<<< HEAD
- *   Public checkout handoff and B2B partner/pilot qualification page mounted
- *   at /pilot under PublicLayout. Connects single-parcel buyers directly to
- *   live PayFast checkout via CommercialSnapshotCheckoutModal, routes
- *   workspace buyers to self-serve ZAR plans, and captures qualified B2B
- *   rollout enquiries (vertical, firm name, seat range, intent) via
- *   POST /api/leads/interest.
-=======
  *   Public assisted-request and dedicated-workspace enquiry form (/pilot).
  *   Self-serve PayFast checkout is available for instant single-parcel dossiers
  *   at /pricing and for monthly ZAR workspace plans in Settings > Billing.
  *   This page captures assisted dossier requests, custom multi-parcel scopes,
  *   and dedicated tenant workspace enquiries into the leads collection so a
  *   human can confirm scope by email before any payment is arranged.
->>>>>>> origin/master
  *
  * RESPONSIBILITIES:
  *   - Provide an instant PayFast single-parcel checkout trigger via lazy
@@ -54,13 +45,6 @@
  *     for B2B qualification and manual enquiries.
  *
  * CHANGE NOTES:
-<<<<<<< HEAD
- *   - 2026-12-28: Removed stale "Online checkout is not live yet" copy, added
- *     instant PayFast single-parcel checkout callout via CommercialSnapshotCheckoutModal,
- *     self-serve workspace links, B2B partner intents (white_label_enterprise,
- *     partner_program), and optional vertical/firmName/seatRange fields with
- *     query-parameter pre-fill.
-=======
  *   - 2026-11-28 (growth/reliability loop C8): introduced alongside the
  *     PricingSection CTA repoint. The R199 entry price stays real and visible on
  *     the landing page; this page is what "request" actually means until the PSP
@@ -68,7 +52,6 @@
  *   - 2026-12-29: Reconciled checkout availability copy with PricingSection and SupportPage
  *     (removed stale "Online checkout is not live yet" claim; directed instant self-serve
  *     buyers to /pricing and kept /pilot for assisted/custom workspace requests).
->>>>>>> origin/master
  *   - 2026-12-21: Added query parameter pre-fill for intent, erf, and sanitized
  *     source so in-app upgrade prompts land on /pilot with context preserved.
  *   - 2026-11-28 (growth/reliability loop C8): Initial /pilot lead capture page.
@@ -289,12 +272,6 @@ export const PilotInterestPage: React.FC = () => {
             Buy a dossier or request firm onboarding
           </h1>
           <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
-<<<<<<< HEAD
-            Purchase a single-parcel statutory feasibility dossier online right now with PayFast, or
-            submit your firm&apos;s details below for Team and Enterprise white-label onboarding.
-            Rate and zoning figures in every report are advisory and must be confirmed against
-            current municipal records.
-=======
             Need an assisted dossier, custom multi-parcel scope, or dedicated tenant workspace?
             Leave an email address below and we will confirm your request by email before any
             payment is arranged. For instant self-serve PayFast checkout (single-parcel dossiers
@@ -307,7 +284,6 @@ export const PilotInterestPage: React.FC = () => {
             </Link>
             . Rate figures in every report are advisory and must be confirmed against the current
             municipal valuation roll.
->>>>>>> origin/master
           </p>
         </header>
 
