@@ -261,6 +261,10 @@ export default defineConfig(() => {
           codeSplitting: {
             groups: [
               {
+                // Pin Vite's virtual preload-helper alongside vendor-react so
+                // Rolldown cannot place it inside lazy vendor chunks (e.g.
+                // vendor-motion), which would force index-*.js to statically
+                // import that lazy chunk on every route.
                 name: 'vendor-react',
                 test: /(?:\0?vite\/preload-helper(?:\.js)?$|vite\/modulepreload-polyfill|\/node_modules\/(?:react|react-dom|react-router|react-is|scheduler|use-sync-external-store|prop-types|tslib|@radix-ui\/react-slot|@radix-ui\/react-compose-refs)(?:\/|$))/,
                 priority: 20,
