@@ -578,6 +578,86 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
     });
   });
 
+  test('fails on dark:(from|via|to)-surface-(700|800|900) gradient stops, unprefixed dark surface + light text, and text-white on light surface (direct & conditional inherited)', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const appDir = path.join(srcDir, 'pages', 'app');
+      fs.mkdirSync(appDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(appDir, 'ContrastRegressions.tsx'),
+        [
+          'export const DarkGrad = () => (',
+          '  <div className="bg-linear-to-r from-primary-50 dark:from-surface-700 dark:via-surface-900 dark:to-surface-800">Grad</div>',
+          ');',
+          'export const UnprefixedDarkDirect = () => (',
+          '  <button type="button" className="bg-surface-900 text-white">Save</button>',
+          ');',
+          'export const UnprefixedDarkInherited = () => (',
+          '  <div className="bg-linear-to-br from-primary-900 to-surface-900"><span className="text-primary-200">Badge</span></div>',
+          ');',
+          'export const WhiteOnLightDirect = () => (',
+          '  <div className="bg-surface-50 text-white">Invisible</div>',
+          ');',
+          'export const WhiteOnLightConditionalInherited = ({ active }: { active: boolean }) => (',
+          '  <div className={active ? "bg-primary-50" : "bg-surface-100"}><h3 className="text-white">Title</h3></div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for dark gradient stops, dark-surface + light-text, and text-white on light surface');
+      assert.match(failRes.stdout, /PASS Light Mode: Overlay scrim foreground \(overlay-fg on overlay-scrim\)/);
+      assert.match(failRes.stdout, /PASS Dark Mode: Overlay scrim foreground \(overlay-fg on overlay-scrim\)/);
+      assert.match(failRes.stdout, /Dark-mode double-inverted surface background or gradient stop .*:\s*3/);
+      assert.match(failRes.stdout, /Unprefixed dark surface-\(800\|900\) paired with non-inverting light text .*:\s*2/);
+      assert.match(failRes.stdout, /text-white over light bg-surface-\(50\|100\|200\) .*:\s*2/);
+
+      fs.writeFileSync(
+        path.join(appDir, 'ContrastRegressions.tsx'),
+        [
+          'export const SemanticGrad = () => (',
+          '  <div className="bg-linear-to-r from-primary-50 via-elevated to-canvas dark:from-primary-900/40 dark:via-elevated dark:to-canvas">Grad</div>',
+          ');',
+          'export const SemanticButton = () => (',
+          '  <button type="button" className="bg-primary-fill text-fg-on-primary">Save</button>',
+          ');',
+          'export const OverlayBadge = () => (',
+          '  <div className="bg-overlay-scrim/85 text-overlay-fg">Photo HUD</div>',
+          ');',
+          'export const SemanticCardTitle = ({ active }: { active: boolean }) => (',
+          '  <div className={active ? "bg-primary-50" : "bg-elevated"}><h3 className="text-fg-primary">Title</h3></div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic and overlay-scrim replacements to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Dark-mode double-inverted surface background or gradient stop .*:\s*0/);
+      assert.match(passRes.stdout, /Unprefixed dark surface-\(800\|900\) paired with non-inverting light text .*:\s*0/);
+      assert.match(passRes.stdout, /text-white over light bg-surface-\(50\|100\|200\) .*:\s*0/);
+    });
+  });
+
+  test('enforces the ratcheted legacy surface-* reference ceiling', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      fs.mkdirSync(srcDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(srcDir, 'LegacyPanel.tsx'),
+        'export const LegacyPanel = () => <div className="bg-surface-50 border-surface-200 text-surface-900">Panel</div>;\n'
+      );
+
+      const failRes = runGate(srcDir, ['--max-legacy-surface-refs', '2']);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit when legacy surface-* ceiling is exceeded');
+      assert.match(failRes.stdout, /✖ FAIL Legacy surface-\* reference ceiling exceeded: 3 > 2/);
+
+      const passRes = runGate(srcDir, ['--max-legacy-surface-refs', '3']);
+      assert.strictEqual(passRes.status, 0, `Expected pass at exact ceiling, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /✔ Legacy surface-\* reference ceiling: 3 \/ 3/);
+    });
+  });
+
   test('verifies @theme --shadow-2xs..2xl and --shadow-elevation-1/2/3 resolve via :root/.dark tokens and flags raw box-shadow rules in CSS', () => {
     withTempWorkspace((tmpDir) => {
       const srcDir = path.join(tmpDir, 'src');
