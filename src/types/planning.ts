@@ -224,7 +224,22 @@ export interface CriteriaBreakdown {
   weight: number;
   weightedScore: number;
   contributionNote: string;
-  status: 'favourable' | 'neutral' | 'restrictive';
+  status: 'favourable' | 'neutral' | 'restrictive' | 'unavailable';
+}
+
+export interface HousingSuitabilitySpatialContext {
+  isMunicipalDisposal?: boolean;
+  disposalMethod?: string | null;
+  reservePriceZar?: number | null;
+  nearestTransitDistanceMeters?: number | null;
+  nearestTransitStationName?: string | null;
+  transitStopsWithin800m?: number | null;
+  parkingZone?: 'Standard' | 'PT1' | 'PT2' | null;
+  parkingZoneName?: string | null;
+  socialFacilitiesCountWithin1km?: number | null;
+  slopePercent?: number | null;
+  climateHazardRiskScore?: number | null;
+  inPriorityTransformationZone?: boolean | null;
 }
 
 export interface HousingSuitabilityScore {
@@ -684,5 +699,9 @@ export interface PlanningWorkspaceResponse {
     };
   };
   agentActivities: PlanningAgentActivity[];
+  agentToolCapabilities?: {
+    implemented: string[];
+    deferred: string[];
+  };
 }
 

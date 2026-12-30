@@ -22,10 +22,12 @@ import {
   CoctCadastreUnavailableError,
 } from '../src/server/commercial/coctErfLookupService.ts';
 import {
+  AzureArtifactBlobStore,
   fulfillAndStoreSealedDossier,
   fetchVerifiedSealedPdf,
   type ArtifactBlobStore,
   type ArtifactBlobMetadata,
+  type AzureArtifactStorageBlobModuleLike,
 } from '../src/server/commercial/commercialArtifactService.ts';
 import {
   PayFastPaymentProvider,
@@ -299,6 +301,8 @@ describe('3. Sealed PDF Generation, Seal Ledger Persistence & Azure Blob Deliver
       sealId: storedSeal.id,
     });
     assert.equal(concierge.sealId, storedSeal.id);
+    const conciergeTx = db.docs.get(`commercial_transactions/${concierge.orderId}`);
+    assert.equal(conciergeTx?.sealId, storedSeal.id, 'concierge transaction must persist sealId for recovery');
     const verifiedToken = gateway.verifyEntitlementToken(concierge.entitlementToken);
     assert.equal(verifiedToken.valid, true);
     assert.equal(verifiedToken.sealId, storedSeal.id);
@@ -354,5 +358,243 @@ describe('4. Mounted Commercial Routes & PricingSection Self-Serve Wiring', () =
       !/ctaLink:\s*"\/pilot"/.test(pricingSrc),
       'PricingSection guest CTA must no longer route to /pilot'
     );
+  });
+});
+
+describe('5. AzureArtifactBlobStore Client Reuse & Single-Request Downloads', () => {
+  const sampleMetadata: ArtifactBlobMetadata = {
+    sealId: 'abcdef0123456789',
+    shortCode: 'CW-TEST01',
+    pdfBinarySha256: 'deadbeef',
+    erfNumber: '55443',
+    suburb: 'Claremont',
+    profile: 'TIER_1_FACTUAL',
+  };
+
+  test('reuses a single SDK import, BlobServiceClient, and ContainerClient across concurrent and sequential calls', async () => {
+    let sdkImportCount = 0;
+    let serviceCreateCount = 0;
+    let containerCreateCount = 0;
+    let existsCallCount = 0;
+    let downloadCallCount = 0;
+    const stored = new Map<string, Buffer>();
+
+    const mockSdk: AzureArtifactStorageBlobModuleLike = {
+      BlobServiceClient: {
+        fromConnectionString(_connStr: string) {
+          serviceCreateCount += 1;
+          return {
+            getContainerClient(_container: string) {
+              containerCreateCount += 1;
+              return {
+                getBlockBlobClient(blobPath: string) {
+                  return {
+                    async exists() {
+                      existsCallCount += 1;
+                      return stored.has(blobPath);
+                    },
+                    async uploadData(data: Buffer) {
+                      stored.set(blobPath, Buffer.from(data));
+                    },
+                    async downloadToBuffer() {
+                      downloadCallCount += 1;
+                      const buf = stored.get(blobPath);
+                      if (!buf) {
+                        const err = new Error('BlobNotFound') as Error & { statusCode: number };
+                        err.statusCode = 404;
+                        throw err;
+                      }
+                      return buf;
+                    },
+                  } as any;
+                },
+              };
+            },
+          };
+        },
+      },
+    };
+
+    const store = new AzureArtifactBlobStore({
+      connectionString: 'UseDevelopmentStorage=true',
+      container: 'app-uploads',
+      loadSdk: async () => {
+        sdkImportCount += 1;
+        await new Promise((r) => setTimeout(r, 10));
+        return mockSdk;
+      },
+    });
+
+    const pdfA = Buffer.from('%PDF-1.4-A');
+    const pdfB = Buffer.from('%PDF-1.4-B');
+    const pdfC = Buffer.from('%PDF-1.4-C');
+
+    // Concurrent cold-start uploads share one in-flight containerClientPromise
+    await Promise.all([
+      store.uploadPdf('aaaa1111', pdfA, sampleMetadata),
+      store.uploadPdf('bbbb2222', pdfB, sampleMetadata),
+      store.uploadPdf('cccc3333', pdfC, sampleMetadata),
+    ]);
+
+    // Sequential downloads reuse the memoized container client and skip exists()
+    const downloadedA = await store.downloadPdf('aaaa1111');
+    const downloadedB = await store.downloadPdf('bbbb2222');
+
+    assert.equal(sdkImportCount, 1, 'SDK should be imported once per store instance');
+    assert.equal(serviceCreateCount, 1, 'BlobServiceClient should be constructed once per store instance');
+    assert.equal(containerCreateCount, 1, 'ContainerClient should be constructed once per store instance');
+    assert.equal(existsCallCount, 0, 'downloadPdf must not issue a preflight exists() HEAD request');
+    assert.equal(downloadCallCount, 2);
+    assert.deepEqual(downloadedA, pdfA);
+    assert.deepEqual(downloadedB, pdfB);
+  });
+
+  test('clears cached containerClientPromise on init failure so later calls recover', async () => {
+    let loadAttempts = 0;
+    let shouldFail = true;
+    const pdfBytes = Buffer.from('%PDF-1.4-recovered');
+
+    const mockSdk: AzureArtifactStorageBlobModuleLike = {
+      BlobServiceClient: {
+        fromConnectionString() {
+          return {
+            getContainerClient() {
+              return {
+                getBlockBlobClient() {
+                  return {
+                    async uploadData() {},
+                    async downloadToBuffer() {
+                      return pdfBytes;
+                    },
+                  };
+                },
+              };
+            },
+          };
+        },
+      },
+    };
+
+    const store = new AzureArtifactBlobStore({
+      connectionString: 'UseDevelopmentStorage=true',
+      container: 'app-uploads',
+      loadSdk: async () => {
+        loadAttempts += 1;
+        if (shouldFail) {
+          shouldFail = false;
+          throw new Error('transient SDK init failure');
+        }
+        return mockSdk;
+      },
+    });
+
+    await assert.rejects(() => store.downloadPdf('abcd1234'), /transient SDK init failure/);
+
+    const recovered = await store.downloadPdf('abcd1234');
+    assert.deepEqual(recovered, pdfBytes);
+    assert.equal(loadAttempts, 2, 'store should retry SDK initialization after a transient failure');
+
+    // Subsequent call uses the now-cached client without re-importing
+    await store.downloadPdf('abcd1234');
+    assert.equal(loadAttempts, 2);
+  });
+
+  test('downloadPdf returns null on 404 or BlobNotFound and maps to ARTIFACT_NOT_FOUND', async () => {
+    const notFoundErrors: unknown[] = [
+      Object.assign(new Error('HTTP 404'), { statusCode: 404 }),
+      Object.assign(new Error('Not found by code'), { code: 'BlobNotFound' }),
+      Object.assign(new Error('Not found by details'), { details: { errorCode: 'BlobNotFound' } }),
+    ];
+
+    for (const errToThrow of notFoundErrors) {
+      let existsCalled = false;
+      const store = new AzureArtifactBlobStore({
+        connectionString: 'UseDevelopmentStorage=true',
+        container: 'app-uploads',
+        loadSdk: async () => ({
+          BlobServiceClient: {
+            fromConnectionString: () => ({
+              getContainerClient: () => ({
+                getBlockBlobClient: () =>
+                  ({
+                    exists: async () => {
+                      existsCalled = true;
+                      return false;
+                    },
+                    uploadData: async () => {},
+                    downloadToBuffer: async () => {
+                      throw errToThrow;
+                    },
+                  }) as any,
+              }),
+            }),
+          },
+        }),
+      });
+
+      const result = await store.downloadPdf('deadbeef01');
+      assert.equal(result, null);
+      assert.equal(existsCalled, false);
+
+      const verified = await fetchVerifiedSealedPdf(
+        {
+          id: 'deadbeef01',
+          shortCode: 'CW-404',
+          parcelId: 'C016',
+          erfNumber: '55443',
+          allotmentArea: 'Claremont',
+          valuationZar: 0,
+          monthlyRatesZar: 0,
+          zoningCode: 'GR2',
+          coordinates: [18.46, -33.98],
+          tenantId: 'public',
+          generatedAt: '2026-12-28T00:00:00Z',
+          expiresAt: null,
+          reportType: 'feasibility_dossier',
+          canonicalJson: '{}',
+          pdfBinarySha256: 'abc',
+        },
+        store
+      );
+      assert.equal(verified.ok, false);
+      if (!verified.ok) {
+        assert.equal(verified.code, 'ARTIFACT_NOT_FOUND');
+      }
+    }
+  });
+
+  test('downloadPdf rethrows non-404 errors (500, auth failure, network timeout) unchanged', async () => {
+    const propagatedErrors = [
+      Object.assign(new Error('Internal Server Error'), { statusCode: 500 }),
+      Object.assign(new Error('AuthorizationFailure'), { statusCode: 403, code: 'AuthorizationFailure' }),
+      Object.assign(new Error('AuthenticationFailed'), { statusCode: 401 }),
+      Object.assign(new Error('ETIMEDOUT'), { code: 'ETIMEDOUT' }),
+    ];
+
+    for (const expectedErr of propagatedErrors) {
+      const store = new AzureArtifactBlobStore({
+        connectionString: 'UseDevelopmentStorage=true',
+        container: 'app-uploads',
+        loadSdk: async () => ({
+          BlobServiceClient: {
+            fromConnectionString: () => ({
+              getContainerClient: () => ({
+                getBlockBlobClient: () => ({
+                  uploadData: async () => {},
+                  downloadToBuffer: async () => {
+                    throw expectedErr;
+                  },
+                }),
+              }),
+            }),
+          },
+        }),
+      });
+
+      await assert.rejects(
+        () => store.downloadPdf('deadbeef02'),
+        (actual: unknown) => actual === expectedErr
+      );
+    }
   });
 });

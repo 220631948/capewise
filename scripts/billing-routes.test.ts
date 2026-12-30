@@ -48,8 +48,10 @@ test('Webhook handlers sanitize subscription tokens, guard MockPaymentProvider, 
     billingWebhookBlock.includes('sanitizeSubscriptionForClient(subResult.subscription)'),
     'POST /api/billing/webhook must sanitize subResult.subscription before returning JSON'
   );
+  const billingJsonResponses = billingWebhookBlock.match(/res\.status\([^)]*\)\.json\(\{[\s\S]*?\}\)/g) ?? [];
+  assert.ok(billingJsonResponses.length > 0, 'POST /api/billing/webhook must have JSON responses');
   assert.ok(
-    !billingWebhookBlock.includes('entitlementToken:'),
+    billingJsonResponses.every((block) => !block.includes('entitlementToken')),
     'POST /api/billing/webhook must omit entitlementToken from its JSON response'
   );
   assert.ok(
@@ -70,8 +72,10 @@ test('Webhook handlers sanitize subscription tokens, guard MockPaymentProvider, 
     commercialWebhookBlock.includes('provider instanceof MockPaymentProvider'),
     'POST /api/commercial/webhook/payment must fail closed on MockPaymentProvider'
   );
+  const commercialJsonResponses = commercialWebhookBlock.match(/res\.status\([^)]*\)\.json\(\{[\s\S]*?\}\)/g) ?? [];
+  assert.ok(commercialJsonResponses.length > 0, 'POST /api/commercial/webhook/payment must have JSON responses');
   assert.ok(
-    !commercialWebhookBlock.includes('entitlementToken:'),
+    commercialJsonResponses.every((block) => !block.includes('entitlementToken')),
     'POST /api/commercial/webhook/payment must omit entitlementToken from all JSON responses'
   );
   assert.ok(
