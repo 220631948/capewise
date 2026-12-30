@@ -486,8 +486,10 @@ import { UrbanObservatoryService } from './src/services/planning/UrbanObservator
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type CadastreParcelRecord, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { createEngine } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
+import { retrieveBylawsAndNotes } from './src/server/rag/lexicalRagService.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
@@ -1694,7 +1696,7 @@ async function startServer() {
         }
         const hits = snap.docs
           .map(doc => {
-            const data = doc.data() as Record<string, any>;
+            const data = doc.data() as Record<string, unknown>;
             return {
               objectID: doc.id,
               id: doc.id,
@@ -1709,7 +1711,7 @@ async function startServer() {
           })
           .filter(item => {
             // Enforce tenant boundary client-side (defense in depth when index fallback ran).
-            const itemTenant = (item as Record<string, any>).tenantId;
+            const itemTenant = (item as Record<string, unknown>).tenantId;
             if (tenantId) {
               // Tenant-scoped search: keep only docs stamped with the verified
               // tenant. Docs without tenantId predate tenancy — exclude to
@@ -1720,9 +1722,9 @@ async function startServer() {
               return false;
             }
             return (
-              String((item as Record<string, any>).name || '').toLowerCase().includes(q) ||
-              String((item as Record<string, any>).erfNumber || '').toLowerCase().includes(q) ||
-              ((item as Record<string, any>).suburb && String((item as Record<string, any>).suburb).toLowerCase().includes(q))
+              String((item as Record<string, unknown>).name || '').toLowerCase().includes(q) ||
+              String((item as Record<string, unknown>).erfNumber || '').toLowerCase().includes(q) ||
+              ((item as Record<string, unknown>).suburb && String((item as Record<string, unknown>).suburb).toLowerCase().includes(q))
             );
           })
           .slice(0, 25);
@@ -5021,11 +5023,33 @@ async function startServer() {
 
       const verifiedUserId = decodedToken.uid;
       const verifiedTenantId = decodedToken.tenantId || decodedToken.uid;
+      const isSuperAdmin =
+        identity?.role === 'super_admin' ||
+        decodedToken.role === 'super_admin' ||
+        decodedToken.isSuperAdmin === true;
 
       const engine = createEngine({
         fetch: globalThis.fetch.bind(globalThis),
         now: () => new Date(),
         newId: () => crypto.randomUUID(),
+        bylawRagSearch: async (ragInput, ragCtx) => {
+          const ragResult = await retrieveBylawsAndNotes(
+            ragInput,
+            {
+              uid: ragCtx.userId,
+              tenantId: ragCtx.tenantId,
+              isSuperAdmin,
+            },
+            { firestoreDb: getDb() }
+          );
+          return {
+            clauses: ragResult.clauses,
+            workspaceRecords: ragResult.workspaceRecords,
+            backend: ragResult.backend,
+            latencyMs: ragResult.latencyMs,
+          };
+        },
+        resolveHost: (hostname) => dnsLookup(hostname, { all: true }),
       });
 
       const run = await engine.run(
@@ -5058,6 +5082,23 @@ async function startServer() {
   // --- AGENT STREAMING, FINGERPRINTED REPLAY & CANCELLATION (ADR-0016 / D16) ---
   const agentStreamHandlers = createAgentStreamHandlers({
     createEngine,
+    bylawRagSearch: async (ragInput, ragCtx) => {
+      const ragResult = await retrieveBylawsAndNotes(
+        ragInput,
+        {
+          uid: ragCtx.userId,
+          tenantId: ragCtx.tenantId,
+          isSuperAdmin: false,
+        },
+        { firestoreDb: getDb() }
+      );
+      return {
+        clauses: ragResult.clauses,
+        workspaceRecords: ragResult.workspaceRecords,
+        backend: ragResult.backend,
+        latencyMs: ragResult.latencyMs,
+      };
+    },
   });
 
   app.post('/api/agent/stream', geminiLimiter, requireAuth(), agentStreamHandlers.streamHandler);
