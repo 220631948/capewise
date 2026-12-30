@@ -171,7 +171,13 @@ export function buildAIZoningPrompt(params: {
       `- **Codified Base Zone**: ${resolvedDms.name} (${resolvedDms.code})`,
       `- **Floor Factor**: ${resolvedDms.floorFactor}${resolvedDms.maxFloorSpaceCapM2 ? ` (statutory cap ${resolvedDms.maxFloorSpaceCapM2} sqm)` : ''}`,
       `- **Maximum Height**: ${resolvedDms.maxPermissibleHeightMeters} m wall plate / ${resolvedDms.maxPermissibleHeightRoofMeters} m roof (~${resolvedDms.estimatedStoreys} storeys)`,
-      `- **Maximum Coverage**: ${erfAreaSqm > 0 ? `${rights.coveragePct}% (${Math.round(rights.maxCoverageSqm)} sqm)` : `${resolvedDms.maxCoveragePercent}%`}`,
+      `- **Maximum Coverage**: ${
+        rights.hasStatutoryCoverageLimit === false
+          ? 'No statutory SR1 coverage limit (DMS Item 22; governed by floor space & setbacks)'
+          : erfAreaSqm > 0
+            ? `${rights.coveragePct}% (${Math.round(rights.maxCoverageSqm)} sqm)`
+            : `${resolvedDms.maxCoveragePercent}%`
+      }`,
       ...(erfAreaSqm > 0
         ? [`- **Maximum Permissible GFA**: ${Math.round(rights.maxGfaSqm)} sqm`]
         : []),
@@ -181,8 +187,12 @@ export function buildAIZoningPrompt(params: {
     );
 
     if (rights.secondaryDwelling?.permitted) {
+      const floorLimit =
+        rights.secondaryDwelling.maxFootprintSqm !== null
+          ? `up to ${rights.secondaryDwelling.maxFootprintSqm} sqm`
+          : 'up to main dwelling floor space (DMS Item 53(a))';
       lines.push(
-        `- **Secondary Dwelling (MPBL §35)**: Primary right up to ${rights.secondaryDwelling.maxFootprintSqm} sqm (max roof ${rights.secondaryDwelling.maxHeightRoofM} m, ${rights.secondaryDwelling.parkingBaysRequired} parking bay(s)).`,
+        `- **Secondary Dwelling (${rights.secondaryDwelling.policyReference})**: Permitted ${floorLimit} (max free-standing roof ${rights.secondaryDwelling.maxHeightRoofM} m, ${rights.secondaryDwelling.parkingBaysRequired} parking bay(s)).`,
       );
     }
     if (rights.zoningCategory === 'Residential') {
@@ -275,17 +285,25 @@ ${overlaySection}
       : '';
 
   const coverageValue =
-    erfAreaSqm > 0
-      ? `${rights.coveragePct}% (${Math.round(rights.maxCoverageSqm).toLocaleString('en-ZA')} m²)`
-      : `${exactDms.maxCoveragePercent}%`;
+    rights.hasStatutoryCoverageLimit === false
+      ? 'No statutory SR1 coverage limit (DMS Item 22; governed by floor space & setbacks)'
+      : erfAreaSqm > 0
+        ? `${rights.coveragePct}% (${Math.round(rights.maxCoverageSqm).toLocaleString('en-ZA')} m²)`
+        : `${exactDms.maxCoveragePercent}%`;
 
   const parkingLine =
     rights.zoningCategory === 'Residential'
       ? `- **On-Site Parking (${rights.parkingStandard.zone})**: ${rights.parkingStandard.mainDwellingBays} bay(s) for primary dwelling (${rights.parkingStandard.totalBaysRequired} total with secondary dwelling where applicable).`
       : `- **On-Site Parking**: Governed by City of Cape Town DMS Chapter 15 non-residential parking ratios for ${exactDms.category} (${exactDms.code}) and applicable PT1/PT2 zone concessions.`;
 
+  const secondaryFloorLimit =
+    rights.secondaryDwelling?.maxFootprintSqm !== null &&
+    rights.secondaryDwelling?.maxFootprintSqm !== undefined
+      ? `up to ${rights.secondaryDwelling.maxFootprintSqm} m²`
+      : 'up to main dwelling floor space (DMS Item 53(a))';
+
   const secondaryDwellingBlock = rights.secondaryDwelling?.permitted
-    ? `\n- **Secondary Dwelling Right (MPBL §35)**: Permitted as a primary right up to ${rights.secondaryDwelling.maxFootprintSqm} m² (max wall plate ${rights.secondaryDwelling.maxHeightWallPlateM} m, roof ${rights.secondaryDwelling.maxHeightRoofM} m).`
+    ? `\n- **Secondary Dwelling Right (${rights.secondaryDwelling.policyReference})**: Permitted ${secondaryFloorLimit} (max free-standing roof height ${rights.secondaryDwelling.maxHeightRoofM} m).`
     : '';
 
   const overlayBlock =

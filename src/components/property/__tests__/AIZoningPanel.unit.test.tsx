@@ -190,6 +190,12 @@ describe('buildDeterministicDmsFallback', () => {
       });
       assert.ok(output.includes(`(${code})`), `fallback must reference mapped code ${code}`);
       assert.ok(!output.includes('Unmapped Zoning Code'));
+      if (code === 'SR1') {
+        assert.ok(output.includes('CoCT DMS Item 21(b) & Item 53'), 'SR1 fallback must cite DMS Item 21(b) & Item 53');
+        assert.ok(!output.includes('MPBL §35'), 'SR1 fallback must not cite MPBL §35');
+        assert.ok(!output.includes('120 m²'), 'SR1 fallback must not hardcode 120 m²');
+        assert.ok(output.includes('6 m'), 'SR1 fallback must cite 6 m free-standing roof height');
+      }
     }
   });
 

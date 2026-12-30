@@ -519,10 +519,14 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
               <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
                 <p className="text-[10px] text-surface-500 font-bold uppercase">Site Coverage Ceiling</p>
                 <p className="text-base font-bold text-surface-800 mt-1">
-                  {planningSection.developmentRights.coveragePct}%
+                  {planningSection.developmentRights.hasStatutoryCoverageLimit === false
+                    ? 'No statutory cap'
+                    : `${planningSection.developmentRights.coveragePct}%`}
                 </p>
                 <p className="text-[10px] text-surface-500">
-                  Max {planningSection.developmentRights.maxCoverageSqm.toLocaleString()} m²
+                  {planningSection.developmentRights.hasStatutoryCoverageLimit === false
+                    ? 'SR1 (DMS Item 22)'
+                    : `Max ${planningSection.developmentRights.maxCoverageSqm.toLocaleString()} m²`}
                 </p>
               </div>
               <div className="bg-surface-50 border border-surface-200 rounded-lg p-3 text-center">
@@ -538,27 +542,29 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
             {planningSection.developmentRights.secondaryDwelling && (
               <div className="bg-surface-50 border border-surface-200 p-4 rounded-lg mb-4">
                 <p className="text-xs font-bold text-surface-800 uppercase mb-2">
-                  Secondary Dwelling Feasibility (MPBL §35 "Granny Flat" Rights)
+                  Secondary Dwelling Feasibility ({planningSection.developmentRights.secondaryDwelling.policyReference})
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs mb-3">
                   <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
                     <span className="text-[10px] text-surface-500 block">Status</span>
                     <span className="font-bold text-state-success">
                       {planningSection.developmentRights.secondaryDwelling.permitted
-                        ? 'Primary Right (Permitted)'
+                        ? 'Permitted'
                         : 'Consent Required'}
                     </span>
                   </div>
                   <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
                     <span className="text-[10px] text-surface-500 block">Max Floor Space</span>
                     <span className="font-bold text-surface-800">
-                      {planningSection.developmentRights.secondaryDwelling.maxFootprintSqm} m²
+                      {planningSection.developmentRights.secondaryDwelling.maxFootprintSqm !== null
+                        ? `${planningSection.developmentRights.secondaryDwelling.maxFootprintSqm} m²`
+                        : '≤ Main dwelling'}
                     </span>
                   </div>
                   <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
                     <span className="text-[10px] text-surface-500 block">Height Limit</span>
                     <span className="font-bold text-surface-800">
-                      {planningSection.developmentRights.secondaryDwelling.maxHeightRoofM}m
+                      {planningSection.developmentRights.secondaryDwelling.maxHeightRoofM.toFixed(1)}m
                     </span>
                   </div>
                   <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
@@ -569,7 +575,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
                   </div>
                 </div>
                 <p className="text-[10px] text-surface-500 italic">
-                  Statutory condition: Second dwelling floor space cannot exceed 120m² or 50% of main dwelling.
+                  Statutory condition (DMS Item 53(a)): Second dwelling total floor space may not exceed the total floor space of the main dwelling unit.
                 </p>
               </div>
             )}

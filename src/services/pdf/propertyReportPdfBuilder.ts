@@ -679,8 +679,14 @@ export async function buildPropertyReportPdfBytes(
       },
       {
         label: 'Site Coverage Ceiling',
-        value: `${rights.coveragePct}%`,
-        subtext: `Max ${rights.maxCoverageSqm.toLocaleString()} m2`,
+        value:
+          rights.hasStatutoryCoverageLimit === false
+            ? 'No statutory cap'
+            : `${rights.coveragePct}%`,
+        subtext:
+          rights.hasStatutoryCoverageLimit === false
+            ? 'SR1 (DMS Item 22)'
+            : `Max ${rights.maxCoverageSqm.toLocaleString()} m2`,
       },
       {
         label: 'Max Permissible Bulk',
@@ -693,16 +699,19 @@ export async function buildPropertyReportPdfBytes(
       drawKpiRow(cursor, [
         {
           label: 'Second Dwelling Status',
-          value: rights.secondaryDwelling.permitted ? 'Primary Right' : 'Consent Required',
+          value: rights.secondaryDwelling.permitted ? 'Permitted' : 'Consent Required',
           tone: rights.secondaryDwelling.permitted ? 'success' : 'warning',
         },
         {
           label: 'Max Floor Space',
-          value: `${rights.secondaryDwelling.maxFootprintSqm} m2`,
+          value:
+            rights.secondaryDwelling.maxFootprintSqm !== null
+              ? `${rights.secondaryDwelling.maxFootprintSqm} m2`
+              : '<= Main dwelling',
         },
         {
           label: 'Height Limit',
-          value: `${rights.secondaryDwelling.maxHeightRoofM}m`,
+          value: `${rights.secondaryDwelling.maxHeightRoofM.toFixed(1)}m`,
         },
         {
           label: 'Parking Required',

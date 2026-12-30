@@ -2,20 +2,21 @@
  * ============================================================
  * FILE: src/components/planning/SecondDwellingScreenerPanel.tsx
  * PURPOSE:
- *   Interactive public City of Cape Town MPBL §35 second-dwelling
- *   screener panel supporting optional SG26 guest parcel prefill,
- *   manual SR1/SR2 erf evaluation, MPBL Item 139 Development Charges
+ *   Interactive public City of Cape Town DMS Items 21(b), 26(a), and 53
+ *   second-dwelling screener panel supporting optional SG26 guest parcel
+ *   prefill, manual SR1/SR2 erf evaluation, municipal Development Charges
  *   advisory, and R450 Tier 2 PermitWise dossier conversion.
  *
  * RESPONSIBILITIES:
  *   - Evaluate SR1 and SR2 inputs via DevelopmentRightsService.evaluateDevelopmentRights
- *   - Display 120m² floor cap (or 50% of existing GFA), 6.0m/8.0m height limits,
- *     5-tier coverage & setback bands, and PT2 zero-bay parking relief
+ *   - Display DMS Item 53(a) main-dwelling floor space ceiling, 6.0m free-standing
+ *     roof height (DMS Item 53(b)), SR1 no-coverage-cap note (DMS Item 22), erf-band
+ *     setbacks, and DMS Item 137 parking / PT2 zero-bay relief
  *   - Support optional guest parcel prefill via GET /api/permitwise/parcels/:sg26/zoning-feasibility
  *     without fabricating missing zoning codes
- *   - Explain SR1/SR2-only eligibility for non-residential or unzoned parcels and invite
- *     visitors to inspect on /app/map or sign in for full matrix evaluation
- *   - Surface MPBL Item 139 Development Charges advisory across 5 engineering sectors
+ *   - Explain SR1/SR2 screener scope and note that GR2, GR3, LB2, GB1, third-dwelling,
+ *     and SSRU pathways require zone-specific verification
+ *   - Surface municipal Development Charges advisory across 5 engineering sectors
  *     without exposing tariff estimates
  *   - Render an Eddy-style legal-rental-unit conversion panel referencing
  *     DOSSIER_TIERS.TIER_2_FEASIBILITY (R450) and getPopiaWarrantyNotice()
@@ -26,7 +27,7 @@
  * KEY ELEMENTS:
  *   - SecondDwellingScreenerPanel (exported React.FC)
  *   - SecondDwellingStateSnapshot (interface)
- *   - MPBL_ITEM_139_ENGINEERING_SECTORS (exported constant)
+ *   - DC_ENGINEERING_SECTORS (exported constant)
  *
  * DEPENDENCIES:
  *   - react, react-router (Link)
@@ -41,9 +42,11 @@
  *
  * DATA FLOW:
  *   Input: initial query params (zone, area, gfa, parking, sg26, erf, suburb) + onStateChange callback
- *   Output: Instant MPBL §35 evaluation, guest parcel preview, shareable URL sync, and Tier 2 checkout modal
+ *   Output: Instant DMS Item 53 evaluation, guest parcel preview, shareable URL sync, and Tier 2 checkout modal
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Updated copy and metrics to CoCT DMS Items 21(b), 22, 26(a), 53, and 137;
+ *     removed MPBL §35, 120m²/50% cap, 8.0m roof height, 5-tier SR1 coverage, and MPBL Item 139.
  *   - 2026-12-28: Created for public /second-dwelling screener launch.
  *
  * AI AGENT NOTES:
@@ -133,7 +136,7 @@ interface GuestFeasibilityPreview {
   statutoryNotice?: string;
 }
 
-export const MPBL_ITEM_139_ENGINEERING_SECTORS = [
+export const DC_ENGINEERING_SECTORS = [
   {
     code: 'BULK_POTABLE_WATER',
     label: 'Bulk potable water',
@@ -640,7 +643,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
             </h2>
             <p className="text-xs text-fg-secondary mt-0.5">
               Adjust zoning, erf size, existing main dwelling floor area, and PT parking zone for
-              instant indicative MPBL §35 limits.
+              instant indicative DMS Item 53 limits.
             </p>
           </div>
           <button
@@ -700,7 +703,8 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               className="w-full min-h-[44px] rounded-lg border border-border-control bg-muted px-3.5 py-2 text-sm font-mono text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             />
             <p className="text-xs text-fg-secondary">
-              Coverage &amp; setbacks follow 5 erf bands (&lt;200, 200–350, 350–500, 500–1000, &gt;1000m²).
+              SR1 setbacks and permissible floor space follow erf-size bands under DMS Item 22 (no
+              statutory SR1 coverage ceiling).
             </p>
           </div>
 
@@ -717,13 +721,14 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               min={0}
               max={10000}
               step={10}
-              placeholder="Leave blank for 120m² statutory ceiling"
+              placeholder="Enter main dwelling GFA to check Item 53(a) limit"
               value={existingGfaInput}
               onChange={(e) => setExistingGfaInput(e.target.value)}
               className="w-full min-h-[44px] rounded-lg border border-border-control bg-muted px-3.5 py-2 text-sm font-mono text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             />
             <p className="text-xs text-fg-secondary">
-              Capped at 120m² or 50% of the existing main dwelling GFA, whichever is lower.
+              Under DMS Item 53(a), second-dwelling floor space may not exceed the total floor
+              space of the main dwelling.
             </p>
           </div>
 
@@ -771,12 +776,12 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
             />
             <div className="space-y-1.5">
               <h2 id="non-sr-heading" className="text-lg font-bold text-fg-primary">
-                MPBL §35 Second-Dwelling Rights Apply to SR1 and SR2 Zones Only
+                This Screener Covers SR1 and SR2 Zones (DMS Items 21(b), 26(a) &amp; 53)
               </h2>
               <p className="text-sm text-fg-secondary leading-relaxed">
                 {lookupMissingZoning
                   ? 'This parcel does not have an indexed zoning code, so CapeWise will not assume SR1 or fabricate second-dwelling rights.'
-                  : `The selected zoning (${zoningCode}) is outside Single Residential 1 (SR1) and Single Residential 2 (SR2). Automatic MPBL §35 second-dwelling rights do not apply to commercial, industrial, general residential, or unzoned parcels.`}
+                  : `The selected zoning (${zoningCode}) is outside Single Residential 1 (SR1) and Single Residential 2 (SR2). Second-dwelling pathways in other zones (such as GR2, GR3, LB2, and GB1), as well as third-dwelling (DMS Item 54) and small-scale rental unit (SSRU) pathways, require zone-specific verification.`}
               </p>
             </div>
           </div>
@@ -820,8 +825,8 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
             <span className="inline-flex items-center gap-1.5 rounded-lg border border-border-control bg-muted px-3 py-1.5 text-xs font-mono text-fg-secondary">
               <Home className="w-3.5 h-3.5 text-primary-400" aria-hidden="true" />
               {evaluation.zoningCode === 'SR2'
-                ? 'Primary Right (Item 26(a))'
-                : 'Additional Use Right (Item 21(b) / MPBL §35)'}
+                ? 'Primary Right (DMS Item 26(a))'
+                : 'Additional Use Right (DMS Item 21(b))'}
             </span>
           </div>
 
@@ -833,12 +838,14 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                 Max Second-Dwelling Floor Space
               </div>
               <p className="text-2xl font-extrabold font-mono text-fg-primary">
-                {evaluation.secondaryDwelling.maxFootprintSqm}m²
+                {evaluation.secondaryDwelling.maxFootprintSqm !== null
+                  ? `${evaluation.secondaryDwelling.maxFootprintSqm}m²`
+                  : '≤ Main dwelling'}
               </p>
               <p className="text-xs text-fg-secondary">
                 {parsedExistingGfa
-                  ? `Capped at 50% of ${parsedExistingGfa}m² main dwelling (max 120m²)`
-                  : '120m² statutory ceiling (enter main GFA to check 50% rule)'}
+                  ? `Limited to ${parsedExistingGfa}m² main dwelling floor space (DMS Item 53(a))`
+                  : 'Enter main dwelling GFA to calculate ceiling (DMS Item 53(a))'}
               </p>
             </div>
 
@@ -848,10 +855,14 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                 Site Coverage Ceiling
               </div>
               <p className="text-2xl font-extrabold font-mono text-fg-primary">
-                {evaluation.coveragePct}%
+                {evaluation.hasStatutoryCoverageLimit === false
+                  ? 'No cap'
+                  : `${evaluation.coveragePct}%`}
               </p>
               <p className="text-xs text-fg-secondary">
-                Max {evaluation.maxCoverageSqm.toLocaleString('en-ZA')}m² combined footprint
+                {evaluation.hasStatutoryCoverageLimit === false
+                  ? 'No statutory SR1 coverage cap under DMS Item 22 (governed by floor space & setbacks)'
+                  : `Max ${evaluation.maxCoverageSqm.toLocaleString('en-ZA')}m² combined footprint`}
               </p>
             </div>
 
@@ -861,11 +872,11 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                 Height Limits
               </div>
               <p className="text-2xl font-extrabold font-mono text-fg-primary">
-                {evaluation.secondaryDwelling.maxHeightWallPlateM.toFixed(1)}m /{' '}
                 {evaluation.secondaryDwelling.maxHeightRoofM.toFixed(1)}m
               </p>
               <p className="text-xs text-fg-secondary">
-                6.0m wall plate · 8.0m top of roof
+                Max {evaluation.secondaryDwelling.maxHeightRoofM.toFixed(1)}m to top of roof
+                (free-standing, DMS Item 53(b))
               </p>
             </div>
 
@@ -881,7 +892,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               <p className="text-xs text-fg-secondary">
                 {evaluation.parkingStandard.zone === 'PT2'
                   ? 'PT2 zero-bay parking relief applies (0 total bays)'
-                  : `${evaluation.parkingStandard.totalBaysRequired} total bays for main + second dwelling`}
+                  : `${evaluation.parkingStandard.totalBaysRequired} total bays (${evaluation.parkingStandard.mainDwellingBays} main + ${evaluation.parkingStandard.secondaryDwellingBays} second dwelling)`}
               </p>
             </div>
           </div>
@@ -889,7 +900,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           {/* Building Line Setbacks */}
           <div className="rounded-lg border border-border-default bg-muted/40 p-4 space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
-              Statutory Building Line Setbacks (5-Tier Erf Band)
+              Statutory Building Line Setbacks ({evaluation.zoningCode === 'SR2' ? 'DMS Item 27' : 'DMS Item 22 Erf Band'})
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
               <div className="flex items-center justify-between rounded-lg border border-border-default bg-elevated px-3.5 py-2.5">
@@ -916,7 +927,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           {/* Key Statutory Conditions */}
           <div className="space-y-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
-              Key MPBL §35 Conditions
+              Key DMS Item 53 Conditions
             </h3>
             <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-fg-secondary">
               {evaluation.secondaryDwelling.conditions.map((cond) => (
@@ -933,17 +944,28 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               ))}
             </ul>
           </div>
+
+          {/* Scope Note: Multi-zone, Third-Dwelling & SSRU Pathways */}
+          <div className="rounded-lg border border-border-default bg-muted/40 p-3.5 text-xs text-fg-secondary flex items-start gap-2.5">
+            <Info className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+            <p className="leading-relaxed">
+              This screener evaluates SR1 and SR2 second-dwelling rules under CoCT DMS Items 21(b),
+              26(a), and 53. Second-dwelling pathways in GR2, GR3, LB2, and GB1 zones, third-dwelling
+              rights (DMS Item 54), and small-scale rental unit (SSRU) pathways require zone-specific
+              verification.
+            </p>
+          </div>
         </section>
       ) : (
         <section
           role="status"
           className="rounded-xl border border-border-default bg-elevated text-fg-secondary p-5 text-sm"
         >
-          Enter a positive erf area in square metres to calculate indicative MPBL §35 limits.
+          Enter a positive erf area in square metres to calculate indicative DMS Item 53 limits.
         </section>
       )}
 
-      {/* 4. MPBL Item 139 Development Charges Advisory */}
+      {/* 4. Municipal Development Charges Advisory */}
       <section
         aria-labelledby="dc-advisory-heading"
         className="rounded-xl border border-border-default bg-elevated text-fg-primary p-5 sm:p-6 space-y-4"
@@ -952,18 +974,18 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           <Info className="w-5 h-5 text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
           <div className="space-y-1">
             <h2 id="dc-advisory-heading" className="text-base font-bold text-fg-primary">
-              MPBL Item 139 Development Charges Advisory
+              Municipal Development Charges Advisory
             </h2>
             <p className="text-xs text-fg-secondary leading-relaxed">
               Adding a self-contained second dwelling can trigger municipal Development Charges
-              (DCs) under City of Cape Town Municipal Planning By-Law Item 139 across five civil
-              engineering sectors:
+              (DCs) under the City of Cape Town Development Charges Policy for Engineering Services
+              across five civil engineering sectors:
             </p>
           </div>
         </div>
 
         <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-          {MPBL_ITEM_139_ENGINEERING_SECTORS.map((sector) => (
+          {DC_ENGINEERING_SECTORS.map((sector) => (
             <li
               key={sector.code}
               className="rounded-lg border border-border-default bg-muted/50 p-3 space-y-0.5"
@@ -976,9 +998,9 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
 
         <p className="text-xs text-fg-secondary leading-relaxed border-t border-border-default pt-3">
           Development Charges (DCs) are statutory engineering capital contributions levied by the
-          City of Cape Town under MPBL Item 139. Actual monetary liability is determined by
-          municipal civil engineering calculations during building plan approval and is not a
-          CapeWise tariff estimate.
+          City of Cape Town under the Municipal Planning By-Law and the City&apos;s Development
+          Charges Policy. Actual monetary liability is determined by municipal civil engineering
+          calculations during building plan approval and is not a CapeWise tariff estimate.
         </p>
       </section>
 

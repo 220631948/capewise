@@ -3,8 +3,8 @@
  * FILE: src/pages/SecondDwellingScreenerPage.tsx
  * PURPOSE:
  *   Public route (/second-dwelling) exposing CapeWise's City of Cape Town
- *   MPBL §35 second-dwelling screener and guest zoning preview under
- *   .public-editorial styling.
+ *   DMS Items 21(b), 26(a), and 53 second-dwelling screener and guest zoning
+ *   preview under .public-editorial styling.
  *
  * RESPONSIBILITIES:
  *   - Render public-accessible second-dwelling screener under PublicLayout
@@ -30,7 +30,9 @@
  *   Output: Rendered .public-editorial second-dwelling screener with URL sync
  *
  * CHANGE NOTES:
- *   - 2026-12-28: Created for public /second-dwelling MPBL §35 screener launch.
+ *   - 2026-12-29: Updated statutory citations and hero copy to CoCT DMS Items 21(b),
+ *     26(a), 53, and 137; removed MPBL §35, 120m² cap, 5-tier coverage, and MPBL Item 139.
+ *   - 2026-12-28: Created for public /second-dwelling screener launch.
  *
  * AI AGENT NOTES:
  *   - Keep advisory/indicative disclaimers visible; outputs do not replace a
@@ -56,9 +58,9 @@ import {
 
 export const SecondDwellingScreenerPage: React.FC = () => {
   useRouteMeta({
-    title: 'Cape Town Second-Dwelling Screener (MPBL §35) — CapeWise GIS',
+    title: 'Cape Town Second-Dwelling Screener (DMS Item 53) — CapeWise GIS',
     description:
-      'Check indicative City of Cape Town SR1 and SR2 second-dwelling floor space caps, coverage ceilings, setbacks, height limits, PT2 parking relief, and MPBL Item 139 advisories.',
+      'Check indicative City of Cape Town SR1 and SR2 second-dwelling floor space limits (DMS Item 53), 6.0m roof height, erf-band setbacks, DMS Item 137 parking & PT2 relief, and Development Charges advisories.',
   });
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -121,9 +123,10 @@ export const SecondDwellingScreenerPage: React.FC = () => {
             Cape Town Second-Dwelling Screener
           </h1>
           <p className="text-sm sm:text-base text-fg-secondary leading-relaxed max-w-2xl">
-            Screen indicative City of Cape Town MPBL §35 second-dwelling rights for SR1 and SR2
-            residential properties — including the 120m² floor cap, height ceilings, 5-tier coverage
-            and setbacks, PT2 parking relief, and MPBL Item 139 Development Charges advisory.
+            Screen indicative City of Cape Town DMS Item 21(b), Item 26(a), and Item 53
+            second-dwelling rules for SR1 and SR2 residential properties — including main-dwelling
+            floor space limits, 6.0m free-standing roof height, erf-band setbacks, DMS Item 137
+            parking &amp; PT2 relief, and municipal Development Charges advisory.
           </p>
         </header>
 

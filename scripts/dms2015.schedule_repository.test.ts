@@ -127,8 +127,13 @@ describe('CoCT DMS 2015 Versioned JSON Schedule & Schema Validation', () => {
       assert.equal(matrixRules.maxCoveragePct, repoRules.maxCoveragePct, `${code} matrix coverage`);
       assert.equal(matrixRules.maxHeightM, repoRules.maxHeightM, `${code} matrix height`);
 
-      // DevelopmentRightsService parity
-      assert.equal(devRights.coveragePct, repoEnv.coveragePct, `${code} devRights coveragePct`);
+      // DevelopmentRightsService parity (SR1 has no statutory coverage cap under DMS Item 22)
+      if (code === 'SR1') {
+        assert.equal(devRights.hasStatutoryCoverageLimit, false, 'SR1 has no statutory coverage limit');
+        assert.equal(devRights.coveragePct, 100, 'SR1 backward-compatible coveragePct is 100');
+      } else {
+        assert.equal(devRights.coveragePct, repoEnv.coveragePct, `${code} devRights coveragePct`);
+      }
       assert.equal(devRights.maxGfaSqm, Math.round(repoEnv.permissibleGfaSqm), `${code} devRights maxGfaSqm`);
       assert.equal(devRights.setbacks.streetSetbackM, repoEnv.streetSetbackM, `${code} devRights streetSetbackM`);
       assert.equal(devRights.setbacks.commonSetbackM, repoEnv.commonSetbackM, `${code} devRights commonSetbackM`);
@@ -156,7 +161,8 @@ describe('CoCT DMS 2015 Versioned JSON Schedule & Schema Validation', () => {
       });
       const yieldEnv = resolveZoneEnvelope('SR1', sampleArea);
 
-      assert.equal(devRights.coveragePct, repoEnv.coveragePct, `SR1 ${sampleArea}m² coveragePct`);
+      assert.equal(devRights.hasStatutoryCoverageLimit, false, `SR1 ${sampleArea}m² has no statutory coverage cap`);
+      assert.equal(devRights.coveragePct, 100, `SR1 ${sampleArea}m² backward-compatible coveragePct`);
       assert.equal(devRights.maxGfaSqm, Math.round(repoEnv.permissibleGfaSqm), `SR1 ${sampleArea}m² maxGfaSqm`);
       assert.equal(devRights.setbacks.streetSetbackM, yieldEnv.streetSetbackM, `SR1 ${sampleArea}m² streetSetbackM`);
       assert.equal(devRights.setbacks.commonSetbackM, yieldEnv.commonSetbackM, `SR1 ${sampleArea}m² commonSetbackM`);

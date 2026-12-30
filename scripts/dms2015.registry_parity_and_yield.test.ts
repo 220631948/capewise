@@ -184,7 +184,8 @@ describe('DMS 2015 Canonical Registry Parity & Consolidation Yield Math', () => 
       );
 
       assert.deepEqual(zoneEnv, sr1Env, `resolveZoneEnvelope('SR1', ${erfAreaSqm}) must equal resolveSr1Envelope`);
-      assert.equal(devRights.coveragePct, sr1Env.coveragePct, `SR1 ${erfAreaSqm}m² coverage mismatch`);
+      assert.equal(devRights.hasStatutoryCoverageLimit, false, `SR1 ${erfAreaSqm}m² has no statutory coverage cap`);
+      assert.equal(devRights.coveragePct, 100, `SR1 ${erfAreaSqm}m² backward-compatible coveragePct`);
       assert.equal(devRights.maxGfaSqm, Math.round(sr1Env.permissibleGfaSqm), `SR1 ${erfAreaSqm}m² GFA mismatch`);
       assert.equal(devRights.setbacks.streetSetbackM, sr1Env.streetSetbackM, `SR1 ${erfAreaSqm}m² street setback mismatch`);
       assert.equal(devRights.setbacks.commonSetbackM, sr1Env.commonSetbackM, `SR1 ${erfAreaSqm}m² common setback mismatch`);

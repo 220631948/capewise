@@ -4,14 +4,14 @@
  * PURPOSE:
  *   Domain service implementing statutory City of Cape Town Development
  *   Management Scheme (DMS 2015) development rights, secondary dwelling
- *   feasibility ("granny flat" rights under MPBL §35), coverage ceilings,
+ *   feasibility (CoCT DMS Items 21(b), 26(a), and 53), coverage ceilings,
  *   building line setbacks, parking concessions, and commercial bulk rights,
  *   sourced exclusively from the schema-validated DmsScheduleRepository.
  *
  * RESPONSIBILITIES:
  *   - Normalize arbitrary zoning strings to DMS 2015 statutory codes (e.g. SR1, GB5, MU2)
  *   - Query DmsScheduleRepository for all 27 standard CoCT DMS 2015 zones and SR1 bands
- *   - Evaluate secondary dwelling feasibility under Municipal Planning By-Law (MPBL §35)
+ *   - Evaluate secondary dwelling feasibility under CoCT DMS Items 21(b), 26(a), and 53
  *   - Calculate statutory site coverage ceilings, maximum GFA, and building line setbacks
  *   - Apply Public Transport parking zone concessions (Standard, PT1, PT2)
  *   - Compute DMS Item 137 per-guest-room hospitality parking schedules
@@ -41,6 +41,9 @@
  *     DevelopmentRightsResult (zoning, coverage, GFA, setbacks, secondaryDwelling, commercialBulk, parkingStandard, dmsScheduleVersion)
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Corrected SR1/SR2 second-dwelling math to match CoCT DMS Items 21(b),
+ *     22, 26(a), 53, and 137 (main-dwelling floor space rule, 6.0m free-standing roof
+ *     height, no statutory SR1 coverage cap, and 2 main dwelling bays on Standard erven >350m²).
  *   - 2026-12-29: Added DMS Item 137 per-guest-room hospitality parking schedule
  *     (calculateHospitalityParking) across Standard, PT1, and PT2 zones.
  *   - 2026-09-14: Created for Planning Scheme & Heritage Spatial Register Package (Task 2).
@@ -48,7 +51,8 @@
  *     and SR1 extent tables; all limits now resolve exclusively from DmsScheduleRepository.
  *
  * AI AGENT NOTES:
- *   - MPBL §35 grants secondary dwellings as an automatic primary right for SR1 and SR2.
+ *   - CoCT DMS Item 21(b) (SR1 additional use right) and Item 26(a) (SR2 primary right)
+ *     govern second dwellings subject to DMS Item 53 conditions.
  *   - Always clamp numeric calculations to prevent negative floor areas or NaN values.
  * ============================================================
  */
@@ -79,13 +83,13 @@ export interface HospitalityParkingSchedule {
 }
 
 export interface SecondaryDwellingFeasibility {
-  permitted: boolean; // Primary right for SR1/SR2 under MPBL §35
+  permitted: boolean; // Permitted under CoCT DMS Item 21(b) (SR1) / Item 26(a) (SR2) & Item 53
   status: 'primary_right' | 'conditional_consent' | 'prohibited';
-  maxFootprintSqm: number; // Math.min(120, existingGfaSqm ? Math.round(existingGfaSqm * 0.5) : 120)
+  maxFootprintSqm: number | null; // DMS Item 53(a): limited to main dwelling floor space; null when main GFA is omitted
   maxHeightWallPlateM: number; // 6.0m
-  maxHeightRoofM: number; // 8.0m
-  parkingBaysRequired: number; // Standard: 1, PT1: 0.5 (or 1), PT2: 0
-  siteCoverageCeilingPct: number;
+  maxHeightRoofM: number; // 6.0m to top of roof for a free-standing second dwelling (DMS Item 53(b))
+  parkingBaysRequired: number; // Standard: 1, PT1: 1, PT2: 0 (DMS Item 137)
+  siteCoverageCeilingPct: number | null; // null for SR1 (no statutory coverage cap under DMS Item 22); envelope.coveragePct for SR2
   policyReference: string;
   conditions: string[];
 }
@@ -104,6 +108,7 @@ export interface DevelopmentRightsResult {
   erfAreaSqm: number;
   maxCoverageSqm: number;
   coveragePct: number;
+  hasStatutoryCoverageLimit?: boolean;
   maxGfaSqm: number;
   secondaryDwelling: SecondaryDwellingFeasibility | null;
   commercialBulk: CommercialBulkRights | null;
@@ -155,7 +160,7 @@ export class DevelopmentRightsService {
       return this.evaluateUnknownZoneFallback(normalizedCode, category, safeErfArea, parkingZone);
     }
 
-    // 1. Single Residential (SR1 / SR2) — MPBL §35 Secondary Dwelling Feasibility
+    // 1. Single Residential (SR1 / SR2) — CoCT DMS Items 21(b), 26(a) & 53 Secondary Dwelling Feasibility
     if (normalizedCode === 'SR1' || normalizedCode === 'SR2') {
       return this.evaluateSingleResidentialRights(
         normalizedCode,
@@ -249,8 +254,8 @@ export class DevelopmentRightsService {
   }
 
   /**
-   * Evaluates SR1 / SR2 residential rights and MPBL §35 secondary dwelling feasibility
-   * from the canonical DmsScheduleRepository envelope.
+   * Evaluates SR1 / SR2 residential rights and CoCT DMS Items 21(b), 26(a), 22, 53 & 137
+   * secondary dwelling feasibility from the canonical DmsScheduleRepository envelope.
    */
   private static evaluateSingleResidentialRights(
     zoningCode: string,
@@ -260,35 +265,59 @@ export class DevelopmentRightsService {
     existingGfaSqm: number | undefined,
     parkingZone: 'Standard' | 'PT1' | 'PT2'
   ): DevelopmentRightsResult {
-    const maxCoverageSqm = erfAreaSqm > 0 ? Math.round(envelope.maxCoverageSqm) : 0;
+    // DMS Item 22 prescribes no statutory site-coverage cap for SR1; keep numeric
+    // coverage fields backward-compatible (100% / full erfAreaSqm) for massing callers.
+    const isSr1 = zoningCode === 'SR1';
+    const hasStatutoryCoverageLimit = !isSr1;
+    const coveragePct = isSr1 ? 100 : envelope.coveragePct;
+    const maxCoverageSqm =
+      erfAreaSqm > 0
+        ? isSr1
+          ? Math.round(erfAreaSqm)
+          : Math.round(envelope.maxCoverageSqm)
+        : 0;
     const maxGfaSqm = erfAreaSqm > 0 ? Math.round(envelope.permissibleGfaSqm) : 0;
 
-    // Secondary Dwelling Feasibility (MPBL §35)
-    // Floor space cap: Math.min(120, existingGfaSqm ? Math.round(existingGfaSqm * 0.5) : 120)
+    // Secondary Dwelling Feasibility (CoCT DMS Item 53(a)):
+    // Floor space may not exceed the total floor space of the main dwelling unit.
+    // Returns null when existing main-dwelling GFA is omitted so callers do not fabricate a cap.
     const maxFootprintSqm =
-      existingGfaSqm !== undefined && existingGfaSqm > 0
-        ? Math.min(120, Math.round(existingGfaSqm * 0.5))
-        : 120;
+      existingGfaSqm !== undefined && Number.isFinite(existingGfaSqm) && existingGfaSqm > 0
+        ? Math.round(existingGfaSqm)
+        : null;
 
-    // Parking rules: Standard: 1 bay, PT1: 1 bay (0.5 bay rounded to 1), PT2: 0 bays
+    // Parking rules (CoCT DMS Item 137):
+    // Standard area >350m²: 2 bays main dwelling + 1 bay second dwelling (3 total)
+    // Standard area <=350m² or PT1: 1 bay main dwelling + 1 bay second dwelling (2 total)
+    // PT2: 0 bays main dwelling + 0 bays second dwelling (0 total)
     const secondDwellingBays = parkingZone === 'PT2' ? 0 : 1;
-    const mainDwellingBays = parkingZone === 'PT2' ? 0 : 1;
+    const mainDwellingBays =
+      parkingZone === 'PT2'
+        ? 0
+        : parkingZone === 'Standard' && erfAreaSqm > 350
+          ? 2
+          : 1;
     const totalBaysRequired = mainDwellingBays + secondDwellingBays;
+
+    const policyReference =
+      zoningCode === 'SR2'
+        ? 'CoCT DMS Item 26(a) & Item 53'
+        : 'CoCT DMS Item 21(b) & Item 53';
 
     const secondaryDwelling: SecondaryDwellingFeasibility = {
       permitted: true,
       status: 'primary_right',
       maxFootprintSqm,
       maxHeightWallPlateM: 6.0,
-      maxHeightRoofM: 8.0,
+      maxHeightRoofM: 6.0,
       parkingBaysRequired: secondDwellingBays,
-      siteCoverageCeilingPct: envelope.coveragePct,
-      policyReference: 'City of Cape Town Municipal Planning By-Law (MPBL §35)',
+      siteCoverageCeilingPct: isSr1 ? null : envelope.coveragePct,
+      policyReference,
       conditions: [
-        'Must maintain building line setbacks',
-        'Requires 1 additional parking bay (unless in PT2 parking zone)',
-        'Second dwelling cannot exceed 120m² floor space',
-        'Building plans must be submitted to City of Cape Town',
+        'Must comply with applicable DMS building line setbacks and floor space limits',
+        'Requires 1 additional off-street parking bay for the second dwelling (0 bays in PT2 zone under DMS Item 137)',
+        'Second dwelling total floor space may not exceed the main dwelling floor space (DMS Item 53(a))',
+        'Free-standing second dwelling maximum height is 6.0m to top of roof (DMS Item 53(b)); building plans must be submitted to City of Cape Town',
       ],
     };
 
@@ -297,7 +326,8 @@ export class DevelopmentRightsService {
       zoningCategory,
       erfAreaSqm,
       maxCoverageSqm,
-      coveragePct: envelope.coveragePct,
+      coveragePct,
+      hasStatutoryCoverageLimit,
       maxGfaSqm,
       secondaryDwelling,
       commercialBulk: null,
