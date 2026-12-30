@@ -453,7 +453,6 @@ import {
   useOverlayRegistry,
   forwardHudExclusiveExpandWindowEvent,
 } from "@/store/overlayRegistryStore";
-import { GuestMapTip } from "@/components/map/GuestMapTip";
 
 // Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
 const SuburbBoundaryLayer = lazy(() => import("@/components/map/SuburbBoundaryLayer"));
@@ -603,6 +602,9 @@ import {
   buildMapShareUrl,
 } from './map/useMapSessionBinding';
 import { useMapViewportState, INITIAL_VIEW_STATE } from './map/useMapViewportState';
+import { resolveMapGlyphsUrl } from '@/utils/mapGlyphsConfig';
+import { reportMapLibreError } from '@/utils/maplibreErrorClassifier';
+import type { MapResilienceSnapshot } from '@/hooks/useMapResilience';
 
 export {
   peekPlanningOverlayServices,
@@ -627,7 +629,7 @@ import { MapWorkspaceProvider } from './map/MapWorkspaceContext';
 import { MapSearchZone } from './map/MapSearchZone';
 import { MapWorkbenchActions } from './map/MapWorkbenchActions';
 import { MapToolsZone } from './map/MapToolsZone';
-import { MapStatusZone } from './map/MapStatusZone';
+import { MapStatusZone, MapTopLeftHud } from './map/MapStatusZone';
 import {
   deriveDefaultBaseMap,
   hasPersistedLocalBaseMap,
@@ -651,7 +653,7 @@ export {
  * requested the mode — so both the click handler and the post-mount flush share this
  * one mapping.
  */
-import { applyDrawModeToControl } from './map/mapDrawModeControl';
+import { applyDrawModeToControl, toMapboxDrawMode } from './map/mapDrawModeControl';
 import {
   parseImportLayerParam,
   mergeImportLayerIntoActiveLayers,
@@ -4326,6 +4328,53 @@ export const MapPage = () => {
     const { lng, lat } = evt.lngLat;
     setContextMenu({ x: evt.point.x, y: evt.point.y, lng, lat });
   }, [setContextMenu]);
+  const [mapResilienceState, setMapResilienceState] = useState<MapResilienceSnapshot>({
+    status: 'healthy',
+    isDegraded: false,
+    isContextLost: false,
+    lastError: null,
+    remountKey: 0,
+  });
+  const [mapCanvasRemountKey, setMapCanvasRemountKey] = useState(0);
+
+  const handleMapResilienceChange = useCallback((snapshot: MapResilienceSnapshot) => {
+    setMapResilienceState((prev) => {
+      if (
+        prev.status === snapshot.status &&
+        prev.isDegraded === snapshot.isDegraded &&
+        prev.isContextLost === snapshot.isContextLost &&
+        prev.remountKey === snapshot.remountKey &&
+        prev.lastError?.message === snapshot.lastError?.message &&
+        prev.lastError?.category === snapshot.lastError?.category
+      ) {
+        return prev;
+      }
+      return snapshot;
+    });
+  }, []);
+
+  const handleRemountMapCanvas = useCallback(() => {
+    setMapResilienceState({
+      status: 'healthy',
+      isDegraded: false,
+      isContextLost: false,
+      lastError: null,
+      remountKey: 0,
+    });
+    setIsMapReady(false);
+    setMapCanvasRemountKey((count) => count + 1);
+  }, [setIsMapReady]);
+
+  const handleDismissMapDegradedBanner = useCallback(() => {
+    setMapResilienceState((prev) => ({
+      ...prev,
+      status: 'healthy',
+      isDegraded: false,
+      isContextLost: false,
+      lastError: null,
+    }));
+  }, []);
+
   const handleViewportError = useCallback((err: any) => {
     const msg = err?.error?.message || String(err?.error || '');
     if (msg.includes('openaerialmap.org')) {
@@ -4333,6 +4382,21 @@ export const MapPage = () => {
         setOamHealth('offline');
         setActiveLayers(prev => prev.filter(Id => Id !== 'openaerialmap'));
       }
+      return;
+    }
+    const { classification } = reportMapLibreError('app-map', err);
+    if (classification.critical) {
+      setMapResilienceState((prev) => ({
+        ...prev,
+        status: prev.status === 'context-lost' ? 'context-lost' : 'degraded',
+        isDegraded: true,
+        lastError: {
+          category: classification.category,
+          message: classification.message,
+          timestamp: Date.now(),
+        },
+      }));
+      console.warn(`[MapLibre] Critical ${classification.category} error:`, classification.message);
       return;
     }
     if (msg.includes('404') || msg.includes('Failed to fetch') || msg.includes('AjaxError')) {
@@ -4419,6 +4483,15 @@ export const MapPage = () => {
 
     applyDrawModeToControl(drawRef.current, mode, () => setIsBufferPanelOpen(true));
   }, [setActiveLayers, setDrawMode, setDrawToolsActivated, setIsBufferPanelOpen]);
+
+  const handleClearMeasurementDrawings = useCallback(() => {
+    try {
+      drawRef.current?.deleteAll();
+    } catch (err) {
+      console.warn('Failed to clear drawn measurement features:', err);
+    }
+    setLiveMeasurement(null);
+  }, [setLiveMeasurement]);
 
   // Sync selection mode -> map draw mode for lasso/box
   const handleSelectionModeChange = useCallback((m: import("@/hooks/useSpatialSelection").SelectionMode) => {
@@ -5183,7 +5256,7 @@ export const MapPage = () => {
   const mapStyle = useMemo(() => ({
     version: 8 as const,
     sources: {},
-    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+    glyphs: resolveMapGlyphsUrl(),
     sprite: typeof window !== 'undefined' ? `${window.location.origin}/assets/sprites/osm-bright/sprite` : "/assets/sprites/osm-bright/sprite",
     layers: [
       {
@@ -5223,7 +5296,7 @@ export const MapPage = () => {
   const getMapStyle = useCallback((theme: string) => ({
     version: 8 as const,
     sources: {},
-    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+    glyphs: resolveMapGlyphsUrl(),
     sprite: typeof window !== 'undefined' ? `${window.location.origin}/assets/sprites/osm-bright/sprite` : "/assets/sprites/osm-bright/sprite",
     layers: [
       {
@@ -5852,7 +5925,7 @@ export const MapPage = () => {
                 spatialSelection={spatialSelection}
                 handleSelectionModeChange={handleSelectionModeChange}
                 drawMode={drawMode}
-                setDrawMode={setDrawMode}
+                setDrawMode={handleModeChange}
                 showBuffer={showBuffer}
                 setShowBuffer={setShowBuffer}
                 isMeasuringMode={isMeasuringMode}
@@ -5873,6 +5946,7 @@ export const MapPage = () => {
                 setSimilarParcelsState={setSimilarParcelsState}
                 liveMeasurement={liveMeasurement}
                 setLiveMeasurement={setLiveMeasurement}
+                onClearMeasurement={handleClearMeasurementDrawings}
                 selectedErf={selectedErf}
                 showGeoprocessing={showGeoprocessing}
                 setShowGeoprocessing={setShowGeoprocessing}
@@ -5888,6 +5962,22 @@ export const MapPage = () => {
                 }}
                 getSelectionFeatures={() => collectAllVectorFeatures({ importedLayers, drawings })}
                 onShareLinkClick={handleShareMapLink}
+                topLeftHudSlot={
+                  <MapTopLeftHud
+                    viewState={viewState}
+                    activeLayers={activeLayers}
+                    setActiveLayers={setActiveLayers}
+                  />
+                }
+                statusOverlaySlot={
+                  <Suspense fallback={null}>
+                    <MapCanvasStatusOverlay
+                      layout="flow"
+                      activeLayers={sourceManagerActiveLayers}
+                      hasSelection={Boolean(selectedErf) || showSpatialBuilder}
+                    />
+                  </Suspense>
+                }
               />
             
             {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
@@ -5964,6 +6054,42 @@ export const MapPage = () => {
                       mapRef.current?.resize();
                     }}
                   >
+                  {mapResilienceState.isDegraded && (
+                    <div
+                      role="alert"
+                      data-testid="map-degraded-banner"
+                      className="absolute top-3 left-1/2 z-[var(--z-status,20)] flex w-[min(92%,34rem)] -translate-x-1/2 items-center justify-between gap-3 rounded-xl border border-state-warning-border bg-state-warning-bg px-4 py-3 text-xs text-state-warning shadow-md"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold">
+                          {mapResilienceState.isContextLost
+                            ? 'Map graphics context interrupted'
+                            : 'Map rendering issue detected'}
+                        </p>
+                        <p className="mt-0.5 text-surface-700 dark:text-surface-800">
+                          {mapResilienceState.isContextLost
+                            ? 'Your device paused map rendering. Reload the map to restore interactive layers.'
+                            : 'Some map layers could not be rendered cleanly. Reload the map to recover.'}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleRemountMapCanvas}
+                          className="min-h-[44px] rounded-lg border border-primary-500 bg-primary-500 px-3.5 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        >
+                          Reload map
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDismissMapDegradedBanner}
+                          className="min-h-[44px] rounded-lg border border-surface-300 bg-surface-50 px-3 py-2 text-xs font-medium text-surface-700 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {!canMountMap ? (
                     <div role="status" aria-live="polite" className="flex h-full w-full items-center justify-center bg-surface-100 dark:bg-surface-200">
                       <span className="sr-only">Loading interactive map</span>
@@ -5999,6 +6125,8 @@ export const MapPage = () => {
                         padding={dynamicCameraPadding}
                         preserveDrawingBuffer={true}
                         initialViewState={initialViewStateRef.current}
+                        onResilienceChange={handleMapResilienceChange}
+                        remountKey={mapCanvasRemountKey}
                       onMove={onMove}
                       onMoveEnd={onMoveEnd}
                       onMouseMove={handleMapMouseMove}
@@ -7049,6 +7177,7 @@ export const MapPage = () => {
                 <Suspense fallback={null}>
                   <DrawControl
                     ref={drawRef}
+                    mode={toMapboxDrawMode(drawMode)}
                     onReady={handleDrawReady}
                     onCreate={onDrawCreate}
                     onUpdate={onDrawUpdate}
@@ -7406,9 +7535,6 @@ export const MapPage = () => {
             </Viewport>
                     </Suspense>
           )}
-          <Suspense fallback={null}>
-            <MapCanvasStatusOverlay activeLayers={sourceManagerActiveLayers} hasSelection={Boolean(selectedErf) || showSpatialBuilder} />
-          </Suspense>
 
             {/* Crosshair Overlay */}
             {showCrosshair && (
@@ -7483,8 +7609,6 @@ export const MapPage = () => {
               onSelectViewpoint={handleSelectViewpoint}
               activeViewpoint={activeViewpoint}
             />
-
-            <GuestMapTip />
 
             {/* MapController + FloatingMapFAB consolidated into UnifiedMapControlStack (below) */}
 

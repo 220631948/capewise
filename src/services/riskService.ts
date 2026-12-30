@@ -271,12 +271,20 @@ export function isCapeFlatsLowLyingCatchment(
   return result;
 }
 
+export interface FloodAndWaterTableRiskOptions {
+  isProvincialFarm?: boolean;
+  municipality?: string | null;
+  district?: string | null;
+}
+
 export interface FloodAndWaterTableRiskResult {
   isFloodHazardArea: boolean;
   isLowLyingCatchment: boolean;
-  waterTableDepthEstimate: '< 1.5m (Shallow)' | '1.5m - 3.0m (Moderate)' | '> 3.0m (Deep)';
-  waterTableDepthM: number;
-  floodRiskTier: 'Critical' | 'High' | 'Moderate' | 'Low';
+  isProvincialScreening: boolean;
+  catchmentJurisdiction: 'coct_metro' | 'western_cape_provincial';
+  waterTableDepthEstimate: '< 1.5m (Shallow)' | '1.5m - 3.0m (Moderate)' | '> 3.0m (Deep)' | 'Unverified (Provincial)';
+  waterTableDepthM: number | null;
+  floodRiskTier: 'Critical' | 'High' | 'Moderate' | 'Low' | 'Unverified';
   catchmentName: string;
   hasStatutoryWarning: boolean;
   statutoryWarning: string | null;
@@ -287,15 +295,24 @@ export interface FloodAndWaterTableRiskResult {
 
 /**
  * Comprehensive evaluator for flood hazard line intersection, Cape Flats stormwater
- * catchment vulnerability, seasonal shallow water table depth, and civil engineering compliance.
+ * catchment vulnerability, seasonal shallow water table depth, and provincial
+ * Western Cape catchment screening.
  */
 export function evaluateFloodAndWaterTableRisk(
   suburbOrAddress?: string | null,
   elevationM?: number | null,
   floodHazardArea?: boolean | null,
-  _coordinates?: [number, number] | null
+  _coordinates?: [number, number] | null,
+  options?: FloodAndWaterTableRiskOptions
 ): FloodAndWaterTableRiskResult {
-  const key = `${suburbOrAddress ?? ''}|${elevationM ?? ''}|${floodHazardArea ? 1 : 0}`;
+  const municipality = (options?.municipality ?? '').trim();
+  const district = (options?.district ?? '').trim();
+  const isNonCoctMunicipality =
+    (municipality.length > 0 && !/city of cape town|cape town metro/i.test(municipality)) ||
+    (district.length > 0 && !/city of cape town|cape town metro/i.test(district));
+  const isProvincial = Boolean(options?.isProvincialFarm || isNonCoctMunicipality);
+
+  const key = `${suburbOrAddress ?? ''}|${elevationM ?? ''}|${floodHazardArea ? 1 : 0}|${isProvincial ? 1 : 0}|${municipality}|${district}`;
 
   const cached = floodRiskEvalCache.get(key);
   if (cached) {
@@ -306,6 +323,38 @@ export function evaluateFloodAndWaterTableRisk(
   }
 
   const isFloodHazardArea = floodHazardArea === true;
+
+  if (isProvincial) {
+    const regionLabel = municipality || district || (suburbOrAddress ?? '').trim() || 'Western Cape';
+    const result: FloodAndWaterTableRiskResult = {
+      isFloodHazardArea,
+      isLowLyingCatchment: false,
+      isProvincialScreening: true,
+      catchmentJurisdiction: 'western_cape_provincial',
+      waterTableDepthEstimate: 'Unverified (Provincial)',
+      waterTableDepthM: null,
+      floodRiskTier: isFloodHazardArea ? 'Critical' : 'Unverified',
+      catchmentName: `${regionLabel} Provincial Catchment (Screening Required)`,
+      hasStatutoryWarning: true,
+      statutoryWarning: isFloodHazardArea
+        ? 'Parcel intersects a mapped flood hazard zone outside the City of Cape Town metro. Obtain a 1:100-year floodline determination and NWA Section 21(c)/(i) watercourse authorisation before development.'
+        : 'Parcel lies outside the Cape Flats aquifer and City of Cape Town urban catchment model. Provincial floodplain, riparian buffer, and groundwater depth require site-specific DWS / Catchment Management Agency screening.',
+      hasWaterTableAlert: false,
+      waterTableAlert: null,
+      recommendations: [
+        'Confirm 1:50 and 1:100-year floodlines with the local municipality and Catchment Management Agency (Breede-Olifants or Berg-Olifants CMA).',
+        'Verify groundwater depth, borehole yield, and aquifer sustainability with a registered hydrogeologist and DWS WARMS records.',
+        'Confirm National Water Act 36 of 1998 Section 21(c) and Section 21(i) authorisation before constructing dams, weirs, crossings, or structures near watercourses.',
+      ],
+    };
+
+    if (floodRiskEvalCache.size >= CACHE_LIMIT) {
+      floodRiskEvalCache.clear();
+    }
+    floodRiskEvalCache.set(key, result);
+    return result;
+  }
+
   const isLowLying = isCapeFlatsLowLyingCatchment(suburbOrAddress, elevationM, floodHazardArea);
 
   // Suburb check for specific catchment branding using pre-compiled regex
@@ -369,6 +418,8 @@ export function evaluateFloodAndWaterTableRisk(
   const result: FloodAndWaterTableRiskResult = {
     isFloodHazardArea,
     isLowLyingCatchment: isLowLying,
+    isProvincialScreening: false,
+    catchmentJurisdiction: 'coct_metro',
     waterTableDepthEstimate,
     waterTableDepthM,
     floodRiskTier,
