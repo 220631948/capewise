@@ -52,6 +52,10 @@
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
  *   - 2026-12-29: Removed hardcoded demo parcel defaults from get_property_dossier and added
  *     coordinate-based live cadastre resolution with nullable unverified fallback.
+ *   - 2026-12-30: Wired bylawRagSearch into engineDeps, added live searchCCTParcels fallback
+ *     to get_property_dossier and capewise://dossiers/{erfNumber}, wired v4 DossierEnrichmentHooks
+ *     (nearestFireStation + seasonalSpectralDelta) across all three MCP dossier call sites,
+ *     and removed hardcoded SR1/1450000 defaults from gemini_area_summary.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -82,7 +86,14 @@ import {
   searchCCTParcels,
   type CadastreParcelRecord,
 } from '../source_connectors/cctOpenDataClient.ts';
-import { PropertySpatialContextService } from '../services/PropertySpatialContextService.ts';
+import {
+  PropertySpatialContextService,
+  type DossierEnrichmentHooks,
+  type SeasonalSpectralDelta,
+} from '../services/PropertySpatialContextService.ts';
+import { retrieveBylawsAndNotes } from '../server/rag/lexicalRagService.ts';
+import { findNearestFireStation } from '../services/infrastructure/nearestFireStationService.ts';
+import { searchAndSampleSentinelCog } from '../services/earthObservation/sentinelCogSampler.ts';
 import {
   calculateStatutoryBulk,
   DMS_STATUTORY_DISCLAIMER,
@@ -226,6 +237,66 @@ function isVerifiedActor(actorContext?: McpActorContext | null): actorContext is
 export interface CapewiseMcpServerDeps {
   queryParcelsByCoords?: typeof queryCCTParcelsByCoords;
   queryZoningByCoords?: typeof queryCCTZoningByCoords;
+  searchParcelsByErf?: typeof searchCCTParcels;
+  bylawRagSearch?: AgentEngineDeps['bylawRagSearch'];
+  dossierEnrichmentHooks?: DossierEnrichmentHooks;
+}
+
+/**
+ * Builds default v4 dossier enrichment hooks matching POST /api/context/property-dossier:
+ * nearest CoCT Fire Station (ODP_SPLIT_5/7) and Sentinel-2 L2A seasonal spectral delta.
+ */
+export function createDefaultDossierEnrichmentHooks(): DossierEnrichmentHooks {
+  return {
+    resolveNearestFireStation: (coords) => findNearestFireStation(coords),
+    resolveSeasonalSpectralDelta: async (coords): Promise<SeasonalSpectralDelta> => {
+      const dLat = 40 / 111_320;
+      const dLng = 40 / (111_320 * Math.max(0.1, Math.cos((coords[1] * Math.PI) / 180)));
+      const bbox: [number, number, number, number] = [
+        coords[0] - dLng,
+        coords[1] - dLat,
+        coords[0] + dLng,
+        coords[1] + dLat,
+      ];
+      const now = new Date();
+      const recent = await searchAndSampleSentinelCog(
+        { bbox, daysLookback: 60, maxCloudCover: 25 },
+        { now: () => now },
+      );
+      const priorDate = new Date(now.getTime() - 180 * 24 * 3600 * 1000);
+      const prior = await searchAndSampleSentinelCog(
+        { bbox, daysLookback: 60, maxCloudCover: 25 },
+        { now: () => priorDate },
+      );
+      const recentNdvi = recent.indexComputed ? recent.ndvi?.mean ?? null : null;
+      const priorNdvi = prior.indexComputed ? prior.ndvi?.mean ?? null : null;
+      const recentNdwi = recent.indexComputed ? recent.ndwi?.mean ?? null : null;
+      const priorNdwi = prior.indexComputed ? prior.ndwi?.mean ?? null : null;
+      const recentNbr = recent.indexComputed ? recent.nbr?.mean ?? null : null;
+      const priorNbr = prior.indexComputed ? prior.nbr?.mean ?? null : null;
+      const delta = (a: number | null, b: number | null): number | null =>
+        a !== null && b !== null ? Number((a - b).toFixed(4)) : null;
+      const anyMeasured = recentNdvi !== null || priorNdvi !== null;
+      return {
+        status: anyMeasured ? 'measured' : 'unavailable',
+        recentNdvi,
+        recentNdwi,
+        recentNbr,
+        recentSceneDate: recent.acquisitionDate ?? null,
+        priorNdvi,
+        priorNdwi,
+        priorNbr,
+        priorSceneDate: prior.acquisitionDate ?? null,
+        ndviDelta: delta(recentNdvi, priorNdvi),
+        ndwiDelta: delta(recentNdwi, priorNdwi),
+        nbrDelta: delta(recentNbr, priorNbr),
+        attribution: 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling',
+        unavailableReason: anyMeasured
+          ? null
+          : (recent.indexUnavailableReason ?? 'No clear Sentinel-2 pixels available for seasonal comparison.'),
+      };
+    },
+  };
 }
 
 interface ResolvedLiveCadastreIdentity {
@@ -411,7 +482,9 @@ function findLocalParcelByCoords(lng: number, lat: number): CadastreParcelRecord
   return best;
 }
 
-function createMcpParcelLookup(): NonNullable<AgentEngineDeps['parcelLookup']> {
+function createMcpParcelLookup(
+  searchParcelsByErf: typeof searchCCTParcels = searchCCTParcels
+): NonNullable<AgentEngineDeps['parcelLookup']> {
   return async (input) => {
     if (input.lngLat) {
       const [lng, lat] = assertValidCoordinates(input.lngLat[0], input.lngLat[1]);
@@ -429,7 +502,7 @@ function createMcpParcelLookup(): NonNullable<AgentEngineDeps['parcelLookup']> {
       }
 
       try {
-        const remote = await searchCCTParcels(cleanErf);
+        const remote = await searchParcelsByErf(cleanErf);
         if (remote?.features && remote.features.length > 0) {
           const first = remote.features[0];
           const scrubbedProps = scrubPayloadDeep((first.properties ?? {}) as Record<string, unknown>);
@@ -535,6 +608,63 @@ export function createCapewiseMcpServerWithDeps(
 ): McpServer {
   const queryParcelsByCoords = deps?.queryParcelsByCoords ?? queryCCTParcelsByCoords;
   const queryZoningByCoords = deps?.queryZoningByCoords ?? queryCCTZoningByCoords;
+  const searchParcelsByErf = deps?.searchParcelsByErf ?? searchCCTParcels;
+  const dossierEnrichmentHooks: DossierEnrichmentHooks =
+    deps?.dossierEnrichmentHooks ?? createDefaultDossierEnrichmentHooks();
+  const defaultBylawRagSearch: NonNullable<AgentEngineDeps['bylawRagSearch']> = async (
+    ragInput,
+    ragCtx
+  ) => {
+    const ragResult = await retrieveBylawsAndNotes(ragInput, {
+      uid: ragCtx.userId,
+      tenantId: ragCtx.tenantId,
+      isSuperAdmin: Boolean(actorContext?.isSuperAdmin),
+    });
+    return {
+      clauses: ragResult.clauses,
+      workspaceRecords: ragResult.workspaceRecords,
+      backend: ragResult.backend,
+      latencyMs: ragResult.latencyMs,
+    };
+  };
+  const resolveLiveParcelByErf = async (
+    query: string
+  ): Promise<{
+    coords: [number, number];
+    identity: ResolvedLiveCadastreIdentity;
+  } | null> => {
+    let remote: Awaited<ReturnType<typeof searchCCTParcels>> | null = null;
+    try {
+      remote = await searchParcelsByErf(query);
+    } catch {
+      return null;
+    }
+    const first = remote?.features?.[0];
+    if (!first) return null;
+
+    const rawCoord = extractRemotePolygonCoord(first.geometry);
+    if (!rawCoord) {
+      throw new McpError(
+        ErrorCode.InvalidParams,
+        `InvalidParams: Remote parcel matched for '${query}' lacked simple Polygon geometry; coordinates omitted to avoid fabrication.`
+      );
+    }
+    const validatedCoords = assertValidCoordinates(rawCoord[0], rawCoord[1]);
+    const prelim = extractLiveCadastreIdentity(first);
+    let zoningFeature: { properties?: Record<string, unknown> } | undefined = undefined;
+    if (!prelim.zoningCode) {
+      try {
+        const zoningData = await queryZoningByCoords(validatedCoords[0], validatedCoords[1]);
+        zoningFeature = zoningData?.features?.[0];
+      } catch {
+        // Continue without zoning if upstream zoning query fails
+      }
+    }
+    return {
+      coords: validatedCoords,
+      identity: extractLiveCadastreIdentity(first, zoningFeature),
+    };
+  };
   const server = new McpServer(
     {
       name: 'capewise-mcp',
@@ -560,7 +690,8 @@ export function createCapewiseMcpServerWithDeps(
     fetch: globalThis.fetch.bind(globalThis),
     now: () => new Date(),
     newId: () => crypto.randomUUID(),
-    parcelLookup: createMcpParcelLookup(),
+    parcelLookup: createMcpParcelLookup(searchParcelsByErf),
+    bylawRagSearch: deps?.bylawRagSearch ?? defaultBylawRagSearch,
   };
 
   // ==========================================================================
@@ -641,7 +772,7 @@ export function createCapewiseMcpServerWithDeps(
       // If no in-memory matches found, query live CCT cadastre search fallback
       if (matches.length === 0) {
         try {
-          const cctRes = await searchCCTParcels(cleanQuery);
+          const cctRes = await searchParcelsByErf(cleanQuery);
           if (cctRes?.features && Array.isArray(cctRes.features)) {
             for (const f of cctRes.features) {
               const props = f.properties || {};
@@ -764,7 +895,8 @@ export function createCapewiseMcpServerWithDeps(
           }
         }
       } else if (args.erfNumber || args.address) {
-        const q = (args.erfNumber || args.address || '').toLowerCase().trim();
+        const rawQuery = (args.erfNumber || args.address || '').trim();
+        const q = rawQuery.toLowerCase();
         resolvedParcel = CADASTRE_PARCELS_STORE.find(
           (p) =>
             p.erfNumber.toLowerCase() === q ||
@@ -773,6 +905,12 @@ export function createCapewiseMcpServerWithDeps(
         );
         if (resolvedParcel) {
           coords = [resolvedParcel.center.lng, resolvedParcel.center.lat];
+        } else if (rawQuery) {
+          const liveResolved = await resolveLiveParcelByErf(rawQuery);
+          if (liveResolved) {
+            coords = liveResolved.coords;
+            liveCadastreIdentity = liveResolved.identity;
+          }
         }
       }
 
@@ -794,14 +932,17 @@ export function createCapewiseMcpServerWithDeps(
         null;
 
       try {
-        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
-          erfNumber: erf,
-          coordinates: coords,
-          address: addr,
-          suburb,
-          zoningCode: zoning,
-          marketValuationZar: valuation,
-        });
+        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
+          {
+            erfNumber: erf,
+            coordinates: coords,
+            address: addr,
+            suburb,
+            zoningCode: zoning,
+            marketValuationZar: valuation,
+          },
+          dossierEnrichmentHooks
+        );
 
         const scrubbedDossier = scrubPayloadDeep(dossier);
 
@@ -809,10 +950,12 @@ export function createCapewiseMcpServerWithDeps(
           content: [
             {
               type: 'text',
-              text: JSON.stringify(
-                { success: true, actor: actorLabel, dossier: scrubbedDossier },
-                null,
-                2
+              text: enforceMcpResponseBudget(
+                JSON.stringify(
+                  { success: true, actor: actorLabel, dossier: scrubbedDossier },
+                  null,
+                  2
+                )
               ),
             },
           ],
@@ -1166,20 +1309,63 @@ export function createCapewiseMcpServerWithDeps(
             const center = args.center as [number, number];
             const [lon, lat] = assertValidCoordinates(center[0], center[1]);
             const erfNumber = typeof args.erfNumber === 'string' ? args.erfNumber.trim() : undefined;
-            const localParcel =
-              (erfNumber ? findLocalParcelByErf(erfNumber) : undefined) ??
-              findLocalParcelByCoords(lon, lat);
+            const localParcel = erfNumber ? findLocalParcelByErf(erfNumber) : undefined;
+
+            let liveCadastreIdentity: ResolvedLiveCadastreIdentity | null = null;
+            if (!localParcel) {
+              try {
+                let matchedFeature: { properties?: Record<string, unknown> } | undefined = undefined;
+                if (erfNumber) {
+                  try {
+                    const remoteByErf = await searchParcelsByErf(erfNumber);
+                    matchedFeature = remoteByErf?.features?.[0];
+                  } catch {
+                    // Fall back to coordinate lookup
+                  }
+                }
+                if (!matchedFeature) {
+                  const parcelData = await queryParcelsByCoords(lon, lat);
+                  matchedFeature = parcelData?.features?.[0];
+                }
+                if (matchedFeature) {
+                  let zoningFeature: { properties?: Record<string, unknown> } | undefined = undefined;
+                  const prelim = extractLiveCadastreIdentity(matchedFeature);
+                  if (!prelim.zoningCode) {
+                    try {
+                      const zoningData = await queryZoningByCoords(lon, lat);
+                      zoningFeature = zoningData?.features?.[0];
+                    } catch {
+                      // Continue without zoning if upstream zoning query fails
+                    }
+                  }
+                  liveCadastreIdentity = extractLiveCadastreIdentity(matchedFeature, zoningFeature);
+                }
+              } catch {
+                liveCadastreIdentity = null;
+              }
+            }
+
+            const resolvedErf =
+              erfNumber || localParcel?.erfNumber || liveCadastreIdentity?.erfNumber || null;
+            const resolvedAddress = localParcel?.address ?? liveCadastreIdentity?.address ?? null;
+            const resolvedSuburb = localParcel?.suburb ?? liveCadastreIdentity?.suburb ?? null;
+            const resolvedZoning = localParcel?.zoningCode ?? liveCadastreIdentity?.zoningCode ?? null;
+            const resolvedValuation =
+              localParcel?.valuationZar ?? liveCadastreIdentity?.marketValuationZar ?? null;
 
             let dossierSummary: unknown = null;
             try {
-              const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
-                erfNumber: erfNumber || localParcel?.erfNumber || 'unregistered',
-                coordinates: [lon, lat],
-                address: localParcel?.address || `Parcel at [${lon.toFixed(4)}, ${lat.toFixed(4)}]`,
-                suburb: localParcel?.suburb || 'Cape Town',
-                zoningCode: localParcel?.zoningCode || 'SR1',
-                marketValuationZar: localParcel?.valuationZar || 1450000,
-              });
+              const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
+                {
+                  erfNumber: resolvedErf,
+                  coordinates: [lon, lat],
+                  address: resolvedAddress,
+                  suburb: resolvedSuburb,
+                  zoningCode: resolvedZoning,
+                  marketValuationZar: resolvedValuation,
+                },
+                dossierEnrichmentHooks
+              );
               dossierSummary = scrubPayloadDeep(dossier);
             } catch {
               dossierSummary = null;
@@ -1207,25 +1393,27 @@ export function createCapewiseMcpServerWithDeps(
               content: [
                 {
                   type: 'text',
-                  text: JSON.stringify(
-                    {
-                      success: true,
-                      tool: tool.name,
-                      traceId: ctx.traceId,
-                      actor: actorLabel,
-                      tier: tool.tier,
-                      synthesisMode: 'mcp-server-side',
-                      center: [lon, lat],
-                      erfNumber: erfNumber || localParcel?.erfNumber || null,
-                      parcelRef: typeof args.parcelRef === 'string' ? args.parcelRef : null,
-                      include: Array.isArray(args.include) ? args.include : null,
-                      dossier: dossierSummary,
-                      evidence,
-                      statutoryDisclaimer:
-                        'AI-generated area synthesis is indicative and advisory only. Official zoning, municipal rates, heritage, and flood determinations must be verified with the City of Cape Town.',
-                    },
-                    null,
-                    2
+                  text: enforceMcpResponseBudget(
+                    JSON.stringify(
+                      {
+                        success: true,
+                        tool: tool.name,
+                        traceId: ctx.traceId,
+                        actor: actorLabel,
+                        tier: tool.tier,
+                        synthesisMode: 'mcp-server-side',
+                        center: [lon, lat],
+                        erfNumber: resolvedErf,
+                        parcelRef: typeof args.parcelRef === 'string' ? args.parcelRef : null,
+                        include: Array.isArray(args.include) ? args.include : null,
+                        dossier: dossierSummary,
+                        evidence,
+                        statutoryDisclaimer:
+                          'AI-generated area synthesis is indicative and advisory only. Official zoning, municipal rates, heritage, and flood determinations must be verified with the City of Cape Town.',
+                      },
+                      null,
+                      2
+                    )
                   ),
                 },
               ],
@@ -1482,7 +1670,7 @@ export function createCapewiseMcpServerWithDeps(
       }
 
       try {
-        const remote = await searchCCTParcels(erfNumber);
+        const remote = await searchParcelsByErf(erfNumber);
         const first = remote?.features?.[0];
         if (first) {
           const props = (first.properties ?? {}) as Record<string, unknown>;
@@ -1564,23 +1752,48 @@ export function createCapewiseMcpServerWithDeps(
       }
 
       const localParcel = findLocalParcelByErf(erfNumber);
-      if (!localParcel) {
-        throw new McpError(
-          ErrorCode.InvalidParams,
-          `Dossier resource not found for erfNumber '${erfNumber}'.`
-        );
+      let coords: [number, number];
+      let resolvedErf: string | null;
+      let resolvedAddress: string | null;
+      let resolvedSuburb: string | null;
+      let resolvedZoning: string | null;
+      let resolvedValuation: number | null;
+
+      if (localParcel) {
+        coords = assertValidCoordinates(localParcel.center.lng, localParcel.center.lat);
+        resolvedErf = localParcel.erfNumber;
+        resolvedAddress = localParcel.address;
+        resolvedSuburb = localParcel.suburb;
+        resolvedZoning = localParcel.zoningCode;
+        resolvedValuation = localParcel.valuationZar;
+      } else {
+        const liveResolved = await resolveLiveParcelByErf(erfNumber);
+        if (!liveResolved) {
+          throw new McpError(
+            ErrorCode.InvalidParams,
+            `Dossier resource not found for erfNumber '${erfNumber}'.`
+          );
+        }
+        coords = liveResolved.coords;
+        resolvedErf = liveResolved.identity.erfNumber ?? erfNumber;
+        resolvedAddress = liveResolved.identity.address;
+        resolvedSuburb = liveResolved.identity.suburb;
+        resolvedZoning = liveResolved.identity.zoningCode;
+        resolvedValuation = liveResolved.identity.marketValuationZar;
       }
 
-      const coords = assertValidCoordinates(localParcel.center.lng, localParcel.center.lat);
       try {
-        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
-          erfNumber: localParcel.erfNumber,
-          coordinates: coords,
-          address: localParcel.address,
-          suburb: localParcel.suburb,
-          zoningCode: localParcel.zoningCode,
-          marketValuationZar: localParcel.valuationZar,
-        });
+        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
+          {
+            erfNumber: resolvedErf,
+            coordinates: coords,
+            address: resolvedAddress,
+            suburb: resolvedSuburb,
+            zoningCode: resolvedZoning,
+            marketValuationZar: resolvedValuation,
+          },
+          dossierEnrichmentHooks
+        );
 
         const scrubbedDossier = scrubPayloadDeep(dossier);
 
@@ -1589,19 +1802,24 @@ export function createCapewiseMcpServerWithDeps(
             {
               uri: uri.href,
               mimeType: 'application/json',
-              text: JSON.stringify(
-                {
-                  actor: actorLabel,
-                  dossier: scrubbedDossier,
-                  statutoryDisclaimer: RATES_STATUTORY_DISCLAIMER,
-                },
-                null,
-                2
+              text: enforceMcpResponseBudget(
+                JSON.stringify(
+                  {
+                    actor: actorLabel,
+                    dossier: scrubbedDossier,
+                    statutoryDisclaimer: RATES_STATUTORY_DISCLAIMER,
+                  },
+                  null,
+                  2
+                )
               ),
             },
           ],
         };
       } catch (err: unknown) {
+        if (err instanceof McpError) {
+          throw err;
+        }
         const msg = err instanceof Error ? err.message : String(err);
         throw new McpError(ErrorCode.InternalError, `Failed assembling dossier resource: ${msg}`);
       }
