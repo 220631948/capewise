@@ -87,6 +87,8 @@ import {
 } from '../../services/planning/HousingSuitabilityService.ts';
 import { InfrastructureDemandService } from '../../services/planning/InfrastructureDemandService.ts';
 import { PlanningAgentRuntime } from '../../services/planning/PlanningAgentRuntime.ts';
+import { FifteenMinuteCityService } from '../../services/planning/FifteenMinuteCityService.ts';
+import { AccessibilityScorecardService } from '../../services/urban/AccessibilityScorecardService.ts';
 import { CAPE_TOWN_MUNICIPAL_AREAS } from '../../utils/capeTownMunicipalSearch.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
 import type { ParcelRecord } from '../../types/domain.ts';
@@ -175,6 +177,7 @@ export interface PlanningWorkspaceDependencies {
   getBigQueryClient?: () => PlanningBigQueryClientLike | null;
   setBigQueryClient?: (client: PlanningBigQueryClientLike) => void;
   createBigQueryClient?: () => PlanningBigQueryClientLike;
+  accessibilityScorecardService?: Pick<AccessibilityScorecardService, 'computeScorecard'>;
   fetchImpl?: typeof fetch;
   isCommercialClearanceApproved?: () => boolean;
   increment?: (n: number) => unknown;
@@ -752,90 +755,70 @@ function buildInfrastructureScenario(
   return { result, provenance };
 }
 
-function buildAccessibilityProfile(
+async function buildAccessibilityProfile(
   center: [number, number],
   suburb: string,
   activeParcel: ParcelRecord | null,
-  commercialClearanceApproved: boolean,
-  bqSummary: { featureCount: number; amenityCount: number; available: boolean },
+  accessibilityService: Pick<AccessibilityScorecardService, 'computeScorecard'>,
   nowIso: string,
-): { profile: FifteenMinuteCityProfile | null; provenance: StudioProvenance } {
-  if (!commercialClearanceApproved && !bqSummary.available) {
+): Promise<{ profile: FifteenMinuteCityProfile | null; provenance: StudioProvenance }> {
+  const parcelSg26 = String(
+    (activeParcel as { sg26?: string } | null)?.sg26 ||
+      activeParcel?.id ||
+      `suburb-${normalizeName(suburb)}`,
+  );
+
+  try {
+    const scorecard = await accessibilityService.computeScorecard(parcelSg26, center);
+    const projected = FifteenMinuteCityService.profileFromScorecard(
+      scorecard,
+      center,
+      activeParcel?.id,
+    );
+
+    if (scorecard.status !== 'available' || projected.status !== 'available') {
+      return {
+        profile: null,
+        provenance: {
+          source: 'Pedestrian Street-Network Routing',
+          custodian: 'OpenStreetMap Contributors (ODbL) / CapeWise Routing',
+          lastUpdated: nowIso.slice(0, 10),
+          version: scorecard.provenance.networkVersion,
+          availability: 'unavailable',
+          note:
+            scorecard.unavailableReason ||
+            'Routed pedestrian street-network accessibility is currently unavailable for this geography.',
+        },
+      };
+    }
+
+    return {
+      profile: projected,
+      provenance: {
+        source: 'Pedestrian Street-Network Routing + Local Amenity Catalog',
+        custodian: 'OpenStreetMap Contributors (ODbL) / City of Cape Town Open Data',
+        lastUpdated: nowIso.slice(0, 10),
+        version: scorecard.provenance.networkVersion,
+        availability: 'live',
+        note: `Routed 5/10/15-minute pedestrian street-network isochrones evaluated for ${suburb} (${scorecard.provenance.networkVersion}).`,
+      },
+    };
+  } catch (err: unknown) {
     return {
       profile: null,
       provenance: {
-        source: 'CoCT Social Facilities & Transit Layers',
-        custodian: 'City of Cape Town Open Data Portal',
+        source: 'Pedestrian Street-Network Routing',
+        custodian: 'OpenStreetMap Contributors (ODbL) / CapeWise Routing',
         lastUpdated: nowIso.slice(0, 10),
-        version: 'COCT-GATED',
-        availability: 'gated',
-        note: 'Municipal social facility and transit layers require commercial redistribution clearance before activation.',
+        version: 'unavailable',
+        availability: 'unavailable',
+        note:
+          err instanceof Error
+            ? err.message
+            : 'Routed pedestrian street-network accessibility evaluation failed.',
       },
     };
   }
-
-  const baseScore = Math.min(92, Math.max(35, Math.round(45 + Math.log10(Math.max(1, bqSummary.amenityCount + 1)) * 22)));
-  const radiusDeg = (minutes: number) => (minutes * 75) / 111_320;
-  const makeRing = (r: number): [number, number][][] => [
-    [
-      [center[0] - r, center[1] - r],
-      [center[0] + r, center[1] - r],
-      [center[0] + r, center[1] + r],
-      [center[0] - r, center[1] + r],
-      [center[0] - r, center[1] - r],
-    ],
-  ];
-
-  const emptyCoverage = {
-    school: 0,
-    early_childhood: 0,
-    clinic: 0,
-    hospital: 0,
-    library: 0,
-    park_open_space: 0,
-    sports_facility: 0,
-    public_transport_stop: 0,
-    employment_hub: 0,
-    food_grocery: 0,
-    civic_social_service: 0,
-    digital_access_centre: 0,
-  };
-
-  const profile: FifteenMinuteCityProfile = {
-    id: `access-${activeParcel?.id ?? normalizeName(suburb)}`,
-    parcelId: activeParcel?.id,
-    originCoordinates: center,
-    overallScore: baseScore,
-    walkingScore: baseScore,
-    cyclingScore: Math.min(100, baseScore + 8),
-    transitScore: Math.max(25, baseScore - 5),
-    isochroneBands: [5, 10, 15].map((minutes) => ({
-      timeMinutes: minutes,
-      mode: 'walking',
-      geometryKind: 'straight-line-estimate',
-      polygon: makeRing(radiusDeg(minutes)),
-      destinationsCovered: [],
-      categoryCoverage: { ...emptyCoverage },
-    })),
-    missingDestinations: [],
-    keyRecommendations: [
-      `Straight-line radial catchment estimate centered on ${suburb}. Verify walking routes against local street topology.`,
-    ],
-    evaluatedAt: nowIso,
-    networkDatasetVersion: 'OSM-BQ-2025',
-  };
-
-  return {
-    profile,
-    provenance: {
-      source: 'OpenStreetMap Amenities (BigQuery)',
-      custodian: 'OpenStreetMap Contributors (ODbL)',
-      lastUpdated: nowIso.slice(0, 10),
-      version: 'OSM-BQ-2025',
-      availability: 'derived',
-      note: 'Radial straight-line distance estimate; not a routed street network isochrone.',
-    },
-  };
 }
 
 function buildClimateProfile(
@@ -1159,12 +1142,13 @@ export function createPlanningWorkspaceGetHandler(
         verified.tenantId,
         nowIso,
       );
-      const accessibility = buildAccessibilityProfile(
+      const accessibilityService =
+        deps.accessibilityScorecardService ?? new AccessibilityScorecardService();
+      const accessibility = await buildAccessibilityProfile(
         center,
         resolvedSuburb,
         activeParcel,
-        commercialClearanceApproved,
-        bqSummary,
+        accessibilityService,
         nowIso,
       );
       const climate = buildClimateProfile(

@@ -9,7 +9,8 @@
  * RESPONSIBILITIES:
  *   - Render walk score and transit accessibility indicators
  *   - Display categorized amenity counts (schools, clinics, grocery, parks, bus, rail)
- *   - Enforce mandatory statutory disclosure: "Straight-Line Estimate (~5/10/15 min; unrouted)"
+ *   - Display provenance-driven routed street-network dataset notice when available
+ *   - Surface explicit unavailable or error notices when routing data cannot be loaded
  *   - Full WCAG AA contrast and surface-50..950 token discipline
  *
  * ARCHITECTURE ROLE:
@@ -41,7 +42,6 @@ import {
   Hospital,
   ShoppingBag,
   Trees,
-  AlertCircle,
   Info,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -50,12 +50,14 @@ import type { AccessibilityScorecard } from '@/types/accessibilityScorecard';
 export interface AccessibilityScorecardCardProps {
   scorecard: AccessibilityScorecard | null;
   isLoading?: boolean;
+  error?: string | null;
   className?: string;
 }
 
 export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProps> = ({
   scorecard,
   isLoading = false,
+  error = null,
   className,
 }) => {
   if (isLoading) {
@@ -109,7 +111,8 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
             Accessibility data unavailable for this parcel
           </p>
           <p className="text-[11px] leading-relaxed text-fg-secondary">
-            {scorecard?.unavailableReason ||
+            {error ||
+              scorecard?.unavailableReason ||
               'Live walkability, transit proximity, and 15-minute amenity counts are not currently connected for this parcel.'}
           </p>
         </div>
@@ -271,14 +274,14 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
         </div>
       </div>
 
-      {/* Mandatory Statutory & Methodological Disclaimer */}
+      {/* Routed Street-Network Provenance Notice */}
       <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-[11px] text-fg-secondary space-y-1">
         <div className="flex items-center gap-1.5 font-medium text-fg-secondary">
-          <AlertCircle className="h-3.5 w-3.5 text-surface-500 shrink-0" />
-          <span>Straight-Line Estimate Notice (SPEC-UPDATE-087)</span>
+          <Info className="h-3.5 w-3.5 text-surface-500 shrink-0" aria-hidden="true" />
+          <span>Routed Street-Network Provenance ({scorecard.provenance.networkVersion})</span>
         </div>
         <p className="leading-relaxed text-[10px] text-fg-secondary">
-          Isochrone radii represent straight-line geodesic distance estimates (~5/10/15 min walking; unrouted). Terrain slope, perimeter walls, and pedestrian access gates may alter actual walking duration.
+          Walkability, transit proximity, and 5/10/15-minute catchments are evaluated along the routed pedestrian street network (dataset {scorecard.provenance.networkVersion}). Terrain slope, security access controls, and seasonal closures may affect actual walking duration.
         </p>
       </div>
     </div>

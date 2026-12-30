@@ -72,11 +72,13 @@
  * ============================================================
  */
 
-import React, { lazy, Suspense, useState, useEffect } from 'react';
+import React, { lazy, Suspense, useContext, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { ErfRecord } from '@/types/spatial';
-import { ParcelPotentialService } from '@/services/planning/ParcelPotentialService';
 import { ParcelPotentialProfile } from '@/types/planning';
+import { AuthContext } from '@/contexts/AuthContext';
+import { auth } from '@/lib/firebase';
+import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
 import { Button } from '@/components/ui/Button';
 import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
@@ -142,6 +144,7 @@ export interface ParcelPlanningTabProps {
   onConstructionYearChange?: (year: number | null) => void;
   blockerClientDeps?: StatutoryBlockerClientDeps;
   blockerDebounceMs?: number;
+  potentialFetchImpl?: typeof fetch;
 }
 
 export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
@@ -150,8 +153,10 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   onConstructionYearChange,
   blockerClientDeps,
   blockerDebounceMs,
+  potentialFetchImpl,
 }) => {
   const navigate = useNavigate();
+  const authCtx = useContext(AuthContext);
 
   // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029)
   const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'>('rights_matrix');
@@ -185,11 +190,6 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
     onConstructionYearChange?.(year);
   };
 
-  // Potential Profile State
-  const [potentialProfile, setPotentialProfile] = useState<ParcelPotentialProfile | null>(null);
-  const [isLoadingPotential, setIsLoadingPotential] = useState(true);
-  const [potentialError, setPotentialError] = useState<string | null>(null);
-
   // Environmental Hazard Assessment (PBI-016 / QDR-088)
   const envHazardAssessment = React.useMemo(() => {
     const featAny = feature as unknown as Record<string, any>;
@@ -206,47 +206,62 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
     }
   }, [feature]);
 
+  const parcelId = String(feature.id || feature.erfNumber || '').trim();
 
-  const featureRef = React.useRef(feature);
-  featureRef.current = feature;
+  // Load server-computed parcel potential profile (routed accessibility + climate + zoning)
+  const {
+    data: potentialProfile,
+    isLoading: isLoadingPotential,
+    error: potentialFetchError,
+    refetch: handleRetryPotential,
+  } = useParcelAsyncFetch<ParcelPotentialProfile>({
+    parcelKey: parcelId || null,
+    enabled: Boolean(parcelId),
+    fetcher: async (signal) => {
+      if (!parcelId) return null;
+      const activeUser = authCtx?.user ?? auth?.currentUser ?? null;
+      let token: string | null = null;
+      if (activeUser && typeof activeUser.getIdToken === 'function') {
+        token = await activeUser.getIdToken().catch(() => null);
+      }
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+      };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const fetchFn = potentialFetchImpl ?? fetch;
+      const response = await fetchFn(
+        `/api/planning/parcel/${encodeURIComponent(parcelId)}/potential`,
+        {
+          method: 'GET',
+          headers,
+          signal,
+        },
+      );
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => ({}))) as {
+          error?: string;
+          message?: string;
+        };
+        throw new Error(
+          payload.error ||
+            payload.message ||
+            `Potential evaluation failed (HTTP ${response.status}).`,
+        );
+      }
+      const payload = (await response.json()) as {
+        success?: boolean;
+        data?: ParcelPotentialProfile;
+      };
+      if (!payload?.data) {
+        throw new Error('Potential evaluation returned an empty response.');
+      }
+      return payload.data;
+    },
+  });
 
-  // Load baseline potential score on mount or feature change
-  useEffect(() => {
-    let isMounted = true;
-    setIsLoadingPotential(true);
-    setPotentialError(null);
-
-    ParcelPotentialService.evaluateParcelPotential(featureRef.current)
-      .then(profile => {
-        if (isMounted) {
-          setPotentialProfile(profile);
-          setIsLoadingPotential(false);
-        }
-      })
-      .catch(err => {
-        console.warn('Failed to compute parcel potential profile:', err);
-        if (isMounted) {
-          setPotentialError(err instanceof Error ? err.message : 'Potential evaluation failed.');
-          setIsLoadingPotential(false);
-        }
-      });
-
-    return () => { isMounted = false; };
-  }, [feature.id, feature.erfNumber]);
-
-  const handleRetryPotential = () => {
-    setIsLoadingPotential(true);
-    setPotentialError(null);
-    ParcelPotentialService.evaluateParcelPotential(feature)
-      .then(profile => {
-        setPotentialProfile(profile);
-        setIsLoadingPotential(false);
-      })
-      .catch(err => {
-        setPotentialError(err instanceof Error ? err.message : 'Potential evaluation failed.');
-        setIsLoadingPotential(false);
-      });
-  };
+  const potentialError = potentialFetchError?.message ?? null;
 
   const feasibilityTier = !potentialProfile
     ? 'Insufficient data'

@@ -59,7 +59,7 @@
  * ============================================================
  */
 
-import React from 'react';
+import React, { useContext } from 'react';
 import { 
   Building2, 
   Map, 
@@ -82,6 +82,10 @@ import { detectOwnershipChange } from '@/services/ownershipService';
 import { cn, scrubPopiaData } from '@/lib/utils';
 import { DossierTierComparisonTable } from '@/components/commercial/DossierTierComparisonTable';
 import { useToast } from '@/components/ui/useToast';
+import { AuthContext } from '@/contexts/AuthContext';
+import { auth } from '@/lib/firebase';
+import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
+import type { AccessibilityScorecard } from '@/types/accessibilityScorecard';
 import type { DrawerTabComponentProps } from './types';
 
 export function resolveParcelAreaSqm(feature: DrawerTabComponentProps['feature']): number | null {
@@ -160,11 +164,66 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
   className,
 }) => {
   const { toast } = useToast();
+  const authCtx = useContext(AuthContext);
   const erfLabel = feature ? `ERF ${feature.erfNumber || feature.id}` : 'this parcel';
   const featAny = feature as unknown as Record<string, unknown>;
   const resolvedAreaSqm = resolveParcelAreaSqm(feature);
+  const parcelCoords = resolveParcelCoordinates(feature);
+  const parcelSg26 = String(
+    (featAny.sg26 as string | undefined) ||
+      (feature.properties as Record<string, unknown> | undefined)?.sg26 ||
+      feature.id ||
+      feature.erfNumber ||
+      '',
+  ).trim();
   const { category: zoningCategoryLabel, code: zoningCodeLabel, rawCode: rawZoningCodeLabel } =
     resolveParcelZoningLabels(feature);
+
+  const {
+    data: accessibilityScorecard,
+    isLoading: isAccessibilityLoading,
+    error: accessibilityError,
+  } = useParcelAsyncFetch<AccessibilityScorecard>({
+    parcelKey: parcelSg26 || null,
+    enabled: Boolean(parcelSg26 && parcelCoords),
+    deps: [parcelCoords?.[0] ?? null, parcelCoords?.[1] ?? null],
+    fetcher: async (signal) => {
+      if (!parcelCoords || !parcelSg26) return null;
+      const activeUser = authCtx?.user ?? auth?.currentUser ?? null;
+      let token: string | null = null;
+      if (activeUser && typeof activeUser.getIdToken === 'function') {
+        token = await activeUser.getIdToken().catch(() => null);
+      }
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const response = await fetch('/api/accessibility/scorecard', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          parcelSg26,
+          origin: parcelCoords,
+        }),
+        signal,
+      });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => ({}))) as {
+          message?: string;
+          error?: string;
+        };
+        throw new Error(
+          payload.message ||
+            payload.error ||
+            `Accessibility scorecard request failed (HTTP ${response.status}).`,
+        );
+      }
+      return (await response.json()) as AccessibilityScorecard;
+    },
+  });
   return (
     <div className={cn("space-y-4", className)}>
       {/* Enhanced Property Overview Card */}
@@ -329,7 +388,12 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
       <ParcelNotesPanel parcel={feature as unknown as Record<string, unknown>} className="mt-3" />
 
       {/* PBI-053: 15-Minute City & Transit Accessibility Scorecard */}
-      <AccessibilityScorecardCard scorecard={null} className="mt-3" />
+      <AccessibilityScorecardCard
+        scorecard={accessibilityScorecard}
+        isLoading={isAccessibilityLoading}
+        error={accessibilityError?.message ?? null}
+        className="mt-3"
+      />
 
       {/* Raw Source Attributes Expander */}
       <details className="group">

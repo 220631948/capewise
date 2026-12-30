@@ -62,6 +62,13 @@ import {
   type PlanningBigQueryQueryOptions,
 } from './planningWorkspaceRoutes.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
+import { AccessibilityScorecardService } from '../../services/urban/AccessibilityScorecardService.ts';
+import { LocalAmenityCatalog } from '../../services/urban/LocalAmenityCatalog.ts';
+import type {
+  AccessibilityAmenity,
+  AccessibilityNetworkProvider,
+  NetworkContourSet,
+} from '../../types/accessibilityScorecard.ts';
 
 const FIXED_DATE = new Date('2026-12-27T12:00:00.000Z');
 
@@ -201,6 +208,7 @@ interface StartServerOptions {
   suburbs?: SuburbListItem[];
   fetchImpl?: typeof fetch;
   bqRows?: Array<{ feature_count?: number; amenity_count?: number }>;
+  accessibilityScorecardService?: Pick<AccessibilityScorecardService, 'computeScorecard'>;
 }
 
 async function startTestServer(opts: StartServerOptions = {}) {
@@ -252,6 +260,7 @@ async function startTestServer(opts: StartServerOptions = {}) {
       cachedBq = c;
     },
     createBigQueryClient: () => mockBqClient,
+    accessibilityScorecardService: opts.accessibilityScorecardService,
     fetchImpl:
       opts.fetchImpl ??
       (async () =>
@@ -703,4 +712,99 @@ test('stripPopiaPii runs in linear time on adversarial inputs without ReDoS', ()
     stripPopiaPii('Contact user+tag@sub.capetown.gov.za. or 082 555 1234, ID 8501015009087.'),
     'Contact [redacted-email]. or [redacted-phone], ID [redacted-id].',
   );
+});
+
+test('GET /api/planning/workspace returns routed-network bands and real categoryCoverage when Valhalla is available', async () => {
+  const makePolygon = (lng: number, lat: number, d: number, minutes: number): GeoJSON.Feature<GeoJSON.Polygon> => ({
+    type: 'Feature',
+    properties: { minutes },
+    geometry: {
+      type: 'Polygon',
+      coordinates: [[
+        [lng - d, lat - d],
+        [lng + d, lat - d],
+        [lng + d, lat + d],
+        [lng - d, lat + d],
+        [lng - d, lat - d],
+      ]],
+    },
+  });
+
+  const provider: AccessibilityNetworkProvider = {
+    async getContours({ origin }) {
+      const [lng, lat] = origin;
+      const contours: NetworkContourSet = {
+        minutes5: makePolygon(lng, lat, 0.002, 5),
+        minutes10: makePolygon(lng, lat, 0.004, 10),
+        minutes15: makePolygon(lng, lat, 0.006, 15),
+        networkVersion: 'valhalla-osm-wc-2026-q4',
+      };
+      return { status: 'available', contours };
+    },
+  };
+
+  const amenities: AccessibilityAmenity[] = [
+    {
+      id: 'school-1',
+      category: 'schools',
+      geometry: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [18.3895, -33.9165] } },
+    },
+    {
+      id: 'grocery-1',
+      category: 'groceryRetail',
+      geometry: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [18.3892, -33.9162] } },
+    },
+    {
+      id: 'bus-1',
+      category: 'mycitiBusStops',
+      geometry: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [18.3891, -33.9161] } },
+    },
+  ];
+
+  const scorecardService = new AccessibilityScorecardService({
+    networkProvider: provider,
+    amenityCatalog: new LocalAmenityCatalog({
+      snapshot: {
+        version: 'test-catalog',
+        refreshedAt: FIXED_DATE.toISOString(),
+        sourceAttribution: 'Test',
+        amenities,
+      },
+    }),
+  });
+
+  const { baseUrl } = await startTestServer({
+    accessibilityScorecardService: scorecardService,
+  });
+
+  const res = await fetch(`${baseUrl}/api/planning/workspace?suburb=Sea+Point&lng=18.389&lat=-33.916`);
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as Record<string, any>;
+
+  const acc = body.studios.accessibility;
+  assert.equal(acc.provenance.availability, 'live');
+  assert.equal(acc.provenance.version, 'valhalla-osm-wc-2026-q4');
+  assert.ok(acc.profile, 'Expected live routed accessibility profile');
+  assert.equal(acc.profile.status, 'available');
+  assert.equal(acc.profile.networkDatasetVersion, 'valhalla-osm-wc-2026-q4');
+  assert.equal(acc.profile.isochroneBands.length, 3);
+  for (const band of acc.profile.isochroneBands) {
+    assert.equal(band.geometryKind, 'routed-network');
+  }
+  const band15 = acc.profile.isochroneBands.find((b: { timeMinutes: number }) => b.timeMinutes === 15);
+  assert.equal(band15.categoryCoverage.school, 1);
+  assert.equal(band15.categoryCoverage.food_grocery, 1);
+  assert.equal(band15.categoryCoverage.public_transport_stop, 1);
+});
+
+test('GET /api/planning/workspace returns explicit unavailable state with no synthetic rings when routing is unavailable', async () => {
+  const { baseUrl } = await startTestServer();
+  const res = await fetch(`${baseUrl}/api/planning/workspace?suburb=Sea+Point&lng=18.389&lat=-33.916`);
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as Record<string, any>;
+
+  const acc = body.studios.accessibility;
+  assert.equal(acc.profile, null);
+  assert.equal(acc.provenance.availability, 'unavailable');
+  assert.ok(typeof acc.provenance.note === 'string' && acc.provenance.note.length > 0);
 });

@@ -4,7 +4,7 @@
  * PURPOSE:
  *   Unit tests for AccessibilityScorecardCard (PBI-053).
  *   Verifies 15-minute city walk score rendering, amenity counts,
- *   loading skeletons, and mandatory straight-line estimate notice.
+ *   loading skeletons, error notices, and routed street-network provenance notice.
  * ============================================================
  */
 
@@ -47,13 +47,27 @@ test('AccessibilityScorecardCard renders scores and amenity counts accurately', 
   assert.ok(html.includes('MyCiTi Stops'));
 });
 
-test('AccessibilityScorecardCard displays mandatory Straight-Line Estimate notice', () => {
+test('AccessibilityScorecardCard displays provenance-driven routed street-network notice', () => {
   const html = renderToStaticMarkup(
     React.createElement(AccessibilityScorecardCard, { scorecard: MOCK_SCORECARD })
   );
 
-  assert.ok(html.includes('Straight-Line Estimate Notice'));
-  assert.ok(html.includes('geodesic distance estimates'));
+  assert.ok(html.includes('Routed Street-Network Provenance'));
+  assert.ok(html.includes('OSM_COCT_2026_Q4'));
+  assert.ok(!html.includes('Straight-Line Estimate Notice'), 'must not render hardcoded straight-line notice');
+  assert.ok(!html.includes('SPEC-UPDATE-087'), 'must not leak internal spec governance marker');
+});
+
+test('AccessibilityScorecardCard renders explicit error notice when error prop is provided', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(AccessibilityScorecardCard, {
+      scorecard: null,
+      error: 'Accessibility scorecard request failed (HTTP 503).',
+    })
+  );
+
+  assert.ok(html.includes('Data unavailable'));
+  assert.ok(html.includes('Accessibility scorecard request failed (HTTP 503).'));
 });
 
 test('AccessibilityScorecardCard renders loading skeleton when requested', () => {
