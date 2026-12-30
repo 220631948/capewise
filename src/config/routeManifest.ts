@@ -36,6 +36,8 @@
  *     metadata consumed by App.tsx
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Opened /app/suburbs, /app/areas/:areaId, /app/parcel/:parcelId,
+ *     and /app/areas redirect to guard: 'public' for guest discovery previews.
  *   - 2026-12-25: Moved experimental statutory pre-screeners (/app/planning/wizard
  *     and /app/heritage) from navGroup 'spatial' to 'lab' with explicit 'Preview'
  *     badges while keeping both routes mounted, reachable, and searchable.
@@ -346,7 +348,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     icon: MapPinned,
     iconName: 'MapPinned',
     navGroup: 'spatial',
-    guard: 'auth',
+    guard: 'public',
     showInSidebar: true,
     searchable: true,
     keywords: [
@@ -897,7 +899,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     description: 'Detailed cadastral parcel dossier',
     icon: MapPin,
     iconName: 'MapPin',
-    guard: 'auth',
+    guard: 'public',
     showInSidebar: false,
     searchable: false,
     keywords: ['parcel', 'erf', 'detail'],
@@ -911,7 +913,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     description: 'Detailed precinct and suburb profile',
     icon: Layers,
     iconName: 'Layers',
-    guard: 'auth',
+    guard: 'public',
     showInSidebar: false,
     searchable: false,
     keywords: ['area', 'precinct', 'detail'],
@@ -929,7 +931,7 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     description: 'Legacy alias redirecting to Suburbs & Areas',
     icon: Layers,
     iconName: 'Layers',
-    guard: 'auth',
+    guard: 'public',
     showInSidebar: false,
     searchable: false,
     keywords: ['areas', 'precincts'],
