@@ -150,11 +150,10 @@ function SectionalUnitsLayer({
       const built = units
         .map((u, i) => unitToFeature(u, i))
         .filter((f): f is SectionalFeature => f !== null && f.geometry.type === 'Point');
+      setFeatures(built);
       if (built.length === 0 && units.length > 0) {
         setError('No renderable unit coordinates (all features rejected by bounds/Null-Island guard)');
-        setFeatures([]);
       } else {
-        setFeatures(built);
         setError(null);
       }
     } catch (err: unknown) {
