@@ -35,6 +35,9 @@
  * CHANGE NOTES:
  *   - 2026-12-21: Created to replace free-form req.body.query execution in server.ts
  *     with allowlisted parameterized templates and maximumBytesBilled enforcement.
+ *   - 2026-12-29: Delegated BigQuery OSM templates to
+ *     src/server/connectors/bigqueryOsmConnector.ts and returned HTTP 502/503
+ *     on live query/init failures instead of silent HTTP 200 simulated fallback rows.
  *
  * AI AGENT NOTES:
  *   - Never accept raw SQL strings from the client on this endpoint.
@@ -45,98 +48,23 @@
 
 import type { Request, Response, RequestHandler } from 'express';
 import { BigQuery } from '@google-cloud/bigquery';
+import {
+  BIGQUERY_ANALYTICS_TEMPLATES,
+  BIGQUERY_MAX_BYTES_BILLED,
+  buildAnalyticsTemplateQuery,
+  type BigQueryTemplateDefinition,
+  type BigQueryTemplateId,
+} from '../connectors/bigqueryOsmConnector.ts';
 
-export const BIGQUERY_MAX_BYTES_BILLED = '100000000'; // 100 MB
+export {
+  BIGQUERY_ANALYTICS_TEMPLATES,
+  BIGQUERY_MAX_BYTES_BILLED,
+  type BigQueryTemplateDefinition,
+  type BigQueryTemplateId,
+};
+
 export const BIGQUERY_MIN_LIMIT = 1;
 export const BIGQUERY_MAX_LIMIT = 100;
-
-export type BigQueryTemplateId =
-  | 'cape_town_pois'
-  | 'cbd_building_footprints'
-  | 'main_roads_transit'
-  | 'commercial_retail_zones';
-
-export interface BigQueryTemplateDefinition {
-  readonly id: BigQueryTemplateId;
-  readonly title: string;
-  readonly defaultLimit: number;
-  readonly allowedParams: readonly ['limit'];
-  readonly sql: string;
-}
-
-export const BIGQUERY_ANALYTICS_TEMPLATES: Readonly<Record<BigQueryTemplateId, BigQueryTemplateDefinition>> = Object.freeze({
-  cape_town_pois: Object.freeze({
-    id: 'cape_town_pois',
-    title: 'Cape Town POI Count (Schools & Hospitals)',
-    defaultLimit: 50,
-    allowedParams: ['limit'] as const,
-    sql: [
-      'SELECT',
-      '  osm_id,',
-      '  name,',
-      '  amenity,',
-      '  ST_ASTEXT(geometry) AS geom',
-      'FROM `bigquery-public-data.geo_openstreetmap.planet_features`',
-      "WHERE amenity IN ('school', 'hospital')",
-      '  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)',
-      'LIMIT @limit',
-    ].join('\n'),
-  }),
-  cbd_building_footprints: Object.freeze({
-    id: 'cbd_building_footprints',
-    title: 'High-density Building Footprints (CBD)',
-    defaultLimit: 50,
-    allowedParams: ['limit'] as const,
-    sql: [
-      'SELECT',
-      '  osm_id,',
-      '  name,',
-      '  building,',
-      '  ST_AREA(geometry) AS area_sqm,',
-      '  ST_ASTEXT(geometry) AS geom',
-      'FROM `bigquery-public-data.geo_openstreetmap.planet_features`',
-      'WHERE building IS NOT NULL',
-      '  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 10000)',
-      'ORDER BY area_sqm DESC',
-      'LIMIT @limit',
-    ].join('\n'),
-  }),
-  main_roads_transit: Object.freeze({
-    id: 'main_roads_transit',
-    title: 'Main Roads & Transit Networks',
-    defaultLimit: 100,
-    allowedParams: ['limit'] as const,
-    sql: [
-      'SELECT',
-      '  osm_id,',
-      '  name,',
-      '  highway,',
-      '  ST_ASTEXT(geometry) AS geom',
-      'FROM `bigquery-public-data.geo_openstreetmap.planet_features`',
-      "WHERE highway IN ('motorway', 'primary', 'secondary')",
-      '  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)',
-      'LIMIT @limit',
-    ].join('\n'),
-  }),
-  commercial_retail_zones: Object.freeze({
-    id: 'commercial_retail_zones',
-    title: 'Commercial Retail Zone Points',
-    defaultLimit: 50,
-    allowedParams: ['limit'] as const,
-    sql: [
-      'SELECT',
-      '  osm_id,',
-      '  name,',
-      '  building,',
-      '  shop,',
-      '  ST_ASTEXT(geometry) AS geom',
-      'FROM `bigquery-public-data.geo_openstreetmap.planet_features`',
-      'WHERE shop IS NOT NULL',
-      '  AND ST_DWITHIN(geometry, ST_GEOGPOINT(18.4241, -33.9249), 30000)',
-      'LIMIT @limit',
-    ].join('\n'),
-  }),
-});
 
 export interface ValidatedBigQueryRequest {
   template: BigQueryTemplateDefinition;
@@ -406,40 +334,34 @@ export function createBigQueryAnalyticsHandler(
         client = createClient();
         deps.setBigQueryClient(client);
       } catch (e) {
-        console.warn('BigQuery Client initialization failed, using mock fallback on server.', e);
-        return res.json({
-          rows: getSimulatedRowsForTemplate(template.id, Math.min(params.limit, 1)),
+        console.error('[BigQuery Analytics] Client initialization failed:', e);
+        return res.status(503).json({
+          rows: [],
           templateId: template.id,
-          simulated: true,
+          simulated: false,
           connectionFailed: true,
-          message:
-            'BigQuery failed to initialize due to configuration error. Displaying local simulated data as placeholder.',
+          code: 'BIGQUERY_INIT_FAILED',
+          error: 'BigQuery client failed to initialize due to a server configuration error.',
+          upstreamDetailLogged: true,
         });
       }
     }
 
     try {
-      const options = {
-        query: template.sql,
-        params,
-        parameterMode: 'NAMED' as const,
-        useLegacySql: false as const,
-        maximumBytesBilled: BIGQUERY_MAX_BYTES_BILLED,
-      };
+      const options = buildAnalyticsTemplateQuery(template.id, params.limit);
       const [job] = await client.createQueryJob(options);
       const [rows] = await job.getQueryResults();
       return res.json({ rows, templateId: template.id, simulated: false });
-    } catch (err: any) {
-      console.error('BigQuery error, falling back to mock results:', err);
-      return res.json({
-        rows: getSimulatedRowsForTemplate(template.id, Math.min(params.limit, 2)),
+    } catch (err: unknown) {
+      console.error('[BigQuery Analytics] Live query execution failed:', err);
+      return res.status(502).json({
+        rows: [],
         templateId: template.id,
-        error: 'BigQuery query failed; showing Cape Town OSM preview fallback.',
-        upstreamDetailLogged: true,
-        simulated: true,
+        simulated: false,
         queryFailed: true,
-        message:
-          'Your BigQuery client is instantiated, but the query failed. Showing Cape Town OSM preview fallback.',
+        code: 'BIGQUERY_QUERY_FAILED',
+        error: 'BigQuery query execution failed. Verify upstream schema or retry.',
+        upstreamDetailLogged: true,
       });
     }
   };
