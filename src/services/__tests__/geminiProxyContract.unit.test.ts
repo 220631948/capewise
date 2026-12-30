@@ -208,7 +208,7 @@ describe('geminiService.streamMarketChat contract & SSE streaming', () => {
             status: 400,
             headers: { 'Content-Type': 'application/json' },
           }),
-        expectedSubstring: 'Local Engine Response',
+        expectedSubstring: 'Local Market Analysis',
       },
       {
         name: 'HTTP 429',
@@ -235,7 +235,7 @@ describe('geminiService.streamMarketChat contract & SSE streaming', () => {
             status: 200,
             headers: { 'Content-Type': 'application/json' },
           }),
-        expectedSubstring: 'Local Engine Response',
+        expectedSubstring: 'Local Market Analysis',
       },
     ];
 
