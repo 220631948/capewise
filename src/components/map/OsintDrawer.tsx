@@ -31,6 +31,8 @@
  *     Insight rendering; verification/save actions.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Wired shared useFocusRestoration hook ('osint-drawer') for
+ *     synchronous keyboard focus restoration on close and Escape dismissal.
  *   - Content is advisory; not authoritative legal/valuation data.
  *   - 2026-09-05 a11y: added tablist/tab semantics with aria-selected to view tabs.
  *   - 2026-12-28: Replaced window.print() with lazy pdf-lib vector PDF export via
@@ -43,7 +45,7 @@
  *   - Tag unverified OSINT claims clearly in the UI.
  * ============================================================
  */
-import React, { useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { X, ExternalLink, ShieldCheck, Crosshair, FileText, Download, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
@@ -55,6 +57,7 @@ import { useToast } from '@/components/ui/useToast';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { downloadPdfBytes } from '@/utils/blobDownload';
+import { useFocusRestoration } from '@/hooks/useFocusRestoration';
 
 interface OsintDrawerProps {
   className?: string;
@@ -77,8 +80,24 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<'info' | 'verify'>('info');
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
 
   const drawerOpen = Boolean(isOpen && featureInfo);
+  const { restoreFocus } = useFocusRestoration({
+    isOpen: drawerOpen,
+    overlayId: 'osint-drawer',
+    containerRef,
+    initialFocusRef: headingRef,
+    focusOnOpen: 'when-unanchored',
+    fallbackFocus: fallbackFocusSelector,
+  });
+
+  const handleClose = useCallback(() => {
+    restoreFocus();
+    onClose();
+  }, [restoreFocus, onClose]);
+
   const layerId = featureInfo?.layerId ?? '';
   const feature = featureInfo?.feature;
   const props = feature?.properties || {};
@@ -136,9 +155,10 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({
 
   return (
     <NonModalDrawer
+      ref={containerRef}
       open={drawerOpen}
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open) handleClose();
       }}
       portal={false}
       showOverlay={false}
@@ -147,7 +167,11 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({
     >
       <div className="h-14 flex items-center justify-between px-4 border-b border-surface-200 shrink-0 bg-surface-50">
         <NonModalDrawerTitle asChild>
-          <h2 className="font-semibold text-surface-900 text-sm flex items-center gap-2 capitalize">
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            className="font-semibold text-surface-900 text-sm flex items-center gap-2 capitalize outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+          >
             <ShieldCheck className={cn("h-4 w-4", isVerified ? "text-state-success" : "text-surface-400")} />
             OSINT: {layerName}
           </h2>
@@ -158,7 +182,7 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({
           size="sm"
           icon={X}
           label={`Close OSINT ${layerName} drawer`}
-          onClick={onClose}
+          onClick={handleClose}
           className="text-surface-500 hover:text-surface-900 -mr-2"
         />
       </div>
