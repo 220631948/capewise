@@ -68,6 +68,7 @@ import {
   evaluateFloodAndWaterTableRisk,
   type FloodAndWaterTableRiskResult
 } from '@/services/riskService';
+import { isProvincialFarmProperties } from '@/services/provincialFarmService';
 import { cn } from '@/lib/utils';
 
 export interface FloodWaterTableRiskCardProps {
@@ -109,7 +110,20 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
       ? [lng, lat]
       : null;
 
-    return evaluateFloodAndWaterTableRisk(sub, elevation, isFlood, coords);
+    const props = (featAny.properties as Record<string, unknown> | undefined) ?? {};
+    const isProvincialFarm = isProvincialFarmProperties(feature);
+    const municipality = String(
+      featAny.municipality ?? props.MUNICNAME ?? props.MUNICIPALITY ?? ''
+    ).trim() || null;
+    const district = String(
+      featAny.district ?? props.DISTRICT ?? props.DISTRICT_N ?? ''
+    ).trim() || null;
+
+    return evaluateFloodAndWaterTableRisk(sub, elevation, isFlood, coords, {
+      isProvincialFarm,
+      municipality,
+      district,
+    });
   }, [propRisk, feature, elevationM]);
 
   if (!risk) return null;
@@ -122,6 +136,8 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
         return 'bg-state-error/10 text-state-error border-state-error/25';
       case 'Moderate':
         return 'bg-state-warning/15 text-state-warning border-state-warning/30';
+      case 'Unverified':
+        return 'bg-surface-500/15 text-fg-secondary border-surface-500/30';
       default:
         return 'bg-state-success/15 text-state-success border-state-success/30';
     }
@@ -144,10 +160,14 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
           </div>
           <div>
             <h4 className="text-xs font-bold text-fg-primary uppercase tracking-wider leading-tight">
-              Flood Risk & Groundwater
+              {risk.isProvincialScreening
+                ? 'Provincial Catchment & Groundwater'
+                : 'Flood Risk & Groundwater'}
             </h4>
             <p className="text-[10px] text-fg-secondary">
-              CoCT Catchment & Stormwater By-Law Compliance
+              {risk.isProvincialScreening
+                ? 'Western Cape Provincial Catchment & DWS Screening'
+                : 'CoCT Catchment & Stormwater By-Law Compliance'}
             </p>
           </div>
         </div>
@@ -173,7 +193,11 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
             {risk.catchmentName}
           </span>
           <span className="text-[10px] text-surface-400 block mt-0.5">
-            {risk.isLowLyingCatchment ? 'Low-lying detention zone' : 'Standard regional basin'}
+            {risk.isProvincialScreening
+              ? 'Outside Cape Flats aquifer model — CMA screening required'
+              : risk.isLowLyingCatchment
+                ? 'Low-lying detention zone'
+                : 'Standard regional basin'}
           </span>
         </div>
 
@@ -196,7 +220,9 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
             {risk.waterTableDepthEstimate}
           </span>
           <span className="text-[10px] text-surface-400 block mt-0.5">
-            ~{risk.waterTableDepthM}m below ground level
+            {risk.waterTableDepthM != null
+              ? `~${risk.waterTableDepthM}m below ground level`
+              : 'Site hydrogeological verification required'}
           </span>
         </div>
 
@@ -209,12 +235,22 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
             'text-xs font-bold block',
             risk.isFloodHazardArea
               ? 'text-state-error'
-              : 'text-state-success'
+              : risk.isProvincialScreening
+                ? 'text-fg-secondary'
+                : 'text-state-success'
           )}>
-            {risk.isFloodHazardArea ? '1:50 / 1:100yr Line' : 'Outside Floodline'}
+            {risk.isFloodHazardArea
+              ? '1:50 / 1:100yr Line'
+              : risk.isProvincialScreening
+                ? 'Screening Required'
+                : 'Outside Floodline'}
           </span>
           <span className="text-[10px] text-surface-400 block mt-0.5">
-            {risk.isFloodHazardArea ? 'Statutory attenuation active' : 'Standard drainage profile'}
+            {risk.isFloodHazardArea
+              ? 'Statutory attenuation active'
+              : risk.isProvincialScreening
+                ? 'Confirm with local municipality / CMA'
+                : 'Standard drainage profile'}
           </span>
         </div>
       </div>
