@@ -40,6 +40,9 @@
  *     constructed target URLs from the allowlisted upstream base with
  *     encodeURIComponent-encoded path segments to eliminate CodeQL
  *     js/request-forgery taint flow.
+ *   - 2026-12-28: Wired ProxyLruCache and SingleFlightProxyCoordinator for GET
+ *     requests, replaced HTTP 200 error masking with 502/503/504 status codes,
+ *     and added POPIA-scrubbed Sentry telemetry on upstream failures.
  *
  * AI AGENT NOTES:
  *   - Never widen CCT_UPSTREAMS without explicit approval.
@@ -48,13 +51,21 @@
  * ============================================================
  */
 
-import type { RequestHandler } from 'express';
+import type { RequestHandler, Response as ExpressResponse } from 'express';
 import {
   COMPLIANCE_FLAG_NAMES,
   buildLicenceFeatureDisabledPayload,
   isWcgProvincialCadastreEnabled,
   type ComplianceEnv,
 } from '../../config/complianceFlags.ts';
+import {
+  ProxyLruCache,
+  SingleFlightProxyCoordinator,
+} from '../http/proxyCoordinator.ts';
+import {
+  captureServerException,
+  captureServerMessage,
+} from '../sentry.ts';
 
 export const CCT_UPSTREAMS: Readonly<Record<string, string>> = Object.freeze({
   parcels:
@@ -67,11 +78,27 @@ export const CCT_UPSTREAMS: Readonly<Record<string, string>> = Object.freeze({
 const ALLOWED_METHODS = new Set(['GET', 'HEAD']);
 const ALLOWED_FORMATS = new Set(['json', 'geojson', 'pjson']);
 const DEFAULT_TIMEOUT_MS = 6000;
+const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
+
+export type CctCadastreFetchOutcome =
+  | { kind: 'ok'; contentType: string; body: Buffer }
+  | { kind: 'redirect'; status: number }
+  | { kind: 'upstream_status'; status: number }
+  | { kind: 'non_json'; contentType: string }
+  | { kind: 'json_parse_error' }
+  | { kind: 'timeout' }
+  | { kind: 'network_error' }
+  | { kind: 'aborted' }
+  | { kind: 'retry' };
 
 export interface CctCadastreProxyDeps {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   env?: ComplianceEnv;
+  cache?: ProxyLruCache;
+  coordinator?: SingleFlightProxyCoordinator<CctCadastreFetchOutcome>;
+  captureException?: typeof captureServerException;
+  captureMessage?: typeof captureServerMessage;
 }
 
 export interface ResolveTargetResult {
@@ -235,9 +262,207 @@ export function resolveCctCadastreTargetUrl(
   };
 }
 
+function attachClientAbort(res: ExpressResponse): AbortController {
+  const controller = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      controller.abort();
+    }
+  });
+  return controller;
+}
+
+function sendCctCadastreOutcome(
+  res: ExpressResponse,
+  outcome: CctCadastreFetchOutcome,
+  clientSignal: AbortSignal
+): void {
+  if (clientSignal.aborted || res.writableEnded) return;
+
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+
+  switch (outcome.kind) {
+    case 'aborted':
+    case 'retry':
+      return;
+    case 'ok':
+      res.setHeader('content-type', outcome.contentType);
+      res.setHeader('x-capewise-cache', 'MISS');
+      res.status(200).send(outcome.body);
+      return;
+    case 'redirect':
+      res.status(400).json({
+        error: 'Upstream redirect not followed',
+        features: [],
+        fallback: true,
+      });
+      return;
+    case 'upstream_status':
+      res.status(502).json({
+        error: `Upstream status ${outcome.status}`,
+        features: [],
+        fallback: true,
+      });
+      return;
+    case 'non_json':
+      res.status(502).json({
+        error: 'Expected JSON response from upstream service',
+        features: [],
+        fallback: true,
+      });
+      return;
+    case 'json_parse_error':
+      res.status(502).json({
+        error: 'JSON parse failure',
+        features: [],
+        fallback: true,
+      });
+      return;
+    case 'timeout':
+      res.status(504).json({
+        error: 'Timeout reaching CoCT MapServer',
+        features: [],
+        fallback: true,
+      });
+      return;
+    case 'network_error':
+      res.status(503).json({
+        error: 'Upstream cadastre service unavailable',
+        features: [],
+        fallback: true,
+      });
+      return;
+  }
+}
+
 export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): RequestHandler {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const cache = deps.cache ?? new ProxyLruCache();
+  const coordinator =
+    deps.coordinator ??
+    new SingleFlightProxyCoordinator<CctCadastreFetchOutcome>(
+      { kind: 'aborted' },
+      { kind: 'retry' }
+    );
+  const captureException = deps.captureException ?? captureServerException;
+  const captureMessage = deps.captureMessage ?? captureServerMessage;
+
+  const reportException = (
+    err: unknown,
+    tags: Record<string, string>
+  ): void => {
+    try {
+      captureException(err, { tags });
+    } catch {
+      // Telemetry must never break the proxy response path.
+    }
+  };
+
+  const reportMessage = (
+    message: string,
+    tags: Record<string, string>
+  ): void => {
+    try {
+      captureMessage(message, { level: 'warning', tags });
+    } catch {
+      // Telemetry must never break the proxy response path.
+    }
+  };
+
+  const executeGetFetch = async (
+    targetUrl: string,
+    upstreamKey: string,
+    upstreamSignal: AbortSignal
+  ): Promise<CctCadastreFetchOutcome> => {
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const signal = AbortSignal.any([upstreamSignal, timeoutSignal]);
+
+    try {
+      const response = await fetchImpl(targetUrl, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json, application/geo+json',
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        },
+        redirect: 'manual',
+        signal,
+      });
+
+      if (upstreamSignal.aborted) {
+        return { kind: 'aborted' };
+      }
+
+      if (response.status >= 300 && response.status < 400) {
+        console.warn(
+          `[CCT_CADASTRE_PROXY] Upstream redirect (${response.status}) for ${targetUrl} - not following`
+        );
+        return { kind: 'redirect', status: response.status };
+      }
+
+      const contentType = response.headers.get('content-type') || '';
+
+      if (!response.ok) {
+        reportMessage(`CCT cadastre upstream returned status ${response.status}`, {
+          route: '/api/cct-cadastre',
+          upstream: upstreamKey,
+          status: String(response.status),
+        });
+        return { kind: 'upstream_status', status: response.status };
+      }
+
+      if (!isJsonMediaType(contentType)) {
+        console.warn(
+          `[CCT_CADASTRE_PROXY] Rejected non-JSON upstream Content-Type '${contentType}' for ${targetUrl}`
+        );
+        reportMessage('CCT cadastre upstream returned non-JSON content-type', {
+          route: '/api/cct-cadastre',
+          upstream: upstreamKey,
+          failureKind: 'non_json',
+        });
+        return { kind: 'non_json', contentType };
+      }
+
+      const text = await response.text();
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch (parseErr) {
+        reportException(parseErr, {
+          route: '/api/cct-cadastre',
+          upstream: upstreamKey,
+          failureKind: 'json_parse_error',
+        });
+        return { kind: 'json_parse_error' };
+      }
+
+      const body = Buffer.from(JSON.stringify(parsed), 'utf8');
+      cache.set(targetUrl, {
+        contentType: JSON_CONTENT_TYPE,
+        body,
+      });
+
+      return { kind: 'ok', contentType: JSON_CONTENT_TYPE, body };
+    } catch (err: unknown) {
+      if (upstreamSignal.aborted) {
+        return { kind: 'aborted' };
+      }
+      const isAbort =
+        timeoutSignal.aborted ||
+        (err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError'));
+      console.warn(
+        '[CCT_CADASTRE_PROXY_WARN] Upstream CoCT server note:',
+        err instanceof Error ? err.message : String(err)
+      );
+      reportException(err, {
+        route: '/api/cct-cadastre',
+        upstream: upstreamKey,
+        failureKind: isAbort ? 'timeout' : 'network_error',
+      });
+      return isAbort ? { kind: 'timeout' } : { kind: 'network_error' };
+    }
+  };
 
   return async (req, res) => {
     const method = req.method.toUpperCase();
@@ -271,11 +496,40 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
       });
     }
 
-    console.log(`[CCT_CADASTRE_PROXY] Requesting: ${resolved.targetUrl}`);
+    const upstreamKey = resolved.upstreamKey ?? 'parcels';
 
+    if (method === 'GET') {
+      const cached = cache.get(resolved.targetUrl);
+      if (cached) {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('content-type', cached.contentType);
+        res.setHeader('x-capewise-cache', 'HIT');
+        return res.status(200).send(cached.body);
+      }
+
+      const clientAbort = attachClientAbort(res);
+      const reservation = coordinator.reserveOrJoin(resolved.targetUrl, clientAbort.signal);
+      if (reservation.role === 'aborted') {
+        return;
+      }
+
+      if (reservation.role === 'leader') {
+        console.log(`[CCT_CADASTRE_PROXY] Requesting: ${resolved.targetUrl}`);
+        reservation.ticket.start((upstreamSignal) =>
+          executeGetFetch(resolved.targetUrl!, upstreamKey, upstreamSignal)
+        );
+      }
+
+      const outcome = await reservation.promise;
+      sendCctCadastreOutcome(res, outcome, clientAbort.signal);
+      return;
+    }
+
+    // HEAD requests bypass cache/single-flight and validate upstream headers directly.
+    console.log(`[CCT_CADASTRE_PROXY] Requesting: ${resolved.targetUrl}`);
     try {
       const response = await fetchImpl(resolved.targetUrl, {
-        method,
+        method: 'HEAD',
         headers: {
           Accept: 'application/json, application/geo+json',
           'User-Agent':
@@ -299,7 +553,12 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
       const contentType = response.headers.get('content-type') || '';
 
       if (!response.ok) {
-        return res.status(200).json({
+        reportMessage(`CCT cadastre upstream HEAD returned status ${response.status}`, {
+          route: '/api/cct-cadastre',
+          upstream: upstreamKey,
+          status: String(response.status),
+        });
+        return res.status(502).json({
           error: `Upstream status ${response.status}`,
           features: [],
           fallback: true,
@@ -310,28 +569,20 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
         console.warn(
           `[CCT_CADASTRE_PROXY] Rejected non-JSON upstream Content-Type '${contentType}' for ${resolved.targetUrl}`
         );
-        return res.status(200).json({
+        reportMessage('CCT cadastre upstream HEAD returned non-JSON content-type', {
+          route: '/api/cct-cadastre',
+          upstream: upstreamKey,
+          failureKind: 'non_json',
+        });
+        return res.status(502).json({
           error: 'Expected JSON response from upstream service',
           features: [],
           fallback: true,
         });
       }
 
-      if (method === 'HEAD') {
-        res.setHeader('content-type', 'application/json; charset=utf-8');
-        return res.status(200).end();
-      }
-
-      const text = await response.text();
-      try {
-        return res.json(JSON.parse(text));
-      } catch {
-        return res.status(200).json({
-          error: 'JSON parse failure',
-          features: [],
-          fallback: true,
-        });
-      }
+      res.setHeader('content-type', JSON_CONTENT_TYPE);
+      return res.status(200).end();
     } catch (err: unknown) {
       const isAbort =
         err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
@@ -339,7 +590,12 @@ export function createCctCadastreProxyHandler(deps: CctCadastreProxyDeps = {}): 
         '[CCT_CADASTRE_PROXY_WARN] Upstream CoCT server note:',
         err instanceof Error ? err.message : String(err)
       );
-      return res.status(200).json({
+      reportException(err, {
+        route: '/api/cct-cadastre',
+        upstream: upstreamKey,
+        failureKind: isAbort ? 'timeout' : 'network_error',
+      });
+      return res.status(isAbort ? 504 : 503).json({
         error: isAbort
           ? 'Timeout reaching CoCT MapServer'
           : 'Upstream cadastre service unavailable',

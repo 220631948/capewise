@@ -51,6 +51,10 @@
  *     HTTP calls concurrently with AbortSignal.timeout via Promise.allSettled,
  *     and unifies areaSummaries cache reads/updates/writes on `${tenantId}_${evidenceHash}`
  *     with hex `inputHash` matching and Firestore Timestamp `expiresAt`.
+ *   - 2026-12-28: Enforced explicit per-call timeouts around ai.models.generateContent,
+ *     replaced invalid hardcoded gemini-3.5-flash with gemini-2.5-flash, mapped
+ *     non-429/non-503 upstream errors to HTTP 502/504 with sanitized messages,
+ *     and added Sentry reporting on upstream failures.
  *
  * AI AGENT NOTES:
  *   - Do not add auth to parseQuery here; it is intentionally public behind
@@ -61,6 +65,7 @@
  */
 
 import type { RequestHandler } from 'express';
+import type { GenerateContentParameters } from '@google/genai';
 import crypto from 'crypto';
 import type { Auth } from 'firebase-admin/auth';
 import { App } from 'firebase-admin/app';
@@ -79,6 +84,32 @@ import {
   isGoogleSolarRoutesEnabled,
   isOpenMeteoNonCommercialEnabled,
 } from '../../config/complianceFlags.ts';
+import {
+  captureServerException,
+  captureServerMessage,
+} from '../sentry.ts';
+import {
+  retrieveBylawsAndNotes,
+  type LexicalRagQuery,
+  type LexicalRagResponse,
+} from '../rag/lexicalRagService.ts';
+import type { RequesterScope } from '../../db/operations.ts';
+
+export interface GeminiRagContextPayload {
+  enabled?: boolean;
+  query?: string;
+  erfNumber?: string;
+  suburb?: string;
+  currentZoning?: string;
+  proposedZoning?: string;
+  zoningCodes?: string[];
+  sectionRef?: string;
+  center?: [number, number];
+  radiusMeters?: number;
+  includeBylaws?: boolean;
+  includeWorkspaceNotes?: boolean;
+  limit?: number;
+}
 
 export interface GeminiRouteDependencies {
   adminAuth?: Auth | null;
@@ -86,6 +117,85 @@ export interface GeminiRouteDependencies {
   getAdminApp?: () => App | null;
   adminApp?: App | null;
   getDb?: () => Firestore | null;
+  geminiTimeoutMs?: number;
+  captureException?: typeof captureServerException;
+  captureMessage?: typeof captureServerMessage;
+  retrieveBylawsAndNotes?: (
+    input: LexicalRagQuery,
+    scope: RequesterScope
+  ) => Promise<LexicalRagResponse>;
+  createAiClient?: (apiKey: string) => Promise<{
+    models: {
+      generateContent: (args: {
+        model: string;
+        contents: unknown;
+        config?: unknown;
+      }) => Promise<{ text?: string }>;
+    };
+  }>;
+}
+
+type GeminiGenerateContentClient = {
+  models: {
+    generateContent: (
+      params: GenerateContentParameters,
+    ) => Promise<{ text?: string }>;
+  };
+};
+
+const DEFAULT_GEMINI_TIMEOUT_MS = 25_000;
+
+function isTimeoutError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { name?: unknown; code?: unknown };
+  return (
+    e.name === 'AbortError' ||
+    e.name === 'TimeoutError' ||
+    e.code === 'ETIMEDOUT'
+  );
+}
+
+function safeErrorText(err: unknown): string {
+  try {
+    return JSON.stringify(err) ?? '';
+  } catch {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
+async function generateContentWithTimeout(
+  ai: GeminiGenerateContentClient,
+  params: GenerateContentParameters,
+  timeoutMs: number,
+): Promise<{ text?: string }> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const timeoutErr = new DOMException(
+        `Gemini request timed out after ${timeoutMs}ms`,
+        'TimeoutError',
+      );
+      controller.abort(timeoutErr);
+      reject(timeoutErr);
+    }, timeoutMs);
+  });
+
+  const mergedConfig = {
+    ...(params.config ?? {}),
+    abortSignal: controller.signal,
+  };
+
+  try {
+    const genPromise = ai.models.generateContent({
+      ...params,
+      config: mergedConfig,
+    });
+    void genPromise.catch(() => {});
+    return await Promise.race([genPromise, timeoutPromise]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 const AREA_SUMMARY_CLASS_TTL_MS: Record<string, number> = {
@@ -108,6 +218,9 @@ const AREA_SUMMARY_UPSTREAM_TIMEOUTS_MS = {
 export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandler {
   const resolveAdminAuth = () => (deps.getAdminAuth ? deps.getAdminAuth() : (deps.adminAuth ?? null));
   const resolveDb = () => (deps.getDb ? deps.getDb() : null);
+  const geminiTimeoutMs = deps.geminiTimeoutMs ?? DEFAULT_GEMINI_TIMEOUT_MS;
+  const captureException = deps.captureException ?? captureServerException;
+  const captureMessage = deps.captureMessage ?? captureServerMessage;
   return async (req, res) => {
     const adminAuth = resolveAdminAuth();
     const { action, payload } = req.body;
@@ -148,6 +261,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
     // mirror the areaSummary token-gate pattern. Runs AFTER input validation
     // above and BEFORE any model call below. parseQuery stays public
     // (cheap model + limiter + validation).
+    let verifiedChatIdentity: { uid: string; tenantId: string; isSuperAdmin: boolean } | null = null;
     if (action === 'chat' || action === 'insights') {
       const idToken = req.headers.authorization?.split('Bearer ')[1];
       if (!idToken) {
@@ -155,7 +269,21 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
       }
       try {
         if (!adminAuth) throw new Error('Firebase Admin Auth not initialized');
-        await adminAuth.verifyIdToken(idToken);
+        const decoded = (await adminAuth.verifyIdToken(idToken)) as {
+          uid?: string;
+          tenantId?: string;
+          role?: string;
+          isSuperAdmin?: boolean;
+        };
+        const uid = typeof decoded?.uid === 'string' ? decoded.uid : '';
+        if (!uid) {
+          return res.status(401).json({ error: 'Invalid or expired ID token.' });
+        }
+        verifiedChatIdentity = {
+          uid,
+          tenantId: typeof decoded.tenantId === 'string' && decoded.tenantId.trim() ? decoded.tenantId.trim() : uid,
+          isSuperAdmin: decoded.role === 'super_admin' || decoded.isSuperAdmin === true,
+        };
       } catch {
         return res.status(401).json({ error: 'Invalid or expired ID token.' });
       }
@@ -182,20 +310,26 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
     }
 
     try {
-      const { GoogleGenAI } = await import("@google/genai");
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          }
-        }
-      });
+      const ai = deps.createAiClient
+        ? await deps.createAiClient(apiKey)
+        : await (async () => {
+            const { GoogleGenAI } = await import("@google/genai");
+            return new GoogleGenAI({
+              apiKey,
+              httpOptions: {
+                headers: {
+                  'User-Agent': 'aistudio-build',
+                }
+              }
+            });
+          })();
 
       if (action === 'parseQuery') {
-        const result = await ai.models.generateContent({
-          model: "gemini-3-flash-preview",
-          contents: `Parse the following search query into spatial mapping filters JSON: "${payload.query}"
+        const result = await generateContentWithTimeout(
+          ai,
+          {
+            model: "gemini-3-flash-preview",
+            contents: `Parse the following search query into spatial mapping filters JSON: "${payload.query}"
           
           The available filters are:
           - priceMin (number)
@@ -207,10 +341,12 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           - keyword (string)
           
           Return ONLY the JSON object.`,
-          config: {
-            responseMimeType: "application/json",
-          }
-        });
+            config: {
+              responseMimeType: "application/json",
+            },
+          },
+          geminiTimeoutMs,
+        );
         return res.json({ text: result.text });
       } else if (action === 'chat' || action === 'insights') {
         const config: any = {
@@ -220,7 +356,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
         let targetModel = payload.model || "gemini-2.5-flash";
         
         if (payload.enableSearch) {
-          targetModel = "gemini-3.5-flash";
+          targetModel = "gemini-2.5-flash";
           config.tools = [{ googleSearch: {} }];
         }
         
@@ -231,13 +367,101 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           delete config.maxOutputTokens;
         }
 
-        const result = await ai.models.generateContent({
-          model: targetModel,
-          contents: payload.prompt,
-          config,
-        });
+        let outboundContents: unknown = payload.prompt ?? payload.message ?? '';
+        let groundingCitations: Array<{
+          type: 'bylaw' | 'workspace';
+          id: string;
+          source: string;
+          title: string;
+        }> | undefined;
 
-        return res.json({ text: result.text });
+        const ragCtx = payload?.ragContext as GeminiRagContextPayload | undefined;
+        if (ragCtx && typeof ragCtx === 'object' && ragCtx.enabled !== false && verifiedChatIdentity) {
+          const zoningSet = new Set<string>();
+          for (const z of [
+            ...(Array.isArray(ragCtx.zoningCodes) ? ragCtx.zoningCodes : []),
+            ragCtx.currentZoning,
+            ragCtx.proposedZoning,
+          ]) {
+            if (typeof z === 'string' && z.trim()) {
+              zoningSet.add(z.trim().toUpperCase());
+            }
+          }
+
+          const ragQueryText =
+            typeof ragCtx.query === 'string' && ragCtx.query.trim()
+              ? ragCtx.query.trim()
+              : typeof outboundContents === 'string'
+                ? outboundContents.slice(0, 500)
+                : '';
+
+          const ragQuery: LexicalRagQuery = {
+            query: ragQueryText,
+            zoningCodes: Array.from(zoningSet),
+            sectionRef: typeof ragCtx.sectionRef === 'string' ? ragCtx.sectionRef.slice(0, 80) : undefined,
+            erfNumber: typeof ragCtx.erfNumber === 'string' ? ragCtx.erfNumber.slice(0, 64) : undefined,
+            suburb: typeof ragCtx.suburb === 'string' ? ragCtx.suburb.slice(0, 80) : undefined,
+            center: Array.isArray(ragCtx.center) && ragCtx.center.length === 2 ? ragCtx.center : undefined,
+            radiusMeters: typeof ragCtx.radiusMeters === 'number' ? ragCtx.radiusMeters : undefined,
+            includeBylaws: ragCtx.includeBylaws !== false,
+            includeWorkspaceNotes: ragCtx.includeWorkspaceNotes !== false,
+            limit: typeof ragCtx.limit === 'number' ? ragCtx.limit : 6,
+          };
+
+          const scope: RequesterScope = {
+            uid: verifiedChatIdentity.uid,
+            tenantId: verifiedChatIdentity.tenantId,
+            isSuperAdmin: verifiedChatIdentity.isSuperAdmin,
+          };
+
+          try {
+            const ragResult = deps.retrieveBylawsAndNotes
+              ? await deps.retrieveBylawsAndNotes(ragQuery, scope)
+              : await retrieveBylawsAndNotes(ragQuery, scope, {
+                  firestoreDb: resolveDb(),
+                });
+
+            // Re-scrub retrieved payload defensively before injecting into prompt
+            scrubObject(ragResult);
+
+            if (ragResult.groundingText) {
+              outboundContents = `${String(outboundContents)}\n\n---\n${ragResult.groundingText}\n---`;
+            }
+
+            groundingCitations = [
+              ...ragResult.clauses.map((c) => ({
+                type: 'bylaw' as const,
+                id: c.clauseCode,
+                source: `${c.instrument} ${c.sectionNumber}`,
+                title: c.title,
+              })),
+              ...ragResult.workspaceRecords.map((w) => ({
+                type: 'workspace' as const,
+                id: w.id,
+                source: `workspace:${w.recordType}:erf-${w.propertyId}`,
+                title: w.title,
+              })),
+            ];
+          } catch (ragErr) {
+            console.warn('[RAG-WARN] Grounding retrieval failed; proceeding without RAG excerpts:', ragErr instanceof Error ? ragErr.message : ragErr);
+          }
+        }
+
+        const result = await generateContentWithTimeout(
+          ai,
+          {
+            model: targetModel,
+            contents: outboundContents as GenerateContentParameters['contents'],
+            config,
+          },
+          geminiTimeoutMs,
+        );
+
+        return res.json(
+          groundingCitations !== undefined
+            ? { text: result.text, groundingCitations }
+            : { text: result.text }
+        );
       } else if (action === 'areaSummary') {
         // Phase 3: server-derive evidence pack + token gate + citation validator + cache + quota
         const { center, erfNumber, parcelRef, include } = payload?.references ?? {};
@@ -593,11 +817,15 @@ Return JSON only.`;
         for (let attempt = 0; attempt < 2; attempt++) {
           const { GoogleGenAI } = await import("@google/genai");
           const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } });
-          const summary = await ai.models.generateContent({
-            model: "gemini-3-flash-preview",
-            contents: attempt === 1 ? `${prompt}\n\nPREVIOUS ATTEMPT FAILED VALIDATION. Every evidenceTable.sourceId MUST match an id in the packet's evidence array. Fix and retry.` : prompt,
-            config: { responseMimeType: "application/json", temperature: 0.2 },
-          });
+          const summary = await generateContentWithTimeout(
+            ai,
+            {
+              model: "gemini-3-flash-preview",
+              contents: attempt === 1 ? `${prompt}\n\nPREVIOUS ATTEMPT FAILED VALIDATION. Every evidenceTable.sourceId MUST match an id in the packet's evidence array. Fix and retry.` : prompt,
+              config: { responseMimeType: "application/json", temperature: 0.2 },
+            },
+            geminiTimeoutMs,
+          );
 
           let parsed: any = {};
           try { parsed = JSON.parse(summary.text ?? '{}'); } catch { parsed = { facts: summary.text ?? '', interpretation: '', unavailable: ['structured-parse'], evidenceTable: [] }; }
@@ -689,21 +917,60 @@ Return JSON only.`;
       
       res.status(400).json({ error: "Invalid action" });
     } catch (err: any) {
-      const isQuotaError = err.message?.includes("429") || err.status === 429 || JSON.stringify(err).includes("RESOURCE_EXHAUSTED");
-      const isUnavailableError = err.message?.includes("503") || err.status === 503 || JSON.stringify(err).includes("UNAVAILABLE");
+      const serializedErr = safeErrorText(err);
+      const isTimeout = isTimeoutError(err);
+      const isQuotaError =
+        err?.message?.includes("429") ||
+        err?.status === 429 ||
+        serializedErr.includes("RESOURCE_EXHAUSTED");
+      const isUnavailableError =
+        err?.message?.includes("503") ||
+        err?.status === 503 ||
+        serializedErr.includes("UNAVAILABLE");
       
       if (isQuotaError) {
         console.warn("GEMINI_QUOTA_EXCEEDED (429)");
+        try {
+          captureMessage('Gemini upstream quota exceeded (429)', {
+            level: 'warning',
+            tags: { route: '/api/gemini', action: String(action ?? 'unknown'), status: '429' },
+          });
+        } catch {
+          // Telemetry must never break error responses.
+        }
       } else if (isUnavailableError) {
         console.warn("GEMINI_UNAVAILABLE (503): Model experiencing high demand.");
+        try {
+          captureMessage('Gemini upstream unavailable (503)', {
+            level: 'warning',
+            tags: { route: '/api/gemini', action: String(action ?? 'unknown'), status: '503' },
+          });
+        } catch {
+          // Telemetry must never break error responses.
+        }
       } else {
         console.error("GEMINI_PROXY_ERROR", err);
+        try {
+          captureException(err, {
+            tags: {
+              route: '/api/gemini',
+              action: String(action ?? 'unknown'),
+              failureKind: isTimeout ? 'timeout' : 'upstream_error',
+            },
+          });
+        } catch {
+          // Telemetry must never break error responses.
+        }
       }
       
-      const statusCode = isQuotaError ? 429 : (isUnavailableError ? 503 : 200);
+      const statusCode = isQuotaError ? 429 : (isUnavailableError ? 503 : (isTimeout ? 504 : 502));
       const errorMessage = isQuotaError 
         ? "AI Quota Exceeded. The free tier of the Gemini API has a limit of 20 requests per minute. Please try again in 1 minute."
-        : (isUnavailableError ? "The AI model is currently experiencing high demand. Please try again later." : err.message);
+        : isUnavailableError
+          ? "The AI model is currently experiencing high demand. Please try again later."
+          : isTimeout
+            ? "The AI service timed out. Please try again."
+            : "The AI service is temporarily unavailable. Please try again.";
         
       // No raw err.message in the response: on a provider failure it carries
       // the upstream error JSON verbatim, in `error` as well as `details`.
@@ -724,6 +991,8 @@ export function createSpatialAnalyzeHandler(deps: GeminiRouteDependencies): Requ
   const resolveAdminReady = () =>
     (deps.getAdminApp ? deps.getAdminApp() : null) ??
     (deps.getAdminAuth ? deps.getAdminAuth() : (deps.adminAuth ?? null));
+  const geminiTimeoutMs = deps.geminiTimeoutMs ?? DEFAULT_GEMINI_TIMEOUT_MS;
+  const captureException = deps.captureException ?? captureServerException;
   return async (req, res) => {
     if (!resolveAdminReady()) return res.status(500).json({ error: 'Firebase Admin not initialized' });
 
@@ -805,20 +1074,43 @@ Your answers MUST adhere to the following rules:
 4. Recommend concrete technical or next-logical next checks (e.g., consulting the official City of Cape Town Zoning Map Viewer, requesting a Zoning Scheme Certificate, evaluating sub-surface soil conditions for slope stability, checking municipal service connection capacity, or filing physical Section 137 clearances).
 5. Structure your output with highly scannable Markdown headings, bullet points, and brief tables where appropriate to summarize zoning limits or potential overlay restrictions.`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-2.5-flash", // Using high-performance gemini-2.5-flash for real-time synthesis
-        contents: promptMessage,
-        config: {
-          systemInstruction,
-          temperature: 0.2, // Keep it precise and less creative
-        }
-      });
+      const response = await generateContentWithTimeout(
+        ai,
+        {
+          model: "gemini-2.5-flash", // Using high-performance gemini-2.5-flash for real-time synthesis
+          contents: promptMessage,
+          config: {
+            systemInstruction,
+            temperature: 0.2, // Keep it precise and less creative
+          },
+        },
+        geminiTimeoutMs,
+      );
 
       const text = response.text || "Failed to generate spatial analysis text.";
       res.json({ analysis: text, timestamp: new Date().toISOString() });
     } catch (err: any) {
+      const isTimeout = isTimeoutError(err);
       console.error('Spatial Analyze error:', err);
-      sendSafeError(res, err, { message: "Failed to synthesize geospatial text analysis" });
+      try {
+        captureException(err, {
+          tags: {
+            route: '/api/spatial-analyze',
+            failureKind: isTimeout ? 'timeout' : 'upstream_error',
+          },
+        });
+      } catch {
+        // Telemetry must never break error responses.
+      }
+      const statusCode = isTimeout ? 504 : 502;
+      const errorMessage = isTimeout
+        ? 'Spatial analysis timed out. Please try again.'
+        : 'Failed to synthesize geospatial text analysis';
+      res.status(statusCode).json({
+        analysis: null,
+        fallback: true,
+        error: errorMessage,
+      });
     }
   };
 }
