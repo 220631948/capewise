@@ -35,6 +35,7 @@ import type { AddressInfo } from 'node:net';
 import express from 'express';
 import {
   GeocoderConfigurationError,
+  PUBLIC_NOMINATIM_HOST,
   forwardGeocode,
   getConfiguredGeocoderEgressHosts,
   isPublicNominatimHost,
@@ -87,6 +88,10 @@ describe('geocodingAdapter configuration & production guardrails', () => {
     assert.equal(isPublicNominatimHost('nominatim.openstreetmap.org.'), true);
     assert.equal(isPublicNominatimHost('http://nominatim-geocoder:8080'), false);
     assert.equal(isPublicNominatimHost('https://nominatim.internal.capewise.co.za'), false);
+    assert.equal(isPublicNominatimHost('https://evil.example/?q=nominatim.openstreetmap.org'), false);
+    assert.equal(isPublicNominatimHost('https://nominatim.openstreetmap.org.evil.example'), false);
+    assert.equal(isPublicNominatimHost('https://nominatim.openstreetmap.org:badport/search'), true);
+    assert.equal(isPublicNominatimHost('https://evil.example:badport/?q=nominatim.openstreetmap.org'), false);
   });
 
   it('fails closed with 503 GEOCODER_NOT_CONFIGURED when no provider is configured', () => {
@@ -185,7 +190,7 @@ describe('geocodingAdapter configuration & production guardrails', () => {
     assert.equal(fwd.results[0].lng, 18.4241);
     assert.ok(seenUrls[0].startsWith('https://nominatim.internal.capewise.co.za/search'));
     assert.ok(seenUrls[0].includes('key=test-key'));
-    assert.ok(!seenUrls[0].includes('nominatim.openstreetmap.org'));
+    assert.notEqual(new URL(seenUrls[0]).hostname, PUBLIC_NOMINATIM_HOST);
 
     const rev = await reverseGeocode({
       lat: -33.9249,
@@ -196,7 +201,7 @@ describe('geocodingAdapter configuration & production guardrails', () => {
     assert.equal(rev.source, 'nominatim');
     assert.equal(rev.results.length, 1);
     assert.ok(seenUrls[1].startsWith('https://nominatim.internal.capewise.co.za/reverse'));
-    assert.ok(!seenUrls[1].includes('nominatim.openstreetmap.org'));
+    assert.notEqual(new URL(seenUrls[1]).hostname, PUBLIC_NOMINATIM_HOST);
   });
 
   it('rejects Null-Island [0, 0] and out-of-range coordinates before calling upstream fetch', async () => {
@@ -274,7 +279,7 @@ describe('csvEnrichmentService geocoding migration', () => {
 
           assert.equal(results.length, 4);
           assert.equal(seenHosts.length, 4);
-          assert.ok(!seenHosts.includes('nominatim.openstreetmap.org'));
+          assert.ok(seenHosts.every((h) => h !== PUBLIC_NOMINATIM_HOST));
           assert.ok(seenHosts.every((h) => h === 'nominatim.internal.capewise.co.za'));
           // 4 distinct addresses must not serialize through a 1 req/s (~3000ms) public queue
           assert.ok(elapsedMs < 1500, `expected parallel private geocoding (<1500ms), took ${elapsedMs}ms`);
@@ -297,7 +302,7 @@ describe('osm_geocoder migration & dynamic egress', () => {
       () => {
         const unconfiguredEgress = getConfiguredGeocoderEgressHosts();
         assert.deepEqual(unconfiguredEgress, []);
-        assert.ok(!unconfiguredEgress.includes('nominatim.openstreetmap.org'));
+        assert.ok(unconfiguredEgress.every((h) => h !== PUBLIC_NOMINATIM_HOST));
       },
     );
 
@@ -335,7 +340,7 @@ describe('osm_geocoder migration & dynamic egress', () => {
         });
 
         assert.deepEqual(tool.egress, ['nominatim.internal.capewise.co.za']);
-        assert.ok(!tool.egress.includes('nominatim.openstreetmap.org'));
+        assert.ok(tool.egress.every((h) => h !== PUBLIC_NOMINATIM_HOST));
 
         const res = await tool.handler(
           { query: 'Cape Town', limit: 1 },
@@ -377,7 +382,7 @@ describe('/api/proxy and 08-licence-registry.json guardrails', () => {
     const domains = [...allowlistMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
     assert.ok(domains.length > 0, 'allowedDomains must not be empty');
     assert.ok(
-      !domains.includes('nominatim.openstreetmap.org'),
+      domains.every((d) => d !== PUBLIC_NOMINATIM_HOST),
       'server.ts /api/proxy allowedDomains must NOT include nominatim.openstreetmap.org',
     );
 

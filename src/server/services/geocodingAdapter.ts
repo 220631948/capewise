@@ -200,15 +200,20 @@ const clampConfidence = (value: unknown): number | undefined => {
 export function isPublicNominatimHost(urlOrHost: string): boolean {
   const trimmed = urlOrHost.trim().toLowerCase();
   if (!trimmed) return false;
-  let hostname = trimmed;
+  let hostname: string;
   if (trimmed.includes('://')) {
     try {
       hostname = new URL(trimmed).hostname.toLowerCase();
     } catch {
-      return trimmed.includes(PUBLIC_NOMINATIM_HOST);
+      const afterScheme = trimmed.slice(trimmed.indexOf('://') + 3);
+      const authority = afterScheme.split(/[/?#]/)[0];
+      const hostPort = authority.includes('@')
+        ? authority.slice(authority.lastIndexOf('@') + 1)
+        : authority;
+      hostname = hostPort.split(':')[0];
     }
   } else {
-    hostname = trimmed.split('/')[0].split(':')[0];
+    hostname = trimmed.split(/[/?#]/)[0].split(':')[0];
   }
   const normalized = hostname.replace(/\.+$/, '');
   return normalized === PUBLIC_NOMINATIM_HOST;
@@ -594,7 +599,7 @@ export async function reverseGeocode(
 ): Promise<GeocodingResponse> {
   if (!isValidLngLatGuard(options.lng, options.lat, NULL_ISLAND_EPSILON_EXACT)) {
     throw new Error(
-      `Invalid EPSG:4326 coordinate [${options.lng}, ${options.lat}]: Null Island [0,0] or out-of-range coordinate rejected`,
+      'Invalid EPSG:4326 coordinate: Null Island [0,0] or out-of-range coordinate rejected',
     );
   }
 

@@ -247,8 +247,10 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
       return res.json({ results, source, cached: false });
     } catch (err: unknown) {
       if (err instanceof GeocoderConfigurationError) {
-        console.error('[GEOCODE_FORWARD] Geocoder configuration error:', err.message);
-        reportMessage(`Geocoder configuration error (${err.code}): ${err.message}`, {
+        const safeCode = err.code.replace(/[\r\n]/g, ' ');
+        const safeMessage = err.message.replace(/[\r\n]/g, ' ');
+        console.error('[GEOCODE_FORWARD] Geocoder configuration error (%s): %s', safeCode, safeMessage);
+        reportMessage(`Geocoder configuration error (${safeCode}): ${safeMessage}`, {
           route: '/api/geocode/forward',
           code: err.code,
         });
@@ -327,8 +329,10 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
       return res.json({ result, cached: false });
     } catch (err: unknown) {
       if (err instanceof GeocoderConfigurationError) {
-        console.error('[GEOCODE_REVERSE] Geocoder configuration error:', err.message);
-        reportMessage(`Geocoder configuration error (${err.code}): ${err.message}`, {
+        const safeCode = err.code.replace(/[\r\n]/g, ' ');
+        const safeMessage = err.message.replace(/[\r\n]/g, ' ');
+        console.error('[GEOCODE_REVERSE] Geocoder configuration error (%s): %s', safeCode, safeMessage);
+        reportMessage(`Geocoder configuration error (${safeCode}): ${safeMessage}`, {
           route: '/api/geocode/reverse',
           code: err.code,
         });
