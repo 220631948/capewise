@@ -33,6 +33,7 @@
  *   - lucide-react
  *   - @/services/planning/DevelopmentRightsService
  *   - @/services/permitwise/sg26 (isValidSg26)
+ *   - @/components/ui/InlineLink (external link primitive with new-tab a11y cue)
  *   - @/components/commercial/DossierTierComparisonTable (DOSSIER_TIERS, getPopiaWarrantyNotice, SAMPLE_SEA_POINT_PDF_HREF)
  *   - @/components/commercial/CommercialSnapshotCheckoutModal (lazy-loaded)
  *   - @/utils/secondDwellingScreenerUrl
@@ -45,6 +46,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-28: Created for public /second-dwelling screener launch.
+ *   - 2026-12-29: Migrated sample PDF external anchor to <InlineLink external variant="plain"> for WCAG 2.2 G201 compliance.
  *
  * AI AGENT NOTES:
  *   - Keep surface-950 out of this component (reserved for .public-editorial pages).
@@ -79,6 +81,7 @@ import {
 import { DevelopmentRightsService } from '@/services/planning/DevelopmentRightsService';
 import { isValidSg26 } from '@/services/permitwise/sg26';
 import type { DmsUseEntry } from '@/services/permitwise/dms2015RulesMatrix';
+import { InlineLink } from '@/components/ui/InlineLink';
 import {
   DOSSIER_TIERS,
   SAMPLE_SEA_POINT_PDF_HREF,
@@ -1045,15 +1048,15 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
             Get {tier2.shortLabel} PermitWise Pack
             <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
           </button>
-          <a
+          <InlineLink
+            external
+            variant="plain"
             href={SAMPLE_SEA_POINT_PDF_HREF}
-            target="_blank"
-            rel="noopener noreferrer"
             className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 py-2.5 text-xs font-semibold text-surface-100 hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <FileDown className="w-4 h-4 shrink-0" aria-hidden="true" />
             View Sample PDF (Sea Point)
-          </a>
+          </InlineLink>
         </div>
 
         {/* POPIA & Advisory Statutory Notice */}
