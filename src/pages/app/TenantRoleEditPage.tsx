@@ -9,7 +9,7 @@
  * RESPONSIBILITIES:
  *   - Load role details for editing (or initialize empty for new roles)
  *   - Toggle dataset CRUD and feature permissions
- *   - Validate that only organization owners can modify roles
+ *   - Validate that tenant admins or super admins can modify custom roles
  *   - Create or update the role via tenancy library
  *
  * ARCHITECTURE ROLE:
@@ -18,13 +18,14 @@
  *
  * KEY ELEMENTS:
  *   - TenantRoleEditPage component (named export)
- *   - AVAILABLE_PERMISSIONS constant (permission catalog)
+ *   - Shared ALL_PERMISSIONS catalog from @/lib/tenancy
  *   - togglePermission / handleSave flows
  *
  * DEPENDENCIES:
- *   - @/lib/tenancy (getTenantRoles, createTenantRole, updateTenantRole)
+ *   - @/lib/tenancy (ALL_PERMISSIONS, getTenantRoles, createTenantRole, updateTenantRole)
+ *   - @/lib/roles (canManageTeamMembers)
  *   - @/contexts/useProfile
- *   - @/components/ui (Button, Input)
+ *   - @/components/ui (Button, Input, InlineAlert)
  *   - lucide-react icons; react-router useParams/useNavigate
  *
  * DATA FLOW:
@@ -34,9 +35,13 @@
  *     createTenantRole / updateTenantRole writes; navigation to /app/roles
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Aligned submit guard with canManageTeamMembers (matching
+ *     TenantRolesPage and firestore.rules /tenants/{tenantId}/roles/{roleId}),
+ *     switched to shared ALL_PERMISSIONS catalog, and replaced roleId === 'new'
+ *     checks with isNewRole so /app/roles/new renders "Create Role" and never
+ *     locks inputs on error.
  *   - 2026-10-17: Treat the parameterless /app/roles/new route as creation,
  *     so it renders its empty form instead of waiting for a role lookup forever.
- *   - Only the organization 'owner' role may save changes
  *   - System roles cannot be edited
  *   - 2026-09-04 UI/UX: name/description labels explicitly associated (htmlFor).
  *
@@ -51,12 +56,28 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useProfile } from '@/contexts/useProfile';
-import { canManageRoles } from '@/lib/roles';
-import { getTenantRoles, createTenantRole, updateTenantRole } from '@/lib/tenancy';
+import { canManageTeamMembers } from '@/lib/roles';
+import {
+  ALL_PERMISSIONS,
+  getTenantRoles,
+  createTenantRole,
+  updateTenantRole,
+  type TenantRole,
+} from '@/lib/tenancy';
 import { cn } from '@/lib/utils';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
-export const TenantRoleEditPage: React.FC = () => {
+export interface TenantRoleEditPageProps {
+  loadRoles?: (tenantId: string) => Promise<TenantRole[]>;
+  createRole?: (tenantId: string, role: Omit<TenantRole, 'id'>) => Promise<string>;
+  updateRole?: (tenantId: string, roleId: string, data: Partial<TenantRole>) => Promise<void>;
+}
+
+export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
+  loadRoles = getTenantRoles,
+  createRole = createTenantRole,
+  updateRole = updateTenantRole,
+}) => {
   const { roleId } = useParams();
   const isNewRole = !roleId || roleId === 'new';
   useRouteMeta({
@@ -64,38 +85,6 @@ export const TenantRoleEditPage: React.FC = () => {
   });
   const navigate = useNavigate();
   const { profile } = useProfile();
-  
-  const AVAILABLE_PERMISSIONS = [
-    { id: 'read_map', name: 'Read Map', description: 'Can view the map and layer data' },
-    { id: 'import_geojson', name: 'Import GeoJSON', description: 'Can upload and process custom spatial data' },
-    { id: 'create_annotations', name: 'Create Annotations', description: 'Can add notes and observations to features' },
-    { id: 'create_drawings', name: 'Create Drawings', description: 'Can use drawing tools to create custom shapes' },
-    { id: 'verify_data', name: 'Verify Data', description: 'Can perform OSINT verification and location overrides' },
-    { id: 'export_data', name: 'Export Data', description: 'Can export maps as PDF or feature snapshots' },
-    { id: 'manage_users', name: 'Manage Users', description: 'Can invite members and change roles' },
-    { id: 'manage_billing', name: 'Manage Billing', description: 'Can view and update subscription details' },
-    
-    // Dataset CRUD Bounds
-    { id: 'create:parcels', name: 'Create Parcels', description: 'Can add new land parcel boundaries' },
-    { id: 'read:parcels', name: 'Read Parcels', description: 'Can view detailed land parcel attributes' },
-    { id: 'update:parcels', name: 'Update Parcels', description: 'Can modify existing land parcel coordinates or tags' },
-    { id: 'delete:parcels', name: 'Delete Parcels', description: 'Can remove land parcel definitions' },
-
-    { id: 'create:val_bands', name: 'Create Valuation Bands', description: 'Can add statutory sliding municipal tariff slabs' },
-    { id: 'read:val_bands', name: 'Read Valuation Bands', description: 'Can view municipal valuation schedules' },
-    { id: 'update:val_bands', name: 'Update Valuation Bands', description: 'Can modify tax slabs and service rates' },
-    { id: 'delete:val_bands', name: 'Delete Valuation Bands', description: 'Can remove tax tier definitions' },
-
-    { id: 'create:zoning', name: 'Create Zoning Schemes', description: 'Can define new development scheme codes' },
-    { id: 'read:zoning', name: 'Read Zoning Schemes', description: 'Can view administrative zoning overlays' },
-    { id: 'update:zoning', name: 'Update Zoning Schemes', description: 'Can change zoning rules and classification tags' },
-    { id: 'delete:zoning', name: 'Delete Zoning Schemes', description: 'Can delete zoning classifications' },
-
-    { id: 'create:leads', name: 'Create Property Leads', description: 'Can add commercial real-estate opportunities' },
-    { id: 'read:leads', name: 'Read Property Leads', description: 'Can view commercial buyer/seller lead metadata' },
-    { id: 'update:leads', name: 'Update Property Leads', description: 'Can update lead status or assign leads' },
-    { id: 'delete:leads', name: 'Delete Property Leads', description: 'Can remove lead files from database' },
-  ];
 
   const [selectedPerms, setSelectedPerms] = useState<string[]>([]);
   const [roleName, setRoleName] = useState('');
@@ -104,37 +93,45 @@ export const TenantRoleEditPage: React.FC = () => {
   const [loading, setLoading] = useState(!isNewRole);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isReadOnly, setIsReadOnly] = useState(false);
 
   useEffect(() => {
     async function loadRole() {
       if (isNewRole) {
+        setIsReadOnly(false);
         setLoading(false);
         return;
       }
-      if (profile?.tenantId && roleId && roleId !== 'new') {
+      if (profile?.tenantId && roleId) {
         try {
-          const r = await getTenantRoles(profile.tenantId);
+          const r = await loadRoles(profile.tenantId);
           const target = r.find(role => role.id === roleId);
           if (target) {
             if (target.isSystem) {
-              setError("System roles cannot be edited.");
+              setError('System roles cannot be edited.');
+              setIsReadOnly(true);
             } else {
               setRoleName(target.name);
               setRoleDesc(target.description);
               setSelectedPerms(target.permissions);
+              setIsReadOnly(false);
             }
           } else {
             setError('Role not found.');
+            setIsReadOnly(true);
           }
         } catch (err: any) {
           setError(err.message || 'Failed to load role');
+          setIsReadOnly(true);
         } finally {
           setLoading(false);
         }
+      } else {
+        setLoading(false);
       }
     }
     loadRole();
-  }, [profile, roleId, isNewRole]);
+  }, [profile, roleId, isNewRole, loadRoles]);
 
   const togglePermission = (permId: string) => {
     setSelectedPerms(prev => 
@@ -146,22 +143,22 @@ export const TenantRoleEditPage: React.FC = () => {
     e.preventDefault();
     if (!profile?.tenantId) return;
     
-    if (!canManageRoles(profile?.role)) {
-      setError('Only a super admin can modify roles.');
+    if (!canManageTeamMembers(profile?.role)) {
+      setError('Only a tenant admin or super admin can modify custom roles.');
       return;
     }
 
     setSaving(true);
     setError(null);
     try {
-      if (roleId && roleId !== 'new') {
-        await updateTenantRole(profile.tenantId, roleId, {
+      if (!isNewRole && roleId) {
+        await updateRole(profile.tenantId, roleId, {
           name: roleName,
           description: roleDesc,
           permissions: selectedPerms,
         });
       } else {
-        await createTenantRole(profile.tenantId, {
+        await createRole(profile.tenantId, {
           name: roleName,
           description: roleDesc,
           permissions: selectedPerms,
@@ -184,10 +181,13 @@ export const TenantRoleEditPage: React.FC = () => {
     );
   }
 
+  const formLocked = isReadOnly && !isNewRole;
+
   return (
     <div className="p-8 max-w-3xl mx-auto space-y-8 font-sans">
       <div>
         <button 
+          type="button"
           onClick={() => navigate('/app/roles')}
           className="flex min-h-6 items-center text-sm text-surface-500 hover:text-surface-900 transition-colors mb-4"
         >
@@ -220,7 +220,7 @@ export const TenantRoleEditPage: React.FC = () => {
                   onChange={e => setRoleName(e.target.value)}
                   required
                   className="bg-surface-50 border-surface-200"
-                  disabled={!!error && roleId !== 'new'}
+                  disabled={formLocked}
                 />
               </div>
               
@@ -234,7 +234,7 @@ export const TenantRoleEditPage: React.FC = () => {
                   onChange={e => setRoleDesc(e.target.value)}
                   required
                   className="bg-surface-50 border-surface-200"
-                  disabled={!!error && roleId !== 'new'}
+                  disabled={formLocked}
                 />
               </div>
             </div>
@@ -242,7 +242,7 @@ export const TenantRoleEditPage: React.FC = () => {
             <div>
               <label className="block text-xs font-bold uppercase tracking-widest text-surface-400 mb-4 ml-1">Assigned Capabilities</label>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {AVAILABLE_PERMISSIONS.map((perm) => (
+                {ALL_PERMISSIONS.map((perm) => (
                   <label 
                     key={perm.id} 
                     className={cn(
@@ -256,6 +256,7 @@ export const TenantRoleEditPage: React.FC = () => {
                       type="checkbox"
                       checked={selectedPerms.includes(perm.id)}
                       onChange={() => togglePermission(perm.id)}
+                      disabled={formLocked}
                       className="mt-1 h-4 w-4 rounded border-border-control text-primary-600 focus:ring-primary-500"
                     />
                     <div className="flex-1 min-w-0">
@@ -276,8 +277,8 @@ export const TenantRoleEditPage: React.FC = () => {
             <Button type="button" variant="ghost" onClick={() => navigate('/app/roles')} disabled={saving}>
               Cancel
             </Button>
-            <Button type="submit" size="lg" className="bg-primary-600 hover:bg-primary-700 text-white min-w-[120px]" disabled={saving || (!!error && roleId !== 'new')}>
-              {saving ? 'Saving...' : (roleId === 'new' ? 'Create Role' : 'Save Changes')}
+            <Button type="submit" size="lg" className="bg-primary-600 hover:bg-primary-700 text-white min-w-[120px]" disabled={saving || formLocked}>
+              {saving ? 'Saving...' : (isNewRole ? 'Create Role' : 'Save Changes')}
             </Button>
           </div>
         </form>
