@@ -145,6 +145,9 @@ function viewportCentersMatch(
 
 const PRESET_QUERIES = [
   'Full planning due diligence & flood risk near current center',
+  'Active BDM & LUM development pipeline within 250m',
+  'Electrical grid capacity & 132kV substation MVA here',
+  'Sentinel-2 NDVI & burn scar NBR vegetation health check',
   'Heritage HPOZ & Section 34 check at current center',
   '500m buffer around Cape Town Station with land parcels',
   'Comparable parcels and zoning near 18.4241, -33.9249',
