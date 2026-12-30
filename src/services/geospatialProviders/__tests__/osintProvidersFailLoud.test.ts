@@ -226,7 +226,7 @@ describe('stacSentinelNdviTool — injected fetch, AbortSignal, and fail-loud pr
     const tool = createStacSentinelNdviTool({ fetch: injectedFetch });
 
     // Directly exercise the tool via AgentEngine registry contract
-    const engine = new AgentEngine([tool as any], {
+    const engine = new AgentEngine([tool as unknown as ConstructorParameters<typeof AgentEngine>[0][number]], {
       fetch: injectedFetch,
       now: () => new Date('2026-12-28T00:00:00.000Z'),
       newId: () => 'id-1',
