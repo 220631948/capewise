@@ -29,6 +29,9 @@
  *
  * CHANGE NOTES:
  *   - Created for zero-extension PostgreSQL lexical RAG for bylaws and notes.
+ *   - Added regression tests for parallel RAG execution, stored search_tsv
+ *     UNION ALL SQL generation, conditional predicates, and bounded Firestore
+ *     fallback with .select()/.limit() and precomputed trigrams.
  * ============================================================
  */
 
@@ -39,12 +42,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import type { Server } from 'node:http';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import {
   retrieveBylawsAndNotes,
   rankClausesInMemory,
   scrubWorkspaceRecordForLlm,
 } from './lexicalRagService.ts';
-import { searchWorkspaceRecords } from '../../db/operations.ts';
+import {
+  searchWorkspaceRecords,
+  FIRESTORE_FALLBACK_MAX_DOCS_PER_COLLECTION,
+  computeFirestoreFallbackLimit,
+  type WorkspaceSearchSqlTx,
+} from '../../db/operations.ts';
 import {
   createEngine,
   REGISTERED_TOOL_NAMES,
@@ -562,5 +571,428 @@ describe('Gemini route grounding, PII scrubbing, and RezoningWizard contract', (
     assert.match(wizardSrc, /erfNumber:\s*state\.erfNumber/);
     assert.match(wizardSrc, /sectionRef:\s*'Section 99'/);
     assert.match(wizardSrc, /aiDraftedMotivation:\s*deterministicTemplate/);
+  });
+});
+
+describe('Parallel RAG execution, stored search_tsv UNION ALL SQL, and bounded Firestore fallback', () => {
+  const pgDialect = new PgDialect();
+
+  it('executes bylaw clause lookup and workspace search concurrently after a single isSqlActive check', async () => {
+    let sqlChecks = 0;
+    let forwardedSqlActive: boolean | undefined;
+    const events: string[] = [];
+
+    let resolveClauses!: () => void;
+    let resolveWorkspace!: () => void;
+    const clausesStarted = new Promise<void>((r) => {
+      resolveClauses = r;
+    });
+    const workspaceStarted = new Promise<void>((r) => {
+      resolveWorkspace = r;
+    });
+
+    const res = await retrieveBylawsAndNotes(
+      {
+        query: 'SR1 setback departure',
+        zoningCodes: ['SR1'],
+        erfNumber: '1042',
+        limit: 5,
+      },
+      { uid: 'user-a1', tenantId: 'tenant-alpha', isSuperAdmin: false },
+      {
+        checkSqlActive: async () => {
+          sqlChecks += 1;
+          return true;
+        },
+        queryClauses: async () => {
+          events.push('clauses:start');
+          resolveClauses();
+          // Wait until workspace search has also started to prove concurrent execution
+          await workspaceStarted;
+          events.push('clauses:end');
+          return [
+            {
+              clauseCode: 'DMS-2015-SR1-ITEM21',
+              instrument: 'DMS 2015',
+              sectionNumber: 'Item 21',
+              title: 'SR1 building lines',
+              zoningTags: ['SR1'],
+              excerpt: 'Common boundary setback 3.0m.',
+              sourceUrl: 'https://example.test/dms',
+              score: 1.5,
+            },
+          ];
+        },
+        searchWorkspace: async (params) => {
+          forwardedSqlActive = params.sqlActive;
+          events.push('workspace:start');
+          resolveWorkspace();
+          // Wait until bylaw query has also started to prove concurrent execution
+          await clausesStarted;
+          events.push('workspace:end');
+          return {
+            backend: 'postgres',
+            records: [
+              {
+                id: 'note-1',
+                recordType: 'property_note',
+                propertyId: '1042',
+                tenantId: 'tenant-alpha',
+                userUid: 'user-a1',
+                title: 'Setback memo',
+                excerpt: 'Confirmed 3m boundary setback.',
+                score: 0.9,
+              },
+            ],
+          };
+        },
+      }
+    );
+
+    assert.equal(sqlChecks, 1, 'checkSqlActive should be invoked exactly once');
+    assert.equal(forwardedSqlActive, true, 'resolved sqlActive flag should be forwarded to searchWorkspace');
+    assert.equal(res.backend, 'postgres');
+    assert.equal(res.clauses.length, 1);
+    assert.equal(res.workspaceRecords.length, 1);
+    // Both start events must occur before either end event
+    assert.ok(events.indexOf('clauses:start') < events.indexOf('workspace:end'));
+    assert.ok(events.indexOf('workspace:start') < events.indexOf('clauses:end'));
+  });
+
+  it('uses stored pn.search_tsv, fo.search_tsv, and fi.search_tsv in a single UNION ALL query with zero inline to_tsvector calls', async () => {
+    const opsSource = fs.readFileSync(path.join(rootDir, 'src/db/operations.ts'), 'utf8');
+    const executableOpsSource = opsSource
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
+    assert.doesNotMatch(
+      executableOpsSource,
+      /\bto_tsvector\s*\(/i,
+      'src/db/operations.ts must not recompute to_tsvector inline'
+    );
+
+    const executedQueries: Array<{ sql: string; params: unknown[] }> = [];
+    const mockSqlDb = {
+      async transaction<T>(fn: (tx: WorkspaceSearchSqlTx) => Promise<T>): Promise<T> {
+        return fn({
+          async execute(query) {
+            const compiled = pgDialect.sqlToQuery(query);
+            executedQueries.push(compiled);
+            if (/set_config/i.test(compiled.sql)) {
+              return { rows: [] };
+            }
+            return {
+              rows: [
+                {
+                  id: '101',
+                  recordType: 'property_note',
+                  propertyId: '1042',
+                  tenantId: 'tenant-alpha',
+                  userUid: 'user-a1',
+                  title: 'Setback review',
+                  excerpt: 'North boundary setback review.',
+                  riskRating: null,
+                  observedLandUse: null,
+                  buildingCondition: null,
+                  lat: null,
+                  lng: null,
+                  distanceMeters: null,
+                  score: 0.92,
+                  createdAt: '2026-12-01T10:00:00.000Z',
+                },
+                {
+                  id: '202',
+                  recordType: 'field_observation',
+                  propertyId: '1042',
+                  tenantId: 'tenant-alpha',
+                  userUid: 'user-a1',
+                  title: null,
+                  excerpt: 'Boundary wall exceeds 2.1m.',
+                  riskRating: 'medium',
+                  observedLandUse: null,
+                  buildingCondition: null,
+                  lat: '-33.9250',
+                  lng: '18.4242',
+                  distanceMeters: null,
+                  score: 0.85,
+                  createdAt: '2026-12-02T10:00:00.000Z',
+                },
+                {
+                  id: 'insp-303',
+                  recordType: 'field_inspection',
+                  propertyId: '1042',
+                  tenantId: 'tenant-alpha',
+                  userUid: 'user-a1',
+                  title: null,
+                  excerpt: 'Single dwelling verified.',
+                  riskRating: null,
+                  observedLandUse: 'single_residential',
+                  buildingCondition: 'good',
+                  lat: '-33.9249',
+                  lng: '18.4241',
+                  distanceMeters: null,
+                  score: 0.78,
+                  createdAt: '2026-12-03T10:00:00.000Z',
+                },
+              ],
+            };
+          },
+        });
+      },
+    };
+
+    let sqlCheckCalled = 0;
+    const result = await searchWorkspaceRecords(
+      {
+        query: 'boundary setback',
+        limit: 6,
+        sqlActive: true,
+      },
+      null,
+      { uid: 'user-a1', tenantId: 'tenant-alpha', isSuperAdmin: false },
+      {
+        checkSqlActive: async () => {
+          sqlCheckCalled += 1;
+          return true;
+        },
+        sqlDb: mockSqlDb,
+      }
+    );
+
+    assert.equal(sqlCheckCalled, 0, 'must not re-check isSqlActive when sqlActive is provided');
+    assert.equal(result.backend, 'postgres');
+    assert.equal(result.records.length, 3);
+    assert.deepEqual(
+      result.records.map((r) => r.recordType),
+      ['property_note', 'field_observation', 'field_inspection']
+    );
+
+    // Exactly 2 statements inside the transaction: set_config + 1 combined UNION ALL query
+    assert.equal(executedQueries.length, 2);
+    assert.match(executedQueries[0].sql, /set_config\('app\.tenant_id'/i);
+
+    const unionSql = executedQueries[1].sql;
+    assert.equal((unionSql.match(/\bUNION ALL\b/gi) ?? []).length, 2, 'must combine 3 tables with 2 UNION ALLs');
+    assert.match(unionSql, /\bpn\.search_tsv\b/);
+    assert.match(unionSql, /\bfo\.search_tsv\b/);
+    assert.match(unionSql, /\bfi\.search_tsv\b/);
+    assert.match(unionSql, /pn\.search_tsv @@ websearch_to_tsquery/);
+    assert.match(unionSql, /fo\.search_tsv @@ websearch_to_tsquery/);
+    assert.match(unionSql, /fi\.search_tsv @@ websearch_to_tsquery/);
+    assert.doesNotMatch(unionSql, /\bto_tsvector\b/i);
+    assert.doesNotMatch(unionSql, /\blower\(pn\.property_id\)/i);
+    assert.doesNotMatch(unionSql, /\blower\(fo\.property_id\)/i);
+    assert.doesNotMatch(unionSql, /\blower\(fi\.parcel_id\)/i);
+    // Unused predicates must be omitted
+    assert.doesNotMatch(unionSql, /\bST_DWithin\b/i);
+    assert.doesNotMatch(unionSql, /\bST_Distance\b/i);
+    assert.doesNotMatch(unionSql, /\bpn\.property_id\s*=/i);
+    assert.doesNotMatch(unionSql, /\bfi\.parcel_id\s*=/i);
+    // Tenant and owner filters must be direct (no catch-all OR)
+    assert.match(unionSql, /\bpn\.tenant_id\s*=/i);
+    assert.match(unionSql, /\bu\.uid\s*=/i);
+    assert.match(unionSql, /\bfi\.surveyor_user_id\s*=/i);
+  });
+
+  it('builds conditional SQL predicates for exact propertyId, spatial radius, empty query, and super_admin', async () => {
+    const runAndCaptureSql = async (
+      params: Parameters<typeof searchWorkspaceRecords>[0],
+      scope: Parameters<typeof searchWorkspaceRecords>[2]
+    ): Promise<string> => {
+      let captured = '';
+      await searchWorkspaceRecords(
+        { ...params, sqlActive: true },
+        null,
+        scope,
+        {
+          sqlDb: {
+            async transaction(fn) {
+              return fn({
+                async execute(query) {
+                  const compiled = pgDialect.sqlToQuery(query);
+                  if (!/set_config/i.test(compiled.sql)) {
+                    captured = compiled.sql;
+                  }
+                  return { rows: [] };
+                },
+              });
+            },
+          },
+        }
+      );
+      return captured;
+    };
+
+    // 1. PropertyId + spatial filter + empty query
+    const propSpatialSql = await runAndCaptureSql(
+      { query: '', propertyId: '1042', center: [18.4241, -33.9249], radiusMeters: 500, limit: 5 },
+      { uid: 'user-a1', tenantId: 'tenant-alpha', isSuperAdmin: false }
+    );
+    assert.match(propSpatialSql, /\bpn\.property_id\s*=/);
+    assert.match(propSpatialSql, /\bfo\.property_id\s*=/);
+    assert.match(propSpatialSql, /\bfi\.parcel_id\s*=/);
+    assert.match(propSpatialSql, /\bST_DWithin\b/);
+    assert.match(propSpatialSql, /\bST_Distance\b/);
+    assert.doesNotMatch(propSpatialSql, /\bwebsearch_to_tsquery\b/);
+    assert.doesNotMatch(propSpatialSql, /\blower\(pn\.property_id\)/i);
+
+    // 2. super_admin omits tenant_id and owner filters
+    const superAdminSql = await runAndCaptureSql(
+      { query: 'rezoning', limit: 5 },
+      { uid: 'admin-1', isSuperAdmin: true }
+    );
+    assert.doesNotMatch(superAdminSql, /\bpn\.tenant_id\s*=/i);
+    assert.doesNotMatch(superAdminSql, /\bu\.uid\s*=/i);
+    assert.match(superAdminSql, /\bpn\.search_tsv @@ websearch_to_tsquery/);
+  });
+
+  it('bounds Firestore fallback with .select(), .limit(), strict tenant/owner filters, and super_admin cap', async () => {
+    type RecordedQuery = {
+      collection: string;
+      wheres: Array<{ field: string; op: string; value: unknown }>;
+      selectedFields: string[];
+      limitValue: number | null;
+      docsRead: number;
+    };
+
+    const makeInstrumentedFirestore = (
+      collections: Record<string, Array<Record<string, unknown>>>
+    ) => {
+      const queries: RecordedQuery[] = [];
+      const db = {
+        collection(name: string) {
+          const docs = collections[name] ?? [];
+          const record: RecordedQuery = {
+            collection: name,
+            wheres: [],
+            selectedFields: [],
+            limitValue: null,
+            docsRead: 0,
+          };
+          queries.push(record);
+          const q = {
+            where(field: string, op: string, value: unknown) {
+              record.wheres.push({ field, op, value });
+              return q;
+            },
+            select(...fields: string[]) {
+              record.selectedFields.push(...fields);
+              return q;
+            },
+            limit(n: number) {
+              record.limitValue = n;
+              return q;
+            },
+            async get() {
+              let matched = docs.filter((d) =>
+                record.wheres.every((w) => d[w.field] === w.value)
+              );
+              if (record.limitValue !== null) {
+                matched = matched.slice(0, record.limitValue);
+              }
+              record.docsRead = matched.length;
+              return {
+                forEach(cb: (doc: { id: string; data: () => Record<string, unknown> }) => void) {
+                  for (const row of matched) {
+                    const projected: Record<string, unknown> =
+                      record.selectedFields.length > 0
+                        ? Object.fromEntries(
+                            record.selectedFields
+                              .filter((f) => f in row)
+                              .map((f) => [f, row[f]])
+                          )
+                        : { ...row };
+                    cb({ id: String(row.id ?? ''), data: () => projected });
+                  }
+                },
+              };
+            },
+          };
+          return q;
+        },
+      };
+      return { db, queries };
+    };
+
+    // Seed 250 docs per collection across multiple tenants to verify hard limits
+    const seededNotes = Array.from({ length: 250 }, (_, i) => ({
+      id: `note-${i}`,
+      propertyId: i === 0 ? '1042' : `erf-${i}`,
+      tenantId: i % 2 === 0 ? 'tenant-alpha' : 'tenant-beta',
+      userUid: i % 2 === 0 ? 'user-a1' : 'user-b1',
+      title: i === 0 ? 'SR1 setback departure note' : `Routine note ${i}`,
+      content: i === 0 ? 'Setback departure discussed on Erf 1042' : `General site log ${i}`,
+      isArchived: false,
+      owner: 'PII_OWNER_SHOULD_NOT_BE_PROJECTED',
+      idNumber: '9001015009087',
+    }));
+
+    // Case 1: Standard user with propertyId + tenantId -> must filter by BOTH and apply .select() + .limit()
+    const standardHarness = makeInstrumentedFirestore({
+      property_notes: seededNotes,
+      field_observations: [],
+      field_inspections: [],
+    });
+    const stdRes = await searchWorkspaceRecords(
+      { query: 'setback departure', propertyId: '1042', limit: 6, sqlActive: false },
+      standardHarness.db,
+      { uid: 'user-a1', tenantId: 'tenant-alpha', isSuperAdmin: false }
+    );
+    assert.equal(stdRes.backend, 'firestore-fallback');
+    assert.equal(stdRes.records.length, 1);
+    assert.equal(stdRes.records[0].id, 'note-0');
+    assert.equal('owner' in stdRes.records[0], false, 'unprojected PII field must not be fetched');
+
+    assert.equal(standardHarness.queries.length, 3);
+    const expectedCap = computeFirestoreFallbackLimit(6);
+    for (const q of standardHarness.queries) {
+      assert.equal(q.limitValue, expectedCap, `${q.collection} must enforce .limit(${expectedCap})`);
+      assert.ok(q.selectedFields.length > 0, `${q.collection} must apply .select(...) projection`);
+      assert.ok(
+        q.wheres.some((w) => w.field === 'tenantId' && w.value === 'tenant-alpha'),
+        `${q.collection} must enforce tenantId filter even when propertyId is set`
+      );
+    }
+
+    // Case 2: Standard user without tenantId -> must filter by owner field (userUid / surveyorUserId)
+    const ownerHarness = makeInstrumentedFirestore({
+      property_notes: seededNotes,
+      field_observations: [],
+      field_inspections: [],
+    });
+    await searchWorkspaceRecords(
+      { query: 'setback', limit: 6, sqlActive: false },
+      ownerHarness.db,
+      { uid: 'user-a1', isSuperAdmin: false }
+    );
+    const notesOwnerQuery = ownerHarness.queries.find((q) => q.collection === 'property_notes')!;
+    const inspOwnerQuery = ownerHarness.queries.find((q) => q.collection === 'field_inspections')!;
+    assert.ok(notesOwnerQuery.wheres.some((w) => w.field === 'userUid' && w.value === 'user-a1'));
+    assert.ok(inspOwnerQuery.wheres.some((w) => w.field === 'surveyorUserId' && w.value === 'user-a1'));
+
+    // Case 3: super_admin without propertyId -> still enforces hard document cap <= FIRESTORE_FALLBACK_MAX_DOCS_PER_COLLECTION
+    const adminHarness = makeInstrumentedFirestore({
+      property_notes: seededNotes,
+      field_observations: [],
+      field_inspections: [],
+    });
+    await searchWorkspaceRecords(
+      { query: 'setback', limit: 25, sqlActive: false },
+      adminHarness.db,
+      { uid: 'admin-1', isSuperAdmin: true }
+    );
+    const adminNotesQuery = adminHarness.queries.find((q) => q.collection === 'property_notes')!;
+    assert.equal(adminNotesQuery.limitValue, FIRESTORE_FALLBACK_MAX_DOCS_PER_COLLECTION);
+    assert.ok(
+      adminNotesQuery.docsRead <= FIRESTORE_FALLBACK_MAX_DOCS_PER_COLLECTION,
+      `super_admin must not read more than ${FIRESTORE_FALLBACK_MAX_DOCS_PER_COLLECTION} docs per collection`
+    );
+
+    // Case 4: fail-closed when non-super-admin lacks uid
+    const anonRes = await searchWorkspaceRecords(
+      { query: 'setback', sqlActive: false },
+      adminHarness.db,
+      { uid: '', tenantId: 'tenant-alpha', isSuperAdmin: false }
+    );
+    assert.deepEqual(anonRes.records, []);
   });
 });

@@ -38,6 +38,9 @@
  *
  * CHANGE NOTES:
  *   - Created for zero-extension PostgreSQL lexical RAG for bylaws and notes.
+ *   - Parallelized statutory clause retrieval and workspace search via
+ *     Promise.all after a single isSqlActive() health check, forwarding the
+ *     resolved sqlActive flag to searchWorkspaceRecords.
  *
  * AI AGENT NOTES:
  *   - Never bypass `scrubObject` / `scrubParcelData` on workspace records.
@@ -115,6 +118,7 @@ export interface LexicalRagResponse {
 export interface LexicalRagDeps {
   firestoreDb?: any;
   checkSqlActive?: () => Promise<boolean>;
+  queryClauses?: (input: LexicalRagQuery) => Promise<RankedBylawClause[] | null>;
   searchWorkspace?: (
     params: WorkspaceSearchParams,
     firestoreDb: any,
@@ -456,34 +460,38 @@ export async function retrieveBylawsAndNotes(
   const sqlReady = await sqlActiveFn();
   let backend: 'postgres' | 'firestore-fallback' = sqlReady ? 'postgres' : 'firestore-fallback';
 
-  let clauses: RankedBylawClause[] = [];
-  if (includeBylaws) {
-    if (sqlReady) {
-      const pgClauses = await queryClausesFromPostgres({ ...input, limit });
-      if (pgClauses && pgClauses.length > 0) {
-        clauses = pgClauses;
-      } else {
-        clauses = rankClausesInMemory({ ...input, limit }, deps.corpus);
-      }
-    } else {
-      clauses = rankClausesInMemory({ ...input, limit }, deps.corpus);
-    }
-  }
+  const queryClausesFn = deps.queryClauses ?? queryClausesFromPostgres;
+  const wsSearchFn = deps.searchWorkspace ?? searchWorkspaceRecords;
+
+  const bylawPromise: Promise<RankedBylawClause[]> = includeBylaws
+    ? sqlReady
+      ? queryClausesFn({ ...input, limit }).then((pgClauses) =>
+          pgClauses && pgClauses.length > 0
+            ? pgClauses
+            : rankClausesInMemory({ ...input, limit }, deps.corpus)
+        )
+      : Promise.resolve(rankClausesInMemory({ ...input, limit }, deps.corpus))
+    : Promise.resolve([]);
+
+  const workspacePromise = includeWorkspaceNotes
+    ? wsSearchFn(
+        {
+          query: input.query,
+          propertyId: input.erfNumber,
+          center: validCenter,
+          radiusMeters: input.radiusMeters,
+          limit,
+          sqlActive: sqlReady,
+        },
+        deps.firestoreDb,
+        scope
+      )
+    : Promise.resolve(null);
+
+  const [clauses, wsResult] = await Promise.all([bylawPromise, workspacePromise]);
 
   let workspaceRecords: ScrubbedWorkspaceHit[] = [];
-  if (includeWorkspaceNotes) {
-    const wsSearchFn = deps.searchWorkspace ?? searchWorkspaceRecords;
-    const wsResult = await wsSearchFn(
-      {
-        query: input.query,
-        propertyId: input.erfNumber,
-        center: validCenter,
-        radiusMeters: input.radiusMeters,
-        limit,
-      },
-      deps.firestoreDb,
-      scope
-    );
+  if (wsResult) {
     backend = wsResult.backend;
     workspaceRecords = wsResult.records.map(scrubWorkspaceRecordForLlm);
   }
