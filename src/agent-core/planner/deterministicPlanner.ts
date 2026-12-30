@@ -54,6 +54,9 @@
  *     parcel_due_diligence intents with extractErfAndSuburb() & extractYearBuilt().
  *   - 2026-12-25: Bounded TAX_AMOUNT_PATTERN quantifiers and added leading
  *     boundary lookbehind to eliminate polynomial ReDoS on repeated digits.
+ *   - 2026-12-29: Added municipal_rates_estimate intent with extractRatesInputs()
+ *     and routed rates queries to coct_municipal_rates while keeping parcel
+ *     metadata lookups on valuation_lookup (cct_valuations).
  *
  * AI AGENT NOTES:
  *   - Do not invent intents or tools here that the registry does not expose;
@@ -91,6 +94,9 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
     'monthly rates',
     'annual rates',
     'rates estimate',
+    'rates calculator',
+    'calculate rates',
+    'coct rates',
     'rates comparison',
     'post-sapoa',
     'sapoa',
@@ -372,7 +378,7 @@ export function extractTaxInputs(query: string): {
   };
 }
 
-const VALID_RATES_METER_SIZES = new Set<number>([15, 20, 25, 40, 50, 80, 100, 150]);
+const VALID_RATES_METER_SIZES = new Set<number>([15, 20, 25, 32, 40, 50, 80, 100, 150]);
 
 const RATES_AMOUNT_PATTERN =
   /(?<![\dA-Za-z])(R\s?)?(-?\d[\d,]{0,20}(?:\.\d{1,6})?)(?:\s{0,4}(billion|million|thousand|[kmb]))?\b/gi;
@@ -397,14 +403,14 @@ const RATES_RESIDENTIAL_KEYWORDS = [
 ];
 
 function extractRatesMarketValueZar(query: string): number | undefined {
-  // Strip fiscal year markers, erf numbers, meter sizes, and coordinates so
-  // they are never mistaken for ZAR valuations.
+  // Strip fiscal year markers, erf numbers, annexure references, meter sizes,
+  // and coordinates so they are never mistaken for ZAR valuations.
   const sanitized = query
-    .replace(/\bFY\s*20\d{2}(?:\/\d{2})?\b/gi, ' ')
-    .replace(/\b20\d{2}\/\d{2}\b/g, ' ')
-    .replace(/\berf\s+\d+(?:-re)?\b/gi, ' ')
-    .replace(/\b\d{1,3}\s*mm\b/gi, ' ')
-    .replace(/-?\d{1,3}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}/g, ' ');
+    .replace(/\b(?:fy\s{0,2})?20\d{2}(?:\/(?:20)?\d{2})?\b/gi, ' ')
+    .replace(/\berf\s{1,3}\d{1,8}(?:-re)?\b/gi, ' ')
+    .replace(/\bannexure\s{1,3}\d{1,3}\b/gi, ' ')
+    .replace(/\b\d{1,3}\s{0,2}mm\b/gi, ' ')
+    .replace(/-?\d{1,3}\.\d{3,8}\s{0,2},\s{0,2}-?\d{1,3}\.\d{3,8}/g, ' ');
 
   for (const match of sanitized.matchAll(RATES_AMOUNT_PATTERN)) {
     const hasCurrencyPrefix = Boolean(match[1]);
@@ -416,7 +422,7 @@ function extractRatesMarketValueZar(query: string): number | undefined {
     const multiplier = suffix === '' ? 1 : TAX_AMOUNT_MULTIPLIERS[suffix];
     if (multiplier === undefined || !Number.isFinite(multiplier)) continue;
     if (!hasCurrencyPrefix && suffix === '' && amount < 50_000) continue;
-    const value = Math.round(amount * multiplier);
+    const value = suffix === '' ? amount : Math.round(amount * multiplier);
     if (Number.isFinite(value) && value > 0 && value <= MAX_TAX_CAPEX_ZAR) {
       return value;
     }
@@ -439,7 +445,7 @@ function extractRatesCategory(query: string): CoctRatesCategory | undefined {
 }
 
 function extractRatesMeterSizeMm(query: string): CoctWaterMeterSizeMm | undefined {
-  const match = query.match(/\b(\d{2,3})\s*mm\b/i);
+  const match = query.match(/\b(\d{2,3})\s{0,2}mm\b/i);
   if (!match) return undefined;
   const parsed = Number(match[1]);
   return VALID_RATES_METER_SIZES.has(parsed)
@@ -746,7 +752,7 @@ function fallback(
         toolName: 'evidence_compile',
         input: {
           items: [],
-          notes: 'No supported intent matched.',
+          notes: detail ?? 'No supported intent matched.',
         },
         rationale: detail ?? 'Query not actionable with available tools (unknown intent).',
       },
