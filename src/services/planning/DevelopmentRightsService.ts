@@ -5,15 +5,17 @@
  *   Domain service implementing statutory City of Cape Town Development
  *   Management Scheme (DMS 2015) development rights, secondary dwelling
  *   feasibility ("granny flat" rights under MPBL §35), coverage ceilings,
- *   building line setbacks, parking concessions, and commercial bulk rights.
+ *   building line setbacks, parking concessions, and commercial bulk rights,
+ *   sourced exclusively from the schema-validated DmsScheduleRepository.
  *
  * RESPONSIBILITIES:
  *   - Normalize arbitrary zoning strings to DMS 2015 statutory codes (e.g. SR1, GB5, MU2)
+ *   - Query DmsScheduleRepository for all 27 standard CoCT DMS 2015 zones and SR1 bands
  *   - Evaluate secondary dwelling feasibility under Municipal Planning By-Law (MPBL §35)
- *   - Calculate statutory site coverage ceilings and maximum permissible coverage footprints
- *   - Calculate maximum permissible Gross Floor Area (GFA) and floor factor bulk rights
- *   - Apply statutory building line setback schedules (street, common, rear) based on erf extent
+ *   - Calculate statutory site coverage ceilings, maximum GFA, and building line setbacks
  *   - Apply Public Transport parking zone concessions (Standard, PT1, PT2)
+ *   - Compute DMS Item 137 per-guest-room hospitality parking schedules
+ *   - Stamp pinned DMS_SCHEDULE_VERSION metadata on every evaluation result
  *   - Handle zero, negative, and out-of-range erf areas safely without throwing exceptions
  *
  * ARCHITECTURE ROLE:
@@ -25,30 +27,39 @@
  *   - DevelopmentRightsService.evaluateDevelopmentRights(options)
  *   - DevelopmentRightsService.calculateHospitalityParking(options)
  *   - HospitalityParkingSchedule, HospitalityParkingUseCategory (types)
- *   - SecondaryDwellingFeasibility (interface)
- *   - CommercialBulkRights (interface)
- *   - DevelopmentRightsResult (interface)
+ *   - SecondaryDwellingFeasibility, CommercialBulkRights, DevelopmentRightsResult
  *   - EvaluateDevelopmentRightsOptions (interface)
  *
  * DEPENDENCIES:
- *   - Pure TypeScript domain logic (hermetic, zero external runtime dependencies)
+ *   - ../permitwise/DmsScheduleRepository (dmsScheduleRepository, DMS_SCHEDULE_VERSION)
+ *   - ../permitwise/dms2015RulesMatrix (normalizeDmsZoningCode)
  *
  * DATA FLOW:
  *   Input:
  *     { zoningCode, erfAreaSqm, existingGfaSqm?, parkingZone? }
  *   Output:
- *     DevelopmentRightsResult (zoning, coverage, GFA, setbacks, secondaryDwelling, commercialBulk, parkingStandard)
+ *     DevelopmentRightsResult (zoning, coverage, GFA, setbacks, secondaryDwelling, commercialBulk, parkingStandard, dmsScheduleVersion)
  *
  * CHANGE NOTES:
  *   - 2026-12-29: Added DMS Item 137 per-guest-room hospitality parking schedule
  *     (calculateHospitalityParking) across Standard, PT1, and PT2 zones.
  *   - 2026-09-14: Created for Planning Scheme & Heritage Spatial Register Package (Task 2).
+ *   - 2026-12-29: Deleted hardcoded COMMERCIAL_ZONES_CONFIG, GENERAL_RESIDENTIAL_CONFIG,
+ *     and SR1 extent tables; all limits now resolve exclusively from DmsScheduleRepository.
  *
  * AI AGENT NOTES:
  *   - MPBL §35 grants secondary dwellings as an automatic primary right for SR1 and SR2.
  *   - Always clamp numeric calculations to prevent negative floor areas or NaN values.
  * ============================================================
  */
+
+import {
+  dmsScheduleRepository,
+  DMS_SCHEDULE_VERSION,
+  type DmsZoneRules,
+  type ResolvedZoneEnvelope,
+} from '../permitwise/DmsScheduleRepository';
+import { normalizeDmsZoningCode } from '../permitwise/dms2015RulesMatrix';
 
 export type HospitalityParkingUseCategory =
   | 'BED_AND_BREAKFAST'
@@ -74,7 +85,7 @@ export interface SecondaryDwellingFeasibility {
   maxHeightWallPlateM: number; // 6.0m
   maxHeightRoofM: number; // 8.0m
   parkingBaysRequired: number; // Standard: 1, PT1: 0.5 (or 1), PT2: 0
-  siteCoverageCeilingPct: number; // e.g. <200m²: 80%, 200-350m²: 65%, 350-500m²: 60%, 500-1000m²: 50%, >1000m²: 40%
+  siteCoverageCeilingPct: number;
   policyReference: string;
   conditions: string[];
 }
@@ -107,6 +118,7 @@ export interface DevelopmentRightsResult {
     secondaryDwellingBays: number;
     totalBaysRequired: number;
   };
+  dmsScheduleVersion?: string;
 }
 
 export interface EvaluateDevelopmentRightsOptions {
@@ -139,19 +151,11 @@ export interface HospitalityParkingResult {
   statutoryCitation: string;
   notes: string[];
 }
-
-import {
-  DMS_2015_RULES_MATRIX,
-  normalizeDmsZoningCode,
-  resolveSr1Envelope,
-  type DmsZoneRules,
-} from '../permitwise/dms2015RulesMatrix';
-
 export class DevelopmentRightsService {
   /**
    * Evaluates comprehensive City of Cape Town Development Management Scheme (DMS 2015)
    * development rights, coverage ceilings, setbacks, secondary dwelling feasibility,
-   * commercial bulk factors, and parking standards.
+   * commercial bulk factors, and parking standards using DmsScheduleRepository.
    *
    * Never throws on invalid, zero, or negative areas — degrades safely with zero values.
    */
@@ -167,59 +171,54 @@ export class DevelopmentRightsService {
     const rawArea = Number(options.erfAreaSqm);
     const safeErfArea = Number.isFinite(rawArea) && rawArea > 0 ? rawArea : 0;
 
+    const rules = dmsScheduleRepository.getZoneRules(normalizedCode);
+    const envelope = dmsScheduleRepository.resolveEnvelope(normalizedCode, safeErfArea);
+
+    if (!rules || !envelope) {
+      return this.evaluateUnknownZoneFallback(normalizedCode, category, safeErfArea, parkingZone);
+    }
+
     // 1. Single Residential (SR1 / SR2) — MPBL §35 Secondary Dwelling Feasibility
     if (normalizedCode === 'SR1' || normalizedCode === 'SR2') {
       return this.evaluateSingleResidentialRights(
         normalizedCode,
         category,
         safeErfArea,
+        envelope,
         options.existingGfaSqm,
         parkingZone
       );
     }
 
-    const rules = Object.prototype.hasOwnProperty.call(DMS_2015_RULES_MATRIX, normalizedCode)
-      ? DMS_2015_RULES_MATRIX[normalizedCode]
-      : null;
-
-    if (rules) {
-      // 2. Commercial / Mixed-Use (GB1-GB7, MU1-MU3, LB1-LB2) — Commercial Bulk Rights
-      if (rules.category === 'COMMERCIAL' || rules.category === 'MIXED_USE') {
-        return this.evaluateCommercialRights(
-          normalizedCode,
-          rules,
-          category,
-          safeErfArea,
-          parkingZone
-        );
-      }
-
-      // 3. General Residential (GR1-GR6)
-      if (rules.category === 'RESIDENTIAL') {
-        return this.evaluateGeneralResidentialRights(
-          normalizedCode,
-          rules,
-          category,
-          safeErfArea,
-          parkingZone
-        );
-      }
-
-      // 4. Industrial / Open Space / Community (GI1-2, OS1-3, CO1-2) from canonical registry
-      return this.evaluateRegistryZoneRights(
+    // 2. Commercial / Mixed-Use (GB1-GB7, MU1-MU3, LB1-LB2) — Commercial Bulk Rights
+    if (rules.category === 'COMMERCIAL' || rules.category === 'MIXED_USE') {
+      return this.evaluateCommercialRights(
         normalizedCode,
-        rules,
         category,
         safeErfArea,
+        rules,
+        envelope,
         parkingZone
       );
     }
 
-    // 5. Fallback for unlisted zones
-    return this.evaluateFallbackRights(
+    // 3. General Residential (GR1-GR6)
+    if (rules.category === 'RESIDENTIAL') {
+      return this.evaluateGeneralResidentialRights(
+        normalizedCode,
+        category,
+        safeErfArea,
+        envelope,
+        parkingZone
+      );
+    }
+
+    // 4. Industrial / Open Space / Community zones resolved from the canonical schedule
+    return this.evaluateScheduledNonResidentialRights(
       normalizedCode,
       category,
       safeErfArea,
+      envelope,
       parkingZone
     );
   }
@@ -237,6 +236,23 @@ export class DevelopmentRightsService {
   private static determineZoningCategory(
     code: string
   ): 'Residential' | 'Commercial' | 'Industrial' | 'Mixed-Use' | 'Open Space' | 'Other' {
+    const rules = dmsScheduleRepository.getZoneRules(code);
+    if (rules) {
+      switch (rules.category) {
+        case 'RESIDENTIAL':
+          return 'Residential';
+        case 'COMMERCIAL':
+          return 'Commercial';
+        case 'MIXED_USE':
+          return 'Mixed-Use';
+        case 'INDUSTRIAL':
+          return 'Industrial';
+        case 'OPEN_SPACE':
+          return 'Open Space';
+        default:
+          return 'Other';
+      }
+    }
     if (code.startsWith('SR') || code.startsWith('GR') || code.startsWith('HR')) {
       return 'Residential';
     }
@@ -257,41 +273,20 @@ export class DevelopmentRightsService {
 
   /**
    * Evaluates SR1 / SR2 residential rights and MPBL §35 secondary dwelling feasibility
-   * using the canonical DMS 2015 registry.
+   * from the canonical DmsScheduleRepository envelope.
    */
   private static evaluateSingleResidentialRights(
     zoningCode: string,
     zoningCategory: DevelopmentRightsResult['zoningCategory'],
     erfAreaSqm: number,
+    envelope: ResolvedZoneEnvelope,
     existingGfaSqm: number | undefined,
     parkingZone: 'Standard' | 'PT1' | 'PT2'
   ): DevelopmentRightsResult {
-    let coveragePct: number;
-    let streetSetbackM: number;
-    let commonSetbackM: number;
-    let rearSetbackM: number;
-    let maxCoverageSqm: number;
-    let maxGfaSqm: number;
+    const maxCoverageSqm = erfAreaSqm > 0 ? Math.round(envelope.maxCoverageSqm) : 0;
+    const maxGfaSqm = erfAreaSqm > 0 ? Math.round(envelope.permissibleGfaSqm) : 0;
 
-    if (zoningCode === 'SR2') {
-      const sr2Rules = DMS_2015_RULES_MATRIX.SR2;
-      coveragePct = sr2Rules.maxCoveragePct ?? 80;
-      streetSetbackM = sr2Rules.streetSetbackM ?? 1.0;
-      commonSetbackM = sr2Rules.commonSetbackM ?? 0.0;
-      rearSetbackM = commonSetbackM;
-      maxCoverageSqm = erfAreaSqm > 0 ? Math.round((erfAreaSqm * coveragePct) / 100) : 0;
-      maxGfaSqm = erfAreaSqm > 0 ? Math.round(erfAreaSqm * (sr2Rules.maxFloorFactor ?? 1.0)) : 0;
-    } else {
-      const sr1Envelope = resolveSr1Envelope(erfAreaSqm);
-      coveragePct = sr1Envelope.coveragePct;
-      streetSetbackM = sr1Envelope.streetSetbackM;
-      commonSetbackM = sr1Envelope.commonSetbackM;
-      rearSetbackM = sr1Envelope.commonSetbackM;
-      maxCoverageSqm = erfAreaSqm > 0 ? Math.round((erfAreaSqm * coveragePct) / 100) : 0;
-      maxGfaSqm = erfAreaSqm > 0 ? Math.round(sr1Envelope.permissibleGfaSqm) : 0;
-    }
-
-    // 2. Secondary Dwelling Feasibility (MPBL §35)
+    // Secondary Dwelling Feasibility (MPBL §35)
     // Floor space cap: Math.min(120, existingGfaSqm ? Math.round(existingGfaSqm * 0.5) : 120)
     const maxFootprintSqm =
       existingGfaSqm !== undefined && existingGfaSqm > 0
@@ -310,7 +305,7 @@ export class DevelopmentRightsService {
       maxHeightWallPlateM: 6.0,
       maxHeightRoofM: 8.0,
       parkingBaysRequired: secondDwellingBays,
-      siteCoverageCeilingPct: coveragePct,
+      siteCoverageCeilingPct: envelope.coveragePct,
       policyReference: 'City of Cape Town Municipal Planning By-Law (MPBL §35)',
       conditions: [
         'Must maintain building line setbacks',
@@ -325,14 +320,14 @@ export class DevelopmentRightsService {
       zoningCategory,
       erfAreaSqm,
       maxCoverageSqm,
-      coveragePct,
+      coveragePct: envelope.coveragePct,
       maxGfaSqm,
       secondaryDwelling,
       commercialBulk: null,
       setbacks: {
-        streetSetbackM,
-        commonSetbackM,
-        rearSetbackM,
+        streetSetbackM: envelope.streetSetbackM,
+        commonSetbackM: envelope.commonSetbackM,
+        rearSetbackM: envelope.rearSetbackM,
       },
       parkingStandard: {
         zone: parkingZone,
@@ -340,51 +335,45 @@ export class DevelopmentRightsService {
         secondaryDwellingBays: secondDwellingBays,
         totalBaysRequired,
       },
+      dmsScheduleVersion: DMS_SCHEDULE_VERSION,
     };
   }
 
   /**
-   * Evaluates Commercial / Mixed-Use rights (GB1-GB7, MU1-MU3, LB1-LB2)
-   * from the canonical DMS 2015 registry.
+   * Evaluates Commercial / Mixed-Use rights (GB1-GB7, MU1-MU3, LB1-LB2) from DmsScheduleRepository.
    */
   private static evaluateCommercialRights(
     zoningCode: string,
-    rules: DmsZoneRules,
     zoningCategory: DevelopmentRightsResult['zoningCategory'],
     erfAreaSqm: number,
+    rules: DmsZoneRules,
+    envelope: ResolvedZoneEnvelope,
     parkingZone: 'Standard' | 'PT1' | 'PT2'
   ): DevelopmentRightsResult {
-    const floorFactor = rules.maxFloorFactor ?? 1.5;
-    const maxHeightM = rules.maxHeightM ?? 15.0;
-    const coverageCeilingPct = rules.maxCoveragePct ?? 100;
-    const maxPermissibleGfaSqm = erfAreaSqm > 0 ? Math.round(erfAreaSqm * floorFactor) : 0;
-    const maxCoverageSqm =
-      erfAreaSqm > 0 ? Math.round((erfAreaSqm * coverageCeilingPct) / 100) : 0;
+    const maxPermissibleGfaSqm = erfAreaSqm > 0 ? Math.round(envelope.permissibleGfaSqm) : 0;
+    const maxCoverageSqm = erfAreaSqm > 0 ? Math.round(envelope.maxCoverageSqm) : 0;
 
     const commercialBulk: CommercialBulkRights = {
-      floorFactor,
+      floorFactor: envelope.floorFactor,
       maxPermissibleGfaSqm,
-      maxHeightM,
+      maxHeightM: envelope.maxHeightMeters,
       primaryUses: rules.primaryUses.map((u) => u.useName),
-      coverageCeilingPct,
+      coverageCeilingPct: envelope.coveragePct,
     };
-
-    const streetSetbackM = rules.streetSetbackM ?? 0.0;
-    const commonSetbackM = rules.commonSetbackM ?? 0.0;
 
     return {
       zoningCode,
       zoningCategory,
       erfAreaSqm,
       maxCoverageSqm,
-      coveragePct: coverageCeilingPct,
+      coveragePct: envelope.coveragePct,
       maxGfaSqm: maxPermissibleGfaSqm,
       secondaryDwelling: null,
       commercialBulk,
       setbacks: {
-        streetSetbackM,
-        commonSetbackM,
-        rearSetbackM: commonSetbackM,
+        streetSetbackM: envelope.streetSetbackM,
+        commonSetbackM: envelope.commonSetbackM,
+        rearSetbackM: envelope.rearSetbackM,
       },
       parkingStandard: {
         zone: parkingZone,
@@ -392,25 +381,22 @@ export class DevelopmentRightsService {
         secondaryDwellingBays: 0,
         totalBaysRequired: 0,
       },
+      dmsScheduleVersion: DMS_SCHEDULE_VERSION,
     };
   }
 
   /**
-   * Evaluates General Residential rights (GR1-GR6) from the canonical DMS 2015 registry.
+   * Evaluates General Residential rights (GR1-GR6) from DmsScheduleRepository.
    */
   private static evaluateGeneralResidentialRights(
     zoningCode: string,
-    rules: DmsZoneRules,
     zoningCategory: DevelopmentRightsResult['zoningCategory'],
     erfAreaSqm: number,
+    envelope: ResolvedZoneEnvelope,
     parkingZone: 'Standard' | 'PT1' | 'PT2'
   ): DevelopmentRightsResult {
-    const floorFactor = rules.maxFloorFactor ?? 1.0;
-    const coveragePct = rules.maxCoveragePct ?? 60;
-    const streetSetbackM = rules.streetSetbackM ?? 4.5;
-    const commonSetbackM = rules.commonSetbackM ?? 4.5;
-    const maxGfaSqm = erfAreaSqm > 0 ? Math.round(erfAreaSqm * floorFactor) : 0;
-    const maxCoverageSqm = erfAreaSqm > 0 ? Math.round((erfAreaSqm * coveragePct) / 100) : 0;
+    const maxGfaSqm = erfAreaSqm > 0 ? Math.round(envelope.permissibleGfaSqm) : 0;
+    const maxCoverageSqm = erfAreaSqm > 0 ? Math.round(envelope.maxCoverageSqm) : 0;
     const dwellingBays = parkingZone === 'PT2' ? 0 : 1;
 
     return {
@@ -418,14 +404,14 @@ export class DevelopmentRightsService {
       zoningCategory,
       erfAreaSqm,
       maxCoverageSqm,
-      coveragePct,
+      coveragePct: envelope.coveragePct,
       maxGfaSqm,
       secondaryDwelling: null,
       commercialBulk: null,
       setbacks: {
-        streetSetbackM,
-        commonSetbackM,
-        rearSetbackM: commonSetbackM,
+        streetSetbackM: envelope.streetSetbackM,
+        commonSetbackM: envelope.commonSetbackM,
+        rearSetbackM: envelope.rearSetbackM,
       },
       parkingStandard: {
         zone: parkingZone,
@@ -433,26 +419,61 @@ export class DevelopmentRightsService {
         secondaryDwellingBays: 0,
         totalBaysRequired: dwellingBays,
       },
+      dmsScheduleVersion: DMS_SCHEDULE_VERSION,
     };
   }
 
   /**
-   * Evaluates Industrial, Open Space, and Community zones (GI1-2, OS1-3, CO1-2)
-   * directly from the canonical DMS 2015 registry.
+   * Evaluates Industrial (GI1-2), Open Space (OS1-3), and Community (CO1-2) zones
+   * directly from DmsScheduleRepository.
    */
-  private static evaluateRegistryZoneRights(
+  private static evaluateScheduledNonResidentialRights(
     zoningCode: string,
-    rules: DmsZoneRules,
+    zoningCategory: DevelopmentRightsResult['zoningCategory'],
+    erfAreaSqm: number,
+    envelope: ResolvedZoneEnvelope,
+    parkingZone: 'Standard' | 'PT1' | 'PT2'
+  ): DevelopmentRightsResult {
+    return {
+      zoningCode,
+      zoningCategory,
+      erfAreaSqm,
+      maxCoverageSqm: erfAreaSqm > 0 ? Math.round(envelope.maxCoverageSqm) : 0,
+      coveragePct: envelope.coveragePct,
+      maxGfaSqm: erfAreaSqm > 0 ? Math.round(envelope.permissibleGfaSqm) : 0,
+      secondaryDwelling: null,
+      commercialBulk: null,
+      setbacks: {
+        streetSetbackM: envelope.streetSetbackM,
+        commonSetbackM: envelope.commonSetbackM,
+        rearSetbackM: envelope.rearSetbackM,
+      },
+      parkingStandard: {
+        zone: parkingZone,
+        mainDwellingBays: 0,
+        secondaryDwellingBays: 0,
+        totalBaysRequired: 0,
+      },
+      dmsScheduleVersion: DMS_SCHEDULE_VERSION,
+    };
+  }
+
+  /**
+   * Safe degradation for unrecognized zones outside the 27 canonical DMS 2015 base zones.
+   */
+  private static evaluateUnknownZoneFallback(
+    zoningCode: string,
     zoningCategory: DevelopmentRightsResult['zoningCategory'],
     erfAreaSqm: number,
     parkingZone: 'Standard' | 'PT1' | 'PT2'
   ): DevelopmentRightsResult {
-    const coveragePct = rules.maxCoveragePct ?? 50;
-    const floorFactor = rules.maxFloorFactor ?? 1.0;
-    const streetSetbackM = rules.streetSetbackM ?? 5.0;
-    const commonSetbackM = rules.commonSetbackM ?? 3.0;
+    const baselineEnvelope = dmsScheduleRepository.resolveEnvelope(
+      zoningCategory === 'Open Space' ? 'OS1' : 'SR1',
+      erfAreaSqm
+    );
+    const coveragePct = baselineEnvelope?.coveragePct ?? 50;
     const maxCoverageSqm = erfAreaSqm > 0 ? Math.round((erfAreaSqm * coveragePct) / 100) : 0;
-    const maxGfaSqm = erfAreaSqm > 0 ? Math.round(erfAreaSqm * floorFactor) : 0;
+    const maxGfaSqm = erfAreaSqm > 0 ? Math.round(baselineEnvelope?.permissibleGfaSqm ?? 0) : 0;
 
     return {
       zoningCode,
@@ -464,9 +485,9 @@ export class DevelopmentRightsService {
       secondaryDwelling: null,
       commercialBulk: null,
       setbacks: {
-        streetSetbackM,
-        commonSetbackM,
-        rearSetbackM: commonSetbackM,
+        streetSetbackM: baselineEnvelope?.streetSetbackM ?? 3.5,
+        commonSetbackM: baselineEnvelope?.commonSetbackM ?? 3.0,
+        rearSetbackM: baselineEnvelope?.rearSetbackM ?? 3.0,
       },
       parkingStandard: {
         zone: parkingZone,
@@ -474,43 +495,7 @@ export class DevelopmentRightsService {
         secondaryDwellingBays: 0,
         totalBaysRequired: 0,
       },
-    };
-  }
-
-  /**
-   * Fallback evaluation for other or unlisted zones.
-   */
-  private static evaluateFallbackRights(
-    zoningCode: string,
-    zoningCategory: DevelopmentRightsResult['zoningCategory'],
-    erfAreaSqm: number,
-    parkingZone: 'Standard' | 'PT1' | 'PT2'
-  ): DevelopmentRightsResult {
-    const coveragePct = zoningCategory === 'Open Space' ? 5 : 50;
-    const floorFactor = zoningCategory === 'Open Space' ? 0.05 : 1.0;
-    const maxCoverageSqm = erfAreaSqm > 0 ? Math.round((erfAreaSqm * coveragePct) / 100) : 0;
-    const maxGfaSqm = erfAreaSqm > 0 ? Math.round(erfAreaSqm * floorFactor) : 0;
-
-    return {
-      zoningCode,
-      zoningCategory,
-      erfAreaSqm,
-      maxCoverageSqm,
-      coveragePct,
-      maxGfaSqm,
-      secondaryDwelling: null,
-      commercialBulk: null,
-      setbacks: {
-        streetSetbackM: 3.5,
-        commonSetbackM: 1.5,
-        rearSetbackM: 1.5,
-      },
-      parkingStandard: {
-        zone: parkingZone,
-        mainDwellingBays: 0,
-        secondaryDwellingBays: 0,
-        totalBaysRequired: 0,
-      },
+      dmsScheduleVersion: DMS_SCHEDULE_VERSION,
     };
   }
 
