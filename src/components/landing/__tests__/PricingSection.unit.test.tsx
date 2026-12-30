@@ -175,23 +175,29 @@ describe('PricingSection', () => {
           'Enterprise card must merchandise unlimited watchlists with automated daily CoCT alerts'
         );
 
-        // All 4 subscription CTA links route logged-out visitors to /sign-up
-        const planLinks = Array.from(
-          container.querySelectorAll('[data-testid="zar-plan-grid"] a[href]')
-        ) as HTMLAnchorElement[];
-        assert.strictEqual(planLinks.length, 4, 'all four ZAR plan cards must render a link CTA');
-        for (const link of planLinks) {
+        // Paid plans include ?plan=<tier>; free pilot stays on bare /sign-up
+        const expectedGuestHrefs: Record<string, string> = {
+          free: '/sign-up',
+          pro: '/sign-up?plan=pro',
+          team: '/sign-up?plan=team',
+          enterprise: '/sign-up?plan=enterprise',
+        };
+        for (const [planId, expectedHref] of Object.entries(expectedGuestHrefs)) {
+          const link = container.querySelector(
+            `[data-testid="plan-card-${planId}"] a[href]`
+          ) as HTMLAnchorElement | null;
+          assert.ok(link, `plan-card-${planId} must render a link CTA`);
           assert.strictEqual(
             link.getAttribute('href'),
-            '/sign-up',
-            'logged-out subscription card CTA must route to /sign-up'
+            expectedHref,
+            `logged-out ${planId} CTA must route to ${expectedHref}`
           );
         }
       }
     );
   });
 
-  it('routes subscription card CTAs to /app/settings?tab=billing for billing admins', async () => {
+  it('routes subscription card CTAs to /app/settings?tab=billing&plan=<tier> for billing admins on paid tiers', async () => {
     const fakeAdminUser = { uid: 'admin-1', email: 'admin@firm.co.za' } as unknown as User;
     await withPricingDom(
       {
@@ -202,15 +208,21 @@ describe('PricingSection', () => {
         },
       },
       async ({ container }) => {
-        const planLinks = Array.from(
-          container.querySelectorAll('[data-testid="zar-plan-grid"] a[href]')
-        ) as HTMLAnchorElement[];
-        assert.strictEqual(planLinks.length, 4, 'all four ZAR plan cards must render a link CTA');
-        for (const link of planLinks) {
+        const expectedAdminHrefs: Record<string, string> = {
+          free: '/app/settings?tab=billing',
+          pro: '/app/settings?tab=billing&plan=pro',
+          team: '/app/settings?tab=billing&plan=team',
+          enterprise: '/app/settings?tab=billing&plan=enterprise',
+        };
+        for (const [planId, expectedHref] of Object.entries(expectedAdminHrefs)) {
+          const link = container.querySelector(
+            `[data-testid="plan-card-${planId}"] a[href]`
+          ) as HTMLAnchorElement | null;
+          assert.ok(link, `plan-card-${planId} must render a link CTA`);
           assert.strictEqual(
             link.getAttribute('href'),
-            '/app/settings?tab=billing',
-            'billing admin subscription card CTA must route to /app/settings?tab=billing'
+            expectedHref,
+            `billing admin ${planId} CTA must route to ${expectedHref}`
           );
         }
       }
