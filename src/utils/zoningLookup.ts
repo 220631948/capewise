@@ -296,7 +296,7 @@ const ZONING_DATABASE: Record<string, ZoningRestrictionDetails> = {
     consentUses: ['Scrap yard', 'Abattoir', 'Service station', 'Container yard'],
     maxHeight: '18.0m to top of structure',
     maxCoverage: '75%',
-    far: '2.0',
+    far: '1.5',
     setbacks: {
       street: '5.0m',
       side: '3.0m',
@@ -308,11 +308,57 @@ const ZONING_DATABASE: Record<string, ZoningRestrictionDetails> = {
       'Mandatory environmental emissions and effluent disposal compliance'
     ],
     developmentOpportunityScore: 84
+  },
+  GI2: {
+    code: 'GI2',
+    name: 'General Industrial 2: Heavy Industry & Logistics',
+    category: 'Industrial',
+    primaryUses: ['Industry', 'Warehouse', 'Cold-storage & logistics depot', 'Factory shop', 'Service station', 'Motor repair garage'],
+    consentUses: ['Noxious industry', 'Scrap yard', 'Abattoir', 'Refuse site', 'Container depot'],
+    maxHeight: '25.0m to top of structure',
+    maxCoverage: '75%',
+    far: '2.0',
+    setbacks: {
+      street: '5.0m',
+      side: '3.0m',
+      rear: '3.0m'
+    },
+    restrictionsSummary: [
+      'Heavy industrial, cold-chain, and data-centre bulk rights up to FAR 2.0 and 25.0m height',
+      'Minimum 5.0m street boundary and 3.0m common boundary building lines',
+      'Minimum 25% open site area for heavy-vehicle circulation, loading bays, and fire access'
+    ],
+    developmentOpportunityScore: 86
+  },
+  RI: {
+    code: 'RI',
+    name: 'Risk Industry: High-Hazard & Noxious Industrial',
+    category: 'Industrial',
+    primaryUses: ['Noxious trade', 'Risk activity', 'Industry', 'Warehouse', 'Bulk hazardous storage', 'Utility service'],
+    consentUses: ['Abattoir', 'Crematorium', 'Scrap yard', 'Refuse site', 'Service station'],
+    maxHeight: '25.0m to top of structure (subject to risk assessment)',
+    maxCoverage: '75%',
+    far: '2.0',
+    setbacks: {
+      street: '5.0m',
+      side: '5.0m',
+      rear: '5.0m'
+    },
+    restrictionsSummary: [
+      'Designated CoCT DMS 2015 Risk Industry zone for noxious or hazardous industrial operations',
+      'Mandatory Risk Assessment and Major Hazard Installation (MHI) clearance prior to approval',
+      'Minimum 5.0m street, side, and rear perimeter setbacks for hazard buffering and emergency access'
+    ],
+    developmentOpportunityScore: 80
   }
 };
 
-// Pre-allocated zoning key array to prevent O(N) Object.keys allocations on every resolution
+// Pre-allocated zoning key array and token-boundary matchers to prevent substring collisions (e.g. RI inside INDUSTRIAL)
 const ZONING_KEYS = Object.keys(ZONING_DATABASE);
+const ZONING_KEY_MATCHERS: ReadonlyArray<{ key: string; regex: RegExp }> = ZONING_KEYS.map((key) => ({
+  key,
+  regex: new RegExp(`(^|[^A-Z0-9])${key}([^A-Z0-9]|$)`),
+}));
 
 export interface ZoningCodeOption {
   code: string;
@@ -350,9 +396,9 @@ export function getZoningDetails(zoningRaw?: string): ZoningRestrictionDetails {
   const str = zoningRaw.toUpperCase().trim();
   let result: ZoningRestrictionDetails | undefined;
 
-  // Direct code match check
-  for (const key of ZONING_KEYS) {
-    if (str.includes(key) || str.startsWith(key)) {
+  // Direct code match check using token boundaries so short codes like RI never collide with words like INDUSTRIAL
+  for (const { key, regex } of ZONING_KEY_MATCHERS) {
+    if (regex.test(str)) {
       result = ZONING_DATABASE[key];
       break;
     }
@@ -360,7 +406,13 @@ export function getZoningDetails(zoningRaw?: string): ZoningRestrictionDetails {
 
   if (!result) {
     // Name keyword fallback checks
-    if (str.includes('BUSINESS') || str.includes('RETAIL') || str.includes('COMMERCIAL')) {
+    if (str.includes('RISK INDUSTRY') || str.includes('RISK-INDUSTRY') || str.includes('NOXIOUS')) {
+      result = ZONING_DATABASE.RI;
+    } else if (str.includes('GENERAL INDUSTRIAL 2') || str.includes('GI 2') || str.includes('GI-2') || str.includes('HEAVY INDUSTRY')) {
+      result = ZONING_DATABASE.GI2;
+    } else if (str.includes('GENERAL INDUSTRIAL 1') || str.includes('GI 1') || str.includes('GI-1')) {
+      result = ZONING_DATABASE.GI1;
+    } else if (str.includes('BUSINESS') || str.includes('RETAIL') || str.includes('COMMERCIAL')) {
       result = ZONING_DATABASE.GB1;
     } else if (str.includes('MIXED')) {
       result = ZONING_DATABASE.MU1;

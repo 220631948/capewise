@@ -98,6 +98,22 @@ export interface CommercialBulkRights {
   coverageCeilingPct: number;
 }
 
+export type HeavyVehicleTurningStatus = 'adequate' | 'tight' | 'insufficient';
+
+export interface IndustrialYardRights {
+  maxFootprintSqm: number;
+  remainingOpenYardSqm: number;
+  minOpenYardRatio: number; // (100 - coveragePct) / 100
+  openYardAreaRatio: number; // remainingOpenYardSqm / erfAreaSqm (0 when erfAreaSqm === 0)
+  heavyVehicleTurningEnvelope: {
+    standardArticulatedRadiusM: number;
+    minTurningApronSqm: number;
+    canFitArticulatedTurningCircle: boolean;
+    status: HeavyVehicleTurningStatus;
+    note: string;
+  };
+}
+
 export interface DevelopmentRightsResult {
   zoningCode: string;
   zoningCategory: 'Residential' | 'Commercial' | 'Industrial' | 'Mixed-Use' | 'Open Space' | 'Other';
@@ -107,6 +123,7 @@ export interface DevelopmentRightsResult {
   maxGfaSqm: number;
   secondaryDwelling: SecondaryDwellingFeasibility | null;
   commercialBulk: CommercialBulkRights | null;
+  industrialYard?: IndustrialYardRights | null;
   setbacks: {
     streetSetbackM: number;
     commonSetbackM: number;
@@ -239,7 +256,7 @@ export class DevelopmentRightsService {
     if (code.startsWith('MU')) {
       return 'Mixed-Use';
     }
-    if (code.startsWith('GI') || code === 'LI') {
+    if (code.startsWith('GI') || code === 'LI' || code === 'RI') {
       return 'Industrial';
     }
     if (code.startsWith('OS')) {
@@ -401,8 +418,9 @@ export class DevelopmentRightsService {
   }
 
   /**
-   * Evaluates Industrial (GI1-2), Open Space (OS1-3), and Community (CO1-2) zones
-   * directly from DmsScheduleRepository.
+   * Evaluates Industrial (GI1, GI2, RI), Open Space (OS1-3), and Community (CO1-2) zones
+   * directly from DmsScheduleRepository. For industrial zones, also computes maximum
+   * footprint, minimum open yard ratio, and heavy-vehicle (WB-15 articulated) turning checks.
    */
   private static evaluateScheduledNonResidentialRights(
     zoningCode: string,
@@ -411,15 +429,69 @@ export class DevelopmentRightsService {
     envelope: ResolvedZoneEnvelope,
     parkingZone: 'Standard' | 'PT1' | 'PT2'
   ): DevelopmentRightsResult {
+    const maxCoverageSqm = erfAreaSqm > 0 ? Math.round(envelope.maxCoverageSqm) : 0;
+    const maxGfaSqm = erfAreaSqm > 0 ? Math.round(envelope.permissibleGfaSqm) : 0;
+
+    const isIndustrialZone =
+      zoningCategory === 'Industrial' ||
+      zoningCode === 'GI1' ||
+      zoningCode === 'GI2' ||
+      zoningCode === 'RI';
+
+    let industrialYard: IndustrialYardRights | null = null;
+    if (isIndustrialZone) {
+      const remainingOpenYardSqm = erfAreaSqm > 0 ? Math.max(0, Math.round(erfAreaSqm - maxCoverageSqm)) : 0;
+      const minOpenYardRatio = Math.round(((100 - envelope.coveragePct) / 100) * 1000) / 1000;
+      const openYardAreaRatio =
+        erfAreaSqm > 0 ? Math.round((remainingOpenYardSqm / erfAreaSqm) * 1000) / 1000 : 0;
+
+      // WB-15 / interlink articulated truck outer turning radius = 15.0m (turning circle ~707 m², full apron ~900 m²)
+      const standardArticulatedRadiusM = 15.0;
+      const minTurningApronSqm = Math.round(Math.PI * standardArticulatedRadiusM * standardArticulatedRadiusM);
+      const comfortableApronSqm = 900;
+
+      let status: HeavyVehicleTurningStatus = 'insufficient';
+      let canFitArticulatedTurningCircle = false;
+      let note =
+        'Parcel area or remaining open yard at maximum coverage is below the 707 m² turning circle required for a 15 m-radius articulated truck; reduce building footprint below maximum coverage to provide a turning apron.';
+
+      if (erfAreaSqm > 0 && remainingOpenYardSqm >= comfortableApronSqm) {
+        status = 'adequate';
+        canFitArticulatedTurningCircle = true;
+        note =
+          'Remaining open yard at maximum coverage comfortably accommodates a 15 m-radius articulated truck turning apron and dock staging.';
+      } else if (erfAreaSqm > 0 && remainingOpenYardSqm >= minTurningApronSqm) {
+        status = 'tight';
+        canFitArticulatedTurningCircle = true;
+        note =
+          'Remaining open yard meets the minimum 707 m² turning circle for a 15 m-radius articulated truck, but leaves limited dock staging unless coverage is reduced.';
+      }
+
+      industrialYard = {
+        maxFootprintSqm: maxCoverageSqm,
+        remainingOpenYardSqm,
+        minOpenYardRatio,
+        openYardAreaRatio,
+        heavyVehicleTurningEnvelope: {
+          standardArticulatedRadiusM,
+          minTurningApronSqm,
+          canFitArticulatedTurningCircle,
+          status,
+          note,
+        },
+      };
+    }
+
     return {
       zoningCode,
       zoningCategory,
       erfAreaSqm,
-      maxCoverageSqm: erfAreaSqm > 0 ? Math.round(envelope.maxCoverageSqm) : 0,
+      maxCoverageSqm,
       coveragePct: envelope.coveragePct,
-      maxGfaSqm: erfAreaSqm > 0 ? Math.round(envelope.permissibleGfaSqm) : 0,
+      maxGfaSqm,
       secondaryDwelling: null,
       commercialBulk: null,
+      industrialYard,
       setbacks: {
         streetSetbackM: envelope.streetSetbackM,
         commonSetbackM: envelope.commonSetbackM,

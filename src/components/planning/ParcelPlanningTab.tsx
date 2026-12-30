@@ -84,6 +84,7 @@ import { DevelopmentRightsCard } from './DevelopmentRightsCard';
 import { DevelopmentPrecedentSection } from './DevelopmentPrecedentSection';
 import { DevelopmentPipelineSection } from './DevelopmentPipelineSection';
 import { GridCapacitySection } from '@/components/infrastructure/GridCapacitySection';
+import { IndustrialScorecardSection } from './IndustrialScorecardSection';
 import { StatutoryBlockerSection } from './permitwise/StatutoryBlockerSection';
 import type { StatutoryBlockerClientDeps } from '@/services/permitwise/statutoryBlockerClient';
 import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
@@ -274,6 +275,9 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
 
       {/* Live Electrical Grid Transmission & Distribution Capacity */}
       <GridCapacitySection feature={feature} />
+
+      {/* Industrial & Data-Centre Parcel Siting Scorecard */}
+      <IndustrialScorecardSection feature={feature} />
 
       {/* Statutory Hard Blocker & Conditional Gate Screening */}
       <StatutoryBlockerSection

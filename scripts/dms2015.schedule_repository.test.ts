@@ -67,7 +67,7 @@ describe('CoCT DMS 2015 Versioned JSON Schedule & Schema Validation', () => {
   it('1. Canonical coct-dms-2015.json passes strict JSON Schema validation with zero errors', () => {
     const errors = verifyDmsScheduleDocument(scheduleDoc, schemaDoc);
     assert.deepEqual(errors, [], `Expected zero schema errors, got: ${errors.join('; ')}`);
-    assert.equal(Object.keys(scheduleDoc.zones).length, 27);
+    assert.equal(Object.keys(scheduleDoc.zones).length, REQUIRED_DMS_ZONE_CODES.length);
   });
 
   it('2. Schema validator fails closed when a required zone or required field is omitted', () => {

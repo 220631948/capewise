@@ -689,6 +689,7 @@ import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
 import { createConfiguredAccessibilityScorecardService } from './src/server/accessibilityServiceFactory.ts';
+import { createIndustrialScorecardHandler } from './src/server/routes/industrialScorecardRoutes.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
@@ -5700,7 +5701,10 @@ async function startServer() {
       requireAuthMiddleware: requireAuth(),
     }),
   );
-  const { service: accessibilityScorecardService } = createConfiguredAccessibilityScorecardService();
+  const {
+    service: accessibilityScorecardService,
+    routingProvider: valhallaRoutingProvider,
+  } = createConfiguredAccessibilityScorecardService();
   app.use('/api/accessibility/scorecard', mapsLimiter);
   app.use(createAccessibilityRouter(accessibilityScorecardService, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);
@@ -6090,6 +6094,20 @@ async function startServer() {
       planningError(res, err);
     }
   });
+
+  // Industrial & Data-Centre Parcel Siting Scorecard API
+  app.get(
+    '/api/planning/parcel/:id/industrial-scorecard',
+    planningLimiter,
+    requireAuth(),
+    createIndustrialScorecardHandler({
+      resolveParcel: (parcelId) => resolvePlanningParcel(parcelId),
+      assertPlanningId,
+      scorecardDeps: {
+        routingProvider: valhallaRoutingProvider,
+      },
+    }),
+  );
 
   // Heritage Protection Overlay (HPOZ) & Section 34 Screener API (PBI-013)
   app.get('/api/planning/heritage/:parcelId', planningLimiter, requireAuth(), async (req, res) => {

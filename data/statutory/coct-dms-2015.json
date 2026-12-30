@@ -833,6 +833,38 @@
       "minParkingBaysPerUnit": 1.0,
       "parkingRules": { "standardRatio": 1.0, "pt1Ratio": 0.75, "pt2Ratio": 0.5 }
     },
+    "RI": {
+      "code": "RI",
+      "name": "Risk Industry: High-Hazard & Noxious Industrial",
+      "category": "INDUSTRIAL",
+      "bylawSection": "CoCT MPBL Items 82-87",
+      "primaryUses": [
+        { "useName": "Noxious trade", "sectionReference": "CoCT MPBL Item 82(a)" },
+        { "useName": "Risk activity", "sectionReference": "CoCT MPBL Item 82(a)" },
+        { "useName": "Industry", "sectionReference": "CoCT MPBL Item 82(a)" },
+        { "useName": "Warehouse", "sectionReference": "CoCT MPBL Item 82(a)" },
+        { "useName": "Utility service", "sectionReference": "CoCT MPBL Item 82(a)" }
+      ],
+      "additionalUses": [
+        { "useName": "Caretaker's quarters", "sectionReference": "CoCT MPBL Item 82(b)" }
+      ],
+      "consentUses": [
+        { "useName": "Abattoir", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" },
+        { "useName": "Crematorium", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" },
+        { "useName": "Scrap yard", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" },
+        { "useName": "Refuse site", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" },
+        { "useName": "Service station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" }
+      ],
+      "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
+      "maxFloorFactor": 2.0,
+      "maxCoveragePct": 75,
+      "maxHeightM": 25.0,
+      "streetSetbackM": 5.0,
+      "commonSetbackM": 5.0,
+      "rearSetbackM": 5.0,
+      "minParkingBaysPerUnit": 1.0,
+      "parkingRules": { "standardRatio": 1.0, "pt1Ratio": 0.75, "pt2Ratio": 0.5 }
+    },
     "LB1": {
       "code": "LB1",
       "name": "Local Business 1: Intermediate Business",

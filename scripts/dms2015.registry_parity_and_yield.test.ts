@@ -92,7 +92,7 @@ describe('DMS 2015 Canonical Registry Parity & Consolidation Yield Math', () => 
       assert.ok(rules.primaryUses.length > 0, `${code} must define primaryUses`);
     }
 
-    assert.equal(Object.keys(DMS_2015_RULES_MATRIX).length, 27);
+    assert.equal(Object.keys(DMS_2015_RULES_MATRIX).length, 28);
   });
 
   it('2. Cross-service parity: dms2015RulesMatrix, DevelopmentRightsService, PlanningScreeningService, and ConsolidationYieldService agree on shared zones', () => {

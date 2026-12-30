@@ -121,7 +121,7 @@ export const SR1_ENVELOPE_BANDS: readonly DmsSr1EnvelopeBand[] = Object.freeze(
 
 const NORMALIZE_ZONING_CACHE_LIMIT = 500;
 const normalizeZoningCache = new Map<string, string>();
-const STANDARD_CODE_PATTERN = /\b(SR[12]|GR[1-6]|GB[1-7]|MU[1-3]|GI[12]|LB[12]|OS[1-3]|CO[12])\b/;
+const STANDARD_CODE_PATTERN = /\b(SR[12]|GR[1-6]|GB[1-7]|MU[1-3]|GI[12]|RI|LB[12]|OS[1-3]|CO[12])\b/;
 
 /**
  * Normalizes arbitrary zoning strings (e.g. "General Business 5", "sr 1", "R1")
@@ -249,7 +249,9 @@ export function normalizeDmsZoningCode(
     }
 
     if (!foundLoopMatch) {
-      if (clean.includes('BUSINESS') || clean.includes('COMMERCIAL') || clean.includes('RETAIL')) {
+      if (clean.includes('RISK INDUSTRY') || clean.includes('RISK-INDUSTRY')) {
+        result = 'RI';
+      } else if (clean.includes('BUSINESS') || clean.includes('COMMERCIAL') || clean.includes('RETAIL')) {
         result = 'GB1';
       } else if (clean.includes('MIXED')) {
         result = 'MU1';
