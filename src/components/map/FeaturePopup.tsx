@@ -388,7 +388,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               <MapPin className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0" />
               {isDrawingAnnotation ? 'Map Annotation' : `ERF ${erfNo} — ${suburb}`}
             </h4>
-            <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider mt-0.5 block">
+            <span className="text-[10px] font-bold text-fg-secondary uppercase tracking-wider mt-0.5 block">
                {isDrawingAnnotation ? popupInfo.feature.properties?.title : `Layer: ${layerName}`}
             </span>
           </div>
@@ -466,15 +466,15 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               {/* 1. Basic Erf Details Grid */}
               <div className="grid grid-cols-2 gap-2">
                 <div className="bg-elevated p-2.5 rounded-xl border border-border-default">
-                  <span className="block text-[10px] uppercase font-bold text-surface-500 tracking-wider">Erf Number</span>
+                  <span className="block text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Erf Number</span>
                   <span className="block text-xs tabular-nums font-mono font-bold text-fg-primary truncate">{erfNo}</span>
                 </div>
                 <div className="bg-elevated p-2.5 rounded-xl border border-border-default">
-                  <span className="block text-[10px] uppercase font-bold text-surface-500 tracking-wider">Suburb / Area</span>
+                  <span className="block text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Suburb / Area</span>
                   <span className="block text-xs font-semibold text-fg-primary truncate">{suburb}</span>
                 </div>
                 <div className="bg-elevated p-2.5 rounded-xl border border-border-default">
-                  <span className="block text-[10px] uppercase font-bold text-surface-500 tracking-wider">Extent Area</span>
+                  <span className="block text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Extent Area</span>
                   <span className="block text-xs tabular-nums font-mono font-bold text-primary-600 dark:text-primary-400">
                     {areaSqm ? `${Math.round(Number(areaSqm))} m²` : 'N/A'}
                   </span>
@@ -484,7 +484,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   className="bg-elevated p-2.5 rounded-xl border border-border-default"
                 >
                   <div className="flex items-center justify-between gap-1">
-                    <span className="block text-[10px] uppercase font-bold text-surface-500 tracking-wider">Official Valuation</span>
+                    <span className="block text-[10px] uppercase font-bold text-fg-secondary tracking-wider">Official Valuation</span>
                     {valuationState.status === 'official' && (
                       <span
                         data-testid="popup-valuation-source-badge"
@@ -497,7 +497,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   {valuationState.status === 'loading' ? (
                     <span
                       data-testid="popup-valuation-loading"
-                      className="mt-0.5 flex items-center gap-1 text-xs font-medium text-surface-500"
+                      className="mt-0.5 flex items-center gap-1 text-xs font-medium text-fg-secondary"
                     >
                       <Loader2 className="w-3 h-3 animate-spin text-primary-500" aria-hidden="true" />
                       Checking roll...
@@ -509,7 +509,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   ) : (
                     <span
                       data-testid="popup-valuation-unknown"
-                      className="block text-xs font-semibold text-surface-500 mt-0.5"
+                      className="block text-xs font-semibold text-fg-secondary mt-0.5"
                     >
                       Unknown
                     </span>
@@ -520,7 +520,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               {/* 2. Owner Classification */}
               <div className="bg-elevated p-2.5 rounded-xl border border-border-default space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider flex items-center gap-1">
+                  <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider flex items-center gap-1">
                     <UserCheck className="w-3 h-3 text-primary-600 dark:text-primary-400" /> Owner Classification
                   </span>
                   <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${ownerClass.badgeColor}`}>
@@ -535,7 +535,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                 <div className="bg-elevated p-2.5 rounded-xl border border-border-default space-y-2">
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Land Use Zoning</span>
+                      <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider block">Land Use Zoning</span>
                       <span className="text-xs font-bold text-fg-primary block mt-0.5">{zoningDetails.name}</span>
                     </div>
                     <span className="bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/30 px-2 py-0.5 rounded text-xs tabular-nums font-mono font-bold">
@@ -545,26 +545,26 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
 
                   <div className="grid grid-cols-2 gap-1.5 text-xs pt-1.5 border-t border-border-default">
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Category</span>
+                      <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider block">Category</span>
                       <span className="text-primary-700 dark:text-primary-300 font-semibold">{zoningDetails.category}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Height Limit</span>
+                      <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider block">Height Limit</span>
                       <span className="text-fg-secondary tabular-nums font-mono font-semibold">{zoningDetails.maxHeight}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">Max Coverage</span>
+                      <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider block">Max Coverage</span>
                       <span className="text-primary-700 dark:text-primary-300 tabular-nums font-mono font-semibold">{zoningDetails.maxCoverage}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">FAR / Floor Factor</span>
+                      <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider block">FAR / Floor Factor</span>
                       <span className="text-state-warning tabular-nums font-mono font-semibold">{zoningDetails.far}</span>
                     </div>
                   </div>
 
                   {zoningDetails.primaryUses && zoningDetails.primaryUses.length > 0 && (
                     <div className="pt-1.5 border-t border-border-default">
-                      <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block mb-1">Primary Permitted Uses</span>
+                      <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider block mb-1">Primary Permitted Uses</span>
                       <div className="flex flex-wrap gap-1">
                         {zoningDetails.primaryUses.map((use, i) => (
                           <span key={i} className="bg-muted text-fg-secondary text-[10px] px-1.5 py-0.5 rounded border border-border-default">
@@ -583,7 +583,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
           {!isDrawingAnnotation && (
             <div className="bg-elevated border border-border-default rounded-xl p-2.5 space-y-2 shadow-sm">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1.5">
                   <ImageIcon className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
                   {imageryMode === 'open-street'
                     ? `Open Street Imagery (${carouselIndex + 1}/${openStreetImages.length})`
@@ -613,7 +613,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                 {imageryMode === 'checking' && (
                   <div
                     data-testid="popup-imagery-checking"
-                    className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-surface-500"
+                    className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-fg-secondary"
                   >
                     <Loader2 className="w-5 h-5 animate-spin text-primary-500" aria-hidden="true" />
                     <span className="text-[10px] font-bold uppercase tracking-wider">Checking imagery...</span>
@@ -625,11 +625,11 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                     data-testid="popup-imagery-unavailable"
                     className="w-full h-full flex flex-col items-center justify-center p-3 text-center"
                   >
-                    <Camera className="w-5 h-5 text-surface-400 mb-1" aria-hidden="true" />
+                    <Camera className="w-5 h-5 text-fg-secondary mb-1" aria-hidden="true" />
                     <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
                       Imagery Unavailable
                     </span>
-                    <span className="text-[10px] text-surface-500 mt-0.5">
+                    <span className="text-[10px] text-fg-secondary mt-0.5">
                       {coordsValid ? 'Open street imagery and cadastral thumbnail unavailable' : 'Invalid parcel coordinates'}
                     </span>
                   </div>
@@ -650,14 +650,14 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                         onError={() => setImageryMode('unavailable')}
                       />
                     </button>
-                    <div className="absolute bottom-0 inset-x-0 bg-linear-to-t from-surface-900/95 via-surface-900/70 to-transparent p-2.5 flex items-center justify-between">
-                      <span className="text-xs font-semibold text-surface-100 truncate">
+                    <div className="absolute bottom-0 inset-x-0 bg-linear-to-t from-overlay-scrim/95 via-overlay-scrim/70 to-transparent p-2.5 flex items-center justify-between">
+                      <span className="text-xs font-semibold text-overlay-fg truncate">
                         Cadastral Aerial Context
                       </span>
                       <button
                         type="button"
                         onClick={() => setShowStreetViewModal(true)}
-                        className="min-h-[44px] px-3 text-xs font-bold text-primary-300 hover:text-primary-200 flex items-center gap-1.5 shrink-0 ml-1 bg-surface-900/80 border border-primary-500/40 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+                        className="min-h-[44px] px-3 text-xs font-bold text-primary-300 hover:text-primary-200 flex items-center gap-1.5 shrink-0 ml-1 bg-overlay-scrim/85 border border-primary-400/40 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
                       >
                         <MapIcon className="w-3.5 h-3.5" />
                         Expand
@@ -718,14 +718,14 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                     )}
 
                     {/* Image Overlay Attribution & Fullscreen Hint */}
-                    <div className="absolute bottom-0 inset-x-0 bg-linear-to-t from-surface-900/95 via-surface-900/70 to-transparent p-2.5 flex items-center justify-between">
-                      <span className="text-[10px] font-semibold text-surface-100 truncate">
+                    <div className="absolute bottom-0 inset-x-0 bg-linear-to-t from-overlay-scrim/95 via-overlay-scrim/70 to-transparent p-2.5 flex items-center justify-between">
+                      <span className="text-xs font-semibold text-overlay-fg truncate">
                         {openStreetAttribution || openProviderLabel}
                       </span>
                       <button
                         type="button"
                         onClick={() => setShowStreetViewModal(true)}
-                        className="min-h-[44px] px-3 text-xs font-bold text-primary-300 hover:text-primary-200 flex items-center gap-1.5 shrink-0 ml-1 bg-surface-900/80 border border-primary-500/40 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+                        className="min-h-[44px] px-3 text-xs font-bold text-primary-300 hover:text-primary-200 flex items-center gap-1.5 shrink-0 ml-1 bg-overlay-scrim/85 border border-primary-400/40 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
                       >
                         <Camera className="w-3.5 h-3.5" />
                         Expand
@@ -748,7 +748,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                       aria-label={`Go to image ${idx + 1}`}
                     >
                       <span className={`h-1.5 rounded-full transition-[color,background-color,border-color,opacity,transform] ${
-                        carouselIndex === idx ? 'w-5 bg-primary-500 dark:bg-primary-400' : 'w-1.5 bg-surface-400 dark:bg-surface-600'
+                        carouselIndex === idx ? 'w-5 bg-primary-500 dark:bg-primary-400' : 'w-1.5 bg-border-control'
                       }`} />
                     </button>
                   ))}
@@ -793,7 +793,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               .slice(0, 6)
               .map(([key, value]) => (
                 <div key={key} className="bg-elevated p-2.5 rounded-xl border border-border-default col-span-2 sm:col-span-1">
-                  <span className="block text-[10px] text-surface-500 uppercase font-bold tracking-wider mb-0.5 truncate" title={key.replace(/_/g, ' ')}>
+                  <span className="block text-[10px] text-fg-secondary uppercase font-bold tracking-wider mb-0.5 truncate" title={key.replace(/_/g, ' ')}>
                     {key.replace(/_/g, ' ')}
                   </span>
                   <span className="block text-xs font-semibold tabular-nums font-mono text-fg-primary truncate" title={String(value)}>
@@ -813,13 +813,13 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                 <span className="text-[10px] text-state-success uppercase font-bold tracking-wider flex items-center gap-1.5 leading-none">
                   <TrendingUp className="h-3.5 w-3.5 text-state-success" /> Illustrative Valuation Trajectory (ZAR)
                 </span>
-                <span className="text-caption uppercase font-semibold tracking-wider text-surface-500">
+                <span className="text-caption uppercase font-semibold tracking-wider text-fg-secondary">
                   Illustrative
                 </span>
               </div>
               <div className="h-20 w-full mt-1.5" style={{ width: '100%', height: '80px', minHeight: '80px' }}>
                 <Suspense fallback={
-                  <div className="h-full w-full flex items-center justify-center text-xs text-surface-500">
+                  <div className="h-full w-full flex items-center justify-center text-xs text-fg-secondary">
                     Loading chart...
                   </div>
                 }>
@@ -831,7 +831,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   />
                 </Suspense>
               </div>
-              <p className="text-[10px] text-surface-500 mt-1">
+              <p className="text-[10px] text-fg-secondary mt-1">
                 Illustrative 6-year projection anchored to official roll valuation.
               </p>
             </div>
@@ -951,9 +951,9 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                       : imageryMode === 'cadastral'
                         ? `Cadastral Aerial Context — ERF ${erfNo}`
                         : `Parcel Imagery — ERF ${erfNo}`}
-                    <span className="text-xs font-normal text-surface-500">({suburb})</span>
+                    <span className="text-xs font-normal text-fg-secondary">({suburb})</span>
                   </DialogTitle>
-                  <DialogDescription className="text-xs text-surface-500 tabular-nums font-mono mt-0.5">
+                  <DialogDescription className="text-xs text-fg-secondary tabular-nums font-mono mt-0.5">
                     Parcel Position: Lat {popupInfo.lngLat[1].toFixed(6)}, Lng {popupInfo.lngLat[0].toFixed(6)}
                   </DialogDescription>
                 </div>
@@ -971,7 +971,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
             </div>
 
             {/* Imagery Display */}
-            <div className="relative aspect-video w-full bg-surface-900 overflow-hidden flex items-center justify-center">
+            <div className="relative aspect-video w-full bg-overlay-scrim overflow-hidden flex items-center justify-center">
               {imageryMode === 'open-street' && coordsValid && activeOpenImage ? (
                 <>
                   <img
@@ -984,8 +984,8 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                     }}
                   />
                   {/* Open Imagery Attribution HUD Badge */}
-                  <div className="absolute top-3 left-3 bg-surface-900/85 border border-surface-700/80 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg tabular-nums">
-                    <Compass className="w-3.5 h-3.5 text-primary-400" />
+                  <div className="absolute top-3 left-3 bg-overlay-scrim/85 border border-overlay-fg/20 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg tabular-nums">
+                    <Compass className="w-3.5 h-3.5 text-primary-300" />
                     {openStreetAttribution || openProviderLabel}
                     {activeOpenImage.compassAngle !== null ? ` · ${Math.round(activeOpenImage.compassAngle)}°` : ''}
                   </div>
@@ -998,18 +998,18 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                     className="w-full h-full object-cover"
                     onError={() => setImageryMode('unavailable')}
                   />
-                  <div className="absolute top-3 left-3 bg-surface-900/85 border border-surface-700/80 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg">
-                    <MapIcon className="w-3.5 h-3.5 text-primary-400" />
+                  <div className="absolute top-3 left-3 bg-overlay-scrim/85 border border-overlay-fg/20 backdrop-blur-md px-3 py-1.5 rounded-xl text-xs font-mono font-bold text-primary-300 flex items-center gap-1.5 shadow-lg">
+                    <MapIcon className="w-3.5 h-3.5 text-primary-300" />
                     Cadastral Aerial Context · City of Cape Town Open Data
                   </div>
                 </>
               ) : (
-                <div className="flex flex-col items-center justify-center p-6 text-center text-surface-300">
-                  <Camera className="w-8 h-8 text-surface-400 mb-2" aria-hidden="true" />
-                  <span className="text-sm font-bold uppercase tracking-wider text-surface-100">
+                <div className="flex flex-col items-center justify-center p-6 text-center text-overlay-fg/80">
+                  <Camera className="w-8 h-8 text-overlay-fg/60 mb-2" aria-hidden="true" />
+                  <span className="text-sm font-bold uppercase tracking-wider text-overlay-fg">
                     Imagery Unavailable
                   </span>
-                  <span className="text-xs text-surface-400 mt-1">
+                  <span className="text-xs text-overlay-fg/75 mt-1">
                     {coordsValid
                       ? 'No open street-level imagery or cadastral thumbnail could be loaded for this parcel.'
                       : 'Parcel coordinates are invalid.'}
@@ -1022,7 +1022,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
             <div className="bg-elevated border-t border-border-default p-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
               {imageryMode === 'open-street' && openStreetImages.length > 1 ? (
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-bold text-surface-500 uppercase tracking-wider">Captured Frames:</span>
+                  <span className="text-[10px] font-bold text-fg-secondary uppercase tracking-wider">Captured Frames:</span>
                   <div className="flex gap-1 bg-muted p-1 rounded-xl border border-border-default">
                     {openStreetImages.map((img, idx) => (
                       <button
@@ -1031,7 +1031,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                         onClick={() => setCarouselIndex(idx)}
                         className={`min-h-[44px] px-3 text-xs font-bold rounded-lg transition-[color,background-color,border-color,opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                           carouselIndex === idx
-                            ? 'bg-primary-600 text-surface-50 shadow-md'
+                            ? 'bg-primary-600 text-fg-on-primary shadow-md'
                             : 'text-fg-secondary hover:text-fg-primary hover:bg-muted/60'
                         }`}
                       >
@@ -1042,7 +1042,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   </div>
                 </div>
               ) : (
-                <span className="text-xs text-surface-500">
+                <span className="text-xs text-fg-secondary">
                   {imageryMode === 'open-street'
                     ? (openStreetAttribution || 'Open street-level imagery (CC BY-SA 4.0).')
                     : imageryMode === 'cadastral'
@@ -1057,7 +1057,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                   href={`https://www.openstreetmap.org/?mlat=${popupInfo.lngLat[1]}&mlon=${popupInfo.lngLat[0]}#map=18/${popupInfo.lngLat[1]}/${popupInfo.lngLat[0]}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="min-h-[44px] px-4 bg-primary-600 hover:bg-primary-500 active:bg-primary-700 text-surface-50 font-bold text-xs rounded-xl transition-[color,background-color,border-color,opacity,transform] shadow-md flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="min-h-[44px] px-4 bg-primary-600 hover:bg-primary-500 active:bg-primary-700 text-fg-on-primary font-bold text-xs rounded-xl transition-[color,background-color,border-color,opacity,transform] shadow-md flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   OpenStreetMap <ExternalLink className="w-3.5 h-3.5" />
                 </a>

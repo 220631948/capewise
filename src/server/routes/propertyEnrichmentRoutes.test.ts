@@ -35,6 +35,9 @@
  *   Output: Assertions on HTTP status codes, JSON payloads, and Firestore state.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added coordinate bounds / Null-Island rejection tests, live
+ *     places + accessibility integration tests with provenance metadata,
+ *     provider outage no-cache tests, and legacy staleness tests.
  *   - 2026-12-21: Created for tenant isolation fix on property enrichment.
  * ============================================================
  */
@@ -44,10 +47,17 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import http from 'node:http';
 import {
+  ENRICHMENT_SCHEMA_VERSION,
   createEnrichPropertyContextHandler,
   evaluateEnrichmentTenantAccess,
+  formatEnrichmentReadResponse,
+  hasVerifiedEnrichmentProvenance,
   validatePropertyEnrichmentId,
+  type PropertyEnrichmentRouteDependencies,
 } from './propertyEnrichmentRoutes.ts';
+import { AccessibilityScorecardService } from '../../services/urban/AccessibilityScorecardService.ts';
+import type { AccessibilityNetworkProvider } from '../../types/accessibilityScorecard.ts';
+import type { NearbyPlacesEnrichmentResult } from './placesRoutes.ts';
 
 interface FakeIdentity {
   uid?: string | null;
@@ -59,6 +69,7 @@ interface FakeIdentity {
 
 function createFakeFirestore(initialDocs: Record<string, Record<string, unknown>> = {}) {
   const store = new Map<string, Record<string, unknown>>();
+  const placeCacheStore = new Map<string, Record<string, unknown>>();
   for (const [id, doc] of Object.entries(initialDocs)) {
     store.set(id, { ...doc });
   }
@@ -66,6 +77,24 @@ function createFakeFirestore(initialDocs: Record<string, Record<string, unknown>
 
   const db = {
     collection(name: string) {
+      if (name === 'placeCache') {
+        return {
+          doc(id: string) {
+            return {
+              async get() {
+                const found = placeCacheStore.get(id);
+                return {
+                  exists: found !== undefined,
+                  data: () => (found ? { ...found } : undefined),
+                };
+              },
+              async set(data: Record<string, unknown>) {
+                placeCacheStore.set(id, { ...data });
+              },
+            };
+          },
+        };
+      }
       assert.equal(name, 'propertyEnrichment', 'unexpected Firestore collection');
       return {
         doc(id: string) {
@@ -90,10 +119,104 @@ function createFakeFirestore(initialDocs: Record<string, Record<string, unknown>
   return { db, store, setCalls };
 }
 
+function makeContourPolygon(lng: number, lat: number, delta: number): GeoJSON.Feature<GeoJSON.Polygon> {
+  return {
+    type: 'Feature',
+    properties: {},
+    geometry: {
+      type: 'Polygon',
+      coordinates: [[
+        [lng - delta, lat - delta],
+        [lng + delta, lat - delta],
+        [lng + delta, lat + delta],
+        [lng - delta, lat + delta],
+        [lng - delta, lat - delta],
+      ]],
+    },
+  };
+}
+
+function createDeterministicLiveProviders(): Pick<
+  PropertyEnrichmentRouteDependencies,
+  'lookupNearbyPlaces' | 'accessibilityService'
+> {
+  const networkProvider: AccessibilityNetworkProvider = {
+    async getContours(request) {
+      const [lng, lat] = request.origin;
+      return {
+        status: 'available',
+        contours: {
+          minutes5: makeContourPolygon(lng, lat, 0.005),
+          minutes10: makeContourPolygon(lng, lat, 0.01),
+          minutes15: makeContourPolygon(lng, lat, 0.02),
+          networkVersion: 'OSM_COCT_2026_Q4',
+        },
+      };
+    },
+  };
+  const accessibilityService = new AccessibilityScorecardService({ networkProvider });
+  const lookupNearbyPlaces = async ({ lat, lng }: { lat: number; lng: number }): Promise<NearbyPlacesEnrichmentResult> => {
+    const fetchedAt = new Date().toISOString();
+    return {
+      status: 'available',
+      nearbyPoiCount: 3,
+      provider: 'google-places',
+      cached: false,
+      fetchedAt,
+      places: [
+        {
+          id: 'poi-school-1',
+          name: 'Cape Town Primary',
+          category: 'education',
+          primaryType: 'school',
+          types: ['school'],
+          location: [lng + 0.002, lat + 0.002],
+          straightLineDistanceMeters: 250,
+          routeDistanceMeters: null,
+          routeDurationMinutes: null,
+          source: 'google-places',
+          tier: 'provider',
+          fetchedAt,
+        },
+        {
+          id: 'poi-clinic-1',
+          name: 'City Clinic',
+          category: 'healthcare',
+          primaryType: 'hospital',
+          types: ['hospital'],
+          location: [lng - 0.003, lat + 0.001],
+          straightLineDistanceMeters: 320,
+          routeDistanceMeters: null,
+          routeDurationMinutes: null,
+          source: 'google-places',
+          tier: 'provider',
+          fetchedAt,
+        },
+        {
+          id: 'poi-bus-1',
+          name: 'Civic Centre MyCiTi',
+          category: 'public_transport',
+          primaryType: 'bus_station',
+          types: ['bus_station'],
+          location: [lng + 0.001, lat - 0.002],
+          straightLineDistanceMeters: 210,
+          routeDistanceMeters: null,
+          routeDurationMinutes: null,
+          source: 'google-places',
+          tier: 'provider',
+          fetchedAt,
+        },
+      ],
+    };
+  };
+  return { lookupNearbyPlaces, accessibilityService };
+}
+
 async function withServer(
   db: any,
   identity: FakeIdentity,
   fn: (baseUrl: string) => Promise<void>,
+  extraDeps: Partial<Omit<PropertyEnrichmentRouteDependencies, 'getDb'>> = createDeterministicLiveProviders(),
 ) {
   const app = express();
   app.use(express.json());
@@ -110,7 +233,35 @@ async function withServer(
     };
     next();
   });
-  app.post('/api/property/context/enrich', createEnrichPropertyContextHandler({ getDb: () => db }));
+  app.post(
+    '/api/property/context/enrich',
+    createEnrichPropertyContextHandler({ getDb: () => db, ...extraDeps }),
+  );
+  app.get('/api/property/enrichment/:propertyId', async (req, res) => {
+    const authIdentity = (req as any).auth.identity;
+    const callerTenant = authIdentity.tenantId;
+    const isSuper = Boolean(authIdentity.isSuperAdmin);
+    if (!callerTenant && !isSuper) {
+      return res.status(403).json({ error: 'Forbidden: No tenant context for caller', code: 'NO_TENANT_CONTEXT' });
+    }
+    const validation = validatePropertyEnrichmentId(String(req.params.propertyId));
+    if (!validation.ok || !validation.value) {
+      return res.status(400).json({ error: validation.error, code: 'INVALID_PROPERTY_ID' });
+    }
+    const snap = await db.collection('propertyEnrichment').doc(validation.value).get();
+    if (!snap.exists) {
+      return res.status(404).json({ error: 'Not enriched yet' });
+    }
+    const docData = snap.data() as Record<string, unknown>;
+    const access = evaluateEnrichmentTenantAccess(docData, {
+      tenantId: callerTenant ?? null,
+      isSuperAdmin: isSuper,
+    });
+    if (!access.allowed) {
+      return res.status(access.status ?? 403).json({ error: access.error, code: access.code });
+    }
+    return res.json(formatEnrichmentReadResponse(docData));
+  });
 
   const srv = http.createServer(app);
   srv.listen(0);
@@ -354,4 +505,267 @@ test('validatePropertyEnrichmentId: accepts valid IDs and rejects traversal or e
   assert.equal(validatePropertyEnrichmentId('..').ok, false);
   assert.equal(validatePropertyEnrichmentId('a..b').ok, false);
   assert.equal(validatePropertyEnrichmentId(null).ok, false);
+});
+
+test('POST /api/property/context/enrich: rejects out-of-range coordinates and Null Island [0, 0] with HTTP 400 before touching Firestore', async () => {
+  const { db, setCalls } = createFakeFirestore();
+  let lookupCalls = 0;
+  const invalidPayloads = [
+    { lat: 0, lng: 0 },
+    { lat: 0.00001, lng: 0.00001 },
+    { lat: 91, lng: 18.42 },
+    { lat: -91, lng: 18.42 },
+    { lat: -33.92, lng: 181 },
+    { lat: -33.92, lng: -181 },
+    { propertyId: 'prop-null-island', lat: 0, lng: 0 },
+    { propertyId: 'prop-bad-lat', lat: 95, lng: 18.42 },
+    { lat: -33.92 },
+  ];
+
+  await withServer(
+    db,
+    { uid: 'user-a', tenantId: 'tenant-a' },
+    async (baseUrl) => {
+      for (const payload of invalidPayloads) {
+        const res = await fetch(`${baseUrl}/api/property/context/enrich`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        assert.equal(res.status, 400, `expected 400 for payload=${JSON.stringify(payload)}`);
+        const body = (await res.json()) as Record<string, unknown>;
+        assert.equal(body.code, 'INVALID_COORDINATES');
+      }
+    },
+    {
+      lookupNearbyPlaces: async () => {
+        lookupCalls += 1;
+        throw new Error('must not be called for invalid coordinates');
+      },
+    },
+  );
+
+  assert.equal(setCalls.length, 0);
+  assert.equal(lookupCalls, 0);
+});
+
+test('POST /api/property/context/enrich: wires live places + accessibility lookups and caches verified provenance in Firestore', async () => {
+  const { db, store, setCalls } = createFakeFirestore();
+  const originalFetch = globalThis.fetch;
+  const realFetch = globalThis.fetch.bind(globalThis);
+
+  let placesFetchCount = 0;
+  (globalThis as any).fetch = async (url: unknown, init?: RequestInit) => {
+    const u = String(url);
+    const parsed = new URL(u);
+    if (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') {
+      return realFetch(u, init);
+    }
+    if (parsed.hostname === 'places.googleapis.com') {
+      throw new Error(`Non-compliant Google Places call detected: ${u}`);
+    }
+    if (parsed.hostname === 'overpass-api.de' || parsed.hostname === 'overpass.kumi.systems') {
+      placesFetchCount += 1;
+      return new Response(
+        JSON.stringify({
+          elements: [
+            {
+              type: 'node',
+              id: 10001,
+              lat: -33.919,
+              lon: 18.421,
+              tags: {
+                name: 'Green Point Primary',
+                amenity: 'school',
+              },
+            },
+            {
+              type: 'node',
+              id: 10002,
+              lat: -33.921,
+              lon: 18.419,
+              tags: {
+                name: 'Green Point MyCiTi',
+                amenity: 'bus_station',
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    throw new Error(`Unexpected external fetch URL: ${u}`);
+  };
+
+  const liveAccessibilityService = new AccessibilityScorecardService({
+    networkProvider: {
+      async getContours(request) {
+        const [lng, lat] = request.origin;
+        return {
+          status: 'available',
+          contours: {
+            minutes5: makeContourPolygon(lng, lat, 0.005),
+            minutes10: makeContourPolygon(lng, lat, 0.01),
+            minutes15: makeContourPolygon(lng, lat, 0.02),
+            networkVersion: 'OSM_COCT_2026_Q4',
+          },
+        };
+      },
+    },
+  });
+
+  try {
+    await withServer(
+      db,
+      { uid: 'user-a', tenantId: 'tenant-a' },
+      async (baseUrl) => {
+        const res = await fetch(`${baseUrl}/api/property/context/enrich`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ propertyId: 'erf-live-1', lat: -33.92, lng: 18.42 }),
+        });
+        assert.equal(res.status, 200);
+        const body = (await res.json()) as Record<string, any>;
+        assert.equal(body.nearbyPoiCount, 2);
+        assert.equal(body.accessibilityScore, 20);
+        assert.equal(body.transitScore15Min, 20);
+        assert.equal(body.schemaVersion, ENRICHMENT_SCHEMA_VERSION);
+        assert.equal(body.stale, false);
+        assert.equal(body.provenance?.source, 'live');
+        assert.equal(body.provenance?.places?.provider, 'osm');
+        assert.equal(body.provenance?.accessibility?.provider, 'accessibility-scorecard');
+        assert.equal(setCalls.length, 1);
+        assert.equal(hasVerifiedEnrichmentProvenance(store.get('erf-live-1')), true);
+
+        // Second request serves from Firestore cache without hitting upstream again
+        const countAfterFirst = placesFetchCount;
+        const res2 = await fetch(`${baseUrl}/api/property/context/enrich`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ propertyId: 'erf-live-1', lat: -33.92, lng: 18.42 }),
+        });
+        assert.equal(res2.status, 200);
+        assert.equal(placesFetchCount, countAfterFirst);
+        assert.equal(setCalls.length, 1);
+      },
+      { accessibilityService: liveAccessibilityService },
+    );
+  } finally {
+    (globalThis as any).fetch = originalFetch;
+  }
+});
+
+test('POST /api/property/context/enrich: provider outages do NOT persist fabricated scores to Firestore', async () => {
+  const { db, store, setCalls } = createFakeFirestore();
+  const originalFetch = globalThis.fetch;
+  const realFetch = globalThis.fetch.bind(globalThis);
+
+  (globalThis as any).fetch = async (url: unknown, init?: RequestInit) => {
+    const u = String(url);
+    const parsed = new URL(u);
+    if (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') {
+      return realFetch(u, init);
+    }
+    if (parsed.hostname === 'overpass-api.de' || parsed.hostname === 'overpass.kumi.systems') {
+      return new Response('Service Unavailable', { status: 503 });
+    }
+    throw new Error(`Unexpected external fetch URL: ${u}`);
+  };
+
+  try {
+    // Both providers unavailable (Overpass outage + default unavailable accessibility provider)
+    await withServer(
+      db,
+      { uid: 'user-a', tenantId: 'tenant-a' },
+      async (baseUrl) => {
+        const res = await fetch(`${baseUrl}/api/property/context/enrich`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ propertyId: 'erf-outage-1', lat: -33.92, lng: 18.42 }),
+        });
+        assert.equal(res.status, 503);
+        const body = (await res.json()) as Record<string, any>;
+        assert.equal(body.code, 'ENRICHMENT_PROVIDERS_UNAVAILABLE');
+        assert.equal(body.nearbyPoiCount, null);
+        assert.equal(body.accessibilityScore, null);
+        assert.equal(body.cached, false);
+        assert.equal(body.provenance?.source, 'unavailable');
+      },
+      {},
+    );
+
+    assert.equal(setCalls.length, 0, 'must not cache unavailable outage response in Firestore');
+    assert.equal(store.has('erf-outage-1'), false);
+
+    // Partial outage (places succeeds, accessibility unavailable) must also NOT cache for 7 days
+    await withServer(
+      db,
+      { uid: 'user-a', tenantId: 'tenant-a' },
+      async (baseUrl) => {
+        const res = await fetch(`${baseUrl}/api/property/context/enrich`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ propertyId: 'erf-partial-1', lat: -33.92, lng: 18.42 }),
+        });
+        assert.equal(res.status, 200);
+        const body = (await res.json()) as Record<string, any>;
+        assert.equal(body.nearbyPoiCount, 3);
+        assert.equal(body.accessibilityScore, null);
+        assert.equal(body.cached, false);
+        assert.equal(body.provenance?.source, 'partial');
+      },
+      {
+        lookupNearbyPlaces: createDeterministicLiveProviders().lookupNearbyPlaces,
+        accessibilityService: new AccessibilityScorecardService(),
+      },
+    );
+
+    assert.equal(setCalls.length, 0, 'must not cache partial enrichment response in Firestore');
+    assert.equal(store.has('erf-partial-1'), false);
+  } finally {
+    (globalThis as any).fetch = originalFetch;
+  }
+});
+
+test('Legacy Firestore enrichment docs without provenance are flagged stale on GET and refreshed on POST', async () => {
+  const legacyMockDoc = {
+    propertyId: 'erf-legacy-mock',
+    tenantId: 'tenant-a',
+    lat: -33.92,
+    lng: 18.42,
+    timestamp: Date.now(),
+    nearbyPoiCount: 0,
+    accessibilityScore: 85,
+  };
+  const { db, store, setCalls } = createFakeFirestore({ 'erf-legacy-mock': legacyMockDoc });
+
+  await withServer(db, { uid: 'user-a', tenantId: 'tenant-a' }, async (baseUrl) => {
+    // GET flags legacy doc lacking provenance as stale
+    const getRes = await fetch(`${baseUrl}/api/property/enrichment/erf-legacy-mock`);
+    assert.equal(getRes.status, 200);
+    const getBody = (await getRes.json()) as Record<string, unknown>;
+    assert.equal(getBody.stale, true);
+    assert.equal(getBody.staleReason, 'LEGACY_UNVERIFIED_PROVENANCE');
+
+    // POST treats legacy doc as stale and refreshes it with real live metrics + provenance
+    const postRes = await fetch(`${baseUrl}/api/property/context/enrich`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ propertyId: 'erf-legacy-mock' }),
+    });
+    assert.equal(postRes.status, 200);
+    const postBody = (await postRes.json()) as Record<string, any>;
+    assert.equal(postBody.nearbyPoiCount, 3);
+    assert.equal(postBody.accessibilityScore, 30);
+    assert.equal(postBody.schemaVersion, ENRICHMENT_SCHEMA_VERSION);
+    assert.equal(postBody.provenance?.source, 'live');
+    assert.equal(setCalls.length, 1);
+
+    // Subsequent GET sees verified fresh document with stale: false
+    const getResAfter = await fetch(`${baseUrl}/api/property/enrichment/erf-legacy-mock`);
+    assert.equal(getResAfter.status, 200);
+    const getBodyAfter = (await getResAfter.json()) as Record<string, unknown>;
+    assert.equal(getBodyAfter.stale, false);
+    assert.equal(store.get('erf-legacy-mock')?.schemaVersion, ENRICHMENT_SCHEMA_VERSION);
+  });
 });

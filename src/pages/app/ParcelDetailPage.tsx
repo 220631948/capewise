@@ -40,6 +40,9 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; unified PDF dossier export
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Mounted lazy-loaded StrHospitalityWorkbenchTab in a dedicated
+ *     'str_hospitality' tab for deterministic STR compliance, Item 137 parking,
+ *     FY2026/27 commercial rates delta, and fail-closed seasonal yield underwriting.
  *   - 2026-12-27: Wrapped ParcelDetailPage in shared ParcelDetailProvider so child
  *     panels (RatesServicesScorecard, ComparableSalesPanel) read one strict cadastre
  *     lookup; removed duplicate FutureValuationMLPanel mount from market tab;
@@ -111,6 +114,13 @@ import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
+import { isProvincialFarmProperties } from '@/services/provincialFarmService';
+
+const ProvincialFarmComplianceCard = lazy(() =>
+  import('@/components/property/ProvincialFarmComplianceCard').then((m) => ({
+    default: m.ProvincialFarmComplianceCard,
+  }))
+);
 
 const AIZoningPanel = lazy(() =>
   import('@/components/property/AIZoningPanel').then((m) => ({ default: m.AIZoningPanel }))
@@ -136,6 +146,11 @@ const GoogleNearbyPlaces = lazy(() =>
 const UdzTaxSimulatorStudio = lazy(() =>
   import('@/components/tax/UdzTaxSimulatorStudio').then((m) => ({ default: m.UdzTaxSimulatorStudio }))
 );
+const StrHospitalityWorkbenchTab = lazy(() =>
+  import('@/components/property/StrHospitalityWorkbenchTab').then((m) => ({
+    default: m.StrHospitalityWorkbenchTab,
+  }))
+);
 const BulkServicesDcEstimator = lazy(() =>
   import('@/components/planning/BulkServicesDcEstimator').then((m) => ({
     default: m.BulkServicesDcEstimator,
@@ -157,7 +172,7 @@ const ParcelPrintReportController = lazy(() =>
 );
 
 const TabPanelSkeleton: React.FC<{ heightClass?: string }> = ({ heightClass = 'h-64' }) => (
-  <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-4 shadow-sm">
+  <div className="bg-elevated rounded-lg border border-border-default p-6 space-y-4 shadow-sm">
     <Skeleton className="h-5 w-1/3" />
     <Skeleton className={cn('w-full', heightClass)} />
   </div>
@@ -348,47 +363,76 @@ const ParcelDetailPageContent = () => {
     navigate(`/app/appeals?erf=${encodeURIComponent(erf)}`);
   };
 
+  const isProvincialFarm = useMemo(
+    () => Boolean(parcelData && isProvincialFarmProperties(parcelData)),
+    [parcelData]
+  );
+
   const handleDownloadFeasibilityDossier = async () => {
     if (isParcelActionDisabled || isDownloadingDossier) return;
     setIsDownloadingDossier(true);
     try {
       const erfNumber = String(parcelData?.erfNumber || parcelId || 'Unknown');
-      const suburb = String(parcelData?.allotmentArea || 'Cape Town');
+      const suburb = String(
+        parcelData?.allotmentArea || (isProvincialFarm ? 'Western Cape Province' : 'Cape Town')
+      );
       const hasValidCenter = isValidCoordinate(parcelData?.center?.lat, parcelData?.center?.lng);
       const coordinates: [number, number] = hasValidCenter
         ? [parcelData.center.lng, parcelData.center.lat]
         : [18.4241, -33.9249];
 
-      const [resolvedBranding, { buildDossierPdfDocument }] = await Promise.all([
+      const [resolvedBranding, dossierPdfModule] = await Promise.all([
         fetchActiveTenantBranding(),
         import('@/services/dossierPdfService'),
       ]);
-      const pdfBytes = await buildDossierPdfDocument({
-        erfNumber,
-        suburb,
-        coordinates,
-        zoningCode: parcelData?.zoning || undefined,
-        extentM2: parcelData?.properties?.SHAPE_Area ?? null,
-        municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
-        marketEstimateZar: valuation?.estimatedValue ?? null,
-        branding: resolvedBranding,
-      });
+
+      const pdfBytes = isProvincialFarm
+        ? await dossierPdfModule.buildProvincialFarmDossierPdf({
+            properties: {
+              ...(parcelData?.properties ?? {}),
+              erfNumber,
+              allotmentArea: suburb,
+              municipality: parcelData?.municipality,
+              zoning: parcelData?.zoning,
+              jurisdictionMode: 'provincial_farm',
+              isProvincialFarm: true,
+            },
+            coordinates,
+            branding: resolvedBranding,
+          })
+        : await dossierPdfModule.buildDossierPdfDocument({
+            erfNumber,
+            suburb,
+            coordinates,
+            zoningCode: parcelData?.zoning || undefined,
+            extentM2: parcelData?.properties?.SHAPE_Area ?? null,
+            municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
+            marketEstimateZar: valuation?.estimatedValue ?? null,
+            branding: resolvedBranding,
+          });
 
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
       const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const baseSlug = isProvincialFarm
+        ? `provincial-farm-dossier-${safeErf}.pdf`
+        : `feasibility-dossier-erf-${safeErf}.pdf`;
       const filename = buildBrandedFilename(
         resolvedBranding,
-        `feasibility-dossier-erf-${safeErf}.pdf`,
+        baseSlug,
         {
-          defaultFilename: `capewise-feasibility-dossier-erf-${safeErf}.pdf`,
+          defaultFilename: `capewise-${baseSlug}`,
           lowercase: true,
         }
       );
       downloadBlob(blob, filename);
 
       toast({
-        title: 'Feasibility Dossier Downloaded',
-        description: `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
+        title: isProvincialFarm
+          ? 'Provincial Farm Dossier Downloaded'
+          : 'Feasibility Dossier Downloaded',
+        description: isProvincialFarm
+          ? `Generated Western Cape agricultural due-diligence PDF for ${String(parcelData?.properties?.FARM_NAME ?? erfNumber)}.`
+          : `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
       });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Unable to generate PDF dossier.';
@@ -429,6 +473,7 @@ const ParcelDetailPageContent = () => {
   const tabs = [
     { id: 'summary', label: 'Summary' },
     { id: 'zoning', label: 'Zoning & Land Use' },
+    { id: 'str_hospitality', label: 'STR Hospitality' },
     { id: 'tax_udz', label: 'Tax & UDZ' },
     { id: 'bulk_services_dc', label: 'Bulk Services DC' },
     { id: 'risk', label: 'Risk Analysis' },
@@ -483,7 +528,7 @@ const ParcelDetailPageContent = () => {
       case 'Low': return 'bg-state-success-bg text-state-success border-state-success-border';
       case 'Moderate': return 'bg-state-warning-bg text-state-warning border-state-warning-border';
       case 'High': return 'bg-state-error-bg text-state-error border-state-error-border';
-      default: return 'bg-surface-50 text-surface-700 border-surface-200';
+      default: return 'bg-elevated text-fg-secondary border-border-default';
     }
   };
 
@@ -492,15 +537,15 @@ const ParcelDetailPageContent = () => {
       value={activeTab}
       activationMode="manual"
       onValueChange={setActiveTab}
-      className="flex flex-col h-full w-full max-w-full overflow-x-hidden bg-surface-50"
+      className="flex flex-col h-full w-full max-w-full overflow-x-hidden bg-elevated"
     >
       {/* Header */}
-      <header className="bg-surface-50 border-b border-surface-200 shrink-0">
+      <header className="bg-elevated border-b border-border-default shrink-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <div className="flex items-center text-sm text-surface-500 mb-1">
-                <Link to="/app/map" className="hover:text-surface-900 transition-colors">Map</Link>
+              <div className="flex items-center text-sm text-fg-secondary mb-1">
+                <Link to="/app/map" className="hover:text-fg-primary transition-colors">Map</Link>
                 <ChevronRight className="w-4 h-4 mx-1" />
                 <Link
                   to={
@@ -508,14 +553,14 @@ const ParcelDetailPageContent = () => {
                       ? `/app/suburbs?search=${encodeURIComponent(parcelData.allotmentArea)}`
                       : '/app/suburbs'
                   }
-                  className="hover:text-surface-900 transition-colors"
+                  className="hover:text-fg-primary transition-colors"
                 >
                   {parcelData?.allotmentArea || 'Suburbs'}
                 </Link>
                 <ChevronRight className="w-4 h-4 mx-1" />
                 <span>Parcel {parcelData ? parcelData.erfNumber : (isLoading ? '(Loading)' : parcelId)}</span>
               </div>
-              <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2 mb-1">
+              <h1 className="text-2xl font-bold text-fg-primary tracking-tight flex items-center gap-2 mb-1">
                 <MapIcon className="w-6 h-6 text-primary-600" />
                 {isLoading ? <Skeleton className="h-8 w-48" /> : (parcelData?.erfNumber ? `ERF ${parcelData.erfNumber}` : 'Unknown Parcel')}
                 {!isLoading && parcelData && (
@@ -531,7 +576,7 @@ const ParcelDetailPageContent = () => {
                   </Badge>
                 )}
               </h1>
-              <div className="text-surface-500 flex items-center gap-1.5 text-sm">
+              <div className="text-fg-secondary flex items-center gap-1.5 text-sm">
                 <MapPin className="w-4 h-4" /> 
                 {isLoading ? <Skeleton className="h-4 w-64 inline-block" /> : (parcelData?.address || "Address not available from source")}
               </div>
@@ -643,7 +688,7 @@ const ParcelDetailPageContent = () => {
           <TabsList
             variant="underline"
             aria-label="Parcel detail sections"
-            className="gap-6 border-b-0 border-t border-surface-200 mt-4"
+            className="gap-6 border-b-0 border-t border-border-default mt-4"
           >
             {tabs.map(tab => (
               <TabsTrigger
@@ -682,7 +727,7 @@ const ParcelDetailPageContent = () => {
           )}
 
           {isLoading ? (
-            <TabsContent value={activeTab} className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+            <TabsContent value={activeTab} className="mt-0 bg-elevated rounded-lg border border-border-default p-6 space-y-6 shadow-sm">
                 <Skeleton className="h-6 w-1/4 mb-4" />
                 <Skeleton className="h-4 w-full mb-2" />
                 <Skeleton className="h-4 w-full mb-2" />
@@ -699,6 +744,16 @@ const ParcelDetailPageContent = () => {
           ) : (
             <>
             <TabsContent value="summary" className="mt-0 space-y-6">
+              {parcelData && isProvincialFarm && (
+                <Suspense fallback={<TabPanelSkeleton heightClass="h-48" />}>
+                  <ProvincialFarmComplianceCard
+                    parcel={parcelData}
+                    onSelectFarm={(farm) => {
+                      navigate(`/app/parcel/${encodeURIComponent(farm.id)}`);
+                    }}
+                  />
+                </Suspense>
+              )}
               {parcelData && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <InsightPanel 
@@ -707,8 +762,8 @@ const ParcelDetailPageContent = () => {
                     riskAssessment={propertyRisk}
                   />
                   {propertyRisk && (
-                    <div className="bg-surface-50 rounded-lg border border-surface-200 overflow-hidden shadow-sm flex flex-col">
-                       <div className="p-3 border-b border-surface-200 bg-surface-50 flex items-center gap-2 text-xs font-semibold text-state-warning uppercase tracking-widest">
+                    <div className="bg-elevated rounded-lg border border-border-default overflow-hidden shadow-sm flex flex-col">
+                       <div className="p-3 border-b border-border-default bg-elevated flex items-center gap-2 text-xs font-semibold text-state-warning uppercase tracking-widest">
                           <ShieldCheck className="h-3.5 w-3.5" />
                           Risk Assessment Summary
                        </div>
@@ -721,32 +776,32 @@ const ParcelDetailPageContent = () => {
               )}
               
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                 <div className="md:col-span-2 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
-                <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
-                  <Info className="w-5 h-5 text-surface-400" />
+                 <div className="md:col-span-2 bg-elevated rounded-lg border border-border-default p-6 space-y-6 shadow-sm">
+                <h2 className="text-lg font-semibold text-fg-primary flex items-center gap-2">
+                  <Info className="w-5 h-5 text-fg-secondary" />
                   Parcel Summary
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                   <div>
-                    <span className="text-sm font-medium text-surface-600 block">Parcel Identifier</span>
-                    <span className="mt-1 text-sm text-surface-900 font-mono bg-surface-100 px-2 py-1 rounded inline-block font-semibold">{parcelData?.id || 'N/A'}</span>
+                    <span className="text-sm font-medium text-fg-secondary block">Parcel Identifier</span>
+                    <span className="mt-1 text-sm text-fg-primary font-mono bg-muted px-2 py-1 rounded inline-block font-semibold">{parcelData?.id || 'N/A'}</span>
                   </div>
                   <div>
-                    <span className="text-sm font-medium text-surface-600 block">Address / Locality</span>
-                    <span className="mt-1 text-sm text-surface-900 font-medium block">{parcelData?.address || <span className="italic text-surface-600">Not available</span>}</span>
+                    <span className="text-sm font-medium text-fg-secondary block">Address / Locality</span>
+                    <span className="mt-1 text-sm text-fg-primary font-medium block">{parcelData?.address || <span className="italic text-fg-secondary">Not available</span>}</span>
                   </div>
                   <div>
-                    <span className="text-sm font-medium text-surface-600 block">Area / Suburb</span>
-                    <span className="mt-1 text-sm text-surface-900 font-medium block">{parcelData?.allotmentArea || <span className="italic text-surface-600">Not available</span>}</span>
+                    <span className="text-sm font-medium text-fg-secondary block">Area / Suburb</span>
+                    <span className="mt-1 text-sm text-fg-primary font-medium block">{parcelData?.allotmentArea || <span className="italic text-fg-secondary">Not available</span>}</span>
                   </div>
                   <div>
-                    <span className="text-sm font-medium text-surface-600 block">Parcel Size</span>
-                    <span className="mt-1 text-sm text-surface-900 font-medium block">
+                    <span className="text-sm font-medium text-fg-secondary block">Parcel Size</span>
+                    <span className="mt-1 text-sm text-fg-primary font-medium block">
                        {parcelData?.properties?.SHAPE_Area ? `${Math.round(parcelData.properties.SHAPE_Area)} m²` : 'N/A'}
                     </span>
                   </div>
                   <div>
-                    <span className="text-sm font-medium text-surface-600 block">Current Zoning</span>
+                    <span className="text-sm font-medium text-fg-secondary block">Current Zoning</span>
                     <span className="mt-1 text-sm text-state-success font-bold block">
                       {parcelData?.zoning || 'N/A'}
                     </span>
@@ -756,15 +811,15 @@ const ParcelDetailPageContent = () => {
               
               {/* Quick stats / Actions sidebar */}
               <div className="space-y-6">
-                <div className="bg-surface-50 rounded-lg border border-surface-200 p-5 shadow-sm">
-                  <h3 className="text-xs font-bold text-surface-600 uppercase tracking-wider mb-4 flex items-center gap-2">
+                <div className="bg-elevated rounded-lg border border-border-default p-5 shadow-sm">
+                  <h3 className="text-xs font-bold text-fg-secondary uppercase tracking-wider mb-4 flex items-center gap-2">
                     <FolderPlus className="w-3.5 h-3.5" />
                     Quick Actions
                   </h3>
                   <div className="space-y-3">
                     <Button
                       variant="outline"
-                      className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
+                      className="w-full justify-start text-xs min-h-[44px] border-border-default hover:bg-muted"
                       onClick={() => openLinkDialog('create', true)}
                       disabled={isParcelActionDisabled}
                     >
@@ -773,7 +828,7 @@ const ParcelDetailPageContent = () => {
                     </Button>
                     <Button
                       variant="outline"
-                      className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
+                      className="w-full justify-start text-xs min-h-[44px] border-border-default hover:bg-muted"
                       onClick={handleRequestValuationAudit}
                       disabled={isParcelActionDisabled}
                     >
@@ -782,7 +837,7 @@ const ParcelDetailPageContent = () => {
                     </Button>
                     <Button
                       variant="outline"
-                      className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
+                      className="w-full justify-start text-xs min-h-[44px] border-border-default hover:bg-muted"
                       onClick={() => {
                         const erf = String(parcelData?.erfNumber || parcelId || '').trim();
                         if (erf) navigate(`/app/heritage?erf=${encodeURIComponent(erf)}`);
@@ -794,7 +849,7 @@ const ParcelDetailPageContent = () => {
                     </Button>
                     <Button
                       variant="outline"
-                      className="w-full justify-start text-xs min-h-[44px] border-surface-200 hover:bg-surface-100"
+                      className="w-full justify-start text-xs min-h-[44px] border-border-default hover:bg-muted"
                       onClick={() => {
                         const erf = String(parcelData?.erfNumber || parcelId || '').trim();
                         if (erf) navigate(`/app/planning/wizard?erf=${encodeURIComponent(erf)}`);
@@ -807,9 +862,9 @@ const ParcelDetailPageContent = () => {
                   </div>
                 </div>
 
-                <div className="bg-surface-50 rounded-lg border border-surface-200 p-5 shadow-sm space-y-4">
+                <div className="bg-elevated rounded-lg border border-border-default p-5 shadow-sm space-y-4">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-bold text-surface-600 uppercase tracking-wider flex items-center gap-2">
+                    <h3 className="text-xs font-bold text-fg-secondary uppercase tracking-wider flex items-center gap-2">
                       <FolderKanban className="w-3.5 h-3.5 text-primary-600" aria-hidden="true" />
                       Workspace Status
                     </h3>
@@ -824,7 +879,7 @@ const ParcelDetailPageContent = () => {
                       {isVerifiedRecord ? 'Verified Record' : 'Demo — Unverified'}
                     </Badge>
                   </div>
-                  <p className="text-sm text-surface-700 leading-relaxed">
+                  <p className="text-sm text-fg-secondary leading-relaxed">
                     {linkedProjectCount === 0
                       ? 'This parcel is not linked to any project workspace yet.'
                       : `Linked to ${linkedProjectCount} workspace ${linkedProjectCount === 1 ? 'project' : 'projects'}.`}
@@ -844,7 +899,7 @@ const ParcelDetailPageContent = () => {
             </div>
           </TabsContent>
           <TabsContent value="zoning" className="mt-0 space-y-6">
-            <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
+            <div className="bg-elevated rounded-lg border border-border-default p-6 space-y-6 shadow-sm">
               <div className="bg-state-success-bg border border-state-success-border rounded-lg p-4 flex gap-3 text-state-success text-sm">
                 <ShieldCheck className="w-5 h-5 shrink-0 text-state-success" />
                 <div>
@@ -853,31 +908,31 @@ const ParcelDetailPageContent = () => {
                 </div>
               </div>
               
-              <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
-                <Layers className="w-5 h-5 text-surface-400" />
+              <h2 className="text-lg font-semibold text-fg-primary flex items-center gap-2">
+                <Layers className="w-5 h-5 text-fg-secondary" />
                 Zoning & Land Use Details
               </h2>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-6">
                  <div>
-                  <span className="text-sm font-medium text-surface-600 block">Zoning Designation</span>
+                  <span className="text-sm font-medium text-fg-secondary block">Zoning Designation</span>
                   <span className="mt-1 text-sm font-bold text-state-success block">{parcelData?.zoning || 'N/A'}</span>
                 </div>
                 <div>
-                  <span className="text-sm font-medium text-surface-600 block">Category</span>
-                  <span className="mt-1 text-sm text-surface-900 font-medium block">{parcelData?.zoningCategory || 'N/A'}</span>
+                  <span className="text-sm font-medium text-fg-secondary block">Category</span>
+                  <span className="mt-1 text-sm text-fg-primary font-medium block">{parcelData?.zoningCategory || 'N/A'}</span>
                 </div>
                 <div>
-                  <span className="text-sm font-medium text-surface-600 block">Primary Code</span>
-                  <span className="mt-1 text-sm text-surface-900 font-mono font-medium block">{parcelData?.zoningFeature?.properties?.CODE_DESC || 'N/A'}</span>
+                  <span className="text-sm font-medium text-fg-secondary block">Primary Code</span>
+                  <span className="mt-1 text-sm text-fg-primary font-mono font-medium block">{parcelData?.zoningFeature?.properties?.CODE_DESC || 'N/A'}</span>
                 </div>
                 <div>
-                  <span className="text-sm font-medium text-surface-600 block">Zoning Scheme</span>
-                  <span className="mt-1 text-sm text-surface-900 font-medium block">{parcelData?.zoningFeature?.properties?.ZON_SCHM || 'Cape Town DMS'}</span>
+                  <span className="text-sm font-medium text-fg-secondary block">Zoning Scheme</span>
+                  <span className="mt-1 text-sm text-fg-primary font-medium block">{parcelData?.zoningFeature?.properties?.ZON_SCHM || 'Cape Town DMS'}</span>
                 </div>
                 {parcelData?.zoningFeature?.properties?.OPW_DESC && (
                   <div className="sm:col-span-2">
-                    <span className="text-sm font-medium text-surface-600 block">Overlay Zones / Policy Context</span>
+                    <span className="text-sm font-medium text-fg-secondary block">Overlay Zones / Policy Context</span>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {parcelData?.zoningFeature?.properties?.OPW_DESC?.split(';').map((overlay: string) => (
                         <Badge key={overlay} variant="outline" className="bg-state-warning-bg text-state-warning border-state-warning-border font-semibold">
@@ -899,6 +954,16 @@ const ParcelDetailPageContent = () => {
               />
             </Suspense>
           </TabsContent>
+          <TabsContent value="str_hospitality" className="mt-0 space-y-6">
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+              <StrHospitalityWorkbenchTab
+                zoningCode={parcelData?.zoning ?? null}
+                officialRollValue={officialRollValue ?? null}
+                erfNumber={parcelData?.erfNumber ?? null}
+                suburb={parcelData?.allotmentArea ?? null}
+              />
+            </Suspense>
+          </TabsContent>
           <TabsContent value="risk" className="mt-0 space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                  {/* Main Gauge Panel */}
@@ -908,9 +973,9 @@ const ParcelDetailPageContent = () => {
 
                  {/* Detailed Breakdown Panel */}
                  <div className="md:col-span-2 space-y-6">
-                    <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm h-full">
-                      <div className="flex items-center justify-between border-b border-surface-100 pb-4 mb-6">
-                        <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                    <div className="bg-elevated rounded-lg border border-border-default p-6 shadow-sm h-full">
+                      <div className="flex items-center justify-between border-b border-border-default pb-4 mb-6">
+                        <h2 className="text-lg font-semibold text-fg-primary flex items-center gap-2">
                           <AlertTriangle className="w-5 h-5 text-state-warning" />
                           Risk Assessment Breakdown
                         </h2>
@@ -925,11 +990,11 @@ const ParcelDetailPageContent = () => {
                         {propertyRisk?.subScores.map((sub, i) => {
                           const display = formatRiskSubScoreDisplay(sub);
                           return (
-                            <div key={i} className="flex gap-4 p-4 rounded-lg bg-surface-50 border border-surface-100 group transition-all hover:bg-surface-50 hover:border-surface-200 hover:shadow-sm">
+                            <div key={i} className="flex gap-4 p-4 rounded-lg bg-elevated border border-border-default group transition-all hover:bg-elevated hover:border-border-default hover:shadow-sm">
                               <div className={cn("w-1 h-auto rounded-full", display.barClass)} />
                               <div className="flex-1">
                                 <div className="flex justify-between items-center mb-2 gap-2">
-                                  <h3 className="text-sm font-bold text-surface-900 uppercase tracking-tight">{sub.category}</h3>
+                                  <h3 className="text-sm font-bold text-fg-primary uppercase tracking-tight">{sub.category}</h3>
                                   <span className={cn(
                                     "text-xs font-mono font-bold px-2 py-0.5 rounded border shrink-0",
                                     display.badgeClass
@@ -939,8 +1004,8 @@ const ParcelDetailPageContent = () => {
                                 </div>
                                 <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
                                   {sub.factors.map((f, j) => (
-                                    <li key={j} className="text-[11px] text-surface-600 flex items-start gap-1.5">
-                                      <span className="text-surface-300 mt-1">•</span> {f}
+                                    <li key={j} className="text-[11px] text-fg-secondary flex items-start gap-1.5">
+                                      <span className="text-fg-secondary mt-1">•</span> {f}
                                     </li>
                                   ))}
                                 </ul>
@@ -962,13 +1027,13 @@ const ParcelDetailPageContent = () => {
                  </div>
               </div>
           </TabsContent>
-          <TabsContent value="market" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
-              <div className="flex items-center justify-between border-b border-surface-100 pb-4">
-                 <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+          <TabsContent value="market" className="mt-0 bg-elevated rounded-lg border border-border-default p-6 space-y-6 shadow-sm">
+              <div className="flex items-center justify-between border-b border-border-default pb-4">
+                 <h2 className="text-lg font-semibold text-fg-primary flex items-center gap-2">
                     <Home className="w-5 h-5 text-state-success" />
                     Valuation & Market Data
                  </h2>
-                 <Badge variant="outline" className="bg-surface-50 text-surface-500">
+                 <Badge variant="outline" className="bg-elevated text-fg-secondary">
                     {valuation?.confidenceCategory || 'Medium'} Confidence
                  </Badge>
               </div>
@@ -983,8 +1048,8 @@ const ParcelDetailPageContent = () => {
                  </div>
                  
                  <div className="space-y-4">
-                    <h3 className="text-sm font-bold text-surface-900 uppercase">Valuation Context</h3>
-                    <p className="text-sm text-surface-600">
+                    <h3 className="text-sm font-bold text-fg-primary uppercase">Valuation Context</h3>
+                    <p className="text-sm text-fg-secondary">
                       Automated valuation models (AVM) incorporate spatial variables, zoning rights, and proximal market activity to estimate current worth.
                     </p>
                     <div className="bg-state-warning-bg text-state-warning text-xs p-3 rounded border border-state-warning-border">
@@ -993,25 +1058,25 @@ const ParcelDetailPageContent = () => {
                   </div>
               </div>
 
-              <div className="pt-6 border-t border-surface-100">
-                <h3 className="text-sm font-bold text-surface-900 uppercase mb-4">Value Trajectory & Forecast</h3>
-                <div className="bg-surface-50 p-6 rounded-lg border border-surface-200">
+              <div className="pt-6 border-t border-border-default">
+                <h3 className="text-sm font-bold text-fg-primary uppercase mb-4">Value Trajectory & Forecast</h3>
+                <div className="bg-elevated p-6 rounded-lg border border-border-default">
                   <Suspense fallback={<Skeleton className="h-64 w-full" />}>
                     <PriceForecastChart 
                       currentValue={valuation?.estimatedValue || 0} 
                       growthRate={priceForecast?.growthRate || 0.05} 
                     />
                   </Suspense>
-                  <p className="text-xs text-surface-500 mt-4 leading-relaxed italic">
+                  <p className="text-xs text-fg-secondary mt-4 leading-relaxed italic">
                     * Automated projections incorporate historical cycle momentum and current market velocity.
                   </p>
                 </div>
               </div>
 
               {/* Municipal Service Charges & Rates Assessment */}
-              <div className="pt-6 border-t border-surface-100 space-y-4">
-                <h3 className="text-sm font-bold text-surface-900 uppercase">CoCT Rates & Basic Service Charges</h3>
-                <div className="p-6 rounded-xl bg-surface-900 text-surface-100 border border-surface-900 shadow-xl">
+              <div className="pt-6 border-t border-border-default space-y-4">
+                <h3 className="text-sm font-bold text-fg-primary uppercase">CoCT Rates & Basic Service Charges</h3>
+                <div className="p-6 rounded-xl bg-elevated text-fg-primary border border-border-default shadow-sm">
                   <Suspense fallback={<Skeleton className="h-48 w-full" />}>
                     <RatesServicesScorecard />
                   </Suspense>
@@ -1019,8 +1084,8 @@ const ParcelDetailPageContent = () => {
               </div>
 
               {/* Advanced Geospatial Radial Comparable Sales Finder */}
-              <div className="pt-6 border-t border-surface-100 space-y-4">
-                <h3 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis</h3>
+              <div className="pt-6 border-t border-border-default space-y-4">
+                <h3 className="text-sm font-bold text-fg-primary uppercase">Geospatial Radial Comparable Analysis</h3>
                 <div className="p-1 rounded-xl bg-elevated border border-border-default shadow-sm">
                   <Suspense fallback={<Skeleton className="h-64 w-full" />}>
                     <ComparableSalesPanel />
@@ -1039,20 +1104,20 @@ const ParcelDetailPageContent = () => {
                 />
               </Suspense>
           </TabsContent>
-          <TabsContent value="context" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-8 shadow-sm">
+          <TabsContent value="context" className="mt-0 bg-elevated rounded-lg border border-border-default p-6 space-y-8 shadow-sm">
                 <div>
-                  <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2 mb-6">
-                    <MapIcon className="w-5 h-5 text-surface-400" />
+                  <h2 className="text-lg font-semibold text-fg-primary flex items-center gap-2 mb-6">
+                    <MapIcon className="w-5 h-5 text-fg-secondary" />
                     Context Analysis
                   </h2>
                   
                   {parcelData?.center && parcelData.center.lat !== 0 && (
                     <div className="mb-8 space-y-4">
-                       <h3 className="text-sm font-bold text-surface-900 uppercase tracking-tight flex items-center gap-2">
+                       <h3 className="text-sm font-bold text-fg-primary uppercase tracking-tight flex items-center gap-2">
                          <MapPin className="w-4 h-4 text-state-error" />
                          Street Level Context
                        </h3>
-                       <div className="aspect-video bg-surface-100 rounded-xl overflow-hidden border border-surface-200 shadow-inner relative group">
+                       <div className="aspect-video bg-muted rounded-xl overflow-hidden border border-border-default shadow-inner relative group">
                           <Suspense fallback={<Skeleton className="w-full h-full" />}>
                             <GoogleStreetView
                                location={parcelData.center}
@@ -1073,7 +1138,7 @@ const ParcelDetailPageContent = () => {
                       <p className="text-sm text-primary-700 dark:text-primary-300">Dynamically draw a 50m bounding radius around this parcel to visualize adjacent uses and constraints.</p>
                     </div>
                     <Button 
-                      className="shrink-0 bg-primary-600 hover:bg-primary-500 text-surface-50"
+                      className="shrink-0 bg-primary-600 hover:bg-primary-500 text-fg-on-primary"
                       disabled={!parcelData?.geometry}
                       onClick={() =>
                         parcelData &&
@@ -1091,16 +1156,16 @@ const ParcelDetailPageContent = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-6 border-t border-surface-200">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-6 border-t border-border-default">
                   <div>
-                    <h3 className="text-sm font-bold text-surface-900 uppercase mb-4 flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-fg-primary uppercase mb-4 flex items-center gap-2">
                       <MapPin className="w-4 h-4 text-primary-500" />
                       Authoritative Proximity
                     </h3>
-                    <div className="mt-1 text-sm text-surface-900 space-y-3">
-                       <div className="p-2 rounded bg-surface-50 border border-surface-100 flex items-center justify-between gap-2">
-                          <span className="text-xs text-surface-600 shrink-0">Transit Access</span>
-                          <span className="text-xs font-bold text-surface-900 text-right">
+                    <div className="mt-1 text-sm text-fg-primary space-y-3">
+                       <div className="p-2 rounded bg-elevated border border-border-default flex items-center justify-between gap-2">
+                          <span className="text-xs text-fg-secondary shrink-0">Transit Access</span>
+                          <span className="text-xs font-bold text-fg-primary text-right">
                             {isLoadingProximity
                               ? 'Checking nearby transit...'
                               : proximity.transit
@@ -1108,9 +1173,9 @@ const ParcelDetailPageContent = () => {
                                 : 'Not available from source'}
                           </span>
                        </div>
-                       <div className="p-2 rounded bg-surface-50 border border-surface-100 flex items-center justify-between gap-2">
-                          <span className="text-xs text-surface-600 shrink-0">Safety Services</span>
-                          <span className="text-xs font-bold text-surface-900 text-right">
+                       <div className="p-2 rounded bg-elevated border border-border-default flex items-center justify-between gap-2">
+                          <span className="text-xs text-fg-secondary shrink-0">Safety Services</span>
+                          <span className="text-xs font-bold text-fg-primary text-right">
                             {isLoadingProximity
                               ? 'Checking nearby services...'
                               : proximity.safety
@@ -1121,11 +1186,11 @@ const ParcelDetailPageContent = () => {
                     </div>
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-surface-900 uppercase mb-4 flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-fg-primary uppercase mb-4 flex items-center gap-2">
                        <Layers className="w-4 h-4 text-state-warning" />
                        Nearby Amenities (OpenStreetMap)
                     </h3>
-                    <div className="mt-1 text-sm text-surface-900 text-center">
+                    <div className="mt-1 text-sm text-fg-primary text-center">
                        {parcelData?.center && (
                          <Suspense fallback={<Skeleton className="h-40 w-full" />}>
                            <GoogleNearbyPlaces location={parcelData.center} />
@@ -1183,7 +1248,7 @@ const ParcelDetailPageContent = () => {
                 />
               </Suspense>
           </TabsContent>
-          <TabsContent value="workspace" className="mt-0 space-y-6 bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm">
+          <TabsContent value="workspace" className="mt-0 space-y-6 bg-elevated rounded-lg border border-border-default p-6 shadow-sm">
               <Suspense fallback={<TabPanelSkeleton heightClass="h-72" />}>
                 <PropertyWorkspacePanel 
                   parcel={parcelData} 

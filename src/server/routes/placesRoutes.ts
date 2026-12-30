@@ -40,6 +40,9 @@
  *   Output: PlaceRecord[] or structured NeighborhoodErrorResponse JSON with ODbL attribution
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Migrated searchNearbyPlacesForEnrichment (used by
+ *     propertyEnrichmentRoutes.ts) to OpenStreetMap Overpass open-data lookups
+ *     with zero Google Places API calls and zero Firestore placeCache persistence.
  *   - 2026-12-28: Replaced all Google Places API calls with OpenStreetMap Overpass
  *     open-data lookups and removed all Firestore `placeCache` read/write logic for
  *     Google Maps Platform Terms of Service compliance.
@@ -122,6 +125,165 @@ function mapCategoryQueryParam(rawCategories: unknown): AmenityCategory[] | unde
     .map((s) => s.trim())
     .filter((s): s is AmenityCategory => s in CATEGORY_PLACE_TYPES);
   return parts.length > 0 ? parts : undefined;
+}
+
+export interface NearbyPlacesEnrichmentOptions {
+  lat: number;
+  lng: number;
+  tenantId: string;
+  parcelId?: string;
+  radiusMeters?: number;
+  categories?: AmenityCategory[];
+  maxResultCount?: number;
+  db?: Firestore | null;
+  concurrency?: number;
+  timeoutMs?: number;
+}
+
+export interface NearbyPlacesEnrichmentResult {
+  status: 'available' | 'unavailable';
+  places: PlaceRecord[];
+  nearbyPoiCount: number | null;
+  provider: 'google-places' | 'fixture' | 'osm' | 'none';
+  cached: boolean;
+  fetchedAt?: string;
+  reason?: string;
+}
+
+const DEFAULT_ENRICHMENT_PLACES_TIMEOUT_MS = 8000;
+
+/**
+ * Reusable server-side nearby POI lookup backed by CapeWise's OpenStreetMap
+ * Overpass open-data client and optional fixture mode (zero Google Places API
+ * calls and zero Firestore placeCache persistence).
+ * Returns an explicit unavailable verdict (never fabricated counts) when the
+ * upstream open-data provider fails or times out.
+ */
+export async function searchNearbyPlacesForEnrichment(
+  options: NearbyPlacesEnrichmentOptions
+): Promise<NearbyPlacesEnrichmentResult> {
+  const {
+    lat,
+    lng,
+    radiusMeters = 1500,
+    categories,
+    maxResultCount = 20,
+    timeoutMs = DEFAULT_ENRICHMENT_PLACES_TIMEOUT_MS,
+  } = options;
+
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    (Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001) ||
+    Math.abs(lat) > 90 ||
+    Math.abs(lng) > 180
+  ) {
+    return {
+      status: 'unavailable',
+      places: [],
+      nearbyPoiCount: null,
+      provider: 'none',
+      cached: false,
+      reason: 'EPSG:4326 geographic threshold failure: Null-Island [0,0] or out-of-range coordinates rejected.',
+    };
+  }
+
+  const numRadius = isAllowedRadius(radiusMeters) ? radiusMeters : 1500;
+  const requestedCategories: AmenityCategory[] =
+    Array.isArray(categories) && categories.length > 0
+      ? categories.filter((c): c is AmenityCategory => c in CATEGORY_PLACE_TYPES)
+      : (Object.keys(CATEGORY_PLACE_TYPES) as AmenityCategory[]);
+  const uniqueCategories = Array.from(new Set(requestedCategories)).slice(0, MAX_CATEGORY_REQUEST_BUDGET);
+  const effectiveMaxResults = Math.min(MAX_RESULTS_PER_CATEGORY, Math.max(1, maxResultCount));
+
+  if (process.env.PLACES_FIXTURE_MODE === 'true') {
+    const fixturePlaces: PlaceRecord[] = [];
+    const fetchedAt = new Date().toISOString();
+    for (const cat of uniqueCategories) {
+      const recs = getRecordedPlacesForCategory(cat, [lng, lat], numRadius);
+      for (const raw of recs.slice(0, effectiveMaxResults)) {
+        fixturePlaces.push({
+          id: raw.id,
+          name: raw.displayName.text,
+          category: cat,
+          primaryType: raw.primaryType,
+          types: raw.types,
+          formattedAddress: raw.formattedAddress,
+          location: [raw.location.longitude, raw.location.latitude],
+          straightLineDistanceMeters: Math.round(
+            haversineMeters(lat, lng, raw.location.latitude, raw.location.longitude)
+          ),
+          routeDistanceMeters: null,
+          routeDurationMinutes: null,
+          routeUnavailableReason: 'routes_api_unconfigured',
+          websiteUri: raw.websiteUri,
+          source: 'fixture',
+          tier: 'provider',
+          fetchedAt,
+        });
+      }
+    }
+    const uniqueIds = new Set(fixturePlaces.map((p) => p.id));
+    return {
+      status: 'available',
+      places: fixturePlaces,
+      nearbyPoiCount: uniqueIds.size,
+      provider: 'fixture',
+      cached: false,
+      fetchedAt,
+    };
+  }
+
+  try {
+    const places = await queryOsmNearbyPlaces(lng, lat, numRadius, {
+      categories: uniqueCategories,
+      maxResultsPerCategory: effectiveMaxResults,
+      timeoutMs,
+    });
+    const uniqueIds = new Set(places.map((p) => p.id));
+    const latestFetchedAt = places.reduce<string | undefined>(
+      (latest, p) => (!latest || (p.fetchedAt && p.fetchedAt > latest) ? p.fetchedAt : latest),
+      undefined
+    );
+
+    return {
+      status: 'available',
+      places,
+      nearbyPoiCount: uniqueIds.size,
+      provider: 'osm',
+      cached: false,
+      fetchedAt: latestFetchedAt ?? new Date().toISOString(),
+    };
+  } catch (err: unknown) {
+    if (err instanceof OsmRateLimitError) {
+      return {
+        status: 'unavailable',
+        places: [],
+        nearbyPoiCount: null,
+        provider: 'none',
+        cached: false,
+        reason: 'OpenStreetMap Overpass rate limit exceeded.',
+      };
+    }
+    if (err instanceof OsmUpstreamError) {
+      return {
+        status: 'unavailable',
+        places: [],
+        nearbyPoiCount: null,
+        provider: 'none',
+        cached: false,
+        reason: err.message || 'OpenStreetMap Overpass upstream error.',
+      };
+    }
+    return {
+      status: 'unavailable',
+      places: [],
+      nearbyPoiCount: null,
+      provider: 'none',
+      cached: false,
+      reason: err instanceof Error ? err.message : 'Failed to connect to OpenStreetMap Overpass.',
+    };
+  }
 }
 
 export function registerPlacesRoutes(app: Express, deps: PlacesRouteDependencies): void {
