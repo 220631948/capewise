@@ -819,7 +819,7 @@ async function main(): Promise<void> {
 
   // 28. DMS 2015 Statutory Development Rights Envelope calculation
   await check('zoning/dms2015-statutory-development-envelope', () => {
-    // SR1 (540m2 - Retreat Road fixture, Item 22 350-650m² area band)
+    // SR1 (540m2 - Retreat Road fixture; DMS Item 22 >500-650m² area band)
     const sr1Params = getDmsZoningParams('SR1');
     assert.ok(sr1Params, 'SR1 base params must resolve');
     const sr1Bulk = calculateStatutoryBulk({ parcelAreaM2: 540, zoningCode: 'SR1' });

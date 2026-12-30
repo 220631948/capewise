@@ -335,6 +335,7 @@ export class ConsolidationYieldService {
         erfNumber: parcel.erfNumber || `Erf ${idx + 1}`,
         areaSqm,
         zoningCode,
+        zoningResolutionStatus: envelope.resolutionStatus,
         permissibleGfaSqm: envelope.permissibleGfaSqm,
         floorFactor: envelope.floorFactor,
         maxCoverageSqm: envelope.maxCoverageSqm,

@@ -67,7 +67,7 @@ export class PlanningScreeningService {
     tenantId = 'capewise-default'
   ): ScreeningAssessment {
     const assessmentId = `screen-${parcel.id || parcel.erfNumber}-${Date.now()}`;
-    const rawZoning = String(parcel.zoning ?? parcel.zoningCategory ?? '').trim();
+    const rawZoning = String(parcel.zoning ?? parcel.zoningCategory ?? (parcel as any).zoningCode ?? '').trim();
     const normalizedZoning = rawZoning
       ? normalizeDmsZoningCode(rawZoning, { defaultToSr1: false })
       : '';
@@ -75,8 +75,10 @@ export class PlanningScreeningService {
       ? dmsScheduleRepository.getZoneRules(normalizedZoning)
       : null;
 
-    const rawArea = parcel.areaSqm ?? (parcel.properties as any)?.['SHAPE.STArea()'];
-    const parsedArea = typeof rawArea === 'number' ? rawArea : Number(rawArea);
+    const rawArea =
+      parcel.areaSqm ?? (parcel as any).extentM2 ?? (parcel.properties as any)?.['SHAPE.STArea()'];
+    const parsedArea =
+      typeof rawArea === 'number' || typeof rawArea === 'string' ? Number(rawArea) : NaN;
     const parcelAreaM2 = Number.isFinite(parsedArea) && parsedArea > 0 ? parsedArea : null;
 
     const envelope =
@@ -257,6 +259,7 @@ export class PlanningScreeningService {
 
     const isInsideHpoz = heritageResult.verdict === 'INSIDE_MAPPED_HPOZ';
     const isBuffer50m = heritageResult.verdict === 'WITHIN_50M_BUFFER';
+    const isUnknownCoverage = heritageResult.verdict === 'UNKNOWN_COVERAGE';
     const isSec34Triggered = Boolean(heritageResult.section34?.section34Triggered);
     const hasManualHeritageFlag = Boolean(proposal.hasHeritageStructure || (parcel as any).isHeritage);
 
@@ -295,7 +298,7 @@ export class PlanningScreeningService {
         policyReference: policyRef,
         recommendedFollowUp: followUp,
       });
-    } else if (heritageResult.verdict === 'UNKNOWN_COVERAGE') {
+    } else if (isUnknownCoverage) {
       ruleEvaluations.push({
         ruleId: 'NHRA-HERITAGE-04',
         ruleName: 'National Heritage Resources Act (Section 34 / HPOZ)',
@@ -327,7 +330,7 @@ export class PlanningScreeningService {
       });
     }
 
-    // Overall Status Determination
+    // Overall Status Determination (fail closed on insufficient_data rather than emitting clear)
     let overallStatus: ScreeningStatus = 'clear';
     if (ruleEvaluations.some(r => r.status === 'constraint_identified')) {
       overallStatus = 'constraint_identified';

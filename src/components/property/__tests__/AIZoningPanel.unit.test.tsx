@@ -99,6 +99,13 @@ describe('resolveExactDmsZoningParams', () => {
         `expected ${code || '(empty)'} to return null`,
       );
     }
+    for (const mapped of ['CO1', 'CO2', 'OS1', 'OS2', 'OS3']) {
+      assert.strictEqual(
+        resolveExactDmsZoningParams(mapped)?.code,
+        mapped,
+        `expected ${mapped} to resolve from DMS_ZONING_DATABASE`,
+      );
+    }
   });
 });
 

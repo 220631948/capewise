@@ -72,6 +72,8 @@ export interface DmsSr1EnvelopeBand {
   commonSetbackM: number;
 }
 
+export type DmsEnvelopeResolutionStatus = 'EXACT' | 'UNMAPPED_FALLBACK' | 'MISSING_INPUT';
+
 export interface DmsResolvedEnvelope {
   permissibleGfaSqm: number;
   floorFactor: number;
@@ -81,6 +83,7 @@ export interface DmsResolvedEnvelope {
   maxHeightMeters: number;
   streetSetbackM: number;
   commonSetbackM: number;
+  resolutionStatus: DmsEnvelopeResolutionStatus;
 }
 
 export const STATUTORY_DISCLAIMER =
@@ -287,6 +290,7 @@ export function resolveSr1Envelope(areaSqm: number): DmsResolvedEnvelope {
     maxHeightMeters: resolved.maxHeightMeters,
     streetSetbackM: resolved.streetSetbackM,
     commonSetbackM: resolved.commonSetbackM,
+    resolutionStatus: 'EXACT',
   };
 }
 
@@ -328,6 +332,7 @@ export function resolveZoneEnvelope(
     maxHeightMeters: resolved.maxHeightMeters,
     streetSetbackM: resolved.streetSetbackM,
     commonSetbackM: resolved.commonSetbackM,
+    resolutionStatus: 'EXACT',
   };
 }
 
