@@ -756,6 +756,7 @@ test('14. Free Pilot entitlement banner shows remaining quota and enables Downlo
 
   try {
     await withModalDom(async ({ container, document }) => {
+      const { FeasibilityDossierExportModal } = await import('../FeasibilityDossierExportModal');
       const root = createRoot(container);
       try {
         await act(async () => {
@@ -798,6 +799,7 @@ test('14. Free Pilot entitlement banner shows remaining quota and enables Downlo
     };
 
     await withModalDom(async ({ container, document }) => {
+      const { FeasibilityDossierExportModal } = await import('../FeasibilityDossierExportModal');
       const root = createRoot(container);
       try {
         await act(async () => {
