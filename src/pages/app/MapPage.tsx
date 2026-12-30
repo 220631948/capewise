@@ -529,6 +529,17 @@ import { findCapeTownViewpoint, type Viewpoint } from "./map/capeTownViewpoints"
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
 import { queryScopedRenderedFeatures } from "@/utils/scopedViewportQuery";
+import {
+  computeViewportAggregates,
+  extractScopedParcelFeatures,
+  isValidWgs84Point,
+  normalizeParcelLookupKey,
+  normalizeSuburbLookupKey,
+  scrubParcelProperties,
+  type CachedParcelFocusTarget,
+  type MarketChatViewportStats,
+} from "@/utils/marketChatViewport";
+import { computeValidatedSuburbBbox, fetchSuburbForAreaId } from "@/utils/suburbLookup";
 import type { ExportMapContext } from "@/components/map/ExportDataModal";
 import { useSpatialSelection, type SelectionMode } from "@/hooks/useSpatialSelection";
 import { useParametricBuffer } from "@/hooks/useParametricBuffer";
@@ -5494,25 +5505,136 @@ export const MapPage = () => {
     return center ? [center.lng, center.lat] : undefined;
   }, [isRightRailOpen, rightRailCameraKey]);
 
-  const rightRailViewportStats = useMemo(() => {
+  const marketChatParcelCacheRef = useRef<Map<string, CachedParcelFocusTarget>>(new Map());
+  const marketChatSuburbCacheRef = useRef<Map<string, [number, number]>>(new Map());
+
+  const extractAndCacheMarketChatViewport = useCallback(() => {
+    const map = mapRef.current?.getMap();
+    if (!map) return [] as Record<string, unknown>[];
+    const extracted = extractScopedParcelFeatures(map, scrubParcelProperties);
+    for (const [key, target] of extracted.parcelTargets.entries()) {
+      marketChatParcelCacheRef.current.set(key, target);
+    }
+    for (const [key, centroid] of extracted.suburbCentroids.entries()) {
+      marketChatSuburbCacheRef.current.set(key, centroid);
+    }
+    return extracted.features;
+  }, []);
+
+  const rightRailViewportStats = useMemo<MarketChatViewportStats>(() => {
     const center = rightRailCameraKey ? mapRef.current?.getCenter() : undefined;
-    return {
+    const features = isRightRailOpen ? extractAndCacheMarketChatViewport() : [];
+    return computeViewportAggregates(features, {
       center: [center?.lng, center?.lat] as [number | undefined, number | undefined],
       zoom: mapRef.current?.getZoom(),
       visibleBounds: mapRef.current?.getBounds()?.toArray(),
       activeLayers,
-      message: 'Aggregated stats for current visible bounds based on active map layers.',
-    };
-  }, [rightRailCameraKey, activeLayers]);
+    });
+  }, [rightRailCameraKey, isRightRailOpen, activeLayers, extractAndCacheMarketChatViewport]);
 
   const handleGetVisibleFeatures = useCallback(() => {
-    const map = mapRef.current?.getMap();
-    if (!map) return [];
-    const features = map.queryRenderedFeatures();
-    return features
-      .map((f: any) => f.properties || {})
-      .filter((p: Record<string, unknown>) => Object.keys(p).length > 2);
-  }, []);
+    return extractAndCacheMarketChatViewport();
+  }, [extractAndCacheMarketChatViewport]);
+
+  const handleFocusMarketChatParcel = useCallback(
+    ({ id, label }: { id: string; label?: string }) => {
+      const lookupKey = normalizeParcelLookupKey(id);
+      if (!lookupKey) {
+        return { ok: false, message: 'Parcel reference is empty.' };
+      }
+
+      // Refresh from current rendered features first so active viewport geometry is preferred
+      extractAndCacheMarketChatViewport();
+      const target = marketChatParcelCacheRef.current.get(lookupKey);
+
+      if (!target) {
+        return {
+          ok: false,
+          message: `Parcel ${label || id} is not in the current viewport or recent cache. Pan or zoom closer to locate it.`,
+        };
+      }
+
+      const fallbackCenter: [number, number] =
+        target.center && isValidWgs84Point(target.center[0], target.center[1])
+          ? target.center
+          : [viewStateRef.current.longitude, viewStateRef.current.latitude];
+
+      const record: ParcelRecord = {
+        id: target.id as ParcelRecord['id'],
+        erfNumber: target.erfNumber,
+        allotmentArea: target.suburb || 'Cape Town',
+        suburb: target.suburb || undefined,
+        zoning: target.zoning || undefined,
+        address: target.address || null,
+        valuationZar: target.valuationZar,
+        areaSqm: target.areaSqm,
+        center: { lng: fallbackCenter[0], lat: fallbackCenter[1] },
+        geometry: target.geometry,
+        parcelFeature: target.geometry
+          ? {
+              type: 'Feature',
+              id: target.id,
+              geometry: target.geometry,
+              properties: target.properties,
+            }
+          : undefined,
+        properties: target.properties as ParcelRecord['properties'],
+      };
+
+      setSelectedErf(record);
+      zoomToParcelRecordPolygon(record);
+      return { ok: true };
+    },
+    [extractAndCacheMarketChatViewport, setSelectedErf, zoomToParcelRecordPolygon]
+  );
+
+  const handleFocusMarketChatSuburb = useCallback(
+    async ({ name, label }: { name: string; label?: string }) => {
+      const lookupKey = normalizeSuburbLookupKey(name);
+      if (!lookupKey) {
+        return { ok: false, message: 'Suburb reference is empty.' };
+      }
+
+      extractAndCacheMarketChatViewport();
+      const cachedCentroid = marketChatSuburbCacheRef.current.get(lookupKey);
+      if (cachedCentroid && isValidWgs84Point(cachedCentroid[0], cachedCentroid[1])) {
+        mapRef.current?.flyTo({
+          center: cachedCentroid,
+          zoom: 14.5,
+          duration: 1200,
+          padding: dynamicCameraPadding,
+        });
+        return { ok: true };
+      }
+
+      try {
+        const lookup = await fetchSuburbForAreaId(name);
+        const geom = lookup.suburb?.geometry;
+        if (geom && (geom.type === 'Polygon' || geom.type === 'MultiPolygon')) {
+          const bboxResult = computeValidatedSuburbBbox(geom);
+          if (bboxResult.ok && mapRef.current) {
+            const [minLng, minLat, maxLng, maxLat] = bboxResult.bbox;
+            mapRef.current.fitBounds(
+              [
+                [minLng, minLat],
+                [maxLng, maxLat],
+              ],
+              { padding: dynamicCameraPadding, maxZoom: 15, duration: 1200 }
+            );
+            return { ok: true };
+          }
+        }
+      } catch {
+        // Fall through to safe non-blocking notice
+      }
+
+      return {
+        ok: false,
+        message: `Suburb ${label || name} is not cached in the current extent.`,
+      };
+    },
+    [dynamicCameraPadding, extractAndCacheMarketChatViewport]
+  );
 
   const handleGetExportMapContext = useCallback((): ExportMapContext => {
     const map = mapRef.current?.getMap() as unknown as ExportMapContext['map'];
@@ -7969,6 +8091,8 @@ export const MapPage = () => {
                 activeLayers={activeLayers}
                 viewportStats={rightRailViewportStats}
                 getVisibleFeatures={handleGetVisibleFeatures}
+                onFocusParcel={handleFocusMarketChatParcel}
+                onFocusSuburb={handleFocusMarketChatSuburb}
               />
               </Suspense>
               )}
