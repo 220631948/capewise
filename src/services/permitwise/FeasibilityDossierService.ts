@@ -34,6 +34,9 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added optional strHospitalityAppendix on TIER_2_FEASIBILITY dossiers
+ *     combining deterministic DMS 2015 STR compliance, Item 137 parking, and FY2026/27
+ *     residential-to-commercial rates reclassification delta with explicit disclaimers.
  *   - 2026-12-27: Delegated base dossier construction (dual-model rates, SAPOA judicial
  *     notice, DMS 2015 zoning rights, canonical SHA-256 sealing, statutory provenance) to
  *     src/utils/feasibilityDossierBuilder.ts (which composes municipalRatesCalculator.ts,
@@ -58,8 +61,58 @@ import { ErfRecord } from '@/types/spatial';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
 import { computeArtifactDigestAsync } from '@/services/reports/browserSealDigest';
 import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
+import {
+  evaluateStrHospitalityCompliance,
+  type StrComplianceStatus,
+  type StrParkingZone,
+} from '@/services/permitwise/StrHospitalityComplianceService';
+import { computeStrRatesReclassificationDelta } from '@/services/municipalRatesService';
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+
+export interface StrDossierAppendixOptions {
+  enabled: boolean;
+  guestBedrooms?: number;
+  payingGuests?: number;
+  ownerResidentOnPremises?: boolean;
+  parkingArea?: StrParkingZone;
+}
+
+export interface StrHospitalityAppendixPayload {
+  status: StrComplianceStatus;
+  resolvedZoneCode: string | null;
+  applicableUseCategory: string | null;
+  verdictSummary: string;
+  policyReference: string;
+  applicationType: string | null;
+  assumptions: {
+    guestBedrooms: number;
+    payingGuests: number;
+    ownerResidentOnPremises: boolean;
+    parkingArea: StrParkingZone;
+  };
+  parking: {
+    totalRequiredBays: number;
+    guestRoomBays: number;
+    baseDwellingOrStaffBays: number;
+    formulaApplied: string;
+    dmsCitation: string;
+  } | null;
+  ratesReclassificationDelta: {
+    marketValueZar: number;
+    taxYear: '2026/27';
+    residentialAnnualZar: number;
+    residentialMonthlyZar: number;
+    commercialAnnualZar: number;
+    commercialMonthlyZar: number;
+    annualDeltaZar: number;
+    monthlyDeltaZar: number;
+    multiplier: number | null;
+    fy2025BaselineDeltaZar: number;
+  } | null;
+  assumptionDisclaimers: string[];
+  safeHarborNotice: string;
+}
 
 export interface FeasibilityDossierOptions {
   profile?: DossierProfile;
@@ -76,6 +129,8 @@ export interface FeasibilityDossierOptions {
    *  in legalAndProvenance. When omitted, the canonical payload digest is used
    *  as before (backward compatible). */
   pdfBytes?: Uint8Array | Buffer;
+  /** Optional Tier 2 Short-Term Rental & Hospitality compliance/rates appendix. */
+  strHospitality?: StrDossierAppendixOptions;
 }
 
 export interface MunicipalRatesModelResult {
@@ -147,6 +202,7 @@ export interface FeasibilityDossierPayload {
       category: string;
     };
   };
+  strHospitalityAppendix?: StrHospitalityAppendixPayload;
   legalAndProvenance: {
     cryptographicSealSha256: string;
     shortCode: string;
@@ -269,6 +325,81 @@ export class FeasibilityDossierService {
             'Official 1:100yr Municipal Flood Line Data Not Released in City Open Data Portal — Site-specific hydrological engineering assessment required.',
         },
       };
+
+      // Optional STR Hospitality Compliance, Item 137 Parking & Rates Reclassification Appendix
+      if (options?.strHospitality?.enabled) {
+        const guestBedrooms = Math.max(
+          1,
+          Math.min(60, Math.floor(options.strHospitality.guestBedrooms ?? 3))
+        );
+        const payingGuests = Math.max(
+          1,
+          Math.min(120, Math.floor(options.strHospitality.payingGuests ?? guestBedrooms * 2))
+        );
+        const ownerResidentOnPremises = options.strHospitality.ownerResidentOnPremises ?? true;
+        const parkingArea: StrParkingZone = options.strHospitality.parkingArea ?? 'Standard';
+
+        const strEval = evaluateStrHospitalityCompliance({
+          zoningCode: zoningResolved ? zoningCode : null,
+          guestBedrooms,
+          payingGuests,
+          residentOperator: ownerResidentOnPremises,
+          parkingZone: parkingArea,
+        });
+
+        const ratesDelta =
+          rawValuation > 0 ? computeStrRatesReclassificationDelta(rawValuation) : null;
+
+        payload.strHospitalityAppendix = {
+          status: strEval.status,
+          resolvedZoneCode:
+            strEval.zoningCode === 'ZONING_UNAVAILABLE' ? null : strEval.zoningCode,
+          applicableUseCategory:
+            strEval.applicableUseCategory === 'None' ? null : strEval.applicableUseCategory,
+          verdictSummary: strEval.summary,
+          policyReference: strEval.policyReference,
+          applicationType: strEval.requiredApplication || null,
+          assumptions: {
+            guestBedrooms,
+            payingGuests,
+            ownerResidentOnPremises,
+            parkingArea,
+          },
+          parking: strEval.parking
+            ? {
+                totalRequiredBays: strEval.parking.totalBaysRequired,
+                guestRoomBays: strEval.parking.guestRoomBays,
+                baseDwellingOrStaffBays: strEval.parking.operatorDwellingBays,
+                formulaApplied: strEval.parking.rationale,
+                dmsCitation: strEval.parking.policyReference,
+              }
+            : null,
+          ratesReclassificationDelta: ratesDelta
+            ? {
+                marketValueZar: ratesDelta.marketValueZar,
+                taxYear: '2026/27',
+                residentialAnnualZar: ratesDelta.fy2026_27.residential.annualRatesZar,
+                residentialMonthlyZar: ratesDelta.fy2026_27.residential.monthlyRatesZar,
+                commercialAnnualZar: ratesDelta.fy2026_27.commercial.annualRatesZar,
+                commercialMonthlyZar: ratesDelta.fy2026_27.commercial.monthlyRatesZar,
+                annualDeltaZar: ratesDelta.fy2026_27.annualDeltaZar,
+                monthlyDeltaZar: ratesDelta.fy2026_27.monthlyDeltaZar,
+                multiplier: ratesDelta.fy2026_27.rateMultiplier,
+                fy2025BaselineDeltaZar: ratesDelta.fy2025Baseline.annualDeltaZar,
+              }
+            : null,
+          assumptionDisclaimers: [
+            `Hospitality screening assumes ${guestBedrooms} guest bedroom(s), up to ${payingGuests} paying guest(s), ${ownerResidentOnPremises ? 'resident' : 'non-resident'} operator, and ${parkingArea} parking area.`,
+            ...(ratesDelta
+              ? ratesDelta.notices
+              : [
+                  'Municipal valuation roll value is unavailable; residential-to-commercial rates delta is omitted rather than estimated.',
+                ]),
+            'No seasonal ADR or occupancy revenue benchmarks are fabricated in this sealed appendix.',
+          ],
+          safeHarborNotice: strEval.statutoryDisclaimer,
+        };
+      }
     }
 
     return payload;

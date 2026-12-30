@@ -67,6 +67,9 @@
  *   - 2026-12-29: Aligned scrubParcelData with server POPIA denylist, bounded
  *     chat prompts to 8000 chars client-side, and grounded streamLocalMarketChat
  *     in computed viewport aggregates and scrubbed features.
+ *   - 2026-12-29: Added optional onErrorStatus callback to generateText so
+ *     callers can distinguish 401/auth, 429/quota, and proxy unavailability
+ *     while preserving null-return semantics.
  *
  * AI AGENT NOTES:
  *   - Never send raw owner fields to the proxy: always run scrubParcelData
@@ -85,175 +88,21 @@ import { auth } from '@/lib/firebase';
 import { firebaseAi } from '@/lib/firebaseAi';
 import type { AiProvider } from '@/lib/firebaseAi';
 import {
+  formatParcelCitation,
+  formatSuburbCitation,
+  MARKET_CHAT_CITATION_INSTRUCTION,
+} from '@/utils/marketChatCitations';
+import {
+  buildBoundedMarketChatPrompt,
   computeViewportAggregates,
-  formatZar,
+  extractErfNumber,
+  extractParcelId,
+  extractSuburbName,
+  extractValuationZar,
   scrubParcelProperties,
-  scrubPayloadValue,
-  type CountEntry,
+  type CategoryCount,
   type ValuationSummary,
-  type ViewportAggregates,
-} from '@/utils/marketViewportStats';
-
-const MAX_CHAT_PROMPT_CHARS = 8000;
-
-function isValidCountEntry(item: unknown): item is CountEntry {
-  return (
-    Boolean(item) &&
-    typeof item === 'object' &&
-    typeof (item as CountEntry).label === 'string' &&
-    typeof (item as CountEntry).count === 'number' &&
-    Number.isFinite((item as CountEntry).count)
-  );
-}
-
-function isValidValuationSummary(val: unknown): val is ValuationSummary {
-  if (!val || typeof val !== 'object') return false;
-  const v = val as ValuationSummary;
-  return (
-    typeof v.count === 'number' &&
-    typeof v.min === 'number' &&
-    typeof v.median === 'number' &&
-    typeof v.max === 'number' &&
-    Number.isFinite(v.count) &&
-    Number.isFinite(v.min) &&
-    Number.isFinite(v.median) &&
-    Number.isFinite(v.max) &&
-    v.count > 0
-  );
-}
-
-function resolveAggregatesFromViewportStats(
-  viewportStats: Record<string, unknown> | null | undefined
-): ViewportAggregates {
-  const stats = viewportStats && typeof viewportStats === 'object' ? viewportStats : {};
-  const rawFeatures = Array.isArray(stats.features)
-    ? stats.features
-        .filter((f): f is Record<string, unknown> => Boolean(f) && typeof f === 'object' && !Array.isArray(f))
-        .map((f) => scrubParcelProperties(f))
-    : [];
-
-  const hasPrecomputed =
-    typeof stats.visibleParcelCount === 'number' &&
-    Number.isFinite(stats.visibleParcelCount) &&
-    Array.isArray(stats.topZoning) &&
-    Array.isArray(stats.topSuburbs);
-
-  if (hasPrecomputed) {
-    const visibleParcelCount = Math.max(0, Math.floor(stats.visibleParcelCount as number));
-    const valuation = isValidValuationSummary(stats.valuation) ? stats.valuation : null;
-    const topZoning = (stats.topZoning as unknown[]).filter(isValidCountEntry);
-    const topSuburbs = (stats.topSuburbs as unknown[]).filter(isValidCountEntry);
-
-    // If precomputed reports 0 parcels but features were passed directly, compute from features.
-    if (visibleParcelCount === 0 && rawFeatures.length > 0) {
-      return computeViewportAggregates(rawFeatures);
-    }
-
-    return {
-      visibleParcelCount,
-      valuation,
-      topZoning,
-      topSuburbs,
-      hasRenderedParcels: visibleParcelCount > 0,
-      summary:
-        typeof stats.summary === 'string' && stats.summary.trim().length > 0
-          ? stats.summary
-          : computeViewportAggregates(rawFeatures).summary,
-    };
-  }
-
-  return computeViewportAggregates(rawFeatures);
-}
-
-function formatCountEntries(entries: ReadonlyArray<CountEntry>, limit = 5): string {
-  return entries
-    .slice(0, limit)
-    .map((entry) => `${entry.label} (${entry.count})`)
-    .join(', ');
-}
-
-function buildChatPromptString(contextObj: Record<string, unknown>, query: string): string {
-  return `User Context & Viewport Stats: ${JSON.stringify(contextObj)}\n\nUser Question: ${query}`;
-}
-
-/**
- * Scrubs POPIA-protected keys client-side before serialization and ensures the
- * final prompt stays strictly within the server's 8000-character limit.
- */
-export function buildBoundedChatPrompt(
-  query: string,
-  viewportStats: Record<string, unknown>,
-  maxChars: number = MAX_CHAT_PROMPT_CHARS
-): string {
-  const safeQuery = String(query ?? '');
-  const scrubbed = scrubPayloadValue(
-    viewportStats && typeof viewportStats === 'object' ? { ...viewportStats } : {}
-  ) as Record<string, unknown>;
-
-  let prompt = buildChatPromptString(scrubbed, safeQuery);
-  if (prompt.length <= maxChars) {
-    return prompt;
-  }
-
-  // Step 1: Progressively trim `features` array (binary search for largest fitting slice)
-  if (Array.isArray(scrubbed.features) && scrubbed.features.length > 0) {
-    const allFeatures = scrubbed.features;
-    let low = 0;
-    let high = allFeatures.length;
-    let best = 0;
-
-    while (low <= high) {
-      const mid = Math.floor((low + high) / 2);
-      const candidate = { ...scrubbed, features: allFeatures.slice(0, mid) };
-      if (buildChatPromptString(candidate, safeQuery).length <= maxChars) {
-        best = mid;
-        low = mid + 1;
-      } else {
-        high = mid - 1;
-      }
-    }
-
-    scrubbed.features = allFeatures.slice(0, best);
-    prompt = buildChatPromptString(scrubbed, safeQuery);
-    if (prompt.length <= maxChars) {
-      return prompt;
-    }
-  }
-
-  // Step 2: Drop features altogether and trim chatHistory to fit
-  if ('features' in scrubbed) {
-    delete scrubbed.features;
-    prompt = buildChatPromptString(scrubbed, safeQuery);
-    if (prompt.length <= maxChars) {
-      return prompt;
-    }
-  }
-
-  if (typeof scrubbed.chatHistory === 'string' && scrubbed.chatHistory.length > 0) {
-    const withoutHistory = { ...scrubbed, chatHistory: '' };
-    const overhead = buildChatPromptString(withoutHistory, safeQuery).length;
-    const budget = Math.max(0, maxChars - overhead - 16);
-    if (budget > 0) {
-      scrubbed.chatHistory = scrubbed.chatHistory.slice(-budget);
-    } else {
-      delete scrubbed.chatHistory;
-    }
-    prompt = buildChatPromptString(scrubbed, safeQuery);
-    if (prompt.length <= maxChars) {
-      return prompt;
-    }
-  }
-
-  // Step 3: Final hard-cap guard on context JSON
-  const suffix = `\n\nUser Question: ${safeQuery}`;
-  const prefix = 'User Context & Viewport Stats: ';
-  const availableForJson = Math.max(0, maxChars - prefix.length - suffix.length);
-  if (availableForJson === 0) {
-    return safeQuery.slice(0, maxChars);
-  }
-  const serialized = JSON.stringify(scrubbed).slice(0, availableForJson);
-  return `${prefix}${serialized}${suffix}`.slice(0, maxChars);
-}
+} from '@/utils/marketChatViewport';
 
 const SYSTEM_INSTRUCTION = "You are a factual property analyst. Base all answers strictly on the provided JSON context. If the data is missing, state 'Insufficient data'. Do not guess property values. AI estimates must be clearly labeled: 'AI-generated insight based on available data.'";
 
@@ -279,6 +128,33 @@ function authHeaders(idToken: string | null): Record<string, string> {
   return headers;
 }
 
+export type GenerateTextFailureReason = 'unauthorized' | 'quota' | 'unavailable' | 'aborted';
+
+export interface GenerateTextRagContext {
+  enabled?: boolean;
+  query?: string;
+  erfNumber?: string;
+  suburb?: string;
+  currentZoning?: string;
+  proposedZoning?: string;
+  zoningCodes?: string[];
+  sectionRef?: string;
+  center?: [number, number];
+  radiusMeters?: number;
+  includeBylaws?: boolean;
+  includeWorkspaceNotes?: boolean;
+  limit?: number;
+}
+
+export interface GenerateTextOptions {
+  onErrorStatus?: (reason: GenerateTextFailureReason, httpStatus?: number) => void;
+  onHttpStatus?: (
+    status: number,
+    data?: { isQuotaExceeded?: boolean; error?: string } | null
+  ) => void;
+  ragContext?: GenerateTextRagContext;
+}
+
 export interface SpatialQueryFilters {
   priceMin?: number;
   priceMax?: number;
@@ -288,6 +164,41 @@ export interface SpatialQueryFilters {
   propertyExtentsMax?: number;
   keyword?: string;
   withinProject?: boolean;
+}
+
+function formatZarCompact(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return 'N/A';
+  if (value >= 1_000_000) {
+    return `R ${(value / 1_000_000).toFixed(2)}M`;
+  }
+  return `R ${Math.round(value).toLocaleString('en-ZA')}`;
+}
+
+function buildCitedParcelChips(features: Record<string, unknown>[], limit = 3): string[] {
+  const chips: string[] = [];
+  const seen = new Set<string>();
+  for (const feat of features) {
+    const id = extractParcelId(feat);
+    const erf = extractErfNumber(feat, id);
+    const refId = erf || id;
+    if (!refId) continue;
+    const key = refId.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const suburb = extractSuburbName(feat);
+    const label = /^erf\b/i.test(refId)
+      ? (suburb ? `${refId} (${suburb})` : refId)
+      : (suburb ? `Erf ${refId} (${suburb})` : `Erf ${refId}`);
+    chips.push(formatParcelCitation(refId, label));
+    if (chips.length >= limit) break;
+  }
+  return chips;
+}
+
+function buildCitedSuburbChips(topSuburbs: CategoryCount[], limit = 3): string[] {
+  return topSuburbs
+    .slice(0, limit)
+    .map((s) => `${formatSuburbCitation(s.name)} (${s.count})`);
 }
 
 export const geminiService = {
@@ -300,8 +211,8 @@ export const geminiService = {
    * object into a free-text string, which the server-side key scrubber cannot
    * reach - so the field must be removed here, before serialisation.
    */
-  scrubParcelData(parcel: Partial<ParcelRecord>): Partial<ParcelRecord> {
-    return scrubParcelProperties(parcel as Record<string, unknown>) as Partial<ParcelRecord>;
+  scrubParcelData<T extends Record<string, unknown>>(parcel: T): T {
+    return scrubParcelProperties(parcel);
   },
 
   /**
@@ -436,7 +347,8 @@ export const geminiService = {
   },
 
   /**
-   * Generates a conversational response about market trends via local deterministic heuristic.
+   * Generates a conversational response about market trends via local deterministic
+   * analytics grounded in scrubbed viewport parcel aggregates.
    */
   async *streamLocalMarketChat(
     query: string,
@@ -453,7 +365,7 @@ export const geminiService = {
       const timer = setTimeout(() => {
         signal?.removeEventListener('abort', onAbort);
         resolve();
-      }, 400);
+      }, 150);
       if (signal) {
         if (signal.aborted) {
           onAbort();
@@ -465,21 +377,67 @@ export const geminiService = {
 
     if (signal?.aborted) return;
 
-    const tokenQuery = query.toLowerCase();
-    const aggregates = resolveAggregatesFromViewportStats(viewportStats);
-    const zoom =
-      typeof viewportStats?.zoom === 'number' && Number.isFinite(viewportStats.zoom)
-        ? viewportStats.zoom.toFixed(1)
-        : null;
-    const activeLayers = Array.isArray(viewportStats?.activeLayers)
-      ? viewportStats.activeLayers.filter((layer): layer is string => typeof layer === 'string' && layer.trim().length > 0)
+    const rawFeatures = Array.isArray(viewportStats?.features)
+      ? (viewportStats.features as Record<string, unknown>[])
+          .filter((f) => f && typeof f === 'object')
+          .map((f) => this.scrubParcelData(f))
       : [];
 
-    const noParcelsExplanation =
-      `No parcel or zoning features are currently rendered in the viewport` +
-      `${zoom ? ` (current zoom: ${zoom})` : ''}. ` +
-      `The map may be zoomed out past parcel tile visibility or parcel/zoning layers may be disabled. ` +
-      `Zoom in closer or enable a parcel/zoning layer to compute local statistics.`;
+    const computedFallback = computeViewportAggregates(rawFeatures, {
+      center: Array.isArray(viewportStats?.center)
+        ? (viewportStats.center as [number | undefined, number | undefined])
+        : [undefined, undefined],
+      zoom: typeof viewportStats?.zoom === 'number' ? viewportStats.zoom : undefined,
+      visibleBounds: Array.isArray(viewportStats?.visibleBounds)
+        ? (viewportStats.visibleBounds as number[][])
+        : undefined,
+      activeLayers: Array.isArray(viewportStats?.activeLayers)
+        ? (viewportStats.activeLayers as string[])
+        : [],
+    });
+
+    const parcelCount =
+      typeof viewportStats?.parcelCount === 'number' && viewportStats.parcelCount > 0
+        ? viewportStats.parcelCount
+        : computedFallback.parcelCount;
+
+    const valuationSummary: ValuationSummary =
+      viewportStats?.valuationSummary &&
+      typeof viewportStats.valuationSummary === 'object' &&
+      typeof viewportStats.valuationSummary.count === 'number'
+        ? (viewportStats.valuationSummary as ValuationSummary)
+        : computedFallback.valuationSummary;
+
+    const topZoningCategories: CategoryCount[] =
+      Array.isArray(viewportStats?.topZoningCategories) &&
+      viewportStats.topZoningCategories.length > 0
+        ? (viewportStats.topZoningCategories as CategoryCount[])
+        : computedFallback.topZoningCategories;
+
+    const topSuburbs: CategoryCount[] =
+      Array.isArray(viewportStats?.topSuburbs) && viewportStats.topSuburbs.length > 0
+        ? (viewportStats.topSuburbs as CategoryCount[])
+        : computedFallback.topSuburbs;
+
+    const activeLayers = Array.isArray(viewportStats?.activeLayers)
+      ? (viewportStats.activeLayers as string[])
+      : [];
+
+    if (parcelCount === 0 && rawFeatures.length === 0) {
+      const zoomLabel =
+        typeof viewportStats?.zoom === 'number'
+          ? ` (current zoom: ${viewportStats.zoom.toFixed(1)})`
+          : '';
+      yield `**Local Market Analysis:** No parcel features are currently rendered in this viewport${zoomLabel}. Zoom in closer to a Cape Town suburb (zoom 14+) or enable the cadastre/zoning layer so visible parcels can be analyzed.`;
+      return;
+    }
+
+    const tokenQuery = (query || '').toLowerCase();
+    const sortedByValuation = [...rawFeatures].sort(
+      (a, b) => (extractValuationZar(b) ?? 0) - (extractValuationZar(a) ?? 0)
+    );
+    const parcelChips = buildCitedParcelChips(sortedByValuation, 3);
+    const suburbChips = buildCitedSuburbChips(topSuburbs, 3);
 
     if (
       tokenQuery.includes('price') ||
@@ -487,52 +445,56 @@ export const geminiService = {
       tokenQuery.includes('valuation') ||
       tokenQuery.includes('median') ||
       tokenQuery.includes('expensive') ||
-      tokenQuery.includes('market')
+      tokenQuery.includes('cheap') ||
+      tokenQuery.includes('zar')
     ) {
-      if (!aggregates.hasRenderedParcels) {
-        yield `**Local Market Analysis:** ${noParcelsExplanation}\n\n*(Local deterministic viewport summary)*`;
-        return;
-      }
-
       const lines: string[] = [
-        `**Local Market Analysis:** Based on **${aggregates.visibleParcelCount}** visible parcel${aggregates.visibleParcelCount === 1 ? '' : 's'} in the current viewport:`,
+        `**Local Market Analysis — Valuations (${parcelCount} visible ${parcelCount === 1 ? 'parcel' : 'parcels'}):**`,
       ];
-      if (aggregates.valuation) {
+      if (valuationSummary.count > 0) {
         lines.push(
-          `- **Municipal Valuation (${aggregates.valuation.count} valued):** Min ${formatZar(aggregates.valuation.min)} | Median ${formatZar(aggregates.valuation.median)} | Max ${formatZar(aggregates.valuation.max)}`
+          `- **Valued parcels:** ${valuationSummary.count} of ${parcelCount}`,
+          `- **Range:** ${formatZarCompact(valuationSummary.minZar)} – ${formatZarCompact(valuationSummary.maxZar)}`,
+          `- **Median valuation:** ${formatZarCompact(valuationSummary.medianZar)}`
         );
       } else {
-        lines.push(`- **Municipal Valuation:** No positive valuation values are present on the rendered parcel features.`);
+        lines.push(
+          '- **Valuation data:** Municipal valuation figures are not populated on the currently rendered parcel tiles.'
+        );
       }
-      if (aggregates.topSuburbs.length > 0) {
-        lines.push(`- **Top Suburbs:** ${formatCountEntries(aggregates.topSuburbs)}`);
+      if (suburbChips.length > 0) {
+        lines.push(`- **Top suburbs:** ${suburbChips.join(', ')}`);
       }
-      if (aggregates.topZoning.length > 0) {
-        lines.push(`- **Top Zoning Codes:** ${formatCountEntries(aggregates.topZoning)}`);
+      if (parcelChips.length > 0) {
+        lines.push(`- **Notable parcels:** ${parcelChips.join(' ')}`);
       }
-      lines.push(`\n*(Local deterministic viewport summary)*`);
       yield lines.join('\n');
       return;
     }
 
-    if (tokenQuery.includes('zone') || tokenQuery.includes('zoning') || tokenQuery.includes('land use')) {
-      if (!aggregates.hasRenderedParcels) {
-        yield `**Zoning Overview:** ${noParcelsExplanation}\n\n*(Local deterministic viewport summary)*`;
-        return;
-      }
-
+    if (
+      tokenQuery.includes('zone') ||
+      tokenQuery.includes('zoning') ||
+      tokenQuery.includes('land use') ||
+      tokenQuery.includes('density')
+    ) {
       const lines: string[] = [
-        `**Zoning Overview:** Analyzed **${aggregates.visibleParcelCount}** visible parcel${aggregates.visibleParcelCount === 1 ? '' : 's'} in the current viewport:`,
+        `**Zoning Breakdown (${parcelCount} visible ${parcelCount === 1 ? 'parcel' : 'parcels'}):**`,
       ];
-      if (aggregates.topZoning.length > 0) {
-        lines.push(`- **Zoning Breakdown:** ${formatCountEntries(aggregates.topZoning)}`);
+      if (topZoningCategories.length > 0) {
+        for (const cat of topZoningCategories.slice(0, 5)) {
+          const pct = Math.round((cat.count / Math.max(parcelCount, 1)) * 100);
+          lines.push(`- **${cat.name}:** ${cat.count} (${pct}%)`);
+        }
       } else {
-        lines.push(`- **Zoning Breakdown:** No zoning code attributes were found on the currently rendered features.`);
+        lines.push('- No zoning classification tags are populated on the visible parcel features.');
       }
-      if (aggregates.topSuburbs.length > 0) {
-        lines.push(`- **Suburbs Represented:** ${formatCountEntries(aggregates.topSuburbs)}`);
+      if (suburbChips.length > 0) {
+        lines.push(`- **Suburbs in view:** ${suburbChips.join(', ')}`);
       }
-      lines.push(`\n*(Local deterministic viewport summary)*`);
+      if (parcelChips.length > 0) {
+        lines.push(`- **Sample parcels:** ${parcelChips.join(' ')}`);
+      }
       yield lines.join('\n');
       return;
     }
@@ -541,60 +503,95 @@ export const geminiService = {
       tokenQuery.includes('risk') ||
       tokenQuery.includes('hazard') ||
       tokenQuery.includes('flood') ||
-      tokenQuery.includes('heritage')
+      tokenQuery.includes('coast') ||
+      tokenQuery.includes('heritage') ||
+      tokenQuery.includes('restriction')
     ) {
-      const riskLayers = activeLayers.filter((layer) =>
-        /flood|hazard|risk|heritage|coastal|fire|wetland|environmental|buffer|slope/i.test(layer)
+      const floodFeatures = rawFeatures.filter(
+        (f) => f.floodHazardArea === true || f.FLOOD_RISK === true || f.flood_risk === true
       );
-      if (!aggregates.hasRenderedParcels) {
-        const layerNote =
-          riskLayers.length > 0
-            ? ` Active risk/overlay layers: ${riskLayers.join(', ')}.`
-            : ' No dedicated flood, heritage, or environmental risk layers are currently enabled.';
-        yield `**Risk Assessment:** ${noParcelsExplanation}${layerNote}\n\n*(Local deterministic viewport summary)*`;
-        return;
-      }
-
+      const restrictedFeatures = rawFeatures.filter(
+        (f) => Array.isArray(f.planningRestrictions) && f.planningRestrictions.length > 0
+      );
+      const riskLayers = activeLayers.filter((l) =>
+        /flood|hazard|heritage|risk|coast|env/i.test(l)
+      );
       const lines: string[] = [
-        `**Risk Assessment:** Current viewport covers **${aggregates.visibleParcelCount}** visible parcel${aggregates.visibleParcelCount === 1 ? '' : 's'}:`,
-        riskLayers.length > 0
-          ? `- **Active Risk & Overlay Layers:** ${riskLayers.join(', ')}`
-          : `- **Active Risk & Overlay Layers:** None enabled (enable flood, heritage, or coastal layers to inspect site hazards).`,
+        `**Risk & Overlay Summary (${parcelCount} visible ${parcelCount === 1 ? 'parcel' : 'parcels'}):**`,
+        `- **Flood-flagged parcels:** ${floodFeatures.length}`,
+        `- **Parcels with planning restrictions:** ${restrictedFeatures.length}`,
+        `- **Active risk/overlay layers:** ${riskLayers.length > 0 ? riskLayers.join(', ') : 'None enabled'}`,
       ];
-      if (aggregates.topSuburbs.length > 0) {
-        lines.push(`- **Suburbs in View:** ${formatCountEntries(aggregates.topSuburbs)}`);
+      if (floodFeatures.length === 0 && restrictedFeatures.length === 0) {
+        lines.push(
+          '- *Note: Detailed hazard flags are only reported when present on visible parcel attributes or active overlay layers.*'
+        );
       }
-      if (aggregates.topZoning.length > 0) {
-        lines.push(`- **Zoning Mix:** ${formatCountEntries(aggregates.topZoning)}`);
+      const riskChips = buildCitedParcelChips(
+        floodFeatures.length > 0 ? floodFeatures : sortedByValuation,
+        3
+      );
+      if (riskChips.length > 0) {
+        lines.push(`- **Inspect parcels:** ${riskChips.join(' ')}`);
       }
-      lines.push(`\n*(Local deterministic viewport summary)*`);
       yield lines.join('\n');
       return;
     }
 
-    if (!aggregates.hasRenderedParcels) {
-      const layerNote = activeLayers.length > 0 ? `\n- **Active Layers:** ${activeLayers.join(', ')}` : '';
-      yield `**Spatial Overview:** ${noParcelsExplanation}${layerNote}\n\n*(Local deterministic viewport summary)*`;
+    if (
+      tokenQuery.includes('suburb') ||
+      tokenQuery.includes('area') ||
+      tokenQuery.includes('neighbourhood') ||
+      tokenQuery.includes('neighborhood') ||
+      tokenQuery.includes('ward') ||
+      tokenQuery.includes('where')
+    ) {
+      const lines: string[] = [
+        `**Suburb Summary (${parcelCount} visible ${parcelCount === 1 ? 'parcel' : 'parcels'}):**`,
+      ];
+      if (topSuburbs.length > 0) {
+        for (const s of topSuburbs.slice(0, 5)) {
+          const pct = Math.round((s.count / Math.max(parcelCount, 1)) * 100);
+          lines.push(`- ${formatSuburbCitation(s.name)}: **${s.count}** parcels (${pct}%)`);
+        }
+      } else {
+        lines.push('- Suburb labels are not populated on the currently rendered parcel features.');
+      }
+      if (valuationSummary.count > 0) {
+        lines.push(
+          `- **Viewport median valuation:** ${formatZarCompact(valuationSummary.medianZar)}`
+        );
+      }
+      if (parcelChips.length > 0) {
+        lines.push(`- **Highlighted parcels:** ${parcelChips.join(' ')}`);
+      }
+      yield lines.join('\n');
       return;
     }
 
+    // Default overview query
     const overviewLines: string[] = [
-      `**Spatial Overview:** Current viewport contains **${aggregates.visibleParcelCount}** visible parcel${aggregates.visibleParcelCount === 1 ? '' : 's'}${zoom ? ` at zoom ${zoom}` : ''}:`,
+      `**Local Market Analysis — Viewport Overview (${parcelCount} visible ${parcelCount === 1 ? 'parcel' : 'parcels'}):**`,
     ];
-    if (aggregates.valuation) {
+    if (valuationSummary.count > 0) {
       overviewLines.push(
-        `- **Valuation Range (${aggregates.valuation.count} valued):** Min ${formatZar(aggregates.valuation.min)} | Median ${formatZar(aggregates.valuation.median)} | Max ${formatZar(aggregates.valuation.max)}`
+        `- **Valuations (${valuationSummary.count} valued):** Min ${formatZarCompact(valuationSummary.minZar)} | Median ${formatZarCompact(valuationSummary.medianZar)} | Max ${formatZarCompact(valuationSummary.maxZar)}`
       );
-    } else {
-      overviewLines.push(`- **Valuation Range:** No positive valuations present on visible parcels.`);
     }
-    if (aggregates.topZoning.length > 0) {
-      overviewLines.push(`- **Top Zoning Codes:** ${formatCountEntries(aggregates.topZoning)}`);
+    if (topZoningCategories.length > 0) {
+      overviewLines.push(
+        `- **Top zoning:** ${topZoningCategories
+          .slice(0, 3)
+          .map((z) => `${z.name} (${z.count})`)
+          .join(', ')}`
+      );
     }
-    if (aggregates.topSuburbs.length > 0) {
-      overviewLines.push(`- **Top Suburbs:** ${formatCountEntries(aggregates.topSuburbs)}`);
+    if (suburbChips.length > 0) {
+      overviewLines.push(`- **Top suburbs:** ${suburbChips.join(', ')}`);
     }
-    overviewLines.push(`\n*(Local deterministic viewport summary)*`);
+    if (parcelChips.length > 0) {
+      overviewLines.push(`- **Key parcels:** ${parcelChips.join(' ')}`);
+    }
     yield overviewLines.join('\n');
   },
 
@@ -615,7 +612,12 @@ export const geminiService = {
       return;
     }
     try {
-      const boundedPrompt = buildBoundedChatPrompt(query, viewportStats, MAX_CHAT_PROMPT_CHARS);
+      const boundedPrompt = buildBoundedMarketChatPrompt(
+        query,
+        viewportStats,
+        (parcel) => this.scrubParcelData(parcel),
+        7800
+      );
       const response = await fetch('/api/gemini', {
         method: 'POST',
         headers: authHeaders(idToken),
@@ -623,8 +625,9 @@ export const geminiService = {
         body: JSON.stringify({
           action: 'chat',
           payload: {
+            message: query.trim().slice(0, 4000) || 'Viewport market query',
             prompt: boundedPrompt,
-            systemInstruction: SYSTEM_INSTRUCTION + " Provide a short, highly analytical response regarding current market trends based ONLY on the viewport stats provided."
+            systemInstruction: `${SYSTEM_INSTRUCTION} Provide a concise, analytical response regarding current market trends based ONLY on the viewport aggregates and scrubbed parcels provided. ${MARKET_CHAT_CITATION_INSTRUCTION}`,
           }
         }),
       });
@@ -644,6 +647,8 @@ export const geminiService = {
       }
       if (data.text) {
         yield data.text;
+      } else if (data.fallback) {
+        yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
       }
     } catch (e: any) {
       if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
@@ -660,36 +665,78 @@ export const geminiService = {
   async generateText(
     prompt: string,
     systemInstruction: string = SYSTEM_INSTRUCTION,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: GenerateTextOptions
   ): Promise<string | null> {
-    if (signal?.aborted) return null;
+    if (signal?.aborted) {
+      options?.onErrorStatus?.('aborted');
+      return null;
+    }
     // Guests (no ID token) see unavailable (null); callers already null-handle.
     const idToken = await resolveIdToken();
-    if (!idToken || signal?.aborted) return null;
+    if (signal?.aborted) {
+      options?.onErrorStatus?.('aborted');
+      return null;
+    }
+    if (!idToken) {
+      options?.onErrorStatus?.('unauthorized', 401);
+      options?.onHttpStatus?.(401, { error: 'Authentication required' });
+      return null;
+    }
     try {
+      const sanitizedRagContext = options?.ragContext
+        ? geminiService.scrubParcelData(options.ragContext as Record<string, unknown>)
+        : undefined;
       const response = await fetch('/api/gemini', {
         method: 'POST',
         headers: authHeaders(idToken),
         signal,
         body: JSON.stringify({
           action: 'insights',
-          payload: { prompt, systemInstruction }
+          payload: {
+            prompt,
+            systemInstruction,
+            ...(sanitizedRagContext ? { ragContext: sanitizedRagContext } : {}),
+          }
         })
       });
 
-      if (signal?.aborted) return null;
-      if (response.status === 401) return null;
-      const data = await response.json();
-      if (signal?.aborted) return null;
-      if (response.status === 429 || data.isQuotaExceeded) {
-        return data.error;
+      if (signal?.aborted) {
+        options?.onErrorStatus?.('aborted');
+        return null;
       }
-      return data.text || null;
+      if (response.status === 401) {
+        options?.onErrorStatus?.('unauthorized', 401);
+        options?.onHttpStatus?.(401, null);
+        return null;
+      }
+      const data = await response.json().catch(() => null);
+      if (signal?.aborted) {
+        options?.onErrorStatus?.('aborted');
+        return null;
+      }
+      if (response.status === 429 || data?.isQuotaExceeded) {
+        options?.onErrorStatus?.('quota', response.status);
+        options?.onHttpStatus?.(429, data);
+        return data?.error ?? null;
+      }
+      if (!response.ok) {
+        options?.onErrorStatus?.('unavailable', response.status);
+        options?.onHttpStatus?.(response.status, data);
+        return null;
+      }
+      if (!data?.text) {
+        options?.onErrorStatus?.('unavailable', response.status);
+        return null;
+      }
+      return data.text;
     } catch (e: any) {
       if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
+        options?.onErrorStatus?.('aborted');
         return null;
       }
       console.error("Failed to generate text:", e);
+      options?.onErrorStatus?.('unavailable');
       return null;
     }
   },

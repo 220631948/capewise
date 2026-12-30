@@ -295,7 +295,7 @@ describe('MarketChatPanel stream cancellation', () => {
         assert.ok(container.textContent?.includes('Partial market insight'));
 
         const stopBtn = container.querySelector(
-          'button[aria-label="Stop generating response"]'
+          'button[aria-label="Stop generating"]'
         ) as HTMLButtonElement;
         assert.ok(stopBtn, 'Expected active Stop button while streaming');
         assert.strictEqual(stopBtn.disabled, false);
