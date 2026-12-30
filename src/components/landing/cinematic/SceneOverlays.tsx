@@ -147,26 +147,24 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
 
   // Advisory Gardens Erf 1029 rate calculation using the lightweight
   // FY2026/27 post-SAPOA uniform schedule (zero Turf bundle overhead).
-  // Load municipalRatesService dynamically only when the visitor scrolls toward
+  // Load municipalRatesService dynamically only when scroll progress approaches
   // Act IV (progress >= 0.45) so initial / load fetches zero rate-engine or
   // Turf chunks.
-  const [gardensRate, setGardensRate] = React.useState<ComputeCoctRatesResult | null>(null);
   const shouldLoadGardensRate = progress >= 0.45;
+  const [gardensRate, setGardensRate] = React.useState<ComputeCoctRatesResult | null>(null);
   React.useEffect(() => {
     if (!shouldLoadGardensRate || gardensRate !== null) return;
     let cancelled = false;
-    void import('@/services/municipalRatesService').then(
-      ({ computeCoctRates: computeCoctRatesImpl }) => {
-        if (cancelled) return;
-        setGardensRate(
-          computeCoctRatesImpl({
-            marketValueZar: 4850000,
-            category: 'residential',
-            includeFixedUtilities: false,
-          })
-        );
-      }
-    );
+    void import('@/services/municipalRatesService').then(({ computeCoctRates }) => {
+      if (cancelled) return;
+      setGardensRate(
+        computeCoctRates({
+          marketValueZar: 4850000,
+          category: 'residential',
+          includeFixedUtilities: false,
+        })
+      );
+    });
     return () => {
       cancelled = true;
     };

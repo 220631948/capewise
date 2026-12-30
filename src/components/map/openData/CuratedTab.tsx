@@ -29,6 +29,7 @@
  *   Output: curated dataset grid markup
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Disabled Map action button for non-spatial table datasets with explanatory tooltip.
  *   - 2026-11-17: Extracted verbatim from OpenDataPortalExplorerModal.
  *     Markup and classes unchanged; receives shared state as flat props.
  *
@@ -143,7 +144,7 @@ export const CuratedTab: React.FC<CuratedTabProps> = ({
                     )}
                     title={
                       isTableDataset
-                        ? 'Tabular dataset — open in Spreadsheet or export CSV'
+                        ? 'Tabular dataset — open in Spreadsheet or export CSV instead'
                         : 'Add as interactive layer to MapLibre'
                     }
                   >
