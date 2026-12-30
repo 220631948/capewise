@@ -9,9 +9,11 @@
  *
  * RESPONSIBILITIES:
  *   - Validate EPSG:4326 bounding boxes, reject Null Island [0,0], and cap bbox degree span
+ *   - Sample an open 30m DEM elevation service (Open-Meteo Copernicus DEM) across
+ *     a bounding box grid to compute numeric average elevation and maximum slope
  *   - Gate Gemini synthesis behind fail-closed checkTenantQuota() and recordTenantQuotaCall()
  *   - Enforce BigQuery maximumBytesBilled, useLegacySql: false, and parameterMode: 'NAMED'
- *   - Preserve graceful fallbacks when BigQuery or Gemini upstream calls fail
+ *   - Preserve graceful fallbacks when DEM, BigQuery, or Gemini upstream calls fail
  *
  * ARCHITECTURE ROLE:
  *   Express RequestHandler factory mounted in server.ts behind geminiLimiter
@@ -40,6 +42,8 @@
  * CHANGE NOTES:
  *   - 2026-12-26: Extracted from server.ts to enforce bounding box span caps,
  *     BigQuery maximumBytesBilled guardrails, and fail-closed tenant quota checks.
+ *   - 2026-12-29: Rewrote planet_features query to select feature_type and
+ *     UNNEST(all_tags) summaries instead of the nonexistent type column.
  *
  * AI AGENT NOTES:
  *   - Keep bounding box validation ahead of quota, BigQuery, and Gemini calls so
@@ -67,10 +71,14 @@ import {
 } from '../earthEngineService.ts';
 
 export type AreaSummaryTerrainStats =
-  | (EarthEngineTerrainStats & { configured: true; status: 'ok' })
+  | (EarthEngineTerrainStats & { unitElevation: 'm'; unitSlope: 'deg'; configured: true; status: 'ok' })
+  | AreaTerrainStats
   | {
       avgElevation: null;
       maxSlope: null;
+      unitElevation: 'm';
+      unitSlope: 'deg';
+      sampleCount: 0;
       configured: boolean;
       status: 'unconfigured' | 'unavailable';
       message: string;
@@ -79,6 +87,26 @@ export type AreaSummaryTerrainStats =
 
 /** Maximum permitted bounding box span in degrees (longitude or latitude). */
 export const AREA_SUMMARY_MAX_BBOX_SPAN_DEG = 2;
+
+export const OPEN_DEM_ELEVATION_BASE_URL = 'https://api.open-meteo.com/v1/elevation';
+export const OPEN_DEM_HOST_ALLOWLIST: ReadonlySet<string> = new Set(['api.open-meteo.com']);
+export const OPEN_DEM_GRID_SIZE = 5;
+export const OPEN_DEM_TIMEOUT_MS = 8_000;
+export const OPEN_DEM_PROVENANCE = 'open-meteo-copernicus-dem-30m';
+export const OPEN_DEM_UNAVAILABLE_PROVENANCE = 'open-meteo-copernicus-dem-unavailable';
+
+const METERS_PER_DEGREE_LAT = 111_320;
+
+export interface AreaTerrainStats {
+  avgElevation: number | null;
+  maxSlope: number | null;
+  minElevation: number | null;
+  maxElevation: number | null;
+  unitElevation: 'm';
+  unitSlope: 'deg';
+  sampleCount: number;
+  provenance: string;
+}
 
 export interface AreaSummaryBigQueryQueryOptions {
   query: string;
@@ -94,7 +122,12 @@ export interface AreaSummaryBigQueryQueryOptions {
 }
 
 export interface AreaSummaryBigQueryClientLike {
-  query(options: AreaSummaryBigQueryQueryOptions): Promise<[Array<{ feature_count?: unknown; types?: unknown }>]>;
+  query(options: AreaSummaryBigQueryQueryOptions): Promise<[Array<{
+    feature_count?: unknown;
+    types?: unknown;
+    amenity_count?: unknown;
+    building_count?: unknown;
+  }>]>;
 }
 
 export interface AreaSummaryRouteDependencies {
@@ -108,6 +141,8 @@ export interface AreaSummaryRouteDependencies {
   isEarthEngineConfigured?: () => boolean;
   computeTerrainStats?: (bbox: [number, number, number, number]) => Promise<EarthEngineTerrainStats>;
   generateSummary?: (params: { apiKey: string; prompt: string }) => Promise<string>;
+  sampleTerrain?: (bbox: [number, number, number, number]) => Promise<AreaTerrainStats>;
+  fetchImpl?: typeof fetch;
   increment?: (n: number) => unknown;
   now?: () => Date;
 }
@@ -194,6 +229,207 @@ export function resolveAreaSummaryQuotaTenant(req: Request): string | null {
   return null;
 }
 
+function roundToOneDecimal(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+/**
+ * Validate and construct an Open-Meteo Copernicus DEM elevation query URL
+ * against the explicit hostname allowlist (SSRF protection).
+ */
+export function buildOpenDemElevationUrl(
+  points: Array<{ lat: number; lng: number }>,
+  baseUrl = OPEN_DEM_ELEVATION_BASE_URL,
+): string {
+  const parsed = new URL(baseUrl);
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Open DEM elevation URL must use HTTPS.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Open DEM elevation URL must not embed credentials.');
+  }
+  if (parsed.port && parsed.port !== '443') {
+    throw new Error('Open DEM elevation URL must not use a non-standard port.');
+  }
+  if (!OPEN_DEM_HOST_ALLOWLIST.has(parsed.hostname.toLowerCase())) {
+    throw new Error(`Open DEM elevation host "${parsed.hostname}" is not allowlisted.`);
+  }
+
+  parsed.searchParams.set(
+    'latitude',
+    points.map((p) => p.lat.toFixed(5)).join(','),
+  );
+  parsed.searchParams.set(
+    'longitude',
+    points.map((p) => p.lng.toFixed(5)).join(','),
+  );
+  return parsed.toString();
+}
+
+/**
+ * Compute average elevation (m) and maximum slope (deg) from a regular
+ * row-major gridSize x gridSize matrix of elevation samples spanning bbox.
+ */
+export function computeTerrainStatsFromElevationGrid(
+  bbox: [number, number, number, number],
+  elevations: number[],
+  gridSize = OPEN_DEM_GRID_SIZE,
+): AreaTerrainStats {
+  const finiteValues = elevations.filter((v) => typeof v === 'number' && Number.isFinite(v));
+  if (finiteValues.length === 0) {
+    return {
+      avgElevation: null,
+      maxSlope: null,
+      minElevation: null,
+      maxElevation: null,
+      unitElevation: 'm',
+      unitSlope: 'deg',
+      sampleCount: 0,
+      provenance: OPEN_DEM_UNAVAILABLE_PROVENANCE,
+    };
+  }
+
+  let sum = 0;
+  let minElev = Infinity;
+  let maxElev = -Infinity;
+  for (const v of finiteValues) {
+    sum += v;
+    if (v < minElev) minElev = v;
+    if (v > maxElev) maxElev = v;
+  }
+
+  const [minLng, minLat, maxLng, maxLat] = bbox;
+  const steps = Math.max(gridSize - 1, 1);
+  const midLatRad = (((minLat + maxLat) / 2) * Math.PI) / 180;
+  const dyMeters = ((maxLat - minLat) / steps) * METERS_PER_DEGREE_LAT;
+  const dxMeters =
+    ((maxLng - minLng) / steps) * METERS_PER_DEGREE_LAT * Math.max(Math.cos(midLatRad), 1e-6);
+
+  let maxSlopeDeg = 0;
+  if (elevations.length === gridSize * gridSize && gridSize >= 2 && dxMeters > 0 && dyMeters > 0) {
+    const at = (r: number, c: number): number | null => {
+      const val = elevations[r * gridSize + c];
+      return typeof val === 'number' && Number.isFinite(val) ? val : null;
+    };
+
+    for (let r = 0; r < gridSize; r++) {
+      for (let c = 0; c < gridSize; c++) {
+        const center = at(r, c);
+        if (center === null) continue;
+
+        let dzDx = 0;
+        const left = c > 0 ? at(r, c - 1) : null;
+        const right = c < gridSize - 1 ? at(r, c + 1) : null;
+        if (left !== null && right !== null) {
+          dzDx = (right - left) / (2 * dxMeters);
+        } else if (right !== null) {
+          dzDx = (right - center) / dxMeters;
+        } else if (left !== null) {
+          dzDx = (center - left) / dxMeters;
+        }
+
+        let dzDy = 0;
+        const down = r > 0 ? at(r - 1, c) : null;
+        const up = r < gridSize - 1 ? at(r + 1, c) : null;
+        if (down !== null && up !== null) {
+          dzDy = (up - down) / (2 * dyMeters);
+        } else if (up !== null) {
+          dzDy = (up - center) / dyMeters;
+        } else if (down !== null) {
+          dzDy = (center - down) / dyMeters;
+        }
+
+        const slopeDeg = (Math.atan(Math.hypot(dzDx, dzDy)) * 180) / Math.PI;
+        if (Number.isFinite(slopeDeg) && slopeDeg > maxSlopeDeg) {
+          maxSlopeDeg = slopeDeg;
+        }
+      }
+    }
+  }
+
+  return {
+    avgElevation: roundToOneDecimal(sum / finiteValues.length),
+    maxSlope: roundToOneDecimal(maxSlopeDeg),
+    minElevation: roundToOneDecimal(minElev),
+    maxElevation: roundToOneDecimal(maxElev),
+    unitElevation: 'm',
+    unitSlope: 'deg',
+    sampleCount: finiteValues.length,
+    provenance: OPEN_DEM_PROVENANCE,
+  };
+}
+
+/**
+ * Sample the Open-Meteo Copernicus 30m DEM elevation service across a regular
+ * bounding-box grid and compute average elevation and maximum slope.
+ */
+export async function sampleOpenDemTerrainStats(
+  bbox: [number, number, number, number],
+  options: {
+    fetchImpl?: typeof fetch;
+    baseUrl?: string;
+    gridSize?: number;
+    timeoutMs?: number;
+  } = {},
+): Promise<AreaTerrainStats> {
+  const gridSize = options.gridSize ?? OPEN_DEM_GRID_SIZE;
+  const timeoutMs = options.timeoutMs ?? OPEN_DEM_TIMEOUT_MS;
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+
+  const [minLng, minLat, maxLng, maxLat] = bbox;
+  const points: Array<{ lat: number; lng: number }> = [];
+  const steps = Math.max(gridSize - 1, 1);
+
+  for (let r = 0; r < gridSize; r++) {
+    const lat = minLat + ((maxLat - minLat) * r) / steps;
+    for (let c = 0; c < gridSize; c++) {
+      const lng = minLng + ((maxLng - minLng) * c) / steps;
+      points.push({ lat, lng });
+    }
+  }
+
+  try {
+    const url = buildOpenDemElevationUrl(points, options.baseUrl);
+    const resp = await fetchImpl(url, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+
+    if (!resp.ok) {
+      console.warn(`Open DEM elevation service returned HTTP ${resp.status}`);
+      return {
+        avgElevation: null,
+        maxSlope: null,
+        minElevation: null,
+        maxElevation: null,
+        unitElevation: 'm',
+        unitSlope: 'deg',
+        sampleCount: 0,
+        provenance: OPEN_DEM_UNAVAILABLE_PROVENANCE,
+      };
+    }
+
+    const payload = (await resp.json()) as { elevation?: unknown };
+    const elevations = Array.isArray(payload?.elevation)
+      ? payload.elevation.map((n) => Number(n))
+      : [];
+    return computeTerrainStatsFromElevationGrid(bbox, elevations, gridSize);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.warn('Open DEM elevation sampling failed:', message);
+    return {
+      avgElevation: null,
+      maxSlope: null,
+      minElevation: null,
+      maxElevation: null,
+      unitElevation: 'm',
+      unitSlope: 'deg',
+      sampleCount: 0,
+      provenance: OPEN_DEM_UNAVAILABLE_PROVENANCE,
+    };
+  }
+}
+
 async function defaultGenerateSummary({ apiKey, prompt }: { apiKey: string; prompt: string }): Promise<string> {
   const { GoogleGenAI } = await import('@google/genai');
   const ai = new GoogleGenAI({ apiKey });
@@ -212,6 +448,10 @@ export function createAreaSummaryHandler(deps: AreaSummaryRouteDependencies): Re
     deps.isEarthEngineConfigured ?? (() => defaultIsEarthEngineConfigured());
   const computeTerrainStats =
     deps.computeTerrainStats ?? ((bbox: [number, number, number, number]) => computeSrtmTerrainStats(bbox));
+  const sampleTerrain =
+    deps.sampleTerrain ??
+    ((bbox: [number, number, number, number]) =>
+      sampleOpenDemTerrainStats(bbox, { fetchImpl: deps.fetchImpl }));
   const generateSummary = deps.generateSummary ?? defaultGenerateSummary;
   const increment = deps.increment ?? ((n: number) => FieldValue.increment(n));
   const now = deps.now ?? (() => new Date());
@@ -265,13 +505,17 @@ export function createAreaSummaryHandler(deps: AreaSummaryRouteDependencies): Re
         }
       }
 
-      // 1. Earth Engine SRTM Terrain Computation (bounded bbox + timeout; never blocks Gemini)
+      // 1. Terrain Statistics: GEE SRTM computePixels when EE_SERVICE_ACCOUNT is configured,
+      //    falling back to Open 30m Copernicus DEM (Open-Meteo Elevation API) otherwise.
+      //    Bounded bbox + timeout; never blocks Gemini synthesis.
       let terrainStats: AreaSummaryTerrainStats;
       if (checkEarthEngineConfigured()) {
         try {
-          const computed = await computeTerrainStats([minLng, minLat, maxLng, maxLat]);
+          const computed = await computeTerrainStats(validation.bbox);
           terrainStats = {
             ...computed,
+            unitElevation: 'm',
+            unitSlope: 'deg',
             configured: true,
             status: 'ok',
           };
@@ -281,6 +525,9 @@ export function createAreaSummaryHandler(deps: AreaSummaryRouteDependencies): Re
           terrainStats = {
             avgElevation: null,
             maxSlope: null,
+            unitElevation: 'm',
+            unitSlope: 'deg',
+            sampleCount: 0,
             configured: true,
             status: 'unavailable',
             message: 'Earth Engine terrain computation temporarily unavailable.',
@@ -288,14 +535,7 @@ export function createAreaSummaryHandler(deps: AreaSummaryRouteDependencies): Re
           };
         }
       } else {
-        terrainStats = {
-          avgElevation: null,
-          maxSlope: null,
-          configured: false,
-          status: 'unconfigured',
-          message: 'Server-side GEE Service Account unconfigured. Supply EE_SERVICE_ACCOUNT for live SRTM terrain statistics.',
-          provenance: 'earth-engine-unconfigured',
-        };
+        terrainStats = await sampleTerrain(validation.bbox);
       }
 
       // 2. BigQuery dataset querying with billing cap and Standard SQL named parameters
@@ -307,7 +547,11 @@ export function createAreaSummaryHandler(deps: AreaSummaryRouteDependencies): Re
           deps.setBigQueryClient(client);
         }
         const query = `
-          SELECT count(*) as feature_count, string_agg(type, ', ' LIMIT 5) as types
+          SELECT
+            COUNT(*) AS feature_count,
+            STRING_AGG(DISTINCT feature_type, ', ' LIMIT 5) AS types,
+            COUNTIF(EXISTS(SELECT 1 FROM UNNEST(all_tags) t WHERE t.key = 'amenity')) AS amenity_count,
+            COUNTIF(EXISTS(SELECT 1 FROM UNNEST(all_tags) t WHERE t.key = 'building')) AS building_count
           FROM \`bigquery-public-data.geo_openstreetmap.planet_features\`
           WHERE ST_INTERSECTS(
             geometry,
@@ -327,7 +571,21 @@ export function createAreaSummaryHandler(deps: AreaSummaryRouteDependencies): Re
           useLegacySql: false,
           maximumBytesBilled: BIGQUERY_MAX_BYTES_BILLED,
         });
-        bqResults = `Found ${rows[0]?.feature_count || 0} OpenStreetMap features in this area. Types include: ${rows[0]?.types || 'None'}.`;
+        const firstRow = rows[0];
+        const featureCount = Number(firstRow?.feature_count) || 0;
+        const typesSummary =
+          typeof firstRow?.types === 'string' && firstRow.types.trim().length > 0
+            ? firstRow.types
+            : 'None';
+        const tagCounts: string[] = [];
+        if (firstRow?.amenity_count !== undefined && Number.isFinite(Number(firstRow.amenity_count))) {
+          tagCounts.push(`${Number(firstRow.amenity_count)} amenities`);
+        }
+        if (firstRow?.building_count !== undefined && Number.isFinite(Number(firstRow.building_count))) {
+          tagCounts.push(`${Number(firstRow.building_count)} buildings`);
+        }
+        const tagSuffix = tagCounts.length > 0 ? ` Tag summary: ${tagCounts.join(', ')}.` : '';
+        bqResults = `Found ${featureCount} OpenStreetMap features in this area. Types include: ${typesSummary}.${tagSuffix}`;
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
         if (message.includes('BigQuery API has not been used in project') || message.includes('disabled')) {
@@ -344,7 +602,7 @@ export function createAreaSummaryHandler(deps: AreaSummaryRouteDependencies): Re
         try {
           const prompt = `You are a Senior Geospatial Analyst. Analyze the following data bounds and return a natural language summary of the area's geography and statistics.
           Bounding Box: [${rawBbox.join(', ')}]
-          Earth Engine Terrain Stats: ${JSON.stringify(terrainStats)}
+          Copernicus 30m DEM Terrain Stats: ${JSON.stringify(terrainStats)}
           BigQuery Analysis: ${bqResults}
           Provide a concise 2-paragraph summary covering infrastructure potential and terrain suitability.`;
 

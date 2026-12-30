@@ -314,6 +314,9 @@ export const AreaDetailPage = () => {
                 ? (rawData.terrainStats as {
                     avgElevation?: number | string | null;
                     maxSlope?: number | string | null;
+                    unitElevation?: string;
+                    unitSlope?: string;
+                    sampleCount?: number;
                     provenance?: string;
                     status?: string;
                     message?: string;

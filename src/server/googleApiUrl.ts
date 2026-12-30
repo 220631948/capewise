@@ -4,9 +4,9 @@
  * PURPOSE:
  *   Centralized input validation and safe outbound URL construction for
  *   server-side Google API proxy routes (Map Tiles, Elevation, Places
- *   Details, Place Photos, and Earth Engine Tiles). Prevents path traversal,
- *   query parameter injection, and unintended host/path routing when
- *   attaching server-managed API keys.
+ *   Details, Place Photos) and Open STAC/COG raster tile routes. Prevents path
+ *   traversal, query parameter injection, SSRF, and unintended host/path
+ *   routing.
  *
  * RESPONSIBILITIES:
  *   - Validate single-segment identifiers (session, placeId, photoName, mapId)
@@ -14,6 +14,8 @@
  *   - Validate non-negative integer tile coordinates (z, x, y) with zoom bounds
  *   - Validate EPSG:4326 finite numeric latitude/longitude coordinates
  *   - Validate bounded positive integer maxwidth for Place Photos
+ *   - Validate open STAC/COG tile provider base URLs against an explicit host
+ *     allowlist before outbound fetch
  *   - Build outbound URLs via URL + URLSearchParams with encodeURIComponent
  *     and assert expected origin and pathname prefix before returning
  *
@@ -24,10 +26,12 @@
  *
  * KEY ELEMENTS:
  *   - GoogleApiValidationError
+ *   - OPEN_STAC_TILE_HOST_ALLOWLIST, DEFAULT_OPEN_STAC_TILE_BASE_URL
  *   - validateSingleSegmentId, validateTileCoords, validateCoordinates,
- *     validatePhotoMaxWidth, resolveEarthEngineMapId
+ *     validatePhotoMaxWidth, validateOpenStacTileBaseUrl,
+ *     resolveEarthEngineMapId, resolveOpenStacTileSpec
  *   - buildMapsTileUrl, buildElevationUrl, buildPlaceDetailUrl,
- *     buildPlacePhotoUrl, buildEarthEngineTileUrl
+ *     buildPlacePhotoUrl, buildEarthEngineTileUrl, buildOpenStacTileUrl
  *
  * DEPENDENCIES:
  *   - node:crypto (SHA-256 hashing for cache keys)
@@ -67,6 +71,37 @@ export const MAX_TILE_COORD = 2 ** MAX_TILE_ZOOM;
 export const MIN_PHOTO_MAXWIDTH = 1;
 export const MAX_PHOTO_MAXWIDTH = 1600;
 export const DEFAULT_PHOTO_MAXWIDTH = 800;
+export const MIN_HISTORICAL_YEAR = 1984;
+export const MAX_HISTORICAL_YEAR = 2030;
+export const DEFAULT_LANDSAT_ANNUAL_YEAR = 2024;
+
+export const DEFAULT_OPEN_STAC_TILE_BASE_URL =
+  'https://planetarycomputer.microsoft.com/api/data/v1';
+
+/**
+ * Explicit allowlist of public open STAC / COG tile renderer hostnames.
+ * Exact hostname matching only to prevent SSRF via suffix tricks.
+ */
+export const OPEN_STAC_TILE_HOST_ALLOWLIST: ReadonlySet<string> = new Set([
+  'planetarycomputer.microsoft.com',
+  'titiler.xyz',
+  'earth-search.aws.element84.com',
+  'services.terrascope.be',
+  'elevation-tiles-prod.s3.amazonaws.com',
+  'gibs.earthdata.nasa.gov',
+]);
+
+export interface OpenStacTileSpec {
+  mapId: string;
+  collection: string;
+  assets: string[];
+  expression?: string;
+  colormapName?: string;
+  rescale?: string;
+  datetime?: string;
+  assetBidx?: string;
+  attribution: string;
+}
 
 export class GoogleApiValidationError extends Error {
   readonly statusCode = 400;
@@ -226,21 +261,63 @@ export const MAX_LANDSAT_YEAR = 2100;
 const CANONICAL_LANDSAT_ANNUAL_PATTERN = /^landsat-annual-(\d{4})$/;
 
 /**
- * Validate and normalize an Earth Engine layerOrYear route parameter to its
- * canonical cache key (`sentinel2-ndvi`, `dynamic-world-landcover`,
- * `srtm-elevation`, or `landsat-annual-<YYYY>`).
+ * Validate an open STAC/COG tile provider base URL against HTTPS-only and
+ * the explicit hostname allowlist (SSRF protection).
+ */
+export function validateOpenStacTileBaseUrl(rawUrl: unknown): string {
+  if (typeof rawUrl !== 'string' || rawUrl.trim().length === 0) {
+    throw new GoogleApiValidationError('Invalid STAC tile provider URL: must be a non-empty HTTPS URL.');
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new GoogleApiValidationError('Invalid STAC tile provider URL: malformed URL.');
+  }
+
+  if (parsed.protocol !== 'https:') {
+    throw new GoogleApiValidationError('Invalid STAC tile provider URL: only HTTPS is permitted.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new GoogleApiValidationError('Invalid STAC tile provider URL: embedded credentials are not permitted.');
+  }
+  if (parsed.port && parsed.port !== '443') {
+    throw new GoogleApiValidationError('Invalid STAC tile provider URL: non-standard ports are not permitted.');
+  }
+  if (parsed.search || parsed.hash) {
+    throw new GoogleApiValidationError('Invalid STAC tile provider URL: query strings and fragments are not permitted.');
+  }
+  if (!OPEN_STAC_TILE_HOST_ALLOWLIST.has(parsed.hostname.toLowerCase())) {
+    throw new GoogleApiValidationError(
+      `Invalid STAC tile provider URL: host "${parsed.hostname}" is not in the allowed open STAC host list.`,
+    );
+  }
+
+  // Strip trailing slashes for consistent path joining
+  const normalizedPath = parsed.pathname.replace(/\/+$/, '');
+  return `${parsed.origin}${normalizedPath}`;
+}
+
+/**
+ * Validate and normalize an Earth Engine / Open STAC layerOrYear route
+ * parameter to its canonical key (`sentinel2-ndvi`, `dynamic-world-landcover`,
+ * `srtm-elevation`, or `landsat-annual-<YYYY>`). Fails closed on unsupported
+ * layers or out-of-range years.
  */
 export function resolveEarthEngineMapId(rawLayerOrYear: unknown): string {
   const layerKey = validateSingleSegmentId(rawLayerOrYear, 'layerOrYear', 256);
+
   if (FOUR_DIGIT_YEAR_PATTERN.test(layerKey)) {
     const year = Number(layerKey);
-    if (year < MIN_LANDSAT_YEAR || year > MAX_LANDSAT_YEAR) {
+    if (!Number.isSafeInteger(year) || year < MIN_LANDSAT_YEAR || year > MAX_LANDSAT_YEAR) {
       throw new GoogleApiValidationError(
         `Invalid layerOrYear: Landsat year must be between ${MIN_LANDSAT_YEAR} and ${MAX_LANDSAT_YEAR}.`,
       );
     }
-    return `landsat-annual-${layerKey}`;
+    return `landsat-annual-${year}`;
   }
+
   const canonicalMatch = CANONICAL_LANDSAT_ANNUAL_PATTERN.exec(layerKey);
   if (canonicalMatch) {
     const year = Number(canonicalMatch[1]);
@@ -251,10 +328,69 @@ export function resolveEarthEngineMapId(rawLayerOrYear: unknown): string {
     }
     return layerKey;
   }
-  if (!SUPPORTED_EARTH_ENGINE_LAYERS.has(layerKey)) {
-    throw new GoogleApiValidationError('Invalid layerOrYear: unsupported Earth Engine layer.');
+
+  if (layerKey === 'dynamic-world' || layerKey === 'dynamic-world-landcover') {
+    return 'dynamic-world-landcover';
   }
-  return layerKey === 'landsat-annual' ? 'landsat-annual-2024' : layerKey;
+
+  if (!SUPPORTED_EARTH_ENGINE_LAYERS.has(layerKey)) {
+    throw new GoogleApiValidationError(
+      `Invalid layerOrYear: unsupported Earth Engine layer "${layerKey}".`,
+    );
+  }
+
+  return layerKey === 'landsat-annual' ? `landsat-annual-${DEFAULT_LANDSAT_ANNUAL_YEAR}` : layerKey;
+}
+
+/**
+ * Map a canonical open STAC layer identifier to its STAC collection and
+ * COG tile rendering parameters.
+ */
+export function resolveOpenStacTileSpec(rawMapId: unknown): OpenStacTileSpec {
+  const mapId = resolveEarthEngineMapId(rawMapId);
+
+  if (mapId === 'sentinel2-ndvi') {
+    return {
+      mapId,
+      collection: 'sentinel-2-l2a',
+      assets: ['B08', 'B04'],
+      expression: '(B08-B04)/(B08+B04)',
+      colormapName: 'rdylgn',
+      rescale: '-0.2,0.8',
+      attribution: 'European Space Agency (Copernicus Sentinel-2 L2A) via Open STAC',
+    };
+  }
+
+  if (mapId === 'dynamic-world-landcover') {
+    return {
+      mapId,
+      collection: 'esa-worldcover',
+      assets: ['map'],
+      attribution: 'European Space Agency (ESA WorldCover 10m) via Open STAC',
+    };
+  }
+
+  if (mapId === 'srtm-elevation') {
+    return {
+      mapId,
+      collection: 'cop-dem-glo-30',
+      assets: ['data'],
+      colormapName: 'terrain',
+      rescale: '0,1200',
+      attribution: 'European Space Agency (Copernicus DEM GLO-30) via Open STAC',
+    };
+  }
+
+  // landsat-annual-YYYY
+  const year = mapId.slice('landsat-annual-'.length);
+  return {
+    mapId,
+    collection: 'landsat-c2-l2',
+    assets: ['red', 'green', 'blue'],
+    datetime: `${year}-01-01T00:00:00Z/${year}-12-31T23:59:59Z`,
+    rescale: '7000,18000',
+    attribution: `USGS / NASA Landsat Collection 2 (${year}) via Open STAC`,
+  };
 }
 
 export function buildMapsTileUrl(params: {
@@ -305,6 +441,47 @@ export function buildPlacePhotoUrl(params: {
   url.searchParams.set('photoreference', photoName);
   url.searchParams.set('key', params.apiKey);
   return assertUrlContract(url, 'https://maps.googleapis.com', '/maps/api/place/photo', true);
+}
+
+export function buildOpenStacTileUrl(params: {
+  mapId: unknown;
+  z: unknown;
+  x: unknown;
+  y: unknown;
+  baseUrl?: string;
+}): string {
+  const spec = resolveOpenStacTileSpec(params.mapId);
+  const { z, x, y } = validateTileCoords(params.z, params.x, params.y);
+  const validatedBase = validateOpenStacTileBaseUrl(
+    params.baseUrl ?? DEFAULT_OPEN_STAC_TILE_BASE_URL,
+  );
+  const baseParsed = new URL(validatedBase);
+  const basePath = baseParsed.pathname.replace(/\/+$/, '');
+  const expectedPrefix = `${basePath}/mosaic/tiles/WebMercatorQuad/`;
+
+  const url = new URL(
+    `${expectedPrefix}${encodeURIComponent(String(z))}/${encodeURIComponent(String(x))}/${encodeURIComponent(String(y))}@1x.png`,
+    baseParsed.origin,
+  );
+
+  url.searchParams.set('collection', spec.collection);
+  for (const asset of spec.assets) {
+    url.searchParams.append('assets', asset);
+  }
+  if (spec.expression) {
+    url.searchParams.set('expression', spec.expression);
+  }
+  if (spec.colormapName) {
+    url.searchParams.set('colormap_name', spec.colormapName);
+  }
+  if (spec.rescale) {
+    url.searchParams.set('rescale', spec.rescale);
+  }
+  if (spec.datetime) {
+    url.searchParams.set('datetime', spec.datetime);
+  }
+
+  return assertUrlContract(url, baseParsed.origin, expectedPrefix);
 }
 
 export function buildEarthEngineCreateMapUrl(params: { projectId: unknown }): string {

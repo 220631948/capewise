@@ -59,6 +59,9 @@ export interface AreaSummaryResponseData {
     terrainStats?: {
       avgElevation?: number | string | null;
       maxSlope?: number | string | null;
+      unitElevation?: string;
+      unitSlope?: string;
+      sampleCount?: number;
       provenance?: string;
       status?: string;
       message?: string;
@@ -237,10 +240,11 @@ export const AreaSpatialSummaryPanel: React.FC<AreaSpatialSummaryPanelProps> = (
                 [{state.result.data.bbox.map((n) => Number(n).toFixed(4)).join(', ')}]
               </p>
               {typeof state.result.data.terrainStats?.avgElevation === 'number' ? (
-                <p className="text-xs text-surface-600 pt-1">
-                  Terrain (SRTM): Avg elevation {state.result.data.terrainStats.avgElevation} m
+                <p className="text-xs text-surface-600 pt-1 font-mono">
+                  Terrain: {state.result.data.terrainStats.avgElevation.toFixed(1)}{' '}
+                  {state.result.data.terrainStats.unitElevation ?? 'm'} avg elevation
                   {typeof state.result.data.terrainStats.maxSlope === 'number'
-                    ? ` · Max slope ${state.result.data.terrainStats.maxSlope}°`
+                    ? ` · ${state.result.data.terrainStats.maxSlope.toFixed(1)}° max slope`
                     : ''}
                 </p>
               ) : (

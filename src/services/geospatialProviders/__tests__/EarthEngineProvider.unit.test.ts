@@ -84,6 +84,6 @@ test('discoverLayers marks layers unconfigured when /api/earth-engine/status rep
   assert.equal(layers.length, 4);
   for (const layer of layers) {
     assert.equal(layer.isConfigured, false);
-    assert.match(layer.unconfiguredReason ?? '', /EE_SERVICE_ACCOUNT/);
+    assert.equal(layer.unconfiguredReason, 'Unconfigured');
   }
 });
