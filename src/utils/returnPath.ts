@@ -20,15 +20,21 @@
  *   - ResolvedReturnDestination
  *   - isSafeInternalPath
  *   - resolveInternalReturnDestination
+ *   - parseRequestedPaidPlan
+ *   - resolveBillingPlanReturnPath
+ *   - resolvePostAuthDestination
  *
  * DEPENDENCIES:
- *   - None (pure TypeScript)
+ *   - ../services/billing/planCatalog.js (isPaidPlanTier, PaidPlanTier)
  *
  * DATA FLOW:
- *   Input: router location.state?.from (object or string) and fallback path
+ *   Input: router location.state?.from (object or string), optional location.search, and fallback path
  *   Output: safe React Router navigation target ({ pathname, search, hash } | string)
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added paid-plan query validation (parseRequestedPaidPlan,
+ *     resolveBillingPlanReturnPath, resolvePostAuthDestination) so ?plan=<tier>
+ *     routes into /app/settings?tab=billing&plan=<tier> when no safe explicit return path exists.
  *   - 2026-12-21: Extracted from SignInPage so SignUpPage and RegisterTenantPage
  *     share identical open-redirect validation and query/hash restoration.
  *
@@ -36,6 +42,8 @@
  *   - Never relax the '//' or backslash checks; both are standard open-redirect bypasses.
  * ============================================================
  */
+
+import { isPaidPlanTier, type PaidPlanTier } from '../services/billing/planCatalog.js';
 
 export interface ReturnLocationLike {
   pathname?: unknown;
@@ -100,4 +108,33 @@ export function isInviteJoinReturnDestination(from: unknown): boolean {
   if (pathname !== '/join') return false;
   const inviteCode = new URLSearchParams(search).get('invite');
   return typeof inviteCode === 'string' && inviteCode.trim().length > 0;
+}
+
+export function parseRequestedPaidPlan(search: string | null | undefined): PaidPlanTier | null {
+  if (typeof search !== 'string' || !search.trim()) return null;
+  const rawPlan = new URLSearchParams(search).get('plan')?.trim().toLowerCase() ?? '';
+  return isPaidPlanTier(rawPlan) ? rawPlan : null;
+}
+
+export function resolveBillingPlanReturnPath(search: string | null | undefined): string | null {
+  const plan = parseRequestedPaidPlan(search);
+  return plan ? `/app/settings?tab=billing&plan=${encodeURIComponent(plan)}` : null;
+}
+
+export function resolvePostAuthDestination(
+  from: unknown,
+  search?: string | null,
+  fallback = '/app/map',
+): ResolvedReturnDestination {
+  const explicitReturn = resolveInternalReturnDestination(from, '');
+  if (explicitReturn) {
+    return explicitReturn;
+  }
+
+  const planReturn = resolveBillingPlanReturnPath(search);
+  if (planReturn) {
+    return planReturn;
+  }
+
+  return fallback;
 }
