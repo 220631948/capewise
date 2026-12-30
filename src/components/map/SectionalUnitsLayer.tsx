@@ -255,9 +255,33 @@ function SectionalUnitsLayer({
   }, [mapRef, onUnitSelect, parentErfId]);
 
   if (!visible || !rightsApproved) return null;
-  if (error) return null;
+  if (error || features.length === 0) return null;
 
-  const clusterLayer: LayerProps = {
+  const { clusterLayer, clusterBadgeLayer, markerLayer } = buildSectionalUnitsLayers(tokens);
+
+  return (
+    <Source
+      id={SECTIONAL_UNITS_LAYER_IDS.source}
+      type="geojson"
+      data={collection}
+      cluster={true}
+      clusterRadius={CLUSTER_RADIUS}
+      clusterMaxZoom={CLUSTER_MAX_ZOOM}
+      promoteId="id"
+    >
+      <Layer {...clusterLayer} />
+      <Layer {...clusterBadgeLayer} />
+      <Layer {...markerLayer} />
+    </Source>
+  );
+}
+
+export function buildSectionalUnitsLayers(tokens: ReturnType<typeof readMapPaintTokens>): {
+  clusterLayer: Extract<LayerProps, { type: 'circle' }>;
+  clusterBadgeLayer: Extract<LayerProps, { type: 'symbol' }>;
+  markerLayer: Extract<LayerProps, { type: 'circle' }>;
+} {
+  const clusterLayer: Extract<LayerProps, { type: 'circle' }> = {
     id: SECTIONAL_UNITS_LAYER_IDS.clusters,
     type: 'circle',
     source: SECTIONAL_UNITS_LAYER_IDS.source,
@@ -289,7 +313,7 @@ function SectionalUnitsLayer({
     } as any,
   };
 
-  const clusterBadgeLayer: LayerProps = {
+  const clusterBadgeLayer: Extract<LayerProps, { type: 'symbol' }> = {
     id: SECTIONAL_UNITS_LAYER_IDS.clusterBadge,
     type: 'symbol',
     source: SECTIONAL_UNITS_LAYER_IDS.source,
@@ -307,7 +331,7 @@ function SectionalUnitsLayer({
     } as any,
   };
 
-  const markerLayer: LayerProps = {
+  const markerLayer: Extract<LayerProps, { type: 'circle' }> = {
     id: SECTIONAL_UNITS_LAYER_IDS.markers,
     type: 'circle',
     source: SECTIONAL_UNITS_LAYER_IDS.source,
@@ -322,21 +346,7 @@ function SectionalUnitsLayer({
     } as any,
   };
 
-  return (
-    <Source
-      id={SECTIONAL_UNITS_LAYER_IDS.source}
-      type="geojson"
-      data={collection}
-      cluster={true}
-      clusterRadius={CLUSTER_RADIUS}
-      clusterMaxZoom={CLUSTER_MAX_ZOOM}
-      promoteId="id"
-    >
-      <Layer {...clusterLayer} />
-      <Layer {...clusterBadgeLayer} />
-      <Layer {...markerLayer} />
-    </Source>
-  );
+  return { clusterLayer, clusterBadgeLayer, markerLayer };
 }
 
 export { SectionalUnitsLayer };

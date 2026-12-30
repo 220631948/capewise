@@ -31,6 +31,7 @@ import {
   CLUSTER_MAX_ZOOM,
   UNIT_MARKER_MIN_ZOOM,
   CLUSTER_RADIUS,
+  buildSectionalUnitsLayers,
   isValidSectionalUnitCoordinate,
   unitToFeature,
   type SectionalUnitsLayerProps,
@@ -179,25 +180,24 @@ describe('PBI-015: clustering behavior', () => {
 
   it('16. min/max zoom gating: clusters below 15, markers at >= 15 with no [15, 16) dead zone', () => {
     assert.equal(CLUSTER_MAX_ZOOM, 15);
+    assert.equal(UNIT_MARKER_MIN_ZOOM, 15);
     assert.equal(UNIT_MARKER_MIN_ZOOM, CLUSTER_MAX_ZOOM);
   });
 
   it('17. markerLayer omits forbidden ["zoom"] filter expression and uses minzoom: CLUSTER_MAX_ZOOM', () => {
-    const src = readFileSync(
-      new URL('../src/components/map/SectionalUnitsLayer.tsx', import.meta.url),
-      'utf8',
-    );
-    const markerBlockMatch = src.match(/const markerLayer:\s*LayerProps\s*=\s*\{[\s\S]*?\n  \};/);
-    assert.ok(markerBlockMatch, 'markerLayer definition must exist in SectionalUnitsLayer.tsx');
-    const markerBlock = markerBlockMatch[0];
+    const { clusterLayer, clusterBadgeLayer, markerLayer } = buildSectionalUnitsLayers({
+      accent: '#0e98d9',
+      accentStrong: '#006699',
+      fill: '#0e98d9',
+      halo: '#ffffff',
+      label: '#0f172a',
+    } as Parameters<typeof buildSectionalUnitsLayers>[0]);
+    assert.equal(clusterLayer.maxzoom, CLUSTER_MAX_ZOOM);
+    assert.equal(clusterBadgeLayer.maxzoom, CLUSTER_MAX_ZOOM);
+    assert.equal(markerLayer.minzoom, CLUSTER_MAX_ZOOM);
     assert.ok(
-      !markerBlock.includes("['zoom']") && !markerBlock.includes('["zoom"]'),
+      !JSON.stringify(markerLayer.filter).includes('"zoom"'),
       'markerLayer.filter must not contain a MapLibre ["zoom"] expression',
-    );
-    assert.match(
-      markerBlock,
-      /minzoom:\s*CLUSTER_MAX_ZOOM/,
-      'markerLayer must set minzoom: CLUSTER_MAX_ZOOM (15)',
     );
   });
 
