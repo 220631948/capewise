@@ -53,6 +53,9 @@
  *     mapped flat sensorsId readings via loc.sensors, switched station distance
  *     to haversineKilometers, and gated measured badge promotion on at least one
  *     finite pollutant value.
+ *   - 2026-12-29: Guarded earth-observation GET/POST against null, undefined,
+ *     and UNAVAILABLE / data:null GovernedResponse payloads (returns HTTP 503
+ *     with status: 'unavailable' and omits x-capewise-provenance).
  *
  * AI AGENT NOTES:
  *   - These routes are PUBLIC by design: never add requireAuth()/adminRequireRole()
@@ -63,61 +66,12 @@
  * ============================================================
  */
 
-import { z } from 'zod';
-import { haversineKilometers } from '../../utils/haversine.ts';
 import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
-import type { RequestHandler } from 'express';
-
-const OPENAQ_POLLUTANT_KEYS = ['pm25', 'pm10', 'no2', 'o3', 'so2', 'co', 'bc'] as const;
-type OpenAqPollutantKey = (typeof OPENAQ_POLLUTANT_KEYS)[number];
-const OPENAQ_POLLUTANT_SET: ReadonlySet<string> = new Set(OPENAQ_POLLUTANT_KEYS);
-
-const OpenAqDateTimeSchema = z.union([
-  z.object({ utc: z.string().nullable().optional() }),
-  z.string(),
-]);
-
-const OpenAqSensorSchema = z.object({
-  id: z.union([z.number(), z.string()]),
-  parameter: z.object({
-    name: z.string(),
-    units: z.string().nullable().optional(),
-  }),
-});
-
-const OpenAqLocationsResponseSchema = z.object({
-  results: z.array(
-    z.object({
-      id: z.union([z.number(), z.string()]),
-      name: z.string().nullable().optional(),
-      coordinates: z.object({
-        latitude: z.number(),
-        longitude: z.number(),
-      }),
-      sensors: z.array(OpenAqSensorSchema).default([]),
-      datetimeLast: OpenAqDateTimeSchema.nullable().optional(),
-    }),
-  ).default([]),
-});
-
-const OpenAqLatestResponseSchema = z.object({
-  results: z.array(
-    z.object({
-      sensorsId: z.union([z.number(), z.string()]),
-      value: z.number().nullable().optional(),
-      datetime: OpenAqDateTimeSchema.nullable().optional(),
-    }),
-  ).default([]),
-});
-
-function extractOpenAqTimestampMs(
-  dt: z.infer<typeof OpenAqDateTimeSchema> | null | undefined,
-): number {
-  const raw = typeof dt === 'string' ? dt : dt?.utc;
-  if (!raw) return 0;
-  const parsed = new Date(raw).getTime();
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-}
+import type { RequestHandler, Response } from 'express';
+import {
+  fetchMeasuredOpenAqStation,
+  type MeasuredAirQualityStation,
+} from '../connectors/openAqV3Connector.ts';
 
 export interface StacObservationProvider {
   getParcelObservation(lon: number, lat: number): Promise<unknown>;
@@ -189,98 +143,15 @@ export function createAirQualityHandler(): RequestHandler {
       }
 
       // Fetch OpenAQ measured station if API key present (Phase 3: measured-primary when nearby)
-      let measured: {
-        stationId: string | number;
-        stationName: string;
-        distanceKm: number;
-        coordinates: [number, number];
-        measuredAt: string;
-        parameters: Record<OpenAqPollutantKey, number | undefined>;
-        unit: string;
-        attribution: string;
-        role: 'measured';
-      } | null = null;
+      let measured: MeasuredAirQualityStation | null = null;
       const openAqKey = process.env.OPENAQ_API_KEY;
       if (openAqKey) {
         try {
-          // OpenAQ v3 API: latest measurements near a coordinate
-          const aqUrl = `https://api.openaq.org/v3/locations?coordinates=${lat},${lon}&radius=10000&limit=1&sort=distance&order=asc`;
-          const aqRes = await fetch(aqUrl, { headers: { 'X-API-Key': openAqKey } });
-          if (aqRes.ok) {
-            const aqParsed = OpenAqLocationsResponseSchema.safeParse(await aqRes.json());
-            const loc = aqParsed.success ? aqParsed.data.results[0] : undefined;
-            if (loc) {
-              const sensorParamById = new Map<string, OpenAqPollutantKey>();
-              for (const sensor of loc.sensors) {
-                const normalizedParam = sensor.parameter.name.trim().toLowerCase();
-                if (OPENAQ_POLLUTANT_SET.has(normalizedParam)) {
-                  sensorParamById.set(String(sensor.id), normalizedParam as OpenAqPollutantKey);
-                }
-              }
-
-              // Fetch latest measurements for this location
-              const measUrl = `https://api.openaq.org/v3/locations/${encodeURIComponent(String(loc.id))}/latest?parameters=pm25,pm10,no2,o3,so2,co,bc`;
-              const measRes = await fetch(measUrl, { headers: { 'X-API-Key': openAqKey } });
-              if (measRes.ok) {
-                const measParsed = OpenAqLatestResponseSchema.safeParse(await measRes.json());
-                if (measParsed.success) {
-                  const params: Partial<Record<OpenAqPollutantKey, number>> = {};
-                  let latestReadingMs = 0;
-
-                  for (const reading of measParsed.data.results) {
-                    const paramKey = sensorParamById.get(String(reading.sensorsId));
-                    if (!paramKey) continue;
-                    if (typeof reading.value !== 'number' || !Number.isFinite(reading.value)) continue;
-
-                    params[paramKey] = reading.value;
-                    const readingMs = extractOpenAqTimestampMs(reading.datetime);
-                    if (readingMs > latestReadingMs) {
-                      latestReadingMs = readingMs;
-                    }
-                  }
-
-                  const measTime = latestReadingMs > 0
-                    ? latestReadingMs
-                    : extractOpenAqTimestampMs(loc.datetimeLast);
-                  const isFresh =
-                    Number.isFinite(measTime) &&
-                    measTime > 0 &&
-                    (Date.now() - measTime) <= 24 * 60 * 60 * 1000;
-                  const distanceKm = haversineKilometers(
-                    lat,
-                    lon,
-                    loc.coordinates.latitude,
-                    loc.coordinates.longitude,
-                  );
-                  const hasFinitePollutant = OPENAQ_POLLUTANT_KEYS.some(
-                    (key) => typeof params[key] === 'number' && Number.isFinite(params[key]),
-                  );
-
-                  if (distanceKm <= 10 && isFresh && hasFinitePollutant) {
-                    measured = {
-                      stationId: loc.id,
-                      stationName: loc.name ?? `OpenAQ Station ${loc.id}`,
-                      distanceKm: Number(distanceKm.toFixed(2)),
-                      coordinates: [loc.coordinates.longitude, loc.coordinates.latitude] as [number, number],
-                      measuredAt: new Date(measTime).toISOString(),
-                      parameters: {
-                        pm25: params.pm25,
-                        pm10: params.pm10,
-                        no2: params.no2,
-                        o3: params.o3,
-                        so2: params.so2,
-                        co: params.co,
-                        bc: params.bc,
-                      },
-                      unit: 'µg/m³',
-                      attribution: 'OpenAQ measured station',
-                      role: 'measured',
-                    };
-                  }
-                }
-              }
-            }
-          }
+          measured = await fetchMeasuredOpenAqStation({
+            lat,
+            lon,
+            apiKey: openAqKey,
+          });
         } catch {
           // OpenAQ fetch failed silently; modelled data still available
         }
@@ -465,6 +336,59 @@ export function createSeismicHandler(): RequestHandler {
   };
 }
 
+const STAC_PROVENANCE_PROVIDER = 'copernicus-sentinel-stac';
+const DEFAULT_EO_UNAVAILABLE_MESSAGE = 'Sentinel-2 Earth Observation data is currently unavailable.';
+
+function resolveUnavailableObservation(
+  observation: unknown,
+): { status: 'unavailable'; provider: typeof STAC_PROVENANCE_PROVIDER; message: string; retrievedAt: string } | null {
+  if (observation === null || observation === undefined) {
+    return {
+      status: 'unavailable',
+      provider: STAC_PROVENANCE_PROVIDER,
+      message: DEFAULT_EO_UNAVAILABLE_MESSAGE,
+      retrievedAt: new Date().toISOString(),
+    };
+  }
+
+  if (typeof observation === 'object') {
+    const record = observation as Record<string, unknown>;
+    if (record.state === 'UNAVAILABLE' || record.data === null) {
+      const message =
+        typeof record.error === 'string' && record.error.trim().length > 0
+          ? record.error
+          : DEFAULT_EO_UNAVAILABLE_MESSAGE;
+      let retrievedAt: string;
+      if (typeof record.retrievedAt === 'number' && Number.isFinite(record.retrievedAt) && record.retrievedAt > 0) {
+        retrievedAt = new Date(record.retrievedAt).toISOString();
+      } else if (typeof record.retrievedAt === 'string' && record.retrievedAt.trim().length > 0) {
+        retrievedAt = record.retrievedAt;
+      } else {
+        retrievedAt = new Date().toISOString();
+      }
+      return {
+        status: 'unavailable',
+        provider: STAC_PROVENANCE_PROVIDER,
+        message,
+        retrievedAt,
+      };
+    }
+  }
+
+  return null;
+}
+
+function sendEarthObservationResponse(res: Response, observation: unknown) {
+  const unavailable = resolveUnavailableObservation(observation);
+  if (unavailable) {
+    return res.status(503).json(unavailable);
+  }
+
+  res.setHeader('content-type', 'application/json');
+  res.setHeader('x-capewise-provenance', STAC_PROVENANCE_PROVIDER);
+  return res.json(observation);
+}
+
 /** GET /api/context/earth-observation?lat=&lon= — Sentinel-2 STAC scene context. */
 export function createEarthObservationGetHandler(deps: ContextRouteDependencies): RequestHandler {
   return async (req, res) => {
@@ -486,9 +410,7 @@ export function createEarthObservationGetHandler(deps: ContextRouteDependencies)
 
       const observation = await deps.stacProvider.getParcelObservation(lon, lat);
 
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('x-capewise-provenance', 'copernicus-sentinel-stac');
-      return res.json(observation);
+      return sendEarthObservationResponse(res, observation);
     } catch (err: any) {
       console.error('[EO-CONTEXT] Observation error:', err);
       const status = err.message?.includes('SpatialThresholdFailure') || err.message?.includes('SpatialBoundaryFailure') ? 400 : 500;
@@ -533,9 +455,7 @@ export function createEarthObservationPostHandler(deps: ContextRouteDependencies
 
       const observation = await deps.stacProvider.getParcelObservation(numLon, numLat);
 
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('x-capewise-provenance', 'copernicus-sentinel-stac');
-      return res.json(observation);
+      return sendEarthObservationResponse(res, observation);
     } catch (err: any) {
       console.error('[EO-CONTEXT] POST error:', err);
       const status = err.message?.includes('SpatialThresholdFailure') || err.message?.includes('SpatialBoundaryFailure') ? 400 : 500;
