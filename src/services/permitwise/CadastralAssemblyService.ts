@@ -70,7 +70,7 @@ import bbox from '@turf/bbox';
 import centroid from '@turf/centroid';
 import pointToPolygonDistance from '@turf/point-to-polygon-distance';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
-import { isValidSg26 } from './StatutoryHardBlockerService';
+import { isValidSg26 } from './sg26';
 import type {
   AssemblyAdjoiningPair,
   AssemblyAdvisoryNotice,

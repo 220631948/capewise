@@ -158,6 +158,9 @@ const SecondDwellingScreenerPage = lazy(() =>
 const StrScreenerPage = lazy(() =>
   import('@/pages/StrScreenerPage').then(m => ({ default: m.StrScreenerPage }))
 );
+const SiteAssemblyCalculatorPage = lazy(() =>
+  import('@/pages/SiteAssemblyCalculatorPage').then(m => ({ default: m.SiteAssemblyCalculatorPage }))
+);
 const PaiaPage = lazy(() =>
   import('@/pages/PaiaPage').then(m => ({ default: m.PaiaPage }))
 );
@@ -398,6 +401,7 @@ export default function App() {
                     <Route path="/verify/:sealId" element={<VerifyReportPage />} />
                     <Route path="/rates" element={<RatesCalculatorPage />} />
                     <Route path="/second-dwelling" element={<SecondDwellingScreenerPage />} />
+                    <Route path="/site-assembly" element={<SiteAssemblyCalculatorPage />} />
                     <Route path="/pricing" element={<Navigate to="/#pricing" replace />} />
                     <Route path="/str-screener" element={<StrScreenerPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
