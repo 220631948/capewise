@@ -18,6 +18,7 @@
  *   - Verify compact attribution footer stays visible before and after banner dismissal
  *   - Verify safe fallback when localStorage.getItem / setItem throw errors
  *   - Verify no legacy `suburb-dashboard-acknowledged` or `#data-status-banner` references remain
+ *   - Verify `src/components/suburb/index.ts` does not re-export or import `SuburbChoroplethLayer` or `maplibre-gl`
  *
  * ARCHITECTURE ROLE:
  *   Automated unit test protecting SuburbIndexPage provenance UX and accessibility.
@@ -30,6 +31,7 @@
  *   - @/pages/app/SuburbIndexPage, @/components/suburb
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added regression guard ensuring suburb barrel does not reference SuburbChoroplethLayer or maplibre-gl.
  *   - 2026-12-25: Initial test suite for inline provenance banner & unconditional table render.
  * ============================================================
  */
@@ -380,5 +382,22 @@ describe('SuburbIndexPage inline provenance banner', () => {
     assert.equal(src.includes('isTermsAcknowledged'), false);
     assert.equal(src.includes('handleTermsAccept'), false);
     assert.equal(src.includes('data-status-banner'), false);
+  });
+
+  it('keeps SuburbChoroplethLayer and maplibre-gl out of the shared suburb barrel', () => {
+    const barrelSrc = fs.readFileSync(path.join(ROOT, 'src/components/suburb/index.ts'), 'utf8');
+    const codeOnly = barrelSrc
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
+    assert.equal(
+      codeOnly.includes('SuburbChoroplethLayer'),
+      false,
+      'src/components/suburb/index.ts must not re-export or import SuburbChoroplethLayer',
+    );
+    assert.equal(
+      codeOnly.includes('maplibre-gl'),
+      false,
+      'src/components/suburb/index.ts must not reference maplibre-gl',
+    );
   });
 });

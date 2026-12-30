@@ -12,10 +12,14 @@
  *   Bridge between suburb component set and consumers.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Removed SuburbChoroplethLayer re-exports so non-map routes
+ *     importing from this barrel do not pull maplibre-gl / vendor-gis.
  *   - 2026-11-10: Initial creation per design doc docs/designs/suburb-comparison-dashboard.md
  *
  * AI AGENT NOTES:
  *   - Keep exports minimal and intentional.
+ *   - Map layers must be imported directly from `@/components/suburb/SuburbChoroplethLayer`
+ *     to prevent `vendor-gis` leakage into non-map routes.
  * ============================================================
  */
 
@@ -23,9 +27,6 @@ export { SuburbTable } from './SuburbTable';
 export type { SuburbTableProps } from './SuburbTable';
 
 export { SuburbRow } from './SuburbRow';
-
-export { SuburbChoroplethLayer } from './SuburbChoroplethLayer';
-export type { SuburbChoroplethLayerProps } from './SuburbChoroplethLayer';
 
 export {
   SuburbTermsOfUseBanner,
