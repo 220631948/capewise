@@ -35,6 +35,7 @@ import React, {
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import '@/utils/maplibreConfig';
+import { useMapResilience } from '@/hooks/useMapResilience';
 import type {
   CinematicCameraPose,
   CinematicCanvasBridge,
@@ -179,6 +180,14 @@ export const CinematicMapCanvas = ({
     interactiveRef.current = interactive;
     const onReadyRef = useRef(onReady);
     onReadyRef.current = onReady;
+    const setupTerrainAndSourcesRef = useRef<(() => void) | null>(null);
+
+    const { attachCanvas, remountKey } = useMapResilience({
+      surface: 'cinematic-map',
+      onContextRestored: () => {
+        setupTerrainAndSourcesRef.current?.();
+      },
+    });
 
     useEffect(() => {
       const container = containerRef.current;
@@ -408,34 +417,22 @@ export const CinematicMapCanvas = ({
         }
       };
 
+      setupTerrainAndSourcesRef.current = setupTerrainAndSources;
       map.on('load', setupTerrainAndSources);
       map.on('styledata', setupTerrainAndSources);
 
-      // Handle WebGL context recovery
-      const handleContextLost = (e: Event) => {
-        e.preventDefault();
-        console.warn('[CinematicMapCanvas] WebGL context lost. Suspending rendering.');
-      };
-      const handleContextRestored = () => {
-        console.info('[CinematicMapCanvas] WebGL context restored. Rebuilding layers.');
-        setupTerrainAndSources();
-      };
-
-      const canvasElem = map.getCanvas();
-      canvasElem?.addEventListener('webglcontextlost', handleContextLost, false);
-      canvasElem?.addEventListener('webglcontextrestored', handleContextRestored, false);
-
+      attachCanvas(map.getCanvas() ?? null);
       mapRef.current = map;
 
       return () => {
         isReadyRef.current = false;
+        setupTerrainAndSourcesRef.current = null;
         focusGuard.disconnect();
-        canvasElem?.removeEventListener('webglcontextlost', handleContextLost);
-        canvasElem?.removeEventListener('webglcontextrestored', handleContextRestored);
+        attachCanvas(null);
         map.remove();
         mapRef.current = null;
       };
-    }, []);  
+    }, [attachCanvas, remountKey]);  
 
     return (
       <div
