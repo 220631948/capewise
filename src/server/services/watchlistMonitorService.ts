@@ -45,6 +45,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-29: Initial implementation for Express bbox watchlist monitoring.
+ *   - 2026-12-30: Added bulk Firestore prefetching (db.getAll), bounded concurrency
+ *     waves with parallel register polling, and chunked WriteBatch commits.
  *
  * AI AGENT NOTES:
  *   - Never trust client-supplied ownerUid or tenantId; always resolve owner
@@ -70,6 +72,9 @@ export type WatchlistRegisterName = 'building_plans' | 'zoning';
 export const WATCHLIST_MONITOR_UPSTREAM_TIMEOUT_MS = 8_000;
 export const WATCHLIST_MONITOR_DEFAULT_BATCH_LIMIT = 20;
 export const WATCHLIST_MONITOR_MAX_BATCH_LIMIT = 50;
+export const WATCHLIST_MONITOR_DEFAULT_CONCURRENCY = 5;
+export const FIRESTORE_BATCH_WRITE_LIMIT = 500;
+const FIRESTORE_GET_ALL_CHUNK_SIZE = 500;
 
 export class WatchlistMonitorValidationError extends Error {
   public readonly code = 'INVALID_BBOX';
@@ -134,6 +139,11 @@ export interface MonitorMatchLogEntry {
   changeHash: string;
 }
 
+export interface WatchlistCommitPayload {
+  entries: MonitorMatchLogEntry[];
+  state: WatchlistMonitorStateDoc;
+}
+
 export interface WatchlistMonitorStore {
   getWatchlistById: (watchlistId: string) => Promise<StoredWatchlist | null>;
   getWatchlistsByOwner: (ownerUid: string) => Promise<StoredWatchlist[]>;
@@ -145,6 +155,11 @@ export interface WatchlistMonitorStore {
   getMonitorState: (watchlistId: string) => Promise<WatchlistMonitorStateDoc | null>;
   saveMonitorState: (state: WatchlistMonitorStateDoc) => Promise<void>;
   commitMatchLogs: (entries: MonitorMatchLogEntry[]) => Promise<void>;
+  getUserTenantIds?: (ownerUids: string[]) => Promise<Map<string, string | null>>;
+  getMonitorStates?: (
+    watchlistIds: string[],
+  ) => Promise<Map<string, WatchlistMonitorStateDoc | null>>;
+  commitWatchlistResults?: (payloads: WatchlistCommitPayload[]) => Promise<void>;
 }
 
 export interface WatchlistMonitorDeps {
@@ -152,6 +167,7 @@ export interface WatchlistMonitorDeps {
   fetchImpl?: typeof fetch;
   now?: () => Date;
   timeoutMs?: number;
+  concurrency?: number;
 }
 
 export interface WatchlistCheckResult {
@@ -455,12 +471,116 @@ async function detectZoningChanges(
   }
 }
 
-async function evaluateWatchlist(
+interface PrefetchedWatchlistContext {
+  tenantIds: Map<string, string | null>;
+  monitorStates: Map<string, WatchlistMonitorStateDoc | null>;
+  tenantErrors: Map<string, Error>;
+  stateErrors: Map<string, Error>;
+}
+
+interface PreparedWatchlistEvaluation {
+  result: WatchlistCheckResult;
+  commitPayload: WatchlistCommitPayload | null;
+}
+
+function normalizeConcurrency(raw: number | undefined): number {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 1) {
+    return Math.floor(raw);
+  }
+  return WATCHLIST_MONITOR_DEFAULT_CONCURRENCY;
+}
+
+async function prefetchWatchlistContext(
+  store: WatchlistMonitorStore,
+  ownerUids: string[],
+  watchlistIds: string[],
+): Promise<PrefetchedWatchlistContext> {
+  const uniqueOwnerUids = Array.from(new Set(ownerUids.filter((u) => u.trim().length > 0)));
+  const uniqueWatchlistIds = Array.from(new Set(watchlistIds.filter((id) => id.trim().length > 0)));
+
+  const tenantIds = new Map<string, string | null>();
+  const monitorStates = new Map<string, WatchlistMonitorStateDoc | null>();
+  const tenantErrors = new Map<string, Error>();
+  const stateErrors = new Map<string, Error>();
+
+  if (uniqueOwnerUids.length === 0 && uniqueWatchlistIds.length === 0) {
+    return { tenantIds, monitorStates, tenantErrors, stateErrors };
+  }
+
+  const loadTenants = async (): Promise<void> => {
+    if (uniqueOwnerUids.length === 0) return;
+    if (store.getUserTenantIds) {
+      const bulkTenants = await store.getUserTenantIds(uniqueOwnerUids);
+      for (const uid of uniqueOwnerUids) {
+        tenantIds.set(uid, bulkTenants.get(uid) ?? null);
+      }
+      return;
+    }
+    const settled = await Promise.allSettled(
+      uniqueOwnerUids.map(async (uid) => ({
+        uid,
+        tenantId: await store.getUserTenantId(uid),
+      })),
+    );
+    for (let i = 0; i < settled.length; i += 1) {
+      const outcome = settled[i];
+      const uid = uniqueOwnerUids[i];
+      if (outcome.status === 'fulfilled') {
+        tenantIds.set(uid, outcome.value.tenantId ?? null);
+      } else {
+        tenantErrors.set(
+          uid,
+          outcome.reason instanceof Error
+            ? outcome.reason
+            : new Error('Failed to load owner tenant.'),
+        );
+      }
+    }
+  };
+
+  const loadStates = async (): Promise<void> => {
+    if (uniqueWatchlistIds.length === 0) return;
+    if (store.getMonitorStates) {
+      const bulkStates = await store.getMonitorStates(uniqueWatchlistIds);
+      for (const id of uniqueWatchlistIds) {
+        monitorStates.set(id, bulkStates.get(id) ?? null);
+      }
+      return;
+    }
+    const settled = await Promise.allSettled(
+      uniqueWatchlistIds.map(async (id) => ({
+        id,
+        state: await store.getMonitorState(id),
+      })),
+    );
+    for (let i = 0; i < settled.length; i += 1) {
+      const outcome = settled[i];
+      const id = uniqueWatchlistIds[i];
+      if (outcome.status === 'fulfilled') {
+        monitorStates.set(id, outcome.value.state ?? null);
+      } else {
+        stateErrors.set(
+          id,
+          outcome.reason instanceof Error
+            ? outcome.reason
+            : new Error('Failed to load monitor state.'),
+        );
+      }
+    }
+  };
+
+  await Promise.all([loadTenants(), loadStates()]);
+
+  return { tenantIds, monitorStates, tenantErrors, stateErrors };
+}
+
+async function prepareWatchlistEvaluation(
   watchlist: StoredWatchlist,
   bboxOverride: unknown,
   registersOverride: unknown,
+  prefetched: PrefetchedWatchlistContext,
   deps: WatchlistMonitorDeps,
-): Promise<WatchlistCheckResult> {
+): Promise<PreparedWatchlistEvaluation> {
   const now = deps.now ?? (() => new Date());
   const fetchImpl = deps.fetchImpl ?? fetch;
   const timeoutMs = deps.timeoutMs ?? WATCHLIST_MONITOR_UPSTREAM_TIMEOUT_MS;
@@ -468,13 +588,16 @@ async function evaluateWatchlist(
   const rawBbox = bboxOverride !== undefined ? bboxOverride : watchlist.filters?.bbox;
   if (rawBbox === undefined || rawBbox === null) {
     return {
-      watchlistId: watchlist.id,
-      ownerUid: watchlist.ownerUid,
-      skipped: true,
-      skipReason: 'no_bbox',
-      registersChecked: [],
-      createdMatchLogs: 0,
-      upstreamErrors: [],
+      result: {
+        watchlistId: watchlist.id,
+        ownerUid: watchlist.ownerUid,
+        skipped: true,
+        skipReason: 'no_bbox',
+        registersChecked: [],
+        createdMatchLogs: 0,
+        upstreamErrors: [],
+      },
+      commitPayload: null,
     };
   }
 
@@ -484,25 +607,48 @@ async function evaluateWatchlist(
   }
   const bbox = bboxValidation.bbox;
 
+  const tenantErr = prefetched.tenantErrors.get(watchlist.ownerUid);
+  if (tenantErr) {
+    throw tenantErr;
+  }
+  const stateErr = prefetched.stateErrors.get(watchlist.id);
+  if (stateErr) {
+    throw stateErr;
+  }
+
   const registers = parseExternalRegisters(
     registersOverride !== undefined ? registersOverride : watchlist.filters?.externalRegisters,
   );
 
   // Verify owner tenant membership via /users/{ownerUid} before writing match_logs
-  const verifiedOwnerTenantId = await deps.store.getUserTenantId(watchlist.ownerUid);
+  const verifiedOwnerTenantId = prefetched.tenantIds.has(watchlist.ownerUid)
+    ? (prefetched.tenantIds.get(watchlist.ownerUid) ?? null)
+    : await deps.store.getUserTenantId(watchlist.ownerUid);
 
-  const prevState = await deps.store.getMonitorState(watchlist.id);
+  const prevState = prefetched.monitorStates.has(watchlist.id)
+    ? (prefetched.monitorStates.get(watchlist.id) ?? null)
+    : await deps.store.getMonitorState(watchlist.id);
+
   const previousHashes: Record<string, string> = { ...(prevState?.recordHashes ?? {}) };
   const mergedHashes: Record<string, string> = { ...previousHashes };
   const allChanges: DetectedRegisterChange[] = [];
   const upstreamErrors: string[] = [];
 
-  if (registers.includes('building_plans')) {
-    const bpRes = await detectBuildingPlanChanges(bbox, watchlist.filters ?? {}, previousHashes, {
-      fetchImpl,
-      now,
-      timeoutMs,
-    });
+  const checkBuildingPlans = registers.includes('building_plans');
+  const checkZoning = registers.includes('zoning');
+  const detectDeps = { fetchImpl, now, timeoutMs };
+
+  const [bpRes, zRes] = await Promise.all([
+    checkBuildingPlans
+      ? detectBuildingPlanChanges(bbox, watchlist.filters ?? {}, previousHashes, detectDeps)
+      : Promise.resolve(null),
+    checkZoning
+      ? detectZoningChanges(bbox, watchlist.filters ?? {}, previousHashes, detectDeps)
+      : Promise.resolve(null),
+  ]);
+
+  // Apply building_plans before zoning to preserve deterministic ordering
+  if (bpRes) {
     if (bpRes.upstreamError) {
       upstreamErrors.push(bpRes.upstreamError);
     } else {
@@ -511,12 +657,7 @@ async function evaluateWatchlist(
     }
   }
 
-  if (registers.includes('zoning')) {
-    const zRes = await detectZoningChanges(bbox, watchlist.filters ?? {}, previousHashes, {
-      fetchImpl,
-      now,
-      timeoutMs,
-    });
+  if (zRes) {
     if (zRes.upstreamError) {
       upstreamErrors.push(zRes.upstreamError);
     } else {
@@ -545,25 +686,179 @@ async function evaluateWatchlist(
     return entry;
   });
 
-  if (entries.length > 0) {
-    await deps.store.commitMatchLogs(entries);
+  return {
+    result: {
+      watchlistId: watchlist.id,
+      ownerUid: watchlist.ownerUid,
+      skipped: false,
+      registersChecked: registers,
+      createdMatchLogs: entries.length,
+      upstreamErrors,
+    },
+    commitPayload: {
+      entries,
+      state: {
+        watchlistId: watchlist.id,
+        ownerUid: watchlist.ownerUid,
+        lastCheckedAt: matchedAt,
+        recordHashes: mergedHashes,
+      },
+    },
+  };
+}
+
+function collectPrefetchTargets(
+  watchlists: StoredWatchlist[],
+  bboxOverride: unknown,
+): { ownerUids: string[]; watchlistIds: string[] } {
+  const ownerUids: string[] = [];
+  const watchlistIds: string[] = [];
+  for (const wl of watchlists) {
+    const rawBbox = bboxOverride !== undefined ? bboxOverride : wl.filters?.bbox;
+    if (rawBbox === undefined || rawBbox === null) {
+      continue;
+    }
+    if (!validateWgs84Bbox(rawBbox).valid) {
+      continue;
+    }
+    ownerUids.push(wl.ownerUid);
+    watchlistIds.push(wl.id);
+  }
+  return { ownerUids, watchlistIds };
+}
+
+async function executeWatchlistWaves(options: {
+  watchlists: StoredWatchlist[];
+  bboxOverride?: unknown;
+  registersOverride?: unknown;
+  prefetched: PrefetchedWatchlistContext;
+  deps: WatchlistMonitorDeps;
+  isolateErrors: boolean;
+}): Promise<{
+  results: WatchlistCheckResult[];
+  errors: Array<{ watchlistId: string; error: string }>;
+  createdMatchLogs: number;
+}> {
+  const { watchlists, bboxOverride, registersOverride, prefetched, deps, isolateErrors } = options;
+  const concurrency = normalizeConcurrency(deps.concurrency);
+
+  const results: WatchlistCheckResult[] = [];
+  const errors: Array<{ watchlistId: string; error: string }> = [];
+  let createdMatchLogs = 0;
+
+  for (let offset = 0; offset < watchlists.length; offset += concurrency) {
+    const wave = watchlists.slice(offset, offset + concurrency);
+
+    type WaveOutcome =
+      | { ok: true; prepared: PreparedWatchlistEvaluation }
+      | { ok: false; watchlistId: string; error: string };
+
+    const outcomes: WaveOutcome[] = await Promise.all(
+      wave.map(async (wl): Promise<WaveOutcome> => {
+        if (!isolateErrors) {
+          const prepared = await prepareWatchlistEvaluation(
+            wl,
+            bboxOverride,
+            registersOverride,
+            prefetched,
+            deps,
+          );
+          return { ok: true, prepared };
+        }
+        try {
+          const prepared = await prepareWatchlistEvaluation(
+            wl,
+            bboxOverride,
+            registersOverride,
+            prefetched,
+            deps,
+          );
+          return { ok: true, prepared };
+        } catch (err) {
+          return {
+            ok: false,
+            watchlistId: wl.id,
+            error: err instanceof Error ? err.message : 'Failed to evaluate watchlist.',
+          };
+        }
+      }),
+    );
+
+    const pendingCommits: Array<{
+      outcomeIndex: number;
+      watchlistId: string;
+      payload: WatchlistCommitPayload;
+    }> = [];
+    for (let i = 0; i < outcomes.length; i += 1) {
+      const outcome = outcomes[i];
+      if (outcome.ok && outcome.prepared.commitPayload) {
+        pendingCommits.push({
+          outcomeIndex: i,
+          watchlistId: outcome.prepared.result.watchlistId,
+          payload: outcome.prepared.commitPayload,
+        });
+      }
+    }
+
+    const commitErrorsByOutcomeIndex = new Map<number, string>();
+
+    if (pendingCommits.length > 0) {
+      if (deps.store.commitWatchlistResults) {
+        if (!isolateErrors) {
+          await deps.store.commitWatchlistResults(pendingCommits.map((c) => c.payload));
+        } else {
+          try {
+            await deps.store.commitWatchlistResults(pendingCommits.map((c) => c.payload));
+          } catch (err) {
+            const message = err instanceof Error ? err.message : 'Failed to commit watchlist results.';
+            for (const c of pendingCommits) {
+              commitErrorsByOutcomeIndex.set(c.outcomeIndex, message);
+            }
+          }
+        }
+      } else {
+        for (const c of pendingCommits) {
+          const runFallbackCommit = async () => {
+            if (c.payload.entries.length > 0) {
+              await deps.store.commitMatchLogs(c.payload.entries);
+            }
+            await deps.store.saveMonitorState(c.payload.state);
+          };
+
+          if (!isolateErrors) {
+            await runFallbackCommit();
+          } else {
+            try {
+              await runFallbackCommit();
+            } catch (err) {
+              commitErrorsByOutcomeIndex.set(
+                c.outcomeIndex,
+                err instanceof Error ? err.message : 'Failed to commit watchlist results.',
+              );
+            }
+          }
+        }
+      }
+    }
+
+    // Record wave results and errors in deterministic input order
+    for (let i = 0; i < outcomes.length; i += 1) {
+      const outcome = outcomes[i];
+      if (outcome.ok === false) {
+        errors.push({ watchlistId: outcome.watchlistId, error: outcome.error });
+        continue;
+      }
+      const commitErr = commitErrorsByOutcomeIndex.get(i);
+      if (commitErr) {
+        errors.push({ watchlistId: outcome.prepared.result.watchlistId, error: commitErr });
+        continue;
+      }
+      results.push(outcome.prepared.result);
+      createdMatchLogs += outcome.prepared.result.createdMatchLogs;
+    }
   }
 
-  await deps.store.saveMonitorState({
-    watchlistId: watchlist.id,
-    ownerUid: watchlist.ownerUid,
-    lastCheckedAt: matchedAt,
-    recordHashes: mergedHashes,
-  });
-
-  return {
-    watchlistId: watchlist.id,
-    ownerUid: watchlist.ownerUid,
-    skipped: false,
-    registersChecked: registers,
-    createdMatchLogs: entries.length,
-    upstreamErrors,
-  };
+  return { results, errors, createdMatchLogs };
 }
 
 export async function runUserWatchlistMonitor(
@@ -597,17 +892,32 @@ export async function runUserWatchlistMonitor(
     targetWatchlists = await deps.store.getWatchlistsByOwner(ownerUid);
   }
 
-  const results: WatchlistCheckResult[] = [];
-  let createdMatchLogs = 0;
+  const eligibleWatchlists = targetWatchlists.filter((wl) => wl.ownerUid === ownerUid);
 
-  for (const wl of targetWatchlists) {
-    if (wl.ownerUid !== ownerUid) {
-      continue;
+  // Validate watchlist-level bboxes up front so invalid configs fail fast before prefetching
+  if (request.bbox === undefined || request.bbox === null) {
+    for (const wl of eligibleWatchlists) {
+      const rawBbox = wl.filters?.bbox;
+      if (rawBbox !== undefined && rawBbox !== null) {
+        const validation = validateWgs84Bbox(rawBbox);
+        if (!validation.valid) {
+          throw new WatchlistMonitorValidationError(validation.reason);
+        }
+      }
     }
-    const result = await evaluateWatchlist(wl, request.bbox, request.externalRegisters, deps);
-    results.push(result);
-    createdMatchLogs += result.createdMatchLogs;
   }
+
+  const { ownerUids, watchlistIds } = collectPrefetchTargets(eligibleWatchlists, request.bbox);
+  const prefetched = await prefetchWatchlistContext(deps.store, ownerUids, watchlistIds);
+
+  const { results, createdMatchLogs } = await executeWatchlistWaves({
+    watchlists: eligibleWatchlists,
+    bboxOverride: request.bbox,
+    registersOverride: request.externalRegisters,
+    prefetched,
+    deps,
+    isolateErrors: false,
+  });
 
   return {
     checkedWatchlists: results.filter((r) => !r.skipped).length,
@@ -630,22 +940,15 @@ export async function runBatchWatchlistMonitor(
     request.cursor,
   );
 
-  const results: WatchlistCheckResult[] = [];
-  const errors: Array<{ watchlistId: string; error: string }> = [];
-  let createdMatchLogs = 0;
+  const { ownerUids, watchlistIds } = collectPrefetchTargets(watchlists, undefined);
+  const prefetched = await prefetchWatchlistContext(deps.store, ownerUids, watchlistIds);
 
-  for (const wl of watchlists) {
-    try {
-      const result = await evaluateWatchlist(wl, undefined, undefined, deps);
-      results.push(result);
-      createdMatchLogs += result.createdMatchLogs;
-    } catch (err) {
-      errors.push({
-        watchlistId: wl.id,
-        error: err instanceof Error ? err.message : 'Failed to evaluate watchlist.',
-      });
-    }
-  }
+  const { results, errors, createdMatchLogs } = await executeWatchlistWaves({
+    watchlists,
+    prefetched,
+    deps,
+    isolateErrors: true,
+  });
 
   return {
     processed: watchlists.length,
@@ -666,6 +969,21 @@ function toStoredWatchlist(id: string, data: Record<string, unknown> | undefined
     filters: (raw.filters && typeof raw.filters === 'object'
       ? raw.filters
       : {}) as StoredWatchlistFilters,
+  };
+}
+
+function parseMonitorStateDoc(
+  watchlistId: string,
+  data: Record<string, unknown> | undefined,
+): WatchlistMonitorStateDoc {
+  return {
+    watchlistId,
+    ownerUid: typeof data?.ownerUid === 'string' ? data.ownerUid : '',
+    lastCheckedAt: typeof data?.lastCheckedAt === 'string' ? data.lastCheckedAt : '',
+    recordHashes:
+      data?.recordHashes && typeof data.recordHashes === 'object'
+        ? (data.recordHashes as Record<string, string>)
+        : {},
   };
 }
 
@@ -731,19 +1049,76 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
       return tenantId;
     },
 
+    getUserTenantIds: async (ownerUids: string[]) => {
+      const result = new Map<string, string | null>();
+      const uncachedUids: string[] = [];
+
+      for (const rawUid of ownerUids) {
+        const uid = rawUid.trim();
+        if (!uid) continue;
+        if (result.has(uid)) continue;
+        if (tenantCache.has(uid)) {
+          result.set(uid, tenantCache.get(uid) ?? null);
+        } else {
+          result.set(uid, null);
+          uncachedUids.push(uid);
+        }
+      }
+
+      for (let i = 0; i < uncachedUids.length; i += FIRESTORE_GET_ALL_CHUNK_SIZE) {
+        const chunk = uncachedUids.slice(i, i + FIRESTORE_GET_ALL_CHUNK_SIZE);
+        const refs = chunk.map((uid) => db.collection('users').doc(uid));
+        const snaps = await db.getAll(...refs);
+        for (let j = 0; j < chunk.length; j += 1) {
+          const uid = chunk[j];
+          const snap = snaps[j];
+          if (!snap?.exists) {
+            tenantCache.set(uid, null);
+            result.set(uid, null);
+            continue;
+          }
+          const rawTenant = snap.data()?.tenantId;
+          const tenantId =
+            typeof rawTenant === 'string' && rawTenant.trim() ? rawTenant.trim() : null;
+          tenantCache.set(uid, tenantId);
+          result.set(uid, tenantId);
+        }
+      }
+
+      return result;
+    },
+
     getMonitorState: async (watchlistId: string) => {
       const snap = await db.collection('watchlist_monitor_state').doc(watchlistId).get();
       if (!snap.exists) return null;
-      const data = snap.data() as Record<string, unknown> | undefined;
-      return {
-        watchlistId,
-        ownerUid: typeof data?.ownerUid === 'string' ? data.ownerUid : '',
-        lastCheckedAt: typeof data?.lastCheckedAt === 'string' ? data.lastCheckedAt : '',
-        recordHashes:
-          data?.recordHashes && typeof data.recordHashes === 'object'
-            ? (data.recordHashes as Record<string, string>)
-            : {},
-      };
+      return parseMonitorStateDoc(watchlistId, snap.data() as Record<string, unknown> | undefined);
+    },
+
+    getMonitorStates: async (watchlistIds: string[]) => {
+      const result = new Map<string, WatchlistMonitorStateDoc | null>();
+      const uniqueIds = Array.from(
+        new Set(watchlistIds.map((id) => id.trim()).filter((id) => id.length > 0)),
+      );
+
+      for (let i = 0; i < uniqueIds.length; i += FIRESTORE_GET_ALL_CHUNK_SIZE) {
+        const chunk = uniqueIds.slice(i, i + FIRESTORE_GET_ALL_CHUNK_SIZE);
+        const refs = chunk.map((id) => db.collection('watchlist_monitor_state').doc(id));
+        const snaps = await db.getAll(...refs);
+        for (let j = 0; j < chunk.length; j += 1) {
+          const id = chunk[j];
+          const snap = snaps[j];
+          if (!snap?.exists) {
+            result.set(id, null);
+          } else {
+            result.set(
+              id,
+              parseMonitorStateDoc(id, snap.data() as Record<string, unknown> | undefined),
+            );
+          }
+        }
+      }
+
+      return result;
     },
 
     saveMonitorState: async (state: WatchlistMonitorStateDoc) => {
@@ -751,9 +1126,8 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
     },
 
     commitMatchLogs: async (entries: MonitorMatchLogEntry[]) => {
-      const CHUNK_SIZE = 500;
-      for (let i = 0; i < entries.length; i += CHUNK_SIZE) {
-        const chunk = entries.slice(i, i + CHUNK_SIZE);
+      for (let i = 0; i < entries.length; i += FIRESTORE_BATCH_WRITE_LIMIT) {
+        const chunk = entries.slice(i, i + FIRESTORE_BATCH_WRITE_LIMIT);
         const batch = db.batch();
         for (const entry of chunk) {
           const ref = db.collection('match_logs').doc();
@@ -761,6 +1135,63 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
         }
         await batch.commit();
       }
+    },
+
+    commitWatchlistResults: async (payloads: WatchlistCommitPayload[]) => {
+      if (payloads.length === 0) return;
+
+      let batch = db.batch();
+      let currentOpCount = 0;
+
+      const flushCurrentBatch = async (): Promise<void> => {
+        if (currentOpCount === 0) return;
+        await batch.commit();
+        batch = db.batch();
+        currentOpCount = 0;
+      };
+
+      for (const payload of payloads) {
+        const totalOpsForWatchlist = payload.entries.length + 1;
+        const stateRef = db.collection('watchlist_monitor_state').doc(payload.state.watchlistId);
+
+        if (totalOpsForWatchlist <= FIRESTORE_BATCH_WRITE_LIMIT) {
+          // Keep match_logs and monitor state atomic in the same WriteBatch
+          if (currentOpCount > 0 && currentOpCount + totalOpsForWatchlist > FIRESTORE_BATCH_WRITE_LIMIT) {
+            await flushCurrentBatch();
+          }
+          for (const entry of payload.entries) {
+            batch.set(db.collection('match_logs').doc(), entry);
+          }
+          batch.set(stateRef, payload.state, { merge: true });
+          currentOpCount += totalOpsForWatchlist;
+        } else {
+          // Single watchlist exceeds 500 writes: commit log chunks strictly before state
+          await flushCurrentBatch();
+          let entryOffset = 0;
+          while (payload.entries.length - entryOffset >= FIRESTORE_BATCH_WRITE_LIMIT) {
+            const logBatch = db.batch();
+            const chunk = payload.entries.slice(
+              entryOffset,
+              entryOffset + FIRESTORE_BATCH_WRITE_LIMIT,
+            );
+            for (const entry of chunk) {
+              logBatch.set(db.collection('match_logs').doc(), entry);
+            }
+            await logBatch.commit();
+            entryOffset += chunk.length;
+          }
+
+          // Remaining entries (< 500) + state (1) <= 500, so they fit in one batch
+          for (let i = entryOffset; i < payload.entries.length; i += 1) {
+            batch.set(db.collection('match_logs').doc(), payload.entries[i]);
+            currentOpCount += 1;
+          }
+          batch.set(stateRef, payload.state, { merge: true });
+          currentOpCount += 1;
+        }
+      }
+
+      await flushCurrentBatch();
     },
   };
 }
