@@ -92,6 +92,7 @@ import { floodRiskTool } from './floodRisk';
 import { createDevelopmentPrecedentTool } from './developmentPrecedent';
 import { createHeritageLookupTool } from './heritageLookup';
 import { createCadastralResolveTool } from './cadastralResolve';
+import { createBylawRagSearchTool } from './bylawRagSearch';
 import { valuationEstimateTool } from './valuationEstimate';
 import { siteAssemblyEvaluateTool } from './siteAssemblyEvaluate';
 import { parcelMcdaCompareTool } from './parcelMcdaCompare';
@@ -139,6 +140,7 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'development_precedent',
   'heritage_lookup',
   'cadastral_resolve',
+  'bylaw_rag_search',
   'valuation_estimate',
   'site_assembly_evaluate',
   'parcel_mcda_compare',
@@ -316,6 +318,7 @@ export function createDefaultRegistry(
     buildToolWithEgressGuard(createDevelopmentPrecedentTool, deps),
     buildToolWithEgressGuard(createHeritageLookupTool, deps),
     buildToolWithEgressGuard(createCadastralResolveTool, deps),
+    buildToolWithEgressGuard(createBylawRagSearchTool, deps),
     widen(valuationEstimateTool),
     widen(siteAssemblyEvaluateTool),
     widen(parcelMcdaCompareTool),

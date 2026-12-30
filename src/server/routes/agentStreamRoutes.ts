@@ -54,6 +54,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import type { Request, Response } from 'express';
 import {
   createEngine,
+  type AgentEngineDeps,
   type AgentStreamEvent,
   type HostResolver,
 } from '../../agent-core/index.ts';
@@ -104,6 +105,7 @@ export interface AgentStreamRouteDeps {
   resolveHost?: HostResolver;
   ttlMs?: number;
   getSuburbNames?: () => Promise<string[]>;
+  bylawRagSearch?: AgentEngineDeps['bylawRagSearch'];
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
@@ -518,6 +520,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         newId: () => crypto.randomUUID(),
         parcelLookup,
         getSuburbNames,
+        ...(deps.bylawRagSearch ? { bylawRagSearch: deps.bylawRagSearch } : {}),
         resolveHost,
       });
 

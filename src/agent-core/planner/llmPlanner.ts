@@ -115,13 +115,15 @@ Available tools in the registry (all 23 registered tools):
    Input: { erfNo: string, suburb: string, parcelSg26?: string }
 19. heritage_lookup: Evaluates live CoCT ODP_SPLIT_3 HPOZ overlay (DATA-022) and NHRA Section 34 structure age at [lng, lat].
    Input: { center: [lng, lat], yearBuilt?: number, structureAgeYears?: number }
-20. valuation_estimate: Estimates indicative property market value from comparable sales and municipal roll inputs using distance-weighted ZAR/m² modeling (Tier-0).
+20. bylaw_rag_search: Searches DMS 2015, MPBL 2015, and SPLUMA statutory clauses plus tenant-scoped parcel notes and field observations.
+   Input: { query: string, zoningCodes?: string[], sectionRef?: string, erfNumber?: string, center?: [lng, lat], radiusMeters?: number }
+21. valuation_estimate: Estimates indicative property market value from comparable sales and municipal roll inputs using distance-weighted ZAR/m² modeling (Tier-0).
    Input: { parcelAreaSqm: number, zoning?: string, municipality?: string, coordinates?: [lng, lat], recentSales?: Array<{ id: string, price: number, areaSqm: number, date: string, distanceMeter: number, zoning?: string, coordinates?: [lng, lat] }>, landValueZar?: number, improvementValueZar?: number, municipalValuationZar?: number, filterOptions?: { radiusMeters?: number, maxRecencyMonths?: number | null, sameZoningOnly?: boolean } }
-21. site_assembly_evaluate: Merges multi-parcel GeoJSON geometries and computes As-Is vs Proposed CoCT bulk envelopes (GLA, FAR, height, units, parking, GDV lift) (Tier-0).
+22. site_assembly_evaluate: Merges multi-parcel GeoJSON geometries and computes As-Is vs Proposed CoCT bulk envelopes (GLA, FAR, height, units, parking, GDV lift) (Tier-0).
    Input: { parcels: Array<{ id: string, erfNumber: string, suburb?: string, municipality?: string, areaSqm: number, currentZoning: string, currentValuationZar?: number, geometry: GeoJSONFeaturePolygon }>, proposedZoningCode: string, asIsZoningCode?: string, proposedOverrides?: { far?: number, maxHeightMeters?: number, maxCoveragePercent?: number } }
-22. parcel_mcda_compare: Assembles a multi-parcel comparison dossier (2 to 4 candidates) and ranks parcels deterministically by MCDA weights (extent, affordability, evidence) (Tier-0).
+23. parcel_mcda_compare: Assembles a multi-parcel comparison dossier (2 to 4 candidates) and ranks parcels deterministically by MCDA weights (extent, affordability, evidence) (Tier-0).
    Input: { items: Array<{ id: string, type?: "parcel" | "area", title: string, data?: Record<string, unknown> }>, hydratedEntries?: Record<string, unknown>, weights?: { extent?: number, affordability?: number, evidence?: number } }
-23. evidence_compile: Terminal step that aggregates and cross-references all collected evidence items.
+24. evidence_compile: Terminal step that aggregates and cross-references all collected evidence items.
    Input: { items: unknown[], notes?: string }
 
 PLANNING RULES:

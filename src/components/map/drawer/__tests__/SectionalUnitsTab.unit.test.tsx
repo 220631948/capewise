@@ -348,4 +348,165 @@ describe('SectionalUnitsTab', () => {
       dom.window.close();
     }
   });
+
+  it('Pro tier: opens unit detail directly on first mount from selectedSectionalUnitId, updates on prop change, and clears on back/parcel switch', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/map',
+    });
+
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevCustomEvent = globalThis.CustomEvent;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const schemeB = {
+      ...scheme,
+      id: 'scheme-2',
+      schemeNumber: 'SS 456/2021',
+      name: 'Camps Bay Terraces',
+      parentErfId: '2048',
+      sections: [
+        {
+          ...scheme.sections[0],
+          id: 'sec-b1',
+          schemeId: 'scheme-2',
+          sectionNumber: 9,
+          doorNumber: '901',
+        },
+      ],
+    };
+
+    const featureA = featureWithScheme();
+    const featureB = {
+      ...featureWithScheme(),
+      id: 'erf-2048',
+      erfNumber: '2048',
+      sectionalScheme: schemeB,
+    } as unknown as ParcelRecord;
+
+    let clearCount = 0;
+    const onClearSelectedSectionalUnit = () => {
+      clearCount += 1;
+    };
+
+    try {
+      // First click when drawer was closed: tab mounts with selectedSectionalUnitId='sec-1'
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as any },
+            React.createElement(SectionalUnitsTab, {
+              feature: featureA,
+              selectedSectionalUnitId: 'sec-1',
+              onClearSelectedSectionalUnit,
+            } as any),
+          ),
+        );
+      });
+
+      assert.ok(
+        container.textContent?.includes('Section 1'),
+        'must open Section 1 detail card on initial mount',
+      );
+      assert.ok(
+        container.textContent?.includes('Back to roster'),
+        'must render detail view instead of roster on initial mount',
+      );
+      assert.strictEqual(clearCount, 0, 'must not clear selection on initial mount');
+
+      // Repeat click on a different marker updates selectedSectionalUnitId -> 'sec-2'
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as any },
+            React.createElement(SectionalUnitsTab, {
+              feature: featureA,
+              selectedSectionalUnitId: 'sec-2',
+              onClearSelectedSectionalUnit,
+            } as any),
+          ),
+        );
+      });
+
+      assert.ok(
+        container.textContent?.includes('Section 2'),
+        'must update detail card when selectedSectionalUnitId prop changes',
+      );
+
+      // Clicking "Back to roster" clears local state and notifies parent
+      const backBtn = container.querySelector(
+        'button[aria-label="Back to roster — sectional units"]',
+      ) as HTMLButtonElement;
+      assert.ok(backBtn, 'Back to roster button must render');
+      await act(async () => {
+        backBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      });
+
+      assert.strictEqual(clearCount, 1, 'clicking Back to roster must call onClearSelectedSectionalUnit');
+      assert.ok(
+        !container.textContent?.includes('Back to roster'),
+        'clicking Back to roster must return to roster view',
+      );
+
+      // Re-select sec-1 via prop, then switch to another parent erf -> must reset cleanly
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as any },
+            React.createElement(SectionalUnitsTab, {
+              feature: featureA,
+              selectedSectionalUnitId: 'sec-1',
+              onClearSelectedSectionalUnit,
+            } as any),
+          ),
+        );
+      });
+      assert.ok(container.textContent?.includes('Section 1'));
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as any },
+            React.createElement(SectionalUnitsTab, {
+              feature: featureB,
+              selectedSectionalUnitId: 'sec-1',
+              onClearSelectedSectionalUnit,
+            } as any),
+          ),
+        );
+      });
+
+      assert.strictEqual(clearCount, 2, 'switching feature.id must call onClearSelectedSectionalUnit');
+      assert.ok(
+        !container.textContent?.includes('Back to roster'),
+        'switching parent erf must exit unit detail view',
+      );
+      assert.ok(
+        container.textContent?.includes('Camps Bay Terraces'),
+        'switching parent erf must show new scheme roster',
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
 });
