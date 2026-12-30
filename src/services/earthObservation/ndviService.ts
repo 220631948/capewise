@@ -22,7 +22,8 @@ import type {
   Bbox,
   EarthObservationProvenance,
   NdviQueryInput,
-  NormalizedStacScene
+  NormalizedStacScene,
+  SpectralSampleQueryInput
 } from '@/types/earthObservation';
 
 const CANONICAL_NDVI = '(B08-B04)/(B08+B04)' as const;
@@ -148,6 +149,67 @@ export function validateNdviTileQuery(input: Record<string, unknown>): void {
   }
 }
 
+const DEFAULT_SAMPLE_BUFFER_M = 40;
+const MIN_SAMPLE_BUFFER_M = 15;
+const MAX_SAMPLE_BUFFER_M = 250;
+
+export function validateSpectralSampleQuery(input: Record<string, unknown>): SpectralSampleQueryInput {
+  const maxCloudRaw = input.maxCloudCover !== undefined ? Number(input.maxCloudCover) : 25;
+  if (!Number.isFinite(maxCloudRaw) || maxCloudRaw < 0 || maxCloudRaw > 100) {
+    throw new NdviQueryValidationError('maxCloudCover must be between 0 and 100');
+  }
+
+  const daysRaw = input.daysLookback !== undefined ? Number(input.daysLookback) : 60;
+  if (!Number.isFinite(daysRaw) || daysRaw < 1 || daysRaw > 365) {
+    throw new NdviQueryValidationError('daysLookback must be between 1 and 365');
+  }
+
+  let bbox: Bbox;
+  if (input.bbox !== undefined && String(input.bbox).trim() !== '') {
+    bbox = parseBbox(input.bbox);
+    const midLng = (bbox[0] + bbox[2]) / 2;
+    const midLat = (bbox[1] + bbox[3]) / 2;
+    if (Math.abs(midLng) < 1e-4 && Math.abs(midLat) < 1e-4) {
+      throw new NdviQueryValidationError('bbox center must not be [0, 0]');
+    }
+  } else {
+    const parseStrictCoord = (raw: unknown): number => {
+      if (typeof raw === 'number') return raw;
+      if (typeof raw !== 'string' || raw.trim() === '') return Number.NaN;
+      return Number(raw.trim());
+    };
+    const lng = parseStrictCoord(input.lng);
+    const lat = parseStrictCoord(input.lat);
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+      throw new NdviQueryValidationError('Provide either bbox or finite lng and lat coordinates');
+    }
+    if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
+      throw new NdviQueryValidationError('Coordinates are outside EPSG:4326 bounds');
+    }
+    if (Math.abs(lng) < 1e-4 && Math.abs(lat) < 1e-4) {
+      throw new NdviQueryValidationError('Coordinates must not be [0, 0]');
+    }
+    const rawBuf = input.bufferMeters !== undefined ? Number(input.bufferMeters) : DEFAULT_SAMPLE_BUFFER_M;
+    const bufferM = Number.isFinite(rawBuf)
+      ? Math.min(MAX_SAMPLE_BUFFER_M, Math.max(MIN_SAMPLE_BUFFER_M, rawBuf))
+      : DEFAULT_SAMPLE_BUFFER_M;
+    const dLat = bufferM / 111_320;
+    const dLng = bufferM / (111_320 * Math.max(0.1, Math.cos((lat * Math.PI) / 180)));
+    bbox = [
+      Math.max(-180, lng - dLng),
+      Math.max(-90, lat - dLat),
+      Math.min(180, lng + dLng),
+      Math.min(90, lat + dLat),
+    ];
+  }
+
+  return {
+    bbox,
+    maxCloudCover: maxCloudRaw,
+    daysLookback: Math.round(daysRaw),
+  };
+}
+
 function dateRange(query: NdviQueryInput): { start: number; end: number } {
   const [start, end = start] = query.date.split('/').map(value => Date.parse(`${value}T23:59:59.999Z`));
   return { start, end };
@@ -192,7 +254,7 @@ export class NdviStacService {
 
   public async searchScenes(query: NdviQueryInput): Promise<NormalizedStacScene[]> {
     const controller = new AbortController();
-    let timeout: ReturnType<typeof setTimeout>;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const scenes = await Promise.race([
         this.search(query.bbox, controller.signal),
@@ -218,7 +280,7 @@ export class NdviStacService {
       }
       throw error;
     } finally {
-      clearTimeout(timeout);
+      if (timeout !== undefined) clearTimeout(timeout);
     }
   }
 }
