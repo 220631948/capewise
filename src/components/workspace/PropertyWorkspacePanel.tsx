@@ -1651,7 +1651,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
   // Connect State Render
   if (!googleAccessToken) {
     return (
-      <div id="workspace-connect-panel" className="flex flex-col items-center justify-center p-8 bg-surface-50 border border-dashed border-surface-300 rounded-xl max-w-lg mx-auto text-center space-y-4">
+      <div id="workspace-connect-panel" className="flex flex-col items-center justify-center p-8 bg-canvas border border-dashed border-surface-300 rounded-xl max-w-lg mx-auto text-center space-y-4">
         <FolderSync className="w-12 h-12 text-primary-500 animate-pulse" />
         <h3 className="font-semibold text-lg text-surface-900">Enable Google Workspace Core Tools</h3>
         <p className="text-sm text-surface-500 max-w-sm">
@@ -1691,7 +1691,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         
         {/* Google Sheets Export Card */}
-        <div id="sheets-export-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
+        <div id="sheets-export-card" className="flex flex-col justify-between p-5 bg-canvas border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="p-2.5 bg-state-success/10 rounded-lg text-state-success">
@@ -1745,7 +1745,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             )}
 
             {importedRows && (
-              <div className="p-2.5 bg-surface-50 border border-surface-200 rounded text-[10px] space-y-1 font-mono max-h-32 overflow-y-auto">
+              <div className="p-2.5 bg-canvas border border-surface-200 rounded text-[10px] space-y-1 font-mono max-h-32 overflow-y-auto">
                 <span className="font-bold text-surface-700 block text-caption uppercase tracking-wider mb-1">Synced Ledger Rows (Cell Grid):</span>
                 {importedRows.slice(0, 8).map((row, idx) => (
                   <div key={idx} className="flex justify-between border-b border-dashed border-surface-200 pb-0.5 last:border-0 last:pb-0 text-surface-600">
@@ -1760,7 +1760,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         </div>
 
         {/* Google Docs Export Card */}
-        <div id="docs-export-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
+        <div id="docs-export-card" className="flex flex-col justify-between p-5 bg-canvas border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="p-2.5 bg-state-info/10 rounded-lg text-state-info">
@@ -1800,7 +1800,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         </div>
 
         {/* Google Slides Presentation Card */}
-        <div id="slides-export-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
+        <div id="slides-export-card" className="flex flex-col justify-between p-5 bg-canvas border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="p-2.5 bg-state-warning/10 rounded-lg text-state-warning">
@@ -1840,7 +1840,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         </div>
 
         {/* Calendar Scheduling Card */}
-        <div id="calendar-schedule-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md md:col-span-2 lg:col-span-1">
+        <div id="calendar-schedule-card" className="flex flex-col justify-between p-5 bg-canvas border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md md:col-span-2 lg:col-span-1">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="p-2.5 bg-primary-50 rounded-lg text-primary-600">
@@ -1913,7 +1913,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         </div>
 
         {/* Google Meet Instant Inspection Card */}
-        <div id="meet-session-room-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
+        <div id="meet-session-room-card" className="flex flex-col justify-between p-5 bg-canvas border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="p-2.5 bg-state-success/10 rounded-lg text-state-success">
@@ -1932,7 +1932,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             {actionSuccess.meet && (
               <div className="p-2 bg-state-success/10 text-state-success text-xs rounded border border-state-success/25 space-y-1.5 motion-enter-down">
                 <p className="font-bold">Virtual Workspace Room Created</p>
-                <div className="flex items-center justify-between gap-2 p-1.5 bg-surface-50 border border-state-success/25 rounded-lg">
+                <div className="flex items-center justify-between gap-2 p-1.5 bg-canvas border border-state-success/25 rounded-lg">
                   <span className="font-mono text-[10px] text-surface-900 select-all font-bold">{createdMeet?.code}</span>
                   <a href={createdMeet?.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-xs text-state-success-on-solid bg-state-success-solid hover:bg-state-success-solid/90 px-2.5 py-1 rounded-md transition-all active:scale-95 shadow-sm">
                     Join Call <ExternalLink className="w-2.5 h-2.5" />
@@ -1956,7 +1956,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         </div>
 
         {/* Google Tasks Follow-ups */}
-        <div id="tasks-creation-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
+        <div id="tasks-creation-card" className="flex flex-col justify-between p-5 bg-canvas border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="p-2.5 bg-primary-50 rounded-lg text-primary-600">
@@ -1993,7 +1993,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         </div>
 
         {/* Gmail Report Dispatch & Contact Picker */}
-        <div id="gmail-dispatch-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
+        <div id="gmail-dispatch-card" className="flex flex-col justify-between p-5 bg-canvas border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="p-2.5 bg-state-error/10 rounded-lg text-state-error">
@@ -2019,7 +2019,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   <select 
                     value={selectedContactEmail}
                     onChange={(e) => setSelectedContactEmail(e.target.value)}
-                    className="w-full text-xs p-1.5 bg-surface-50 border border-border-control rounded text-surface-800 pr-8 appearance-none focus:outline-primary-500 cursor-pointer"
+                    className="w-full text-xs p-1.5 bg-canvas border border-border-control rounded text-surface-800 pr-8 appearance-none focus:outline-primary-500 cursor-pointer"
                   >
                     {contacts.map((c, idx) => (
                       <option key={idx} value={c.email}>{c.name} ({c.email})</option>
@@ -2061,7 +2061,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         </div>
 
         {/* Google Forms Site Survey Card */}
-        <div id="forms-creation-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
+        <div id="forms-creation-card" className="flex flex-col justify-between p-5 bg-canvas border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="p-2.5 bg-primary-50 rounded-lg text-primary-600">
@@ -2101,7 +2101,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         </div>
 
         {/* Google Drive Asset Storage Card */}
-        <div id="drive-assets-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
+        <div id="drive-assets-card" className="flex flex-col justify-between p-5 bg-canvas border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="p-2.5 bg-state-info/10 rounded-lg text-state-info">
@@ -2117,7 +2117,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
             </div>
 
             {driveFolderId && (
-              <div className="p-2.5 bg-surface-50 border border-surface-200 rounded text-[10px] space-y-1 font-mono max-h-32 overflow-y-auto">
+              <div className="p-2.5 bg-canvas border border-surface-200 rounded text-[10px] space-y-1 font-mono max-h-32 overflow-y-auto">
                 <span className="font-bold text-surface-700 block text-caption uppercase tracking-wider mb-1">Backup folder: {`Property_Intelligence_ERF_${parcel.erfNumber || parcel.id}`}</span>
                 {driveFiles.length > 0 ? (
                   driveFiles.map((f, idx) => (
@@ -2248,7 +2248,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         </div>
 
         {/* Google Chat Operational Alerts Card */}
-        <div id="chat-alerts-card" className="flex flex-col justify-between p-5 bg-surface-50 border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
+        <div id="chat-alerts-card" className="flex flex-col justify-between p-5 bg-canvas border border-surface-200 hover:border-primary-400 rounded-xl transition-all duration-300 hover:shadow-md">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="p-2.5 bg-state-info/10 rounded-lg text-state-info">
@@ -2275,7 +2275,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   <select 
                     value={selectedChatSpaceId}
                     onChange={(e) => setSelectedChatSpaceId(e.target.value)}
-                    className="w-full text-xs p-1.5 bg-surface-50 border border-border-control rounded text-surface-800 pr-8 appearance-none focus:outline-primary-500 cursor-pointer"
+                    className="w-full text-xs p-1.5 bg-canvas border border-border-control rounded text-surface-800 pr-8 appearance-none focus:outline-primary-500 cursor-pointer"
                   >
                     {chatSpaces.map((s, idx) => (
                       <option key={idx} value={s.id}>{s.name}</option>
@@ -2332,7 +2332,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
         </div>
 
         {/* Intelligence & CRM Portal (Cloud SQL / Firebase Sync) */}
-        <div id="intelligence-leads-portal-card" className="col-span-1 md:col-span-2 p-6 bg-surface-50 border border-surface-200 rounded-xl space-y-4">
+        <div id="intelligence-leads-portal-card" className="col-span-1 md:col-span-2 p-6 bg-canvas border border-surface-200 rounded-xl space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-surface-200 pb-4">
             <div className="space-y-1">
               <h4 className="font-bold text-surface-900 flex items-center gap-2">
@@ -2349,7 +2349,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               <button
                 onClick={() => setActiveRelationalTab('notes')}
                 className={`flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-md transition-all ${
-                  activeRelationalTab === 'notes' ? 'bg-surface-50 shadow text-surface-900' : 'text-surface-500 hover:text-surface-800'
+                  activeRelationalTab === 'notes' ? 'bg-canvas shadow text-surface-900' : 'text-surface-500 hover:text-surface-800'
                 }`}
               >
                 <StickyNote className="w-3.5 h-3.5" />
@@ -2358,7 +2358,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               <button
                 onClick={() => setActiveRelationalTab('observations')}
                 className={`flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-md transition-all ${
-                  activeRelationalTab === 'observations' ? 'bg-surface-50 shadow text-surface-900' : 'text-surface-500 hover:text-surface-800'
+                  activeRelationalTab === 'observations' ? 'bg-canvas shadow text-surface-900' : 'text-surface-500 hover:text-surface-800'
                 }`}
               >
                 <ClipboardList className="w-3.5 h-3.5" />
@@ -2367,7 +2367,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               <button
                 onClick={() => setActiveRelationalTab('leads')}
                 className={`flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-md transition-all ${
-                  activeRelationalTab === 'leads' ? 'bg-surface-50 shadow text-surface-900' : 'text-surface-500 hover:text-surface-800'
+                  activeRelationalTab === 'leads' ? 'bg-canvas shadow text-surface-900' : 'text-surface-500 hover:text-surface-800'
                 }`}
               >
                 <UserPlus className="w-3.5 h-3.5" />
@@ -2382,7 +2382,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 
                 {/* Form to add Note */}
-                <form onSubmit={handleAddNote} className="bg-surface-50 p-4 rounded-lg border border-surface-200 space-y-3">
+                <form onSubmit={handleAddNote} className="bg-canvas p-4 rounded-lg border border-surface-200 space-y-3">
                   <h5 className="font-semibold text-xs text-surface-800 uppercase tracking-wider">New Intelligence Note</h5>
                   
                   <div className="space-y-1">
@@ -2410,7 +2410,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                     <span className="text-[10px] text-surface-500 font-medium shrink-0">Card Color:</span>
                     <div className="flex items-center gap-1">
                       {[
-                        { name: 'white', class: 'bg-surface-50 border-surface-300' },
+                        { name: 'white', class: 'bg-canvas border-surface-300' },
                         { name: 'yellow', class: 'bg-state-warning/20 border-state-warning/50' },
                         { name: 'blue', class: 'bg-state-info/20 border-state-info/50' },
                         { name: 'green', class: 'bg-state-success/20 border-state-success/50' },
@@ -2475,7 +2475,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   ) : dbNotes.length > 0 ? (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[280px] overflow-y-auto pr-1">
                       {dbNotes.map((note) => {
-                        let colorClass = 'bg-surface-50 border-surface-200';
+                        let colorClass = 'bg-canvas border-surface-200';
                         if (note.color === 'yellow') colorClass = 'bg-state-warning/10 border-state-warning/30 text-surface-900';
                         if (note.color === 'blue') colorClass = 'bg-state-info/10 border-state-info/30 text-surface-900';
                         if (note.color === 'green') colorClass = 'bg-state-success/10 border-state-success/30 text-surface-900';
@@ -2553,7 +2553,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 
                 {/* Form to record Observation */}
-                <form onSubmit={handleAddObservation} className="bg-surface-50 p-4 rounded-lg border border-surface-200 space-y-3">
+                <form onSubmit={handleAddObservation} className="bg-canvas p-4 rounded-lg border border-surface-200 space-y-3">
                   <h5 className="font-semibold text-xs text-surface-800 uppercase tracking-wider">Add Land Assessment Log</h5>
                   
                   <div className="space-y-1">
@@ -2572,7 +2572,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                     <select
                       value={newObservationRisk}
                       onChange={(e) => setNewObservationRisk(e.target.value)}
-                      className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 bg-surface-50"
+                      className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 bg-canvas"
                     >
                       <option value="low">Low Risk - Compliant State</option>
                       <option value="medium">Medium Risk - Requires Verification</option>
@@ -2580,7 +2580,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                     </select>
                   </div>
 
-                  <div className="p-2 bg-surface-50 border border-surface-100 rounded text-caption text-surface-500 flex items-center gap-1.5">
+                  <div className="p-2 bg-canvas border border-surface-100 rounded text-caption text-surface-500 flex items-center gap-1.5">
                     <MapPin className="w-3 h-3 text-surface-400 shrink-0" />
                     <span>Auto-tagging current coordinates: <strong>{parcel?.lat || 'N/A'}, {parcel?.lng || 'N/A'}</strong></span>
                   </div>
@@ -2612,7 +2612,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                         }
 
                         return (
-                          <div key={obs.id} className="p-3 bg-surface-50 border border-surface-200 rounded-lg space-y-1.5 flex flex-col justify-between">
+                          <div key={obs.id} className="p-3 bg-canvas border border-surface-200 rounded-lg space-y-1.5 flex flex-col justify-between">
                             <div className="flex items-start justify-between gap-2">
                               <p className="text-xs text-surface-800 leading-normal font-medium flex-1">
                                 {obs.observationText}
@@ -2652,7 +2652,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 
                 {/* Form to record Lead */}
-                <form onSubmit={handleAddLead} className="bg-surface-50 p-4 rounded-lg border border-surface-200 space-y-3">
+                <form onSubmit={handleAddLead} className="bg-canvas p-4 rounded-lg border border-surface-200 space-y-3">
                   <h5 className="font-semibold text-xs text-surface-800 uppercase tracking-wider">Register Deal/Lead Link</h5>
                   
                   <div className="space-y-1">
@@ -2694,7 +2694,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       <select
                         value={newLeadInterest}
                         onChange={(e) => setNewLeadInterest(e.target.value)}
-                        className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 bg-surface-50"
+                        className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 bg-canvas"
                       >
                         <option value="cold">Cold Inquiry</option>
                         <option value="warm">Warm Prospect</option>
@@ -2741,7 +2741,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                         }
 
                         return (
-                          <div key={lead.id} className="p-3.5 bg-surface-50 border border-surface-200 rounded-lg space-y-2">
+                          <div key={lead.id} className="p-3.5 bg-canvas border border-surface-200 rounded-lg space-y-2">
                             <div className="flex items-start justify-between gap-1.5">
                               <div>
                                 <h6 className="font-bold text-xs text-surface-900 flex items-center gap-1.5">
@@ -2760,7 +2760,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                             </div>
                             
                             {lead.notes && (
-                              <p className="text-[11px] text-surface-600 bg-surface-50 p-2 rounded leading-relaxed border border-surface-100">
+                              <p className="text-[11px] text-surface-600 bg-canvas p-2 rounded leading-relaxed border border-surface-100">
                                 {lead.notes}
                               </p>
                             )}
@@ -2786,7 +2786,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
       </div>
       
       {/* Information footer */}
-      <div className="p-4 bg-surface-50 border border-surface-200 rounded-xl flex items-start gap-3">
+      <div className="p-4 bg-canvas border border-surface-200 rounded-xl flex items-start gap-3">
         <Info className="w-5 h-5 text-primary-500 shrink-0 mt-0.5" />
         <div className="space-y-1">
           <p className="text-xs font-semibold text-surface-800">Least-Privilege Cadastral Security Integration</p>
