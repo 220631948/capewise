@@ -229,7 +229,13 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
         container.textContent?.includes('MPBL §35 Second-Dwelling Rights Apply to SR1 and SR2 Zones Only')
       );
       assert.ok(container.querySelector('a[href="/app/map"]'), 'Must link to /app/map');
-      assert.ok(container.querySelector('a[href="/sign-in"]'), 'Must link to /sign-in');
+      const signInLink = container.querySelector('a[href^="/sign-in"]');
+      assert.ok(signInLink, 'Must link to /sign-in');
+      assert.strictEqual(
+        signInLink.getAttribute('href'),
+        '/sign-in?returnTo=%2Fsecond-dwelling%3Fzone%3DGB1%26area%3D800',
+        'Sign-in link must preserve the current screener route in ?returnTo=',
+      );
     } finally {
       await act(async () => {
         root.unmount();
