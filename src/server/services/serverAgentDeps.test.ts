@@ -83,7 +83,7 @@ describe('Server services & shared createServerAgentDeps wiring', () => {
     }
   });
 
-  it('createServerAgentDeps wires all 5 live adapters and registers all 23 tools', () => {
+  it('createServerAgentDeps wires all 5 live adapters and registers all 24 tools', () => {
     const serverDeps = createServerAgentDeps({
       getDb: () => null,
       fetchImpl: (async () => new Response('{}', { status: 200 })) as unknown as typeof fetch,
@@ -98,7 +98,7 @@ describe('Server services & shared createServerAgentDeps wiring', () => {
     assert.equal(typeof serverDeps.bylawRagSearch, 'function');
 
     const registry = createDefaultRegistry(serverDeps);
-    assert.equal(registry.length, 23);
+    assert.equal(registry.length, 24);
   });
 
   it('createAgentStreamHandlers forwards createEngineDeps live adapters into createEngine', async () => {

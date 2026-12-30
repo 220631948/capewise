@@ -55,6 +55,7 @@ export const SUPPORTED_PLANNER_INTENTS: readonly AgentIntent[] = [
   'parcels_in_buffer',
   'zoning_at_point',
   'valuation_lookup',
+  'municipal_rates_estimate',
   'tax_udz_inquiry',
   'development_precedent',
   'heritage_status',
@@ -165,6 +166,11 @@ const PLANNER_TOOL_CATALOG: readonly PlannerToolCatalogEntry[] = [
     inputDoc: '{ center: [lng, lat], yearBuilt?: number, structureAgeYears?: number }',
   },
   {
+    name: 'coct_municipal_rates',
+    summary: 'Computes City of Cape Town FY2026/27 post-SAPOA municipal rates with optional FY2025 comparison, rebate-cap flags, sanity warnings, and Annexure 6 utility gating. Accepts optional zoningCode from cct_zoning via $step reference.',
+    inputDoc: '{ marketValueZar?: number, category?: "residential" | "commercial" | "industrial", zoningCode?: string | { $step: string, field: "zoneCode", optional?: true }, compareFy2025?: boolean, includeFixedUtilities?: boolean, meterSizeMm?: number }',
+  },
+  {
     name: 'bylaw_rag_search',
     summary: 'Searches DMS 2015, MPBL 2015, and SPLUMA statutory clauses plus tenant-scoped parcel notes and field observations.',
     inputDoc: '{ query: string, zoningCodes?: string[], sectionRef?: string, erfNumber?: string, center?: [lng, lat], radiusMeters?: number }',
@@ -220,6 +226,7 @@ PLANNING RULES:
 - Coordinates are standard WGS84 EPSG:4326: [longitude, latitude]. Cape Town is around lng: 18.42, lat: -33.92. Never emit [0, 0].
 - Cap total steps at 1 to 7 steps plus 1 terminal evidence_compile step (maximum 8 steps).
 - Steps can reference outputs of strictly earlier steps via JSON reference: { "$step": "1", "field": "geometry" }.
+- For map-anchored municipal rates queries where rating category is omitted, chain step 1 cct_zoning({ lngLat: center }) into step 2 coct_municipal_rates({ marketValueZar, zoningCode: { "$step": "1", "field": "zoneCode", "optional": true }, compareFy2025: true }), followed by evidence_compile. If marketValueZar is omitted, include cct_valuations alongside cct_zoning so coct_municipal_rates reports the inferred category and prompts for a ZAR valuation.
 - Terminal step MUST always be evidence_compile with { items: [], notes: "..." }.
 - Output MUST be valid JSON conforming to the requested schema.
 `;
