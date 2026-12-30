@@ -212,7 +212,7 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
                         focusAfterDelete(item.id);
                         removeFromCompare(item.id);
                       }}
-                      className="bg-surface-50/80 hover:bg-state-error/15 hover:text-state-error text-surface-400 rounded-lg shadow-sm backdrop-blur-sm border border-surface-200"
+                      className="bg-surface-50/80 hover:bg-state-error/15 hover:text-state-error text-fg-secondary rounded-lg shadow-sm backdrop-blur-sm border border-surface-200"
                     />
                   </div>
 
