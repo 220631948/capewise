@@ -81,6 +81,7 @@ export type AgentIntent =
   | 'parcels_in_buffer'
   | 'zoning_at_point'
   | 'valuation_lookup'
+  | 'municipal_rates_estimate'
   | 'tax_udz_inquiry'
   | 'development_precedent'
   | 'heritage_status'

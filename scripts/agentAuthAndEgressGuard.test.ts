@@ -8,8 +8,9 @@
  * RESPONSIBILITIES:
  *   - Reject all 19 requiresAuth: true tools when ctx.userId is empty,
  *     whitespace, or 'anonymous' without invoking tool.handler.
- *   - Allow all 4 requiresAuth: false tools (tax_udz_simulator, flood_risk,
- *     env_airquality, env_solar) to run without an authenticated userId.
+ *   - Allow all 5 requiresAuth: false tools (coct_municipal_rates,
+ *     tax_udz_simulator, flood_risk, env_airquality, env_solar) to run without
+ *     an authenticated userId.
  *   - Enforce HTTPS-only, exact hostname membership in tool.egress, and block
  *     all fetches when tool.egress is empty.
  *   - Verify relative URLs (e.g. /api/places/nearbySearch in
@@ -70,7 +71,7 @@ function makeDeps(fetchImpl?: typeof fetch): AgentEngineDeps {
 }
 
 describe('AgentEngine.run requiresAuth guard', () => {
-  it('registry keeps 19 requiresAuth: true tools and 4 requiresAuth: false tools', () => {
+  it('registry keeps 19 requiresAuth: true tools and 5 requiresAuth: false tools', () => {
     const registry = createDefaultRegistry(makeDeps());
     const authRequired = registry.filter((t) => t.requiresAuth);
     const publicTools = registry
@@ -80,6 +81,7 @@ describe('AgentEngine.run requiresAuth guard', () => {
 
     assert.strictEqual(authRequired.length, 19);
     assert.deepStrictEqual(publicTools, [
+      'coct_municipal_rates',
       'env_airquality',
       'env_solar',
       'flood_risk',
