@@ -2,18 +2,23 @@
 # FILE: .github/workflows/deploy-production.yml
 # PURPOSE:
 #   Production release pipeline: validate, deploy Azure App Service
-#   (Express bundle) and Firebase Hosting (SPA) in parallel, then run
-#   the post-deploy smoke test. Triggers on trunk pushes and manual
-#   dispatch with target selection.
+#   (Express API + Valhalla localhost sidecar containers via ACR) and
+#   Firebase Hosting (SPA), then run the post-deploy smoke test.
+#   Triggers on manual dispatch with target selection.
 #
 # RESPONSIBILITIES:
 #   - Gate releases on lint/typecheck/tests before any deploy
+#   - Build prebuilt Western Cape Valhalla tiles and bake immutable images
+#   - Push Express API and version-tagged Valhalla images to ACR
+#   - Deploy Azure App Service sidecar configuration to capewise-fd-dev-api
+#     with VALHALLA_ROUTING_URL=http://127.0.0.1:8002
 #   - Serialize production runs (no overlapping deploys)
 #
 # ARCHITECTURE ROLE:
-#   Release executor; reads build artifacts from npm run build.
-#   Secrets AZURE_WEBAPP_PUBLISH_PROFILE + FIREBASE_SERVICE_ACCOUNT
-#   must be provisioned or deploy jobs fail (by design, loudly).
+#   Release executor; builds Express API and tile-baked Valhalla containers
+#   from npm run build and infra/valhalla/build-western-cape-tiles.sh.
+#   Secrets ACR_LOGIN_SERVER, ACR_USERNAME, ACR_PASSWORD, AZURE_CREDENTIALS,
+#   and FIREBASE_SERVICE_ACCOUNT must be provisioned or deploy jobs fail loudly.
 #
 # KEY ELEMENTS:
 #   - jobs.validate_and_test/deploy_azure/deploy_firebase/smoke_test
@@ -21,13 +26,13 @@
 # DEPENDENCIES:
 #   - actions/checkout@v4, ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
 #   - ./.github/actions/run-gates (ESLint + npm run typecheck)
-#   - azure/webapps-deploy@v3, FirebaseExtended/action-hosting-deploy@v0
+#   - docker, az CLI (preinstalled on ubuntu-latest), FirebaseExtended/action-hosting-deploy@v0
 #
 # DATA FLOW:
 #   Input:
-#     Trunk push or workflow_dispatch (target, skip_tests)
+#     workflow_dispatch (target, skip_tests)
 #   Output:
-#     Live Azure API + Firebase SPA, verified by smoke test
+#     Live Azure App Service (API + Valhalla sidecar) + Firebase SPA, verified by smoke test
 #
 # CHANGE NOTES:
 #   - Concurrency group has no cancel: queued deploys serialize
@@ -39,10 +44,14 @@
 #     `npm run test:all` (which delegates to `npm run test:discover`).
 #   - 2026-12-26: validate_and_test delegates ESLint and TypeScript typecheck to
 #     `./.github/actions/run-gates` to stay aligned with `.github/workflows/ci.yml`.
+#   - 2026-12-30: migrated deploy_azure from zip deploy to ACR container images
+#     (Express API main container + tile-baked Valhalla localhost sidecar on :8002)
+#     with VALHALLA_ROUTING_URL=http://127.0.0.1:8002 and ACCESSIBILITY_ROUTING_TIMEOUT_MS=2000.
 #
 # AI AGENT NOTES:
 #   - Never add push triggers on feature branches here
 #   - Deploy secrets are settings-side; absence fails loud, not silent
+#   - Keep Valhalla sidecar port 8002 internal loopback only (isMain: false)
 # ============================================================
 
 name: Production Deployment (Firebase & Azure)
@@ -93,11 +102,11 @@ jobs:
         run: npm run test:all
 
   deploy_azure:
-    name: Deploy to Azure App Service (Express API)
+    name: Deploy to Azure App Service (Express API + Valhalla Sidecar)
     needs: validate_and_test
     if: ${{ inputs.target == 'all' || inputs.target == 'azure-only' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     environment: production
     steps:
       - name: Checkout repository
@@ -117,15 +126,155 @@ jobs:
           VITE_SENTRY_RELEASE: capewise@${{ github.sha }}
         run: npm run build
 
-      - name: Package Azure App Service Zip
-        run: bash scripts/package-azure-artifact.sh azure-app.zip
+      - name: Build and stage Western Cape Valhalla tiles
+        shell: bash
+        env:
+          WESTERN_CAPE_EXTRACT_VERSION: ${{ vars.WESTERN_CAPE_EXTRACT_VERSION || 'OSM_WESTERN_CAPE_2026_Q4' }}
+          WESTERN_CAPE_OSM_URL: ${{ vars.WESTERN_CAPE_OSM_URL || 'https://download.geofabrik.de/africa/south-africa-latest.osm.pbf' }}
+        run: |
+          set -euo pipefail
+          TILE_ROOT="${RUNNER_TEMP}/valhalla-tiles"
+          VALHALLA_TILE_ROOT="${TILE_ROOT}" \
+            WESTERN_CAPE_EXTRACT_VERSION="${WESTERN_CAPE_EXTRACT_VERSION}" \
+            WESTERN_CAPE_OSM_URL="${WESTERN_CAPE_OSM_URL}" \
+            bash infra/valhalla/build-western-cape-tiles.sh
+          mkdir -p infra/valhalla/tiles
+          for artifact in valhalla_tiles.tar valhalla.json manifest.json; do
+            if [ -f "${TILE_ROOT}/active/${artifact}" ]; then
+              cp "${TILE_ROOT}/active/${artifact}" "infra/valhalla/tiles/${artifact}"
+            fi
+          done
+          if [ -d "${TILE_ROOT}/active/valhalla_tiles" ]; then
+            cp -r "${TILE_ROOT}/active/valhalla_tiles" "infra/valhalla/tiles/valhalla_tiles"
+          fi
 
-      - name: Deploy to Azure WebApp
-        uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3
-        with:
-          app-name: capewise-fd-dev-api
-          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
-          package: azure-app.zip
+      - name: Build and push API and Valhalla images to Azure Container Registry
+        shell: bash
+        env:
+          ACR_LOGIN_SERVER: ${{ secrets.ACR_LOGIN_SERVER }}
+          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+          API_IMAGE_TAG: ${{ github.sha }}
+          WESTERN_CAPE_EXTRACT_VERSION: ${{ vars.WESTERN_CAPE_EXTRACT_VERSION || 'OSM_WESTERN_CAPE_2026_Q4' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ACR_LOGIN_SERVER}" ] || [ -z "${ACR_USERNAME}" ] || [ -z "${ACR_PASSWORD}" ]; then
+            echo "ERROR: ACR_LOGIN_SERVER, ACR_USERNAME, and ACR_PASSWORD secrets must be configured." >&2
+            exit 1
+          fi
+          printf '%s' "${ACR_PASSWORD}" | docker login "${ACR_LOGIN_SERVER}" -u "${ACR_USERNAME}" --password-stdin
+
+          API_IMAGE="${ACR_LOGIN_SERVER}/capewise-api:${API_IMAGE_TAG}"
+          API_LATEST="${ACR_LOGIN_SERVER}/capewise-api:latest"
+          VALHALLA_IMAGE="${ACR_LOGIN_SERVER}/capewise-valhalla:${WESTERN_CAPE_EXTRACT_VERSION}"
+
+          docker build -f Dockerfile -t "${API_IMAGE}" -t "${API_LATEST}" .
+          docker build \
+            -f infra/valhalla/Dockerfile \
+            --build-arg "WESTERN_CAPE_EXTRACT_VERSION=${WESTERN_CAPE_EXTRACT_VERSION}" \
+            --build-arg "PREBUILT_TILES_DIR=tiles" \
+            --build-arg "REQUIRE_BAKED_TILES=true" \
+            -t "${VALHALLA_IMAGE}" \
+            infra/valhalla
+
+          docker push "${API_IMAGE}"
+          docker push "${API_LATEST}"
+          docker push "${VALHALLA_IMAGE}"
+
+      - name: Deploy App Service sidecars and configure VALHALLA_ROUTING_URL
+        shell: bash
+        env:
+          AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'capewise-storage-rg' }}
+          AZURE_WEBAPP_NAME: capewise-fd-dev-api
+          ACR_LOGIN_SERVER: ${{ secrets.ACR_LOGIN_SERVER }}
+          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+          API_IMAGE_TAG: ${{ github.sha }}
+          WESTERN_CAPE_EXTRACT_VERSION: ${{ vars.WESTERN_CAPE_EXTRACT_VERSION || 'OSM_WESTERN_CAPE_2026_Q4' }}
+          ACCESSIBILITY_ROUTING_TIMEOUT_MS: '2000'
+        run: |
+          set -euo pipefail
+          if [ -z "${AZURE_CREDENTIALS}" ]; then
+            echo "ERROR: AZURE_CREDENTIALS secret must be configured." >&2
+            exit 1
+          fi
+
+          CLIENT_ID="$(jq -r '.clientId' <<< "${AZURE_CREDENTIALS}")"
+          CLIENT_SECRET="$(jq -r '.clientSecret' <<< "${AZURE_CREDENTIALS}")"
+          TENANT_ID="$(jq -r '.tenantId' <<< "${AZURE_CREDENTIALS}")"
+          SUBSCRIPTION_ID="$(jq -r '.subscriptionId' <<< "${AZURE_CREDENTIALS}")"
+
+          az login --service-principal -u "${CLIENT_ID}" -p "${CLIENT_SECRET}" --tenant "${TENANT_ID}" >/dev/null
+          az account set --subscription "${SUBSCRIPTION_ID}"
+
+          API_IMAGE="${ACR_LOGIN_SERVER}/capewise-api:${API_IMAGE_TAG}"
+          VALHALLA_IMAGE="${ACR_LOGIN_SERVER}/capewise-valhalla:${WESTERN_CAPE_EXTRACT_VERSION}"
+          SITE_URI="/subscriptions/${SUBSCRIPTION_ID}/resourceGroups/${AZURE_RESOURCE_GROUP}/providers/Microsoft.Web/sites/${AZURE_WEBAPP_NAME}"
+
+          MAIN_BODY="$(jq -n \
+            --arg image "${API_IMAGE}" \
+            --arg user "${ACR_USERNAME}" \
+            --arg pass "${ACR_PASSWORD}" \
+            '{
+              properties: {
+                image: $image,
+                targetPort: "8080",
+                isMain: true,
+                authType: "UserCredentials",
+                userName: $user,
+                passwordSecret: $pass
+              }
+            }')"
+
+          # Sidecar container (isMain: false) shares localhost (127.0.0.1:8002)
+          # with the Express API and never accepts public ingress.
+          SIDECAR_BODY="$(jq -n \
+            --arg image "${VALHALLA_IMAGE}" \
+            --arg user "${ACR_USERNAME}" \
+            --arg pass "${ACR_PASSWORD}" \
+            --arg version "${WESTERN_CAPE_EXTRACT_VERSION}" \
+            '{
+              properties: {
+                image: $image,
+                targetPort: "8002",
+                isMain: false,
+                authType: "UserCredentials",
+                userName: $user,
+                passwordSecret: $pass,
+                environmentVariables: [
+                  { name: "WESTERN_CAPE_EXTRACT_VERSION", value: $version },
+                  { name: "tile_urls", value: "" },
+                  { name: "serve_tiles", value: "True" },
+                  { name: "use_tiles_ignore_pbf", value: "True" },
+                  { name: "force_rebuild", value: "False" },
+                  { name: "build_tar", value: "False" },
+                  { name: "server_threads", value: "4" }
+                ]
+              }
+            }')"
+
+          az rest --method PUT \
+            --uri "https://management.azure.com${SITE_URI}/sitecontainers/main?api-version=2023-12-01" \
+            --body "${MAIN_BODY}" >/dev/null
+
+          az rest --method PUT \
+            --uri "https://management.azure.com${SITE_URI}/sitecontainers/valhalla-routing?api-version=2023-12-01" \
+            --body "${SIDECAR_BODY}" >/dev/null
+
+          az webapp config appsettings set \
+            --resource-group "${AZURE_RESOURCE_GROUP}" \
+            --name "${AZURE_WEBAPP_NAME}" \
+            --settings \
+              WEBSITES_PORT=8080 \
+              PORT=8080 \
+              VALHALLA_ROUTING_URL=http://127.0.0.1:8002 \
+              "VALHALLA_NETWORK_VERSION=${WESTERN_CAPE_EXTRACT_VERSION}" \
+              "ACCESSIBILITY_ROUTING_TIMEOUT_MS=${ACCESSIBILITY_ROUTING_TIMEOUT_MS}" >/dev/null
+
+          az webapp restart \
+            --resource-group "${AZURE_RESOURCE_GROUP}" \
+            --name "${AZURE_WEBAPP_NAME}" >/dev/null
 
   deploy_firebase:
     name: Deploy to Firebase Hosting (Vite SPA)

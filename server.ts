@@ -678,7 +678,11 @@ import { createDevelopmentPrecedentRouter } from './src/server/routes/developmen
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
 import { createFirestoreWatchlistMonitorStore } from './src/server/services/watchlistMonitorService.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
-import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
+import {
+  DEFAULT_ROUTING_HEALTH_TIMEOUT_MS,
+  registerHealthRoute,
+} from './src/server/routes/healthRoute.ts';
+import type { ValhallaNetworkProvider } from './src/services/urban/ValhallaNetworkProvider.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
 import { createConfiguredAccessibilityScorecardService } from './src/server/accessibilityServiceFactory.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
@@ -1265,9 +1269,18 @@ async function startServer() {
     createCctCadastreProxyHandler()
   );
 
+  let accessibilityRoutingProvider: ValhallaNetworkProvider | null = null;
+
   // Health Check — registered unconditionally before the dev/prod branch so
   // /api/health answers in production (dist) as well as dev (Vite middleware).
-  registerHealthRoute(app, { getAdminApp });
+  registerHealthRoute(app, {
+    getAdminApp,
+    checkRoutingHealth: () =>
+      accessibilityRoutingProvider
+        ? accessibilityRoutingProvider.checkHealth(DEFAULT_ROUTING_HEALTH_TIMEOUT_MS)
+        : Promise.resolve(null),
+    routingHealthTimeoutMs: DEFAULT_ROUTING_HEALTH_TIMEOUT_MS,
+  });
 
   // ---------------------------------------------------------------------------
   // Development auth bootstrap (OPT-IN, default OFF)
@@ -5634,7 +5647,11 @@ async function startServer() {
       requireAuthMiddleware: requireAuth(),
     }),
   );
-  const { service: accessibilityScorecardService } = createConfiguredAccessibilityScorecardService();
+  const {
+    service: accessibilityScorecardService,
+    routingProvider: configuredRoutingProvider,
+  } = createConfiguredAccessibilityScorecardService();
+  accessibilityRoutingProvider = configuredRoutingProvider;
   app.use('/api/accessibility/scorecard', mapsLimiter);
   app.use(createAccessibilityRouter(accessibilityScorecardService, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);

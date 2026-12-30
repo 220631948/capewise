@@ -49,7 +49,11 @@ import { LocalAmenityCatalog } from '../src/services/urban/LocalAmenityCatalog.t
 import { AccessibilityScorecardService } from '../src/services/urban/AccessibilityScorecardService.ts';
 import { scorecardToIsochronesGeoJSON } from '../src/services/urban/scorecardGeoJson.ts';
 import { createAccessibilityRouter } from '../src/server/routes/accessibilityRoutes.ts';
-import { createConfiguredAccessibilityScorecardService } from '../src/server/accessibilityServiceFactory.ts';
+import {
+  createConfiguredAccessibilityScorecardService,
+  DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS
+} from '../src/server/accessibilityServiceFactory.ts';
+import { evaluateRoutingHealthPayload } from './smoke-test-deployment.ts';
 import { FifteenMinuteCityService } from '../src/services/planning/FifteenMinuteCityService.ts';
 import { ParcelPotentialService } from '../src/services/planning/ParcelPotentialService.ts';
 import { buildAmenityCatalogSnapshot, writeAmenityCatalogSnapshot } from './data/refresh-amenity-catalog.ts';
@@ -412,5 +416,76 @@ describe('Self-hosted Cape Town pedestrian routing engine', () => {
     } finally {
       await valhalla.close();
     }
+  });
+
+  test('default ACCESSIBILITY_ROUTING_TIMEOUT_MS exceeds 250ms so cold 15-minute isochrones succeed', async () => {
+    assert.ok(
+      DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS >= 2000,
+      `Expected default timeout >= 2000ms, got ${DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS}ms`
+    );
+    const valhalla = await startMockValhallaServer({
+      delayMs: 320,
+      networkVersionHeader: ACTIVE_EXTRACT_VERSION
+    });
+    try {
+      const { service, routingProvider } = createConfiguredAccessibilityScorecardService({
+        env: {
+          VALHALLA_ROUTING_URL: valhalla.url,
+          VALHALLA_NETWORK_VERSION: ACTIVE_EXTRACT_VERSION
+        }
+      });
+      assert.ok(routingProvider, 'routingProvider should be retained when VALHALLA_ROUTING_URL is set');
+      const scorecard = await service.computeScorecard('SG26-RETREAT-COLD', RETREAT_ORIGIN);
+      assert.equal(scorecard.status, 'available');
+      assert.equal(scorecard.provenance.networkVersion, ACTIVE_EXTRACT_VERSION);
+    } finally {
+      await valhalla.close();
+    }
+  });
+
+  test('smoke-test evaluateRoutingHealthPayload gates deployment on sidecar readiness', () => {
+    const healthy = evaluateRoutingHealthPayload({
+      status: 'ok',
+      routing: {
+        configured: true,
+        healthy: true,
+        networkVersion: ACTIVE_EXTRACT_VERSION,
+        engineVersion: '3.5.1',
+        latencyMs: 12
+      }
+    });
+    assert.equal(healthy.ok, true);
+    assert.equal(healthy.configured, true);
+    assert.equal(healthy.healthy, true);
+    assert.equal(healthy.networkVersion, ACTIVE_EXTRACT_VERSION);
+
+    const unhealthy = evaluateRoutingHealthPayload({
+      status: 'ok',
+      routing: {
+        configured: true,
+        healthy: false,
+        networkVersion: ACTIVE_EXTRACT_VERSION,
+        engineVersion: null,
+        latencyMs: 500,
+        reason: 'Routing container unreachable.'
+      }
+    });
+    assert.equal(unhealthy.ok, false);
+    assert.equal(unhealthy.configured, true);
+    assert.equal(unhealthy.healthy, false);
+
+    const unconfigured = evaluateRoutingHealthPayload({
+      status: 'ok',
+      routing: {
+        configured: false,
+        healthy: false,
+        networkVersion: null,
+        engineVersion: null,
+        latencyMs: null
+      }
+    });
+    assert.equal(unconfigured.ok, false);
+    assert.equal(unconfigured.configured, false);
+    assert.equal(unconfigured.healthy, false);
   });
 });

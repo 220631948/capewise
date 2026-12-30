@@ -102,3 +102,115 @@ test('registerHealthRoute serves GET /api/health publicly (no auth middleware)',
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 });
+
+test('registerHealthRoute surfaces Valhalla routing health while preserving liveness fields', async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'test';
+  const express = (await import('express')).default;
+  const app = express();
+  registerHealthRoute(app, {
+    ...makeDeps(true),
+    checkRoutingHealth: async () => ({
+      healthy: true,
+      networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+      engineVersion: '3.5.1',
+      latencyMs: 14,
+    }),
+  });
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const port = (srv.address() as { port: number }).port;
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/health`);
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as Record<string, any>;
+    assert.equal(body.status, 'ok');
+    assert.equal(body.hasAdmin, true);
+    assert.equal(typeof body.timestamp, 'string');
+    assert.equal(body.mode, 'test');
+    assert.deepEqual(body.routing, {
+      configured: true,
+      healthy: true,
+      networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+      engineVersion: '3.5.1',
+      latencyMs: 14,
+    });
+  } finally {
+    if (prevNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = prevNodeEnv;
+    }
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('registerHealthRoute reports unconfigured routing without failing liveness', async () => {
+  const express = (await import('express')).default;
+  const app = express();
+  registerHealthRoute(app, {
+    ...makeDeps(false),
+    checkRoutingHealth: async () => null,
+  });
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const port = (srv.address() as { port: number }).port;
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/health`);
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as Record<string, any>;
+    assert.equal(body.status, 'ok');
+    assert.equal(body.hasAdmin, false);
+    assert.equal(body.routing.configured, false);
+    assert.equal(body.routing.healthy, false);
+    assert.equal(body.routing.networkVersion, null);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('registerHealthRoute bounds slow routing health probes so container liveness never stalls', async () => {
+  const express = (await import('express')).default;
+  const app = express();
+  registerHealthRoute(app, {
+    ...makeDeps(true),
+    routingHealthTimeoutMs: 25,
+    checkRoutingHealth: () =>
+      new Promise((resolve) => {
+        const t = setTimeout(
+          () =>
+            resolve({
+              healthy: true,
+              networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+              engineVersion: '3.5.1',
+              latencyMs: 500,
+            }),
+          500
+        );
+        t.unref();
+      }),
+  });
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  srv.listen(0);
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const port = (srv.address() as { port: number }).port;
+  try {
+    const start = Date.now();
+    const res = await fetch(`http://127.0.0.1:${port}/api/health`);
+    const elapsedMs = Date.now() - start;
+    assert.equal(res.status, 200);
+    assert.ok(elapsedMs < 300, `Expected bounded liveness response < 300ms, got ${elapsedMs}ms`);
+    const body = (await res.json()) as Record<string, any>;
+    assert.equal(body.status, 'ok');
+    assert.equal(body.routing.configured, true);
+    assert.equal(body.routing.healthy, false);
+    assert.match(body.routing.reason ?? '', /exceeded 25ms bound/);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});

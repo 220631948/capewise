@@ -1,0 +1,44 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "description": "Azure App Service Linux sidecar manifest for capewise-fd-dev-api: Express API main container (port 8080) + private localhost Valhalla routing sidecar (port 8002, no public ingress). Requires an App Service Plan with >=4 GB RAM (e.g. Premium v3 P1v3) to accommodate Valhalla's 2 GB memory footprint alongside Express.",
+  "siteContainers": [
+    {
+      "name": "main",
+      "properties": {
+        "image": "${ACR_LOGIN_SERVER}/capewise-api:${API_IMAGE_TAG}",
+        "targetPort": "8080",
+        "isMain": true,
+        "authType": "UserCredentials",
+        "userName": "${ACR_USERNAME}",
+        "passwordSecret": "${ACR_PASSWORD}",
+        "environmentVariables": [
+          { "name": "NODE_ENV", "value": "production" },
+          { "name": "PORT", "value": "8080" },
+          { "name": "VALHALLA_ROUTING_URL", "value": "http://127.0.0.1:8002" },
+          { "name": "VALHALLA_NETWORK_VERSION", "value": "${WESTERN_CAPE_EXTRACT_VERSION}" },
+          { "name": "ACCESSIBILITY_ROUTING_TIMEOUT_MS", "value": "2000" }
+        ]
+      }
+    },
+    {
+      "name": "valhalla-routing",
+      "properties": {
+        "image": "${ACR_LOGIN_SERVER}/capewise-valhalla:${WESTERN_CAPE_EXTRACT_VERSION}",
+        "targetPort": "8002",
+        "isMain": false,
+        "authType": "UserCredentials",
+        "userName": "${ACR_USERNAME}",
+        "passwordSecret": "${ACR_PASSWORD}",
+        "environmentVariables": [
+          { "name": "WESTERN_CAPE_EXTRACT_VERSION", "value": "${WESTERN_CAPE_EXTRACT_VERSION}" },
+          { "name": "tile_urls", "value": "" },
+          { "name": "serve_tiles", "value": "True" },
+          { "name": "use_tiles_ignore_pbf", "value": "True" },
+          { "name": "force_rebuild", "value": "False" },
+          { "name": "build_tar", "value": "False" },
+          { "name": "server_threads", "value": "4" }
+        ]
+      }
+    }
+  ]
+}

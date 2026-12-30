@@ -38,7 +38,82 @@
  * ============================================================
  */
 
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { runConnectorContractProbes } from './probe-connector-contracts.ts';
+
+export interface RoutingHealthPayload {
+  configured?: boolean;
+  healthy?: boolean;
+  networkVersion?: string | null;
+  engineVersion?: string | null;
+  latencyMs?: number | null;
+  reason?: string;
+}
+
+export interface RoutingHealthEvaluation {
+  ok: boolean;
+  configured: boolean;
+  healthy: boolean;
+  networkVersion: string | null;
+  detail: string;
+}
+
+export function evaluateRoutingHealthPayload(
+  healthPayload: unknown
+): RoutingHealthEvaluation {
+  const routing = (healthPayload as { routing?: RoutingHealthPayload } | null)?.routing;
+  if (!routing || typeof routing !== 'object') {
+    return {
+      ok: false,
+      configured: false,
+      healthy: false,
+      networkVersion: null,
+      detail: 'Health payload missing routing status object',
+    };
+  }
+  const configured = routing.configured === true;
+  const healthy = routing.healthy === true;
+  const networkVersion =
+    typeof routing.networkVersion === 'string' && routing.networkVersion.trim().length > 0
+      ? routing.networkVersion.trim()
+      : null;
+
+  if (!configured) {
+    return {
+      ok: false,
+      configured: false,
+      healthy: false,
+      networkVersion,
+      detail: routing.reason || 'VALHALLA_ROUTING_URL is not configured on the API host',
+    };
+  }
+  if (!healthy) {
+    return {
+      ok: false,
+      configured: true,
+      healthy: false,
+      networkVersion,
+      detail: routing.reason || 'Valhalla routing sidecar reported unhealthy',
+    };
+  }
+  if (!networkVersion) {
+    return {
+      ok: false,
+      configured: true,
+      healthy: true,
+      networkVersion: null,
+      detail: 'Valhalla routing sidecar did not report an active networkVersion',
+    };
+  }
+  return {
+    ok: true,
+    configured: true,
+    healthy: true,
+    networkVersion,
+    detail: `Valhalla sidecar healthy (${networkVersion}, latency=${routing.latencyMs ?? 'n/a'}ms)`,
+  };
+}
 
 interface ProbeResult {
   ok: boolean;
@@ -126,6 +201,45 @@ async function runSmokeTests() {
   assert(healthRes.data?.status === 'ok', `Health status is 'ok'`, `got ${JSON.stringify(healthRes.data)}`);
   assert(typeof healthRes.data?.timestamp === 'string', `Health timestamp is valid ISO string`);
   console.log(`    API response time: ${healthRes.durationMs}ms`);
+
+  // --- 1b. Valhalla Routing Sidecar Readiness Gate ---
+  console.log('\n--- 1b. Valhalla Routing Sidecar Readiness ---');
+  let routingEval = evaluateRoutingHealthPayload(healthRes.data);
+  if (!routingEval.ok && routingEval.configured) {
+    // Allow brief sidecar warmup after a fresh container rollout
+    const maxRoutingRetries = 6;
+    let routingDelayMs = 3000;
+    for (let attempt = 1; attempt <= maxRoutingRetries; attempt++) {
+      console.warn(
+        `    [ROUTING RETRY ${attempt}/${maxRoutingRetries}] Sidecar not ready (${routingEval.detail}). Retrying in ${routingDelayMs}ms...`
+      );
+      await new Promise((resolve) => setTimeout(resolve, routingDelayMs));
+      const retryRes = await probeWithRetry(healthUrl, {}, 2, 1000);
+      routingEval = evaluateRoutingHealthPayload(retryRes.data);
+      if (routingEval.ok || !routingEval.configured) {
+        break;
+      }
+      routingDelayMs = Math.min(routingDelayMs * 1.5, 10000);
+    }
+  }
+  assert(
+    routingEval.configured,
+    `Valhalla routing sidecar is configured on ${AZURE_API_HOST}`,
+    routingEval.detail
+  );
+  assert(
+    routingEval.healthy,
+    `Valhalla routing sidecar reports healthy via GET /api/health`,
+    routingEval.detail
+  );
+  assert(
+    routingEval.networkVersion !== null,
+    `Valhalla routing sidecar reports active networkVersion (${routingEval.networkVersion ?? 'missing'})`,
+    routingEval.detail
+  );
+  if (routingEval.ok) {
+    console.log(`    ${routingEval.detail}`);
+  }
 
   // --- 2. Firebase Hosting SPA Probe ---
   console.log('\n--- 2. Firebase Hosting SPA Probe ---');
@@ -247,7 +361,15 @@ async function runSmokeTests() {
   }
 }
 
-runSmokeTests().catch((err) => {
-  console.error('Fatal error executing smoke tests:', err);
-  process.exit(1);
-});
+const isMainModule =
+  typeof process !== 'undefined' &&
+  Array.isArray(process.argv) &&
+  Boolean(process.argv[1]) &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (isMainModule) {
+  runSmokeTests().catch((err) => {
+    console.error('Fatal error executing smoke tests:', err);
+    process.exit(1);
+  });
+}
