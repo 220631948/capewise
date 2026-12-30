@@ -94,7 +94,7 @@ export async function findNearestFireStation(
     try {
       const url =
         `${COCT_ODP_LAYERS.fireStations.url}/query` +
-        `?where=1%3D1&outFields=FIRE_STN_NAME,NAME,STATION_NAME&outSR=4326&f=geojson&resultRecordCount=100`;
+        `?where=1%3D1&outFields=FIRE_STN_NAME&outSR=4326&f=geojson&resultRecordCount=100`;
       const res = await fetchWithCoctFailover(url, { signal: controller.signal }, fetchImpl, nowMs);
       if (!res.ok) {
         return {
@@ -109,11 +109,24 @@ export async function findNearestFireStation(
         };
       }
       const json = (await res.json()) as {
+        error?: { code?: number; message?: string };
         features?: Array<{
           geometry?: { type?: string; coordinates?: unknown };
           properties?: Record<string, unknown>;
         }>;
       };
+      if (json.error) {
+        return {
+          status: 'unavailable',
+          name: null,
+          distanceMeters: null,
+          coordinates: null,
+          source: 'City of Cape Town Open Data Portal',
+          dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
+          retrievedAt,
+          unavailableReason: `arcgis_error_${json.error.code ?? 'unknown'}`,
+        };
+      }
       const items: FireStationPoint[] = [];
       for (const f of json.features ?? []) {
         const coords = f.geometry?.type === 'Point' && Array.isArray(f.geometry.coordinates)
@@ -122,7 +135,7 @@ export async function findNearestFireStation(
         if (!coords || typeof coords[0] !== 'number' || typeof coords[1] !== 'number') continue;
         if (!isValidLngLat(coords[0], coords[1], NULL_ISLAND_EPSILON_1E4)) continue;
         const p = f.properties ?? {};
-        const name = String(p.FIRE_STN_NAME ?? p.NAME ?? p.STATION_NAME ?? 'CoCT Fire Station').trim();
+        const name = String(p.FIRE_STN_NAME ?? 'CoCT Fire Station').trim();
         items.push({ name: name || 'CoCT Fire Station', coordinates: [coords[0], coords[1]] });
       }
       if (items.length === 0) {

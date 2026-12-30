@@ -64,16 +64,30 @@ export interface CadDxfExportCardProps {
   className?: string;
 }
 
-function extractParcelRing(feature: ErfRecord): [number, number][] | null {
+function extractParcelRing(feature: ErfRecord): {
+  ring: [number, number][] | null;
+  hasExtraRingsOrParts: boolean;
+} {
   const geom = (feature as ErfRecord & { geometry?: { type?: string; coordinates?: unknown } }).geometry;
-  if (!geom?.type || !Array.isArray(geom.coordinates)) return null;
+  if (!geom?.type || !Array.isArray(geom.coordinates)) {
+    return { ring: null, hasExtraRingsOrParts: false };
+  }
+  const hasExtraRingsOrParts =
+    geom.type === 'Polygon'
+      ? geom.coordinates.length > 1
+      : geom.type === 'MultiPolygon'
+        ? geom.coordinates.length > 1 ||
+          (Array.isArray(geom.coordinates[0]) && geom.coordinates[0].length > 1)
+        : false;
   const rawRing =
     geom.type === 'Polygon'
       ? (geom.coordinates[0] as unknown)
       : geom.type === 'MultiPolygon'
         ? ((geom.coordinates[0] as unknown[])?.[0] as unknown)
         : null;
-  if (!Array.isArray(rawRing) || rawRing.length < 3) return null;
+  if (!Array.isArray(rawRing) || rawRing.length < 3) {
+    return { ring: null, hasExtraRingsOrParts };
+  }
   const cleaned: [number, number][] = [];
   for (const pt of rawRing) {
     if (
@@ -87,7 +101,10 @@ function extractParcelRing(feature: ErfRecord): [number, number][] | null {
       cleaned.push([pt[0], pt[1]]);
     }
   }
-  return cleaned.length >= 3 ? cleaned : null;
+  return {
+    ring: cleaned.length >= 3 ? cleaned : null,
+    hasExtraRingsOrParts,
+  };
 }
 
 function triggerDxfDownload(content: string, filename: string): void {
@@ -118,7 +135,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'auth_required'>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const ring = useMemo(() => extractParcelRing(feature), [feature]);
+  const { ring, hasExtraRingsOrParts } = useMemo(() => extractParcelRing(feature), [feature]);
   const zoningCode = feature.zoning || 'SR1';
   const erfSlug = (feature.erfNumber || feature.id || 'parcel').replace(/[^a-zA-Z0-9_-]+/g, '-');
 
@@ -309,6 +326,13 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
           Valid parcel boundary geometry is required before generating a DXF export.
         </div>
       ) : null}
+
+      {hasExtraRingsOrParts && ring && (
+        <div className="rounded-lg border border-state-warning-border bg-state-warning-bg p-2 text-[11px] text-state-warning flex items-center gap-2">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Multi-part or interior-hole parcel detected; preview exports primary exterior ring only.</span>
+        </div>
+      )}
 
       {status === 'auth_required' && (
         <div className="rounded-lg border border-state-warning-border bg-state-warning-bg p-2.5 text-[11px] text-state-warning flex items-center gap-2">

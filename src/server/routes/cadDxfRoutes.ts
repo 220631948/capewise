@@ -41,13 +41,21 @@ import {
   exportParcelDxfEnvelope,
   type DxfCoordinateMode,
 } from '../../services/cad/dxfEnvelopeExporter.ts';
+import { getDmsZoningParams } from '../../services/ZoningEnvelopeMassingService.ts';
+
+function normalizeZoningCodeInput(raw: string): string {
+  const trimmed = raw.trim();
+  const parenMatch = /\(([A-Z]{2,4}\d?)\)/i.exec(trimmed);
+  if (parenMatch) return parenMatch[1].toUpperCase();
+  return getDmsZoningParams(trimmed).code;
+}
 
 const cadDxfRequestSchema = z.object({
   ring: z
     .array(z.tuple([z.number().finite(), z.number().finite()]))
     .min(3)
     .max(500),
-  zoningCode: z.string().trim().min(1).max(32).default('SR1'),
+  zoningCode: z.string().trim().min(1).max(120).default('SR1').transform(normalizeZoningCodeInput),
   erfNumber: z.string().trim().max(64).nullable().optional(),
   sg26Code: z.string().trim().max(32).nullable().optional(),
   suburb: z.string().trim().max(80).nullable().optional(),

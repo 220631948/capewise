@@ -74,12 +74,15 @@ describe('exportParcelDxfEnvelope', () => {
     });
 
     assert.ok(out.dxf.includes('$INSUNITS\r\n70\r\n6'));
+    assert.ok(out.dxf.includes('100\r\nAcDbPolyline'), 'LWPOLYLINE must carry AcDbPolyline subclass marker');
+    assert.ok(out.dxf.includes('100\r\nAcDbText'), 'TEXT must carry AcDbText subclass marker');
     assert.ok(out.dxf.includes(DXF_LAYER_BOUNDARY));
     assert.ok(out.dxf.includes(DXF_LAYER_SETBACKS));
     assert.ok(out.dxf.includes(DXF_LAYER_DISCLAIMER));
     assert.ok(!out.dxf.includes(DXF_LAYER_MASSING), '2D preview must omit 03_MASSING_ENVELOPE');
     assert.ok(!out.dxf.includes('3DFACE'), '2D preview must omit 3DFACE entities');
     assert.ok(out.dxf.includes('Planning Profession Act Section 41'), 'Disclaimer layer must include Planning Profession Act Section 41 advisory notice');
+    assert.equal(out.summary.setbackMethod, 'uniform-conservative-fallback');
     assert.ok(out.summary.parcelAreaM2 > 500 && out.summary.parcelAreaM2 < 1500);
     assert.equal(out.summary.epsg, null);
     assert.equal(out.previewSvgPaths.viewBox, '0 0 240 160');

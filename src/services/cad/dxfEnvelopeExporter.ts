@@ -94,6 +94,9 @@ export interface DxfEnvelopeSummary {
   streetSetbackM: number;
   commonBoundarySetbackM: number;
   rearSetbackM: number;
+  appliedUniformInsetM: number;
+  setbackMethod: 'uniform-conservative-fallback';
+  setbackLimitation: string;
   setbackDegenerate: boolean;
   layers: string[];
   includeMassing: boolean;
@@ -281,7 +284,9 @@ function emitClosedLwPolyline(layer: string, pts: readonly [number, number][], e
     : pts;
   const lines = [
     '0', 'LWPOLYLINE',
+    '100', 'AcDbEntity',
     '8', layer,
+    '100', 'AcDbPolyline',
     '90', String(open.length),
     '70', '1',
     '38', fmtCoord(elevation),
@@ -301,7 +306,9 @@ function emit3DFaceQuad(
 ): string[] {
   return [
     '0', '3DFACE',
+    '100', 'AcDbEntity',
     '8', layer,
+    '100', 'AcDbFace',
     '10', fmtCoord(p1[0]), '20', fmtCoord(p1[1]), '30', fmtCoord(p1[2]),
     '11', fmtCoord(p2[0]), '21', fmtCoord(p2[1]), '31', fmtCoord(p2[2]),
     '12', fmtCoord(p3[0]), '22', fmtCoord(p3[1]), '32', fmtCoord(p3[2]),
@@ -312,7 +319,9 @@ function emit3DFaceQuad(
 function emitText(layer: string, x: number, y: number, height: number, text: string): string[] {
   return [
     '0', 'TEXT',
+    '100', 'AcDbEntity',
     '8', layer,
+    '100', 'AcDbText',
     '10', fmtCoord(x),
     '20', fmtCoord(y),
     '30', '0.0000',
@@ -359,22 +368,32 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
   const streetSetbackM = Math.max(0, dmsParams.setbacks.streetMeters);
   const commonBoundarySetbackM = Math.max(0, dmsParams.setbacks.commonBoundaryMeters);
   const rearSetbackM = Math.max(0, dmsParams.setbacks.rearMeters);
-  const insetM = Math.max(commonBoundarySetbackM, Math.min(streetSetbackM, 3));
+  const positiveSetbacks = [streetSetbackM, commonBoundarySetbackM, rearSetbackM].filter((v) => v > 0);
+  // Boundary-edge classification (street vs common vs rear) is unavailable from raw parcel rings alone,
+  // so apply the smallest non-zero statutory setback uniformly and disclose the limitation explicitly.
+  const appliedUniformInsetM = positiveSetbacks.length > 0 ? Math.min(...positiveSetbacks) : 0;
+  const setbackLimitation =
+    `Uniform ${appliedUniformInsetM.toFixed(1)}m inset preview (street ${streetSetbackM}m / common ${commonBoundarySetbackM}m / rear ${rearSetbackM}m); street-frontage vs rear-boundary classification requires SG diagram verification.`;
 
-  let setbackRingWgs84: [number, number][] | null = null;
+  const setbackRingsWgs84: [number, number][][] = [];
   let setbackDegenerate = false;
-  if (insetM > 0) {
-    const buffered = turfBuffer(polyFeature, -insetM, { units: 'meters' });
+  if (appliedUniformInsetM > 0) {
+    const buffered = turfBuffer(polyFeature, -appliedUniformInsetM, { units: 'meters' });
     const geom = buffered?.geometry;
     if (geom?.type === 'Polygon' && geom.coordinates[0]?.length >= 4) {
-      setbackRingWgs84 = geom.coordinates[0].map((c) => [c[0], c[1]]);
-    } else if (geom?.type === 'MultiPolygon' && geom.coordinates[0]?.[0]?.length >= 4) {
-      setbackRingWgs84 = geom.coordinates[0][0].map((c) => [c[0], c[1]]);
+      setbackRingsWgs84.push(geom.coordinates[0].map((c) => [c[0], c[1]]));
+    } else if (geom?.type === 'MultiPolygon') {
+      for (const polyCoords of geom.coordinates) {
+        if (polyCoords[0]?.length >= 4) {
+          setbackRingsWgs84.push(polyCoords[0].map((c) => [c[0], c[1]]));
+        }
+      }
+      if (setbackRingsWgs84.length === 0) setbackDegenerate = true;
     } else {
       setbackDegenerate = true;
     }
   } else {
-    setbackRingWgs84 = closedRing;
+    setbackRingsWgs84.push(closedRing);
   }
 
   // Compute centroid origin in WGS84 for local_metric mode
@@ -385,9 +404,7 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
   ];
 
   const projectedBoundary = projectRing(closedRing, mode, originWgs84);
-  const projectedSetback = setbackRingWgs84
-    ? projectRing(setbackRingWgs84, mode, originWgs84)
-    : null;
+  const projectedSetbacks = setbackRingsWgs84.map((r) => projectRing(r, mode, originWgs84));
 
   const xs = projectedBoundary.map((p) => p[0]);
   const ys = projectedBoundary.map((p) => p[1]);
@@ -397,9 +414,11 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
   const maxY = Math.max(...ys);
   const span = Math.max(maxX - minX, maxY - minY, 1);
 
-  const buildableAreaM2 = setbackRingWgs84
-    ? Number(turfArea(turfPolygon([setbackRingWgs84])).toFixed(2))
-    : 0;
+  const buildableAreaM2 = Number(
+    setbackRingsWgs84
+      .reduce((acc, r) => acc + turfArea(turfPolygon([r])), 0)
+      .toFixed(2),
+  );
   const maxHeightM =
     typeof input.proposedHeightM === 'number' && Number.isFinite(input.proposedHeightM) && input.proposedHeightM > 0
       ? input.proposedHeightM
@@ -417,26 +436,25 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
   const entities: string[] = [];
   entities.push(...emitClosedLwPolyline(DXF_LAYER_BOUNDARY, projectedBoundary, 0));
 
-  if (projectedSetback) {
-    entities.push(...emitClosedLwPolyline(DXF_LAYER_SETBACKS, projectedSetback, 0));
-  }
-
-  if (includeMassing && projectedSetback && projectedSetback.length >= 4) {
-    const ringPts = projectedSetback.slice(0, -1);
-    for (let i = 0; i < ringPts.length; i += 1) {
-      const a = ringPts[i];
-      const b = ringPts[(i + 1) % ringPts.length];
-      entities.push(
-        ...emit3DFaceQuad(
-          DXF_LAYER_MASSING,
-          [a[0], a[1], 0],
-          [b[0], b[1], 0],
-          [b[0], b[1], maxHeightM],
-          [a[0], a[1], maxHeightM],
-        ),
-      );
+  for (const setbackRing of projectedSetbacks) {
+    entities.push(...emitClosedLwPolyline(DXF_LAYER_SETBACKS, setbackRing, 0));
+    if (includeMassing && setbackRing.length >= 4) {
+      const ringPts = setbackRing.slice(0, -1);
+      for (let i = 0; i < ringPts.length; i += 1) {
+        const a = ringPts[i];
+        const b = ringPts[(i + 1) % ringPts.length];
+        entities.push(
+          ...emit3DFaceQuad(
+            DXF_LAYER_MASSING,
+            [a[0], a[1], 0],
+            [b[0], b[1], 0],
+            [b[0], b[1], maxHeightM],
+            [a[0], a[1], maxHeightM],
+          ),
+        );
+      }
+      entities.push(...emitClosedLwPolyline(DXF_LAYER_MASSING, setbackRing, maxHeightM));
     }
-    entities.push(...emitClosedLwPolyline(DXF_LAYER_MASSING, projectedSetback, maxHeightM));
   }
 
   const textHeight = Math.max(0.6, span * 0.032);
@@ -470,13 +488,20 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
       DXF_LAYER_DISCLAIMER,
       minX,
       labelY - textHeight * 3.1,
+      textHeight * 0.72,
+      setbackLimitation,
+    ),
+    ...emitText(
+      DXF_LAYER_DISCLAIMER,
+      minX,
+      labelY - textHeight * 4.5,
       textHeight * 0.78,
       DXF_STATUTORY_DISCLAIMER,
     ),
   );
 
   const dxfLines = [
-    ...buildDxfHeader(6, minX, labelY - textHeight * 4.5, maxX, maxY),
+    ...buildDxfHeader(6, minX, labelY - textHeight * 6.0, maxX, maxY),
     ...buildDxfTables(layerDefs),
     '0', 'SECTION',
     '2', 'ENTITIES',
@@ -499,13 +524,17 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
     .replace(/([ML])(-?[\d.]+),(-?[\d.]+)/g, (_m, cmd: string, sx: string, sy: string) => {
       return `${cmd}${(Number(sx) + offsetX).toFixed(1)},${(Number(sy) + offsetY).toFixed(1)}`;
     });
-  const setbackSvg = projectedSetback
-    ? toSvgPath(projectedSetback, minX, maxY, scale, 0).replace(
-        /([ML])(-?[\d.]+),(-?[\d.]+)/g,
-        (_m, cmd: string, sx: string, sy: string) => {
-          return `${cmd}${(Number(sx) + offsetX).toFixed(1)},${(Number(sy) + offsetY).toFixed(1)}`;
-        },
-      )
+  const setbackSvg = projectedSetbacks.length > 0
+    ? projectedSetbacks
+        .map((r) =>
+          toSvgPath(r, minX, maxY, scale, 0).replace(
+            /([ML])(-?[\d.]+),(-?[\d.]+)/g,
+            (_m, cmd: string, sx: string, sy: string) => {
+              return `${cmd}${(Number(sx) + offsetX).toFixed(1)},${(Number(sy) + offsetY).toFixed(1)}`;
+            },
+          ),
+        )
+        .join(' ')
     : null;
 
   return {
@@ -525,6 +554,9 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
       streetSetbackM,
       commonBoundarySetbackM,
       rearSetbackM,
+      appliedUniformInsetM,
+      setbackMethod: 'uniform-conservative-fallback',
+      setbackLimitation,
       setbackDegenerate,
       layers: layerDefs.map((l) => l.name),
       includeMassing,
