@@ -118,6 +118,15 @@ describe('PricingSection', () => {
         const plans = listPublicPlans();
         assert.strictEqual(plans.length, 4, 'PLAN_CATALOG should expose 4 public plans');
 
+        // Anchor for /pricing -> /#pricing redirect and FY2026/27 badge
+        const sectionEl = container.querySelector('section#pricing');
+        assert.ok(sectionEl, 'PricingSection must expose id="pricing" anchor');
+        assert.ok(
+          text.includes('FY2026/27 post-SAPOA uniform rates'),
+          'PricingSection trust footer must display FY2026/27 post-SAPOA uniform rates'
+        );
+        assert.ok(!text.includes('FY2025'), 'PricingSection must not display stale FY2025 labels');
+
         // Guest instant dossier card remains present
         assert.ok(text.includes('Explore & Instant Reports'), 'guest instant dossier card must render');
         assert.ok(text.includes('Buy instant dossier'), 'guest instant dossier CTA must render');
