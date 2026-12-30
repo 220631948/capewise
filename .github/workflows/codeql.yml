@@ -1,36 +1,43 @@
 # ============================================================
 # FILE: .github/workflows/codeql.yml
 # PURPOSE:
-#   CodeQL SAST for JavaScript/TypeScript on trunk pushes, PRs, and
-#   weekly schedule. Runs source analysis, writes SARIF to
+#   Tiered CodeQL SAST for JavaScript/TypeScript on trunk pushes, PRs,
+#   and daily nightly schedule. Runs `security-extended` on pull requests
+#   and `security-extended,security-and-quality` on `master` pushes,
+#   nightly schedules, and manual dispatches. Writes SARIF to
 #   `sarif-results/`, verifies non-empty SARIF output, and uploads
 #   results to GitHub Code Scanning so alerts and PR gating are
 #   enforced natively.
 #
 # RESPONSIBILITIES:
 #   - Static vulnerability analysis of first-party code
+#   - Skip CodeQL execution on non-code-only pull requests via an in-job
+#     changed-files filter so required check `Analyze (JavaScript / TypeScript)`
+#     reports success cleanly instead of hanging in a pending state
 #   - Upload SARIF findings to GitHub Code Scanning
 #   - Fail closed if analysis produces no non-empty SARIF output
 #
 # ARCHITECTURE ROLE:
-#   Complements ci.yml gitleaks (secrets) and GitGuardian.
+#   Complements ci.yml gitleaks (secrets) and GitGuardian; provides the
+#   `Analyze (JavaScript / TypeScript)` check context for branch ruleset
+#   22940676 (`Protect Default Branch (master & main)`).
 #
 # KEY ELEMENTS:
-#   - jobs.analyze (codeql-action init/analyze — no build step — plus
-#     non-empty SARIF verification)
+#   - jobs.analyze (in-job PR changed-files filter + codeql-action
+#     init/analyze — no build step — plus non-empty SARIF verification)
 #
 # DEPENDENCIES:
 #   - github/codeql-action v4 bundle (init, analyze)
 #
 # DATA FLOW:
 #   Input:
-#     Trunk push, PR, weekly cron, manual dispatch
+#     Trunk push (with paths-ignore), PR (with in-job changed-files filter),
+#     daily cron, manual dispatch
 #   Output:
 #     Local SARIF in `sarif-results/` (verified non-empty) and native
 #     GitHub Code Scanning SARIF upload for PR and trunk alert gating
 #
 # CHANGE NOTES:
-#   - Concurrency cancels superseded pull_request runs per workflow+ref and isolates non-PR runs by github.run_id so trunk pushes are never cancelled or dropped
 #   - 2026-10-02: actions/pull-requests permissions were mis-indented under
 #     concurrency, making every run fail as a workflow-file issue; moved to
 #     permissions where they belong (codeql-action/init needs actions:read)
@@ -46,11 +53,20 @@
 #     `security-events: write` (with `contents: read`, `actions: read`,
 #     `pull-requests: read`) to `jobs.analyze` for zizmor compliance.
 #   - 2026-12-25: retired legacy main branch from push/pull_request triggers.
+#   - 2026-12-30: tiered query suites (`security-extended` on PRs;
+#     `security-extended,security-and-quality` on `master` pushes, daily
+#     `0 6 * * *` schedule, and `workflow_dispatch`); grouped `pull_request`
+#     and `push` concurrency by workflow+ref with `cancel-in-progress: true`
+#     while isolating `schedule`/`workflow_dispatch` by `github.run_id`;
+#     added trigger-level `paths-ignore` on `push` and an in-job changed-files
+#     filter on `pull_request` so docs-only PRs pass the required status check.
 #
 # AI AGENT NOTES:
 #   - Repository Code Security settings must keep Default Setup disabled
 #     (so it does not conflict with Advanced Setup uploads), and branch
 #     ruleset 22940676 enforcement is a repository settings change.
+#   - Never add trigger-level `paths-ignore` to `on.pull_request` while
+#     `Analyze (JavaScript / TypeScript)` is a required status check.
 # ============================================================
 
 name: "CodeQL Security Analysis"
@@ -58,18 +74,26 @@ name: "CodeQL Security Analysis"
 on:
   push:
     branches: [ master ]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'qa_artifacts/**'
+      - 'artifacts/**'
+      - 'research/**'
+      - 'planning/**'
+      - 'e2e-verification/**'
   pull_request:
     branches: [ master ]
   schedule:
-    - cron: '0 6 * * 1'
+    - cron: '0 6 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' || github.event_name == 'push') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
   analyze:
@@ -86,15 +110,59 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
+      - name: Determine whether CodeQL scan is required
+        id: changed-files
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "${EVENT_NAME}" != "pull_request" ]]; then
+            echo "should_scan=true" >> "$GITHUB_OUTPUT"
+            echo "Event ${EVENT_NAME} requires full CodeQL analysis."
+            exit 0
+          fi
+
+          if [[ -z "${PR_BASE_SHA}" || -z "${PR_HEAD_SHA}" ]] \
+            || ! git cat-file -e "${PR_BASE_SHA}^{commit}" 2>/dev/null \
+            || ! git cat-file -e "${PR_HEAD_SHA}^{commit}" 2>/dev/null; then
+            echo "should_scan=true" >> "$GITHUB_OUTPUT"
+            echo "Pull request commit SHAs unavailable; failing closed to run CodeQL analysis."
+            exit 0
+          fi
+
+          should_scan="false"
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              *.md|docs/*|qa_artifacts/*|artifacts/*|research/*|planning/*|e2e-verification/*)
+                ;;
+              *)
+                should_scan="true"
+                echo "CodeQL scan required by changed path: ${file}"
+                break
+                ;;
+            esac
+          done < <(git -c core.quotepath=false diff --name-only --no-renames -z "${PR_BASE_SHA}...${PR_HEAD_SHA}")
+
+          echo "should_scan=${should_scan}" >> "$GITHUB_OUTPUT"
+          if [[ "${should_scan}" == "false" ]]; then
+            echo "Only ignored non-code paths changed on pull_request; skipping CodeQL analysis so Analyze (JavaScript / TypeScript) reports success."
+          fi
+
       - name: Initialize CodeQL
+        if: steps.changed-files.outputs.should_scan == 'true'
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: 'javascript-typescript'
-          queries: security-extended,security-and-quality
+          queries: ${{ github.event_name == 'pull_request' && 'security-extended' || 'security-extended,security-and-quality' }}
 
       - name: Perform CodeQL Analysis
+        if: steps.changed-files.outputs.should_scan == 'true'
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           category: "/language:javascript-typescript"
@@ -102,6 +170,7 @@ jobs:
           upload: always
 
       - name: Verify non-empty SARIF output
+        if: steps.changed-files.outputs.should_scan == 'true'
         shell: bash
         run: |
           set -euo pipefail

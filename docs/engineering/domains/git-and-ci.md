@@ -79,8 +79,13 @@ are consumed by `.github/workflows/ci.yml` so Node/npm setup, pinned Gitleaks CL
 installation, and lint/typecheck gate definitions cannot drift between workflows.
 
 A second workflow, **`CodeQL Security Analysis`** (`.github/workflows/codeql.yml`), runs
-SAST and uploads SARIF results to GitHub Code Scanning (with job-scoped `security-events: write`
-and a fail-closed check confirming non-empty `.sarif` output in `sarif-results/`). Verify it too
+tiered SAST (`security-extended` on pull requests; `security-extended,security-and-quality` on
+`master` pushes, daily `0 6 * * *` schedules, and `workflow_dispatch`) and uploads SARIF results
+to GitHub Code Scanning (with job-scoped `security-events: write` and a fail-closed check
+confirming non-empty `.sarif` output in `sarif-results/`). Non-code-only pull requests skip
+CodeQL analysis via an in-job changed-files filter so the `Analyze (JavaScript / TypeScript)`
+check reports success cleanly for branch ruleset `22940676` without hanging in a pending state,
+while `on.push` uses trigger-level `paths-ignore`. Verify it too
 before merge. For local workflow verification (mirroring `jobs.security-compliance` in
 `.github/workflows/ci.yml`), `AGENTS.md` → "Quality gates" lists `actionlint` and
 `zizmor --no-online-audits .github/workflows/`.
