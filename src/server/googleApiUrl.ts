@@ -62,6 +62,7 @@
 import crypto from 'node:crypto';
 
 const SINGLE_SEGMENT_PATTERN = /^[A-Za-z0-9_-]+$/;
+const OPEN_STAC_SEARCH_ID_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 const NON_NEGATIVE_INT_PATTERN = /^\d+$/;
 const STRICT_NUMBER_PATTERN = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const FOUR_DIGIT_YEAR_PATTERN = /^\d{4}$/;
@@ -101,6 +102,11 @@ export interface OpenStacTileSpec {
   datetime?: string;
   assetBidx?: string;
   attribution: string;
+}
+
+export interface OpenStacMosaicRegisterPayload {
+  collections: [string];
+  datetime?: string;
 }
 
 export class GoogleApiValidationError extends Error {
@@ -154,6 +160,24 @@ export function validateSingleSegmentId(
   }
   if (!SINGLE_SEGMENT_PATTERN.test(raw)) {
     throw new GoogleApiValidationError(`Invalid ${fieldName}: contains disallowed characters.`);
+  }
+  return raw;
+}
+
+/**
+ * Validate a registered Open STAC mosaic search ID (e.g. Planetary Computer
+ * `pc1.<epoch>.<hex>` or hex TiTiler search IDs) before interpolating it into
+ * an outbound tile URL path segment. Rejects path traversal (`..`), slashes,
+ * query/fragment delimiters, and leading/trailing dots.
+ */
+export function validateOpenStacSearchId(raw: unknown, maxLength = 256): string {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > maxLength) {
+    throw new GoogleApiValidationError(
+      `Invalid searchId: must be a non-empty string up to ${maxLength} characters.`,
+    );
+  }
+  if (raw.includes('..') || !OPEN_STAC_SEARCH_ID_PATTERN.test(raw)) {
+    throw new GoogleApiValidationError('Invalid searchId: contains disallowed characters.');
   }
   return raw;
 }
@@ -436,42 +460,69 @@ export function buildPlacePhotoUrl(params: {
   return assertUrlContract(url, 'https://maps.googleapis.com', '/maps/api/place/photo', true);
 }
 
+/**
+ * Build the verified HTTPS mosaic registration endpoint URL for an allowlisted
+ * Open STAC tile provider (POST /api/data/v1/mosaic/register).
+ */
+export function buildOpenStacMosaicRegisterUrl(baseUrl?: string): string {
+  const validatedBase = validateOpenStacTileBaseUrl(
+    baseUrl ?? DEFAULT_OPEN_STAC_TILE_BASE_URL,
+  );
+  const baseParsed = new URL(validatedBase);
+  const basePath = baseParsed.pathname.replace(/\/+$/, '');
+  const expectedPath = `${basePath}/mosaic/register`;
+  const url = new URL(expectedPath, baseParsed.origin);
+  return assertUrlContract(url, baseParsed.origin, expectedPath, true);
+}
+
+/**
+ * Build the STAC search registration body for POST /mosaic/register from a
+ * canonical layer identifier.
+ */
+export function buildOpenStacMosaicRegisterPayload(
+  rawMapId: unknown,
+): OpenStacMosaicRegisterPayload {
+  const spec = resolveOpenStacTileSpec(rawMapId);
+  return spec.datetime
+    ? { collections: [spec.collection], datetime: spec.datetime }
+    : { collections: [spec.collection] };
+}
+
 export function buildOpenStacTileUrl(params: {
   mapId: unknown;
+  searchId: unknown;
   z: unknown;
   x: unknown;
   y: unknown;
   baseUrl?: string;
 }): string {
   const spec = resolveOpenStacTileSpec(params.mapId);
+  const searchId = validateOpenStacSearchId(params.searchId);
   const { z, x, y } = validateTileCoords(params.z, params.x, params.y);
   const validatedBase = validateOpenStacTileBaseUrl(
     params.baseUrl ?? DEFAULT_OPEN_STAC_TILE_BASE_URL,
   );
   const baseParsed = new URL(validatedBase);
   const basePath = baseParsed.pathname.replace(/\/+$/, '');
-  const expectedPrefix = `${basePath}/mosaic/tiles/WebMercatorQuad/`;
+  const expectedPrefix = `${basePath}/mosaic/${encodeURIComponent(searchId)}/tiles/WebMercatorQuad/`;
 
   const url = new URL(
     `${expectedPrefix}${encodeURIComponent(String(z))}/${encodeURIComponent(String(x))}/${encodeURIComponent(String(y))}@1x.png`,
     baseParsed.origin,
   );
 
-  url.searchParams.set('collection', spec.collection);
   for (const asset of spec.assets) {
     url.searchParams.append('assets', asset);
   }
   if (spec.expression) {
     url.searchParams.set('expression', spec.expression);
+    url.searchParams.set('asset_as_band', 'true');
   }
   if (spec.colormapName) {
     url.searchParams.set('colormap_name', spec.colormapName);
   }
   if (spec.rescale) {
     url.searchParams.set('rescale', spec.rescale);
-  }
-  if (spec.datetime) {
-    url.searchParams.set('datetime', spec.datetime);
   }
 
   return assertUrlContract(url, baseParsed.origin, expectedPrefix);
@@ -482,6 +533,7 @@ export function buildOpenStacTileUrl(params: {
  */
 export function buildEarthEngineTileUrl(params: {
   mapId: unknown;
+  searchId: unknown;
   z: unknown;
   x: unknown;
   y: unknown;

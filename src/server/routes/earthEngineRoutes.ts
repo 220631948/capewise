@@ -65,8 +65,11 @@ import { safeErrorMessage } from '../http/sendSafeError.ts';
 import {
   DEFAULT_OPEN_STAC_TILE_BASE_URL,
   GoogleApiValidationError,
+  buildOpenStacMosaicRegisterPayload,
+  buildOpenStacMosaicRegisterUrl,
   buildOpenStacTileUrl,
   resolveEarthEngineMapId,
+  validateOpenStacSearchId,
   validateOpenStacTileBaseUrl,
   validateTileCoords,
 } from '../googleApiUrl.ts';
@@ -74,21 +77,241 @@ import type { RequestHandler } from 'express';
 
 export const OPEN_STAC_TILE_TIMEOUT_MS = 10_000;
 export const OPEN_STAC_TILE_CACHE_CONTROL = 'public, max-age=86400, stale-while-revalidate=604800';
+export const OPEN_STAC_MOSAIC_CACHE_TTL_MS = 15 * 60 * 1000;
+export const OPEN_STAC_STATUS_PROBE_TTL_MS = 60 * 1000;
+export const OPEN_STAC_STATUS_DEGRADED_TTL_MS = 15 * 1000;
+export const OPEN_STAC_STATUS_PROBE_LAYER = 'dynamic-world-landcover';
+export const OPEN_STAC_STATUS_PROBE_TILE = { z: 12, x: 2257, y: 2457 } as const;
 
 const DISABLED_VALUES = new Set(['disabled', 'off', 'false', 'none', '0']);
 
 export interface OpenStacTileBackendStatus {
   configured: boolean;
-  status: 'configured' | 'disabled' | 'unconfigured';
+  status: 'configured' | 'degraded' | 'disabled' | 'unconfigured';
   provider: 'open-stac-cog';
   providerBaseUrl: string | null;
   providerHost: string | null;
   message: string;
 }
 
+class OpenStacUpstreamError extends Error {
+  readonly upstreamStatus: number;
+
+  constructor(upstreamStatus: number, message: string) {
+    super(message);
+    this.name = 'OpenStacUpstreamError';
+    this.upstreamStatus = upstreamStatus;
+  }
+}
+
+interface MosaicCacheEntry {
+  searchId: string;
+  expiresAt: number;
+}
+
+export interface OpenStacMosaicRegistryOptions {
+  ttlMs?: number;
+  now?: () => number;
+}
+
+export class OpenStacMosaicRegistry {
+  private readonly cache = new Map<string, MosaicCacheEntry>();
+  private readonly inFlight = new Map<string, Promise<string>>();
+  private readonly ttlMs: number;
+  private readonly now: () => number;
+
+  constructor(options: OpenStacMosaicRegistryOptions = {}) {
+    this.ttlMs = options.ttlMs ?? OPEN_STAC_MOSAIC_CACHE_TTL_MS;
+    this.now = options.now ?? (() => Date.now());
+  }
+
+  private cacheKey(baseUrl: string, mapId: string): string {
+    return `${baseUrl}::${mapId}`;
+  }
+
+  invalidate(baseUrl: string, mapId: string, expectedSearchId?: string): void {
+    const key = this.cacheKey(baseUrl, mapId);
+    const current = this.cache.get(key);
+    if (!current) return;
+    if (!expectedSearchId || current.searchId === expectedSearchId) {
+      this.cache.delete(key);
+    }
+  }
+
+  clear(): void {
+    this.cache.clear();
+    this.inFlight.clear();
+  }
+
+  async getSearchId(params: {
+    baseUrl: string;
+    mapId: string;
+    fetchImpl: typeof fetch;
+    timeoutMs: number;
+    forceRefresh?: boolean;
+  }): Promise<string> {
+    const { baseUrl, mapId, fetchImpl, timeoutMs, forceRefresh = false } = params;
+    const key = this.cacheKey(baseUrl, mapId);
+
+    if (!forceRefresh) {
+      const cached = this.cache.get(key);
+      if (cached && this.now() < cached.expiresAt) {
+        return cached.searchId;
+      }
+    } else {
+      this.cache.delete(key);
+    }
+
+    const existing = this.inFlight.get(key);
+    if (existing) {
+      return existing;
+    }
+
+    const registerPromise = (async () => {
+      const registerUrl = buildOpenStacMosaicRegisterUrl(baseUrl);
+      const payload = buildOpenStacMosaicRegisterPayload(mapId);
+      const regRes = await fetchImpl(registerUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(Math.max(1, timeoutMs)),
+      });
+
+      if (!regRes.ok) {
+        throw new OpenStacUpstreamError(
+          regRes.status,
+          `Open STAC mosaic registration returned HTTP ${regRes.status}`,
+        );
+      }
+
+      let data: { searchid?: unknown; id?: unknown } | null = null;
+      try {
+        data = (await regRes.json()) as { searchid?: unknown; id?: unknown };
+      } catch {
+        throw new OpenStacUpstreamError(502, 'Open STAC mosaic registration returned invalid JSON');
+      }
+
+      const rawSearchId = data?.searchid ?? data?.id;
+      let searchId: string;
+      try {
+        searchId = validateOpenStacSearchId(rawSearchId);
+      } catch {
+        throw new OpenStacUpstreamError(
+          502,
+          'Open STAC mosaic registration returned an invalid search ID',
+        );
+      }
+
+      this.cache.set(key, {
+        searchId,
+        expiresAt: this.now() + this.ttlMs,
+      });
+      return searchId;
+    })();
+
+    this.inFlight.set(key, registerPromise);
+    try {
+      return await registerPromise;
+    } finally {
+      if (this.inFlight.get(key) === registerPromise) {
+        this.inFlight.delete(key);
+      }
+    }
+  }
+}
+
+const defaultMosaicRegistry = new OpenStacMosaicRegistry();
+
+export function createOpenStacMosaicRegistry(
+  options?: OpenStacMosaicRegistryOptions,
+): OpenStacMosaicRegistry {
+  return new OpenStacMosaicRegistry(options);
+}
+
+export function resetOpenStacCachesForTesting(): void {
+  defaultMosaicRegistry.clear();
+}
+
+export interface EarthEngineStatusHandlerOptions {
+  timeoutMs?: number;
+  probeTtlMs?: number;
+  degradedTtlMs?: number;
+  fetchImpl?: typeof fetch;
+  mosaicRegistry?: OpenStacMosaicRegistry;
+  now?: () => number;
+}
+
 export interface EarthEngineTileHandlerOptions {
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  mosaicRegistry?: OpenStacMosaicRegistry;
+}
+
+function createRemainingTimeoutHelper(timeoutMs: number): () => number {
+  const deadline = Date.now() + timeoutMs;
+  return () => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      const err = new Error('Open STAC tile request timed out');
+      err.name = 'TimeoutError';
+      throw err;
+    }
+    return remaining;
+  };
+}
+
+async function fetchRegisteredTileWithSingleRetry(params: {
+  baseUrl: string;
+  mapId: string;
+  z: number;
+  x: number;
+  y: number;
+  fetchImpl: typeof fetch;
+  mosaicRegistry: OpenStacMosaicRegistry;
+  remainingMs: () => number;
+}): Promise<Response> {
+  const { baseUrl, mapId, z, x, y, fetchImpl, mosaicRegistry, remainingMs } = params;
+
+  const searchId = await mosaicRegistry.getSearchId({
+    baseUrl,
+    mapId,
+    fetchImpl,
+    timeoutMs: remainingMs(),
+  });
+  const tileUrl = buildOpenStacTileUrl({ mapId, searchId, z, x, y, baseUrl });
+  const imgRes = await fetchImpl(tileUrl, {
+    headers: { Accept: 'image/png' },
+    signal: AbortSignal.timeout(remainingMs()),
+  });
+
+  if (imgRes.status !== 404) {
+    return imgRes;
+  }
+
+  // Expired mosaic search ID: invalidate and re-register once transparently.
+  mosaicRegistry.invalidate(baseUrl, mapId, searchId);
+  const refreshedSearchId = await mosaicRegistry.getSearchId({
+    baseUrl,
+    mapId,
+    fetchImpl,
+    timeoutMs: remainingMs(),
+    forceRefresh: true,
+  });
+  const retryTileUrl = buildOpenStacTileUrl({
+    mapId,
+    searchId: refreshedSearchId,
+    z,
+    x,
+    y,
+    baseUrl,
+  });
+  return fetchImpl(retryTileUrl, {
+    headers: { Accept: 'image/png' },
+    signal: AbortSignal.timeout(remainingMs()),
+  });
 }
 
 /**
@@ -143,23 +366,134 @@ export function resolveOpenStacTileBackendStatus(
   }
 }
 
-/** GET /api/earth-engine/status — open STAC tile backend readiness. */
-export function createEarthEngineStatusHandler(): RequestHandler {
-  return (_req, res) => {
+interface StatusProbeResult {
+  ok: boolean;
+  reason?: string;
+  expiresAt: number;
+}
+
+const SUPPORTED_LAYERS = [
+  'sentinel2-ndvi',
+  'dynamic-world-landcover',
+  'srtm-elevation',
+  'landsat-annual',
+] as const;
+
+/** GET /api/earth-engine/status — open STAC tile backend readiness with short-TTL live probe. */
+export function createEarthEngineStatusHandler(
+  options: EarthEngineStatusHandlerOptions = {},
+): RequestHandler {
+  const timeoutMs = options.timeoutMs ?? OPEN_STAC_TILE_TIMEOUT_MS;
+  const probeTtlMs = options.probeTtlMs ?? OPEN_STAC_STATUS_PROBE_TTL_MS;
+  const degradedTtlMs = options.degradedTtlMs ?? OPEN_STAC_STATUS_DEGRADED_TTL_MS;
+  const mosaicRegistry = options.mosaicRegistry ?? defaultMosaicRegistry;
+  const now = options.now ?? (() => Date.now());
+
+  const probeCache = new Map<string, StatusProbeResult>();
+  const probeInFlight = new Map<string, Promise<StatusProbeResult>>();
+
+  const runProbe = (baseUrl: string, fetchImpl: typeof fetch): Promise<StatusProbeResult> => {
+    const cached = probeCache.get(baseUrl);
+    if (cached && now() < cached.expiresAt) {
+      return Promise.resolve(cached);
+    }
+
+    const existing = probeInFlight.get(baseUrl);
+    if (existing) {
+      return existing;
+    }
+
+    const promise = (async (): Promise<StatusProbeResult> => {
+      try {
+        const remainingMs = createRemainingTimeoutHelper(timeoutMs);
+        const res = await fetchRegisteredTileWithSingleRetry({
+          baseUrl,
+          mapId: OPEN_STAC_STATUS_PROBE_LAYER,
+          z: OPEN_STAC_STATUS_PROBE_TILE.z,
+          x: OPEN_STAC_STATUS_PROBE_TILE.x,
+          y: OPEN_STAC_STATUS_PROBE_TILE.y,
+          fetchImpl,
+          mosaicRegistry,
+          remainingMs,
+        });
+        if (!res.ok) {
+          const degraded: StatusProbeResult = {
+            ok: false,
+            reason: `Upstream tile probe returned HTTP ${res.status}`,
+            expiresAt: now() + degradedTtlMs,
+          };
+          probeCache.set(baseUrl, degraded);
+          return degraded;
+        }
+        const healthy: StatusProbeResult = {
+          ok: true,
+          expiresAt: now() + probeTtlMs,
+        };
+        probeCache.set(baseUrl, healthy);
+        return healthy;
+      } catch (err: unknown) {
+        const reason =
+          err instanceof OpenStacUpstreamError
+            ? err.message
+            : err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')
+              ? 'Upstream tile probe timed out'
+              : 'Upstream Open STAC tile provider is unreachable';
+        const degraded: StatusProbeResult = {
+          ok: false,
+          reason,
+          expiresAt: now() + degradedTtlMs,
+        };
+        probeCache.set(baseUrl, degraded);
+        return degraded;
+      }
+    })();
+
+    probeInFlight.set(baseUrl, promise);
+    promise.finally(() => {
+      if (probeInFlight.get(baseUrl) === promise) {
+        probeInFlight.delete(baseUrl);
+      }
+    });
+    return promise;
+  };
+
+  return async (_req, res) => {
     const readiness = resolveOpenStacTileBackendStatus();
 
-    res.json({
-      configured: readiness.configured,
-      status: readiness.status,
+    if (!readiness.configured || !readiness.providerBaseUrl) {
+      return res.json({
+        configured: false,
+        status: readiness.status,
+        provider: readiness.provider,
+        providerHost: readiness.providerHost,
+        message: readiness.message,
+        supportedLayers: [...SUPPORTED_LAYERS],
+        setupGuide: 'https://planetarycomputer.microsoft.com/docs/overview/about',
+      });
+    }
+
+    const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+    const probe = await runProbe(readiness.providerBaseUrl, fetchImpl);
+
+    if (!probe.ok) {
+      return res.json({
+        configured: false,
+        status: 'degraded',
+        provider: readiness.provider,
+        providerHost: readiness.providerHost,
+        message: `Open STAC tile service via ${readiness.providerHost} is degraded: ${probe.reason ?? 'upstream probe failed'}.`,
+        supportedLayers: [...SUPPORTED_LAYERS],
+        setupGuide: 'https://planetarycomputer.microsoft.com/docs/overview/about',
+      });
+    }
+
+    return res.json({
+      configured: true,
+      status: 'configured',
       provider: readiness.provider,
       providerHost: readiness.providerHost,
       message: readiness.message,
-      supportedLayers: [
-        'sentinel2-ndvi',
-        'dynamic-world-landcover',
-        'srtm-elevation',
-        'landsat-annual',
-      ],
+      supportedLayers: [...SUPPORTED_LAYERS],
       setupGuide: 'https://planetarycomputer.microsoft.com/docs/overview/about',
     });
   };
@@ -229,6 +563,7 @@ export function createEarthEngineTileHandler(
   options: EarthEngineTileHandlerOptions = {},
 ): RequestHandler {
   const timeoutMs = options.timeoutMs ?? OPEN_STAC_TILE_TIMEOUT_MS;
+  const mosaicRegistry = options.mosaicRegistry ?? defaultMosaicRegistry;
 
   return async (req, res) => {
     const rawLayerOrYear = req.params.layerOrYear || req.params.layerId;
@@ -258,27 +593,18 @@ export function createEarthEngineTileHandler(
       });
     }
 
-    let tileUrl: string;
+    const fetchImpl = options.fetchImpl ?? globalThis.fetch;
     try {
-      tileUrl = buildOpenStacTileUrl({
+      const remainingMs = createRemainingTimeoutHelper(timeoutMs);
+      const imgRes = await fetchRegisteredTileWithSingleRetry({
+        baseUrl: readiness.providerBaseUrl,
         mapId,
         z,
         x,
         y,
-        baseUrl: readiness.providerBaseUrl,
-      });
-    } catch (err: unknown) {
-      res.setHeader('Cache-Control', 'no-store');
-      return res.status(400).json({
-        error: safeErrorMessage(err, { status: 400 }),
-      });
-    }
-
-    const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-    try {
-      const imgRes = await fetchImpl(tileUrl, {
-        headers: { Accept: 'image/png' },
-        signal: AbortSignal.timeout(timeoutMs),
+        fetchImpl,
+        mosaicRegistry,
+        remainingMs,
       });
 
       if (!imgRes.ok) {
@@ -295,6 +621,20 @@ export function createEarthEngineTileHandler(
       res.setHeader('Cache-Control', OPEN_STAC_TILE_CACHE_CONTROL);
       res.send(Buffer.from(arrayBuffer));
     } catch (err: unknown) {
+      if (err instanceof GoogleApiValidationError) {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(400).json({
+          error: safeErrorMessage(err, { status: 400 }),
+        });
+      }
+      if (err instanceof OpenStacUpstreamError) {
+        res.setHeader('Cache-Control', 'no-store');
+        const statusCode = err.upstreamStatus === 503 || err.upstreamStatus === 504 ? 503 : 502;
+        return res.status(statusCode).json({
+          error: err.message,
+          code: statusCode === 503 ? 'UPSTREAM_UNAVAILABLE' : 'UPSTREAM_ERROR',
+        });
+      }
       console.error('Open STAC tile proxy error:', err);
       res.setHeader('Cache-Control', 'no-store');
       const isTimeout =

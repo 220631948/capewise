@@ -37,12 +37,19 @@ interface ModalHarness {
   getToasts: () => Array<{ variant?: string | null; title?: unknown; description?: unknown }>;
   clearToasts: () => void;
   addCalls: Array<{ datasetId: string; count: number }>;
+  rasterCalls: Array<{ layerId: string; tileUrlTemplate?: string }>;
   spreadsheetCalls: Array<{ datasetId: string; count: number }>;
+}
+
+interface WithModalDomOptions {
+  wireRasterCallback?: boolean;
+  initialActiveRasterLayerIds?: string[];
 }
 
 async function withModalDom(
   fetchImpl: (url: string) => Promise<Response>,
   fn: (h: ModalHarness) => Promise<void>,
+  options: WithModalDomOptions = {},
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
     url: 'http://localhost/',
@@ -116,7 +123,9 @@ async function withModalDom(
   let latestToasts: Array<{ variant?: string | null; title?: unknown; description?: unknown }> = [];
   let dismissAll: (() => void) | null = null;
   const addCalls: Array<{ datasetId: string; count: number }> = [];
+  const rasterCalls: Array<{ layerId: string; tileUrlTemplate?: string }> = [];
   const spreadsheetCalls: Array<{ datasetId: string; count: number }> = [];
+  const { wireRasterCallback = true, initialActiveRasterLayerIds = [] } = options;
 
   function ToastObserver() {
     const { toasts, dismiss } = useToast();
@@ -125,27 +134,40 @@ async function withModalDom(
     return null;
   }
 
+  function ModalShell() {
+    const [activeRasterIds, setActiveRasterIds] = React.useState<string[]>(initialActiveRasterLayerIds);
+    return React.createElement(
+      React.Fragment,
+      null,
+      React.createElement(ToastObserver),
+      React.createElement(OpenDataPortalExplorerModal, {
+        isOpen: true,
+        onClose: () => {},
+        onAddDatasetToMap: (ds, payload) => {
+          addCalls.push({ datasetId: ds.id, count: payload?.recordCount ?? 0 });
+        },
+        onAddRasterLayer: wireRasterCallback
+          ? (layer) => {
+              rasterCalls.push({ layerId: layer.id, tileUrlTemplate: layer.tileUrlTemplate });
+              setActiveRasterIds((prev) =>
+                prev.includes(layer.id) ? prev.filter((id) => id !== layer.id) : [...prev, layer.id],
+              );
+              return true;
+            }
+          : undefined,
+        activeRasterLayerIds: activeRasterIds,
+        onOpenInSpreadsheet: (ds, payload) => {
+          spreadsheetCalls.push({ datasetId: ds.id, count: payload.recordCount });
+        },
+      }),
+    );
+  }
+
   const container = dom.window.document.getElementById('root')!;
   const root = createRoot(container);
 
   await act(async () => {
-    root.render(
-      React.createElement(
-        React.Fragment,
-        null,
-        React.createElement(ToastObserver),
-        React.createElement(OpenDataPortalExplorerModal, {
-          isOpen: true,
-          onClose: () => {},
-          onAddDatasetToMap: (ds, payload) => {
-            addCalls.push({ datasetId: ds.id, count: payload?.recordCount ?? 0 });
-          },
-          onOpenInSpreadsheet: (ds, payload) => {
-            spreadsheetCalls.push({ datasetId: ds.id, count: payload.recordCount });
-          },
-        }),
-      ),
-    );
+    root.render(React.createElement(ModalShell));
   });
 
   try {
@@ -157,6 +179,7 @@ async function withModalDom(
         dismissAll?.();
       },
       addCalls,
+      rasterCalls,
       spreadsheetCalls,
     });
   } finally {
@@ -367,6 +390,152 @@ describe('OpenDataPortalExplorerModal honest toasts & tabular guards', () => {
         assert.equal(latest.variant, 'success');
         assert.match(String(latest.description), /Successfully loaded 1 features/i);
       },
+    );
+  });
+
+  it('wires Add Raster Layer in EarthEngineTab to onAddRasterLayer and toggles active state', async () => {
+    await withModalDom(
+      async (url) => {
+        if (url.includes('/api/earth-engine/status')) {
+          return new Response(
+            JSON.stringify({
+              configured: true,
+              status: 'configured',
+              provider: 'open-stac-cog',
+              providerHost: 'planetarycomputer.microsoft.com',
+              message: 'Open STAC & COG tile service active.',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+      async ({ doc, act, getToasts, rasterCalls }) => {
+        const eeTabTrigger = Array.from(doc.querySelectorAll('[role="tab"]')).find((el) =>
+          el.textContent?.includes('Earth Engine'),
+        ) as HTMLElement | undefined;
+        assert.ok(eeTabTrigger, 'Expected Earth Engine tab trigger');
+
+        await act(async () => {
+          eeTabTrigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+          eeTabTrigger.click();
+          await new Promise((r) => setTimeout(r, 40));
+        });
+
+        assert.match(doc.body.textContent ?? '', /Active \(Open STAC\)/);
+        const addBtn = findButtonByText(doc, 'Add Raster Layer');
+        assert.equal(addBtn.disabled, false);
+
+        await act(async () => {
+          addBtn.click();
+          await new Promise((r) => setTimeout(r, 25));
+        });
+
+        assert.equal(rasterCalls.length, 1);
+        assert.equal(rasterCalls[0].layerId, 'sentinel2-ndvi');
+        assert.equal(
+          rasterCalls[0].tileUrlTemplate,
+          '/api/earth-engine/tiles/sentinel2-ndvi/{z}/{x}/{y}',
+        );
+        assert.equal(getToasts()[0]?.variant, 'success');
+        assert.equal(getToasts()[0]?.title, 'Layer Added');
+
+        const removeBtn = findButtonByText(doc, 'Remove Raster Layer');
+        await act(async () => {
+          removeBtn.click();
+          await new Promise((r) => setTimeout(r, 25));
+        });
+        assert.equal(rasterCalls.length, 2);
+        assert.equal(getToasts()[0]?.title, 'Layer Removed');
+      },
+    );
+  });
+
+  it('shows degraded badge and disables Add Raster Layer when /api/earth-engine/status reports degraded', async () => {
+    await withModalDom(
+      async (url) => {
+        if (url.includes('/api/earth-engine/status')) {
+          return new Response(
+            JSON.stringify({
+              configured: false,
+              status: 'degraded',
+              message: 'Open STAC tile service via planetarycomputer.microsoft.com is degraded.',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+      async ({ doc, act, rasterCalls }) => {
+        const eeTabTrigger = Array.from(doc.querySelectorAll('[role="tab"]')).find((el) =>
+          el.textContent?.includes('Earth Engine'),
+        ) as HTMLElement | undefined;
+        assert.ok(eeTabTrigger, 'Expected Earth Engine tab trigger');
+
+        await act(async () => {
+          eeTabTrigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+          eeTabTrigger.click();
+          await new Promise((r) => setTimeout(r, 40));
+        });
+
+        assert.match(doc.body.textContent ?? '', /Degraded \(Upstream Error\)/);
+        const unavailableBtn = findButtonByText(doc, 'Unavailable');
+        assert.equal(unavailableBtn.disabled, true);
+        assert.equal(rasterCalls.length, 0);
+      },
+    );
+  });
+
+  it('does not emit a success toast when onAddRasterLayer is not wired', async () => {
+    await withModalDom(
+      async (url) => {
+        if (url.includes('/api/earth-engine/status')) {
+          return new Response(
+            JSON.stringify({
+              configured: true,
+              status: 'configured',
+              message: 'Open STAC & COG tile service active.',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+      async ({ doc, act, getToasts }) => {
+        const eeTabTrigger = Array.from(doc.querySelectorAll('[role="tab"]')).find((el) =>
+          el.textContent?.includes('Earth Engine'),
+        ) as HTMLElement | undefined;
+        assert.ok(eeTabTrigger);
+
+        await act(async () => {
+          eeTabTrigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+          eeTabTrigger.click();
+          await new Promise((r) => setTimeout(r, 40));
+        });
+
+        const addBtn = findButtonByText(doc, 'Add Raster Layer');
+        await act(async () => {
+          addBtn.click();
+          await new Promise((r) => setTimeout(r, 25));
+        });
+
+        assert.equal(
+          getToasts().some((t) => t.variant === 'success'),
+          false,
+          'Must never emit success toast when onAddRasterLayer is not provided',
+        );
+        assert.equal(getToasts()[0]?.variant, 'warning');
+      },
+      { wireRasterCallback: false },
     );
   });
 });

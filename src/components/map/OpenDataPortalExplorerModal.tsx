@@ -104,6 +104,8 @@ export interface OpenDataExplorerModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAddDatasetToMap?: (dataset: OpenDatasetItem | DiscoveredGeospatialLayer, payload?: OpenDatasetFeaturePayload) => void;
+  onAddRasterLayer?: (layer: DiscoveredGeospatialLayer) => boolean | void;
+  activeRasterLayerIds?: string[];
   onOpenInSpreadsheet?: (dataset: OpenDatasetItem | DiscoveredGeospatialLayer, payload: OpenDatasetFeaturePayload) => void;
 }
 
@@ -124,6 +126,8 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   isOpen,
   onClose,
   onAddDatasetToMap,
+  onAddRasterLayer,
+  activeRasterLayerIds,
   onOpenInSpreadsheet
 }) => {
   const { toast } = useToast();
@@ -783,6 +787,8 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
               eeLayers={eeLayers}
               isLoadingEe={isLoadingEe}
               loadEarthEngineData={loadEarthEngineData}
+              onAddRasterLayer={onAddRasterLayer}
+              activeRasterLayerIds={activeRasterLayerIds}
             />
           </TabsContent>
 

@@ -562,6 +562,7 @@ import {
 } from "@/hooks/useMunicipalityFilter";
 import { resolveTableIdsToFeatures } from "@/components/map/workspace/tableMapSync";
 import { type ActiveInjectedLayer } from "@/components/map/LayerAttributionBar";
+import type { DiscoveredGeospatialLayer } from "@/types/geospatialProvider";
 
 import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
@@ -1253,6 +1254,44 @@ export const MapPage = () => {
   }, []);
 
   const [injectedOpenDataLayers, setInjectedOpenDataLayers] = useState<Array<ActiveInjectedLayer & { data: GeoJSON.FeatureCollection; geometryType: string }>>([]);
+  const [injectedRasterLayers, setInjectedRasterLayers] = useState<Array<ActiveInjectedLayer & { tileUrlTemplate: string }>>([]);
+
+  const activeRasterLayerIds = useMemo(
+    () => injectedRasterLayers.map(l => l.id),
+    [injectedRasterLayers]
+  );
+
+  const combinedInjectedLayers = useMemo(
+    () => [...injectedOpenDataLayers, ...injectedRasterLayers],
+    [injectedOpenDataLayers, injectedRasterLayers]
+  );
+
+  // Handler for adding or toggling Open STAC / COG satellite raster layers on MapLibre
+  const handleAddRasterLayer = useCallback((layer: DiscoveredGeospatialLayer): boolean => {
+    if (!layer?.id || !layer?.tileUrlTemplate) return false;
+    setInjectedRasterLayers(prev => {
+      const exists = prev.some(l => l.id === layer.id);
+      if (exists) {
+        return prev.filter(l => l.id !== layer.id);
+      }
+      return [
+        ...prev,
+        {
+          id: layer.id,
+          title: layer.title,
+          attribution: layer.metadata?.attribution || 'Open STAC Satellite Imagery',
+          provenance: layer.provenance || 'live_external_layer',
+          sourceType: layer.source || 'google_earth_engine',
+          license: layer.metadata?.license,
+          color: layer.metadata?.defaultColor || '#22c55e',
+          opacity: layer.metadata?.defaultOpacity ?? 0.75,
+          visible: true,
+          tileUrlTemplate: layer.tileUrlTemplate!,
+        },
+      ];
+    });
+    return true;
+  }, []);
 
   // Handler for adding dynamic Open Data / Provider layers into MapLibre
   const handleAddDatasetToMap = useCallback((dataset: any, payload?: any) => {
@@ -1290,6 +1329,7 @@ export const MapPage = () => {
 
   const handleRemoveInjectedLayer = useCallback((layerId: string) => {
     setInjectedOpenDataLayers(prev => prev.filter(l => l.id !== layerId));
+    setInjectedRasterLayers(prev => prev.filter(l => l.id !== layerId));
   }, []);
 
   // Deep link from the landing story panels (LPD-019, 2026-10-13): /app/map?dataset=<catalogId>
@@ -1348,6 +1388,7 @@ export const MapPage = () => {
 
   const handleUpdateInjectedLayerOpacity = useCallback((layerId: string, opacity: number) => {
     setInjectedOpenDataLayers(prev => prev.map(l => l.id === layerId ? { ...l, opacity } : l));
+    setInjectedRasterLayers(prev => prev.map(l => l.id === layerId ? { ...l, opacity } : l));
   }, []);
 
   // Handler for syncing Open Data features into CadastreDataTableModal spreadsheet
@@ -6464,6 +6505,25 @@ export const MapPage = () => {
           </React.Fragment>
         )}
 
+        {/* Open STAC / COG Satellite Raster Overlays added from Open Data Explorer */}
+        {injectedRasterLayers.map((layer) => (
+          <React.Fragment key={`ee-raster-${layer.id}`}>
+            <Source
+              id={`ee-raster-${layer.id}`}
+              type="raster"
+              tiles={[layer.tileUrlTemplate]}
+              tileSize={256}
+              maxzoom={16}
+            >
+              <Layer
+                id={`ee-raster-layer-${layer.id}`}
+                type="raster"
+                paint={{ 'raster-opacity': layer.opacity ?? 0.75 }}
+              />
+            </Source>
+          </React.Fragment>
+        ))}
+
         {/* Topographic Contours Layer */}
         {activeLayers.includes('contours') && (
           <Source
@@ -7780,7 +7840,7 @@ export const MapPage = () => {
               activeHeatmap={activeHeatmapMode}
               onSelectHeatmap={setActiveHeatmapMode}
               mapRef={mapRef}
-              injectedOpenDataLayers={injectedOpenDataLayers}
+              injectedOpenDataLayers={combinedInjectedLayers}
               onRemoveInjectedLayer={handleRemoveInjectedLayer}
               onUpdateInjectedLayerOpacity={handleUpdateInjectedLayerOpacity}
               viewportBBox={viewportBBox}
@@ -7947,6 +8007,8 @@ export const MapPage = () => {
                   isOpen={isOpenDataModalOpen}
                   onClose={() => setIsOpenDataModalOpen(false)}
                   onAddDatasetToMap={handleAddDatasetToMap}
+                  onAddRasterLayer={handleAddRasterLayer}
+                  activeRasterLayerIds={activeRasterLayerIds}
                   onOpenInSpreadsheet={handleOpenDatasetInSpreadsheet}
                 />
               </Suspense>

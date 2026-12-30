@@ -39,13 +39,18 @@ import React from 'react';
 import { AlertTriangle, CheckCircle2, ExternalLink, Layers, RefreshCw, Satellite } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from '@/components/ui/useToast';
-import type { ProviderHealthStatus } from '@/types/geospatialProvider';
+import type {
+  DiscoveredGeospatialLayer,
+  ProviderHealthStatus,
+} from '@/types/geospatialProvider';
 
 export interface EarthEngineTabProps {
   eeHealth: ProviderHealthStatus | null;
-  eeLayers: import('@/types/geospatialProvider').DiscoveredGeospatialLayer[];
+  eeLayers: DiscoveredGeospatialLayer[];
   isLoadingEe: boolean;
   loadEarthEngineData: () => void | Promise<void>;
+  onAddRasterLayer?: (layer: DiscoveredGeospatialLayer) => boolean | void;
+  activeRasterLayerIds?: string[];
 }
 
 export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
@@ -53,7 +58,17 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
   eeLayers,
   isLoadingEe,
   loadEarthEngineData,
+  onAddRasterLayer,
+  activeRasterLayerIds = [],
 }) => {
+  const statusBadgeLabel =
+    eeHealth?.status === 'ready'
+      ? 'Active (Open STAC)'
+      : eeHealth?.status === 'degraded'
+        ? 'Degraded (Upstream Error)'
+        : eeHealth?.status === 'offline'
+          ? 'Service Offline'
+          : 'Service Unavailable';
   return (
     <div className="col-span-12 p-6 overflow-y-auto max-h-[65vh] space-y-6">
 <div className="col-span-12 p-6 overflow-y-auto max-h-[65vh] space-y-6">
@@ -88,7 +103,7 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
               ? 'bg-state-success-bg border-state-success-border text-state-success'
               : 'bg-state-warning-bg border-state-warning-border text-state-warning'
           )}>
-            {eeHealth?.status === 'ready' ? 'Active (Open STAC)' : 'Service Unavailable'}
+            {statusBadgeLabel}
           </span>
         </div>
         <p className="text-xs text-fg-secondary mt-1 max-w-2xl leading-relaxed">
@@ -137,7 +152,10 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
     </div>
 
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      {eeLayers.map(layer => (
+      {eeLayers.map(layer => {
+        const isActive = activeRasterLayerIds.includes(layer.id);
+        const canAdd = layer.isConfigured && Boolean(layer.tileUrlTemplate);
+        return (
         <div
           key={layer.id}
           className="p-5 rounded-xl border border-border-default bg-elevated flex flex-col justify-between"
@@ -177,33 +195,69 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
 
           <div className="pt-3 border-t border-border-default flex items-center justify-between gap-2">
             <span className="text-[11px] font-mono text-fg-secondary">
-              {layer.isConfigured ? 'Open STAC tile stream ready' : 'Tile service unavailable'}
+              {isActive
+                ? 'Active on map canvas'
+                : canAdd
+                  ? 'Open STAC tile stream ready'
+                  : 'Tile service unavailable'}
             </span>
             <button
               type="button"
-              disabled={!layer.isConfigured}
+              disabled={!canAdd}
               onClick={() => {
+                if (!canAdd) {
+                  toast({
+                    variant: 'destructive',
+                    title: 'Service Unavailable',
+                    description:
+                      eeHealth?.message ||
+                      'Open STAC tile service is currently disabled or unreachable on the server.',
+                  });
+                  return;
+                }
+                if (!onAddRasterLayer) {
+                  toast({
+                    variant: 'warning',
+                    title: 'Map Canvas Unavailable',
+                    description: `Open the interactive Map workspace to mount ${layer.title}.`,
+                  });
+                  return;
+                }
+                const updated = onAddRasterLayer(layer);
+                if (updated === false) {
+                  toast({
+                    variant: 'destructive',
+                    title: 'Unable to Update Raster Layer',
+                    description: `Could not mount ${layer.title} on the map canvas.`,
+                  });
+                  return;
+                }
                 toast({
-                  variant: layer.isConfigured ? 'success' : 'destructive',
-                  title: layer.isConfigured ? 'Layer Added' : 'Service Unavailable',
-                  description: layer.isConfigured
-                    ? `Added ${layer.title} to map raster layers.`
-                    : 'Open STAC tile service is currently disabled or unreachable on the server.'
+                  variant: isActive ? 'info' : 'success',
+                  title: isActive ? 'Layer Removed' : 'Layer Added',
+                  description: isActive
+                    ? `Removed ${layer.title} from map raster layers.`
+                    : `Added ${layer.title} to map raster layers.`,
                 });
               }}
               className={cn(
                 'min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors',
-                layer.isConfigured
-                  ? 'bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary cursor-pointer'
+                canAdd
+                  ? isActive
+                    ? 'bg-elevated hover:bg-muted text-fg-primary border border-border-default cursor-pointer'
+                    : 'bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary cursor-pointer'
                   : 'bg-muted text-fg-secondary border border-border-default cursor-not-allowed'
               )}
             >
               <Layers className="w-3.5 h-3.5" />
-              <span>{layer.isConfigured ? 'Add Raster Layer' : 'Unavailable'}</span>
+              <span>
+                {!canAdd ? 'Unavailable' : isActive ? 'Remove Raster Layer' : 'Add Raster Layer'}
+              </span>
             </button>
           </div>
         </div>
-      ))}
+        );
+      })}
     </div>
   </div>
 </div>

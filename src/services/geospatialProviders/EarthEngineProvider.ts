@@ -91,15 +91,24 @@ export class EarthEngineProvider implements GeospatialDataProvider {
       }
 
       const data = await res.json();
-      this.isConfiguredOnServer = Boolean(data.configured);
+      const isDegraded = data.status === 'degraded';
+      this.isConfiguredOnServer = !isDegraded && Boolean(data.configured);
       this.serverStatusMessage =
         data.message ||
         (this.isConfiguredOnServer
           ? 'Open STAC & COG tile service active on server'
-          : 'Open STAC tile service is currently disabled or unavailable on the server.');
+          : isDegraded
+            ? 'Open STAC tile service is currently degraded or unreachable upstream.'
+            : 'Open STAC tile service is currently disabled or unavailable on the server.');
+
+      const healthStatus: ProviderHealthStatus['status'] = this.isConfiguredOnServer
+        ? 'ready'
+        : isDegraded
+          ? 'degraded'
+          : 'unconfigured';
 
       return {
-        status: this.isConfiguredOnServer ? 'ready' : 'unconfigured',
+        status: healthStatus,
         message: this.serverStatusMessage,
         lastChecked: new Date().toISOString(),
         latencyMs,
