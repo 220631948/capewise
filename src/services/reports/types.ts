@@ -17,6 +17,37 @@
  * ============================================================
  */
 
+export interface CanonicalEoNdviSummary {
+  sceneId: string | null;
+  acquisitionDate: string | null;
+  cloudCoverPercent: number | null;
+  ndviScore: number | null;
+  sceneCount: number | null;
+  previousAcquisitionDate: string | null;
+  retrievedAt: string | null;
+}
+
+export interface CanonicalEoWildfireSummary {
+  riskTier: string | null;
+  activeFiresWithin10km: number | null;
+  historicalFiresWithin5km: number | null;
+  nearestFireDistanceMeters: number | null;
+  wuiDistanceMeters: number | null;
+  queriedAt: string | null;
+}
+
+export interface CanonicalSalaComplianceSummary {
+  status: string;
+  requiresMinisterialVerification: boolean;
+  triggeredCount: number;
+}
+
+export interface CanonicalWarmsComplianceSummary {
+  overallStatus: string;
+  verifiedCount: number;
+  totalCount: number;
+}
+
 export interface CanonicalSealPayload {
   erfNumber: string;
   allotmentArea: string;
@@ -29,6 +60,16 @@ export interface CanonicalSealPayload {
   /** Optional Tier 2 STR hospitality appendix attestation metadata (omitted when not included). */
   strAppendixIncluded?: boolean;
   strApplicableUseCategory?: string;
+  /** Optional EO provenance marker for provincial farm dossiers (omitted on urban dossiers). */
+  eoSource?: 'client_submitted';
+  /** Optional validated Sentinel-2 NDVI snapshot summary for provincial farm dossiers. */
+  eoNdviSummary?: CanonicalEoNdviSummary | null;
+  /** Optional validated NASA FIRMS wildfire snapshot summary for provincial farm dossiers. */
+  eoWildfireSummary?: CanonicalEoWildfireSummary | null;
+  /** Optional SALA Act 70 of 1970 compliance status summary for provincial farm dossiers. */
+  salaComplianceStatus?: CanonicalSalaComplianceSummary;
+  /** Optional DWS WARMS / National Water Act Section 21 compliance status summary for provincial farm dossiers. */
+  warmsComplianceStatus?: CanonicalWarmsComplianceSummary;
 }
 
 export interface ReportSealRecord {

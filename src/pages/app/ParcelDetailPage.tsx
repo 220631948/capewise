@@ -104,6 +104,10 @@ import { calculatePropertyValuation } from '@/services/valuationService';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
+import {
+  exportProvincialFarmDossierFromServer,
+  ProvincialFarmExportError,
+} from '@/services/provincialFarmDossierClient';
 import type { LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
@@ -411,41 +415,89 @@ const ParcelDetailPageContent = () => {
         ? [parcelData.center.lng, parcelData.center.lat]
         : [18.4241, -33.9249];
 
+      if (isProvincialFarm) {
+        const farmProperties: Record<string, unknown> = {
+          ...(parcelData?.properties ?? {}),
+          erfNumber,
+          allotmentArea: suburb,
+          municipality: parcelData?.municipality ?? null,
+          zoning: parcelData?.zoning ?? 'Agricultural',
+          jurisdictionMode: 'provincial_farm',
+          isProvincialFarm: true,
+        };
+        if (parcelData?.prclKey && !farmProperties.PRCL_KEY) {
+          farmProperties.PRCL_KEY = parcelData.prclKey;
+        }
+        if (parcelData?.farmName && !farmProperties.FARM_NAME) {
+          farmProperties.FARM_NAME = parcelData.farmName;
+        }
+        if (parcelData?.portionNo && !farmProperties.PORTION_NO) {
+          farmProperties.PORTION_NO = parcelData.portionNo;
+        }
+        if (parcelData?.rdName && !farmProperties.RD_name) {
+          farmProperties.RD_name = parcelData.rdName;
+        }
+        if (parcelData?.district && !farmProperties.DISTRICT) {
+          farmProperties.DISTRICT = parcelData.district;
+        }
+        if (parcelData?.csgLink && !farmProperties.CSG_link) {
+          farmProperties.CSG_link = parcelData.csgLink;
+        }
+
+        const serverExport = await exportProvincialFarmDossierFromServer({
+          parcelId: String(parcelData?.prclKey || parcelData?.id || parcelId || erfNumber),
+          erfNumber,
+          suburb,
+          coordinates,
+          zoningCode: parcelData?.zoning || 'Agricultural',
+          extentM2:
+            typeof parcelData?.areaSqm === 'number'
+              ? parcelData.areaSqm
+              : typeof parcelData?.properties?.AREA_M2 === 'number'
+                ? parcelData.properties.AREA_M2
+                : typeof parcelData?.properties?.SHAPE_Area === 'number'
+                  ? parcelData.properties.SHAPE_Area
+                  : null,
+          valuationZar:
+            typeof parcelData?.properties?.OFFICIAL_VALUE === 'number'
+              ? parcelData.properties.OFFICIAL_VALUE
+              : null,
+          properties: farmProperties,
+          geometry: (parcelData as { geometry?: import('geojson').Geometry | null })?.geometry ?? null,
+          bbox: (parcelData as { bbox?: [number, number, number, number] | null })?.bbox ?? null,
+        });
+
+        const blob = new Blob([serverExport.pdfBytes], { type: 'application/pdf' });
+        downloadBlob(blob, serverExport.filename);
+
+        toast({
+          title: 'Provincial Farm Dossier Downloaded',
+          description: serverExport.shortCode
+            ? `Generated sealed Western Cape agricultural due-diligence PDF (${serverExport.shortCode}) for ${String(farmProperties.FARM_NAME ?? erfNumber)}.`
+            : `Generated Western Cape agricultural due-diligence PDF for ${String(farmProperties.FARM_NAME ?? erfNumber)}.`,
+        });
+        return;
+      }
+
       const [resolvedBranding, dossierPdfModule] = await Promise.all([
         fetchActiveTenantBranding(),
         import('@/services/dossierPdfService'),
       ]);
 
-      const pdfBytes = isProvincialFarm
-        ? await dossierPdfModule.buildProvincialFarmDossierPdf({
-            properties: {
-              ...(parcelData?.properties ?? {}),
-              erfNumber,
-              allotmentArea: suburb,
-              municipality: parcelData?.municipality,
-              zoning: parcelData?.zoning,
-              jurisdictionMode: 'provincial_farm',
-              isProvincialFarm: true,
-            },
-            coordinates,
-            branding: resolvedBranding,
-          })
-        : await dossierPdfModule.buildDossierPdfDocument({
-            erfNumber,
-            suburb,
-            coordinates,
-            zoningCode: parcelData?.zoning || undefined,
-            extentM2: parcelData?.properties?.SHAPE_Area ?? null,
-            municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
-            marketEstimateZar: valuation?.estimatedValue ?? null,
-            branding: resolvedBranding,
-          });
+      const pdfBytes = await dossierPdfModule.buildDossierPdfDocument({
+        erfNumber,
+        suburb,
+        coordinates,
+        zoningCode: parcelData?.zoning || undefined,
+        extentM2: parcelData?.properties?.SHAPE_Area ?? null,
+        municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
+        marketEstimateZar: valuation?.estimatedValue ?? null,
+        branding: resolvedBranding,
+      });
 
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
       const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
-      const baseSlug = isProvincialFarm
-        ? `provincial-farm-dossier-${safeErf}.pdf`
-        : `feasibility-dossier-erf-${safeErf}.pdf`;
+      const baseSlug = `feasibility-dossier-erf-${safeErf}.pdf`;
       const filename = buildBrandedFilename(
         resolvedBranding,
         baseSlug,
@@ -457,14 +509,28 @@ const ParcelDetailPageContent = () => {
       downloadBlob(blob, filename);
 
       toast({
-        title: isProvincialFarm
-          ? 'Provincial Farm Dossier Downloaded'
-          : 'Feasibility Dossier Downloaded',
-        description: isProvincialFarm
-          ? `Generated Western Cape agricultural due-diligence PDF for ${String(parcelData?.properties?.FARM_NAME ?? erfNumber)}.`
-          : `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
+        title: 'Feasibility Dossier Downloaded',
+        description: `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
       });
     } catch (err: unknown) {
+      if (err instanceof ProvincialFarmExportError) {
+        if (err.status === 401) {
+          toast({
+            title: 'Sign In Required',
+            description: 'Please sign in to export a verified Provincial Farm Dossier.',
+            variant: 'destructive',
+          });
+          return;
+        }
+        if (err.status === 402) {
+          toast({
+            title: 'Monthly Export Quota Exhausted',
+            description: `${err.message} Visit Billing & Plans (${err.upgradeUrl || '/app/settings?tab=billing'}) to upgrade your workspace.`,
+            variant: 'destructive',
+          });
+          return;
+        }
+      }
       const message = err instanceof Error ? err.message : 'Unable to generate PDF dossier.';
       toast({
         title: 'Dossier Download Failed',
