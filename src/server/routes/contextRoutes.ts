@@ -49,6 +49,10 @@
  *   - OpenAQ failures are swallowed by design: modelled data still answers.
  *   - earth-observation maps Spatial*Failure messages to 400, everything else
  *     to 500, so the provider must keep throwing those literal prefixes.
+ *   - 2026-12-29: Validated OpenAQ v3 /locations and /latest responses with Zod,
+ *     mapped flat sensorsId readings via loc.sensors, switched station distance
+ *     to haversineKilometers, and gated measured badge promotion on at least one
+ *     finite pollutant value.
  *
  * AI AGENT NOTES:
  *   - These routes are PUBLIC by design: never add requireAuth()/adminRequireRole()
@@ -59,12 +63,65 @@
  * ============================================================
  */
 
+import { z } from 'zod';
+import { haversineKilometers } from '../../utils/haversine.ts';
 import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
 import {
   buildOpenMeteoAirQualityUrl,
   buildOpenMeteoWeatherUrl,
 } from '../compliance/openMeteoConfig.ts';
 import type { RequestHandler } from 'express';
+
+const OPENAQ_POLLUTANT_KEYS = ['pm25', 'pm10', 'no2', 'o3', 'so2', 'co', 'bc'] as const;
+type OpenAqPollutantKey = (typeof OPENAQ_POLLUTANT_KEYS)[number];
+const OPENAQ_POLLUTANT_SET: ReadonlySet<string> = new Set(OPENAQ_POLLUTANT_KEYS);
+
+const OpenAqDateTimeSchema = z.union([
+  z.object({ utc: z.string().nullable().optional() }),
+  z.string(),
+]);
+
+const OpenAqSensorSchema = z.object({
+  id: z.union([z.number(), z.string()]),
+  parameter: z.object({
+    name: z.string(),
+    units: z.string().nullable().optional(),
+  }),
+});
+
+const OpenAqLocationsResponseSchema = z.object({
+  results: z.array(
+    z.object({
+      id: z.union([z.number(), z.string()]),
+      name: z.string().nullable().optional(),
+      coordinates: z.object({
+        latitude: z.number(),
+        longitude: z.number(),
+      }),
+      sensors: z.array(OpenAqSensorSchema).default([]),
+      datetimeLast: OpenAqDateTimeSchema.nullable().optional(),
+    }),
+  ).default([]),
+});
+
+const OpenAqLatestResponseSchema = z.object({
+  results: z.array(
+    z.object({
+      sensorsId: z.union([z.number(), z.string()]),
+      value: z.number().nullable().optional(),
+      datetime: OpenAqDateTimeSchema.nullable().optional(),
+    }),
+  ).default([]),
+});
+
+function extractOpenAqTimestampMs(
+  dt: z.infer<typeof OpenAqDateTimeSchema> | null | undefined,
+): number {
+  const raw = typeof dt === 'string' ? dt : dt?.utc;
+  if (!raw) return 0;
+  const parsed = new Date(raw).getTime();
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
 
 export interface StacObservationProvider {
   getParcelObservation(lon: number, lat: number): Promise<unknown>;
@@ -169,7 +226,17 @@ export function createAirQualityHandler(): RequestHandler {
       }
 
       // Fetch OpenAQ measured station if API key present (Phase 3: measured-primary when nearby)
-      let measured: any = null;
+      let measured: {
+        stationId: string | number;
+        stationName: string;
+        distanceKm: number;
+        coordinates: [number, number];
+        measuredAt: string;
+        parameters: Record<OpenAqPollutantKey, number | undefined>;
+        unit: string;
+        attribution: string;
+        role: 'measured';
+      } | null = null;
       const openAqKey = process.env.OPENAQ_API_KEY;
       if (openAqKey) {
         try {
@@ -177,50 +244,76 @@ export function createAirQualityHandler(): RequestHandler {
           const aqUrl = `https://api.openaq.org/v3/locations?coordinates=${lat},${lon}&radius=10000&limit=1&sort=distance&order=asc`;
           const aqRes = await fetch(aqUrl, { headers: { 'X-API-Key': openAqKey } });
           if (aqRes.ok) {
-            const aqData = await aqRes.json();
-            const loc = aqData?.results?.[0];
+            const aqParsed = OpenAqLocationsResponseSchema.safeParse(await aqRes.json());
+            const loc = aqParsed.success ? aqParsed.data.results[0] : undefined;
             if (loc) {
+              const sensorParamById = new Map<string, OpenAqPollutantKey>();
+              for (const sensor of loc.sensors) {
+                const normalizedParam = sensor.parameter.name.trim().toLowerCase();
+                if (OPENAQ_POLLUTANT_SET.has(normalizedParam)) {
+                  sensorParamById.set(String(sensor.id), normalizedParam as OpenAqPollutantKey);
+                }
+              }
+
               // Fetch latest measurements for this location
-              const measUrl = `https://api.openaq.org/v3/locations/${loc.id}/latest?parameters=pm25,pm10,no2,o3,so2,co,bc`;
+              const measUrl = `https://api.openaq.org/v3/locations/${encodeURIComponent(String(loc.id))}/latest?parameters=pm25,pm10,no2,o3,so2,co,bc`;
               const measRes = await fetch(measUrl, { headers: { 'X-API-Key': openAqKey } });
               if (measRes.ok) {
-                const measData = await measRes.json();
-                const params: Record<string, number> = {};
-                measData?.results?.[0]?.measurements?.forEach((m: any) => {
-                  params[m.parameter] = m.value;
-                });
-                const rawTimestamp = measData?.results?.[0]?.datetime?.utc
-                  || measData?.results?.[0]?.datetime
-                  || measData?.results?.[0]?.measurements?.[0]?.period?.datetimeTo?.utc
-                  || measData?.results?.[0]?.measurements?.[0]?.datetime
-                  || loc?.datetimeLast?.utc
-                  || loc?.datetimeLast;
-                const measTime = rawTimestamp ? new Date(rawTimestamp).getTime() : 0;
-                const isFresh = Number.isFinite(measTime) && measTime > 0 && (Date.now() - measTime) <= 24 * 60 * 60 * 1000;
-                const distanceKm = Math.sqrt(
-                  Math.pow(loc.coordinates.latitude - lat, 2) + Math.pow(loc.coordinates.longitude - lon, 2)
-                ) * 111; // rough km approximation
+                const measParsed = OpenAqLatestResponseSchema.safeParse(await measRes.json());
+                if (measParsed.success) {
+                  const params: Partial<Record<OpenAqPollutantKey, number>> = {};
+                  let latestReadingMs = 0;
 
-                if (distanceKm <= 10 && isFresh) {
-                  measured = {
-                    stationId: loc.id,
-                    stationName: loc.name,
-                    distanceKm: Number(distanceKm.toFixed(2)),
-                    coordinates: [loc.coordinates.longitude, loc.coordinates.latitude] as [number, number],
-                    measuredAt: new Date(measTime).toISOString(),
-                    parameters: {
-                      pm25: params.pm25,
-                      pm10: params.pm10,
-                      no2: params.no2,
-                      o3: params.o3,
-                      so2: params.so2,
-                      co: params.co,
-                      bc: params.bc,
-                    },
-                    unit: 'µg/m³',
-                    attribution: 'OpenAQ measured station',
-                    role: 'measured',
-                  };
+                  for (const reading of measParsed.data.results) {
+                    const paramKey = sensorParamById.get(String(reading.sensorsId));
+                    if (!paramKey) continue;
+                    if (typeof reading.value !== 'number' || !Number.isFinite(reading.value)) continue;
+
+                    params[paramKey] = reading.value;
+                    const readingMs = extractOpenAqTimestampMs(reading.datetime);
+                    if (readingMs > latestReadingMs) {
+                      latestReadingMs = readingMs;
+                    }
+                  }
+
+                  const measTime = latestReadingMs > 0
+                    ? latestReadingMs
+                    : extractOpenAqTimestampMs(loc.datetimeLast);
+                  const isFresh =
+                    Number.isFinite(measTime) &&
+                    measTime > 0 &&
+                    (Date.now() - measTime) <= 24 * 60 * 60 * 1000;
+                  const distanceKm = haversineKilometers(
+                    lat,
+                    lon,
+                    loc.coordinates.latitude,
+                    loc.coordinates.longitude,
+                  );
+                  const hasFinitePollutant = OPENAQ_POLLUTANT_KEYS.some(
+                    (key) => typeof params[key] === 'number' && Number.isFinite(params[key]),
+                  );
+
+                  if (distanceKm <= 10 && isFresh && hasFinitePollutant) {
+                    measured = {
+                      stationId: loc.id,
+                      stationName: loc.name ?? `OpenAQ Station ${loc.id}`,
+                      distanceKm: Number(distanceKm.toFixed(2)),
+                      coordinates: [loc.coordinates.longitude, loc.coordinates.latitude] as [number, number],
+                      measuredAt: new Date(measTime).toISOString(),
+                      parameters: {
+                        pm25: params.pm25,
+                        pm10: params.pm10,
+                        no2: params.no2,
+                        o3: params.o3,
+                        so2: params.so2,
+                        co: params.co,
+                        bc: params.bc,
+                      },
+                      unit: 'µg/m³',
+                      attribution: 'OpenAQ measured station',
+                      role: 'measured',
+                    };
+                  }
                 }
               }
             }
