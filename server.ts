@@ -491,6 +491,7 @@ import { UrbanObservatoryService } from './src/services/planning/UrbanObservator
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type CadastreParcelRecord, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { createEngine } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
@@ -1694,7 +1695,7 @@ async function startServer() {
         }
         const hits = snap.docs
           .map(doc => {
-            const data = doc.data() as Record<string, any>;
+            const data = doc.data() as Record<string, unknown>;
             return {
               objectID: doc.id,
               id: doc.id,
@@ -1709,7 +1710,7 @@ async function startServer() {
           })
           .filter(item => {
             // Enforce tenant boundary client-side (defense in depth when index fallback ran).
-            const itemTenant = (item as Record<string, any>).tenantId;
+            const itemTenant = (item as Record<string, unknown>).tenantId;
             if (tenantId) {
               // Tenant-scoped search: keep only docs stamped with the verified
               // tenant. Docs without tenantId predate tenancy — exclude to
@@ -1720,9 +1721,9 @@ async function startServer() {
               return false;
             }
             return (
-              String((item as Record<string, any>).name || '').toLowerCase().includes(q) ||
-              String((item as Record<string, any>).erfNumber || '').toLowerCase().includes(q) ||
-              ((item as Record<string, any>).suburb && String((item as Record<string, any>).suburb).toLowerCase().includes(q))
+              String((item as Record<string, unknown>).name || '').toLowerCase().includes(q) ||
+              String((item as Record<string, unknown>).erfNumber || '').toLowerCase().includes(q) ||
+              ((item as Record<string, unknown>).suburb && String((item as Record<string, unknown>).suburb).toLowerCase().includes(q))
             );
           })
           .slice(0, 25);
@@ -5037,6 +5038,7 @@ async function startServer() {
         fetch: globalThis.fetch.bind(globalThis),
         now: () => new Date(),
         newId: () => crypto.randomUUID(),
+        resolveHost: (hostname) => dnsLookup(hostname, { all: true }),
       });
 
       const run = await engine.run(
