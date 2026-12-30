@@ -3,16 +3,27 @@
  * FILE: src/services/planning/hpozLiveAdapter.ts
  * PURPOSE:
  *   Pure-TypeScript HPOZ spatial evaluator and live City of Cape Town
- *   ODP_SPLIT_3 / FeatureServer / 3 (DATA-022) adapter with bounded TTL
- *   caching and fail-soft fallback to promulgated static boundaries.
+ *   ODP_SPLIT_3 / FeatureServer / 3 (DATA-022) adapter with cell-scoped
+ *   ArcGIS spatial envelope queries, bounded single-flight LRU TTL caching,
+ *   precomputed AABB pruning, and fail-soft fallback to promulgated static
+ *   boundaries.
  *
  * RESPONSIBILITIES:
+ *   - Map valid EPSG:4326 [lng, lat] coordinates to deterministic 0.05-degree
+ *     geographic grid cells buffered outward by at least 150m (>= 100m
+ *     guardrail) so 50m statutory buffers never miss across cell edges.
  *   - Evaluate EPSG:4326 [lng, lat] against Polygon and MultiPolygon HPOZ
- *     features using tri-state verdicts (INSIDE_MAPPED_HPOZ, WITHIN_50M_BUFFER,
+ *     features using precomputed AABBs, cached Turf polygon wrappers, and
+ *     tri-state verdicts (INSIDE_MAPPED_HPOZ, WITHIN_50M_BUFFER,
  *     OUTSIDE_MAPPED_EXTENT, UNKNOWN_COVERAGE).
  *   - Evaluate NHRA Section 34 60-year structure demolition protection.
  *   - Query live CoCT Formal Protections (HPOZ MPBL) FeatureServer/3 (DATA-022)
- *     and normalise official gazette, grading, significance, and file fields.
+ *     using ArcGIS spatial envelope parameters (esriGeometryEnvelope +
+ *     esriSpatialRelIntersects + inSR=4326) with per-cell single-flight
+ *     coalescing and bounded LRU TTL caching.
+ *   - Handle zero-polygon empty cells explicitly as OUTSIDE_MAPPED_EXTENT with
+ *     guaranteed minimum cell-boundary clearance distance and valid Section 34
+ *     provenance.
  *   - Fall back honestly to static COCT_HERITAGE_BOUNDARIES when upstream is
  *     unreachable, preserving exact dataSource provenance.
  *
@@ -22,7 +33,8 @@
  *   Must remain free of Express, Firebase, and browser DOM imports.
  *
  * KEY ELEMENTS:
- *   - ODP_SPLIT_3_HPOZ_URL
+ *   - ODP_SPLIT_3_HPOZ_URL, HPOZ_GRID_CELL_DEGREES, HPOZ_CELL_BUFFER_METERS
+ *   - resolveHpozGridCell(), HpozCellLruCache, getLiveHpozCacheStats()
  *   - evaluateSection34(), evaluateHeritageAgainstFeatures()
  *   - fetchLiveHpozFeatures(), evaluateHeritageLive(), clearLiveHpozCache()
  *
@@ -37,6 +49,11 @@
  * CHANGE NOTES:
  *   - 2026-12-06: Created for Beyond Limits Cycle 2 (DATA-022 live HPOZ wiring +
  *     GeoAI heritage_lookup grounding).
+ *   - 2026-12-30: Replaced full-layer where=1=1 fetch and global cache with
+ *     0.05-degree buffered cell-scoped ArcGIS spatial envelope queries,
+ *     byte/entry-bounded LRU TTL cache, per-cell single-flight coalescing,
+ *     precomputed AABBs + Turf polygon wrappers, and explicit empty-cell
+ *     handling.
  *
  * AI AGENT NOTES:
  *   - Coordinate order is strictly [longitude, latitude] (EPSG:4326).
@@ -46,7 +63,7 @@
 
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import pointToPolygonDistance from '@turf/point-to-polygon-distance';
-import { multiPolygon, point, polygon } from '@turf/helpers';
+import { point, polygon } from '@turf/helpers';
 import type { Feature, FeatureCollection, MultiPolygon, Polygon, Position } from 'geojson';
 import { COCT_HERITAGE_BOUNDARIES } from '../../data/coctHeritageBoundaries';
 import {
@@ -64,6 +81,18 @@ export const LIVE_HERITAGE_DATASET_ID = 'DATA-022';
 const DEFAULT_TIMEOUT_MS = 12_000;
 const MAX_RESPONSE_BYTES = 3_000_000;
 const CACHE_TTL_MS = 15 * 60 * 1000;
+
+/** Coarse geographic grid cell size in degrees (~5 km in Cape Town). */
+export const HPOZ_GRID_CELL_DEGREES = 0.05;
+/** Outward spatial query buffer in meters (>= 100 m guardrail to cover 50 m statutory buffer across edges). */
+export const HPOZ_CELL_BUFFER_METERS = 150;
+export const DEFAULT_HPOZ_CACHE_MAX_ENTRIES = 64;
+export const DEFAULT_HPOZ_CACHE_MAX_BYTES = 16 * 1024 * 1024;
+const CACHE_ENTRY_OVERHEAD_BYTES = 256;
+const CONSERVATIVE_METERS_PER_LAT_DEG = 110_574;
+const CONSERVATIVE_METERS_PER_LNG_DEG_AT_EQUATOR = 111_132;
+const EARTH_MEAN_RADIUS_METERS = 6_371_008.8;
+const DEFAULT_FALLBACK_CELL_COORDS: [number, number] = [18.4241, -33.9249];
 
 export type HeritageVerdict =
   | 'INSIDE_MAPPED_HPOZ'
@@ -137,24 +166,261 @@ export interface NormalizedHpozProperties {
 
 export type NormalizedHpozFeature = Feature<Polygon | MultiPolygon, NormalizedHpozProperties>;
 
+export type BoundingBox4 = [number, number, number, number];
+
+export interface HpozGridCell {
+  cellId: string;
+  col: number;
+  row: number;
+  /** Unbuffered cell bounds [minLng, minLat, maxLng, maxLat] in EPSG:4326. */
+  bounds: BoundingBox4;
+  /** Outward-buffered ArcGIS query envelope in EPSG:4326. */
+  bufferedEnvelope: {
+    xmin: number;
+    ymin: number;
+    xmax: number;
+    ymax: number;
+  };
+  bufferMeters: number;
+}
+
+export interface PreparedHpozPolygonPart {
+  bbox: BoundingBox4;
+  turfPolygon: Feature<Polygon>;
+}
+
+export interface PreparedHpozFeature {
+  feature: NormalizedHpozFeature;
+  bbox: BoundingBox4;
+  polygonParts: PreparedHpozPolygonPart[];
+}
+
+export interface HpozCellCacheOptions {
+  maxEntries?: number;
+  maxTotalBytes?: number;
+  ttlMs?: number;
+}
+
+interface LiveCellCacheEntry {
+  cell: HpozGridCell;
+  features: NormalizedHpozFeature[];
+  preparedFeatures: PreparedHpozFeature[];
+  fetchedAtMs: number;
+  retrievedAtIso: string;
+  byteLength: number;
+}
+
+export interface LiveHpozCacheStats {
+  entries: number;
+  bytes: number;
+  maxEntries: number;
+  maxTotalBytes: number;
+  inFlight: number;
+}
+
 export interface HpozLiveDeps {
   fetchImpl?: typeof fetch;
   now?: () => Date;
   timeoutMs?: number;
   endpoint?: string;
   bypassCache?: boolean;
+  lngLat?: [number, number] | { lat: number; lng: number } | null;
+  cell?: HpozGridCell;
+  cache?: HpozCellLruCache;
 }
 
-interface LiveCacheEntry {
+function roundCoord6(value: number): number {
+  return Math.round(value * 1_000_000) / 1_000_000;
+}
+
+function estimateUtf8ByteLength(text: string): number {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(text).byteLength;
+  }
+  return text.length * 2;
+}
+
+/**
+ * Maps a valid EPSG:4326 [lng, lat] coordinate to a deterministic 0.05-degree
+ * geographic grid cell buffered outward by at least HPOZ_CELL_BUFFER_METERS
+ * (150 m >= 100 m guardrail) so adjacent cells overlap by >= 300 m.
+ */
+export function resolveHpozGridCell(
+  coords: [number, number],
+  cellDegrees: number = HPOZ_GRID_CELL_DEGREES,
+  bufferMeters: number = HPOZ_CELL_BUFFER_METERS
+): HpozGridCell {
+  const [lng, lat] = coords;
+  const col = Math.floor(lng / cellDegrees);
+  const row = Math.floor(lat / cellDegrees);
+  const minLng = roundCoord6(col * cellDegrees);
+  const maxLng = roundCoord6((col + 1) * cellDegrees);
+  const minLat = roundCoord6(row * cellDegrees);
+  const maxLat = roundCoord6((row + 1) * cellDegrees);
+
+  const effectiveBufferMeters = Math.max(100, bufferMeters);
+  const latBufferDeg = effectiveBufferMeters / CONSERVATIVE_METERS_PER_LAT_DEG;
+  const maxAbsLat = Math.min(89.5, Math.max(Math.abs(minLat), Math.abs(maxLat)));
+  const cosLat = Math.max(0.01, Math.cos((maxAbsLat * Math.PI) / 180));
+  const lngBufferDeg = effectiveBufferMeters / (CONSERVATIVE_METERS_PER_LNG_DEG_AT_EQUATOR * cosLat);
+
+  const xmin = roundCoord6(Math.max(-180, minLng - lngBufferDeg));
+  const xmax = roundCoord6(Math.min(180, maxLng + lngBufferDeg));
+  const ymin = roundCoord6(Math.max(-90, minLat - latBufferDeg));
+  const ymax = roundCoord6(Math.min(90, maxLat + latBufferDeg));
+
+  return {
+    cellId: `${col}:${row}`,
+    col,
+    row,
+    bounds: [minLng, minLat, maxLng, maxLat],
+    bufferedEnvelope: { xmin, ymin, xmax, ymax },
+    bufferMeters: effectiveBufferMeters,
+  };
+}
+
+/**
+ * Computes a conservative lower bound (in meters) on the distance from a
+ * coordinate inside a cell to the nearest edge of its buffered query envelope.
+ * Used as the documented minimum clearance distance for empty live cells.
+ */
+export function distanceToBufferedEnvelopeEdgeMeters(
+  coords: [number, number],
+  cell: HpozGridCell
+): number {
+  const [lng, lat] = coords;
+  const { xmin, ymin, xmax, ymax } = cell.bufferedEnvelope;
+  const dNorth = Math.max(0, ymax - lat) * CONSERVATIVE_METERS_PER_LAT_DEG;
+  const dSouth = Math.max(0, lat - ymin) * CONSERVATIVE_METERS_PER_LAT_DEG;
+  const cosLat = Math.max(0.01, Math.cos((Math.min(89.5, Math.abs(lat)) * Math.PI) / 180));
+  const dEast = Math.max(0, xmax - lng) * CONSERVATIVE_METERS_PER_LNG_DEG_AT_EQUATOR * cosLat;
+  const dWest = Math.max(0, lng - xmin) * CONSERVATIVE_METERS_PER_LNG_DEG_AT_EQUATOR * cosLat;
+  const minEdge = Math.min(dNorth, dSouth, dEast, dWest);
+  return Math.max(cell.bufferMeters, Math.floor(minEdge));
+}
+
+export class HpozCellLruCache {
+  private readonly entries = new Map<string, LiveCellCacheEntry>();
+  private totalBytes = 0;
+  private epoch = 0;
+  private readonly maxEntries: number;
+  private readonly maxTotalBytes: number;
+  private readonly ttlMs: number;
+
+  constructor(options: HpozCellCacheOptions = {}) {
+    this.maxEntries = options.maxEntries ?? DEFAULT_HPOZ_CACHE_MAX_ENTRIES;
+    this.maxTotalBytes = options.maxTotalBytes ?? DEFAULT_HPOZ_CACHE_MAX_BYTES;
+    this.ttlMs = options.ttlMs ?? CACHE_TTL_MS;
+  }
+
+  get size(): number {
+    return this.entries.size;
+  }
+
+  get bytes(): number {
+    return this.totalBytes;
+  }
+
+  get maxEntryLimit(): number {
+    return this.maxEntries;
+  }
+
+  get maxByteLimit(): number {
+    return this.maxTotalBytes;
+  }
+
+  get currentEpoch(): number {
+    return this.epoch;
+  }
+
+  get(cellId: string, nowMs: number): LiveCellCacheEntry | undefined {
+    const entry = this.entries.get(cellId);
+    if (!entry) return undefined;
+
+    if (nowMs - entry.fetchedAtMs >= this.ttlMs) {
+      this.entries.delete(cellId);
+      this.totalBytes -= entry.byteLength;
+      return undefined;
+    }
+
+    // Refresh LRU recency by moving key to the most-recently-used tail.
+    this.entries.delete(cellId);
+    this.entries.set(cellId, entry);
+    return entry;
+  }
+
+  set(cellId: string, entry: LiveCellCacheEntry): boolean {
+    const existing = this.entries.get(cellId);
+    if (existing) {
+      this.entries.delete(cellId);
+      this.totalBytes -= existing.byteLength;
+    }
+
+    if (this.maxEntries <= 0 || entry.byteLength > this.maxTotalBytes) {
+      return false;
+    }
+
+    while (
+      this.entries.size >= this.maxEntries ||
+      this.totalBytes + entry.byteLength > this.maxTotalBytes
+    ) {
+      const oldestKey = this.entries.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = this.entries.get(oldestKey);
+      this.entries.delete(oldestKey);
+      if (oldest) {
+        this.totalBytes -= oldest.byteLength;
+      }
+    }
+
+    this.entries.set(cellId, entry);
+    this.totalBytes += entry.byteLength;
+    return true;
+  }
+
+  clear(): void {
+    this.epoch += 1;
+    this.entries.clear();
+    this.totalBytes = 0;
+  }
+
+  keys(): IterableIterator<string> {
+    return this.entries.keys();
+  }
+}
+
+interface LiveCellFetchResult {
   features: NormalizedHpozFeature[];
-  fetchedAtMs: number;
-  retrievedAtIso: string;
+  preparedFeatures: PreparedHpozFeature[];
+  retrievedAt: string;
+  cell: HpozGridCell;
 }
 
-let liveCache: LiveCacheEntry | null = null;
+const defaultLiveCellCache = new HpozCellLruCache();
+const inFlightByCache = new WeakMap<HpozCellLruCache, Map<string, Promise<LiveCellFetchResult>>>();
 
-export function clearLiveHpozCache(): void {
-  liveCache = null;
+function getInFlightMap(cache: HpozCellLruCache): Map<string, Promise<LiveCellFetchResult>> {
+  let map = inFlightByCache.get(cache);
+  if (!map) {
+    map = new Map();
+    inFlightByCache.set(cache, map);
+  }
+  return map;
+}
+
+export function clearLiveHpozCache(cache: HpozCellLruCache = defaultLiveCellCache): void {
+  cache.clear();
+  getInFlightMap(cache).clear();
+}
+
+export function getLiveHpozCacheStats(cache: HpozCellLruCache = defaultLiveCellCache): LiveHpozCacheStats {
+  return {
+    entries: cache.size,
+    bytes: cache.bytes,
+    maxEntries: cache.maxEntryLimit,
+    maxTotalBytes: cache.maxByteLimit,
+    inFlight: getInFlightMap(cache).size,
+  };
 }
 
 function cleanStr(val: unknown): string | null {
@@ -364,29 +630,130 @@ export function evaluateSection34(
   };
 }
 
-function pointToFeatureDistanceMeters(
-  evalPt: ReturnType<typeof point>,
-  geom: Polygon | MultiPolygon
-): number {
-  if (geom.type === 'Polygon') {
-    return pointToPolygonDistance(evalPt, polygon(geom.coordinates), { units: 'meters' });
+const preparedFeatureCache = new WeakMap<NormalizedHpozFeature, PreparedHpozFeature>();
+
+function computePolygonRingsBbox(rings: Position[][]): BoundingBox4 {
+  let minLng = Infinity;
+  let minLat = Infinity;
+  let maxLng = -Infinity;
+  let maxLat = -Infinity;
+  for (const ring of rings) {
+    for (const pt of ring) {
+      const lng = pt[0];
+      const lat = pt[1];
+      if (lng < minLng) minLng = lng;
+      if (lng > maxLng) maxLng = lng;
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+    }
   }
-  let min = Infinity;
-  for (const rings of geom.coordinates) {
-    const d = pointToPolygonDistance(evalPt, polygon(rings), { units: 'meters' });
+  return [minLng, minLat, maxLng, maxLat];
+}
+
+export function prepareHpozFeature(feature: NormalizedHpozFeature): PreparedHpozFeature {
+  const cached = preparedFeatureCache.get(feature);
+  if (cached) return cached;
+
+  const geom = feature.geometry;
+  let prepared: PreparedHpozFeature;
+  if (geom.type === 'Polygon') {
+    const bbox = computePolygonRingsBbox(geom.coordinates);
+    prepared = {
+      feature,
+      bbox,
+      polygonParts: [{ bbox, turfPolygon: polygon(geom.coordinates) }],
+    };
+  } else {
+    let minLng = Infinity;
+    let minLat = Infinity;
+    let maxLng = -Infinity;
+    let maxLat = -Infinity;
+    const polygonParts: PreparedHpozPolygonPart[] = [];
+    for (const rings of geom.coordinates) {
+      const partBbox = computePolygonRingsBbox(rings);
+      if (partBbox[0] < minLng) minLng = partBbox[0];
+      if (partBbox[1] < minLat) minLat = partBbox[1];
+      if (partBbox[2] > maxLng) maxLng = partBbox[2];
+      if (partBbox[3] > maxLat) maxLat = partBbox[3];
+      polygonParts.push({ bbox: partBbox, turfPolygon: polygon(rings) });
+    }
+    prepared = {
+      feature,
+      bbox: [minLng, minLat, maxLng, maxLat],
+      polygonParts,
+    };
+  }
+
+  preparedFeatureCache.set(feature, prepared);
+  return prepared;
+}
+
+export function prepareHpozFeatures(features: NormalizedHpozFeature[]): PreparedHpozFeature[] {
+  return features.map((feature) => prepareHpozFeature(feature));
+}
+
+function pointInBbox(lng: number, lat: number, bbox: BoundingBox4): boolean {
+  return lng >= bbox[0] && lng <= bbox[2] && lat >= bbox[1] && lat <= bbox[3];
+}
+
+/**
+ * Guaranteed spherical lower bound (in meters) from [lng, lat] to any point
+ * inside the axis-aligned bounding box [minLng, minLat, maxLng, maxLat].
+ * Uses 0.995 safety factor so branch-and-bound pruning never produces a false
+ * rejection relative to Turf's pointToPolygonDistance.
+ */
+function aabbMinDistanceLowerBoundMeters(lng: number, lat: number, bbox: BoundingBox4): number {
+  const [minLng, minLat, maxLng, maxLat] = bbox;
+  const clampedLng = lng < minLng ? minLng : lng > maxLng ? maxLng : lng;
+  const clampedLat = lat < minLat ? minLat : lat > maxLat ? maxLat : lat;
+  if (clampedLng === lng && clampedLat === lat) return 0;
+
+  let dLng = Math.abs(lng - clampedLng);
+  if (dLng > 180) dLng = 360 - dLng;
+  const dLat = Math.abs(lat - clampedLat);
+
+  const degToRad = Math.PI / 180;
+  const sinHalfLat = Math.sin((dLat * degToRad) / 2);
+  const sinHalfLng = Math.sin((dLng * degToRad) / 2);
+  const maxAbsLat = Math.min(89.999, Math.max(Math.abs(lat), Math.abs(minLat), Math.abs(maxLat)));
+  const cosMaxLat = Math.cos(maxAbsLat * degToRad);
+  const h = Math.min(1, sinHalfLat * sinHalfLat + cosMaxLat * cosMaxLat * sinHalfLng * sinHalfLng);
+  return 2 * EARTH_MEAN_RADIUS_METERS * Math.asin(Math.sqrt(h)) * 0.995;
+}
+
+function pointToPreparedFeatureDistanceMeters(
+  evalPt: ReturnType<typeof point>,
+  lng: number,
+  lat: number,
+  prepared: PreparedHpozFeature,
+  upperBoundMeters: number
+): number {
+  let min = upperBoundMeters;
+  for (const part of prepared.polygonParts) {
+    if (aabbMinDistanceLowerBoundMeters(lng, lat, part.bbox) >= min) {
+      continue;
+    }
+    const d = pointToPolygonDistance(evalPt, part.turfPolygon, { units: 'meters' });
+    if (d <= 0) return 0;
     if (d < min) min = d;
   }
   return min;
 }
 
-function pointInsideFeature(
+function pointInsidePreparedFeature(
   evalPt: ReturnType<typeof point>,
-  geom: Polygon | MultiPolygon
+  lng: number,
+  lat: number,
+  prepared: PreparedHpozFeature
 ): boolean {
-  if (geom.type === 'Polygon') {
-    return booleanPointInPolygon(evalPt, polygon(geom.coordinates));
+  if (!pointInBbox(lng, lat, prepared.bbox)) return false;
+  for (const part of prepared.polygonParts) {
+    if (!pointInBbox(lng, lat, part.bbox)) continue;
+    if (booleanPointInPolygon(evalPt, part.turfPolygon)) {
+      return true;
+    }
   }
-  return booleanPointInPolygon(evalPt, multiPolygon(geom.coordinates));
+  return false;
 }
 
 function extractCoordinates(
@@ -435,17 +802,25 @@ function buildInsideResult(
   };
 }
 
-export function evaluateHeritageAgainstFeatures(
+interface EvaluationMeta {
+  datasetId: string;
+  datasetVersionDate: string;
+  retrievedAt: string;
+  dataSource: HeritageDataSource;
+  liveFallbackReason?: string | null;
+  /**
+   * When evaluating a cell-scoped live query that returned zero intersecting
+   * HPOZ polygons, records the conservative minimum clearance (in meters) from
+   * the parcel to the buffered cell boundary (>= HPOZ_CELL_BUFFER_METERS).
+   */
+  emptyCellMinDistanceMeters?: number;
+}
+
+function evaluateHeritageAgainstPreparedFeatures(
   lngLat: [number, number] | { lat: number; lng: number } | null | undefined,
-  features: NormalizedHpozFeature[],
+  preparedFeatures: PreparedHpozFeature[],
   options: HeritageCheckOptions | undefined,
-  meta: {
-    datasetId: string;
-    datasetVersionDate: string;
-    retrievedAt: string;
-    dataSource: HeritageDataSource;
-    liveFallbackReason?: string | null;
-  },
+  meta: EvaluationMeta,
   nowDate: Date = new Date()
 ): HeritageStatusResult {
   const section34 = evaluateSection34(options, nowDate);
@@ -477,15 +852,26 @@ export function evaluateHeritageAgainstFeatures(
   }
 
   try {
+    const [lng, lat] = coords;
     const evalPt = point(coords);
 
-    for (const feature of features) {
-      if (pointInsideFeature(evalPt, feature.geometry)) {
-        return buildInsideResult(feature, section34, meta);
+    for (const prepared of preparedFeatures) {
+      if (pointInsidePreparedFeature(evalPt, lng, lat, prepared)) {
+        return buildInsideResult(prepared.feature, section34, meta);
       }
     }
 
-    if (features.length === 0) {
+    if (preparedFeatures.length === 0) {
+      const hasCellMargin =
+        typeof meta.emptyCellMinDistanceMeters === 'number' &&
+        Number.isFinite(meta.emptyCellMinDistanceMeters) &&
+        meta.emptyCellMinDistanceMeters > 50;
+      const emptyDistanceMeters = hasCellMargin
+        ? Math.max(51, Math.round(meta.emptyCellMinDistanceMeters!))
+        : -1;
+      const provenanceNote = hasCellMargin
+        ? `No promulgated CoCT HPOZ precinct intersects the local buffered search cell (minimum ${emptyDistanceMeters}m clearance to cell boundary). Outside mapped HPOZ does not mean heritage-clear — general Section 34 NHRA 60-year structure rule applies province-wide.`
+        : 'No promulgated HPOZ overlay polygons present in current dataset. Outside mapped HPOZ does not mean heritage-clear — general Section 34 NHRA 60-year structure rule applies province-wide.';
       return {
         verdict: 'OUTSIDE_MAPPED_EXTENT',
         status: 'clear',
@@ -495,9 +881,8 @@ export function evaluateHeritageAgainstFeatures(
         protectionTier: null,
         permitRequired: false,
         advisoryReview: false,
-        distanceMeters: -1,
-        provenanceNote:
-          'No promulgated HPOZ overlay polygons present in current dataset. Outside mapped HPOZ does not mean heritage-clear — general Section 34 NHRA 60-year structure rule applies province-wide.',
+        distanceMeters: emptyDistanceMeters,
+        provenanceNote,
         proclamationGazette: null,
         section34,
         isStructureAge60Plus: section34.isStructureAge60Plus,
@@ -510,17 +895,33 @@ export function evaluateHeritageAgainstFeatures(
       };
     }
 
-    let minDistanceMeters = Infinity;
-    let nearestFeature = features[0];
+    // Branch-and-bound distance evaluation using AABB spherical lower bounds.
+    const ranked = preparedFeatures.map((prepared) => ({
+      prepared,
+      lowerBound: aabbMinDistanceLowerBoundMeters(lng, lat, prepared.bbox),
+    }));
+    ranked.sort((a, b) => a.lowerBound - b.lowerBound);
 
-    for (const feature of features) {
-      const d = pointToFeatureDistanceMeters(evalPt, feature.geometry);
+    let minDistanceMeters = Infinity;
+    let nearestFeature = ranked[0].prepared.feature;
+
+    for (const candidate of ranked) {
+      if (candidate.lowerBound >= minDistanceMeters) {
+        break;
+      }
+      const d = pointToPreparedFeatureDistanceMeters(
+        evalPt,
+        lng,
+        lat,
+        candidate.prepared,
+        minDistanceMeters
+      );
       if (d <= 0) {
-        return buildInsideResult(feature, section34, meta);
+        return buildInsideResult(candidate.prepared.feature, section34, meta);
       }
       if (d < minDistanceMeters) {
         minDistanceMeters = d;
-        nearestFeature = feature;
+        nearestFeature = candidate.prepared.feature;
       }
     }
 
@@ -603,15 +1004,48 @@ export function evaluateHeritageAgainstFeatures(
   }
 }
 
-export async function fetchLiveHpozFeatures(
+export function evaluateHeritageAgainstFeatures(
+  lngLat: [number, number] | { lat: number; lng: number } | null | undefined,
+  features: NormalizedHpozFeature[],
+  options: HeritageCheckOptions | undefined,
+  meta: EvaluationMeta,
+  nowDate: Date = new Date()
+): HeritageStatusResult {
+  return evaluateHeritageAgainstPreparedFeatures(
+    lngLat,
+    prepareHpozFeatures(features),
+    options,
+    meta,
+    nowDate
+  );
+}
+
+async function fetchLiveHpozCell(
+  cell: HpozGridCell,
   deps: HpozLiveDeps = {}
-): Promise<{ features: NormalizedHpozFeature[]; retrievedAt: string }> {
+): Promise<LiveCellFetchResult> {
+  const cache = deps.cache ?? defaultLiveCellCache;
+  const inFlight = getInFlightMap(cache);
   const nowFn = deps.now ?? (() => new Date());
   const nowDate = nowFn();
   const nowMs = nowDate.getTime();
+  const useCache = !deps.bypassCache && !deps.endpoint;
 
-  if (!deps.bypassCache && !deps.endpoint && liveCache && nowMs - liveCache.fetchedAtMs < CACHE_TTL_MS) {
-    return { features: liveCache.features, retrievedAt: liveCache.retrievedAtIso };
+  if (useCache) {
+    const cached = cache.get(cell.cellId, nowMs);
+    if (cached) {
+      return {
+        features: cached.features,
+        preparedFeatures: cached.preparedFeatures,
+        retrievedAt: cached.retrievedAtIso,
+        cell: cached.cell,
+      };
+    }
+
+    const existingPromise = inFlight.get(cell.cellId);
+    if (existingPromise) {
+      return existingPromise;
+    }
   }
 
   const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
@@ -619,48 +1053,80 @@ export async function fetchLiveHpozFeatures(
     throw new Error('fetch is not available for live HPOZ query');
   }
 
-  const baseUrl = deps.endpoint ?? ODP_SPLIT_3_HPOZ_URL;
-  const params = new URLSearchParams({
-    where: '1=1',
-    outFields:
-      'OBJECTID,CNSR_AREA,GZT_NMBR,GZT_DATE,STTS,STMT_SGNF,HPO,GRD,ML,PLAN_NMBR,FILE_NMBR,SPCL_PRVS',
-    returnGeometry: 'true',
-    outSR: '4326',
-    geometryPrecision: '6',
-    f: 'geojson',
-  });
+  const requestEpoch = cache.currentEpoch;
+  const runRequest = async (): Promise<LiveCellFetchResult> => {
+    const baseUrl = deps.endpoint ?? ODP_SPLIT_3_HPOZ_URL;
+    const { xmin, ymin, xmax, ymax } = cell.bufferedEnvelope;
+    const params = new URLSearchParams({
+      geometry: JSON.stringify({ xmin, ymin, xmax, ymax, spatialReference: { wkid: 4326 } }),
+      geometryType: 'esriGeometryEnvelope',
+      spatialRel: 'esriSpatialRelIntersects',
+      inSR: '4326',
+      outFields:
+        'OBJECTID,CNSR_AREA,GZT_NMBR,GZT_DATE,STTS,STMT_SGNF,HPO,GRD,ML,PLAN_NMBR,FILE_NMBR,SPCL_PRVS',
+      returnGeometry: 'true',
+      outSR: '4326',
+      geometryPrecision: '6',
+      f: 'geojson',
+    });
 
-  const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const res = await fetchImpl(`${baseUrl}?${params.toString()}`, {
-    method: 'GET',
-    headers: { Accept: 'application/geo+json, application/json' },
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) {
-    throw new Error(`HPOZ live upstream HTTP ${res.status}`);
+    const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const res = await fetchImpl(`${baseUrl}?${params.toString()}`, {
+      method: 'GET',
+      headers: { Accept: 'application/geo+json, application/json' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      throw new Error(`HPOZ live upstream HTTP ${res.status}`);
+    }
+    const rawText = await res.text();
+
+    if (rawText.length > MAX_RESPONSE_BYTES) {
+      throw new Error('HPOZ live response exceeded size budget');
+    }
+
+    const parsed = JSON.parse(rawText);
+    const features = parseLiveHpozGeoJson(parsed);
+    const preparedFeatures = prepareHpozFeatures(features);
+    const retrievedAt = nowDate.toISOString();
+    const byteLength = estimateUtf8ByteLength(rawText) + CACHE_ENTRY_OVERHEAD_BYTES;
+
+    if (!deps.endpoint && cache.currentEpoch === requestEpoch) {
+      cache.set(cell.cellId, {
+        cell,
+        features,
+        preparedFeatures,
+        fetchedAtMs: nowMs,
+        retrievedAtIso: retrievedAt,
+        byteLength,
+      });
+    }
+
+    return { features, preparedFeatures, retrievedAt, cell };
+  };
+
+  if (!useCache) {
+    return runRequest();
   }
-  const rawText = await res.text();
 
-  if (rawText.length > MAX_RESPONSE_BYTES) {
-    throw new Error('HPOZ live response exceeded size budget');
+  const requestPromise = runRequest();
+  inFlight.set(cell.cellId, requestPromise);
+  try {
+    return await requestPromise;
+  } finally {
+    if (inFlight.get(cell.cellId) === requestPromise) {
+      inFlight.delete(cell.cellId);
+    }
   }
+}
 
-  const parsed = JSON.parse(rawText);
-  const features = parseLiveHpozGeoJson(parsed);
-  if (features.length === 0) {
-    throw new Error('HPOZ live endpoint returned zero valid polygons');
-  }
-
-  const retrievedAt = nowDate.toISOString();
-  if (!deps.endpoint) {
-    liveCache = {
-      features,
-      fetchedAtMs: nowMs,
-      retrievedAtIso: retrievedAt,
-    };
-  }
-
-  return { features, retrievedAt };
+export async function fetchLiveHpozFeatures(
+  deps: HpozLiveDeps = {}
+): Promise<{ features: NormalizedHpozFeature[]; retrievedAt: string }> {
+  const coords = deps.cell ? null : extractCoordinates(deps.lngLat);
+  const cell = deps.cell ?? resolveHpozGridCell(coords ?? DEFAULT_FALLBACK_CELL_COORDS);
+  const result = await fetchLiveHpozCell(cell, deps);
+  return { features: result.features, retrievedAt: result.retrievedAt };
 }
 
 export async function evaluateHeritageLive(
@@ -670,12 +1136,13 @@ export async function evaluateHeritageLive(
 ): Promise<HeritageStatusResult> {
   const nowFn = deps.now ?? (() => new Date());
   const nowDate = nowFn();
+  const coords = extractCoordinates(lngLat);
 
-  try {
-    const { features, retrievedAt } = await fetchLiveHpozFeatures(deps);
-    return evaluateHeritageAgainstFeatures(
+  if (!coords) {
+    const retrievedAt = nowDate.toISOString();
+    return evaluateHeritageAgainstPreparedFeatures(
       lngLat,
-      features,
+      [],
       options,
       {
         datasetId: LIVE_HERITAGE_DATASET_ID,
@@ -685,10 +1152,29 @@ export async function evaluateHeritageLive(
       },
       nowDate
     );
+  }
+
+  const cell = deps.cell ?? resolveHpozGridCell(coords);
+
+  try {
+    const { preparedFeatures, retrievedAt } = await fetchLiveHpozCell(cell, deps);
+    return evaluateHeritageAgainstPreparedFeatures(
+      coords,
+      preparedFeatures,
+      options,
+      {
+        datasetId: LIVE_HERITAGE_DATASET_ID,
+        datasetVersionDate: retrievedAt.slice(0, 10),
+        retrievedAt,
+        dataSource: 'cct-odp-split3-live',
+        emptyCellMinDistanceMeters: distanceToBufferedEnvelopeEdgeMeters(coords, cell),
+      },
+      nowDate
+    );
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     return evaluateHeritageAgainstFeatures(
-      lngLat,
+      coords,
       normalizeStaticHpozFeatures(),
       options,
       {
