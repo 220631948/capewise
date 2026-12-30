@@ -22,7 +22,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { SectionalTitleStore } from '../src/services/property/SectionalTitleStore.ts';
 import { SectionalTitleIngestService } from '../src/services/property/SectionalTitleIngestService.ts';
 import { SectionalTitleService } from '../src/services/property/SectionalTitleService.ts';
 import {
@@ -36,7 +35,11 @@ import { coctFY2025 } from '../src/services/SpatialComputationService.ts';
 import { buildStrataSection } from '../src/services/dossierModel.ts';
 import { PropertyPDFReport } from '../src/components/report/PropertyPDFReport.tsx';
 import { buildPropertyReportPdfBytes } from '../src/services/pdf/propertyReportPdfBuilder.ts';
-import type { SectionalTitlePersistenceAdapter } from '../src/db/sectionalTitleOperations.ts';
+import type {
+  ISectionalTitleRepository,
+  SchemeOwnershipRef,
+  TenantQueryOptions,
+} from '../src/db/sectionalTitleRepository.ts';
 import type {
   SectionalSchemeRecord,
   SectionalTitleIngestPayload,
@@ -44,76 +47,107 @@ import type {
 } from '../src/types/sectionalTitle.ts';
 
 /**
- * In-memory PostgreSQL adapter simulator that persists across fresh
- * SectionalTitleStore instances (simulating a full server restart).
+ * In-memory PostgreSQL repository simulator that persists across fresh
+ * service instances (simulating a full server restart).
  */
-function createRestartablePersistenceAdapter(): SectionalTitlePersistenceAdapter {
+function createRestartableRepository(): ISectionalTitleRepository {
   const schemes = new Map<string, SectionalSchemeRecord>();
   const sectionsByScheme = new Map<string, SectionalUnitRecord[]>();
   const idempotencyKeys = new Map<string, string>();
 
+  const matchesTenant = (
+    scheme: SectionalSchemeRecord,
+    tenantId?: string,
+    options?: TenantQueryOptions,
+  ): boolean => {
+    const clean = (tenantId ?? '').trim();
+    if (clean) return scheme.tenantId === clean;
+    if (options?.allowSuperAdmin) return scheme.tenantId !== 'system';
+    return false;
+  };
+
   return {
-    async isReady(): Promise<boolean> {
-      return true;
-    },
-    async getSchemeById(id: string, tenantId?: string): Promise<SectionalSchemeRecord | null> {
+    async getSchemeById(
+      id: string,
+      tenantId?: string,
+      options?: TenantQueryOptions,
+    ): Promise<SectionalSchemeRecord | null> {
       const s = schemes.get(id);
-      if (!s) return null;
-      if (tenantId && s.tenantId !== tenantId) return null;
+      if (!s || !matchesTenant(s, tenantId, options)) return null;
       return { ...s };
     },
-    async getSchemeByParentErf(parentErfId: string, tenantId?: string): Promise<SectionalSchemeRecord | null> {
-      const clean = parentErfId.trim();
+    async getSchemeByParentErf(
+      parentErfId: string,
+      tenantId?: string,
+      options?: TenantQueryOptions,
+    ): Promise<SectionalSchemeRecord | null> {
+      const clean = parentErfId.trim().toUpperCase();
       for (const s of schemes.values()) {
-        if (s.parentErfId === clean && (!tenantId || s.tenantId === tenantId)) {
+        if (s.parentErfId.trim().toUpperCase() === clean && matchesTenant(s, tenantId, options)) {
           return { ...s };
         }
       }
       return null;
     },
-    async getSchemeByNumber(schemeNumber: string, tenantId?: string): Promise<SectionalSchemeRecord | null> {
-      const clean = schemeNumber.trim();
+    async getSchemeByNumber(
+      schemeNumber: string,
+      tenantId?: string,
+      options?: TenantQueryOptions,
+    ): Promise<SectionalSchemeRecord | null> {
+      const clean = schemeNumber.trim().toUpperCase();
       for (const s of schemes.values()) {
-        if (s.schemeNumber === clean && (!tenantId || s.tenantId === tenantId)) {
+        if (s.schemeNumber.trim().toUpperCase() === clean && matchesTenant(s, tenantId, options)) {
           return { ...s };
         }
       }
       return null;
     },
-    async getSchemeIdByNumber(schemeNumber: string): Promise<string | null> {
-      const clean = schemeNumber.trim();
+    async getSchemeOwnershipByNumber(schemeNumber: string): Promise<SchemeOwnershipRef | null> {
+      const clean = schemeNumber.trim().toUpperCase();
       for (const s of schemes.values()) {
-        if (s.schemeNumber === clean) return s.id;
+        if (s.schemeNumber.trim().toUpperCase() === clean) {
+          return { id: s.id, tenantId: s.tenantId ?? '' };
+        }
       }
       return null;
     },
-    async getSchemeIdByParentErf(parentErfId: string): Promise<string | null> {
-      const clean = parentErfId.trim();
+    async getSchemeOwnershipByParentErf(parentErfId: string): Promise<SchemeOwnershipRef | null> {
+      const clean = parentErfId.trim().toUpperCase();
       for (const s of schemes.values()) {
-        if (s.parentErfId === clean) return s.id;
+        if (s.parentErfId.trim().toUpperCase() === clean) {
+          return { id: s.id, tenantId: s.tenantId ?? '' };
+        }
       }
       return null;
     },
-    async getOwningTenantId(id: string): Promise<string | null> {
-      return schemes.get(id)?.tenantId ?? null;
+    async getSchemeOwnershipByIdempotencyKey(key: string): Promise<SchemeOwnershipRef | null> {
+      const id = idempotencyKeys.get(key);
+      if (!id) return null;
+      const s = schemes.get(id);
+      return s ? { id: s.id, tenantId: s.tenantId ?? '' } : null;
     },
-    async getSchemeIdByIdempotencyKey(key: string): Promise<string | null> {
-      return idempotencyKeys.get(key) ?? null;
-    },
-    async getSectionsBySchemeId(schemeId: string, tenantId?: string): Promise<SectionalUnitRecord[]> {
+    async getSectionsBySchemeId(
+      schemeId: string,
+      tenantId?: string,
+      options?: TenantQueryOptions & { limit?: number; offset?: number },
+    ): Promise<SectionalUnitRecord[]> {
       const s = schemes.get(schemeId);
-      if (!s) return [];
-      if (tenantId && s.tenantId !== tenantId) return [];
-      return (sectionsByScheme.get(schemeId) ?? []).map((unit) => ({
+      if (!s || !matchesTenant(s, tenantId, options)) return [];
+      const rows = (sectionsByScheme.get(schemeId) ?? []).map((unit) => ({
         ...unit,
         exclusiveUseAreas: unit.exclusiveUseAreas.map((eua) => ({ ...eua })),
       }));
+      if (options?.limit !== undefined && options.limit > 0) {
+        const offset = options.offset && options.offset > 0 ? options.offset : 0;
+        return rows.slice(offset, offset + options.limit);
+      }
+      return rows;
     },
     async upsertSchemeWithSections(
       scheme: SectionalSchemeRecord,
       sections: SectionalUnitRecord[],
       idempotencyKey?: string,
-    ): Promise<void> {
+    ): Promise<{ schemeId: string }> {
       schemes.set(scheme.id, { ...scheme });
       sectionsByScheme.set(
         scheme.id,
@@ -125,11 +159,11 @@ function createRestartablePersistenceAdapter(): SectionalTitlePersistenceAdapter
       if (idempotencyKey) {
         idempotencyKeys.set(idempotencyKey, scheme.id);
       }
+      return { schemeId: scheme.id };
     },
-    async deleteScheme(id: string, tenantId?: string): Promise<boolean> {
+    async deleteScheme(id: string, tenantId: string): Promise<boolean> {
       const s = schemes.get(id);
-      if (!s) return false;
-      if (tenantId && s.tenantId !== tenantId) return false;
+      if (!s || s.tenantId !== tenantId) return false;
       schemes.delete(id);
       sectionsByScheme.delete(id);
       return true;
@@ -139,15 +173,17 @@ function createRestartablePersistenceAdapter(): SectionalTitlePersistenceAdapter
 
 describe('Strata Due-Diligence Workbench', () => {
   it('1. Persists ingested scheme, sections, and per-EUA statutoryOrigin across simulated server restart with strict tenant isolation', async () => {
-    const sharedDb = createRestartablePersistenceAdapter();
+    const sharedRepo = createRestartableRepository();
 
     // Server instance 1: ingest scheme for tenant-alpha
-    const store1 = new SectionalTitleStore(sharedDb);
-    const ingest1 = new SectionalTitleIngestService(store1);
+    const ingest1 = new SectionalTitleIngestService(sharedRepo);
 
     const payload: SectionalTitleIngestPayload = {
       schemeNumber: 'SS 402/2024',
+      parentErfId: '1842',
       tenantId: 'tenant-alpha',
+      idempotencyKey: 'workbench-test-clifton-ridge-2024',
+      provenance: 'DEEDS_OFFICE_OFFICIAL',
       dataPayload: {
         scheme: {
           schemeNumber: 'SS 402/2024',
@@ -204,19 +240,18 @@ describe('Strata Due-Diligence Workbench', () => {
     assert.equal(result.pqIntegrityStatus, 'BALANCED');
     assert.equal(result.sectionsCount, 2);
 
-    // Server instance 2 (fresh empty memory, same persistence adapter = restart)
-    const store2 = new SectionalTitleStore(sharedDb);
-    const service2 = new SectionalTitleService(store2);
+    // Server instance 2 (fresh service instance backed by same repository = restart)
+    const service2 = new SectionalTitleService(sharedRepo);
 
-    const schemeAlpha = await service2.getSchemeByParentErfAsync('1842', 'tenant-alpha');
+    const schemeAlpha = await service2.getSchemeByParentErf('1842', 'tenant-alpha');
     assert.equal(schemeAlpha.hasSectionalScheme, true, 'ingested scheme must survive server restart');
     assert.ok(schemeAlpha.scheme);
     assert.equal(schemeAlpha.scheme.schemeNumber, 'SS 402/2024');
 
-    const crossTenant = await service2.getSchemeByParentErfAsync('1842', 'tenant-beta');
+    const crossTenant = await service2.getSchemeByParentErf('1842', 'tenant-beta');
     assert.equal(crossTenant.hasSectionalScheme, false, 'tenant-beta must never see tenant-alpha scheme');
 
-    const detail = await service2.getUnitsBySchemeAsync(schemeAlpha.scheme.id, {
+    const detail = await service2.getUnitsByScheme(schemeAlpha.scheme.id, {
       tenantId: 'tenant-alpha',
     });
     assert.ok(detail);
@@ -232,7 +267,7 @@ describe('Strata Due-Diligence Workbench', () => {
     assert.equal(ruleEua?.statutoryOrigin, 'BODY_CORPORATE_RULE_UNRECORDED');
 
     // Cross-tenant unit read must return null
-    const crossUnits = await service2.getUnitsBySchemeAsync(schemeAlpha.scheme.id, {
+    const crossUnits = await service2.getUnitsByScheme(schemeAlpha.scheme.id, {
       tenantId: 'tenant-beta',
     });
     assert.equal(crossUnits, null);
@@ -242,7 +277,7 @@ describe('Strata Due-Diligence Workbench', () => {
     const csvWithPii = [
       'sectionNumber,doorNumber,floorAreaM2,participationQuota,useType,valuationZar,euaIdentifier,euaType,euaFloorAreaM2,euaStatutoryOrigin,ownerName,idNumber,email,cellPhone',
       '1,101,100,0.6000,residential,2500000,P01,parking,15,NOTARIAL_DEED_OF_CESSION,Jane Doe,8501015009087,jane@example.com,0821234567',
-      '2,102,67,0.4005,residential,1800000,B02,balcony,10,BODY_CORPORATE_RULE_UNRECORDED,John Smith,9002025009088,john@example.com,0839876543',
+      '2,102,67,0.40008,residential,1800000,B02,balcony,10,BODY_CORPORATE_RULE_UNRECORDED,John Smith,9002025009088,john@example.com,0839876543',
     ].join('\n');
 
     const parsed = parseSectionalScheduleInput(csvWithPii, {
@@ -342,7 +377,7 @@ describe('Strata Due-Diligence Workbench', () => {
       'BALANCED',
     );
     assert.equal(
-      computePqIntegrity([{ participationQuota: 0.5 }, { participationQuota: 0.5005 }]).pqIntegrityStatus,
+      computePqIntegrity([{ participationQuota: 0.5 }, { participationQuota: 0.50008 }]).pqIntegrityStatus,
       'PQ_ROUNDING_DISCREPANCY',
     );
     assert.equal(
@@ -435,7 +470,7 @@ describe('Strata Due-Diligence Workbench', () => {
       'PropertyPDFReport must flag unrecorded EUA rules',
     );
     assert.ok(
-      html.includes('Section 10 of Sectional Titles Schemes Management Act'),
+      html.includes('Section 10(7)(a) of the Sectional Titles Schemes Management Act'),
       'PropertyPDFReport must include STSMA Section 10 disclaimer',
     );
 

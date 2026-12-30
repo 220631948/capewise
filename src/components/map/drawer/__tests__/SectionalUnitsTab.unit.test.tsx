@@ -1,16 +1,16 @@
-/** * ============================================================
+/**
+ * ============================================================
  * FILE: src/components/map/drawer/__tests__/SectionalUnitsTab.unit.test.tsx
  * PURPOSE:
- *   Unit tests for SectionalUnitsTab covering the free vs Pro/Team
- *   entitlement split and the no-scheme edge case.
- *
- * RESPONSIBILITIES:
- *   - FREE (standard_user without Pro entitlement): exact unit count +
- *     blurred teaser + 'Upgrade to Pro to view roster' CTA; no PQ,
- *     valuation or door numbers exposed.
- *   - Pro/Team (privileged role): full roster with door numbers, PQ %,
- *     derived valuation and EUAs.
- *   - No sectional scheme: renders nothing.
+ *   Unit tests for SectionalUnitsTab covering:
+ *     - Free vs Pro/Team entitlement split
+ *     - Per-unit municipal roll valuation gating (MPRA s10(1): rates render
+ *       when unit.valuationZar is present even if parent erf valuation is 0;
+ *       advisory badge renders when units have no municipal roll valuation)
+ *     - Computed pqSum and pqIntegrityStatus display (never hardcoded 100.00%)
+ *     - Per-EUA statutory origin badges (Notarial Deed vs BC Rule (Unrecorded))
+ *     - Updated STSMA Act 8 of 2011 s10(7)(a) & s10(7)(b) EUA disclaimer
+ *     - No-scheme edge case, checkout CTA event, and per-parcel state resets
  * ============================================================
  */
 
@@ -21,7 +21,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { JSDOM } from 'jsdom';
 import { AuthContext } from '@/contexts/AuthContext';
 import { SectionalUnitsTab } from '../SectionalUnitsTab';
+import type { DrawerTabComponentProps } from '../types';
+import {
+  clearPendingSectionalUnitSelection,
+  setPendingSectionalUnitSelection,
+} from '../../sectionalUnitSelection';
 import type { ParcelRecord } from '@/types/domain';
+
+type AuthContextValue = React.ContextType<typeof AuthContext>;
 
 const scheme = {
   id: 'scheme-1',
@@ -32,6 +39,8 @@ const scheme = {
   totalFloorAreaSqm: 4800,
   registrationDate: '2020-03-15',
   status: 'REGISTERED',
+  pqSum: 0.9999,
+  pqIntegrityStatus: 'PQ_ROUNDING_DISCREPANCY' as const,
   sections: [
     {
       id: 'sec-1',
@@ -43,8 +52,24 @@ const scheme = {
       floorLevel: '1',
       useType: 'residential',
       valuationZar: 1_200_000,
+      municipalRollYear: 2025,
+      valuationSource: 'COCT_GV2025_ROLL' as const,
+      ratesProvenance: 'PROVENANCE_MUNICIPAL_ROLL' as const,
       exclusiveUseAreas: [
-        { id: 'eua-1', euaType: 'parking', euaIdentifier: 'P12', floorAreaM2: 15 },
+        {
+          id: 'eua-1',
+          euaType: 'parking',
+          euaIdentifier: 'P12',
+          floorAreaM2: 15,
+          statutoryOrigin: 'NOTARIAL_DEED_OF_CESSION' as const,
+        },
+        {
+          id: 'eua-2',
+          euaType: 'storeroom',
+          euaIdentifier: 'S4',
+          floorAreaM2: 6,
+          statutoryOrigin: 'BODY_CORPORATE_RULE_UNRECORDED' as const,
+        },
       ],
     },
     {
@@ -57,6 +82,7 @@ const scheme = {
       floorLevel: null,
       useType: 'residential',
       valuationZar: null,
+      ratesProvenance: 'PENDING' as const,
       exclusiveUseAreas: [],
     },
   ],
@@ -64,14 +90,15 @@ const scheme = {
 
 const featureWithScheme = ({
   lastValuation = 3_500_000,
-}: { lastValuation?: number } = {}) =>
+  schemeOverride = scheme,
+}: { lastValuation?: number; schemeOverride?: typeof scheme } = {}) =>
   ({
     id: 'erf-1029',
     erfNumber: '1029',
     allotmentArea: 'Cape Town CBD',
     zoning: 'SR1',
     lastValuation,
-    sectionalScheme: scheme,
+    sectionalScheme: schemeOverride,
   } as unknown as ParcelRecord);
 
 const norm = (s: string): string => s.replace(/[\s\u00A0\u202F]+/g, ' ');
@@ -100,23 +127,46 @@ describe('SectionalUnitsTab', () => {
     assert.ok(!html.includes('P12'), 'EUA must be hidden in free tier');
   });
 
-  it('Pro/Team tier: shows full roster with door numbers, PQ %, valuation and EUAs', () => {
-    const html = norm(render('tenant_admin', featureWithScheme()));
+  it('Pro/Team tier: shows computed pqSum, pqIntegrityStatus, GV2025 roll values, per-EUA origin badges, and STSMA s10(7)(a)/(b) disclaimer', () => {
+    const html = norm(render('tenant_admin', featureWithScheme({ lastValuation: 0 })));
 
     assert.ok(html.includes('Sea Point Gardens Sectional Scheme'), 'must show scheme name');
     assert.ok(html.includes('101'), 'door number must be shown in Pro tier');
     assert.ok(html.includes('2.38%'), 'participation quota percentage must be shown');
-    assert.ok(html.includes('1 200 000'), 'unit valuation must be shown');
-    assert.ok(html.includes('P12'), 'EUA identifier must be shown');
+    assert.ok(html.includes('1 200 000'), 'unit valuation must be shown even when parent valuation is 0');
+    assert.ok(html.includes('GV2025'), 'GV2025 roll year provenance badge must be shown');
+    assert.ok(html.includes('Pending roll'), 'unmatched unit must display Pending roll');
+    assert.ok(html.includes('99.99%'), 'must display computed pqSum instead of hardcoded 100.00%');
+    assert.ok(html.includes('Rounding discrepancy'), 'must display pqIntegrityStatus badge');
+    assert.ok(html.includes('P12'), 'EUA identifier P12 must be shown');
+    assert.ok(html.includes('Notarial Deed'), 'registered EUA must show Notarial Deed badge');
+    assert.ok(html.includes('BC Rule (Unrecorded)'), 'unregistered EUA must show BC Rule badge');
+    assert.ok(html.includes('10(7)(a)'), 'STSMA s10(7)(a) Management Rules must appear in disclaimer');
+    assert.ok(html.includes('10(7)(b)'), 'STSMA s10(7)(b) Conduct Rules must appear in disclaimer');
     assert.ok(!html.includes('Upgrade to Pro to view roster'), 'no upgrade CTA in Pro tier');
+    // Must NOT show all-units-unavailable banner just because parent lastValuation === 0
+    assert.ok(
+      !html.includes('Rates unavailable (no per-unit municipal roll valuation'),
+      'must not block unit rates when parent valuation is 0 but unit valuation exists',
+    );
   });
 
-  it('shows rates-unavailable advisory badge when parent valuation is null/0 (Pro tier)', () => {
-    const html = render('tenant_admin', featureWithScheme({ lastValuation: 0 }));
+  it('shows rates-unavailable advisory badge when no units have per-unit municipal roll valuations (Pro tier)', () => {
+    const allPendingScheme = {
+      ...scheme,
+      sections: scheme.sections.map((s) => ({
+        ...s,
+        valuationZar: null,
+        municipalRollYear: null,
+        valuationSource: null,
+        ratesProvenance: 'PENDING' as const,
+      })),
+    };
+    const html = render('tenant_admin', featureWithScheme({ schemeOverride: allPendingScheme }));
 
     assert.ok(
-      html.includes('Rates unavailable (no municipal roll value)'),
-      'must show rates-unavailable advisory badge',
+      html.includes('Rates unavailable (no per-unit municipal roll valuation under MPRA s10(1))'),
+      'must show rates-unavailable advisory badge when all units lack municipal roll valuations',
     );
   });
 
@@ -246,7 +296,6 @@ describe('SectionalUnitsTab', () => {
       const searchInput = container.querySelector('#sectional-units-search') as HTMLInputElement;
       assert.ok(searchInput, 'search input must render in Pro tier');
 
-      // Enter search query
       await act(async () => {
         const nativeSetter = Object.getOwnPropertyDescriptor(
           dom.window.HTMLInputElement.prototype,
@@ -257,7 +306,6 @@ describe('SectionalUnitsTab', () => {
       });
       assert.strictEqual(searchInput.value, '101');
 
-      // Select section 1 to enter unit detail view
       const selectBtn = container.querySelector(
         'button[aria-label="Select section 1"]',
       ) as HTMLButtonElement;
@@ -268,6 +316,10 @@ describe('SectionalUnitsTab', () => {
       assert.ok(
         container.textContent?.includes('Back to roster'),
         'must show unit detail view after selecting a section',
+      );
+      assert.ok(
+        container.textContent?.includes('Notarial Deed'),
+        'unit detail view must show per-EUA statutory origin badge',
       );
 
       // Switch to a different sectional-scheme parcel
@@ -304,53 +356,78 @@ describe('SectionalUnitsTab', () => {
     }
   });
 
-  it('displays live pqSum and semantic integrity badge instead of hardcoded 100.00%', () => {
-    const html = norm(
-      render('tenant_admin', {
-        ...featureWithScheme(),
-        sectionalScheme: {
-          ...scheme,
-          pqSum: 1.0005,
-          pqIntegrityStatus: 'PQ_ROUNDING_DISCREPANCY',
-        },
-      } as unknown as ParcelRecord),
+  it('Pro tier: receives bubbling capewise:unit-selected dispatched from map container', async () => {
+    const dom = new JSDOM(
+      '<!doctype html><html><body><div id="map-container"></div><div id="app"></div></body></html>',
+      { url: 'http://localhost/app/map' },
     );
 
-    assert.ok(html.includes('100.05%'), 'must display live pqSum percentage');
-    assert.ok(
-      html.includes('PQ_ROUNDING_DISCREPANCY'),
-      'must display semantic PQ rounding discrepancy badge',
-    );
-    assert.ok(!html.includes('>100.00%<'), 'must not display hardcoded 100.00%');
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevCustomEvent = globalThis.CustomEvent;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+    clearPendingSectionalUnitSelection();
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const mapContainer = dom.window.document.getElementById('map-container')!;
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as unknown as AuthContextValue },
+            React.createElement(SectionalUnitsTab, {
+              feature: featureWithScheme(),
+            } as unknown as DrawerTabComponentProps),
+          ),
+        );
+      });
+
+      assert.ok(
+        !container.textContent?.includes('Back to roster'),
+        'must start on the roster view',
+      );
+
+      // Simulate SectionalUnitsLayer dispatching a bubbling CustomEvent on mapInstance.getContainer()
+      await act(async () => {
+        mapContainer.dispatchEvent(
+          new dom.window.CustomEvent('capewise:unit-selected', {
+            bubbles: true,
+            detail: { unit: { id: 'sec-1' }, parentErfId: 'erf-1029' },
+          }),
+        );
+      });
+
+      assert.ok(
+        container.textContent?.includes('Back to roster'),
+        'bubbling capewise:unit-selected from map container must open unit detail view',
+      );
+      assert.ok(
+        container.textContent?.includes('Section 1'),
+        'must display the clicked section detail card',
+      );
+    } finally {
+      clearPendingSectionalUnitSelection();
+      await act(async () => {
+        root.unmount();
+      });
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
   });
 
-  it('enforces FREE teaser when unitsGatedByServer is true (HTTP 402 from backend)', () => {
-    const html = norm(
-      render('tenant_admin', {
-        ...featureWithScheme(),
-        sectionalScheme: {
-          ...scheme,
-          sections: [],
-          unitsGatedByServer: true,
-        },
-      } as unknown as ParcelRecord),
-    );
-
-    assert.ok(html.includes('Upgrade to Pro to view roster'), 'must show upgrade CTA on HTTP 402');
-    assert.ok(!html.includes('101'), 'must not expose roster data when server returned 402');
-  });
-
-  it('shows admin Upload Sectional Plan button only for tenant_admin/super_admin and Buyer Pack PDF export for Pro', () => {
-    const adminHtml = norm(render('tenant_admin', featureWithScheme()));
-    assert.ok(adminHtml.includes('Upload Sectional Plan'), 'admin must see Upload Sectional Plan button');
-    assert.ok(adminHtml.includes('Export Strata Buyer Pack (PDF)'), 'Pro user must see PDF export button');
-
-    const standardHtml = norm(render('standard_user', featureWithScheme()));
-    assert.ok(!standardHtml.includes('Upload Sectional Plan'), 'standard_user must not see admin upload button');
-    assert.ok(!standardHtml.includes('Export Strata Buyer Pack (PDF)'), 'free user must not see Pro PDF export button');
-  });
-
-  it('renders EUA statutoryOrigin audit badges, STSMA Section 10 disclaimer, and Body Corporate levy calculator in unit detail view', async () => {
+  it('Pro tier: consumes pending selection on lazy mount and ignores stale selection from another erf', async () => {
     const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
       url: 'http://localhost/app/map',
     });
@@ -369,91 +446,255 @@ describe('SectionalUnitsTab', () => {
     const container = dom.window.document.getElementById('app')!;
     const root = createRoot(container);
 
-    const auditedScheme = {
+    const schemeB = {
       ...scheme,
-      pqSum: 1.0,
-      pqIntegrityStatus: 'BALANCED',
+      id: 'scheme-2',
+      schemeNumber: 'SS 456/2021',
+      name: 'Camps Bay Terraces',
+      parentErfId: '2048',
       sections: [
         {
           ...scheme.sections[0],
-          participationQuota: 0.1,
-          exclusiveUseAreas: [
-            {
-              id: 'eua-deed',
-              euaType: 'parking',
-              euaIdentifier: 'P12',
-              floorAreaM2: 15,
-              statutoryOrigin: 'NOTARIAL_DEED_OF_CESSION',
-            },
-            {
-              id: 'eua-rule',
-              euaType: 'balcony',
-              euaIdentifier: 'B04',
-              floorAreaM2: 12,
-              statutoryOrigin: 'BODY_CORPORATE_RULE_UNRECORDED',
-            },
-          ],
+          id: 'sec-b1',
+          schemeId: 'scheme-2',
+          sectionNumber: 9,
+          doorNumber: '901',
         },
       ],
     };
 
+    const featureB = {
+      ...featureWithScheme(),
+      id: 'erf-2048',
+      erfNumber: '2048',
+      sectionalScheme: schemeB,
+    } as unknown as ParcelRecord;
+
     try {
+      // Simulate first-click before SectionalUnitsTab mounts lazily
+      setPendingSectionalUnitSelection({ parentErfId: 'erf-1029', unitId: 'sec-2' });
+
       await act(async () => {
         root.render(
           React.createElement(
             AuthContext.Provider,
-            { value: { role: 'tenant_admin' } as any },
+            { value: { role: 'tenant_admin' } as unknown as AuthContextValue },
             React.createElement(SectionalUnitsTab, {
-              feature: { ...featureWithScheme(), sectionalScheme: auditedScheme },
-            } as any),
+              feature: featureWithScheme(),
+            } as unknown as DrawerTabComponentProps),
           ),
         );
       });
 
-      const selectBtn = container.querySelector(
-        'button[aria-label="Select section 1"]',
-      ) as HTMLButtonElement;
-      assert.ok(selectBtn, 'select section button must render');
+      assert.ok(
+        container.textContent?.includes('Back to roster') &&
+          container.textContent?.includes('Section 2'),
+        'must open Section 2 detail card immediately on lazy mount from pending selection',
+      );
+
+      // Record a pending selection for erf-1029, then switch to erf-2048
+      setPendingSectionalUnitSelection({ parentErfId: 'erf-1029', unitId: 'sec-1' });
 
       await act(async () => {
-        selectBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as unknown as AuthContextValue },
+            React.createElement(SectionalUnitsTab, {
+              feature: featureB,
+            } as unknown as DrawerTabComponentProps),
+          ),
+        );
       });
 
-      const detailText = norm(container.textContent || '');
-      assert.ok(detailText.includes('NOTARIAL_DEED_OF_CESSION'), 'must render Notarial Deed badge');
       assert.ok(
-        detailText.includes('BODY_CORPORATE_RULE_UNRECORDED'),
-        'must render Unrecorded Rule badge',
+        !container.textContent?.includes('Back to roster'),
+        'must not apply stale pending selection from previous erf after switching parcels',
       );
       assert.ok(
-        detailText.includes('Section 10 of Sectional Titles Schemes Management Act'),
-        'must render STSMA Section 10 disclaimer',
-      );
-      assert.ok(
-        detailText.includes('User-modeled advisory estimate'),
-        'must label modeled levy/reserve figures as advisory estimates',
+        container.textContent?.includes('Camps Bay Terraces'),
+        'must render roster for the new parcel',
       );
 
-      // Populate Body Corporate annual administrative budget (R 120,000 -> 10% PQ = R 1,000/mo)
-      const adminBudgetInput = container.querySelector(
-        '#strata-admin-budget',
-      ) as HTMLInputElement;
-      assert.ok(adminBudgetInput, 'admin budget input must render');
+      // Live event targeting the previous erf must also be ignored
       await act(async () => {
-        const nativeSetter = Object.getOwnPropertyDescriptor(
-          dom.window.HTMLInputElement.prototype,
-          'value',
-        )?.set;
-        nativeSetter?.call(adminBudgetInput, '120000');
-        adminBudgetInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        dom.window.dispatchEvent(
+          new dom.window.CustomEvent('capewise:unit-selected', {
+            bubbles: true,
+            detail: { unit: { id: 'sec-b1' }, parentErfId: 'erf-1029' },
+          }),
+        );
       });
 
-      const updatedText = norm(container.textContent || '');
       assert.ok(
-        updatedText.includes('1 000'),
-        'must compute R 1,000/mo admin levy share (120,000 * 0.10 / 12)',
+        !container.textContent?.includes('Back to roster'),
+        'must ignore capewise:unit-selected events targeting a different parentErfId',
       );
     } finally {
+      clearPendingSectionalUnitSelection();
+      await act(async () => {
+        root.unmount();
+      });
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('Pro tier: opens unit detail directly on first mount from selectedSectionalUnitId, updates on prop change, and clears on back/parcel switch', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/map',
+    });
+
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevCustomEvent = globalThis.CustomEvent;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+    clearPendingSectionalUnitSelection();
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const schemeB = {
+      ...scheme,
+      id: 'scheme-2',
+      schemeNumber: 'SS 456/2021',
+      name: 'Camps Bay Terraces',
+      parentErfId: '2048',
+      sections: [
+        {
+          ...scheme.sections[0],
+          id: 'sec-b1',
+          schemeId: 'scheme-2',
+          sectionNumber: 9,
+          doorNumber: '901',
+        },
+      ],
+    };
+
+    const featureA = featureWithScheme();
+    const featureB = {
+      ...featureWithScheme(),
+      id: 'erf-2048',
+      erfNumber: '2048',
+      sectionalScheme: schemeB,
+    } as unknown as ParcelRecord;
+
+    let clearCount = 0;
+    const onClearSelectedSectionalUnit = () => {
+      clearCount += 1;
+    };
+
+    try {
+      // First click when drawer was closed: tab mounts with selectedSectionalUnitId='sec-1'
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as unknown as AuthContextValue },
+            React.createElement(SectionalUnitsTab, {
+              feature: featureA,
+              selectedSectionalUnitId: 'sec-1',
+              onClearSelectedSectionalUnit,
+            } as unknown as DrawerTabComponentProps),
+          ),
+        );
+      });
+
+      assert.ok(
+        container.textContent?.includes('Section 1'),
+        'must open Section 1 detail card on initial mount',
+      );
+      assert.ok(
+        container.textContent?.includes('Back to roster'),
+        'must render detail view instead of roster on initial mount',
+      );
+      assert.strictEqual(clearCount, 0, 'must not clear selection on initial mount');
+
+      // Repeat click on a different marker updates selectedSectionalUnitId -> 'sec-2'
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as unknown as AuthContextValue },
+            React.createElement(SectionalUnitsTab, {
+              feature: featureA,
+              selectedSectionalUnitId: 'sec-2',
+              onClearSelectedSectionalUnit,
+            } as unknown as DrawerTabComponentProps),
+          ),
+        );
+      });
+
+      assert.ok(
+        container.textContent?.includes('Section 2'),
+        'must update detail card when selectedSectionalUnitId prop changes',
+      );
+
+      // Clicking "Back to roster" clears local state and notifies parent
+      const backBtn = container.querySelector(
+        'button[aria-label="Back to roster — sectional units"]',
+      ) as HTMLButtonElement;
+      assert.ok(backBtn, 'Back to roster button must render');
+      await act(async () => {
+        backBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      });
+
+      assert.strictEqual(clearCount, 1, 'clicking Back to roster must call onClearSelectedSectionalUnit');
+      assert.ok(
+        !container.textContent?.includes('Back to roster'),
+        'clicking Back to roster must return to roster view',
+      );
+
+      // Re-select sec-1 via prop, then switch to another parent erf -> must reset cleanly
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as unknown as AuthContextValue },
+            React.createElement(SectionalUnitsTab, {
+              feature: featureA,
+              selectedSectionalUnitId: 'sec-1',
+              onClearSelectedSectionalUnit,
+            } as unknown as DrawerTabComponentProps),
+          ),
+        );
+      });
+      assert.ok(container.textContent?.includes('Section 1'));
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'tenant_admin' } as unknown as AuthContextValue },
+            React.createElement(SectionalUnitsTab, {
+              feature: featureB,
+              selectedSectionalUnitId: 'sec-1',
+              onClearSelectedSectionalUnit,
+            } as unknown as DrawerTabComponentProps),
+          ),
+        );
+      });
+
+      assert.strictEqual(clearCount, 2, 'switching feature.id must call onClearSelectedSectionalUnit');
+      assert.ok(
+        !container.textContent?.includes('Back to roster'),
+        'switching parent erf must exit unit detail view',
+      );
+      assert.ok(
+        container.textContent?.includes('Camps Bay Terraces'),
+        'switching parent erf must show new scheme roster',
+      );
+    } finally {
+      clearPendingSectionalUnitSelection();
       await act(async () => {
         root.unmount();
       });

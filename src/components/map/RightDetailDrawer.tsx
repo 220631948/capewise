@@ -188,11 +188,14 @@ export interface RightDetailDrawerProps {
   onRemoveAssembledParcel?: (id: string) => void;
   onClearAssembly?: () => void;
   onAddCurrentFeatureToAssembly?: () => void;
+  onLoadAssembledParcels?: (parcels: AssembledParcel[]) => void;
   onLaunchSiteAssembly?: () => void;
   onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;
   is3dEnvelopeActive?: boolean;
   activeTab?: RightDetailDrawerTab;
   onTabChange?: (tab: RightDetailDrawerTab) => void;
+  selectedSectionalUnitId?: string | null;
+  onClearSelectedSectionalUnit?: () => void;
   onOpenRatesCalculator?: (prefill?: {
     valuationZar?: number;
     category?: 'residential' | 'commercial' | 'industrial';
@@ -225,10 +228,13 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
   onRemoveAssembledParcel,
   onClearAssembly,
   onAddCurrentFeatureToAssembly,
+  onLoadAssembledParcels,
   onToggle3dEnvelope,
   is3dEnvelopeActive = false,
   activeTab: externalActiveTab,
   onTabChange,
+  selectedSectionalUnitId,
+  onClearSelectedSectionalUnit,
   onOpenRatesCalculator,
   isActive = true,
   isInert = false,
@@ -741,6 +747,7 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     onRemoveAssembledParcel,
     onClearAssembly,
     onAddCurrentFeatureToAssembly,
+    onLoadAssembledParcels,
     onToggle3dEnvelope,
     is3dEnvelopeActive,
     compRadiusKm,
@@ -750,6 +757,8 @@ const RightDetailDrawerContent: React.FC<RightDetailDrawerContentProps> = ({
     compDateWindowMonths,
     setCompDateWindowMonths,
     onOpenRatesCalculator,
+    selectedSectionalUnitId,
+    onClearSelectedSectionalUnit,
     onOpenCommercialCheckout: (profile?: DossierProfile) => {
       setCommercialInitialProfile(profile ?? 'TIER_1_FACTUAL');
       setIsCommercialModalOpen(true);

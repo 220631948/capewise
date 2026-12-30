@@ -42,22 +42,22 @@
  * ============================================================
  */
 
-import type {
-  PqIntegrityStatus,
-  RatesProvenance,
-  StrataBudgetInputs,
-  UnitHoldingCostBreakdown,
+import {
+  STATUTORY_PQ_SUM_MAX,
+  STATUTORY_PQ_SUM_MIN,
+  STSMA_EUA_DISCLAIMER,
+  type PqIntegrityStatus,
+  type RatesProvenance,
+  type StrataBudgetInputs,
+  type UnitHoldingCostBreakdown,
 } from '@/types/sectionalTitle';
 import { coctFY2025 } from '@/services/SpatialComputationService';
 
-export const PQ_TOLERANCE_MIN = 0.9990;
-export const PQ_TOLERANCE_MAX = 1.0010;
+export const PQ_TOLERANCE_MIN = STATUTORY_PQ_SUM_MIN;
+export const PQ_TOLERANCE_MAX = STATUTORY_PQ_SUM_MAX;
 export const PQ_BALANCED_EPSILON = 0.00005;
 
-export const STSMA_EUA_DISCLAIMER =
-  'Sectional title exclusive use areas (EUAs) reflect registered notarial deeds of cession filed at the Deeds Office. ' +
-  'Unregistered parking bays or storerooms may be allocated under private Body Corporate Conduct Rules ' +
-  '(Section 10 of Sectional Titles Schemes Management Act 8 of 2011) and are not certified.';
+export { STSMA_EUA_DISCLAIMER };
 
 export const STRATA_BUDGET_ADVISORY_LABEL =
   'User-modeled advisory estimate — not an audited Body Corporate financial statement.';

@@ -72,9 +72,8 @@
  *     visible-only timer), in-flight concurrency deduplication, and effective
  *     authorization claims equality guards to prevent hidden-tab requests and
  *     redundant consumer re-renders.
- *   - 2026-11-30 (PBI-015): seeds sectionalTitleStore.seedDemoForTenant(claims.tenantId)
- *     once per tenant when claims first resolve, so the Scheme Units tab and
- *     SectionalUnitsLayer have a tenant-owned demo fixture to resolve.
+ *   - 2026-12-28: Removed automatic sectional-title demo seeding on sign-in;
+ *     sectional title data is now read from PostgreSQL via authenticated API routes.
  *
  * AI AGENT NOTES:
  *   - Do not gate login page on user presence; authReadyPromise means initialized, not authenticated
@@ -102,6 +101,7 @@ import { normalizeRole } from '@/lib/roles';
 import { clearAllMapLocalState } from '@/lib/mapLocalStateCleanup';
 import { clearPersistedCompareItems } from '@/contexts/CompareContext';
 import { purgeCapewiseStorage } from '@/lib/capewiseStorage';
+import { invalidateTenantBrandingCache } from '@/services/branding/brandingCacheStore';
 import {
   areEffectiveAuthClaimsEqual,
   createVisibilityGatedRefreshController,
@@ -287,9 +287,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       return () => window.removeEventListener('auth-required', handler as EventListener);
     }
   }, []);
-
-  // Sectional schemes are resolved from live server APIs in MapPage.tsx;
-  // browser-only demo seeding is no longer performed on sign-in.
 
   // Function to initialize the auth listener
   const unsubscribeRef = React.useRef<(() => void) | null>(null);
@@ -806,6 +803,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     // state (localStorage + IndexedDB) on logout to prevent cross-user data leakage.
     clearAllMapLocalState();
     clearPersistedCompareItems();
+    invalidateTenantBrandingCache();
     // SEC-001 (2026-11-11 QA): drop every remaining CapeWise-namespaced key
     // (claims, prefs, activity, workspace snaps) from both storages. Theme
     // lives under `vite-ui-theme` and intentionally survives.
@@ -828,6 +826,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
     const { signOutUser } = await loadFirebaseModule();
     await signOutUser();
+    invalidateTenantBrandingCache();
     userRef.current = null;
     claimsRef.current = null;
     googleAccessTokenRef.current = null;
