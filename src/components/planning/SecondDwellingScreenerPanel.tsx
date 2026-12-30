@@ -477,7 +477,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
       {/* 1. Optional SG26 Guest Parcel Prefill */}
       <section
         aria-labelledby="parcel-prefill-heading"
-        className="rounded-xl border border-border-subtle bg-elevated text-fg-primary p-5 sm:p-6 space-y-4"
+        className="rounded-xl border border-border-default bg-elevated text-fg-primary p-5 sm:p-6 space-y-4"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
@@ -526,7 +526,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           <button
             type="submit"
             disabled={isLookingUp}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-fill hover:bg-primary-500 disabled:opacity-60 px-5 py-2 text-sm font-semibold text-fg-on-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-500 disabled:opacity-60 px-5 py-2 text-sm font-semibold text-fg-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             {isLookingUp ? (
               <>
@@ -574,7 +574,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
         {guestPreview && (
           <div
             role="status"
-            className="rounded-lg border border-primary-500/30 bg-muted p-4 space-y-3"
+            className="rounded-lg border border-primary-500/30 bg-muted/80 p-4 space-y-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -595,7 +595,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
             </div>
 
             {secondDwellingGuestEntry && (
-              <div className="rounded-lg border border-border-control bg-elevated p-3 text-xs space-y-1">
+              <div className="rounded-lg border border-border-default bg-elevated p-3 text-xs space-y-1">
                 <div className="flex items-center gap-2 font-semibold text-state-success">
                   <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>
@@ -631,7 +631,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
       {/* 2. Manual Erf & Zoning Inputs */}
       <section
         aria-labelledby="screener-inputs-heading"
-        className="rounded-xl border border-border-subtle bg-elevated text-fg-primary p-5 sm:p-6 space-y-5"
+        className="rounded-xl border border-border-default bg-elevated text-fg-primary p-5 sm:p-6 space-y-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -744,7 +744,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                     className={`min-h-[44px] rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                       selected
                         ? 'border-primary-500 bg-primary-600/20 text-fg-primary'
-                        : 'border-border-control bg-muted text-fg-secondary hover:border-border-strong'
+                        : 'border-border-default bg-muted text-fg-secondary hover:border-border-control'
                     }`}
                   >
                     <span className="block text-xs font-bold font-mono">{opt.value}</span>
@@ -784,7 +784,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <Link
               to="/app/map"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-fill hover:bg-primary-500 px-4 py-2 text-sm font-semibold text-fg-on-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-500 px-4 py-2 text-sm font-semibold text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
               Inspect parcel on Live Map
@@ -801,7 +801,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
       ) : evaluation && evaluation.secondaryDwelling ? (
         <section
           aria-labelledby="screening-results-heading"
-          className="rounded-xl border border-border-subtle bg-elevated text-fg-primary p-5 sm:p-6 space-y-6"
+          className="rounded-xl border border-border-default bg-elevated text-fg-primary p-5 sm:p-6 space-y-6"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
@@ -827,7 +827,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
 
           {/* Core Metric Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="rounded-lg border border-border-subtle bg-muted p-4 space-y-1">
+            <div className="rounded-lg border border-border-default bg-muted/60 p-4 space-y-1">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-fg-secondary">
                 <Maximize2 className="w-3.5 h-3.5 text-primary-400 shrink-0" aria-hidden="true" />
                 Max Second-Dwelling Floor Space
@@ -842,7 +842,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               </p>
             </div>
 
-            <div className="rounded-lg border border-border-subtle bg-muted p-4 space-y-1">
+            <div className="rounded-lg border border-border-default bg-muted/60 p-4 space-y-1">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-fg-secondary">
                 <Building2 className="w-3.5 h-3.5 text-primary-400 shrink-0" aria-hidden="true" />
                 Site Coverage Ceiling
@@ -855,7 +855,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               </p>
             </div>
 
-            <div className="rounded-lg border border-border-subtle bg-muted p-4 space-y-1">
+            <div className="rounded-lg border border-border-default bg-muted/60 p-4 space-y-1">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-fg-secondary">
                 <Ruler className="w-3.5 h-3.5 text-primary-400 shrink-0" aria-hidden="true" />
                 Height Limits
@@ -869,7 +869,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               </p>
             </div>
 
-            <div className="rounded-lg border border-border-subtle bg-muted p-4 space-y-1">
+            <div className="rounded-lg border border-border-default bg-muted/60 p-4 space-y-1">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-fg-secondary">
                 <Car className="w-3.5 h-3.5 text-primary-400 shrink-0" aria-hidden="true" />
                 Parking ({evaluation.parkingStandard.zone})
@@ -887,24 +887,24 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           </div>
 
           {/* Building Line Setbacks */}
-          <div className="rounded-lg border border-border-subtle bg-muted p-4 space-y-3">
+          <div className="rounded-lg border border-border-default bg-muted/40 p-4 space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
               Statutory Building Line Setbacks (5-Tier Erf Band)
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
-              <div className="flex items-center justify-between rounded-lg border border-border-subtle bg-elevated px-3.5 py-2.5">
+              <div className="flex items-center justify-between rounded-lg border border-border-default bg-elevated px-3.5 py-2.5">
                 <span className="text-xs text-fg-secondary">Street boundary</span>
                 <span className="font-mono font-bold text-fg-primary">
                   {evaluation.setbacks.streetSetbackM.toFixed(1)}m
                 </span>
               </div>
-              <div className="flex items-center justify-between rounded-lg border border-border-subtle bg-elevated px-3.5 py-2.5">
+              <div className="flex items-center justify-between rounded-lg border border-border-default bg-elevated px-3.5 py-2.5">
                 <span className="text-xs text-fg-secondary">Common boundary</span>
                 <span className="font-mono font-bold text-fg-primary">
                   {evaluation.setbacks.commonSetbackM.toFixed(1)}m
                 </span>
               </div>
-              <div className="flex items-center justify-between rounded-lg border border-border-subtle bg-elevated px-3.5 py-2.5">
+              <div className="flex items-center justify-between rounded-lg border border-border-default bg-elevated px-3.5 py-2.5">
                 <span className="text-xs text-fg-secondary">Rear boundary</span>
                 <span className="font-mono font-bold text-fg-primary">
                   {evaluation.setbacks.rearSetbackM.toFixed(1)}m
@@ -922,7 +922,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               {evaluation.secondaryDwelling.conditions.map((cond) => (
                 <li
                   key={cond}
-                  className="flex items-start gap-2 rounded-lg border border-border-subtle bg-muted px-3 py-2"
+                  className="flex items-start gap-2 rounded-lg border border-border-default bg-muted/40 px-3 py-2"
                 >
                   <CheckCircle2
                     className="w-3.5 h-3.5 text-primary-400 shrink-0 mt-0.5"
@@ -937,7 +937,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
       ) : (
         <section
           role="status"
-          className="rounded-xl border border-border-subtle bg-elevated text-fg-secondary p-5 text-sm"
+          className="rounded-xl border border-border-default bg-elevated text-fg-secondary p-5 text-sm"
         >
           Enter a positive erf area in square metres to calculate indicative MPBL §35 limits.
         </section>
@@ -946,7 +946,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
       {/* 4. MPBL Item 139 Development Charges Advisory */}
       <section
         aria-labelledby="dc-advisory-heading"
-        className="rounded-xl border border-border-subtle bg-elevated text-fg-primary p-5 sm:p-6 space-y-4"
+        className="rounded-xl border border-border-default bg-elevated text-fg-primary p-5 sm:p-6 space-y-4"
       >
         <div className="flex items-start gap-3">
           <Info className="w-5 h-5 text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
@@ -966,7 +966,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           {MPBL_ITEM_139_ENGINEERING_SECTORS.map((sector) => (
             <li
               key={sector.code}
-              className="rounded-lg border border-border-subtle bg-muted p-3 space-y-0.5"
+              className="rounded-lg border border-border-default bg-muted/50 p-3 space-y-0.5"
             >
               <span className="block text-xs font-bold text-fg-primary">{sector.label}</span>
               <span className="block text-xs text-fg-secondary">{sector.detail}</span>
@@ -974,7 +974,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           ))}
         </ul>
 
-        <p className="text-xs text-fg-secondary leading-relaxed border-t border-border-subtle pt-3">
+        <p className="text-xs text-fg-secondary leading-relaxed border-t border-border-default pt-3">
           Development Charges (DCs) are statutory engineering capital contributions levied by the
           City of Cape Town under MPBL Item 139. Actual monetary liability is determined by
           municipal civil engineering calculations during building plan approval and is not a
@@ -1006,7 +1006,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
             </p>
           </div>
 
-          <div className="rounded-xl border border-border-control bg-muted p-4 text-left md:text-right shrink-0 space-y-1">
+          <div className="rounded-xl border border-border-default bg-muted p-4 text-left md:text-right shrink-0 space-y-1">
             <span className="block text-xs font-mono uppercase tracking-wider text-fg-secondary">
               One-time parcel pack
             </span>
@@ -1040,7 +1040,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           <button
             type="button"
             onClick={() => setCheckoutOpen(true)}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-fill hover:bg-primary-500 px-5 py-2.5 text-sm font-bold text-fg-on-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-500 px-5 py-2.5 text-sm font-bold text-fg-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             Get {tier2.shortLabel} PermitWise Pack
             <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -1057,7 +1057,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
         </div>
 
         {/* POPIA & Advisory Statutory Notice */}
-        <div className="rounded-lg border border-border-subtle bg-muted p-3.5 text-xs text-fg-secondary space-y-2">
+        <div className="rounded-lg border border-border-default bg-muted/50 p-3.5 text-xs text-fg-secondary space-y-2">
           <p className="flex items-start gap-2">
             <Shield className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{popiaNotice}</span>
