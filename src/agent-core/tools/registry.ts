@@ -94,6 +94,8 @@ import { createCctComparablesTool } from './cctComparables';
 import { floodRiskTool } from './floodRisk';
 import { createDevelopmentPrecedentTool } from './developmentPrecedent';
 import { createHeritageLookupTool } from './heritageLookup';
+import { createDevelopmentPipelineTool } from './developmentPipeline';
+import { createGridCapacityTool } from './gridCapacity';
 import { createCoctMunicipalRatesTool } from './coctMunicipalRates';
 import { createBylawRagSearchTool } from './bylawRagSearch';
 import { valuationEstimateTool } from './valuationEstimate';
@@ -142,6 +144,8 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'flood_risk',
   'development_precedent',
   'heritage_lookup',
+  'development_pipeline',
+  'grid_capacity',
   'coct_municipal_rates',
   'bylaw_rag_search',
   'valuation_estimate',
@@ -320,6 +324,8 @@ export function createDefaultRegistry(
     widen(floodRiskTool),
     buildToolWithEgressGuard(createDevelopmentPrecedentTool, deps),
     buildToolWithEgressGuard(createHeritageLookupTool, deps),
+    buildToolWithEgressGuard(createDevelopmentPipelineTool, deps),
+    buildToolWithEgressGuard(createGridCapacityTool, deps),
     buildToolWithEgressGuard(createCoctMunicipalRatesTool, deps),
     buildToolWithEgressGuard(createBylawRagSearchTool, deps),
     widen(valuationEstimateTool),
