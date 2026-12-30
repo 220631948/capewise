@@ -9,18 +9,22 @@
  *   - Enforce tenant scoping (non-empty matching tenantId) for non-super-admin callers
  *   - Enforce target privilege checks via evaluateAdminTargetAccess so non-super-admin
  *     callers cannot impersonate or reset passwords of super_admin or higher-privilege accounts
- *   - Keep side effects (impersonation logs, custom tokens, refresh token revocation,
- *     password reset links) strictly gated behind target authorization
+ *   - Keep side effects (impersonation logs, refresh token revocation, audit log entries)
+ *     strictly gated behind justification validation and target authorization
+ *   - Retire legacy POST /api/admin/invite with HTTP 410 Gone directing callers to
+ *     POST /api/tenants/invites without creating accounts or minting reset links
  *
  * ARCHITECTURE ROLE:
  *   Consumed by server.ts for POST /api/impersonate, POST /api/auth/impersonate,
- *   and POST /api/admin/force-password-reset. Pure dependency injection allows
- *   HTTP regression tests in scripts/security-regression.test.ts to exercise the
- *   exact production handlers without live Firebase credentials.
+ *   POST /api/admin/force-password-reset, and POST /api/admin/invite. Pure dependency
+ *   injection allows HTTP regression tests in scripts/security-regression.test.ts to
+ *   exercise the exact production handlers without live Firebase credentials.
  *
  * KEY ELEMENTS:
  *   - createImpersonateHandler(deps)
+ *   - createStopImpersonationHandler(deps)
  *   - createForcePasswordResetHandler(deps)
+ *   - createRetiredAdminInviteHandler()
  *
  * DEPENDENCIES:
  *   - express (type imports only)
@@ -28,13 +32,17 @@
  *   - ../http/sendSafeError (sendSafeError)
  *
  * DATA FLOW:
- *   Input: Authenticated Express request with targetUid or uid in req.body
- *   Output: 400 on missing target, 403 on unauthorized role/tenant/privilege,
- *           404 on missing user (impersonate), 200 with customToken or resetLink on allow
+ *   Input: Authenticated Express request with targetUid or uid and justification in req.body
+ *   Output: 400 on missing target/justification, 403 on unauthorized role/tenant/privilege,
+ *           404 on missing user (impersonate), 410 on retired /api/admin/invite,
+ *           200 with viewAsToken or tokensRevoked confirmation on allow (never resetLink)
  *
  * CHANGE NOTES:
  *   - 2026-12-21: Created to enforce target-privilege checks in impersonateHandler
  *     and POST /api/admin/force-password-reset (CWE-269 privilege escalation fix).
+ *   - 2026-12-30: Stripped password reset link generation from createForcePasswordResetHandler,
+ *     enforced justification + auth.password_reset_forced audit logging, and added
+ *     createRetiredAdminInviteHandler returning HTTP 410 Gone.
  *
  * AI AGENT NOTES:
  *   - Never bypass evaluateAdminTargetAccess for non-super-admin callers.
@@ -100,11 +108,24 @@ export interface StopImpersonationHandlerDeps {
   now?: () => number;
 }
 
+export interface ForcePasswordResetAuditEntry {
+  action: 'auth.password_reset_forced';
+  adminUid: string;
+  adminEmail: string | null;
+  adminRole: string | null;
+  tenantId: string | null;
+  targetUid: string;
+  targetEmail: string | null;
+  justification: string;
+  ip: string | null;
+  userAgent: string | null;
+}
+
 export interface ForcePasswordResetHandlerDeps {
   isInitialized: () => boolean;
   getUser: (uid: string) => Promise<TargetUserRecord>;
   revokeRefreshTokens: (uid: string) => Promise<void>;
-  generatePasswordResetLink: (email: string) => Promise<string>;
+  logAuditEvent: (entry: ForcePasswordResetAuditEntry) => Promise<void>;
 }
 
 const MAX_JUSTIFICATION_LENGTH = 500;
@@ -385,6 +406,17 @@ export function createStopImpersonationHandler(
   };
 }
 
+export function createRetiredAdminInviteHandler(): RequestHandler {
+  return (_req: Request, res: Response) => {
+    res.status(410).json({
+      success: false,
+      error: 'POST /api/admin/invite has been retired. Use POST /api/tenants/invites instead.',
+      code: 'ENDPOINT_RETIRED',
+      replacement: 'POST /api/tenants/invites',
+    });
+  };
+}
+
 export function createForcePasswordResetHandler(
   deps: ForcePasswordResetHandlerDeps
 ): RequestHandler {
@@ -393,10 +425,30 @@ export function createForcePasswordResetHandler(
       return res.status(500).json({ error: 'Firebase Admin not initialized' });
     }
 
-    const { identity } = (req as AuthedRequest).auth;
-    const { uid } = req.body ?? {};
+    const { decodedToken, identity } = (req as AuthedRequest).auth;
+    const { uid: rawUid, justification: rawJustification } = (req.body ?? {}) as {
+      uid?: unknown;
+      justification?: unknown;
+    };
+
+    const uid = typeof rawUid === 'string' ? rawUid.trim() : '';
     if (!uid) {
       return res.status(400).json({ error: 'Missing required parameter: uid' });
+    }
+
+    const justification =
+      typeof rawJustification === 'string' ? rawJustification.trim() : '';
+    if (!justification) {
+      return res.status(400).json({
+        error: 'A non-empty justification is required to force a password reset',
+        code: 'JUSTIFICATION_REQUIRED',
+      });
+    }
+    if (justification.length > MAX_JUSTIFICATION_LENGTH) {
+      return res.status(400).json({
+        error: `Justification must be at most ${MAX_JUSTIFICATION_LENGTH} characters`,
+        code: 'JUSTIFICATION_TOO_LONG',
+      });
     }
 
     try {
@@ -410,12 +462,23 @@ export function createForcePasswordResetHandler(
 
       await deps.revokeRefreshTokens(uid);
 
-      const resetLink = await deps.generatePasswordResetLink(targetUserRecord.email as string);
+      await deps.logAuditEvent({
+        action: 'auth.password_reset_forced',
+        adminUid: decodedToken.uid,
+        adminEmail: identity.email ?? decodedToken.email ?? null,
+        adminRole: identity.role ?? null,
+        tenantId: identity.isSuperAdmin ? null : (identity.tenantId ?? null),
+        targetUid: targetUserRecord.uid,
+        targetEmail: targetUserRecord.email ?? null,
+        justification,
+        ip: extractClientIp(req),
+        userAgent: extractUserAgent(req),
+      });
 
       res.json({
         success: true,
-        resetLink,
-        message: 'Refresh tokens revoked and reset link generated',
+        tokensRevoked: true,
+        message: 'Refresh tokens revoked. User must complete password recovery via Firebase Auth self-service.',
       });
     } catch (err: unknown) {
       console.error('Password Reset Error', err);

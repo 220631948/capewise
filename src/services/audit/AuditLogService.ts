@@ -40,6 +40,7 @@ export type AuditAction =
   | 'auth.rejected'
   | 'auth.impersonate_start'
   | 'auth.impersonate_stop'
+  | 'auth.password_reset_forced'
   | 'invite.create'
   | 'invite.validate'
   | 'invite.redeem'

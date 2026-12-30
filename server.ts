@@ -639,7 +639,9 @@ import {
 import {
   createForcePasswordResetHandler,
   createImpersonateHandler,
+  createRetiredAdminInviteHandler,
   createStopImpersonationHandler,
+  type ForcePasswordResetAuditEntry,
   type ImpersonationLogEntry,
 } from './src/server/routes/adminTargetHandlers.ts';
 import { createViewAsSessionValidator } from './src/server/viewAsSession.ts';
@@ -2836,74 +2838,44 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
-    const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
+  const retiredAdminInviteHandler = createRetiredAdminInviteHandler();
+  app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, retiredAdminInviteHandler);
 
-    const { decodedToken, identity } = (req as AuthedRequest).auth;
-    const isSuper = identity.isSuperAdmin;
-    const callerTenantId = identity.tenantId ?? null;
-
-    const { email, displayName, role, tenantId } = req.body;
-
+  const writeForcePasswordResetAuditEvent = async (entry: ForcePasswordResetAuditEntry) => {
     try {
-      if (!isSuper && callerTenantId !== tenantId) {
-        return res.status(403).json({ error: "Forbidden: Cannot invite user for a different tenant" });
-      }
-
-      // Role allowlist: unknown roles are rejected outright, and only a
-      // super_admin may mint super_admin (domain-global per AGENTS.md 3).
-      const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
-      if (!role || !ASSIGNABLE_ROLES.includes(role)) {
-        return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
-      }
-      if (!isSuper && role === 'super_admin') {
-        return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
-      }
-
-      // 1. Create user without password
-      const user = await getAdminAuth()!.createUser({
-        email,
-        displayName,
-        emailVerified: false,
-      });
-
-      // 2. Set custom claims for tenant isolation
-      await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
-
-      // 3. Log invite in /adminInvites collection
-      await db.collection('adminInvites').doc(user.uid).set({
-        email,
-        role,
-        tenantId,
-        invitedBy: decodedToken.uid,
-        status: 'pending',
-        createdAt: FieldValue.serverTimestamp()
-      });
-
-      // 4. Record the user in tenant mapping
-      await db.collection('tenantUsers').doc(user.uid).set({
-        tenantId,
-        role,
-        email,
-        createdAt: FieldValue.serverTimestamp()
-      });
-
-      // 5. Generate setup link
-      const inviteLink = await getAdminAuth()!.generatePasswordResetLink(email);
-
-      res.json({ success: true, inviteLink, message: "User invited successfully" });
-    } catch (err) {
-      console.error('Invite Error', err);
-      sendSafeError(res, err);
+      await getAuditLogService().logEvent(
+        {
+          ...(entry.tenantId ? { tenantId: entry.tenantId } : {}),
+          action: entry.action,
+          outcome: 'success',
+          actor: {
+            uid: entry.adminUid,
+            email: entry.adminEmail ?? undefined,
+            role: entry.adminRole ?? undefined,
+            rawIp: entry.ip ?? undefined,
+            userAgent: entry.userAgent ?? undefined,
+          },
+          resourceType: 'user_account',
+          resourceId: entry.targetUid,
+          metadata: {
+            targetUid: entry.targetUid,
+            targetEmail: entry.targetEmail,
+            justification: entry.justification,
+            sessionsRevoked: true,
+          },
+        },
+        { strict: false },
+      );
+    } catch (auditErr) {
+      console.warn('[FORCE_PASSWORD_RESET_AUDIT] Failed to record AuditLogService entry:', auditErr);
     }
-  });
+  };
 
   const forcePasswordResetHandler = createForcePasswordResetHandler({
     isInitialized: () => Boolean(getAdminApp() && getDb()),
     getUser: (uid) => getAdminAuth()!.getUser(uid),
     revokeRefreshTokens: (uid) => getAdminAuth()!.revokeRefreshTokens(uid),
-    generatePasswordResetLink: (email) => getAdminAuth()!.generatePasswordResetLink(email),
+    logAuditEvent: writeForcePasswordResetAuditEvent,
   });
 
   app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);

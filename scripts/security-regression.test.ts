@@ -437,7 +437,9 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
       createImpersonateHandler,
       createStopImpersonationHandler,
       createForcePasswordResetHandler,
+      createRetiredAdminInviteHandler,
     } = await import('../src/server/routes/adminTargetHandlers');
+    const { InMemoryAuditLogStore } = await import('../src/services/audit/AuditLogService');
     const { validateViewAsSessionRecord } = await import('../src/server/viewAsSession');
 
     const users: Record<
@@ -487,11 +489,13 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
     };
 
     const sessions = new Map<string, any>();
+    const auditStore = new InMemoryAuditLogStore();
+    const auditService = new AuditLogService(auditStore, 'regression-test-salt');
     const sideEffects = {
       impersonationLogs: [] as any[],
       auditEvents: [] as any[],
       revokedUids: [] as string[],
-      resetLinks: [] as string[],
+      passwordResetAuditEntries: [] as any[],
     };
 
     const authDeps = {
@@ -572,12 +576,32 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
       revokeRefreshTokens: async (uid) => {
         sideEffects.revokedUids.push(uid);
       },
-      generatePasswordResetLink: async (email) => {
-        const link = `https://example.test/reset?email=${encodeURIComponent(email)}`;
-        sideEffects.resetLinks.push(link);
-        return link;
+      logAuditEvent: async (entry) => {
+        const persisted = await auditService.logEvent({
+          ...(entry.tenantId ? { tenantId: entry.tenantId } : {}),
+          action: entry.action,
+          outcome: 'success',
+          actor: {
+            uid: entry.adminUid,
+            email: entry.adminEmail ?? undefined,
+            role: entry.adminRole ?? undefined,
+            rawIp: entry.ip ?? undefined,
+            userAgent: entry.userAgent ?? undefined,
+          },
+          resourceType: 'user_account',
+          resourceId: entry.targetUid,
+          metadata: {
+            targetUid: entry.targetUid,
+            targetEmail: entry.targetEmail,
+            justification: entry.justification,
+            sessionsRevoked: true,
+          },
+        });
+        sideEffects.passwordResetAuditEntries.push(persisted);
       },
     });
+
+    const retiredAdminInviteHandler = createRetiredAdminInviteHandler();
 
     const app = express();
     app.use(express.json());
@@ -585,6 +609,11 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
     app.post('/api/auth/impersonate', createRequireAuth(authDeps), impersonateHandler);
     app.post('/api/stop-impersonation', createRequireAuth(authDeps), stopImpersonationHandler);
     app.post('/api/auth/stop-impersonation', createRequireAuth(authDeps), stopImpersonationHandler);
+    app.post(
+      '/api/admin/invite',
+      createRequireRole(['tenant_admin', 'owner'], authDeps),
+      retiredAdminInviteHandler
+    );
     app.post(
       '/api/admin/force-password-reset',
       createRequireRole(['tenant_admin', 'owner'], authDeps),
@@ -622,6 +651,27 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
       assert.equal(noJust.status, 400);
       assert.equal(noJust.body.code, 'JUSTIFICATION_REQUIRED');
 
+      const noJustReset = await postJson('/api/admin/force-password-reset', 'tenant-admin-1', {
+        uid: 'standard-user-1',
+      });
+      assert.equal(noJustReset.status, 400);
+      assert.equal(noJustReset.body.code, 'JUSTIFICATION_REQUIRED');
+
+      // 0b. Retired POST /api/admin/invite returns HTTP 410 pointing to POST /api/tenants/invites
+      const retiredInvite = await postJson('/api/admin/invite', 'tenant-admin-1', {
+        email: 'newmember@shared.test',
+        displayName: 'New Member',
+        role: 'standard_user',
+        tenantId: 'tenant_shared',
+      });
+      assert.equal(retiredInvite.status, 410);
+      assert.equal(retiredInvite.body.success, false);
+      assert.equal(retiredInvite.body.code, 'ENDPOINT_RETIRED');
+      assert.equal(retiredInvite.body.replacement, 'POST /api/tenants/invites');
+      assert.match(String(retiredInvite.body.error), /POST \/api\/tenants\/invites/);
+      assert.equal(retiredInvite.body.inviteLink, undefined);
+      assert.equal(retiredInvite.body.resetLink, undefined);
+
       // 1. tenant_admin and owner targeting same-tenant super_admin variants -> 403 on all 3 routes
       for (const caller of ['tenant-admin-1', 'owner-1']) {
         for (const target of ['super-admin-1', 'legacy-super-1', 'flag-super-1']) {
@@ -637,7 +687,10 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
           });
           assert.equal(imp2.status, 403, `${caller} -> ${target} on /api/auth/impersonate must be 403`);
 
-          const rst = await postJson('/api/admin/force-password-reset', caller, { uid: target });
+          const rst = await postJson('/api/admin/force-password-reset', caller, {
+            uid: target,
+            justification: 'SEC-100: suspected compromise',
+          });
           assert.equal(rst.status, 403, `${caller} -> ${target} on /api/admin/force-password-reset must be 403`);
         }
       }
@@ -645,6 +698,7 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
       // 2. Null-tenant caller targeting null-tenant super_admin -> 403
       const nullReset = await postJson('/api/admin/force-password-reset', 'null-tenant-admin', {
         uid: 'null-super-1',
+        justification: 'SEC-101: suspected compromise',
       });
       assert.equal(nullReset.status, 403);
 
@@ -652,7 +706,7 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
       assert.equal(sideEffects.impersonationLogs.length, 0);
       assert.equal(sessions.size, 0);
       assert.equal(sideEffects.revokedUids.length, 0);
-      assert.equal(sideEffects.resetLinks.length, 0);
+      assert.equal(sideEffects.passwordResetAuditEntries.length, 0);
 
       // 3. Same-tenant standard_user targets succeed for tenant_admin and owner with View-As token (no customToken)
       for (const caller of ['tenant-admin-1', 'owner-1']) {
@@ -697,10 +751,25 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
 
         const rst = await postJson('/api/admin/force-password-reset', caller, {
           uid: 'standard-user-1',
+          justification: 'SEC-201: revoke compromised session',
         });
         assert.equal(rst.status, 200);
         assert.equal(rst.body.success, true);
-        assert.ok(typeof rst.body.resetLink === 'string');
+        assert.equal(rst.body.tokensRevoked, true);
+        assert.equal(rst.body.resetLink, undefined, 'must never return a resetLink inline');
+        assert.ok(typeof rst.body.message === 'string' && rst.body.message.length > 0);
+
+        const latestAudit =
+          sideEffects.passwordResetAuditEntries[sideEffects.passwordResetAuditEntries.length - 1];
+        assert.ok(latestAudit, 'force-password-reset must record an AuditLogService entry');
+        assert.equal(latestAudit.action, 'auth.password_reset_forced');
+        assert.equal(latestAudit.actor.uid, caller);
+        assert.equal(latestAudit.resourceId, 'standard-user-1');
+        assert.equal(latestAudit.tenantId, 'tenant_shared');
+        assert.equal(latestAudit.metadata?.justification, 'SEC-201: revoke compromised session');
+        assert.equal(latestAudit.metadata?.sessionsRevoked, true);
+        assert.equal(latestAudit.metadata?.targetEmail, 'u***@shared.test');
+        assert.equal(latestAudit.metadata?.resetLink, undefined);
       }
 
       // 4. super_admin caller continues to succeed against any target
@@ -714,20 +783,36 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
 
       const superRst = await postJson('/api/admin/force-password-reset', 'super-admin-1', {
         uid: 'null-super-1',
+        justification: 'SEC-300: emergency credential rotation',
       });
       assert.equal(superRst.status, 200);
+      assert.equal(superRst.body.success, true);
+      assert.equal(superRst.body.tokensRevoked, true);
+      assert.equal(superRst.body.resetLink, undefined);
+      assert.equal(sideEffects.revokedUids.length, 3);
+      assert.equal(sideEffects.passwordResetAuditEntries.length, 3);
+      const superAudit = sideEffects.passwordResetAuditEntries[2];
+      assert.equal(superAudit.action, 'auth.password_reset_forced');
+      assert.equal(superAudit.scope, 'platform');
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
 
-  it('server.ts wires impersonateHandler, stopImpersonationHandler, and force-password-reset through adminTargetHandlers with zero custom-token minting', () => {
+  it('server.ts wires impersonateHandler, stopImpersonationHandler, force-password-reset, and retired /api/admin/invite through adminTargetHandlers with zero reset-link generation', () => {
     const src = readRepoFile('server.ts');
+    const handlersSrc = readRepoFile('src/server/routes/adminTargetHandlers.ts');
     assert.match(src, /createImpersonateHandler/);
     assert.match(src, /createStopImpersonationHandler/);
     assert.match(src, /createForcePasswordResetHandler/);
+    assert.match(src, /createRetiredAdminInviteHandler/);
     assert.match(src, /createViewAsSessionValidator/);
     assert.match(src, /\/api\/view-as\/tenant-dashboard/);
+    assert.doesNotMatch(
+      handlersSrc,
+      /generatePasswordResetLink/,
+      'adminTargetHandlers.ts must never call generatePasswordResetLink',
+    );
   });
 });
 
