@@ -2,8 +2,8 @@
  * ============================================================
  * FILE: src/components/map/openData/EarthEngineTab.tsx
  * PURPOSE:
- *   The Google Earth Engine satellite studio tab for the Open Data
- *   Explorer modal. Shows provider health status and a setup guide.
+ *   The Open STAC Satellite Studio tab for the Open Data
+ *   Explorer modal. Shows provider health status and open STAC documentation.
  *
  * RESPONSIBILITIES:
  *   - Render the Earth Engine status header card
@@ -81,7 +81,7 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
       <div>
         <div className="flex items-center gap-2">
           <h3 className="font-bold text-sm text-fg-primary font-display">
-            Google Earth Engine Server-Side Boundary
+            Open STAC &amp; COG Satellite Tile Service
           </h3>
           <span className={cn(
             'text-[10px] font-mono px-2 py-0.5 rounded border uppercase font-bold',
@@ -89,25 +89,25 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
               ? 'bg-state-success-bg border-state-success-border text-state-success'
               : 'bg-state-warning-bg border-state-warning-border text-state-warning'
           )}>
-            {eeHealth?.status === 'ready' ? 'Configured & Active' : 'Service Account Unconfigured'}
+            {eeHealth?.status === 'ready' ? 'Active (Open STAC)' : 'Service Unavailable'}
           </span>
         </div>
         <p className="text-xs text-fg-secondary mt-1 max-w-2xl leading-relaxed">
-          {eeHealth?.message || 'Inspecting server-side Google Earth Engine configuration...'}
+          {eeHealth?.message || 'Checking Open STAC satellite tile service status...'}
         </p>
       </div>
     </div>
 
     <div className="flex items-center gap-2 shrink-0">
       <InlineLink
-        href="https://developers.google.com/earth-engine/guides/service_account"
+        href="https://planetarycomputer.microsoft.com/docs/overview/about"
         external
         variant="plain"
         showExternalIcon
         externalIconClassName="w-3.5 h-3.5 text-fg-secondary"
         className="min-h-[36px] px-3 py-1.5 text-xs font-semibold bg-elevated hover:bg-muted text-fg-primary rounded-lg flex items-center gap-1.5 border border-border-default transition-colors"
       >
-        <span>GEE Setup Guide</span>
+        <span>Open STAC Docs</span>
       </InlineLink>
       <button
         type="button"
@@ -179,7 +179,7 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
 
           <div className="pt-3 border-t border-border-default flex items-center justify-between gap-2">
             <span className="text-[11px] font-mono text-fg-secondary">
-              {layer.isConfigured ? 'Tile stream ready' : 'Requires .env key'}
+              {layer.isConfigured ? 'Open STAC tile stream ready' : 'Tile service unavailable'}
             </span>
             <button
               type="button"
@@ -187,10 +187,10 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
               onClick={() => {
                 toast({
                   variant: layer.isConfigured ? 'success' : 'destructive',
-                  title: layer.isConfigured ? 'Layer Injected' : 'Credentials Missing',
+                  title: layer.isConfigured ? 'Layer Added' : 'Service Unavailable',
                   description: layer.isConfigured
-                    ? `Added ${layer.title} to MapLibre raster pipeline.`
-                    : 'Set GOOGLE_EARTH_ENGINE_API in backend .env to stream this layer.'
+                    ? `Added ${layer.title} to map raster layers.`
+                    : 'Open STAC tile service is currently disabled or unreachable on the server.'
                 });
               }}
               className={cn(
@@ -201,7 +201,7 @@ export const EarthEngineTab: React.FC<EarthEngineTabProps> = ({
               )}
             >
               <Layers className="w-3.5 h-3.5" />
-              <span>{layer.isConfigured ? 'Inject Raster' : 'Key Required'}</span>
+              <span>{layer.isConfigured ? 'Add Raster Layer' : 'Unavailable'}</span>
             </button>
           </div>
         </div>
