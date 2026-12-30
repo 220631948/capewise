@@ -158,8 +158,15 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
   ]);
 
   // Color mappings for risk score
-  const getScoreBadgeColor = (score: number, fatal: boolean) => {
+  const getScoreBadgeColor = (
+    score: number,
+    fatal: boolean,
+    riskCategory: DepartureEvaluationResult['riskCategory']
+  ) => {
     if (fatal) return 'bg-state-error/10 text-state-error border-state-error/30';
+    if (riskCategory === 'UNVERIFIED') {
+      return 'bg-state-warning/10 text-state-warning border-state-warning/30';
+    }
     if (score >= 75) return 'bg-state-success/10 text-state-success border-state-success/30';
     if (score >= 45) return 'bg-state-warning/10 text-state-warning border-state-warning/30';
     return 'bg-state-error/10 text-state-error border-state-error/30';
@@ -251,7 +258,8 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
           <div
             className={`mt-2 text-4xl font-extrabold px-4 py-2 rounded-xl border ${getScoreBadgeColor(
               evaluation.feasibilityScore,
-              evaluation.fatalBlockerDetected
+              evaluation.fatalBlockerDetected,
+              evaluation.riskCategory
             )}`}
           >
             {evaluation.feasibilityScore}
@@ -262,12 +270,15 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               className={`text-xs px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
                 evaluation.riskCategory === 'LOW'
                   ? 'bg-state-success/10 text-state-success'
-                  : evaluation.riskCategory === 'MODERATE'
+                  : evaluation.riskCategory === 'MODERATE' ||
+                      evaluation.riskCategory === 'UNVERIFIED'
                   ? 'bg-state-warning/10 text-state-warning'
                   : 'bg-state-error/10 text-state-error'
               }`}
             >
-              {evaluation.riskCategory.replace('_', ' ')}
+              {evaluation.riskCategory === 'UNVERIFIED'
+                ? 'PROVISIONAL / UNVERIFIED'
+                : evaluation.riskCategory.replace('_', ' ')}
             </span>
           </div>
         </div>

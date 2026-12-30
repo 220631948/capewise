@@ -185,10 +185,11 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
     assert.strictEqual(unknownAssessment.findings.find((f) => f.key === 'HERITAGE_STRUCTURE_60YR')?.active, false);
     assert.ok(unknownAssessment.statutoryNotices.some((n) => n.includes('NHRA §34')));
 
-    // When age is verified >= 60: active is true, deduction 10
+    // When age is verified >= 60 under SERVER_VERIFIED_SPATIAL: active is true, deduction 10
     const knownOldContext: SpatialBlockerContext = {
       ...unknownAgeContext,
       structureAgeYears: 75,
+      evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
     };
     const knownAssessment = StatutoryHardBlockerService.evaluate('C01600070000102900000', knownOldContext);
     const finding = knownAssessment.findings.find((f) => f.key === 'HERITAGE_STRUCTURE_60YR');
@@ -410,6 +411,44 @@ test('PBI-029: Statutory Hard Blocker Gate Suite', async (t) => {
       evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
     });
     assert.strictEqual(unknownCoverage.verdict, 'INSUFFICIENT_EVIDENCE');
+  });
+
+  await t.test('16. Unverified Callers Cannot Self-Attest Clean or Conditional Clearance', () => {
+    const unverifiedClean = StatutoryHardBlockerService.evaluate('C01600070000102900000', {
+      isHeritageProtected: false,
+      isHeritageGrade1Or2: false,
+      isCoastalHazardZone: false,
+      isFloodLineHazard: false,
+      evidenceProvenance: 'USER_SUPPLIED_UNVERIFIED',
+    });
+    assert.strictEqual(unverifiedClean.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
+    assert.strictEqual(unverifiedClean.verdict, 'INSUFFICIENT_EVIDENCE');
+
+    const unverifiedConditional = StatutoryHardBlockerService.evaluate('C01600070000102900000', {
+      isHeritageProtected: false,
+      isCoastalHazardZone: false,
+      isFloodLineHazard: false,
+      structureAgeYears: 75,
+      evidenceProvenance: 'USER_SUPPLIED_UNVERIFIED',
+    });
+    assert.strictEqual(unverifiedConditional.verdict, 'INSUFFICIENT_EVIDENCE');
+
+    const demoClean = StatutoryHardBlockerService.evaluate('C01600070000102900000', {
+      isHeritageProtected: false,
+      isCoastalHazardZone: false,
+      isFloodLineHazard: false,
+      evidenceProvenance: 'DEMO_FIXTURE_SPATIAL',
+    });
+    assert.strictEqual(demoClean.verdict, 'INSUFFICIENT_EVIDENCE');
+
+    // Unverified fatal blocker still preserves PROVISIONAL_SCENARIO_CAP
+    const unverifiedFatal = StatutoryHardBlockerService.evaluate('C01600070000102900000', {
+      isHeritageGrade1Or2: true,
+      evidenceProvenance: 'USER_SUPPLIED_UNVERIFIED',
+    });
+    assert.strictEqual(unverifiedFatal.hasFatalBlocker, true);
+    assert.strictEqual(unverifiedFatal.scoreCap, 25);
+    assert.strictEqual(unverifiedFatal.verdict, 'PROVISIONAL_SCENARIO_CAP');
   });
 
 });

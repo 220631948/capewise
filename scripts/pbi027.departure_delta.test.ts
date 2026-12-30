@@ -166,16 +166,36 @@ test('DepartureDeltaService - computes compliant envelope with 0 departures', ()
     expectedUnits: 1,
   };
 
-  const result = service.evaluateDepartures(VALID_SG26, 'SR1', proposal);
+  const verifiedCleanContext: ParcelSpatialContext = {
+    isHeritage: false,
+    isCoastalHazardZone: false,
+    isFloodLineHazard: false,
+    evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
+  };
+
+  const result = service.evaluateDepartures(VALID_SG26, 'SR1', proposal, verifiedCleanContext);
 
   assert.strictEqual(result.sg26, VALID_SG26);
   assert.strictEqual(result.zoneCode, 'SR1');
   assert.strictEqual(result.departuresRequiredCount, 0, 'No departures should be required');
   assert.strictEqual(result.fatalBlockerDetected, false);
   assert.strictEqual(result.hardBlockers.filter((b) => b.active).length, 0);
+  assert.strictEqual(result.evidenceStatus, 'SERVER_VERIFIED_SPATIAL');
+  assert.strictEqual(result.blockerVerdict, 'NO_IDENTIFIED_BLOCKERS_ADVISORY');
   assert.strictEqual(result.feasibilityScore, 100);
   assert.strictEqual(result.riskCategory, 'LOW');
   assert.ok(result.approvalPathway.includes('Conforms'));
+
+  // Verify unverified compliant envelope fails closed (never LOW, 100, or administrative clearance)
+  const unverifiedResult = service.evaluateDepartures(VALID_SG26, 'SR1', proposal);
+  assert.strictEqual(unverifiedResult.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
+  assert.strictEqual(unverifiedResult.blockerVerdict, 'INSUFFICIENT_EVIDENCE');
+  assert.strictEqual(unverifiedResult.riskCategory, 'UNVERIFIED');
+  assert.ok(unverifiedResult.feasibilityScore < 100, 'Unverified parcel must not receive feasibilityScore 100');
+  assert.ok(
+    !unverifiedResult.approvalPathway.toLowerCase().includes('administrative clearance'),
+    'Unverified parcel must not receive administrative clearance'
+  );
 
   // Verify all deltas are flagged departureRequired = false
   for (const delta of result.deltas) {
@@ -287,7 +307,11 @@ test('DepartureDeltaService - hard blocker pre-flight gate triggers and caps fea
 
   // 100m Coastal Protection Zone (isCoastalSetbackZone) stays a conditional gate, not fatal
   const cpzResult = service.evaluateDepartures(VALID_SG26, 'SR1', compliantProposal, {
+    isHeritage: false,
+    isCoastalHazardZone: false,
+    isFloodLineHazard: false,
     isCoastalSetbackZone: true,
+    evidenceProvenance: 'SERVER_VERIFIED_SPATIAL',
   });
   assert.strictEqual(cpzResult.fatalBlockerDetected, false);
   assert.strictEqual(cpzResult.feasibilityScore, 100);
@@ -566,6 +590,7 @@ test('handleDepartureEvaluationRequest - behavioral execution matches route cont
       id: VALID_SG26,
       zoning: 'SR1',
       areaSqm: 500,
+      isAuthoritative: true,
       isHeritage: false,
       isCoastalSetback: false,
       isFloodline100Yr: false,
@@ -584,6 +609,7 @@ test('handleDepartureEvaluationRequest - behavioral execution matches route cont
   assert.strictEqual(jsonPayload?.success, true);
   assert.strictEqual(jsonPayload?.data?.sg26, VALID_SG26);
   assert.strictEqual(jsonPayload?.data?.zoneCode, 'SR1');
+  assert.strictEqual(jsonPayload?.data?.evidenceStatus, 'SERVER_VERIFIED_SPATIAL');
   assert.strictEqual(jsonPayload?.data?.feasibilityScore, 100);
   assert.strictEqual(jsonPayload?.data?.fatalBlockerDetected, false);
   assert.ok(Array.isArray(jsonPayload?.data?.deltas));
