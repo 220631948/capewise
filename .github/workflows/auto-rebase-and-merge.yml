@@ -265,6 +265,7 @@ jobs:
           else
             OWNER="${REPO%%/*}"
             NAME="${REPO#*/}"
+            # shellcheck disable=SC2016
             gh api graphql --paginate \
               -f owner="$OWNER" \
               -f repo="$NAME" \
