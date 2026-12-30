@@ -38,6 +38,7 @@
  *   Output: Rendered chapter detail, updated coordinates, and SVG reticle transition
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Exported STORY_CHAPTERS for contract testing and updated water chapter datasetId from tabular cct-suburb-water-billing to verified spatial dataset cct-wetlands.
  *   - 2026-10-13 (Transformation Lead): Consolidated 320vh (3,296px) pinned scroll
  *     marathon into an accessible, high-impact 6-chapter Layer Explorer (~550px).
  *     Eliminated window useScroll listeners and scroll-jacking. Preserved exact
@@ -78,7 +79,7 @@ interface StoryChapter extends StoryCameraState {
   Icon: React.ComponentType<React.SVGProps<SVGSVGElement>>;
 }
 
-const STORY_CHAPTERS: StoryChapter[] = [
+export const STORY_CHAPTERS: StoryChapter[] = [
   {
     id: "transport",
     label: "Transport & Rail",
@@ -153,7 +154,7 @@ const STORY_CHAPTERS: StoryChapter[] = [
       "Table Mountain water catchments and sub-surface aquifers feeding the Peninsula network. Evaluates ecological buffer zones and municipal infrastructure proximity.",
     sourceNote: "Department of Water and Sanitation & CoCT Water Services",
     limitationNote: "Rate and utility figures model base service tariffs from published tariff bands.",
-    datasetId: "cct-suburb-water-billing",
+    datasetId: "cct-wetlands",
     center: [18.4184, -33.9628],
     zoom: 11.5,
     pitch: 48,

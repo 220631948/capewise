@@ -43,15 +43,25 @@
  *   Output: Roster view / unit detail view; upgrade CTA click
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Sync selectedUnitId from selectedSectionalUnitId prop on mount and
+ *     update, invoke onClearSelectedSectionalUnit on back-to-roster/parcel switch.
  *   - 2026-12-28: Switched to live `/api/schemes/:schemeId/units` consumption,
  *     removed parent-erf valuation gating in favour of per-unit municipal roll
  *     valuations, replaced hardcoded 100.00% Total PQ with computed pqSum and
  *     pqIntegrityStatus, added per-EUA statutory origin badges, and surfaced
  *     the STSMA s10(7)(a) & s10(7)(b) disclaimer.
+ *   - 2026-12-25: Reset selectedUnitId and searchQuery whenever feature.id changes
+ *     and documented the per-parcel reset convention for drawer tabs.
+ *   - 2026-11-30: Created SectionalUnitsTab as the 'Scheme Units' tab.
+ *     Free/Pro roster split, blurred teaser, PQ% derived valuation,
+ *     coctFY2025() rates, rates-unavailable advisory badge, unit detail
+ *     drill-in, WCAG AA keyboard/focus treatment, token-safe surfaces.
+ *   - 2026-11-30: Added 'capewise:unit-selected' window-event listener so
+ *     SectionalUnitsLayer marker clicks open this tab's unit detail view.
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Search, UserCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
@@ -183,10 +193,15 @@ interface SectionalUnitsTabProps extends DrawerTabComponentProps {
 
 export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
   feature,
+  selectedSectionalUnitId,
+  onClearSelectedSectionalUnit,
   className,
 }) => {
-  const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
+  const [selectedUnitId, setSelectedUnitId] = useState<string | null>(
+    selectedSectionalUnitId ?? null,
+  );
   const [searchQuery, setSearchQuery] = useState('');
+  const prevFeatureIdRef = useRef(feature.id);
   const [liveDetail, setLiveDetail] = useState<SectionalSchemeDetailResponse | null>(null);
   const [liveLoading, setLiveLoading] = useState(false);
 
@@ -194,10 +209,22 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
   // switches (RightDetailDrawerContent has no feature.id key), so any local
   // tab state must reset explicitly in a useEffect keyed on feature.id.
   useEffect(() => {
-    setSelectedUnitId(null);
-    setSearchQuery('');
-    setLiveDetail(null);
-  }, [feature.id]);
+    if (prevFeatureIdRef.current !== feature.id) {
+      prevFeatureIdRef.current = feature.id;
+      setSelectedUnitId(null);
+      setSearchQuery('');
+      setLiveDetail(null);
+      onClearSelectedSectionalUnit?.();
+    }
+  }, [feature.id, onClearSelectedSectionalUnit]);
+
+  // Sync map-selected unit ID prop on mount and update so first-click opens
+  // the unit detail card immediately without relying solely on window events.
+  useEffect(() => {
+    if (selectedSectionalUnitId !== undefined) {
+      setSelectedUnitId(selectedSectionalUnitId);
+    }
+  }, [selectedSectionalUnitId]);
 
   // Map integration: SectionalUnitsLayer dispatches 'capewise:unit-selected'
   // on marker click. Mirror the selected unit so the map click opens this
@@ -650,7 +677,10 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         <div className="flex items-center justify-between">
           <button
             type="button"
-            onClick={() => setSelectedUnitId(null)}
+            onClick={() => {
+              setSelectedUnitId(null);
+              onClearSelectedSectionalUnit?.();
+            }}
             className="-mr-2 inline-flex items-center justify-center p-1.5 text-xs font-bold uppercase tracking-wider text-surface-500 hover:text-fg-primary rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             aria-label="Back to roster — sectional units"
           >
@@ -752,7 +782,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         </p>
       </section>
     );
-  }, [selectedUnitId, sections, feature.zoning, euaDisclaimer]);
+  }, [selectedUnitId, sections, feature.zoning, euaDisclaimer, onClearSelectedSectionalUnit]);
 
   const rosterOrDetail = selectedUnitId ? unitDetail : (
     <>
