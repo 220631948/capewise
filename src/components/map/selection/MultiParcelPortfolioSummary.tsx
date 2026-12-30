@@ -66,7 +66,7 @@
  * ============================================================
  */
 
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useRef } from 'react';
 import {
   Download,
   Plus,
@@ -81,6 +81,7 @@ import { formatZar, formatExtent } from '@/utils/formatters';
 import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { IconButton } from '@/components/ui/IconButton';
 import { useToast } from '@/components/ui/useToast';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 
 export interface MultiParcelPortfolioSummaryProps {
   /** Array of selected ParcelRecords */
@@ -110,6 +111,18 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
   onLaunchSiteAssembly,
   className,
 }) => {
+  const parcelsHeadingRef = useRef<HTMLSpanElement>(null);
+  const parcelKeys = useMemo(
+    () => selectedParcels.map((parcel) => parcel.erfNumber),
+    [selectedParcels],
+  );
+  const { registerItemRef: registerParcelRef, focusAfterDelete: focusAfterParcelRemove } =
+    useListDeletionFocus({
+      itemKeys: parcelKeys,
+      fallbackRef: parcelsHeadingRef,
+      resolveFallback: () => document.getElementById('main-content'),
+    });
+
   // Aggregate Metrics Memoization
   const stats = useMemo(() => {
     let totalValuation = 0;
@@ -316,7 +329,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
         {/* Selected Parcels Interactive List */}
         <div>
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-surface-900 dark:text-white uppercase tracking-wider font-display">
+            <span ref={parcelsHeadingRef} tabIndex={-1} className="text-xs font-bold text-surface-900 dark:text-white uppercase tracking-wider font-display focus:outline-none">
               Selected Parcels ({stats.count})
             </span>
             <span className="text-[10px] text-fg-secondary font-medium">Click parcel to focus on map</span>
@@ -362,12 +375,14 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
 
                 {onRemoveParcel && (
                   <IconButton
+                    ref={registerParcelRef(parcel.erfNumber)}
                     type="button"
                     size="compact"
                     icon={X}
                     label={`Remove Erf ${parcel.erfNumber} from selection`}
                     title="Remove from selection"
                     onClick={() => {
+                      focusAfterParcelRemove(parcel.erfNumber);
                       onRemoveParcel(parcel.erfNumber);
                     }}
                     className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 rounded-md text-surface-500 hover:text-state-error hover:bg-state-error/15 dark:hover:bg-state-error-bg focus:opacity-100"
