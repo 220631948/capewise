@@ -41,6 +41,9 @@
  *     requests and every assertion would pass without reaching the server.
  *   - FIRMS_MAP_KEY and OPENAQ_API_KEY are forced unset unless a test needs
  *     them, because their presence changes which upstreams a handler contacts.
+ *   - 2026-12-29: Added GET/POST 503 unavailability tests for null, undefined,
+ *     and UNAVAILABLE GovernedResponse payloads plus a server.ts wiring
+ *     regression test asserting contextRouteDeps binds stacSentinelProvider.
  *
  * AI AGENT NOTES:
  *   - These routes are public by contract: never add an auth guard to satisfy a
@@ -54,6 +57,8 @@
 
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import http from 'node:http';
 import {
@@ -990,4 +995,129 @@ test('earth-observation maps Spatial failures to 400 and any other provider erro
   const err = await client('/api/context/earth-observation?lat=-33.92&lon=18.42');
   assert.equal(err.status, 500);
   assert.deepEqual(await err.json(), { error: 'STAC catalog timed out' });
+});
+
+test('earth-observation GET and POST return 503 unavailable without provenance when provider returns null or undefined', async () => {
+  for (const emptyResult of [null, undefined]) {
+    await start({
+      getParcelObservation: async () => emptyResult,
+    });
+
+    const getRes = await client('/api/context/earth-observation?lat=-33.92&lon=18.42');
+    assert.equal(getRes.status, 503);
+    assert.equal(getRes.headers.get('x-capewise-provenance'), null);
+    const getBody = (await getRes.json()) as {
+      status: string;
+      provider: string;
+      message: string;
+      retrievedAt: string;
+    };
+    assert.equal(getBody.status, 'unavailable');
+    assert.equal(getBody.provider, 'copernicus-sentinel-stac');
+    assert.equal(typeof getBody.message, 'string');
+    assert.ok(getBody.message.length > 0);
+    assert.ok(!Number.isNaN(Date.parse(getBody.retrievedAt)));
+
+    const postRes = await jsonClient('/api/context/earth-observation', { coordinates: [18.42, -33.92] });
+    assert.equal(postRes.status, 503);
+    assert.equal(postRes.headers.get('x-capewise-provenance'), null);
+    const postBody = (await postRes.json()) as {
+      status: string;
+      provider: string;
+      message: string;
+      retrievedAt: string;
+    };
+    assert.equal(postBody.status, 'unavailable');
+    assert.equal(postBody.provider, 'copernicus-sentinel-stac');
+    assert.equal(typeof postBody.message, 'string');
+    assert.ok(postBody.message.length > 0);
+    assert.ok(!Number.isNaN(Date.parse(postBody.retrievedAt)));
+  }
+});
+
+test('earth-observation GET and POST return 503 unavailable without provenance for UNAVAILABLE or data:null GovernedResponse', async () => {
+  const retrievedAtMs = Date.parse('2026-12-29T08:00:00.000Z');
+  const unavailableEnvelope = {
+    data: null,
+    state: 'UNAVAILABLE',
+    retrievedAt: retrievedAtMs,
+    expiresAt: retrievedAtMs,
+    latencyMs: 42,
+    fromCache: false,
+    error: 'No Sentinel-2 scenes available within 90 days for target parcel bounding box.',
+    sourceAttribution: 'Copernicus Sentinel-2 STAC',
+  };
+
+  await start({
+    getParcelObservation: async () => unavailableEnvelope,
+  });
+
+  const getRes = await client('/api/context/earth-observation?lat=-33.92&lon=18.42');
+  assert.equal(getRes.status, 503);
+  assert.equal(getRes.headers.get('x-capewise-provenance'), null);
+  assert.deepEqual(await getRes.json(), {
+    status: 'unavailable',
+    provider: 'copernicus-sentinel-stac',
+    message: 'No Sentinel-2 scenes available within 90 days for target parcel bounding box.',
+    retrievedAt: '2026-12-29T08:00:00.000Z',
+  });
+
+  const postRes = await jsonClient('/api/context/earth-observation', { coordinates: [18.42, -33.92] });
+  assert.equal(postRes.status, 503);
+  assert.equal(postRes.headers.get('x-capewise-provenance'), null);
+  assert.deepEqual(await postRes.json(), {
+    status: 'unavailable',
+    provider: 'copernicus-sentinel-stac',
+    message: 'No Sentinel-2 scenes available within 90 days for target parcel bounding box.',
+    retrievedAt: '2026-12-29T08:00:00.000Z',
+  });
+});
+
+test('earth-observation GET and POST return 200 with provenance for LIVE, CACHED, and STALE GovernedResponse with data', async () => {
+  for (const state of ['LIVE', 'CACHED', 'STALE'] as const) {
+    const envelope = {
+      data: { ndviMean: 0.48, canopyCoverPct: 32 },
+      state,
+      retrievedAt: Date.parse('2026-12-29T08:00:00.000Z'),
+      expiresAt: Date.parse('2026-12-29T09:00:00.000Z'),
+      latencyMs: 15,
+      fromCache: state !== 'LIVE',
+    };
+    await start({
+      getParcelObservation: async () => envelope,
+    });
+
+    const getRes = await client('/api/context/earth-observation?lat=-33.92&lon=18.42');
+    assert.equal(getRes.status, 200, `GET should return 200 for ${state}`);
+    assert.equal(getRes.headers.get('x-capewise-provenance'), 'copernicus-sentinel-stac');
+    assert.deepEqual(await getRes.json(), envelope);
+
+    const postRes = await jsonClient('/api/context/earth-observation', { coordinates: [18.42, -33.92] });
+    assert.equal(postRes.status, 200, `POST should return 200 for ${state}`);
+    assert.equal(postRes.headers.get('x-capewise-provenance'), 'copernicus-sentinel-stac');
+    assert.deepEqual(await postRes.json(), envelope);
+  }
+});
+
+test('server.ts wires contextRouteDeps.stacProvider to stacSentinelProvider instead of an inline null stub', () => {
+  const serverSource = fs.readFileSync(fileURLToPath(new URL('../../../server.ts', import.meta.url)), 'utf8');
+
+  assert.match(
+    serverSource,
+    /import\s*\{[^}]*\bstacSentinelProvider\b[^}]*\}\s*from\s*['"]\.\/src\/services\/geospatialProviders\/StacSentinelProvider(?:\.ts)?['"]/,
+    'server.ts must import stacSentinelProvider from StacSentinelProvider',
+  );
+
+  const depsMatch = serverSource.match(/const\s+contextRouteDeps\s*:\s*ContextRouteDependencies\s*=\s*\{([\s\S]*?)\};/);
+  assert.ok(depsMatch, 'server.ts must define contextRouteDeps');
+  assert.match(
+    depsMatch[1],
+    /\bstacProvider\s*:\s*stacSentinelProvider\b/,
+    'contextRouteDeps.stacProvider must bind stacSentinelProvider',
+  );
+  assert.doesNotMatch(
+    depsMatch[1],
+    /getParcelObservation\s*:/,
+    'contextRouteDeps.stacProvider must not use an inline stub',
+  );
 });

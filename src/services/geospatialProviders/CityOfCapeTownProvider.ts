@@ -27,6 +27,7 @@
  *   - ./OpenDataGeospatialProvider (shared Open Data base class)
  *   - @/types/geospatialProvider (DiscoveredGeospatialLayer)
  *   - @/services/openDataCatalogService (getOpenDatasetById, queryOpenDatasetGeoJson, searchLiveArcGisHub)
+ *   - @/registry/gisEndpoints (COCT_AGOL_SERVICES_CATALOG_URL)
  *   - geojson (FeatureCollection)
  *
  * DATA FLOW:
@@ -54,6 +55,7 @@ import {
   searchLiveArcGisHub
 } from '@/services/openDataCatalogService';
 import type { FeatureCollection } from 'geojson';
+import { COCT_AGOL_SERVICES_CATALOG_URL } from '@/registry/gisEndpoints';
 import { OpenDataGeospatialProvider } from './OpenDataGeospatialProvider';
 
 export class CityOfCapeTownProvider extends OpenDataGeospatialProvider<'cct_arcgis_hub'> {
@@ -71,7 +73,7 @@ export class CityOfCapeTownProvider extends OpenDataGeospatialProvider<'cct_arcg
       spatialCoverage: 'City of Cape Town Metropolitan Municipality',
       defaultOpacity: 0.85,
       health: {
-        testUrl: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services?f=json',
+        testUrl: COCT_AGOL_SERVICES_CATALOG_URL,
         degradedMessagePrefix: 'CoCT ArcGIS proxy returned HTTP',
         readyMessage: 'City of Cape Town ArcGIS FeatureServer online and responsive',
         offlineFallbackMessage: 'Failed to reach CoCT ArcGIS services'
