@@ -64,6 +64,9 @@
  *     (chat/parcel) or null (text/report); parseQuery stays public.
  *   - 2026-12-25: Added optional AbortSignal parameter to streamMarketChat
  *     and streamLocalMarketChat for safe client-side cancellation.
+ *   - 2026-12-29: Added optional onErrorStatus callback to generateText so
+ *     callers can distinguish 401/auth, 429/quota, and proxy unavailability
+ *     while preserving null-return semantics.
  *
  * AI AGENT NOTES:
  *   - Never send raw owner fields to the proxy: always run scrubParcelData
@@ -81,6 +84,22 @@ import type { ParcelRecord } from '@/types/domain';
 import { auth } from '@/lib/firebase';
 import { firebaseAi } from '@/lib/firebaseAi';
 import type { AiProvider } from '@/lib/firebaseAi';
+import {
+  formatParcelCitation,
+  formatSuburbCitation,
+  MARKET_CHAT_CITATION_INSTRUCTION,
+} from '@/utils/marketChatCitations';
+import {
+  buildBoundedMarketChatPrompt,
+  computeViewportAggregates,
+  extractErfNumber,
+  extractParcelId,
+  extractSuburbName,
+  extractValuationZar,
+  scrubParcelProperties,
+  type CategoryCount,
+  type ValuationSummary,
+} from '@/utils/marketChatViewport';
 
 const SYSTEM_INSTRUCTION = "You are a factual property analyst. Base all answers strictly on the provided JSON context. If the data is missing, state 'Insufficient data'. Do not guess property values. AI estimates must be clearly labeled: 'AI-generated insight based on available data.'";
 
@@ -104,6 +123,17 @@ function authHeaders(idToken: string | null): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
   return headers;
+}
+
+export type GenerateTextFailureReason = 'unauthorized' | 'quota' | 'unavailable' | 'aborted';
+
+export interface GenerateTextOptions {
+  onErrorStatus?: (reason: GenerateTextFailureReason, httpStatus?: number) => void;
+  onHttpStatus?: (
+    status: number,
+    data?: { isQuotaExceeded?: boolean; error?: string } | null
+  ) => void;
+  ragContext?: RagContextRequest;
 }
 
 export interface SpatialQueryFilters {
@@ -146,6 +176,41 @@ export interface GroundedTextResult {
   fallback?: boolean;
 }
 
+function formatZarCompact(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return 'N/A';
+  if (value >= 1_000_000) {
+    return `R ${(value / 1_000_000).toFixed(2)}M`;
+  }
+  return `R ${Math.round(value).toLocaleString('en-ZA')}`;
+}
+
+function buildCitedParcelChips(features: Record<string, unknown>[], limit = 3): string[] {
+  const chips: string[] = [];
+  const seen = new Set<string>();
+  for (const feat of features) {
+    const id = extractParcelId(feat);
+    const erf = extractErfNumber(feat, id);
+    const refId = erf || id;
+    if (!refId) continue;
+    const key = refId.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const suburb = extractSuburbName(feat);
+    const label = /^erf\b/i.test(refId)
+      ? (suburb ? `${refId} (${suburb})` : refId)
+      : (suburb ? `Erf ${refId} (${suburb})` : `Erf ${refId}`);
+    chips.push(formatParcelCitation(refId, label));
+    if (chips.length >= limit) break;
+  }
+  return chips;
+}
+
+function buildCitedSuburbChips(topSuburbs: CategoryCount[], limit = 3): string[] {
+  return topSuburbs
+    .slice(0, limit)
+    .map((s) => `${formatSuburbCitation(s.name)} (${s.count})`);
+}
+
 export const geminiService = {
   /**
    * PII Scrubber: Strips protected owner data before passing to LLM.
@@ -156,14 +221,8 @@ export const geminiService = {
    * object into a free-text string, which the server-side key scrubber cannot
    * reach - so the field must be removed here, before serialisation.
    */
-  scrubParcelData(parcel: Partial<ParcelRecord>): Partial<ParcelRecord> {
-    const cleanData = { ...parcel };
-    delete (cleanData as any).owner;
-    delete (cleanData as any).ownerName;
-    delete (cleanData as any).ownerType;
-    delete (cleanData as any).ownershipCategory;
-    delete (cleanData as any).idNumber;
-    return cleanData;
+  scrubParcelData<T extends Record<string, unknown>>(parcel: T): T {
+    return scrubParcelProperties(parcel);
   },
 
   /**
@@ -298,7 +357,8 @@ export const geminiService = {
   },
 
   /**
-   * Generates a conversational response about market trends via local deterministic heuristic.
+   * Generates a conversational response about market trends via local deterministic
+   * analytics grounded in scrubbed viewport parcel aggregates.
    */
   async *streamLocalMarketChat(
     query: string,
@@ -315,7 +375,7 @@ export const geminiService = {
       const timer = setTimeout(() => {
         signal?.removeEventListener('abort', onAbort);
         resolve();
-      }, 400);
+      }, 150);
       if (signal) {
         if (signal.aborted) {
           onAbort();
@@ -327,17 +387,222 @@ export const geminiService = {
 
     if (signal?.aborted) return;
 
-    const tokenQuery = query.toLowerCase();
-    
-    if (tokenQuery.includes("price") || tokenQuery.includes("value") || tokenQuery.includes("expensive")) {
-       yield `**Local Market Analysis:** Based on the current view bounding box, average parcel estimations suggest standard zoning multipliers are in effect. Highly desirable parcels typically exhibit a 15-20% premium. *(Fallback Local Engine Response)*`;
-    } else if (tokenQuery.includes("risk") || tokenQuery.includes("hazard")) {
-       yield `**Risk Assessment:** The local heuristic engine detects standard urban risk profiles. Without full model connectivity, we estimate generic flood constraints and standard building code hazards. *(Fallback Local Engine Response)*`;
-    } else if (tokenQuery.includes("zone") || tokenQuery.includes("zoning")) {
-       yield `**Zoning Overview:** The dominant zoning categories within the current map extent indicate a mix of General Residential and minor mixed-use commercial nodes. *(Fallback Local Engine Response)*`;
-    } else {
-       yield `**Spatial Overview:** Analyzing the current viewport... \n\nFeatures visible: ${viewportStats.features?.length || 0}.\n\n*Note: This is a local deterministic fallback. For deep semantic answers, switch the engine to Gemini API.*`;
+    const rawFeatures = Array.isArray(viewportStats?.features)
+      ? (viewportStats.features as Record<string, unknown>[])
+          .filter((f) => f && typeof f === 'object')
+          .map((f) => this.scrubParcelData(f))
+      : [];
+
+    const computedFallback = computeViewportAggregates(rawFeatures, {
+      center: Array.isArray(viewportStats?.center)
+        ? (viewportStats.center as [number | undefined, number | undefined])
+        : [undefined, undefined],
+      zoom: typeof viewportStats?.zoom === 'number' ? viewportStats.zoom : undefined,
+      visibleBounds: Array.isArray(viewportStats?.visibleBounds)
+        ? (viewportStats.visibleBounds as number[][])
+        : undefined,
+      activeLayers: Array.isArray(viewportStats?.activeLayers)
+        ? (viewportStats.activeLayers as string[])
+        : [],
+    });
+
+    const parcelCount =
+      typeof viewportStats?.parcelCount === 'number' && viewportStats.parcelCount > 0
+        ? viewportStats.parcelCount
+        : computedFallback.parcelCount;
+
+    const valuationSummary: ValuationSummary =
+      viewportStats?.valuationSummary &&
+      typeof viewportStats.valuationSummary === 'object' &&
+      typeof viewportStats.valuationSummary.count === 'number'
+        ? (viewportStats.valuationSummary as ValuationSummary)
+        : computedFallback.valuationSummary;
+
+    const topZoningCategories: CategoryCount[] =
+      Array.isArray(viewportStats?.topZoningCategories) &&
+      viewportStats.topZoningCategories.length > 0
+        ? (viewportStats.topZoningCategories as CategoryCount[])
+        : computedFallback.topZoningCategories;
+
+    const topSuburbs: CategoryCount[] =
+      Array.isArray(viewportStats?.topSuburbs) && viewportStats.topSuburbs.length > 0
+        ? (viewportStats.topSuburbs as CategoryCount[])
+        : computedFallback.topSuburbs;
+
+    const activeLayers = Array.isArray(viewportStats?.activeLayers)
+      ? (viewportStats.activeLayers as string[])
+      : [];
+
+    if (parcelCount === 0 && rawFeatures.length === 0) {
+      const zoomLabel =
+        typeof viewportStats?.zoom === 'number'
+          ? ` (current zoom: ${viewportStats.zoom.toFixed(1)})`
+          : '';
+      yield `**Local Market Analysis:** No parcel features are currently rendered in this viewport${zoomLabel}. Zoom in closer to a Cape Town suburb (zoom 14+) or enable the cadastre/zoning layer so visible parcels can be analyzed.`;
+      return;
     }
+
+    const tokenQuery = (query || '').toLowerCase();
+    const sortedByValuation = [...rawFeatures].sort(
+      (a, b) => (extractValuationZar(b) ?? 0) - (extractValuationZar(a) ?? 0)
+    );
+    const parcelChips = buildCitedParcelChips(sortedByValuation, 3);
+    const suburbChips = buildCitedSuburbChips(topSuburbs, 3);
+
+    if (
+      tokenQuery.includes('price') ||
+      tokenQuery.includes('value') ||
+      tokenQuery.includes('valuation') ||
+      tokenQuery.includes('median') ||
+      tokenQuery.includes('expensive') ||
+      tokenQuery.includes('cheap') ||
+      tokenQuery.includes('zar')
+    ) {
+      const lines: string[] = [
+        `**Local Market Analysis — Valuations (${parcelCount} visible ${parcelCount === 1 ? 'parcel' : 'parcels'}):**`,
+      ];
+      if (valuationSummary.count > 0) {
+        lines.push(
+          `- **Valued parcels:** ${valuationSummary.count} of ${parcelCount}`,
+          `- **Range:** ${formatZarCompact(valuationSummary.minZar)} – ${formatZarCompact(valuationSummary.maxZar)}`,
+          `- **Median valuation:** ${formatZarCompact(valuationSummary.medianZar)}`
+        );
+      } else {
+        lines.push(
+          '- **Valuation data:** Municipal valuation figures are not populated on the currently rendered parcel tiles.'
+        );
+      }
+      if (suburbChips.length > 0) {
+        lines.push(`- **Top suburbs:** ${suburbChips.join(', ')}`);
+      }
+      if (parcelChips.length > 0) {
+        lines.push(`- **Notable parcels:** ${parcelChips.join(' ')}`);
+      }
+      yield lines.join('\n');
+      return;
+    }
+
+    if (
+      tokenQuery.includes('zone') ||
+      tokenQuery.includes('zoning') ||
+      tokenQuery.includes('land use') ||
+      tokenQuery.includes('density')
+    ) {
+      const lines: string[] = [
+        `**Zoning Breakdown (${parcelCount} visible ${parcelCount === 1 ? 'parcel' : 'parcels'}):**`,
+      ];
+      if (topZoningCategories.length > 0) {
+        for (const cat of topZoningCategories.slice(0, 5)) {
+          const pct = Math.round((cat.count / Math.max(parcelCount, 1)) * 100);
+          lines.push(`- **${cat.name}:** ${cat.count} (${pct}%)`);
+        }
+      } else {
+        lines.push('- No zoning classification tags are populated on the visible parcel features.');
+      }
+      if (suburbChips.length > 0) {
+        lines.push(`- **Suburbs in view:** ${suburbChips.join(', ')}`);
+      }
+      if (parcelChips.length > 0) {
+        lines.push(`- **Sample parcels:** ${parcelChips.join(' ')}`);
+      }
+      yield lines.join('\n');
+      return;
+    }
+
+    if (
+      tokenQuery.includes('risk') ||
+      tokenQuery.includes('hazard') ||
+      tokenQuery.includes('flood') ||
+      tokenQuery.includes('coast') ||
+      tokenQuery.includes('heritage') ||
+      tokenQuery.includes('restriction')
+    ) {
+      const floodFeatures = rawFeatures.filter(
+        (f) => f.floodHazardArea === true || f.FLOOD_RISK === true || f.flood_risk === true
+      );
+      const restrictedFeatures = rawFeatures.filter(
+        (f) => Array.isArray(f.planningRestrictions) && f.planningRestrictions.length > 0
+      );
+      const riskLayers = activeLayers.filter((l) =>
+        /flood|hazard|heritage|risk|coast|env/i.test(l)
+      );
+      const lines: string[] = [
+        `**Risk & Overlay Summary (${parcelCount} visible ${parcelCount === 1 ? 'parcel' : 'parcels'}):**`,
+        `- **Flood-flagged parcels:** ${floodFeatures.length}`,
+        `- **Parcels with planning restrictions:** ${restrictedFeatures.length}`,
+        `- **Active risk/overlay layers:** ${riskLayers.length > 0 ? riskLayers.join(', ') : 'None enabled'}`,
+      ];
+      if (floodFeatures.length === 0 && restrictedFeatures.length === 0) {
+        lines.push(
+          '- *Note: Detailed hazard flags are only reported when present on visible parcel attributes or active overlay layers.*'
+        );
+      }
+      const riskChips = buildCitedParcelChips(
+        floodFeatures.length > 0 ? floodFeatures : sortedByValuation,
+        3
+      );
+      if (riskChips.length > 0) {
+        lines.push(`- **Inspect parcels:** ${riskChips.join(' ')}`);
+      }
+      yield lines.join('\n');
+      return;
+    }
+
+    if (
+      tokenQuery.includes('suburb') ||
+      tokenQuery.includes('area') ||
+      tokenQuery.includes('neighbourhood') ||
+      tokenQuery.includes('neighborhood') ||
+      tokenQuery.includes('ward') ||
+      tokenQuery.includes('where')
+    ) {
+      const lines: string[] = [
+        `**Suburb Summary (${parcelCount} visible ${parcelCount === 1 ? 'parcel' : 'parcels'}):**`,
+      ];
+      if (topSuburbs.length > 0) {
+        for (const s of topSuburbs.slice(0, 5)) {
+          const pct = Math.round((s.count / Math.max(parcelCount, 1)) * 100);
+          lines.push(`- ${formatSuburbCitation(s.name)}: **${s.count}** parcels (${pct}%)`);
+        }
+      } else {
+        lines.push('- Suburb labels are not populated on the currently rendered parcel features.');
+      }
+      if (valuationSummary.count > 0) {
+        lines.push(
+          `- **Viewport median valuation:** ${formatZarCompact(valuationSummary.medianZar)}`
+        );
+      }
+      if (parcelChips.length > 0) {
+        lines.push(`- **Highlighted parcels:** ${parcelChips.join(' ')}`);
+      }
+      yield lines.join('\n');
+      return;
+    }
+
+    // Default overview query
+    const overviewLines: string[] = [
+      `**Local Market Analysis — Viewport Overview (${parcelCount} visible ${parcelCount === 1 ? 'parcel' : 'parcels'}):**`,
+    ];
+    if (valuationSummary.count > 0) {
+      overviewLines.push(
+        `- **Valuations (${valuationSummary.count} valued):** Min ${formatZarCompact(valuationSummary.minZar)} | Median ${formatZarCompact(valuationSummary.medianZar)} | Max ${formatZarCompact(valuationSummary.maxZar)}`
+      );
+    }
+    if (topZoningCategories.length > 0) {
+      overviewLines.push(
+        `- **Top zoning:** ${topZoningCategories
+          .slice(0, 3)
+          .map((z) => `${z.name} (${z.count})`)
+          .join(', ')}`
+      );
+    }
+    if (suburbChips.length > 0) {
+      overviewLines.push(`- **Top suburbs:** ${suburbChips.join(', ')}`);
+    }
+    if (parcelChips.length > 0) {
+      overviewLines.push(`- **Key parcels:** ${parcelChips.join(' ')}`);
+    }
+    yield overviewLines.join('\n');
   },
 
   /**
@@ -357,6 +622,12 @@ export const geminiService = {
       return;
     }
     try {
+      const boundedPrompt = buildBoundedMarketChatPrompt(
+        query,
+        viewportStats,
+        (parcel) => this.scrubParcelData(parcel),
+        7800
+      );
       const response = await fetch('/api/gemini', {
         method: 'POST',
         headers: authHeaders(idToken),
@@ -364,8 +635,9 @@ export const geminiService = {
         body: JSON.stringify({
           action: 'chat',
           payload: {
-            prompt: `User Context & Viewport Stats: ${JSON.stringify(viewportStats)}\n\nUser Question: ${query}`,
-            systemInstruction: SYSTEM_INSTRUCTION + " Provide a short, highly analytical response regarding current market trends based ONLY on the viewport stats provided."
+            message: query.trim().slice(0, 4000) || 'Viewport market query',
+            prompt: boundedPrompt,
+            systemInstruction: `${SYSTEM_INSTRUCTION} Provide a concise, analytical response regarding current market trends based ONLY on the viewport aggregates and scrubbed parcels provided. ${MARKET_CHAT_CITATION_INSTRUCTION}`,
           }
         }),
       });
@@ -385,6 +657,8 @@ export const geminiService = {
       }
       if (data.text) {
         yield data.text;
+      } else if (data.fallback) {
+        yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
       }
     } catch (e: any) {
       if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
@@ -402,9 +676,15 @@ export const geminiService = {
     prompt: string,
     systemInstruction: string = SYSTEM_INSTRUCTION,
     signal?: AbortSignal,
-    ragContext?: RagContextRequest
+    options?: GenerateTextOptions
   ): Promise<string | null> {
-    const result = await this.generateGroundedText(prompt, systemInstruction, signal, ragContext);
+    const result = await this.generateGroundedText(
+      prompt,
+      systemInstruction,
+      signal,
+      options?.ragContext,
+      options
+    );
     return result.text;
   },
 
@@ -417,12 +697,24 @@ export const geminiService = {
     prompt: string,
     systemInstruction: string = SYSTEM_INSTRUCTION,
     signal?: AbortSignal,
-    ragContext?: RagContextRequest
+    ragContext?: RagContextRequest,
+    options?: GenerateTextOptions
   ): Promise<GroundedTextResult> {
-    if (signal?.aborted) return { text: null, citations: [], fallback: true };
+    if (signal?.aborted) {
+      options?.onErrorStatus?.('aborted');
+      return { text: null, citations: [], fallback: true };
+    }
     // Guests (no ID token) see unavailable (null); callers already null-handle.
     const idToken = await resolveIdToken();
-    if (!idToken || signal?.aborted) return { text: null, citations: [], fallback: true };
+    if (signal?.aborted) {
+      options?.onErrorStatus?.('aborted');
+      return { text: null, citations: [], fallback: true };
+    }
+    if (!idToken) {
+      options?.onErrorStatus?.('unauthorized', 401);
+      options?.onHttpStatus?.(401, { error: 'Authentication required' });
+      return { text: null, citations: [], fallback: true };
+    }
 
     const safeRagContext = ragContext
       ? {
@@ -430,7 +722,6 @@ export const geminiService = {
           parcel: ragContext.parcel ? this.scrubParcelData(ragContext.parcel) : undefined,
         }
       : undefined;
-
     try {
       const response = await fetch('/api/gemini', {
         method: 'POST',
@@ -446,23 +737,50 @@ export const geminiService = {
         }),
       });
 
-      if (signal?.aborted) return { text: null, citations: [], fallback: true };
-      if (response.status === 401) return { text: null, citations: [], fallback: true };
-      const data = await response.json();
-      if (signal?.aborted) return { text: null, citations: [], fallback: true };
-      if (response.status === 429 || data.isQuotaExceeded) {
-        return { text: data.error ?? null, citations: [], fallback: true };
+      if (signal?.aborted) {
+        options?.onErrorStatus?.('aborted');
+        return { text: null, citations: [], fallback: true };
+      }
+      if (response.status === 401) {
+        options?.onErrorStatus?.('unauthorized', 401);
+        options?.onHttpStatus?.(401, null);
+        return { text: null, citations: [], fallback: true };
+      }
+      const data = await response.json().catch(() => null);
+      if (signal?.aborted) {
+        options?.onErrorStatus?.('aborted');
+        return { text: null, citations: [], fallback: true };
+      }
+      if (response.status === 429 || data?.isQuotaExceeded) {
+        options?.onErrorStatus?.('quota', response.status);
+        options?.onHttpStatus?.(429, data);
+        return { text: data?.error ?? null, citations: [], fallback: true };
+      }
+      if (!response.ok) {
+        options?.onErrorStatus?.('unavailable', response.status);
+        options?.onHttpStatus?.(response.status, data);
+        return { text: null, citations: [], fallback: true };
+      }
+      if (!data?.text) {
+        options?.onErrorStatus?.('unavailable', response.status);
+        return {
+          text: null,
+          citations: Array.isArray(data?.citations) ? data.citations : [],
+          fallback: true,
+        };
       }
       return {
-        text: data.text || null,
+        text: data.text,
         citations: Array.isArray(data.citations) ? data.citations : [],
         fallback: Boolean(data.fallback),
       };
     } catch (e: any) {
       if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
+        options?.onErrorStatus?.('aborted');
         return { text: null, citations: [], fallback: true };
       }
       console.error("Failed to generate text:", e);
+      options?.onErrorStatus?.('unavailable');
       return { text: null, citations: [], fallback: true };
     }
   },

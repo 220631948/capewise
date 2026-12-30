@@ -9,6 +9,7 @@
  * RESPONSIBILITIES:
  *   - Define static municipal area codes with centers, bounding boxes, zoning and valuations
  *   - Parse ERF / PRTY / PARCEL / numeric property query patterns
+ *   - Parse WGS84 decimal-degree and DMS coordinate queries with Null-Island and bounds validation
  *   - Search municipal areas by code, suburb, region, or description
  *   - Generate a synthetic high-fidelity ErfRecord with deterministic geometry and valuation
  *
@@ -19,19 +20,22 @@
  * KEY ELEMENTS:
  *   - MunicipalAreaCode interface
  *   - CAPE_TOWN_MUNICIPAL_AREAS registry
- *   - parseErfQuery(), searchMunicipalAreas(), generateSyntheticErfRecord()
+ *   - parseErfQuery(), parseCoordinateQuery(), searchMunicipalAreas(), generateSyntheticErfRecord()
  *
  * DEPENDENCIES:
  *   - @turf/helpers (point), @turf/buffer (buffer)
+ *   - ./coordinateGuards (isValidLngLat, NULL_ISLAND_EPSILON_1E4)
  *   - ParcelRecord type from '@/types/domain'
  *
  * DATA FLOW:
  *   Input:
  *     Search query string / erf number (+ optional area hint)
  *   Output:
- *     Parsed query parts, matching MunicipalAreaCode list, or a generated ErfRecord
+ *     Parsed query parts, parsed WGS84 { lat, lng }, matching MunicipalAreaCode list, or a generated ErfRecord
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added parseCoordinateQuery() for client-side WGS84 decimal-degree and DMS
+ *     coordinate parsing validated against isValidLngLat + NULL_ISLAND_EPSILON_1E4.
  *   - 2026-11-01 (PERF-005): `point` and `buffer` imported from `@turf/helpers`
  *     and `@turf/buffer` instead of the `@turf/turf` barrel (tree-shaking).
  *   - Synthetic records are generated deterministically, never fetched.
@@ -45,6 +49,7 @@
 import type { ParcelRecord } from '@/types/domain';
 import buffer from '@turf/buffer';
 import { point } from '@turf/helpers';
+import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './coordinateGuards';
 
 export interface MunicipalAreaCode {
   code: string;
@@ -212,6 +217,175 @@ export function parseErfQuery(query: string): { erfNum: string; areaHint?: strin
   return null;
 }
 
+type Hemisphere = 'N' | 'S' | 'E' | 'W';
+
+interface ParsedCoordComponent {
+  value: number;
+  hemisphere?: Hemisphere;
+  hasDecimalOrSignOrDeg: boolean;
+}
+
+const DMS_COMPONENT_PATTERN =
+  /^([NSEW])?\s*([+-]?\d{1,3})\s*(?:°|º|d)\s*(?:(\d{1,2}(?:\.\d+)?)\s*(?:'|′|’|m)\s*(?:(\d{1,2}(?:\.\d+)?)\s*(?:"|″|”|''|s(?![NSEW]))?)?)?\s*([NSEW])?$/i;
+
+const DECIMAL_COMPONENT_PATTERN =
+  /^([NSEW])?\s*([+-]?\d{1,3}(?:\.\d+)?)\s*(?:°|º)?\s*([NSEW])?$/i;
+
+function parseSingleCoordinateComponent(rawToken: string): ParsedCoordComponent | null {
+  const token = rawToken.trim();
+  if (!token) return null;
+
+  const dmsMatch = token.match(DMS_COMPONENT_PATTERN);
+  if (dmsMatch) {
+    const [, leadHemiRaw, degRaw, minRaw, secRaw, trailHemiRaw] = dmsMatch;
+    if (leadHemiRaw && trailHemiRaw) return null;
+    const hemi = (leadHemiRaw || trailHemiRaw)?.toUpperCase() as Hemisphere | undefined;
+
+    const degVal = Number(degRaw);
+    if (!Number.isFinite(degVal)) return null;
+    // Reject ambiguous negative sign combined with hemisphere letter (e.g. "-33°55'S")
+    if (hemi && degRaw.startsWith('-')) return null;
+
+    const absDeg = Math.abs(degVal);
+    const minVal = minRaw !== undefined ? Number(minRaw) : 0;
+    const secVal = secRaw !== undefined ? Number(secRaw) : 0;
+    if (!Number.isFinite(minVal) || !Number.isFinite(secVal)) return null;
+    if (minVal < 0 || minVal >= 60 || secVal < 0 || secVal >= 60) return null;
+    // If fractional minutes were given, seconds must not also be provided
+    if (minRaw !== undefined && minRaw.includes('.') && secRaw !== undefined) return null;
+
+    let value = absDeg + minVal / 60 + secVal / 3600;
+    if (hemi === 'S' || hemi === 'W') {
+      value = -value;
+    } else if (!hemi && degRaw.startsWith('-')) {
+      value = -value;
+    }
+
+    return { value, hemisphere: hemi, hasDecimalOrSignOrDeg: true };
+  }
+
+  const decMatch = token.match(DECIMAL_COMPONENT_PATTERN);
+  if (decMatch) {
+    const [, leadHemiRaw, numRaw, trailHemiRaw] = decMatch;
+    if (leadHemiRaw && trailHemiRaw) return null;
+    const hemi = (leadHemiRaw || trailHemiRaw)?.toUpperCase() as Hemisphere | undefined;
+
+    const numVal = Number(numRaw);
+    if (!Number.isFinite(numVal)) return null;
+    if (hemi && numRaw.startsWith('-')) return null;
+
+    let value = numVal;
+    if (hemi === 'S' || hemi === 'W') {
+      value = -Math.abs(value);
+    } else if (hemi === 'N' || hemi === 'E') {
+      value = Math.abs(value);
+    }
+
+    const hasDecimalOrSignOrDeg =
+      numRaw.includes('.') ||
+      numRaw.startsWith('-') ||
+      numRaw.startsWith('+') ||
+      token.includes('°') ||
+      token.includes('º') ||
+      Boolean(hemi);
+
+    return { value, hemisphere: hemi, hasDecimalOrSignOrDeg };
+  }
+
+  return null;
+}
+
+function splitCoordinatePair(input: string): { first: string; second: string; hasExplicitSeparator: boolean } | null {
+  // 1. Comma or semicolon separated pair (e.g. "-33.9249, 18.4241" or "33°55'29\"S, 18°25'27\"E")
+  const explicitParts = input.split(/\s*[,;]\s*/);
+  if (explicitParts.length === 2 && explicitParts[0] && explicitParts[1]) {
+    return { first: explicitParts[0], second: explicitParts[1], hasExplicitSeparator: true };
+  }
+  if (explicitParts.length > 2) {
+    return null;
+  }
+
+  // 2. Whitespace-separated pair — split at hemisphere boundary first (handles spaces inside DMS like "33° 55' 29\" S 18° 25' 27\" E")
+  const hemiSplit = input.match(/^(.+?[NS])\s+(.+?[EW])$/i) || input.match(/^(.+?[EW])\s+(.+?[NS])$/i);
+  if (hemiSplit) {
+    return { first: hemiSplit[1], second: hemiSplit[2], hasExplicitSeparator: false };
+  }
+
+  // Leading-hemisphere pair (e.g. "S 33°55'29\" E 18°25'27\"")
+  const leadHemiSplit =
+    input.match(/^([NS]\s*.+?)\s+([EW]\s*.+)$/i) || input.match(/^([EW]\s*.+?)\s+([NS]\s*.+)$/i);
+  if (leadHemiSplit) {
+    return { first: leadHemiSplit[1], second: leadHemiSplit[2], hasExplicitSeparator: false };
+  }
+
+  // Plain whitespace-separated pair (e.g. "-33.9249 18.4241" or "-33°55'29\" 18°25'27\"")
+  const wsParts = input.split(/\s+/);
+  if (wsParts.length === 2 && wsParts[0] && wsParts[1]) {
+    return { first: wsParts[0], second: wsParts[1], hasExplicitSeparator: false };
+  }
+
+  return null;
+}
+
+/**
+ * Parses WGS84 decimal-degree pairs (e.g. "-33.9249, 18.4241") and DMS/DDM strings
+ * (e.g. "33°55'29\"S 18°25'27\"E") into `{ lat, lng }`.
+ * Validates parsed coordinates against EPSG:4326 bounds and Null-Island guards
+ * (`isValidLngLat` with `NULL_ISLAND_EPSILON_1E4`), returning `null` on invalid input.
+ */
+export function parseCoordinateQuery(query: string): { lat: number; lng: number } | null {
+  if (typeof query !== 'string') return null;
+  let normalized = query.trim();
+  if (normalized.length < 3 || normalized.length > 80) return null;
+
+  // Strip optional matching outer parentheses e.g. "(-33.9249, 18.4241)"
+  if (normalized.startsWith('(') && normalized.endsWith(')')) {
+    normalized = normalized.slice(1, -1).trim();
+  }
+
+  const pair = splitCoordinatePair(normalized);
+  if (!pair) return null;
+
+  const first = parseSingleCoordinateComponent(pair.first);
+  const second = parseSingleCoordinateComponent(pair.second);
+  if (!first || !second) return null;
+
+  // Prevent bare positive integer pairs like "12 34" from matching without comma/sign/decimal/hemisphere
+  if (!pair.hasExplicitSeparator && !first.hasDecimalOrSignOrDeg && !second.hasDecimalOrSignOrDeg) {
+    return null;
+  }
+
+  let lat: number;
+  let lng: number;
+
+  const isLatHemi = (h?: Hemisphere) => h === 'N' || h === 'S';
+  const isLngHemi = (h?: Hemisphere) => h === 'E' || h === 'W';
+
+  if (first.hemisphere || second.hemisphere) {
+    // If hemispheres are specified, require unambiguous lat (N/S) and lng (E/W) assignment
+    if (isLatHemi(first.hemisphere) && isLngHemi(second.hemisphere)) {
+      lat = first.value;
+      lng = second.value;
+    } else if (isLngHemi(first.hemisphere) && isLatHemi(second.hemisphere)) {
+      lng = first.value;
+      lat = second.value;
+    } else {
+      return null;
+    }
+  } else {
+    // Standard human GPS paste order: latitude, longitude
+    lat = first.value;
+    lng = second.value;
+  }
+
+  // Preserve EPSG:4326 [longitude, latitude] argument order for canonical guard
+  if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+    return null;
+  }
+
+  return { lat, lng };
+}
+
 /**
  * Searches for matching municipal area codes (e.g., "8001", "7530", "Sea Point", "Bellville").
  */
@@ -256,7 +430,7 @@ export function generateSyntheticErfRecord(erfNum: string, areaHint?: string): P
 
   const pt = point([lng, lat]);
   const buffered = buffer(pt, 0.035, { units: 'kilometers' });
-  const parcelGeometry = buffered ? (buffered.geometry as any) : {
+  const parcelGeometry: GeoJSON.Geometry = buffered ? buffered.geometry : {
     type: "Polygon",
     coordinates: [[
       [lng - 0.0003, lat - 0.0003],

@@ -50,6 +50,7 @@
  */
 
 import crypto from 'node:crypto';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import type { Request, Response } from 'express';
 import {
   createEngine,
@@ -57,6 +58,7 @@ import {
   type BylawRagSearchInput,
   type BylawRagSearchResult,
   type AgentToolContext,
+  type HostResolver,
 } from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
 import { hybridSearch } from '../rag/hybridRetrievalService.ts';
@@ -101,6 +103,7 @@ export interface AgentStreamRouteDeps {
   createEngine?: typeof createEngine;
   now?: () => number;
   fetchImpl?: typeof fetch;
+  resolveHost?: HostResolver;
   ttlMs?: number;
   bylawRagSearch?: (
     input: BylawRagSearchInput,
@@ -214,6 +217,8 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
   const createEngineImpl = deps.createEngine ?? createEngine;
   const now = deps.now ?? (() => Date.now());
   const baseFetch = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
+  const resolveHost: HostResolver =
+    deps.resolveHost ?? ((hostname: string) => dnsLookup(hostname, { all: true }));
   const ttlMs = deps.ttlMs ?? AGENT_SESSION_TTL_MS;
 
   const sessions = new Map<string, AgentRunSession>();
@@ -236,19 +241,39 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
     }
   };
 
-  const extractIdentity = (req: Request) => {
+  const extractIdentity = (
+    req: Request
+  ): { verifiedUserId: string; verifiedTenantId: string; isSuperAdmin: boolean } | null => {
     const auth = (req as AuthedRequest).auth;
     const decodedToken = auth?.decodedToken;
     const identity = auth?.identity;
-    const verifiedUserId = decodedToken?.uid || 'anonymous';
-    const verifiedTenantId =
-      identity?.tenantId || (decodedToken as Record<string, unknown> | undefined)?.tenantId as string | undefined || 'default';
-    const isSuperAdmin = Boolean(identity?.isSuperAdmin);
-    return { verifiedUserId, verifiedTenantId, isSuperAdmin };
+    const rawUid =
+      typeof decodedToken?.uid === 'string' ? decodedToken.uid.trim() : '';
+    if (!rawUid || rawUid.toLowerCase() === 'anonymous') {
+      return null;
+    }
+    const tokenTenantId = (decodedToken as Record<string, unknown> | undefined)
+      ?.tenantId;
+    const rawTenantId =
+      (typeof identity?.tenantId === 'string' ? identity.tenantId.trim() : '') ||
+      (typeof tokenTenantId === 'string' ? tokenTenantId.trim() : '') ||
+      rawUid;
+    return {
+      verifiedUserId: rawUid,
+      verifiedTenantId: rawTenantId,
+      isSuperAdmin: Boolean(identity?.isSuperAdmin),
+    };
   };
 
   const streamHandler = async (req: Request, res: Response) => {
-    const { verifiedUserId, verifiedTenantId, isSuperAdmin } = extractIdentity(req);
+    const caller = extractIdentity(req);
+    if (!caller) {
+      return res.status(401).json({
+        error: 'Authentication required',
+        code: 'UNAUTHENTICATED',
+      });
+    }
+    const { verifiedUserId, verifiedTenantId, isSuperAdmin } = caller;
 
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
@@ -500,6 +525,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
             topK: ragInput.topK,
           });
         },
+        resolveHost,
       });
 
       const primaryListener: AgentStreamListener = {
@@ -585,7 +611,14 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
   };
 
   const cancelHandler = (req: Request, res: Response) => {
-    const { verifiedUserId, verifiedTenantId } = extractIdentity(req);
+    const caller = extractIdentity(req);
+    if (!caller) {
+      return res.status(401).json({
+        error: 'Authentication required',
+        code: 'UNAUTHENTICATED',
+      });
+    }
+    const { verifiedUserId, verifiedTenantId } = caller;
     const body = (req.body ?? {}) as Record<string, unknown>;
     const runId =
       typeof body.runId === 'string' && body.runId.trim().length > 0

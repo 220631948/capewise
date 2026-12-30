@@ -21,3 +21,4 @@
 export * from './schema';
 export * from './energySchema';
 export * from './ragSchema';
+export * from './sectionalTitleSchema';
