@@ -344,13 +344,13 @@ export const DataStatusDashboard: React.FC = () => {
           
           <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
              <div className="px-5 py-4 border-b border-surface-200 bg-surface-50 flex items-center justify-between">
-                <h2 className="font-semibold text-surface-900">Background Processing</h2>
+                <h2 className="font-semibold text-fg-primary">Background Processing</h2>
                 <span className="text-[10px] bg-state-info-bg text-state-info px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Async Queue</span>
              </div>
              <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-3">
-                   <h3 className="text-sm font-bold text-surface-900">Vector Tile Pipeline</h3>
-                   <p className="text-xs text-surface-500 leading-relaxed">
+                   <h3 className="text-sm font-bold text-fg-primary">Vector Tile Pipeline</h3>
+                   <p className="text-xs text-fg-secondary leading-relaxed">
                       Queue a background overlay rebuild when cadastral data or imported geometries change. Updates are processed asynchronously by the background worker.
                    </p>
                    <button
@@ -365,8 +365,8 @@ export const DataStatusDashboard: React.FC = () => {
                      {isQueuingRecompute ? 'Queuing Rebuild…' : 'Queue Tile Recomputation'}
                    </button>
                    {lastQueuedJob && (
-                     <p className="text-xs text-surface-600 bg-surface-100 border border-surface-200 rounded-lg px-3 py-2">
-                       Queued job <span className="font-mono font-semibold text-surface-900">{lastQueuedJob.jobId}</span> — status:{' '}
+                     <p className="text-xs text-fg-secondary bg-muted border border-border-default rounded-lg px-3 py-2">
+                       Queued job <span className="font-mono font-semibold text-fg-primary">{lastQueuedJob.jobId}</span> — status:{' '}
                        <span className="font-semibold uppercase text-state-info">{lastQueuedJob.status}</span>
                      </p>
                    )}
