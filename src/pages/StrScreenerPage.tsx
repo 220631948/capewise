@@ -32,7 +32,7 @@
  *   - @/contexts/AuthContext (useAuth)
  *   - @/components/ui/useToast
  *   - @/services/permitwise/strComplianceScreener
- *   - @/services/SpatialComputationService (checkValuationSanityZar)
+ *   - @/services/municipalRatesService (checkValuationSanityZar)
  *   - @/components/commercial/DossierTierComparisonTable (DOSSIER_TIERS)
  *   - @/utils/strScreenerUrl
  *   - @/utils/formatters (formatZar)
@@ -76,7 +76,7 @@ import {
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/components/ui/useToast';
-import { checkValuationSanityZar } from '@/services/SpatialComputationService';
+import { checkValuationSanityZar } from '@/services/municipalRatesService';
 import {
   STR_SUPPORTED_ZONES,
   computeStrRatesShock,

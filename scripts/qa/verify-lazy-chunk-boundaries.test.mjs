@@ -95,6 +95,8 @@ function makeCleanAssets() {
       'import{a as r}from"./vendor-react-RRR.js";export function AnnotationCard(){return r("div",null,"card")}',
     'RatesCalculatorPage-RCP1.js':
       'import{a as r}from"./vendor-react-RRR.js";export function RatesCalculatorPage(){return r("div",null,"rates")}',
+    'StrScreenerPage-STR1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function StrScreenerPage(){return r("div",null,"str")}',
     'dossierPdfService-D1.js':
       'import{PDFDocument as p}from"./vendor-pdf-PPP.js";export const build=()=>p.create();',
     'geoExport-G1.js': 'export const exportDxf=()=>"dxf";',
@@ -295,5 +297,28 @@ describe('verify-lazy-chunk-boundaries', () => {
         `Expected ${target.label} SpatialComputationService leak violation, got: ${result.violations.join('\n')}`,
       );
     }
+  });
+
+  test('verifyDistAssets fails when StrScreenerPage statically imports vendor-turf or SpatialComputationService', () => {
+    const assets = makeCleanAssets();
+    assets['SpatialComputationService-S1.js'] =
+      'import{point as p}from"./vendor-turf-T1.js";export const checkValuationSanityZar=()=>p([18,-33]);';
+    assets['StrScreenerPage-STR1.js'] =
+      'import{checkValuationSanityZar as c}from"./SpatialComputationService-S1.js";export function StrScreenerPage(){return c()}';
+
+    const result = withTempAssets(assets, (dir) => verifyDistAssets(dir));
+    assert.strictEqual(result.ok, false, 'Expected failure when StrScreenerPage statically imports SpatialComputationService / vendor-turf');
+    assert.ok(
+      result.violations.some(
+        (v) => v.includes('StrScreenerPage-STR1.js') && v.includes('vendor-turf-T1.js'),
+      ),
+      `Expected StrScreenerPage vendor-turf leak violation, got: ${result.violations.join('\n')}`,
+    );
+    assert.ok(
+      result.violations.some(
+        (v) => v.includes('StrScreenerPage-STR1.js') && v.includes('SpatialComputationService-S1.js'),
+      ),
+      `Expected StrScreenerPage SpatialComputationService leak violation, got: ${result.violations.join('\n')}`,
+    );
   });
 });
