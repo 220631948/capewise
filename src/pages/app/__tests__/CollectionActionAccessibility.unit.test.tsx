@@ -32,6 +32,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created accessibility unit tests for all nine collection views.
+ *   - 2026-12-29: Updated TenantUsersPage action label assertion from `Login As` to `View As` for scoped read-only View-As sessions.
  * ============================================================
  */
 import { describe, it } from 'node:test';
@@ -528,7 +529,7 @@ describe('Collection action accessibility (WCAG 2.2 SC 2.4.4, 2.4.6, 2.5.3)', ()
 
     const usersSrc = readSource('src/pages/app/TenantUsersPage.tsx');
     assert.match(usersSrc, /const userLabel = u\.fullName \|\| u\.email \|\| u\.uid;/, 'TenantUsersPage must derive userLabel from fullName || email || uid');
-    assert.match(usersSrc, /<Key className="h-3 w-3" aria-hidden="true" \/>\s*<span[^>]*>Login As<\/span>\s*<ActionItemContext itemName=\{userLabel\} \/>/);
+    assert.match(usersSrc, /<Key className="h-3 w-3" aria-hidden="true" \/>\s*<span[^>]*>View As<\/span>\s*<ActionItemContext itemName=\{userLabel\} \/>/);
     assert.match(usersSrc, /<Edit2 className="h-3 w-3" aria-hidden="true" \/>\s*<span[^>]*>Edit<\/span>\s*<ActionItemContext itemName=\{userLabel\} \/>/);
     assert.match(usersSrc, /<Trash2 className="h-3\.5 w-3\.5" aria-hidden="true" \/>\s*<span[^>]*>Delete<\/span>\s*<ActionItemContext itemName=\{userLabel\} \/>/);
 

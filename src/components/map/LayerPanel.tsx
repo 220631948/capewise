@@ -1085,11 +1085,12 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                      className={cn("border-2 rounded-md overflow-hidden relative group transition-colors", baseMap === 'hybrid' ? "border-primary-500" : "border-transparent hover:border-surface-300 opacity-80 hover:opacity-100")}
                      title="Satellite imagery with labels"
                    >
-                     <div className="aspect-video bg-surface-800 flex items-center justify-center relative">
+                     <div className="aspect-video bg-overlay-scrim flex items-center justify-center relative">
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-30"></div>
-                       <Eye className="h-4 w-4 text-surface-300 relative z-status" />
+                       <Eye className="h-4 w-4 text-overlay-fg/80 relative z-status" />
                      </div>
-                     <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 text-[10px] font-medium py-1 px-1 border-t border-surface-700">                       Hybrid
+                     <div className="absolute inset-x-0 bottom-0 bg-overlay-scrim/90 text-overlay-fg text-[10px] font-medium py-1 px-1 border-t border-overlay-fg/15">
+                       Hybrid
                      </div>
                    </button>
                    <button
@@ -1099,11 +1100,11 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                      className={cn("border-2 rounded-md overflow-hidden relative group transition-colors", baseMap === 'satellite' ? "border-primary-500" : "border-transparent hover:border-surface-300 opacity-80 hover:opacity-100")}
                      title="Satellite imagery (no labels)"
                    >
-                     <div className="aspect-video bg-surface-900 flex items-center justify-center relative">
+                     <div className="aspect-video bg-overlay-scrim flex items-center justify-center relative">
                        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-40"></div>
-                       <EyeOff className="h-4 w-4 text-surface-400 relative z-status" />
+                       <EyeOff className="h-4 w-4 text-overlay-fg/75 relative z-status" />
                      </div>
-                     <div className="absolute inset-x-0 bottom-0 bg-surface-900/90 text-surface-100 text-[10px] font-medium py-1 px-1 border-t border-surface-700">
+                     <div className="absolute inset-x-0 bottom-0 bg-overlay-scrim/90 text-overlay-fg text-[10px] font-medium py-1 px-1 border-t border-overlay-fg/15">
                        Satellite
                      </div>
                    </button>
