@@ -571,6 +571,14 @@ async function querySuburbWaterBilling(
   }
 }
 
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
 async function querySentinelNdwiViaApi(
   coords: [number, number],
   earthObservationBaseUrl: string | undefined,
@@ -592,7 +600,7 @@ async function querySentinelNdwiViaApi(
     };
   }
 
-  const normalizedBase = earthObservationBaseUrl ? earthObservationBaseUrl.replace(/\/+$/, '') : '';
+  const normalizedBase = earthObservationBaseUrl ? stripTrailingSlashes(earthObservationBaseUrl) : '';
   const url = `${normalizedBase}/api/context/earth-observation?lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lng))}`;
 
   try {

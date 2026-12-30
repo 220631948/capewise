@@ -6389,8 +6389,7 @@ async function startServer() {
         proposedImperviousRatio = parsed;
       }
 
-      const host = req.get('host');
-      const earthObservationBaseUrl = host ? `${req.protocol}://${host}` : `http://127.0.0.1:${PORT}`;
+      const earthObservationBaseUrl = `http://127.0.0.1:${PORT}`;
       const profile = await ClimateResilienceService.assessParcelResilience(parcel as any, {
         proposedImperviousRatio,
         earthObservationBaseUrl,

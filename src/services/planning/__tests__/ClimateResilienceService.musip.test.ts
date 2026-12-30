@@ -264,4 +264,48 @@ describe('ClimateResilienceService — MUSIP SuDS & Water Resilience', () => {
     assert.doesNotMatch(serviceSource, /from\s+['"][^'"]*sentinelCogSampler/);
     assert.doesNotMatch(cardSource, /from\s+['"][^'"]*sentinelCogSampler/);
   });
+
+  it('normalizes trailing slashes in earthObservationBaseUrl in linear time without ReDoS', async () => {
+    const requestedUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes('/api/context/earth-observation')) {
+        return makeJsonResponse({
+          state: 'LIVE',
+          data: {
+            ndwi: -0.15,
+            clearSkyPixels: 12,
+            acquisitionDate: '2026-12-20T08:30:00Z',
+            indexComputed: true,
+          },
+        });
+      }
+      return makeJsonResponse({ count: 0 });
+    };
+
+    await ClimateResilienceService.assessParcelResilience(makeParcel(), {
+      earthObservationBaseUrl: 'http://127.0.0.1:3000///',
+      fetchImpl: mockFetch,
+    });
+
+    const eoUrl = requestedUrls.find((u) => u.includes('/api/context/earth-observation'));
+    assert.ok(eoUrl);
+    assert.ok(
+      eoUrl.startsWith('http://127.0.0.1:3000/api/context/earth-observation?'),
+      `Expected trailing slashes stripped, got: ${eoUrl}`,
+    );
+
+    const pathologicalBase = `http://127.0.0.1:3000/${'/'.repeat(50000)}x`;
+    const startedAt = performance.now();
+    await ClimateResilienceService.assessParcelResilience(makeParcel(), {
+      earthObservationBaseUrl: pathologicalBase,
+      fetchImpl: mockFetch,
+    });
+    const elapsedMs = performance.now() - startedAt;
+    assert.ok(
+      elapsedMs < 500,
+      `Expected linear-time earthObservationBaseUrl normalization, took ${elapsedMs.toFixed(1)}ms`,
+    );
+  });
 });
