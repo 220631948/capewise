@@ -50,7 +50,7 @@ import type {
   EvidenceItem,
   ToolResult,
 } from "../types";
-import { validateBbox } from "../planner/dagValidator";
+import { validateBbox } from "../planner/spatialValidation";
 import { buildCombinedSignal, readBoundedJson } from "./boundedFetch";
 
 export interface StacSentinelNdviInput {
