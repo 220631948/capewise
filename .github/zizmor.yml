@@ -41,4 +41,4 @@ rules:
   # Keep bot-conditions enabled globally; ignore only the pre-existing dependabot check.
   bot-conditions:
     ignore:
-      - dependabot-automerge.yml:59
+      - dependabot-automerge.yml:61

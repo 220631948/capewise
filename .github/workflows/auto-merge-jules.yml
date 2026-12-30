@@ -32,7 +32,7 @@
 # SECURITY-SENSITIVE PATHS (require manual-review label):
 #   Defined canonically in .github/sensitive-paths.txt and
 #   evaluated via .github/scripts/check-sensitive-paths.sh
-#   (shared with .github/workflows/pr-labeler.yml).
+#   (shared with .github/workflows/pr-guardrails.yml).
 #
 # MERGE STRATEGY: squash (clean linear history on master)
 #
@@ -75,6 +75,9 @@
 #     `gh pr merge --disable-auto` (idempotently) whenever `do-not-merge`,
 #     `manual-review`, `no-automerge`, missing `auto-merge`, or `HIGH_RISK`
 #     is detected so armed PRs are immediately disarmed.
+#   - 2026-12-29: gated draft-promotion and auto-merge enablement steps
+#     behind `vars.PR_HEAVY_AUTOMATION_PAUSED != 'true'` while keeping
+#     fail-closed eligibility and sensitive-path disarming active.
 #
 # AI AGENT NOTES:
 #   - Never widen security-sensitive path patterns without a PR review
@@ -344,8 +347,19 @@ jobs:
           echo "✓ No security-sensitive paths detected"
           echo "high_risk=false" >> "$GITHUB_OUTPUT"
 
+      - name: Notice when heavy automation is paused
+        if: >
+          vars.PR_HEAVY_AUTOMATION_PAUSED == 'true' &&
+          steps.pr_meta.outputs.skip != 'true' &&
+          steps.eligibility.outputs.eligible == 'true' &&
+          steps.security_gate.outputs.high_risk == 'false'
+        shell: bash
+        run: |
+          echo "::notice::PR_HEAVY_AUTOMATION_PAUSED=true; skipping draft promotion and native auto-merge enablement while keeping fail-closed disarming active."
+
       - name: Check GitHub App token configuration
         if: >
+          vars.PR_HEAVY_AUTOMATION_PAUSED != 'true' &&
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
           steps.security_gate.outputs.high_risk == 'false'
@@ -364,6 +378,7 @@ jobs:
 
       - name: Mint GitHub App installation token
         if: >
+          vars.PR_HEAVY_AUTOMATION_PAUSED != 'true' &&
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
           steps.security_gate.outputs.high_risk == 'false' &&
@@ -379,6 +394,7 @@ jobs:
 
       - name: Warn on GitHub App token minting failure
         if: >
+          vars.PR_HEAVY_AUTOMATION_PAUSED != 'true' &&
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
           steps.security_gate.outputs.high_risk == 'false' &&
@@ -390,6 +406,7 @@ jobs:
 
       - name: Promote draft to ready-for-review
         if: >
+          vars.PR_HEAVY_AUTOMATION_PAUSED != 'true' &&
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
           steps.security_gate.outputs.high_risk == 'false' &&
@@ -425,6 +442,7 @@ jobs:
 
       - name: Gate — PR must not be draft at this point
         if: >
+          vars.PR_HEAVY_AUTOMATION_PAUSED != 'true' &&
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
           steps.security_gate.outputs.high_risk == 'false'
@@ -440,6 +458,7 @@ jobs:
 
       - name: Check CI status
         if: >
+          vars.PR_HEAVY_AUTOMATION_PAUSED != 'true' &&
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
           steps.security_gate.outputs.high_risk == 'false' &&
@@ -481,6 +500,7 @@ jobs:
 
       - name: Enable native GitHub auto-merge
         if: >
+          vars.PR_HEAVY_AUTOMATION_PAUSED != 'true' &&
           steps.pr_meta.outputs.skip != 'true' &&
           steps.eligibility.outputs.eligible == 'true' &&
           steps.security_gate.outputs.high_risk == 'false' &&

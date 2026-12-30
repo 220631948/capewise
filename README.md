@@ -592,8 +592,7 @@ The frontend detects deployment environment via:
 ```mermaid
 flowchart TB
     PR[Pull request] --> LINT[CI and Security Checks<br/>gitleaks + eslint + tsc + build]
-    PR --> TITLE[PR Title Lint<br/>Conventional Commits]
-    PR --> LABEL[PR Labeler<br/>area:* by path]
+    PR --> GUARD[PR Guardrails<br/>title lint + area/risk labels + auto-merge guard]
     PR --> SEC[Security Scan<br/>dependency review]
     LINT --> GATE{gate: CI and Security Checks}
     GATE -->|success| MERGE[Merge to main]
@@ -606,7 +605,7 @@ flowchart TB
 | Piece | Lives in | What it does |
 |---|---|---|
 | Reusable setup + gates | `.github/actions/setup-node-npm`, `run-gates` | Node 24 LTS (`.nvmrc`) + `npm ci`; eslint + `tsc` |
-| PR hygiene | `pr-labeler.yml`, `pr-title-lint.yml`, `labeler.yml` | Path labels; Conventional Commits titles |
+| PR hygiene & guardrails | `pr-guardrails.yml`, `labeler.yml`, `sensitive-paths.txt` | Always-on title lint, path/risk labels, auto-merge disarm guard |
 | Security | `security-scan.yml`, `codeql.yml` | Dependency review, weekly `npm audit`, SAST |
 | Releases | `deploy-production.yml`, `release.yml`, `release.yml` | Gated prod deploy; manual tag + release |
 | Bot maintenance | `dependabot.yml`, `dependabot-automerge.yml` | Weekly bumps; auto-merge patch/minor when green |

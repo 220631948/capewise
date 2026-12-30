@@ -33,6 +33,7 @@
 #     updates are handled structurally instead of parsing PR titles
 #   - Uses pull_request (not pull_request_target): branches are in-repo
 #   - Passes --repo to gh pr merge so no git checkout is required
+#   - 2026-12-29: gated `automerge` behind `vars.PR_HEAVY_AUTOMATION_PAUSED != 'true'`
 #
 # AI AGENT NOTES:
 #   - Never widen to major bumps or non-bot actors without a PR review
@@ -56,6 +57,7 @@ jobs:
   automerge:
     name: Auto-merge patch/minor bot updates
     if: >
+      vars.PR_HEAVY_AUTOMATION_PAUSED != 'true' &&
       github.actor == 'dependabot[bot]' &&
       github.event.pull_request.base.ref == 'master'
     runs-on: ubuntu-latest

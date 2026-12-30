@@ -25,6 +25,7 @@
 # CHANGE NOTES:
 #   - 2026-12-25: created to share sensitive-path classification
 #     between pr-labeler.yml and auto-merge-jules.yml.
+#   - 2026-12-29: pr-labeler.yml consolidated into pr-guardrails.yml.
 # ============================================================
 
 set -euo pipefail

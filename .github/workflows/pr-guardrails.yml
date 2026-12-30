@@ -1,0 +1,572 @@
+# ============================================================
+# FILE: .github/workflows/pr-guardrails.yml
+# PURPOSE:
+#   Single always-on PR governance workflow consolidating lightweight
+#   title linting, path/risk labeling, and fail-closed native
+#   auto-merge disarming into three isolated, least-privilege jobs.
+#   Operators must NEVER disable this workflow during CI incidents;
+#   heavy sync/reconciliation automation is paused via the repository
+#   variable `vars.PR_HEAVY_AUTOMATION_PAUSED=true`.
+#
+# RESPONSIBILITIES:
+#   - `lint-title` (read-only): validate Conventional Commits PR titles
+#     via `amannn/action-semantic-pull-request`
+#   - `label-and-classify` (contents:write, pull-requests:write):
+#     apply path-based `area:*` labels from `.github/labeler.yml` and
+#     classify risk via `.github/scripts/check-sensitive-paths.sh`
+#     (`manual-review` vs `auto-merge`), with full paginated open-PR
+#     backfill on `workflow_dispatch`
+#   - `disarm-ineligible-automerge` (contents:write, pull-requests:write):
+#     fail-closed disarming of native GitHub auto-merge on PRs that are
+#     draft, missing `auto-merge`, carrying blocking labels, or touching
+#     `.github/sensitive-paths.txt` (both per-PR and paginated backfill)
+#
+# ARCHITECTURE ROLE:
+#   Tier 1 (always-on) PR governance layer. Replaces retired
+#   `pr-title-lint.yml`, `pr-labeler.yml`, and the `pull_request`
+#   disarm job formerly coupled inside `auto-rebase-and-merge.yml`.
+#   See `docs/operations/pr-automation-guardrails.md`.
+#
+# KEY ELEMENTS:
+#   - jobs.lint-title
+#   - jobs.label-and-classify
+#   - jobs.disarm-ineligible-automerge
+#
+# DEPENDENCIES:
+#   - amannn/action-semantic-pull-request@v6.1.1 (40-char SHA pinned)
+#   - actions/labeler@v7.0.0 (40-char SHA pinned)
+#   - actions/create-github-app-token@v3.5.0 (40-char SHA pinned)
+#   - .github/labeler.yml & .github/scripts/match-area-labels.py
+#   - .github/sensitive-paths.txt & .github/scripts/check-sensitive-paths.sh
+#
+# SAFETY:
+#   - Uses `pull_request` (never `pull_request_target`) and never
+#     checks out or executes PR-contributed code
+#   - Checks out `.github/labeler.yml`, `.github/sensitive-paths.txt`,
+#     and `.github/scripts/*` from `github.event.repository.default_branch`
+#     with `persist-credentials: false`
+#   - Strict job-level permissions: `lint-title` never receives write scopes
+#   - All GitHub context values passed through step `env:` (no template
+#     interpolation in `run:` blocks)
+#
+# CHANGE NOTES:
+#   - 2026-12-29: consolidated `pr-title-lint.yml`, `pr-labeler.yml`,
+#     and `auto-rebase-and-merge.yml` (`disarm-ineligible-automerge`)
+#     into a single always-on workflow with paginated `workflow_dispatch`
+#     backfill for both area and risk labels plus auto-merge disarming.
+#
+# AI AGENT NOTES:
+#   - Never gate this workflow behind `vars.PR_HEAVY_AUTOMATION_PAUSED`
+#   - Never grant `contents: write` or `pull-requests: write` to `lint-title`
+#   - Never use `pull_request_target` or check out PR head refs
+# ============================================================
+
+name: PR Guardrails
+
+on:
+  pull_request:
+    branches:
+      - master
+    types:
+      - opened
+      - edited
+      - synchronize
+      - reopened
+      - ready_for_review
+      - labeled
+      - unlabeled
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Optional PR number to process (leave empty to backfill all open PRs targeting master)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.inputs.pr_number || 'backfill' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint-title:
+    name: Validate Conventional Commits title
+    if: >-
+      github.event_name == 'pull_request' &&
+      contains(fromJson('["opened","edited","synchronize","reopened"]'), github.event.action)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Lint PR title
+        uses: amannn/action-semantic-pull-request@48f256284bd46cdaab1048c3721360e808335d50 # v6.1.1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  label-and-classify:
+    name: Apply path and risk labels
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+      contains(fromJson('["opened","synchronize","reopened","ready_for_review"]'), github.event.action))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Apply labels by path
+        if: github.event_name == 'pull_request'
+        uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
+
+      - name: Check GitHub App token configuration
+        if: >-
+          github.event_name == 'workflow_dispatch' ||
+          github.event.pull_request.head.repo.full_name == github.repository
+        id: check_app_token
+        shell: bash
+        env:
+          AUTOMATION_APP_ID: ${{ secrets.AUTOMATION_APP_ID }}
+          AUTOMATION_APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+        run: |
+          if [[ -n "$AUTOMATION_APP_ID" && -n "$AUTOMATION_APP_PRIVATE_KEY" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::AUTOMATION_APP_ID or AUTOMATION_APP_PRIVATE_KEY is not configured; falling back to GITHUB_TOKEN (applying auto-merge will not immediately trigger pull_request: labeled workflows)."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint GitHub App installation token
+        if: >-
+          (github.event_name == 'workflow_dispatch' ||
+          github.event.pull_request.head.repo.full_name == github.repository) &&
+          steps.check_app_token.outputs.configured == 'true'
+        id: app_token
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Warn on GitHub App token minting failure
+        if: >-
+          (github.event_name == 'workflow_dispatch' ||
+          github.event.pull_request.head.repo.full_name == github.repository) &&
+          steps.check_app_token.outputs.configured == 'true' &&
+          steps.app_token.outputs.token == ''
+        shell: bash
+        run: |
+          echo "::warning::Failed to mint GitHub App installation token; falling back to GITHUB_TOKEN (applying auto-merge will not immediately trigger pull_request: labeled workflows)."
+
+      - name: Classify PR risk and apply area and merge labels
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER_INPUT: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+        run: |
+          set -euo pipefail
+
+          disable_auto_merge() {
+            local pr_num="$1"
+            local disable_exit=0
+            local disable_output
+
+            disable_output=$(gh pr merge "$pr_num" --repo "$REPO" --disable-auto 2>&1) || disable_exit=$?
+            if [[ $disable_exit -eq 0 ]]; then
+              echo "PR #$pr_num: disabled native auto-merge."
+              return 0
+            elif printf '%s\n' "$disable_output" | grep -qiE "not enabled|already disabled|auto-merge is not|Pull request Auto merge is not allowed"; then
+              echo "PR #$pr_num: native auto-merge already disabled."
+              return 0
+            else
+              echo "::warning::PR #$pr_num: failed to disable native auto-merge: $disable_output"
+              return 1
+            fi
+          }
+
+          {
+            echo "## PR Area & Risk Classification — $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo ""
+            echo "| PR | Base | Area Labels | Risk | Action |"
+            echo "|----|------|-------------|------|--------|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          PROCESSED_COUNT=0
+          AREA_UPDATED_COUNT=0
+          RISK_UPDATED_COUNT=0
+          ERROR_COUNT=0
+
+          classify_pr() {
+            local pr_num="$1"
+            local pr_json state is_draft base_ref has_dnm has_mr has_nam has_am has_automerge changed_files risk_reason risk_exit disarm_note
+            local desired_area_labels area_note existing_labels missing_area_labels lbl
+            local -a add_area_args=()
+
+            PROCESSED_COUNT=$((PROCESSED_COUNT + 1))
+
+            if ! pr_json=$(gh pr view "$pr_num" \
+              --repo "$REPO" \
+              --json number,state,isDraft,baseRefName,labels,autoMergeRequest \
+              2>&1); then
+              echo "::warning::Failed to fetch PR #$pr_num metadata: $pr_json"
+              echo "| #$pr_num | - | - | ⚠️ error | Skipped (metadata fetch failed) |" >> "$GITHUB_STEP_SUMMARY"
+              ERROR_COUNT=$((ERROR_COUNT + 1))
+              return 0
+            fi
+
+            state=$(printf '%s\n' "$pr_json" | jq -r '.state')
+            is_draft=$(printf '%s\n' "$pr_json" | jq -r '.isDraft')
+            base_ref=$(printf '%s\n' "$pr_json" | jq -r '.baseRefName')
+
+            if [[ "$state" != "OPEN" ]]; then
+              echo "| #$pr_num | \`$base_ref\` | - | - | ⏭ Skipped (state: $state) |" >> "$GITHUB_STEP_SUMMARY"
+              return 0
+            fi
+
+            if [[ "$base_ref" != "master" && "$base_ref" != "main" ]]; then
+              echo "| #$pr_num | \`$base_ref\` | - | - | ⏭ Skipped (non-trunk base) |" >> "$GITHUB_STEP_SUMMARY"
+              return 0
+            fi
+
+            has_dnm=$(printf '%s\n' "$pr_json" | jq -r 'any(.labels[]?; .name == "do-not-merge")')
+            has_mr=$(printf '%s\n' "$pr_json" | jq -r 'any(.labels[]?; .name == "manual-review")')
+            has_nam=$(printf '%s\n' "$pr_json" | jq -r 'any(.labels[]?; .name == "no-automerge")')
+            has_am=$(printf '%s\n' "$pr_json" | jq -r 'any(.labels[]?; .name == "auto-merge")')
+            has_automerge=$(printf '%s\n' "$pr_json" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
+            existing_labels=$(printf '%s\n' "$pr_json" | jq -r '.labels[]?.name')
+
+            if ! changed_files=$(gh api --paginate \
+              "repos/$REPO/pulls/$pr_num/files" \
+              --jq '.[].filename' \
+              2>&1); then
+              echo "::warning::Failed to fetch changed files for PR #$pr_num: $changed_files"
+              if [[ "$has_automerge" == "true" ]]; then
+                disable_auto_merge "$pr_num" || true
+              fi
+              echo "| #$pr_num | \`$base_ref\` | - | ⚠️ error | Skipped (file list fetch failed) |" >> "$GITHUB_STEP_SUMMARY"
+              ERROR_COUNT=$((ERROR_COUNT + 1))
+              return 0
+            fi
+
+            # In workflow_dispatch mode, actions/labeler does not run, so apply
+            # missing `.github/labeler.yml` area labels directly.
+            area_note="actions/labeler"
+            if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+              area_note="unchanged"
+              if [[ -f .github/scripts/match-area-labels.py && -f .github/labeler.yml ]]; then
+                if desired_area_labels=$(printf '%s\n' "$changed_files" | python3 .github/scripts/match-area-labels.py .github/labeler.yml 2>&1); then
+                  missing_area_labels=""
+                  add_area_args=()
+                  while IFS= read -r lbl; do
+                    [[ -z "$lbl" ]] && continue
+                    if ! printf '%s\n' "$existing_labels" | grep -Fxq "$lbl"; then
+                      add_area_args+=(--add-label "$lbl")
+                      if [[ -n "$missing_area_labels" ]]; then
+                        missing_area_labels+=", \`$lbl\`"
+                      else
+                        missing_area_labels="\`$lbl\`"
+                      fi
+                    fi
+                  done <<< "$desired_area_labels"
+
+                  if [[ ${#add_area_args[@]} -gt 0 ]]; then
+                    if gh pr edit "$pr_num" --repo "$REPO" "${add_area_args[@]}" >/dev/null 2>&1; then
+                      area_note="added ${missing_area_labels}"
+                      AREA_UPDATED_COUNT=$((AREA_UPDATED_COUNT + 1))
+                    else
+                      echo "::warning::PR #$pr_num: failed to apply area labels (${missing_area_labels})."
+                      area_note="⚠️ area label update failed"
+                      ERROR_COUNT=$((ERROR_COUNT + 1))
+                    fi
+                  fi
+                else
+                  echo "::warning::PR #$pr_num: area-label matching failed: $desired_area_labels"
+                  area_note="⚠️ matcher error"
+                  ERROR_COUNT=$((ERROR_COUNT + 1))
+                fi
+              else
+                echo "::warning::.github/scripts/match-area-labels.py or .github/labeler.yml missing on default branch."
+                area_note="⚠️ config missing"
+              fi
+            fi
+
+            if [[ "$is_draft" == "true" ]]; then
+              echo "| #$pr_num | \`$base_ref\` | $area_note | - | ⏭ Skipped risk label (draft) |" >> "$GITHUB_STEP_SUMMARY"
+              return 0
+            fi
+
+            risk_exit=0
+            if [[ -f .github/scripts/check-sensitive-paths.sh ]]; then
+              risk_reason=$(printf '%s\n' "$changed_files" | bash .github/scripts/check-sensitive-paths.sh 2>&1) || risk_exit=$?
+            else
+              echo "::warning::.github/scripts/check-sensitive-paths.sh not found on default branch; failing closed to manual-review."
+              risk_reason=".github/scripts/check-sensitive-paths.sh not yet present on default branch (fail-closed)"
+              risk_exit=1
+            fi
+
+            disarm_note=""
+            if [[ $risk_exit -eq 1 ]]; then
+              echo "PR #$pr_num matches sensitive path: $risk_reason"
+              if [[ "$has_automerge" == "true" ]]; then
+                if disable_auto_merge "$pr_num"; then
+                  disarm_note="; disabled auto-merge"
+                else
+                  disarm_note="; auto-merge disable failed (see logs)"
+                fi
+              fi
+              if [[ "$has_mr" == "false" && "$has_am" == "true" ]]; then
+                gh pr edit "$pr_num" --repo "$REPO" --add-label "manual-review" --remove-label "auto-merge" 2>&1
+                RISK_UPDATED_COUNT=$((RISK_UPDATED_COUNT + 1))
+                echo "| #$pr_num | \`$base_ref\` | $area_note | 🔴 high | Added \`manual-review\`, removed \`auto-merge\`${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
+              elif [[ "$has_mr" == "false" ]]; then
+                gh pr edit "$pr_num" --repo "$REPO" --add-label "manual-review" 2>&1
+                RISK_UPDATED_COUNT=$((RISK_UPDATED_COUNT + 1))
+                echo "| #$pr_num | \`$base_ref\` | $area_note | 🔴 high | Added \`manual-review\`${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
+              elif [[ "$has_am" == "true" ]]; then
+                gh pr edit "$pr_num" --repo "$REPO" --remove-label "auto-merge" 2>&1
+                RISK_UPDATED_COUNT=$((RISK_UPDATED_COUNT + 1))
+                echo "| #$pr_num | \`$base_ref\` | $area_note | 🔴 high | Removed \`auto-merge\` (\`manual-review\` already set)${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "| #$pr_num | \`$base_ref\` | $area_note | 🔴 high | ✅ Already \`manual-review\`${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
+              fi
+            elif [[ $risk_exit -eq 0 ]]; then
+              if [[ "$has_dnm" == "true" || "$has_mr" == "true" || "$has_nam" == "true" ]]; then
+                if [[ "$has_automerge" == "true" ]]; then
+                  if disable_auto_merge "$pr_num"; then
+                    disarm_note="; disabled auto-merge"
+                  else
+                    disarm_note="; auto-merge disable failed (see logs)"
+                  fi
+                fi
+                echo "| #$pr_num | \`$base_ref\` | $area_note | 🟢 low | ⏭ Preserved existing blocking label${disarm_note} |" >> "$GITHUB_STEP_SUMMARY"
+              elif [[ "$has_am" == "true" ]]; then
+                echo "| #$pr_num | \`$base_ref\` | $area_note | 🟢 low | ✅ Already \`auto-merge\` |" >> "$GITHUB_STEP_SUMMARY"
+              else
+                gh pr edit "$pr_num" --repo "$REPO" --add-label "auto-merge" 2>&1
+                RISK_UPDATED_COUNT=$((RISK_UPDATED_COUNT + 1))
+                echo "| #$pr_num | \`$base_ref\` | $area_note | 🟢 low | Added \`auto-merge\` |" >> "$GITHUB_STEP_SUMMARY"
+              fi
+            else
+              if [[ "$has_automerge" == "true" ]]; then
+                disable_auto_merge "$pr_num" || true
+              fi
+              echo "::error::Sensitive-path check failed (exit $risk_exit) for PR #$pr_num: $risk_reason"
+              exit 1
+            fi
+          }
+
+          if [[ -n "$PR_NUMBER_INPUT" ]]; then
+            if ! [[ "$PR_NUMBER_INPUT" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::Invalid PR number: $PR_NUMBER_INPUT"
+              exit 1
+            fi
+            classify_pr "$PR_NUMBER_INPUT"
+          elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            # Paginate all open PRs past GitHub's 100/200 item limits.
+            OPEN_PR_NUMBERS=$(gh api --paginate \
+              "repos/$REPO/pulls?state=open&per_page=100" \
+              --jq '.[] | select(.base.ref == "master" or .base.ref == "main") | .number' \
+              2>&1) || {
+                echo "::error::Failed to paginate open PRs for backfill: $OPEN_PR_NUMBERS"
+                exit 1
+              }
+
+            while IFS= read -r pr_num; do
+              [[ -z "$pr_num" ]] && continue
+              classify_pr "$pr_num"
+            done <<< "$OPEN_PR_NUMBERS"
+          else
+            echo "::warning::No PR number available for event '$EVENT_NAME'; nothing to classify."
+          fi
+
+          {
+            echo ""
+            echo "### Summary"
+            echo "- PRs processed: $PROCESSED_COUNT"
+            echo "- Area labels updated: $AREA_UPDATED_COUNT"
+            echo "- Risk labels updated: $RISK_UPDATED_COUNT"
+            echo "- Per-PR errors: $ERROR_COUNT"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  disarm-ineligible-automerge:
+    name: Guard auto-merge eligibility on PR
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+      github.event.pull_request.base.ref == 'master' &&
+      contains(fromJson('["opened","reopened","synchronize","ready_for_review","labeled","unlabeled"]'), github.event.action))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout default branch for shared security rules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Disarm native auto-merge if PR is ineligible
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER_INPUT: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+        run: |
+          set -euo pipefail
+
+          disable_auto_merge() {
+            local pr_num="$1"
+            local reason="$2"
+            local disable_exit=0
+            local disable_output
+
+            echo "PR #$pr_num: disarming native auto-merge ($reason)..."
+            disable_output=$(gh pr merge "$pr_num" --repo "$REPO" --disable-auto 2>&1) || disable_exit=$?
+
+            if [[ $disable_exit -eq 0 ]]; then
+              echo "PR #$pr_num: disabled native auto-merge."
+              return 0
+            elif printf '%s\n' "$disable_output" | grep -qiE "not enabled|already disabled|auto-merge is not|Pull request Auto merge is not allowed"; then
+              echo "PR #$pr_num: native auto-merge already disabled."
+              return 0
+            else
+              echo "::warning::PR #$pr_num: failed to disable native auto-merge: $disable_output"
+              return 1
+            fi
+          }
+
+          DISARMED_COUNT=0
+          PRESERVED_COUNT=0
+          ERROR_COUNT=0
+
+          evaluate_single_pr() {
+            local pr_num="$1"
+            local pr_json pr_state base_ref is_draft has_automerge disarm_reason files_exit changed_files risk_exit risk_reason
+
+            if ! pr_json=$(gh pr view "$pr_num" \
+              --repo "$REPO" \
+              --json number,state,isDraft,labels,baseRefName,autoMergeRequest \
+              2>&1); then
+              echo "::warning::PR #$pr_num: failed to fetch metadata: $pr_json"
+              ERROR_COUNT=$((ERROR_COUNT + 1))
+              return 0
+            fi
+
+            pr_state=$(printf '%s\n' "$pr_json" | jq -r '.state')
+            base_ref=$(printf '%s\n' "$pr_json" | jq -r '.baseRefName')
+            is_draft=$(printf '%s\n' "$pr_json" | jq -r '.isDraft')
+            has_automerge=$(printf '%s\n' "$pr_json" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
+
+            if [[ "$pr_state" != "OPEN" ]]; then
+              echo "PR #$pr_num is not open (state: $pr_state). Skipping."
+              return 0
+            fi
+
+            if [[ "$base_ref" != "master" ]]; then
+              echo "PR #$pr_num targets '$base_ref', not 'master'. Skipping."
+              return 0
+            fi
+
+            if [[ "$has_automerge" != "true" ]]; then
+              echo "Native auto-merge is not enabled on PR #$pr_num. Nothing to disarm."
+              return 0
+            fi
+
+            disarm_reason=""
+            if [[ "$is_draft" != "false" ]]; then
+              disarm_reason="draft PR"
+            elif printf '%s\n' "$pr_json" | jq -e 'any(.labels[]?; .name == "manual-review" or .name == "do-not-merge" or .name == "no-automerge")' > /dev/null; then
+              disarm_reason="blocking label (manual-review / do-not-merge / no-automerge)"
+            elif ! printf '%s\n' "$pr_json" | jq -e 'any(.labels[]?; .name == "auto-merge")' > /dev/null; then
+              disarm_reason="missing auto-merge label"
+            else
+              files_exit=0
+              changed_files=$(gh api --paginate \
+                "repos/$REPO/pulls/$pr_num/files" \
+                --jq '.[].filename' \
+                2>&1) || files_exit=$?
+              if [[ $files_exit -ne 0 ]]; then
+                echo "::warning::PR #$pr_num: failed to fetch changed files; failing closed and disarming auto-merge: $changed_files"
+                disarm_reason="file list fetch failed (fail-closed)"
+              elif [[ ! -f .github/scripts/check-sensitive-paths.sh ]]; then
+                echo "::warning::.github/scripts/check-sensitive-paths.sh not found on default branch; failing closed and disarming PR #$pr_num."
+                disarm_reason="sensitive-path script missing (fail-closed)"
+              else
+                risk_exit=0
+                risk_reason=$(printf '%s\n' "$changed_files" | bash .github/scripts/check-sensitive-paths.sh 2>&1) || risk_exit=$?
+                if [[ $risk_exit -ne 0 ]]; then
+                  echo "::warning::PR #$pr_num failed sensitive-path check (exit $risk_exit): $risk_reason"
+                  disarm_reason="sensitive path match or check error (exit $risk_exit)"
+                fi
+              fi
+            fi
+
+            if [[ -n "$disarm_reason" ]]; then
+              if disable_auto_merge "$pr_num" "$disarm_reason"; then
+                DISARMED_COUNT=$((DISARMED_COUNT + 1))
+                echo "| #$pr_num | 🔴 Disarmed ($disarm_reason) |" >> "$GITHUB_STEP_SUMMARY"
+              else
+                ERROR_COUNT=$((ERROR_COUNT + 1))
+                echo "| #$pr_num | ⚠️ Disarm failed ($disarm_reason) |" >> "$GITHUB_STEP_SUMMARY"
+              fi
+            else
+              PRESERVED_COUNT=$((PRESERVED_COUNT + 1))
+              echo "PR #$pr_num carries 'auto-merge', has no blocking labels, and passed sensitive-path checks. Leaving native auto-merge intact."
+              echo "| #$pr_num | ✅ Armed (eligible) |" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          }
+
+          {
+            echo "## Auto-Merge Eligibility Guard — $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo ""
+            echo "| PR | Auto-Merge Status |"
+            echo "|----|-------------------|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ -n "$PR_NUMBER_INPUT" ]]; then
+            if [[ ! "$PR_NUMBER_INPUT" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::Invalid PR number."
+              exit 1
+            fi
+            evaluate_single_pr "$PR_NUMBER_INPUT"
+          elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            # Paginate all open PRs targeting master and inspect every PR with native auto-merge armed.
+            ARMED_PR_NUMBERS=$(gh api --paginate \
+              "repos/$REPO/pulls?state=open&base=master&per_page=100" \
+              --jq '.[] | select(.auto_merge != null) | .number' \
+              2>&1) || {
+                echo "::error::Failed to paginate open PRs for auto-merge guard backfill: $ARMED_PR_NUMBERS"
+                exit 1
+              }
+
+            while IFS= read -r pr_num; do
+              [[ -z "$pr_num" ]] && continue
+              evaluate_single_pr "$pr_num"
+            done <<< "$ARMED_PR_NUMBERS"
+          else
+            echo "::warning::No PR number available for event '$EVENT_NAME'; nothing to guard."
+          fi
+
+          {
+            echo ""
+            echo "### Summary"
+            echo "- Ineligible auto-merge disarmed: $DISARMED_COUNT"
+            echo "- Eligible auto-merge preserved: $PRESERVED_COUNT"
+            echo "- Errors: $ERROR_COUNT"
+          } >> "$GITHUB_STEP_SUMMARY"

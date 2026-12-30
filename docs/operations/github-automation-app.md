@@ -1,14 +1,15 @@
 <!--
 FILE: docs/operations/github-automation-app.md
 PURPOSE: Operations runbook for provisioning the GitHub Automation App used by PR branch-sync workflows and recovering PRs stranded in `action_required`.
-LAST-VERIFIED: 2026-12-26
+LAST-VERIFIED: 2026-12-29
 CHANGE NOTES:
+  - 2026-12-29: cross-linked two-tier PR automation and circuit-breaker runbook (`docs/operations/pr-automation-guardrails.md`).
   - 2026-12-26: initial runbook documenting minimum GitHub App permissions, repository secrets, installation steps, and stranded PR recovery.
 -->
 
 # GitHub Automation App Runbook
 
-The automated PR branch-sync workflow (`.github/workflows/auto-rebase-and-merge.yml`) requires a dedicated GitHub App installation token to run `gh pr update-branch`.
+The automated PR branch-sync workflow (`.github/workflows/auto-rebase-and-merge.yml`) requires a dedicated GitHub App installation token to run `gh pr update-branch`. For the two-tier PR automation model (always-on guardrails vs. circuit-broken heavy sync), see [`docs/operations/pr-automation-guardrails.md`](pr-automation-guardrails.md).
 
 ## Why this App is required
 

@@ -2,7 +2,7 @@
 # FILE: .github/sensitive-paths.txt
 # PURPOSE:
 #   Single source of truth for security-sensitive path substrings
-#   shared by .github/workflows/pr-labeler.yml and
+#   shared by .github/workflows/pr-guardrails.yml and
 #   .github/workflows/auto-merge-jules.yml via
 #   .github/scripts/check-sensitive-paths.sh.
 #

@@ -65,6 +65,10 @@
 #     targeting `master`, and extended the settings health check to
 #     report `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY`
 #     configuration status.
+#   - 2026-12-29: gated `conflict-triage` and `reconcile` behind
+#     `vars.PR_HEAVY_AUTOMATION_PAUSED != 'true'` and capped
+#     `auto-merge-jules.yml` dispatches per sweep via
+#     `vars.PR_BRANCH_SYNC_MAX_PRS` (default 25).
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: it reads metadata and bare Git objects,
@@ -101,6 +105,7 @@ concurrency:
 jobs:
   conflict-triage:
     name: Triage conflicting PRs
+    if: vars.PR_HEAVY_AUTOMATION_PAUSED != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -322,7 +327,7 @@ jobs:
   reconcile:
     name: Reconcile open PRs
     needs: [conflict-triage]
-    if: always()
+    if: always() && vars.PR_HEAVY_AUTOMATION_PAUSED != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -423,7 +428,17 @@ jobs:
           REPO: ${{ github.repository }}
           OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
           TRIAGE_JSON: ${{ needs.conflict-triage.outputs.triage_json }}
+          MAX_PRS_INPUT: ${{ vars.PR_BRANCH_SYNC_MAX_PRS }}
         run: |
+          MAX_DISPATCHES=25
+          if [[ -n "$MAX_PRS_INPUT" ]]; then
+            if [[ "$MAX_PRS_INPUT" =~ ^[0-9]+$ ]]; then
+              MAX_DISPATCHES="$MAX_PRS_INPUT"
+            else
+              echo "::warning::Invalid PR_BRANCH_SYNC_MAX_PRS value '$MAX_PRS_INPUT'; falling back to default ($MAX_DISPATCHES)."
+            fi
+          fi
+
           {
             echo "### Auto-merge eligible PRs"
             echo ""
@@ -432,6 +447,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
           ELIGIBLE_COUNT=0
+          DISPATCHED_COUNT=0
+          DEFERRED_DISPATCH_COUNT=0
           BLOCKED_COUNT=0
           CONFLICT_COUNT=0
           DEADLOCKED_COUNT=0
@@ -527,24 +544,36 @@ jobs:
             fi
 
             if [[ "$CI_CONCLUSION" == "success" && "$IS_DRAFT" == "false" ]]; then
-              echo "| #$PR_NUM | $PR_TITLE | false | $MERGEABLE | ✅ passed | 🚀 Triggering auto-merge |" >> "$GITHUB_STEP_SUMMARY"
               ELIGIBLE_COUNT=$((ELIGIBLE_COUNT + 1))
-              # Dispatch auto-merge workflow for this PR
-              gh workflow run auto-merge-jules.yml \
-                --repo "$REPO" \
-                --field pr_number="$PR_NUM" \
-                2>&1 || true
+              if [[ "$DISPATCHED_COUNT" -lt "$MAX_DISPATCHES" ]]; then
+                echo "| #$PR_NUM | $PR_TITLE | false | $MERGEABLE | ✅ passed | 🚀 Triggering auto-merge |" >> "$GITHUB_STEP_SUMMARY"
+                DISPATCHED_COUNT=$((DISPATCHED_COUNT + 1))
+                # Dispatch auto-merge workflow for this PR
+                gh workflow run auto-merge-jules.yml \
+                  --repo "$REPO" \
+                  --field pr_number="$PR_NUM" \
+                  2>&1 || true
+              else
+                echo "| #$PR_NUM | $PR_TITLE | false | $MERGEABLE | ✅ passed | ⏸ Deferred (batch cap $MAX_DISPATCHES reached) |" >> "$GITHUB_STEP_SUMMARY"
+                DEFERRED_DISPATCH_COUNT=$((DEFERRED_DISPATCH_COUNT + 1))
+              fi
             elif [[ "$ACTION_REQUIRED_SUITES" -gt 0 ]]; then
               echo "::warning::PR #$PR_NUM (head ${HEAD_SHA:0:8}) has $ACTION_REQUIRED_SUITES check suite(s) in action_required with 0 'CI & Security Checks' runs. See docs/operations/github-automation-app.md."
               echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ⚠️ action_required | 🔒 CI deadlocked (action_required) — see \`docs/operations/github-automation-app.md\` |" >> "$GITHUB_STEP_SUMMARY"
               DEADLOCKED_COUNT=$((DEADLOCKED_COUNT + 1))
             elif [[ "$IS_DRAFT" == "true" ]]; then
-              echo "| #$PR_NUM | $PR_TITLE | true | $MERGEABLE | $CI_CONCLUSION | 📝 Draft — will promote after CI |" >> "$GITHUB_STEP_SUMMARY"
-              # If draft + auto-merge label, trigger the workflow to promote it
-              gh workflow run auto-merge-jules.yml \
-                --repo "$REPO" \
-                --field pr_number="$PR_NUM" \
-                2>&1 || true
+              if [[ "$DISPATCHED_COUNT" -lt "$MAX_DISPATCHES" ]]; then
+                echo "| #$PR_NUM | $PR_TITLE | true | $MERGEABLE | $CI_CONCLUSION | 📝 Draft — will promote after CI |" >> "$GITHUB_STEP_SUMMARY"
+                DISPATCHED_COUNT=$((DISPATCHED_COUNT + 1))
+                # If draft + auto-merge label, trigger the workflow to promote it
+                gh workflow run auto-merge-jules.yml \
+                  --repo "$REPO" \
+                  --field pr_number="$PR_NUM" \
+                  2>&1 || true
+              else
+                echo "| #$PR_NUM | $PR_TITLE | true | $MERGEABLE | $CI_CONCLUSION | ⏸ Draft promotion deferred (batch cap $MAX_DISPATCHES reached) |" >> "$GITHUB_STEP_SUMMARY"
+                DEFERRED_DISPATCH_COUNT=$((DEFERRED_DISPATCH_COUNT + 1))
+              fi
             elif [[ "$CI_CONCLUSION" == "failure" ]]; then
               echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ❌ failed | 🔧 Jules CI Fixer should intervene |" >> "$GITHUB_STEP_SUMMARY"
               BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
@@ -557,6 +586,8 @@ jobs:
             echo ""
             echo "### Summary"
             echo "- Eligible for auto-merge: $ELIGIBLE_COUNT"
+            echo "- Dispatched to \`auto-merge-jules.yml\` (cap $MAX_DISPATCHES): $DISPATCHED_COUNT"
+            echo "- Deferred by batch cap: $DEFERRED_DISPATCH_COUNT"
             echo "- Blocked (label/conflict): $BLOCKED_COUNT"
             echo "- With merge conflicts: $CONFLICT_COUNT"
             echo "- CI deadlocked (action_required): $DEADLOCKED_COUNT"
