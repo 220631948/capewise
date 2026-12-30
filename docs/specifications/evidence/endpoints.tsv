@@ -99,3 +99,6 @@ POST	/api/auth/check-user-exists	guard	impersonateLimiter	7861
 POST	/api/impersonate	guard	impersonateLimiter	7992
 POST	/api/auth/impersonate	guard	impersonateLimiter	7993
 POST	/api/leads/interest	-	planningLimiter	7059
+GET	/api/planning/parcels/:sg26/development-pipeline	guard	mapsLimiter	5629
+GET	/api/infrastructure/grid-capacity	guard	mapsLimiter	5631
+GET	/api/raster/stac/sample	-	mapsLimiter	5635
