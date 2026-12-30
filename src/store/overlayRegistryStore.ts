@@ -51,6 +51,10 @@
  *     lastExclusiveExpand, requestHudExclusiveExpand, forwardHudExclusiveExpandWindowEvent,
  *     and useHudExclusiveExpandSubscription) so components subscribe to the store
  *     instead of registering duplicated window event listeners.
+ *   - 2026-12-28: Registered 'collaboration-panel' in MajorOverlayId for deterministic
+ *     Escape dismissal (WCAG 2.2 SC 2.1.1) and added active overlay return-focus
+ *     coordination so closing via global Escape restores focus synchronously before
+ *     React unmounts the overlay (WCAG 2.2 SC 2.4.3).
  *
  * AI AGENT NOTES:
  *   - Never bypass invariants by writing raw z-index hacks.
@@ -59,6 +63,29 @@
  */
 import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
+
+const OPEN_MODAL_SELECTOR = '[role="dialog"][aria-modal="true"],[role="alertdialog"],[aria-modal="true"]';
+
+function captureActiveTriggerElement(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement)) return null;
+  if (active === document.body || active === document.documentElement) return null;
+  return active;
+}
+
+function focusTriggerIfAlive(el: HTMLElement | null): boolean {
+  if (!el || typeof document === 'undefined' || !document.contains(el)) return false;
+  if (document.querySelector(OPEN_MODAL_SELECTOR)) return false;
+  if (el.hasAttribute('disabled') || el.hasAttribute('hidden')) return false;
+  if (el.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+  if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+  }
+  el.focus({ preventScroll: true });
+  return document.activeElement === el;
+}
 
 export const HUD_EXCLUSIVE_EXPAND_EVENT = 'capewise:hud:exclusive-expand' as const;
 
@@ -101,6 +128,13 @@ export type MajorOverlayId =
   | 'collaboration-panel'
   | 'none';
 
+export type ActiveMajorOverlayId = Exclude<MajorOverlayId, 'none'>;
+
+export interface OverlayReturnFocusRegistration {
+  overlayId: ActiveMajorOverlayId;
+  restore: () => boolean;
+}
+
 export type PrimaryToolId =
   | 'none'
   | 'select'
@@ -137,6 +171,16 @@ interface OverlayRegistryStore {
   activeMajorOverlay: MajorOverlayId;
   setActiveMajorOverlay: (id: MajorOverlayId) => void;
   isAnyMajorOverlayActive: () => boolean;
+
+  // Active overlay return-focus coordination (WCAG 2.2 SC 2.4.3)
+  overlayReturnFocus: OverlayReturnFocusRegistration | null;
+  activeOverlayTriggerElement: HTMLElement | null;
+  registerOverlayReturnFocus: (
+    overlayId: ActiveMajorOverlayId,
+    restore: () => boolean,
+  ) => void;
+  clearOverlayReturnFocus: (overlayId?: ActiveMajorOverlayId) => void;
+  restoreOverlayReturnFocus: (overlayId?: ActiveMajorOverlayId) => boolean;
 
   // Primary map tools (INV-01)
   activePrimaryTool: PrimaryToolId;
@@ -202,19 +246,60 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
   activeMajorOverlay: 'none',
   setActiveMajorOverlay: (id) => {
     set((state) => {
-      // If opening a major overlay, yield transient contextual tools, search, and control flyouts
+      // If opening a major overlay, yield transient contextual tools, search, and control flyouts,
+      // and capture the active trigger before lazy mount (or clear when switching overlays).
       if (id !== 'none') {
+        const isFreshOpen = state.activeMajorOverlay === 'none';
+        const isSwitchingOverlay =
+          state.activeMajorOverlay !== 'none' && state.activeMajorOverlay !== id;
         return {
           activeMajorOverlay: id,
           activeContextualTool: 'none',
           activeSearch: 'closed',
           activeControlFlyout: 'none',
+          ...(isFreshOpen ? { activeOverlayTriggerElement: captureActiveTriggerElement() } : {}),
+          ...(isSwitchingOverlay
+            ? { overlayReturnFocus: null, activeOverlayTriggerElement: null }
+            : {}),
         };
       }
-      return { activeMajorOverlay: id };
+      return {
+        activeMajorOverlay: id,
+        overlayReturnFocus: null,
+        activeOverlayTriggerElement: null,
+      };
     });
   },
   isAnyMajorOverlayActive: () => get().activeMajorOverlay !== 'none',
+
+  overlayReturnFocus: null,
+  activeOverlayTriggerElement: null,
+  registerOverlayReturnFocus: (overlayId, restore) => {
+    set({ overlayReturnFocus: { overlayId, restore } });
+  },
+  clearOverlayReturnFocus: (overlayId) => {
+    set((state) => {
+      if (!overlayId || state.overlayReturnFocus?.overlayId === overlayId) {
+        return { overlayReturnFocus: null };
+      }
+      return {};
+    });
+  },
+  restoreOverlayReturnFocus: (overlayId) => {
+    const s = get();
+    const targetOverlay = overlayId ?? (s.activeMajorOverlay !== 'none' ? s.activeMajorOverlay : null);
+    if (!targetOverlay) return false;
+
+    const registration = s.overlayReturnFocus;
+    const fallbackTrigger = s.activeOverlayTriggerElement;
+
+    set({ overlayReturnFocus: null, activeOverlayTriggerElement: null });
+
+    if (registration && registration.overlayId === targetOverlay) {
+      return registration.restore();
+    }
+    return focusTriggerIfAlive(fallbackTrigger);
+  },
 
   activePrimaryTool: 'none',
   setActivePrimaryTool: (tool) => {
@@ -380,9 +465,23 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
       set({ isModalLocked: false });
       return true;
     }
-    // 2. Major Overlays
+    // 2. Major Overlays (restore return focus synchronously before React unmounts)
     if (s.activeMajorOverlay !== 'none') {
-      set({ activeMajorOverlay: 'none' });
+      const closingOverlay = s.activeMajorOverlay;
+      const registration = s.overlayReturnFocus;
+      const fallbackTrigger = s.activeOverlayTriggerElement;
+
+      if (registration && registration.overlayId === closingOverlay) {
+        registration.restore();
+      } else {
+        focusTriggerIfAlive(fallbackTrigger);
+      }
+
+      set({
+        activeMajorOverlay: 'none',
+        overlayReturnFocus: null,
+        activeOverlayTriggerElement: null,
+      });
       return true;
     }
     // 3. Search / Command Palette (incl. AI spatial builder — INV-05)
