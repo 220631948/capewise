@@ -42,7 +42,7 @@
  * ============================================================
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Compass,
   Crosshair,
@@ -55,6 +55,7 @@ import {
 } from 'lucide-react';
 import type { Drawing } from '@/hooks/useDrawings';
 import type { Annotation } from '@/hooks/useAnnotations';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 
 export interface RailProjectsPanelProps {
   drawings: Drawing[];
@@ -97,6 +98,7 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -123,14 +125,39 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
     });
   }, [annotations, normalizedQuery]);
 
+  const filteredDrawingIds = useMemo(
+    () => filteredDrawings.map((d) => d.id),
+    [filteredDrawings],
+  );
+  const filteredAnnotationIds = useMemo(
+    () => filteredAnnotations.map((a) => a.id),
+    [filteredAnnotations],
+  );
+  const {
+    registerItemRef: registerDrawingRef,
+    focusAfterDelete: focusAfterDrawingDelete,
+  } = useListDeletionFocus<HTMLButtonElement>({
+    itemKeys: filteredDrawingIds,
+    fallbackRef: searchInputRef,
+  });
+  const {
+    registerItemRef: registerAnnotationRef,
+    focusAfterDelete: focusAfterAnnotationDelete,
+  } = useListDeletionFocus<HTMLButtonElement>({
+    itemKeys: filteredAnnotationIds,
+    fallbackRef: searchInputRef,
+  });
+
   const handleDelete = async (kind: 'drawing' | 'annotation', id: string) => {
     const key = `${kind}:${id}`;
     setBusyKey(key);
     try {
       if (kind === 'drawing') {
         await onDeleteDrawing(id);
+        focusAfterDrawingDelete(id);
       } else {
         await onDeleteAnnotation(id);
+        focusAfterAnnotationDelete(id);
       }
     } finally {
       setBusyKey(null);
@@ -153,6 +180,7 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
           aria-hidden="true"
         />
         <input
+          ref={searchInputRef}
           id="rail-projects-search"
           name="railProjectsSearch"
           type="search"
@@ -310,6 +338,7 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
                     </button>
 
                     <button
+                      ref={registerDrawingRef(drawing.id)}
                       type="button"
                       onClick={() => void handleDelete('drawing', drawing.id)}
                       disabled={isBusy}
@@ -380,6 +409,7 @@ export const RailProjectsPanel: React.FC<RailProjectsPanelProps> = ({
                     </button>
 
                     <button
+                      ref={registerAnnotationRef(annotation.id)}
                       type="button"
                       onClick={() => void handleDelete('annotation', annotation.id)}
                       disabled={isBusy}
