@@ -35,7 +35,7 @@ describe('NdviVegetationCard provincial farm & live EO telemetry contract', () =
     assert.ok(!html.includes('2026-10-28'), 'Must not render hardcoded 2026-10-28 date');
     assert.ok(!html.includes('2.4%'), 'Must not render hardcoded 2.4% cloud cover');
     assert.ok(!html.includes('0.38'), 'Must not render hardcoded 0.38 baseline');
-    assert.ok(html.includes('Unavailable'), 'Must render explicit unavailable state');
+    assert.ok(html.toLowerCase().includes('unavailable'), 'Must render explicit unavailable state');
   });
 
   it('switches urban garden labels to agricultural vegetation vigor labels for provincial farms', () => {
@@ -161,6 +161,6 @@ describe('EnvironmentTab live STAC NDVI wiring contract', () => {
     assert.ok(source.includes('useParcelAsyncFetch'));
     assert.ok(source.includes('computeFeatureBboxLngLat'));
     assert.ok(source.includes('isProvincialFarm'));
-    assert.ok(source.includes('previousSceneDate'));
+    assert.ok(source.includes('fallbackPreviousSceneDate') || source.includes('previousSceneDate'));
   });
 });

@@ -22,9 +22,15 @@ import {
   NdviStacService,
   validateNdviAssetUrl,
   validateNdviQuery,
-  validateNdviTileQuery
+  validateNdviTileQuery,
+  validateSpectralSampleQuery
 } from '@/services/earthObservation/ndviService';
-import type { TileUnavailableResponse } from '@/types/earthObservation';
+import { searchAndSampleSentinelCog } from '@/services/earthObservation/sentinelCogSampler';
+import type {
+  SpectralSampleQueryInput,
+  SpectralSampleResult,
+  TileUnavailableResponse
+} from '@/types/earthObservation';
 
 export interface TileProxyOptions {
   titilerUrl?: string;
@@ -94,8 +100,60 @@ export function createTileProxyHandler(options: TileProxyOptions = {}) {
   };
 }
 
-export function createNdviRouter(service = new NdviStacService(), tileProxy = createTileProxyHandler()): Router {
+export type SpectralSampleFn = (query: SpectralSampleQueryInput) => Promise<SpectralSampleResult>;
+
+export function createSpectralSampleHandler(sampleSpectra: SpectralSampleFn = searchAndSampleSentinelCog) {
+  return async function handleSample(req: Request, res: Response): Promise<void> {
+    let query: SpectralSampleQueryInput;
+    try {
+      query = validateSpectralSampleQuery(req.query as Record<string, unknown>);
+    } catch (error) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(400).json({
+        code: 'INVALID_NDVI_QUERY',
+        message: error instanceof Error ? error.message : 'Invalid spectral sample query.'
+      });
+      return;
+    }
+
+    try {
+      const result = await sampleSpectra(query);
+      if (result.status === 'upstream_unavailable') {
+        res.setHeader('Cache-Control', 'no-store');
+        const status = result.unavailableReason === 'timeout' ? 504 : 502;
+        res.status(status).json({
+          code: result.unavailableReason === 'timeout' ? 'STAC_TIMEOUT' : 'STAC_UNAVAILABLE',
+          message: result.indexUnavailableReason ?? 'Sentinel-2 spectral sampling is unavailable.',
+          data: result
+        });
+        return;
+      }
+
+      if (result.indexComputed) {
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+      } else {
+        res.setHeader('Cache-Control', 'no-store');
+      }
+      res.status(200).json({ data: result });
+    } catch {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(502).json({
+        code: 'STAC_UNAVAILABLE',
+        message: 'Sentinel-2 spectral sampling failed.'
+      });
+    }
+  };
+}
+
+export function createNdviRouter(
+  service = new NdviStacService(),
+  tileProxy = createTileProxyHandler(),
+  sampleSpectra: SpectralSampleFn = searchAndSampleSentinelCog
+): Router {
   const router = Router();
+  const sampleHandler = createSpectralSampleHandler(sampleSpectra);
+
+  router.get('/api/raster/stac/sample', sampleHandler);
 
   router.get('/api/raster/stac/ndvi', async (req: Request, res: Response) => {
     try {
