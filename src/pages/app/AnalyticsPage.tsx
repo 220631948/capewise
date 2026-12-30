@@ -1579,7 +1579,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
   };
 
   return (
-    <div id="analytics-page" className="flex-1 overflow-y-auto bg-surface-50 p-6 font-sans">
+    <div id="analytics-page" className="flex-1 overflow-y-auto bg-canvas p-6 font-sans">
       <div className="max-w-7xl mx-auto space-y-6 pb-12">
         
         {/* Header Block */}
@@ -1605,7 +1605,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           
           {/* Market Selector & Actions */}
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            <div className="flex items-center gap-1.5 bg-surface-50 border border-surface-200 rounded-lg px-3 py-2 shadow-sm shrink-0 focus-within:ring-2 focus-within:ring-focus-ring focus-within:border-primary-500">
+            <div className="flex items-center gap-1.5 bg-canvas border border-surface-200 rounded-lg px-3 py-2 shadow-sm shrink-0 focus-within:ring-2 focus-within:ring-focus-ring focus-within:border-primary-500">
               <MapPin className="h-4 w-4 text-surface-500" />
               <label htmlFor="analytics-region-select" className="sr-only">Select Cape Town Metro Region</label>
               <select 
@@ -1631,7 +1631,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               size="sm"
               loading={isExporting}
               onClick={handleExportCSV}
-              className="flex items-center gap-1.5 text-xs bg-surface-50 text-surface-700 hover:bg-surface-50 border border-surface-200 rounded-lg shadow-sm transition h-10 px-4 shrink-0"
+              className="flex items-center gap-1.5 text-xs bg-canvas text-surface-700 hover:bg-canvas border border-surface-200 rounded-lg shadow-sm transition h-10 px-4 shrink-0"
             >
               {!isExporting && <Download className="h-4 w-4" />} Export Report (CSV)
             </Button>
@@ -1713,7 +1713,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
         {/* Key Real Estate KPIs Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm hover:shadow-md transition">
+              <div className="bg-canvas border border-surface-200 rounded-xl p-5 shadow-sm hover:shadow-md transition">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-surface-500 font-semibold uppercase tracking-wider">Average Valuation</span>
                   <div className="p-1.5 bg-primary-50 rounded-lg text-primary-600"><Coins className="h-4 w-4" /></div>
@@ -1731,7 +1731,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </div>
               </div>
 
-              <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm hover:shadow-md transition">
+              <div className="bg-canvas border border-surface-200 rounded-xl p-5 shadow-sm hover:shadow-md transition">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-surface-600 font-semibold uppercase tracking-wider">Median Price / Sqm</span>
                   <div className="p-1.5 bg-primary-50 rounded-lg text-primary-600"><Scaling className="h-4 w-4" /></div>
@@ -1745,7 +1745,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </div>
               </div>
 
-              <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm hover:shadow-md transition">
+              <div className="bg-canvas border border-surface-200 rounded-xl p-5 shadow-sm hover:shadow-md transition">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-surface-600 font-semibold uppercase tracking-wider">Transaction Activity</span>
                   <div className="p-1.5 bg-primary-50 rounded-lg text-primary-600"><Activity className="h-4 w-4" /></div>
@@ -1759,7 +1759,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 </div>
               </div>
 
-              <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm hover:shadow-md transition">
+              <div className="bg-canvas border border-surface-200 rounded-xl p-5 shadow-sm hover:shadow-md transition">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-surface-600 font-semibold uppercase tracking-wider">Local Affordability</span>
                   <div className="p-1.5 bg-primary-50 rounded-lg text-primary-600"><TrendingUp className="h-4 w-4" /></div>
@@ -1779,7 +1779,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
           {/* Chart 1: Average Valuation Progression Trend (2020 - 2025) */}
-            <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
+            <div className="bg-canvas border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
                   <h3 className="text-base font-bold text-surface-900 tracking-tight font-display">Average Valuation Progression Trend (2020 - 2025)</h3>
@@ -1835,7 +1835,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
             </div>
 
           {/* Chart 2: Structural Zoning Classification Breakdown */}
-            <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
+            <div className="bg-canvas border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
                   <h3 className="text-base font-bold text-surface-900 tracking-tight font-display">Zoning Classification Share</h3>
@@ -1894,7 +1894,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
             </div>
 
           {/* Chart 3: Property Intelligence Type Distribution */}
-            <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
+            <div className="bg-canvas border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
                   <h3 className="text-base font-bold text-surface-900 tracking-tight font-display">Investment Segment Share (Property Type Distribution)</h3>
@@ -1950,7 +1950,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
             </div>
 
           {/* Chart 4: Sub-Area Pricing Benchmark comparison */}
-            <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
+            <div className="bg-canvas border border-surface-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
                   <h3 className="text-base font-bold text-surface-900 tracking-tight font-display">Sub-Market Valuation Benchmark (Average Price By Area)</h3>
@@ -2001,7 +2001,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
         </div>
 
         {/* Dynamic Affordability Price Tranches (Price Range Breakdown) */}
-        <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm">
+        <div className="bg-canvas border border-surface-200 rounded-xl p-5 shadow-sm">
           <div className="flex items-center justify-between border-b border-surface-100 pb-3 mb-4">
             <div>
               <h3 className="text-base font-bold text-surface-900 tracking-tight font-display">Commercial & Residential Price Tranche Distribution (Price Range Breakdown)</h3>
@@ -2012,7 +2012,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
 
           <div className="grid grid-cols-1 sm:grid-cols-5 gap-4">
             {currentData.priceRangeBreakdown.map((tranche, i) => (
-                <div key={tranche.range} className="bg-surface-50 border border-surface-100 rounded-lg p-3.5 flex flex-col justify-between hover:bg-surface-100/50 transition">
+                <div key={tranche.range} className="bg-canvas border border-surface-100 rounded-lg p-3.5 flex flex-col justify-between hover:bg-surface-100/50 transition">
                   <span className="text-[10px] text-surface-600 font-mono tracking-wider font-semibold uppercase">Band {i+1}</span>
                   <span className="text-sm font-bold text-surface-800 font-mono mt-1">{tranche.range}</span>
                   <div className="flex items-baseline gap-2 mt-2">
@@ -2029,7 +2029,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
         </div>
 
         {/* AI-Assisted Market Outlook Section (Live Suburb + Spatial Area Summary) */}
-        <div className="bg-surface-50 border border-primary-100 rounded-xl shadow-md p-6 relative overflow-hidden ring-1 ring-primary-50/50">
+        <div className="bg-canvas border border-primary-100 rounded-xl shadow-md p-6 relative overflow-hidden ring-1 ring-primary-50/50">
           
           {/* Decorative background grid */}
           <div className="absolute inset-0 bg-linear-to-br from-primary-500/[0.015] via-transparent to-transparent pointer-events-none" />
@@ -2210,7 +2210,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Left Sidebar - Templates */}
             <div className="lg:col-span-4 space-y-4">
-              <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
+              <div className="bg-canvas border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
                 <div className="flex items-center gap-2">
                   <span className="p-1 px-2 border border-primary-200 bg-primary-50 text-primary-700 text-[10px] font-mono rounded font-bold uppercase">Quick Templates</span>
                 </div>
@@ -2231,7 +2231,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                           void handleRunBqQuery(tmpl.id, tmpl.defaultLimit);
                         }
                       }}
-                      className={`w-full text-left text-xs p-3 rounded-lg border transition-all font-medium flex flex-col gap-1 shadow-sm bg-surface-50 font-sans ${
+                      className={`w-full text-left text-xs p-3 rounded-lg border transition-all font-medium flex flex-col gap-1 shadow-sm bg-canvas font-sans ${
                         selectedTemplateId === tmpl.id
                           ? 'border-primary-500 text-primary-700 ring-1 ring-primary-500/30'
                           : 'border-surface-200 hover:border-primary-400 text-surface-700 hover:text-primary-700'
@@ -2358,7 +2358,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
               </div>
 
               {/* Query Results Section */}
-              <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
+              <div className="bg-canvas border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-100 pb-3 font-sans">
                   <div className="space-y-0.5">
                     <h2 className="text-sm font-bold text-surface-900 font-sans">Query Results ({bqRows.length} rows returned)</h2>
@@ -2376,7 +2376,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       size="sm"
                       onClick={handleExportBqCsv}
                       disabled={bqRows.length === 0}
-                      className="flex items-center gap-1.5 text-xs bg-surface-50 text-surface-700 hover:bg-surface-100 border border-surface-200 rounded-lg shadow-sm transition h-9 px-3 shrink-0"
+                      className="flex items-center gap-1.5 text-xs bg-canvas text-surface-700 hover:bg-surface-100 border border-surface-200 rounded-lg shadow-sm transition h-9 px-3 shrink-0"
                     >
                       <Download className="h-3.5 w-3.5" aria-hidden="true" /> Export Results (CSV)
                     </Button>
@@ -2397,7 +2397,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                     <table className="w-full text-left text-xs border-collapse font-sans tabular-nums">
                       <caption className="sr-only">BigQuery spatial results with OSM identifier, name, feature class, geometry preview and actions.</caption>
                       <thead>
-                        <tr className="bg-surface-50 border-b border-surface-100 font-bold text-surface-700">
+                        <tr className="bg-canvas border-b border-surface-100 font-bold text-surface-700">
                           <th scope="col" className="p-3">OSM ID</th>
                           <th scope="col" className="p-3">Name</th>
                           <th scope="col" className="p-3">Feature Class</th>
@@ -2409,7 +2409,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                         {bqRows.map((row, idx) => {
                           const hasValidCoords = extractValidLngLat([row.lng, row.lat]) !== null;
                           return (
-                            <tr key={`osm-row-${row.osm_id || idx}`} className="hover:bg-surface-50/50 transition">
+                            <tr key={`osm-row-${row.osm_id || idx}`} className="hover:bg-canvas/50 transition">
                               <td className="p-3 font-mono font-bold text-[11px] text-surface-500">{row.osm_id}</td>
                               <td className="p-3 font-bold text-surface-900">{row.name}</td>
                               <td className="p-3 capitalize">
@@ -2449,7 +2449,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Left Sidebar - Configurations & Downloads */}
             <div className="lg:col-span-4 space-y-4">
-              <div className="bg-surface-50 border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
+              <div className="bg-canvas border border-surface-200 rounded-xl p-5 shadow-sm space-y-4">
                 <div className="flex items-center gap-2">
                   <span className="p-1 px-2 border border-state-success-border bg-state-success-bg text-state-success text-[10px] font-mono rounded font-bold uppercase flex items-center gap-1">
                     <span className="h-1.5 w-1.5 rounded-full bg-state-success animate-pulse" />
@@ -2471,7 +2471,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                       value={pythonTemplate}
                       onChange={(e) => setPythonTemplate(e.target.value)}
                       aria-label="Select Spatial Operation Template"
-                      className="w-full text-xs p-2.5 rounded-lg border border-border-control hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                      className="w-full text-xs p-2.5 rounded-lg border border-border-control hover:border-primary-400 font-medium text-surface-700 bg-canvas focus:outline-none focus:ring-1 focus:ring-primary-500"
                     >
                       <option value="buffer">Proximity Radius Buffer (GeoPandas + Shapely)</option>
                       <option value="zoning">Zoning Risk Intersection (Overlay & Risk Analysis)</option>
@@ -2512,7 +2512,7 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                         value={zoningCode}
                         onChange={(e) => setZoningCode(e.target.value)}
                         aria-label="Filter Zoning Class"
-                        className="w-full text-xs p-2.5 rounded-lg border border-border-control hover:border-primary-400 font-medium text-surface-700 bg-surface-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:border-primary-500"
+                        className="w-full text-xs p-2.5 rounded-lg border border-border-control hover:border-primary-400 font-medium text-surface-700 bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:border-primary-500"
                       >
                         <option value="SR1">Single Residential (SR1) - Suburb Homes</option>
                         <option value="GR">General Residential (GR) - Townhouses & Apartments</option>
