@@ -182,6 +182,7 @@ describe('coct_municipal_rates tool & AgentEngine execution', () => {
   it('computes single-step FY2025 vs FY2026/27 comparison for R9.5m residential home with rebateCapExceeded and exact deltas', async () => {
     const deps: AgentEngineDeps = {
       fetch: makeArcGisZoningFetch('SR1'),
+      resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
       now: () => new Date('2026-12-29T10:00:00Z'),
       newId: () => 'id-1',
     };
@@ -237,6 +238,7 @@ describe('coct_municipal_rates tool & AgentEngine execution', () => {
   it('executes two-step cct_zoning -> coct_municipal_rates $step chain and infers commercial from GB1', async () => {
     const deps: AgentEngineDeps = {
       fetch: makeArcGisZoningFetch('GB1'),
+      resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
       now: () => new Date('2026-12-29T10:00:00Z'),
       newId: () => 'id-2',
     };
@@ -277,6 +279,7 @@ describe('coct_municipal_rates tool & AgentEngine execution', () => {
   it('reports inferred category and prompts for ZAR market value when parcel-anchored query omits valuation', async () => {
     const deps: AgentEngineDeps = {
       fetch: makeArcGisZoningFetch('MU2'),
+      resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
       now: () => new Date('2026-12-29T10:00:00Z'),
       newId: () => 'id-3',
     };
@@ -310,6 +313,7 @@ describe('coct_municipal_rates tool & AgentEngine execution', () => {
 
     const deps: AgentEngineDeps = {
       fetch: failingFetch,
+      resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
       now: () => new Date('2026-12-29T10:00:00Z'),
       newId: () => 'id-4',
     };
@@ -351,6 +355,7 @@ describe('coct_municipal_rates tool & AgentEngine execution', () => {
   it('surfaces checkValuationSanityZar warnings for millions shorthand and unusually low ZAR amounts', async () => {
     const deps: AgentEngineDeps = {
       fetch: makeArcGisZoningFetch('SR1'),
+      resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
       now: () => new Date('2026-12-29T10:00:00Z'),
       newId: () => 'id-5',
     };

@@ -51,6 +51,7 @@ async function buildSampleRatesPayload(
 ): Promise<CoctMunicipalRatesPayload> {
   const stubDeps: AgentEngineDeps = {
     fetch: (async () => new Response('{}')) as unknown as typeof fetch,
+    resolveHost: async () => [{ address: '93.184.216.34', family: 4 }],
     now: () => new Date('2026-12-29T10:00:00Z'),
     newId: () => 'test-id',
   };
