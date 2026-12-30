@@ -64,6 +64,13 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-30 (billing webhook sealed dossier fulfillment): added idempotency fast-path,
+ *     Azure Blob availability guard (503 ARTIFACT_STORAGE_UNAVAILABLE), optional live CoCT
+ *     enrichment, fulfillAndStoreSealedDossier, and corrected PayFast custom_str1..5 parsing
+ *     in POST /api/billing/webhook, plus ReportSealStore.getSealById existence guards in
+ *     dispatchCommercialReceiptEmailSafely and POST /api/commercial/recovery/request.
+ *     NOTE: POST /api/billing/webhook and POST /api/commercial/webhook/payment remain separate
+ *     single-parcel webhook handlers and require follow-up consolidation to avoid future parity drift.
  *   - 2026-12-28 (bounded trust proxy + limiter checks): configured Express `trust proxy`
  *     immediately after `express()` via `resolveTrustProxySetting(process.env)` (default `1` in
  *     production, `false` outside production, fail-fast on permissive/invalid values) and removed
@@ -494,7 +501,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { createEngine } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
 import { retrieveBylawsAndNotes } from './src/server/rag/lexicalRagService.ts';
-import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
+import { ReportSealStore, type ReportSealStoreDeps } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
 import {
@@ -561,7 +568,7 @@ import {
 } from './src/services/commercial/CommercialRecoveryEmailService.ts';
 
 async function dispatchCommercialReceiptEmailSafely(params: {
-  db: CommercialRecoveryEmailServiceDeps['db'];
+  db: CommercialRecoveryEmailServiceDeps['db'] & ReportSealStoreDeps['db'];
   transactionId: string;
   buyerEmail: string;
   sealId: string;
@@ -573,9 +580,31 @@ async function dispatchCommercialReceiptEmailSafely(params: {
   amountZar?: number;
   alreadyProcessed?: boolean;
 }): Promise<void> {
-  if (params.alreadyProcessed || !params.entitlementToken || !params.sealId) {
+  if (params.alreadyProcessed || !params.entitlementToken || !params.sealId || !params.db) {
     return;
   }
+
+  let verifiedSealShortCode: string | undefined;
+  try {
+    const sealStore = new ReportSealStore({ db: params.db });
+    const existingSeal = await sealStore.getSealById(params.sealId);
+    if (!existingSeal) {
+      const safeSealId = String(params.sealId).replace(/[\r\n]/g, '');
+      console.warn(
+        `[Commercial Receipt] Skipping receipt email for missing seal=${safeSealId}`
+      );
+      return;
+    }
+    verifiedSealShortCode = existingSeal.shortCode;
+  } catch (sealErr: unknown) {
+    const msg = sealErr instanceof Error ? sealErr.message : String(sealErr);
+    const safeSealId = String(params.sealId).replace(/[\r\n]/g, '');
+    console.error(
+      `[Commercial Receipt] Seal verification failed for seal=${safeSealId}: ${msg}`
+    );
+    return;
+  }
+
   const apiBaseUrl = (
     process.env.API_BASE_URL ||
     process.env.APP_BASE_URL ||
@@ -587,7 +616,9 @@ async function dispatchCommercialReceiptEmailSafely(params: {
     'https://capewise.co.za'
   ).replace(/\/$/, '');
   const shortCode =
-    params.shortCode || `CW-${params.sealId.slice(0, 8).toUpperCase()}`;
+    params.shortCode ||
+    verifiedSealShortCode ||
+    `CW-${params.sealId.slice(0, 8).toUpperCase()}`;
   const downloadUrl = `${apiBaseUrl}/api/commercial/artifacts/${encodeURIComponent(params.sealId)}/download?token=${encodeURIComponent(params.entitlementToken)}`;
   const verificationUrl = `${appBaseUrl}/verify/${encodeURIComponent(params.sealId)}`;
 
@@ -3133,6 +3164,36 @@ async function startServer() {
     }
   });
 
+  // Shared helper: construct and reuse Azure Blob artifact store for commercial sealed dossiers
+  let cachedCommercialBlobStore: {
+    connectionString: string;
+    container: string;
+    store: AzureArtifactBlobStore;
+  } | null = null;
+
+  const getCommercialBlobStore = (): AzureArtifactBlobStore | null => {
+    const cfg = getAzureStorageConfig();
+    if (!cfg) {
+      cachedCommercialBlobStore = null;
+      return null;
+    }
+    if (
+      !cachedCommercialBlobStore ||
+      cachedCommercialBlobStore.connectionString !== cfg.connectionString ||
+      cachedCommercialBlobStore.container !== cfg.container
+    ) {
+      cachedCommercialBlobStore = {
+        connectionString: cfg.connectionString,
+        container: cfg.container,
+        store: new AzureArtifactBlobStore({
+          connectionString: cfg.connectionString,
+          container: cfg.container,
+        }),
+      };
+    }
+    return cachedCommercialBlobStore.store;
+  };
+
   // 2. Incoming PSP Webhook (PayFast ITN: recurring subscriptions & single-parcel dossiers)
   app.post("/api/billing/webhook", async (req, res) => {
     const db = getDb();
@@ -3217,14 +3278,114 @@ async function startServer() {
         });
       }
 
-      const pspReference = payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`;
+      // NOTE: POST /api/billing/webhook (single-parcel branch below) and
+      // POST /api/commercial/webhook/payment remain separate single-parcel webhook
+      // handlers to preserve checkout notifyUrl routing; follow-up consolidation is
+      // required to prevent future parity drift between the two handlers.
+      const pspReference = String(
+        payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`
+      ).trim();
+      const sessionId = String(
+        payload.sessionId || (payload.m_payment_id ? `pf_${payload.m_payment_id}` : pspReference)
+      ).trim();
       const amountZar = Number(payload.amount_gross || payload.amountZar || 199);
-      const status = (payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE') ? 'COMPLETE' : (payload.status || 'FAILED');
+      const rawPaymentStatus = String(payload.payment_status || payload.status || 'FAILED')
+        .trim()
+        .toUpperCase();
+      const status =
+        rawPaymentStatus === 'COMPLETE'
+          ? 'COMPLETE'
+          : rawPaymentStatus === 'CANCELLED'
+            ? 'CANCELLED'
+            : 'FAILED';
       const rawBuyerEmail = String(payload.email_address || payload.buyerEmail || '').trim();
       const buyerEmail = rawBuyerEmail || 'buyer@example.com';
-      const custom_str1 = payload.custom_str1 || payload.uid;
-      const custom_str2 = payload.custom_str2 || payload.sg26;
-      const custom_str3 = payload.custom_str3 || payload.profile || 'TIER_1_FACTUAL';
+      const erfNumber = String(payload.custom_str1 || payload.erfNumber || '').trim();
+      const suburb = String(payload.custom_str2 || payload.suburb || 'Cape Town').trim();
+      const profile = (
+        String(payload.custom_str3 || payload.profile || 'TIER_1_FACTUAL').trim() ===
+        'TIER_2_FEASIBILITY'
+          ? 'TIER_2_FEASIBILITY'
+          : 'TIER_1_FACTUAL'
+      ) as DossierProfile;
+      const sg26 =
+        payload.custom_str4 || payload.sg26
+          ? String(payload.custom_str4 || payload.sg26).trim()
+          : undefined;
+      const uid =
+        payload.custom_str5 || payload.uid
+          ? String(payload.custom_str5 || payload.uid).trim()
+          : undefined;
+
+      if (status !== 'COMPLETE') {
+        return res.status(200).json({
+          received: true,
+          success: false,
+          alreadyProcessed: false,
+        });
+      }
+
+      // Idempotency fast-path: skip PDF regeneration and duplicate email dispatch on replay
+      if (pspReference) {
+        const existingTx = await Promise.race([
+          db.collection('commercial_transactions').doc(pspReference).get(),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
+          ),
+        ]);
+        if (existingTx.exists) {
+          const existingData = existingTx.data() as Record<string, any>;
+          if (existingData?.status === 'PAID' || existingData?.status === 'PROCESSING') {
+            return res.status(200).json({
+              received: true,
+              success: true,
+              alreadyProcessed: true,
+              entitlementToken: existingData.entitlementToken,
+              sealId: existingData.sealId,
+            });
+          }
+        }
+      }
+
+      const blobStore = getCommercialBlobStore();
+      if (!blobStore) {
+        return res.status(503).json({
+          error: 'Artifact storage is not configured on this server',
+          code: 'ARTIFACT_STORAGE_UNAVAILABLE',
+        });
+      }
+
+      // Enrich with live CoCT parcel metadata when available (non-fatal if upstream times out during webhook)
+      let liveParcel: Awaited<ReturnType<typeof lookupLiveCoctErf>> | null = null;
+      if (erfNumber) {
+        try {
+          liveParcel = await lookupLiveCoctErf(erfNumber, suburb);
+        } catch {
+          liveParcel = null;
+        }
+      }
+      const matchedParcel = liveParcel?.status === 'found' ? liveParcel.parcel : null;
+
+      const sealStore = new ReportSealStore({ db });
+      const fulfilled = await Promise.race([
+        fulfillAndStoreSealedDossier(
+          {
+            erfNumber: matchedParcel?.erfNumber || erfNumber,
+            suburb: matchedParcel?.suburb || suburb,
+            profile,
+            sg26Code: matchedParcel?.sg26Code || sg26,
+            extentM2: matchedParcel?.extentM2,
+            zoningCode: matchedParcel?.zoning,
+            address: matchedParcel?.address,
+            coordinates: matchedParcel?.coordinates,
+            tenantId: uid ? `tenant_${uid}` : 'public',
+          },
+          { sealStore, blobStore }
+        ),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 15000)
+        ),
+      ]);
 
       // A Firestore transaction never rejects when the backend is unreachable — it
       // never settles, so the webhook would hang with no response at all. Bound
@@ -3232,15 +3393,16 @@ async function startServer() {
       const result = await Promise.race([
         paymentService.processWebhookPayment({
           pspReference,
-          sessionId: payload.sessionId || pspReference,
+          sessionId,
           amountZar,
-          status: status as any,
+          status: 'COMPLETE',
           buyerEmail,
-          uid: custom_str1,
-          sg26: custom_str2,
-          erfNumber: payload.item_name || 'Parcel',
-          suburb: 'Cape Town',
-          profile: custom_str3 as DossierProfile,
+          uid,
+          sg26: fulfilled.sealRecord.parcelId,
+          erfNumber: fulfilled.sealRecord.erfNumber,
+          suburb: fulfilled.sealRecord.allotmentArea,
+          profile,
+          sealId: fulfilled.sealRecord.id,
         }),
         new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
@@ -3250,7 +3412,6 @@ async function startServer() {
       if (
         result.success &&
         !result.alreadyProcessed &&
-        result.sealId &&
         result.entitlementToken &&
         rawBuyerEmail
       ) {
@@ -3258,10 +3419,11 @@ async function startServer() {
           db,
           transactionId: result.orderId || pspReference,
           buyerEmail: rawBuyerEmail,
-          sealId: result.sealId,
+          sealId: fulfilled.sealRecord.id,
+          shortCode: fulfilled.sealRecord.shortCode,
           entitlementToken: result.entitlementToken,
-          erfNumber: typeof payload.item_name === 'string' ? payload.item_name : undefined,
-          suburb: 'Cape Town',
+          erfNumber: fulfilled.sealRecord.erfNumber,
+          suburb: fulfilled.sealRecord.allotmentArea,
           orderId: result.orderId || pspReference,
           amountZar,
           alreadyProcessed: result.alreadyProcessed,
@@ -3273,6 +3435,8 @@ async function startServer() {
         success: result.success,
         alreadyProcessed: result.alreadyProcessed,
         entitlementToken: result.entitlementToken,
+        sealId: result.sealId,
+        shortCode: fulfilled.sealRecord.shortCode,
       });
     } catch (err) {
       console.error('[Billing] Webhook error:', err);
@@ -7516,35 +7680,8 @@ async function startServer() {
   // Profile B: R450 Feasibility + 3D Massing (mathematical pre-feasibility)
   // ---------------------------------------------------------------------------
 
-  // Helper: construct and reuse Azure Blob artifact store for commercial sealed dossiers
-  let cachedCommercialBlobStore: {
-    connectionString: string;
-    container: string;
-    store: AzureArtifactBlobStore;
-  } | null = null;
-
-  const getCommercialBlobStore = (): AzureArtifactBlobStore | null => {
-    const cfg = getAzureStorageConfig();
-    if (!cfg) {
-      cachedCommercialBlobStore = null;
-      return null;
-    }
-    if (
-      !cachedCommercialBlobStore ||
-      cachedCommercialBlobStore.connectionString !== cfg.connectionString ||
-      cachedCommercialBlobStore.container !== cfg.container
-    ) {
-      cachedCommercialBlobStore = {
-        connectionString: cfg.connectionString,
-        container: cfg.container,
-        store: new AzureArtifactBlobStore({
-          connectionString: cfg.connectionString,
-          container: cfg.container,
-        }),
-      };
-    }
-    return cachedCommercialBlobStore.store;
-  };
+  // getCommercialBlobStore is defined above POST /api/billing/webhook so both
+  // billing and commercial fulfillment routes share the same Azure Blob store helper.
 
   // 4a. Pre-payment erf lookup — live City of Cape Town ArcGIS cadastre query.
   // Fails closed with 409 when multiple suburbs share the same erf number, and
@@ -8233,6 +8370,11 @@ async function startServer() {
           }
         }
 
+        const candidateTxs: Array<Record<string, unknown>> = [];
+        if (matchedTx) {
+          candidateTxs.push(matchedTx);
+        }
+
         if (!matchedTx && erfQuery) {
           const normalizedErf = erfQuery.replace(/^erf\s*/i, '').trim();
           if (normalizedErf) {
@@ -8247,18 +8389,33 @@ async function startServer() {
               .sort((a: Record<string, unknown>, b: Record<string, unknown>) =>
                 String(b.paidAt || '').localeCompare(String(a.paidAt || ''))
               );
-            matchedTx = erfMatches[0];
+            candidateTxs.push(...erfMatches);
           }
         }
 
-        if (matchedTx && typeof matchedTx.sealId === 'string') {
-          resolvedSealId = matchedTx.sealId.trim();
-          const seal = await sealStore.getSealById(resolvedSealId);
+        matchedTx = undefined;
+        for (const candidateTx of candidateTxs) {
+          if (typeof candidateTx.sealId !== 'string') continue;
+          const candidateSealId = candidateTx.sealId.trim();
+          if (!candidateSealId) continue;
+          const seal = await sealStore.getSealById(candidateSealId);
+          if (!seal) {
+            const safeSealId = String(candidateSealId).replace(/[\r\n]/g, '');
+            console.warn(
+              `[Commercial Recovery] Skipping transaction with missing seal=${safeSealId}`
+            );
+            continue;
+          }
+          matchedTx = candidateTx;
+          resolvedSealId = seal.id || candidateSealId;
           resolvedShortCode =
-            seal?.shortCode || `CW-${resolvedSealId.slice(0, 8).toUpperCase()}`;
+            seal.shortCode || `CW-${resolvedSealId.slice(0, 8).toUpperCase()}`;
           resolvedParcelId =
-            seal?.parcelId ||
-            (typeof matchedTx.sg26 === 'string' && matchedTx.sg26.trim() ? matchedTx.sg26.trim() : undefined);
+            seal.parcelId ||
+            (typeof candidateTx.sg26 === 'string' && candidateTx.sg26.trim()
+              ? candidateTx.sg26.trim()
+              : undefined);
+          break;
         }
       }
 

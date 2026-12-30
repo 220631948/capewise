@@ -805,5 +805,52 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(isValidOrderLookupToken('pf_ord_' + 'g'.repeat(32)), false);
       assert.equal(isValidOrderLookupToken(''), false);
     });
+
+    test('26. createCheckoutSession maps erfNumber/suburb/profile/sg26/uid to PayFast custom_str1..5', async () => {
+      const pfProvider = new PayFastPaymentProvider({
+        merchantId: '10000100',
+        merchantKey: '46f0cd694581a',
+        passphrase: 'test_passphrase_secret',
+        isSandbox: true,
+      });
+      const pfGateway = new PaymentGatewayService({
+        provider: pfProvider,
+        db: mockDb as any,
+        secretKey,
+      });
+
+      const authedSession = await pfGateway.createCheckoutSession({
+        profile: 'TIER_2_FEASIBILITY',
+        erfNumber: '55443',
+        suburb: 'Claremont',
+        buyerEmail: 'investor@example.com',
+        uid: 'uid_buyer_42',
+        sg26: 'C01600070005544300000',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+
+      const authedUrl = new URL(authedSession.checkoutUrl);
+      assert.equal(authedUrl.searchParams.get('custom_str1'), '55443');
+      assert.equal(authedUrl.searchParams.get('custom_str2'), 'Claremont');
+      assert.equal(authedUrl.searchParams.get('custom_str3'), 'TIER_2_FEASIBILITY');
+      assert.equal(authedUrl.searchParams.get('custom_str4'), 'C01600070005544300000');
+      assert.equal(authedUrl.searchParams.get('custom_str5'), 'uid_buyer_42');
+
+      const anonSession = await pfGateway.createCheckoutSession({
+        profile: 'TIER_1_FACTUAL',
+        erfNumber: '55443',
+        suburb: 'Claremont',
+        buyerEmail: 'investor@example.com',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+      const anonUrl = new URL(anonSession.checkoutUrl);
+      assert.equal(anonUrl.searchParams.get('custom_str1'), '55443');
+      assert.equal(anonUrl.searchParams.get('custom_str2'), 'Claremont');
+      assert.equal(anonUrl.searchParams.get('custom_str3'), 'TIER_1_FACTUAL');
+      assert.equal(anonUrl.searchParams.get('custom_str4'), null);
+      assert.equal(anonUrl.searchParams.get('custom_str5'), null);
+    });
   });
 });
