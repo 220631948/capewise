@@ -34,6 +34,7 @@
  *   - ./osmGeocoder (createOsmGeocoderTool)
  *   - ./evidenceCompile (evidenceCompileTool)
  *   - ./taxUdzSimulator (createTaxUdzSimulatorTool)
+ *   - ./coctMunicipalRates (createCoctMunicipalRatesTool)
  *   - ../types (CapeWiseTool, AgentEngineDeps)
  *
  * DATA FLOW:
@@ -62,6 +63,8 @@
  *     embedded credential rejection, and manual 3xx redirect blocking).
  *   - 2026-12-29: Registered thin underwriting adapter pack (valuation_estimate,
  *     site_assembly_evaluate, parcel_mcda_compare; all Tier-0, zero-cent, zero egress).
+ *   - 2026-12-29: Registered coct_municipal_rates (Tier-0, zero-cent, zero-egress
+ *     CoCT FY2026/27 post-SAPOA and FY2025 municipal rates calculator).
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its
@@ -91,6 +94,7 @@ import { createCctComparablesTool } from './cctComparables';
 import { floodRiskTool } from './floodRisk';
 import { createDevelopmentPrecedentTool } from './developmentPrecedent';
 import { createHeritageLookupTool } from './heritageLookup';
+import { createCoctMunicipalRatesTool } from './coctMunicipalRates';
 import { createBylawRagSearchTool } from './bylawRagSearch';
 import { valuationEstimateTool } from './valuationEstimate';
 import { siteAssemblyEvaluateTool } from './siteAssemblyEvaluate';
@@ -138,6 +142,7 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'flood_risk',
   'development_precedent',
   'heritage_lookup',
+  'coct_municipal_rates',
   'bylaw_rag_search',
   'valuation_estimate',
   'site_assembly_evaluate',
@@ -315,6 +320,7 @@ export function createDefaultRegistry(
     widen(floodRiskTool),
     buildToolWithEgressGuard(createDevelopmentPrecedentTool, deps),
     buildToolWithEgressGuard(createHeritageLookupTool, deps),
+    buildToolWithEgressGuard(createCoctMunicipalRatesTool, deps),
     buildToolWithEgressGuard(createBylawRagSearchTool, deps),
     widen(valuationEstimateTool),
     widen(siteAssemblyEvaluateTool),
