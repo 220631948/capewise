@@ -238,6 +238,12 @@ jobs:
       - name: Verify no committed conflict markers
         run: node scripts/qa/verify-no-conflict-markers.mjs
 
+      # Superseded trunk hotfix & vite.config.ts isolation guard: blocks PRs that
+      # re-introduce already-merged trunk hotfix hunks or piggyback vite.config.ts
+      # edits onto unrelated feature branches.
+      - name: Verify no superseded hotfix duplication
+        run: npm run qa:hotfix-guard
+
       # Test-script manifest integrity. Node v22 `node --test` exits 0 without warning on
       # nonexistent test paths when at least one valid test file also runs, so stray runner
       # tokens or deleted test paths in package.json otherwise slip through CI silently.

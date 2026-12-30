@@ -49,6 +49,7 @@ scripts/deploy
 scripts/quality/
 scripts/package-azure-artifact.sh
 vite.config
+config/viteChunkRules.ts
 eslint.config.js
 package.json
 package-lock.json

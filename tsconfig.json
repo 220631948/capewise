@@ -24,6 +24,6 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["src/**/*", "server.ts", "bin/**/*"],
+  "include": ["src/**/*", "server.ts", "bin/**/*", "config/**/*"],
   "exclude": ["node_modules", "dist", "scripts/**/*"]
 }

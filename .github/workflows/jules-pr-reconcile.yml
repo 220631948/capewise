@@ -126,7 +126,7 @@ jobs:
           OPEN_PRS=$(gh pr list \
             --repo "$GITHUB_REPOSITORY" \
             --state open \
-            --limit 100 \
+            --limit 1000 \
             --json number,title,headRefName,baseRefName,mergeable,changedFiles \
             2>/dev/null || echo "[]")
 
@@ -203,6 +203,7 @@ jobs:
             HAS_SERVER_TS=0
             HAS_PKG_JSON=0
             HAS_PKG_LOCK=0
+            HAS_VITE_CONFIG=0
 
             if [[ -n "$CONFLICT_FILES" ]]; then
               while IFS= read -r file; do
@@ -222,6 +223,9 @@ jobs:
                   src/pages/app/*)
                     HAS_PAGES_APP=1
                     ;;
+                  vite.config.ts | config/viteChunkRules.ts)
+                    HAS_VITE_CONFIG=1
+                    ;;
                 esac
               done <<< "$CONFLICT_FILES"
             fi
@@ -231,6 +235,7 @@ jobs:
             [[ "$HAS_SERVER_TS" -eq 1 ]] && HOT_TAGS+=("conflict:server-ts")
             [[ "$HAS_CI_YML" -eq 1 ]] && HOT_TAGS+=("conflict:ci-yml")
             [[ "$HAS_PAGES_APP" -eq 1 ]] && HOT_TAGS+=("conflict:pages-app")
+            [[ "$HAS_VITE_CONFIG" -eq 1 ]] && HOT_TAGS+=("conflict:vite-config")
 
             HOT_COUNT=${#HOT_TAGS[@]}
 
@@ -344,9 +349,9 @@ jobs:
           OPEN_PRS=$(gh pr list \
             --repo "${{ github.repository }}" \
             --state open \
-            --limit 100 \
+            --limit 1000 \
             --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid,state \
-            2>&1)
+            2>/dev/null | jq -c '.' || echo "[]")
 
           PR_COUNT=$(echo "$OPEN_PRS" | jq 'length')
           echo "Found $PR_COUNT open PRs" >> "$GITHUB_STEP_SUMMARY"

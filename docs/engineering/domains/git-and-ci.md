@@ -161,6 +161,7 @@ The downstream `reconcile` job (`pull-requests: write`) syncs conflict labels an
 | `conflict:server-ts` | Conflict touches `server.ts` |
 | `conflict:ci-yml` | Conflict touches `.github/workflows/ci.yml` |
 | `conflict:pages-app` | Conflict touches `src/pages/app/` |
+| `conflict:vite-config` | Conflict touches `vite.config.ts` or `config/viteChunkRules.ts` |
 | `conflict-wave:1` | Disjoint or small conflicts (≤10 changed files, ≤3 conflicts, no hot-file collisions, or small Dependabot manifest bumps) — resolve first |
 | `conflict-wave:2` | Targeted backend/manifest/catalog conflicts (≤20 changed files) — resolve after Wave 1 |
 | `conflict-wave:3` | Multi-file UI, accessibility, or CI workflow refactors (21–100 changed files, or touching `src/pages/app/` or `.github/workflows/ci.yml`) |
