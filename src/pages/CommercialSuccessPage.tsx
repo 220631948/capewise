@@ -33,6 +33,8 @@
  *   Output: Verified sealed PDF download and verification links
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Forwarded orderRef query parameter into /support/report-recovery links on
+ *     timeout and error states so fallback recovery pre-fills automatically.
  *   - 2026-12-26: Bounded PENDING order polling to 20 attempts (60s at 3s intervals),
  *     handled explicit FAILED/CANCELLED statuses immediately, and added delayed-confirmation
  *     recovery UI with manual Check again, /support/report-recovery, and /support links.
@@ -120,6 +122,14 @@ export const CommercialSuccessPage: React.FC = () => {
     searchParams.get('ref') ||
     searchParams.get('m_payment_id') ||
     '';
+  const recoveryPath = orderRef
+    ? `/support/report-recovery?orderRef=${encodeURIComponent(orderRef)}`
+    : '/support/report-recovery';
+  const expiredRecoveryPath = entitlement?.sealId
+    ? `/support/report-recovery?sealId=${encodeURIComponent(entitlement.sealId)}&reason=TOKEN_EXPIRED`
+    : orderRef
+      ? `/support/report-recovery?orderRef=${encodeURIComponent(orderRef)}&reason=TOKEN_EXPIRED`
+      : '/support/report-recovery?reason=TOKEN_EXPIRED';
 
   const checkOrderStatus = useCallback(async (ref: string) => {
     if (!ref) {
@@ -245,17 +255,17 @@ export const CommercialSuccessPage: React.FC = () => {
   return (
     <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
       <Breadcrumb className="mb-8 max-w-2xl mx-auto">
-        <BreadcrumbList className="gap-2 sm:gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider">
+        <BreadcrumbList className="gap-2 sm:gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider">
           <BreadcrumbItem>
-            <BreadcrumbLink asChild className="gap-1 text-surface-200 hover:text-surface-50">
+            <BreadcrumbLink asChild className="gap-1 text-fg-secondary hover:text-fg-primary">
               <Link to="/">
                 <ArrowRight className="w-3 h-3 rotate-180" aria-hidden="true" /> Home
               </Link>
             </BreadcrumbLink>
           </BreadcrumbItem>
-          <BreadcrumbSeparator className="text-surface-200" />
+          <BreadcrumbSeparator className="text-fg-secondary" />
           <BreadcrumbItem>
-            <BreadcrumbPage className="font-normal text-surface-200">Payment Complete</BreadcrumbPage>
+            <BreadcrumbPage className="font-normal text-fg-secondary">Payment Complete</BreadcrumbPage>
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>
@@ -344,7 +354,7 @@ export const CommercialSuccessPage: React.FC = () => {
                 Check again
               </button>
               <Link
-                to="/support/report-recovery"
+                to={recoveryPath}
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 text-sm font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Report Recovery
@@ -377,7 +387,7 @@ export const CommercialSuccessPage: React.FC = () => {
             <div className="flex flex-wrap gap-3">
               {isExpired ? (
                 <Link
-                  to={`/support/report-recovery${entitlement?.sealId ? `?sealId=${encodeURIComponent(entitlement.sealId)}&reason=TOKEN_EXPIRED` : '?reason=TOKEN_EXPIRED'}`}
+                  to={expiredRecoveryPath}
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-surface-50 hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Go to Report Recovery
@@ -394,7 +404,7 @@ export const CommercialSuccessPage: React.FC = () => {
                     Try again
                   </button>
                   <Link
-                    to="/support/report-recovery"
+                    to={recoveryPath}
                     className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-surface-700 bg-surface-800 px-4 text-sm font-semibold text-surface-100 hover:bg-surface-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     Report Recovery

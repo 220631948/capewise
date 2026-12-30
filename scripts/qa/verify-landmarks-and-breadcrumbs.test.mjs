@@ -88,6 +88,8 @@ const BREADCRUMB_PAGES = [
   'src/pages/ReportRecoveryPage.tsx',
   'src/pages/SupportPage.tsx',
   'src/pages/RatesCalculatorPage.tsx',
+  'src/pages/SecondDwellingScreenerPage.tsx',
+  'src/pages/StrScreenerPage.tsx',
   'src/pages/CommercialCancelPage.tsx',
   'src/pages/CommercialSuccessPage.tsx',
   'src/pages/app/ValuationAppealsPage.tsx',

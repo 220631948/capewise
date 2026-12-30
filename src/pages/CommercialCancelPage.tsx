@@ -88,17 +88,17 @@ export const CommercialCancelPage: React.FC = () => {
   return (
     <div className="public-editorial min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
       <Breadcrumb className="mb-8 max-w-2xl mx-auto">
-        <BreadcrumbList className="gap-2 sm:gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider">
+        <BreadcrumbList className="gap-2 sm:gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider">
           <BreadcrumbItem>
-            <BreadcrumbLink asChild className="gap-1 text-surface-200 hover:text-surface-50">
+            <BreadcrumbLink asChild className="gap-1 text-fg-secondary hover:text-fg-primary">
               <Link to="/">
                 <ArrowRight className="w-3 h-3 rotate-180" aria-hidden="true" /> Home
               </Link>
             </BreadcrumbLink>
           </BreadcrumbItem>
-          <BreadcrumbSeparator className="text-surface-200" />
+          <BreadcrumbSeparator className="text-fg-secondary" />
           <BreadcrumbItem>
-            <BreadcrumbPage className="font-normal text-surface-200">Checkout Cancelled</BreadcrumbPage>
+            <BreadcrumbPage className="font-normal text-fg-secondary">Checkout Cancelled</BreadcrumbPage>
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>

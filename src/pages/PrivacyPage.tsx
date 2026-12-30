@@ -12,7 +12,8 @@
  *     preferences, parcels searched, uploaded datasets)
  *   - State retention periods and deletion mechanics per category
  *   - State third-party sharing (CoCT open data read-only; Azure Blob
- *     for the visitor's own uploads only; GA4 denied by default)
+ *     for the visitor's own uploads only; GA4 denied by default; operational
+ *     sub-processors listed in the POPIA Section 72 register)
  *   - POPIA consent posture (analytics consent denied until granted)
  *   - Provide clear links back to Home and to /support
  *
@@ -34,6 +35,10 @@
  *   Input: none (static copy). Output: rendered policy page.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Expanded POPIA Section 72 register to all thirteen processors
+ *     (adding Resend, Stripe, PayFast, OpenCage, OpenStreetMap Nominatim,
+ *     Google Meet, and Google Maps Platform) and aligned third-party sharing
+ *     and parcel search disclosures.
  *   - 2026-11-30: Replaced page-owned <main id="main-content"> with <div>;
  *     PublicLayout owns the sole top-level <main> landmark, fixing
  *     landmark-main-is-top-level / landmark-no-duplicate-main /
@@ -75,17 +80,17 @@ export const PrivacyPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-surface-950 text-surface-100 py-12 px-4 sm:px-6 lg:px-8">
       <Breadcrumb className="mb-8">
-        <BreadcrumbList className="gap-2 sm:gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider">
+        <BreadcrumbList className="gap-2 sm:gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider">
           <BreadcrumbItem>
-            <BreadcrumbLink asChild className="gap-1 text-surface-200 hover:text-surface-50">
+            <BreadcrumbLink asChild className="gap-1 text-fg-secondary hover:text-fg-primary">
               <Link to="/">
                 <LinkIcon className="w-3 h-3" aria-hidden="true" /> Home
               </Link>
             </BreadcrumbLink>
           </BreadcrumbItem>
-          <BreadcrumbSeparator className="text-surface-200" />
+          <BreadcrumbSeparator className="text-fg-secondary" />
           <BreadcrumbItem>
-            <BreadcrumbPage className="font-normal text-surface-200">Privacy</BreadcrumbPage>
+            <BreadcrumbPage className="font-normal text-fg-secondary">Privacy</BreadcrumbPage>
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>
@@ -155,7 +160,7 @@ export const PrivacyPage: React.FC = () => {
                 <div>
                   <h3 className="font-semibold text-surface-200">Parcels you search</h3>
                   <p className="text-sm text-surface-300">
-                    Erf numbers and parcel queries you look up on the map. Used only to render your results; not shared with third parties.
+                    Erf numbers, addresses, and parcel queries you look up on the map. Used to render your results; address and place lookups query the geocoding and mapping providers disclosed in the Section 72 register below.
                   </p>
                   <p className="text-xs text-surface-300 mt-1">
                     <strong>Retained:</strong> Session only unless saved to a project or bookmark.{' '}
@@ -210,31 +215,31 @@ export const PrivacyPage: React.FC = () => {
             <Table disableWrapper aria-labelledby="privacy-data-recipients-heading" className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-surface-800">
-                  <TableHead className="h-auto px-0 pb-2 text-surface-200 font-mono font-bold">Recipient</TableHead>
-                  <TableHead className="h-auto px-0 pb-2 text-surface-200 font-mono font-bold">What is shared</TableHead>
+                  <TableHead className="h-auto px-0 pb-2 pr-4 text-surface-200 font-mono font-bold">Recipient</TableHead>
+                  <TableHead className="h-auto px-0 pb-2 pr-4 text-surface-200 font-mono font-bold">What is shared</TableHead>
                   <TableHead className="h-auto px-0 pb-2 text-surface-200 font-mono font-bold">Purpose</TableHead>
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-800">
                 <tr>
-                  <td className="py-3 text-surface-200 font-mono">City of Cape Town open data</td>
-                  <td className="py-3 text-surface-300">Nothing from you</td>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">City of Cape Town open data</td>
+                  <td className="py-3 pr-4 text-surface-300">Nothing from you</td>
                   <td className="py-3 text-surface-300">Read-only municipal layers (parcels, zoning, valuation) served to all users.</td>
                 </tr>
                 <tr>
-                  <td className="py-3 text-surface-200 font-mono">Azure Blob Storage</td>
-                  <td className="py-3 text-surface-300">Only datasets you choose to upload</td>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">Azure Blob Storage</td>
+                  <td className="py-3 pr-4 text-surface-300">Only datasets you choose to upload</td>
                   <td className="py-3 text-surface-300">Private storage under <code className="font-mono text-surface-200">users/{'uid'}/</code>; accessed via short-lived SAS tokens.</td>
                 </tr>
                 <tr>
-                  <td className="py-3 text-surface-200 font-mono">Google Analytics (GA4)</td>
-                  <td className="py-3 text-surface-300">Nothing unless you consent</td>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">Google Analytics (GA4)</td>
+                  <td className="py-3 pr-4 text-surface-300">Nothing unless you consent</td>
                   <td className="py-3 text-surface-300">Consent is denied by default; no beacon fires until you grant it in settings.</td>
                 </tr>
                 <tr>
-                  <td className="py-3 text-surface-200 font-mono">Other third parties</td>
-                  <td className="py-3 text-surface-300">None</td>
-                  <td className="py-3 text-surface-300">We do not sell, rent, or share your personal data with advertisers or data brokers.</td>
+                  <td className="py-3 pr-4 text-surface-200 font-mono">Operational sub-processors</td>
+                  <td className="py-3 pr-4 text-surface-300">Transactional email, payment checkout, geocoding/mapping queries, and user-initiated workspace integrations (see Section 72 register below)</td>
+                  <td className="py-3 text-surface-300">Deliver invites, recovery links, commercial checkout, address/place lookups, and requested meetings. We do not sell, rent, or share your personal data with advertisers or data brokers.</td>
                 </tr>
               </tbody>
             </Table>
@@ -298,6 +303,48 @@ export const PrivacyPage: React.FC = () => {
                   <td className="py-2.5 pr-3 text-surface-300">Google Cloud (opt-in only)</td>
                   <td className="py-2.5 pr-3 text-surface-300">Aggregated telemetry only after explicit consent</td>
                   <td className="py-2.5 text-surface-300">Denied by default under POPIA consent controls</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Resend</td>
+                  <td className="py-2.5 pr-3 text-surface-300">United States (Resend API)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Transactional workspace invite and commercial dossier recovery emails, subject lines, and single-use claim or download links</td>
+                  <td className="py-2.5 text-surface-300">Resend Data Processing Addendum &amp; TLS encryption in transit</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Stripe</td>
+                  <td className="py-2.5 pr-3 text-surface-300">United States / Global (Stripe API)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Buyer email address, payment reference, order amount, and item metadata for international card checkout</td>
+                  <td className="py-2.5 text-surface-300">Stripe Data Processing Agreement, Standard Contractual Clauses &amp; TLS encryption</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">PayFast</td>
+                  <td className="py-2.5 pr-3 text-surface-300">South Africa (PayFast gateway)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Buyer email address, payment reference, order amount, item name, and parcel metadata (erf number, suburb, tier profile, SG26 code)</td>
+                  <td className="py-2.5 text-surface-300">Domestic South African processing under POPIA &amp; TLS encryption</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">OpenCage</td>
+                  <td className="py-2.5 pr-3 text-surface-300">European Union / Germany (OpenCage API)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">User-entered address strings, bulk CSV-uploaded addresses, and coordinates for forward and reverse geocoding</td>
+                  <td className="py-2.5 text-surface-300">EU GDPR adequacy under POPIA Section 72 &amp; TLS encryption</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">OpenStreetMap Nominatim</td>
+                  <td className="py-2.5 pr-3 text-surface-300">European Union / Global (OSM Foundation)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Free-text address queries, bulk CSV fallback addresses, and coordinates for geocoding lookups</td>
+                  <td className="py-2.5 text-surface-300">Public geocoding service limited to address and coordinate queries without account identifiers &amp; TLS encryption</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Meet</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Google Cloud global endpoints</td>
+                  <td className="py-2.5 pr-3 text-surface-300">User-initiated Google Workspace OAuth bearer tokens transmitted to create meeting spaces on request</td>
+                  <td className="py-2.5 text-surface-300">User-authorized OAuth scope, Google Cloud DPA &amp; TLS encryption</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Maps Platform (Places, Address Validation, and Routes)</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Google Cloud global endpoints</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Address autocomplete inputs, validation queries, parcel coordinates, place IDs, and origin-destination routes</td>
+                  <td className="py-2.5 text-surface-300">Google Cloud Data Processing Addendum &amp; TLS encryption</td>
                 </tr>
               </tbody>
             </Table>
