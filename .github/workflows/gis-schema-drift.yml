@@ -1,0 +1,133 @@
+# ============================================================
+# FILE: .github/workflows/gis-schema-drift.yml
+# PURPOSE:
+#   Weekly scheduled and manually dispatchable live verification of upstream
+#   CoCT and WCG GIS schemas against CapeWise registries and the committed
+#   src/registry/gisContractSnapshot.json snapshot.
+#
+# RESPONSIBILITIES:
+#   - Run `npm run verify:gis-catalog -- --report=gis-drift-report.json`
+#   - Upload the JSON drift report artifact on every run
+#   - On failure/drift, open or update a single deduplicated GitHub issue
+#     labeled `gis-drift` with exact field, layer-ID, and geometry diffs
+#   - Never auto-commit snapshot updates (human review required)
+#
+# SECURITY:
+#   - Top-level permissions are read-only (`contents: read`)
+#   - `issues: write` is granted ONLY to the `report-drift-issue` job
+#   - All third-party GitHub Actions are pinned to 40-char commit SHAs
+#   - `persist-credentials: false` on all checkout steps
+# ============================================================
+name: GIS Schema Drift Check
+
+on:
+  schedule:
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe-gis-schemas:
+    name: Probe live GIS schemas
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      drift_detected: ${{ steps.verify.outputs.drift_detected }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
+
+      - name: Verify live GIS catalog against snapshot
+        id: verify
+        shell: bash
+        run: |
+          set +e
+          npm run verify:gis-catalog -- --report=gis-drift-report.json
+          STATUS=$?
+          set -e
+          if [ "$STATUS" -ne 0 ]; then
+            echo "drift_detected=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "drift_detected=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload GIS drift report artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gis-drift-report
+          path: gis-drift-report.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Fail job when upstream GIS drift is detected
+        if: steps.verify.outputs.drift_detected == 'true'
+        shell: bash
+        run: |
+          echo "Upstream GIS schema drift detected. See gis-drift-report artifact and automated issue."
+          exit 1
+
+  report-drift-issue:
+    name: Create or update deduplicated drift issue
+    needs: probe-gis-schemas
+    if: always() && needs.probe-gis-schemas.outputs.drift_detected == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download GIS drift report artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gis-drift-report
+          path: .
+
+      - name: Format drift issue body
+        shell: bash
+        run: |
+          node scripts/format-gis-drift-issue.mjs gis-drift-report.json > drift-issue-body.md
+
+      - name: Open or update deduplicated GitHub issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_LABEL: gis-drift
+          ISSUE_TITLE: 'GIS schema drift detected against committed contract snapshot'
+        run: |
+          gh label create "$ISSUE_LABEL" \
+            --description "Automated upstream CoCT/WCG GIS schema drift alerts" \
+            --color "D93F0B" \
+            --force
+
+          EXISTING_NUMBER="$(gh issue list \
+            --label "$ISSUE_LABEL" \
+            --state open \
+            --limit 1 \
+            --json number \
+            --jq '.[0].number // empty')"
+
+          if [ -n "$EXISTING_NUMBER" ]; then
+            gh issue edit "$EXISTING_NUMBER" --title "$ISSUE_TITLE" --body-file drift-issue-body.md
+            echo "Updated existing GIS drift issue #$EXISTING_NUMBER"
+          else
+            gh issue create --title "$ISSUE_TITLE" --label "$ISSUE_LABEL" --body-file drift-issue-body.md
+          fi

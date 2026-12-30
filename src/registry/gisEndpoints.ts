@@ -57,6 +57,12 @@ export interface ArcGisLayerEndpoint {
   readonly url: string;
 }
 
+export interface ArcGisMapServerExportEndpoint {
+  readonly serviceUrl: string;
+  readonly layerIds: readonly number[];
+  readonly exportUrlTemplate: string;
+}
+
 /** City of Cape Town ArcGIS Online organization FeatureServer base. */
 export const COCT_AGOL_ORG_BASE =
   'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services';
@@ -235,6 +241,18 @@ function makeLayerEndpoint(serviceUrl: string, layerId: number): ArcGisLayerEndp
   });
 }
 
+function makeMapServerExportEndpoint(
+  serviceUrl: string,
+  layerIds: readonly number[],
+): ArcGisMapServerExportEndpoint {
+  const frozenIds = Object.freeze([...layerIds]);
+  return Object.freeze({
+    serviceUrl,
+    layerIds: frozenIds,
+    exportUrlTemplate: `${serviceUrl}/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:${frozenIds.join(',')}&size=256,256&format=png32&transparent=true&f=image`,
+  });
+}
+
 /** Canonical CoCT ArcGIS Online FeatureServer roots. */
 export const COCT_AGOL_SERVICES = Object.freeze({
   property: coctAgolFeatureServer('Property'),
@@ -305,5 +323,13 @@ export const WCG_SERVICES = Object.freeze({
   planningCadastre: makeLayerEndpoint(
     wcgMapServer('SpatialDataWarehouse/SG_PlanningCadastre'),
     2,
+  ),
+  adminBoundaries: makeMapServerExportEndpoint(
+    wcgMapServer('SpatialDataWarehouse/AfriGIS_MainAdminBoundaries'),
+    [16, 18],
+  ),
+  provincialSpatialDevelopmentFrameworks: makeMapServerExportEndpoint(
+    wcgMapServer('DEADP/WC_Provincial_Spatial_Development_Frameworks'),
+    [24, 26, 28, 32, 33, 34],
   ),
 });

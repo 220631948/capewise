@@ -187,9 +187,12 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   },
   {
     id: 'electricity_substations',
-    name: 'Electricity Generation',
+    name: 'Electricity Generation & Distribution Districts',
     url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/0',
     color: '#fbbf24',
+    outlineColor: '#d97706',
+    outlineWidth: 1.5,
+    fillOpacity: 0.25,
     icon: 'zap',
     fields: '*',
   },

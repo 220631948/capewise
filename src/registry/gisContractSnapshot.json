@@ -1,0 +1,826 @@
+{
+  "schemaVersion": 1,
+  "curatedDatasets": {
+    "cct-air-quality-pm10": {
+      "serviceUrl": "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Air_Quality___Particulate_Matter(PM10)_2022_to_2024/FeatureServer",
+      "layerId": 0,
+      "upstreamName": "Air_Quality___Particulate_Matter(PM10)_2022_to_2024",
+      "geometryType": "table",
+      "arcgisGeometryType": null,
+      "fields": [
+        "Atlantis_AQM_Site_PM10_ug_m3_S_",
+        "Bellville_South_AQM_Site_PM10_ug_m3_S_",
+        "Date___Time",
+        "Foreshore_AQM_Site_PM10_ug_m3_S_",
+        "Goodwood_AQM_Station_PM10_ug_m3_S_",
+        "Khayelitsha_AQM_Site_PM10_ug_m3_S_",
+        "ObjectId",
+        "Plattekloof_AQM_Site_PM10_ug_m3_S_",
+        "Somerset_West_AQM_Site_PM10_ug_m3_S_",
+        "Tableview_AQM_Site_PM10_ug_m3_S_",
+        "Wallacedene_AQM_Site_PM10_ug_m3_S_"
+      ],
+      "keyFields": [
+        "Date___Time",
+        "Foreshore_AQM_Site_PM10_ug_m3_S_",
+        "Goodwood_AQM_Station_PM10_ug_m3_S_",
+        "Tableview_AQM_Site_PM10_ug_m3_S_"
+      ]
+    },
+    "cct-building-plans": {
+      "serviceUrl": "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Building_Plan_Approvals_2014_to_2025/FeatureServer",
+      "layerId": 0,
+      "upstreamName": "Building_Plan_Approvals_2014_to_2025",
+      "geometryType": "table",
+      "arcgisGeometryType": null,
+      "fields": [
+        "Amendment_Submission_Date",
+        "Approval_Date",
+        "Area_of_New_Work",
+        "Building_Work_Descri",
+        "Building_Work_Value",
+        "Case_ID",
+        "Case_Title",
+        "Case_Type",
+        "Commencement_Date",
+        "Completion_Date",
+        "District_Office__",
+        "ERF_Number",
+        "Financial_Year",
+        "First_Amendment_Request_Date",
+        "Latest_Amendment_Requested_On",
+        "Number_of_Units",
+        "ObjectId",
+        "OCC_Issued_Date",
+        "Plan_Category__",
+        "Primary_Category__",
+        "RDP___LCH_Indicator",
+        "Secondary_Category__",
+        "Service_Type__",
+        "Sub_council",
+        "Submission_Date",
+        "Suburb",
+        "Type_of_Work_Description",
+        "Ward_No"
+      ],
+      "keyFields": [
+        "Approval_Date",
+        "Building_Work_Value",
+        "Plan_Category__",
+        "Sub_council",
+        "Suburb"
+      ]
+    },
+    "cct-health-facilities": {
+      "serviceUrl": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer",
+      "layerId": 13,
+      "upstreamName": "Health Care Facilities",
+      "geometryType": "point",
+      "arcgisGeometryType": "esriGeometryPoint",
+      "fields": [
+        "ADR",
+        "CLS",
+        "NAME",
+        "OBJECTID",
+        "TYPE"
+      ],
+      "keyFields": [
+        "ADR",
+        "CLS",
+        "NAME",
+        "TYPE"
+      ]
+    },
+    "cct-land-parcels": {
+      "serviceUrl": "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer",
+      "layerId": 0,
+      "upstreamName": "Land Parcels",
+      "geometryType": "polygon",
+      "arcgisGeometryType": "esriGeometryPolygon",
+      "fields": [
+        "ADR_NO",
+        "ADR_NO_SFX",
+        "ALT_NAME",
+        "LU_LGL_STS_DSCR",
+        "LU_STR_NAME_TYPE",
+        "OBJECTID",
+        "OFC_SBRB_NAME",
+        "PRTY_NMBR",
+        "SG26_CODE",
+        "Shape__Area",
+        "Shape__Length",
+        "SL_LAND_PRCL_KEY",
+        "STR_NAME",
+        "SUB_CNCL_NMBR",
+        "WARD_NAME",
+        "ZONING"
+      ],
+      "keyFields": [
+        "OFC_SBRB_NAME",
+        "PRTY_NMBR",
+        "SG26_CODE",
+        "STR_NAME",
+        "SUB_CNCL_NMBR",
+        "ZONING"
+      ]
+    },
+    "cct-myciti-stations": {
+      "serviceUrl": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer",
+      "layerId": 10,
+      "upstreamName": "MyCiTi Bus Stops",
+      "geometryType": "point",
+      "arcgisGeometryType": "esriGeometryPoint",
+      "fields": [
+        "OBJECTID",
+        "STOP_DSCR",
+        "STOP_NAME",
+        "STOP_STS",
+        "STOP_TYPE"
+      ],
+      "keyFields": [
+        "STOP_DSCR",
+        "STOP_NAME",
+        "STOP_STS",
+        "STOP_TYPE"
+      ]
+    },
+    "cct-parking-zones": {
+      "serviceUrl": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer",
+      "layerId": 6,
+      "upstreamName": "PT1 Zones",
+      "geometryType": "polygon",
+      "arcgisGeometryType": "esriGeometryPolygon",
+      "fields": [
+        "AREA_HCTR",
+        "CMT",
+        "OBJECTID",
+        "PRK_ZONE",
+        "Shape__Area",
+        "Shape__Length",
+        "ST"
+      ],
+      "keyFields": [
+        "AREA_HCTR",
+        "CMT",
+        "PRK_ZONE",
+        "ST"
+      ]
+    },
+    "cct-property-disposals": {
+      "serviceUrl": "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property_Disposals_Jan_2025_to_June_2026/FeatureServer",
+      "layerId": 0,
+      "upstreamName": "Property_Disposals_Jan_2025_to_June_2026",
+      "geometryType": "table",
+      "arcgisGeometryType": null,
+      "fields": [
+        "AREA",
+        "AUCTION___DIRECT___CALL_FOR_ALT_PROP___VESTING",
+        "DATE_OF_FINAL_IPAC_COUNCIL_APPROVAL",
+        "DATE_OF_REGISTRATION",
+        "ERF_ERVEN_NO",
+        "EXTENT__M__",
+        "NEW_OWNERS_NAME",
+        "ObjectId",
+        "OFFICE___REGION",
+        "PURCHASE_PRICE__INCL_ESCALATION_WHERE_APPLICABLE_",
+        "SUBCOUNCIL",
+        "TOTAL__INCL_VAT____COC_COSTS_DEDUCTED_WHERE_APPLICABLE",
+        "USAGE__Buss_Res_Place_of_Worship__Garden_",
+        "VAT__15__"
+      ],
+      "keyFields": [
+        "AREA",
+        "AUCTION___DIRECT___CALL_FOR_ALT_PROP___VESTING",
+        "ERF_ERVEN_NO",
+        "PURCHASE_PRICE__INCL_ESCALATION_WHERE_APPLICABLE_",
+        "SUBCOUNCIL"
+      ]
+    },
+    "cct-public-libraries": {
+      "serviceUrl": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer",
+      "layerId": 15,
+      "upstreamName": "Libraries",
+      "geometryType": "point",
+      "arcgisGeometryType": "esriGeometryPoint",
+      "fields": [
+        "AREA_SQM",
+        "CTGY",
+        "MBRS",
+        "NAME",
+        "OBJECTID"
+      ],
+      "keyFields": [
+        "AREA_SQM",
+        "CTGY",
+        "MBRS",
+        "NAME"
+      ]
+    },
+    "cct-public-parks": {
+      "serviceUrl": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer",
+      "layerId": 3,
+      "upstreamName": "Parks",
+      "geometryType": "polygon",
+      "arcgisGeometryType": "esriGeometryPolygon",
+      "fields": [
+        "ACS_ADR",
+        "LU_PARK_TYPE",
+        "OBJECTID",
+        "PARK_NAME",
+        "PLAY_EQPM",
+        "Shape__Area",
+        "Shape__Length",
+        "SUB_AREA"
+      ],
+      "keyFields": [
+        "ACS_ADR",
+        "LU_PARK_TYPE",
+        "PARK_NAME",
+        "SUB_AREA"
+      ]
+    },
+    "cct-service-requests": {
+      "serviceUrl": "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Service_Requests_2023_until_20_May_2026/FeatureServer",
+      "layerId": 0,
+      "upstreamName": "Service_Requests_2023_until_20_May_2026",
+      "geometryType": "table",
+      "arcgisGeometryType": null,
+      "fields": [
+        "C3_Complaint_Type",
+        "Changed_on",
+        "Completed_Date",
+        "Created_On_Date",
+        "Notification",
+        "Notification_type",
+        "Notifications_Created",
+        "ObjectId",
+        "Sub_Council",
+        "Suburb",
+        "Ward",
+        "Work_Center",
+        "X_Y_Co_ordinate_1",
+        "X_Y_Co_ordinate_2"
+      ],
+      "keyFields": [
+        "C3_Complaint_Type",
+        "Completed_Date",
+        "Created_On_Date",
+        "Notification_type",
+        "Suburb"
+      ]
+    },
+    "cct-suburb-water-billing": {
+      "serviceUrl": "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Suburb_Level_Water_Billing_2021_to_March_2026/FeatureServer",
+      "layerId": 0,
+      "upstreamName": "Suburb_Level_Water_Billing_2021_to_March_2026",
+      "geometryType": "table",
+      "arcgisGeometryType": null,
+      "fields": [
+        "Amount",
+        "Billing_Class",
+        "Date",
+        "Number_of_Contract_accounts",
+        "Number_of_Records",
+        "ObjectId",
+        "Quantity",
+        "Suburb"
+      ],
+      "keyFields": [
+        "Amount",
+        "Billing_Class",
+        "Date",
+        "Quantity",
+        "Suburb"
+      ]
+    },
+    "cct-tree-canopies": {
+      "serviceUrl": "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Tree_Canopies/FeatureServer",
+      "layerId": 1,
+      "upstreamName": "Tree Canopies",
+      "geometryType": "polygon",
+      "arcgisGeometryType": "esriGeometryPolygon",
+      "fields": [
+        "OBJECTID",
+        "Shape__Area",
+        "Shape__Length"
+      ],
+      "keyFields": [
+        "OBJECTID",
+        "Shape__Area",
+        "Shape__Length"
+      ]
+    },
+    "cct-valuations-2022-2025": {
+      "serviceUrl": "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Valuations_Suburbs_for_2022_and_2025/FeatureServer",
+      "layerId": 0,
+      "upstreamName": "GV2022_GV2025",
+      "geometryType": "table",
+      "arcgisGeometryType": null,
+      "fields": [
+        "FID",
+        "GV2022_VAL",
+        "GV2025_VAL",
+        "MED_LAND_EXTENT_m2",
+        "MED_TOT_BLD_AREA_m2",
+        "NUM_RES_PROP",
+        "OFFICIAL_SUBURB"
+      ],
+      "keyFields": [
+        "GV2022_VAL",
+        "GV2025_VAL",
+        "MED_LAND_EXTENT_m2",
+        "MED_TOT_BLD_AREA_m2",
+        "NUM_RES_PROP",
+        "OFFICIAL_SUBURB"
+      ]
+    },
+    "cct-wetlands": {
+      "serviceUrl": "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Wetlands/FeatureServer",
+      "layerId": 0,
+      "upstreamName": "Wetlands",
+      "geometryType": "polygon",
+      "arcgisGeometryType": "esriGeometryPolygon",
+      "fields": [
+        "ACRES",
+        "ATTRIBUTE",
+        "FID",
+        "Shape__Area",
+        "Shape__Length",
+        "Shape_Area",
+        "Shape_Le_1",
+        "SHAPE_Leng",
+        "WETLAND_TY"
+      ],
+      "keyFields": [
+        "ACRES",
+        "ATTRIBUTE",
+        "Shape__Area",
+        "WETLAND_TY"
+      ]
+    },
+    "cct-zoning-dms": {
+      "serviceUrl": "https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer",
+      "layerId": 0,
+      "upstreamName": "Zoning",
+      "geometryType": "polygon",
+      "arcgisGeometryType": "esriGeometryPolygon",
+      "fields": [
+        "INT_ZONE_CODE",
+        "INT_ZONE_DESC",
+        "INT_ZONE_VALUE",
+        "LU_IZNG_CD_KEY",
+        "LU_LGL_STS_KEY",
+        "OBJECTID",
+        "SG26_CODE",
+        "Shape__Area",
+        "Shape__Length",
+        "SL_LAND_PRCL_KEY"
+      ],
+      "keyFields": [
+        "INT_ZONE_CODE",
+        "INT_ZONE_DESC",
+        "INT_ZONE_VALUE",
+        "SG26_CODE"
+      ]
+    },
+    "wcg-provincial-cadastre": {
+      "serviceUrl": "https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer",
+      "layerId": 2,
+      "upstreamName": "Farm Portions (Surveyor General)",
+      "geometryType": "polygon",
+      "arcgisGeometryType": "esriGeometryPolygon",
+      "fields": [
+        "COMMENTS",
+        "CSG_link",
+        "DATE_STAMP",
+        "DISTRICT_N",
+        "GEOM_AREA",
+        "GID",
+        "ID",
+        "Join_Count",
+        "LSTATUS",
+        "MUNICNAME",
+        "OBJECTID",
+        "PRCL_KEY",
+        "PRCL_TYPE",
+        "PROVINCE",
+        "RD_code",
+        "RD_name",
+        "Shape",
+        "Shape_Area",
+        "Shape_Length",
+        "TAG_ANGLE",
+        "TAG_JUST",
+        "TAG_SIZE",
+        "TAG_VALUE",
+        "TAG_X",
+        "TAG_Y",
+        "WSTATUS"
+      ],
+      "keyFields": [
+        "DISTRICT_N",
+        "GEOM_AREA",
+        "MUNICNAME",
+        "PRCL_KEY",
+        "PRCL_TYPE"
+      ]
+    }
+  },
+  "wcgMapServers": {
+    "wcgp-admin-boundaries": {
+      "serviceUrl": "https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/AfriGIS_MainAdminBoundaries/MapServer",
+      "requestedLayerIds": [
+        16,
+        18
+      ],
+      "availableLayerIds": [
+        0,
+        8,
+        16,
+        18
+      ],
+      "layers": [
+        {
+          "id": 0,
+          "name": "Main Towns"
+        },
+        {
+          "id": 8,
+          "name": "Suburbs (AfriGIS)"
+        },
+        {
+          "id": 16,
+          "name": "Magisterial Districts"
+        },
+        {
+          "id": 18,
+          "name": "Provincial Boundary"
+        }
+      ]
+    },
+    "wcgp-zoning-raster": {
+      "serviceUrl": "https://gis.westerncape.gov.za/server2/rest/services/DEADP/WC_Provincial_Spatial_Development_Frameworks/MapServer",
+      "requestedLayerIds": [
+        24,
+        26,
+        28,
+        32,
+        33,
+        34
+      ],
+      "availableLayerIds": [
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34
+      ],
+      "layers": [
+        {
+          "id": 24,
+          "name": "Intensive Agriculture"
+        },
+        {
+          "id": 25,
+          "name": "Emerging Regional Centres"
+        },
+        {
+          "id": 26,
+          "name": "Greater Cape Metro"
+        },
+        {
+          "id": 27,
+          "name": "Leisure Corridors"
+        },
+        {
+          "id": 28,
+          "name": "Priority Urban Functional Regions"
+        },
+        {
+          "id": 29,
+          "name": "Tourism Routes"
+        },
+        {
+          "id": 30,
+          "name": "Emerging Regional Centres"
+        },
+        {
+          "id": 31,
+          "name": "Regional Connector Route"
+        },
+        {
+          "id": 32,
+          "name": "Rural Development Corridor"
+        },
+        {
+          "id": 33,
+          "name": "Secondary Settlements"
+        },
+        {
+          "id": 34,
+          "name": "Service Centres"
+        }
+      ]
+    }
+  },
+  "coctOdpLayers": {
+    "addressPoints": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/1",
+      "upstreamName": "Address",
+      "geometryType": "Point",
+      "arcgisGeometryType": "esriGeometryPoint",
+      "fields": [
+        "ADR_NO",
+        "ADR_NO_PRF",
+        "ADR_NO_SFX",
+        "FULL_ADR",
+        "LU_ADR_STS_KEY",
+        "LU_ADR_TYPE_KEY",
+        "LU_LIFE_CL_STG_KEY",
+        "LU_STR_NAME_TYPE",
+        "OBJECTID",
+        "OFC_SBRB_NAME",
+        "SL_CMPL_EST_KEY",
+        "STR_NAME"
+      ]
+    },
+    "electricitySubstations": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/0",
+      "upstreamName": "Electricity Generation and Distribution Districts",
+      "geometryType": "Polygon",
+      "arcgisGeometryType": "esriGeometryPolygon",
+      "fields": [
+        "OBJECTID",
+        "RGN",
+        "Shape__Area",
+        "Shape__Length"
+      ]
+    },
+    "fireStations": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_5/FeatureServer/7",
+      "upstreamName": "Fire Stations",
+      "geometryType": "Point",
+      "arcgisGeometryType": "esriGeometryPoint",
+      "fields": [
+        "FIRE_STN_CLASS",
+        "FIRE_STN_CODE",
+        "FIRE_STN_NAME",
+        "OBJECTID"
+      ]
+    },
+    "health": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/13",
+      "upstreamName": "Health Care Facilities",
+      "geometryType": "Point",
+      "arcgisGeometryType": "esriGeometryPoint",
+      "fields": [
+        "ADR",
+        "CLS",
+        "NAME",
+        "OBJECTID",
+        "TYPE"
+      ]
+    },
+    "heritage": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3",
+      "upstreamName": "Formal Protections (HPOZ MPBL)",
+      "geometryType": "Polygon",
+      "arcgisGeometryType": "esriGeometryPolygon",
+      "fields": [
+        "CHRC_DSCR",
+        "CNSR_AREA",
+        "CPTR_DATE",
+        "DSGN_HSTR",
+        "FILE_NMBR",
+        "GRD",
+        "GZT_DATE",
+        "GZT_NMBR",
+        "HPO",
+        "ML",
+        "OBJECTID",
+        "PLAN_NMBR",
+        "PN",
+        "SCTN",
+        "Shape__Area",
+        "Shape__Length",
+        "SL_PRSD_HRTG_AREA_KEY",
+        "SL_URBN_CNSR_AREA_KEY",
+        "SPCL_PRVS",
+        "SRC",
+        "STMT_SGNF",
+        "STTS",
+        "TAG_KEY",
+        "USPA_RGN"
+      ]
+    },
+    "informalTrading": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/11",
+      "upstreamName": "Informal Trading Location (Planning Status)",
+      "geometryType": "Polygon",
+      "arcgisGeometryType": "esriGeometryPolygon",
+      "fields": [
+        "ARCH_OBJ_ID",
+        "LOC_NAME",
+        "LOC_STS",
+        "OBJECTID",
+        "Shape__Area",
+        "Shape__Length"
+      ]
+    },
+    "libraries": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/15",
+      "upstreamName": "Libraries",
+      "geometryType": "Point",
+      "arcgisGeometryType": "esriGeometryPoint",
+      "fields": [
+        "AREA_SQM",
+        "CTGY",
+        "MBRS",
+        "NAME",
+        "OBJECTID"
+      ]
+    },
+    "mycitiStops": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/10",
+      "upstreamName": "MyCiTi Bus Stops",
+      "geometryType": "Point",
+      "arcgisGeometryType": "esriGeometryPoint",
+      "fields": [
+        "OBJECTID",
+        "STOP_DSCR",
+        "STOP_NAME",
+        "STOP_STS",
+        "STOP_TYPE"
+      ]
+    },
+    "parkingPt1": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/6",
+      "upstreamName": "PT1 Zones",
+      "geometryType": "Polygon",
+      "arcgisGeometryType": "esriGeometryPolygon",
+      "fields": [
+        "AREA_HCTR",
+        "CMT",
+        "OBJECTID",
+        "PRK_ZONE",
+        "Shape__Area",
+        "Shape__Length",
+        "ST"
+      ]
+    },
+    "parks": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/3",
+      "upstreamName": "Parks",
+      "geometryType": "Polygon",
+      "arcgisGeometryType": "esriGeometryPolygon",
+      "fields": [
+        "ACS_ADR",
+        "LU_PARK_TYPE",
+        "OBJECTID",
+        "PARK_NAME",
+        "PLAY_EQPM",
+        "Shape__Area",
+        "Shape__Length",
+        "SUB_AREA"
+      ]
+    },
+    "railway": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_12/FeatureServer/5",
+      "upstreamName": "Railway Lines",
+      "geometryType": "LineString",
+      "arcgisGeometryType": "esriGeometryPolyline",
+      "fields": [
+        "GlobalID",
+        "NAME",
+        "OBJECTID",
+        "Shape__Length",
+        "TYPE",
+        "USG"
+      ]
+    },
+    "roadCenterline": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/8",
+      "upstreamName": "Transport Road Centreline",
+      "geometryType": "LineString",
+      "arcgisGeometryType": "esriGeometryPolyline",
+      "fields": [
+        "BEGIN_RD",
+        "BGN_RTE_NR",
+        "BICYCLE",
+        "BUS",
+        "CMT",
+        "CONSTR_YEAR",
+        "END_RD",
+        "END_RTE_NR",
+        "F_ZLEV",
+        "FROM_DRCT",
+        "GID",
+        "IRT",
+        "MNT_AUTH",
+        "NR_LANES",
+        "OBJECTID",
+        "ONE_WAY",
+        "OWNRSHP",
+        "PED",
+        "PROW_CLSF_CODE",
+        "PUBLIC_",
+        "RD_WIDTH",
+        "ROAD_NAME",
+        "ROAD_SEQ",
+        "ROAD_TYPE",
+        "RTE_NR",
+        "Shape__Length",
+        "SHAPE_STLength__",
+        "SL_RCL_KEY",
+        "SL_RTE_KEY",
+        "SPD_LMT",
+        "SPD_LMT_SRC",
+        "SURF_TYPE",
+        "T_ZLEV",
+        "TO_DRCT"
+      ]
+    },
+    "schools": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/Community_Services/MapServer/6",
+      "upstreamName": "Schools",
+      "geometryType": "Point",
+      "arcgisGeometryType": "esriGeometryPoint",
+      "fields": [
+        "INST_NAME",
+        "LNGT",
+        "LTD",
+        "OBJECTID",
+        "SHAPE"
+      ]
+    },
+    "splitZoning": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_4/FeatureServer/1",
+      "upstreamName": "Split Zoning",
+      "geometryType": "Polygon",
+      "arcgisGeometryType": "esriGeometryPolygon",
+      "fields": [
+        "INT_ZONE_CODE",
+        "INT_ZONE_DESC",
+        "INT_ZONE_VALUE",
+        "LU_IZNG_CD_KEY",
+        "OBJECTID",
+        "Shape__Area",
+        "Shape__Length",
+        "SL_ZNG_SPLT_KEY",
+        "STS"
+      ]
+    },
+    "sportsGrounds": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/1",
+      "upstreamName": "Sports Grounds",
+      "geometryType": "Point",
+      "arcgisGeometryType": "esriGeometryPoint",
+      "fields": [
+        "FCLT_NAME",
+        "FLCT_CTGR",
+        "OBJECTID"
+      ]
+    },
+    "suburbWards": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_5/FeatureServer/6",
+      "upstreamName": "Ward",
+      "geometryType": "Polygon",
+      "arcgisGeometryType": "esriGeometryPolygon",
+      "fields": [
+        "OBJECTID",
+        "Shape__Area",
+        "Shape__Length",
+        "WARD_NAME",
+        "WARD_YEAR"
+      ]
+    },
+    "taxiRoutes": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/11",
+      "upstreamName": "Taxi Routes",
+      "geometryType": "LineString",
+      "arcgisGeometryType": "esriGeometryPolyline",
+      "fields": [
+        "DSTN",
+        "OBJECTID",
+        "ORGN",
+        "Shape__Length"
+      ]
+    },
+    "trainStations": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_12/FeatureServer/6",
+      "upstreamName": "Rail Station",
+      "geometryType": "Point",
+      "arcgisGeometryType": "esriGeometryPoint",
+      "fields": [
+        "NAME",
+        "OBJECTID"
+      ]
+    }
+  }
+}

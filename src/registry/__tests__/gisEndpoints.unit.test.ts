@@ -62,6 +62,7 @@ describe('GIS endpoint centralization contract', () => {
     'src/services/openDataCatalogService.ts',
     'src/services/geospatialProviders/WesternCapeProvider.ts',
     'src/sources/OdpAmenitySources.ts',
+    'src/sources/WcgpSources.ts',
     'src/registry/mapLayerRegistry.ts',
   ];
 
