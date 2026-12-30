@@ -96,6 +96,17 @@ import {
 
 export type { DossierProfile };
 
+export interface ProvincialFarmCheckoutMetadata {
+  prclKey: string;
+  farmName: string;
+  portionNo: string;
+  district: string;
+  municipality: string;
+  rdName?: string;
+  areaM2?: number | null;
+  csgLink?: string | null;
+}
+
 export interface CommercialSnapshotCheckoutModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -104,6 +115,8 @@ export interface CommercialSnapshotCheckoutModalProps {
   /** Signed-in account email, when one exists. Optional: guests supply their own. */
   user?: { email?: string | null } | null;
   initialProfile?: DossierProfile;
+  /** Resolved Western Cape provincial farm metadata when checking out PROVINCIAL_FARM. */
+  farmMetadata?: ProvincialFarmCheckoutMetadata | null;
   portalContainer?: HTMLElement | null;
   onComplete?: (result: {
     sealId: string;
@@ -137,6 +150,9 @@ const INPUT_EDITABLE_ERROR_CODES = new Set([
 
 export function getDossierAcknowledgementCopy(profile: DossierProfile): string {
   const tier = DOSSIER_TIERS[profile];
+  if (profile === 'PROVINCIAL_FARM') {
+    return `I acknowledge that ${tier.title} (${tier.shortLabel}) is a preliminary, fail-closed agricultural screening compiled from Western Cape Surveyor-General cadastre records and requires independent confirmation of Subdivision of Agricultural Land Act 70 of 1970 (SALA) status and Department of Water and Sanitation WARMS entitlements by a conveyancer before transacting.`;
+  }
   if (profile === 'TIER_2_FEASIBILITY') {
     return `I acknowledge that ${tier.title} (${tier.shortLabel}) is a mathematical pre-feasibility screening based on indicative municipal data and requires independent verification by a registered town planner, architect, or conveyancer before relying on it for development or investment decisions.`;
   }
@@ -150,11 +166,15 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   erfNumber: initialErfNumber,
   suburb,
   initialProfile = 'TIER_1_FACTUAL',
+  farmMetadata = null,
   portalContainer,
   onComplete,
 }) => {
+  const isProvincialFarm = initialProfile === 'PROVINCIAL_FARM';
   const [parcelUnlockedOnError, setParcelUnlockedOnError] = useState(false);
-  const isParcelLocked = initialErfNumber.trim().length > 0 && !parcelUnlockedOnError;
+  const isParcelLocked =
+    (isProvincialFarm && Boolean(farmMetadata?.prclKey)) ||
+    (initialErfNumber.trim().length > 0 && !parcelUnlockedOnError);
   const [state, setState] = useState<CheckoutState>('idle');
   const [erfNumber, setErfNumber] = useState<string>(initialErfNumber);
   const [buyerEmail, setBuyerEmail] = useState<string>('');
@@ -198,7 +218,10 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   // Prefill from the signed-in account when one exists; guests type their own.
   // A valid email is also required by the PSP session, so validate before enabling the CTA.
   const buyerEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail.trim());
-  const erfNumberValid = erfNumber.trim().length > 0;
+  const isProvincialFarmCheckout = selectedProfile === 'PROVINCIAL_FARM';
+  const erfNumberValid = isProvincialFarmCheckout
+    ? Boolean(farmMetadata?.prclKey?.trim() || erfNumber.trim())
+    : erfNumber.trim().length > 0;
   const clearError = useCallback(() => {
     setError(null);
     setState((prev) => (prev === 'error' ? 'idle' : prev));
@@ -219,8 +242,18 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   // Step 2: Create checkout session (defined before handleLookup so dependency closure stays fresh)
   const handleCreateSession = useCallback(
     async (lookupResult?: any, suburbOverride?: string) => {
-      const targetSuburb = suburbOverride || lookupResult?.suburb || selectedSuburb;
-      const resolvedErf = lookupResult?.erfNumber || erfNumber.trim();
+      const targetSuburb =
+        selectedProfile === 'PROVINCIAL_FARM'
+          ? farmMetadata?.municipality || farmMetadata?.district || suburbOverride || selectedSuburb
+          : suburbOverride || lookupResult?.suburb || selectedSuburb;
+      const resolvedErf =
+        selectedProfile === 'PROVINCIAL_FARM'
+          ? farmMetadata?.portionNo || erfNumber.trim() || farmMetadata?.prclKey || ''
+          : lookupResult?.erfNumber || erfNumber.trim();
+      const resolvedSg26 =
+        selectedProfile === 'PROVINCIAL_FARM'
+          ? farmMetadata?.prclKey?.trim() || lookupResult?.sg26Code
+          : lookupResult?.sg26Code;
       setState('session');
       setIsLoading(true);
 
@@ -229,6 +262,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           erfNumber: resolvedErf,
           profile: selectedProfile,
           ...(targetSuburb ? { suburb: targetSuburb } : {}),
+          ...(selectedProfile === 'PROVINCIAL_FARM' && resolvedSg26 ? { prclKey: resolvedSg26 } : {}),
         }).toString();
 
         const response = await fetch(resolveApiUrl('/api/commercial/checkout/snapshot'), {
@@ -238,8 +272,24 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             profile: selectedProfile,
             erfNumber: resolvedErf,
             suburb: targetSuburb,
-            sg26: lookupResult?.sg26Code,
+            sg26: resolvedSg26,
+            ...(selectedProfile === 'PROVINCIAL_FARM' && farmMetadata
+              ? {
+                  prclKey: farmMetadata.prclKey,
+                  farmMetadata: {
+                    prclKey: farmMetadata.prclKey,
+                    farmName: farmMetadata.farmName,
+                    portionNo: farmMetadata.portionNo,
+                    district: farmMetadata.district,
+                    municipality: farmMetadata.municipality,
+                    ...(farmMetadata.rdName ? { rdName: farmMetadata.rdName } : {}),
+                    ...(farmMetadata.areaM2 != null ? { areaM2: farmMetadata.areaM2 } : {}),
+                    ...(farmMetadata.csgLink ? { csgLink: farmMetadata.csgLink } : {}),
+                  },
+                }
+              : {}),
             buyerEmail: buyerEmail.trim(),
+            disclaimerAcknowledged: acknowledged,
             returnUrl: window.location.origin + '/commercial/success',
             cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
           }),
@@ -270,12 +320,29 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         setIsLoading(false);
       }
     },
-    [selectedProfile, erfNumber, selectedSuburb, buyerEmail]
+    [selectedProfile, erfNumber, selectedSuburb, buyerEmail, farmMetadata, acknowledged]
   );
 
-  // Step 1: Lookup erf to disambiguate before checkout
+  // Step 1: Lookup erf to disambiguate before checkout (skipped for resolved PROVINCIAL_FARM parcels)
   const handleLookup = useCallback(
     async (suburbOverride?: string) => {
+      if (selectedProfile === 'PROVINCIAL_FARM') {
+        setError(null);
+        if (!buyerEmailValid) {
+          setState('idle');
+          setIsLoading(false);
+          setError({
+            message: 'Enter a valid email address so we can send your receipt and download link.',
+            code: 'INVALID_BUYER_EMAIL',
+            retryable: false,
+          });
+          buyerEmailInputRef.current?.focus();
+          return;
+        }
+        await handleCreateSession(undefined, farmMetadata?.municipality || farmMetadata?.district);
+        return;
+      }
+
       const targetSuburb = suburbOverride ?? selectedSuburb;
       setState('lookup');
       setIsLoading(true);
@@ -348,7 +415,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
         setIsLoading(false);
       }
     },
-    [erfNumber, selectedSuburb, buyerEmailValid, handleCreateSession]
+    [selectedProfile, farmMetadata, erfNumber, selectedSuburb, buyerEmailValid, handleCreateSession]
   );
 
   // Step 3: Handle payment completion (called after return from payment provider)
@@ -540,8 +607,31 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           {/* State: Idle / Lookup / Session / Editable Error */}
           {showCheckoutForm && (
             <div className="space-y-4">
-              {/* Erf info — locked when launched from a selected map parcel, editable for guest self-serve */}
-              {isParcelLocked ? (
+              {/* Parcel info — locked Western Cape farm card, locked Cape Town erf, or editable guest self-serve */}
+              {isProvincialFarmCheckout && farmMetadata ? (
+                <div
+                  data-testid="checkout-locked-farm-metadata"
+                  className="p-3.5 bg-muted rounded-lg border border-border-default space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <Building2 className="w-5 h-5 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <p className="text-xs text-fg-secondary">Western Cape Provincial Farm</p>
+                        <p className="text-sm font-semibold text-fg-primary">
+                          {farmMetadata.farmName} — Portion {farmMetadata.portionNo}
+                        </p>
+                        <p className="text-xs text-fg-secondary">
+                          {farmMetadata.district} · {farmMetadata.municipality}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[11px] font-mono text-fg-secondary break-all border-t border-border-default pt-2">
+                    SG21 Parcel Key: {farmMetadata.prclKey}
+                  </p>
+                </div>
+              ) : isParcelLocked ? (
                 <div className="flex items-center space-x-3 p-3 bg-muted rounded-lg border border-border-default">
                   <Building2 className="w-5 h-5 text-fg-primary shrink-0" />
                   <div>

@@ -62,7 +62,7 @@ export interface SanitizedPublicVerification {
   generatedAt?: string;
   verifiedAt: string;
   attestationText: string;
-  profileType: 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+  profileType: 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'PROVINCIAL_FARM';
   artifactVerified?: boolean;
   claims: DecoupledClaims;
   statutoryCurrency: StatutoryCurrencyResult;
@@ -91,8 +91,8 @@ export function isValidSealIdentifier(query: string): boolean {
     return true;
   }
 
-  // CW-XXXXXXXX format
-  if (/^CW-[0-9a-zA-Z]{8}$/i.test(clean)) {
+  // CW-XXXXXXXX or CW-FARM-XXXXXXXX format
+  if (/^CW-(?:FARM-)?[0-9a-zA-Z]{8}$/i.test(clean)) {
     return true;
   }
 
@@ -153,6 +153,26 @@ export function evaluateStatutoryCurrency(generatedAtIso?: string): StatutoryCur
   };
 }
 
+function isProvincialFarmSealRecord(record: ReportSealRecord): boolean {
+  if (typeof record.shortCode === 'string' && record.shortCode.toUpperCase().startsWith('CW-FARM-')) {
+    return true;
+  }
+  try {
+    if (record.canonicalJson) {
+      const parsed = JSON.parse(record.canonicalJson);
+      if (parsed.dossierProfile === 'PROVINCIAL_FARM') {
+        return true;
+      }
+    }
+  } catch {
+    // ignore malformed canonicalJson
+  }
+  return false;
+}
+
+const PROVINCIAL_FARM_SOURCE_TRUTH_CLAIM =
+  'Data sourced from Western Cape Surveyor-General provincial cadastre with fail-closed SALA Act 70 of 1970 and DWS WARMS screening';
+
 /**
  * Strips all internal tenant IDs, user UIDs, and PII owner names while preserving
  * public factual and verification fields (POPIA §5/§6 & Pattern 2 compliance).
@@ -165,11 +185,16 @@ export function sanitizePublicVerification(
   const statutoryCurrency = evaluateStatutoryCurrency(record.generatedAt);
 
   // Derive profile type from record or canonical json
-  let profileType: 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' = 'TIER_2_FEASIBILITY';
+  let profileType: 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'PROVINCIAL_FARM' = 'TIER_2_FEASIBILITY';
+  if (typeof record.shortCode === 'string' && record.shortCode.toUpperCase().startsWith('CW-FARM-')) {
+    profileType = 'PROVINCIAL_FARM';
+  }
   try {
     if (record.canonicalJson) {
       const parsed = JSON.parse(record.canonicalJson);
-      if (parsed.dossierProfile === 'TIER_1_FACTUAL') {
+      if (parsed.dossierProfile === 'PROVINCIAL_FARM') {
+        profileType = 'PROVINCIAL_FARM';
+      } else if (parsed.dossierProfile === 'TIER_1_FACTUAL') {
         profileType = 'TIER_1_FACTUAL';
       }
     }
@@ -196,7 +221,11 @@ export function sanitizePublicVerification(
       ? `SHA-256 of artefact digest (${record.pdfBinarySha256.slice(0, 16)}…) registered in CapeWise trust ledger`
       : 'Metadata only: artifact bytes not registered'),
     issuerAuthenticityClaim: verification.issuerAuthenticityClaim || 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
-    sourceTruthClaim: verification.sourceTruthClaim || 'Data sourced from City of Cape Town DMS 2015 and GV2025 General Valuation Roll',
+    sourceTruthClaim:
+      verification.sourceTruthClaim ||
+      (profileType === 'PROVINCIAL_FARM'
+        ? 'Data sourced from Western Cape Surveyor-General provincial cadastre with fail-closed SALA Act 70 of 1970 and DWS WARMS screening'
+        : 'Data sourced from City of Cape Town DMS 2015 and GV2025 General Valuation Roll'),
     professionalApprovalClaim: verification.professionalApprovalClaim || 'Advisory pre-feasibility insight only. Not a substitute for statutory approval or SACPLAN-registered professional town planner certificate (Planning Profession Act 36 of 2002).',
   };
 
@@ -288,7 +317,9 @@ export async function handleReportVerification(
           : `SHA-256 of queried bytes (${cleanSha.slice(0, 16)}…) does NOT match sealed record digest`,
         issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
         sourceTruthClaim: matches
-          ? 'Data sourced from CoCT DMS 2015 and GV2025 roll'
+          ? (isProvincialFarmSealRecord(record)
+            ? PROVINCIAL_FARM_SOURCE_TRUTH_CLAIM
+            : 'Data sourced from CoCT DMS 2015 and GV2025 roll')
           : 'Cannot confirm source truth — artefact bytes have been modified post-seal',
         professionalApprovalClaim: matches
           ? 'Not a substitute for SACPLAN-registered professional advice'
@@ -314,7 +345,9 @@ export async function handleReportVerification(
         ? `Sealed artefact digest on record: ${record.pdfBinarySha256.slice(0, 16)}… Submit document bytes for full verification.`
         : 'Metadata registered on CapeWise ledger (pre-PBI-042 format)',
       issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine',
-      sourceTruthClaim: 'Data sourced from City of Cape Town DMS 2015 and GV2025 roll',
+      sourceTruthClaim: isProvincialFarmSealRecord(record)
+        ? PROVINCIAL_FARM_SOURCE_TRUTH_CLAIM
+        : 'Data sourced from City of Cape Town DMS 2015 and GV2025 roll',
       professionalApprovalClaim: 'Not a substitute for SACPLAN-registered professional advice',
     };
 
@@ -426,7 +459,9 @@ export async function handleArtifactVerification(
         : `SHA-256 of submitted bytes (${artifactDigest.slice(0, 16)}…) does NOT match sealed record digest`,
       issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine (PBI-042)',
       sourceTruthClaim: matches
-        ? 'Data sourced from CoCT DMS 2015 and GV2025 roll'
+        ? (isProvincialFarmSealRecord(record)
+          ? PROVINCIAL_FARM_SOURCE_TRUTH_CLAIM
+          : 'Data sourced from CoCT DMS 2015 and GV2025 roll')
         : 'Cannot confirm source truth — artefact bytes have been modified post-seal',
       professionalApprovalClaim: matches
         ? 'Not a substitute for SACPLAN-registered professional advice'

@@ -29,7 +29,7 @@ import { WD_STAT_01_NO_PI_CLEARED } from '@/config/complianceFlags';
 import { cn } from '@/lib/utils';
 import { Table, TableHead } from '@/components/ui/Table';
 
-export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'PROVINCIAL_FARM';
 
 export interface DossierTierSpec {
   id: DossierProfile;
@@ -58,6 +58,15 @@ export const DOSSIER_TIERS: Record<DossierProfile, DossierTierSpec> = {
     statutoryBasis: 'Full DMS Massing & Section 42 Departure Screening',
     summary:
       'Adds buildable floor-area envelope, environmental hazard screening, Section 42 departure delta analysis, hard-blocker checks, and verification seal.',
+  },
+  PROVINCIAL_FARM: {
+    id: 'PROVINCIAL_FARM',
+    title: 'Provincial Farm — SALA & DWS WARMS Sealed Dossier',
+    shortLabel: 'Provincial Farm (R350)',
+    priceZar: 350,
+    statutoryBasis: 'Subdivision of Agricultural Land Act 70 of 1970 & National Water Act Section 21',
+    summary:
+      'Western Cape Surveyor-General farm metadata, fail-closed SALA Act 70 of 1970 restriction screening, DWS WARMS Section 21 checklist, and public verification seal.',
   },
 };
 
@@ -126,8 +135,58 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
   variant = 'full',
   className,
 }) => {
-  const tiers = [DOSSIER_TIERS.TIER_1_FACTUAL, DOSSIER_TIERS.TIER_2_FEASIBILITY];
   const isCompact = variant === 'compact';
+
+  if (selectedProfile === 'PROVINCIAL_FARM') {
+    const farmTier = DOSSIER_TIERS.PROVINCIAL_FARM;
+    const farmCapabilities = [
+      'Western Cape Surveyor-General SG21 parcel metadata and boundary extent',
+      'Fail-closed Subdivision of Agricultural Land Act 70 of 1970 (SALA) restriction screening',
+      'Department of Water and Sanitation WARMS and National Water Act Section 21 checklist',
+      'Cryptographically sealed PDF with public verification link (/verify/:sealId)',
+    ];
+
+    return (
+      <section
+        aria-label="Provincial farm dossier details"
+        className={cn(
+          'rounded-xl border border-border-default bg-muted space-y-3',
+          isCompact ? 'p-3' : 'p-4',
+          className
+        )}
+      >
+        <div className="rounded-lg border border-primary-500 bg-primary-500/10 p-3.5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-fg-primary">{farmTier.title}</p>
+              <p className="text-[11px] text-fg-secondary mt-1">{farmTier.summary}</p>
+              <p className="text-[10px] font-medium text-primary-700 dark:text-primary-300 mt-1.5">
+                {farmTier.statutoryBasis}
+              </p>
+            </div>
+            <span className="shrink-0 text-sm font-mono font-bold text-primary-600 dark:text-primary-400">
+              R{farmTier.priceZar}
+            </span>
+          </div>
+          <ul className="mt-3 space-y-1.5 border-t border-border-default pt-3 text-xs text-fg-secondary">
+            {farmCapabilities.map((item) => (
+              <li key={item} className="flex items-start gap-2">
+                <Check className="h-3.5 w-3.5 shrink-0 mt-0.5 text-state-success" aria-hidden="true" />
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-fg-secondary">
+          <Shield className="h-3.5 w-3.5 shrink-0 mt-0.5 text-fg-secondary" aria-hidden="true" />
+          <span>{getPopiaWarrantyNotice()}</span>
+        </p>
+      </section>
+    );
+  }
+
+  const tiers = [DOSSIER_TIERS.TIER_1_FACTUAL, DOSSIER_TIERS.TIER_2_FEASIBILITY];
 
   return (
     <section

@@ -49,10 +49,10 @@
  */
 
 import { buildDossierPdfFromPayload } from '../../services/dossierPdfService.js';
-import {
-  FeasibilityDossierService,
-  type DossierProfile,
-} from '../../services/permitwise/FeasibilityDossierService.js';
+import type { DossierProfile } from '../../services/commercial/PaymentGatewayService.js';
+import { FeasibilityDossierService } from '../../services/permitwise/FeasibilityDossierService.js';
+import { resolveProvincialFarmByKeyOrName } from '../../services/provincialFarmService.js';
+import { buildAndSealProvincialFarmDossier } from '../../services/reports/provincialFarmDossierSeal.js';
 import {
   canonicalizeObject,
   computeArtifactDigest,
@@ -204,6 +204,13 @@ export interface FulfillSealedDossierParams {
   suburb: string;
   profile: DossierProfile;
   sg26Code?: string;
+  prclKey?: string;
+  farmName?: string;
+  portionNo?: string;
+  rdName?: string;
+  district?: string;
+  municipality?: string;
+  csgLink?: string | null;
   extentM2?: number | null;
   zoningCode?: string;
   address?: string;
@@ -250,6 +257,73 @@ export async function fulfillAndStoreSealedDossier(
     blobStore: ArtifactBlobStore;
   }
 ): Promise<FulfillSealedDossierResult> {
+  if (params.profile === 'PROVINCIAL_FARM') {
+    const lookupToken = String(params.prclKey || params.sg26Code || params.farmName || params.erfNumber || '').trim();
+    const resolvedFarm = lookupToken
+      ? await resolveProvincialFarmByKeyOrName(lookupToken).catch(() => null)
+      : null;
+
+    const prclKey = String(params.prclKey || params.sg26Code || resolvedFarm?.prclKey || params.erfNumber || 'WCG-UNKNOWN').trim();
+    const farmName = String(params.farmName || resolvedFarm?.farmName || `Portion ${params.erfNumber || prclKey}`).trim();
+    const portionNo = String(params.portionNo || resolvedFarm?.portionNo || params.erfNumber || 'Unverified Portion').trim();
+    const rdName = String(params.rdName || resolvedFarm?.rdName || 'Western Cape').trim();
+    const district = String(params.district || resolvedFarm?.district || params.suburb || 'Western Cape').trim();
+    const municipality = String(params.municipality || resolvedFarm?.municipality || params.suburb || district).trim();
+    const areaM2 = params.extentM2 ?? resolvedFarm?.areaM2 ?? null;
+    const csgLink = params.csgLink ?? resolvedFarm?.csgLink ?? null;
+    const coordinates = resolveSafeCoordinates(params.coordinates ?? resolvedFarm?.coordinates ?? null);
+
+    const sealed = await buildAndSealProvincialFarmDossier(
+      {
+        properties: {
+          PRCL_KEY: prclKey,
+          FARM_NAME: farmName,
+          PORTION_NO: portionNo,
+          RD_name: rdName,
+          DISTRICT: district,
+          MUNICNAME: municipality,
+          ...(csgLink ? { CSG_link: csgLink } : {}),
+          ...(areaM2 && areaM2 > 0 ? { AREA_M2: areaM2 } : {}),
+          ZONING: params.zoningCode || 'Agricultural (Unverified)',
+          isProvincialFarm: true,
+          jurisdictionMode: 'provincial_farm',
+        },
+        coordinates,
+        generatedAt: params.fixedTimestamp,
+      },
+      {
+        tenantId: params.tenantId || 'public',
+        generatedByUserId: params.generatedByUserId,
+      }
+    );
+
+    const farmShortCode = `CW-FARM-${sealed.sealRecord.shortCode.replace(/^CW-/i, '')}`;
+    const sealRecord: ReportSealRecord = {
+      ...sealed.sealRecord,
+      shortCode: farmShortCode,
+    };
+    const pdfBinarySha256 = sealRecord.pdfBinarySha256 || computeArtifactDigest(sealed.pdfBytes);
+    sealRecord.pdfBinarySha256 = pdfBinarySha256;
+
+    const blobPath = await deps.blobStore.uploadPdf(sealRecord.id, sealed.pdfBytes, {
+      sealId: sealRecord.id,
+      shortCode: sealRecord.shortCode,
+      pdfBinarySha256,
+      erfNumber: sealRecord.erfNumber,
+      suburb: sealRecord.allotmentArea,
+      profile: 'PROVINCIAL_FARM',
+    });
+
+    await deps.sealStore.saveSeal(sealRecord);
+
+    return {
+      sealRecord,
+      pdfBytes: sealed.pdfBytes,
+      pdfBinarySha256,
+      blobPath,
+    };
+  }
+
   const erfNumber = String(params.erfNumber || '').trim();
   const suburb = String(params.suburb || 'Cape Town').trim();
   const coordinates = resolveSafeCoordinates(params.coordinates);

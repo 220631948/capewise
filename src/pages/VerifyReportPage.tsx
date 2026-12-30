@@ -433,7 +433,11 @@ export const VerifyReportPage: React.FC = () => {
               <div className="self-stretch sm:self-auto flex sm:flex-col items-center sm:items-end justify-between gap-1 bg-surface-950/60 px-3 py-2 rounded-lg border border-surface-800">
                 <span className="text-xs text-surface-400">Dossier Classification</span>
                 <span className="text-xs font-bold text-state-success">
-                  {verification.profileType === 'TIER_1_FACTUAL' ? 'Tier 1 · Factual Snapshot' : 'Tier 2 · Feasibility Dossier'}
+                  {verification.profileType === 'PROVINCIAL_FARM'
+                    ? 'Provincial Farm · SALA & WARMS Dossier'
+                    : verification.profileType === 'TIER_1_FACTUAL'
+                      ? 'Tier 1 · Factual Snapshot'
+                      : 'Tier 2 · Feasibility Dossier'}
                 </span>
               </div>
             </div>

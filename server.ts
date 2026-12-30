@@ -7562,14 +7562,55 @@ async function startServer() {
     }
   });
 
-  // 4b. Commercial checkout session — creates payment session for Profile A or B.
+  // 4b. Commercial checkout session — creates payment session for Profile A, Profile B, or Provincial Farm.
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
-      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26 } = req.body || {};
-      if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
+      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26, prclKey, farmMetadata } = req.body || {};
+      const validProfiles = new Set(['TIER_1_FACTUAL', 'TIER_2_FEASIBILITY', 'PROVINCIAL_FARM']);
+      if (!profile || !validProfiles.has(String(profile))) {
+        return res.status(400).json({
+          error: 'Invalid dossier profile',
+          code: 'INVALID_DOSSIER_PROFILE',
+        });
+      }
+
+      const normalizedProfile = String(profile) as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'PROVINCIAL_FARM';
+      const resolvedPrclKey = String(prclKey || sg26 || farmMetadata?.prclKey || '').trim();
+      const resolvedErfNumber =
+        normalizedProfile === 'PROVINCIAL_FARM'
+          ? String(farmMetadata?.portionNo || erfNumber || resolvedPrclKey).trim()
+          : String(erfNumber || '').trim();
+      const resolvedSuburb =
+        normalizedProfile === 'PROVINCIAL_FARM'
+          ? String(farmMetadata?.municipality || farmMetadata?.district || suburb || 'Western Cape').trim()
+          : String(suburb || '').trim();
+
+      if (!resolvedErfNumber || !resolvedSuburb || !buyerEmail || !returnUrl || !cancelUrl) {
         return res.status(400).json({
           error: 'Missing required checkout fields',
           code: 'MISSING_CHECKOUT_FIELDS',
+        });
+      }
+
+      if (normalizedProfile === 'PROVINCIAL_FARM' && !resolvedPrclKey) {
+        return res.status(400).json({
+          error: 'Missing required provincial farm PRCL_KEY',
+          code: 'MISSING_CHECKOUT_FIELDS',
+        });
+      }
+
+      const trimmedEmail = String(buyerEmail).trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+        return res.status(400).json({
+          error: 'Enter a valid email address for receipt and download delivery.',
+          code: 'INVALID_BUYER_EMAIL',
+        });
+      }
+
+      if (req.body?.disclaimerAcknowledged === false) {
+        return res.status(400).json({
+          error: 'Statutory disclaimer acknowledgement is required before checkout.',
+          code: 'DISCLAIMER_NOT_ACKNOWLEDGED',
         });
       }
 
@@ -7597,14 +7638,24 @@ async function startServer() {
       const notifyUrl = resolveCheckoutNotifyUrl('/api/commercial/webhook/payment', checkoutUrlConfig);
 
       const session = await gateway.createCheckoutSession({
-        profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
-        erfNumber: String(erfNumber),
-        suburb: String(suburb),
-        buyerEmail: String(buyerEmail),
+        profile: normalizedProfile,
+        erfNumber: resolvedErfNumber,
+        suburb: resolvedSuburb,
+        buyerEmail: trimmedEmail,
         returnUrl: validatedReturnUrl.url,
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
-        sg26: sg26 ? String(sg26) : undefined,
+        sg26: resolvedPrclKey || (sg26 ? String(sg26) : undefined),
+        metadata:
+          normalizedProfile === 'PROVINCIAL_FARM'
+            ? {
+                prclKey: resolvedPrclKey,
+                farmName: farmMetadata?.farmName ? String(farmMetadata.farmName).trim() : undefined,
+                portionNo: farmMetadata?.portionNo ? String(farmMetadata.portionNo).trim() : resolvedErfNumber,
+                district: farmMetadata?.district ? String(farmMetadata.district).trim() : undefined,
+                municipality: farmMetadata?.municipality ? String(farmMetadata.municipality).trim() : resolvedSuburb,
+              }
+            : undefined,
       });
 
       res.json(session);
@@ -7691,12 +7742,17 @@ async function startServer() {
       const buyerEmail = String(rawBody.email_address || rawBody.buyerEmail || '').trim();
       const erfNumber = String(rawBody.custom_str1 || rawBody.erfNumber || '').trim();
       const suburb = String(rawBody.custom_str2 || rawBody.suburb || 'Cape Town').trim();
+      const rawProfile = String(rawBody.custom_str3 || rawBody.profile || 'TIER_1_FACTUAL').trim();
       const profile = (
-        String(rawBody.custom_str3 || rawBody.profile || 'TIER_1_FACTUAL').trim() === 'TIER_2_FEASIBILITY'
-          ? 'TIER_2_FEASIBILITY'
-          : 'TIER_1_FACTUAL'
-      ) as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
-      const sg26 = rawBody.custom_str4 || rawBody.sg26 ? String(rawBody.custom_str4 || rawBody.sg26).trim() : undefined;
+        rawProfile === 'PROVINCIAL_FARM'
+          ? 'PROVINCIAL_FARM'
+          : rawProfile === 'TIER_2_FEASIBILITY'
+            ? 'TIER_2_FEASIBILITY'
+            : 'TIER_1_FACTUAL'
+      ) as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'PROVINCIAL_FARM';
+      const sg26 = rawBody.custom_str4 || rawBody.sg26 || rawBody.prclKey
+        ? String(rawBody.custom_str4 || rawBody.sg26 || rawBody.prclKey).trim()
+        : undefined;
 
       // Verify cryptographic signature via the configured payment provider
       const signatureValid = await gateway.verifyWebhookSignature(headers, rawBody);
@@ -7742,9 +7798,9 @@ async function startServer() {
         });
       }
 
-      // Enrich with live CoCT parcel metadata when available (non-fatal if upstream times out during webhook)
+      // Enrich with live CoCT parcel metadata for urban Cape Town profiles (skip for PROVINCIAL_FARM)
       let liveParcel: Awaited<ReturnType<typeof lookupLiveCoctErf>> | null = null;
-      if (erfNumber) {
+      if (profile !== 'PROVINCIAL_FARM' && erfNumber) {
         try {
           liveParcel = await lookupLiveCoctErf(erfNumber, suburb);
         } catch {
@@ -7752,6 +7808,11 @@ async function startServer() {
         }
       }
       const matchedParcel = liveParcel?.status === 'found' ? liveParcel.parcel : null;
+      const farmMeta = rawBody.farmMetadata && typeof rawBody.farmMetadata === 'object'
+        ? rawBody.farmMetadata
+        : rawBody.metadata && typeof rawBody.metadata === 'object'
+          ? rawBody.metadata
+          : undefined;
 
       const sealStore = new ReportSealStore({ db });
       const fulfilled = await fulfillAndStoreSealedDossier(
@@ -7760,6 +7821,15 @@ async function startServer() {
           suburb: matchedParcel?.suburb || suburb,
           profile,
           sg26Code: matchedParcel?.sg26Code || sg26,
+          ...(profile === 'PROVINCIAL_FARM'
+            ? {
+                prclKey: sg26 || (farmMeta?.prclKey ? String(farmMeta.prclKey) : undefined),
+                farmName: farmMeta?.farmName ? String(farmMeta.farmName) : undefined,
+                portionNo: farmMeta?.portionNo ? String(farmMeta.portionNo) : erfNumber,
+                district: farmMeta?.district ? String(farmMeta.district) : undefined,
+                municipality: farmMeta?.municipality ? String(farmMeta.municipality) : suburb,
+              }
+            : {}),
           extentM2: matchedParcel?.extentM2,
           zoningCode: matchedParcel?.zoning,
           address: matchedParcel?.address,
@@ -7888,7 +7958,7 @@ async function startServer() {
         {
           erfNumber: matchedParcel?.erfNumber || String(erfNumber),
           suburb: matchedParcel?.suburb || String(suburb),
-          profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
+          profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'PROVINCIAL_FARM',
           sg26Code: matchedParcel?.sg26Code,
           extentM2: matchedParcel?.extentM2,
           zoningCode: matchedParcel?.zoning,
@@ -7905,7 +7975,7 @@ async function startServer() {
         buyerEmail: String(buyerEmail),
         erfNumber: fulfilled.sealRecord.erfNumber,
         suburb: fulfilled.sealRecord.allotmentArea,
-        profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
+        profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'PROVINCIAL_FARM',
         reason: String(reason),
         sg26: fulfilled.sealRecord.parcelId,
         sealId: fulfilled.sealRecord.id,

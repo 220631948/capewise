@@ -76,7 +76,13 @@ import {
   validateCheckoutRedirectUrl,
 } from '../../server/http/checkoutUrls.ts';
 
-export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'PROVINCIAL_FARM';
+
+export const DOSSIER_PROFILE_PRICE_ZAR: Readonly<Record<DossierProfile, number>> = {
+  TIER_1_FACTUAL: 199,
+  TIER_2_FEASIBILITY: 450,
+  PROVINCIAL_FARM: 350,
+};
 
 export interface CreateCheckoutParams {
   profile: DossierProfile;
@@ -209,7 +215,7 @@ export interface CreateProviderSessionParams {
   subscription?: PaymentSessionSubscriptionOptions;
 }
 
-const DOSSIER_PROFILE_RANK: Record<DossierProfile, number> = {
+const DOSSIER_PROFILE_RANK: Partial<Record<DossierProfile, number>> = {
   TIER_1_FACTUAL: 1,
   TIER_2_FEASIBILITY: 2,
 };
@@ -217,13 +223,17 @@ const DOSSIER_PROFILE_RANK: Record<DossierProfile, number> = {
 /**
  * Check whether an entitlement token's dossier profile covers the requested profile.
  * TIER_2_FEASIBILITY covers both TIER_2_FEASIBILITY and TIER_1_FACTUAL;
- * TIER_1_FACTUAL covers only TIER_1_FACTUAL. Unknown or missing profiles fail closed.
+ * TIER_1_FACTUAL covers only TIER_1_FACTUAL;
+ * PROVINCIAL_FARM covers only PROVINCIAL_FARM. Unknown or missing profiles fail closed.
  */
 export function doesProfileCover(
   tokenProfile: string | undefined,
   requestedProfile: string | undefined
 ): boolean {
   if (!tokenProfile || !requestedProfile) return false;
+  if (tokenProfile === 'PROVINCIAL_FARM' || requestedProfile === 'PROVINCIAL_FARM') {
+    return tokenProfile === 'PROVINCIAL_FARM' && requestedProfile === 'PROVINCIAL_FARM';
+  }
   const tokenRank = DOSSIER_PROFILE_RANK[tokenProfile as DossierProfile];
   const requestedRank = DOSSIER_PROFILE_RANK[requestedProfile as DossierProfile];
   if (!tokenRank || !requestedRank) return false;
@@ -872,7 +882,10 @@ export class PaymentGatewayService {
    * Determine ZAR pricing based on profile and upgrade state.
    */
   public calculatePriceZar(profile: DossierProfile, priorPaidAmountZar?: number): { amountZar: number; isUpgrade: boolean } {
-    const basePrice = profile === 'TIER_1_FACTUAL' ? 199 : 450;
+    const basePrice = DOSSIER_PROFILE_PRICE_ZAR[profile];
+    if (basePrice === undefined) {
+      throw new Error(`INVALID_DOSSIER_PROFILE: ${String(profile)}`);
+    }
     if (priorPaidAmountZar && priorPaidAmountZar > 0 && profile === 'TIER_2_FEASIBILITY') {
       const upgradeDelta = Math.max(0, basePrice - priorPaidAmountZar);
       return { amountZar: upgradeDelta, isUpgrade: true };
@@ -990,10 +1003,13 @@ export class PaymentGatewayService {
     }
     const { amountZar, isUpgrade } = this.calculatePriceZar(params.profile, params.priorPaidAmountZar);
     const reference = `ord_${crypto.randomBytes(16).toString('hex')}`;
+    const farmName = typeof params.metadata?.farmName === 'string' ? params.metadata.farmName.trim() : '';
     const itemName =
-      params.profile === 'TIER_1_FACTUAL'
-        ? `CapeWise Factual Snapshot (Erf ${params.erfNumber} ${params.suburb})`
-        : `CapeWise Feasibility Dossier (Erf ${params.erfNumber} ${params.suburb})`;
+      params.profile === 'PROVINCIAL_FARM'
+        ? `CapeWise Provincial Farm Dossier (${farmName || `Portion ${params.erfNumber}`}, ${params.suburb})`
+        : params.profile === 'TIER_1_FACTUAL'
+          ? `CapeWise Factual Snapshot (Erf ${params.erfNumber} ${params.suburb})`
+          : `CapeWise Feasibility Dossier (Erf ${params.erfNumber} ${params.suburb})`;
 
     const session = await this.provider.createSession({
       amountZar,
