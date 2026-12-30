@@ -40,10 +40,12 @@
  *   - Endpoint lives behind the app's backend; keep Bearer token flow intact
  * ============================================================
  */
-import React, { useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { auth } from '@/lib/firebase';
-import { Loader2, CheckCircle2, XCircle } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { InlineAlert } from '@/components/ui/InlineAlert';
+import { usePausableDismiss } from '@/hooks/usePausableDismiss';
 
 interface PermissionToggleProps {
   userId: string;
@@ -62,13 +64,28 @@ export const PermissionToggle: React.FC<PermissionToggleProps> = ({
 }) => {
   const [checked, setChecked] = useState(initialState);
   const [loading, setLoading] = useState(false);
-  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const toastIdRef = useRef(0);
+  const [toast, setToast] = useState<{ id: number; type: 'success' | 'error'; message: string } | null>(null);
+
+  const handleDismissToast = useCallback(() => {
+    setToast(null);
+  }, []);
+
+  const {
+    keepOpen,
+    toggleKeepOpen,
+    dismiss,
+    containerProps,
+  } = usePausableDismiss({
+    isOpen: Boolean(toast),
+    durationMs: 4000,
+    onDismiss: handleDismissToast,
+    resetKey: toast?.id ?? null,
+  });
 
   const showToast = (type: 'success' | 'error', message: string) => {
-    setToast({ type, message });
-    setTimeout(() => {
-      setToast(null);
-    }, 4000);
+    toastIdRef.current += 1;
+    setToast({ id: toastIdRef.current, type, message });
   };
 
   const handleToggle = async () => {
@@ -118,9 +135,10 @@ export const PermissionToggle: React.FC<PermissionToggleProps> = ({
       if (onToggleSuccess) {
         onToggleSuccess();
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[PermissionToggleError]', err);
-      showToast('error', err.message || 'Network request failed.');
+      const message = err instanceof Error && err.message ? err.message : 'Network request failed.';
+      showToast('error', message);
     } finally {
       setLoading(false);
     }
@@ -165,17 +183,19 @@ export const PermissionToggle: React.FC<PermissionToggleProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -10, scale: 0.95 }}
             transition={{ duration: 0.2 }}
-            className={`
-              absolute z-50 left-12 top-1/2 -translate-y-1/2 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium shadow-lg border whitespace-nowrap
-              ${toast.type === 'success' ? 'bg-state-success-bg text-state-success border-state-success-border' : 'bg-state-error-bg text-state-error border-state-error-border'}
-            `}
+            className="absolute z-50 left-12 top-1/2 -translate-y-1/2 whitespace-nowrap"
           >
-            {toast.type === 'success' ? (
-              <CheckCircle2 className="h-3.5 w-3.5 text-state-success shrink-0" />
-            ) : (
-              <XCircle className="h-3.5 w-3.5 text-state-error shrink-0" />
-            )}
-            <span>{toast.message}</span>
+            <InlineAlert
+              variant={toast.type === 'success' ? 'success' : 'error'}
+              onDismiss={dismiss}
+              dismissLabel="Dismiss permission status"
+              keepOpen={keepOpen}
+              onToggleKeepOpen={toggleKeepOpen}
+              className="items-center gap-1.5 px-3 py-1.5 font-medium shadow-lg"
+              {...containerProps}
+            >
+              <span>{toast.message}</span>
+            </InlineAlert>
           </motion.div>
         )}
       </AnimatePresence>
