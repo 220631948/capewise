@@ -31,7 +31,8 @@
  *
  * AI AGENT NOTES:
  *   - Keep prices sourced solely from PLAN_CATALOG via PricingSection.
- *   - surface-950 is sanctioned here because PublicLayout applies .public-editorial.
+ *   - Use semantic role tokens (bg-canvas, bg-elevated, text-fg-primary, text-fg-secondary,
+ *     border-border-default) pinned under .public-editorial in src/index.css.
  * ============================================================
  */
 
@@ -60,33 +61,33 @@ export const PricingPage: React.FC<PricingPageProps> = ({ checkoutModeOverride }
   });
 
   return (
-    <div className="public-editorial min-h-screen bg-surface-950 text-surface-100">
+    <div className="public-editorial min-h-screen bg-canvas text-fg-primary">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-10 pb-2">
         <nav
           aria-label="Breadcrumb"
-          className="mb-6 flex items-center gap-2 text-xs font-mono text-surface-200 uppercase tracking-wider"
+          className="mb-6 flex items-center gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider"
         >
           <Link
             to="/"
-            className="inline-flex min-h-[44px] items-center gap-1 hover:text-surface-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center gap-1 hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <ArrowRight className="w-3 h-3 rotate-180" aria-hidden="true" /> Home
           </Link>
           <span aria-hidden="true">&rsaquo;</span>
-          <span className="text-surface-200">Pricing</span>
+          <span className="text-fg-secondary">Pricing</span>
         </nav>
 
         <header className="max-w-3xl space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-900 border border-surface-700 text-primary-400 text-xs font-semibold tracking-wide uppercase">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-elevated border border-border-default text-primary-400 text-xs font-semibold tracking-wide uppercase">
             <Tag className="w-4 h-4" aria-hidden="true" />
             {checkoutMode === 'live_checkout'
               ? 'ZAR Plans · Self-Serve Billing'
               : 'ZAR Plans · Pilot Access Open'}
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-surface-50">
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-fg-primary">
             CapeWise Pricing &amp; ZAR Plans
           </h1>
-          <p className="text-sm sm:text-base text-surface-300 leading-relaxed">
+          <p className="text-sm sm:text-base text-fg-secondary leading-relaxed">
             {checkoutMode === 'live_checkout'
               ? 'Compare transparent monthly ZAR workspace tiers and single-parcel feasibility dossiers with self-serve PayFast billing.'
               : 'Compare published monthly ZAR workspace tiers and single-parcel feasibility dossiers. Online checkout is not live yet — start on Pilot (Free) or request access by email before any payment is arranged.'}
@@ -97,7 +98,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({ checkoutModeOverride }
       <PricingSection checkoutModeOverride={checkoutMode} />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-12">
-        <footer className="rounded-xl border border-surface-800 bg-surface-900 p-5 text-xs text-surface-300 flex flex-wrap items-center justify-between gap-3">
+        <footer className="rounded-xl border border-border-default bg-elevated p-5 text-xs text-fg-secondary flex flex-wrap items-center justify-between gap-3">
           <span>
             Need a custom municipal or multi-team pilot? Submit your parcel or workspace request by
             email.
