@@ -42,6 +42,7 @@
  *   - Image embedding is optional; street-view first, static-thumbnail second, placeholder last.
  *   - 2026-09-22 (CW-PAR-004-ENH): cadastral static-thumbnail fallback when WebGL/street
  *     imagery unavailable; EPSG:4326 bbox derived from lngLat with Null-Island guard.
+ *   - 2026-12-28: Made lngLat nullable/optional so callers never fabricate CBD coordinates.
  *
  * AI AGENT NOTES:
  *   - Imagery chain: JPEG embed, PNG embed, static-thumbnail PNG, then placeholder box.
@@ -395,7 +396,7 @@ export async function buildPropertyPDFReportBytes(
   });
 
   // Imagery chain: Street View static first, cadastral static-thumbnail second.
-  // Null-Island guardrail: reject [0,0] and out-of-range EPSG:4326 before fetch.
+  // Null-Island guardrail: coordsValid already rejects [0,0] and out-of-range EPSG:4326 before fetch.
   let embeddedImage: Awaited<ReturnType<typeof pdfDoc.embedPng>> | null = null;
   let staticOverviewUsed = false;
 

@@ -13,6 +13,9 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { PropertyOverviewCard } from '../PropertyOverviewCard';
+import { UdzTaxService } from '@/services/tax/UdzTaxService';
+import { HeritageService } from '@/services/planning/HeritageService';
+import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import type { ParcelRecord } from '@/types/domain';
 
 describe('PropertyOverviewCard Unit Tests', () => {
@@ -155,7 +158,83 @@ describe('PropertyOverviewCard Unit Tests', () => {
     assert.ok(htmlWithPoly.includes('Export ERF 1029 boundary as AutoCAD DXF'), 'must include descriptive aria-label');
   });
 
-  test('8. Disables Export Report button and shows Exporting... when isExportingReport is true', () => {
+  test('8. Fails closed when parcel coordinates are missing (no CBD fallback or statutory service calls)', () => {
+    const udzCalls: unknown[] = [];
+    const heritageCalls: unknown[] = [];
+    const hazardCoordCalls: unknown[] = [];
+    const hazardGeomCalls: unknown[] = [];
+
+    const origUdz = UdzTaxService.checkEligibility;
+    const origHeritage = HeritageService.checkHeritageStatus;
+    const origHazardCoord = EnvironmentalHazardService.evaluateCoordinate;
+    const origHazardGeom = EnvironmentalHazardService.evaluateParcelGeometry;
+
+    UdzTaxService.checkEligibility = ((...args: Parameters<typeof origUdz>) => {
+      udzCalls.push(args);
+      return origUdz.apply(UdzTaxService, args);
+    }) as typeof origUdz;
+    HeritageService.checkHeritageStatus = ((...args: Parameters<typeof origHeritage>) => {
+      heritageCalls.push(args);
+      return origHeritage.apply(HeritageService, args);
+    }) as typeof origHeritage;
+    EnvironmentalHazardService.evaluateCoordinate = ((...args: Parameters<typeof origHazardCoord>) => {
+      hazardCoordCalls.push(args);
+      return origHazardCoord.apply(EnvironmentalHazardService, args);
+    }) as typeof origHazardCoord;
+    EnvironmentalHazardService.evaluateParcelGeometry = ((...args: Parameters<typeof origHazardGeom>) => {
+      hazardGeomCalls.push(args);
+      return origHazardGeom.apply(EnvironmentalHazardService, args);
+    }) as typeof origHazardGeom;
+
+    try {
+      const noCoordsErf = {
+        id: 'C01600070000999900000',
+        erfNumber: '9999',
+        suburb: 'Claremont',
+        allotmentArea: 'Claremont',
+        areaSqm: 500,
+      } as unknown as ParcelRecord;
+
+      const html = renderToStaticMarkup(
+        React.createElement(PropertyOverviewCard, { feature: noCoordsErf })
+      );
+
+      assert.ok(html.includes('Coordinates unavailable'), 'must display coordinate-unavailable indicator');
+      assert.ok(!html.includes('-33.92490'), 'must not render Cape Town CBD fallback latitude');
+      assert.ok(!html.includes('18.42410'), 'must not render Cape Town CBD fallback longitude');
+      assert.strictEqual(udzCalls.length, 0, 'must not call UdzTaxService.checkEligibility without coordinates');
+      assert.strictEqual(heritageCalls.length, 0, 'must not call HeritageService.checkHeritageStatus without coordinates');
+      assert.strictEqual(hazardCoordCalls.length, 0, 'must not call EnvironmentalHazardService.evaluateCoordinate without coordinates');
+      assert.strictEqual(hazardGeomCalls.length, 0, 'must not call EnvironmentalHazardService.evaluateParcelGeometry without coordinates');
+    } finally {
+      UdzTaxService.checkEligibility = origUdz;
+      HeritageService.checkHeritageStatus = origHeritage;
+      EnvironmentalHazardService.evaluateCoordinate = origHazardCoord;
+      EnvironmentalHazardService.evaluateParcelGeometry = origHazardGeom;
+    }
+  });
+
+  test('9. Fails closed when zoning is missing (no SR1 or Single Residential fallback)', () => {
+    const noZoningErf: ParcelRecord = {
+      id: 'C01600070000888800000',
+      erfNumber: '8888',
+      suburb: 'Claremont',
+      allotmentArea: 'Claremont',
+      center: { lng: 18.465, lat: -33.98 },
+      areaSqm: 420,
+    };
+
+    const html = renderToStaticMarkup(
+      React.createElement(PropertyOverviewCard, { feature: noZoningErf })
+    );
+
+    assert.ok(html.includes('Not available'), 'must render Not available for missing zoning');
+    assert.ok(html.includes('Zoning unavailable'), 'must render Zoning unavailable for missing zoning category');
+    assert.ok(!html.includes('>SR1<'), 'must not fabricate SR1 default zoning');
+    assert.ok(!html.includes('Single Residential'), 'must not fabricate Single Residential default category');
+  });
+
+  test('10. Disables Export Report button and shows Exporting... when isExportingReport is true', () => {
     const mockErf: ParcelRecord = {
       id: 'C01600070000102900000',
       erfNumber: '1029',

@@ -1,0 +1,125 @@
+/**
+ * ============================================================
+ * FILE: src/services/reports/provincialFarmDossierSeal.ts
+ * PURPOSE:
+ *   Server-side / Node-safe builder and cryptographic sealing orchestrator for
+ *   Western Cape provincial farm due-diligence PDF dossiers. Renders the A4 PDF
+ *   through PdfDocumentEngine (via buildProvincialFarmDossierPdf) and seals the
+ *   exact output bytes through createReportSealRecordWithArtifact in
+ *   ReportSealEngine.
+ *
+ * RESPONSIBILITIES:
+ *   - Build the provincial_farm DossierModel with SALA and DWS WARMS screening
+ *   - Compute canonical seal payload digest & short-code prior to PDF rendering
+ *   - Render the A4 PDF via buildProvincialFarmDossierPdf
+ *   - Seal the exact rendered PDF bytes via createReportSealRecordWithArtifact
+ *
+ * ARCHITECTURE ROLE:
+ *   Server/Node report-sealing adapter kept outside browser UI bundles so
+ *   node:crypto in ReportSealEngine never enters client Vite chunks.
+ *
+ * KEY ELEMENTS:
+ *   - SealedProvincialFarmDossierResult
+ *   - buildAndSealProvincialFarmDossier
+ *
+ * DEPENDENCIES:
+ *   - @/services/dossierModel (buildDossierModel, DossierModel)
+ *   - @/services/dossierPdfService (buildProvincialFarmDossierPdf)
+ *   - @/services/reports/ReportSealEngine (computeCanonicalPayloadDigest, createReportSealRecordWithArtifact, deriveShortCode)
+ *
+ * DATA FLOW:
+ *   Input:
+ *     ProvincialFarmDossierPdfInput + tenantId / generatedByUserId
+ *   Output:
+ *     { pdfBytes, sealRecord, model } with pdfBinarySha256 bound to pdfBytes
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-29: Created to seal Western Cape provincial farm PDF dossiers
+ *     using ReportSealEngine.createReportSealRecordWithArtifact.
+ *
+ * AI AGENT NOTES:
+ *   - Never statically import this file in React client components; it pulls
+ *     node:crypto transitively via ReportSealEngine.
+ * ============================================================
+ */
+
+import { buildDossierModel, type DossierModel } from '@/services/dossierModel';
+import {
+  buildProvincialFarmDossierPdf,
+  type ProvincialFarmDossierPdfInput,
+} from '@/services/dossierPdfService';
+import {
+  computeCanonicalPayloadDigest,
+  createReportSealRecordWithArtifact,
+  deriveShortCode,
+} from '@/services/reports/ReportSealEngine';
+import type { CanonicalSealPayload, ReportSealRecord } from '@/services/reports/types';
+
+export interface SealProvincialFarmDossierOptions {
+  tenantId: string;
+  generatedByUserId?: string;
+  expiresAt?: string | null;
+}
+
+export interface SealedProvincialFarmDossierResult {
+  pdfBytes: Uint8Array;
+  sealRecord: ReportSealRecord;
+  model: DossierModel;
+}
+
+/**
+ * Renders a Western Cape provincial farm due-diligence PDF and seals its exact
+ * output bytes with ReportSealEngine.createReportSealRecordWithArtifact.
+ */
+export async function buildAndSealProvincialFarmDossier(
+  input: ProvincialFarmDossierPdfInput,
+  options: SealProvincialFarmDossierOptions
+): Promise<SealedProvincialFarmDossierResult> {
+  const generatedAt = input.generatedAt ?? new Date().toISOString();
+  const model =
+    input.model ??
+    buildDossierModel(
+      { ...input.properties, jurisdictionMode: 'provincial_farm', isProvincialFarm: true },
+      input.coordinates
+    );
+
+  const prclKey = model.farmMetadata?.prclKey || `wcgp-${model.erfNumber}`;
+  const canonicalPayload: CanonicalSealPayload = {
+    erfNumber: model.farmMetadata?.portionNo || model.erfNumber,
+    allotmentArea: model.allotmentArea,
+    valuationZar: model.officialValueZar ?? 0,
+    monthlyRatesZar: 0, // Agricultural tariffs are fail-closed pending municipal verification
+    zoningCode: model.zoningCode,
+    coordinates: [input.coordinates[0], input.coordinates[1]],
+    generatedAt,
+    tenantId: options.tenantId,
+  };
+
+  const payloadDigest = computeCanonicalPayloadDigest(canonicalPayload);
+  const shortCode = deriveShortCode(payloadDigest);
+
+  const pdfBytes = await buildProvincialFarmDossierPdf({
+    ...input,
+    model,
+    generatedAt,
+    sealShortCode: shortCode,
+    sealDigestHex: payloadDigest,
+  });
+
+  const sealRecord = createReportSealRecordWithArtifact(
+    canonicalPayload,
+    {
+      parcelId: prclKey,
+      reportType: 'due_diligence_dossier',
+      generatedByUserId: options.generatedByUserId,
+      expiresAt: options.expiresAt ?? null,
+    },
+    pdfBytes
+  );
+
+  return {
+    pdfBytes,
+    sealRecord,
+    model,
+  };
+}
