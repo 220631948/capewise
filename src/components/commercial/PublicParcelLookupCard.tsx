@@ -274,7 +274,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
               sg26Code: candidate,
               erfNumber: fallbackSuggestion.erfNumber.trim(),
               suburb: fallbackSuggestion.suburb.trim(),
-              zoning: fallbackSuggestion.zoning.trim().toUpperCase(),
+              zoning: fallbackSuggestion.zoning.trim(),
               extentM2:
                 typeof fallbackSuggestion.extentM2 === 'number' &&
                 Number.isFinite(fallbackSuggestion.extentM2)
@@ -378,7 +378,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
             sg26Code: candidate,
             erfNumber: fallbackSuggestion.erfNumber.trim(),
             suburb: fallbackSuggestion.suburb.trim(),
-            zoning: fallbackSuggestion.zoning.trim().toUpperCase(),
+            zoning: fallbackSuggestion.zoning.trim(),
             extentM2:
               typeof fallbackSuggestion.extentM2 === 'number' &&
               Number.isFinite(fallbackSuggestion.extentM2)
@@ -459,6 +459,22 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
         }
 
         if (response.status === 404) {
+          if (fallbackSuggestion && fallbackSuggestion.zoning && fallbackSuggestion.zoning.trim()) {
+            commitResolvedParcel({
+              sg26Code: fallbackSuggestion.sg26Code?.trim().toUpperCase() || null,
+              erfNumber: fallbackSuggestion.erfNumber.trim() || erfQuery,
+              suburb: fallbackSuggestion.suburb.trim() || suburbQuery,
+              zoning: fallbackSuggestion.zoning.trim(),
+              extentM2:
+                typeof fallbackSuggestion.extentM2 === 'number' &&
+                Number.isFinite(fallbackSuggestion.extentM2)
+                  ? fallbackSuggestion.extentM2
+                  : null,
+              address: fallbackSuggestion.address.trim(),
+              guestPreview: null,
+            });
+            return;
+          }
           setResolvedParcel(null);
           setLookupError(
             suburbQuery
@@ -469,6 +485,22 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
         }
 
         if (response.status === 503 || !response.ok) {
+          if (fallbackSuggestion && fallbackSuggestion.zoning && fallbackSuggestion.zoning.trim()) {
+            commitResolvedParcel({
+              sg26Code: fallbackSuggestion.sg26Code?.trim().toUpperCase() || null,
+              erfNumber: fallbackSuggestion.erfNumber.trim() || erfQuery,
+              suburb: fallbackSuggestion.suburb.trim() || suburbQuery,
+              zoning: fallbackSuggestion.zoning.trim(),
+              extentM2:
+                typeof fallbackSuggestion.extentM2 === 'number' &&
+                Number.isFinite(fallbackSuggestion.extentM2)
+                  ? fallbackSuggestion.extentM2
+                  : null,
+              address: fallbackSuggestion.address.trim(),
+              guestPreview: null,
+            });
+            return;
+          }
           setResolvedParcel(null);
           setLookupError(
             'City of Cape Town cadastre lookup is temporarily unavailable. You can still enter your parcel values manually below.'
@@ -490,8 +522,8 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
             : fallbackSuggestion?.sg26Code?.trim().toUpperCase() || null;
         const nextZoning =
           typeof payload.zoning === 'string' && payload.zoning.trim()
-            ? payload.zoning.trim().toUpperCase()
-            : (fallbackSuggestion?.zoning ?? '').trim().toUpperCase();
+            ? payload.zoning.trim()
+            : (fallbackSuggestion?.zoning ?? '').trim();
         const nextExtent =
           typeof payload.extentM2 === 'number' && Number.isFinite(payload.extentM2)
             ? payload.extentM2
@@ -540,6 +572,22 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
         });
       } catch {
         if (requestCounterRef.current !== requestId) return;
+        if (fallbackSuggestion && fallbackSuggestion.zoning && fallbackSuggestion.zoning.trim()) {
+          commitResolvedParcel({
+            sg26Code: fallbackSuggestion.sg26Code?.trim().toUpperCase() || null,
+            erfNumber: fallbackSuggestion.erfNumber.trim() || erfQuery,
+            suburb: fallbackSuggestion.suburb.trim() || suburbQuery,
+            zoning: fallbackSuggestion.zoning.trim(),
+            extentM2:
+              typeof fallbackSuggestion.extentM2 === 'number' &&
+              Number.isFinite(fallbackSuggestion.extentM2)
+                ? fallbackSuggestion.extentM2
+                : null,
+            address: fallbackSuggestion.address.trim(),
+            guestPreview: null,
+          });
+          return;
+        }
         setResolvedParcel(null);
         setLookupError(
           'Unable to reach City of Cape Town cadastre lookup. You can still enter your parcel values manually below.'
@@ -558,7 +606,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
       const nextErf = (match.erfNumber ?? '').trim();
       const nextSuburb = (match.suburb ?? '').trim();
       const nextSg26 = (match.sg26Code ?? '').trim().toUpperCase();
-      const nextZoning = (match.zoning ?? '').trim().toUpperCase();
+      const nextZoning = (match.zoning ?? '').trim();
 
       setErfInput(nextErf);
       setSuburbInput(nextSuburb);
@@ -568,6 +616,11 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
 
       if (enableSg26Lookup && nextSg26 && isValidSg26(nextSg26)) {
         void handleSg26Lookup(nextSg26, match);
+        return;
+      }
+
+      if (enableErfLookup && nextErf) {
+        void handleErfLookup(nextErf, nextSuburb, match);
         return;
       }
 
@@ -584,11 +637,6 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
           address: (match.address ?? '').trim(),
           guestPreview: null,
         });
-        return;
-      }
-
-      if (enableErfLookup && nextErf) {
-        void handleErfLookup(nextErf, nextSuburb, match);
         return;
       }
 
