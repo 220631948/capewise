@@ -271,6 +271,9 @@
  *     activation (drawToolsActivated latch) or while user_drawings is visible;
  *     pending mode flushed in handleDrawReady via applyDrawModeToControl so
  *     tools/lasso/box/radius activate identically on the deferred chunk.
+ *   - 2026-12-30: Resolved free-text `?q=` search queries via resolveMapSearchQuery
+ *     (GET /api/commercial/lookup/address with /api/suburbs fallback) and mounted
+ *     dismissible MapQueryResolutionBanner for multi-match selection and 503/empty notices.
  *   - 2026-12-21: Mounted dismissible GuestMapTip inside #app-root-container for
  *     unauthenticated visitors (persisted via capewise_guest_map_tip_dismissed).
  *   - 2026-12-21 perf: replaced unfiltered map.queryRenderedFeatures() calls across all five
@@ -380,6 +383,14 @@ import {
 const UnavailableMapPrimitive = () => null;
 import { MapSourceContract } from "@/contracts/MapSourceContract";
 import { executeMapParcelLookup } from "./map/MapParcelLookupErrorBanner";
+import { MapQueryResolutionBanner } from "./map/MapQueryResolutionBanner";
+import {
+  resolveMapSearchQuery,
+  type MapSearchAddressCandidate,
+  type MapSearchQueryResolution,
+  type MapSearchSuburbCandidate,
+} from "./map/mapSearchQueryResolver";
+import { toAreaSlug } from "@/utils/areaSlug";
 import { executeIntersectCreateDeal, type IntersectDealPayload } from "./map/intersectDealHandler";
 import { useStableDrawOrder } from "@/hooks/useStableDrawOrder";
 import { ALL_SOURCES } from "@/sources";
@@ -1992,6 +2003,96 @@ export const MapPage = () => {
       abortController.abort();
     };
   }, [searchParams, isMotionReduced, setActiveLayersRaw, setBaseMap, setDrawerOpen, setIs3DMap, setRightDrawerTab, setSearchParams, setSelectedErf, setViewState, toast]);
+
+  // Resolve free-text `?q=` search queries from the landing hero against
+  // GET /api/commercial/lookup/address (with /api/suburbs fallback) without
+  // activating an empty municipality filter in mapFilters.locations.
+  const [queryResolution, setQueryResolution] = useState<MapSearchQueryResolution | null>(null);
+  const lastResolvedQueryRef = useRef<string | null>(null);
+  const qParam = searchParams.get('q')?.trim() ?? '';
+
+  useEffect(() => {
+    if (!qParam) {
+      lastResolvedQueryRef.current = null;
+      setQueryResolution(null);
+      return;
+    }
+    if (lastResolvedQueryRef.current === qParam) {
+      return;
+    }
+
+    const abortController = new AbortController();
+    let cancelled = false;
+    lastResolvedQueryRef.current = qParam;
+
+    resolveMapSearchQuery(qParam, { signal: abortController.signal })
+      .then((resolution) => {
+        if (cancelled) return;
+        if (resolution.status === 'single_parcel') {
+          setQueryResolution(null);
+          const nextParams = new URLSearchParams(searchParamsSyncRef.current);
+          nextParams.delete('q');
+          nextParams.set('erf', resolution.erfNumber);
+          setSearchParams(nextParams, { replace: true });
+          return;
+        }
+        if (resolution.status === 'suburb_match') {
+          setQueryResolution(null);
+          navigate(resolution.areaPath, { replace: true });
+          return;
+        }
+        if (resolution.status === 'empty') {
+          setQueryResolution(null);
+          return;
+        }
+        setQueryResolution(resolution);
+      })
+      .catch((err) => {
+        if (cancelled || (err instanceof Error && err.name === 'AbortError')) return;
+        setQueryResolution({
+          status: 'unavailable',
+          query: qParam,
+          message:
+            'City of Cape Town address lookup is temporarily unavailable. All parcels remain visible on the map.',
+        });
+      });
+
+    return () => {
+      cancelled = true;
+      abortController.abort();
+    };
+  }, [qParam, navigate, setSearchParams]);
+
+  const handleSelectQueryAddress = useCallback(
+    (candidate: MapSearchAddressCandidate) => {
+      setQueryResolution(null);
+      lastResolvedQueryRef.current = null;
+      const nextParams = new URLSearchParams(searchParamsSyncRef.current);
+      nextParams.delete('q');
+      nextParams.set('erf', candidate.erfNumber);
+      setSearchParams(nextParams, { replace: true });
+    },
+    [setSearchParams],
+  );
+
+  const handleSelectQuerySuburb = useCallback(
+    (candidate: MapSearchSuburbCandidate) => {
+      setQueryResolution(null);
+      lastResolvedQueryRef.current = null;
+      navigate(`/app/areas/${toAreaSlug(candidate.suburb)}`);
+    },
+    [navigate],
+  );
+
+  const handleDismissQueryResolution = useCallback(() => {
+    setQueryResolution(null);
+    lastResolvedQueryRef.current = null;
+    if (searchParamsSyncRef.current.has('q')) {
+      const nextParams = new URLSearchParams(searchParamsSyncRef.current);
+      nextParams.delete('q');
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [setSearchParams]);
 
   // Synchronize watchlist URL filter params (?allotmentArea, ?zoning) on load and fly to matching suburb bounds
   const lastWatchlistBoundsKeyRef = useRef<string>('');
@@ -6087,6 +6188,18 @@ export const MapPage = () => {
                 setShowSpatialBuilder={setShowSpatialBuilder}
                 onSpatialFiltersApplied={handleSpatialFiltersApplied}
               />
+
+              {/* Lightweight `?q=` candidate picker / lookup notice overlay */}
+              {queryResolution && (
+                <div className="pointer-events-none absolute left-1/2 top-[calc(env(safe-area-inset-top,0px)+8.5rem)] z-[var(--z-tool-strip,30)] flex w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 justify-center">
+                  <MapQueryResolutionBanner
+                    resolution={queryResolution}
+                    onSelectAddress={handleSelectQueryAddress}
+                    onSelectSuburb={handleSelectQuerySuburb}
+                    onDismiss={handleDismissQueryResolution}
+                  />
+                </div>
+              )}
 
               {/* Top-Right Workbench Action Bar (Unified Export Hub, Right-Rail Toggle, Utilities) */}
               <MapWorkbenchActions
