@@ -54,6 +54,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import type { Request, Response } from 'express';
 import {
   createEngine,
+  type AgentEngineDeps,
   type AgentStreamEvent,
   type HostResolver,
 } from '../../agent-core/index.ts';
@@ -101,6 +102,7 @@ export interface AgentStreamRouteDeps {
   fetchImpl?: typeof fetch;
   resolveHost?: HostResolver;
   ttlMs?: number;
+  bylawRagSearch?: AgentEngineDeps['bylawRagSearch'];
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
@@ -497,6 +499,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         fetch: createAbortableFetch(baseFetch, abortController.signal),
         now: () => new Date(now()),
         newId: () => crypto.randomUUID(),
+        ...(deps.bylawRagSearch ? { bylawRagSearch: deps.bylawRagSearch } : {}),
         resolveHost,
       });
 
