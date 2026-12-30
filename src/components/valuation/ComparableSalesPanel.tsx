@@ -49,6 +49,8 @@
  *   - 2026-12-28: Converted comparable parcel list from div[role="list"] +
  *     button[role="listitem"] to semantic ul/li around native buttons
  *     (WCAG 2.2 SC 1.3.1 / SC 4.1.2).
+ *   - 2026-12-28: Added optional Escape dismissal and shared useFocusRestoration
+ *     when onClose is passed, keeping inline ParcelDetailPage mounts unchanged.
  *   - 2026-12-27: Migrated from useSiteReport() to useOptionalParcelDetail() so
  *     ParcelDetailPage child mounts share one strict parcel lookup while preserving
  *     optional prop overrides for standalone callers.
@@ -65,7 +67,7 @@
  * ============================================================
  */
 
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import {
   TrendingUp,
   Filter,
@@ -85,10 +87,13 @@ import {
   type CadastreComparable,
   type ComparableCandidateInput,
 } from '@/hooks/useCadastreComparables';
+import { useFocusRestoration } from '@/hooks/useFocusRestoration';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
 import { NonModalDrawer, NonModalDrawerTitle } from '@/components/ui/Sheet';
 import { cn } from '@/lib/utils';
 import { formatCurrency } from '@/utils/formatters';
+
+const OPEN_MODAL_SELECTOR = '[role="dialog"][aria-modal="true"],[role="alertdialog"],[aria-modal="true"]';
 
 export interface ComparableSalesPanelProps {
   className?: string;
@@ -194,6 +199,50 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
   const [maxRecencyMonths, setMaxRecencyMonths] = useState<number | null>(24);
   const [sameZoningOnly, setSameZoningOnly] = useState<boolean>(false);
 
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const isDismissible = Boolean(onClose);
+
+  const { restoreFocus } = useFocusRestoration({
+    isOpen: Boolean(isOpen && isDismissible),
+    containerRef,
+    initialFocusRef: headingRef,
+    focusOnOpen: 'when-unanchored',
+    fallbackFocus: fallbackFocusSelector,
+  });
+
+  const handleClose = useCallback(() => {
+    if (!onClose) return;
+    restoreFocus();
+    onClose();
+  }, [restoreFocus, onClose]);
+
+  useEffect(() => {
+    if (!onClose || !isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (typeof document !== 'undefined' && document.querySelector(OPEN_MODAL_SELECTOR)) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      handleClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [onClose, isOpen, handleClose]);
+
   const externalCandidates = useMemo(
     () => (Array.isArray(sampleSales) ? toExternalCandidates(sampleSales) : null),
     [sampleSales]
@@ -285,7 +334,11 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
   }
 
   const headingElement = (
-    <h3 className="text-sm font-semibold text-fg-primary">
+    <h3
+      ref={headingRef}
+      tabIndex={isDismissible ? -1 : undefined}
+      className="text-sm font-semibold text-fg-primary outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+    >
       Comparable Market Analysis (CMA)
     </h3>
   );
@@ -329,7 +382,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
           {onClose && (
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               className="p-1 rounded-lg text-surface-400 hover:text-fg-primary transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Close comparable sales panel"
             >
@@ -584,9 +637,10 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
   if (onClose) {
     return (
       <NonModalDrawer
+        ref={containerRef}
         open={isOpen}
         onOpenChange={(open) => {
-          if (!open) onClose();
+          if (!open) handleClose();
         }}
         portal={false}
         showOverlay={false}
@@ -603,6 +657,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
 
   return (
     <div
+      ref={containerRef}
       className={cn(
         'p-4 rounded-xl bg-elevated border border-border-default space-y-4',
         className
