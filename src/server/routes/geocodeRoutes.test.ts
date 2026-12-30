@@ -37,6 +37,7 @@
  *     Nominatim User-Agent header.
  *   - 2026-11-06: Created alongside geocodeRoutes.ts.
  *   - fetch is mocked per-test; no real OpenCage/Nominatim calls occur.
+ *   - 2026-12-29: Switched OpenCage mock host check to parsed URL protocol/hostname to satisfy CodeQL.
  *
  * AI AGENT NOTES:
  *   - Do not add requireAuth removal — geocoding is authenticated.
@@ -52,6 +53,7 @@ import {
   clearGeocodeCacheForTesting,
   createGeocodeRouter,
   getNominatimUserAgent,
+  type GeocodeRouteDependencies,
 } from './geocodeRoutes.ts';
 
 const stubDeps = {
@@ -349,18 +351,245 @@ test('POST /api/geocode/forward rejects [0, 0] cadastral centroids and falls bac
   }
 });
 
-test('POST /api/geocode/forward returns 502 when all providers fail', async () => {
+test('POST /api/geocode/forward returns 502 when all providers fail without leaking raw error details', async () => {
   const originalFetch = globalThis.fetch;
   (globalThis as any).fetch = makeFetch(async () => {
-    throw new Error('network down');
+    throw new Error('connect ECONNREFUSED 10.0.0.9:443');
   });
   try {
     const { status, json } = await req('post', '/api/geocode/forward', { q: 'Unobtainium City, Nowhere' });
     assert.strictEqual(status, 502);
-    const body = json as { error: { code: string } };
+    const body = json as { error: { code: string; message: string; details?: string } };
     assert.strictEqual(body.error.code, 'UPSTREAM_UNAVAILABLE');
+    assert.strictEqual(body.error.details, undefined);
   } finally {
     (globalThis as any).fetch = originalFetch;
+  }
+});
+
+test('POST /api/geocode/reverse caches successful lookups via cacheSet', async () => {
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalFetch = globalThis.fetch;
+  process.env.OPENCAGE_API_KEY = 'test-key-that-is-valid-enough';
+
+  let upstreamCalls = 0;
+  const app = express();
+  app.use(express.json());
+  app.use(createGeocodeRouter(stubDeps));
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const addr = srv.address() as { port: number };
+  const localBase = `http://127.0.0.1:${addr.port}`;
+
+  globalThis.fetch = makeFetch(async () => {
+    upstreamCalls += 1;
+    return {
+      results: [
+        { formatted: '10 Kloof Street, Gardens, Cape Town', geometry: { lat: -33.929, lng: 18.412 }, confidence: 9 },
+      ],
+    };
+  }) as unknown as typeof fetch;
+
+  try {
+    const r1 = await fetch(`${localBase}/api/geocode/reverse`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ lat: -33.929, lng: 18.412 }),
+    });
+    assert.strictEqual(r1.status, 200);
+    const body1 = (await r1.json()) as { result: { address: string }; cached: boolean };
+    assert.strictEqual(body1.cached, false);
+    assert.strictEqual(body1.result.address, '10 Kloof Street, Gardens, Cape Town');
+
+    const r2 = await fetch(`${localBase}/api/geocode/reverse`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ lat: -33.929, lng: 18.412 }),
+    });
+    assert.strictEqual(r2.status, 200);
+    const body2 = (await r2.json()) as { result: { address: string }; cached: boolean };
+    assert.strictEqual(body2.cached, true);
+    assert.strictEqual(body2.result.address, '10 Kloof Street, Gardens, Cape Town');
+    assert.strictEqual(upstreamCalls, 1);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+    if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = originalKey;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('POST /api/geocode/forward and /reverse coalesce concurrent identical misses', async () => {
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalFetch = globalThis.fetch;
+  delete process.env.OPENCAGE_API_KEY;
+
+  let forwardUpstreamCalls = 0;
+  let reverseUpstreamCalls = 0;
+  let releaseForward!: () => void;
+  let releaseReverse!: () => void;
+  const forwardGate = new Promise<void>((resolve) => { releaseForward = resolve; });
+  const reverseGate = new Promise<void>((resolve) => { releaseReverse = resolve; });
+
+  const app = express();
+  app.use(express.json());
+  app.use(createGeocodeRouter(stubDeps));
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const addr = srv.address() as { port: number };
+  const localBase = `http://127.0.0.1:${addr.port}`;
+
+  globalThis.fetch = makeFetch(async (url) => {
+    if (url.includes('/search')) {
+      forwardUpstreamCalls += 1;
+      await forwardGate;
+      return [{ display_name: 'Sea Point, Cape Town', lat: '-33.916', lon: '18.387', importance: 0.8 }];
+    }
+    reverseUpstreamCalls += 1;
+    await reverseGate;
+    return [{ display_name: 'Sea Point Promenade, Cape Town', lat: '-33.916', lon: '18.387', importance: 0.8 }];
+  }) as unknown as typeof fetch;
+
+  try {
+    const fwd1 = fetch(`${localBase}/api/geocode/forward`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ q: 'Sea Point' }),
+    });
+    const fwd2 = fetch(`${localBase}/api/geocode/forward`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ q: '  sea point  ' }),
+    });
+    await new Promise((r) => setTimeout(r, 25));
+    releaseForward();
+    const [fRes1, fRes2] = await Promise.all([fwd1, fwd2]);
+    assert.strictEqual(fRes1.status, 200);
+    assert.strictEqual(fRes2.status, 200);
+    assert.strictEqual(forwardUpstreamCalls, 1);
+
+    const rev1 = fetch(`${localBase}/api/geocode/reverse`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ lat: -33.916, lng: 18.387 }),
+    });
+    const rev2 = fetch(`${localBase}/api/geocode/reverse`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ lat: -33.916, lng: 18.387 }),
+    });
+    await new Promise((r) => setTimeout(r, 25));
+    releaseReverse();
+    const [rRes1, rRes2] = await Promise.all([rev1, rev2]);
+    assert.strictEqual(rRes1.status, 200);
+    assert.strictEqual(rRes2.status, 200);
+    assert.strictEqual(reverseUpstreamCalls, 1);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+    if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = originalKey;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('OpenCage failure activates cooldown failover to Nominatim, recovers after cooldown, and reports to Sentry', async () => {
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalFetch = globalThis.fetch;
+  process.env.OPENCAGE_API_KEY = 'test-key-that-is-valid-enough';
+
+  let currentTime = 1_000_000;
+  let openCageCalls = 0;
+  let nominatimCalls = 0;
+  let openCageShouldFail = true;
+  const capturedExceptions: unknown[] = [];
+  const capturedMessages: string[] = [];
+
+  const app = express();
+  app.use(express.json());
+  app.use(
+    createGeocodeRouter({
+      ...stubDeps,
+      now: () => currentTime,
+      openCageCooldownMs: 30_000,
+      captureException: ((err: unknown) => {
+        capturedExceptions.push(err);
+        return 'exc-id';
+      }) as GeocodeRouteDependencies['captureException'],
+      captureMessage: ((msg: string) => {
+        capturedMessages.push(msg);
+        return 'msg-id';
+      }) as GeocodeRouteDependencies['captureMessage'],
+    })
+  );
+  const http = await import('node:http');
+  const srv = http.createServer(app);
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const addr = srv.address() as { port: number };
+  const localBase = `http://127.0.0.1:${addr.port}`;
+
+  globalThis.fetch = makeFetch(async (url) => {
+    const parsedUrl = new URL(url);
+    if (parsedUrl.protocol === 'https:' && parsedUrl.hostname === 'api.opencagedata.com') {
+      openCageCalls += 1;
+      if (openCageShouldFail) {
+        throw new Error('OpenCage 503 outage');
+      }
+      return {
+        results: [{ formatted: 'Newlands, Cape Town', geometry: { lat: -33.978, lng: 18.464 }, confidence: 9 }],
+      };
+    }
+    nominatimCalls += 1;
+    return [{ display_name: 'Nominatim Fallback Result', lat: '-33.925', lon: '18.424', importance: 0.7 }];
+  }) as unknown as typeof fetch;
+
+  try {
+    // 1. First request hits OpenCage, fails, triggers cooldown & Sentry, and falls back to Nominatim.
+    const r1 = await fetch(`${localBase}/api/geocode/forward`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ q: 'Claremont' }),
+    });
+    assert.strictEqual(r1.status, 200);
+    const b1 = (await r1.json()) as { source: string };
+    assert.strictEqual(b1.source, 'nominatim');
+    assert.strictEqual(openCageCalls, 1);
+    assert.strictEqual(nominatimCalls, 1);
+    assert.strictEqual(capturedExceptions.length, 1);
+    assert.strictEqual(capturedMessages.length, 1);
+
+    // 2. Second request during cooldown skips OpenCage and queries Nominatim directly.
+    currentTime += 10_000;
+    const r2 = await fetch(`${localBase}/api/geocode/forward`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ q: 'Rondebosch' }),
+    });
+    assert.strictEqual(r2.status, 200);
+    const b2 = (await r2.json()) as { source: string };
+    assert.strictEqual(b2.source, 'nominatim');
+    assert.strictEqual(openCageCalls, 1, 'OpenCage must be skipped during cooldown');
+    assert.strictEqual(nominatimCalls, 2);
+
+    // 3. After cooldown expires, OpenCage is tried again and succeeds.
+    currentTime += 25_000;
+    openCageShouldFail = false;
+    const r3 = await fetch(`${localBase}/api/geocode/forward`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ q: 'Newlands' }),
+    });
+    assert.strictEqual(r3.status, 200);
+    const b3 = (await r3.json()) as { source: string };
+    assert.strictEqual(b3.source, 'opencage');
+    assert.strictEqual(openCageCalls, 2);
+    assert.strictEqual(nominatimCalls, 2);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+    if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = originalKey;
+    globalThis.fetch = originalFetch;
   }
 });
 

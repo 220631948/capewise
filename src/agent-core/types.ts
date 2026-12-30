@@ -87,6 +87,7 @@ export type AgentIntent =
   | 'flood_risk_check'
   | 'comparable_sales'
   | 'parcel_due_diligence'
+  | 'bylaw_rag_inquiry'
   | 'unknown';
 
 export type AgentBadge =
@@ -170,14 +171,75 @@ export interface AgentRunResult {
   badges: AgentBadge[];
 }
 
+export interface BylawRagSearchInput {
+  query: string;
+  zoningCodes?: string[];
+  sectionRef?: string;
+  erfNumber?: string;
+  suburb?: string;
+  center?: LngLat;
+  radiusMeters?: number;
+  includeBylaws?: boolean;
+  includeWorkspaceNotes?: boolean;
+  limit?: number;
+}
+
+export interface BylawRagClauseHit {
+  clauseCode: string;
+  instrument: string;
+  sectionNumber: string;
+  title: string;
+  zoningTags: string[];
+  excerpt: string;
+  sourceUrl: string;
+  score: number;
+}
+
+export interface BylawRagWorkspaceHit {
+  id: string;
+  recordType: 'property_note' | 'field_observation' | 'field_inspection';
+  propertyId: string;
+  title: string;
+  excerpt: string;
+  riskRating?: string | null;
+  observedLandUse?: string | null;
+  buildingCondition?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  distanceMeters?: number | null;
+  score: number;
+  createdAt?: string | null;
+}
+
+export interface BylawRagSearchResult {
+  clauses: BylawRagClauseHit[];
+  workspaceRecords: BylawRagWorkspaceHit[];
+  backend: 'postgres' | 'firestore-fallback';
+  latencyMs: number;
+}
+
+export interface ResolvedHostAddress {
+  address: string;
+  family: number;
+}
+
+export type HostResolver = (
+  hostname: string
+) => Promise<ResolvedHostAddress | ResolvedHostAddress[]>;
+
 export interface AgentEngineDeps {
   fetch: typeof fetch;
   now: () => Date;
   newId: () => string;
+  resolveHost?: HostResolver;
   parcelLookup?: (
     input: { erfNo?: string; suburb?: string; sg26Code?: string; lngLat?: LngLat },
     ctx: AgentToolContext
   ) => Promise<Feature | FeatureCollection | null>;
+  bylawRagSearch?: (
+    input: BylawRagSearchInput,
+    ctx: AgentToolContext
+  ) => Promise<BylawRagSearchResult>;
 }
 
 export interface RunRequest {
