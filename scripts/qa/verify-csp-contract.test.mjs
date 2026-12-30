@@ -642,7 +642,10 @@ test('CSP static parity gate rejects unallowed direct external fetch() and unall
     { connectSrc, allowedDomains },
   );
   assert.equal(directViolation.length, 1, 'Direct fetch to unallowed external host must fail parity gate');
-  assert.match(directViolation[0], /blocked-geospatial\.example\.com/);
+  assert.equal(
+    directViolation[0],
+    'src/services/syntheticDirectViolation.ts:3 performs a direct browser fetch to "https://blocked-geospatial.example.com" which is missing from PRODUCTION_CONTENT_SECURITY_POLICY connect-src and not routed through /api/proxy',
+  );
 
   const unallowlistedProxyViolation = scanSourceForFetchViolations(
     'src/services/syntheticProxyViolation.ts',
@@ -659,7 +662,10 @@ test('CSP static parity gate rejects unallowed direct external fetch() and unall
     1,
     'Proxied fetch to host missing from server.ts allowedDomains must fail parity gate',
   );
-  assert.match(unallowlistedProxyViolation[0], /not-in-proxy-allowlist\.example\.com/);
+  assert.equal(
+    unallowlistedProxyViolation[0],
+    'src/services/syntheticProxyViolation.ts:4 proxies "not-in-proxy-allowlist.example.com" through /api/proxy, but "not-in-proxy-allowlist.example.com" is missing from server.ts allowedDomains',
+  );
 
   const validProxied = scanSourceForFetchViolations(
     'src/services/syntheticValidProxy.ts',
