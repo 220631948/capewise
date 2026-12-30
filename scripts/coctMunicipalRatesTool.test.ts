@@ -8,7 +8,7 @@
  *
  * RESPONSIBILITIES:
  *   - Verify coct_municipal_rates metadata (tier, cost, auth, egress) and
- *     registration in createDefaultRegistry (23 tools total).
+ *     registration in createDefaultRegistry (24 tools total).
  *   - Verify output parity with computeCoctRates() (FY2026/27 post-SAPOA)
  *     and coctFY2025() (FY2025).
  *   - Verify ANNEXURE6_FIXED_UTILITIES_VERIFIED gating cannot be bypassed by
@@ -72,10 +72,10 @@ const baseCtx: AgentToolContext = {
 };
 
 describe('coct_municipal_rates tool', () => {
-  it('registers in createDefaultRegistry as one of 23 tools with Tier-0 zero-egress metadata', () => {
+  it('registers in createDefaultRegistry as one of 24 tools with Tier-0 zero-egress metadata', () => {
     const registry = createDefaultRegistry(stubDeps);
-    assert.strictEqual(registry.length, 23);
-    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 23);
+    assert.strictEqual(registry.length, 24);
+    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 24);
     assert.ok(REGISTERED_TOOL_NAMES.has('coct_municipal_rates'));
 
     const tool = registry.find((t) => t.name === 'coct_municipal_rates');

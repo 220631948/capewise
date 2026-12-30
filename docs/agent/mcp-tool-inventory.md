@@ -47,6 +47,7 @@ There is **no MCP (Model Context Protocol) integration** anywhere in the codebas
 | `hotspot_scan` | `/api/planning/hotspots` | `bounds` | Spatial hotspot detection |
 | `development_precedent` | `developmentPrecedentService` (DATA-021) | `erfNo, suburb, parcelSg26?` | Official CoCT building-plan approval history |
 | `heritage_lookup` | `hpozLiveAdapter` (DATA-022 `ODP_SPLIT_3`) | `center, yearBuilt?, structureAgeYears?` | Live HPOZ overlay + NHRA Section 34 review |
+| `bylaw_rag_search` | `lexicalRagService` (`rag.bylaw_clauses` + workspace notes) | `query, zoningCodes?, sectionRef?, erfNumber?, center?, radiusMeters?` | Grounded DMS 2015 / MPBL / SPLUMA clause and tenant note retrieval |
 | `coct_municipal_rates` | `municipalRatesService` (Tier-0, zero egress) | `marketValueZar, category?, taxYear?, meterSizeMm?, includeFixedUtilities?` | Deterministic CoCT FY2026/27 post-SAPOA and FY2025 municipal property rates estimate |
 
 ### Tier 3: AI / Evidence
