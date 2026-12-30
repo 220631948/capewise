@@ -461,7 +461,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({ siteCoordinates }) => 
               </div>
             </div>
             <div className="space-y-2">
-              <label htmlFor="insights-longitude" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+              <label htmlFor="insights-longitude" className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                 Longitude (°E)
               </label>
               <input
@@ -477,11 +477,11 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({ siteCoordinates }) => 
                     setConfig({ ...config, longitude: Math.max(-180, Math.min(180, parsed)) });
                   }
                 }}
-                className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full p-2 bg-muted border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div className="space-y-2">
-              <label htmlFor="insights-latitude" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
+              <label htmlFor="insights-latitude" className="text-xs font-semibold text-fg-secondary uppercase tracking-wider">
                 Latitude (°N/S)
               </label>
               <input
@@ -497,7 +497,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({ siteCoordinates }) => 
                     setConfig({ ...config, latitude: Math.max(-90, Math.min(90, parsed)) });
                   }
                 }}
-                className="w-full p-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full p-2 bg-muted border border-border-control rounded-lg text-sm text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div className="space-y-2 flex flex-col justify-end">
