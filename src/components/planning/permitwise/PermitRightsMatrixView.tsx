@@ -366,7 +366,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
         );
       case 'INSUFFICIENT_EVIDENCE':
         return (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-surface-500/10 text-fg-secondary border border-surface-500/20">
+          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-muted text-fg-secondary border border-border-default">
             <AlertTriangle className="w-3 h-3" /> INSUFFICIENT EVIDENCE
           </span>
         );
@@ -391,7 +391,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20">
                 {zoneRules.code}
               </span>
-              <span className="text-[10px] uppercase font-bold tracking-wider text-surface-500">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-fg-secondary">
                 {zoneRules.category}
               </span>
             </div>
@@ -405,19 +405,19 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
         {/* Zoning Statutory Envelope Chips */}
         <div className="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-border-default text-[11px]">
           <div>
-            <span className="block text-surface-500 text-[10px]">Max Floor Factor</span>
+            <span className="block text-fg-secondary text-[10px]">Max Floor Factor</span>
             <span className="font-semibold font-mono text-fg-primary">
               {hasVerifiedZoning && zoneRules.maxFloorFactor != null ? zoneRules.maxFloorFactor : '—'}
             </span>
           </div>
           <div>
-            <span className="block text-surface-500 text-[10px]">Max Coverage</span>
+            <span className="block text-fg-secondary text-[10px]">Max Coverage</span>
             <span className="font-semibold font-mono text-fg-primary">
               {hasVerifiedZoning && zoneRules.maxCoveragePct != null ? `${zoneRules.maxCoveragePct}%` : '—'}
             </span>
           </div>
           <div>
-            <span className="block text-surface-500 text-[10px]">Max Height</span>
+            <span className="block text-fg-secondary text-[10px]">Max Height</span>
             <span className="font-semibold font-mono text-fg-primary">
               {hasVerifiedZoning && zoneRules.maxHeightM != null ? `${zoneRules.maxHeightM}m` : '—'}
             </span>
@@ -433,7 +433,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
       {/* 2. Land Use Intent Search & Filter Bar */}
       <div className="space-y-2">
         <div className="relative">
-          <Search className="w-4 h-4 text-surface-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-fg-secondary absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
@@ -483,7 +483,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             </span>
           </div>
           {isSlowHint && (
-            <span className="text-[10px] font-mono text-surface-500 shrink-0">Slow response hint</span>
+            <span className="text-[10px] font-mono text-fg-secondary shrink-0">Slow response hint</span>
           )}
         </div>
       )}
@@ -506,7 +506,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 size="sm"
                 variant="default"
                 onClick={() => navigate('/signin')}
-                className="text-[11px] min-h-[44px] px-3 bg-primary-500 hover:bg-primary-600 text-surface-50 shrink-0 cursor-pointer"
+                className="text-[11px] min-h-[44px] px-3 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary shrink-0 cursor-pointer"
               >
                 Sign In
               </Button>
@@ -529,12 +529,12 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
           <div className="p-3.5 rounded-xl border border-border-default bg-elevated text-xs space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 font-bold text-fg-primary">
-                <Info className="w-4 h-4 text-surface-400" />
+                <Info className="w-4 h-4 text-fg-secondary" />
                 <span>Statutory Pre-Screen: &quot;{evalResult.concept.inputQuery || searchQuery}&quot;</span>
               </div>
               {getStatusBadge(evalResult.primaryVerdict)}
             </div>
-            <p className="text-[11px] text-surface-500">
+            <p className="text-[11px] text-fg-secondary">
               {evalResult.ambiguity?.details ||
                 'No statutory pathways identified. Proposed use or zoning is unassessed under the verified scheme.'}
             </p>
@@ -583,7 +583,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 <p className="font-medium">{evalResult.ambiguity.details}</p>
                 {evalResult.ambiguity.conditionalBreakdown && evalResult.ambiguity.conditionalBreakdown.length > 0 && (
                   <div className="space-y-1 pt-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
                       Scale Condition Breakdown
                     </span>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
@@ -666,7 +666,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                       size="sm"
                       variant="default"
                       onClick={() => setIsCheckoutOpen(true)}
-                      className="text-xs font-semibold min-h-[44px] px-4 bg-primary-500 hover:bg-primary-600 text-surface-50 cursor-pointer"
+                      className="text-xs font-semibold min-h-[44px] px-4 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary cursor-pointer"
                     >
                       <FileText className="w-3.5 h-3.5 mr-1.5" />
                       Get R450 Feasibility Dossier
@@ -719,9 +719,9 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                             <span className="text-caption font-mono text-state-error uppercase font-bold">Required</span>
                           )}
                         </div>
-                        <p className="text-[10px] text-surface-500">{item.description}</p>
+                        <p className="text-[10px] text-fg-secondary">{item.description}</p>
                         {item.citation && (
-                          <span className="text-caption font-mono text-surface-400 block">
+                          <span className="text-caption font-mono text-fg-secondary block">
                             Citation: {item.citation.citation}
                           </span>
                         )}
@@ -748,7 +748,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             <p className="text-[11px] text-fg-secondary">
               {intentMatch.explanation}
             </p>
-            <div className="text-[10px] font-mono text-surface-400 flex items-center gap-2">
+            <div className="text-[10px] font-mono text-fg-secondary flex items-center gap-2">
               <span>By-law: {intentMatch.policyReference}</span>
               {intentMatch.applicationType && (
                 <span>• Application: {intentMatch.applicationType}</span>
@@ -756,7 +756,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             </div>
             {hospitalityMatches.length > 0 && (
               <div className="pt-2 border-t border-border-default space-y-1.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
                   DMS 2015 Hospitality Use Categories ({zoneRules.code})
                 </p>
                 <div className="space-y-1">
@@ -771,7 +771,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                       {isAuthenticated || hm.regulatoryStatus === 'PRIMARY_RIGHT' ? (
                         getStatusBadge(hm.regulatoryStatus)
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-surface-500">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-fg-secondary">
                           <Lock className="w-3 h-3" /> Sign in for conditions
                         </span>
                       )}
@@ -788,7 +788,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
       {(selectedFilter === 'ALL' || selectedFilter === 'PRIMARY') && visiblePrimary.length > 0 && (
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-surface-500">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
               Primary Permitted Rights
             </h4>
             <span className="text-[10px] font-mono text-state-success">
@@ -806,13 +806,13 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                     {use.useName}
                   </span>
                   {use.sectionReference && (
-                    <span className="text-[10px] font-mono text-surface-400">
+                    <span className="text-[10px] font-mono text-fg-secondary">
                       {use.sectionReference}
                     </span>
                   )}
                 </div>
                 {use.description && (
-                  <p className="text-[11px] text-surface-500 mt-1">{use.description}</p>
+                  <p className="text-[11px] text-fg-secondary mt-1">{use.description}</p>
                 )}
               </div>
             ))}
@@ -828,7 +828,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             filteredAdditional.length > 0 && (
               <div className="space-y-2 pt-2">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-surface-500">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
                     Additional Use Rights
                   </h4>
                   <span className="text-[10px] font-mono text-state-info">
@@ -846,7 +846,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                           {use.useName}
                         </span>
                         {use.sectionReference && (
-                          <span className="text-[10px] font-mono text-surface-400">
+                          <span className="text-[10px] font-mono text-fg-secondary">
                             {use.sectionReference}
                           </span>
                         )}
@@ -874,7 +874,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             filteredConsent.length > 0 && (
               <div className="space-y-2 pt-2">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-surface-500">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
                     Consent Uses (Section 42(i))
                   </h4>
                   <span className="text-[10px] font-mono text-state-warning">
@@ -891,12 +891,12 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                         <span className="text-xs font-bold text-fg-primary">
                           {use.useName}
                         </span>
-                        <span className="text-[10px] font-mono text-surface-400">
+                        <span className="text-[10px] font-mono text-fg-secondary">
                           {use.applicationType || 'Section 42(i)'}
                         </span>
                       </div>
                       {use.description && (
-                        <p className="text-[11px] text-surface-500 mt-1">{use.description}</p>
+                        <p className="text-[11px] text-fg-secondary mt-1">{use.description}</p>
                       )}
                     </div>
                   ))}
@@ -951,7 +951,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
       )}
 
       {/* 6. Statutory Disclaimer Box (RES-022 / DEC-PERM026-06) */}
-      <div className="p-3 rounded-xl border border-border-default bg-muted/50 text-[10px] text-surface-500 space-y-1">
+      <div className="p-3 rounded-xl border border-border-default bg-muted/50 text-[10px] text-fg-secondary space-y-1">
         <div className="flex items-center gap-1.5 font-semibold text-fg-secondary">
           <Info className="w-3.5 h-3.5 text-primary-500 shrink-0" />
           <span>Statutory Intelligence Disclaimer</span>

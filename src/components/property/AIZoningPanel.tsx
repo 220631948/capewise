@@ -527,7 +527,7 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
             </div>
           </div>
         ) : insight ? (
-          <div className="prose prose-sm max-w-none text-surface-700 prose-headings:text-state-success prose-a:text-state-success font-sans leading-relaxed">
+          <div className="prose prose-sm max-w-none text-fg-primary prose-headings:text-state-success prose-a:text-state-success font-sans leading-relaxed">
             <ReactMarkdown>{insight}</ReactMarkdown>
           </div>
         ) : (

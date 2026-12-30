@@ -191,7 +191,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
           <button
             type="button"
             onClick={handleResetToLimits}
-            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-border-default bg-muted text-fg-secondary hover:bg-surface-200 dark:hover:bg-surface-600 transition-colors focus-ring"
+            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-border-default bg-muted text-fg-secondary hover:bg-muted/80 transition-colors focus-ring"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             Reset to Limits
@@ -280,7 +280,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
             </span>
             <div className="mt-2 text-3xl font-extrabold text-fg-primary">
               {evaluation.departuresRequiredCount}{' '}
-              <span className="text-sm font-normal text-surface-500">
+              <span className="text-sm font-normal text-fg-secondary">
                 of {evaluation.deltas.length} dimensions
               </span>
             </div>
@@ -331,7 +331,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 Building Height Ceiling
               </label>
               <div className="flex items-center gap-2">
-                <span className="text-surface-500 text-[11px]">
+                <span className="text-fg-secondary text-[11px]">
                   Limit: {zoningRules.maxHeightM}m
                 </span>
                 <span
@@ -364,7 +364,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 Floor Space Ratio (FAR)
               </label>
               <div className="flex items-center gap-2">
-                <span className="text-surface-500 text-[11px]">
+                <span className="text-fg-secondary text-[11px]">
                   Limit: {zoningRules.maxFloorFactor}
                 </span>
                 <span
@@ -397,7 +397,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 Maximum Ground Coverage
               </label>
               <div className="flex items-center gap-2">
-                <span className="text-surface-500 text-[11px]">
+                <span className="text-fg-secondary text-[11px]">
                   Limit: {zoningRules.maxCoveragePct !== null ? `${zoningRules.maxCoveragePct}%` : 'No statutory cap'}
                 </span>
                 <span
@@ -430,7 +430,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 Street Boundary Setback
               </label>
               <div className="flex items-center gap-2">
-                <span className="text-surface-500 text-[11px]">
+                <span className="text-fg-secondary text-[11px]">
                   Limit: {zoningRules.streetSetbackM ?? 3.5}m
                 </span>
                 <span
@@ -463,7 +463,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
                 Common Boundary Setback (Side/Rear)
               </label>
               <div className="flex items-center gap-2">
-                <span className="text-surface-500 text-[11px]">
+                <span className="text-fg-secondary text-[11px]">
                   Limit: {zoningRules.commonSetbackM ?? 3.0}m
                 </span>
                 <span
@@ -634,7 +634,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
 
       {/* 6. Statutory Disclaimer Box */}
       <div className="rounded-xl border border-border-default bg-muted/50 p-3.5 flex items-start gap-2.5 text-xs text-fg-secondary leading-relaxed">
-        <Info className="w-4 h-4 shrink-0 text-surface-500 mt-0.5" />
+        <Info className="w-4 h-4 shrink-0 text-fg-secondary mt-0.5" />
         <p>
           <span className="font-bold text-fg-primary">
             Statutory Notice:{' '}

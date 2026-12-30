@@ -176,8 +176,8 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
       };
     }
     return {
-      badgeBg: 'bg-surface-500/10 text-fg-secondary border-surface-500/30',
-      barBg: 'bg-surface-500',
+      badgeBg: 'bg-muted text-fg-secondary border-border-default',
+      barBg: 'bg-fg-secondary',
       label: 'Constrained Opportunity',
     };
   };
@@ -383,7 +383,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               </span>
               <span className="font-bold text-fg-primary">
                 {evaluation.subScores.zoningHeadroom} / 100
-                <span className="text-surface-500 text-[10px] ml-1">
+                <span className="text-fg-secondary text-[10px] ml-1">
                   (+{(evaluation.subScores.zoningHeadroom * 0.3).toFixed(1)} pts)
                 </span>
               </span>
@@ -404,7 +404,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               </span>
               <span className="font-bold text-fg-primary">
                 {evaluation.subScores.infrastructureCapacity} / 100
-                <span className="text-surface-500 text-[10px] ml-1">
+                <span className="text-fg-secondary text-[10px] ml-1">
                   (+{(evaluation.subScores.infrastructureCapacity * 0.25).toFixed(1)} pts)
                 </span>
               </span>
@@ -425,7 +425,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               </span>
               <span className="font-bold text-fg-primary">
                 {evaluation.subScores.transitAccessibility} / 100
-                <span className="text-surface-500 text-[10px] ml-1">
+                <span className="text-fg-secondary text-[10px] ml-1">
                   (+{(evaluation.subScores.transitAccessibility * 0.2).toFixed(1)} pts)
                 </span>
               </span>
@@ -446,7 +446,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               </span>
               <span className="font-bold text-fg-primary">
                 {evaluation.subScores.slopeBuildability} / 100
-                <span className="text-surface-500 text-[10px] ml-1">
+                <span className="text-fg-secondary text-[10px] ml-1">
                   (+{(evaluation.subScores.slopeBuildability * 0.15).toFixed(1)} pts)
                 </span>
               </span>
@@ -467,7 +467,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
               </span>
               <span className="font-bold text-fg-primary">
                 {evaluation.subScores.neighborhoodSynergy} / 100
-                <span className="text-surface-500 text-[10px] ml-1">
+                <span className="text-fg-secondary text-[10px] ml-1">
                   (+{(evaluation.subScores.neighborhoodSynergy * 0.1).toFixed(1)} pts)
                 </span>
               </span>
@@ -494,9 +494,9 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
             Interactive Scenario Simulator (What-If Analysis)
           </span>
           {isScenarioOpen ? (
-            <ChevronUp className="w-4 h-4 text-surface-500" />
+            <ChevronUp className="w-4 h-4 text-fg-secondary" />
           ) : (
-            <ChevronDown className="w-4 h-4 text-surface-500" />
+            <ChevronDown className="w-4 h-4 text-fg-secondary" />
           )}
         </button>
 
@@ -621,7 +621,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
 
       {/* 7. Legal Disclaimer Banner */}
       <div className="p-3 bg-muted/60 rounded-xl border border-border-default flex items-start gap-2.5">
-        <Info className="w-4 h-4 text-surface-400 mt-0.5 shrink-0" />
+        <Info className="w-4 h-4 text-fg-secondary mt-0.5 shrink-0" />
         <p className="text-[11px] text-fg-secondary leading-normal">
           Indicative scenarios use a DMS 2015 rule table and unverified inputs. Unspecified built
           area is assumed to be zero; other controls are scenario settings. Confirm applicable
