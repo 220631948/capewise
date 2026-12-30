@@ -35,6 +35,9 @@
  *   Output: { results: GeocodeResult[] } or { result: GeocodeResult }; 400/401/429/502 JSON errors.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Merged in-flight promise deduplication, per-router cache
+ *     clearing, sanitized 502 responses, and Sentry upstream error reporting
+ *     with the self-hosted South African geocoder routing.
  *   - 2026-12-28: Removed all public nominatim.openstreetmap.org and OpenCage
  *     external calls; routed exclusively to self-hosted South African geocoder.
  *   - 2026-11-06: New file. Replaces client-side geocodingService.ts key exposure.
@@ -57,6 +60,9 @@ import {
   reverseGeocodeSelfHosted,
   type SelfHostedGeocoderConfig,
 } from '../services/selfHostedGeocoder.ts';
+import {
+  captureServerException,
+} from '../sentry.ts';
 
 const MAX_RESULTS = 5;
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
@@ -66,8 +72,6 @@ interface CachedGeocode {
   expiresAt: number;
 }
 
-const geocodeCache = new Map<string, CachedGeocode>();
-
 export interface GeocodeResult {
   address: string;
   lat: number;
@@ -76,38 +80,67 @@ export interface GeocodeResult {
   confidence?: number;
 }
 
+interface ForwardLookupResult {
+  results: GeocodeResult[];
+  source: GeocodeResult['source'];
+}
+
 const cacheKey = (kind: 'forward' | 'reverse', payload: string): string => `${kind}:${payload}`;
 
-const cacheGet = (key: string): GeocodeResult[] | null => {
-  const entry = geocodeCache.get(key);
-  if (!entry || Date.now() >= entry.expiresAt) {
-    if (entry) geocodeCache.delete(key);
-    return null;
-  }
-  return entry.results;
-};
+const activeGeocodeCaches = new Set<Map<string, CachedGeocode>>();
 
-const cacheSet = (key: string, results: GeocodeResult[]): void => {
-  geocodeCache.set(key, { results, expiresAt: Date.now() + CACHE_TTL_MS });
-  if (geocodeCache.size > 200) {
-    const first = geocodeCache.keys().next().value;
-    if (first !== undefined) geocodeCache.delete(first);
+/** Test helper: clears all active in-memory geocode TTL caches. */
+export function clearGeocodeCacheForTesting(): void {
+  for (const cache of activeGeocodeCaches) {
+    cache.clear();
   }
-};
-
-/** Test helper: clears the server-side geocode TTL cache. */
-export function clearGeocodeRouteCacheForTesting(): void {
-  geocodeCache.clear();
 }
+
+const getErrorMessage = (err: unknown): string =>
+  err instanceof Error ? err.message : String(err);
 
 export interface GeocodeRouteDependencies {
   getDb: () => import('firebase-admin/firestore').Firestore | null;
   getAdminApp: () => import('firebase-admin/app').App | null;
   geocoderConfig?: Partial<SelfHostedGeocoderConfig>;
+  now?: () => number;
+  captureException?: typeof captureServerException;
 }
 
 export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
   const router = Router();
+  const now = deps.now ?? Date.now;
+  const captureException = deps.captureException ?? captureServerException;
+
+  const geocodeCache = new Map<string, CachedGeocode>();
+  activeGeocodeCaches.add(geocodeCache);
+  const inFlightForward = new Map<string, Promise<ForwardLookupResult>>();
+  const inFlightReverse = new Map<string, Promise<GeocodeResult | null>>();
+
+  const reportException = (err: unknown, tags: Record<string, string>): void => {
+    try {
+      captureException(err, { tags });
+    } catch {
+      // Telemetry must never break the geocoding response path.
+    }
+  };
+
+  const cacheGet = (key: string): GeocodeResult[] | null => {
+    const entry = geocodeCache.get(key);
+    if (!entry || now() >= entry.expiresAt) {
+      if (entry) geocodeCache.delete(key);
+      return null;
+    }
+    return entry.results;
+  };
+
+  const cacheSet = (key: string, results: GeocodeResult[]): void => {
+    geocodeCache.set(key, { results, expiresAt: now() + CACHE_TTL_MS });
+    if (geocodeCache.size > 200) {
+      const first = geocodeCache.keys().next().value;
+      if (first !== undefined) geocodeCache.delete(first);
+    }
+  };
 
   const forwardSchema = z.object({
     q: z.string().min(1, 'Query is required').max(200, 'Query too long'),
@@ -134,18 +167,38 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
       return res.json({ results: cached, source: 'self-hosted-geocoder', cached: true });
     }
 
-    try {
-      const results = await forwardGeocodeSelfHosted(q, {
-        limit: MAX_RESULTS,
-        config: deps.geocoderConfig,
+    let lookupPromise = inFlightForward.get(key);
+    if (!lookupPromise) {
+      const executeForward = async (): Promise<ForwardLookupResult> => {
+        try {
+          const results = await forwardGeocodeSelfHosted(q, {
+            limit: MAX_RESULTS,
+            config: deps.geocoderConfig,
+          });
+          cacheSet(key, results);
+          return { results, source: 'self-hosted-geocoder' };
+        } catch (err: unknown) {
+          console.warn('[GEOCODE_FORWARD] Self-hosted geocoder failed:', getErrorMessage(err));
+          reportException(err, { route: '/api/geocode/forward', provider: 'self-hosted-geocoder' });
+          throw err;
+        }
+      };
+
+      const createdPromise = executeForward().finally(() => {
+        if (inFlightForward.get(key) === createdPromise) {
+          inFlightForward.delete(key);
+        }
       });
-      cacheSet(key, results);
-      return res.json({ results, source: 'self-hosted-geocoder', cached: false });
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Self-hosted geocoder unavailable';
-      console.warn('[GEOCODE_FORWARD] Self-hosted geocoder failed:', message);
+      inFlightForward.set(key, createdPromise);
+      lookupPromise = createdPromise;
+    }
+
+    try {
+      const { results, source } = await lookupPromise;
+      return res.json({ results, source, cached: false });
+    } catch {
       return res.status(502).json({
-        error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Self-hosted geocoding service unavailable', details: message },
+        error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Self-hosted geocoding service unavailable' },
       });
     }
   });
@@ -172,19 +225,39 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
       return res.json({ result: cached[0] ?? null, cached: true });
     }
 
-    try {
-      const result = await reverseGeocodeSelfHosted(lat, lng, {
-        config: deps.geocoderConfig,
+    let lookupPromise = inFlightReverse.get(key);
+    if (!lookupPromise) {
+      const executeReverse = async (): Promise<GeocodeResult | null> => {
+        try {
+          const result = await reverseGeocodeSelfHosted(lat, lng, {
+            config: deps.geocoderConfig,
+          });
+          if (result) {
+            cacheSet(key, [result]);
+          }
+          return result;
+        } catch (err: unknown) {
+          console.warn('[GEOCODE_REVERSE] Self-hosted geocoder failed:', getErrorMessage(err));
+          reportException(err, { route: '/api/geocode/reverse', provider: 'self-hosted-geocoder' });
+          throw err;
+        }
+      };
+
+      const createdPromise = executeReverse().finally(() => {
+        if (inFlightReverse.get(key) === createdPromise) {
+          inFlightReverse.delete(key);
+        }
       });
-      if (result) {
-        cacheSet(key, [result]);
-      }
+      inFlightReverse.set(key, createdPromise);
+      lookupPromise = createdPromise;
+    }
+
+    try {
+      const result = await lookupPromise;
       return res.json({ result, cached: false });
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Self-hosted geocoder unavailable';
-      console.warn('[GEOCODE_REVERSE] Self-hosted geocoder failed:', message);
+    } catch {
       return res.status(502).json({
-        error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Self-hosted geocoding service unavailable', details: message },
+        error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Self-hosted geocoding service unavailable' },
       });
     }
   });

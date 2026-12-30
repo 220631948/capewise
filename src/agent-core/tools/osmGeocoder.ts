@@ -66,6 +66,7 @@ import {
   NULL_ISLAND_EPSILON_EXACT,
   assertValidLngLat as assertValidLngLatGuard,
 } from '../../utils/coordinateGuards';
+import { buildCombinedSignal, readBoundedJson } from './boundedFetch';
 
 export interface OsmGeocoderInput {
   query?: string;
@@ -90,6 +91,7 @@ interface NominatimResult {
 const DEFAULT_LIMIT = 3;
 const MAX_LIMIT = 5;
 const TIMEOUT_MS = 15000;
+export const MAX_GEOCODER_QUERY_LENGTH = 200;
 
 function resolveInternalGeocoderBase(): string {
   const raw = (process.env.SELF_HOSTED_GEOCODER_URL ?? '').trim();
@@ -173,6 +175,12 @@ export function createOsmGeocoderTool(
       );
     }
 
+    if (hasQuery && query.length > MAX_GEOCODER_QUERY_LENGTH) {
+      throw new Error(
+        `osm_geocoder query exceeds maximum length of ${MAX_GEOCODER_QUERY_LENGTH} characters`
+      );
+    }
+
     const geocoderBase = resolveInternalGeocoderBase();
     const limit = Math.min(Math.max(input.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
 
@@ -187,6 +195,12 @@ export function createOsmGeocoderTool(
       mode = 'reverse';
     }
 
+    if (ctx.signal?.aborted) {
+      const abortErr = new Error('osm_geocoder aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+
     const headers: Record<string, string> = {
       Accept: 'application/json',
       'User-Agent': process.env.SELF_HOSTED_GEOCODER_USER_AGENT || 'CapeWise-Internal-Geocoder-Client/1.0',
@@ -199,15 +213,16 @@ export function createOsmGeocoderTool(
     const res = await deps.fetch(endpoint, {
       method: 'GET',
       headers,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: buildCombinedSignal(TIMEOUT_MS, ctx.signal),
     });
     if (!res.ok) {
       throw new Error(`Self-hosted geocoder HTTP ${res.status} (${mode} geocode)`);
     }
-    const raw: NominatimResult | NominatimResult[] | { error: string } =
-      mode === 'forward'
-        ? ((await res.json()) as NominatimResult[])
-        : ((await res.json()) as NominatimResult | { error: string });
+    const raw = await readBoundedJson<
+      NominatimResult | NominatimResult[] | { error: string }
+    >(res, {
+      label: 'Nominatim response',
+    });
 
     const results =
       mode === 'forward'
@@ -266,7 +281,7 @@ export function createOsmGeocoderTool(
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string' },
+        query: { type: 'string', maxLength: MAX_GEOCODER_QUERY_LENGTH },
         lat: { type: 'number' },
         lon: { type: 'number' },
         limit: { type: 'number', minimum: 1, maximum: 5 },

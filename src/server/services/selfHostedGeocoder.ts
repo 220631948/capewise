@@ -185,6 +185,13 @@ async function fetchJson(
   return JSON.parse(text);
 }
 
+function clampConfidence(value: unknown): number | undefined {
+  if (value == null || value === '') return undefined;
+  const num = Number(value);
+  if (!Number.isFinite(num)) return undefined;
+  return Math.min(1, Math.max(0, num));
+}
+
 function normalizeNominatimResults(data: unknown, maxResults: number): SelfHostedGeocodeResult[] {
   const results: SelfHostedGeocodeResult[] = [];
   const items = Array.isArray(data)
@@ -198,17 +205,18 @@ function normalizeNominatimResults(data: unknown, maxResults: number): SelfHoste
       lat?: string | number;
       lon?: string | number;
       display_name?: string;
-      importance?: number;
+      importance?: unknown;
     };
     const lat = Number(item?.lat);
     const lng = Number(item?.lon);
     if (!isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT)) continue;
+    const confidence = clampConfidence(item.importance);
     results.push({
       address: typeof item.display_name === 'string' ? item.display_name : '',
       lat,
       lng,
       source: 'self-hosted-geocoder',
-      ...(typeof item.importance === 'number' ? { confidence: item.importance * 10 } : {}),
+      ...(confidence !== undefined ? { confidence } : {}),
     });
   }
   return results;
@@ -222,7 +230,7 @@ function normalizePeliasResults(data: unknown, maxResults: number): SelfHostedGe
   for (const raw of features.slice(0, maxResults)) {
     const feat = raw as {
       geometry?: { coordinates?: [number, number] };
-      properties?: { label?: string; name?: string; confidence?: number };
+      properties?: { label?: string; name?: string; confidence?: unknown };
     };
     const coords = feat?.geometry?.coordinates;
     if (!Array.isArray(coords) || coords.length < 2) continue;
@@ -230,9 +238,7 @@ function normalizePeliasResults(data: unknown, maxResults: number): SelfHostedGe
     const lat = Number(coords[1]);
     if (!isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT)) continue;
     const address = feat.properties?.label || feat.properties?.name || '';
-    const confidence = typeof feat.properties?.confidence === 'number'
-      ? feat.properties.confidence
-      : undefined;
+    const confidence = clampConfidence(feat.properties?.confidence);
     results.push({
       address,
       lat,

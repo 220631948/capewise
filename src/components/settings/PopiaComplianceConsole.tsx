@@ -383,14 +383,14 @@ export const PopiaComplianceConsole: React.FC = () => {
   };
 
   return (
-    <div className="border-t border-surface-200 pt-6 space-y-5">
+    <div className="border-t border-border-subtle pt-6 space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <SectionHeading className="text-base font-bold text-surface-900 flex items-center gap-2">
+          <SectionHeading className="text-base font-bold text-fg-primary flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-primary-600" />
             POPIA Data Subject Requests &amp; Retention Console
           </SectionHeading>
-          <p className="text-xs text-surface-500 mt-1">
+          <p className="text-xs text-fg-muted mt-1">
             Locate stored third-party contacts, export DSAR bundles, rectify details, record Section 69 marketing opt-outs, or erase records across all stores.
           </p>
         </div>
@@ -420,7 +420,7 @@ export const PopiaComplianceConsole: React.FC = () => {
           value={identifier}
           onChange={(e) => setIdentifier(e.target.value)}
           placeholder="Search by email, +27 phone number, or contact name..."
-          className="flex-1 px-3.5 py-2 bg-surface-50 border border-border-control rounded-xl text-xs text-surface-900 placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="flex-1 px-3.5 py-2 bg-muted border border-border-control rounded-xl text-xs text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         />
         <Button
           type="submit"
@@ -467,13 +467,13 @@ export const PopiaComplianceConsole: React.FC = () => {
 
       {/* Search Results & DSAR Action Bar */}
       {subjectHash && (
-        <div className="space-y-4 p-4 rounded-xl border border-surface-200 bg-surface-50">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-200 pb-3">
+        <div className="space-y-4 p-4 rounded-xl border border-border-subtle bg-muted">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
             <div>
-              <div className="text-xs font-bold text-surface-900">
+              <div className="text-xs font-bold text-fg-primary">
                 Matched Contact Records ({leads.length} lead{leads.length === 1 ? '' : 's'})
               </div>
-              <div className="text-[11px] font-mono text-surface-500">
+              <div className="text-[11px] font-mono text-fg-muted">
                 Subject Fingerprint: {subjectHash.slice(0, 20)}...
               </div>
             </div>
@@ -519,7 +519,7 @@ export const PopiaComplianceConsole: React.FC = () => {
           </div>
 
           {leads.length === 0 ? (
-            <p className="text-xs text-surface-500">
+            <p className="text-xs text-fg-muted">
               No active CRM lead records matched this contact identifier in your workspace.
             </p>
           ) : (
@@ -527,13 +527,13 @@ export const PopiaComplianceConsole: React.FC = () => {
               {leads.map((lead) => (
                 <div
                   key={`${lead.store}-${lead.id}`}
-                  className="p-3 rounded-lg border border-surface-200 bg-surface-100/50 space-y-2"
+                  className="p-3 rounded-lg border border-border-subtle bg-elevated space-y-2"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <div className="text-xs font-bold text-surface-900">{lead.clientName}</div>
-                      <div className="text-[11px] text-surface-600">{lead.clientContact}</div>
-                      <div className="text-[10px] text-surface-500 mt-0.5">
+                      <div className="text-xs font-bold text-fg-primary">{lead.clientName}</div>
+                      <div className="text-[11px] text-fg-secondary">{lead.clientContact}</div>
+                      <div className="text-[10px] text-fg-muted mt-0.5">
                         Parcel: {lead.propertyId} | Basis: {lead.lawfulBasis} | Source: {lead.source} | Section 18: {lead.s18NoticeStatus} | Marketing: {lead.s69MarketingOptIn ? 'Opted In' : 'Opted Out'}
                       </div>
                     </div>
@@ -556,10 +556,10 @@ export const PopiaComplianceConsole: React.FC = () => {
                   {rectifyLeadId === lead.id && (
                     <form
                       onSubmit={handleRectifySubmit}
-                      className="pt-2 border-t border-surface-200 grid grid-cols-1 sm:grid-cols-3 gap-2 items-end"
+                      className="pt-2 border-t border-border-subtle grid grid-cols-1 sm:grid-cols-3 gap-2 items-end"
                     >
                       <div>
-                        <label htmlFor={`rectify-name-${lead.id}`} className="block text-[10px] font-medium text-surface-600 mb-1">
+                        <label htmlFor={`rectify-name-${lead.id}`} className="block text-[10px] font-medium text-fg-secondary mb-1">
                           Corrected Name
                         </label>
                         <input
@@ -567,11 +567,11 @@ export const PopiaComplianceConsole: React.FC = () => {
                           type="text"
                           value={rectifyName}
                           onChange={(e) => setRectifyName(e.target.value)}
-                          className="w-full px-2.5 py-1.5 text-xs bg-surface-50 border border-border-control rounded-lg placeholder:text-fg-placeholder"
+                          className="w-full px-2.5 py-1.5 text-xs bg-muted border border-border-control rounded-lg placeholder:text-fg-placeholder"
                         />
                       </div>
                       <div>
-                        <label htmlFor={`rectify-contact-${lead.id}`} className="block text-[10px] font-medium text-surface-600 mb-1">
+                        <label htmlFor={`rectify-contact-${lead.id}`} className="block text-[10px] font-medium text-fg-secondary mb-1">
                           Corrected Contact
                         </label>
                         <input
@@ -579,7 +579,7 @@ export const PopiaComplianceConsole: React.FC = () => {
                           type="text"
                           value={rectifyContact}
                           onChange={(e) => setRectifyContact(e.target.value)}
-                          className="w-full px-2.5 py-1.5 text-xs bg-surface-50 border border-border-control rounded-lg placeholder:text-fg-placeholder"
+                          className="w-full px-2.5 py-1.5 text-xs bg-muted border border-border-control rounded-lg placeholder:text-fg-placeholder"
                         />
                       </div>
                       <div className="flex gap-1.5">
@@ -604,15 +604,15 @@ export const PopiaComplianceConsole: React.FC = () => {
           )}
 
           {importAudits.length > 0 && (
-            <div className="pt-2 border-t border-surface-200 space-y-1.5">
-              <div className="text-[11px] font-semibold text-surface-700">
+            <div className="pt-2 border-t border-border-subtle space-y-1.5">
+              <div className="text-[11px] font-semibold text-fg-secondary">
                 Tenant CSV Import Retention Audit ({importAudits.length} job{importAudits.length === 1 ? '' : 's'})
               </div>
               <div className="space-y-1 max-h-32 overflow-y-auto">
                 {importAudits.slice(0, 10).map((job) => (
                   <div
                     key={job.jobId}
-                    className="text-[11px] text-surface-600 flex flex-wrap justify-between gap-2 px-2 py-1 rounded bg-surface-100/60"
+                    className="text-[11px] text-fg-secondary flex flex-wrap justify-between gap-2 px-2 py-1 rounded bg-elevated"
                   >
                     <span className="font-mono">{job.fileName || job.jobId}</span>
                     <span>
@@ -628,11 +628,11 @@ export const PopiaComplianceConsole: React.FC = () => {
 
       {/* Recent Append-Only POPIA Compliance Audit Log */}
       <div className="space-y-2">
-        <div className="text-xs font-bold text-surface-800">
+        <div className="text-xs font-bold text-fg-primary">
           Recent POPIA Compliance Audit Log ({auditEvents.length})
         </div>
         {auditEvents.length === 0 ? (
-          <p className="text-[11px] text-surface-500">
+          <p className="text-[11px] text-fg-muted">
             No POPIA consent or DSAR events recorded yet for this workspace.
           </p>
         ) : (
@@ -640,11 +640,11 @@ export const PopiaComplianceConsole: React.FC = () => {
             {auditEvents.map((ev) => (
               <div
                 key={ev.id}
-                className="px-3 py-2 rounded-lg border border-surface-200 bg-surface-50 text-[11px] flex flex-wrap justify-between gap-2"
+                className="px-3 py-2 rounded-lg border border-border-subtle bg-muted text-[11px] flex flex-wrap justify-between gap-2"
               >
-                <span className="font-semibold text-surface-800">{ev.eventType}</span>
-                <span className="font-mono text-surface-500">Hash: {ev.subjectHash.slice(0, 14)}...</span>
-                <span className="text-surface-500">{ev.createdAt.slice(0, 19).replace('T', ' ')}</span>
+                <span className="font-semibold text-fg-primary">{ev.eventType}</span>
+                <span className="font-mono text-fg-muted">Hash: {ev.subjectHash.slice(0, 14)}...</span>
+                <span className="text-fg-muted">{ev.createdAt.slice(0, 19).replace('T', ' ')}</span>
               </div>
             ))}
           </div>

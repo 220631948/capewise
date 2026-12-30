@@ -28,6 +28,7 @@
  * DEPENDENCIES:
  *   - @/contexts/AuthContext (useAuth, googleAccessToken)
  *   - @/hooks/usePropertyAttachments (Google Picker integration)
+ *   - @/utils/apiConfig (isAbortError)
  *   - @/components/ui (Button, Badge), ConfirmDialog, useToast
  *   - lucide-react icons; env VITE_FIREBASE_API_KEY
  *
@@ -48,6 +49,13 @@
  *   - 2026-12-27: Parallelized /api/db/* slice fetches with AbortController
  *     keyed on propId/user, fixed isLoadingDbData cleanup, and scoped
  *     post-write refreshes to the modified domain slice.
+ *   - 2026-12-28: Replaced private isAbortError helper with shared import from @/utils/apiConfig.
+ *   - 2026-12-28: Reset dbNotes/dbObservations/dbLeads on propId, user, and
+ *     claims.tenantId transitions as well as non-ok/failed slice fetches;
+ *     skip unauthenticated /api/db/* reads when signed out or missing a token.
+ *   - 2026-12-29: Replaced explicit-any catch clauses with typed unknown
+ *     error handling via getErrorMessage helper to stay within ESLint
+ *     --max-warnings budget.
  *
  * AI AGENT NOTES:
  *   - The property ID used for relational lookups is
@@ -58,6 +66,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePropertyAttachments } from '@/hooks/usePropertyAttachments';
 import { createGoogleMeetSpace } from '@/services/googleMeetService';
+import { isAbortError } from '@/utils/apiConfig';
 import { 
   FileSpreadsheet, 
   FileText, 
@@ -99,16 +108,13 @@ interface PropertyWorkspacePanelProps {
   insights?: string | null;
 }
 
-function isAbortError(err: unknown): boolean {
-  return (
-    (err instanceof DOMException && err.name === 'AbortError') ||
-    (err instanceof Error && err.name === 'AbortError') ||
-    (typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError')
-  );
-}
+const getErrorMessage = (err: unknown, fallback: string): string =>
+  err instanceof Error && err.message ? err.message : fallback;
 
 export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: PropertyWorkspacePanelProps) => {
-  const { user, googleAccessToken, signInWithGoogle, logout } = useAuth();
+  const { user, claims, googleAccessToken, signInWithGoogle, logout } = useAuth();
+  const userId: string | null = user?.uid ?? null;
+  const tenantId: string | null = typeof claims?.tenantId === 'string' ? claims.tenantId : null;
   const propId: string | null = parcel ? String(parcel.erfNumber || parcel.id || 'unknown') : null;
   const { attachments: pickerAttachments, addAttachment: addPickerAttachment, removeAttachment: removePickerAttachment } = usePropertyAttachments(propId ?? 'unknown');
   const [isPickerLoading, setIsPickerLoading] = useState(false);
@@ -136,6 +142,12 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
   const [dbLeads, setDbLeads] = useState<any[]>([]);
   const [isLoadingDbData, setIsLoadingDbData] = useState(false);
   const [activeRelationalTab, setActiveRelationalTab] = useState<'notes' | 'observations' | 'leads'>('notes');
+
+  const clearDbSlices = useCallback(() => {
+    setDbNotes([]);
+    setDbObservations([]);
+    setDbLeads([]);
+  }, []);
 
   // Form input controllers
   const [newNoteTitle, setNewNoteTitle] = useState('');
@@ -206,9 +218,12 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         if (!signal?.aborted) {
           setDbNotes(data);
         }
+      } else {
+        setDbNotes([]);
       }
     } catch (err) {
       if (signal?.aborted || isAbortError(err)) return;
+      setDbNotes([]);
       console.warn('[DB-FETCH-WARN] Property notes fetching failed gracefully:', err);
     }
   }, []);
@@ -229,9 +244,12 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         if (!signal?.aborted) {
           setDbObservations(data);
         }
+      } else {
+        setDbObservations([]);
       }
     } catch (err) {
       if (signal?.aborted || isAbortError(err)) return;
+      setDbObservations([]);
       console.warn('[DB-FETCH-WARN] Field observations fetching failed gracefully:', err);
     }
   }, []);
@@ -252,9 +270,12 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         if (!signal?.aborted) {
           setDbLeads(data);
         }
+      } else {
+        setDbLeads([]);
       }
     } catch (err) {
       if (signal?.aborted || isAbortError(err)) return;
+      setDbLeads([]);
       console.warn('[DB-FETCH-WARN] Property leads fetching failed gracefully:', err);
     }
   }, []);
@@ -265,6 +286,10 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     try {
       const authHeaders = await getDbAuthHeaders();
       if (signal?.aborted) return;
+      if (!authHeaders.Authorization) {
+        clearDbSlices();
+        return;
+      }
       await Promise.allSettled([
         fetchNotes(targetPropId, authHeaders, signal),
         fetchObservations(targetPropId, authHeaders, signal),
@@ -272,6 +297,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
       ]);
     } catch (err) {
       if (!signal?.aborted && !isAbortError(err)) {
+        clearDbSlices();
         console.warn('[DB-FETCH-WARN] Relational fetching failed gracefully:', err);
       }
     } finally {
@@ -279,12 +305,17 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         setIsLoadingDbData(false);
       }
     }
-  }, [getDbAuthHeaders, fetchNotes, fetchObservations, fetchLeads]);
+  }, [getDbAuthHeaders, clearDbSlices, fetchNotes, fetchObservations, fetchLeads]);
 
   const dbFetchAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (!propId) return;
+    void tenantId;
+    clearDbSlices();
+    if (!propId || !userId) {
+      setIsLoadingDbData(false);
+      return;
+    }
     const controller = new AbortController();
     dbFetchAbortRef.current = controller;
     void fetchDbData(propId, controller.signal);
@@ -294,7 +325,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
         dbFetchAbortRef.current = null;
       }
     };
-  }, [propId, user, fetchDbData]);
+  }, [propId, userId, tenantId, clearDbSlices, fetchDbData]);
 
   // Handler for adding dynamic notes
   const handleAddNote = async (e: React.SubmitEvent<HTMLFormElement>) => {
@@ -612,7 +643,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
       } else {
         console.warn('Chat API failed to load spaces:', res.statusText);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.warn('Failed to fetch Chat spaces:', err);
     } finally {
       setIsSearchingChat(false);
@@ -658,8 +689,8 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
               summary: `Cadastral update message successfully dispatched to Google Chat Room!`
             }
           }));
-        } catch (err: any) {
-          setActionError(prev => ({ ...prev, [actionId]: err.message || 'Chat message failed to send.' }));
+        } catch (err: unknown) {
+          setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Chat message failed to send.') }));
         } finally {
           setLoadingAction(null);
         }
@@ -718,9 +749,9 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
               summary: `Note successfully created in your Google Keep inbox.`
             }
           }));
-        } catch (err: any) {
+        } catch (err: unknown) {
           console.warn('Google Keep error:', err);
-          setActionError(prev => ({ ...prev, [actionId]: err.message || 'Note failed to save.' }));
+          setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Note failed to save.') }));
         } finally {
           setLoadingAction(null);
         }
@@ -759,9 +790,9 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
       }
 
       toast({ title: 'Keep Note Exported', description: 'Note successfully exported to your Google Keep account.', variant: 'success' });
-    } catch (kErr: any) {
+    } catch (kErr: unknown) {
       console.warn('Google Keep manual push error:', kErr);
-      toast({ title: 'Keep Sync Issue', description: `Manual Keep Sync status/limitation: ${kErr.message || 'Please check your Keep activation state.'}`, variant: 'warning' });
+      toast({ title: 'Keep Sync Issue', description: `Manual Keep Sync status/limitation: ${getErrorMessage(kErr, 'Please check your Keep activation state.')}`, variant: 'warning' });
     }
   };
 
@@ -844,8 +875,8 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
         .build();
 
       picker.setVisible(true);
-    } catch (err: any) {
-      toast({ title: 'Picker Error', description: 'Error loading Google Picker: ' + err.message, variant: 'destructive' });
+    } catch (err: unknown) {
+      toast({ title: 'Picker Error', description: 'Error loading Google Picker: ' + getErrorMessage(err, 'Unknown error'), variant: 'destructive' });
     }
   };
 
@@ -900,8 +931,8 @@ ${insights ? `AI Analysis:\n${insights}` : 'No AI insights available.'}`;
           summary: `Connected to Drive Folder! Listed ${listData.files?.length || 0} associated property files.`
         }
       }));
-    } catch (err: any) {
-      setActionError(prev => ({ ...prev, drive: err.message || 'Drive Sync Failed' }));
+    } catch (err: unknown) {
+      setActionError(prev => ({ ...prev, drive: getErrorMessage(err, 'Drive Sync Failed') }));
     } finally {
       setLoadingDrive(false);
     }
@@ -970,8 +1001,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               summary: 'Appraisal Manifest txt file successfully uploaded to Google Drive Folder!'
             }
           }));
-        } catch (err: any) {
-          setActionError(prev => ({ ...prev, drive: err.message || 'Drive Upload Failed' }));
+        } catch (err: unknown) {
+          setActionError(prev => ({ ...prev, drive: getErrorMessage(err, 'Drive Upload Failed') }));
         } finally {
           setLoadingAction(null);
         }
@@ -1008,8 +1039,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
       } else {
         throw new Error('No values found in the exported Sheet1. Make sure cells are populated.');
       }
-    } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: `Sync/Import Failed: ${err.message}` }));
+    } catch (err: unknown) {
+      setActionError(prev => ({ ...prev, [actionId]: `Sync/Import Failed: ${getErrorMessage(err, 'Unknown error')}` }));
     } finally {
       setLoadingAction(null);
     }
@@ -1100,8 +1131,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
               summary: 'Appraisal Spreadsheet successfully compiled with 15 rows of municipal stats.'
             }
           }));
-        } catch (err: any) {
-          setActionError(prev => ({ ...prev, [actionId]: err.message || 'Sheets Export Failed' }));
+        } catch (err: unknown) {
+          setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Sheets Export Failed') }));
         } finally {
           setLoadingAction(null);
         }
@@ -1170,8 +1201,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           summary: 'Municipal appraisal dossiers successfully compiled and saved as Google Doc.'
         }
       }));
-    } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Doc Generation Failed' }));
+    } catch (err: unknown) {
+      setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Doc Generation Failed') }));
     } finally {
       setLoadingAction(null);
     }
@@ -1235,8 +1266,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           summary: 'Property slide presentation created. Review title layouts and add charts.'
         }
       }));
-    } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Slides Assembly Failed' }));
+    } catch (err: unknown) {
+      setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Slides Assembly Failed') }));
     } finally {
       setLoadingAction(null);
     }
@@ -1298,9 +1329,9 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           summary: `Google Meet room successfully constructed! Code: ${code}` 
         } 
       }));
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to create instant Meet space:', err);
-      setActionError(prev => ({ ...prev, meet: err.message || 'Error creating video room' }));
+      setActionError(prev => ({ ...prev, meet: getErrorMessage(err, 'Error creating video room') }));
     } finally {
       setLoadingAction(null);
     }
@@ -1370,8 +1401,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           summary: `Inspection booked successfully.${meetLink ? ` Included Google Meet link: ${meetLink}.` : ''}`
         }
       }));
-    } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Calendar Scheduling Failed' }));
+    } catch (err: unknown) {
+      setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Calendar Scheduling Failed') }));
     } finally {
       setLoadingAction(null);
     }
@@ -1416,8 +1447,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           summary: 'Task added successfully to your standard Google Tasks follow-up list.'
         }
       }));
-    } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Tasks Registration Failed' }));
+    } catch (err: unknown) {
+      setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Tasks Registration Failed') }));
     } finally {
       setLoadingAction(null);
     }
@@ -1511,8 +1542,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           summary: `Appraisal summary successfully dispatched through secure Gmail tunnel to ${selectedContactEmail}`
         }
       }));
-    } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Gmail Dispatch Failed' }));
+    } catch (err: unknown) {
+      setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Gmail Dispatch Failed') }));
     } finally {
       setLoadingAction(null);
     }
@@ -1644,8 +1675,8 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
           url: responderUri
         }
       }));
-    } catch (err: any) {
-      setActionError(prev => ({ ...prev, [actionId]: err.message || 'Forms Generation Failed' }));
+    } catch (err: unknown) {
+      setActionError(prev => ({ ...prev, [actionId]: getErrorMessage(err, 'Forms Generation Failed') }));
     } finally {
       setLoadingAction(null);
     }
@@ -2715,20 +2746,20 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   </div>
 
                   {/* POPIA Section 12, 18 & 69 Compliance Capture */}
-                  <div className="rounded-md border border-surface-200 bg-surface-100/60 p-2.5 space-y-2">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-surface-700">
+                  <div className="rounded-md border border-border-subtle bg-muted p-2.5 space-y-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-fg-secondary">
                       POPIA Compliance Capture
                     </p>
                     <div className="grid grid-cols-2 gap-2">
                       <div className="space-y-1">
-                        <label htmlFor="lead-source" className="text-[10px] font-medium text-surface-500 block">
+                        <label htmlFor="lead-source" className="text-[10px] font-medium text-fg-muted block">
                           Data Source (Section 12)
                         </label>
                         <select
                           id="lead-source"
                           value={newLeadSource}
                           onChange={(e) => setNewLeadSource(e.target.value as typeof newLeadSource)}
-                          className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 bg-surface-50"
+                          className="w-full text-xs p-1.5 border border-border-control rounded text-fg-primary bg-elevated"
                         >
                           <option value="direct_inquiry">Direct Inquiry</option>
                           <option value="public_registry">Public Registry</option>
@@ -2737,14 +2768,14 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                         </select>
                       </div>
                       <div className="space-y-1">
-                        <label htmlFor="lead-lawful-basis" className="text-[10px] font-medium text-surface-500 block">
+                        <label htmlFor="lead-lawful-basis" className="text-[10px] font-medium text-fg-muted block">
                           Lawful Basis
                         </label>
                         <select
                           id="lead-lawful-basis"
                           value={newLeadLawfulBasis}
                           onChange={(e) => setNewLeadLawfulBasis(e.target.value as typeof newLeadLawfulBasis)}
-                          className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 bg-surface-50"
+                          className="w-full text-xs p-1.5 border border-border-control rounded text-fg-primary bg-elevated"
                         >
                           <option value="consent">Consent</option>
                           <option value="contract">Contract Performance</option>
@@ -2754,14 +2785,14 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                     </div>
 
                     <div className="space-y-1">
-                      <label htmlFor="lead-s18-status" className="text-[10px] font-medium text-surface-500 block">
+                      <label htmlFor="lead-s18-status" className="text-[10px] font-medium text-fg-muted block">
                         Section 18 Notice Status
                       </label>
                       <select
                         id="lead-s18-status"
                         value={newLeadS18Status}
                         onChange={(e) => setNewLeadS18Status(e.target.value as typeof newLeadS18Status)}
-                        className="w-full text-xs p-1.5 border border-border-control rounded text-surface-800 bg-surface-50"
+                        className="w-full text-xs p-1.5 border border-border-control rounded text-fg-primary bg-elevated"
                       >
                         <option value="sent">Notice Sent</option>
                         <option value="acknowledged">Acknowledged by Contact</option>
@@ -2769,7 +2800,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       </select>
                     </div>
 
-                    <label htmlFor="lead-s18-confirm" className="flex items-start gap-2 text-[11px] text-surface-700 cursor-pointer min-h-6">
+                    <label htmlFor="lead-s18-confirm" className="flex items-start gap-2 text-[11px] text-fg-secondary cursor-pointer min-h-6">
                       <Checkbox
                         id="lead-s18-confirm"
                         checked={newLeadS18Confirmed}
@@ -2780,7 +2811,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       </span>
                     </label>
 
-                    <label htmlFor="lead-s69-optin" className="flex items-start gap-2 text-[11px] text-surface-700 cursor-pointer min-h-6">
+                    <label htmlFor="lead-s69-optin" className="flex items-start gap-2 text-[11px] text-fg-secondary cursor-pointer min-h-6">
                       <Checkbox
                         id="lead-s69-optin"
                         checked={newLeadS69OptIn}
@@ -2801,7 +2832,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                   <Button
                     type="submit"
                     disabled={!newLeadS18Confirmed || !newLeadName.trim() || !newLeadContact.trim()}
-                    className="w-full bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs py-1 px-3 justify-center gap-1 disabled:opacity-50"
+                    className="w-full bg-primary-600 hover:bg-primary-700 text-fg-on-primary text-xs py-1 px-3 justify-center gap-1 disabled:opacity-50"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Record CRM Lead
@@ -2810,18 +2841,18 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
 
                 {/* Leads list */}
                 <div className="lg:col-span-2 space-y-2">
-                  <h5 className="font-semibold text-xs text-surface-800 uppercase tracking-wider">
+                  <h5 className="font-semibold text-xs text-fg-primary uppercase tracking-wider">
                     CRM Opportunity Link Log ({dbLeads.length})
                   </h5>
 
                   {isLoadingDbData ? (
-                    <div className="flex items-center justify-center p-8 text-xs text-surface-400 gap-2">
+                    <div className="flex items-center justify-center p-8 text-xs text-fg-muted gap-2">
                       <Loader2 className="w-4 h-4 animate-spin text-primary-600" /> Pulling relational pipeline Leads...
                     </div>
                   ) : dbLeads.length > 0 ? (
                     <div className="space-y-2.5 max-h-[280px] overflow-y-auto pr-1">
                       {dbLeads.map((lead) => {
-                        let interestBadge = <Badge className="bg-surface-100 text-surface-800 font-bold border border-surface-200 px-1.5 text-caption">Cold</Badge>;
+                        let interestBadge = <Badge className="bg-muted text-fg-primary font-bold border border-border-subtle px-1.5 text-caption">Cold</Badge>;
                         if (lead.interestLevel === 'warm') {
                           interestBadge = <Badge className="bg-state-warning/15 text-state-warning font-bold border border-state-warning/30 px-1.5 text-caption">Warm</Badge>;
                         } else if (lead.interestLevel === 'hot') {
@@ -2829,13 +2860,13 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                         }
 
                         return (
-                          <div key={lead.id} className="p-3.5 bg-surface-50 border border-surface-200 rounded-lg space-y-2">
+                          <div key={lead.id} className="p-3.5 bg-elevated border border-border-subtle rounded-lg space-y-2">
                             <div className="flex items-start justify-between gap-1.5">
                               <div>
-                                <h6 className="font-bold text-xs text-surface-900 flex items-center gap-1.5">
+                                <h6 className="font-bold text-xs text-fg-primary flex items-center gap-1.5">
                                   {lead.clientName}
                                 </h6>
-                                <p className="text-[10px] text-surface-500 font-medium">Contact: {lead.clientContact}</p>
+                                <p className="text-[10px] text-fg-muted font-medium">Contact: {lead.clientContact}</p>
                               </div>
                               <div className="flex items-center gap-1.5">
                                 {interestBadge}
@@ -2848,14 +2879,14 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                             </div>
                             
                             {lead.notes && (
-                              <p className="text-[11px] text-surface-600 bg-surface-50 p-2 rounded leading-relaxed border border-surface-100">
+                              <p className="text-[11px] text-fg-secondary bg-muted p-2 rounded leading-relaxed border border-border-subtle">
                                 {lead.notes}
                               </p>
                             )}
 
-                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-surface-100">
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border-subtle">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <Badge className="bg-surface-100 text-surface-700 border border-surface-200 px-1.5 text-[10px]">
+                                <Badge className="bg-muted text-fg-secondary border border-border-subtle px-1.5 text-[10px]">
                                   Basis: {String(lead.lawfulBasis || 'consent').replace(/_/g, ' ')}
                                 </Badge>
                                 <Badge
@@ -2871,7 +2902,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                                   className={`px-1.5 text-[10px] border ${
                                     lead.s69MarketingOptIn
                                       ? 'bg-state-info/10 text-state-info border-state-info/25'
-                                      : 'bg-surface-100 text-surface-600 border-surface-200'
+                                      : 'bg-muted text-fg-secondary border-border-subtle'
                                   }`}
                                 >
                                   Marketing: {lead.s69MarketingOptIn ? 'Opted In' : 'Suppressed'}
@@ -2883,7 +2914,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                                     type="button"
                                     disabled={updatingLeadConsentId === String(lead.id)}
                                     onClick={() => handleUpdateLeadConsent(String(lead.id), { s18NoticeStatus: 'sent' })}
-                                    className="min-h-6 text-[10px] font-medium px-2 py-0.5 rounded border border-border-control bg-surface-50 text-surface-700 hover:bg-surface-100 disabled:opacity-50"
+                                    className="min-h-6 text-[10px] font-medium px-2 py-0.5 rounded border border-border-control bg-elevated text-fg-secondary hover:bg-muted disabled:opacity-50"
                                   >
                                     Mark Section 18 Sent
                                   </button>
