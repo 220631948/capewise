@@ -63,4 +63,48 @@ describe('Legal & data transparency surface invariants', () => {
     const paiaSource = readPageSource('PaiaPage');
     assert.ok(paiaSource.includes('Section 51'), 'PaiaPage must retain the PAIA Section 51 manual disclosure');
   });
+
+  it('discloses all thirteen POPIA Section 72 processors and removes contradictory non-sharing copy', () => {
+    const privacySource = readPageSource('PrivacyPage');
+    for (const processor of [
+      'Azure App Service &amp; Blob Storage',
+      'Firebase Authentication',
+      'Cloud Firestore',
+      'Google Gemini API',
+      'Algolia Search',
+      'Google Analytics (GA4)',
+      'Resend',
+      'Stripe',
+      'PayFast',
+      'OpenCage',
+      'OpenStreetMap Nominatim',
+      'Google Meet',
+      'Google Maps Platform (Places, Address Validation, and Routes)',
+    ]) {
+      assert.ok(
+        privacySource.includes(processor),
+        `PrivacyPage POPIA Section 72 register must include ${processor}`
+      );
+    }
+
+    assert.equal(
+      privacySource.includes('Other third parties'),
+      false,
+      'PrivacyPage must replace the inaccurate Other third parties: None row'
+    );
+    assert.equal(
+      privacySource.includes('not shared with third parties'),
+      false,
+      'PrivacyPage must remove the inaccurate parcel query non-sharing claim'
+    );
+
+    const paiaSource = readPageSource('PaiaPage');
+    assert.ok(paiaSource.includes('to="/privacy"'), 'PaiaPage must link to /privacy');
+    for (const category of ['Commercial Checkout', 'Transactional Email', 'Geocoding', 'Workspace Integrations']) {
+      assert.ok(
+        paiaSource.includes(category),
+        `PaiaPage must disclose ${category} record category`
+      );
+    }
+  });
 });

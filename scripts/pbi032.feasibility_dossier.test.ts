@@ -276,7 +276,7 @@ describe('fail-closed zoning (no fabricated statutory entitlement may be sealed)
   });
 
   test('a zone absent from the DMS schedule is also UNAVAILABLE', async () => {
-    for (const zone of ['R1', 'TR1']) {
+    for (const zone of ['R1', 'MU9']) {
       await test(zone, async () => {
         const payload = await FeasibilityDossierService.generateDossier({ ...mockErfClaremont, zoning: zone });
         assert.equal(payload.zoning.code, 'UNAVAILABLE');

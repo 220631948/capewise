@@ -121,7 +121,7 @@ export interface DmsResolvedEnvelope {
   commonSetbackM: number;
 }
 
-const STATUTORY_DISCLAIMER =
+export const STATUTORY_DISCLAIMER =
   'indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.';
 
 export const DMS_SCHEDULE_VERSION = 'DMS-2015+2026-amendment@2026-10-26-provisional';
@@ -203,6 +203,9 @@ function makeGrUses(itemNumber: number, includeFlatsPrimary: boolean, includeHot
         { useName: 'Dwelling house', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` },
         { useName: 'Second dwelling', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` },
         { useName: 'Group housing', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` },
+        ...(includeHotelConsent
+          ? [{ useName: 'Boarding house', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` }]
+          : []),
         { useName: 'Private road', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` },
         { useName: 'Open space', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` },
       ]
@@ -214,6 +217,20 @@ function makeGrUses(itemNumber: number, includeFlatsPrimary: boolean, includeHot
 
   const additionalUses: DmsUseEntry[] = [
     { useName: 'Home occupation', sectionReference: `CoCT MPBL Item ${itemNumber}(b)` },
+    {
+      useName: 'Bed and breakfast establishment',
+      sectionReference: `CoCT MPBL Item ${itemNumber}(b)`,
+      conditions: ['Maximum 3 guest bedrooms', 'Operator must reside on property'],
+      scaleConditions: [
+        {
+          metric: 'guest_rooms',
+          max: 3,
+          policyNote: 'Maximum 3 guest bedrooms and maximum 6 paying guests',
+          citation: `CoCT MPBL Item ${itemNumber}(b)`,
+        },
+      ],
+      description: 'Transient overnight lodging with breakfast for paying guests.',
+    },
   ];
 
   const consentUses: DmsUseEntry[] = [
@@ -232,6 +249,19 @@ function makeGrUses(itemNumber: number, includeFlatsPrimary: boolean, includeHot
       applicationType: 'Section 42(i) Consent Use',
       sectionReference: `CoCT MPBL Item ${itemNumber}(c)`,
     },
+    {
+      useName: 'Guest house',
+      applicationType: 'Section 42(i) Consent Use',
+      sectionReference: `CoCT MPBL Item ${itemNumber}(c)`,
+      scaleConditions: [
+        {
+          metric: 'guest_rooms',
+          max: 6,
+          policyNote: 'Commercial guest accommodation up to 6 guest rooms.',
+          citation: `CoCT MPBL Item ${itemNumber}(c)`,
+        },
+      ],
+    },
     ...(includeHotelConsent
       ? [
           {
@@ -240,13 +270,7 @@ function makeGrUses(itemNumber: number, includeFlatsPrimary: boolean, includeHot
             sectionReference: `CoCT MPBL Item ${itemNumber}(c)`,
           },
         ]
-      : [
-          {
-            useName: 'Guest house',
-            applicationType: 'Section 42(i) Consent Use',
-            sectionReference: `CoCT MPBL Item ${itemNumber}(c)`,
-          },
-        ]),
+      : []),
   ];
 
   return { primaryUses, additionalUses, consentUses };
@@ -259,6 +283,7 @@ function makeGbUses(itemNumber: number, highOrder: boolean) {
         { useName: 'Restaurant', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` },
         { useName: 'Place of instruction', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` },
         { useName: 'Flats', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` },
+        { useName: 'Guest house', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` },
         { useName: 'Hotel', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` },
         { useName: 'Place of assembly', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` },
         { useName: 'Supermarket', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` },
@@ -271,6 +296,8 @@ function makeGbUses(itemNumber: number, highOrder: boolean) {
         { useName: 'Second dwelling', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` },
         { useName: 'Flats', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` },
         { useName: 'Boarding house', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` },
+        { useName: 'Guest house', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` },
+        { useName: 'Hotel', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` },
         { useName: 'Place of assembly', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` },
         { useName: 'Open space', sectionReference: `CoCT MPBL Item ${itemNumber}(a)` },
       ];
@@ -548,7 +575,7 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     code: 'GR3',
     name: 'General Residential 3: Medium Density Flats',
     category: 'RESIDENTIAL',
-    ...makeGrUses(40, true, false),
+    ...makeGrUses(40, true, true),
     statutoryNotice: STATUTORY_DISCLAIMER,
     maxFloorFactor: 1.0,
     maxCoveragePct: 60,
@@ -696,6 +723,7 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       { useName: 'Restaurant', sectionReference: 'CoCT MPBL Item 61(a)' },
       { useName: 'Place of instruction', sectionReference: 'CoCT MPBL Item 61(a)' },
       { useName: 'Flats', sectionReference: 'CoCT MPBL Item 61(a)' },
+      { useName: 'Guest house', sectionReference: 'CoCT MPBL Item 61(a)' },
       { useName: 'Hotel', sectionReference: 'CoCT MPBL Item 61(a)' },
       { useName: 'Place of assembly', sectionReference: 'CoCT MPBL Item 61(a)' },
       { useName: 'Conference facility', sectionReference: 'CoCT MPBL Item 61(a)' },
@@ -782,6 +810,7 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       { useName: 'Restaurant', sectionReference: 'CoCT MPBL Item 70(a)' },
       { useName: 'Place of instruction', sectionReference: 'CoCT MPBL Item 70(a)' },
       { useName: 'Flats', sectionReference: 'CoCT MPBL Item 70(a)' },
+      { useName: 'Guest house', sectionReference: 'CoCT MPBL Item 70(a)' },
       { useName: 'Hotel', sectionReference: 'CoCT MPBL Item 70(a)' },
       { useName: 'Place of assembly', sectionReference: 'CoCT MPBL Item 70(a)' },
     ],
@@ -823,6 +852,7 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
       { useName: 'Restaurant', sectionReference: 'CoCT MPBL Item 64(a)' },
       { useName: 'Place of instruction', sectionReference: 'CoCT MPBL Item 64(a)' },
       { useName: 'Flats', sectionReference: 'CoCT MPBL Item 64(a)' },
+      { useName: 'Guest house', sectionReference: 'CoCT MPBL Item 64(a)' },
       { useName: 'Hotel', sectionReference: 'CoCT MPBL Item 64(a)' },
       { useName: 'Place of assembly', sectionReference: 'CoCT MPBL Item 64(a)' },
     ],
@@ -971,8 +1001,35 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     additionalUses: [
       { useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 50(b)' },
       { useName: 'Second dwelling', sectionReference: 'CoCT MPBL Item 50(b)' },
+      {
+        useName: 'Bed and breakfast establishment',
+        sectionReference: 'CoCT MPBL Item 50(b)',
+        conditions: ['Maximum 3 guest bedrooms', 'Operator must reside on property'],
+        scaleConditions: [
+          {
+            metric: 'guest_rooms',
+            max: 3,
+            policyNote: 'Maximum 3 guest bedrooms and maximum 6 paying guests',
+            citation: 'CoCT MPBL Item 50(b)',
+          },
+        ],
+        description: 'Transient overnight lodging with breakfast for paying guests.',
+      },
     ],
     consentUses: [
+      {
+        useName: 'Guest house',
+        applicationType: 'Section 42(i) Consent Use',
+        sectionReference: 'CoCT MPBL Item 50(c)',
+        scaleConditions: [
+          {
+            metric: 'guest_rooms',
+            max: 6,
+            policyNote: 'Commercial guest accommodation up to 6 guest rooms.',
+            citation: 'CoCT MPBL Item 50(c)',
+          },
+        ],
+      },
       {
         useName: 'Business premises',
         applicationType: 'Section 42(i) Consent Use',
@@ -1017,8 +1074,35 @@ export const DMS_2015_RULES_MATRIX: Record<string, DmsZoneRules> = {
     ],
     additionalUses: [
       { useName: 'Home occupation', sectionReference: 'CoCT MPBL Item 53(b)' },
+      {
+        useName: 'Bed and breakfast establishment',
+        sectionReference: 'CoCT MPBL Item 53(b)',
+        conditions: ['Maximum 3 guest bedrooms', 'Operator must reside on property'],
+        scaleConditions: [
+          {
+            metric: 'guest_rooms',
+            max: 3,
+            policyNote: 'Maximum 3 guest bedrooms and maximum 6 paying guests',
+            citation: 'CoCT MPBL Item 53(b)',
+          },
+        ],
+        description: 'Transient overnight lodging with breakfast for paying guests.',
+      },
     ],
     consentUses: [
+      {
+        useName: 'Guest house',
+        applicationType: 'Section 42(i) Consent Use',
+        sectionReference: 'CoCT MPBL Item 53(c)',
+        scaleConditions: [
+          {
+            metric: 'guest_rooms',
+            max: 6,
+            policyNote: 'Commercial guest accommodation up to 6 guest rooms.',
+            citation: 'CoCT MPBL Item 53(c)',
+          },
+        ],
+      },
       {
         useName: 'Service station',
         applicationType: 'Section 42(i) Consent Use',
@@ -1589,6 +1673,14 @@ const INTENT_MAPPINGS: Array<{
       'guesthouse',
       'boutique hotel',
       'lodge',
+      'holiday let',
+      'holiday letting',
+      'self-catering',
+      'self catering',
+      'airbnb',
+      'short-term rental',
+      'short term rental',
+      'str',
     ],
     statutoryUseName: 'Guest house',
   },
@@ -1597,8 +1689,21 @@ const INTENT_MAPPINGS: Array<{
       'bed and breakfast',
       'b&b',
       'bnb',
+      'airbnb',
+      'short-term rental',
+      'short term rental',
     ],
     statutoryUseName: 'Bed and breakfast establishment',
+  },
+  {
+    keywords: [
+      'hotel',
+      'aparthotel',
+      'serviced apartment',
+      'serviced apartments',
+      'transient accommodation',
+    ],
+    statutoryUseName: 'Hotel',
   },
   {
     keywords: [
@@ -1688,8 +1793,22 @@ export function resolveStatutoryUseName(query: string): string | null {
     }
   }
 
+  // 2a. Exact keyword alias match from INTENT_MAPPINGS
+  const exactMapping = INTENT_MAPPINGS.find((m) => m.keywords.includes(queryLower));
+  if (exactMapping) {
+    return exactMapping.statutoryUseName;
+  }
+
+  // 2b. Partial / word-boundary keyword alias match from INTENT_MAPPINGS
   const matchedMapping = INTENT_MAPPINGS.find((m) =>
-    m.keywords.some((kw) => queryLower.includes(kw) || kw.includes(queryLower))
+    m.keywords.some((kw) => {
+      if (kw.length <= 3) {
+        const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const boundaryRe = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`);
+        return boundaryRe.test(queryLower);
+      }
+      return queryLower.includes(kw) || (queryLower.length >= 4 && kw.includes(queryLower));
+    })
   );
 
   return matchedMapping ? matchedMapping.statutoryUseName : null;
@@ -1762,4 +1881,67 @@ export function matchLandUseIntent(
     policyReference: 'CoCT MPBL §42(a)',
     explanation: `Prohibited as of right or consent under ${rules.code}. Requires formal rezoning application under CoCT MPBL §42(a).`,
   };
+}
+
+export const STR_HOSPITALITY_KEYWORDS: readonly string[] = [
+  'airbnb',
+  'short-term rental',
+  'short term rental',
+  'holiday let',
+  'serviced apartment',
+  'serviced apartments',
+  'self-catering',
+  'self catering',
+  'bed and breakfast',
+  'b&b',
+  'bnb',
+  'guest house',
+  'guesthouse',
+  'hotel',
+  'boutique hotel',
+  'transient accommodation',
+];
+
+export const HOSPITALITY_STATUTORY_USES: readonly string[] = [
+  'Bed and breakfast establishment',
+  'Guest house',
+  'Hotel',
+];
+
+/**
+ * Checks whether a natural-language query targets short-term rental or transient
+ * hospitality uses and resolves all matching DMS 2015 hospitality categories for the zone.
+ */
+export function isStrHospitalityQuery(query: string): boolean {
+  if (!query || typeof query !== 'string') return false;
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return false;
+  return STR_HOSPITALITY_KEYWORDS.some(
+    (kw) => normalized.includes(kw) || kw.includes(normalized)
+  );
+}
+
+/**
+ * Resolves a short-term rental or hospitality search query across all three
+ * CoCT DMS 2015 transient lodging categories (Bed and breakfast establishment,
+ * Guest house, and Hotel) for the given base zone.
+ */
+export function matchHospitalityIntents(
+  intentQuery: string,
+  zoneCode: string
+): LandUseIntentMatch[] {
+  if (!isStrHospitalityQuery(intentQuery)) {
+    return [];
+  }
+  const matches: LandUseIntentMatch[] = [];
+  for (const useName of HOSPITALITY_STATUTORY_USES) {
+    const match = matchLandUseIntent(useName, zoneCode);
+    if (match) {
+      matches.push({
+        ...match,
+        query: intentQuery,
+      });
+    }
+  }
+  return matches;
 }

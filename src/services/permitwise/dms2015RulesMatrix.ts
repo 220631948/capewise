@@ -13,15 +13,20 @@
  */
 
 export {
+  STATUTORY_DISCLAIMER,
   DMS_SCHEDULE_VERSION,
   DMS_2015_RULES_MATRIX,
   SR1_ENVELOPE_BANDS,
+  STR_HOSPITALITY_KEYWORDS,
+  HOSPITALITY_STATUTORY_USES,
   normalizeDmsZoningCode,
   resolveSr1Envelope,
   resolveZoneEnvelope,
   getDmsZoningRules,
   resolveStatutoryUseName,
   matchLandUseIntent,
+  isStrHospitalityQuery,
+  matchHospitalityIntents,
   type DmsZoneCategory,
   type DmsScaleMetric,
   type DmsScaleCondition,

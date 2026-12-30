@@ -23,6 +23,8 @@
  * KEY ELEMENTS:
  *   - DevelopmentRightsService (class)
  *   - DevelopmentRightsService.evaluateDevelopmentRights(options)
+ *   - DevelopmentRightsService.calculateHospitalityParking(options)
+ *   - HospitalityParkingSchedule, HospitalityParkingUseCategory (types)
  *   - SecondaryDwellingFeasibility (interface)
  *   - CommercialBulkRights (interface)
  *   - DevelopmentRightsResult (interface)
@@ -38,6 +40,8 @@
  *     DevelopmentRightsResult (zoning, coverage, GFA, setbacks, secondaryDwelling, commercialBulk, parkingStandard)
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added DMS Item 137 per-guest-room hospitality parking schedule
+ *     (calculateHospitalityParking) across Standard, PT1, and PT2 zones.
  *   - 2026-09-14: Created for Planning Scheme & Heritage Spatial Register Package (Task 2).
  *
  * AI AGENT NOTES:
@@ -45,6 +49,23 @@
  *   - Always clamp numeric calculations to prevent negative floor areas or NaN values.
  * ============================================================
  */
+
+export type HospitalityParkingUseCategory =
+  | 'BED_AND_BREAKFAST'
+  | 'GUEST_HOUSE'
+  | 'HOTEL';
+
+export interface HospitalityParkingSchedule {
+  useCategory: HospitalityParkingUseCategory;
+  parkingZone: 'Standard' | 'PT1' | 'PT2';
+  guestRooms: number;
+  ratioPerGuestRoom: number;
+  guestRoomBays: number;
+  operatorDwellingBays: number;
+  totalBaysRequired: number;
+  policyReference: string;
+  rationale: string;
+}
 
 export interface SecondaryDwellingFeasibility {
   permitted: boolean; // Primary right for SR1/SR2 under MPBL §35
@@ -466,6 +487,73 @@ export class DevelopmentRightsService {
         secondaryDwellingBays: 0,
         totalBaysRequired: 0,
       },
+    };
+  }
+
+  /**
+   * Computes City of Cape Town DMS Item 137 off-street parking bay requirements
+   * for transient accommodation (Bed and breakfast establishment, Guest house, Hotel)
+   * across Standard, PT1, and PT2 public transport parking zones.
+   */
+  public static calculateHospitalityParking(options: {
+    useCategory: HospitalityParkingUseCategory;
+    guestRooms: number;
+    parkingZone: 'Standard' | 'PT1' | 'PT2';
+    residentOperator?: boolean;
+  }): HospitalityParkingSchedule {
+    const safeRooms = Number.isFinite(options.guestRooms)
+      ? Math.max(0, Math.floor(options.guestRooms))
+      : 0;
+    const { useCategory, parkingZone } = options;
+    const residentOperator = options.residentOperator ?? (useCategory === 'BED_AND_BREAKFAST');
+
+    if (parkingZone === 'PT2') {
+      return {
+        useCategory,
+        parkingZone,
+        guestRooms: safeRooms,
+        ratioPerGuestRoom: 0,
+        guestRoomBays: 0,
+        operatorDwellingBays: 0,
+        totalBaysRequired: 0,
+        policyReference: 'CoCT DMS Item 137 (PT2 Zone — zero off-street minimum)',
+        rationale: 'PT2 Public Transport Zone carries zero minimum off-street parking bays under DMS Item 137.',
+      };
+    }
+
+    const ratioTable: Record<HospitalityParkingUseCategory, { Standard: number; PT1: number }> = {
+      BED_AND_BREAKFAST: { Standard: 1.0, PT1: 0.75 },
+      GUEST_HOUSE: { Standard: 1.25, PT1: 0.75 },
+      HOTEL: { Standard: 1.0, PT1: 0.5 },
+    };
+
+    const ratioPerGuestRoom = ratioTable[useCategory][parkingZone];
+    const guestRoomBays = Math.ceil(safeRooms * ratioPerGuestRoom);
+    const operatorDwellingBays =
+      useCategory === 'BED_AND_BREAKFAST' && residentOperator
+        ? (parkingZone === 'Standard' ? 2 : 1)
+        : useCategory === 'GUEST_HOUSE' && residentOperator
+          ? 1
+          : 0;
+    const totalBaysRequired = guestRoomBays + operatorDwellingBays;
+
+    const categoryLabel =
+      useCategory === 'BED_AND_BREAKFAST'
+        ? 'Bed and breakfast establishment'
+        : useCategory === 'GUEST_HOUSE'
+          ? 'Guest house'
+          : 'Hotel';
+
+    return {
+      useCategory,
+      parkingZone,
+      guestRooms: safeRooms,
+      ratioPerGuestRoom,
+      guestRoomBays,
+      operatorDwellingBays,
+      totalBaysRequired,
+      policyReference: `CoCT DMS Item 137 (${parkingZone} Area)`,
+      rationale: `${categoryLabel} in ${parkingZone} area: ${ratioPerGuestRoom} bay(s) per guest room (${guestRoomBays} guest bay${guestRoomBays === 1 ? '' : 's'})${operatorDwellingBays > 0 ? ` plus ${operatorDwellingBays} resident operator bay${operatorDwellingBays === 1 ? '' : 's'}` : ''}.`,
     };
   }
 }

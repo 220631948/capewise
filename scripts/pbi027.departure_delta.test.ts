@@ -611,7 +611,7 @@ test('departure evaluation rejects an unresolvable zoning code instead of fabric
 });
 
 test('departure evaluation refuses to score a zone the DMS schedule does not carry', async () => {
-  for (const zoneCode of ['R1', 'TR1', 'NOTAZONE']) {
+  for (const zoneCode of ['R1', 'MU9', 'NOTAZONE']) {
     await test(zoneCode, async () => {
       const res = responseCapture();
       await handleDepartureEvaluationRequest(
