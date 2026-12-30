@@ -44,6 +44,8 @@
  *     Interactive rates analysis, server-rendered MPRA Objection PDF
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Wired shared useFocusRestoration hook ('valuation-appeal')
+ *     for synchronous keyboard focus restoration on close and Escape dismissal.
  *   - 2026-09-04: Created for Track B Statutory Valuation Anomaly & Appeal Engine wave.
  *   - Strictly utilizes surface-* and primary-* design tokens from index.css.
  *   - Adheres to zero raw alerts policy via useToast.
@@ -61,8 +63,9 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo, useId } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, useId } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { useFocusRestoration } from '@/hooks/useFocusRestoration';
 import { NonModalDrawer, NonModalDrawerTitle } from '@/components/ui/Sheet';
 import {
   Scale,
@@ -403,11 +406,28 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
     });
   };
 
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+
+  const { restoreFocus } = useFocusRestoration({
+    isOpen,
+    overlayId: 'valuation-appeal',
+    containerRef,
+    initialFocusRef: headingRef,
+    focusOnOpen: 'when-unanchored',
+  });
+
+  const handleClose = useCallback(() => {
+    restoreFocus();
+    onClose();
+  }, [restoreFocus, onClose]);
+
   return (
     <NonModalDrawer
+      ref={containerRef}
       open={isOpen}
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open) handleClose();
       }}
       portal={false}
       showOverlay={false}
@@ -429,7 +449,11 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
               </div>
               <div>
                 <NonModalDrawerTitle asChild>
-                  <h2 className="text-sm font-semibold tracking-tight text-fg-primary flex items-center gap-1.5">
+                  <h2
+                    ref={headingRef}
+                    tabIndex={-1}
+                    className="text-sm font-semibold tracking-tight text-fg-primary flex items-center gap-1.5 outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+                  >
                     Valuation Anomaly &amp; Appeal Studio
                     <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-primary-100 dark:bg-primary-900/40 text-primary-600 dark:text-primary-300 font-bold">
                       MPRA Section 49
@@ -448,7 +472,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
             size="compact"
             icon={X}
             label="Close Appeal Studio"
-            onClick={onClose}
+            onClick={handleClose}
             iconClassName="w-5 h-5"
             className="rounded-lg text-fg-secondary hover:text-fg-primary hover:bg-muted/50"
           />
