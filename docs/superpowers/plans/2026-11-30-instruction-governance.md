@@ -178,7 +178,7 @@ Expected: both under ~100 lines; no heading duplicates one in the other without 
 
 | Old | New anchor |
 |---|---|
-| `§1` | `AGENTS.md → "Purpose & precedence"` |
+| `§1` | `AGENTS.md` (Purpose & precedence intro) |
 | `§2`, `§20` | `AGENTS.md → "Nested AGENTS.md discovery"` |
 | `§3` | `AGENTS.md → "GIS & Projection Mandates"` |
 | `§4` | `AGENTS.md → "Map State & Preference Persistence"` |
