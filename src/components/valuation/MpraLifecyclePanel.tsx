@@ -82,12 +82,12 @@ export const MpraLifecyclePanel: React.FC<MpraLifecyclePanelProps> = ({
   return (
     <section
       aria-labelledby="mpra-lifecycle-heading"
-      className="rounded-2xl border border-surface-200 bg-surface-100/60 p-5 shadow-sm space-y-4"
+      className="rounded-2xl border border-border-default bg-muted/60 p-5 shadow-sm space-y-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Gavel className="h-4 w-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-          <h2 id="mpra-lifecycle-heading" className="text-base font-semibold text-surface-900">
+          <h2 id="mpra-lifecycle-heading" className="text-base font-semibold text-fg-primary">
             MPRA Case Lifecycle &amp; VAB Appeal Tracker
           </h2>
         </div>
@@ -111,21 +111,21 @@ export const MpraLifecyclePanel: React.FC<MpraLifecyclePanelProps> = ({
         )}
       </div>
 
-      <p className="text-xs text-surface-600 dark:text-surface-400">
+      <p className="text-xs text-fg-secondary">
         Track statutory milestones from Section 49 objection lodgement through Section 53 Municipal Valuer decision, the 30-day Section 54 Valuation Appeal Board (VAB) appeal window, and Section 78 supplementary roll reviews.
       </p>
 
       {/* Stage Selector */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <label htmlFor={stageId} className="block text-xs font-medium text-surface-700 mb-1">
+          <label htmlFor={stageId} className="block text-xs font-medium text-fg-secondary mb-1">
             Current MPRA Case Stage
           </label>
           <select
             id={stageId}
             value={value.stage}
             onChange={(e) => patch({ stage: e.target.value as MpraLifecycleStage })}
-            className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-2 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[36px]"
+            className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-2 text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[36px]"
           >
             {STAGE_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -136,7 +136,7 @@ export const MpraLifecyclePanel: React.FC<MpraLifecyclePanelProps> = ({
         </div>
 
         <div>
-          <label htmlFor={s49RefId} className="block text-xs font-medium text-surface-700 mb-1">
+          <label htmlFor={s49RefId} className="block text-xs font-medium text-fg-secondary mb-1">
             Section 49 Objection Reference
           </label>
           <input
@@ -145,7 +145,7 @@ export const MpraLifecyclePanel: React.FC<MpraLifecyclePanelProps> = ({
             value={value.section49ObjectionNumber ?? ''}
             onChange={(e) => patch({ section49ObjectionNumber: e.target.value || null })}
             placeholder="e.g. COCT-OB-2025-1029-412"
-            className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-2 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           />
         </div>
       </div>
@@ -153,7 +153,7 @@ export const MpraLifecyclePanel: React.FC<MpraLifecyclePanelProps> = ({
       {/* Section 49 & Section 53 Milestones */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <label htmlFor={s49DateId} className="block text-xs font-medium text-surface-700 mb-1">
+          <label htmlFor={s49DateId} className="block text-xs font-medium text-fg-secondary mb-1">
             Section 49 Lodgement Date
           </label>
           <input
@@ -162,12 +162,12 @@ export const MpraLifecyclePanel: React.FC<MpraLifecyclePanelProps> = ({
             value={value.section49LodgedDate ?? ''}
             onChange={(e) => patch({ section49LodgedDate: e.target.value || null })}
             placeholder="YYYY-MM-DD"
-            className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-2 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           />
         </div>
 
         <div>
-          <label htmlFor={s53DateId} className="block text-xs font-medium text-surface-700 mb-1">
+          <label htmlFor={s53DateId} className="block text-xs font-medium text-fg-secondary mb-1">
             Section 53 Decision Notice Date (starts 30-day VAB clock)
           </label>
           <input
@@ -176,12 +176,12 @@ export const MpraLifecyclePanel: React.FC<MpraLifecyclePanelProps> = ({
             value={value.section53DecisionDate ?? ''}
             onChange={(e) => patch({ section53DecisionDate: e.target.value || null })}
             placeholder="YYYY-MM-DD"
-            className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-2 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           />
         </div>
 
         <div>
-          <label htmlFor={s53OutcomeId} className="block text-xs font-medium text-surface-700 mb-1">
+          <label htmlFor={s53OutcomeId} className="block text-xs font-medium text-fg-secondary mb-1">
             Section 53 Municipal Valuer Outcome
           </label>
           <select
@@ -194,7 +194,7 @@ export const MpraLifecyclePanel: React.FC<MpraLifecyclePanelProps> = ({
                   : null,
               })
             }
-            className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-2 text-xs text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[36px]"
+            className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-2 text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[36px]"
           >
             <option value="">Not recorded</option>
             {OUTCOME_OPTIONS.map((opt) => (
@@ -206,7 +206,7 @@ export const MpraLifecyclePanel: React.FC<MpraLifecyclePanelProps> = ({
         </div>
 
         <div>
-          <label htmlFor={s53ValueId} className="block text-xs font-medium text-surface-700 mb-1">
+          <label htmlFor={s53ValueId} className="block text-xs font-medium text-fg-secondary mb-1">
             Section 53 Decided Value (ZAR)
           </label>
           <input
@@ -225,12 +225,12 @@ export const MpraLifecyclePanel: React.FC<MpraLifecyclePanelProps> = ({
               });
             }}
             placeholder="e.g. 3850000"
-            className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-2 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           />
         </div>
 
         <div>
-          <label htmlFor={s53RefId} className="block text-xs font-medium text-surface-700 mb-1">
+          <label htmlFor={s53RefId} className="block text-xs font-medium text-fg-secondary mb-1">
             Section 53 Decision Reference
           </label>
           <input
@@ -239,12 +239,12 @@ export const MpraLifecyclePanel: React.FC<MpraLifecyclePanelProps> = ({
             value={value.section53DecisionRef ?? ''}
             onChange={(e) => patch({ section53DecisionRef: e.target.value || null })}
             placeholder="e.g. MV-DEC-2025-8821"
-            className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-2 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           />
         </div>
 
         <div>
-          <label htmlFor={s54CaseId} className="block text-xs font-medium text-surface-700 mb-1">
+          <label htmlFor={s54CaseId} className="block text-xs font-medium text-fg-secondary mb-1">
             Section 54 VAB Appeal Case Number
           </label>
           <input
@@ -253,12 +253,12 @@ export const MpraLifecyclePanel: React.FC<MpraLifecyclePanelProps> = ({
             value={value.section54VabCaseNumber ?? ''}
             onChange={(e) => patch({ section54VabCaseNumber: e.target.value || null })}
             placeholder="e.g. VAB-CPT-2025-114"
-            className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-2 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           />
         </div>
 
         <div>
-          <label htmlFor={s54DateId} className="block text-xs font-medium text-surface-700 mb-1">
+          <label htmlFor={s54DateId} className="block text-xs font-medium text-fg-secondary mb-1">
             Section 54 VAB Appeal Lodged Date
           </label>
           <input
@@ -267,12 +267,12 @@ export const MpraLifecyclePanel: React.FC<MpraLifecyclePanelProps> = ({
             value={value.section54LodgedDate ?? ''}
             onChange={(e) => patch({ section54LodgedDate: e.target.value || null })}
             placeholder="YYYY-MM-DD"
-            className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-2 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           />
         </div>
 
         <div>
-          <label htmlFor={s78DateId} className="block text-xs font-medium text-surface-700 mb-1">
+          <label htmlFor={s78DateId} className="block text-xs font-medium text-fg-secondary mb-1">
             Section 78 Supplementary Roll Review Date
           </label>
           <input
@@ -281,7 +281,7 @@ export const MpraLifecyclePanel: React.FC<MpraLifecyclePanelProps> = ({
             value={value.section78ReviewRequestedDate ?? ''}
             onChange={(e) => patch({ section78ReviewRequestedDate: e.target.value || null })}
             placeholder="YYYY-MM-DD"
-            className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-2 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           />
         </div>
       </div>
@@ -289,7 +289,7 @@ export const MpraLifecyclePanel: React.FC<MpraLifecyclePanelProps> = ({
       {/* Section 78 Trigger & Notes */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <label htmlFor={s78ReasonId} className="block text-xs font-medium text-surface-700 mb-1">
+          <label htmlFor={s78ReasonId} className="block text-xs font-medium text-fg-secondary mb-1">
             Section 78 Trigger Reason (subdivision / rezoning / clerical error)
           </label>
           <input
@@ -298,11 +298,11 @@ export const MpraLifecyclePanel: React.FC<MpraLifecyclePanelProps> = ({
             value={value.section78TriggerReason ?? ''}
             onChange={(e) => patch({ section78TriggerReason: e.target.value || null })}
             placeholder="e.g. Rezoning approval or physical damage"
-            className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-2 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           />
         </div>
         <div>
-          <label htmlFor={notesId} className="block text-xs font-medium text-surface-700 mb-1">
+          <label htmlFor={notesId} className="block text-xs font-medium text-fg-secondary mb-1">
             Case Notes
           </label>
           <input
@@ -311,7 +311,7 @@ export const MpraLifecyclePanel: React.FC<MpraLifecyclePanelProps> = ({
             value={value.notes ?? ''}
             onChange={(e) => patch({ notes: e.target.value || null })}
             placeholder="Hearing date, valuer contact, or submission remarks"
-            className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-2 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           />
         </div>
       </div>
@@ -329,7 +329,7 @@ export const MpraLifecyclePanel: React.FC<MpraLifecyclePanelProps> = ({
       )}
 
       {value.stage === 'SECTION_54_VAB_APPEAL' && (
-        <div className="flex items-start gap-2 rounded-xl border border-primary-500/25 bg-primary-500/5 p-3 text-xs text-surface-700">
+        <div className="flex items-start gap-2 rounded-xl border border-primary-500/25 bg-primary-500/5 p-3 text-xs text-fg-secondary">
           <FileText className="mt-0.5 h-4 w-4 shrink-0 text-primary-600" aria-hidden="true" />
           <span>
             Exporting the PDF while in <strong>Section 54 VAB Appeal</strong> stage automatically generates a sealed Valuation Appeal Board (VAB) appeal packet with full evidence provenance.

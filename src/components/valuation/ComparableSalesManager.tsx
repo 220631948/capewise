@@ -251,11 +251,11 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
         <div>
           <h3
             id="verified-comparable-sales-heading"
-            className={isCompact ? 'text-xs font-semibold text-fg-primary' : 'text-base font-semibold text-surface-900'}
+            className={isCompact ? 'text-xs font-semibold text-fg-primary' : 'text-base font-semibold text-fg-primary'}
           >
             Verified Comparable Sales Schedule ({selectedCount}/{MAX_SELECTED_COMPARABLES} selected)
           </h3>
-          <p className="mt-0.5 text-xs text-surface-600 dark:text-surface-400">
+          <p className="mt-0.5 text-xs text-fg-secondary">
             Import Deeds Office or Lightstone CSV exports, or enter verified transfers manually. Date-adjusted R/m² is anchored to GV2025 ({GV2025_VALUATION_DATE}).
           </p>
         </div>
@@ -284,12 +284,12 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
       </div>
 
       {/* CSV Upload Bar */}
-      <div className="rounded-xl border border-surface-200 bg-surface-50 p-3 space-y-2.5">
+      <div className="rounded-xl border border-border-default bg-elevated p-3 space-y-2.5">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <div>
             <label
               htmlFor={defaultSourceInputId}
-              className="block text-xs font-medium text-surface-700 mb-1"
+              className="block text-xs font-medium text-fg-secondary mb-1"
             >
               Default Source Reference (optional if CSV has source column)
             </label>
@@ -299,13 +299,13 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
               value={defaultCsvSource}
               onChange={(e) => setDefaultCsvSource(e.target.value)}
               placeholder="e.g. Lightstone Transfer Export 2025-06"
-              className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-1.5 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
           <div>
             <label
               htmlFor={fileInputId}
-              className="block text-xs font-medium text-surface-700 mb-1"
+              className="block text-xs font-medium text-fg-secondary mb-1"
             >
               Import Transfer CSV (Deeds Office / Lightstone)
             </label>
@@ -316,9 +316,9 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
                 type="file"
                 accept=".csv,text/csv"
                 onChange={handleFileChange}
-                className="block w-full rounded-lg border border-border-control bg-surface-50 px-2 py-1 text-xs text-surface-800 placeholder:text-fg-placeholder placeholder:opacity-100 file:mr-2 file:rounded file:border-0 file:bg-primary-500/15 file:px-2 file:py-1 file:text-xs file:font-medium file:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="block w-full rounded-lg border border-border-control bg-elevated px-2 py-1 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 file:mr-2 file:rounded file:border-0 file:bg-primary-500/15 file:px-2 file:py-1 file:text-xs file:font-medium file:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
-              <Upload className="h-4 w-4 shrink-0 text-surface-500" aria-hidden="true" />
+              <Upload className="h-4 w-4 shrink-0 text-fg-secondary" aria-hidden="true" />
             </div>
           </div>
         </div>
@@ -328,7 +328,7 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
       {importNotice && (
         <div
           role="status"
-          className="flex items-start gap-2 rounded-lg border border-primary-500/30 bg-primary-500/10 p-2.5 text-xs text-surface-800"
+          className="flex items-start gap-2 rounded-lg border border-primary-500/30 bg-primary-500/10 p-2.5 text-xs text-fg-primary"
         >
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary-600" aria-hidden="true" />
           <span>{importNotice}</span>
@@ -338,13 +338,13 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
       {csvRejections.length > 0 && (
         <div
           role="alert"
-          className="rounded-lg border border-state-warning/40 bg-state-warning/10 p-3 text-xs text-surface-800 space-y-1"
+          className="rounded-lg border border-state-warning/40 bg-state-warning/10 p-3 text-xs text-fg-primary space-y-1"
         >
           <div className="flex items-center gap-1.5 font-semibold text-state-warning">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{csvRejections.length} CSV row(s) rejected by validation</span>
           </div>
-          <ul className="list-disc pl-5 space-y-0.5 text-surface-700">
+          <ul className="list-disc pl-5 space-y-0.5 text-fg-secondary">
             {csvRejections.slice(0, 5).map((rej, idx) => (
               <li key={`${rej.rowNumber}-${idx}`}>
                 Row {rej.rowNumber}: {rej.reason}
@@ -358,9 +358,9 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
       {showManualForm && (
         <form
           onSubmit={handleManualSubmit}
-          className="rounded-xl border border-primary-500/30 bg-surface-50 p-3.5 space-y-3"
+          className="rounded-xl border border-primary-500/30 bg-elevated p-3.5 space-y-3"
         >
-          <div className="text-xs font-semibold text-surface-900">
+          <div className="text-xs font-semibold text-fg-primary">
             Add Verified Comparable Transfer
           </div>
           {manualError && (
@@ -370,7 +370,7 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
           )}
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div>
-              <label htmlFor={erfInputId} className="block text-xs font-medium text-surface-700 mb-1">
+              <label htmlFor={erfInputId} className="block text-xs font-medium text-fg-secondary mb-1">
                 Erf Number *
               </label>
               <input
@@ -380,11 +380,11 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
                 value={erfNumber}
                 onChange={(e) => setErfNumber(e.target.value)}
                 placeholder="e.g. 1428"
-                className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-1.5 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div>
-              <label htmlFor={addressInputId} className="block text-xs font-medium text-surface-700 mb-1">
+              <label htmlFor={addressInputId} className="block text-xs font-medium text-fg-secondary mb-1">
                 Street Address *
               </label>
               <input
@@ -394,11 +394,11 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="e.g. 18 Wale Street"
-                className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-1.5 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div>
-              <label htmlFor={suburbInputId} className="block text-xs font-medium text-surface-700 mb-1">
+              <label htmlFor={suburbInputId} className="block text-xs font-medium text-fg-secondary mb-1">
                 Suburb *
               </label>
               <input
@@ -408,11 +408,11 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
                 value={suburb}
                 onChange={(e) => setSuburb(e.target.value)}
                 placeholder="e.g. Bo-Kaap"
-                className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-1.5 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div>
-              <label htmlFor={saleDateInputId} className="block text-xs font-medium text-surface-700 mb-1">
+              <label htmlFor={saleDateInputId} className="block text-xs font-medium text-fg-secondary mb-1">
                 Sale / Transfer Date *
               </label>
               <input
@@ -422,11 +422,11 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
                 value={saleDate}
                 onChange={(e) => setSaleDate(e.target.value)}
                 placeholder="YYYY-MM-DD"
-                className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-1.5 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div>
-              <label htmlFor={salePriceInputId} className="block text-xs font-medium text-surface-700 mb-1">
+              <label htmlFor={salePriceInputId} className="block text-xs font-medium text-fg-secondary mb-1">
                 Sale Price (ZAR) *
               </label>
               <input
@@ -437,11 +437,11 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
                 value={salePriceZar}
                 onChange={(e) => setSalePriceZar(e.target.value)}
                 placeholder="e.g. 3450000"
-                className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-1.5 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div>
-              <label htmlFor={extentInputId} className="block text-xs font-medium text-surface-700 mb-1">
+              <label htmlFor={extentInputId} className="block text-xs font-medium text-fg-secondary mb-1">
                 Land Extent (m²) *
               </label>
               <input
@@ -452,11 +452,11 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
                 value={extentM2}
                 onChange={(e) => setExtentM2(e.target.value)}
                 placeholder="e.g. 495"
-                className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-1.5 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div>
-              <label htmlFor={distanceInputId} className="block text-xs font-medium text-surface-700 mb-1">
+              <label htmlFor={distanceInputId} className="block text-xs font-medium text-fg-secondary mb-1">
                 Distance from Subject (m) *
               </label>
               <input
@@ -467,11 +467,11 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
                 value={distanceMeters}
                 onChange={(e) => setDistanceMeters(e.target.value)}
                 placeholder="e.g. 240"
-                className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-1.5 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
             <div>
-              <label htmlFor={sourceRefInputId} className="block text-xs font-medium text-surface-700 mb-1">
+              <label htmlFor={sourceRefInputId} className="block text-xs font-medium text-fg-secondary mb-1">
                 Source Reference (Title Deed / Lightstone Ref) *
               </label>
               <input
@@ -481,7 +481,7 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
                 value={sourceReference}
                 onChange={(e) => setSourceReference(e.target.value)}
                 placeholder="e.g. T14892/2025"
-                className="w-full rounded-lg border border-border-control bg-surface-50 px-2.5 py-1.5 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full rounded-lg border border-border-control bg-elevated px-2.5 py-1.5 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
           </div>
@@ -497,29 +497,29 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
       {comparables.length > 0 && (
         <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-primary-500/25 bg-primary-500/5 p-3 text-xs sm:grid-cols-4">
           <div>
-            <span className="text-surface-600 block">Selected Peers</span>
-            <span className="font-bold text-surface-900">
+            <span className="text-fg-secondary block">Selected Peers</span>
+            <span className="font-bold text-fg-primary">
               {peerMetrics.selectedCount} / {MAX_SELECTED_COMPARABLES}
             </span>
           </div>
           <div>
-            <span className="text-surface-600 block">Median Adj. R/m²</span>
-            <span className="font-mono font-bold text-surface-900">
+            <span className="text-fg-secondary block">Median Adj. R/m²</span>
+            <span className="font-mono font-bold text-fg-primary">
               {peerMetrics.medianAdjustedRatePerM2Zar !== null
                 ? `R ${peerMetrics.medianAdjustedRatePerM2Zar.toLocaleString('en-ZA')}/m²`
                 : 'N/A'}
             </span>
           </div>
           <div>
-            <span className="text-surface-600 block">Subject GV2025 R/m²</span>
-            <span className="font-mono font-bold text-surface-900">
+            <span className="text-fg-secondary block">Subject GV2025 R/m²</span>
+            <span className="font-mono font-bold text-fg-primary">
               {peerMetrics.subjectRatePerM2Zar !== null
                 ? `R ${peerMetrics.subjectRatePerM2Zar.toLocaleString('en-ZA')}/m²`
                 : 'N/A'}
             </span>
           </div>
           <div className="flex flex-col justify-between">
-            <span className="text-surface-600 block">Implied Subject Value</span>
+            <span className="text-fg-secondary block">Implied Subject Value</span>
             <div className="flex items-center gap-1.5">
               <span className="font-mono font-bold text-primary-700 dark:text-primary-300">
                 {peerMetrics.impliedSubjectValueZar !== null
@@ -530,7 +530,7 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
                 <button
                   type="button"
                   onClick={() => onApplyImpliedValue(peerMetrics.impliedSubjectValueZar!)}
-                  className="rounded bg-primary-600 px-1.5 py-0.5 text-[10px] font-semibold text-surface-50 hover:bg-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[24px]"
+                  className="rounded bg-primary-600 px-1.5 py-0.5 text-[10px] font-semibold text-fg-on-primary hover:bg-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[24px]"
                 >
                   Apply
                 </button>
@@ -544,7 +544,7 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
       {comparables.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <div className="flex items-center gap-1.5">
-            <label htmlFor={maxDistanceId} className="text-surface-600">
+            <label htmlFor={maxDistanceId} className="text-fg-secondary">
               Max Distance (m):
             </label>
             <input
@@ -556,11 +556,11 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
               value={maxDistanceMeters}
               onChange={(e) => setMaxDistanceMeters(Math.max(100, Number(e.target.value) || 2000))}
               placeholder="2000"
-              className="w-24 rounded-lg border border-border-control bg-surface-50 px-2 py-1 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="w-24 rounded-lg border border-border-control bg-elevated px-2 py-1 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
           <div className="flex items-center gap-1.5">
-            <label htmlFor={maxMonthsId} className="text-surface-600">
+            <label htmlFor={maxMonthsId} className="text-fg-secondary">
               Max Age (months from 2025-07-01):
             </label>
             <input
@@ -571,10 +571,10 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
               value={maxAgeMonths}
               onChange={(e) => setMaxAgeMonths(Math.max(3, Number(e.target.value) || 24))}
               placeholder="24"
-              className="w-20 rounded-lg border border-border-control bg-surface-50 px-2 py-1 text-xs text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="w-20 rounded-lg border border-border-control bg-elevated px-2 py-1 text-xs text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
           </div>
-          <span className="text-surface-500">
+          <span className="text-fg-secondary">
             Time-adjustment rate: {annualTrendPct.toFixed(2)}%/yr
           </span>
         </div>
@@ -582,11 +582,11 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
 
       {/* Empty State or Table/List */}
       {comparables.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-surface-300 bg-surface-50 p-5 text-center space-y-1.5">
-          <p className="text-xs font-semibold text-surface-800">
+        <div className="rounded-xl border border-dashed border-border-default bg-elevated p-5 text-center space-y-1.5">
+          <p className="text-xs font-semibold text-fg-primary">
             No Verified Comparable Sales Attached
           </p>
-          <p className="text-xs text-surface-600 max-w-md mx-auto">
+          <p className="text-xs text-fg-secondary max-w-md mx-auto">
             CapeWise does not fabricate comparable sales. Upload a Deeds Office or Lightstone transfer CSV export, or add verified transfers manually to substantiate an Overstated Market Value (Section 49(1)(a)) objection.
           </p>
         </div>
@@ -612,7 +612,7 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
                   <div className="font-semibold text-fg-primary break-words">
                     Erf {comp.erfNumber} · {comp.address}
                   </div>
-                  <div className="text-[11px] text-surface-500">
+                  <div className="text-[11px] text-fg-secondary">
                     {comp.saleDate} · {comp.extentM2} m² · {comp.distanceMeters}m · {comp.sourceReference}
                   </div>
                 </label>
@@ -629,7 +629,7 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
                 type="button"
                 aria-label={`Remove comparable Erf ${comp.erfNumber}`}
                 onClick={() => handleRemoveComparable(comp.id)}
-                className="rounded p-1.5 text-surface-500 hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[28px] min-w-[28px]"
+                className="rounded p-1.5 text-fg-secondary hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[28px] min-w-[28px]"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -640,9 +640,9 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
         <Table
           aria-labelledby="verified-comparable-sales-heading"
           wrapperClassName="mt-2"
-          className="w-full text-left text-xs text-surface-700"
+          className="w-full text-left text-xs text-fg-secondary"
         >
-          <thead className="border-b border-surface-200 bg-surface-200/40 text-[11px] uppercase tracking-wider text-surface-600">
+          <thead className="border-b border-border-default bg-muted/40 text-[11px] uppercase tracking-wider text-fg-secondary">
             <tr>
               <TableHead className="h-auto px-2 py-2.5 font-bold text-inherit">Include</TableHead>
               <TableHead className="h-auto px-2 py-2.5 font-bold text-inherit">Erf & Address</TableHead>
@@ -655,9 +655,9 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
               <TableHead className="h-auto px-2 py-2.5 font-bold text-inherit">Action</TableHead>
             </tr>
           </thead>
-          <tbody className="divide-y divide-surface-200/60">
+          <tbody className="divide-y divide-border-default/60">
             {filteredComparables.map((comp) => (
-              <tr key={comp.id} className="hover:bg-surface-200/30">
+              <tr key={comp.id} className="hover:bg-muted/30">
                 <td className="px-2 py-2.5">
                   <Checkbox
                     aria-label={`Include Erf ${comp.erfNumber} in PDF schedule`}
@@ -665,21 +665,21 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
                     onCheckedChange={() => handleToggleSelect(comp.id)}
                   />
                 </td>
-                <td className="px-2 py-2.5 font-medium text-surface-900">
+                <td className="px-2 py-2.5 font-medium text-fg-primary">
                   {comp.address} (Erf {comp.erfNumber})
                 </td>
-                <td className="px-2 py-2.5 text-surface-600">{comp.saleDate}</td>
-                <td className="px-2 py-2.5 font-semibold text-surface-900">
+                <td className="px-2 py-2.5 text-fg-secondary">{comp.saleDate}</td>
+                <td className="px-2 py-2.5 font-semibold text-fg-primary">
                   R {comp.salePriceZar.toLocaleString('en-ZA')}
                 </td>
-                <td className="px-2 py-2.5 font-mono text-surface-600">
+                <td className="px-2 py-2.5 font-mono text-fg-secondary">
                   R {comp.ratePerM2Zar.toLocaleString('en-ZA')}/m²
                 </td>
                 <td className="px-2 py-2.5 font-mono font-semibold text-primary-700 dark:text-primary-300">
                   R {(comp.adjustedRatePerM2Zar ?? comp.ratePerM2Zar).toLocaleString('en-ZA')}/m²
                 </td>
-                <td className="px-2 py-2.5 text-surface-600">{comp.distanceMeters}m</td>
-                <td className="px-2 py-2.5 font-mono text-surface-700">
+                <td className="px-2 py-2.5 text-fg-secondary">{comp.distanceMeters}m</td>
+                <td className="px-2 py-2.5 font-mono text-fg-secondary">
                   {comp.sourceReference || 'Verified'}
                 </td>
                 <td className="px-2 py-2.5">
@@ -687,7 +687,7 @@ export const ComparableSalesManager: React.FC<ComparableSalesManagerProps> = ({
                     type="button"
                     aria-label={`Remove Erf ${comp.erfNumber}`}
                     onClick={() => handleRemoveComparable(comp.id)}
-                    className="rounded p-1 text-surface-500 hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[28px] min-w-[28px]"
+                    className="rounded p-1 text-fg-secondary hover:text-state-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[28px] min-w-[28px]"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
