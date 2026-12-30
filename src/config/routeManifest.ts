@@ -27,6 +27,8 @@
  * DEPENDENCIES:
  *   - lucide-react icons
  *   - @/components/RequireRole (hasAllowedRouteRole)
+ *   - @/config/cctOpenDataConfig (CCT_OPEN_DATA_CONFIG)
+ *   - @/registry/mapLayerRegistry (layerDataRights)
  *
  * DATA FLOW:
  *   Input:
@@ -36,6 +38,11 @@
  *     metadata consumed by App.tsx
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Gated /app/services/arrears out of default sidebar and
+ *     OmniSearch (showInSidebar: false, searchable: false, previewFlag: 'arrears')
+ *     until at least one backing CoCT dataset is approved and configured with a
+ *     queryUrl, or the explicit arrears preview flag is enabled, while keeping
+ *     the route mounted for direct URLs and bookmarks.
  *   - 2026-12-28: Opened /app/suburbs, /app/areas/:areaId, /app/parcel/:parcelId,
  *     and /app/areas redirect to guard: 'public' for guest discovery previews.
  *   - 2026-12-25: Moved experimental statutory pre-screeners (/app/planning/wizard
@@ -103,6 +110,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { hasAllowedRouteRole } from '@/components/RequireRole';
+import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
+import { layerDataRights } from '@/registry/mapLayerRegistry';
 import type {
   AppRouteTableEntry,
   RouteDisposition,
@@ -149,7 +158,7 @@ export interface AppRouteManifestEntry extends AppRouteTableEntry {
   /** Whether the route is indexed in OmniSearchPalette ('all' and 'pages' modes). */
   searchable: boolean;
   /** Optional preview feature flag that can opt a hidden route into sidebar & search. */
-  previewFlag?: 'solar';
+  previewFlag?: 'solar' | 'arrears';
   /** Search keywords for Cmd+K matching. */
   keywords: readonly string[];
   /** Optional short badge label (e.g. 'Preview') shown next to the sidebar item. */
@@ -159,6 +168,7 @@ export interface AppRouteManifestEntry extends AppRouteTableEntry {
 }
 
 export const SOLAR_PREVIEW_STORAGE_KEY = 'capewise_solar_preview';
+export const ARREARS_PREVIEW_STORAGE_KEY = 'capewise_arrears_preview';
 
 /**
  * Returns true when the internal Solar Analysis preview flag is explicitly enabled
@@ -177,6 +187,49 @@ export function isSolarPreviewEnabled(): boolean {
     }
   }
   return false;
+}
+
+/**
+ * Returns true when the internal Municipal Arrears & Prepaid preview flag is
+ * explicitly enabled via build-time VITE_ARREARS_PREVIEW=true or runtime
+ * localStorage toggle.
+ */
+export function isArrearsPreviewEnabled(): boolean {
+  const env = (import.meta as { env?: Record<string, string | undefined> }).env;
+  if (env?.VITE_ARREARS_PREVIEW === 'true') {
+    return true;
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      return window.localStorage?.getItem(ARREARS_PREVIEW_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export interface ArrearsDatasetReadinessDescriptor {
+  readonly rightsLayerId: string;
+  readonly queryUrl?: string;
+}
+
+/**
+ * Returns true once at least one backing arrears/prepaid dataset is approved
+ * in the layer data-rights registry and has a configured live query endpoint.
+ */
+export function isArrearsDatasetReady(
+  datasets: readonly ArrearsDatasetReadinessDescriptor[] = [
+    CCT_OPEN_DATA_CONFIG.municipalArrearsDataset,
+    CCT_OPEN_DATA_CONFIG.prepaidElectricityDataset,
+  ],
+  getRights: (layerId: string) => ReturnType<typeof layerDataRights> = layerDataRights,
+): boolean {
+  return datasets.some((dataset) => {
+    const hasQueryUrl =
+      typeof dataset.queryUrl === 'string' && dataset.queryUrl.trim().length > 0;
+    return hasQueryUrl && getRights(dataset.rightsLayerId) === 'approved';
+  });
 }
 
 export interface BottomUtilityNavItem {
@@ -201,6 +254,10 @@ export interface RouteAccessContext {
   isTenantAdmin?: boolean;
   /** Optional override for the Solar Analysis preview flag (defaults to isSolarPreviewEnabled()). */
   solarPreviewEnabled?: boolean;
+  /** Optional override for the Arrears & Prepaid preview flag (defaults to isArrearsPreviewEnabled()). */
+  arrearsPreviewEnabled?: boolean;
+  /** Optional override for arrears/prepaid dataset readiness (defaults to isArrearsDatasetReady()). */
+  arrearsDatasetsReady?: boolean;
 }
 
 export interface SidebarNavGroup {
@@ -378,8 +435,9 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     iconName: 'FileText',
     navGroup: 'spatial',
     guard: 'public',
-    showInSidebar: true,
-    searchable: true,
+    showInSidebar: false,
+    searchable: false,
+    previewFlag: 'arrears',
     keywords: ['arrears', 'prepaid', 'electricity', 'municipal', 'suburb', 'ageing', 'tariff', 'rates', 'billing'],
   },
   {
@@ -1087,6 +1145,12 @@ function isPreviewRouteEnabled(
 ): boolean {
   if (entry.previewFlag === 'solar') {
     return access.solarPreviewEnabled ?? isSolarPreviewEnabled();
+  }
+  if (entry.previewFlag === 'arrears') {
+    return (
+      (access.arrearsPreviewEnabled ?? isArrearsPreviewEnabled()) ||
+      (access.arrearsDatasetsReady ?? isArrearsDatasetReady())
+    );
   }
   return false;
 }
