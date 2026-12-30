@@ -66,7 +66,7 @@ const SpatialStoryMap = React.lazy(() =>
   import("./SpatialStoryMap").then((m) => ({ default: m.SpatialStoryMap }))
 );
 
-interface StoryChapter extends StoryCameraState {
+export interface StoryChapter extends StoryCameraState {
   label: string;
   heading: string;
   category: string;

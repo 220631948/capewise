@@ -9,6 +9,10 @@
  *     DEMO_SOLAR_SITE/tenant_companya, and creates a roof site via POST /api/solar/sites.
  *   - SolarPage omits internal IDs (FEAT-SOL-001, D-10, PBI-046, D-22/D-23, D-24, OQ4)
  *     and contradictory "Free, Public, No Login" copy.
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-29: Defer dynamic imports of SitesTab and SolarPage inside
+ *     withSolarDom so Radix Dialog/Tabs evaluate canUseDOM against JSDOM globals.
  * ============================================================
  */
 
@@ -94,6 +98,7 @@ async function withSolarDom(
   const root = createRoot(container);
 
   try {
+    const element = await renderElement();
     await act(async () => {
       root.render(
         React.createElement(

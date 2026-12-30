@@ -291,6 +291,9 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *     createAreaSummaryHandler (src/server/routes/areaSummaryRoutes.ts) to
  *     enforce bbox span caps, BigQuery maximumBytesBilled, and fail-closed
  *     daily tenant quotas.
+ *   - 2026-12-29 (Earth Observation live STAC wiring): Wired stacSentinelProvider
+ *     into contextRouteDeps for GET and POST /api/context/earth-observation,
+ *     replacing the inline null stub while preserving public inline route registration.
  *
  * AI AGENT NOTES:
  *   - Never expose GEMINI_API_KEY to client viewports
@@ -689,6 +692,7 @@ import {
   createEarthObservationPostHandler,
   type ContextRouteDependencies
 } from './src/server/routes/contextRoutes.ts';
+import { stacSentinelProvider } from './src/services/geospatialProviders/StacSentinelProvider.ts';
 import {
   createListPropertyNotesHandler,
   createSavePropertyNoteHandler,
@@ -3976,9 +3980,7 @@ async function startServer() {
   // so middleware/registration order is unchanged and route-auth-parity.test.ts can keep
   // asserting these paths remain public against real source text.
   const contextRouteDeps: ContextRouteDependencies = {
-    stacProvider: {
-      getParcelObservation: async () => null
-    },
+    stacProvider: stacSentinelProvider,
   };
 
   app.get('/api/context/weather', createWeatherHandler());

@@ -30,6 +30,7 @@
  *   - @/types/geospatialProvider (DiscoveredGeospatialLayer, GeospatialLayerMetadata)
  *   - @/types/openData (OpenDatasetItem)
  *   - @/services/openDataCatalogService (getOpenDatasetById, queryOpenDatasetGeoJson)
+ *   - @/registry/gisEndpoints (WCG_SERVICES)
  *   - @/services/provincialFarmService (resolveProvincialFarmByKeyOrName, searchProvincialFarms, ProvincialFarmRecord)
  *   - geojson (FeatureCollection)
  *
@@ -62,6 +63,7 @@ import {
   getOpenDatasetById,
   queryOpenDatasetGeoJson
 } from '@/services/openDataCatalogService';
+import { WCG_SERVICES } from '@/registry/gisEndpoints';
 import {
   resolveProvincialFarmByKeyOrName,
   searchProvincialFarms,
@@ -85,7 +87,7 @@ export class WesternCapeProvider extends OpenDataGeospatialProvider<'western_cap
       spatialCoverage: 'Western Cape Province, South Africa',
       defaultOpacity: 0.8,
       health: {
-        testUrl: 'https://gis.westerncape.gov.za/server2/rest/services?f=json',
+        testUrl: WCG_SERVICES.healthProbeUrl,
         degradedMessagePrefix: 'Western Cape GIS proxy returned HTTP',
         readyMessage: 'Western Cape Spatial Data Warehouse responsive',
         offlineFallbackMessage: 'Unable to reach Western Cape GIS servers'
@@ -141,7 +143,7 @@ export class WesternCapeProvider extends OpenDataGeospatialProvider<'western_cap
       geometryKind: 'polygon',
       renderType: 'vector_geojson',
       metadata,
-      serviceUrl: 'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/2',
+      serviceUrl: WCG_SERVICES.planningCadastre.url,
       isConfigured: true,
       featureCountEstimate: '1,200,000 features',
       featured: false
