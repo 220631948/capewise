@@ -728,6 +728,7 @@ import {
   getAuthorizedTenantId,
 } from './src/server/middleware/requireAuthorizedTenant.ts';
 import { createIncrementMapsQuotaHandler, type QuotaUsageRouteDependencies } from './src/server/routes/quotaUsageRoutes.ts';
+import { createSchemeReconcileHandler } from './src/server/routes/schemeReconcileRoutes.ts';
 import {
   createListApiKeysHandler,
   createCreateApiKeyHandler,
@@ -7402,51 +7403,13 @@ async function startServer() {
   });
 
   // 6. Authoritative CoCT GV2025 + Deeds Office / CSOS Reconciliation Sync
-  app.post('/api/schemes/reconcile', planningLimiter, requireAuth({ structuredErrors: true }), adminRequireRole(['tenant_admin', 'super_admin']), async (req, res) => {
-    try {
-      const body = req.body;
-      if (!body || !body.deedsPlan || !Array.isArray(body.deedsPlan?.sections)) {
-        return res.status(400).json({
-          error: 'Invalid reconciliation payload: deedsPlan with sections array is required',
-          code: 'INVALID_PAYLOAD',
-        });
-      }
-
-      const auth = (req as any).auth;
-      const userTenant = auth?.identity?.tenantId;
-      const isSuperAdmin = Boolean(auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin);
-
-      if (!isSuperAdmin && body.tenantId && userTenant && body.tenantId !== userTenant) {
-        return res.status(403).json({
-          error: 'Tenant isolation violation: cannot reconcile sectional schemes for differing tenant',
-          code: 'TENANT_MISMATCH',
-        });
-      }
-      const targetTenantId = body.tenantId || userTenant;
-
-      const result = await syncReconciledScheme({
-        tenantId: targetTenantId,
-        idempotencyKey: body.idempotencyKey,
-        deedsPlan: body.deedsPlan,
-        csosMetadata: body.csosMetadata ?? null,
-        coctRollRecords: Array.isArray(body.coctRollRecords) ? body.coctRollRecords : [],
-      });
-      res.status(201).json(result);
-    } catch (err: any) {
-      if (err?.code === 'TENANT_MISMATCH') {
-        return res.status(403).json({ error: err.message, code: err.code });
-      }
-      if (
-        err?.code === 'PQ_SUM_INTEGRITY_VIOLATION' ||
-        err?.code === 'STA_S32_PROPORTIONALITY_VIOLATION' ||
-        err?.code === 'INVALID_SCHEME_NUMBER_FORMAT' ||
-        err?.code === 'TENANT_REQUIRED'
-      ) {
-        return res.status(400).json({ error: err.message, code: err.code });
-      }
-      res.status(400).json({ error: safeErrorMessage(err, { status: 400, message: 'Reconciliation failed' }), code: err?.code || 'RECONCILIATION_ERROR' });
-    }
-  });
+  app.post(
+    '/api/schemes/reconcile',
+    planningLimiter,
+    requireAuth({ structuredErrors: true }),
+    adminRequireRole(['tenant_admin', 'super_admin']),
+    createSchemeReconcileHandler({ syncReconciledScheme }),
+  );
 
   // ---------------------------------------------------------------------------
   // PBI-032/PBI-039: Commercial Routes — Dual-Profile Dossier Checkout Engine
