@@ -18,17 +18,19 @@
  *
  * KEY ELEMENTS:
  *   - GeocodeResult: output shape (address, lat, lng, source, confidence).
- *   - geocodeAddress(address): POST /api/geocode/forward.
+ *   - geocodeAddress(address, options): POST /api/geocode/forward with optional AbortSignal.
  *
  * DEPENDENCIES:
  *   - ../lib/robustFetch (fetchJson)
  *   - The Express /api/geocode/* routes (server-side OPENCAGE_API_KEY).
  *
  * DATA FLOW:
- *   Input: Address string.
- *   Output: GeocodeResult[]; empty array when all providers fail or input is empty.
+ *   Input: Address string and optional `{ signal?: AbortSignal }`.
+ *   Output: GeocodeResult[]; empty array when all providers fail or input is empty; rethrows AbortError on cancellation.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Added optional `{ signal?: AbortSignal }` parameter to `geocodeAddress`
+ *     and rethrew `AbortError` instead of warning and returning `[]`.
  *   - 2026-12-26: Removed dead reverseGeocode export.
  *   - 2026-11-06: Rewrote to call /api/geocode/* server routes; removed
  *     client-side OPENCAGE_API_KEY, circuit breaker, and direct Nominatim calls.
@@ -55,7 +57,10 @@ export interface GeocodeResult {
 /**
  * Geocode an address to coordinates via the server-side geocoding proxy.
  */
-export async function geocodeAddress(address: string): Promise<GeocodeResult[]> {
+export async function geocodeAddress(
+  address: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<GeocodeResult[]> {
   if (!address || address.trim().length === 0) {
     return [];
   }
@@ -67,10 +72,18 @@ export async function geocodeAddress(address: string): Promise<GeocodeResult[]> 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ q: address.trim() }),
+        signal: options.signal,
       },
     );
     return data?.results ?? [];
   } catch (e) {
+    if (
+      options.signal?.aborted ||
+      (e instanceof Error && e.name === 'AbortError') ||
+      (typeof DOMException !== 'undefined' && e instanceof DOMException && e.name === 'AbortError')
+    ) {
+      throw e;
+    }
     console.warn('Forward geocoding failed', e);
     return [];
   }
