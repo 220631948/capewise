@@ -85,6 +85,7 @@ async function withHarness(
     Element: g.Element,
     Node: g.Node,
     Event: g.Event,
+    EventTarget: g.EventTarget,
     CustomEvent: g.CustomEvent,
     MouseEvent: g.MouseEvent,
     KeyboardEvent: g.KeyboardEvent,
@@ -103,6 +104,7 @@ async function withHarness(
   g.Element = dom.window.Element;
   g.Node = dom.window.Node;
   g.Event = dom.window.Event;
+  g.EventTarget = dom.window.EventTarget;
   g.CustomEvent = dom.window.CustomEvent;
   g.MouseEvent = dom.window.MouseEvent;
   g.KeyboardEvent = dom.window.KeyboardEvent;
@@ -246,6 +248,7 @@ async function withHarness(
     g.Element = prev.Element;
     g.Node = prev.Node;
     g.Event = prev.Event;
+    g.EventTarget = prev.EventTarget;
     g.CustomEvent = prev.CustomEvent;
     g.MouseEvent = prev.MouseEvent;
     g.KeyboardEvent = prev.KeyboardEvent;
@@ -412,5 +415,157 @@ describe('DestructiveActionContext', () => {
         assert.equal(confirmed, 1);
       },
     );
+  });
+
+  it('invokes onFocusAfterHide on deferDelete so focus moves to next sibling instead of document.body', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/bookmarks',
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const prev = {
+      window: g.window,
+      document: g.document,
+      HTMLElement: g.HTMLElement,
+      Element: g.Element,
+      Node: g.Node,
+      Event: g.Event,
+      CustomEvent: g.CustomEvent,
+      MouseEvent: g.MouseEvent,
+      KeyboardEvent: g.KeyboardEvent,
+      MutationObserver: g.MutationObserver,
+      localStorage: g.localStorage,
+      actEnv: g.IS_REACT_ACT_ENVIRONMENT,
+      getComputedStyle: g.getComputedStyle,
+      requestAnimationFrame: g.requestAnimationFrame,
+      cancelAnimationFrame: g.cancelAnimationFrame,
+      ResizeObserver: g.ResizeObserver,
+    };
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.HTMLElement = dom.window.HTMLElement;
+    g.Element = dom.window.Element;
+    g.Node = dom.window.Node;
+    g.Event = dom.window.Event;
+    g.CustomEvent = dom.window.CustomEvent;
+    g.MouseEvent = dom.window.MouseEvent;
+    g.KeyboardEvent = dom.window.KeyboardEvent;
+    g.MutationObserver = dom.window.MutationObserver;
+    g.localStorage = dom.window.localStorage;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+    g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+    const raf = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0) as unknown as number;
+    const caf = (id: number) => clearTimeout(id);
+    dom.window.requestAnimationFrame = raf;
+    dom.window.cancelAnimationFrame = caf;
+    g.requestAnimationFrame = raf;
+    g.cancelAnimationFrame = caf;
+    g.ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+
+    try {
+      const ReactMod = await import('react');
+      const { act, useMemo, useRef } = ReactMod;
+      const { createRoot } = await import('react-dom/client');
+      const { DestructiveActionProvider, useDestructiveAction } = await import(
+        '@/contexts/DestructiveActionContext'
+      );
+      const { useListDeletionFocus } = await import('@/hooks/useListDeletionFocus');
+
+      let focusCallbackCalls = 0;
+
+      function FocusListDemo() {
+        const { deferDelete, isPendingDelete } = useDestructiveAction();
+        const headingRef = useRef<HTMLHeadingElement>(null);
+        const visible = SAMPLE_ITEMS.filter((item) => !isPendingDelete(`item:${item.id}`));
+        const visibleIds = useMemo(() => visible.map((item) => item.id), [visible]);
+        const { registerItemRef, focusAfterDelete } = useListDeletionFocus({
+          itemKeys: visibleIds,
+          fallbackRef: headingRef,
+        });
+
+        return ReactMod.createElement(
+          'div',
+          null,
+          ReactMod.createElement('h1', { ref: headingRef, tabIndex: -1, id: 'demo-heading' }, 'Demo'),
+          visible.map((item) =>
+            ReactMod.createElement(
+              'button',
+              {
+                key: item.id,
+                id: `del-${item.id}`,
+                ref: registerItemRef(item.id),
+                type: 'button',
+                onClick: () =>
+                  deferDelete({
+                    key: `item:${item.id}`,
+                    title: 'Deleted',
+                    description: item.label,
+                    undoAltText: 'Undo',
+                    errorTitle: 'Error',
+                    onFocusAfterHide: () => {
+                      focusCallbackCalls += 1;
+                      focusAfterDelete(item.id);
+                    },
+                    onCommit: async () => {},
+                  }),
+              },
+              item.label,
+            ),
+          ),
+        );
+      }
+
+      const root = createRoot(dom.window.document.getElementById('app')!);
+      await act(async () => {
+        root.render(
+          ReactMod.createElement(
+            DestructiveActionProvider,
+            { defaultDelayMs: 5000 },
+            ReactMod.createElement(FocusListDemo),
+          ),
+        );
+      });
+
+      const firstBtn = dom.window.document.getElementById('del-item-1') as HTMLButtonElement;
+      firstBtn.focus();
+      await act(async () => {
+        firstBtn.click();
+        await sleep(30);
+      });
+
+      assert.equal(focusCallbackCalls, 1, 'onFocusAfterHide must be invoked on optimistic hide');
+      assert.equal(
+        dom.window.document.activeElement?.id,
+        'del-item-2',
+        'Focus should move to next sibling after deferred delete hides first item',
+      );
+
+      await act(async () => {
+        root.unmount();
+      });
+    } finally {
+      g.window = prev.window;
+      g.document = prev.document;
+      g.HTMLElement = prev.HTMLElement;
+      g.Element = prev.Element;
+      g.Node = prev.Node;
+      g.Event = prev.Event;
+      g.CustomEvent = prev.CustomEvent;
+      g.MouseEvent = prev.MouseEvent;
+      g.KeyboardEvent = prev.KeyboardEvent;
+      g.MutationObserver = prev.MutationObserver;
+      g.localStorage = prev.localStorage;
+      g.IS_REACT_ACT_ENVIRONMENT = prev.actEnv;
+      g.getComputedStyle = prev.getComputedStyle;
+      g.requestAnimationFrame = prev.requestAnimationFrame;
+      g.cancelAnimationFrame = prev.cancelAnimationFrame;
+      g.ResizeObserver = prev.ResizeObserver;
+      dom.window.close();
+    }
   });
 });

@@ -64,7 +64,7 @@
  * ============================================================
  */
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ShieldCheck,
@@ -79,6 +79,7 @@ import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { cn } from '@/lib/utils';
 import { DataAttributionModal } from '@/components/gis/DataAttributionModal';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 
 export interface ActiveInjectedLayer {
   id: string;
@@ -127,6 +128,15 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
   const [isExpanded, setIsExpanded] = useState(false);
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
   const [showProvenanceModal, setShowProvenanceModal] = useState(false);
+
+  const layerIds = useMemo(
+    () => (activeLayers || []).map((layer) => layer.id),
+    [activeLayers],
+  );
+  const { registerItemRef, focusAfterDelete } = useListDeletionFocus({
+    itemKeys: layerIds,
+    resolveFallback: () => document.getElementById('main-content'),
+  });
 
   if (!activeLayers || activeLayers.length === 0) {
     return null;
@@ -221,12 +231,14 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                   </span>
                 </button>
                 <IconButton
+                  ref={registerItemRef(layer.id)}
                   type="button"
                   size="compact"
                   variant="ghost"
                   icon={X}
                   iconClassName="w-3 h-3"
                   onClick={() => {
+                    focusAfterDelete(layer.id);
                     onRemoveLayer(layer.id);
                   }}
                   className="rounded hover:bg-muted text-fg-secondary hover:text-state-error ml-0.5"
@@ -263,7 +275,10 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                     variant="ghost"
                     size="sm"
                     className="h-6 px-2 text-[10px] text-state-error hover:text-state-error hover:bg-state-error/10"
-                    onClick={() => onRemoveLayer(selectedLayer.id)}
+                    onClick={() => {
+                      focusAfterDelete(selectedLayer.id);
+                      onRemoveLayer(selectedLayer.id);
+                    }}
                   >
                     Remove Layer
                   </Button>

@@ -100,6 +100,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { IconButton } from '@/components/ui/IconButton';
 import { useToast } from '@/components/ui/useToast';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import {
   POPIA_LAWFUL_BASES,
   POPIA_LEAD_SOURCES,
@@ -130,12 +131,15 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
 
   const [confirmDialog, setConfirmDialog] = useState<{
     open: boolean;
+    isLoading?: boolean;
     title: string;
     description: string;
     confirmText?: string;
     variant?: 'default' | 'destructive';
-    onConfirm: () => void;
-  }>({ open: false, title: '', description: '', onConfirm: () => {} });
+    onConfirm: () => void | Promise<void>;
+    onCloseAutoFocus?: (event: Event) => void;
+    fallbackFocusRef?: React.RefObject<HTMLElement | null>;
+  }>({ open: false, isLoading: false, title: '', description: '', onConfirm: () => {} });
   
   // Local state
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
@@ -146,6 +150,16 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
   // RELATIONAL DATABASE & CRM LOGIC STATES
   // ----------------------------------------
   const [dbNotes, setDbNotes] = useState<any[]>([]);
+  const notesEmptyFallbackRef = useRef<HTMLDivElement | null>(null);
+  const noteKeys = React.useMemo(() => dbNotes.map((n) => String(n.id)), [dbNotes]);
+  const {
+    registerItemRef: registerNoteRef,
+    prepareDeleteFocus: prepareNoteDeleteFocus,
+    onDialogCloseAutoFocus: handleNoteDialogCloseAutoFocus,
+  } = useListDeletionFocus<HTMLButtonElement>({
+    itemKeys: noteKeys,
+    fallbackRef: notesEmptyFallbackRef,
+  });
   const [dbObservations, setDbObservations] = useState<any[]>([]);
   const [dbLeads, setDbLeads] = useState<any[]>([]);
   const [isLoadingDbData, setIsLoadingDbData] = useState(false);
@@ -396,13 +410,17 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
     let inFlight = false;
     setConfirmDialog({
       open: true,
+      isLoading: false,
       title: 'Delete Intelligence Note',
       description: 'Are you certain you wish to delete this intelligence note record? This action cannot be undone.',
       confirmText: 'Delete',
       variant: 'destructive',
+      onCloseAutoFocus: handleNoteDialogCloseAutoFocus,
+      fallbackFocusRef: notesEmptyFallbackRef,
       onConfirm: async () => {
         if (inFlight) return;
         inFlight = true;
+        setConfirmDialog((prev) => ({ ...prev, isLoading: true }));
         try {
           const res = await fetch(`/api/db/property-notes/${noteId}`, {
             method: 'DELETE'
@@ -429,6 +447,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
             });
             return;
           }
+          prepareNoteDeleteFocus(String(noteId));
           const targetPropId = propId ?? 'unknown';
           const authHeaders = await getDbAuthHeaders();
           await fetchNotes(targetPropId, authHeaders, dbFetchAbortRef.current?.signal);
@@ -445,6 +464,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
           });
         } finally {
           inFlight = false;
+          setConfirmDialog((prev) => ({ ...prev, open: false, isLoading: false }));
         }
       },
     });
@@ -2545,6 +2565,7 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                                   className="hover:bg-surface-900/5 text-surface-400 hover:text-state-warning"
                                 />
                                 <IconButton
+                                  ref={registerNoteRef(String(note.id))}
                                   type="button"
                                   size="sm"
                                   variant="ghost"
@@ -2561,7 +2582,11 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
                       })}
                     </div>
                   ) : (
-                    <div className="p-8 border border-dashed border-surface-200 rounded-lg text-center text-xs text-surface-400">
+                    <div
+                      ref={notesEmptyFallbackRef}
+                      tabIndex={-1}
+                      className="p-8 border border-dashed border-surface-200 rounded-lg text-center text-xs text-surface-400 focus:outline-none"
+                    >
                       <StickyNote className="w-8 h-8 text-surface-300 mx-auto mb-2" />
                       No research briefings captured yet for this parcel.<br />Create one using the compiler on the left.
                     </div>
@@ -2931,12 +2956,18 @@ Risk Category: ${risk?.floodRisk || 'Clear'}
       </div>
       <ConfirmDialog
         open={confirmDialog.open}
-        onOpenChange={(open) => setConfirmDialog(prev => ({ ...prev, open }))}
+        onOpenChange={(open) => {
+          if (!open && confirmDialog.isLoading) return;
+          setConfirmDialog(prev => ({ ...prev, open }));
+        }}
+        isLoading={Boolean(confirmDialog.isLoading)}
         title={confirmDialog.title}
         description={confirmDialog.description}
         confirmText={confirmDialog.confirmText}
         variant={confirmDialog.variant}
         onConfirm={confirmDialog.onConfirm}
+        onCloseAutoFocus={confirmDialog.onCloseAutoFocus}
+        fallbackFocusRef={confirmDialog.fallbackFocusRef}
       />
     </div>
   );
