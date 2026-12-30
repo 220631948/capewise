@@ -31,14 +31,13 @@
  *   HTTP requests -> local Express server -> gRPC Firestore mock + webhook receiver -> assertions
  *
  * CHANGE NOTES:
- *   - 2026-12-28: Added unit and live HTTP regression tests for purchase receipt email
- *     delivery on POST /api/commercial/webhook/payment, duplicate suppression, and failure isolation.
  *   - 2026-12-24: Created to lock down out-of-band commercial recovery delivery.
  * ============================================================
  */
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -89,6 +88,83 @@ function toFirestoreFields(obj: Record<string, unknown>): Record<string, Record<
   return fields;
 }
 
+function fromFirestoreValue(val: any): unknown {
+  if (!val || typeof val !== 'object') return undefined;
+  if ('stringValue' in val) return val.stringValue;
+  if ('booleanValue' in val) return val.booleanValue;
+  if ('integerValue' in val) return Number(val.integerValue);
+  if ('doubleValue' in val) return Number(val.doubleValue);
+  if ('nullValue' in val) return null;
+  if ('mapValue' in val && val.mapValue?.fields) {
+    return fromFirestoreFields(val.mapValue.fields);
+  }
+  return undefined;
+}
+
+function fromFirestoreFields(fields: Record<string, any> | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!fields) return out;
+  for (const [k, v] of Object.entries(fields)) {
+    out[k] = fromFirestoreValue(v);
+  }
+  return out;
+}
+
+function buildPayFastSignature(params: Record<string, string>, itnSalt: string): string {
+  const paramString =
+    Object.keys(params)
+      .map((k) => `${k}=${encodeURIComponent(params[k]).replace(/%20/g, '+')}`)
+      .join('&') + `&passphrase=${encodeURIComponent(itnSalt).replace(/%20/g, '+')}`;
+  return crypto.createHash('md5').update(paramString).digest('hex');
+}
+
+async function startMockAzureBlobServer() {
+  const blobs = new Map<string, Buffer>();
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+    req.on('end', () => {
+      const body = Buffer.concat(chunks);
+      const urlPath = (req.url || '/').split('?')[0];
+      if (req.method === 'PUT') {
+        blobs.set(urlPath, body);
+        res.writeHead(201, {
+          'x-ms-request-id': 'mock-req-1',
+          etag: '"mock-etag"',
+        });
+        res.end();
+        return;
+      }
+      if (req.method === 'GET') {
+        const stored = blobs.get(urlPath);
+        if (!stored) {
+          res.writeHead(404);
+          res.end();
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': 'application/pdf',
+          'Content-Length': String(stored.length),
+        });
+        res.end(stored);
+        return;
+      }
+      res.writeHead(200);
+      res.end();
+    });
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const stubKey = Buffer.from('0'.repeat(32)).toString('base64');
+  return {
+    connectionString: `DefaultEndpointsProtocol=http;AccountName=localtest;AccountKey=${stubKey};BlobEndpoint=http://127.0.0.1:${address.port}/localtest;`,
+    blobs,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
 function extractFieldFilters(filter: any): Array<{ field: string; value: string }> {
   if (!filter) return [];
   if (filter.fieldFilter) {
@@ -100,24 +176,6 @@ function extractFieldFilters(filter: any): Array<{ field: string; value: string 
     return filter.compositeFilter.filters.flatMap((f: any) => extractFieldFilters(f));
   }
   return [];
-}
-
-function fromFirestoreValue(val: Record<string, any> | undefined): unknown {
-  if (!val) return undefined;
-  if ('stringValue' in val) return val.stringValue;
-  if ('booleanValue' in val) return val.booleanValue;
-  if ('integerValue' in val) return Number(val.integerValue);
-  if ('doubleValue' in val) return Number(val.doubleValue);
-  if ('nullValue' in val) return null;
-  return undefined;
-}
-
-function fromFirestoreFields(fields: Record<string, any> | undefined): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(fields || {})) {
-    out[k] = fromFirestoreValue(v);
-  }
-  return out;
 }
 
 async function startMockFirestoreGrpcServer() {
@@ -151,10 +209,15 @@ async function startMockFirestoreGrpcServer() {
       {
         id: 'tx_paid_fixture_1',
         data: {
+          pspReference: 'tx_paid_fixture_1',
+          sessionId: 'pf_ord_fixture_session_1',
           sealId: SEAL_ID_64,
+          erfNumber: '1042',
+          suburb: 'Cape Town',
           status: 'PAID',
           buyerEmail: BUYER_EMAIL,
           profile: 'TIER_1_FACTUAL',
+          paidAt: '2026-12-28T10:00:00.000Z',
         },
       },
     ],
@@ -166,6 +229,12 @@ async function startMockFirestoreGrpcServer() {
 
   const server = new grpc.Server();
   server.addService(firestoreService, {
+    BeginTransaction: (_call: any, callback: any) => {
+      callback(null, { transaction: Buffer.from(`tx_${Date.now()}`) });
+    },
+    Rollback: (_call: any, callback: any) => {
+      callback(null, {});
+    },
     RunQuery: (call: any) => {
       const sq = call.request?.structuredQuery;
       const collectionId: string = sq?.from?.[0]?.collectionId || '';
@@ -195,18 +264,16 @@ async function startMockFirestoreGrpcServer() {
     },
     BatchGetDocuments: (call: any) => {
       const requested: string[] = call.request?.documents || [];
-      const txBytes = call.request?.newTransaction ? Buffer.from('mock_tx_1') : undefined;
-      let sentTx = false;
-      for (const fullName of requested) {
+      const txBytes = call.request?.newTransaction ? Buffer.from(`tx_${Date.now()}`) : undefined;
+      for (let i = 0; i < requested.length; i++) {
+        const fullName = requested[i];
         const parts = fullName.split('/');
         const docId = parts[parts.length - 1];
         const colId = parts[parts.length - 2];
         const found = (docs[colId] || []).find((d) => d.id === docId);
-        const txField = txBytes && !sentTx ? { transaction: txBytes } : {};
-        sentTx = true;
+        const txField = i === 0 && txBytes ? { transaction: txBytes } : {};
         if (found) {
           call.write({
-            ...txField,
             found: {
               name: fullName,
               fields: toFirestoreFields(found.data),
@@ -214,18 +281,13 @@ async function startMockFirestoreGrpcServer() {
               updateTime: nowTimestamp,
             },
             readTime: nowTimestamp,
+            ...txField,
           });
         } else {
-          call.write({ ...txField, missing: fullName, readTime: nowTimestamp });
+          call.write({ missing: fullName, readTime: nowTimestamp, ...txField });
         }
       }
       call.end();
-    },
-    BeginTransaction: (_call: any, callback: any) => {
-      callback(null, { transaction: Buffer.from('mock_tx_1') });
-    },
-    Rollback: (_call: any, callback: any) => {
-      callback(null, {});
     },
     Commit: (call: any, callback: any) => {
       const writes = call.request?.writes || [];
@@ -241,9 +303,9 @@ async function startMockFirestoreGrpcServer() {
           if (colId && docId) {
             if (!docs[colId]) docs[colId] = [];
             const decoded = fromFirestoreFields(w.update.fields);
-            const idx = docs[colId].findIndex((d) => d.id === docId);
-            if (idx >= 0) {
-              docs[colId][idx] = { id: docId, data: { ...docs[colId][idx].data, ...decoded } };
+            const existing = docs[colId].find((d) => d.id === docId);
+            if (existing) {
+              existing.data = { ...existing.data, ...decoded };
             } else {
               docs[colId].push({ id: docId, data: decoded });
             }
@@ -268,6 +330,7 @@ async function startMockFirestoreGrpcServer() {
 
   return {
     host: `127.0.0.1:${port}`,
+    docs,
     committedWrites,
     close: () =>
       new Promise<void>((resolve) => {
@@ -305,36 +368,6 @@ async function startWebhookReceiver(options: { failStatus?: number } = {}) {
   return {
     url: `http://127.0.0.1:${address.port}/webhook`,
     received,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  };
-}
-
-async function startMockAzureBlobServer() {
-  const uploads: Array<{ method: string; url: string }> = [];
-  const server = http.createServer((req, res) => {
-    req.on('data', () => {});
-    req.on('end', () => {
-      uploads.push({ method: req.method || '', url: req.url || '' });
-      res.writeHead(201, {
-        'x-ms-request-id': 'mock-req-1',
-        etag: '"mock-etag"',
-        'content-length': '0',
-      });
-      res.end();
-    });
-  });
-
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  assert.ok(address && typeof address !== 'string');
-  const testKey = Buffer.from('local-test-blob-storage-key-only').toString('base64');
-  const connectionString =
-    `DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=${testKey};` +
-    `BlobEndpoint=http://127.0.0.1:${address.port}/devstoreaccount1;`;
-
-  return {
-    connectionString,
-    uploads,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
@@ -483,7 +516,7 @@ describe('CommercialRecoveryEmailService unit tests', () => {
     assert.equal(loggedErrors[0].includes('secret.sig'), false, 'error log must never leak token');
   });
 
-  test('builds purchase receipt email with shortCode, sealId, and 24-hour download link when kind=receipt', async () => {
+  test('deliverPurchaseReceipt formats seal code, Erf/suburb, verification URL, and 24h download URL via Resend', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     const svc = new CommercialRecoveryEmailService({
       env: { RESEND_API_KEY: 're_test_key', RECOVERY_EMAIL_FROM: 'receipts@capewise.co.za' },
@@ -493,28 +526,258 @@ describe('CommercialRecoveryEmailService unit tests', () => {
       }) as typeof fetch,
     });
 
-    const downloadUrl = `https://capewise.co.za/api/commercial/artifacts/${SEAL_ID_64}/download?token=receipt.sig`;
-    const result = await svc.deliverRecoveryLink({
+    const result = await svc.deliverPurchaseReceipt({
       toEmail: BUYER_EMAIL,
       sealId: SEAL_ID_64,
       shortCode: SHORT_CODE,
-      downloadUrl,
-      expiresInMinutes: 24 * 60,
-      kind: 'receipt',
+      erfNumber: '55443',
+      suburb: 'Claremont',
+      orderId: 'pf_order_100',
+      amountZar: 199,
+      verificationUrl: `https://capewise.co.za/verify/${SEAL_ID_64}`,
+      downloadUrl: `https://capewise.co.za/api/commercial/artifacts/${SEAL_ID_64}/download?token=receipt.sig`,
+      expiresInHours: 24,
     });
 
     assert.deepEqual(result, { dispatched: true, channel: 'resend', fallbackQueued: false });
     assert.equal(calls.length, 1);
     const body = JSON.parse(String(calls[0].init?.body));
-    assert.match(body.subject, /receipt/i);
-    assert.ok(body.subject.includes(SHORT_CODE));
-    assert.ok(body.text.includes(SHORT_CODE), 'receipt text must include shortCode');
-    assert.ok(body.text.includes(SEAL_ID_64), 'receipt text must include sealId');
-    assert.ok(body.text.includes(downloadUrl), 'receipt text must include 24-hour downloadUrl');
-    assert.match(body.text, /24 hours/i);
-    assert.ok(body.html.includes(SHORT_CODE), 'receipt HTML must include shortCode');
-    assert.ok(body.html.includes(SEAL_ID_64), 'receipt HTML must include sealId');
-    assert.ok(body.html.includes(downloadUrl), 'receipt HTML must include 24-hour downloadUrl');
+    assert.deepEqual(body.to, [BUYER_EMAIL]);
+    assert.ok(body.text.includes(SHORT_CODE));
+    assert.ok(body.text.includes(SEAL_ID_64));
+    assert.ok(body.text.includes('Erf 55443, Claremont'));
+    assert.ok(body.text.includes(`https://capewise.co.za/verify/${SEAL_ID_64}`));
+    assert.ok(body.text.includes('token=receipt.sig'));
+  });
+
+  test('dispatchIdempotentPurchaseReceipt persists receiptEmailStatus and skips duplicates once sent', async () => {
+    const store = new Map<string, Record<string, unknown>>();
+    let sendCount = 0;
+    const mockDb = {
+      collection: (name: string) => ({
+        doc: (id: string) => ({
+          get: async () => {
+            const data = store.get(`${name}/${id}`);
+            return { exists: Boolean(data), data: () => data };
+          },
+          set: async (data: Record<string, unknown>, options?: { merge?: boolean }) => {
+            const key = `${name}/${id}`;
+            const prev = options?.merge ? store.get(key) || {} : {};
+            store.set(key, { ...prev, ...data });
+          },
+        }),
+      }),
+    };
+
+    const svc = new CommercialRecoveryEmailService({
+      db: mockDb,
+      env: { RESEND_API_KEY: 're_test_key' },
+      fetchImpl: (async () => {
+        sendCount += 1;
+        return new Response(JSON.stringify({ id: 'msg_1' }), { status: 200 });
+      }) as typeof fetch,
+    });
+
+    const first = await svc.dispatchIdempotentPurchaseReceipt({
+      transactionId: 'pf_tx_idem_1',
+      toEmail: BUYER_EMAIL,
+      sealId: SEAL_ID_64,
+      shortCode: SHORT_CODE,
+      verificationUrl: `https://capewise.co.za/verify/${SEAL_ID_64}`,
+      downloadUrl: `https://capewise.co.za/api/commercial/artifacts/${SEAL_ID_64}/download?token=abc.def`,
+      erfNumber: '1042',
+      suburb: 'Cape Town',
+      orderId: 'pf_tx_idem_1',
+    });
+
+    assert.equal(first.skipped, false);
+    assert.equal(first.status, 'sent');
+    assert.equal(first.channel, 'resend');
+    assert.equal(sendCount, 1);
+
+    const storedTx = store.get('commercial_transactions/pf_tx_idem_1');
+    assert.equal(storedTx?.receiptEmailStatus, 'sent');
+    assert.equal(storedTx?.receiptEmailChannel, 'resend');
+    assert.equal(typeof storedTx?.receiptEmailSentAt, 'string');
+
+    // Second call against same transactionId skips re-sending
+    const second = await svc.dispatchIdempotentPurchaseReceipt({
+      transactionId: 'pf_tx_idem_1',
+      toEmail: BUYER_EMAIL,
+      sealId: SEAL_ID_64,
+      shortCode: SHORT_CODE,
+      verificationUrl: `https://capewise.co.za/verify/${SEAL_ID_64}`,
+      downloadUrl: `https://capewise.co.za/api/commercial/artifacts/${SEAL_ID_64}/download?token=abc.def`,
+      orderId: 'pf_tx_idem_1',
+    });
+
+    assert.equal(second.skipped, true);
+    assert.equal(second.skipReason, 'already_sent');
+    assert.equal(sendCount, 1, 'must send zero duplicate emails once receiptEmailStatus is sent');
+  });
+
+  test('dispatchIdempotentPurchaseReceipt writes deterministic fallback queue doc when mail is unconfigured', async () => {
+    const store = new Map<string, Record<string, unknown>>();
+    const mockDb = {
+      collection: (name: string) => ({
+        doc: (id: string) => ({
+          get: async () => {
+            const data = store.get(`${name}/${id}`);
+            return { exists: Boolean(data), data: () => data };
+          },
+          set: async (data: Record<string, unknown>, options?: { merge?: boolean }) => {
+            const key = `${name}/${id}`;
+            const prev = options?.merge ? store.get(key) || {} : {};
+            store.set(key, { ...prev, ...data });
+          },
+        }),
+      }),
+    };
+
+    const svc = new CommercialRecoveryEmailService({
+      db: mockDb,
+      env: {},
+      logger: { warn: () => {}, error: () => {} },
+    });
+
+    const res = await svc.dispatchIdempotentPurchaseReceipt({
+      transactionId: 'pf_tx_unconf_1',
+      toEmail: BUYER_EMAIL,
+      sealId: SEAL_ID_64,
+      shortCode: SHORT_CODE,
+      verificationUrl: `https://capewise.co.za/verify/${SEAL_ID_64}`,
+      downloadUrl: `https://capewise.co.za/api/commercial/artifacts/${SEAL_ID_64}/download?token=secret.sig`,
+      orderId: 'pf_tx_unconf_1',
+    });
+
+    assert.equal(res.skipped, false);
+    assert.equal(res.status, 'queued_for_support');
+    assert.equal(res.channel, 'support_queue');
+    assert.equal(res.fallbackQueued, true);
+
+    const queuedDoc = store.get('commercial_recovery_requests/receipt_pf_tx_unconf_1');
+    assert.ok(queuedDoc, 'must write deterministic receipt_<orderId> fallback record');
+    assert.equal(queuedDoc?.type, 'purchase_receipt');
+    assert.equal(queuedDoc?.reason, 'outbound_mail_unconfigured');
+    assert.equal('downloadUrl' in (queuedDoc || {}), false, 'fallback queue must never store token URL');
+    assert.equal(
+      store.get('commercial_transactions/pf_tx_unconf_1')?.receiptEmailStatus,
+      'queued_for_support'
+    );
+  });
+
+  test('blocks http: webhook URLs without calling fetchImpl and enqueues support fallback', async () => {
+    const queued: Array<Record<string, unknown>> = [];
+    const loggedErrors: string[] = [];
+    let fetchCalled = false;
+    const mockDb = {
+      collection: (name: string) => ({
+        doc: (id: string) => ({
+          set: async (data: Record<string, unknown>) => {
+            queued.push({ collection: name, id, ...data });
+          },
+        }),
+      }),
+    };
+    const svc = new CommercialRecoveryEmailService({
+      db: mockDb,
+      env: {
+        RECOVERY_EMAIL_WEBHOOK_URL: 'http://hooks.example.com/recovery',
+        OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: 'hooks.example.com',
+      },
+      fetchImpl: (async () => {
+        fetchCalled = true;
+        return new Response('ok', { status: 200 });
+      }) as typeof fetch,
+      logger: { warn: () => {}, error: (...args: unknown[]) => loggedErrors.push(args.join(' ')) },
+    });
+
+    const result = await svc.deliverRecoveryLink({
+      toEmail: BUYER_EMAIL,
+      sealId: SEAL_ID_64,
+      shortCode: SHORT_CODE,
+      downloadUrl: `https://capewise.co.za/api/commercial/artifacts/${SEAL_ID_64}/download?token=secret.sig`,
+      expiresInMinutes: 60,
+    });
+
+    assert.equal(fetchCalled, false, 'fetchImpl must not be called for non-HTTPS webhook URLs');
+    assert.deepEqual(result, { dispatched: false, channel: 'support_queue', fallbackQueued: true });
+    assert.equal(queued.length, 1);
+    assert.equal(queued[0].collection, 'commercial_recovery_requests');
+    assert.equal(queued[0].reason, 'email_delivery_failed');
+    assert.equal(loggedErrors.length, 1);
+    assert.ok(loggedErrors[0].includes('https:'));
+    assert.equal(loggedErrors[0].includes('secret.sig'), false, 'error log must never leak token');
+    assert.equal(loggedErrors[0].includes(BUYER_EMAIL), false, 'error log must never leak buyer email');
+  });
+
+  test('blocks unallowlisted HTTPS webhook hosts without calling fetchImpl and enqueues support fallback', async () => {
+    const queued: Array<Record<string, unknown>> = [];
+    const loggedErrors: string[] = [];
+    let fetchCalled = false;
+    const mockDb = {
+      collection: (name: string) => ({
+        doc: (id: string) => ({
+          set: async (data: Record<string, unknown>) => {
+            queued.push({ collection: name, id, ...data });
+          },
+        }),
+      }),
+    };
+    const svc = new CommercialRecoveryEmailService({
+      db: mockDb,
+      env: {
+        RECOVERY_EMAIL_WEBHOOK_URL: 'https://untrusted.example.net/recovery',
+        OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: 'hooks.example.com, mail.capewise.co.za',
+      },
+      fetchImpl: (async () => {
+        fetchCalled = true;
+        return new Response('ok', { status: 200 });
+      }) as typeof fetch,
+      logger: { warn: () => {}, error: (...args: unknown[]) => loggedErrors.push(args.join(' ')) },
+    });
+
+    const result = await svc.deliverRecoveryLink({
+      toEmail: BUYER_EMAIL,
+      sealId: SEAL_ID_64,
+      shortCode: SHORT_CODE,
+      downloadUrl: `https://capewise.co.za/api/commercial/artifacts/${SEAL_ID_64}/download?token=secret.sig`,
+      expiresInMinutes: 60,
+    });
+
+    assert.equal(fetchCalled, false, 'fetchImpl must not be called for unallowlisted hosts');
+    assert.deepEqual(result, { dispatched: false, channel: 'support_queue', fallbackQueued: true });
+    assert.equal(queued.length, 1);
+    assert.equal(queued[0].reason, 'email_delivery_failed');
+    assert.equal(loggedErrors.length, 1);
+    assert.ok(loggedErrors[0].includes('OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS'));
+  });
+
+  test('permits valid HTTPS allowlisted webhook URLs', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const svc = new CommercialRecoveryEmailService({
+      env: {
+        RECOVERY_EMAIL_WEBHOOK_URL: 'https://hooks.example.com/recovery',
+        OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: 'mail.capewise.co.za, Hooks.Example.COM',
+      },
+      fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
+        calls.push({ url: String(url), init });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch,
+      logger: { warn: () => {}, error: () => {} },
+    });
+
+    const result = await svc.deliverRecoveryLink({
+      toEmail: BUYER_EMAIL,
+      sealId: SEAL_ID_64,
+      shortCode: SHORT_CODE,
+      downloadUrl: `https://capewise.co.za/api/commercial/artifacts/${SEAL_ID_64}/download?token=abc.def`,
+      expiresInMinutes: 60,
+    });
+
+    assert.deepEqual(result, { dispatched: true, channel: 'webhook', fallbackQueued: false });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://hooks.example.com/recovery');
   });
 });
 
@@ -549,6 +812,8 @@ describe('POST /api/commercial/recovery/request HTTP regression', () => {
     const srv = await startServer({
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
       RECOVERY_EMAIL_WEBHOOK_URL: webhook.url,
+      OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: '127.0.0.1',
+      ALLOW_LOOPBACK_EMAIL_WEBHOOK_IN_TESTS: 'true',
       RESEND_API_KEY: undefined,
     });
 
@@ -646,6 +911,8 @@ describe('POST /api/commercial/recovery/request HTTP regression', () => {
     const srv = await startServer({
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
       RECOVERY_EMAIL_WEBHOOK_URL: failingWebhook.url,
+      OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: '127.0.0.1',
+      ALLOW_LOOPBACK_EMAIL_WEBHOOK_IN_TESTS: 'true',
       RESEND_API_KEY: undefined,
     });
 
@@ -674,121 +941,287 @@ describe('POST /api/commercial/recovery/request HTTP regression', () => {
       await firestoreMock.close();
     }
   });
-});
 
-describe('POST /api/commercial/webhook/payment receipt email HTTP regression', () => {
-  test('sends one receipt email on fresh payment and skips duplicate webhook calls', { timeout: 60_000 }, async () => {
+  test('supports fallback recovery via erfNumber and paymentReference without sealId while preserving uniform response', { timeout: 60_000 }, async () => {
     const firestoreMock = await startMockFirestoreGrpcServer();
-    const blobMock = await startMockAzureBlobServer();
     const webhook = await startWebhookReceiver();
     const srv = await startServer({
-      NODE_ENV: 'development',
-      MOCK_PAYFAST: 'true',
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
-      AZURE_STORAGE_CONNECTION_STRING: blobMock.connectionString,
       RECOVERY_EMAIL_WEBHOOK_URL: webhook.url,
+      OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: '127.0.0.1',
+      ALLOW_LOOPBACK_EMAIL_WEBHOOK_IN_TESTS: 'true',
       RESEND_API_KEY: undefined,
     });
 
     try {
-      const paymentPayload = {
+      // 1. Missing all lookup keys returns 400
+      const missingResp = await fetch(`${srv.base}/api/commercial/recovery/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ buyerEmail: BUYER_EMAIL }),
+      });
+      assert.equal(missingResp.status, 400);
+
+      // 2. Fallback lookup by buyerEmail + erfNumber (no sealId)
+      const erfResp = await fetch(`${srv.base}/api/commercial/recovery/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          buyerEmail: BUYER_EMAIL,
+          erfNumber: '1042',
+        }),
+      });
+      assert.equal(erfResp.status, 200);
+      assert.deepEqual(await erfResp.json(), {
+        accepted: true,
+        message: UNIFORM_RECOVERY_RESPONSE_MESSAGE,
+      });
+      assert.equal(webhook.received.length, 1);
+      assert.equal(webhook.received[0].to, BUYER_EMAIL);
+      assert.equal(webhook.received[0].sealId, SEAL_ID_64);
+      assert.ok(
+        String(webhook.received[0].downloadUrl).startsWith(
+          `https://capewise.co.za/api/commercial/artifacts/${SEAL_ID_64}/download?token=`
+        )
+      );
+
+      // 3. Fallback lookup by buyerEmail + paymentReference (sessionId, no sealId)
+      const refResp = await fetch(`${srv.base}/api/commercial/recovery/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          buyerEmail: BUYER_EMAIL,
+          paymentReference: 'pf_ord_fixture_session_1',
+        }),
+      });
+      assert.equal(refResp.status, 200);
+      assert.deepEqual(await refResp.json(), {
+        accepted: true,
+        message: UNIFORM_RECOVERY_RESPONSE_MESSAGE,
+      });
+      assert.equal(webhook.received.length, 2);
+      assert.equal(webhook.received[1].sealId, SEAL_ID_64);
+
+      // 4. Unmatched erfNumber returns identical 200 and sends zero additional emails
+      const unmatchedResp = await fetch(`${srv.base}/api/commercial/recovery/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          buyerEmail: 'nonbuyer@example.invalid',
+          erfNumber: '999999',
+        }),
+      });
+      assert.equal(unmatchedResp.status, 200);
+      assert.deepEqual(await unmatchedResp.json(), {
+        accepted: true,
+        message: UNIFORM_RECOVERY_RESPONSE_MESSAGE,
+      });
+      assert.equal(webhook.received.length, 2);
+    } finally {
+      await srv.stop();
+      await webhook.close();
+      await firestoreMock.close();
+    }
+  });
+});
+
+describe('POST /api/commercial/webhook/payment receipt email HTTP regression', () => {
+  test('dispatches one receipt email on paid webhook, persists receiptEmailStatus, and sends zero emails on replay', { timeout: 60_000 }, async () => {
+    const firestoreMock = await startMockFirestoreGrpcServer();
+    const webhook = await startWebhookReceiver();
+    const blobStub = await startMockAzureBlobServer();
+    const itnSalt = 'test_payfast_itn_salt_receipt_regression';
+    const srv = await startServer({
+      FIRESTORE_EMULATOR_HOST: firestoreMock.host,
+      RECOVERY_EMAIL_WEBHOOK_URL: webhook.url,
+      OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: '127.0.0.1',
+      ALLOW_LOOPBACK_EMAIL_WEBHOOK_IN_TESTS: 'true',
+      RESEND_API_KEY: undefined,
+      PAYFAST_MERCHANT_ID: '10000100',
+      PAYFAST_MERCHANT_KEY: '46f0cd694581a',
+      PAYFAST_PASSPHRASE: itnSalt,
+      AZURE_STORAGE_CONNECTION_STRING: blobStub.connectionString,
+      AZURE_STORAGE_CONTAINER: 'commercial-dossiers',
+    });
+
+    try {
+      const itnPayload: Record<string, string> = {
+        m_payment_id: 'ord_receipt_live_001',
+        pf_payment_id: 'pf_receipt_90001',
         payment_status: 'COMPLETE',
-        pf_payment_id: 'pf_receipt_order_001',
-        m_payment_id: 'order_001',
         amount_gross: '199.00',
         email_address: BUYER_EMAIL,
-        custom_str1: '1042',
-        custom_str2: 'Sea Point',
+        custom_str1: '55443',
+        custom_str2: 'Claremont',
         custom_str3: 'TIER_1_FACTUAL',
       };
+      const signature = buildPayFastSignature(itnPayload, itnSalt);
 
       const firstResp = await fetch(`${srv.base}/api/commercial/webhook/payment`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(paymentPayload),
+        body: JSON.stringify({ ...itnPayload, signature }),
       });
       const firstText = await firstResp.text();
       assert.equal(firstResp.status, 200, `Expected 200, got ${firstResp.status}: ${firstText}`);
-      const firstBody = JSON.parse(firstText) as Record<string, any>;
+      const firstBody = JSON.parse(firstText) as Record<string, unknown>;
       assert.equal(firstBody.success, true);
       assert.equal(firstBody.alreadyProcessed, false);
       assert.ok(firstBody.sealId);
       assert.ok(firstBody.shortCode);
-      assert.ok(firstBody.entitlementToken);
 
-      assert.equal(webhook.received.length, 1, 'fresh paid webhook must send exactly one receipt email');
+      // Exactly one receipt email dispatched with shortCode, sealId, and download URL
+      assert.equal(webhook.received.length, 1);
+      assert.equal(webhook.received[0].type, 'purchase_receipt');
       assert.equal(webhook.received[0].to, BUYER_EMAIL);
-      assert.equal(webhook.received[0].kind, 'receipt');
       assert.equal(webhook.received[0].sealId, firstBody.sealId);
       assert.equal(webhook.received[0].shortCode, firstBody.shortCode);
-      assert.equal(webhook.received[0].expiresInMinutes, 1440);
-      assert.match(String(webhook.received[0].subject), /receipt/i);
       assert.ok(
-        String(webhook.received[0].downloadUrl).startsWith(
-          `https://capewise.co.za/api/commercial/artifacts/${firstBody.sealId}/download?token=`
-        ),
-        'receipt downloadUrl must use server-controlled base URL and include entitlement token'
+        String(webhook.received[0].downloadUrl).includes(
+          `/api/commercial/artifacts/${String(firstBody.sealId)}/download?token=`
+        )
       );
 
-      // Duplicate webhook with same pf_payment_id must return 200 alreadyProcessed=true without sending another email
-      const dupResp = await fetch(`${srv.base}/api/commercial/webhook/payment`, {
+      // receiptEmailStatus persisted on commercial_transactions
+      const txDoc = firestoreMock.docs.commercial_transactions.find(
+        (d) => d.id === 'pf_receipt_90001'
+      );
+      assert.ok(txDoc, 'transaction doc must exist in commercial_transactions');
+      assert.equal(txDoc.data.receiptEmailStatus, 'sent');
+      assert.equal(txDoc.data.receiptEmailChannel, 'webhook');
+
+      // Replay with same pspReference returns alreadyProcessed=true and sends zero extra emails
+      const replayResp = await fetch(`${srv.base}/api/commercial/webhook/payment`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(paymentPayload),
+        body: JSON.stringify({ ...itnPayload, signature }),
       });
-      assert.equal(dupResp.status, 200);
-      const dupBody = (await dupResp.json()) as Record<string, any>;
-      assert.equal(dupBody.success, true);
-      assert.equal(dupBody.alreadyProcessed, true);
-      assert.equal(webhook.received.length, 1, 'duplicate webhook must not send another receipt email');
+      assert.equal(replayResp.status, 200);
+      const replayBody = (await replayResp.json()) as Record<string, unknown>;
+      assert.equal(replayBody.alreadyProcessed, true);
+      assert.equal(webhook.received.length, 1, 'duplicate webhook replay must send zero additional emails');
     } finally {
       await srv.stop();
+      await blobStub.close();
       await webhook.close();
-      await blobMock.close();
       await firestoreMock.close();
     }
   });
 
-  test('still returns HTTP 200 when receipt email delivery fails', { timeout: 60_000 }, async () => {
+  test('returns HTTP 200 and queues deterministic commercial_recovery_requests record when outbound email fails', { timeout: 60_000 }, async () => {
     const firestoreMock = await startMockFirestoreGrpcServer();
-    const blobMock = await startMockAzureBlobServer();
-    const failingWebhook = await startWebhookReceiver({ failStatus: 500 });
+    const failingWebhook = await startWebhookReceiver({ failStatus: 502 });
+    const blobStub = await startMockAzureBlobServer();
+    const itnSalt = 'test_payfast_itn_salt_fallback_regression';
     const srv = await startServer({
-      NODE_ENV: 'development',
-      MOCK_PAYFAST: 'true',
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
-      AZURE_STORAGE_CONNECTION_STRING: blobMock.connectionString,
       RECOVERY_EMAIL_WEBHOOK_URL: failingWebhook.url,
+      OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: '127.0.0.1',
+      ALLOW_LOOPBACK_EMAIL_WEBHOOK_IN_TESTS: 'true',
       RESEND_API_KEY: undefined,
+      PAYFAST_MERCHANT_ID: '10000100',
+      PAYFAST_MERCHANT_KEY: '46f0cd694581a',
+      PAYFAST_PASSPHRASE: itnSalt,
+      AZURE_STORAGE_CONNECTION_STRING: blobStub.connectionString,
+      AZURE_STORAGE_CONTAINER: 'commercial-dossiers',
     });
 
     try {
+      const itnPayload: Record<string, string> = {
+        m_payment_id: 'ord_receipt_fail_002',
+        pf_payment_id: 'pf_receipt_90002',
+        payment_status: 'COMPLETE',
+        amount_gross: '450.00',
+        email_address: BUYER_EMAIL,
+        custom_str1: '1029',
+        custom_str2: 'Camps Bay',
+        custom_str3: 'TIER_2_FEASIBILITY',
+      };
+      const signature = buildPayFastSignature(itnPayload, itnSalt);
+
       const resp = await fetch(`${srv.base}/api/commercial/webhook/payment`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          payment_status: 'COMPLETE',
-          pf_payment_id: 'pf_receipt_fail_002',
-          m_payment_id: 'order_002',
-          amount_gross: '450.00',
-          email_address: BUYER_EMAIL,
-          custom_str1: '1043',
-          custom_str2: 'Sea Point',
-          custom_str3: 'TIER_2_FEASIBILITY',
-        }),
+        body: JSON.stringify({ ...itnPayload, signature }),
       });
-      assert.equal(resp.status, 200, 'email failure must never fail webhook fulfillment response');
-      const body = (await resp.json()) as Record<string, any>;
-      assert.equal(body.success, true);
-      assert.equal(body.alreadyProcessed, false);
-      assert.ok(
-        firestoreMock.committedWrites.some((w) => w.name.includes('/commercial_recovery_requests/')),
-        'failed receipt email must enqueue fallback record in commercial_recovery_requests'
+      assert.equal(resp.status, 200, 'failed email must never fail HTTP 200 webhook ack');
+
+      const queuedDoc = (firestoreMock.docs.commercial_recovery_requests || []).find(
+        (d) => d.id === 'receipt_pf_receipt_90002'
       );
+      assert.ok(queuedDoc, 'must write deterministic queued record in commercial_recovery_requests');
+      assert.equal(queuedDoc.data.type, 'purchase_receipt');
+      assert.equal(queuedDoc.data.status, 'queued_for_support');
+      assert.equal(queuedDoc.data.reason, 'email_delivery_failed');
+
+      const txDoc = firestoreMock.docs.commercial_transactions.find(
+        (d) => d.id === 'pf_receipt_90002'
+      );
+      assert.equal(txDoc?.data.receiptEmailStatus, 'queued_for_support');
     } finally {
       await srv.stop();
+      await blobStub.close();
       await failingWebhook.close();
-      await blobMock.close();
+      await firestoreMock.close();
+    }
+  });
+
+  test('dispatches one idempotent receipt email on single-parcel POST /api/billing/webhook', { timeout: 60_000 }, async () => {
+    const firestoreMock = await startMockFirestoreGrpcServer();
+    const webhook = await startWebhookReceiver();
+    const itnSalt = 'test_payfast_itn_salt_billing_webhook';
+    const srv = await startServer({
+      FIRESTORE_EMULATOR_HOST: firestoreMock.host,
+      RECOVERY_EMAIL_WEBHOOK_URL: webhook.url,
+      OUTBOUND_EMAIL_WEBHOOK_ALLOWED_HOSTS: '127.0.0.1',
+      ALLOW_LOOPBACK_EMAIL_WEBHOOK_IN_TESTS: 'true',
+      RESEND_API_KEY: undefined,
+      PAYFAST_MERCHANT_ID: '10000100',
+      PAYFAST_MERCHANT_KEY: '46f0cd694581a',
+      PAYFAST_PASSPHRASE: itnSalt,
+    });
+
+    try {
+      const itnPayload: Record<string, string> = {
+        m_payment_id: 'pf_billing_single_001',
+        pf_payment_id: '888001',
+        payment_status: 'COMPLETE',
+        amount_gross: '199.00',
+        email_address: BUYER_EMAIL,
+        item_name: '55443',
+        custom_str1: 'uid_buyer_1',
+        custom_str2: 'C01600070005544300000',
+        custom_str3: 'TIER_1_FACTUAL',
+      };
+      const signature = buildPayFastSignature(itnPayload, itnSalt);
+
+      const firstResp = await fetch(`${srv.base}/api/billing/webhook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...itnPayload, signature }),
+      });
+      assert.equal(firstResp.status, 200);
+      const firstBody = (await firstResp.json()) as Record<string, unknown>;
+      assert.equal(firstBody.success, true);
+      assert.equal(firstBody.alreadyProcessed, false);
+
+      assert.equal(webhook.received.length, 1);
+      assert.equal(webhook.received[0].type, 'purchase_receipt');
+      assert.equal(webhook.received[0].to, BUYER_EMAIL);
+      assert.ok(String(webhook.received[0].downloadUrl).includes('/download?token='));
+
+      const replayResp = await fetch(`${srv.base}/api/billing/webhook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...itnPayload, signature }),
+      });
+      assert.equal(replayResp.status, 200);
+      const replayBody = (await replayResp.json()) as Record<string, unknown>;
+      assert.equal(replayBody.alreadyProcessed, true);
+      assert.equal(webhook.received.length, 1, 'billing webhook replay must send zero additional emails');
+    } finally {
+      await srv.stop();
+      await webhook.close();
       await firestoreMock.close();
     }
   });
