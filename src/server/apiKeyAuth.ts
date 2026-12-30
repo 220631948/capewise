@@ -26,7 +26,7 @@
  *   - createRequireAuthOrApiKey
  *
  * DEPENDENCIES:
- *   - node:crypto (createHash)
+ *   - node:crypto (hash)
  *   - express, firebase-admin/auth (type-only)
  *   - ./authGuard.ts
  *
@@ -44,7 +44,7 @@
  * ============================================================
  */
 
-import { createHash } from 'node:crypto';
+import { hash as cryptoHash } from 'node:crypto';
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import {
@@ -58,7 +58,9 @@ export const API_KEY_PREFIX = 'cw_live_';
 const MIN_API_KEY_LENGTH = API_KEY_PREFIX.length + 16;
 
 export function hashApiKey(rawKey: string): string {
-  return createHash('sha256').update(rawKey).digest('hex');
+  // High-entropy 256-bit random B2B API keys (cw_live_<64 hex>) are looked up
+  // by deterministic SHA-256 digest in /api_key_hashes/{tokenHash}.
+  return cryptoHash('sha256', rawKey, 'hex');
 }
 
 export function isApiKeyToken(token: string | null | undefined): token is string {
@@ -181,29 +183,16 @@ export function createRequireAuthOrApiKey(
 
   return async (req: Request, res: Response, next: NextFunction) => {
     const apiKey = extractApiKey(req);
-    if (!apiKey) {
-      firebaseAuth(req, res, next);
+
+    let result: ApiKeyVerifyResult;
+    try {
+      result = await verifyTenantApiKey(apiKey ?? '', apiKeyDeps);
+    } catch (err) {
+      next(err);
       return;
     }
 
-    try {
-      const result = await verifyTenantApiKey(apiKey, apiKeyDeps);
-      if (!result.valid) {
-        const failure = result as Extract<ApiKeyVerifyResult, { valid: false }>;
-        if (failure.reason === 'unavailable') {
-          res.status(503).json({
-            error: 'API key verification service unavailable',
-            ...(options.structuredErrors ? { code: 'AUTH_PROVIDER_UNAVAILABLE' } : {}),
-          });
-          return;
-        }
-        res.status(401).json({
-          error: 'invalid or revoked API key',
-          ...(options.structuredErrors ? { code: 'UNAUTHENTICATED' } : {}),
-        });
-        return;
-      }
-
+    if (result.valid) {
       const syntheticUid = `apikey:${result.keyId}`;
       const decodedToken = {
         uid: syntheticUid,
@@ -223,8 +212,25 @@ export function createRequireAuthOrApiKey(
         },
       };
       next();
-    } catch (err) {
-      next(err);
+      return;
     }
+
+    if (apiKey) {
+      const failure = result as Extract<ApiKeyVerifyResult, { valid: false }>;
+      if (failure.reason === 'unavailable') {
+        res.status(503).json({
+          error: 'API key verification service unavailable',
+          ...(options.structuredErrors ? { code: 'AUTH_PROVIDER_UNAVAILABLE' } : {}),
+        });
+      } else {
+        res.status(401).json({
+          error: 'invalid or revoked API key',
+          ...(options.structuredErrors ? { code: 'UNAUTHENTICATED' } : {}),
+        });
+      }
+      return;
+    }
+
+    firebaseAuth(req, res, next);
   };
 }

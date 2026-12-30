@@ -23,6 +23,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import type { DecodedIdToken } from 'firebase-admin/auth';
@@ -322,6 +323,7 @@ describe('Unified tenant API key lifecycle (REST + MCP + Backfill)', () => {
 
     const app = express();
     app.use(express.json());
+    app.use(rateLimit({ windowMs: 60_000, max: 1000 }));
 
     const apiKeysDeps = {
       getDb: () => fake.db,
@@ -377,29 +379,29 @@ describe('Unified tenant API key lifecycle (REST + MCP + Backfill)', () => {
           ? bearerToken
           : null;
 
-      if (candidateTenantKey) {
-        const verification = await verifyTenantApiKey(candidateTenantKey, {
-          getDb: () => fake.db,
-          now: () => currentTime,
-        });
-        if (!verification.valid) {
-          res.status(401).json({ error: 'Unauthorized: Invalid or revoked tenant API key', code: 'UNAUTHORIZED_MCP' });
-          return { authed: false as const };
-        }
-        return {
-          authed: true as const,
-          tenantApiKey: verification,
-          decoded: {
-            uid: `apikey:${verification.keyId}`,
-            tenantId: verification.tenantId,
-            role: 'api_key',
-            apiKeyId: verification.keyId,
-          },
-        };
+      if (!candidateTenantKey) {
+        res.status(401).json({ error: 'Unauthorized', code: 'UNAUTHORIZED_MCP' });
+        return { authed: false as const };
       }
 
-      res.status(401).json({ error: 'Unauthorized', code: 'UNAUTHORIZED_MCP' });
-      return { authed: false as const };
+      const verification = await verifyTenantApiKey(candidateTenantKey, {
+        getDb: () => fake.db,
+        now: () => currentTime,
+      });
+      if (!verification.valid) {
+        res.status(401).json({ error: 'Unauthorized: Invalid or revoked tenant API key', code: 'UNAUTHORIZED_MCP' });
+        return { authed: false as const };
+      }
+      return {
+        authed: true as const,
+        tenantApiKey: verification,
+        decoded: {
+          uid: `apikey:${verification.keyId}`,
+          tenantId: verification.tenantId,
+          role: 'api_key',
+          apiKeyId: verification.keyId,
+        },
+      };
     };
 
     app.post('/api/mcp', async (req, res) => {
@@ -761,7 +763,9 @@ describe('Unified tenant API key lifecycle (REST + MCP + Backfill)', () => {
     ];
 
     for (const routePath of expectedAllowlistedGets) {
-      const escaped = routePath.replace(/\//g, '\\/').replace(/:[a-zA-Z0-9_]+/g, ':[a-zA-Z0-9_]+');
+      const escaped = routePath
+        .replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+        .replace(/:[a-zA-Z0-9_]+/g, ':[a-zA-Z0-9_]+');
       const re = new RegExp(`app\\.get\\(\\s*['"]${escaped}['"][\\s\\S]*?allowApiKey:\\s*true`);
       assert.match(serverContent, re, `GET ${routePath} must explicitly opt into allowApiKey: true`);
     }

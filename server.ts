@@ -5225,7 +5225,7 @@ async function startServer() {
   ): Promise<{ authed: boolean; decoded?: unknown; tenantApiKey?: VerifiedTenantApiKey }> => {
     const apiKey = extractMcpApiKeyHeader(req);
     const authHeader = req.headers.authorization;
-    const bearerToken =
+    const token =
       typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
         ? authHeader.slice(7).trim()
         : undefined;
@@ -5243,27 +5243,11 @@ async function startServer() {
     // Tenant-scoped B2B API keys (cw_live_*) via X-CapeWise-API-Key or Bearer token
     const candidateTenantKey = isApiKeyToken(apiKey)
       ? apiKey
-      : isApiKeyToken(bearerToken)
-        ? bearerToken
-        : null;
-    if (candidateTenantKey) {
-      const verification = await verifyTenantApiKey(candidateTenantKey, { getDb });
-      if (!verification.valid) {
-        const failure = verification as Extract<ApiKeyVerifyResult, { valid: false }>;
-        if (failure.reason === 'unavailable') {
-          res.status(503).json({
-            error: 'API key verification service unavailable',
-            code: 'AUTH_PROVIDER_UNAVAILABLE',
-          });
-          return { authed: false };
-        }
-        res.status(401).json({
-          error: 'Unauthorized: Invalid or revoked tenant API key',
-          code: 'UNAUTHORIZED_MCP',
-        });
-        return { authed: false };
-      }
-
+      : isApiKeyToken(token)
+        ? token
+        : '';
+    const verification = await verifyTenantApiKey(candidateTenantKey, { getDb });
+    if (verification.valid) {
       return {
         authed: true,
         tenantApiKey: verification,
@@ -5276,23 +5260,46 @@ async function startServer() {
       };
     }
 
-    if (bearerToken) {
-      const adminAuth = getAdminAuth();
-      if (adminAuth) {
-        try {
-          const decoded = await adminAuth.verifyIdToken(bearerToken);
-          return { authed: true, decoded };
-        } catch {
-          res.status(401).json({ error: 'Invalid or expired Firebase Auth token', code: 'UNAUTHORIZED_MCP' });
-          return { authed: false };
-        }
+    if (candidateTenantKey) {
+      const failure = verification as Extract<ApiKeyVerifyResult, { valid: false }>;
+      if (failure.reason === 'unavailable') {
+        res.status(503).json({
+          error: 'API key verification service unavailable',
+          code: 'AUTH_PROVIDER_UNAVAILABLE',
+        });
+      } else {
+        res.status(401).json({
+          error: 'Unauthorized: Invalid or revoked tenant API key',
+          code: 'UNAUTHORIZED_MCP',
+        });
       }
+      return { authed: false };
     }
 
-    res.status(401).json({
-      error: 'Unauthorized: Valid X-CapeWise-API-Key or Bearer token required for MCP access',
-      code: 'UNAUTHORIZED_MCP',
-    });
+    if (!token) {
+      res.status(401).json({
+        error: 'Unauthorized: Valid X-CapeWise-API-Key or Bearer token required for MCP access',
+        code: 'UNAUTHORIZED_MCP',
+      });
+      return { authed: false };
+    }
+
+    const adminAuth = getAdminAuth();
+    if (!adminAuth) {
+      res.status(401).json({
+        error: 'Unauthorized: Valid X-CapeWise-API-Key or Bearer token required for MCP access',
+        code: 'UNAUTHORIZED_MCP',
+      });
+      return { authed: false };
+    }
+
+    try {
+      const decoded = await adminAuth.verifyIdToken(token);
+      return { authed: true, decoded };
+    } catch {
+      res.status(401).json({ error: 'Invalid or expired Firebase Auth token', code: 'UNAUTHORIZED_MCP' });
+    }
+
     return { authed: false };
   };
 
