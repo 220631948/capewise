@@ -34,11 +34,16 @@
  *     PropertySeismicRiskSummary with nearest event, magnitude, and fault context
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Propagate USGS HTTP/payload/network failures cleanly to DataGovernor
+ *     with AbortSignal.timeout in fetchRegionalEvents() and checkHealth(), and fix
+ *     0-km epicenter truthiness check so on-parcel M>=4.0 events classify as NOTABLE.
  *   - Adapted from GEV earthquakes.js
  *   - Added South African regional fault context (Milnerton fault zone, Ceres 1969)
  *   - Public domain feed with zero auth requirements
  *   - Enforces Number.isFinite coordinate bounds validation
- *   - 2026-12-29: Enforced AbortSignal.timeout on all fetches, fail-loud error propagation to DataGovernor, and explicit numeric guard for 0 km events
+ *   - 2026-12-29: Added AbortSignal.timeout to checkHealth and fetchRegionalEvents,
+ *     removed silent error swallowing so DataGovernor serves STALE/UNAVAILABLE on
+ *     USGS outages, and fixed 0 km proximity classification in getPropertySeismicRisk.
  *
  * AI AGENT NOTES:
  *   - Null-Island coordinates [0,0] must throw structured error
@@ -87,13 +92,15 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
 
   // Southern Africa BBox: [minLon, minLat, maxLon, maxLat]
   private readonly REGION_BBOX: [number, number, number, number] = [16.0, -35.5, 33.0, -22.0];
-  private readonly REQUEST_TIMEOUT_MS = 8000;
+  private static readonly FETCH_TIMEOUT_MS = 10_000;
+  private static readonly HEALTH_TIMEOUT_MS = 5_000;
 
   public async checkHealth(): Promise<ProviderHealthStatus> {
     const start = Date.now();
     try {
       const res = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson', {
-        signal: AbortSignal.timeout(this.REQUEST_TIMEOUT_MS)
+        signal: AbortSignal.timeout(UsgsSeismicProvider.HEALTH_TIMEOUT_MS),
+        headers: { Accept: 'application/json' }
       });
       if (!res.ok) {
         return {
@@ -209,7 +216,12 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
         const nearestFaultKm = Math.round(Math.min(milnertonFaultDist, ceresFaultDist));
 
         let tier: 'VERY_LOW' | 'LOW' | 'MODERATE' | 'NOTABLE' = 'VERY_LOW';
-        if (nearest && typeof nearest.distanceKmToParcel === 'number' && nearest.distanceKmToParcel < 50) {
+        if (
+          nearest &&
+          nearest.distanceKmToParcel !== null &&
+          nearest.distanceKmToParcel !== undefined &&
+          nearest.distanceKmToParcel < 50
+        ) {
           tier = nearest.magnitude >= 4.0 ? 'NOTABLE' : 'MODERATE';
         } else if (nearestFaultKm < 15) {
           tier = 'LOW';
@@ -235,63 +247,70 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
     );
   }
 
-  private async fetchRegionalEvents(): Promise<SeismicEventRecord[]> {
+  public async fetchRegionalEvents(): Promise<SeismicEventRecord[]> {
     const url = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.geojson';
-    let res: Response;
-    try {
-      res = await fetch(url, {
-        signal: AbortSignal.timeout(this.REQUEST_TIMEOUT_MS)
-      });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      throw new Error(`UsgsSeismicUpstreamError: Failed to fetch USGS earthquake feed (${msg}).`);
-    }
-
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(UsgsSeismicProvider.FETCH_TIMEOUT_MS),
+      headers: { Accept: 'application/json' }
+    });
     if (!res.ok) {
-      throw new Error(`UsgsSeismicUpstreamError: USGS earthquake feed returned HTTP ${res.status}.`);
+      throw new Error(`[UsgsSeismicProvider] USGS earthquake feed returned HTTP ${res.status}`);
     }
 
     let data: unknown;
     try {
       data = await res.json();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      throw new Error(`UsgsSeismicPayloadError: USGS earthquake feed returned invalid JSON (${msg}).`);
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new Error(`[UsgsSeismicProvider] Invalid JSON payload from USGS feed: ${detail}`);
     }
 
-    if (!data || typeof data !== 'object' || !Array.isArray((data as { features?: unknown }).features)) {
-      throw new Error('UsgsSeismicPayloadError: USGS earthquake feed response missing features array.');
+    const features = (data as { features?: unknown } | null)?.features;
+    if (!Array.isArray(features)) {
+      throw new Error('[UsgsSeismicProvider] Malformed GeoJSON payload from USGS feed: missing features array');
     }
-
-    const features = (data as {
-      features: Array<{
-        id?: string;
-        geometry?: { coordinates?: unknown[] };
-        properties?: { title?: string; mag?: number; time?: number };
-      }>;
-    }).features;
 
     const [minLon, minLat, maxLon, maxLat] = this.REGION_BBOX;
 
+    interface RawSeismicFeature {
+      id?: string;
+      geometry?: { coordinates?: unknown[] };
+      properties?: {
+        title?: string;
+        mag?: number;
+        time?: number | string;
+      };
+    }
+
+    const isValidRegionalSeismicFeature = (
+      feature: unknown
+    ): feature is RawSeismicFeature & { geometry: { coordinates: [number, number, ...unknown[]] } } => {
+      const f = feature as RawSeismicFeature | null | undefined;
+      const coords = f?.geometry?.coordinates;
+      if (!Array.isArray(coords) || coords.length < 2) return false;
+      const lon = coords[0];
+      const lat = coords[1];
+      return (
+        typeof lon === 'number' &&
+        typeof lat === 'number' &&
+        Number.isFinite(lon) &&
+        Number.isFinite(lat) &&
+        lon >= minLon &&
+        lon <= maxLon &&
+        lat >= minLat &&
+        lat <= maxLat
+      );
+    };
+
     return features
-      .filter((f) => {
-        const coords = f.geometry?.coordinates;
-        if (!Array.isArray(coords) || coords.length < 2) return false;
-        const lon = coords[0];
-        const lat = coords[1];
-        if (typeof lon !== 'number' || typeof lat !== 'number') return false;
-        return lon >= minLon && lon <= maxLon && lat >= minLat && lat <= maxLat;
-      })
-      .map((f) => {
-        const coords = f.geometry!.coordinates as number[];
-        return {
-          id: String(f.id ?? 'usgs-event'),
-          title: f.properties?.title || 'Seismic Event',
-          magnitude: typeof f.properties?.mag === 'number' ? f.properties.mag : 0,
-          depthKm: typeof coords[2] === 'number' ? coords[2] : 10,
-          coordinates: [coords[0], coords[1]] as [number, number],
-          timestamp: new Date(f.properties?.time || Date.now()).toISOString()
-        };
-      });
+      .filter(isValidRegionalSeismicFeature)
+      .map((f) => ({
+        id: f.id ?? '',
+        title: f.properties?.title || 'Seismic Event',
+        magnitude: f.properties?.mag ?? 0,
+        depthKm: typeof f.geometry.coordinates[2] === 'number' ? f.geometry.coordinates[2] : 10,
+        coordinates: [f.geometry.coordinates[0], f.geometry.coordinates[1]] as [number, number],
+        timestamp: new Date(f.properties?.time || Date.now()).toISOString()
+      }));
   }
 }

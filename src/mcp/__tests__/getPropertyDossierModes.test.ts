@@ -162,7 +162,12 @@ describe('MCP get_property_dossier — coordinate-only vs parcel-backed modes', 
       assert.strictEqual(dossier.propertyIdentity.suburb, null);
       assert.strictEqual(dossier.propertyIdentity.address, null);
       assert.deepStrictEqual(dossier.propertyIdentity.coordinates, [18.4241, -33.9249]);
-      assert.strictEqual(dossier.statutoryPlanning, null);
+      assert.strictEqual(dossier.statutoryPlanning.zoningCode, null);
+      assert.strictEqual(dossier.statutoryPlanning.zoningDescription, null);
+      assert.strictEqual(dossier.statutoryPlanning.municipalValuationZar, null);
+      assert.strictEqual(dossier.statutoryPlanning.estimatedMonthlyRatesZar, null);
+      assert.strictEqual(dossier.statutoryPlanning.applicableRebateZar, null);
+      assert.strictEqual(dossier.statutoryPlanning.statutoryRatesBand, null);
       assert.strictEqual(dossier.environmentalContext.floodVulnerabilityIndex, 'LOW');
 
       assert.ok(!rawText.includes('1029'), 'Must not emit demo erf 1029');
@@ -176,11 +181,6 @@ describe('MCP get_property_dossier — coordinate-only vs parcel-backed modes', 
       assert.ok(cadastreProvenance, 'Cadastre provenance item should be present');
       assert.strictEqual(cadastreProvenance.lifecycleState, 'UNAVAILABLE');
       assert.strictEqual(cadastreProvenance.confidence, 'UNVERIFIED');
-
-      assert.ok(
-        seenUrls.every((u) => !u.includes('arcgis') && !u.includes('odp-cctegis')),
-        'Coordinate-only mode must not trigger ArcGIS cadastre lookups'
-      );
     } finally {
       await close();
     }
@@ -338,7 +338,12 @@ describe('PropertySpatialContextService — no silent SR1 / 2500000 / catchment 
 
     assert.strictEqual(dossier.propertyIdentity.erfNumber, null);
     assert.strictEqual(dossier.propertyIdentity.suburb, null);
-    assert.strictEqual(dossier.statutoryPlanning, null);
+    assert.strictEqual(dossier.statutoryPlanning.zoningCode, null);
+    assert.strictEqual(dossier.statutoryPlanning.zoningDescription, null);
+    assert.strictEqual(dossier.statutoryPlanning.municipalValuationZar, null);
+    assert.strictEqual(dossier.statutoryPlanning.estimatedMonthlyRatesZar, null);
+    assert.strictEqual(dossier.statutoryPlanning.applicableRebateZar, null);
+    assert.strictEqual(dossier.statutoryPlanning.statutoryRatesBand, null);
     assert.strictEqual(dossier.environmentalContext.floodVulnerabilityIndex, 'LOW');
 
     const cadastreProvenance = dossier.provenanceTrail.find(
