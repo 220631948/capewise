@@ -99,6 +99,7 @@ import {
 } from '@/components/compare/CompareExportDialog';
 import { SnapshotShareDialog } from '@/components/share/SnapshotShareDialog';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import {
   DEFAULT_SCENARIO_WEIGHTS,
   assembleComparisonDossier,
@@ -545,6 +546,21 @@ export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => 
   };
 
   const hasBookmarks = compareItems.some((item) => item.type === 'bookmark');
+  const compareHeadingRef = useRef<HTMLHeadingElement>(null);
+  const compareItemIds = useMemo(() => compareItems.map((item) => item.id), [compareItems]);
+  const { registerItemRef: registerCompareItemRef, focusAfterDelete: focusAfterCompareRemove } =
+    useListDeletionFocus({
+      itemKeys: compareItemIds,
+      fallbackRef: compareHeadingRef,
+    });
+
+  const handleRemoveCompareItem = useCallback(
+    (id: string) => {
+      focusAfterCompareRemove(id);
+      removeFromCompare(id);
+    },
+    [focusAfterCompareRemove, removeFromCompare],
+  );
 
   const getProjectName = (projectId?: string | null) => {
     if (!projectId) return 'Not associated';
@@ -561,7 +577,7 @@ export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => 
                 <ArrowLeft className="w-4 h-4 mr-2" /> Back
               </Button>
               <div>
-                <h1 className="text-xl font-bold text-surface-900 tracking-tight">Compare Targets</h1>
+                <h1 ref={compareHeadingRef} tabIndex={-1} className="text-xl font-bold text-surface-900 tracking-tight focus:outline-none">Compare Targets</h1>
                 <p className="text-xs text-surface-600">
                   Comparing {compareItems.length} of {MAX_COMPARE_ITEMS} items
                 </p>
@@ -798,8 +814,9 @@ export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => 
                     score={scoreById.get(item.id)}
                     getIcon={getIcon}
                     getProjectName={getProjectName}
-                    onRemove={removeFromCompare}
+                    onRemove={handleRemoveCompareItem}
                     onRetry={handleRetryParcel}
+                    removeButtonRef={registerCompareItemRef(item.id)}
                   />
                 ))}
 

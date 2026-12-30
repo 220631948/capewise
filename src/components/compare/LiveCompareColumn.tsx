@@ -75,6 +75,7 @@ export interface LiveCompareColumnProps {
   onRemove?: (id: string) => void;
   onRetry?: (id: string) => void;
   readOnly?: boolean;
+  removeButtonRef?: React.Ref<HTMLButtonElement>;
 }
 
 const ComparisonCard = ({ children }: { children: React.ReactNode }) => (
@@ -115,6 +116,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
   onRemove,
   onRetry,
   readOnly = false,
+  removeButtonRef,
 }) => {
   const entry = useMemo(() => {
     if (suppliedEntry) return suppliedEntry;
@@ -148,6 +150,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
       >
         {!readOnly && onRemove && (
           <IconButton
+            ref={removeButtonRef}
             type="button"
             size="compact"
             icon={X}

@@ -51,7 +51,7 @@
  * ============================================================
  */
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { LayoutDashboard, Search, FolderKanban, Layers, Map as MapIcon, Pencil, Link2 } from 'lucide-react';
 import {
   ActionItemContext,
@@ -70,6 +70,7 @@ import { Link, useNavigate } from 'react-router';
 import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useActionLabelIds } from '@/hooks/useActionLabelIds';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import { extractSaveViewExtras } from '@/components/map/workspace/saveViewPayload';
 import { extractValidLngLat } from '@/lib/mapNavigationState';
 import { SnapshotShareDialog } from '@/components/share/SnapshotShareDialog';
@@ -159,6 +160,13 @@ export const SavedMapsPage = ({
 
   const visibleMaps = savedMaps.filter((m) => !isPendingDelete(`saved-map:${m.id}`));
   const filteredMaps = visibleMaps.filter((m) => m.title.toLowerCase().includes(searchQuery.toLowerCase()));
+  const savedMapsHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const filteredMapIds = useMemo(() => filteredMaps.map((m) => m.id), [filteredMaps]);
+  const { registerItemRef: registerMapRef, focusAfterDelete: focusAfterMapDelete } =
+    useListDeletionFocus<HTMLButtonElement>({
+      itemKeys: filteredMapIds,
+      fallbackRef: savedMapsHeadingRef,
+    });
 
   const handleSaveSavedMap = async (
     id: string,
@@ -191,6 +199,7 @@ export const SavedMapsPage = ({
       undoAltText: 'Undo saved map deletion',
       errorTitle: 'Failed to delete saved map',
       errorDescriptionFallback: 'Failed to delete saved map.',
+      onFocusAfterHide: () => focusAfterMapDelete(map.id),
       onCommit: () => deleteSavedMap(map.id),
     });
   };
@@ -227,7 +236,13 @@ export const SavedMapsPage = ({
     <div className="p-6 md:p-8 max-w-6xl mx-auto w-full space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-surface-900">Saved Maps</h1>
+          <h1
+            ref={savedMapsHeadingRef}
+            tabIndex={-1}
+            className="text-2xl font-bold tracking-tight text-surface-900 focus:outline-none"
+          >
+            Saved Maps
+          </h1>
           <p className="text-surface-600">Your private map views, layer configurations, and Town Planning filters.</p>
         </div>
       </div>
@@ -348,6 +363,7 @@ export const SavedMapsPage = ({
                            <Link2 className="h-4 w-4" aria-hidden="true" />
                         </Button>
                         <Button 
+                           ref={registerMapRef(map.id)}
                            variant="ghost" 
                            size="sm" 
                            className="min-h-[44px] text-xs px-2 text-state-error hover:text-state-error hover:bg-state-error/15"
