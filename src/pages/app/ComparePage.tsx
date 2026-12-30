@@ -25,7 +25,7 @@
  * DEPENDENCIES:
  *   - @/contexts/CompareContext (useCompareState, CompareItemType,
  *     MAX_COMPARE_ITEMS)
- *   - @/components/compare/LiveCompareColumn, AIComparisonSummary
+ *   - @/components/compare/LiveCompareColumn, AIComparisonSummary, CompareTargetSearch
  *   - @/hooks/useProjects
  *   - @/components/ui (Button, DataStatusBanner)
  *
@@ -36,6 +36,10 @@
  *     Comparison columns UI; compare-tray mutations; navigation
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Embedded inline CompareTargetSearch combobox in the empty
+ *     state (above secondary Explore Map button) and Add Item slot card (with
+ *     secondary Pick from Map link) so analysts can add parcels and suburbs
+ *     without leaving /app/compare.
  *   - 2026-12-27: Extended URL hydration, query sync, and buildCompareShareUrl
  *     to preserve `?areas=slug1,slug2` alongside `?erfs=` with combined
  *     MAX_COMPARE_ITEMS enforcement and area retry support.
@@ -78,13 +82,17 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useCompareState, CompareItemType, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
-import { Button, EmptyState } from '@/components/ui';
+import { Button } from '@/components/ui';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { useProjects } from '@/hooks/useProjects';
 import { LiveCompareColumn } from '@/components/compare/LiveCompareColumn';
 import { AIComparisonSummary } from '@/components/compare/AIComparisonSummary';
+import {
+  CompareTargetSearch,
+  type CompareTargetSearchTestOverrides,
+} from '@/components/compare/CompareTargetSearch';
 import {
   CompareExportDialog,
   type CompareExportFormat,
@@ -246,7 +254,12 @@ export function scoreCompareScenarios(
   return scoreComparisonDossierEntries(entries, weights);
 }
 
-export const ComparePage = () => {
+export interface ComparePageProps {
+  /** Optional search provider overrides for deterministic unit tests. */
+  _searchTestOverrides?: CompareTargetSearchTestOverrides;
+}
+
+export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => {
   useRouteMeta({ title: 'Compare Targets — CapeWise GIS' });
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -607,14 +620,33 @@ export const ComparePage = () => {
           </div>
 
           {compareItems.length === 0 ? (
-            <EmptyState
-              icon={LayoutDashboard}
-              title="Nothing to compare yet"
-              description={`Add items to compare from the map, parcel details, area details, or bookmarks. You can compare up to ${MAX_COMPARE_ITEMS} items side-by-side.`}
-              actionLabel="Explore Map"
-              onAction={() => navigate('/app/map')}
-              className="min-h-[400px]"
-            />
+            <section
+              aria-label="Start a comparison"
+              className="flex flex-col items-center justify-center p-8 sm:p-12 text-center border-2 border-dashed border-border-default rounded-xl bg-elevated/50 min-h-[420px]"
+            >
+              <div className="h-12 w-12 rounded-full bg-muted flex items-center justify-center mb-4">
+                <LayoutDashboard className="h-6 w-6 text-fg-secondary" aria-hidden="true" />
+              </div>
+              <h2 className="text-lg font-semibold text-fg-primary mb-1">
+                Nothing to compare yet
+              </h2>
+              <p className="text-sm text-fg-secondary max-w-md mb-6">
+                Search by erf number, street address, or Cape Town suburb to compare up to{' '}
+                {MAX_COMPARE_ITEMS} items side-by-side.
+              </p>
+              <CompareTargetSearch
+                variant="empty"
+                className="mb-6"
+                _testOverrides={_searchTestOverrides}
+              />
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-surface-500">or</span>
+                <Button variant="secondary" onClick={() => navigate('/app/map')}>
+                  <MapIcon className="w-4 h-4 mr-2" aria-hidden="true" />
+                  Explore Map
+                </Button>
+              </div>
+            </section>
           ) : (
             <div className="space-y-6">
               <AIComparisonSummary items={compareItems} dossier={dossier} />
@@ -773,13 +805,39 @@ export const ComparePage = () => {
 
                 {/* Add more column */}
                 {compareItems.length < MAX_COMPARE_ITEMS && (
-                  <Link
-                    to="/app/map"
-                    className="w-[300px] shrink-0 border-2 border-dashed border-surface-200 rounded-lg flex flex-col items-center justify-center p-6 text-center text-surface-500 hover:text-surface-700 hover:border-surface-300 hover:bg-surface-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  <section
+                    aria-label="Add comparison item"
+                    className="w-[300px] shrink-0 border-2 border-dashed border-border-default rounded-xl bg-elevated p-4 flex flex-col justify-between gap-4"
                   >
-                    <Plus className="w-8 h-8 mb-2 text-surface-400" aria-hidden="true" />
-                    <span className="font-medium text-sm">Add Item</span>
-                  </Link>
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-fg-primary">
+                          <Plus className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
+                          <span className="font-semibold text-sm">Add Item</span>
+                        </div>
+                        <span className="text-xs font-mono text-fg-secondary bg-muted px-2 py-0.5 rounded-full border border-border-default">
+                          {compareItems.length}/{MAX_COMPARE_ITEMS}
+                        </span>
+                      </div>
+                      <p className="text-xs text-fg-secondary">
+                        Search for another erf, address, or suburb to append a live column.
+                      </p>
+                      <CompareTargetSearch
+                        variant="slot"
+                        _testOverrides={_searchTestOverrides}
+                      />
+                    </div>
+
+                    <div className="pt-3 border-t border-border-default">
+                      <Link
+                        to="/app/map"
+                        className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg border border-border-default bg-muted hover:bg-surface-200 px-3 py-2 text-xs font-semibold text-fg-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        <MapIcon className="w-4 h-4 text-primary-500" aria-hidden="true" />
+                        Pick from Map
+                      </Link>
+                    </div>
+                  </section>
                 )}
               </div>
             </div>
