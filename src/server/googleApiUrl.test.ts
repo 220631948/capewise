@@ -41,12 +41,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   GoogleApiValidationError,
+  DEFAULT_OPEN_STAC_API_BASE_URL,
   DEFAULT_OPEN_STAC_TILE_BASE_URL,
   validateSingleSegmentId,
+  validateStacItemId,
   validateTileCoords,
   validateCoordinates,
   validatePhotoMaxWidth,
   validateOpenStacTileBaseUrl,
+  validateOpenStacItemUrl,
   resolveEarthEngineMapId,
   resolveOpenStacTileSpec,
   buildMapsTileUrl,
@@ -55,6 +58,7 @@ import {
   buildPlacePhotoUrl,
   buildEarthEngineTileUrl,
   buildOpenStacTileUrl,
+  buildOpenStacSearchUrl,
   buildPlacesNearbyCacheKey,
 } from './googleApiUrl.ts';
 
@@ -292,7 +296,7 @@ test('validateOpenStacTileBaseUrl allows allowlisted HTTPS hosts and rejects SSR
   }
 });
 
-test('resolveEarthEngineMapId and buildOpenStacTileUrl construct verified open STAC URLs and reject invalid inputs', () => {
+test('resolveEarthEngineMapId, buildOpenStacSearchUrl, and buildOpenStacTileUrl construct verified stateless item-tile URLs and reject invalid inputs', () => {
   assert.equal(resolveEarthEngineMapId('2021'), 'landsat-annual-2021');
   assert.equal(resolveEarthEngineMapId('landsat-annual'), 'landsat-annual-2024');
   assert.equal(resolveEarthEngineMapId('sentinel2-ndvi'), 'sentinel2-ndvi');
@@ -300,31 +304,128 @@ test('resolveEarthEngineMapId and buildOpenStacTileUrl construct verified open S
   assert.equal(resolveEarthEngineMapId('dynamic-world-landcover'), 'dynamic-world-landcover');
   assert.equal(resolveEarthEngineMapId('srtm-elevation'), 'srtm-elevation');
 
+  // STAC search endpoint builder
+  assert.equal(
+    buildOpenStacSearchUrl(),
+    `${DEFAULT_OPEN_STAC_API_BASE_URL}/search`,
+  );
+  assert.equal(
+    buildOpenStacSearchUrl('https://earth-search.aws.element84.com/v1/'),
+    'https://earth-search.aws.element84.com/v1/search',
+  );
+  assert.throws(
+    () => buildOpenStacSearchUrl('https://evil.example.com/stac/v1'),
+    GoogleApiValidationError,
+  );
+
+  // Planetary Computer stateless item-tile mode (Landsat historical year)
   const landsatUrl = new URL(
     buildEarthEngineTileUrl({
       mapId: resolveEarthEngineMapId('2021'),
       z: '12',
-      x: '2000',
-      y: '1300',
+      x: '2257',
+      y: '2458',
+      itemId: 'LC08_L2SP_175083_20211114_02_T1',
     }),
   );
   assert.equal(landsatUrl.origin, 'https://planetarycomputer.microsoft.com');
-  assert.equal(landsatUrl.pathname, '/api/data/v1/mosaic/tiles/WebMercatorQuad/12/2000/1300@1x.png');
+  assert.equal(
+    landsatUrl.pathname,
+    '/api/data/v1/item/tiles/WebMercatorQuad/12/2257/2458@1x.png',
+  );
   assert.equal(landsatUrl.searchParams.get('collection'), 'landsat-c2-l2');
+  assert.equal(landsatUrl.searchParams.get('item'), 'LC08_L2SP_175083_20211114_02_T1');
   assert.deepEqual(landsatUrl.searchParams.getAll('assets'), ['red', 'green', 'blue']);
-  assert.equal(landsatUrl.searchParams.get('datetime'), '2021-01-01T00:00:00Z/2021-12-31T23:59:59Z');
+  assert.equal(landsatUrl.searchParams.get('asset_as_band'), null);
 
+  // Planetary Computer stateless item-tile mode (Sentinel-2 NDVI with asset_as_band=true)
   const ndviUrl = new URL(
-    buildOpenStacTileUrl({ mapId: 'sentinel2-ndvi', z: 14, x: 3, y: 4 }),
+    buildOpenStacTileUrl({
+      mapId: 'sentinel2-ndvi',
+      z: 14,
+      x: 3,
+      y: 4,
+      itemId: 'S2B_MSIL2A_20261225T082259_R121_T34HBH_20261225T124128',
+    }),
+  );
+  assert.equal(
+    ndviUrl.pathname,
+    '/api/data/v1/item/tiles/WebMercatorQuad/14/3/4@1x.png',
   );
   assert.equal(ndviUrl.searchParams.get('collection'), 'sentinel-2-l2a');
+  assert.equal(
+    ndviUrl.searchParams.get('item'),
+    'S2B_MSIL2A_20261225T082259_R121_T34HBH_20261225T124128',
+  );
   assert.equal(ndviUrl.searchParams.get('expression'), '(B08-B04)/(B08+B04)');
+  assert.equal(ndviUrl.searchParams.get('asset_as_band'), 'true');
+  assert.deepEqual(ndviUrl.searchParams.getAll('assets'), ['B08', 'B04']);
+
+  // Generic TiTiler stateless item-tile mode (?url=...)
+  const itemJsonUrl =
+    'https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/S2A_34HBH_20240101_0_L2A';
+  const titilerNdviUrl = new URL(
+    buildOpenStacTileUrl({
+      mapId: 'sentinel2-ndvi',
+      z: 12,
+      x: 2257,
+      y: 2458,
+      baseUrl: 'https://titiler.xyz',
+      itemUrl: itemJsonUrl,
+    }),
+  );
+  assert.equal(titilerNdviUrl.origin, 'https://titiler.xyz');
+  assert.equal(
+    titilerNdviUrl.pathname,
+    '/stac/tiles/WebMercatorQuad/12/2257/2458@1x.png',
+  );
+  assert.equal(titilerNdviUrl.searchParams.get('url'), itemJsonUrl);
+  assert.equal(titilerNdviUrl.searchParams.get('collection'), null);
+  assert.equal(titilerNdviUrl.searchParams.get('expression'), '(B08-B04)/(B08+B04)');
+  assert.equal(titilerNdviUrl.searchParams.get('asset_as_band'), 'true');
 
   const worldCoverSpec = resolveOpenStacTileSpec('dynamic-world-landcover');
   assert.equal(worldCoverSpec.collection, 'esa-worldcover');
+  assert.equal(worldCoverSpec.assetAsBand, undefined);
 
   const demSpec = resolveOpenStacTileSpec('srtm-elevation');
   assert.equal(demSpec.collection, 'cop-dem-glo-30');
+
+  // Item ID & item URL validation
+  assert.equal(
+    validateStacItemId('Copernicus_DSM_COG_10_S34_00_E018_00_DEM'),
+    'Copernicus_DSM_COG_10_S34_00_E018_00_DEM',
+  );
+  assert.throws(() => validateStacItemId('../etc/passwd'), GoogleApiValidationError);
+  assert.throws(() => validateStacItemId('bad?query=1'), GoogleApiValidationError);
+  assert.throws(() => validateStacItemId(''), GoogleApiValidationError);
+
+  assert.equal(validateOpenStacItemUrl(itemJsonUrl), itemJsonUrl);
+  assert.throws(
+    () => validateOpenStacItemUrl('https://evil.example.com/item.json'),
+    GoogleApiValidationError,
+  );
+  assert.throws(
+    () => validateOpenStacItemUrl('http://earth-search.aws.element84.com/item.json'),
+    GoogleApiValidationError,
+  );
+
+  // Missing itemId (PC) or itemUrl (TiTiler) must fail closed
+  assert.throws(
+    () => buildOpenStacTileUrl({ mapId: 'sentinel2-ndvi', z: 12, x: 2257, y: 2458 }),
+    GoogleApiValidationError,
+  );
+  assert.throws(
+    () =>
+      buildOpenStacTileUrl({
+        mapId: 'sentinel2-ndvi',
+        z: 12,
+        x: 2257,
+        y: 2458,
+        baseUrl: 'https://titiler.xyz',
+      }),
+    GoogleApiValidationError,
+  );
 
   assert.throws(
     () => resolveEarthEngineMapId('../../canary-proj/maps/canary'),
@@ -346,6 +447,7 @@ test('resolveEarthEngineMapId and buildOpenStacTileUrl construct verified open S
         x: '2',
         y: '3',
         baseUrl: 'https://evil.example.com/tiles',
+        itemId: 'S2A_TEST',
       }),
     GoogleApiValidationError,
   );

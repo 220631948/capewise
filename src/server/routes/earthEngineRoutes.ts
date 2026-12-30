@@ -13,9 +13,13 @@
  *   - Serve the open STAC dataset catalog (Sentinel-2 L2A, ESA WorldCover 10m,
  *     Copernicus DEM GLO-30, USGS/NASA Landsat Collection 2) with honest
  *     attribution
- *   - Proxy STAC/COG raster tiles with strict parameter validation, explicit
- *     hostname allowlisting (SSRF prevention), upstream timeouts, and caching
- *     headers
+ *   - Proxy STAC/COG raster tiles via stateless STAC item search + TiTiler
+ *     item-tile rendering with strict parameter validation, explicit hostname
+ *     allowlisting (SSRF prevention), redirect blocking, image/* Content-Type
+ *     validation, bounded chunked payload reading, upstream timeouts, and
+ *     caching headers
+ *   - Probe both STAC catalog search and tile renderer health in
+ *     /api/earth-engine/status and report degraded status on upstream failure
  *   - Return clear HTTP 503 errors only when the open tile provider is
  *     disabled/misconfigured or unreachable
  *
@@ -31,12 +35,13 @@
  *
  * DEPENDENCIES:
  *   - express (RequestHandler)
- *   - ../googleApiUrl.ts (DEFAULT_OPEN_STAC_TILE_BASE_URL,
- *     validateOpenStacTileBaseUrl, resolveEarthEngineMapId,
- *     validateTileCoords, buildOpenStacTileUrl)
+ *   - ../googleApiUrl.ts (DEFAULT_OPEN_STAC_API_BASE_URL,
+ *     DEFAULT_OPEN_STAC_TILE_BASE_URL, validateOpenStacTileBaseUrl,
+ *     resolveEarthEngineMapId, resolveOpenStacTileSpec, validateTileCoords)
+ *   - ../stacTileAdapter.ts (StatelessStacTileAdapter, StacUpstreamError)
  *   - ../http/sendSafeError.ts
  *   - global fetch; optional env OPEN_STAC_TILE_PROVIDER_URL,
- *     OPEN_STAC_TILES_DISABLED
+ *     OPEN_STAC_API_URL, OPEN_STAC_TILES_DISABLED
  *
  * DATA FLOW:
  *   Input: unauthenticated HTTP GET; the tile route takes z/x/y params plus a
@@ -45,6 +50,11 @@
  *   400/502/503 error.
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Migrated from stateful Planetary Computer mosaic paths to a
+ *     stateless STAC item-search tile adapter supporting both Planetary
+ *     Computer and generic allowlisted TiTiler hosts, hardened proxy egress
+ *     (redirect: 'manual', image/* validation, 2 MiB bounded chunked read),
+ *     and added cached STAC + tile renderer health probing to /status.
  *   - 2026-12-29: Replaced static Google Earth Engine public map URLs and
  *     inconsistent GEE credential checks with open STAC/COG tile routing and a
  *     single shared readiness check.
@@ -63,32 +73,109 @@
 
 import { safeErrorMessage } from '../http/sendSafeError.ts';
 import {
+  DEFAULT_OPEN_STAC_API_BASE_URL,
   DEFAULT_OPEN_STAC_TILE_BASE_URL,
   GoogleApiValidationError,
-  buildOpenStacTileUrl,
   resolveEarthEngineMapId,
+  resolveOpenStacTileSpec,
   validateOpenStacTileBaseUrl,
   validateTileCoords,
 } from '../googleApiUrl.ts';
+import {
+  StacUpstreamError,
+  StatelessStacTileAdapter,
+  type StacTileProviderAdapter,
+} from '../stacTileAdapter.ts';
 import type { RequestHandler } from 'express';
 
 export const OPEN_STAC_TILE_TIMEOUT_MS = 10_000;
+export const OPEN_STAC_TILE_MAX_BYTES = 2 * 1024 * 1024; // 2 MiB max per tile
 export const OPEN_STAC_TILE_CACHE_CONTROL = 'public, max-age=86400, stale-while-revalidate=604800';
 
 const DISABLED_VALUES = new Set(['disabled', 'off', 'false', 'none', '0']);
 
+class TilePayloadTooLargeError extends Error {
+  constructor(maxBytes: number) {
+    super(`Open STAC tile payload exceeded maximum allowed size of ${maxBytes} bytes`);
+    this.name = 'TilePayloadTooLargeError';
+  }
+}
+
 export interface OpenStacTileBackendStatus {
   configured: boolean;
-  status: 'configured' | 'disabled' | 'unconfigured';
+  status: 'configured' | 'degraded' | 'disabled' | 'unconfigured';
   provider: 'open-stac-cog';
   providerBaseUrl: string | null;
   providerHost: string | null;
+  stacApiBaseUrl: string | null;
+  stacApiHost: string | null;
   message: string;
+}
+
+export interface EarthEngineStatusHandlerOptions {
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+  adapter?: StacTileProviderAdapter;
+  healthCacheTtlMs?: number;
 }
 
 export interface EarthEngineTileHandlerOptions {
   timeoutMs?: number;
+  maxTileBytes?: number;
   fetchImpl?: typeof fetch;
+  adapter?: StacTileProviderAdapter;
+  searchCacheTtlMs?: number;
+}
+
+/**
+ * Read a fetch response body in bounded chunks up to `maxBytes`.
+ * Cancels the upstream stream immediately if the payload exceeds `maxBytes`.
+ */
+async function readBoundedResponseBody(
+  res: globalThis.Response,
+  maxBytes: number,
+): Promise<Buffer> {
+  const rawLength = res.headers?.get?.('content-length');
+  if (rawLength !== null && rawLength !== undefined && rawLength !== '') {
+    const parsedLength = Number(rawLength);
+    if (Number.isFinite(parsedLength) && parsedLength > maxBytes) {
+      await res.body?.cancel?.().catch(() => {});
+      throw new TilePayloadTooLargeError(maxBytes);
+    }
+  }
+
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        if (value) {
+          totalBytes += value.byteLength;
+          if (totalBytes > maxBytes) {
+            await reader.cancel().catch(() => {});
+            throw new TilePayloadTooLargeError(maxBytes);
+          }
+          chunks.push(value);
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+
+    return Buffer.concat(chunks, totalBytes);
+  }
+
+  const arrayBuffer = await res.arrayBuffer();
+  if (arrayBuffer.byteLength > maxBytes) {
+    throw new TilePayloadTooLargeError(maxBytes);
+  }
+  return Buffer.from(arrayBuffer);
 }
 
 /**
@@ -102,6 +189,7 @@ export function resolveOpenStacTileBackendStatus(
 ): OpenStacTileBackendStatus {
   const disabledFlag = (env.OPEN_STAC_TILES_DISABLED ?? '').trim().toLowerCase();
   const rawProviderUrl = (env.OPEN_STAC_TILE_PROVIDER_URL ?? '').trim();
+  const rawStacApiUrl = (env.OPEN_STAC_API_URL ?? '').trim();
 
   if (
     disabledFlag === 'true' ||
@@ -114,20 +202,27 @@ export function resolveOpenStacTileBackendStatus(
       provider: 'open-stac-cog',
       providerBaseUrl: null,
       providerHost: null,
+      stacApiBaseUrl: null,
+      stacApiHost: null,
       message: 'Open STAC tile service is disabled by server configuration.',
     };
   }
 
-  const candidateUrl = rawProviderUrl || DEFAULT_OPEN_STAC_TILE_BASE_URL;
+  const candidateProviderUrl = rawProviderUrl || DEFAULT_OPEN_STAC_TILE_BASE_URL;
+  const candidateStacApiUrl = rawStacApiUrl || DEFAULT_OPEN_STAC_API_BASE_URL;
   try {
-    const validatedBaseUrl = validateOpenStacTileBaseUrl(candidateUrl);
+    const validatedBaseUrl = validateOpenStacTileBaseUrl(candidateProviderUrl);
+    const validatedStacApiUrl = validateOpenStacTileBaseUrl(candidateStacApiUrl);
     const providerHost = new URL(validatedBaseUrl).hostname;
+    const stacApiHost = new URL(validatedStacApiUrl).hostname;
     return {
       configured: true,
       status: 'configured',
       provider: 'open-stac-cog',
       providerBaseUrl: validatedBaseUrl,
       providerHost,
+      stacApiBaseUrl: validatedStacApiUrl,
+      stacApiHost,
       message: `Open STAC & COG tile service active via ${providerHost} (no GEE credentials required).`,
     };
   } catch {
@@ -137,30 +232,97 @@ export function resolveOpenStacTileBackendStatus(
       provider: 'open-stac-cog',
       providerBaseUrl: null,
       providerHost: null,
+      stacApiBaseUrl: null,
+      stacApiHost: null,
       message:
-        'Configured OPEN_STAC_TILE_PROVIDER_URL is invalid or not in the allowed open STAC host list.',
+        'Configured OPEN_STAC_TILE_PROVIDER_URL or OPEN_STAC_API_URL is invalid or not in the allowed open STAC host list.',
     };
   }
 }
 
-/** GET /api/earth-engine/status — open STAC tile backend readiness. */
-export function createEarthEngineStatusHandler(): RequestHandler {
-  return (_req, res) => {
-    const readiness = resolveOpenStacTileBackendStatus();
+/** GET /api/earth-engine/status — open STAC tile backend readiness with live upstream probe. */
+export function createEarthEngineStatusHandler(
+  options: EarthEngineStatusHandlerOptions = {},
+): RequestHandler {
+  const timeoutMs = options.timeoutMs ?? OPEN_STAC_TILE_TIMEOUT_MS;
+  let cachedAdapterKey = '';
+  let cachedAdapter: StacTileProviderAdapter | null = options.adapter ?? null;
 
-    res.json({
-      configured: readiness.configured,
-      status: readiness.status,
+  const getAdapter = (stacApiBaseUrl: string, providerBaseUrl: string): StacTileProviderAdapter => {
+    if (options.adapter) {
+      return options.adapter;
+    }
+    const key = `${stacApiBaseUrl}|${providerBaseUrl}`;
+    if (!cachedAdapter || cachedAdapterKey !== key) {
+      cachedAdapterKey = key;
+      cachedAdapter = new StatelessStacTileAdapter({
+        stacApiBaseUrl,
+        tileBaseUrl: providerBaseUrl,
+        fetchImpl: options.fetchImpl,
+        healthCacheTtlMs: options.healthCacheTtlMs,
+      });
+    }
+    return cachedAdapter;
+  };
+
+  return async (_req, res) => {
+    const readiness = resolveOpenStacTileBackendStatus();
+    const supportedLayers = [
+      'sentinel2-ndvi',
+      'dynamic-world-landcover',
+      'srtm-elevation',
+      'landsat-annual',
+    ];
+    const setupGuide = 'https://planetarycomputer.microsoft.com/docs/overview/about';
+
+    if (!readiness.configured || !readiness.providerBaseUrl || !readiness.stacApiBaseUrl) {
+      return res.json({
+        configured: readiness.configured,
+        status: readiness.status,
+        provider: readiness.provider,
+        providerHost: readiness.providerHost,
+        stacApiHost: readiness.stacApiHost,
+        message: readiness.message,
+        supportedLayers,
+        setupGuide,
+      });
+    }
+
+    const adapter = getAdapter(readiness.stacApiBaseUrl, readiness.providerBaseUrl);
+    const probe = await adapter.checkHealth({ signal: AbortSignal.timeout(timeoutMs) });
+
+    if (!probe.healthy) {
+      return res.json({
+        configured: false,
+        status: 'degraded',
+        provider: readiness.provider,
+        providerHost: readiness.providerHost,
+        stacApiHost: readiness.stacApiHost,
+        message: probe.message,
+        supportedLayers,
+        setupGuide,
+        health: {
+          stacReachable: probe.stacReachable,
+          tileRendererReachable: probe.tileRendererReachable,
+          checkedAt: probe.checkedAt,
+        },
+      });
+    }
+
+    return res.json({
+      configured: true,
+      status: 'configured',
       provider: readiness.provider,
       providerHost: readiness.providerHost,
+      stacApiHost: readiness.stacApiHost,
       message: readiness.message,
-      supportedLayers: [
-        'sentinel2-ndvi',
-        'dynamic-world-landcover',
-        'srtm-elevation',
-        'landsat-annual',
-      ],
-      setupGuide: 'https://planetarycomputer.microsoft.com/docs/overview/about',
+      supportedLayers,
+      setupGuide,
+      health: {
+        stacReachable: probe.stacReachable,
+        tileRendererReachable: probe.tileRendererReachable,
+        checkedAt: probe.checkedAt,
+      },
     });
   };
 }
@@ -223,12 +385,32 @@ export function createEarthEngineCatalogHandler(): RequestHandler {
 
 /**
  * GET /api/earth-engine/tiles/:layerOrYear/:z/:x/:y
- * (also aliased as :layerId) — Open STAC / COG raster tile proxy.
+ * (also aliased as :layerId) — Stateless Open STAC item-search + COG tile proxy.
  */
 export function createEarthEngineTileHandler(
   options: EarthEngineTileHandlerOptions = {},
 ): RequestHandler {
   const timeoutMs = options.timeoutMs ?? OPEN_STAC_TILE_TIMEOUT_MS;
+  const maxTileBytes = options.maxTileBytes ?? OPEN_STAC_TILE_MAX_BYTES;
+  let cachedAdapterKey = '';
+  let cachedAdapter: StacTileProviderAdapter | null = options.adapter ?? null;
+
+  const getAdapter = (stacApiBaseUrl: string, providerBaseUrl: string): StacTileProviderAdapter => {
+    if (options.adapter) {
+      return options.adapter;
+    }
+    const key = `${stacApiBaseUrl}|${providerBaseUrl}`;
+    if (!cachedAdapter || cachedAdapterKey !== key) {
+      cachedAdapterKey = key;
+      cachedAdapter = new StatelessStacTileAdapter({
+        stacApiBaseUrl,
+        tileBaseUrl: providerBaseUrl,
+        fetchImpl: options.fetchImpl,
+        searchCacheTtlMs: options.searchCacheTtlMs,
+      });
+    }
+    return cachedAdapter;
+  };
 
   return async (req, res) => {
     const rawLayerOrYear = req.params.layerOrYear || req.params.layerId;
@@ -248,7 +430,7 @@ export function createEarthEngineTileHandler(
     }
 
     const readiness = resolveOpenStacTileBackendStatus();
-    if (!readiness.configured || !readiness.providerBaseUrl) {
+    if (!readiness.configured || !readiness.providerBaseUrl || !readiness.stacApiBaseUrl) {
       res.setHeader('Cache-Control', 'no-store');
       return res.status(503).json({
         error: 'Open STAC tile service unavailable',
@@ -258,30 +440,55 @@ export function createEarthEngineTileHandler(
       });
     }
 
-    let tileUrl: string;
+    const spec = resolveOpenStacTileSpec(mapId);
+    const adapter = getAdapter(readiness.stacApiBaseUrl, readiness.providerBaseUrl);
+    const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+
     try {
-      tileUrl = buildOpenStacTileUrl({
-        mapId,
+      const item = await adapter.searchItem({
+        spec,
         z,
         x,
         y,
-        baseUrl: readiness.providerBaseUrl,
-      });
-    } catch (err: unknown) {
-      res.setHeader('Cache-Control', 'no-store');
-      return res.status(400).json({
-        error: safeErrorMessage(err, { status: 400 }),
-      });
-    }
-
-    const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-    try {
-      const imgRes = await fetchImpl(tileUrl, {
-        headers: { Accept: 'image/png' },
         signal: AbortSignal.timeout(timeoutMs),
       });
 
+      if (!item) {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(502).json({
+          error: 'No open STAC imagery item found covering the requested tile',
+          code: 'UPSTREAM_NO_ITEM',
+        });
+      }
+
+      let tileUrl: string;
+      try {
+        tileUrl = adapter.buildTileUrl({ spec, item, z, x, y });
+      } catch (err: unknown) {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(502).json({
+          error: safeErrorMessage(err, { status: 502 }),
+          code: 'UPSTREAM_INVALID_URL',
+        });
+      }
+
+      const imgRes = await fetchImpl(tileUrl, {
+        headers: { Accept: 'image/png' },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+
+      if (imgRes.status >= 300 && imgRes.status < 400) {
+        await imgRes.body?.cancel?.().catch(() => {});
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(502).json({
+          error: 'Open STAC tile provider attempted a redirect, which is not permitted',
+          code: 'UPSTREAM_REDIRECT_BLOCKED',
+        });
+      }
+
       if (!imgRes.ok) {
+        await imgRes.body?.cancel?.().catch(() => {});
         res.setHeader('Cache-Control', 'no-store');
         const statusCode = imgRes.status === 503 || imgRes.status === 504 ? 503 : 502;
         return res.status(statusCode).json({
@@ -290,13 +497,35 @@ export function createEarthEngineTileHandler(
         });
       }
 
-      const arrayBuffer = await imgRes.arrayBuffer();
+      const contentType = (imgRes.headers?.get?.('content-type') ?? '').trim().toLowerCase();
+      if (!contentType.startsWith('image/')) {
+        await imgRes.body?.cancel?.().catch(() => {});
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(502).json({
+          error: 'Open STAC tile provider returned a non-image content type',
+          code: 'UPSTREAM_INVALID_CONTENT_TYPE',
+        });
+      }
+
+      const tileBuffer = await readBoundedResponseBody(imgRes, maxTileBytes);
       res.setHeader('Content-Type', 'image/png');
       res.setHeader('Cache-Control', OPEN_STAC_TILE_CACHE_CONTROL);
-      res.send(Buffer.from(arrayBuffer));
+      return res.send(tileBuffer);
     } catch (err: unknown) {
-      console.error('Open STAC tile proxy error:', err);
       res.setHeader('Cache-Control', 'no-store');
+      if (err instanceof TilePayloadTooLargeError) {
+        return res.status(502).json({
+          error: err.message,
+          code: 'UPSTREAM_PAYLOAD_TOO_LARGE',
+        });
+      }
+      if (err instanceof StacUpstreamError) {
+        return res.status(err.statusCode).json({
+          error: err.message,
+          code: err.code,
+        });
+      }
+      console.error('Open STAC tile proxy error:', err);
       const isTimeout =
         err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
       return res.status(503).json({

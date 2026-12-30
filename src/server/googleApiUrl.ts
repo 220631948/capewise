@@ -26,12 +26,14 @@
  *
  * KEY ELEMENTS:
  *   - GoogleApiValidationError
- *   - OPEN_STAC_TILE_HOST_ALLOWLIST, DEFAULT_OPEN_STAC_TILE_BASE_URL
- *   - validateSingleSegmentId, validateTileCoords, validateCoordinates,
- *     validatePhotoMaxWidth, validateOpenStacTileBaseUrl,
- *     resolveEarthEngineMapId, resolveOpenStacTileSpec
+ *   - OPEN_STAC_TILE_HOST_ALLOWLIST, DEFAULT_OPEN_STAC_TILE_BASE_URL,
+ *     DEFAULT_OPEN_STAC_API_BASE_URL
+ *   - validateSingleSegmentId, validateStacItemId, validateTileCoords,
+ *     validateCoordinates, validatePhotoMaxWidth, validateOpenStacTileBaseUrl,
+ *     validateOpenStacItemUrl, resolveEarthEngineMapId, resolveOpenStacTileSpec
  *   - buildMapsTileUrl, buildElevationUrl, buildPlaceDetailUrl,
- *     buildPlacePhotoUrl, buildEarthEngineTileUrl, buildOpenStacTileUrl
+ *     buildPlacePhotoUrl, buildEarthEngineTileUrl, buildOpenStacTileUrl,
+ *     buildOpenStacSearchUrl
  *
  * DEPENDENCIES:
  *   - node:crypto (SHA-256 hashing for cache keys)
@@ -43,6 +45,11 @@
  *           throws GoogleApiValidationError (safe for HTTP 400) on bad input
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Replaced stateful Planetary Computer mosaic tile paths with
+ *     stateless item-tile URLs (supporting both Planetary Computer /item/tiles
+ *     and generic allowlisted TiTiler /stac/tiles?url=... endpoints), added
+ *     asset_as_band=true for expression-based NDVI, and added STAC /search URL
+ *     construction under the same host allowlist.
  *   - 2026-12-26: Added buildPlacesNearbyCacheKey using SHA-256 hex digest over
  *     canonical { latitude, longitude, radius } fields to prevent Firestore
  *     document path injection from standard base64 '/' characters.
@@ -62,6 +69,7 @@
 import crypto from 'node:crypto';
 
 const SINGLE_SEGMENT_PATTERN = /^[A-Za-z0-9_-]+$/;
+const STAC_ITEM_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const NON_NEGATIVE_INT_PATTERN = /^\d+$/;
 const STRICT_NUMBER_PATTERN = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const FOUR_DIGIT_YEAR_PATTERN = /^\d{4}$/;
@@ -74,6 +82,9 @@ export const DEFAULT_PHOTO_MAXWIDTH = 800;
 export const MIN_HISTORICAL_YEAR = 1984;
 export const MAX_HISTORICAL_YEAR = 2030;
 export const DEFAULT_LANDSAT_ANNUAL_YEAR = 2024;
+
+export const DEFAULT_OPEN_STAC_API_BASE_URL =
+  'https://planetarycomputer.microsoft.com/api/stac/v1';
 
 export const DEFAULT_OPEN_STAC_TILE_BASE_URL =
   'https://planetarycomputer.microsoft.com/api/data/v1';
@@ -96,10 +107,12 @@ export interface OpenStacTileSpec {
   collection: string;
   assets: string[];
   expression?: string;
+  assetAsBand?: boolean;
   colormapName?: string;
   rescale?: string;
   datetime?: string;
   assetBidx?: string;
+  sortByCloudCover?: boolean;
   attribution: string;
 }
 
@@ -288,6 +301,77 @@ export function validateOpenStacTileBaseUrl(rawUrl: unknown): string {
 }
 
 /**
+ * Validate a STAC item identifier (alphanumeric, underscore, hyphen, single dot;
+ * rejects dot-dot traversal, slashes, query chars, and whitespace).
+ */
+export function validateStacItemId(raw: unknown, maxLength = 256): string {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > maxLength) {
+    throw new GoogleApiValidationError(
+      `Invalid STAC item ID: must be a non-empty string up to ${maxLength} characters.`,
+    );
+  }
+  if (raw.includes('..') || !STAC_ITEM_ID_PATTERN.test(raw)) {
+    throw new GoogleApiValidationError('Invalid STAC item ID: contains disallowed characters.');
+  }
+  return raw;
+}
+
+/**
+ * Validate a STAC item JSON URL (passed as `?url=` to generic TiTiler renderers)
+ * against HTTPS-only and OPEN_STAC_TILE_HOST_ALLOWLIST.
+ */
+export function validateOpenStacItemUrl(rawUrl: unknown): string {
+  if (typeof rawUrl !== 'string' || rawUrl.trim().length === 0) {
+    throw new GoogleApiValidationError('Invalid STAC item URL: must be a non-empty HTTPS URL.');
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new GoogleApiValidationError('Invalid STAC item URL: malformed URL.');
+  }
+
+  if (parsed.protocol !== 'https:') {
+    throw new GoogleApiValidationError('Invalid STAC item URL: only HTTPS is permitted.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new GoogleApiValidationError('Invalid STAC item URL: embedded credentials are not permitted.');
+  }
+  if (parsed.port && parsed.port !== '443') {
+    throw new GoogleApiValidationError('Invalid STAC item URL: non-standard ports are not permitted.');
+  }
+  if (parsed.hash) {
+    throw new GoogleApiValidationError('Invalid STAC item URL: fragments are not permitted.');
+  }
+  if (parsed.pathname.includes('..')) {
+    throw new GoogleApiValidationError('Invalid STAC item URL: path traversal is not permitted.');
+  }
+  if (!OPEN_STAC_TILE_HOST_ALLOWLIST.has(parsed.hostname.toLowerCase())) {
+    throw new GoogleApiValidationError(
+      `Invalid STAC item URL: host "${parsed.hostname}" is not in the allowed open STAC host list.`,
+    );
+  }
+
+  return parsed.toString();
+}
+
+/**
+ * Build a verified HTTPS STAC `/search` endpoint URL against the explicit
+ * OPEN_STAC_TILE_HOST_ALLOWLIST.
+ */
+export function buildOpenStacSearchUrl(baseUrl?: string): string {
+  const validatedBase = validateOpenStacTileBaseUrl(
+    baseUrl ?? DEFAULT_OPEN_STAC_API_BASE_URL,
+  );
+  const baseParsed = new URL(validatedBase);
+  const basePath = baseParsed.pathname.replace(/\/+$/, '');
+  const expectedPath = `${basePath}/search`;
+  const url = new URL(expectedPath, baseParsed.origin);
+  return assertUrlContract(url, baseParsed.origin, expectedPath, true);
+}
+
+/**
  * Validate and resolve a layerOrYear route parameter to its canonical open
  * STAC layer identifier. Fails closed on unsupported layers or out-of-range
  * years.
@@ -348,8 +432,10 @@ export function resolveOpenStacTileSpec(rawMapId: unknown): OpenStacTileSpec {
       collection: 'sentinel-2-l2a',
       assets: ['B08', 'B04'],
       expression: '(B08-B04)/(B08+B04)',
+      assetAsBand: true,
       colormapName: 'rdylgn',
       rescale: '-0.2,0.8',
+      sortByCloudCover: true,
       attribution: 'European Space Agency (Copernicus Sentinel-2 L2A) via Open STAC',
     };
   }
@@ -359,6 +445,7 @@ export function resolveOpenStacTileSpec(rawMapId: unknown): OpenStacTileSpec {
       mapId,
       collection: 'esa-worldcover',
       assets: ['map'],
+      sortByCloudCover: false,
       attribution: 'European Space Agency (ESA WorldCover 10m) via Open STAC',
     };
   }
@@ -370,6 +457,7 @@ export function resolveOpenStacTileSpec(rawMapId: unknown): OpenStacTileSpec {
       assets: ['data'],
       colormapName: 'terrain',
       rescale: '0,1200',
+      sortByCloudCover: false,
       attribution: 'European Space Agency (Copernicus DEM GLO-30) via Open STAC',
     };
   }
@@ -382,6 +470,7 @@ export function resolveOpenStacTileSpec(rawMapId: unknown): OpenStacTileSpec {
     assets: ['red', 'green', 'blue'],
     datetime: `${year}-01-01T00:00:00Z/${year}-12-31T23:59:59Z`,
     rescale: '7000,18000',
+    sortByCloudCover: true,
     attribution: `USGS / NASA Landsat Collection 2 (${year}) via Open STAC`,
   };
 }
@@ -442,6 +531,8 @@ export function buildOpenStacTileUrl(params: {
   x: unknown;
   y: unknown;
   baseUrl?: string;
+  itemId?: unknown;
+  itemUrl?: unknown;
 }): string {
   const spec = resolveOpenStacTileSpec(params.mapId);
   const { z, x, y } = validateTileCoords(params.z, params.x, params.y);
@@ -450,28 +541,41 @@ export function buildOpenStacTileUrl(params: {
   );
   const baseParsed = new URL(validatedBase);
   const basePath = baseParsed.pathname.replace(/\/+$/, '');
-  const expectedPrefix = `${basePath}/mosaic/tiles/WebMercatorQuad/`;
+  const isPlanetaryComputer =
+    baseParsed.hostname.toLowerCase() === 'planetarycomputer.microsoft.com';
+
+  const expectedPrefix = isPlanetaryComputer
+    ? `${basePath}/item/tiles/WebMercatorQuad/`
+    : `${basePath}/stac/tiles/WebMercatorQuad/`;
 
   const url = new URL(
     `${expectedPrefix}${encodeURIComponent(String(z))}/${encodeURIComponent(String(x))}/${encodeURIComponent(String(y))}@1x.png`,
     baseParsed.origin,
   );
 
-  url.searchParams.set('collection', spec.collection);
+  if (isPlanetaryComputer) {
+    const validatedItemId = validateStacItemId(params.itemId);
+    url.searchParams.set('collection', spec.collection);
+    url.searchParams.set('item', validatedItemId);
+  } else {
+    const validatedItemUrl = validateOpenStacItemUrl(params.itemUrl);
+    url.searchParams.set('url', validatedItemUrl);
+  }
+
   for (const asset of spec.assets) {
     url.searchParams.append('assets', asset);
   }
   if (spec.expression) {
     url.searchParams.set('expression', spec.expression);
   }
+  if (spec.assetAsBand) {
+    url.searchParams.set('asset_as_band', 'true');
+  }
   if (spec.colormapName) {
     url.searchParams.set('colormap_name', spec.colormapName);
   }
   if (spec.rescale) {
     url.searchParams.set('rescale', spec.rescale);
-  }
-  if (spec.datetime) {
-    url.searchParams.set('datetime', spec.datetime);
   }
 
   return assertUrlContract(url, baseParsed.origin, expectedPrefix);
@@ -486,6 +590,8 @@ export function buildEarthEngineTileUrl(params: {
   x: unknown;
   y: unknown;
   baseUrl?: string;
+  itemId?: unknown;
+  itemUrl?: unknown;
 }): string {
   return buildOpenStacTileUrl(params);
 }
