@@ -96,6 +96,21 @@ export type GeospatialGeometryKind =
   | 'table';
 
 /**
+ * Active injected open-data layer displayed in LayerAttributionBar and managed by MapPage.
+ */
+export interface ActiveInjectedLayer {
+  id: string;
+  title: string;
+  attribution: string;
+  provenance: ProvenanceType;
+  sourceType?: GeospatialLayerSource;
+  license?: string;
+  color?: string;
+  opacity?: number;
+  visible?: boolean;
+}
+
+/**
  * Statutory metadata, license parameters, and spatial reference constraints.
  */
 export interface GeospatialLayerMetadata {

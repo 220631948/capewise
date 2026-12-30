@@ -73,6 +73,11 @@ import {
   loadPlanningOverlayServices,
   peekPlanningOverlayServices,
 } from '@/pages/app/map/planningOverlayLoader';
+import {
+  loadSiteAssemblyService,
+  peekSiteAssemblyService,
+} from '@/pages/app/map/siteAssemblyLoader';
+import { SYSTEM_PRESETS } from '@/components/map/mapPresets';
 
 const asFeature = (geometry: unknown) => ({ type: 'Feature', properties: {}, geometry }) as any;
 const asPoint = (coordinates: [number, number]) => ({ type: 'Point', coordinates }) as any;
@@ -626,4 +631,95 @@ test('18. MapSearchZone lazy-loads SpatialCommandBar inside Suspense without pul
     /<Suspense[\s\S]*?<SpatialCommandBar/.test(code),
     'MapSearchZone.tsx must wrap SpatialCommandBar in a local Suspense boundary',
   );
+});
+
+test('19. MapPage has no static imports of MapPresetSelector, LayerAttributionBar, or siteAssemblyService', async () => {
+  const mapPageSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/pages/app/MapPage.tsx'),
+    'utf8',
+  );
+  const specifiers = extractStaticImportSpecifiers(mapPageSource);
+
+  for (const forbidden of [
+    /(?:^|\/)MapPresetSelector$/,
+    /(?:^|\/)LayerAttributionBar$/,
+    /(?:^|\/)siteAssemblyService$/,
+  ]) {
+    const match = specifiers.find((s) => forbidden.test(s));
+    assert.equal(
+      match,
+      undefined,
+      `MapPage.tsx must not statically import ${forbidden}: found "${match}"`,
+    );
+  }
+
+  assert.ok(
+    specifiers.some((s) => /(?:^|\/)mapPresets$/.test(s)),
+    'MapPage.tsx must import SYSTEM_PRESETS synchronously from mapPresets',
+  );
+  assert.ok(SYSTEM_PRESETS.length >= 5, 'SYSTEM_PRESETS must expose at least 5 presets for Cmd/Ctrl+1..5');
+
+  const selectorMod = await import('@/components/map/MapPresetSelector');
+  assert.equal(
+    selectorMod.SYSTEM_PRESETS,
+    SYSTEM_PRESETS,
+    'MapPresetSelector must re-export SYSTEM_PRESETS from mapPresets',
+  );
+});
+
+test('20. MapStatusZone lazy-loads LayerAttributionBar inside Suspense', () => {
+  const statusZoneSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/pages/app/map/MapStatusZone.tsx'),
+    'utf8',
+  );
+  const code = stripComments(statusZoneSource);
+  const specifiers = extractStaticImportSpecifiers(statusZoneSource);
+
+  const staticMatch = specifiers.find((s) => /(?:^|\/)LayerAttributionBar$/.test(s));
+  assert.equal(
+    staticMatch,
+    undefined,
+    `MapStatusZone.tsx must not statically import LayerAttributionBar: found "${staticMatch}"`,
+  );
+  assert.ok(
+    /const\s+LayerAttributionBar\s*=\s*lazy\(/.test(code),
+    'MapStatusZone.tsx must declare LayerAttributionBar via React.lazy()',
+  );
+  assert.ok(
+    /<Suspense[\s\S]*?<LayerAttributionBar\b/.test(code),
+    'MapStatusZone.tsx must wrap LayerAttributionBar in a local Suspense boundary',
+  );
+});
+
+test('21. siteAssemblyService is ABSENT before the 3D massing activation gate fires', () => {
+  assert.equal(
+    peekSiteAssemblyService(),
+    null,
+    'siteAssemblyService must not be materialised until 3D multi-parcel massing activates',
+  );
+});
+
+test('22. siteAssemblyLoader loads once, caches the shared promise, and merges parcel geometries', async () => {
+  const [first, second] = await Promise.all([
+    loadSiteAssemblyService(),
+    loadSiteAssemblyService(),
+  ]);
+
+  assert.equal(first, second, 'concurrent loads must share one promise and return the identical object');
+  assert.equal(peekSiteAssemblyService(), first, 'the loaded helper must be cached, not rebuilt');
+  assert.equal(typeof first.mergeParcelGeometries, 'function');
+
+  const merged = first.mergeParcelGeometries([
+    {
+      id: 'erf-test-1',
+      erfNumber: '1001',
+      suburb: 'Claremont',
+      areaSqm: 500,
+      currentZoning: 'SR1',
+      currentValuationZar: 2_500_000,
+      geometry: asFeature(CONVEX_PARCEL),
+    } as any,
+  ]);
+  assert.ok(merged.mergedGeometry, 'mergeParcelGeometries must return a merged geometry');
+  assert.equal(merged.combinedAreaSqm, 500);
 });

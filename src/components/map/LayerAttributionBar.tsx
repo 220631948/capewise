@@ -74,24 +74,17 @@ import {
   ChevronUp,
   ChevronDown
 } from 'lucide-react';
-import type { ProvenanceType, GeospatialLayerSource } from '@/types/geospatialProvider';
+import type {
+  ActiveInjectedLayer,
+  ProvenanceType,
+} from '@/types/geospatialProvider';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { cn } from '@/lib/utils';
 import { DataAttributionModal } from '@/components/gis/DataAttributionModal';
 import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 
-export interface ActiveInjectedLayer {
-  id: string;
-  title: string;
-  attribution: string;
-  provenance: ProvenanceType;
-  sourceType?: GeospatialLayerSource;
-  license?: string;
-  color?: string;
-  opacity?: number;
-  visible?: boolean;
-}
+export type { ActiveInjectedLayer } from '@/types/geospatialProvider';
 
 export interface LayerAttributionBarProps {
   activeLayers: ActiveInjectedLayer[];

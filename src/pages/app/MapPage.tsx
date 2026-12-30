@@ -371,7 +371,7 @@ import {
    RailProjectsPanel,
  } from "./map/mapLazyChrome";
  export { deferredMapChrome } from "./map/mapLazyChrome";
-import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
+import { SYSTEM_PRESETS } from "@/components/map/mapPresets";
 import {
   createMapRefBridge,
   clampPitch,
@@ -418,7 +418,11 @@ import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
 import { MAX_COMPARE_ITEMS, useCompareState } from "@/contexts/CompareContext";
 import { useDestructiveAction } from "@/contexts/DestructiveActionContext";
 import type { AssembledParcel, BulkScenario } from "@/types/siteAssembly";
-import { mergeParcelGeometries } from "@/services/siteAssemblyService";
+import {
+  loadSiteAssemblyService,
+  peekSiteAssemblyService,
+  type SiteAssemblyServiceHelpers,
+} from "./map/siteAssemblyLoader";
 
 import { useOSINTVerification } from "@/hooks/useOSINTVerification";
 import { useImportedGeoJsonLayers } from "@/hooks/useImportedGeoJsonLayers";
@@ -561,7 +565,7 @@ import {
   type RenderedFeatureLike,
 } from "@/hooks/useMunicipalityFilter";
 import { resolveTableIdsToFeatures } from "@/components/map/workspace/tableMapSync";
-import { type ActiveInjectedLayer } from "@/components/map/LayerAttributionBar";
+import { type ActiveInjectedLayer } from "@/types/geospatialProvider";
 
 import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
@@ -622,6 +626,11 @@ export {
   loadPlanningOverlayServices,
   type PlanningOverlayServices,
 } from './map/planningOverlayLoader';
+export {
+  peekSiteAssemblyService,
+  loadSiteAssemblyService,
+  type SiteAssemblyServiceHelpers,
+} from './map/siteAssemblyLoader';
 
 /**
  * Annotation marker anchor builder and types, extracted to
@@ -2155,9 +2164,35 @@ export const MapPage = () => {
     setEnvelopeScenario(scenario);
   }, [setEnvelopeScenario, setIs3dEnvelopeActive]);
 
+  const [mergeParcelGeometriesFn, setMergeParcelGeometriesFn] = useState<
+    SiteAssemblyServiceHelpers['mergeParcelGeometries'] | null
+  >(() => peekSiteAssemblyService()?.mergeParcelGeometries ?? null);
+
+  const is3dMassingActive = (drawerOpen && rightDrawerTab === 'massing3d') || is3dEnvelopeActive || is3DMap;
+
+  useEffect(() => {
+    if (!is3dMassingActive || assembledParcels.length === 0 || mergeParcelGeometriesFn) {
+      return;
+    }
+    let cancelled = false;
+    loadSiteAssemblyService()
+      .then((service) => {
+        if (!cancelled) {
+          setMergeParcelGeometriesFn(() => service.mergeParcelGeometries);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.warn('[MapPage] Error loading site assembly service for 3D massing:', err);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [is3dMassingActive, assembledParcels.length, mergeParcelGeometriesFn]);
+
   const parcel3dMassingEnvelopeGeoJson = useMemo(() => {
-    const isMassingTabActive = drawerOpen && rightDrawerTab === 'massing3d';
-    if (!isMassingTabActive && !is3dEnvelopeActive && !is3DMap) return null;
+    if (!is3dMassingActive) return null;
 
     // 1. Primary path: Single selected parcel
     if (selectedErf?.geometry) {
@@ -2182,8 +2217,8 @@ export const MapPage = () => {
     }
 
     // 2. Multi-parcel assembly path
-    if (assembledParcels.length > 0) {
-      const { mergedGeometry, combinedAreaSqm } = mergeParcelGeometries(assembledParcels);
+    if (assembledParcels.length > 0 && mergeParcelGeometriesFn) {
+      const { mergedGeometry, combinedAreaSqm } = mergeParcelGeometriesFn(assembledParcels);
       if (mergedGeometry) {
         try {
           const envelopeFeat = createZoningEnvelopeFeature({
@@ -2204,7 +2239,7 @@ export const MapPage = () => {
     }
 
     return null;
-  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, is3dSetbacksActive, is3DMap, selectedErf, assembledParcels, envelopeScenario]);
+  }, [is3dMassingActive, is3dSetbacksActive, selectedErf, assembledParcels, envelopeScenario, mergeParcelGeometriesFn]);
 
   const {
     liveMeasurement, setLiveMeasurement,

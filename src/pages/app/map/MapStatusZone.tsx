@@ -73,8 +73,8 @@ import { Car, Compass, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 const MapLegend = lazy(() => import("@/components/map/MapLegend").then(m => ({ default: m.MapLegend })));
 const UnifiedMapControlStack = lazy(() => import("@/components/map/controls/UnifiedMapControlStack").then(m => ({ default: m.UnifiedMapControlStack })));
+const LayerAttributionBar = lazy(() => import("@/components/map/LayerAttributionBar").then(m => ({ default: m.LayerAttributionBar })));
 import { MapStatusHUD } from "@/components/map/controls/MapStatusHUD";
-import { LayerAttributionBar } from "@/components/map/LayerAttributionBar";
 import { GeographicScopeBar } from "@/components/map/GeographicScopeBar";
 import { GuestMapTip } from "@/components/map/GuestMapTip";
 import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
@@ -319,12 +319,14 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
 
       {/* Layer Attribution Bar */}
       {injectedOpenDataLayers.length > 0 && (
-        <LayerAttributionBar
-          activeLayers={injectedOpenDataLayers}
-          onRemoveLayer={onRemoveInjectedLayer}
-          onUpdateOpacity={onUpdateInjectedLayerOpacity}
-          className="bottom-[calc(var(--hud-bottom-inset)+2.75rem)] left-[var(--hud-side-inset)] md:left-56 pointer-events-auto max-w-[calc(100vw-1rem)]"
-        />
+        <Suspense fallback={null}>
+          <LayerAttributionBar
+            activeLayers={injectedOpenDataLayers}
+            onRemoveLayer={onRemoveInjectedLayer}
+            onUpdateOpacity={onUpdateInjectedLayerOpacity}
+            className="bottom-[calc(var(--hud-bottom-inset)+2.75rem)] left-[var(--hud-side-inset)] md:left-56 pointer-events-auto max-w-[calc(100vw-1rem)]"
+          />
+        </Suspense>
       )}
 
       {/* Overview Mini-Map (Bottom-Right, offset horizontally left of control stack
