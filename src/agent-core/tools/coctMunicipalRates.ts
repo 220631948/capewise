@@ -11,6 +11,7 @@
  * RESPONSIBILITIES:
  *   - Infer CoctRatesCategory from optional zoningCode using
  *     classifyCoctZoningToCategory() (zero duplicated tariff/zoning rules)
+ *   - Reject agricultural and unsupported categories with clear errors
  *   - Compute FY2026/27 post-SAPOA rates via computeCoctRates() while
  *     preserving ANNEXURE6_FIXED_UTILITIES_VERIFIED gating
  *   - Compute optional FY2025 baseline rates via coctFY2025() and exact
@@ -27,6 +28,7 @@
  *
  * KEY ELEMENTS:
  *   - CoctMunicipalRatesInput
+ *   - CoctFy2025RatesSummary
  *   - CoctMunicipalRatesPayload
  *   - isCoctMunicipalRatesPayload()
  *   - createCoctMunicipalRatesTool()
@@ -48,6 +50,8 @@
  * CHANGE NOTES:
  *   - 2026-12-29: Initial implementation for chained parcel-to-rates workflow
  *     and structured agent rates summary cards.
+ *   - 2026-12-30: Unified agricultural gating, RangeError validation, 32mm
+ *     meter support, and full disclaimer/utility assertions in Tier-0 evidence.
  *
  * AI AGENT NOTES:
  *   - Never import @turf/* here; keep Turf-free for lazy chunk boundaries.
@@ -122,7 +126,10 @@ const VALID_CATEGORIES = new Set<CoctRatesCategory>([
   'industrial',
 ]);
 
-const VALID_METER_SIZES = new Set<number>([15, 20, 25, 40, 50, 80, 100, 150]);
+const VALID_METER_SIZES = new Set<number>([15, 20, 25, 32, 40, 50, 80, 100, 150]);
+
+const COCT_RATES_SOURCE_URL =
+  'https://www.capetown.gov.za/Family%20and%20home/residential-utility-services/residential-water-and-sanitation-services/tariffs-and-charges';
 
 function normalizeZoningCode(
   raw: CoctMunicipalRatesInput['zoningCode']
@@ -201,7 +208,7 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
           type: 'string',
           enum: ['residential', 'commercial', 'industrial'],
           description:
-            'Explicit CoCT rating category. Overrides zoningCode inference when provided.',
+            'Explicit CoCT rating category. Overrides zoningCode inference when provided (agricultural is gated pending tariff verification).',
         },
         zoningCode: {
           type: 'string',
@@ -220,25 +227,36 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
         },
         meterSizeMm: {
           type: 'number',
-          enum: [15, 20, 25, 40, 50, 80, 100, 150],
+          enum: [15, 20, 25, 32, 40, 50, 80, 100, 150],
           description: 'Water meter diameter in millimetres (defaults to 15).',
         },
       },
     },
     handler: async (rawInput: unknown, ctx: AgentToolContext): Promise<ToolResult> => {
-      const input = (rawInput ?? {}) as CoctMunicipalRatesInput;
+      const input = (rawInput ?? {}) as CoctMunicipalRatesInput & {
+        category?: string;
+      };
       const zoningCode = normalizeZoningCode(input.zoningCode);
 
       let category: CoctRatesCategory = 'residential';
       let categorySource: CoctMunicipalRatesPayload['categorySource'] = 'default';
 
       if (input.category !== undefined) {
-        if (!VALID_CATEGORIES.has(input.category)) {
+        const normalizedCategory =
+          typeof input.category === 'string'
+            ? input.category.trim().toLowerCase()
+            : String(input.category);
+        if (normalizedCategory === 'agricultural') {
+          throw new Error(
+            'Agricultural rating category is gated pending tariff verification.'
+          );
+        }
+        if (!VALID_CATEGORIES.has(normalizedCategory as CoctRatesCategory)) {
           throw new Error(
             `Unsupported CoCT rates category: ${String(input.category)}`
           );
         }
-        category = input.category;
+        category = normalizedCategory as CoctRatesCategory;
         categorySource = 'explicit';
       } else if (zoningCode) {
         category = classifyCoctZoningToCategory(zoningCode);
@@ -249,7 +267,7 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
       const compareFy2025 = input.compareFy2025 ?? true;
       const meterSizeMm: CoctWaterMeterSizeMm =
         typeof input.meterSizeMm === 'number' && VALID_METER_SIZES.has(input.meterSizeMm)
-          ? input.meterSizeMm
+          ? (input.meterSizeMm as CoctWaterMeterSizeMm)
           : 15;
 
       // Scenario 2: Parcel-anchored query without a supplied ZAR market value.
@@ -301,7 +319,7 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
             id: `ev-coct-rates-prompt-${ctx.traceId || 'run'}-${category}`,
             tier: 0,
             source: 'computed-coct-municipal-rates',
-            sourceUrl: 'https://www.capetown.gov.za/Family%20and%20home/residential-utility-services/residential-water-and-sanitation-services/tariffs-and-charges',
+            sourceUrl: COCT_RATES_SOURCE_URL,
             toolName: 'coct_municipal_rates',
             capturedAt: new Date().toISOString(),
             geometryType: 'none',
@@ -309,6 +327,8 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
             assertions: [
               `Resolved rating category: ${categoryLabel}`,
               'Market valuation required: CoCT Property FeatureServer does not publish valuation figures',
+              `Utilities Status: ${utilitiesStatus}`,
+              ...disclaimers,
             ],
           },
         ];
@@ -322,8 +342,20 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
         };
       }
 
-      const marketValueZar = Number(input.marketValueZar);
+      if (
+        typeof input.marketValueZar !== 'number' ||
+        !Number.isFinite(input.marketValueZar) ||
+        input.marketValueZar < 0
+      ) {
+        throw new RangeError(
+          'marketValueZar must be a non-negative finite ZAR amount.'
+        );
+      }
+
+      const marketValueZar = input.marketValueZar;
       const sanityCheck = checkValuationSanityZar(marketValueZar);
+      // Always enforce the compile-time ANNEXURE6_FIXED_UTILITIES_VERIFIED flag;
+      // never allow tool input to override annexure6FixedVerified to true.
       const fy2026PostSapoa = computeCoctRates({
         marketValueZar,
         category,
@@ -374,9 +406,17 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
         disclaimers: fy2026PostSapoa.disclaimers,
       };
 
+      const sanityWarning = sanityCheck.suspicious
+        ? sanityCheck.suggestedZar !== null
+          ? `Valuation sanity warning (${sanityCheck.reason}): did you mean ${formatWholeZar(sanityCheck.suggestedZar)}?`
+          : `Valuation sanity warning (${sanityCheck.reason}): unusually low ZAR valuation`
+        : null;
+
       const assertions: string[] = [
         `Market Value: ${formatWholeZar(marketValueZar)} (${category}${zoningCode ? `, zoning ${zoningCode}` : ''})`,
         `FY2026/27 Post-SAPOA Rates: ${formatWholeZar(fy2026PostSapoa.monthlyRatesZar)}/mo (${formatWholeZar(fy2026PostSapoa.annualRatesZar)}/yr)`,
+        `Exemption Applied: ${formatWholeZar(fy2026PostSapoa.exemptValueZar)}`,
+        `Utilities Status: ${fy2026PostSapoa.utilitiesStatus}`,
       ];
       if (fy2025 && monthlyDeltaZar !== null && annualDeltaZar !== null) {
         assertions.push(
@@ -386,20 +426,17 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
       if (fy2026PostSapoa.rebateCapExceeded) {
         assertions.push('Residential rebate cap exceeded (market value above R 8,000,000)');
       }
-      if (sanityCheck.suspicious) {
-        assertions.push(
-          sanityCheck.suggestedZar !== null
-            ? `Valuation sanity warning (${sanityCheck.reason}): did you mean ${formatWholeZar(sanityCheck.suggestedZar)}?`
-            : `Valuation sanity warning (${sanityCheck.reason}): unusually low ZAR valuation`
-        );
+      if (sanityWarning) {
+        assertions.push(sanityWarning);
       }
+      assertions.push(...fy2026PostSapoa.disclaimers);
 
       const evidence: EvidenceItem[] = [
         {
           id: `ev-coct-rates-${ctx.traceId || 'run'}-${category}-${Math.round(marketValueZar)}`,
           tier: 0,
           source: 'computed-coct-municipal-rates',
-          sourceUrl: 'https://www.capetown.gov.za/Family%20and%20home/residential-utility-services/residential-water-and-sanitation-services/tariffs-and-charges',
+          sourceUrl: COCT_RATES_SOURCE_URL,
           toolName: 'coct_municipal_rates',
           capturedAt: new Date().toISOString(),
           geometryType: 'none',
@@ -410,7 +447,7 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
 
       const summaryLines = [
         `CoCT Municipal Rates Estimate (${category}${zoningCode ? ` via ${zoningCode}` : ''}, ${formatWholeZar(marketValueZar)}):`,
-        `• FY2026/27 Post-SAPOA: ${formatWholeZar(fy2026PostSapoa.monthlyRatesZar)}/month (${formatWholeZar(fy2026PostSapoa.annualRatesZar)}/year)`,
+        `• FY2026/27 Post-SAPOA: ${formatWholeZar(fy2026PostSapoa.monthlyRatesZar)}/month (${formatWholeZar(fy2026PostSapoa.annualRatesZar)}/year), exemption ${formatWholeZar(fy2026PostSapoa.exemptValueZar)}`,
       ];
       if (fy2025 && monthlyDeltaZar !== null && annualDeltaZar !== null) {
         summaryLines.push(
@@ -420,6 +457,9 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
       }
       if (fy2026PostSapoa.rebateCapExceeded) {
         summaryLines.push('• Note: Residential exemption cap exceeded (market value > R 8,000,000).');
+      }
+      if (sanityWarning) {
+        summaryLines.push(`• ${sanityWarning}`);
       }
       if (fy2026PostSapoa.utilitiesStatus === 'PENDING_PRIMARY_ANNEXURE6_PDF') {
         summaryLines.push(
