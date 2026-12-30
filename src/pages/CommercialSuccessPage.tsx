@@ -463,12 +463,12 @@ export const CommercialSuccessPage: React.FC = () => {
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-surface-800 bg-surface-950/60 p-4 text-xs">
                 {purchasedTier && (
                   <div className="sm:col-span-2">
-                    <dt className="text-surface-400 uppercase font-mono">Purchased Dossier Tier</dt>
-                    <dd className="mt-1 text-sm text-surface-100">
-                      <strong className="font-semibold text-surface-50">
+                    <dt className="text-fg-secondary uppercase font-mono">Purchased Dossier Tier</dt>
+                    <dd className="mt-1 text-sm text-fg-primary">
+                      <strong className="font-semibold text-fg-primary">
                         {purchasedTier.shortLabel}
                       </strong>
-                      <span className="text-surface-300"> · {purchasedTier.title}</span>
+                      <span className="text-fg-secondary"> · {purchasedTier.title}</span>
                     </dd>
                   </div>
                 )}
@@ -513,11 +513,11 @@ export const CommercialSuccessPage: React.FC = () => {
 
             <section
               aria-label="Continue in CapeWise"
-              className="rounded-2xl border border-surface-800 bg-surface-900 p-6 space-y-4"
+              className="rounded-2xl border border-border-default bg-elevated p-6 space-y-4"
             >
               <div className="space-y-1">
-                <h2 className="text-base font-bold text-surface-50">Continue in CapeWise</h2>
-                <p className="text-sm text-surface-300 leading-relaxed">
+                <h2 className="text-base font-bold text-fg-primary">Continue in CapeWise</h2>
+                <p className="text-sm text-fg-secondary leading-relaxed">
                   {trimmedErfNumber
                     ? `Inspect Erf ${trimmedErfNumber} on the Cape Town map to explore surrounding zoning, overlays, and neighboring parcels.`
                     : 'Open the Cape Town map to explore zoning, overlays, and surrounding parcels.'}
@@ -527,7 +527,7 @@ export const CommercialSuccessPage: React.FC = () => {
               <div className="flex flex-wrap gap-3">
                 <Link
                   to={mapReturnPath}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-600 px-5 py-2.5 text-sm font-bold text-surface-50 hover:bg-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-600 px-5 py-2.5 text-sm font-bold text-fg-primary hover:bg-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
                   {trimmedErfNumber ? `Inspect Erf ${trimmedErfNumber} on Map` : 'Return to Cape Town Map'}
@@ -538,7 +538,7 @@ export const CommercialSuccessPage: React.FC = () => {
                   <Link
                     to="/sign-up"
                     state={{ from: mapReturnPath }}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-surface-700 bg-surface-800 px-5 py-2.5 text-sm font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-border-default bg-muted px-5 py-2.5 text-sm font-semibold text-fg-primary hover:bg-muted/80 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     <UserPlus className="w-4 h-4 text-primary-400 shrink-0" aria-hidden="true" />
                     Create free account to save parcels
@@ -547,12 +547,12 @@ export const CommercialSuccessPage: React.FC = () => {
               </div>
 
               {entitlement.profile === 'TIER_1_FACTUAL' && (
-                <div className="flex items-start gap-2.5 rounded-xl border border-surface-800 bg-surface-950/60 p-4 text-xs text-surface-300 leading-relaxed">
+                <div className="flex items-start gap-2.5 rounded-xl border border-border-default bg-canvas/60 p-4 text-xs text-fg-secondary leading-relaxed">
                   <Info className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
                   <p>
                     Need buildable floor-area envelopes, environmental hazard screening, or Section
                     42 departure analysis? A{' '}
-                    <strong className="font-semibold text-surface-100">
+                    <strong className="font-semibold text-fg-primary">
                       Tier 2 Feasibility Dossier
                     </strong>{' '}
                     is available from the map parcel drawer.
