@@ -41,6 +41,9 @@
  *     requests and every assertion would pass without reaching the server.
  *   - FIRMS_MAP_KEY and OPENAQ_API_KEY are forced unset unless a test needs
  *     them, because their presence changes which upstreams a handler contacts.
+ *   - 2026-12-29: Added GET/POST 503 unavailability tests for null, undefined,
+ *     and UNAVAILABLE GovernedResponse payloads plus a server.ts wiring
+ *     regression test asserting contextRouteDeps binds stacSentinelProvider.
  *
  * AI AGENT NOTES:
  *   - These routes are public by contract: never add an auth guard to satisfy a
@@ -54,6 +57,8 @@
 
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import http from 'node:http';
 import {
@@ -311,12 +316,23 @@ test('air-quality swallows an upstream throw into a warning and still answers 20
 
 const STATION_ISO = (offsetMs: number) => new Date(Date.now() - offsetMs).toISOString();
 
-/** Canned triple: Open-Meteo modelled, OpenAQ location lookup, OpenAQ latest. */
+/** Canned triple: Open-Meteo modelled, OpenAQ v3 location lookup, OpenAQ v3 latest. */
 function stubAirQualityUpstream(opts: {
   stationLat: number;
   stationLon: number;
   ageMs: number;
+  sensors?: Array<{ id: number | string; parameter: { name: string; units?: string } }>;
+  latestResults?: unknown[];
 }) {
+  const iso = STATION_ISO(opts.ageMs);
+  const sensors = opts.sensors ?? [
+    { id: 3916, parameter: { name: 'pm25', units: 'µg/m³' } },
+    { id: 3917, parameter: { name: 'no2', units: 'µg/m³' } },
+  ];
+  const latestResults = opts.latestResults ?? [
+    { sensorsId: 3916, value: 11.3, datetime: { utc: iso } },
+    { sensorsId: 3917, value: 14.0, datetime: { utc: iso } },
+  ];
   return stubHandlerFetch([
     {
       json: {
@@ -329,22 +345,17 @@ function stubAirQualityUpstream(opts: {
     {
       json: {
         results: [{
-          id: 'loc-1',
+          id: 2178,
           name: 'Cape Town Station',
           coordinates: { latitude: opts.stationLat, longitude: opts.stationLon },
-          datetimeLast: { utc: STATION_ISO(opts.ageMs) },
+          sensors,
+          datetimeLast: { utc: iso },
         }],
       },
     },
     {
       json: {
-        results: [{
-          datetime: { utc: STATION_ISO(opts.ageMs) },
-          measurements: [
-            { parameter: 'pm25', value: 11.3 },
-            { parameter: 'no2', value: 14.0 },
-          ],
-        }],
+        results: latestResults,
       },
     },
   ]);
@@ -361,7 +372,7 @@ test('air-quality merges a fresh OpenAQ station within 10km and promotes the bad
     const body: any = await res.json();
 
     assert.equal(body.status, 'available');
-    assert.equal(body.measured.stationId, 'loc-1');
+    assert.equal(body.measured.stationId, 2178);
     assert.equal(body.measured.stationName, 'Cape Town Station');
     assert.equal(body.measured.distanceKm, 0);
     assert.deepEqual(
@@ -381,7 +392,49 @@ test('air-quality merges a fresh OpenAQ station within 10km and promotes the bad
 
     assert.equal(calls.length, 3, 'modelled + location + latest = three upstream calls');
     assert.match(calls[1], /^https:\/\/api\.openaq\.org\/v3\/locations\?coordinates=-33\.92,18\.42&radius=10000/);
-    assert.match(calls[2], /^https:\/\/api\.openaq\.org\/v3\/locations\/loc-1\/latest\?parameters=pm25,pm10,no2,o3,so2,co,bc$/);
+    assert.match(calls[2], /^https:\/\/api\.openaq\.org\/v3\/locations\/2178\/latest$/);
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+test('air-quality keeps open-data badge when OpenAQ v3 returns zero mappable pollutant readings or legacy v2 shape', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+
+    // 1. Unmapped sensorsId -> zero finite pollutant readings
+    stubAirQualityUpstream({
+      stationLat: -33.92,
+      stationLon: 18.42,
+      ageMs: 60 * 60 * 1000,
+      latestResults: [
+        { datetime: { utc: STATION_ISO(60 * 60 * 1000) }, value: 99, sensorsId: 999999, locationsId: 2178 },
+      ],
+    });
+    const unmappedRes = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(unmappedRes.status, 200);
+    const unmappedBody: any = await unmappedRes.json();
+    assert.equal(unmappedBody.measured, null, 'unmapped sensorsId must not emit measured station');
+    assert.deepEqual(unmappedBody.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
+
+    // 2. Removed OpenAQ v2 nested measurements[] shape -> rejected by Zod schema
+    stubAirQualityUpstream({
+      stationLat: -33.92,
+      stationLon: 18.42,
+      ageMs: 60 * 60 * 1000,
+      latestResults: [
+        {
+          datetime: { utc: STATION_ISO(60 * 60 * 1000) },
+          measurements: [{ parameter: 'pm25', value: 11.3 }],
+        },
+      ],
+    });
+    const legacyRes = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(legacyRes.status, 200);
+    const legacyBody: any = await legacyRes.json();
+    assert.equal(legacyBody.measured, null, 'legacy v2 nested measurements must be rejected');
+    assert.deepEqual(legacyBody.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
   } finally {
     delete process.env.OPENAQ_API_KEY;
   }
@@ -414,6 +467,155 @@ test('air-quality drops a stale OpenAQ station past the 24h freshness cut-off', 
     const body: any = await res.json();
     assert.equal(body.measured, null, 'a station older than 24h must not be merged');
     assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+test('air-quality maps all seven OpenAQ v3 pollutants via sensorsId and computes Haversine distance', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+    const iso = STATION_ISO(30 * 60 * 1000);
+    // 0.10 deg longitude offset at -33.92 lat is ~9.23 km via Haversine (<= 10 km),
+    // whereas naive degree scaling (0.10 * 111 = 11.1 km) would wrongly drop it.
+    stubAirQualityUpstream({
+      stationLat: -33.92,
+      stationLon: 18.52,
+      ageMs: 30 * 60 * 1000,
+      sensors: [
+        { id: 1, parameter: { name: 'pm25' } },
+        { id: 2, parameter: { name: 'pm10' } },
+        { id: 3, parameter: { name: 'no2' } },
+        { id: 4, parameter: { name: 'o3' } },
+        { id: 5, parameter: { name: 'so2' } },
+        { id: 6, parameter: { name: 'co' } },
+        { id: 7, parameter: { name: 'bc' } },
+        { id: 8, parameter: { name: 'temperature' } },
+      ],
+      latestResults: [
+        { sensorsId: 1, value: 9.5, datetime: { utc: iso } },
+        { sensorsId: 2, value: 18.2, datetime: { utc: iso } },
+        { sensorsId: 3, value: 12.1, datetime: { utc: iso } },
+        { sensorsId: 4, value: 44.0, datetime: { utc: iso } },
+        { sensorsId: 5, value: 3.4, datetime: { utc: iso } },
+        { sensorsId: 6, value: 180.5, datetime: { utc: iso } },
+        { sensorsId: 7, value: 0.8, datetime: { utc: iso } },
+        { sensorsId: 8, value: 22.0, datetime: { utc: iso } },
+      ],
+    });
+
+    const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as {
+      measured: { distanceKm: number; parameters: Record<string, number | undefined> } | null;
+      evidenceBadge: { tier: number; label: string; source: string };
+    };
+
+    assert.ok(body.measured, 'station ~9.23 km away via Haversine must be merged');
+    assert.ok(
+      body.measured.distanceKm > 9.0 && body.measured.distanceKm < 9.5,
+      `expected Haversine distance ~9.23 km, got ${body.measured.distanceKm}`,
+    );
+    assert.deepEqual(body.measured.parameters, {
+      pm25: 9.5,
+      pm10: 18.2,
+      no2: 12.1,
+      o3: 44.0,
+      so2: 3.4,
+      co: 180.5,
+      bc: 0.8,
+    });
+    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'measured', source: 'open-aq-measured' });
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+test('air-quality keeps measured null and open-data badge when OpenAQ returns no finite pollutant values', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+    const iso = STATION_ISO(30 * 60 * 1000);
+    stubAirQualityUpstream({
+      stationLat: -33.92,
+      stationLon: 18.42,
+      ageMs: 30 * 60 * 1000,
+      sensors: [
+        { id: 3916, parameter: { name: 'pm25' } },
+        { id: 9999, parameter: { name: 'temperature' } },
+      ],
+      latestResults: [
+        { sensorsId: 3916, value: null, datetime: { utc: iso } },
+        { sensorsId: 9999, value: 21.5, datetime: { utc: iso } },
+        { sensorsId: 7777, value: 15.0, datetime: { utc: iso } },
+      ],
+    });
+
+    const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as {
+      status: string;
+      measured: unknown;
+      evidenceBadge: { tier: number; label: string; source: string };
+      current: { usAqi: number };
+    };
+
+    assert.equal(body.status, 'available');
+    assert.equal(body.measured, null, 'empty/non-finite pollutant readings must not create measured object');
+    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
+    assert.equal(body.current.usAqi, 41, 'modelled Open-Meteo fallback remains available');
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+test('air-quality rejects v2-style nested measurements payload via Zod and falls back to modelled data', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+    const iso = STATION_ISO(30 * 60 * 1000);
+    stubHandlerFetch([
+      {
+        json: {
+          current: {
+            time: '2026-11-06T06:00', us_aqi: 41, pm2_5: 8.2, pm10: 12.1,
+            nitrogen_dioxide: 5.0, ozone: 60.4, sulphur_dioxide: 1.1, carbon_monoxide: 220,
+          },
+        },
+      },
+      {
+        json: {
+          results: [{
+            id: 'loc-1',
+            name: 'Cape Town Station',
+            coordinates: { latitude: -33.92, longitude: 18.42 },
+            sensors: [{ id: 3916, parameter: { name: 'pm25' } }],
+            datetimeLast: { utc: iso },
+          }],
+        },
+      },
+      {
+        json: {
+          results: [{
+            datetime: { utc: iso },
+            measurements: [{ parameter: 'pm25', value: 11.3 }],
+          }],
+        },
+      },
+    ]);
+
+    const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as {
+      measured: unknown;
+      evidenceBadge: { tier: number; label: string; source: string };
+      current: { usAqi: number };
+    };
+
+    assert.equal(body.measured, null, 'v2 nested measurements payload must not pass v3 Zod validation');
+    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
+    assert.equal(body.current.usAqi, 41);
   } finally {
     delete process.env.OPENAQ_API_KEY;
   }
@@ -454,22 +656,25 @@ test('air-quality still answers modelled data when the OpenAQ lookup itself fail
 // FIRMS
 // ---------------------------------------------------------------------------
 
-test('fires returns the keyless baseline FeatureCollection and contacts no upstream', async () => {
+test('fires returns HTTP 503 with structured unavailable provenance when FIRMS_MAP_KEY is unset and contacts no upstream', async () => {
   delete process.env.FIRMS_MAP_KEY;
   await start(unusedProvider);
   const calls = stubHandlerFetch([{ json: {} }]);
 
   const res = await client('/api/context/fires');
-  assert.equal(res.status, 200);
+  assert.equal(res.status, 503);
   const body: any = await res.json();
+  assert.equal(body.status, 'unavailable');
+  assert.equal(body.reason, 'missing_api_key');
   assert.equal(body.type, 'FeatureCollection');
   assert.deepEqual(body.features, []);
   assert.equal(body.provenance.source, 'NASA EOSDIS FIRMS');
-  assert.equal(body.provenance.status, 'keyless_baseline_monitoring');
+  assert.equal(body.provenance.status, 'unavailable');
+  assert.equal(body.provenance.reason, 'missing_api_key');
   assert.equal(calls.length, 0, 'no FIRMS key must mean no upstream call');
 });
 
-test('fires parses VIIRS CSV into Point features with [lon, lat] order', async () => {
+test('fires parses VIIRS CSV into Point features with [lon, lat] order and attaches AbortSignal timeout', async () => {
   process.env.FIRMS_MAP_KEY = 'TESTKEY';
   try {
     await start(unusedProvider);
@@ -479,10 +684,21 @@ test('fires parses VIIRS CSV into Point features with [lon, lat] order', async (
       '-34.10,19.20,280.0,nominal',
       'bad,row,1,2',
     ].join('\n');
-    const calls = stubHandlerFetch([{ text: csv }]);
+    const calls: string[] = [];
+    let sawSignal = false;
+    globalThis.fetch = (async (url: any, init?: RequestInit) => {
+      calls.push(String(url));
+      if (init?.signal) sawSignal = true;
+      return {
+        ok: true,
+        status: 200,
+        text: async () => csv,
+      };
+    }) as unknown as typeof fetch;
 
     const res = await client('/api/context/fires');
     assert.equal(res.status, 200);
+    assert.equal(sawSignal, true, 'FIRMS upstream fetch must attach AbortSignal timeout');
     assert.equal(res.headers.get('cache-control'), 'public, max-age=1800');
     assert.equal(
       calls[0],
@@ -500,14 +716,22 @@ test('fires parses VIIRS CSV into Point features with [lon, lat] order', async (
   }
 });
 
-test('fires degrades to an empty FeatureCollection when FIRMS is unreachable', async () => {
+test('fires returns HTTP 503 with structured unavailable provenance when NASA FIRMS returns non-OK', async () => {
   process.env.FIRMS_MAP_KEY = 'TESTKEY';
   try {
     await start(unusedProvider);
     stubHandlerFetch([{ status: 403, text: 'forbidden' }]);
     const res = await client('/api/context/fires');
-    assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { type: 'FeatureCollection', features: [] });
+    assert.equal(res.status, 503);
+    const body: any = await res.json();
+    assert.equal(body.status, 'unavailable');
+    assert.equal(body.reason, 'upstream_error');
+    assert.equal(body.upstreamStatus, 403);
+    assert.equal(body.type, 'FeatureCollection');
+    assert.deepEqual(body.features, []);
+    assert.equal(body.provenance.source, 'NASA EOSDIS FIRMS');
+    assert.equal(body.provenance.status, 'unavailable');
+    assert.equal(body.provenance.reason, 'upstream_error');
   } finally {
     delete process.env.FIRMS_MAP_KEY;
   }
@@ -517,22 +741,29 @@ test('fires degrades to an empty FeatureCollection when FIRMS is unreachable', a
 // USGS seismic
 // ---------------------------------------------------------------------------
 
-test('seismic clips the USGS feed to the Southern Africa envelope and reports the count', async () => {
+test('seismic clips the USGS feed to the Southern Africa envelope, attaches AbortSignal, and reports the count', async () => {
   await start(unusedProvider);
-  stubHandlerFetch([{
-    json: {
-      features: [
-        { geometry: { coordinates: [18.42, -33.92, 5] } },  // Cape Town — inside
-        { geometry: { coordinates: [28.0, -26.0, 10] } },    // Gauteng — inside
-        { geometry: { coordinates: [-122.0, 37.0, 8] } },    // California — outside
-        { geometry: { coordinates: [15.0, -36.0, 8] } },     // lon below 16 — outside
-        { geometry: {} },                                    // malformed — dropped
-      ],
-    },
-  }]);
+  let sawSignal = false;
+  globalThis.fetch = (async (_url: any, init?: RequestInit) => {
+    if (init?.signal) sawSignal = true;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        features: [
+          { geometry: { coordinates: [18.42, -33.92, 5] } },  // Cape Town — inside
+          { geometry: { coordinates: [28.0, -26.0, 10] } },    // Gauteng — inside
+          { geometry: { coordinates: [-122.0, 37.0, 8] } },    // California — outside
+          { geometry: { coordinates: [15.0, -36.0, 8] } },     // lon below 16 — outside
+          { geometry: {} },                                    // malformed — dropped
+        ],
+      }),
+    };
+  }) as unknown as typeof fetch;
 
   const res = await client('/api/context/seismic');
   assert.equal(res.status, 200);
+  assert.equal(sawSignal, true, 'USGS seismic upstream fetch must attach AbortSignal timeout');
   assert.equal(res.headers.get('cache-control'), 'public, max-age=900');
   const body: any = await res.json();
   assert.equal(body.type, 'FeatureCollection');
@@ -651,4 +882,129 @@ test('earth-observation maps Spatial failures to 400 and any other provider erro
   const err = await client('/api/context/earth-observation?lat=-33.92&lon=18.42');
   assert.equal(err.status, 500);
   assert.deepEqual(await err.json(), { error: 'STAC catalog timed out' });
+});
+
+test('earth-observation GET and POST return 503 unavailable without provenance when provider returns null or undefined', async () => {
+  for (const emptyResult of [null, undefined]) {
+    await start({
+      getParcelObservation: async () => emptyResult,
+    });
+
+    const getRes = await client('/api/context/earth-observation?lat=-33.92&lon=18.42');
+    assert.equal(getRes.status, 503);
+    assert.equal(getRes.headers.get('x-capewise-provenance'), null);
+    const getBody = (await getRes.json()) as {
+      status: string;
+      provider: string;
+      message: string;
+      retrievedAt: string;
+    };
+    assert.equal(getBody.status, 'unavailable');
+    assert.equal(getBody.provider, 'copernicus-sentinel-stac');
+    assert.equal(typeof getBody.message, 'string');
+    assert.ok(getBody.message.length > 0);
+    assert.ok(!Number.isNaN(Date.parse(getBody.retrievedAt)));
+
+    const postRes = await jsonClient('/api/context/earth-observation', { coordinates: [18.42, -33.92] });
+    assert.equal(postRes.status, 503);
+    assert.equal(postRes.headers.get('x-capewise-provenance'), null);
+    const postBody = (await postRes.json()) as {
+      status: string;
+      provider: string;
+      message: string;
+      retrievedAt: string;
+    };
+    assert.equal(postBody.status, 'unavailable');
+    assert.equal(postBody.provider, 'copernicus-sentinel-stac');
+    assert.equal(typeof postBody.message, 'string');
+    assert.ok(postBody.message.length > 0);
+    assert.ok(!Number.isNaN(Date.parse(postBody.retrievedAt)));
+  }
+});
+
+test('earth-observation GET and POST return 503 unavailable without provenance for UNAVAILABLE or data:null GovernedResponse', async () => {
+  const retrievedAtMs = Date.parse('2026-12-29T08:00:00.000Z');
+  const unavailableEnvelope = {
+    data: null,
+    state: 'UNAVAILABLE',
+    retrievedAt: retrievedAtMs,
+    expiresAt: retrievedAtMs,
+    latencyMs: 42,
+    fromCache: false,
+    error: 'No Sentinel-2 scenes available within 90 days for target parcel bounding box.',
+    sourceAttribution: 'Copernicus Sentinel-2 STAC',
+  };
+
+  await start({
+    getParcelObservation: async () => unavailableEnvelope,
+  });
+
+  const getRes = await client('/api/context/earth-observation?lat=-33.92&lon=18.42');
+  assert.equal(getRes.status, 503);
+  assert.equal(getRes.headers.get('x-capewise-provenance'), null);
+  assert.deepEqual(await getRes.json(), {
+    status: 'unavailable',
+    provider: 'copernicus-sentinel-stac',
+    message: 'No Sentinel-2 scenes available within 90 days for target parcel bounding box.',
+    retrievedAt: '2026-12-29T08:00:00.000Z',
+  });
+
+  const postRes = await jsonClient('/api/context/earth-observation', { coordinates: [18.42, -33.92] });
+  assert.equal(postRes.status, 503);
+  assert.equal(postRes.headers.get('x-capewise-provenance'), null);
+  assert.deepEqual(await postRes.json(), {
+    status: 'unavailable',
+    provider: 'copernicus-sentinel-stac',
+    message: 'No Sentinel-2 scenes available within 90 days for target parcel bounding box.',
+    retrievedAt: '2026-12-29T08:00:00.000Z',
+  });
+});
+
+test('earth-observation GET and POST return 200 with provenance for LIVE, CACHED, and STALE GovernedResponse with data', async () => {
+  for (const state of ['LIVE', 'CACHED', 'STALE'] as const) {
+    const envelope = {
+      data: { ndviMean: 0.48, canopyCoverPct: 32 },
+      state,
+      retrievedAt: Date.parse('2026-12-29T08:00:00.000Z'),
+      expiresAt: Date.parse('2026-12-29T09:00:00.000Z'),
+      latencyMs: 15,
+      fromCache: state !== 'LIVE',
+    };
+    await start({
+      getParcelObservation: async () => envelope,
+    });
+
+    const getRes = await client('/api/context/earth-observation?lat=-33.92&lon=18.42');
+    assert.equal(getRes.status, 200, `GET should return 200 for ${state}`);
+    assert.equal(getRes.headers.get('x-capewise-provenance'), 'copernicus-sentinel-stac');
+    assert.deepEqual(await getRes.json(), envelope);
+
+    const postRes = await jsonClient('/api/context/earth-observation', { coordinates: [18.42, -33.92] });
+    assert.equal(postRes.status, 200, `POST should return 200 for ${state}`);
+    assert.equal(postRes.headers.get('x-capewise-provenance'), 'copernicus-sentinel-stac');
+    assert.deepEqual(await postRes.json(), envelope);
+  }
+});
+
+test('server.ts wires contextRouteDeps.stacProvider to stacSentinelProvider instead of an inline null stub', () => {
+  const serverSource = fs.readFileSync(fileURLToPath(new URL('../../../server.ts', import.meta.url)), 'utf8');
+
+  assert.match(
+    serverSource,
+    /import\s*\{[^}]*\bstacSentinelProvider\b[^}]*\}\s*from\s*['"]\.\/src\/services\/geospatialProviders\/StacSentinelProvider(?:\.ts)?['"]/,
+    'server.ts must import stacSentinelProvider from StacSentinelProvider',
+  );
+
+  const depsMatch = serverSource.match(/const\s+contextRouteDeps\s*:\s*ContextRouteDependencies\s*=\s*\{([\s\S]*?)\};/);
+  assert.ok(depsMatch, 'server.ts must define contextRouteDeps');
+  assert.match(
+    depsMatch[1],
+    /\bstacProvider\s*:\s*stacSentinelProvider\b/,
+    'contextRouteDeps.stacProvider must bind stacSentinelProvider',
+  );
+  assert.doesNotMatch(
+    depsMatch[1],
+    /getParcelObservation\s*:/,
+    'contextRouteDeps.stacProvider must not use an inline stub',
+  );
 });

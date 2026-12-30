@@ -12,7 +12,32 @@
  */
 
 import { PLAN_CATALOG, type PaidPlanTier } from './planCatalog.js';
-import type { SubscriptionRecord } from './types.js';
+import {
+  isSubscriptionEntitledForPeriod,
+  type PlanTier,
+  type SubscriptionRecord,
+} from './types.js';
+
+export const FREE_PLAN_PERIOD_DAYS = 30;
+const FREE_PLAN_PERIOD_MS = FREE_PLAN_PERIOD_DAYS * 24 * 60 * 60 * 1000;
+
+export function isFreePlanPeriodExpired(
+  currentPeriodEnd: string | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!currentPeriodEnd) return false;
+  const parsed = Date.parse(currentPeriodEnd);
+  return Number.isFinite(parsed) && parsed <= nowMs;
+}
+
+export interface RecordExportUsageResult {
+  allowed: boolean;
+  remaining: number;
+  exportsUsed?: number;
+  exportQuota?: number;
+  planId?: PlanTier;
+  currentPeriodEnd?: string;
+}
 
 export type SanitizedSubscription<T extends object = SubscriptionRecord> = Omit<
   T,
@@ -85,36 +110,132 @@ export class SubscriptionStore {
     await docRef.set(record, { merge: true });
   }
 
-  async recordExportUsage(tenantId: string): Promise<{ allowed: boolean; remaining: number }> {
+  async recordExportUsage(
+    tenantId: string,
+    options?: { now?: Date | number } | Date | number
+  ): Promise<RecordExportUsageResult> {
     const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
 
     return this.deps.db.runTransaction(async (transaction) => {
+      const rawNow =
+        options instanceof Date || typeof options === 'number'
+          ? options
+          : options?.now;
+      const now =
+        rawNow instanceof Date
+          ? rawNow
+          : typeof rawNow === 'number'
+            ? new Date(rawNow)
+            : new Date();
+      const nowMs = now.getTime();
+      const nowIso = now.toISOString();
+      const nextFreePeriodEnd = new Date(nowMs + FREE_PLAN_PERIOD_MS).toISOString();
+
       const snap = await transaction.get(docRef);
       if (!snap.exists) {
-        return { allowed: false, remaining: 0 };
+        const freePlan = PLAN_CATALOG.free;
+        const quota = freePlan.exportQuota;
+        if (quota <= 0) {
+          return {
+            allowed: false,
+            remaining: 0,
+            exportsUsed: 0,
+            exportQuota: quota,
+            planId: 'free',
+          };
+        }
+
+        const nextUsed = 1;
+        const remaining = Math.max(0, quota - nextUsed);
+        const bootstrapped: SubscriptionRecord = {
+          tenantId,
+          planId: 'free',
+          status: 'active',
+          currentPeriodStart: nowIso,
+          currentPeriodEnd: nextFreePeriodEnd,
+          exportQuota: quota,
+          exportsUsed: nextUsed,
+          maxUsers: freePlan.maxUsers,
+          monthlyPriceZar: freePlan.monthlyPriceZar,
+          cancelAtPeriodEnd: false,
+          canceledAt: null,
+          updatedAt: nowIso,
+        };
+
+        transaction.set(docRef, bootstrapped, { merge: true });
+        return {
+          allowed: true,
+          remaining,
+          exportsUsed: nextUsed,
+          exportQuota: quota,
+          planId: 'free',
+          currentPeriodEnd: nextFreePeriodEnd,
+        };
       }
 
       const data = snap.data() as SubscriptionRecord;
-      if (data.status !== 'active') {
-        return { allowed: false, remaining: 0 };
+      if (!isSubscriptionEntitledForPeriod(data, nowMs)) {
+        return {
+          allowed: false,
+          remaining: 0,
+          exportsUsed: Number(data.exportsUsed || 0),
+          exportQuota: Number(data.exportQuota ?? 0),
+          planId: data.planId,
+          currentPeriodEnd: data.currentPeriodEnd || undefined,
+        };
       }
 
-      const used = data.exportsUsed || 0;
-      const quota = data.exportQuota || 0;
+      const planQuota = PLAN_CATALOG[data.planId]?.exportQuota ?? 0;
+      const quota = data.exportQuota ?? planQuota;
+      const isFreePlan = data.planId === 'free';
+      const periodExpired = isFreePlan && isFreePlanPeriodExpired(data.currentPeriodEnd, nowMs);
 
+      const used = periodExpired ? 0 : Number(data.exportsUsed || 0);
       if (used >= quota) {
-        return { allowed: false, remaining: 0 };
+        return {
+          allowed: false,
+          remaining: 0,
+          exportsUsed: used,
+          exportQuota: quota,
+          planId: data.planId,
+          currentPeriodEnd: data.currentPeriodEnd || undefined,
+        };
       }
 
       const nextUsed = used + 1;
       const remaining = Math.max(0, quota - nextUsed);
 
+      if (periodExpired || (isFreePlan && !data.currentPeriodEnd)) {
+        transaction.update(docRef, {
+          exportsUsed: nextUsed,
+          exportQuota: quota,
+          currentPeriodStart: nowIso,
+          currentPeriodEnd: nextFreePeriodEnd,
+          updatedAt: nowIso,
+        });
+        return {
+          allowed: true,
+          remaining,
+          exportsUsed: nextUsed,
+          exportQuota: quota,
+          planId: data.planId,
+          currentPeriodEnd: nextFreePeriodEnd,
+        };
+      }
+
       transaction.update(docRef, {
         exportsUsed: nextUsed,
-        updatedAt: new Date().toISOString(),
+        updatedAt: nowIso,
       });
 
-      return { allowed: true, remaining };
+      return {
+        allowed: true,
+        remaining,
+        exportsUsed: nextUsed,
+        exportQuota: quota,
+        planId: data.planId,
+        currentPeriodEnd: data.currentPeriodEnd || undefined,
+      };
     });
   }
 

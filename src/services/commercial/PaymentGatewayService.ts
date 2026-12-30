@@ -1309,11 +1309,13 @@ export class PaymentGatewayService {
       pspReference: orderId,
       amountZar: 0,
       buyerEmail: params.buyerEmail,
+      sg26: params.sg26 || null,
       erfNumber: params.erfNumber,
       suburb: params.suburb,
       profile: params.profile,
       status: 'PAID',
       isConcierge: true,
+      sealId: dummySealId,
       entitlementToken,
       paidAt: new Date().toISOString(),
     };

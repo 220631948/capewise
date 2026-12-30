@@ -633,4 +633,38 @@ describe('Billing HTTP routes — /change-plan, /cancel, /resume, and period-end
       }
     );
   });
+
+  test('Resume returns 409 SUBSCRIPTION_CANCELED_RESUBSCRIBE_REQUIRED when mandate status is already permanently canceled', async () => {
+    await withBillingTestServer(
+      {
+        tenantId: 'tenant-perm-canceled',
+        initialStates: { 'pf-sub-canceled-01': 'canceled' },
+      },
+      async ({ baseUrl, subStore, payfast }) => {
+        await subStore.upsertSubscription(
+          makeSub({
+            tenantId: 'tenant-perm-canceled',
+            planId: 'team',
+            status: 'canceled',
+            cancelAtPeriodEnd: true,
+            canceledAt: '2026-12-15T00:00:00.000Z',
+            currentPeriodEnd: '2027-01-15T00:00:00.000Z',
+            gatewaySubscriptionToken: 'pf-sub-canceled-01',
+          })
+        );
+
+        const res = await fetch(`${baseUrl}/api/billing/subscription/resume`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        });
+        const payload = (await res.json()) as Record<string, any>;
+        assert.equal(res.status, 409);
+        assert.equal(payload.code, 'SUBSCRIPTION_CANCELED_RESUBSCRIBE_REQUIRED');
+        assert.equal(payload.action, 'resubscribe');
+        assert.equal(payload.checkoutEndpoint, '/api/billing/create-checkout-session');
+        assert.equal(payload.planId, 'team');
+        assert.equal(payfast.calls.length, 0, 'Must not call PayFast unpause on permanently canceled mandate');
+      }
+    );
+  });
 });

@@ -378,6 +378,20 @@ export async function executeBillingResumeRequest(
       };
     }
 
+    if (existing.status === 'canceled') {
+      return {
+        status: 409,
+        body: {
+          error:
+            'This subscription mandate was permanently canceled at PayFast and cannot be resumed in place. Start a new checkout session to resubscribe.',
+          code: 'SUBSCRIPTION_CANCELED_RESUBSCRIBE_REQUIRED',
+          action: 'resubscribe',
+          checkoutEndpoint: '/api/billing/create-checkout-session',
+          planId: existing.planId,
+        },
+      };
+    }
+
     if (!existing.cancelAtPeriodEnd) {
       return {
         status: 400,
