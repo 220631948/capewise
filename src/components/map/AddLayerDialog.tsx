@@ -208,7 +208,7 @@ export const AddLayerDialog: React.FC<{
 
           <TabsContent value="url" className="mt-0 space-y-4">
             <div className="space-y-1.5">
-               <label htmlFor="add-layer-label-input" className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Layer Name</label>
+               <label htmlFor="add-layer-label-input" className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary ml-1">Layer Name</label>
                <Input 
                  id="add-layer-label-input"
                  value={label} 
@@ -219,7 +219,7 @@ export const AddLayerDialog: React.FC<{
             </div>
 
             <div className="space-y-1.5">
-               <label htmlFor="add-layer-url-input" className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Service URL (WMS, WMTS, WFS, XYZ, FeatureServer)</label>
+               <label htmlFor="add-layer-url-input" className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary ml-1">Service URL (WMS, WMTS, WFS, XYZ, FeatureServer)</label>
                <Input 
                  id="add-layer-url-input"
                  value={url} 
@@ -233,7 +233,7 @@ export const AddLayerDialog: React.FC<{
             </div>
             
             {!detectedService ? (
-              <Button onClick={handleDetect} disabled={isDetecting || !url.trim()} className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-surface-50">
+              <Button onClick={handleDetect} disabled={isDetecting || !url.trim()} className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-fg-on-primary">
                  {isDetecting ? 'Inspecting Service Capabilities...' : 'Inspect Service'}
               </Button>
             ) : (
@@ -334,7 +334,7 @@ export const AddLayerDialog: React.FC<{
                    />
                    <label htmlFor="add-layer-use-proxy" className="min-h-6 text-[11px] text-fg-secondary leading-snug cursor-pointer">
                      <strong className="font-semibold">Route tiles via server proxy</strong>
-                     <span className="block text-[10px] text-surface-500">
+                     <span className="block text-[10px] text-fg-secondary">
                        {detectedService.requiresProxy
                          ? 'Recommended: upstream server did not return CORS headers.'
                          : 'Enable if the remote server blocks browser cross-origin requests.'}
@@ -342,7 +342,7 @@ export const AddLayerDialog: React.FC<{
                    </label>
                  </div>
 
-                 <Button onClick={handleAddUrl} className="w-full bg-primary-500 hover:bg-primary-600 h-10 font-bold text-surface-50 rounded-lg">
+                 <Button onClick={handleAddUrl} className="w-full bg-primary-500 hover:bg-primary-600 h-10 font-bold text-fg-on-primary rounded-lg">
                     Save &amp; Add Layer
                  </Button>
               </div>

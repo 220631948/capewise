@@ -1233,9 +1233,9 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
         })}
 
         {/* External OGC / Tile / FeatureServer Services Section */}
-        <section className="border-t border-surface-200 pt-4 space-y-2.5">
+        <section className="border-t border-border-subtle pt-4 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs font-bold uppercase tracking-wide text-surface-500 flex items-center gap-1.5">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-fg-secondary flex items-center gap-1.5">
               <Globe className="h-3.5 w-3.5 text-primary-500" />
               External Services
             </h3>
@@ -1266,7 +1266,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                       "flex items-center gap-2 p-1.5 rounded-lg border transition-colors",
                       isActive
                         ? "bg-elevated text-fg-primary border-primary-500/30"
-                        : "bg-surface-50 text-fg-secondary border-surface-200/70"
+                        : "bg-muted text-fg-secondary border-border-subtle"
                     )}
                   >
                     <button
@@ -1277,7 +1277,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                       title={isActive ? "Hide external layer" : "Show external layer"}
                       className={cn(
                         "shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                        isActive ? "text-primary-600 dark:text-primary-400" : "text-surface-400 hover:text-surface-600"
+                        isActive ? "text-primary-600 dark:text-primary-400" : "text-fg-secondary hover:text-fg-primary"
                       )}
                     >
                       {isActive ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
@@ -1322,7 +1322,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                       onClick={() => handleDeleteCustomLayer(source.id)}
                       aria-label={`Delete ${layerLabel}`}
                       title={`Delete ${layerLabel}`}
-                      className="shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded text-surface-400 hover:text-state-error hover:bg-state-error-bg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded text-fg-secondary hover:text-state-error hover:bg-state-error-bg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
