@@ -46,6 +46,8 @@
  *   Output: Uint8Array containing deterministic A4 vector PDF bytes
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Extended DealMemoPdfOptions with optional reviewed executiveSummary
+ *     and added paginated Executive Summary & Advisory Notice rendering in Section 1.
  *   - 2026-12-27: Created shared pdf-lib pipeline for DealMemoPDFReport to
  *     eliminate dark-mode badge leakage and mid-block pagination splits.
  *
@@ -97,7 +99,11 @@ export interface DealMemoPdfOptions {
   deal: DealMemoPdfDeal;
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
   generatedAt?: Date | string;
+  executiveSummary?: string;
 }
+
+const DEAL_MEMO_EXECUTIVE_SUMMARY_ADVISORY =
+  'ADVISORY NOTICE: Non-authoritative underwriting summary prepared for Investment Committee review. Independently verify all statutory valuations, DMS 2015 zoning rights, and due-diligence conditions against certified City of Cape Town records prior to commitment.';
 
 const DEAL_MEMO_ZAR_OPTIONS = { fallback: 'R 0' } as const;
 
@@ -420,6 +426,75 @@ export async function buildDealMemoPdfBytes(
   });
 
   cursor.y = execBottomY - 14;
+
+  // Optional Reviewed Underwriting Executive Summary & Advisory Notice
+  const reviewedSummary = options.executiveSummary?.trim();
+  if (reviewedSummary) {
+    const summaryParagraphs = reviewedSummary
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+    const wrappedSummaryLines: string[] = [];
+    for (const para of summaryParagraphs) {
+      const wrapped = wrapPdfTextByWidth(para, fontRegular, 7.4, cursor.contentWidth - 20);
+      wrappedSummaryLines.push(...wrapped);
+    }
+    const advisoryLines = wrapPdfTextByWidth(
+      DEAL_MEMO_EXECUTIVE_SUMMARY_ADVISORY,
+      fontRegular,
+      6.7,
+      cursor.contentWidth - 20
+    );
+
+    const lineHeight = 10;
+    const advisoryLineHeight = 9;
+    ensurePageSpace(cursor, 44);
+    cursor.page.drawText('UNDERWRITING EXECUTIVE SUMMARY & KEY RISKS (REVIEWED DRAFT)', {
+      x: cursor.marginX,
+      y: cursor.y - 8,
+      size: 7.4,
+      font: fontBold,
+      color: palette.primaryDark,
+    });
+    cursor.y -= 16;
+
+    // Render summary lines with safe multi-page pagination
+    for (const line of wrappedSummaryLines) {
+      ensurePageSpace(cursor, lineHeight + 4);
+      cursor.page.drawText(line, {
+        x: cursor.marginX + 8,
+        y: cursor.y - 7,
+        size: 7.4,
+        font: fontRegular,
+        color: palette.textBody,
+      });
+      cursor.y -= lineHeight;
+    }
+
+    cursor.y -= 4;
+    const advisoryBoxHeight = Math.max(24, 12 + advisoryLines.length * advisoryLineHeight);
+    ensurePageSpace(cursor, advisoryBoxHeight + 10);
+    const advisoryBottomY = cursor.y - advisoryBoxHeight;
+    cursor.page.drawRectangle({
+      x: cursor.marginX,
+      y: advisoryBottomY,
+      width: cursor.contentWidth,
+      height: advisoryBoxHeight,
+      color: palette.alertAmberBg,
+      borderColor: palette.alertAmberBorder,
+      borderWidth: 0.6,
+    });
+    advisoryLines.forEach((line, idx) => {
+      cursor.page.drawText(line, {
+        x: cursor.marginX + 10,
+        y: cursor.y - 11 - idx * advisoryLineHeight,
+        size: 6.7,
+        font: fontRegular,
+        color: palette.alertAmberText,
+      });
+    });
+    cursor.y = advisoryBottomY - 14;
+  }
 
   // =========================================================================
   // SECTION 2: STATUTORY RATES & MUNICIPAL UTILITY OVERHEAD

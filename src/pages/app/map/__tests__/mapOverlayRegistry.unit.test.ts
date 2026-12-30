@@ -8,6 +8,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 import {
   zonationOverlayGeoJson,
   heritageOverlayGeoJson,
@@ -65,3 +66,60 @@ test("getD3ZoningIntensityGeoJson generates 8 buffered density hub polygons", ()
   // Precomputed instance matches
   assert.equal(d3ZoningIntensityGeoJson.features.length, 8);
 });
+
+test("overlayRegistryStore dismisses collaboration-panel on Escape and restores registered focus without closing tools", () => {
+  useOverlayRegistry.setState({
+    activeMajorOverlay: "none",
+    overlayReturnFocus: null,
+    activeOverlayTriggerElement: null,
+    activePrimaryTool: "draw",
+    activeContextualTool: "none",
+    isModalLocked: false,
+  });
+
+  let restoredCount = 0;
+  useOverlayRegistry.getState().setActiveMajorOverlay("collaboration-panel");
+  assert.equal(useOverlayRegistry.getState().activeMajorOverlay, "collaboration-panel");
+
+  useOverlayRegistry.getState().registerOverlayReturnFocus("collaboration-panel", () => {
+    restoredCount += 1;
+    return true;
+  });
+
+  const consumed = useOverlayRegistry.getState().handleGlobalEscape();
+  assert.equal(consumed, true);
+  assert.equal(restoredCount, 1);
+  assert.equal(useOverlayRegistry.getState().activeMajorOverlay, "none");
+  assert.equal(useOverlayRegistry.getState().overlayReturnFocus, null);
+  assert.equal(
+    useOverlayRegistry.getState().activePrimaryTool,
+    "draw",
+    "dismissing collaboration-panel must leave underlying primary map tool active",
+  );
+});
+
+test("overlayRegistryStore clears previous overlay return focus without restoring on direct overlay switch", () => {
+  useOverlayRegistry.setState({
+    activeMajorOverlay: "none",
+    overlayReturnFocus: null,
+    activeOverlayTriggerElement: null,
+    isModalLocked: false,
+  });
+
+  let restoredA = 0;
+  useOverlayRegistry.getState().setActiveMajorOverlay("right-drawer");
+  useOverlayRegistry.getState().registerOverlayReturnFocus("right-drawer", () => {
+    restoredA += 1;
+    return true;
+  });
+
+  // Switch directly to suitability-studio
+  useOverlayRegistry.getState().setActiveMajorOverlay("suitability-studio");
+  assert.equal(useOverlayRegistry.getState().activeMajorOverlay, "suitability-studio");
+  assert.equal(restoredA, 0, "switching overlays must not restore focus to overlay A trigger");
+  assert.equal(useOverlayRegistry.getState().overlayReturnFocus, null);
+
+  // Clean up
+  useOverlayRegistry.getState().setActiveMajorOverlay("none");
+});
+
