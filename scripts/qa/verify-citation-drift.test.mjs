@@ -309,3 +309,41 @@ test('--staged reads adapter headings, baseline, and package.json from the git i
     assert.deepEqual(loadBaseline(baselinePath, { staged: false, repoRoot: dir }), {});
   });
 });
+
+test('--staged falls back to untracked package.json on disk in minimal repos but fails closed on staged deletion', () => {
+  // Minimal/unborn repo where package.json exists on disk (untracked) and only a doc file is staged.
+  const dir = mkdtempSync(join(tmpdir(), 'citation-drift-minimal-'));
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+    execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: dir });
+    mkdirSync(join(dir, 'docs'), { recursive: true });
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({ scripts: { 'citations:gate': 'node scripts/qa/verify-citation-drift.mjs' } }),
+      'utf8',
+    );
+    writeFileSync(join(dir, 'docs/example.md'), '# Doc\n', 'utf8');
+    execFileSync('git', ['add', 'docs/example.md'], { cwd: dir });
+
+    const rc = runCitationGate({
+      argv: ['--staged'],
+      repoRoot: dir,
+      baselinePath: join(dir, 'scripts/qa/citation-drift-baseline.json'),
+    });
+    assert.equal(rc, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  // Tracked repo where package.json is staged for deletion (`git rm --cached`) must fail closed.
+  withTempGitRepo(buildMinimalGateFiles(), (repoDir) => {
+    execFileSync('git', ['rm', '--cached', '-q', 'package.json'], { cwd: repoDir });
+    const rc = runCitationGate({
+      argv: ['--staged'],
+      repoRoot: repoDir,
+      baselinePath: join(repoDir, 'scripts/qa/citation-drift-baseline.json'),
+    });
+    assert.equal(rc, 1);
+  });
+});

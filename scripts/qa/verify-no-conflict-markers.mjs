@@ -35,13 +35,16 @@
  *   - 2026-12-30: Updated `--staged` mode to include renamed (`R`) entries via
  *     NUL-delimited `git diff --cached --name-only --diff-filter=ACMR -z` and
  *     read staged index blobs directly via `git show :<file>` instead of disk.
+ *   - 2026-12-30: Replaced path-based `statSync` + `readFileSync` in full-tree
+ *     mode with descriptor-based `openSync` + `fstatSync` + `readFileSync(fd)`
+ *     to eliminate the CodeQL `js/file-system-race` (TOCTOU) alert.
  *
  * AI AGENT NOTES:
  *   - Never widen ALLOWLIST to get a green run. Fix the file instead.
  *   - A `=======` line alone is NOT a marker: Markdown setext headings use it.
  * ============================================================
  */
-import { readFileSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
@@ -112,12 +115,22 @@ export function runConflictMarkerCheck({ staged = false, cwd = process.cwd() } =
         return 2;
       }
     } else {
+      let fd;
       try {
         const absPath = resolve(cwd, file);
-        if (!statSync(absPath).isFile()) continue;
-        buffer = readFileSync(absPath);
+        fd = openSync(absPath, 'r');
+        if (!fstatSync(fd).isFile()) continue;
+        buffer = readFileSync(fd);
       } catch {
         continue; // deleted-in-index or unreadable; nothing to certify
+      } finally {
+        if (fd !== undefined) {
+          try {
+            closeSync(fd);
+          } catch {
+            // ignore close error
+          }
+        }
       }
     }
     if (isBinary(buffer)) continue;

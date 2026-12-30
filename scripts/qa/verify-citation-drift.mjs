@@ -61,6 +61,9 @@
  *   - 2026-12-30: Added `--staged` mode so pre-commit Stage 6 inspects staged
  *     git index blobs (`git grep --cached -nE` and `git show :<path>`) while
  *     preserving default full-tree behavior for CI and `npm run gates`.
+ *   - 2026-12-30: In `--staged` mode Check 3/3, fall back to disk `package.json`
+ *     only when `package.json` is not tracked in the git index and not staged
+ *     for deletion (e.g., minimal/unborn repos with untracked `package.json`).
  *
  * AI AGENT NOTES:
  *   - A hit means the CITE is wrong, not the adapter. Resolve by naming the
@@ -142,9 +145,46 @@ function readRepoFile(relPath, { repoRoot = REPO_ROOT, staged = false, env = pro
       env,
       encoding: 'utf8',
       maxBuffer: GIT_MAX_BUFFER,
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
   }
   return readFileSync(resolve(repoRoot, relPath), 'utf8');
+}
+
+/**
+ * Read `package.json` for Check 3/3.
+ * In `--staged` mode, prefer the staged git index blob whenever `package.json`
+ * is tracked in the index, fail closed if `package.json` is staged for deletion,
+ * and fall back to disk only when `package.json` is untracked (e.g., minimal
+ * pre-commit test repos where only a docs file was staged).
+ */
+function readPackageJson({ repoRoot = REPO_ROOT, staged = false, env = process.env } = {}) {
+  if (!staged) {
+    return readRepoFile('package.json', { repoRoot, staged: false, env });
+  }
+  const indexed = execFileSync('git', ['ls-files', '--cached', '--', 'package.json'], {
+    cwd: repoRoot,
+    env,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+  if (indexed) {
+    return readRepoFile('package.json', { repoRoot, staged: true, env });
+  }
+  const stagedDeleted = execFileSync(
+    'git',
+    ['diff', '--cached', '--name-only', '--diff-filter=D', '--', 'package.json'],
+    {
+      cwd: repoRoot,
+      env,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  ).trim();
+  if (stagedDeleted) {
+    throw new Error('package.json is staged for deletion');
+  }
+  return readFileSync(resolve(repoRoot, 'package.json'), 'utf8');
 }
 
 /**
@@ -435,7 +475,7 @@ export function runCitationGate({
   console.log(`Check 3/3 - gate alias is real (not phantom)`);
   let pkg;
   try {
-    pkg = JSON.parse(readRepoFile('package.json', { repoRoot, staged, env }));
+    pkg = JSON.parse(readPackageJson({ repoRoot, staged, env }));
   } catch {
     console.log('FAIL - package.json unreadable\n');
     return 1;
