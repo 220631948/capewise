@@ -420,7 +420,7 @@ export const SchemeIngestModal: React.FC<SchemeIngestModalProps> = ({
             <Button
               type="submit"
               disabled={isSubmitting || !preview?.valid}
-              className="min-h-[44px] bg-primary-600 hover:bg-primary-700 text-surface-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] bg-primary-600 hover:bg-primary-700 text-fg-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Upload className="h-4 w-4 mr-1.5" aria-hidden="true" />
               {isSubmitting ? 'Saving Plan…' : 'Save Sectional Plan'}

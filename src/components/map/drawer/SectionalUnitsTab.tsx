@@ -520,7 +520,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
             </div>
             <div className="flex flex-wrap items-end gap-4 text-right sm:text-left">
               <div>
-                <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">
+                <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider block">
                   Registered
                 </span>
                 <span className="tabular-nums font-mono text-sm font-semibold text-fg-primary">
@@ -528,7 +528,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                 </span>
               </div>
               <div>
-                <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">
+                <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider block">
                   Total sections
                 </span>
                 <span className="tabular-nums font-mono text-sm font-semibold text-fg-primary">
@@ -536,7 +536,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                 </span>
               </div>
               <div>
-                <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">
+                <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider block">
                   Total PQ
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -565,7 +565,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                 </div>
               </div>
               <div>
-                <span className="text-[10px] uppercase font-bold text-surface-500 tracking-wider block">
+                <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider block">
                   Floor area
                 </span>
                 <span className="tabular-nums font-mono text-sm font-semibold text-fg-primary">
@@ -663,7 +663,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
           <div>
             <label
               htmlFor="strata-admin-budget"
-              className="block text-[10px] font-semibold uppercase tracking-wider text-surface-500 mb-1"
+              className="block text-[10px] font-semibold uppercase tracking-wider text-fg-secondary mb-1"
             >
               Annual Admin Budget (ZAR)
             </label>
@@ -682,7 +682,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
           <div>
             <label
               htmlFor="strata-reserve-target"
-              className="block text-[10px] font-semibold uppercase tracking-wider text-surface-500 mb-1"
+              className="block text-[10px] font-semibold uppercase tracking-wider text-fg-secondary mb-1"
             >
               CSOS 10-Yr Reserve Target / Yr (ZAR)
             </label>
@@ -701,7 +701,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
           <div>
             <label
               htmlFor="strata-special-levy"
-              className="block text-[10px] font-semibold uppercase tracking-wider text-surface-500 mb-1"
+              className="block text-[10px] font-semibold uppercase tracking-wider text-fg-secondary mb-1"
             >
               Special Levy / 12 Mo (Optional ZAR)
             </label>
@@ -731,7 +731,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
     return (
       <section className="rounded-xl border border-border-default/80 bg-elevated/80 p-6 text-center shadow-sm">
         <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-muted/60 mb-3 opacity-50 blur-sm">
-          <UserCircle2 className="h-8 w-8 text-surface-400 dark:text-surface-500" aria-hidden="true" />
+          <UserCircle2 className="h-8 w-8 text-fg-secondary" aria-hidden="true" />
         </div>
         <h3 className="text-sm font-semibold text-fg-primary mb-1">
           Sectional scheme roster
@@ -753,7 +753,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
               }),
             );
           }}
-          className="min-h-[44px] w-full min-w-0 text-xs font-semibold bg-primary-600 hover:bg-primary-700 text-surface-50 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="min-h-[44px] w-full min-w-0 text-xs font-semibold bg-primary-600 hover:bg-primary-700 text-fg-on-primary shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <span>Upgrade to Pro to view roster</span>
         </Button>
@@ -768,7 +768,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="relative w-full sm:w-80">
-            <Search className="h-4 w-4 text-surface-400 absolute left-2.5 top-2.5" aria-hidden="true" />
+            <Search className="h-4 w-4 text-fg-secondary absolute left-2.5 top-2.5" aria-hidden="true" />
             <input
               type="search"
               id="sectional-units-search"
@@ -796,25 +796,25 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
           <table role="grid" aria-label="Sectional scheme unit roster" className="w-full text-sm border-collapse">
             <thead>
               <tr>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-fg-secondary border-b border-border-default/80 pb-2">
                   Section #
                 </th>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-fg-secondary border-b border-border-default/80 pb-2">
                   Door #
                 </th>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-fg-secondary border-b border-border-default/80 pb-2">
                   Floor Area m²
                 </th>
-                <th scope="col" className="text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="text-right text-[10px] font-bold uppercase tracking-wider text-fg-secondary border-b border-border-default/80 pb-2">
                   PQ %
                 </th>
-                <th scope="col" className="text-right text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="text-right text-[10px] font-bold uppercase tracking-wider text-fg-secondary border-b border-border-default/80 pb-2">
                   Roll Value
                 </th>
-                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="text-left text-[10px] font-bold uppercase tracking-wider text-fg-secondary border-b border-border-default/80 pb-2">
                   EUAs
                 </th>
-                <th scope="col" className="text-right w-12 text-[10px] font-bold uppercase tracking-wider text-surface-500 border-b border-border-default/80 pb-2">
+                <th scope="col" className="text-right w-12 text-[10px] font-bold uppercase tracking-wider text-fg-secondary border-b border-border-default/80 pb-2">
                   &nbsp;
                 </th>
               </tr>
@@ -897,7 +897,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                           })}
                         </div>
                       ) : (
-                        <span className="italic text-surface-400 dark:text-surface-500">—</span>
+                        <span className="italic text-fg-secondary">—</span>
                       )}
                     </td>
                     <td className="p-3 align-middle text-right border-b border-border-default/60">
@@ -909,7 +909,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
                           ev.stopPropagation();
                           setSelectedUnitId(unit.id);
                         }}
-                        className="min-h-[44px] min-w-[44px] text-surface-500 hover:text-primary-600 dark:hover:text-primary-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        className="min-h-[44px] min-w-[44px] text-fg-secondary hover:text-primary-600 dark:hover:text-primary-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       >
                         <ChevronRight className="h-4 w-4" />
                       </Button>
@@ -919,7 +919,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
               })}
               {filteredSections.length === 0 && !liveLoading && (
                 <tr>
-                  <td colSpan={7} className="p-4 text-center text-xs text-surface-500 italic">
+                  <td colSpan={7} className="p-4 text-center text-xs text-fg-secondary italic">
                     No units match your search.
                   </td>
                 </tr>
@@ -963,7 +963,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
               setSelectedUnitId(null);
               onClearSelectedSectionalUnit?.();
             }}
-            className="-mr-2 inline-flex items-center justify-center p-1.5 text-xs font-bold uppercase tracking-wider text-surface-500 hover:text-fg-primary rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="-mr-2 inline-flex items-center justify-center p-1.5 text-xs font-bold uppercase tracking-wider text-fg-secondary hover:text-fg-primary rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             aria-label="Back to roster — sectional units"
           >
             <span className="flex items-center gap-1">
@@ -976,37 +976,37 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         </div>
         <dl className="space-y-2">
           <div className="flex justify-between text-xs border-b border-border-default/60 pb-1">
-            <dt className="text-surface-500">Door #</dt>
+            <dt className="text-fg-secondary">Door #</dt>
             <dd className="tabular-nums font-mono text-fg-primary">
               {unit.doorNumber ?? '—'}
             </dd>
           </div>
           <div className="flex justify-between text-xs border-b border-border-default/60 pb-1">
-            <dt className="text-surface-500">Floor area</dt>
+            <dt className="text-fg-secondary">Floor area</dt>
             <dd className="tabular-nums font-mono text-fg-primary">
               {formatAreaM2(unit.floorAreaM2)}
             </dd>
           </div>
           <div className="flex justify-between text-xs border-b border-border-default/60 pb-1">
-            <dt className="text-surface-500">Participation quota</dt>
+            <dt className="text-fg-secondary">Participation quota</dt>
             <dd className="tabular-nums font-mono font-semibold text-primary-600 dark:text-primary-400">
               {formatPqPercent(unit.participationQuota)}
             </dd>
           </div>
           <div className="flex justify-between text-xs border-b border-border-default/60 pb-1">
-            <dt className="text-surface-500">Use type</dt>
+            <dt className="text-fg-secondary">Use type</dt>
             <dd className="tabular-nums font-mono text-fg-primary">
               {unit.useType}
             </dd>
           </div>
           <div className="flex justify-between text-xs border-b border-border-default/60 pb-1">
-            <dt className="text-surface-500">Floor level</dt>
+            <dt className="text-fg-secondary">Floor level</dt>
             <dd className="tabular-nums font-mono text-fg-primary">
               {unit.floorLevel ?? '—'}
             </dd>
           </div>
           <div className="flex justify-between text-xs border-b border-border-default/60 pb-1">
-            <dt className="text-surface-500">Municipal roll value</dt>
+            <dt className="text-fg-secondary">Municipal roll value</dt>
             <dd className="tabular-nums font-mono text-fg-primary">
               {unitVal !== null ? (
                 <span>
@@ -1019,7 +1019,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
             </dd>
           </div>
           <div className="flex justify-between text-xs border-b border-border-default/60 pb-1">
-            <dt className="text-surface-500">CoCT monthly rates (FY2025)</dt>
+            <dt className="text-fg-secondary">CoCT monthly rates (FY2025)</dt>
             <dd className="tabular-nums font-mono text-fg-primary">
               {unitRatesPending
                 ? 'Pending municipal roll valuation (MPRA s10(1))'
@@ -1031,20 +1031,20 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
           {holding && (
             <>
               <div className="flex justify-between text-xs border-b border-border-default/60 pb-1">
-                <dt className="text-surface-500">Monthly Admin Levy (Modeled)</dt>
+                <dt className="text-fg-secondary">Monthly Admin Levy (Modeled)</dt>
                 <dd className="tabular-nums font-mono text-fg-primary">
                   {formatZar(holding.monthlyAdminLevyZar, { fallback: '—' })}
                 </dd>
               </div>
               <div className="flex justify-between text-xs border-b border-border-default/60 pb-1">
-                <dt className="text-surface-500">CSOS 10-Yr Reserve (STSMA Reg 2)</dt>
+                <dt className="text-fg-secondary">CSOS 10-Yr Reserve (STSMA Reg 2)</dt>
                 <dd className="tabular-nums font-mono text-fg-primary">
                   {formatZar(holding.monthlyReserveContributionZar, { fallback: '—' })}
                 </dd>
               </div>
               {holding.monthlySpecialLevyZar > 0 && (
                 <div className="flex justify-between text-xs border-b border-border-default/60 pb-1">
-                  <dt className="text-surface-500">Special Levy Share (Monthly)</dt>
+                  <dt className="text-fg-secondary">Special Levy Share (Monthly)</dt>
                   <dd className="tabular-nums font-mono text-fg-primary">
                     {formatZar(holding.monthlySpecialLevyZar, { fallback: '—' })}
                   </dd>
@@ -1061,7 +1061,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
             </>
           )}
           <div className="flex flex-col gap-1.5 text-xs pb-1">
-            <dt className="text-surface-500">Exclusive use areas</dt>
+            <dt className="text-fg-secondary">Exclusive use areas</dt>
             <dd className="flex flex-wrap gap-1.5">
               {unit.exclusiveUseAreas.length > 0 ? (
                 unit.exclusiveUseAreas.map((eua) => {
@@ -1102,7 +1102,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
             size="sm"
             disabled={isExportingPdf}
             onClick={() => void handleExportStrataBuyerPack(unit.id)}
-            className="min-h-[44px] w-full text-xs font-semibold bg-primary-600 hover:bg-primary-700 text-surface-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="min-h-[44px] w-full text-xs font-semibold bg-primary-600 hover:bg-primary-700 text-fg-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <Download className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
             {isExportingPdf
