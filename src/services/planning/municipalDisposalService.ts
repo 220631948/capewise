@@ -8,25 +8,30 @@
  *   via cctOpenDataClient, queries nearby MyCiTi stations and parking zones
  *   within a local EPSG:4326 bounding box, and orchestrates live
  *   HousingSuitabilityService, DevelopmentRightsService, UdzTaxService,
- *   and coctFY2025() rates underwriting.
+ *   and FY2026/27 post-SAPOA computeCoctRates() rates underwriting strictly
+ *   on verified General Valuation Roll values.
  *
  * RESPONSIBILITIES:
- *   - Parse and normalize raw ArcGIS table rows from `cct-property-disposals`
+ *   - Parse and normalize raw ArcGIS table rows from `cct-property-disposals`,
+ *     extracting structured MFMA s14 / MATR 2008 / public-place closure gates
+ *     without inventing missing Council resolution numbers or dates
  *   - Filter disposal rows by suburb, disposal method, reserve price band, and search query
  *   - Resolve a single selected erf on demand via resolveParcelByErf with EPSG:4326
  *     and Null-Island [0, 0] validation
  *   - Mark unmatched erven explicitly as UNMATCHED_CADASTRE with Unavailable metrics
  *   - Query `cct-myciti-stations` and `cct-parking-zones` within a local bbox via
  *     queryOpenDatasetGeoJson and surface partial failures without dropping results
- *   - Compute permissible GFA, parking relief, Section 13quat UDZ eligibility,
- *     FY2025 municipal rates via coctFY2025(), and reserve price per bulk m²
+ *   - Compute permissible GFA (failing closed on public/unverified zones), parking relief,
+ *     Section 13quat UDZ eligibility, FY2026/27 post-SAPOA rates via computeCoctRates()
+ *     strictly on verified GV roll values, and reserve price per bulk m²
  *   - Build pre-filled AddDealDialog initialData for promotion into /app/deals
+ *     with accurate confidence tiers and statutory gate findings
  *
  * ARCHITECTURE ROLE:
  *   Domain orchestration service consumed by MunicipalDisposalsPanel inside PlanningPage.
  *
  * KEY ELEMENTS:
- *   - MunicipalDisposalRecord, MunicipalDisposalScreeningResult
+ *   - MunicipalDisposalRecord, MunicipalDisposalScreeningResult, MunicipalDisposalStatutoryGates
  *   - parseDisposalRow, filterDisposalRecords, buildLocalBbox
  *   - screenMunicipalDisposalParcel, buildDealInitialDataFromDisposal
  *
@@ -37,7 +42,7 @@
  *   - @/services/planning/HousingSuitabilityService
  *   - @/services/planning/DevelopmentRightsService
  *   - @/services/tax/UdzTaxService
- *   - @/services/municipalRatesService (coctFY2025)
+ *   - @/services/municipalRatesService (computeCoctRates)
  *
  * DATA FLOW:
  *   Input:
@@ -46,13 +51,18 @@
  *     MunicipalDisposalScreeningResult and pre-filled AddDealDialog initialData
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Fail-closed municipal disposal underwriting — separated GV roll valuation
+ *     from auction reserve price, migrated rates to FY2026/27 post-SAPOA computeCoctRates(),
+ *     blocked fallback/public-zone bulk and reserve/bulk m², added structured MFMA s14(2) /
+ *     MATR 2008 / public-place closure statutory gates, and downgraded unconfirmed confidence tiers.
  *   - Created 2026-12-29 to embed municipal disposal screening inside /app/planning
  *     and /app/deals without adding new backend endpoints or top-level routes.
  *
  * AI AGENT NOTES:
  *   - Strictly enforce EPSG:4326 [longitude, latitude] and reject [0, 0] Null Island.
- *   - Always delegate FY2025 municipal rates to coctFY2025(); never hardcode factors.
- *   - Never fabricate zoning, extent, or reserve price — emit null so UI shows Unavailable.
+ *   - Always delegate FY2026/27 municipal rates to computeCoctRates() strictly on verified
+ *     GV roll values (MPRA Act 6 of 2004 Sections 30 & 46); never pass auction reserve prices.
+ *   - Never fabricate zoning, extent, reserve price, Council resolutions, or public-zone bulk.
  * ============================================================
  */
 
@@ -76,19 +86,36 @@ import {
 } from '@/services/planning/HousingSuitabilityService';
 import {
   DevelopmentRightsService,
+  isPublicRezoningRequiredZone,
   type DevelopmentRightsResult,
 } from '@/services/planning/DevelopmentRightsService';
 import { UdzTaxService } from '@/services/tax/UdzTaxService';
-import { coctFY2025 } from '@/services/municipalRatesService';
+import {
+  computeCoctRates,
+  type CoctRatesCategory,
+  type ComputeCoctRatesResult,
+} from '@/services/municipalRatesService';
 import type { OpenDatasetFeaturePayload, OpenDatasetItem, OpenDatasetTableRow } from '@/types/openData';
 import type { HousingSuitabilityScore, HousingSuitabilityWeights } from '@/types/planning';
 import type { UdzEligibilityResult } from '@/types/tax';
-import type { ValuationMatrixResult } from '@/types/spatial';
 import type { AddDealDialogProps } from '@/components/deals/AddDealDialog';
 import type { SpatialFindingSnapshot } from '@/types/domain';
 import { DataConfidenceTier } from '@/types/confidence';
 
 export type ReservePriceBand = 'all' | 'under_1m' | '1m_to_5m' | '5m_to_20m' | 'over_20m' | 'unavailable';
+
+export type StatutoryGateStatus = 'confirmed' | 'unverified' | 'not_applicable';
+
+export interface MunicipalDisposalStatutoryGates {
+  /** MFMA Act 56 of 2003 Section 14(2) Council determination gate */
+  mfmaSection14CouncilDetermination: StatutoryGateStatus;
+  /** Explicit Council resolution reference from source attributes, or null when omitted */
+  councilResolutionRef: string | null;
+  /** MATR 2008 (GN R.878) public participation and fair-market valuation gate */
+  matrPublicParticipation: StatutoryGateStatus;
+  /** Statutory public-place closure & rezoning gate (applicable for OS/TR/CO/UT public zones) */
+  publicPlaceClosureStatus: StatutoryGateStatus;
+}
 
 export interface MunicipalDisposalRecord {
   id: string;
@@ -101,6 +128,7 @@ export interface MunicipalDisposalRecord {
   address: string | null;
   status: string | null;
   auctionDate: string | null;
+  statutoryGates: MunicipalDisposalStatutoryGates;
   rawAttributes: OpenDatasetTableRow;
 }
 
@@ -134,11 +162,13 @@ export interface MunicipalDisposalScreeningResult {
   coordinates: [number, number] | null;
   zoningCode: string | null;
   extentM2: number | null;
+  municipalValuationZar: number | null;
+  statutoryGates: MunicipalDisposalStatutoryGates;
   transit: TransitProximitySummary;
   parking: ParkingZoneSummary;
   developmentRights: DevelopmentRightsResult | null;
   udzEligibility: UdzEligibilityResult | null;
-  municipalRates: ValuationMatrixResult | null;
+  municipalRates: ComputeCoctRatesResult | null;
   reservePricePerBulkSqmZar: number | null;
   suitabilityScore: HousingSuitabilityScore | null;
   partialFailures: string[];
@@ -197,9 +227,62 @@ function normalizeErfNumber(value: unknown): string | null {
   return raw;
 }
 
+function parseExplicitGateConfirmation(value: unknown): boolean {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    return (
+      normalized === 'confirmed' ||
+      normalized === 'approved' ||
+      normalized === 'completed' ||
+      normalized === 'closed' ||
+      normalized === 'yes' ||
+      normalized === 'true'
+    );
+  }
+  return false;
+}
+
+function mapZoningToCoctRatesCategory(zoningCode: string): CoctRatesCategory {
+  const zoningUpper = zoningCode.trim().toUpperCase();
+  const zoningLower = zoningUpper.toLowerCase();
+  const codeToken = zoningUpper.split(/[\s-]+/)[0] || '';
+
+  if (
+    zoningLower.includes('industrial') ||
+    codeToken.startsWith('GI') ||
+    codeToken === 'LI' ||
+    codeToken.startsWith('IN')
+  ) {
+    return 'industrial';
+  }
+
+  if (
+    zoningLower.includes('business') ||
+    zoningLower.includes('mixed') ||
+    zoningLower.includes('commercial') ||
+    codeToken.startsWith('GB') ||
+    codeToken.startsWith('LB') ||
+    codeToken.startsWith('MU')
+  ) {
+    return 'commercial';
+  }
+
+  return 'residential';
+}
+
+export function areStatutoryGatesConfirmed(gates: MunicipalDisposalStatutoryGates): boolean {
+  return (
+    gates.mfmaSection14CouncilDetermination === 'confirmed' &&
+    gates.matrPublicParticipation === 'confirmed' &&
+    gates.publicPlaceClosureStatus !== 'unverified'
+  );
+}
+
 /**
  * Normalizes a raw ArcGIS table row from `cct-property-disposals` into a typed
- * MunicipalDisposalRecord without fabricating missing reserve prices or erf numbers.
+ * MunicipalDisposalRecord without fabricating missing reserve prices, erf numbers,
+ * or statutory approval dates / Council resolution numbers.
  */
 export function parseDisposalRow(
   row: OpenDatasetTableRow,
@@ -241,6 +324,28 @@ export function parseDisposalRow(
   const statusRaw = pickField(row, ['STATUS', 'DISPOSAL_STATUS', 'STAGE']);
   const auctionDateRaw = pickField(row, ['AUCTION_DATE', 'CLOSING_DATE', 'DISPOSAL_DATE', 'DATE']);
 
+  const councilResolutionRaw = pickField(row, [
+    'COUNCIL_RESOLUTION',
+    'COUNCIL_RES_NO',
+    'COUNCIL_RESOLUTION_NO',
+    'MFMA_S14_RESOLUTION',
+  ]);
+  const mfmaS14Raw = pickField(row, [
+    'MFMA_S14_STATUS',
+    'MFMA_SECTION_14',
+    'COUNCIL_APPROVAL_STATUS',
+  ]);
+  const matrPublicPartRaw = pickField(row, [
+    'MATR_PUBLIC_PARTICIPATION',
+    'PUBLIC_PARTICIPATION_STATUS',
+    'MATR_STATUS',
+  ]);
+  const publicClosureRaw = pickField(row, [
+    'PUBLIC_PLACE_CLOSURE',
+    'PUBLIC_CLOSURE_STATUS',
+    'CLOSURE_STATUS',
+  ]);
+
   let auctionDate: string | null = null;
   if (typeof auctionDateRaw === 'number' && Number.isFinite(auctionDateRaw) && auctionDateRaw > 0) {
     const parsedDate = new Date(auctionDateRaw);
@@ -251,6 +356,25 @@ export function parseDisposalRow(
     auctionDate = auctionDateRaw.trim();
   }
 
+  const zoningCode = zoningRaw ? String(zoningRaw).trim() : null;
+  const councilResolutionRef = councilResolutionRaw ? String(councilResolutionRaw).trim() : null;
+  const mfmaSection14CouncilDetermination: StatutoryGateStatus =
+    councilResolutionRef || parseExplicitGateConfirmation(mfmaS14Raw)
+      ? 'confirmed'
+      : 'unverified';
+  const matrPublicParticipation: StatutoryGateStatus = parseExplicitGateConfirmation(
+    matrPublicPartRaw
+  )
+    ? 'confirmed'
+    : 'unverified';
+  const publicPlaceClosureStatus: StatutoryGateStatus = parseExplicitGateConfirmation(
+    publicClosureRaw
+  )
+    ? 'confirmed'
+    : isPublicRezoningRequiredZone(zoningCode)
+      ? 'unverified'
+      : 'not_applicable';
+
   return {
     id: objectId !== null ? `disposal-${String(objectId).trim()}` : `disposal-row-${index + 1}`,
     erfNumber,
@@ -258,10 +382,16 @@ export function parseDisposalRow(
     disposalMethod: methodRaw ? String(methodRaw).trim() : 'Unspecified',
     reservePriceZar,
     extentM2,
-    zoningCode: zoningRaw ? String(zoningRaw).trim() : null,
+    zoningCode,
     address: addressRaw ? String(addressRaw).trim() : null,
     status: statusRaw ? String(statusRaw).trim() : null,
     auctionDate,
+    statutoryGates: {
+      mfmaSection14CouncilDetermination,
+      councilResolutionRef,
+      matrPublicParticipation,
+      publicPlaceClosureStatus,
+    },
     rawAttributes: row,
   };
 }
@@ -414,6 +544,8 @@ function buildUnmatchedResult(
     coordinates: null,
     zoningCode: disposal.zoningCode,
     extentM2: disposal.extentM2,
+    municipalValuationZar: null,
+    statutoryGates: { ...disposal.statutoryGates },
     transit: {
       status: 'unavailable',
       nearestStationName: null,
@@ -574,20 +706,50 @@ export async function screenMunicipalDisposalParcel(
     partialFailures.push('SARS Section 13quat UDZ boundary evaluation unavailable');
   }
 
-  const valuationBasisZar =
-    disposal.reservePriceZar ?? resolvedParcel.municipalValuationZar ?? null;
-  const municipalRates =
-    valuationBasisZar && valuationBasisZar > 0 && zoningCode
-      ? coctFY2025(valuationBasisZar, zoningCode)
+  // MPRA Act 6 of 2004 Sections 30 & 46: municipal property rates apply strictly to
+  // the General Valuation Roll market value, never to an auction reserve price.
+  const municipalValuationZar =
+    typeof resolvedParcel.municipalValuationZar === 'number' &&
+    Number.isFinite(resolvedParcel.municipalValuationZar) &&
+    resolvedParcel.municipalValuationZar > 0
+      ? resolvedParcel.municipalValuationZar
       : null;
 
+  const municipalRates =
+    municipalValuationZar !== null && zoningCode
+      ? computeCoctRates({
+          marketValueZar: municipalValuationZar,
+          category: mapZoningToCoctRatesCategory(zoningCode),
+          includeFixedUtilities: false,
+        })
+      : null;
+
+  const isBulkBlocked =
+    !developmentRights ||
+    developmentRights.rightsSource === 'fallback_unverified' ||
+    developmentRights.requiresRezoning ||
+    developmentRights.maxGfaSqm <= 0;
+
   const reservePricePerBulkSqmZar =
+    !isBulkBlocked &&
     disposal.reservePriceZar &&
     disposal.reservePriceZar > 0 &&
     developmentRights &&
     developmentRights.maxGfaSqm > 0
       ? Math.round(disposal.reservePriceZar / developmentRights.maxGfaSqm)
       : null;
+
+  const requiresPublicClosure =
+    Boolean(developmentRights?.requiresRezoning) || isPublicRezoningRequiredZone(zoningCode);
+  const statutoryGates: MunicipalDisposalStatutoryGates = {
+    ...disposal.statutoryGates,
+    publicPlaceClosureStatus:
+      disposal.statutoryGates.publicPlaceClosureStatus === 'confirmed'
+        ? 'confirmed'
+        : requiresPublicClosure
+          ? 'unverified'
+          : 'not_applicable',
+  };
 
   const spatialContext: HousingSuitabilitySpatialContext = {
     isMunicipalDisposal: true,
@@ -627,6 +789,8 @@ export async function screenMunicipalDisposalParcel(
     coordinates: coords,
     zoningCode,
     extentM2,
+    municipalValuationZar,
+    statutoryGates,
     transit,
     parking,
     developmentRights,
@@ -656,18 +820,42 @@ export function buildDealInitialDataFromDisposal(
     (disposal.erfNumber ? `Erf ${disposal.erfNumber}, ${suburbLabel}` : suburbLabel);
 
   const nowIso = screening?.screenedAt ?? new Date().toISOString();
+  const effectiveGates: MunicipalDisposalStatutoryGates =
+    screening?.statutoryGates ?? disposal.statutoryGates;
+  const gatesConfirmed = areStatutoryGatesConfirmed(effectiveGates);
+  const isBlockedBulk = Boolean(
+    screening?.developmentRights &&
+      (screening.developmentRights.rightsSource === 'fallback_unverified' ||
+        screening.developmentRights.requiresRezoning)
+  );
+  const requiresPublicZoneRezoning =
+    isBlockedBulk ||
+    effectiveGates.publicPlaceClosureStatus === 'unverified' ||
+    isPublicRezoningRequiredZone(screening?.zoningCode ?? disposal.zoningCode);
+
+  const gateStatusSummary = [
+    `MFMA Section 14(2) Council determination: ${effectiveGates.mfmaSection14CouncilDetermination}${
+      effectiveGates.councilResolutionRef ? ` (${effectiveGates.councilResolutionRef})` : ''
+    }`,
+    `MATR 2008 (GN R.878) public participation: ${effectiveGates.matrPublicParticipation}`,
+    effectiveGates.publicPlaceClosureStatus !== 'not_applicable'
+      ? `Public-place closure: ${effectiveGates.publicPlaceClosureStatus}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join('; ');
 
   const spatialFindings: SpatialFindingSnapshot[] = [
     {
       id: `matr-disposal-${disposal.id}`,
       title: 'Municipal Land Disposal (MATR)',
-      tier: DataConfidenceTier.VERIFIED,
+      tier: gatesConfirmed ? DataConfidenceTier.VERIFIED : DataConfidenceTier.ESTIMATED,
       source: 'City of Cape Town — Property Management Directorate (cct-property-disposals)',
       details: `Method: ${disposal.disposalMethod}. Reserve price: ${
         disposal.reservePriceZar
           ? `R ${disposal.reservePriceZar.toLocaleString('en-ZA')}`
           : 'Unavailable'
-      }.`,
+      }. Statutory gates — ${gateStatusSummary}.`,
       timestamp: nowIso,
     },
   ];
@@ -686,18 +874,29 @@ export function buildDealInitialDataFromDisposal(
   }
 
   if (screening?.developmentRights) {
-    spatialFindings.push({
-      id: `matr-bulk-${disposal.id}`,
-      title: `DMS Bulk Rights (${screening.developmentRights.zoningCode})`,
-      tier: DataConfidenceTier.COMPUTED,
-      source: 'CoCT Development Management Scheme (DMS 2015)',
-      details: `Permissible GFA: ${screening.developmentRights.maxGfaSqm.toLocaleString('en-ZA')} m² | Parking zone: ${screening.developmentRights.parkingStandard.zone} (${screening.developmentRights.parkingStandard.totalBaysRequired} bays required)${
-        screening.reservePricePerBulkSqmZar
-          ? ` | Reserve / bulk m²: R ${screening.reservePricePerBulkSqmZar.toLocaleString('en-ZA')}`
-          : ''
-      }.`,
-      timestamp: nowIso,
-    });
+    if (isBlockedBulk) {
+      spatialFindings.push({
+        id: `matr-rezoning-${disposal.id}`,
+        title: 'Rezoning Required (Public Zone)',
+        tier: DataConfidenceTier.UNAVAILABLE,
+        source: 'CoCT Development Management Scheme (DMS 2015)',
+        details: `Zone ${screening.developmentRights.zoningCode} carries zero as-of-right developable bulk. Public-place closure and formal rezoning required prior to commercial underwriting; reserve price per bulk m² omitted.`,
+        timestamp: nowIso,
+      });
+    } else {
+      spatialFindings.push({
+        id: `matr-bulk-${disposal.id}`,
+        title: `DMS Bulk Rights (${screening.developmentRights.zoningCode})`,
+        tier: DataConfidenceTier.COMPUTED,
+        source: 'CoCT Development Management Scheme (DMS 2015)',
+        details: `Permissible GFA: ${screening.developmentRights.maxGfaSqm.toLocaleString('en-ZA')} m² | Parking zone: ${screening.developmentRights.parkingStandard.zone} (${screening.developmentRights.parkingStandard.totalBaysRequired} bays required)${
+          screening.reservePricePerBulkSqmZar
+            ? ` | Reserve / bulk m²: R ${screening.reservePricePerBulkSqmZar.toLocaleString('en-ZA')}`
+            : ''
+        }.`,
+        timestamp: nowIso,
+      });
+    }
   }
 
   if (screening?.udzEligibility) {
@@ -734,13 +933,25 @@ export function buildDealInitialDataFromDisposal(
         ? `R ${disposal.reservePriceZar.toLocaleString('en-ZA')}`
         : 'Unavailable'
     }`,
+    `Municipal Valuation Roll (GV): ${
+      screening?.municipalValuationZar
+        ? `R ${screening.municipalValuationZar.toLocaleString('en-ZA')}`
+        : 'Unavailable (auction reserve price is not a GV roll valuation)'
+    }`,
+    `Statutory Gates: ${gateStatusSummary}`,
     `Cadastre Status: ${screening?.matchStatus ?? 'UNSCREENED'}`,
   ];
 
   if (screening?.developmentRights) {
-    notesLines.push(
-      `Permissible GFA: ${screening.developmentRights.maxGfaSqm.toLocaleString('en-ZA')} m² (${screening.developmentRights.zoningCode}, Parking: ${screening.developmentRights.parkingStandard.zone})`
-    );
+    if (isBlockedBulk) {
+      notesLines.push(
+        `Bulk Rights: Rezoning Required (Public Zone) — ${screening.developmentRights.zoningCode} has zero as-of-right developable GFA; reserve/bulk m² omitted`
+      );
+    } else {
+      notesLines.push(
+        `Permissible GFA: ${screening.developmentRights.maxGfaSqm.toLocaleString('en-ZA')} m² (${screening.developmentRights.zoningCode}, Parking: ${screening.developmentRights.parkingStandard.zone})`
+      );
+    }
   }
   if (screening?.reservePricePerBulkSqmZar) {
     notesLines.push(
@@ -762,12 +973,17 @@ export function buildDealInitialDataFromDisposal(
     );
   }
   notesLines.push(
-    'Disclaimer: Advisory screening under City of Cape Town Open Data Policy, GV2025 valuation bands, and Municipal Asset Transfer Regulations (MATR).'
+    'Disclaimer: Advisory screening under City of Cape Town Open Data Policy, FY2026/27 post-SAPOA tariffs (General Valuation Roll required per MPRA Sections 30 & 46), MFMA Act 56 of 2003 Section 14(2), and MATR 2008 (GN R.878).'
   );
 
   const isHighPriority =
     Boolean(screening?.udzEligibility?.isEligible) ||
     screening?.suitabilityScore?.tier === 'High Priority';
+
+  const hasVerifiedGvRoll =
+    typeof screening?.municipalValuationZar === 'number' &&
+    Number.isFinite(screening.municipalValuationZar) &&
+    screening.municipalValuationZar > 0;
 
   return {
     projectName: `MATR Disposal — Erf ${erfLabel} (${suburbLabel})`,
@@ -781,9 +997,11 @@ export function buildDealInitialDataFromDisposal(
     coordinates: screening?.coordinates ?? undefined,
     areaSqm: screening?.extentM2 ?? undefined,
     areaTier: screening?.extentM2 ? DataConfidenceTier.COMPUTED : DataConfidenceTier.UNAVAILABLE,
-    valuationTier: disposal.reservePriceZar
+    valuationTier: hasVerifiedGvRoll
       ? DataConfidenceTier.VERIFIED
       : DataConfidenceTier.UNAVAILABLE,
+    isMunicipalDisposal: true,
+    requiresPublicZoneRezoning,
     spatialFindings,
     notes: notesLines.join('\n'),
   };

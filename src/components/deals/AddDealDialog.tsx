@@ -44,6 +44,7 @@
  *     New DealRecord written to Firestore; optional redirection to /app/deals
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added municipal disposal due diligence checklist rules: MFMA Section 14(2) & MATR Approval Verification for municipal disposals, Public Place Closure & Rezoning Audit for public-zone disposals, and General Valuation Roll verification when GV roll data is unavailable.
  *   - Canonical 10-stage pipeline support matching domain.ts
  *   - Form fields include priority, target close date, and investment notes
  *   - Direct integration into RightDetailDrawer and CadastreDataTableModal
@@ -64,6 +65,7 @@ import { useNavigate } from 'react-router';
 import { useDeals, type DealMutationResult } from '@/hooks/useDeals';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { coctFY2025 } from '@/services/municipalRatesService';
+import { isPublicRezoningRequiredZone } from '@/services/planning/DevelopmentRightsService';
 import { COCT_DMS_ZONING_OPTIONS } from '@/utils/zoningLookup';
 import {
   buildZoningEnvelopeFromCode,
@@ -120,6 +122,8 @@ export interface AddDealDialogProps {
     areaSqm?: number;
     areaTier?: DataConfidenceTier;
     valuationTier?: DataConfidenceTier;
+    isMunicipalDisposal?: boolean;
+    requiresPublicZoneRezoning?: boolean;
     zoningEnvelope?: ZoningEnvelopeSnapshot;
     spatialFindings?: SpatialFindingSnapshot[];
   };
@@ -345,7 +349,7 @@ const AddDealDialogInner: React.FC<
         title: 'Municipal Valuation Roll Verification',
         category: 'statutory',
         status: 'pending',
-        notes: 'Parcel valuation is unlisted or 0 on GV2025 roll. Obtain official section 49 certificate or private desktop valuation.',
+        notes: 'Parcel General Valuation Roll value is unavailable or 0. Obtain official MPRA Section 49 certificate or valuation roll extract prior to underwriting municipal rates.',
         requiredForStage: 'site_analysis',
       });
     }
@@ -361,7 +365,8 @@ const AddDealDialogInner: React.FC<
       });
     }
 
-    const hasHeritageFinding = (initialData?.spatialFindings ?? []).some(f => 
+    const spatialFindingsList = initialData?.spatialFindings ?? [];
+    const hasHeritageFinding = spatialFindingsList.some(f => 
       f.title.toLowerCase().includes('heritage') || 
       f.title.toLowerCase().includes('hpoz') || 
       f.details.toLowerCase().includes('hpoz')
@@ -373,6 +378,44 @@ const AddDealDialogInner: React.FC<
         category: 'environmental',
         status: 'pending',
         notes: 'Property falls within or intersects an HPOZ conservation buffer. Review Section 162 municipal heritage consent requirements.',
+        requiredForStage: 'site_analysis',
+      });
+    }
+
+    const isMunicipalDisposalDeal =
+      Boolean(initialData?.isMunicipalDisposal) ||
+      spatialFindingsList.some(
+        (f) =>
+          f.id.startsWith('matr-disposal-') ||
+          f.title.toLowerCase().includes('municipal land disposal') ||
+          f.title.toLowerCase().includes('(matr)')
+      );
+    if (isMunicipalDisposalDeal) {
+      dueDiligenceChecklist.push({
+        id: `dd-mfma-matr-${Date.now()}-5`,
+        title: 'MFMA Section 14(2) & MATR Approval Verification',
+        category: 'statutory',
+        status: 'pending',
+        notes: 'Confirm City of Cape Town Council determination under MFMA Act 56 of 2003 Section 14(2) and MATR 2008 (GN R.878) public participation and fair-market valuation approvals in the official auction pack.',
+        requiredForStage: 'due_diligence',
+      });
+    }
+
+    const isPublicZoneDisposal =
+      Boolean(initialData?.requiresPublicZoneRezoning) ||
+      spatialFindingsList.some(
+        (f) =>
+          f.id.startsWith('matr-rezoning-') ||
+          f.title.toLowerCase().includes('rezoning required (public zone)')
+      ) ||
+      (isMunicipalDisposalDeal && isPublicRezoningRequiredZone(normalizedZoningCode));
+    if (isPublicZoneDisposal) {
+      dueDiligenceChecklist.push({
+        id: `dd-public-zone-${Date.now()}-6`,
+        title: 'Public Place Closure & Rezoning Audit',
+        category: 'legal',
+        status: 'pending',
+        notes: 'Parcel is zoned as a public open space, transport, community, or utility erf with zero as-of-right commercial bulk. Verify statutory public-place closure and formal rezoning pathway prior to bidding.',
         requiredForStage: 'site_analysis',
       });
     }

@@ -7,8 +7,8 @@
  *   `cct-property-disposals` records by suburb, disposal method, and
  *   reserve price, resolves a single selected erf on demand via
  *   cctOpenDataClient, and displays live DevelopmentRightsService,
- *   UdzTaxService, coctFY2025(), and HousingSuitabilityService results
- *   with 1-click promotion into AddDealDialog (/app/deals).
+ *   UdzTaxService, FY2026/27 post-SAPOA computeCoctRates(), and HousingSuitabilityService
+ *   results with 1-click promotion into AddDealDialog (/app/deals).
  *
  * RESPONSIBILITIES:
  *   - Load `cct-property-disposals` via queryOpenDatasetTable (f=json)
@@ -17,10 +17,11 @@
  *   - Filter by debounced search (>=300ms), SUBURB, DISPOSAL_METHOD, and RESERVE_PRICE_ZAR
  *   - Resolve selected erf on demand, mark unmatched erven as UNMATCHED_CADASTRE
  *     with Unavailable metrics, and guard against out-of-order async responses
- *   - Render permissible GFA, parking relief, Section 13quat UDZ eligibility,
- *     FY2025 rates via coctFY2025(), reserve price per bulk m², and MCDA breakdown
+ *   - Render permissible GFA (blocking public-zone fallback bulk), parking relief,
+ *     Section 13quat UDZ eligibility, FY2026/27 post-SAPOA rates strictly on verified
+ *     GV roll valuations, reserve price per bulk m², MFMA s14 / MATR gates, and MCDA breakdown
  *   - Open pre-filled AddDealDialog wired to useDeals for /app/deals persistence
- *   - Display City of Cape Town Open Data Policy attribution and GV2025 / MATR disclaimers
+ *   - Display City of Cape Town Open Data Policy attribution and FY2026/27 post-SAPOA / MATR disclaimers
  *
  * ARCHITECTURE ROLE:
  *   Embedded studio panel inside src/pages/app/PlanningPage.tsx (no new routes).
@@ -44,6 +45,9 @@
  *     Live disposal table, single-parcel underwriting card, and pre-filled DealRecord creation
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Updated rates KPI tile, banner, and footer disclaimers to FY2026/27
+ *     post-SAPOA tariffs strictly on verified GV roll values; added Rezoning Required
+ *     (Public Zone) bulk display and MFMA Section 14(2) / MATR 2008 statutory gate summary.
  *   - Created 2026-12-29 for embedded municipal disposal screening in /app/planning and /app/deals.
  *
  * AI AGENT NOTES:
@@ -446,10 +450,12 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
           </span>
         </div>
         <p className="text-[11px] text-fg-secondary leading-relaxed">
-          <strong>MATR &amp; GV2025 Notice:</strong> Municipal land disposals remain subject to the
-          Municipal Asset Transfer Regulations (MATR) and City of Cape Town Council approval. Municipal
-          rates estimates use City of Cape Town FY2025 / GV2025 valuation bands for indicative
-          screening only and do not constitute an official valuation certificate or bid confirmation.
+          <strong>MFMA Section 14(2), MATR 2008 &amp; FY2026/27 Rates Notice:</strong> Municipal land
+          disposals remain subject to MFMA Act 56 of 2003 Section 14(2) Council determinations and
+          Municipal Asset Transfer Regulations (MATR 2008, GN R.878) public-participation gates.
+          Municipal rates estimates apply City of Cape Town FY2026/27 post-SAPOA uniform tariffs
+          strictly to verified General Valuation Roll values (never auction reserve prices) and do
+          not constitute an official valuation certificate or bid confirmation.
         </p>
       </div>
 
@@ -896,57 +902,134 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
                   )}
 
                   {/* Key Underwriting KPIs */}
-                  <div className="grid grid-cols-2 gap-3 text-xs">
-                    <div className="p-3 rounded-lg border border-border-default bg-muted/40">
-                      <span className="text-[10px] uppercase font-bold text-fg-secondary block">
-                        Reserve Price
-                      </span>
-                      <span className="text-sm font-bold font-mono tabular-nums text-fg-primary">
-                        {formatZar(selectedRecord.reservePriceZar)}
+                  {(() => {
+                    const isPublicZoneBlocked = Boolean(
+                      screeningResult.developmentRights &&
+                        (screeningResult.developmentRights.requiresRezoning ||
+                          screeningResult.developmentRights.rightsSource === 'fallback_unverified')
+                    );
+                    return (
+                      <div className="grid grid-cols-2 gap-3 text-xs">
+                        <div className="p-3 rounded-lg border border-border-default bg-muted/40">
+                          <span className="text-[10px] uppercase font-bold text-fg-secondary block">
+                            Reserve Price
+                          </span>
+                          <span className="text-sm font-bold font-mono tabular-nums text-fg-primary">
+                            {formatZar(selectedRecord.reservePriceZar)}
+                          </span>
+                        </div>
+
+                        <div className="p-3 rounded-lg border border-border-default bg-muted/40">
+                          <span className="text-[10px] uppercase font-bold text-fg-secondary block">
+                            Reserve / Bulk m²
+                          </span>
+                          <span className="text-sm font-bold font-mono tabular-nums text-primary-600 dark:text-primary-400">
+                            {screeningResult.reservePricePerBulkSqmZar
+                              ? `${formatZar(screeningResult.reservePricePerBulkSqmZar)} / m²`
+                              : 'Unavailable'}
+                          </span>
+                          {isPublicZoneBlocked && (
+                            <span className="text-[10px] text-state-warning block">
+                              Omitted — rezoning required
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="p-3 rounded-lg border border-border-default bg-muted/40">
+                          <span className="text-[10px] uppercase font-bold text-fg-secondary block">
+                            Permissible GFA ({screeningResult.zoningCode || 'Zoning Unavailable'})
+                          </span>
+                          <span
+                            className={cn(
+                              'text-sm font-bold font-mono tabular-nums',
+                              isPublicZoneBlocked ? 'text-state-warning' : 'text-fg-primary'
+                            )}
+                          >
+                            {isPublicZoneBlocked
+                              ? 'Rezoning Required (Public Zone)'
+                              : screeningResult.developmentRights
+                                ? `${screeningResult.developmentRights.maxGfaSqm.toLocaleString('en-ZA')} m²`
+                                : 'Unavailable'}
+                          </span>
+                          {screeningResult.extentM2 && (
+                            <span className="text-[10px] text-fg-secondary block font-mono">
+                              Erf extent: {screeningResult.extentM2.toLocaleString('en-ZA')} m²
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="p-3 rounded-lg border border-border-default bg-muted/40">
+                          <span className="text-[10px] uppercase font-bold text-fg-secondary block">
+                            Est. Monthly Rates (FY2026/27)
+                          </span>
+                          <span className="text-sm font-bold font-mono tabular-nums text-fg-primary">
+                            {screeningResult.municipalRates
+                              ? `${formatZar(screeningResult.municipalRates.monthlyRatesZar)} / mo`
+                              : 'Unavailable (GV roll required)'}
+                          </span>
+                          <span className="text-[10px] text-fg-secondary block">
+                            {screeningResult.municipalRates
+                              ? `GV Roll ${formatZar(screeningResult.municipalRates.marketValueZar)} • ${screeningResult.municipalRates.category} (post-SAPOA)`
+                              : 'Requires GV roll valuation & zoning'}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Statutory Transfer Gates (MFMA s14(2) & MATR 2008) */}
+                  <div className="p-3 rounded-lg border border-border-default bg-elevated text-xs space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-fg-primary flex items-center gap-1.5">
+                        <ShieldAlert className="w-3.5 h-3.5 text-state-warning shrink-0" aria-hidden="true" />
+                        Statutory Transfer Gates (MFMA Section 14(2) &amp; MATR 2008)
                       </span>
                     </div>
-
-                    <div className="p-3 rounded-lg border border-border-default bg-muted/40">
-                      <span className="text-[10px] uppercase font-bold text-fg-secondary block">
-                        Reserve / Bulk m²
-                      </span>
-                      <span className="text-sm font-bold font-mono tabular-nums text-primary-600 dark:text-primary-400">
-                        {screeningResult.reservePricePerBulkSqmZar
-                          ? `${formatZar(screeningResult.reservePricePerBulkSqmZar)} / m²`
-                          : 'Unavailable'}
-                      </span>
-                    </div>
-
-                    <div className="p-3 rounded-lg border border-border-default bg-muted/40">
-                      <span className="text-[10px] uppercase font-bold text-fg-secondary block">
-                        Permissible GFA ({screeningResult.zoningCode || 'Zoning Unavailable'})
-                      </span>
-                      <span className="text-sm font-bold font-mono tabular-nums text-fg-primary">
-                        {screeningResult.developmentRights
-                          ? `${screeningResult.developmentRights.maxGfaSqm.toLocaleString('en-ZA')} m²`
-                          : 'Unavailable'}
-                      </span>
-                      {screeningResult.extentM2 && (
-                        <span className="text-[10px] text-fg-secondary block font-mono">
-                          Erf extent: {screeningResult.extentM2.toLocaleString('en-ZA')} m²
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-fg-secondary">
+                      <div>
+                        <span className="font-medium text-fg-primary">MFMA s14(2) Council:</span>{' '}
+                        <span
+                          className={cn(
+                            'font-mono uppercase text-[10px] font-bold',
+                            screeningResult.statutoryGates.mfmaSection14CouncilDetermination === 'confirmed'
+                              ? 'text-state-success'
+                              : 'text-state-warning'
+                          )}
+                        >
+                          {screeningResult.statutoryGates.mfmaSection14CouncilDetermination}
                         </span>
+                        {screeningResult.statutoryGates.councilResolutionRef
+                          ? ` (${screeningResult.statutoryGates.councilResolutionRef})`
+                          : ''}
+                      </div>
+                      <div>
+                        <span className="font-medium text-fg-primary">MATR Public Part.:</span>{' '}
+                        <span
+                          className={cn(
+                            'font-mono uppercase text-[10px] font-bold',
+                            screeningResult.statutoryGates.matrPublicParticipation === 'confirmed'
+                              ? 'text-state-success'
+                              : 'text-state-warning'
+                          )}
+                        >
+                          {screeningResult.statutoryGates.matrPublicParticipation}
+                        </span>
+                      </div>
+                      {screeningResult.statutoryGates.publicPlaceClosureStatus !== 'not_applicable' && (
+                        <div className="sm:col-span-2">
+                          <span className="font-medium text-fg-primary">Public-Place Closure &amp; Rezoning:</span>{' '}
+                          <span
+                            className={cn(
+                              'font-mono uppercase text-[10px] font-bold',
+                              screeningResult.statutoryGates.publicPlaceClosureStatus === 'confirmed'
+                                ? 'text-state-success'
+                                : 'text-state-warning'
+                            )}
+                          >
+                            {screeningResult.statutoryGates.publicPlaceClosureStatus}
+                          </span>
+                        </div>
                       )}
-                    </div>
-
-                    <div className="p-3 rounded-lg border border-border-default bg-muted/40">
-                      <span className="text-[10px] uppercase font-bold text-fg-secondary block">
-                        Est. Monthly Rates (FY2025)
-                      </span>
-                      <span className="text-sm font-bold font-mono tabular-nums text-fg-primary">
-                        {screeningResult.municipalRates
-                          ? `${formatZar(screeningResult.municipalRates.monthlyPropertyRatesZar)} / mo`
-                          : 'Unavailable'}
-                      </span>
-                      <span className="text-[10px] text-fg-secondary block">
-                        {screeningResult.municipalRates
-                          ? `${screeningResult.municipalRates.band.tier}`
-                          : 'Requires reserve price & zoning'}
-                      </span>
                     </div>
                   </div>
 
@@ -1091,9 +1174,11 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
                   <div className="pt-3 border-t border-border-default text-[11px] text-fg-secondary flex items-start gap-2">
                     <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-fg-secondary" aria-hidden="true" />
                     <p>
-                      Attribution: City of Cape Town Open Data Policy. GV2025 rates estimates and
-                      MATR disposal indicators are advisory only and must be verified against
-                      official municipal auction packs and title deeds.
+                      Attribution: City of Cape Town Open Data Policy. FY2026/27 post-SAPOA rates
+                      estimates (derived strictly from General Valuation Roll values per MPRA
+                      Sections 30 &amp; 46) and MFMA Section 14(2) / MATR 2008 indicators are
+                      advisory only and must be verified against official municipal auction packs
+                      and title deeds.
                     </p>
                   </div>
                 </div>

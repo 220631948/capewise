@@ -366,3 +366,111 @@ test('AddDealDialog blocks rapid double-click submissions and prevents closing w
     cleanup();
   }
 });
+
+test('AddDealDialog appends MFMA s14/MATR, GV roll verification, and public-zone closure checklist items for municipal disposals', async () => {
+  const { dom, container, cleanup } = setupDom();
+  const [{ createRoot }, { AddDealDialog }, { DataConfidenceTier }] = await Promise.all([
+    import('react-dom/client'),
+    import('../AddDealDialog'),
+    import('@/types/confidence'),
+  ]);
+  const root = createRoot(container);
+
+  const capturedPayloads: Array<{ evidenceDossier?: { dueDiligenceChecklist?: Array<{ title: string }> } }> = [];
+
+  const onCreateDeal = async (deal: { evidenceDossier?: { dueDiligenceChecklist?: Array<{ title: string }> } }) => {
+    capturedPayloads.push(deal);
+    return `deal-matr-${capturedPayloads.length}`;
+  };
+
+  try {
+    // 1. Commercial municipal disposal with missing GV roll valuation (valuationTier = UNAVAILABLE)
+    await act(async () => {
+      root.render(
+        React.createElement(
+          TestProviders,
+          null,
+          React.createElement(AddDealDialog, {
+            isOpen: true,
+            onClose: () => {},
+            initialData: {
+              projectName: 'MATR Disposal — Erf 10442 (Cape Town CBD)',
+              parcelId: 'cct-10442',
+              zoningCode: 'MU2',
+              value: 12_000_000,
+              valuationTier: DataConfidenceTier.UNAVAILABLE,
+              isMunicipalDisposal: true,
+              requiresPublicZoneRezoning: false,
+            },
+            onCreateDeal,
+          }),
+        ),
+      );
+    });
+
+    const form1 = dom.window.document.querySelector('form') as HTMLFormElement;
+    assert.ok(form1);
+    await act(async () => {
+      form1.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    assert.equal(capturedPayloads.length, 1);
+    const titles1 = (capturedPayloads[0].evidenceDossier?.dueDiligenceChecklist ?? []).map((i) => i.title);
+    assert.ok(
+      titles1.includes('MFMA Section 14(2) & MATR Approval Verification'),
+      'must include MFMA Section 14(2) & MATR Approval Verification'
+    );
+    assert.ok(
+      titles1.includes('Municipal Valuation Roll Verification'),
+      'must include Municipal Valuation Roll Verification when GV roll is unavailable'
+    );
+    assert.ok(
+      !titles1.includes('Public Place Closure & Rezoning Audit'),
+      'must not include Public Place Closure & Rezoning Audit for standard MU2 zone'
+    );
+
+    // 2. Public-zone (OS2) municipal disposal with missing GV roll valuation
+    await act(async () => {
+      root.render(
+        React.createElement(
+          TestProviders,
+          null,
+          React.createElement(AddDealDialog, {
+            isOpen: true,
+            onClose: () => {},
+            initialData: {
+              projectName: 'MATR Disposal — Erf 500-OS2 (Rondebosch)',
+              parcelId: 'cct-500-OS2',
+              zoningCode: 'OS2',
+              value: 5_000_000,
+              valuationTier: DataConfidenceTier.UNAVAILABLE,
+              isMunicipalDisposal: true,
+              requiresPublicZoneRezoning: true,
+            },
+            onCreateDeal,
+          }),
+        ),
+      );
+    });
+
+    const form2 = dom.window.document.querySelector('form') as HTMLFormElement;
+    assert.ok(form2);
+    await act(async () => {
+      form2.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    assert.equal(capturedPayloads.length, 2);
+    const titles2 = (capturedPayloads[1].evidenceDossier?.dueDiligenceChecklist ?? []).map((i) => i.title);
+    assert.ok(titles2.includes('MFMA Section 14(2) & MATR Approval Verification'));
+    assert.ok(titles2.includes('Municipal Valuation Roll Verification'));
+    assert.ok(
+      titles2.includes('Public Place Closure & Rezoning Audit'),
+      'must include Public Place Closure & Rezoning Audit for OS2 public-zone disposal'
+    );
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});

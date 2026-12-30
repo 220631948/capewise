@@ -41,6 +41,9 @@
  *     DevelopmentRightsResult (zoning, coverage, GFA, setbacks, secondaryDwelling, commercialBulk, parkingStandard, dmsScheduleVersion)
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added rightsSource and requiresRezoning provenance metadata;
+ *     public zones (OS1-OS3, TR1-TR2, CO1-CO2, UT) and unrecognized zones now fail
+ *     closed with zero developable bulk instead of fabricating fallback FAR/coverage.
  *   - 2026-12-29: Added DMS Item 137 per-guest-room hospitality parking schedule
  *     (calculateHospitalityParking) across Standard, PT1, and PT2 zones.
  *   - 2026-09-14: Created for Planning Scheme & Heritage Spatial Register Package (Task 2).
@@ -98,6 +101,23 @@ export interface CommercialBulkRights {
   coverageCeilingPct: number;
 }
 
+export type DevelopmentRightsSource = 'statutory_dms' | 'fallback_unverified';
+
+const PUBLIC_REZONING_ZONE_PATTERN =
+  /^(OS[1-3]?|TR[1-2]?|CO[1-2]|UT|UTILITY|TRANSPORT(?:\s*[12])?|PUBLIC\s+OPEN\s+SPACE|OPEN\s+SPACE(?:\s*[1-3])?|COMMUNITY(?:\s*[12])?)$/;
+
+/**
+ * Returns true when a zoning code represents a public open space, transport,
+ * community, or utility zone that requires formal rezoning / closure before
+ * commercial or residential bulk can be underwritten.
+ */
+export function isPublicRezoningRequiredZone(zoningCode: string | null | undefined): boolean {
+  if (!zoningCode || typeof zoningCode !== 'string') return false;
+  const cleaned = zoningCode.trim().toUpperCase();
+  if (!cleaned) return false;
+  return PUBLIC_REZONING_ZONE_PATTERN.test(cleaned);
+}
+
 export interface DevelopmentRightsResult {
   zoningCode: string;
   zoningCategory: 'Residential' | 'Commercial' | 'Industrial' | 'Mixed-Use' | 'Open Space' | 'Other';
@@ -105,6 +125,8 @@ export interface DevelopmentRightsResult {
   maxCoverageSqm: number;
   coveragePct: number;
   maxGfaSqm: number;
+  rightsSource: DevelopmentRightsSource;
+  requiresRezoning: boolean;
   secondaryDwelling: SecondaryDwellingFeasibility | null;
   commercialBulk: CommercialBulkRights | null;
   setbacks: {
@@ -150,6 +172,17 @@ export class DevelopmentRightsService {
 
     const rules = dmsScheduleRepository.getZoneRules(normalizedCode);
     const envelope = dmsScheduleRepository.resolveEnvelope(normalizedCode, safeErfArea);
+
+    if (isPublicRezoningRequiredZone(normalizedCode)) {
+      return this.evaluatePublicZoneFailClosed(
+        normalizedCode,
+        category,
+        safeErfArea,
+        parkingZone,
+        rules ? 'statutory_dms' : 'fallback_unverified',
+        envelope
+      );
+    }
 
     if (!rules || !envelope) {
       return this.evaluateUnknownZoneFallback(normalizedCode, category, safeErfArea, parkingZone);
@@ -299,6 +332,8 @@ export class DevelopmentRightsService {
       maxCoverageSqm,
       coveragePct: envelope.coveragePct,
       maxGfaSqm,
+      rightsSource: 'statutory_dms',
+      requiresRezoning: false,
       secondaryDwelling,
       commercialBulk: null,
       setbacks: {
@@ -345,6 +380,8 @@ export class DevelopmentRightsService {
       maxCoverageSqm,
       coveragePct: envelope.coveragePct,
       maxGfaSqm: maxPermissibleGfaSqm,
+      rightsSource: 'statutory_dms',
+      requiresRezoning: false,
       secondaryDwelling: null,
       commercialBulk,
       setbacks: {
@@ -383,6 +420,8 @@ export class DevelopmentRightsService {
       maxCoverageSqm,
       coveragePct: envelope.coveragePct,
       maxGfaSqm,
+      rightsSource: 'statutory_dms',
+      requiresRezoning: false,
       secondaryDwelling: null,
       commercialBulk: null,
       setbacks: {
@@ -418,6 +457,8 @@ export class DevelopmentRightsService {
       maxCoverageSqm: erfAreaSqm > 0 ? Math.round(envelope.maxCoverageSqm) : 0,
       coveragePct: envelope.coveragePct,
       maxGfaSqm: erfAreaSqm > 0 ? Math.round(envelope.permissibleGfaSqm) : 0,
+      rightsSource: 'statutory_dms',
+      requiresRezoning: false,
       secondaryDwelling: null,
       commercialBulk: null,
       setbacks: {
@@ -436,7 +477,46 @@ export class DevelopmentRightsService {
   }
 
   /**
-   * Safe degradation for unrecognized zones outside the 27 canonical DMS 2015 base zones.
+   * Fail-closed result for public open space, transport, community, and utility zones
+   * (OS1-OS3, TR1-TR2, CO1-CO2, UT): emits zero developable bulk and flags requiresRezoning.
+   */
+  private static evaluatePublicZoneFailClosed(
+    zoningCode: string,
+    zoningCategory: DevelopmentRightsResult['zoningCategory'],
+    erfAreaSqm: number,
+    parkingZone: 'Standard' | 'PT1' | 'PT2',
+    rightsSource: DevelopmentRightsSource,
+    envelope: ResolvedZoneEnvelope | null
+  ): DevelopmentRightsResult {
+    return {
+      zoningCode,
+      zoningCategory,
+      erfAreaSqm,
+      maxCoverageSqm: 0,
+      coveragePct: 0,
+      maxGfaSqm: 0,
+      rightsSource,
+      requiresRezoning: true,
+      secondaryDwelling: null,
+      commercialBulk: null,
+      setbacks: {
+        streetSetbackM: envelope?.streetSetbackM ?? 0,
+        commonSetbackM: envelope?.commonSetbackM ?? 0,
+        rearSetbackM: envelope?.rearSetbackM ?? 0,
+      },
+      parkingStandard: {
+        zone: parkingZone,
+        mainDwellingBays: 0,
+        secondaryDwellingBays: 0,
+        totalBaysRequired: 0,
+      },
+      dmsScheduleVersion: DMS_SCHEDULE_VERSION,
+    };
+  }
+
+  /**
+   * Fail-closed degradation for unrecognized zones outside the 27 canonical DMS 2015 base zones.
+   * Never fabricates fallback coverage or FAR bulk rights.
    */
   private static evaluateUnknownZoneFallback(
     zoningCode: string,
@@ -444,27 +524,21 @@ export class DevelopmentRightsService {
     erfAreaSqm: number,
     parkingZone: 'Standard' | 'PT1' | 'PT2'
   ): DevelopmentRightsResult {
-    const baselineEnvelope = dmsScheduleRepository.resolveEnvelope(
-      zoningCategory === 'Open Space' ? 'OS1' : 'SR1',
-      erfAreaSqm
-    );
-    const coveragePct = baselineEnvelope?.coveragePct ?? 50;
-    const maxCoverageSqm = erfAreaSqm > 0 ? Math.round((erfAreaSqm * coveragePct) / 100) : 0;
-    const maxGfaSqm = erfAreaSqm > 0 ? Math.round(baselineEnvelope?.permissibleGfaSqm ?? 0) : 0;
-
     return {
       zoningCode,
       zoningCategory,
       erfAreaSqm,
-      maxCoverageSqm,
-      coveragePct,
-      maxGfaSqm,
+      maxCoverageSqm: 0,
+      coveragePct: 0,
+      maxGfaSqm: 0,
+      rightsSource: 'fallback_unverified',
+      requiresRezoning: true,
       secondaryDwelling: null,
       commercialBulk: null,
       setbacks: {
-        streetSetbackM: baselineEnvelope?.streetSetbackM ?? 3.5,
-        commonSetbackM: baselineEnvelope?.commonSetbackM ?? 3.0,
-        rearSetbackM: baselineEnvelope?.rearSetbackM ?? 3.0,
+        streetSetbackM: 0,
+        commonSetbackM: 0,
+        rearSetbackM: 0,
       },
       parkingStandard: {
         zone: parkingZone,
