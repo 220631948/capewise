@@ -50,6 +50,7 @@ import {
   APP_ROUTE_MANIFEST,
   APP_ROUTE_MANIFEST_BY_PATH,
   BOTTOM_UTILITY_NAV_ITEMS,
+  PUBLIC_TOOL_MANIFEST_ENTRIES,
   getSidebarGroups,
   searchManifestRoutes,
 } from '../routeManifest';
@@ -289,6 +290,68 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       );
       seen.set(util.iconName, util.to);
     }
+
+    for (const tool of PUBLIC_TOOL_MANIFEST_ENTRIES) {
+      const existing = seen.get(tool.iconName);
+      assert.strictEqual(
+        existing,
+        undefined,
+        `Duplicate public tool icon "${tool.iconName}" shared by ${existing} and ${tool.fullPath}`,
+      );
+      seen.set(tool.iconName, tool.fullPath);
+    }
+  });
+
+  it('splits Spatial & Planning (<= 6 default items), Municipal Services, and Public Tools, and indexes public tools in search', () => {
+    const standardAccess = {
+      isAuthenticated: true,
+      claims: { role: 'standard_user' },
+      isSuperAdmin: false,
+      isTenantAdmin: false,
+    };
+    const guestAccess = { isAuthenticated: false };
+
+    for (const access of [guestAccess, standardAccess]) {
+      const groups = getSidebarGroups(access, 'general');
+      const spatial = groups.find((g) => g.key === 'spatial');
+      const services = groups.find((g) => g.key === 'services');
+      const publicTools = groups.find((g) => g.key === 'publictools');
+
+      assert.ok(spatial, 'Spatial & Planning group must be present');
+      assert.ok(
+        spatial.items.length <= 6,
+        `Spatial & Planning must have <= 6 default items, got ${spatial.items.length}`,
+      );
+
+      assert.ok(services, 'Municipal Services group must be present');
+      assert.strictEqual(services.label, 'Municipal Services');
+      assert.deepStrictEqual(
+        services.items.map((i) => i.fullPath),
+        ['/app/services/billing', '/app/services/arrears', '/app/services/valuations'],
+      );
+
+      assert.ok(publicTools, 'Public Tools group must be present');
+      assert.strictEqual(publicTools.label, 'Public Tools');
+      assert.deepStrictEqual(
+        publicTools.items.map((i) => i.fullPath),
+        ['/rates', '/second-dwelling', '/str-screener', '/verify'],
+      );
+
+      assert.strictEqual(searchManifestRoutes('rates', access)[0]?.fullPath, '/rates');
+      assert.strictEqual(searchManifestRoutes('second dwelling', access)[0]?.fullPath, '/second-dwelling');
+      assert.strictEqual(searchManifestRoutes('str', access)[0]?.fullPath, '/str-screener');
+      assert.strictEqual(searchManifestRoutes('verify', access)[0]?.fullPath, '/verify');
+    }
+
+    // Verify publicNavCatalog.ts preserves the zero-dependency boundary (no runtime imports)
+    const catalogSource = fs.readFileSync(
+      path.join(REPO_ROOT, 'src/config/publicNavCatalog.ts'),
+      'utf8',
+    );
+    assert.ok(
+      !/^\s*import\s+/m.test(catalogSource),
+      'src/config/publicNavCatalog.ts must have zero runtime imports',
+    );
   });
 
   it('keeps workspace sections visible inline alongside permitted admin sections when browseMode === admin', () => {
@@ -327,8 +390,12 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/app/services/billing',
         '/app/services/valuations',
         '/app/suburbs',
+        '/rates',
+        '/second-dwelling',
+        '/str-screener',
+        '/verify',
       ],
-      'Guest Cmd+K search must expose public-first spatial and suburb preview routes',
+      'Guest Cmd+K search must expose public-first spatial, municipal service, and public tool routes',
     );
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['suburbs']?.guard, 'public');
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['areas']?.guard, 'public');
