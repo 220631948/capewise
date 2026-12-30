@@ -299,11 +299,10 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     description: 'NHRA heritage overlays, HPOZ zones, and environmental constraints',
     icon: Landmark,
     iconName: 'Landmark',
-    navGroup: 'lab',
-    guard: 'auth',
+    navGroup: 'spatial',
+    guard: 'public',
     showInSidebar: true,
     searchable: true,
-    badge: 'Preview',
     keywords: ['heritage', 'environmental', 'studio', 'nhra', 'hpoz', 'conservation', 'biodiversity'],
   },
   {

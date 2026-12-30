@@ -24,8 +24,8 @@ describe('Public /pricing route and navigation wiring', () => {
     );
 
     assert.ok(
-      appSource.includes('<Route path="/pricing" element={<PricingPage />} />'),
-      'src/App.tsx must register /pricing under PublicLayout',
+      appSource.includes('<Route path="/pricing" element={<Navigate to="/#pricing" replace />} />'),
+      'src/App.tsx must redirect /pricing to the canonical landing pricing anchor',
     );
     assert.ok(
       pricingPageSource.includes('<PricingSection headingAs="h1" />'),
