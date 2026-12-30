@@ -56,6 +56,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { useCompareState } from '@/contexts/CompareContext';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import {
   normalizeParcelToDossierEntry,
   type ComparisonDossierEntry,
@@ -96,6 +97,13 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
     clearCompare,
   } = useCompareState();
   const navigate = useNavigate();
+  const closeButtonRef = React.useRef<HTMLButtonElement>(null);
+  const compareItemIds = React.useMemo(() => compareItems.map((item) => item.id), [compareItems]);
+  const { registerItemRef, focusAfterDelete } = useListDeletionFocus({
+    itemKeys: compareItemIds,
+    fallbackRef: closeButtonRef,
+    resolveFallback: () => document.getElementById('main-content'),
+  });
 
   if (!open || compareItems.length === 0) return null;
 
@@ -151,6 +159,7 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
               Clear All
             </Button>
             <IconButton
+              ref={closeButtonRef}
               type="button"
               icon={X}
               label="Close comparison"
@@ -194,11 +203,15 @@ export const PropertyComparisonModal: React.FC<PropertyComparisonModalProps> = (
                 >
                   <div className="absolute top-4 right-4 z-10">
                     <IconButton
+                      ref={registerItemRef(item.id)}
                       type="button"
                       size="compact"
                       icon={X}
                       label={`Remove ${entry.title || item.title} from comparison`}
-                      onClick={() => removeFromCompare(item.id)}
+                      onClick={() => {
+                        focusAfterDelete(item.id);
+                        removeFromCompare(item.id);
+                      }}
                       className="bg-surface-50/80 hover:bg-state-error/15 hover:text-state-error text-surface-400 rounded-lg shadow-sm backdrop-blur-sm border border-surface-200"
                     />
                   </div>

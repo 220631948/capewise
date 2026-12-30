@@ -46,7 +46,7 @@
  *   - Keep DrawingStyle and geometryType aligned with useDrawings schema
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useDrawings, Drawing, DrawingStyle } from '@/hooks/useDrawings';
 import { useProjects } from '@/hooks/useProjects';
 import { EditDrawingDialog } from '@/components/drawings/EditDrawingDialog';
@@ -71,6 +71,7 @@ import {
   rectSortingStrategy,
 } from '@dnd-kit/sortable';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 
 export interface DrawingsPageProps {
   drawingsHook?: typeof useDrawings;
@@ -105,6 +106,13 @@ export const DrawingsPage = ({
     d.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
     d.geometryType.toLowerCase().includes(searchQuery.toLowerCase())
   );
+  const drawingsHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const filteredDrawingIds = useMemo(() => filteredDrawings.map((d) => d.id), [filteredDrawings]);
+  const { registerItemRef: registerDrawingRef, focusAfterDelete: focusAfterDrawingDelete } =
+    useListDeletionFocus<HTMLButtonElement>({
+      itemKeys: filteredDrawingIds,
+      fallbackRef: drawingsHeadingRef,
+    });
 
   const handleRequestDelete = (id: string) => {
     const target = localDrawings.find((d) => d.id === id);
@@ -118,6 +126,7 @@ export const DrawingsPage = ({
       errorTitle: 'Failed to delete drawing',
       errorDescriptionFallback: 'Failed to delete drawing.',
       delayMs: deleteDelayMs,
+      onFocusAfterHide: () => focusAfterDrawingDelete(target.id),
       onCommit: () => deleteDrawing(target.id),
       onCommitted: () => {
         setLocalDrawings((prev) => prev.filter((d) => d.id !== target.id));
@@ -186,20 +195,24 @@ export const DrawingsPage = ({
     <div className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col min-h-full">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-surface-900 mb-1 flex items-center gap-2">
-            <Pencil className="h-6 w-6 text-surface-400" />
+          <h1
+            ref={drawingsHeadingRef}
+            tabIndex={-1}
+            className="font-display text-2xl font-bold tracking-tight text-fg-primary mb-1 flex items-center gap-2 focus:outline-none"
+          >
+            <Pencil className="h-6 w-6 text-fg-secondary" />
             My Drawings
           </h1>
-          <p className="text-surface-600">Manage your custom spatial shapes, boundaries, and annotations.</p>
+          <p className="text-fg-secondary">Manage your custom spatial shapes, boundaries, and annotations.</p>
         </div>
         <Button onClick={() => navigate('/app/map')} className="bg-primary-fill border-primary-fill text-fg-on-primary hover:bg-primary-fill-hover h-10 px-6 font-semibold">
            <MapIcon className="h-4 w-4 mr-2" /> Open Map Workspace
         </Button>
       </div>
 
-      <div className="bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm relative mb-8">
+      <div className="bg-elevated p-4 rounded-xl border border-border-default shadow-sm relative mb-8">
         <label htmlFor="drawings-search-input" className="sr-only">Search drawings by title or type</label>
-        <Search className="absolute left-7 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
+        <Search className="absolute left-7 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-secondary" />
         <input 
            id="drawings-search-input"
            name="drawingsSearch"
@@ -208,7 +221,7 @@ export const DrawingsPage = ({
            onChange={(e) => setSearchQuery(e.target.value)}
            placeholder="Search drawings by title or type..."
            aria-label="Search drawings by title or type"
-           className="w-full pl-10 pr-4 py-2.5 bg-surface-50 border border-border-control rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-surface-400 transition-all"
+           className="w-full pl-10 pr-4 py-2.5 bg-elevated border border-border-control rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-border-control transition-all"
         />
       </div>
 
@@ -233,11 +246,11 @@ export const DrawingsPage = ({
       >
         {filteredDrawings.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
-             <div className="h-16 w-16 bg-surface-50 rounded-full flex items-center justify-center mb-4 border border-surface-100">
-                <Search className="h-8 w-8 text-surface-300" />
+             <div className="h-16 w-16 bg-elevated rounded-full flex items-center justify-center mb-4 border border-border-default">
+                <Search className="h-8 w-8 text-fg-secondary" />
              </div>
-             <h2 className="text-lg font-semibold text-surface-900">No matching drawings</h2>
-             <p className="text-surface-600 max-w-xs mt-1">Try refining your search terms or filters.</p>
+             <h2 className="text-lg font-semibold text-fg-primary">No matching drawings</h2>
+             <p className="text-fg-secondary max-w-xs mt-1">Try refining your search terms or filters.</p>
           </div>
         ) : (
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
@@ -250,6 +263,7 @@ export const DrawingsPage = ({
                     onView={handleViewOnMap}
                     onEdit={setEditingDrawing}
                     onDelete={handleRequestDelete}
+                    deleteButtonRef={registerDrawingRef(drawing.id)}
                     projectName={getProjectName(drawing.projectId)}
                     position={idx + 1}
                     total={filteredDrawings.length}

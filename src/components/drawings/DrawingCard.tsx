@@ -70,6 +70,7 @@ interface DrawingCardProps {
   onMovePrev?: () => void;
   onMoveNext?: () => void;
   dragHandleProps?: React.HTMLAttributes<HTMLButtonElement>;
+  deleteButtonRef?: React.Ref<HTMLButtonElement>;
 }
 
 export const DrawingCard: React.FC<DrawingCardProps> = ({ 
@@ -85,6 +86,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
   onMovePrev,
   onMoveNext,
   dragHandleProps,
+  deleteButtonRef,
 }) => {
   const drawingLabel = drawing.title || 'Untitled Drawing';
   const Icon = drawing.geometryType === 'Polygon' 
@@ -196,6 +198,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
                 <Pencil className="h-3.5 w-3.5" />
              </Button>
              <Button 
+               ref={deleteButtonRef}
                variant="ghost" 
                size="icon" 
                className="h-8 w-8 text-surface-400 hover:text-state-error hover:bg-state-error/15"

@@ -42,7 +42,7 @@
  *   - Keep Task schema aligned with useTasks document shape
  * ============================================================
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useTasks, Task } from '@/hooks/useTasks';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { CheckSquare, GripVertical, Plus, Trash2, Edit2, Check, AlertTriangle, Calendar, Flag, Search, ChevronDown, ChevronRight, ListChecks, Loader2 } from 'lucide-react';
@@ -68,6 +68,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 
 const NEXT_TASK_STATUS: Record<Task['status'], Task['status']> = {
   todo: 'in_progress',
@@ -95,6 +96,7 @@ const SortableTaskItem = ({
   total,
   onMovePrev,
   onMoveNext,
+  deleteButtonRef,
 }: { 
   key?: React.Key;
   task: Task; 
@@ -110,6 +112,7 @@ const SortableTaskItem = ({
   total: number;
   onMovePrev: () => void;
   onMoveNext: () => void;
+  deleteButtonRef?: React.Ref<HTMLButtonElement>;
 }) => {
   const {
     attributes,
@@ -191,7 +194,7 @@ const SortableTaskItem = ({
     let badgeContent: React.ReactNode = null;
     switch (currentStatus) {
       case 'todo':
-        badgeContent = <Badge variant="secondary" className="bg-surface-100 text-surface-600 border-none px-2 py-0">To Do</Badge>;
+        badgeContent = <Badge variant="secondary" className="bg-muted text-fg-secondary border-none px-2 py-0">To Do</Badge>;
         break;
       case 'in_progress':
         badgeContent = <Badge variant="default" className="bg-primary-100 text-primary-700 hover:bg-primary-100 border-none px-2 py-0">In Progress</Badge>;
@@ -236,7 +239,7 @@ const SortableTaskItem = ({
     const isOverdue = !isDone && date < new Date() && date.toDateString() !== new Date().toDateString();
     
     return (
-      <div className={cn("flex items-center gap-1 text-[10px]", isOverdue ? "text-state-error font-medium" : "text-surface-400")}>
+      <div className={cn("flex items-center gap-1 text-[10px]", isOverdue ? "text-state-error font-medium" : "text-fg-secondary")}>
         {isOverdue && <AlertTriangle className="w-3 h-3 text-state-error" />}
         <Calendar className="w-3 h-3" />
         {date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
@@ -278,14 +281,14 @@ const SortableTaskItem = ({
           />
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1">
-              <label htmlFor={`edit-task-status-${task.id}`} className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Status</label>
+              <label htmlFor={`edit-task-status-${task.id}`} className="text-[10px] font-bold text-fg-secondary uppercase tracking-wider ml-1">Status</label>
               <select
                 id={`edit-task-status-${task.id}`}
                 name="editTaskStatus"
                 value={editStatus}
                 onChange={(e) => setEditStatus(e.target.value as Task['status'])}
                 aria-label="Edit task status"
-                className="w-full text-xs bg-surface-50 border border-border-control rounded-md py-1.5 px-2 focus:ring-1 focus:ring-primary-500"
+                className="w-full text-xs bg-elevated border border-border-control rounded-md py-1.5 px-2 focus:ring-1 focus:ring-primary-500"
               >
                 <option value="todo">To Do</option>
                 <option value="in_progress">In Progress</option>
@@ -293,14 +296,14 @@ const SortableTaskItem = ({
               </select>
             </div>
             <div className="space-y-1">
-              <label htmlFor={`edit-task-priority-${task.id}`} className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Priority</label>
+              <label htmlFor={`edit-task-priority-${task.id}`} className="text-[10px] font-bold text-fg-secondary uppercase tracking-wider ml-1">Priority</label>
               <select
                 id={`edit-task-priority-${task.id}`}
                 name="editTaskPriority"
                 value={editPriority}
                 onChange={(e) => setEditPriority(e.target.value as 'low' | 'medium' | 'high')}
                 aria-label="Edit task priority"
-                className="w-full text-xs bg-surface-50 border border-border-control rounded-md py-1.5 px-2 focus:ring-1 focus:ring-primary-500"
+                className="w-full text-xs bg-elevated border border-border-control rounded-md py-1.5 px-2 focus:ring-1 focus:ring-primary-500"
               >
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
@@ -308,7 +311,7 @@ const SortableTaskItem = ({
               </select>
             </div>
             <div className="space-y-1">
-              <label htmlFor={`edit-task-due-date-${task.id}`} className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Due Date</label>
+              <label htmlFor={`edit-task-due-date-${task.id}`} className="text-[10px] font-bold text-fg-secondary uppercase tracking-wider ml-1">Due Date</label>
               <Input 
                 id={`edit-task-due-date-${task.id}`}
                 name="editTaskDueDate"
@@ -338,9 +341,9 @@ const SortableTaskItem = ({
       style={style}
       className={cn(
         "flex flex-col sm:flex-row sm:items-center gap-3 p-3 transition-all mb-1 group relative",
-        isDragging ? "border-primary-500 shadow-md ring-2 ring-primary-500/20" : "hover:border-surface-300",
-        isDone ? "bg-surface-50/50 opacity-80" : "bg-surface-50 shadow-sm",
-        isSubtask ? "ml-8 sm:ml-12 border-l-4 border-l-primary-300 bg-surface-50/30" : "border-l-4 border-l-transparent",
+        isDragging ? "border-primary-500 shadow-md ring-2 ring-primary-500/20" : "hover:border-border-default",
+        isDone ? "bg-elevated/50 opacity-80" : "bg-elevated shadow-sm",
+        isSubtask ? "ml-8 sm:ml-12 border-l-4 border-l-primary-300 bg-elevated/30" : "border-l-4 border-l-transparent",
         !isSubtask && subtaskCount > 0 && "border-l-primary-500"
       )}
     >
@@ -352,7 +355,7 @@ const SortableTaskItem = ({
             icon={isExpanded ? ChevronDown : ChevronRight}
             label={isExpanded ? "Collapse subtasks" : "Expand subtasks"}
             onClick={onToggleExpand}
-            className="mt-1 hover:bg-surface-100 rounded text-surface-400 hover:text-primary-600"
+            className="mt-1 hover:bg-muted rounded text-fg-secondary hover:text-primary-600"
           />
         )}
         
@@ -360,7 +363,7 @@ const SortableTaskItem = ({
           {...attributes}
           {...listeners}
           aria-label={`Drag to reorder ${task.title}`}
-          className="cursor-grab hover:bg-surface-100 rounded text-surface-400 shrink-0 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="cursor-grab hover:bg-muted rounded text-fg-secondary shrink-0 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <GripVertical className="h-4 w-4" aria-hidden="true" />
         </div>
@@ -371,7 +374,7 @@ const SortableTaskItem = ({
            whileTap={{ scale: 0.9 }}
            whileHover={{ scale: 1.05 }}
            className={cn("mt-1 w-5 h-5 rounded border-2 flex items-center justify-center transition-all shrink-0 cursor-pointer overflow-hidden", 
-             isDone ? "bg-state-success-solid border-state-success-border text-state-success-on-solid" : "border-surface-300 hover:border-primary-500" )}
+             isDone ? "bg-state-success-solid border-state-success-border text-state-success-on-solid" : "border-border-default hover:border-primary-500" )}
         >
           <AnimatePresence initial={false} mode="wait">
             {isDone ? (
@@ -392,7 +395,7 @@ const SortableTaskItem = ({
         <div className="flex-1 min-w-0">
           <div className="flex items-center flex-wrap gap-2 mb-1">
             <div className="relative inline-block max-w-[280px] sm:max-w-[450px] overflow-hidden truncate">
-              <span className={cn("font-medium text-sm", isDone ? "text-surface-400" : "text-surface-900")}>
+              <span className={cn("font-medium text-sm", isDone ? "text-fg-secondary" : "text-fg-primary")}>
                 {task.title}
               </span>
               <AnimatePresence>
@@ -402,7 +405,7 @@ const SortableTaskItem = ({
                     animate={{ scaleX: 1 }}
                     exit={{ scaleX: 0 }}
                     transition={{ duration: 0.3, ease: "easeInOut" }}
-                    className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-[1.5px] bg-surface-400 origin-left"
+                    className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-[1.5px] bg-fg-secondary origin-left"
                   />
                 )}
               </AnimatePresence>
@@ -422,7 +425,7 @@ const SortableTaskItem = ({
             )}
           </div>
           {task.description && (
-            <span className={cn("text-xs text-surface-500 block line-clamp-2 transition-all duration-300", isDone && "opacity-60")}>
+            <span className={cn("text-xs text-fg-secondary block line-clamp-2 transition-all duration-300", isDone && "opacity-60")}>
               {task.description}
             </span>
           )}
@@ -431,14 +434,14 @@ const SortableTaskItem = ({
         <div className="flex flex-wrap items-center gap-1 sm:ml-auto shrink-0 self-center">
           <div className="flex items-center reveal-on-hover-or-focus">
             {!isSubtask && onAddSubtask && (
-               <Button variant="ghost" size="icon" aria-label="Add subtask" className="h-8 w-8 text-surface-400 hover:text-primary-600 hover:bg-primary-50 shrink-0" onClick={() => onAddSubtask(task.id)}>
+               <Button variant="ghost" size="icon" aria-label="Add subtask" className="h-8 w-8 text-fg-secondary hover:text-primary-600 hover:bg-primary-50 shrink-0" onClick={() => onAddSubtask(task.id)}>
                  <Plus className="h-3.5 w-3.5" />
                </Button>
             )}
-            <Button variant="ghost" size="icon" aria-label="Edit task" className="h-8 w-8 text-surface-400 hover:text-primary-600 hover:bg-primary-50 shrink-0" onClick={handleStartEdit}>
+            <Button variant="ghost" size="icon" aria-label="Edit task" className="h-8 w-8 text-fg-secondary hover:text-primary-600 hover:bg-primary-50 shrink-0" onClick={handleStartEdit}>
               <Edit2 className="h-3.5 w-3.5" />
             </Button>
-            <Button variant="ghost" size="icon" aria-label="Delete task" className="h-8 w-8 text-surface-400 hover:text-state-error hover:bg-state-error/15 shrink-0" onClick={() => onDeleteRequest(task.id)}>
+            <Button ref={deleteButtonRef} variant="ghost" size="icon" aria-label="Delete task" className="h-8 w-8 text-fg-secondary hover:text-state-error hover:bg-state-error/15 shrink-0" onClick={() => onDeleteRequest(task.id)}>
               <Trash2 className="h-3.5 w-3.5" />
             </Button>
           </div>
@@ -609,24 +612,6 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
       return false;
     }
   };
-
-  const handleDeleteTask = (taskId: string) => {
-    const target = localTasks.find((t) => t.id === taskId);
-    const title = target?.title || 'Untitled Task';
-    deferDelete({
-      key: `task:${taskId}`,
-      title: 'Task deleted',
-      description: `"${title}" has been removed.`,
-      undoAltText: 'Undo task deletion',
-      errorTitle: 'Failed to delete task',
-      errorDescriptionFallback: 'Failed to delete task.',
-      onCommit: () => deleteTask(taskId),
-      onCommitted: () => {
-        setLocalTasks((prev) => prev.filter((t) => t.id !== taskId));
-      },
-    });
-  };
-
   const visibleTasks = localTasks.filter((t) => !isPendingDelete(`task:${t.id}`));
 
   const filteredTasks = visibleTasks
@@ -647,6 +632,42 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
 
   // Organize by hierarchy
   const rootTasks = filteredTasks.filter(t => !t.parentId);
+  const tasksHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const orderedTaskIds = useMemo(() => {
+    const ids: string[] = [];
+    for (const root of rootTasks) {
+      ids.push(root.id);
+      if (expandedTasks[root.id] !== false) {
+        for (const sub of filteredTasks) {
+          if (sub.parentId === root.id) ids.push(sub.id);
+        }
+      }
+    }
+    return ids;
+  }, [rootTasks, filteredTasks, expandedTasks]);
+  const { registerItemRef: registerTaskRef, focusAfterDelete: focusAfterTaskDelete } =
+    useListDeletionFocus<HTMLButtonElement>({
+      itemKeys: orderedTaskIds,
+      fallbackRef: tasksHeadingRef,
+    });
+
+  const handleDeleteTask = (taskId: string) => {
+    const target = localTasks.find((t) => t.id === taskId);
+    const title = target?.title || 'Untitled Task';
+    deferDelete({
+      key: `task:${taskId}`,
+      title: 'Task deleted',
+      description: `"${title}" has been removed.`,
+      undoAltText: 'Undo task deletion',
+      errorTitle: 'Failed to delete task',
+      errorDescriptionFallback: 'Failed to delete task.',
+      onFocusAfterHide: () => focusAfterTaskDelete(taskId),
+      onCommit: () => deleteTask(taskId),
+      onCommitted: () => {
+        setLocalTasks((prev) => prev.filter((t) => t.id !== taskId));
+      },
+    });
+  };
   
   const handleAddSubtask = (parentId: string) => {
     setActiveParentId(parentId);
@@ -659,11 +680,15 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
     <div className="p-6 md:p-8 max-w-4xl mx-auto w-full flex flex-col min-h-full">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-surface-900 mb-1 flex items-center gap-2">
+          <h1
+            ref={tasksHeadingRef}
+            tabIndex={-1}
+            className="font-display text-2xl font-bold tracking-tight text-fg-primary mb-1 flex items-center gap-2 focus:outline-none"
+          >
             <CheckSquare className="h-6 w-6 text-primary-500" />
             Tasks
           </h1>
-          <p className="text-surface-600">Manage your spatial analysis objectives and to-dos.</p>
+          <p className="text-fg-secondary">Manage your spatial analysis objectives and to-dos.</p>
         </div>
         {!isCreating && (
           <Button onClick={() => setIsCreating(true)} className="bg-primary-600 hover:bg-primary-700 text-white shrink-0">
@@ -675,7 +700,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
       <div className="flex flex-col gap-4 mb-8">
         <div className="relative">
           <label htmlFor="tasks-search-input" className="sr-only">Search tasks by title or description</label>
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-secondary" />
           <Input 
             id="tasks-search-input"
             name="tasksSearch"
@@ -688,7 +713,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
         </div>
 
         {isCreating && (
-          <Card className="p-5 bg-surface-50 border-primary-100 shadow-xl border-2">
+          <Card className="p-5 bg-elevated border-primary-100 shadow-xl border-2">
             <form onSubmit={handleCreateTask} className="space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-primary-900">
@@ -729,14 +754,14 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="space-y-1.5">
-                  <label htmlFor="new-task-status" className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Status</label>
+                  <label htmlFor="new-task-status" className="text-[10px] font-bold text-fg-secondary uppercase tracking-wider ml-1">Status</label>
                   <select
                     id="new-task-status"
                     name="newTaskStatus"
                     value={newTaskStatus}
                     onChange={(e) => setNewTaskStatus(e.target.value as Task['status'])}
                     aria-label="New task status"
-                    className="w-full text-sm bg-surface-50 border border-border-control rounded-md py-2 px-3 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                    className="w-full text-sm bg-elevated border border-border-control rounded-md py-2 px-3 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                   >
                     <option value="todo">To Do</option>
                     <option value="in_progress">In Progress</option>
@@ -744,14 +769,14 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
                   </select>
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="new-task-priority" className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Priority</label>
+                  <label htmlFor="new-task-priority" className="text-[10px] font-bold text-fg-secondary uppercase tracking-wider ml-1">Priority</label>
                   <select
                     id="new-task-priority"
                     name="newTaskPriority"
                     value={newTaskPriority}
                     onChange={(e) => setNewTaskPriority(e.target.value as 'low' | 'medium' | 'high')}
                     aria-label="New task priority"
-                    className="w-full text-sm bg-surface-50 border border-border-control rounded-md py-2 px-3 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                    className="w-full text-sm bg-elevated border border-border-control rounded-md py-2 px-3 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                   >
                     <option value="low">Low</option>
                     <option value="medium">Medium</option>
@@ -759,7 +784,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
                   </select>
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="new-task-due-date" className="text-[10px] font-bold text-surface-500 uppercase tracking-wider ml-1">Due Date</label>
+                  <label htmlFor="new-task-due-date" className="text-[10px] font-bold text-fg-secondary uppercase tracking-wider ml-1">Due Date</label>
                   <Input 
                     id="new-task-due-date"
                     name="newTaskDueDate"
@@ -787,9 +812,9 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
 
       {/* Filter & Sort Controls */}
       {!isLoading && !error && localTasks.length > 0 && (
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 bg-surface-50 p-3 rounded-xl border border-surface-200">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6 bg-elevated p-3 rounded-xl border border-border-default">
           <div className="flex flex-col sm:flex-row gap-4">
-            <div className="flex items-center gap-1.5 p-1 bg-surface-50 rounded-lg border border-surface-200">
+            <div className="flex items-center gap-1.5 p-1 bg-elevated rounded-lg border border-border-default">
                {(['all', 'todo', 'in_progress', 'done'] as const).map((f) => (
                 <button 
                   key={f}
@@ -797,8 +822,8 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
                   className={cn(
                     "text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
                     statusFilter === f 
-                      ? "bg-surface-50 text-primary-600 shadow-sm ring-1 ring-surface-200" 
-                      : "text-surface-400 hover:text-surface-600"
+                      ? "bg-elevated text-primary-600 shadow-sm ring-1 ring-border-default" 
+                      : "text-fg-secondary hover:text-fg-secondary"
                   )}
                 >
                   {f === 'all' ? 'All' : f.replace('_', ' ')}
@@ -806,7 +831,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
               ))}
             </div>
 
-            <div className="flex items-center gap-1.5 p-1 bg-surface-50 rounded-lg border border-surface-200">
+            <div className="flex items-center gap-1.5 p-1 bg-elevated rounded-lg border border-border-default">
                {(['all', 'low', 'medium', 'high'] as const).map((p) => (
                 <button 
                   key={p}
@@ -814,8 +839,8 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
                   className={cn(
                     "text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
                     filterPriority === p 
-                      ? "bg-surface-50 text-state-warning shadow-sm ring-1 ring-surface-200" 
-                      : "text-surface-400 hover:text-surface-600"
+                      ? "bg-elevated text-state-warning shadow-sm ring-1 ring-border-default" 
+                      : "text-fg-secondary hover:text-fg-secondary"
                   )}
                 >
                   {p}
@@ -825,9 +850,9 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
           </div>
           
           <div className="flex items-center gap-2 mt-2 lg:mt-0">
-             <span className="text-[10px] font-bold uppercase tracking-widest text-surface-400 whitespace-nowrap">Sort:</span>
+             <span className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary whitespace-nowrap">Sort:</span>
              <select 
-               className="text-[11px] font-medium bg-surface-50 border border-border-control rounded-lg py-1.5 pl-2 pr-8 focus:outline-none focus:ring-1 focus:ring-primary-500"
+               className="text-[11px] font-medium bg-elevated border border-border-control rounded-lg py-1.5 pl-2 pr-8 focus:outline-none focus:ring-1 focus:ring-primary-500"
                value={sortBy}
                onChange={(e) => setSortBy(e.target.value as 'order' | 'priority' | 'dueDate')}
              >
@@ -848,10 +873,10 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
           errorTitle="Failed to load tasks"
           isEmpty={visibleTasks.length === 0 && !isCreating}
           emptyFallback={
-            <div className="text-center p-12 bg-surface-50 border border-surface-200 rounded-xl border-dashed relative overflow-hidden">
-              <CheckSquare className="w-12 h-12 text-surface-300 mx-auto mb-3" />
-              <h2 className="text-sm font-semibold text-surface-900">No tasks yet</h2>
-              <p className="text-xs text-surface-600 mt-1 mb-4">Add tasks to keep track of your work.</p>
+            <div className="text-center p-12 bg-elevated border border-border-default rounded-xl border-dashed relative overflow-hidden">
+              <CheckSquare className="w-12 h-12 text-fg-secondary mx-auto mb-3" />
+              <h2 className="text-sm font-semibold text-fg-primary">No tasks yet</h2>
+              <p className="text-xs text-fg-secondary mt-1 mb-4">Add tasks to keep track of your work.</p>
               <Button onClick={() => setIsCreating(true)} variant="secondary">
                 <Plus className="w-4 h-4 mr-2" /> Create First Task
               </Button>
@@ -859,8 +884,8 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
           }
         >
           {rootTasks.length === 0 && tasks.length > 0 ? (
-            <div className="text-center p-12 text-surface-500 bg-surface-50 rounded-xl">
-               <Search className="w-8 h-8 text-surface-300 mx-auto mb-2 opacity-50" />
+            <div className="text-center p-12 text-fg-secondary bg-elevated rounded-xl">
+               <Search className="w-8 h-8 text-fg-secondary mx-auto mb-2 opacity-50" />
                <p className="text-sm">No tasks match your current filters.</p>
                <Button variant="link" size="sm" onClick={() => { setStatusFilter('all'); setFilterPriority('all'); setSearchQuery(''); }} className="mt-1 text-primary-600 font-bold uppercase tracking-widest text-[10px]">
                  Clear all filters
@@ -892,6 +917,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
                           total={rootTasks.length}
                           onMovePrev={() => handleMoveTask(task.id, -1, rootIds)}
                           onMoveNext={() => handleMoveTask(task.id, 1, rootIds)}
+                          deleteButtonRef={registerTaskRef(task.id)}
                         />
                         {/* Render subtasks */}
                         {isExpanded && subTasks.map((subTask, subIdx) => (
@@ -905,6 +931,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
                             total={subTasks.length}
                             onMovePrev={() => handleMoveTask(subTask.id, -1, subTaskIds)}
                             onMoveNext={() => handleMoveTask(subTask.id, 1, subTaskIds)}
+                            deleteButtonRef={registerTaskRef(subTask.id)}
                           />
                         ))}
                       </React.Fragment>

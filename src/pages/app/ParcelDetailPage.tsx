@@ -43,6 +43,11 @@
  *   - 2026-12-29: Mounted lazy-loaded StrHospitalityWorkbenchTab in a dedicated
  *     'str_hospitality' tab for deterministic STR compliance, Item 137 parking,
  *     FY2026/27 commercial rates delta, and fail-closed seasonal yield underwriting.
+ *   - 2026-12-28: Made ParcelDetailPage guest-aware via useAuth() for public
+ *     /app/parcel/:parcelId previews: skips authenticated bookmark/maps/workspace
+ *     fetches when signed out, surfaces FY2025/26 municipal rates via coctFY2025(),
+ *     and adds a guest preview banner with sign-in and R199/R450 dossier CTAs
+ *     preserving return-URL state.
  *   - 2026-12-27: Wrapped ParcelDetailPage in shared ParcelDetailProvider so child
  *     panels (RatesServicesScorecard, ComparableSalesPanel) read one strict cadastre
  *     lookup; removed duplicate FutureValuationMLPanel mount from market tab;
@@ -81,8 +86,8 @@
  * ============================================================
  */
 import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
-import { useParams, Link, useNavigate } from 'react-router';
-import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe } from 'lucide-react';
+import { useParams, Link, useNavigate, useLocation } from 'react-router';
+import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe, LogIn, FileText } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
 import {
   DropdownMenu,
@@ -96,9 +101,11 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { cn } from '@/lib/utils';
 import { calculatePropertyValuation } from '@/services/valuationService';
+import { coctFY2025 } from '@/services/SpatialComputationService';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import type { LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
+import { useAuth } from '@/contexts/AuthContext';
 import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { ParcelDetailProvider, useParcelDetail } from '@/contexts/ParcelDetailContext';
 import { normalizeCompareParcelRecord } from '@/utils/compareParcelData';
@@ -236,19 +243,24 @@ const ParcelDetailPageContent = () => {
     retry,
   } = useParcelDetail();
   const navigate = useNavigate();
+  const location = useLocation();
+  const { user } = useAuth();
+  const isAuthenticated = Boolean(user);
+  const signInState = { from: location };
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState('summary');
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [linkDialogMode, setLinkDialogMode] = useState<LinkProjectMode>('existing');
   const [linkDialogNavigateOnCreate, setLinkDialogNavigateOnCreate] = useState(false);
+  const [guestAuthPrompt, setGuestAuthPrompt] = useState<string | null>(null);
   const [isDownloadingDossier, setIsDownloadingDossier] = useState(false);
   const [printRequestId, setPrintRequestId] = useState(0);
   const [isPreparingPrint, setIsPreparingPrint] = useState(false);
   const [proximity, setProximity] = useState<ParcelProximitySummary>({ transit: null, safety: null });
   const [isLoadingProximity, setIsLoadingProximity] = useState(false);
   const { addToCompare, isComparing, removeFromCompare } = useCompareState();
-  const { bookmarks } = useBookmarks();
+  const { bookmarks } = useBookmarks(undefined, { enabled: isAuthenticated });
   const [isStreetViewLoaded, setIsStreetViewLoaded] = useState(false);
 
   const parcelTitleOverride = parcelData?.erfNumber
@@ -285,12 +297,12 @@ const ParcelDetailPageContent = () => {
     setPrintRequestId(0);
   }, [parcelId]);
 
-  // Fetch live nearby transit & safety proximity from POST /api/maps/placesNearby
+  // Fetch live nearby transit & safety proximity from POST /api/maps/placesNearby (authenticated only)
   const parcelCenterLat = parcelData?.center?.lat;
   const parcelCenterLng = parcelData?.center?.lng;
   useEffect(() => {
     let cancelled = false;
-    if (!isValidCoordinate(parcelCenterLat, parcelCenterLng)) {
+    if (!isAuthenticated || !isValidCoordinate(parcelCenterLat, parcelCenterLng)) {
       setProximity({ transit: null, safety: null });
       setIsLoadingProximity(false);
       return;
@@ -330,7 +342,7 @@ const ParcelDetailPageContent = () => {
     return () => {
       cancelled = true;
     };
-  }, [parcelCenterLat, parcelCenterLng]);
+  }, [isAuthenticated, parcelCenterLat, parcelCenterLng]);
 
   const linkedProjectCount = useMemo(() => {
     const ids = new Set<string>();
@@ -352,9 +364,26 @@ const ParcelDetailPageContent = () => {
 
   const openLinkDialog = (mode: LinkProjectMode, navigateOnCreate: boolean) => {
     if (isParcelActionDisabled) return;
+    if (!isAuthenticated) {
+      setGuestAuthPrompt(
+        mode === 'create'
+          ? 'Sign in to create a workspace project from this ERF.'
+          : 'Sign in to link this parcel to a workspace project.'
+      );
+      return;
+    }
     setLinkDialogMode(mode);
     setLinkDialogNavigateOnCreate(navigateOnCreate);
     setLinkDialogOpen(true);
+  };
+
+  const handleBookmarkClick = () => {
+    if (isParcelActionDisabled) return;
+    if (!isAuthenticated) {
+      setGuestAuthPrompt('Sign in to bookmark this parcel to your workspace.');
+      return;
+    }
+    setBookmarkDialogOpen(true);
   };
 
   const handleRequestValuationAudit = () => {
@@ -497,6 +526,14 @@ const ParcelDetailPageContent = () => {
     officialRollValue,
     undefined  // improvementValue
   ) : null;
+
+  // Municipal rates estimate delegated to coctFY2025() in SpatialComputationService
+  const fy2025Rates = useMemo(() => {
+    if (typeof officialRollValue !== 'number' || !Number.isFinite(officialRollValue) || officialRollValue <= 0) {
+      return null;
+    }
+    return coctFY2025(officialRollValue, parcelData?.zoning || 'Single Residential 1');
+  }, [officialRollValue, parcelData?.zoning]);
 
   // Use specialized hooks for enhanced data
   const marketSegment = useMarketSegments({
@@ -665,7 +702,7 @@ const ParcelDetailPageContent = () => {
               <Button 
                 variant="outline" 
                 size="sm" 
-                onClick={() => setBookmarkDialogOpen(true)}
+                onClick={handleBookmarkClick}
                 disabled={isParcelActionDisabled}
               >
                 <Bookmark className="w-4 h-4 mr-2" />
@@ -727,6 +764,76 @@ const ParcelDetailPageContent = () => {
             />
           )}
 
+          {!isAuthenticated && (
+            <div
+              role="region"
+              aria-label="Guest parcel preview options"
+              className="rounded-lg border border-primary-200 bg-primary-50/70 p-4 sm:p-5 flex flex-col gap-3 shadow-sm"
+            >
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-primary-900">
+                  Guest Preview — Public Cadastre &amp; Municipal Rates
+                </p>
+                <p className="text-sm text-surface-700">
+                  You are viewing public City of Cape Town parcel data and FY2025/26 municipal rates. Sign in to save bookmarks, link projects, run live proximity and AI insights, or order a verified dossier.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Link
+                  to="/sign-in"
+                  state={signInState}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <LogIn className="w-4 h-4" aria-hidden="true" />
+                  Sign in
+                </Link>
+                <Link
+                  to="/sign-in"
+                  state={signInState}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-surface-50 px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <FileText className="w-4 h-4" aria-hidden="true" />
+                  R199 Snapshot Dossier
+                </Link>
+                <Link
+                  to="/sign-in"
+                  state={signInState}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-surface-50 px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <FileText className="w-4 h-4" aria-hidden="true" />
+                  R450 Feasibility Dossier
+                </Link>
+              </div>
+            </div>
+          )}
+
+          {!isAuthenticated && guestAuthPrompt && (
+            <div
+              role="status"
+              className="rounded-lg border border-state-info-border bg-state-info-bg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <p className="text-sm font-medium text-surface-900">{guestAuthPrompt}</p>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Link
+                  to="/sign-in"
+                  state={signInState}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md bg-primary-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <LogIn className="w-4 h-4" aria-hidden="true" />
+                  Sign in to continue
+                </Link>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="min-h-[44px]"
+                  onClick={() => setGuestAuthPrompt(null)}
+                >
+                  Dismiss
+                </Button>
+              </div>
+            </div>
+          )}
+
           {isLoading ? (
             <TabsContent value={activeTab} className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
                 <Skeleton className="h-6 w-1/4 mb-4" />
@@ -757,11 +864,34 @@ const ParcelDetailPageContent = () => {
               )}
               {parcelData && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <InsightPanel 
-                    feature={parcelData} 
-                    valuationResult={valuation}
-                    riskAssessment={propertyRisk}
-                  />
+                  {isAuthenticated ? (
+                    <InsightPanel 
+                      feature={parcelData} 
+                      valuationResult={valuation}
+                      riskAssessment={propertyRisk}
+                    />
+                  ) : (
+                    <div className="bg-surface-50 rounded-lg border border-surface-200 overflow-hidden shadow-sm flex flex-col justify-between p-5 gap-4">
+                      <div className="space-y-2">
+                        <h2 className="text-sm font-semibold text-surface-900 uppercase tracking-wider">
+                          AI Spatial Insights
+                        </h2>
+                        <p className="text-sm text-surface-600 leading-relaxed">
+                          Sign in to generate solar potential, nearby amenities, elevation profile, and parcel intelligence summaries for this ERF.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Link
+                          to="/sign-in"
+                          state={signInState}
+                          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                        >
+                          <LogIn className="w-4 h-4" aria-hidden="true" />
+                          Sign in for AI Insights
+                        </Link>
+                      </div>
+                    </div>
+                  )}
                   {propertyRisk && (
                     <div className="bg-surface-50 rounded-lg border border-surface-200 overflow-hidden shadow-sm flex flex-col">
                        <div className="p-3 border-b border-surface-200 bg-surface-50 flex items-center gap-2 text-xs font-semibold text-state-warning uppercase tracking-widest">
@@ -805,6 +935,14 @@ const ParcelDetailPageContent = () => {
                     <span className="text-sm font-medium text-surface-600 block">Current Zoning</span>
                     <span className="mt-1 text-sm text-state-success font-bold block">
                       {parcelData?.zoning || 'N/A'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-sm font-medium text-surface-600 block">Est. Municipal Rates (FY2025/26)</span>
+                    <span className="mt-1 text-sm text-surface-900 font-medium block">
+                      {fy2025Rates
+                        ? `R ${Math.round(fy2025Rates.monthlyPropertyRatesZar).toLocaleString('en-ZA')}/mo (Total est. R ${Math.round(fy2025Rates.totalMonthlyUtilityEstimateZar).toLocaleString('en-ZA')}/mo)`
+                        : 'Insufficient valuation data'}
                     </span>
                   </div>
                 </div>
@@ -1118,21 +1256,37 @@ const ParcelDetailPageContent = () => {
                          <MapPin className="w-4 h-4 text-state-error" />
                          Street Level Context
                        </h3>
-                       <div className="aspect-video bg-surface-100 rounded-xl overflow-hidden border border-surface-200 shadow-inner relative group">
-                          <Suspense fallback={<Skeleton className="w-full h-full" />}>
-                            <GoogleStreetView
-                               location={parcelData.center}
-                               label={parcelData.erfNumber ? `ERF ${parcelData.erfNumber}` : undefined}
-                               onStreetViewLoadedChange={setIsStreetViewLoaded}
-                               className="w-full h-full"
-                            />
-                          </Suspense>
-                          {isStreetViewLoaded && (
-                            <div className="absolute top-2 right-2 bg-overlay-scrim/75 backdrop-blur-sm text-overlay-fg text-[11px] px-2 py-0.5 rounded pointer-events-none">
-                               Google Street View™
-                            </div>
-                          )}
-                       </div>
+                       {isAuthenticated ? (
+                         <div className="aspect-video bg-surface-100 rounded-xl overflow-hidden border border-surface-200 shadow-inner relative group">
+                            <Suspense fallback={<Skeleton className="w-full h-full" />}>
+                              <GoogleStreetView
+                                 location={parcelData.center}
+                                 label={parcelData.erfNumber ? `ERF ${parcelData.erfNumber}` : undefined}
+                                 onStreetViewLoadedChange={setIsStreetViewLoaded}
+                                 className="w-full h-full"
+                              />
+                            </Suspense>
+                            {isStreetViewLoaded && (
+                              <div className="absolute top-2 right-2 bg-overlay-scrim/75 backdrop-blur-sm text-overlay-fg text-[11px] px-2 py-0.5 rounded pointer-events-none">
+                                 Google Street View™
+                              </div>
+                            )}
+                         </div>
+                       ) : (
+                         <div className="rounded-xl border border-surface-200 bg-surface-100 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                           <p className="text-sm text-surface-700">
+                             Sign in to view street-level imagery for this parcel.
+                           </p>
+                           <Link
+                             to="/sign-in"
+                             state={signInState}
+                             className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                           >
+                             <LogIn className="w-4 h-4" aria-hidden="true" />
+                             Sign in
+                           </Link>
+                         </div>
+                       )}
                     </div>
                   )}
 
@@ -1170,40 +1324,60 @@ const ParcelDetailPageContent = () => {
                       Authoritative Proximity
                     </h3>
                     <div className="mt-1 text-sm text-surface-900 space-y-3">
-                       <div className="p-2 rounded bg-surface-50 border border-surface-100 flex items-center justify-between gap-2">
-                          <span className="text-xs text-surface-600 shrink-0">Transit Access</span>
-                          <span className="text-xs font-bold text-surface-900 text-right">
-                            {isLoadingProximity
-                              ? 'Checking nearby transit...'
-                              : proximity.transit
-                                ? `${proximity.transit.name} (${proximity.transit.distanceLabel})`
-                                : 'Not available from source'}
-                          </span>
-                       </div>
-                       <div className="p-2 rounded bg-surface-50 border border-surface-100 flex items-center justify-between gap-2">
-                          <span className="text-xs text-surface-600 shrink-0">Safety Services</span>
-                          <span className="text-xs font-bold text-surface-900 text-right">
-                            {isLoadingProximity
-                              ? 'Checking nearby services...'
-                              : proximity.safety
-                                ? `${proximity.safety.name} (${proximity.safety.distanceLabel})`
-                                : 'Not available from source'}
-                          </span>
-                       </div>
-                    </div>
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-surface-900 uppercase mb-4 flex items-center gap-2">
-                       <Layers className="w-4 h-4 text-state-warning" />
-                       Nearby Places (Google)
-                    </h3>
-                    <div className="mt-1 text-sm text-surface-900 text-center">
-                       {parcelData?.center && (
-                         <Suspense fallback={<Skeleton className="h-40 w-full" />}>
-                           <GoogleNearbyPlaces location={parcelData.center} />
-                         </Suspense>
-                       )}
-                    </div>
+                        <div className="p-2 rounded bg-surface-50 border border-surface-100 flex items-center justify-between gap-2">
+                           <span className="text-xs text-surface-600 shrink-0">Transit Access</span>
+                           <span className="text-xs font-bold text-surface-900 text-right">
+                             {!isAuthenticated
+                               ? 'Sign in to load live proximity'
+                               : isLoadingProximity
+                                 ? 'Checking nearby transit...'
+                                 : proximity.transit
+                                   ? `${proximity.transit.name} (${proximity.transit.distanceLabel})`
+                                   : 'Not available from source'}
+                           </span>
+                        </div>
+                        <div className="p-2 rounded bg-surface-50 border border-surface-100 flex items-center justify-between gap-2">
+                           <span className="text-xs text-surface-600 shrink-0">Safety Services</span>
+                           <span className="text-xs font-bold text-surface-900 text-right">
+                             {!isAuthenticated
+                               ? 'Sign in to load live proximity'
+                               : isLoadingProximity
+                                 ? 'Checking nearby services...'
+                                 : proximity.safety
+                                   ? `${proximity.safety.name} (${proximity.safety.distanceLabel})`
+                                   : 'Not available from source'}
+                           </span>
+                        </div>
+                     </div>
+                   </div>
+                   <div>
+                     <h3 className="text-sm font-bold text-surface-900 uppercase mb-4 flex items-center gap-2">
+                        <Layers className="w-4 h-4 text-state-warning" />
+                        Nearby Places (Google)
+                     </h3>
+                     <div className="mt-1 text-sm text-surface-900 text-center">
+                        {isAuthenticated ? (
+                          parcelData?.center && (
+                            <Suspense fallback={<Skeleton className="h-40 w-full" />}>
+                              <GoogleNearbyPlaces location={parcelData.center} />
+                            </Suspense>
+                          )
+                        ) : (
+                          <div className="rounded-lg border border-surface-200 bg-surface-100 p-4 text-left space-y-2">
+                            <p className="text-xs text-surface-700">
+                              Sign in to load live nearby places and transit distances.
+                            </p>
+                            <Link
+                              to="/sign-in"
+                              state={signInState}
+                              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md bg-primary-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                            >
+                              <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+                              Sign in
+                            </Link>
+                          </div>
+                        )}
+                     </div>
                   </div>
                 </div>
           </TabsContent>
@@ -1256,20 +1430,39 @@ const ParcelDetailPageContent = () => {
               </Suspense>
           </TabsContent>
           <TabsContent value="workspace" className="mt-0 space-y-6 bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm">
-              <Suspense fallback={<TabPanelSkeleton heightClass="h-72" />}>
-                <PropertyWorkspacePanel 
-                  parcel={parcelData} 
-                  valuation={valuation}
-                  risk={propertyRisk}
-                />
-              </Suspense>
+              {isAuthenticated ? (
+                <Suspense fallback={<TabPanelSkeleton heightClass="h-72" />}>
+                  <PropertyWorkspacePanel 
+                    parcel={parcelData} 
+                    valuation={valuation}
+                    risk={propertyRisk}
+                  />
+                </Suspense>
+              ) : (
+                <div className="flex flex-col items-start gap-3 py-4">
+                  <h2 className="text-base font-semibold text-surface-900">
+                    Workspace Collaboration Requires Sign-In
+                  </h2>
+                  <p className="text-sm text-surface-600 max-w-xl">
+                    Sign in to attach notes, documents, and Google Workspace assets to this parcel.
+                  </p>
+                  <Link
+                    to="/sign-in"
+                    state={signInState}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <LogIn className="w-4 h-4" aria-hidden="true" />
+                    Sign in to open Workspace
+                  </Link>
+                </div>
+              )}
           </TabsContent>
           </>
           )}
         </div>
       </div>
 
-      {bookmarkDialogOpen && (
+      {isAuthenticated && bookmarkDialogOpen && (
         <Suspense fallback={null}>
           <AddBookmarkDialog 
             isOpen={bookmarkDialogOpen} 
@@ -1279,7 +1472,7 @@ const ParcelDetailPageContent = () => {
         </Suspense>
       )}
 
-      {linkDialogOpen && (
+      {isAuthenticated && linkDialogOpen && (
         <Suspense fallback={null}>
           <LinkToProjectDialog
             isOpen={linkDialogOpen}

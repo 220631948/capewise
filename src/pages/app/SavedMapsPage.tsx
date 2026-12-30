@@ -51,7 +51,7 @@
  * ============================================================
  */
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { LayoutDashboard, Search, FolderKanban, Layers, Map as MapIcon, Pencil, Link2 } from 'lucide-react';
 import {
   ActionItemContext,
@@ -70,6 +70,7 @@ import { Link, useNavigate } from 'react-router';
 import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useActionLabelIds } from '@/hooks/useActionLabelIds';
+import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import { buildMapShareUrl } from '@/pages/app/map/useMapSessionBinding';
 import { extractSaveViewExtras } from '@/components/map/workspace/saveViewPayload';
 import { extractValidLngLat } from '@/lib/mapNavigationState';
@@ -124,6 +125,13 @@ export const SavedMapsPage = ({
 
   const visibleMaps = savedMaps.filter((m) => !isPendingDelete(`saved-map:${m.id}`));
   const filteredMaps = visibleMaps.filter((m) => m.title.toLowerCase().includes(searchQuery.toLowerCase()));
+  const savedMapsHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const filteredMapIds = useMemo(() => filteredMaps.map((m) => m.id), [filteredMaps]);
+  const { registerItemRef: registerMapRef, focusAfterDelete: focusAfterMapDelete } =
+    useListDeletionFocus<HTMLButtonElement>({
+      itemKeys: filteredMapIds,
+      fallbackRef: savedMapsHeadingRef,
+    });
 
   const handleSaveSavedMap = async (
     id: string,
@@ -177,6 +185,7 @@ export const SavedMapsPage = ({
       undoAltText: 'Undo saved map deletion',
       errorTitle: 'Failed to delete saved map',
       errorDescriptionFallback: 'Failed to delete saved map.',
+      onFocusAfterHide: () => focusAfterMapDelete(map.id),
       onCommit: () => deleteSavedMap(map.id),
     });
   };
@@ -213,16 +222,22 @@ export const SavedMapsPage = ({
     <div className="p-6 md:p-8 max-w-6xl mx-auto w-full space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-surface-900">Saved Maps</h1>
-          <p className="text-surface-600">Your private map views, layer configurations, and Town Planning filters.</p>
+          <h1
+            ref={savedMapsHeadingRef}
+            tabIndex={-1}
+            className="font-display text-2xl font-bold tracking-tight text-fg-primary focus:outline-none"
+          >
+            Saved Maps
+          </h1>
+          <p className="text-fg-secondary">Your private map views, layer configurations, and Town Planning filters.</p>
         </div>
       </div>
 
       <DataStatusBanner variant="warning" className="max-w-xl" />
 
-      <div className="flex bg-surface-50 p-4 rounded-xl border border-surface-200 shadow-sm relative max-w-xl">
+      <div className="flex bg-elevated p-4 rounded-xl border border-border-default shadow-sm relative max-w-xl">
          <label htmlFor="saved-maps-filter-input" className="sr-only">Filter maps</label>
-         <Search className="absolute left-7 top-1/2 -translate-y-1/2 h-4 w-4 text-surface-400" />
+         <Search className="absolute left-7 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-secondary" />
          <input 
             id="saved-maps-filter-input"
             name="savedMapsFilter"
@@ -231,7 +246,7 @@ export const SavedMapsPage = ({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter maps..."
             aria-label="Filter maps"
-            className="w-full pl-9 pr-4 py-2 bg-surface-50 border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-surface-400"
+            className="w-full pl-9 pr-4 py-2 bg-elevated border border-border-control rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-border-control"
          />
       </div>
 
@@ -262,36 +277,36 @@ export const SavedMapsPage = ({
                const displayTitle = map.title || 'Untitled Map';
                const shareUrl = buildSavedMapShareUrl(map);
                return (
-               <div key={map.id} className="group bg-surface-50 rounded-xl border border-surface-200 shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
+               <div key={map.id} className="group bg-elevated rounded-xl border border-border-default shadow-sm p-5 hover:shadow-md transition-shadow relative flex flex-col h-full gap-3">
                   <div className="flex justify-between items-start">
                      <div className="flex items-center gap-2">
-                        <LayoutDashboard className="h-4 w-4 text-surface-400 shrink-0" />
-                        <h2 id={itemIds.headingId} className="font-semibold text-surface-900 group-hover:text-primary-600 transition-colors line-clamp-1 text-base" title={map.title}>{map.title}</h2>
+                        <LayoutDashboard className="h-4 w-4 text-fg-secondary shrink-0" />
+                        <h2 id={itemIds.headingId} className="font-semibold text-fg-primary group-hover:text-primary-600 transition-colors line-clamp-1 text-base" title={map.title}>{map.title}</h2>
                      </div>
                   </div>
                   
-                  <p className="text-sm text-surface-600 line-clamp-2 min-h-[40px]">
+                  <p className="text-sm text-fg-secondary line-clamp-2 min-h-[40px]">
                      {map.description || 'No description.'}
                   </p>
 
-                  <div className="text-xs text-surface-500 flex items-center gap-2">
-                     <span className="font-mono text-[10px] bg-surface-100 px-1.5 py-0.5 rounded border border-surface-200">
+                  <div className="text-xs text-fg-secondary flex items-center gap-2">
+                     <span className="font-mono text-[10px] bg-muted px-1.5 py-0.5 rounded border border-border-default">
                         Z: {Math.round(map.viewport.zoom)}
                      </span>
-                     <span className="font-mono text-[10px] bg-surface-100 px-1.5 py-0.5 rounded border border-surface-200">
+                     <span className="font-mono text-[10px] bg-muted px-1.5 py-0.5 rounded border border-border-default">
                         {map.visibleLayers.length} Layers
                      </span>
                   </div>
                   
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium border-t border-surface-100 pt-3 mt-auto">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium border-t border-border-default pt-3 mt-auto">
                      {map.projectId ? (
-                        <Link to={`/app/projects/${map.projectId}`} aria-labelledby={viewProjectAction.labelledBy} className="flex items-center gap-1.5 text-surface-500 hover:text-surface-900 transition-colors">
+                        <Link to={`/app/projects/${map.projectId}`} aria-labelledby={viewProjectAction.labelledBy} className="flex items-center gap-1.5 text-fg-secondary hover:text-fg-primary transition-colors">
                            <FolderKanban className="h-3.5 w-3.5" aria-hidden="true" />
                            <span id={viewProjectAction.labelId}>View Project</span>
                            <ActionItemContext itemName={map.title} />
                         </Link>
                      ) : (
-                        <span className="text-surface-400 italic">Unassigned</span>
+                        <span className="text-fg-secondary italic">Unassigned</span>
                      )}
                      
                      <div className="flex flex-wrap items-center gap-1.5">
@@ -310,7 +325,7 @@ export const SavedMapsPage = ({
                            type="button"
                            variant="ghost"
                            size="icon"
-                           className="min-h-[44px] min-w-[44px] text-surface-600 hover:text-surface-900 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                           className="min-h-[44px] min-w-[44px] text-fg-secondary hover:text-fg-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                            onClick={() => setEditingMap(map)}
                            aria-label={`Edit saved map ${displayTitle}`}
                            title="Edit saved map"
@@ -322,7 +337,7 @@ export const SavedMapsPage = ({
                            variant="ghost"
                            size="icon"
                            disabled={!shareUrl}
-                           className="min-h-[44px] min-w-[44px] text-surface-600 hover:text-surface-900 hover:bg-surface-100 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                           className="min-h-[44px] min-w-[44px] text-fg-secondary hover:text-fg-primary hover:bg-muted disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                            onClick={() => {
                               if (shareUrl) {
                                  void handleCopySavedMapLink(map, shareUrl);
@@ -334,6 +349,7 @@ export const SavedMapsPage = ({
                            <Link2 className="h-4 w-4" aria-hidden="true" />
                         </Button>
                         <Button 
+                           ref={registerMapRef(map.id)}
                            variant="ghost" 
                            size="sm" 
                            className="min-h-[44px] text-xs px-2 text-state-error hover:text-state-error hover:bg-state-error/15"
