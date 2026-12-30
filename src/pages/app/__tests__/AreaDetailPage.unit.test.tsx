@@ -18,10 +18,9 @@ import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { terminate } from 'firebase/firestore';
+import type { User } from 'firebase/auth';
 import { db } from '@/lib/firebase';
-import { AuthProvider } from '@/contexts/AuthContext';
-import { WorkspaceProvider } from '@/contexts/WorkspaceContext';
-import { EnvironmentalProvider } from '@/contexts/EnvironmentalContext';
+import { AuthContext, AuthProvider } from '@/contexts/AuthContext';
 import { CompareProvider, COMPARE_STORAGE_KEY, useCompareState } from '@/contexts/CompareContext';
 import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
 import { computeValidatedSuburbBbox } from '@/utils/suburbLookup';
@@ -117,39 +116,56 @@ function makeJsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+function createMockAuthValue(authenticated: boolean) {
+  return {
+    user: authenticated ? ({ uid: 'test-uid', email: 'tester@capewise.co.za' } as User) : null,
+    claims: authenticated ? { tenantId: 'tenant-1', role: 'standard_user' } : null,
+    loading: false,
+    isAuthReady: true,
+    googleAccessToken: null,
+    signInWithGoogle: async () => ({ uid: 'test-uid' } as User),
+    signUpWithEmail: async () => {},
+    signInWithEmail: async () => {},
+    logout: async () => {},
+    isSuperAdmin: () => false,
+    hasPermission: () => authenticated,
+    role: authenticated ? 'standard_user' : null,
+    refreshCustomClaims: async () => {},
+    logPermissionDeniedError: () => {},
+  };
+}
+
 async function createAreaDetailElement(
   initialEntry: string,
   extraChild?: React.ReactElement,
+  options?: { authenticated?: boolean },
 ): Promise<React.ReactElement> {
   const { AreaDetailPage } = await import('../AreaDetailPage');
+  const authenticated = options?.authenticated ?? true;
   return React.createElement(
-    AuthProvider,
-    null,
+    AuthContext.Provider,
+    { value: createMockAuthValue(authenticated) },
     React.createElement(
-      WorkspaceProvider,
+      ConnectionHealthProvider,
       null,
       React.createElement(
-        EnvironmentalProvider,
-        null,
+        CompareProvider,
+        { autoHydrate: false },
+        extraChild ?? null,
         React.createElement(
-          ConnectionHealthProvider,
-          null,
+          MemoryRouter,
+          { initialEntries: [initialEntry] },
           React.createElement(
-            CompareProvider,
-            { autoHydrate: false },
-            extraChild ?? null,
-            React.createElement(
-              MemoryRouter,
-              { initialEntries: [initialEntry] },
-              React.createElement(
-                Routes,
-                null,
-                React.createElement(Route, {
-                  path: '/app/areas/:areaId',
-                  element: React.createElement(AreaDetailPage),
-                }),
-              ),
-            ),
+            Routes,
+            null,
+            React.createElement(Route, {
+              path: '/app/areas/:areaId',
+              element: React.createElement(AreaDetailPage),
+            }),
+            React.createElement(Route, {
+              path: '/sign-in',
+              element: React.createElement('div', { 'data-testid': 'sign-in-page' }, 'Sign In Page'),
+            }),
           ),
         ),
       ),
@@ -491,6 +507,73 @@ describe('AreaDetailPage Compare handoff, error/retry, and opt-in area summary',
           !container.textContent?.includes('DEMO — area detail shell'),
           'must never render DEMO banner on not-found state',
         );
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('renders public suburb stats for guests without authenticated calls and gates area-summary and workspace actions behind sign-in prompts', async () => {
+    const originalFetch = globalThis.fetch;
+    const requestedUrls: string[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      requestedUrls.push(url);
+      if (url.includes('/api/suburbs')) {
+        return makeJsonResponse({
+          suburbs: [
+            {
+              suburb: 'CLAREMONT',
+              medianValueZar: 5_400_000,
+              zarPerSqm: 32_000,
+              propertyCount: 2100,
+              valueChangePct: 8.6,
+              provenanceBadge: 'GV2025',
+              geometry: SAMPLE_POLYGON,
+            },
+          ],
+          source: 'City of Cape Town Open Data Portal — GV2025',
+        });
+      }
+      return makeJsonResponse({ error: 'Unauthorized' }, 401);
+    }) as typeof fetch;
+
+    try {
+      await withDom('http://localhost/app/areas/claremont', async ({ dom, container, render }) => {
+        await render(await createAreaDetailElement('/app/areas/claremont', undefined, { authenticated: false }));
+
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 40));
+        });
+
+        assert.ok(
+          container.textContent?.includes('Live Suburb Valuation Roll — CLAREMONT'),
+          'guest should see public suburb stats from GET /api/suburbs',
+        );
+        assert.ok(
+          requestedUrls.every((u) => !u.includes('/api/analytics/area-summary') && !u.includes('/api/bookmarks') && !u.includes('/api/projects')),
+          `guest load must not call authenticated endpoints; saw ${JSON.stringify(requestedUrls)}`,
+        );
+
+        // Open Planning & Policy tab — should show sign-in prompt instead of calling POST /api/analytics/area-summary
+        const planningTab = Array.from(container.querySelectorAll('[role="tab"]')).find((el) =>
+          el.textContent?.includes('Planning & Policy'),
+        ) as HTMLElement | undefined;
+        assert.ok(planningTab, 'must render Planning & Policy tab');
+        await act(async () => {
+          planningTab!.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true }));
+          planningTab!.click();
+        });
+
+        assert.ok(
+          container.textContent?.includes('Sign in to generate summary'),
+          'guest must see sign-in prompt for AI Spatial Summary',
+        );
+        const signInLink = Array.from(container.querySelectorAll('a')).find(
+          (a) => a.getAttribute('href') === '/sign-in',
+        );
+        assert.ok(signInLink, 'must render /sign-in link on guest area summary prompt');
       });
     } finally {
       globalThis.fetch = originalFetch;
