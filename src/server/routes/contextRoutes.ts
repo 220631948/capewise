@@ -56,6 +56,11 @@
  *   - 2026-12-29: Guarded earth-observation GET/POST against null, undefined,
  *     and UNAVAILABLE / data:null GovernedResponse payloads (returns HTTP 503
  *     with status: 'unavailable' and omits x-capewise-provenance).
+ *   - 2026-12-29: Extracted shared contextFetchHelper for weather, air-quality,
+ *     fires, and seismic handlers: unified 10s AbortSignal.timeout, HTTP 503
+ *     with Cache-Control: no-store and structured unavailable provenance on
+ *     upstream outages (removing air-quality's cached 200 outage/Tier-1 badge),
+ *     and surfaced OpenAQ v3 failures in air-quality warnings.
  *
  * AI AGENT NOTES:
  *   - These routes are PUBLIC by design: never add requireAuth()/adminRequireRole()
@@ -66,12 +71,19 @@
  * ============================================================
  */
 
-import { safeErrorMessage, sendSafeError } from '../http/sendSafeError.ts';
-import type { RequestHandler, Response } from 'express';
+import { safeErrorMessage } from '../http/sendSafeError.ts';
+import type { RequestHandler, Response as ExpressResponse } from 'express';
 import {
-  fetchMeasuredOpenAqStation,
+  fetchOpenAqStationResult,
   type MeasuredAirQualityStation,
 } from '../connectors/openAqV3Connector.ts';
+import {
+  classifyFetchError,
+  fetchWithTimeout,
+  sendCachedJson,
+  sendContextUnavailable,
+  type ContextFetchFailureReason,
+} from './contextFetchHelper.ts';
 
 export interface StacObservationProvider {
   getParcelObservation(lon: number, lat: number): Promise<unknown>;
@@ -98,17 +110,25 @@ export function createWeatherHandler(): RequestHandler {
 
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&timezone=Africa%2FJohannesburg`;
 
-      const response = await fetch(url);
+      const response = await fetchWithTimeout(url);
       if (!response.ok) {
-        return res.status(response.status).json({ error: `Open-Meteo returned HTTP ${response.status}` });
+        return sendContextUnavailable(res, {
+          source: 'Open-Meteo Weather',
+          reason: 'upstream_error',
+          upstreamStatus: response.status,
+          fallbackMessage: `Open-Meteo returned HTTP ${response.status}`,
+        });
       }
 
       const data = await response.json();
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('cache-control', 'public, max-age=300'); // 5 min
-      return res.json(data);
-    } catch (err: any) {
-      return sendSafeError(res, err);
+      return sendCachedJson(res, data, 300); // 5 min
+    } catch (err: unknown) {
+      return sendContextUnavailable(res, {
+        source: 'Open-Meteo Weather',
+        reason: classifyFetchError(err),
+        error: err,
+        fallbackMessage: 'Open-Meteo weather upstream unavailable',
+      });
     }
   };
 }
@@ -127,34 +147,69 @@ export function createAirQualityHandler(): RequestHandler {
         return res.status(400).json({ error: "SpatialThresholdFailure: Null-Island coordinates rejected" });
       }
 
-      // Fetch Open-Meteo modelled data (always available, labelled as modelled)
+      const warnings: string[] = [];
+
+      // Fetch Open-Meteo modelled data (bounded timeout, labelled as modelled)
       let openMeteoData: any = null;
-      let openMeteoError: string | null = null;
+      let openMeteoReason: ContextFetchFailureReason | undefined;
+      let openMeteoStatus: number | undefined;
+      let openMeteoErr: unknown;
       try {
         const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide&timezone=Africa%2FJohannesburg`;
-        const response = await fetch(url);
+        const response = await fetchWithTimeout(url);
         if (response.ok) {
           openMeteoData = await response.json();
         } else {
-          openMeteoError = `Open-Meteo air-quality returned HTTP ${response.status}`;
+          openMeteoReason = 'upstream_error';
+          openMeteoStatus = response.status;
+          warnings.push(`Open-Meteo: Open-Meteo air-quality returned HTTP ${response.status}`);
         }
-      } catch (e: any) {
-        openMeteoError = e.message;
+      } catch (e: unknown) {
+        openMeteoReason = classifyFetchError(e);
+        openMeteoErr = e;
+        const detail = safeErrorMessage(e, {
+          status: 503,
+          message: openMeteoReason === 'timeout' ? 'request timed out' : 'upstream request failed',
+        });
+        warnings.push(`Open-Meteo: ${detail}`);
       }
 
       // Fetch OpenAQ measured station if API key present (Phase 3: measured-primary when nearby)
       let measured: MeasuredAirQualityStation | null = null;
+      let openAqReason: ContextFetchFailureReason | undefined;
       const openAqKey = process.env.OPENAQ_API_KEY;
       if (openAqKey) {
-        try {
-          measured = await fetchMeasuredOpenAqStation({
-            lat,
-            lon,
-            apiKey: openAqKey,
-          });
-        } catch {
-          // OpenAQ fetch failed silently; modelled data still available
+        const openAqResult = await fetchOpenAqStationResult({
+          lat,
+          lon,
+          apiKey: openAqKey,
+        });
+        measured = openAqResult.station;
+        openAqReason = openAqResult.reason;
+        if (openAqResult.warning) {
+          warnings.push(openAqResult.warning);
         }
+      }
+
+      const hasModelled = openMeteoData !== null;
+      const hasMeasured = measured !== null;
+
+      if (!hasModelled && !hasMeasured) {
+        const reason: ContextFetchFailureReason =
+          openMeteoReason === 'timeout' || openAqReason === 'timeout' ? 'timeout' : 'upstream_error';
+        return sendContextUnavailable(res, {
+          source: 'open-meteo-air-quality',
+          reason,
+          error: openMeteoErr,
+          fallbackMessage: 'Air-quality providers are currently unavailable',
+          upstreamStatus: openMeteoStatus,
+          warnings,
+          extra: {
+            center: [lon, lat],
+            current: null,
+            measured: null,
+          },
+        });
       }
 
       // Build response with Open-Meteo base + OpenAQ measured when available
@@ -165,37 +220,40 @@ export function createAirQualityHandler(): RequestHandler {
           .filter((e) => Number.isFinite(e.v))
           .sort((a, b) => b.v - a.v)[0]?.k ?? null;
 
-      const hasModelled = openMeteoData !== null;
-      const hasMeasured = measured !== null;
-
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('cache-control', 'public, max-age=300');
-      return res.json({
-        status: hasModelled || hasMeasured ? 'available' : 'unavailable',
-        center: [lon, lat],
-        current: hasModelled ? {
-          timestamp: openMeteoData?.current?.time ?? new Date().toISOString(),
-          usAqi: openMeteoData?.current?.us_aqi ?? null,
-          pm25: openMeteoData?.current?.pm2_5 ?? null,
-          pm10: openMeteoData?.current?.pm10 ?? null,
-          no2: openMeteoData?.current?.nitrogen_dioxide ?? null,
-          o3: openMeteoData?.current?.ozone ?? null,
-          so2: openMeteoData?.current?.sulphur_dioxide ?? null,
-          co: openMeteoData?.current?.carbon_monoxide ?? null,
-          dominantPollutant: dominant,
-          role: 'current',
-          attribution: 'Open-Meteo air-quality (modelled, CAMS). Not a CoCT station reading.',
-        } : null,
-        measured: measured,
-        historicalStations: [],
-        historicalNote: 'CoCT PM10 station feed (2022-2024 monthly aggregates) is historical context only; Open-Meteo above is current modelled (CAMS). OpenAQ measured stations merged when within 10km.',
-        evidenceBadge: { tier: 1, label: hasMeasured ? 'measured' : 'open-data', source: hasMeasured ? 'open-aq-measured' : 'open-meteo-air-quality' },
-        retrievedAt: new Date().toISOString(),
-        warnings: openMeteoError ? [`Open-Meteo: ${openMeteoError}`] : [],
-      });
+      return sendCachedJson(
+        res,
+        {
+          status: 'available',
+          center: [lon, lat],
+          current: hasModelled ? {
+            timestamp: openMeteoData?.current?.time ?? new Date().toISOString(),
+            usAqi: openMeteoData?.current?.us_aqi ?? null,
+            pm25: openMeteoData?.current?.pm2_5 ?? null,
+            pm10: openMeteoData?.current?.pm10 ?? null,
+            no2: openMeteoData?.current?.nitrogen_dioxide ?? null,
+            o3: openMeteoData?.current?.ozone ?? null,
+            so2: openMeteoData?.current?.sulphur_dioxide ?? null,
+            co: openMeteoData?.current?.carbon_monoxide ?? null,
+            dominantPollutant: dominant,
+            role: 'current',
+            attribution: 'Open-Meteo air-quality (modelled, CAMS). Not a CoCT station reading.',
+          } : null,
+          measured,
+          historicalStations: [],
+          historicalNote: 'CoCT PM10 station feed (2022-2024 monthly aggregates) is historical context only; Open-Meteo above is current modelled (CAMS). OpenAQ measured stations merged when within 10km.',
+          evidenceBadge: { tier: 1, label: hasMeasured ? 'measured' : 'open-data', source: hasMeasured ? 'open-aq-measured' : 'open-meteo-air-quality' },
+          retrievedAt: new Date().toISOString(),
+          warnings,
+        },
+        300,
+      );
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'air-quality lookup failed';
-      return res.status(503).json({ status: 'unavailable', reason: 'timeout', provider: 'open-meteo-air-quality', message, tier: 1, retrievedAt: new Date().toISOString() });
+      return sendContextUnavailable(res, {
+        source: 'open-meteo-air-quality',
+        reason: classifyFetchError(err),
+        error: err,
+        fallbackMessage: 'Air-quality lookup failed',
+      });
     }
   };
 }
@@ -206,38 +264,31 @@ export function createFiresHandler(): RequestHandler {
     try {
       const firmsKey = process.env.FIRMS_MAP_KEY;
       if (!firmsKey) {
-        return res.status(503).json({
-          status: 'unavailable',
+        return sendContextUnavailable(res, {
+          source: 'NASA EOSDIS FIRMS',
           reason: 'missing_api_key',
-          error: 'NASA FIRMS live fire feed unavailable: FIRMS_MAP_KEY is not configured',
-          type: "FeatureCollection",
-          features: [],
-          provenance: {
-            source: "NASA EOSDIS FIRMS",
-            status: "unavailable",
-            reason: "missing_api_key",
-            note: "Provide FIRMS_MAP_KEY in server environment for live NRT satellite thermal stream."
-          }
+          fallbackMessage: 'NASA FIRMS live fire feed unavailable: FIRMS_MAP_KEY is not configured',
+          note: 'Provide FIRMS_MAP_KEY in server environment for live NRT satellite thermal stream.',
+          extra: {
+            type: 'FeatureCollection',
+            features: [],
+          },
         });
       }
 
       // Western Cape bounding box [17.5, -35.0, 24.5, -30.5]
       const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${firmsKey}/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/1`;
-      const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+      const response = await fetchWithTimeout(url);
       if (!response.ok) {
-        return res.status(503).json({
-          status: 'unavailable',
+        return sendContextUnavailable(res, {
+          source: 'NASA EOSDIS FIRMS',
           reason: 'upstream_error',
           upstreamStatus: response.status,
-          error: `NASA FIRMS upstream returned HTTP ${response.status}`,
-          type: "FeatureCollection",
-          features: [],
-          provenance: {
-            source: "NASA EOSDIS FIRMS",
-            status: "unavailable",
-            reason: "upstream_error",
-            upstreamStatus: response.status
-          }
+          fallbackMessage: `NASA FIRMS upstream returned HTTP ${response.status}`,
+          extra: {
+            type: 'FeatureCollection',
+            features: [],
+          },
         });
       }
 
@@ -277,23 +328,17 @@ export function createFiresHandler(): RequestHandler {
         }
       }
 
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('cache-control', 'public, max-age=1800'); // 30 min
-      return res.json({ type: "FeatureCollection", features });
-    } catch (err: any) {
-      const isTimeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
-      const reason = isTimeout ? 'timeout' : 'upstream_error';
-      res.status(503).json({
-        status: 'unavailable',
-        reason,
-        error: safeErrorMessage(err, { status: 503, message: 'NASA FIRMS upstream unavailable' }),
-        type: 'FeatureCollection',
-        features: [],
-        provenance: {
-          source: 'NASA EOSDIS FIRMS',
-          status: 'unavailable',
-          reason
-        }
+      return sendCachedJson(res, { type: "FeatureCollection", features }, 1800); // 30 min
+    } catch (err: unknown) {
+      return sendContextUnavailable(res, {
+        source: 'NASA EOSDIS FIRMS',
+        reason: classifyFetchError(err),
+        error: err,
+        fallbackMessage: 'NASA FIRMS upstream unavailable',
+        extra: {
+          type: 'FeatureCollection',
+          features: [],
+        },
       });
     }
   };
@@ -304,9 +349,18 @@ export function createSeismicHandler(): RequestHandler {
   return async (_req, res) => {
     try {
       const url = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.geojson';
-      const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+      const response = await fetchWithTimeout(url);
       if (!response.ok) {
-        return res.status(response.status).json({ error: "USGS feed unreachable", features: [] });
+        return sendContextUnavailable(res, {
+          source: 'USGS Earthquake Hazards Program',
+          reason: 'upstream_error',
+          upstreamStatus: response.status,
+          fallbackMessage: 'USGS feed unreachable',
+          extra: {
+            type: 'FeatureCollection',
+            features: [],
+          },
+        });
       }
 
       const data = await response.json();
@@ -319,19 +373,30 @@ export function createSeismicHandler(): RequestHandler {
         return coords[0] >= minLon && coords[0] <= maxLon && coords[1] >= minLat && coords[1] <= maxLat;
       });
 
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('cache-control', 'public, max-age=900'); // 15 min
-      return res.json({
-        type: "FeatureCollection",
-        features: filteredFeatures,
-        metadata: {
-          source: "USGS Earthquake Hazards Program",
-          region: "Southern Africa & Western Cape",
-          count: filteredFeatures.length
-        }
+      return sendCachedJson(
+        res,
+        {
+          type: "FeatureCollection",
+          features: filteredFeatures,
+          metadata: {
+            source: "USGS Earthquake Hazards Program",
+            region: "Southern Africa & Western Cape",
+            count: filteredFeatures.length
+          }
+        },
+        900,
+      ); // 15 min
+    } catch (err: unknown) {
+      return sendContextUnavailable(res, {
+        source: 'USGS Earthquake Hazards Program',
+        reason: classifyFetchError(err),
+        error: err,
+        fallbackMessage: 'USGS seismic upstream unavailable',
+        extra: {
+          type: 'FeatureCollection',
+          features: [],
+        },
       });
-    } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err), features: [] });
     }
   };
 }
@@ -378,7 +443,7 @@ function resolveUnavailableObservation(
   return null;
 }
 
-function sendEarthObservationResponse(res: Response, observation: unknown) {
+function sendEarthObservationResponse(res: ExpressResponse, observation: unknown) {
   const unavailable = resolveUnavailableObservation(observation);
   if (unavailable) {
     return res.status(503).json(unavailable);
