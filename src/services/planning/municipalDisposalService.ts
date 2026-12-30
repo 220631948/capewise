@@ -696,6 +696,7 @@ export async function screenMunicipalDisposalParcel(
           zoningCode,
           erfAreaSqm: extentM2,
           parkingZone: parking.zone,
+          failClosedPublicZones: true,
         })
       : null;
 

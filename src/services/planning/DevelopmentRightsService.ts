@@ -148,6 +148,12 @@ export interface EvaluateDevelopmentRightsOptions {
   erfAreaSqm: number;
   existingGfaSqm?: number;
   parkingZone?: 'Standard' | 'PT1' | 'PT2';
+  /**
+   * When true (e.g. municipal disposal underwriting), public zones
+   * (OS1-OS3, TR1-TR2, CO1-CO2, UT) fail closed with zero developable bulk
+   * instead of returning statutory ancillary facility envelopes.
+   */
+  failClosedPublicZones?: boolean;
 }
 
 export class DevelopmentRightsService {
@@ -173,7 +179,7 @@ export class DevelopmentRightsService {
     const rules = dmsScheduleRepository.getZoneRules(normalizedCode);
     const envelope = dmsScheduleRepository.resolveEnvelope(normalizedCode, safeErfArea);
 
-    if (isPublicRezoningRequiredZone(normalizedCode)) {
+    if (options.failClosedPublicZones && isPublicRezoningRequiredZone(normalizedCode)) {
       return this.evaluatePublicZoneFailClosed(
         normalizedCode,
         category,
@@ -458,7 +464,7 @@ export class DevelopmentRightsService {
       coveragePct: envelope.coveragePct,
       maxGfaSqm: erfAreaSqm > 0 ? Math.round(envelope.permissibleGfaSqm) : 0,
       rightsSource: 'statutory_dms',
-      requiresRezoning: false,
+      requiresRezoning: isPublicRezoningRequiredZone(zoningCode),
       secondaryDwelling: null,
       commercialBulk: null,
       setbacks: {
