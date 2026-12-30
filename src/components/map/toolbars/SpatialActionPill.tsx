@@ -230,7 +230,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring border-l border-border-default/70',
               selectMenuOpen
                 ? 'bg-muted text-fg-primary'
-                : 'text-surface-500 hover:bg-muted hover:text-fg-primary'
+                : 'text-fg-secondary hover:bg-muted hover:text-fg-primary'
             )}
           >
             <ChevronDown className="w-3.5 h-3.5" />
@@ -263,7 +263,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                 <MousePointer2 className="w-4 h-4 shrink-0" />
                 <div className="flex flex-col text-left">
                   <span>Single Select</span>
-                  <span className="text-[10px] text-surface-500 font-medium">Click single parcel</span>
+                  <span className="text-[10px] text-fg-secondary font-medium">Click single parcel</span>
                 </div>
               </button>
               <button
@@ -282,7 +282,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                 <Users className="w-4 h-4 shrink-0" />
                 <div className="flex flex-col text-left">
                   <span>Multi Select</span>
-                  <span className="text-[10px] text-surface-500 font-medium">Ctrl/Cmd + click to add</span>
+                  <span className="text-[10px] text-fg-secondary font-medium">Ctrl/Cmd + click to add</span>
                 </div>
               </button>
               <button
@@ -301,7 +301,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                 <Square className="w-4 h-4 shrink-0" />
                 <div className="flex flex-col text-left">
                   <span>Box / Rectangle</span>
-                  <span className="text-[10px] text-surface-500 font-medium">Drag bounding box</span>
+                  <span className="text-[10px] text-fg-secondary font-medium">Drag bounding box</span>
                 </div>
               </button>
               <button
@@ -320,7 +320,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                 <Hexagon className="w-4 h-4 shrink-0" />
                 <div className="flex flex-col text-left">
                   <span>Lasso / Polygon</span>
-                  <span className="text-[10px] text-surface-500 font-medium">Draw freeform boundary</span>
+                  <span className="text-[10px] text-fg-secondary font-medium">Draw freeform boundary</span>
                 </div>
               </button>
               {onSelectByCircle && (
@@ -335,7 +335,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                   <CircleDot className="w-4 h-4 shrink-0" />
                   <div className="flex flex-col text-left">
                     <span>Circle / Radius</span>
-                    <span className="text-[10px] text-surface-500 font-medium">Centre + radius buffer</span>
+                    <span className="text-[10px] text-fg-secondary font-medium">Centre + radius buffer</span>
                   </div>
                 </button>
               )}
@@ -353,7 +353,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                     <Filter className="w-4 h-4 shrink-0" />
                     <div className="flex flex-col text-left">
                       <span>Select by attribute / location</span>
-                      <span className="text-[10px] text-surface-500 font-medium">Query builder</span>
+                      <span className="text-[10px] text-fg-secondary font-medium">Query builder</span>
                     </div>
                   </button>
                 </>
@@ -376,7 +376,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
                   <Table2 className="w-4 h-4 shrink-0" />
                   <div className="flex flex-col text-left">
                     <span>Attribute table</span>
-                    <span className="text-[10px] text-surface-500 font-medium">Browse and select features</span>
+                    <span className="text-[10px] text-fg-secondary font-medium">Browse and select features</span>
                   </div>
                 </button>
               )}
@@ -406,7 +406,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
               onClick={onClearSelection}
               aria-label="Clear spatial selection"
               title="Clear selection"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-surface-400 hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <X className="w-3.5 h-3.5" />
             </button>

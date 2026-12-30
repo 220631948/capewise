@@ -110,7 +110,7 @@ export const PublicLayout: React.FC = () => {
     <PortalContainerProvider value={portalContainer}>
       <div
         style={hudInsetStyle}
-        className="dark public-editorial min-h-screen flex flex-col bg-surface-950 text-surface-50 relative selection:bg-primary-500/30"
+        className="dark public-editorial min-h-screen flex flex-col bg-canvas text-fg-primary relative selection:bg-primary-500/30"
       >
       <a
         href="#main-content"
@@ -118,7 +118,7 @@ export const PublicLayout: React.FC = () => {
       >
         Skip to main content
       </a>
-      <header ref={headerRef} className="sticky top-0 z-50 w-full border-b border-surface-800 bg-surface-950/90 backdrop-blur-xl">
+      <header ref={headerRef} className="sticky top-0 z-50 w-full border-b border-border-default bg-canvas/90 backdrop-blur-xl">
         <div className="max-w-7xl mx-auto px-2.5 sm:px-6 min-h-16 sm:min-h-20 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-2 sm:gap-x-3">
           <Link to="/" className="flex min-h-[44px] min-w-0 items-center gap-2 sm:gap-4 rounded-lg hover:opacity-80 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] shrink-0">
             <div className="w-8 h-8 sm:w-10 sm:h-10 bg-primary-600 rounded-xl flex items-center justify-center text-white shrink-0 shadow-lg shadow-primary-600/20">
@@ -130,10 +130,10 @@ export const PublicLayout: React.FC = () => {
                 <span className="hidden sm:inline">&nbsp;GIS</span>
                 <span className="ml-2 hidden sm:inline-flex items-center rounded-full border border-primary-500/30 bg-primary-500/10 px-2 py-0.5 align-middle text-[10px] font-mono font-bold uppercase tracking-widest text-primary-400">Beta</span>
               </span>
-              <span className="hidden sm:block text-surface-200 font-light text-[11px] uppercase tracking-[0.2em] mt-0.5">Urban Property Intelligence</span>
+              <span className="hidden sm:block text-fg-secondary font-light text-[11px] uppercase tracking-[0.2em] mt-0.5">Urban Property Intelligence</span>
             </div>
           </Link>
-          <nav aria-label="Primary" className="hidden xl:flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono min-w-0">
+          <nav aria-label="Primary" className="hidden xl:flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-bold text-fg-secondary uppercase tracking-wider font-mono min-w-0">
             {/* min-h-[44px] satisfies WCAG 2.2 touch target sizing */}
             <Link to="/app/map" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
             <Link to="/rates" className="inline-flex min-h-[44px] py-1.5 px-2 items-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Rates Calculator</Link>
@@ -158,14 +158,14 @@ export const PublicLayout: React.FC = () => {
                     }
                   }}
                   variant="outline" 
-                  className="hidden sm:inline-flex min-h-[44px] rounded-full border border-surface-700 text-surface-200 hover:bg-surface-800 hover:text-white font-semibold px-4 shadow-xl text-xs"
+                  className="hidden sm:inline-flex min-h-[44px] rounded-full border border-border-control text-fg-secondary hover:bg-muted hover:text-white font-semibold px-4 shadow-xl text-xs"
                 >
                   Sign Out
                 </Button>
               </div>
             ) : (
               <>
-                <Button variant="ghost" asChild className="hidden sm:inline-flex min-h-[44px] text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs">
+                <Button variant="ghost" asChild className="hidden sm:inline-flex min-h-[44px] text-fg-secondary hover:text-white hover:bg-muted font-semibold text-xs">
                   <Link to="/sign-in">Sign In</Link>
                 </Button>
                 <Button asChild className="min-h-[44px] bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white font-bold rounded-full px-2.5 sm:px-6 shadow-lg shadow-primary-600/20 border-0 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
@@ -179,7 +179,7 @@ export const PublicLayout: React.FC = () => {
               aria-expanded={mobileNavOpen}
               aria-controls="public-mobile-nav"
               aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
-              className="xl:hidden inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-surface-700 bg-surface-900 text-surface-100 hover:bg-surface-800 hover:text-surface-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="xl:hidden inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border-control bg-elevated text-fg-primary hover:bg-muted hover:text-fg-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               {mobileNavOpen ? (
                 <X className="h-5 w-5" aria-hidden="true" />
@@ -195,48 +195,48 @@ export const PublicLayout: React.FC = () => {
           <nav
             id="public-mobile-nav"
             aria-label="Mobile"
-            className="xl:hidden border-t border-surface-800 bg-surface-950/95 backdrop-blur-xl"
+            className="xl:hidden border-t border-border-default bg-canvas/95 backdrop-blur-xl"
           >
-            <div className="max-w-7xl mx-auto px-4 py-2 flex flex-col gap-1 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono">
+            <div className="max-w-7xl mx-auto px-4 py-2 flex flex-col gap-1 text-xs font-bold text-fg-secondary uppercase tracking-wider font-mono">
               <Link
                 to="/app/map"
                 onClick={() => setMobileNavOpen(false)}
-                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-elevated hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Live Map
               </Link>
               <Link
                 to="/rates"
                 onClick={() => setMobileNavOpen(false)}
-                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-elevated hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Rates Calculator
               </Link>
               <Link
                 to="/second-dwelling"
                 onClick={() => setMobileNavOpen(false)}
-                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-elevated hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Second Dwelling
               </Link>
               <Link
                 to="/str-screener"
                 onClick={() => setMobileNavOpen(false)}
-                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-elevated hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 STR Screener
               </Link>
               <Link
                 to="/sources"
                 onClick={() => setMobileNavOpen(false)}
-                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-elevated hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Catalog
               </Link>
               <Link
                 to="/verify"
                 onClick={() => setMobileNavOpen(false)}
-                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-elevated hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Verify Report
               </Link>
@@ -244,7 +244,7 @@ export const PublicLayout: React.FC = () => {
                 <Link
                   to="/sign-in"
                   onClick={() => setMobileNavOpen(false)}
-                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-surface-900 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-elevated hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Sign In
                 </Link>
@@ -259,7 +259,7 @@ export const PublicLayout: React.FC = () => {
                       console.error("Logout failed:", err);
                     }
                   }}
-                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg text-left hover:bg-surface-900 hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg text-left hover:bg-elevated hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Sign Out
                 </button>
@@ -279,32 +279,32 @@ export const PublicLayout: React.FC = () => {
         </RouteErrorBoundary>
       </main>
       
-      <footer className="relative z-40 border-t border-surface-800 bg-surface-950 py-12 pb-24 md:pb-12">
+      <footer className="relative z-40 border-t border-border-default bg-canvas py-12 pb-24 md:pb-12">
         <div className="max-w-7xl mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-8">
           <div className="flex flex-col items-center md:items-start gap-4">
             <div className="flex items-center gap-3">
-              <div className="w-6 h-6 bg-surface-800 rounded flex items-center justify-center">
+              <div className="w-6 h-6 bg-muted rounded flex items-center justify-center">
                 <MapPin className="h-3 w-3 text-primary-400" />
               </div>
-              <span className="text-[10px] font-bold text-surface-200 uppercase tracking-[0.3em] font-mono">
+              <span className="text-[10px] font-bold text-fg-secondary uppercase tracking-[0.3em] font-mono">
                 CapeWise · City of Cape Town open data
               </span>
             </div>
-            <p className="text-xs text-surface-200 font-medium">
+            <p className="text-xs text-fg-secondary font-medium">
               &copy; {new Date().getFullYear()} CapeWise Urban Property Intelligence. Sources and
               their limits are listed in the data catalog.
             </p>
           </div>
-          <div className="flex items-center gap-4 text-xs font-bold text-surface-200 uppercase tracking-wider font-mono flex-wrap">
+          <div className="flex items-center gap-4 text-xs font-bold text-fg-secondary uppercase tracking-wider font-mono flex-wrap">
             <Link to="/app/map" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
-            <Link to="/rates" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Rates Calculator</Link>
-            <Link to="/second-dwelling" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Second Dwelling</Link>
-            <Link to="/str-screener" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">STR Screener</Link>
+            <Link to="/rates" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Rates Calculator</Link>
+            <Link to="/second-dwelling" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Second Dwelling</Link>
+            <Link to="/str-screener" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">STR Screener</Link>
             <Link to="/sources" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
             <Link to="/verify" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Verify Report</Link>
             <Link to="/privacy" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Privacy</Link>
-            <Link to="/paia" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">PAIA Manual</Link>
-            <Link to="/terms" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Terms</Link>
+            <Link to="/paia" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">PAIA Manual</Link>
+            <Link to="/terms" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Terms</Link>
             <Link to="/support" className="inline-flex min-h-[36px] py-1.5 px-2.5 items-center rounded hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Support</Link>
           </div>
         </div>
