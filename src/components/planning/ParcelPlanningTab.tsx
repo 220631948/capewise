@@ -64,6 +64,8 @@
  *   - 2026-12-26: Lazy-loaded non-default PermitWise sub-tabs (DepartureDeltaSimulator,
  *     OpportunityScoreCard, Planning3DMassingView) via React.lazy + Suspense with
  *     SkeletonBlock fallback so initial PlanningTab open only loads PermitRightsMatrixView.
+ *   - 2026-12-30: Updated StatutoryBlockerSection sign-in trigger to navigate to canonical
+ *     /sign-in with state.from and a validated returnTo query parameter.
  *   - 2026-12-11: Mounted StatutoryBlockerSection (StatutoryBlockerAlertCard) wired to
  *     authenticated POST /api/permitwise/parcels/:sg26/blockers.
  *
@@ -73,8 +75,9 @@
  */
 
 import React, { lazy, Suspense, useState, useEffect } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { ErfRecord } from '@/types/spatial';
+import { buildAuthRouteUrl } from '@/utils/returnPath';
 import { ParcelPotentialService } from '@/services/planning/ParcelPotentialService';
 import { ParcelPotentialProfile } from '@/types/planning';
 import { Button } from '@/components/ui/Button';
@@ -152,6 +155,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   blockerDebounceMs,
 }) => {
   const navigate = useNavigate();
+  const location = useLocation();
 
   // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029)
   const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'>('rights_matrix');
@@ -281,7 +285,11 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         constructionYear={constructionYear}
         clientDeps={blockerClientDeps}
         debounceMs={blockerDebounceMs}
-        onSignIn={() => navigate('/signin')}
+        onSignIn={() =>
+          navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
+            state: { from: location },
+          })
+        }
       />
 
       {/* Segmented Sub-Navigation Control (PBI-026 / PBI-027 / PBI-028) */}
