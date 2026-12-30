@@ -192,7 +192,29 @@ export function countAmenitiesWithinContour(
   for (const amenity of amenities) {
     if (!isAmenityPoint(amenity)) continue;
     if (booleanPointInPolygon(point(amenity.geometry.geometry.coordinates), contour)) {
-      counts[amenity.category] = (counts[amenity.category] ?? 0) + 1;
+      switch (amenity.category) {
+        case 'schools':
+          counts.schools += 1;
+          break;
+        case 'healthcare':
+          counts.healthcare += 1;
+          break;
+        case 'groceryRetail':
+          counts.groceryRetail += 1;
+          break;
+        case 'publicParks':
+          counts.publicParks += 1;
+          break;
+        case 'mycitiBusStops':
+          counts.mycitiBusStops += 1;
+          break;
+        case 'railStations':
+          counts.railStations += 1;
+          break;
+        case 'universityCampuses':
+          counts.universityCampuses = (counts.universityCampuses ?? 0) + 1;
+          break;
+      }
     }
   }
   return counts;
