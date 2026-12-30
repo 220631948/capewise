@@ -757,7 +757,7 @@ test('assigns deterministic layer-scoped IDs to untagged imported features witho
   assert.ok(collectedUntagged);
   assert.equal(deriveFeatureId(collectedUntagged), 'ingest:upload-untagged:0');
 
-  const synced = resolveTableIdsToFeatures(['ingest:upload-untagged:0'], {
+  const synced = await resolveTableIdsToFeatures(['ingest:upload-untagged:0'], {
     importedLayers: harness.state.importedLayers,
   });
   assert.equal(synced.length, 1);

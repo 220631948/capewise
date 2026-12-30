@@ -371,7 +371,7 @@ import {
    RailProjectsPanel,
  } from "./map/mapLazyChrome";
  export { deferredMapChrome } from "./map/mapLazyChrome";
-import { SYSTEM_PRESETS } from "@/components/map/MapPresetSelector";
+import { SYSTEM_PRESETS } from "@/components/map/mapPresets";
 import {
   createMapRefBridge,
   clampPitch,
@@ -418,7 +418,11 @@ import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
 import { MAX_COMPARE_ITEMS, useCompareState } from "@/contexts/CompareContext";
 import { useDestructiveAction } from "@/contexts/DestructiveActionContext";
 import type { AssembledParcel, BulkScenario } from "@/types/siteAssembly";
-import { mergeParcelGeometries } from "@/services/siteAssemblyService";
+import {
+  loadSiteAssemblyService,
+  peekSiteAssemblyService,
+  type SiteAssemblyService,
+} from "./map/siteAssemblyLoader";
 
 import { useOSINTVerification } from "@/hooks/useOSINTVerification";
 import { useImportedGeoJsonLayers } from "@/hooks/useImportedGeoJsonLayers";
@@ -517,7 +521,7 @@ const turf = {
 };
 import { cn } from "@/lib/utils";
 import { VECTOR_LAYERS_COMPAT as VECTOR_LAYERS } from "@/registry/mapLayerRegistry";
-import { getBufferPolygon, queryFeaturesInPolygon, queryIntersectingFeatures, collectAllVectorFeatures, computeRadiusBBox } from "@/services/spatialAnalysisBus";
+import { loadSpatialAnalysisBus } from "@/services/spatialAnalysisBusLoader";
 import { assertValidLngLat, type ParcelRecord } from "@/types/domain";
 import {
   extractValidLngLat,
@@ -2155,9 +2159,35 @@ export const MapPage = () => {
     setEnvelopeScenario(scenario);
   }, [setEnvelopeScenario, setIs3dEnvelopeActive]);
 
+  const [siteAssemblyMerger, setSiteAssemblyMerger] = useState<
+    SiteAssemblyService['mergeParcelGeometries'] | null
+  >(() => peekSiteAssemblyService()?.mergeParcelGeometries ?? null);
+  const gisBufferSeqRef = useRef(0);
+  const tableSyncSeqRef = useRef(0);
+
+  const is3dMassingActive = (drawerOpen && rightDrawerTab === 'massing3d') || is3dEnvelopeActive || is3DMap;
+
+  useEffect(() => {
+    if (!is3dMassingActive || assembledParcels.length === 0 || siteAssemblyMerger) {
+      return;
+    }
+    let cancelled = false;
+    loadSiteAssemblyService()
+      .then((svc) => {
+        if (!cancelled) {
+          setSiteAssemblyMerger(() => svc.mergeParcelGeometries);
+        }
+      })
+      .catch((err) => {
+        console.warn('[MapPage] Failed to load siteAssemblyService for 3D massing:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [is3dMassingActive, assembledParcels.length, siteAssemblyMerger]);
+
   const parcel3dMassingEnvelopeGeoJson = useMemo(() => {
-    const isMassingTabActive = drawerOpen && rightDrawerTab === 'massing3d';
-    if (!isMassingTabActive && !is3dEnvelopeActive && !is3DMap) return null;
+    if (!is3dMassingActive) return null;
 
     // 1. Primary path: Single selected parcel
     if (selectedErf?.geometry) {
@@ -2182,8 +2212,8 @@ export const MapPage = () => {
     }
 
     // 2. Multi-parcel assembly path
-    if (assembledParcels.length > 0) {
-      const { mergedGeometry, combinedAreaSqm } = mergeParcelGeometries(assembledParcels);
+    if (assembledParcels.length > 0 && siteAssemblyMerger) {
+      const { mergedGeometry, combinedAreaSqm } = siteAssemblyMerger(assembledParcels);
       if (mergedGeometry) {
         try {
           const envelopeFeat = createZoningEnvelopeFeature({
@@ -2204,7 +2234,7 @@ export const MapPage = () => {
     }
 
     return null;
-  }, [drawerOpen, rightDrawerTab, is3dEnvelopeActive, is3dSetbacksActive, is3DMap, selectedErf, assembledParcels, envelopeScenario]);
+  }, [is3dMassingActive, is3dSetbacksActive, selectedErf, assembledParcels, envelopeScenario, siteAssemblyMerger]);
 
   const {
     liveMeasurement, setLiveMeasurement,
@@ -3339,28 +3369,37 @@ export const MapPage = () => {
     const handleGisBuffer = (e: Event) => {
       const { lat, lng, radius, label } = (e as CustomEvent).detail;
       const targetRadius = radius || 500;
-      
+      const reqId = ++gisBufferSeqRef.current;
+
       console.log(`[GIS Map Action] Flying to [${lng}, ${lat}] and drawing ${targetRadius}m buffer: ${label}`);
-      
+
       mapRef.current?.flyTo({
         center: [lng, lat],
         zoom: 14.5,
         duration: 2000
       });
-      
-      const bufGeojson = getBufferPolygon([lng, lat], targetRadius);
-      setBufferFeature(bufGeojson);
-      setShowBuffer(true);
-      
-      setTimeout(() => {
-        const map = mapRef.current?.getMap();
-        if (map && bufGeojson) {
-          const queryBBox = computeAABB(bufGeojson) ?? computeRadiusBBox([lng, lat], targetRadius);
-          const features = queryScopedRenderedFeatures(map, { bbox: queryBBox });
-          const results = queryFeaturesInPolygon(bufGeojson, features);
-          setBufferResults(results);
-        }
-      }, 700);
+
+      void loadSpatialAnalysisBus()
+        .then(({ getBufferPolygon, queryFeaturesInPolygon, computeRadiusBBox }) => {
+          if (reqId !== gisBufferSeqRef.current) return;
+          const bufGeojson = getBufferPolygon([lng, lat], targetRadius);
+          setBufferFeature(bufGeojson);
+          setShowBuffer(true);
+
+          setTimeout(() => {
+            if (reqId !== gisBufferSeqRef.current) return;
+            const map = mapRef.current?.getMap();
+            if (map && bufGeojson) {
+              const queryBBox = computeAABB(bufGeojson) ?? computeRadiusBBox([lng, lat], targetRadius);
+              const features = queryScopedRenderedFeatures(map, { bbox: queryBBox });
+              const results = queryFeaturesInPolygon(bufGeojson, features);
+              setBufferResults(results);
+            }
+          }, 700);
+        })
+        .catch((err) => {
+          console.warn('[MapPage] Failed to load spatialAnalysisBus for GIS buffer action:', err);
+        });
     };
 
     const handleGisHighlight = (e: Event) => {
@@ -3404,6 +3443,7 @@ export const MapPage = () => {
     window.addEventListener('map:activate-layer', handleActivateLayer);
 
     return () => {
+      gisBufferSeqRef.current += 1;
       window.removeEventListener('gis:buffer', handleGisBuffer);
       window.removeEventListener('gis:highlight', handleGisHighlight);
       window.removeEventListener('gis:layers', handleGisLayers);
@@ -3448,24 +3488,37 @@ export const MapPage = () => {
       }
     }
 
+    let cancelled = false;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
     if (showBuffer && featureGeometry) {
       try {
         const buffered = turf.buffer(featureGeometry as any, 500, { units: 'meters' });
         setBufferFeature(buffered);
-        
+
         // Analyze buffer with true geometry intersection
         setIsAnalyzingBuffer(true);
-        setTimeout(() => {
-          const map = mapRef.current?.getMap();
-          if (map && buffered) {
-            const targetPolygon = (buffered.type === 'FeatureCollection' ? buffered.features[0] : buffered) as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>;
-            if (targetPolygon) {
-              const features = queryScopedRenderedFeatures(map, { bbox: computeAABB(targetPolygon) });
-              const { grouped } = queryIntersectingFeatures(targetPolygon, features);
-              setBufferResults(grouped);
-            }
-          }
-          setIsAnalyzingBuffer(false);
+        timerId = setTimeout(() => {
+          void loadSpatialAnalysisBus()
+            .then(({ queryIntersectingFeatures }) => {
+              if (cancelled) return;
+              const map = mapRef.current?.getMap();
+              if (map && buffered) {
+                const targetPolygon = (buffered.type === 'FeatureCollection' ? buffered.features[0] : buffered) as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>;
+                if (targetPolygon) {
+                  const features = queryScopedRenderedFeatures(map, { bbox: computeAABB(targetPolygon) });
+                  const { grouped } = queryIntersectingFeatures(targetPolygon, features);
+                  setBufferResults(grouped);
+                }
+              }
+            })
+            .catch((err) => {
+              console.warn('[MapPage] Failed to load spatialAnalysisBus for buffer analysis:', err);
+            })
+            .finally(() => {
+              if (!cancelled) {
+                setIsAnalyzingBuffer(false);
+              }
+            });
         }, 500);
       } catch (e) {
         console.error("Buffer error", e);
@@ -3476,6 +3529,10 @@ export const MapPage = () => {
       setBufferFeature(null);
       setBufferResults([]);
     }
+    return () => {
+      cancelled = true;
+      if (timerId !== null) clearTimeout(timerId);
+    };
   }, [showBuffer, selectedErf, selectedDrawingId, drawings, setBufferFeature, setBufferResults, setIsAnalyzingBuffer]);
 
   // Auto-clear volatile buffer when selected parcel is cleared
@@ -4616,11 +4673,12 @@ export const MapPage = () => {
           drawRef.current?.delete(feature.id);
           return;
         }
+        const { collectAllVectorFeatures } = await loadSpatialAnalysisBus();
         const allFeatures = collectAllVectorFeatures({ importedLayers, drawings });
         // Additive selection if features already selected
         const isAdditive = spatialSelection.selectedCount > 0;
         // Use spatial bus true intersects
-        const flat = spatialSelection.selectByPolygon(geom, allFeatures as unknown[], isAdditive) as unknown[] | undefined;
+        const flat = (await spatialSelection.selectByPolygon(geom, allFeatures as unknown[], isAdditive)) as unknown[] | undefined;
         const count = flat?.length ?? 0;
         toast({ title: count > 0 ? `Selected ${count} features` : 'No intersecting features', description: count > 0 ? 'True geometry intersects (point/line/polygon — centroid fallback only when needed).' : 'Try a different area or enable more vector layers.', variant: count > 0 ? 'default' : 'default' });
         // Reflect in table ad-hoc: keep selection state; also clear temp polygon from draw so it doesn't persist
@@ -6147,7 +6205,10 @@ export const MapPage = () => {
                 onCreateDeal={async (dealData) => {
                   await executeIntersectDeal(dealData as IntersectDealPayload);
                 }}
-                getSelectionFeatures={() => collectAllVectorFeatures({ importedLayers, drawings })}
+                getSelectionFeatures={async () => {
+                  const { collectAllVectorFeatures } = await loadSpatialAnalysisBus();
+                  return collectAllVectorFeatures({ importedLayers, drawings });
+                }}
                 onShareLinkClick={handleShareMapLink}
                 topLeftHudSlot={
                   <MapTopLeftHud
@@ -7880,20 +7941,23 @@ export const MapPage = () => {
                     // P0-2 table-to-map sync: resolve table checkbox ids through
                     // the single vector seam (id/OBJECTID/ERF_NO index) so the
                     // map highlight follows the table. Empty set clears.
-                    try {
-                      const features = resolveTableIdsToFeatures(ids, {
-                        importedLayers: importedLayers as unknown as Array<{ id: string; geojson?: GeoJSON.FeatureCollection; features?: GeoJSON.Feature[] }>,
-                        drawings: drawings as unknown as Array<{ id: string; geometry?: GeoJSON.Geometry; title?: string }>,
-                        fallbackRows: (spreadsheetParcels ?? []) as unknown as Array<{ id: string; center?: { lng: number; lat: number } | null; coordinates?: unknown }>,
+                    const reqId = ++tableSyncSeqRef.current;
+                    void resolveTableIdsToFeatures(ids, {
+                      importedLayers: importedLayers as unknown as Array<{ id: string; geojson?: GeoJSON.FeatureCollection; features?: GeoJSON.Feature[] }>,
+                      drawings: drawings as unknown as Array<{ id: string; geometry?: GeoJSON.Geometry; title?: string }>,
+                      fallbackRows: (spreadsheetParcels ?? []) as unknown as Array<{ id: string; center?: { lng: number; lat: number } | null; coordinates?: unknown }>,
+                    })
+                      .then((features) => {
+                        if (reqId !== tableSyncSeqRef.current) return;
+                        if (features.length === 0) {
+                          spatialSelection.clear();
+                        } else {
+                          spatialSelection.replaceWithMany(features as unknown[]);
+                        }
+                      })
+                      .catch((err) => {
+                        void err;
                       });
-                      if (features.length === 0) {
-                        spatialSelection.clear();
-                      } else {
-                        spatialSelection.replaceWithMany(features as unknown[]);
-                      }
-                    } catch (err) {
-                      void err;
-                    }
                   }}
                   onSelectParcel={(parcel) => {
                     if (parcel.center) {

@@ -62,7 +62,7 @@ import {
 } from '@/services/attributeTableService';
 
 export interface FeatureAttributeTableProps {
-  getFeatures: () => GeoJSON.Feature[];
+  getFeatures: () => GeoJSON.Feature[] | Promise<GeoJSON.Feature[]>;
   selectedIds: ReadonlySet<string>;
   onApplySelection: (action: SelectionAction, features: GeoJSON.Feature[]) => void;
   onClearSelection: () => void;
@@ -162,9 +162,36 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
   const { activeSuburbs, isCitywide, scopeSuburbs } = useGeographicScope();
   const debouncedSearch = useDebouncedValue(search, 300);
 
+  const refreshSeqRef = useRef<number>(0);
+  const isMountedRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      refreshSeqRef.current += 1;
+    };
+  }, []);
+
   const refresh = useCallback(() => {
-    setFeatures(getFeatures().filter((feature) => Boolean(feature?.geometry)));
-    setLastClickedIndex(null);
+    const refreshId = ++refreshSeqRef.current;
+    const applySnapshot = (rawFeatures: GeoJSON.Feature[]) => {
+      if (!isMountedRef.current || refreshId !== refreshSeqRef.current) return;
+      setFeatures(rawFeatures.filter((feature) => Boolean(feature?.geometry)));
+      setLastClickedIndex(null);
+    };
+
+    const result = getFeatures();
+    if (Array.isArray(result)) {
+      applySnapshot(result);
+      return;
+    }
+
+    void Promise.resolve(result)
+      .then(applySnapshot)
+      .catch((err) => {
+        console.warn('[FeatureAttributeTable] Failed to load selectable features:', err);
+      });
   }, [getFeatures]);
 
   useEffect(() => {

@@ -348,7 +348,7 @@ describe('direct untagged caller bucketed geometry fallback (no coordinate strin
 });
 
 describe('selection / table-sync ID consistency for untagged ingested features', () => {
-  it('resolves identical feature IDs across collectAllVectorFeatures, deriveFeatureId, and resolveTableIdsToFeatures without coordinate stringification', () => {
+  it('resolves identical feature IDs across collectAllVectorFeatures, deriveFeatureId, and resolveTableIdsToFeatures without coordinate stringification', async () => {
     let coordReads = 0;
     const ring = makePolygon(18.4241, -33.9249).coordinates;
     const geom: Record<string, unknown> = { type: 'Polygon' };
@@ -379,7 +379,7 @@ describe('selection / table-sync ID consistency for untagged ingested features',
     const derivedId = deriveFeatureId(feat);
     assert.equal(derivedId, 'ingest:uploaded_parcels:0');
 
-    const synced = resolveTableIdsToFeatures([derivedId]);
+    const synced = await resolveTableIdsToFeatures([derivedId]);
     assert.equal(synced.length, 1);
     assert.strictEqual(synced[0], feat);
 
