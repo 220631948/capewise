@@ -20,7 +20,9 @@ import path from 'node:path';
 import {
   PLAN_CATALOG,
   calculateVatBreakdownZar,
+  formatWatchlistQuota,
   isPaidPlanTier,
+  isWatchlistCadenceAllowed,
   listPublicPlans,
 } from '../src/services/billing/planCatalog.ts';
 import {
@@ -117,6 +119,40 @@ describe('Billing & Plans — Plan Catalog, PayFast Recurring Checkout & VAT', (
     assert.equal(vat.grossZar, 299);
     assert.equal(vat.subtotalZar, 260);
     assert.equal(vat.vatZar, 39);
+  });
+
+  test('PLAN_CATALOG defines watchlist quotas, monitorCadence, and automated alert feature copy across all four tiers', () => {
+    assert.equal(PLAN_CATALOG.free.maxWatchlists, 1);
+    assert.equal(PLAN_CATALOG.free.monitorCadence, 'weekly');
+    assert.equal(PLAN_CATALOG.pro.maxWatchlists, 10);
+    assert.equal(PLAN_CATALOG.pro.monitorCadence, 'daily');
+    assert.equal(PLAN_CATALOG.team.maxWatchlists, 50);
+    assert.equal(PLAN_CATALOG.team.monitorCadence, 'daily');
+    assert.equal(PLAN_CATALOG.enterprise.maxWatchlists, null);
+    assert.equal(PLAN_CATALOG.enterprise.monitorCadence, 'daily');
+
+    assert.equal(formatWatchlistQuota(PLAN_CATALOG.free.maxWatchlists), '1');
+    assert.equal(formatWatchlistQuota(PLAN_CATALOG.pro.maxWatchlists), '10');
+    assert.equal(formatWatchlistQuota(PLAN_CATALOG.enterprise.maxWatchlists), 'Unlimited');
+
+    assert.equal(isWatchlistCadenceAllowed('free', 'paused'), true);
+    assert.equal(isWatchlistCadenceAllowed('free', 'weekly'), true);
+    assert.equal(isWatchlistCadenceAllowed('free', 'daily'), false);
+    assert.equal(isWatchlistCadenceAllowed('pro', 'daily'), true);
+    assert.equal(isWatchlistCadenceAllowed('team', 'daily'), true);
+    assert.equal(isWatchlistCadenceAllowed('enterprise', 'daily'), true);
+
+    assert.ok(
+      PLAN_CATALOG.free.features.some((f) => /1 active watchlist/i.test(f)),
+      'Free tier must document 1 active watchlist preview limit'
+    );
+    for (const tier of ['pro', 'team', 'enterprise'] as const) {
+      const joined = PLAN_CATALOG[tier].features.join(' ');
+      assert.ok(/building-plan/i.test(joined), `${tier} tier must advertise CoCT building-plan alerts`);
+      assert.ok(/HPOZ/i.test(joined), `${tier} tier must advertise HPOZ gazette alerts`);
+      assert.ok(/zoning/i.test(joined), `${tier} tier must advertise zoning alerts`);
+      assert.ok(/daily/i.test(joined), `${tier} tier must advertise daily alerts`);
+    }
   });
 
   test('PayFastPaymentProvider creates signed recurring monthly subscription checkout URL', async () => {

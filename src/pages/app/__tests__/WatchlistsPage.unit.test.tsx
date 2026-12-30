@@ -80,6 +80,13 @@ interface DomHarness {
       suburbFetcher?: () => Promise<string[]>;
       onMapNavigate?: (url: string) => void;
       monitorRunner?: (watchlistId: string) => Promise<{ checkedWatchlists: number; createdMatchLogs: number }>;
+      subscriptionFetcher?: () => Promise<{ planId: 'free' | 'pro' | 'team' | 'enterprise'; status?: 'active' | 'past_due' | 'canceled' | 'incomplete' }>;
+      authOverride?: {
+        user: { uid: string } | null;
+        role: string | null;
+        hasPermission?: (permission: string) => boolean;
+        isSuperAdmin?: boolean;
+      };
     }
   ) => Promise<void>;
   unmount: () => Promise<void>;
@@ -194,6 +201,8 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
                     deleteDelayMs,
                     suburbFetcher: options?.suburbFetcher,
                     monitorRunner: options?.monitorRunner,
+                    subscriptionFetcher: options?.subscriptionFetcher,
+                    authOverride: options?.authOverride,
                   }),
                 }),
                 ReactMod.createElement(Route, {
@@ -748,7 +757,10 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
     })) as unknown as typeof useWatchlists;
 
     await withDom(async (h) => {
-      await h.mountPage(hook, 80);
+      await h.mountPage(hook, 80, {
+        subscriptionFetcher: async () => ({ planId: 'pro', status: 'active' }),
+      });
+      await h.wait(10);
 
       await h.click(h.findButtonByText('New Watchlist'));
 
@@ -819,11 +831,13 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
 
     await withDom(async (h) => {
       await h.mountPage(hook, 80, {
+        subscriptionFetcher: async () => ({ planId: 'pro', status: 'active' }),
         monitorRunner: async (watchlistId) => {
           checkedWatchlistIds.push(watchlistId);
           return { checkedWatchlists: 1, createdMatchLogs: 2 };
         },
       });
+      await h.wait(10);
 
       // Open create form
       const newBtn = h.findButtonByText('New Watchlist');
@@ -862,6 +876,110 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
       assert.ok(checkBtn, 'Expected Check Now button on watchlist card');
       await h.click(checkBtn);
       assert.deepEqual(checkedWatchlistIds, ['wl-1']);
+    });
+  });
+
+  it('displays Pilot quota badge, locks daily cadence and new creation at quota, and links billing admins to /app/settings?tab=billing', async () => {
+    const singleWatchlist: Watchlist[] = [
+      {
+        id: 'wl-pilot-1',
+        ownerUid: 'admin-1',
+        name: 'Camps Bay Pilot',
+        filters: { allotmentArea: 'CAMPS BAY', zoning: 'SR1' },
+        alertsEnabled: true,
+        monitoringCadence: 'weekly',
+      },
+    ];
+    const hook = makeWatchlistsHook({ watchlists: singleWatchlist });
+
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80, {
+        subscriptionFetcher: async () => ({ planId: 'free', status: 'active' }),
+        authOverride: {
+          user: { uid: 'admin-1' },
+          role: 'tenant_admin',
+          hasPermission: (perm) => perm === 'manage_billing',
+        },
+      });
+      await h.wait(10);
+
+      // Quota badge shows 1 of 1 watchlist used
+      const quotaBadge = h.doc.querySelector('[data-testid="watchlist-quota-badge"]');
+      assert.ok(quotaBadge, 'Expected watchlist quota badge');
+      assert.equal(quotaBadge.textContent?.trim(), '1 of 1 watchlist used');
+
+      // New Watchlist button is disabled at quota
+      const newBtn = h.findButtonByText('New Watchlist');
+      assert.ok(newBtn, 'Expected New Watchlist button');
+      assert.equal(newBtn.disabled, true, 'New Watchlist button must be disabled when Pilot quota is reached');
+
+      // Upgrade banner renders with Pro price from PLAN_CATALOG and billing link for billing admins
+      const banner = h.doc.querySelector('[data-testid="watchlist-upgrade-banner"]');
+      assert.ok(banner, 'Expected Pro upgrade banner on Pilot workspace');
+      assert.ok(banner.textContent?.includes('R299/mo'), 'Banner must display Pro R299/mo from PLAN_CATALOG');
+      assert.ok(banner.textContent?.includes('10 watchlists'), 'Banner must display Pro 10-watchlist quota');
+      const billingLink = banner.querySelector('a[href="/app/settings?tab=billing"]');
+      assert.ok(billingLink, 'Billing admin must see an upgrade link to /app/settings?tab=billing');
+
+      // Editing existing watchlist is still permitted, with daily cadence locked
+      await h.click(h.doc.querySelector('button[aria-label="Edit watchlist Camps Bay Pilot"]'));
+      const cadenceSelect = h.doc.querySelector('#watchlist-cadence') as HTMLSelectElement;
+      assert.ok(cadenceSelect, 'Expected monitoring cadence select');
+      const dailyOption = Array.from(cadenceSelect.options).find((o) => o.value === 'daily');
+      assert.ok(dailyOption, 'Expected daily cadence option');
+      assert.equal(dailyOption.disabled, true, 'Daily cadence option must be disabled on Pilot workspaces');
+    });
+  });
+
+  it('shows non-admin upgrade guidance without a billing link for standard users on Pilot and hides banner on Pro', async () => {
+    const hook = makeWatchlistsHook({ watchlists: [] });
+
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80, {
+        subscriptionFetcher: async () => ({ planId: 'free', status: 'active' }),
+        authOverride: {
+          user: { uid: 'member-1' },
+          role: 'standard_user',
+          hasPermission: () => false,
+        },
+      });
+      await h.wait(10);
+
+      const banner = h.doc.querySelector('[data-testid="watchlist-upgrade-banner"]');
+      assert.ok(banner, 'Expected upgrade banner for standard user on Pilot');
+      assert.equal(
+        banner.querySelector('a[href="/app/settings?tab=billing"]'),
+        null,
+        'Non-billing users must not get a direct link to /app/settings?tab=billing'
+      );
+      assert.ok(
+        banner.textContent?.includes('Ask your workspace admin'),
+        'Non-billing users should see admin upgrade guidance'
+      );
+
+      // Mount Pro workspace -> banner hidden and daily cadence unlocked
+      await h.mountPage(hook, 80, {
+        subscriptionFetcher: async () => ({ planId: 'pro', status: 'active' }),
+        authOverride: {
+          user: { uid: 'member-1' },
+          role: 'standard_user',
+          hasPermission: () => false,
+        },
+      });
+      await h.wait(10);
+
+      assert.equal(
+        h.doc.querySelector('[data-testid="watchlist-upgrade-banner"]'),
+        null,
+        'Pro workspace should not display the Pilot upgrade banner'
+      );
+      const quotaBadge = h.doc.querySelector('[data-testid="watchlist-quota-badge"]');
+      assert.equal(quotaBadge?.textContent?.trim(), '0 of 10 watchlists used');
+
+      await h.click(h.findButtonByText('New Watchlist'));
+      const cadenceSelect = h.doc.querySelector('#watchlist-cadence') as HTMLSelectElement;
+      const dailyOption = Array.from(cadenceSelect.options).find((o) => o.value === 'daily');
+      assert.equal(dailyOption?.disabled, false, 'Daily cadence must be unlocked on Pro workspaces');
     });
   });
 });

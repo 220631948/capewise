@@ -27,6 +27,9 @@
  *   Output: Authoritative plan definition or VAT breakdown in ZAR
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added maxWatchlists and monitorCadence quotas across all four tiers
+ *     and updated feature bullets to merchandise automated CoCT building-plan, HPOZ
+ *     gazette, and zoning alerts.
  *   - 2026-12-21: Initial canonical ZAR plan catalog aligned with local SA property SaaS tiers.
  * ============================================================
  */
@@ -34,6 +37,10 @@
 import { isPlanTier, type PlanTier } from './types.js';
 
 export type PaidPlanTier = Exclude<PlanTier, 'free'>;
+
+export type PlanMonitorCadence = 'weekly' | 'daily';
+
+export type WatchlistScheduleCadence = 'daily' | 'weekly' | 'paused';
 
 export interface SubscriptionPlanDefinition {
   id: PlanTier;
@@ -44,6 +51,10 @@ export interface SubscriptionPlanDefinition {
   billingCycle: 'none' | 'monthly';
   maxUsers: number;
   exportQuota: number;
+  /** Maximum active watchlists allowed for the workspace (`null` = unlimited). */
+  maxWatchlists: number | null;
+  /** Maximum automated monitoring cadence allowed (`weekly` = manual/weekly preview, `daily` = daily alerts). */
+  monitorCadence: PlanMonitorCadence;
   popular?: boolean;
   features: readonly string[];
 }
@@ -60,9 +71,12 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'none',
     maxUsers: 2,
     exportQuota: 5,
+    maxWatchlists: 1,
+    monitorCadence: 'weekly',
     features: [
       'Up to 2 workspace seats',
       '5 monthly parcel dossier exports',
+      '1 active watchlist with manual or weekly preview alerts',
       'CoCT cadastre, zoning & valuation layers',
       'Public report seal verification',
     ],
@@ -76,9 +90,12 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'monthly',
     maxUsers: 5,
     exportQuota: 50,
+    maxWatchlists: 10,
+    monitorCadence: 'daily',
     features: [
       'Up to 5 workspace seats',
       '50 monthly parcel dossier & CSV exports',
+      'Up to 10 watchlists with automated daily CoCT building-plan, HPOZ gazette & zoning alerts',
       'Saved maps, watchlists & spatial buffers',
       'VAT-ready monthly payment receipts',
     ],
@@ -92,10 +109,13 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'monthly',
     maxUsers: 15,
     exportQuota: 200,
+    maxWatchlists: 50,
+    monitorCadence: 'daily',
     popular: true,
     features: [
       'Up to 15 workspace seats',
       '200 monthly parcel dossier & CSV exports',
+      'Up to 50 watchlists with automated daily CoCT building-plan, HPOZ gazette & zoning alerts',
       'Team role permissions & audit log trail',
       'Priority support & VAT-ready invoicing',
     ],
@@ -109,9 +129,12 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     billingCycle: 'monthly',
     maxUsers: 50,
     exportQuota: 1000,
+    maxWatchlists: null,
+    monitorCadence: 'daily',
     features: [
       'Up to 50 workspace seats',
       '1,000 monthly parcel dossier & CSV exports',
+      'Unlimited watchlists with automated daily CoCT building-plan, HPOZ gazette & zoning alerts',
       'Custom workspace branding & API access',
       'Dedicated onboarding & VAT invoicing',
     ],
@@ -125,6 +148,23 @@ export function getPlanDefinition(planId: unknown): SubscriptionPlanDefinition |
 
 export function isPaidPlanTier(planId: unknown): planId is PaidPlanTier {
   return isPlanTier(planId) && planId !== 'free';
+}
+
+export function isWatchlistCadenceAllowed(
+  planId: PlanTier,
+  cadence: WatchlistScheduleCadence
+): boolean {
+  if (cadence === 'paused' || cadence === 'weekly') {
+    return true;
+  }
+  return PLAN_CATALOG[planId].monitorCadence === 'daily';
+}
+
+export function formatWatchlistQuota(maxWatchlists: number | null): string {
+  if (maxWatchlists === null) {
+    return 'Unlimited';
+  }
+  return String(maxWatchlists);
 }
 
 export function listPublicPlans(): SubscriptionPlanDefinition[] {

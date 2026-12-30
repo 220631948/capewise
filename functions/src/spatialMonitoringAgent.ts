@@ -52,6 +52,9 @@
  *     `changeHash`, and `retrievedAt`
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Enforced subscription tier maxWatchlists and monitorCadence limits
+ *     from /subscriptions/{tenantId}, capping Pilot workspaces to 1 weekly watchlist
+ *     and preventing daily polling on Free tiers.
  *   - 2026-12-29: Initial implementation of scheduled spatial monitoring agents.
  *
  * AI AGENT NOTES:
@@ -158,9 +161,75 @@ export interface SpatialErfDoc {
   data: () => Record<string, unknown> | undefined;
 }
 
+export type SpatialPlanTier = 'free' | 'pro' | 'team' | 'enterprise';
+export type SpatialPlanCadence = 'weekly' | 'daily';
+
+/**
+ * Canonical per-tier watchlist quotas mirroring `PLAN_CATALOG` in
+ * `src/services/billing/planCatalog.ts` (kept self-contained inside `functions/src/`).
+ */
+export const SPATIAL_MONITOR_PLAN_QUOTAS: Readonly<
+  Record<SpatialPlanTier, { maxWatchlists: number | null; monitorCadence: SpatialPlanCadence }>
+> = {
+  free: { maxWatchlists: 1, monitorCadence: 'weekly' },
+  pro: { maxWatchlists: 10, monitorCadence: 'daily' },
+  team: { maxWatchlists: 50, monitorCadence: 'daily' },
+  enterprise: { maxWatchlists: null, monitorCadence: 'daily' },
+};
+
+export interface SpatialSubscriptionDoc {
+  exists: boolean;
+  data: () => Record<string, unknown> | undefined;
+}
+
+export function resolveSpatialPlanTier(
+  subscriptionDoc: SpatialSubscriptionDoc | null | undefined,
+  nowMs: number
+): SpatialPlanTier {
+  if (!subscriptionDoc || !subscriptionDoc.exists) {
+    return 'free';
+  }
+  const data = subscriptionDoc.data();
+  if (!data) {
+    return 'free';
+  }
+  const planId = data.planId;
+  if (planId !== 'free' && planId !== 'pro' && planId !== 'team' && planId !== 'enterprise') {
+    return 'free';
+  }
+  if (planId === 'free') {
+    return 'free';
+  }
+  const status = data.status;
+  if (status === 'active') {
+    return planId;
+  }
+  if (status === 'canceled' && data.cancelAtPeriodEnd === true) {
+    const periodEnd = typeof data.currentPeriodEnd === 'string' ? Date.parse(data.currentPeriodEnd) : NaN;
+    if (Number.isFinite(periodEnd) && periodEnd > nowMs) {
+      return planId;
+    }
+  }
+  return 'free';
+}
+
+export function enforcePlanCadence(
+  requestedCadence: MonitoringCadence,
+  planTier: SpatialPlanTier
+): MonitoringCadence {
+  if (requestedCadence === 'paused') {
+    return 'paused';
+  }
+  if (SPATIAL_MONITOR_PLAN_QUOTAS[planTier].monitorCadence === 'weekly' && requestedCadence === 'daily') {
+    return 'weekly';
+  }
+  return requestedCadence;
+}
+
 export interface SpatialMonitoringDbAdapter {
   getWatchlists: () => Promise<SpatialWatchlistDoc[]>;
   getUserDoc: (uid: string) => Promise<SpatialUserDoc>;
+  getSubscriptionDoc?: (tenantId: string) => Promise<SpatialSubscriptionDoc | null>;
   getSnapshot: (snapshotId: string) => Promise<MonitorSnapshotDoc | null>;
   saveSnapshot: (snapshotId: string, snapshot: MonitorSnapshotDoc) => Promise<void>;
   getErfsForTenant: (tenantId: string | null) => Promise<SpatialErfDoc[]>;
@@ -808,6 +877,9 @@ export function createSpatialMonitoringFirestoreAdapter(
     getUserDoc: async (uid: string) => {
       return (await db.collection('users').doc(uid).get()) as SpatialUserDoc;
     },
+    getSubscriptionDoc: async (tenantId: string) => {
+      return (await db.collection('subscriptions').doc(tenantId).get()) as SpatialSubscriptionDoc;
+    },
     getSnapshot: async (snapshotId: string) => {
       const snap = await db.collection('watchlist_monitor_snapshots').doc(snapshotId).get();
       if (!snap.exists) return null;
@@ -877,12 +949,57 @@ export async function runScheduledSpatialMonitoring(
   };
 
   const watchlistDocs = await adapter.getWatchlists();
+  const nowMs = nowDate.getTime();
 
-  await mapWithConcurrency(watchlistDocs, maxConcurrent, async (doc) => {
+  const ownerTenantCache = new Map<string, string | null>();
+  const tenantPlanCache = new Map<string, SpatialPlanTier>();
+
+  const resolveOwnerTenantIdCached = async (ownerUid: string): Promise<string | null> => {
+    if (ownerTenantCache.has(ownerUid)) {
+      return ownerTenantCache.get(ownerUid) ?? null;
+    }
+    const userSnap = await adapter.getUserDoc(ownerUid);
+    if (!userSnap || !userSnap.exists) {
+      ownerTenantCache.set(ownerUid, null);
+      return null;
+    }
+    const rawTenant = userSnap.data()?.tenantId;
+    const tenantId =
+      typeof rawTenant === 'string' && rawTenant.trim().length > 0 ? rawTenant.trim() : null;
+    ownerTenantCache.set(ownerUid, tenantId);
+    return tenantId;
+  };
+
+  const resolvePlanTierForTenant = async (tenantId: string | null): Promise<SpatialPlanTier> => {
+    if (!tenantId || !adapter.getSubscriptionDoc) {
+      return 'free';
+    }
+    if (tenantPlanCache.has(tenantId)) {
+      return tenantPlanCache.get(tenantId)!;
+    }
+    const subDoc = await adapter.getSubscriptionDoc(tenantId);
+    const tier = resolveSpatialPlanTier(subDoc, nowMs);
+    tenantPlanCache.set(tenantId, tier);
+    return tier;
+  };
+
+  interface EligibleWatchlistEntry {
+    doc: SpatialWatchlistDoc;
+    config: ReturnType<typeof extractWatchlistMonitoringConfig>;
+    aoi: SpatialAoi;
+    ownerTenantId: string | null;
+    planTier: SpatialPlanTier;
+    effectiveCadence: MonitoringCadence;
+    createdAt: string;
+  }
+
+  const eligibleByScope = new Map<string, EligibleWatchlistEntry[]>();
+
+  for (const doc of watchlistDocs) {
     const data = doc.data();
     if (!data) {
       summary.skippedWatchlists += 1;
-      return;
+      continue;
     }
 
     const config = extractWatchlistMonitoringConfig(data);
@@ -895,47 +1012,72 @@ export async function runScheduledSpatialMonitoring(
       !config.rawAoi
     ) {
       summary.skippedWatchlists += 1;
-      return;
+      continue;
     }
 
     const aoiValidation = validateSpatialAoi(config.rawAoi);
     if (!aoiValidation.valid || !aoiValidation.normalized) {
       summary.invalidAoiWatchlists += 1;
-      return;
+      continue;
     }
 
-    const aoi = aoiValidation.normalized;
+    const ownerTenantId = await resolveOwnerTenantIdCached(config.ownerUid);
+    const planTier = await resolvePlanTierForTenant(ownerTenantId);
+    const effectiveCadence = enforcePlanCadence(config.cadence, planTier);
+    const scopeKey = ownerTenantId ? `tenant:${ownerTenantId}` : `owner:${config.ownerUid}`;
+    const createdAt = typeof data.createdAt === 'string' ? data.createdAt : '';
+
+    const list = eligibleByScope.get(scopeKey) ?? [];
+    list.push({
+      doc,
+      config,
+      aoi: aoiValidation.normalized,
+      ownerTenantId,
+      planTier,
+      effectiveCadence,
+      createdAt,
+    });
+    eligibleByScope.set(scopeKey, list);
+  }
+
+  const permittedWatchlists: EligibleWatchlistEntry[] = [];
+  for (const entries of eligibleByScope.values()) {
+    entries.sort((a, b) => {
+      if (a.createdAt !== b.createdAt) {
+        return a.createdAt.localeCompare(b.createdAt);
+      }
+      return a.doc.id.localeCompare(b.doc.id);
+    });
+    const maxWatchlists = SPATIAL_MONITOR_PLAN_QUOTAS[entries[0].planTier].maxWatchlists;
+    if (maxWatchlists === null || entries.length <= maxWatchlists) {
+      permittedWatchlists.push(...entries);
+    } else {
+      permittedWatchlists.push(...entries.slice(0, maxWatchlists));
+      summary.skippedWatchlists += entries.length - maxWatchlists;
+    }
+  }
+
+  await mapWithConcurrency(permittedWatchlists, maxConcurrent, async (entry) => {
+    const { doc, config, aoi, effectiveCadence } = entry;
+    let cachedOwnerTenantId: string | null = entry.ownerTenantId;
+
     summary.evaluatedWatchlists += 1;
 
     const existingHashes = await adapter.getExistingChangeHashes(doc.id);
     const seenHashes = new Set<string>(existingHashes);
     const newMatchLogs: Array<Record<string, unknown>> = [];
 
-    let cachedOwnerTenantId: string | null | undefined;
-    const resolveOwnerTenantId = async (): Promise<string | null> => {
-      if (cachedOwnerTenantId !== undefined) return cachedOwnerTenantId;
-      const userSnap = await adapter.getUserDoc(config.ownerUid);
-      if (!userSnap || !userSnap.exists) {
-        cachedOwnerTenantId = null;
-        return null;
-      }
-      const rawTenant = userSnap.data()?.tenantId;
-      cachedOwnerTenantId =
-        typeof rawTenant === 'string' && rawTenant.trim().length > 0 ? rawTenant.trim() : null;
-      return cachedOwnerTenantId;
-    };
-
     for (const register of config.registers) {
       const snapshotId = buildSnapshotId(doc.id, register);
       const prevSnapshot = await adapter.getSnapshot(snapshotId);
 
-      if (!isWatchlistDue(config.cadence, prevSnapshot?.lastSuccessAt, nowDate)) {
+      if (!isWatchlistDue(effectiveCadence, prevSnapshot?.lastSuccessAt, nowDate)) {
         continue;
       }
 
       try {
         let currentRecords: Record<string, NormalizedRegisterRecord> = {};
-        let ownerTenantId: string | null = null;
+        let ownerTenantId: string | null = cachedOwnerTenantId;
 
         if (register === 'building_plans') {
           currentRecords = await pollBuildingPlans(aoi, {
@@ -944,7 +1086,6 @@ export async function runScheduledSpatialMonitoring(
             maxRecordCount,
             endpoint: endpoints.buildingPlans,
           });
-          ownerTenantId = await resolveOwnerTenantId();
         } else if (register === 'hpoz_gazette') {
           currentRecords = await pollHpozRegister(aoi, {
             fetchImpl,
@@ -952,7 +1093,6 @@ export async function runScheduledSpatialMonitoring(
             maxRecordCount,
             endpoint: endpoints.hpoz,
           });
-          ownerTenantId = await resolveOwnerTenantId();
         } else if (register === 'coct_property_zoning') {
           currentRecords = await pollCoctPropertyAndZoning(aoi, {
             fetchImpl,
@@ -961,7 +1101,6 @@ export async function runScheduledSpatialMonitoring(
             propertyEndpoint: endpoints.property,
             zoningEndpoint: endpoints.zoning,
           });
-          ownerTenantId = await resolveOwnerTenantId();
         } else if (register === 'erf_valuations') {
           const result = await pollErfValuations(aoi, config.ownerUid, adapter);
           currentRecords = result.records;

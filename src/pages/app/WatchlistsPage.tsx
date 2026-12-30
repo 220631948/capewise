@@ -39,6 +39,10 @@
  *     Watchlist CRUD and read-marking writes; map navigation; toasts
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added workspace watchlist quota badge sourced from PLAN_CATALOG,
+ *     locked daily monitoring cadence and new-watchlist creation beyond tier limits
+ *     on Pilot workspaces, and added a role-aware Pro upgrade banner routing billing
+ *     admins to /app/settings?tab=billing.
  *   - 2026-12-29: Added WGS84 bounding-box AOI inputs with coordinateGuards
  *     validation, external register selection (Building Plans / Zoning),
  *     per-watchlist "Check Now" manual monitoring action via
@@ -83,15 +87,17 @@ import {
   type WatchlistFilters,
 } from '@/hooks/useWatchlists';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
-import { Bell, Search, Plus, Trash2, Activity, MapPin, Loader2, Pencil, RefreshCw } from 'lucide-react';
+import { Bell, Search, Plus, Trash2, Activity, MapPin, Loader2, Pencil, RefreshCw, Lock, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { DEFAULT_UNDO_DELAY_MS, useDestructiveAction } from '@/contexts/DestructiveActionContext';
+import { useOptionalAuth } from '@/contexts/AuthContext';
+import { canManageBilling } from '@/lib/roles';
 import { cn } from '@/lib/utils';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useToast } from '@/components/ui/useToast';
 import { Switch } from '@/components/ui/Switch';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -100,6 +106,17 @@ import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
 import { CAPE_TOWN_MUNICIPAL_AREAS } from '@/utils/capeTownMunicipalSearch';
 import { COCT_DMS_ZONING_OPTIONS } from '@/utils/zoningLookup';
 import { validateWgs84Bbox } from '@/utils/coordinateGuards';
+import { formatZar } from '@/utils/formatters';
+import {
+  PLAN_CATALOG,
+  isWatchlistCadenceAllowed,
+} from '@/services/billing/planCatalog';
+import {
+  isPlanTier,
+  isSubscriptionEntitledForPeriod,
+  type PlanTier,
+  type SubscriptionStatus,
+} from '@/services/billing/types';
 
 const SUBURB_FETCH_TIMEOUT_MS = 4000;
 
@@ -329,11 +346,50 @@ export function buildWatchlistMapUrl(filters: WatchlistFilters): string {
   return qs ? `/app/map?${qs}` : '/app/map';
 }
 
+export interface WatchlistSubscriptionInfo {
+  planId: PlanTier;
+  status?: SubscriptionStatus;
+  cancelAtPeriodEnd?: boolean;
+  currentPeriodEnd?: string | null;
+}
+
 export interface WatchlistsPageProps {
   watchlistsHook?: typeof useWatchlists;
   deleteDelayMs?: number;
   suburbFetcher?: () => Promise<string[]>;
   monitorRunner?: (watchlistId: string) => Promise<WatchlistMonitorRunResponse>;
+  subscriptionFetcher?: () => Promise<WatchlistSubscriptionInfo>;
+  authOverride?: {
+    user: { uid: string } | null;
+    role: string | null;
+    hasPermission?: (permission: string) => boolean;
+    isSuperAdmin?: boolean;
+  };
+}
+
+const PLAN_PRICE_ZAR_OPTIONS = {
+  spaceAfterSymbol: false,
+  omitWholeDecimals: true,
+} as const;
+
+function resolveEffectivePlanTier(info: WatchlistSubscriptionInfo | null | undefined): PlanTier {
+  if (!info || !isPlanTier(info.planId)) {
+    return 'free';
+  }
+  if (info.planId === 'free') {
+    return 'free';
+  }
+  if (
+    info.status &&
+    !isSubscriptionEntitledForPeriod({
+      status: info.status,
+      cancelAtPeriodEnd: info.cancelAtPeriodEnd,
+      currentPeriodEnd: info.currentPeriodEnd ?? '',
+    })
+  ) {
+    return 'free';
+  }
+  return info.planId;
 }
 
 export const STARTER_WATCHLIST_TEMPLATES = [
@@ -380,9 +436,23 @@ export const WatchlistsPage = ({
   deleteDelayMs = DEFAULT_UNDO_DELAY_MS,
   suburbFetcher,
   monitorRunner = defaultRunWatchlistMonitor,
+  subscriptionFetcher,
+  authOverride,
 }: WatchlistsPageProps = {}) => {
   useRouteMeta({ title: 'Watchlists & Alerts — CapeWise GIS' });
   const { watchlists, matchLogs, isLoading, error, retry, createWatchlist, deleteWatchlist, updateWatchlist, markMatchLogRead } = watchlistsHook();
+  const authContext = useOptionalAuth();
+  const user = authOverride ? authOverride.user : (authContext?.user ?? null);
+  const role = authOverride ? authOverride.role : (authContext?.role ?? null);
+  const hasPermission = authOverride ? authOverride.hasPermission : authContext?.hasPermission;
+  const isSuperAdmin = authOverride ? Boolean(authOverride.isSuperAdmin) : Boolean(authContext?.isSuperAdmin);
+  const isBillingAdmin =
+    Boolean(user) &&
+    canManageBilling(role) &&
+    typeof hasPermission === 'function' &&
+    hasPermission('manage_billing');
+
+  const [workspacePlanId, setWorkspacePlanId] = useState<PlanTier>(isSuperAdmin ? 'enterprise' : 'free');
   const { toast } = useToast();
   const { deferDelete, isPendingDelete } = useDestructiveAction();
   const [isCreating, setIsCreating] = useState(false);
@@ -394,6 +464,71 @@ export const WatchlistsPage = ({
   const [liveSuburbs, setLiveSuburbs] = useState<string[]>([]);
   const navigate = useNavigate();
   const alertIds = useActionLabelIds('watchlist-alert');
+
+  useEffect(() => {
+    if (isSuperAdmin) {
+      setWorkspacePlanId('enterprise');
+      return;
+    }
+    if (!subscriptionFetcher && !user) {
+      return;
+    }
+    let cancelled = false;
+    const controller = new AbortController();
+
+    const loadSubscription = async () => {
+      try {
+        if (subscriptionFetcher) {
+          const info = await subscriptionFetcher();
+          if (!cancelled) {
+            setWorkspacePlanId(resolveEffectivePlanTier(info));
+          }
+          return;
+        }
+        if (typeof fetch !== 'function') return;
+        let token: string | null = null;
+        try {
+          const { auth } = await import('@/lib/firebase');
+          token = (await auth.currentUser?.getIdToken()) ?? null;
+        } catch {
+          token = null;
+        }
+        const headers: Record<string, string> = { Accept: 'application/json' };
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+        const response = await fetch('/api/billing/subscription', {
+          headers,
+          signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const payload = (await response.json()) as {
+          subscription?: WatchlistSubscriptionInfo;
+        };
+        if (!cancelled && payload.subscription) {
+          setWorkspacePlanId(resolveEffectivePlanTier(payload.subscription));
+        }
+      } catch {
+        // Fail closed to Pilot (free) when subscription status cannot be loaded
+      }
+    };
+
+    void loadSubscription();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [isSuperAdmin, subscriptionFetcher, user]);
+
+  const currentPlan = PLAN_CATALOG[workspacePlanId];
+  const proPlan = PLAN_CATALOG.pro;
+  const proPriceLabel = formatZar(proPlan.monthlyPriceZar, PLAN_PRICE_ZAR_OPTIONS);
+  const dailyCadenceAllowed = isWatchlistCadenceAllowed(workspacePlanId, 'daily');
+  const visibleWatchlists = watchlists.filter((wl) => !isPendingDelete(`watchlist:${wl.id}`));
+  const activeWatchlistCount = visibleWatchlists.length;
+  const maxWatchlists = currentPlan.maxWatchlists;
+  const isAtOrOverWatchlistQuota = maxWatchlists !== null && activeWatchlistCount >= maxWatchlists;
+  const isOverWatchlistQuota = maxWatchlists !== null && activeWatchlistCount > maxWatchlists;
 
   useEffect(() => {
     if (!isCreating) return;
@@ -620,14 +755,33 @@ export const WatchlistsPage = ({
       const trimmedName = newWatchlist.name.trim();
       if (!trimmedName) return;
 
-      const parsedAoiResult = parseSpatialAoiFromForm(newWatchlist);
+      if (!editingWatchlist && isAtOrOverWatchlistQuota) {
+        toast({
+          title: 'Watchlist limit reached',
+          description: `Your ${currentPlan.name} plan allows up to ${maxWatchlists} ${maxWatchlists === 1 ? 'watchlist' : 'watchlists'}. Upgrade to ${proPlan.name} (${proPriceLabel}/mo) for up to ${proPlan.maxWatchlists} watchlists with daily alerts.`,
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      const effectiveCadence: MonitoringCadence =
+        !dailyCadenceAllowed && newWatchlist.monitoringCadence === 'daily'
+          ? 'weekly'
+          : newWatchlist.monitoringCadence;
+
+      const formForSave: WatchlistFormState =
+        effectiveCadence === newWatchlist.monitoringCadence
+          ? newWatchlist
+          : { ...newWatchlist, monitoringCadence: effectiveCadence };
+
+      const parsedAoiResult = parseSpatialAoiFromForm(formForSave);
       if (parsedAoiResult.error) {
         setAoiError(parsedAoiResult.error);
         return;
       }
       setAoiError(null);
 
-      const { bbox, error: parsedBboxError } = parseFormBbox(newWatchlist);
+      const { bbox, error: parsedBboxError } = parseFormBbox(formForSave);
       if (parsedBboxError) {
         setBboxError(parsedBboxError);
         return;
@@ -636,12 +790,12 @@ export const WatchlistsPage = ({
 
       const hasMonitoringConfig =
         Boolean(parsedAoiResult.aoi) ||
-        newWatchlist.monitoredRegisters.length > 0 ||
-        newWatchlist.monitoringCadence !== 'paused';
+        formForSave.monitoredRegisters.length > 0 ||
+        formForSave.monitoringCadence !== 'paused';
 
       if (editingWatchlist) {
         const updatedFilters = buildFiltersFromForm(
-          newWatchlist,
+          formForSave,
           bbox,
           editingWatchlist.filters,
           parsedAoiResult.aoi
@@ -649,31 +803,31 @@ export const WatchlistsPage = ({
         const updatePayload: Partial<Watchlist> = {
           name: trimmedName,
           filters: updatedFilters,
-          alertsEnabled: newWatchlist.alertsEnabled,
+          alertsEnabled: formForSave.alertsEnabled,
         };
         if (hasMonitoringConfig) {
           if (parsedAoiResult.aoi) {
             updatePayload.spatialAoi = parsedAoiResult.aoi;
           }
-          if (newWatchlist.monitoredRegisters.length > 0) {
-            updatePayload.monitoredRegisters = [...newWatchlist.monitoredRegisters];
+          if (formForSave.monitoredRegisters.length > 0) {
+            updatePayload.monitoredRegisters = [...formForSave.monitoredRegisters];
           }
-          updatePayload.monitoringCadence = newWatchlist.monitoringCadence;
+          updatePayload.monitoringCadence = formForSave.monitoringCadence;
         }
         await updateWatchlist(editingWatchlist.id, updatePayload);
         toast({ title: 'Watchlist updated', description: `"${trimmedName}" criteria have been saved.` });
       } else {
-        const filters = buildFiltersFromForm(newWatchlist, bbox, undefined, parsedAoiResult.aoi);
+        const filters = buildFiltersFromForm(formForSave, bbox, undefined, parsedAoiResult.aoi);
         if (hasMonitoringConfig) {
-          await createWatchlist(trimmedName, filters, newWatchlist.alertsEnabled, {
+          await createWatchlist(trimmedName, filters, formForSave.alertsEnabled, {
             ...(parsedAoiResult.aoi ? { spatialAoi: parsedAoiResult.aoi } : {}),
-            ...(newWatchlist.monitoredRegisters.length > 0
-              ? { monitoredRegisters: [...newWatchlist.monitoredRegisters] }
+            ...(formForSave.monitoredRegisters.length > 0
+              ? { monitoredRegisters: [...formForSave.monitoredRegisters] }
               : {}),
-            monitoringCadence: newWatchlist.monitoringCadence,
+            monitoringCadence: formForSave.monitoringCadence,
           });
         } else {
-          await createWatchlist(trimmedName, filters, newWatchlist.alertsEnabled);
+          await createWatchlist(trimmedName, filters, formForSave.alertsEnabled);
         }
         toast({ title: 'Watchlist created', description: 'We will notify you when properties match your criteria.' });
       }
@@ -712,8 +866,6 @@ export const WatchlistsPage = ({
     });
   };
 
-  const visibleWatchlists = watchlists.filter((wl) => !isPendingDelete(`watchlist:${wl.id}`));
-
   const loadingFallback = (
     <div className="flex items-center justify-center py-16" role="status" aria-label="Loading watchlists">
       <div className="flex items-center gap-2 text-surface-500">
@@ -728,22 +880,83 @@ export const WatchlistsPage = ({
         
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-surface-900 flex items-center gap-2">
-               <Bell className="h-6 w-6 text-state-error" /> Watchlists & Alerts
-            </h1>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-2xl font-bold tracking-tight text-surface-900 flex items-center gap-2">
+                <Bell className="h-6 w-6 text-state-error" aria-hidden="true" /> Watchlists &amp; Alerts
+              </h1>
+              <span
+                data-testid="watchlist-quota-badge"
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium',
+                  isAtOrOverWatchlistQuota
+                    ? 'border-state-warning-border bg-state-warning-bg text-state-warning'
+                    : 'border-border-subtle bg-muted text-fg-secondary'
+                )}
+              >
+                {maxWatchlists !== null
+                  ? `${activeWatchlistCount} of ${maxWatchlists} ${maxWatchlists === 1 ? 'watchlist' : 'watchlists'} used`
+                  : `${activeWatchlistCount} ${activeWatchlistCount === 1 ? 'watchlist' : 'watchlists'} · Unlimited`}
+              </span>
+            </div>
             <p className="text-sm text-surface-600 mt-1">Receive notifications when properties matching your criteria hit the market or update.</p>
           </div>
           <Button
             onClick={() => {
+              if (isAtOrOverWatchlistQuota) return;
               setEditingWatchlist(null);
               setNewWatchlist(EMPTY_WATCHLIST_FORM);
               setIsCreating(true);
             }}
+            disabled={isAtOrOverWatchlistQuota}
+            title={
+              isAtOrOverWatchlistQuota
+                ? `Your ${currentPlan.name} plan allows up to ${maxWatchlists} ${maxWatchlists === 1 ? 'watchlist' : 'watchlists'}. Upgrade to ${proPlan.name} (${proPriceLabel}/mo) to add more.`
+                : undefined
+            }
             className="gap-2"
           >
-             <Plus className="h-4 w-4" /> New Watchlist
+             <Plus className="h-4 w-4" aria-hidden="true" /> New Watchlist
           </Button>
         </div>
+
+        {workspacePlanId === 'free' && (
+          <div
+            data-testid="watchlist-upgrade-banner"
+            className="rounded-xl border border-primary-500/30 bg-primary-500/10 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded border border-primary-500/30 bg-elevated px-2 py-0.5 text-xs font-semibold text-primary-700 dark:text-primary-400">
+                  <Lock className="h-3 w-3" aria-hidden="true" /> {currentPlan.name}
+                </span>
+                <h2 className="text-sm font-semibold text-fg-primary">
+                  Upgrade to {proPlan.name} ({proPriceLabel}/mo) for daily CoCT alerts
+                </h2>
+              </div>
+              <p className="text-xs text-fg-secondary leading-relaxed">
+                Monitor up to {proPlan.maxWatchlists} watchlists with automated daily City of Cape Town building-plan, HPOZ gazette, and zoning alerts. Your {currentPlan.name} workspace includes {currentPlan.maxWatchlists} active watchlist with manual or weekly preview checks.
+                {isOverWatchlistQuota && (
+                  <> Your existing {activeWatchlistCount} watchlists remain saved, with scheduled monitoring capped at 1 active watchlist until you upgrade.</>
+                )}
+              </p>
+            </div>
+            <div className="shrink-0">
+              {isBillingAdmin ? (
+                <Link
+                  to="/app/settings?tab=billing"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-primary-600 px-4 py-2 text-xs font-semibold text-fg-on-primary transition-colors hover:bg-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  Upgrade to {proPlan.name}
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              ) : (
+                <p className="text-xs font-medium text-fg-secondary max-w-xs sm:text-right">
+                  Ask your workspace admin to upgrade to {proPlan.name} ({proPriceLabel}/mo) in Settings &gt; Billing.
+                </p>
+              )}
+            </div>
+          </div>
+        )}
 
         {isCreating && (
           <Card className="p-6 border-state-error-border shadow-sm motion-enter-fade">
@@ -974,19 +1187,34 @@ export const WatchlistsPage = ({
                     id="watchlist-cadence"
                     name="watchlistCadence"
                     aria-label="Monitoring Schedule"
-                    value={newWatchlist.monitoringCadence}
-                    onChange={(e) =>
+                    value={
+                      !dailyCadenceAllowed && newWatchlist.monitoringCadence === 'daily'
+                        ? 'weekly'
+                        : newWatchlist.monitoringCadence
+                    }
+                    onChange={(e) => {
+                      const nextCadence = e.target.value as MonitoringCadence;
+                      if (!dailyCadenceAllowed && nextCadence === 'daily') {
+                        return;
+                      }
                       setNewWatchlist({
                         ...newWatchlist,
-                        monitoringCadence: e.target.value as MonitoringCadence,
-                      })
-                    }
+                        monitoringCadence: nextCadence,
+                      });
+                    }}
                     className="flex h-10 w-full rounded-md border border-border-control bg-surface-50 px-3 py-2 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <option value="paused">Paused</option>
-                    <option value="daily">Daily</option>
+                    <option value="daily" disabled={!dailyCadenceAllowed}>
+                      {dailyCadenceAllowed ? 'Daily' : `Daily (${proPlan.name} — ${proPriceLabel}/mo)`}
+                    </option>
                     <option value="weekly">Weekly</option>
                   </select>
+                  {!dailyCadenceAllowed && (
+                    <p className="mt-1 text-xs text-fg-secondary">
+                      Daily automated alerts require {proPlan.name} ({proPriceLabel}/mo). {currentPlan.name} workspaces support manual checks and weekly previews.
+                    </p>
+                  )}
                 </div>
               </div>
 

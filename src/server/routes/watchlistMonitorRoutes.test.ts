@@ -50,10 +50,12 @@ import type {
   WatchlistMonitorStore,
 } from '../services/watchlistMonitorService.ts';
 import type { AuthedRequest } from '../authGuard.ts';
+import type { SubscriptionRecord } from '../../services/billing/types.ts';
 
 function createInMemoryStore(seed: {
   watchlists: StoredWatchlist[];
   userTenants: Record<string, string | null>;
+  subscriptions?: Record<string, SubscriptionRecord | null>;
 }) {
   const watchlists = new Map<string, StoredWatchlist>(
     seed.watchlists.map((w) => [w.id, w]),
@@ -82,6 +84,7 @@ function createInMemoryStore(seed: {
       };
     },
     getUserTenantId: async (ownerUid) => seed.userTenants[ownerUid] ?? null,
+    getSubscription: async (tenantId) => seed.subscriptions?.[tenantId] ?? null,
     getMonitorState: async (watchlistId) => monitorStates.get(watchlistId) ?? null,
     saveMonitorState: async (state) => {
       monitorStates.set(state.watchlistId, {
@@ -477,6 +480,196 @@ describe('Watchlist monitoring Express routes', () => {
       assert.equal(page2.processed, 1);
       assert.equal(page2.createdMatchLogs, 1);
       assert.equal(page2.nextCursor, null);
+    });
+  });
+
+  it('rejects over-quota and daily-cadence requests from Free workspaces with HTTP 403 PLAN_UPGRADE_REQUIRED while allowing Pro workspaces', async () => {
+    const { store } = createInMemoryStore({
+      watchlists: [
+        {
+          id: 'wl-free-1',
+          ownerUid: 'free-user',
+          name: 'Free WL 1',
+          alertsEnabled: true,
+          monitoringCadence: 'weekly',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          filters: { bbox: [18.36, -33.97, 18.40, -33.93], externalRegisters: ['building_plans'] },
+        },
+        {
+          id: 'wl-free-2',
+          ownerUid: 'free-user',
+          name: 'Free WL 2 (Grandfathered over quota)',
+          alertsEnabled: true,
+          monitoringCadence: 'weekly',
+          createdAt: '2026-12-02T00:00:00.000Z',
+          filters: { bbox: [18.36, -33.97, 18.40, -33.93], externalRegisters: ['building_plans'] },
+        },
+        {
+          id: 'wl-free-daily',
+          ownerUid: 'free-daily-user',
+          name: 'Free Daily WL',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          filters: { bbox: [18.36, -33.97, 18.40, -33.93], externalRegisters: ['building_plans'] },
+        },
+        {
+          id: 'wl-pro-1',
+          ownerUid: 'pro-user',
+          name: 'Pro WL 1',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          filters: { bbox: [18.36, -33.97, 18.40, -33.93], externalRegisters: ['building_plans'] },
+        },
+        {
+          id: 'wl-pro-2',
+          ownerUid: 'pro-user',
+          name: 'Pro WL 2',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          createdAt: '2026-12-02T00:00:00.000Z',
+          filters: { bbox: [18.36, -33.97, 18.40, -33.93], externalRegisters: ['building_plans'] },
+        },
+      ],
+      userTenants: {
+        'free-user': 'tenant-free',
+        'free-daily-user': 'tenant-free-daily',
+        'pro-user': 'tenant-pro',
+      },
+      subscriptions: {
+        'tenant-free': {
+          tenantId: 'tenant-free',
+          planId: 'free',
+          status: 'active',
+          currentPeriodStart: '2026-12-01T00:00:00.000Z',
+          currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+          exportQuota: 5,
+          exportsUsed: 0,
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        },
+        'tenant-pro': {
+          tenantId: 'tenant-pro',
+          planId: 'pro',
+          status: 'active',
+          currentPeriodStart: '2026-12-01T00:00:00.000Z',
+          currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+          exportQuota: 50,
+          exportsUsed: 0,
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        },
+      },
+    });
+
+    const router = createWatchlistMonitorRouter({
+      getStore: () => store,
+      requireAuthMiddleware: createFakeAuthMiddleware(),
+      getSchedulerSecret: () => 'batch-secret',
+      fetchImpl: createStubCoctFetch([]),
+      now: () => new Date('2026-12-29T10:00:00.000Z'),
+    });
+
+    await withTestServer(router, async (baseUrl) => {
+      // 1. Free workspace checking 1st grandfathered weekly watchlist -> 200 OK
+      const okFreeRes = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer free-user',
+        },
+        body: JSON.stringify({ watchlistId: 'wl-free-1' }),
+      });
+      assert.equal(okFreeRes.status, 200);
+
+      // 2. Free workspace checking 2nd watchlist beyond maxWatchlists (1) -> 403 PLAN_UPGRADE_REQUIRED
+      const overQuotaRes = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer free-user',
+        },
+        body: JSON.stringify({ watchlistId: 'wl-free-2' }),
+      });
+      assert.equal(overQuotaRes.status, 403);
+      const overQuotaBody = (await overQuotaRes.json()) as { code: string; planId: string; maxWatchlists: number };
+      assert.equal(overQuotaBody.code, 'PLAN_UPGRADE_REQUIRED');
+      assert.equal(overQuotaBody.planId, 'free');
+      assert.equal(overQuotaBody.maxWatchlists, 1);
+
+      // 3. Free workspace running all watchlists while over quota -> 403 PLAN_UPGRADE_REQUIRED
+      const runAllOverQuotaRes = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer free-user',
+        },
+        body: JSON.stringify({}),
+      });
+      assert.equal(runAllOverQuotaRes.status, 403);
+      const runAllBody = (await runAllOverQuotaRes.json()) as { code: string };
+      assert.equal(runAllBody.code, 'PLAN_UPGRADE_REQUIRED');
+
+      // 4. Free workspace with daily cadence watchlist -> 403 PLAN_UPGRADE_REQUIRED
+      const dailyFreeRes = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer free-daily-user',
+        },
+        body: JSON.stringify({ watchlistId: 'wl-free-daily' }),
+      });
+      assert.equal(dailyFreeRes.status, 403);
+      const dailyFreeBody = (await dailyFreeRes.json()) as { code: string; monitorCadence: string };
+      assert.equal(dailyFreeBody.code, 'PLAN_UPGRADE_REQUIRED');
+      assert.equal(dailyFreeBody.monitorCadence, 'weekly');
+
+      // 5. Free workspace requesting daily cadence explicitly -> 403 PLAN_UPGRADE_REQUIRED
+      const explicitDailyRes = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer free-user',
+        },
+        body: JSON.stringify({ watchlistId: 'wl-free-1', monitoringCadence: 'daily' }),
+      });
+      assert.equal(explicitDailyRes.status, 403);
+      const explicitDailyBody = (await explicitDailyRes.json()) as { code: string };
+      assert.equal(explicitDailyBody.code, 'PLAN_UPGRADE_REQUIRED');
+
+      // 6. Pro workspace running all 2 daily watchlists -> 200 OK
+      const proRunRes = await fetch(`${baseUrl}/api/watchlists/monitor/run`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer pro-user',
+        },
+        body: JSON.stringify({}),
+      });
+      assert.equal(proRunRes.status, 200);
+      const proRunBody = (await proRunRes.json()) as { checkedWatchlists: number };
+      assert.equal(proRunBody.checkedWatchlists, 2);
+
+      // 7. Batch run skips over-quota and daily-cadence watchlists on Free workspaces
+      const batchRes = await fetch(`${baseUrl}/api/watchlists/monitor/batch`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-watchlist-monitor-secret': 'batch-secret',
+        },
+        body: JSON.stringify({ limit: 10 }),
+      });
+      assert.equal(batchRes.status, 200);
+      const batchBody = (await batchRes.json()) as {
+        results: Array<{ watchlistId: string; skipped: boolean; skipReason?: string }>;
+      };
+      const free2Result = batchBody.results.find((r) => r.watchlistId === 'wl-free-2');
+      const freeDailyResult = batchBody.results.find((r) => r.watchlistId === 'wl-free-daily');
+      const pro2Result = batchBody.results.find((r) => r.watchlistId === 'wl-pro-2');
+      assert.equal(free2Result?.skipped, true);
+      assert.equal(free2Result?.skipReason, 'plan_quota_exceeded');
+      assert.equal(freeDailyResult?.skipped, true);
+      assert.equal(freeDailyResult?.skipReason, 'plan_cadence_restricted');
+      assert.equal(pro2Result?.skipped, false);
     });
   });
 });

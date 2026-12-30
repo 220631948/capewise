@@ -43,13 +43,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as functionsIndex from '../functions/src/index.js';
 import {
+  SPATIAL_MONITOR_PLAN_QUOTAS,
   assertAllowedOutboundHost,
   buildSnapshotId,
   createSpatialMonitoringFirestoreAdapter,
+  enforcePlanCadence,
   runScheduledSpatialMonitoring,
   type MonitorSnapshotDoc,
   type SpatialMonitoringDbAdapter,
 } from '../functions/src/spatialMonitoringAgent.js';
+import { PLAN_CATALOG } from '../src/services/billing/planCatalog.ts';
 import {
   geometryIntersectsAoi,
   validateSpatialAoi,
@@ -78,6 +81,7 @@ const CAMPS_BAY_RADIUS_AOI: SpatialAoi = {
 function createInMemoryAdapter(options: {
   watchlists: Array<{ id: string; data: Record<string, unknown> }>;
   users: Record<string, { tenantId?: string }>;
+  subscriptions?: Record<string, Record<string, unknown>>;
   erfs?: Array<{ id: string; data: Record<string, unknown> }>;
   snapshots?: Record<string, MonitorSnapshotDoc>;
   existingMatchLogs?: Array<Record<string, unknown>>;
@@ -98,6 +102,13 @@ function createInMemoryAdapter(options: {
       return {
         exists: Boolean(user),
         data: () => user,
+      };
+    },
+    getSubscriptionDoc: async (tenantId: string) => {
+      const sub = options.subscriptions?.[tenantId];
+      return {
+        exists: Boolean(sub),
+        data: () => sub,
       };
     },
     getSnapshot: async (snapshotId: string) => snapshots.get(snapshotId) ?? null,
@@ -334,6 +345,7 @@ test('detects new CoCT Building Plan Approval, HPOZ change, zoning change, and e
       },
     ],
     users: { 'user-1': { tenantId: 'tenant-alpha' } },
+    subscriptions: { 'tenant-alpha': { planId: 'pro', status: 'active' } },
   });
 
   // Run 1: initial detection writes 3 alerts (1 per register)
@@ -443,6 +455,10 @@ test('detects tenant-scoped Firestore erfs valuation changes inside AOI with zer
       'owner-a': { tenantId: 'tenant-a' },
       'owner-b': { tenantId: 'tenant-b' },
     },
+    subscriptions: {
+      'tenant-a': { planId: 'pro', status: 'active' },
+      'tenant-b': { planId: 'pro', status: 'active' },
+    },
     erfs,
   });
 
@@ -524,6 +540,7 @@ test('paused watchlists skip external polling and upstream outages preserve prio
       },
     ],
     users: { 'user-1': { tenantId: 'tenant-a' } },
+    subscriptions: { 'tenant-a': { planId: 'pro', status: 'active' } },
     snapshots: { [snapId]: priorBaseline },
   });
 
@@ -601,4 +618,137 @@ test('geometryIntersectsAoi handles polygon and radius intersection accurately i
     ),
     false
   );
+});
+
+test('SPATIAL_MONITOR_PLAN_QUOTAS matches PLAN_CATALOG for all four tiers', () => {
+  for (const tier of ['free', 'pro', 'team', 'enterprise'] as const) {
+    assert.equal(
+      SPATIAL_MONITOR_PLAN_QUOTAS[tier].maxWatchlists,
+      PLAN_CATALOG[tier].maxWatchlists,
+      `maxWatchlists mismatch for ${tier}`
+    );
+    assert.equal(
+      SPATIAL_MONITOR_PLAN_QUOTAS[tier].monitorCadence,
+      PLAN_CATALOG[tier].monitorCadence,
+      `monitorCadence mismatch for ${tier}`
+    );
+  }
+  assert.equal(enforcePlanCadence('daily', 'free'), 'weekly');
+  assert.equal(enforcePlanCadence('weekly', 'free'), 'weekly');
+  assert.equal(enforcePlanCadence('daily', 'pro'), 'daily');
+});
+
+test('scheduledSpatialMonitoringAgent caps Pilot workspaces to 1 weekly watchlist and evaluates paid workspaces up to their quota', async () => {
+  let fetchCalls = 0;
+  const fetchImpl = (async () => {
+    fetchCalls += 1;
+    return new Response(
+      JSON.stringify({
+        features: [
+          {
+            attributes: {
+              Case_ID: `BP-${fetchCalls}`,
+              ERF_Number: '1234',
+              Suburb: 'CAMPS BAY',
+              Case_Type: 'Additions',
+              Type_of_Work_Description: 'Alterations',
+              Approval_Date: '2026-12-20',
+            },
+            geometry: { x: 18.378, y: -33.952 },
+          },
+        ],
+      }),
+      { status: 200 }
+    );
+  }) as typeof fetch;
+
+  const { adapter, snapshots } = createInMemoryAdapter({
+    watchlists: [
+      {
+        id: 'wl-free-1',
+        data: {
+          ownerUid: 'free-user',
+          alertsEnabled: true,
+          monitoringCadence: 'daily', // Must be clamped to weekly on Pilot
+          monitoredRegisters: ['building_plans'],
+          spatialAoi: CAMPS_BAY_RADIUS_AOI,
+          createdAt: '2026-12-01T00:00:00.000Z',
+        },
+      },
+      {
+        id: 'wl-free-2',
+        data: {
+          ownerUid: 'free-user',
+          alertsEnabled: true,
+          monitoringCadence: 'weekly',
+          monitoredRegisters: ['building_plans'],
+          spatialAoi: CAMPS_BAY_RADIUS_AOI,
+          createdAt: '2026-12-02T00:00:00.000Z',
+        },
+      },
+      {
+        id: 'wl-pro-1',
+        data: {
+          ownerUid: 'pro-user',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['building_plans'],
+          spatialAoi: CAMPS_BAY_RADIUS_AOI,
+          createdAt: '2026-12-01T00:00:00.000Z',
+        },
+      },
+      {
+        id: 'wl-pro-2',
+        data: {
+          ownerUid: 'pro-user',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['building_plans'],
+          spatialAoi: CAMPS_BAY_RADIUS_AOI,
+          createdAt: '2026-12-02T00:00:00.000Z',
+        },
+      },
+    ],
+    users: {
+      'free-user': { tenantId: 'tenant-free' },
+      'pro-user': { tenantId: 'tenant-pro' },
+    },
+    subscriptions: {
+      'tenant-free': { planId: 'free', status: 'active' },
+      'tenant-pro': { planId: 'pro', status: 'active' },
+    },
+  });
+
+  // Day 1: Free gets 1 evaluated (wl-free-1), wl-free-2 skipped; Pro gets both (wl-pro-1, wl-pro-2)
+  const day1 = new Date('2026-12-20T06:00:00.000Z');
+  const run1 = await runScheduledSpatialMonitoring({
+    dbAdapter: adapter,
+    fetchImpl,
+    now: () => day1,
+  });
+  assert.equal(run1.evaluatedWatchlists, 3, '1 Pilot + 2 Pro watchlists should be evaluated');
+  assert.equal(run1.skippedWatchlists, 1, '2nd Pilot watchlist must be skipped');
+  assert.equal(fetchCalls, 3);
+  assert.ok(snapshots.has(buildSnapshotId('wl-free-1', 'building_plans')));
+  assert.ok(!snapshots.has(buildSnapshotId('wl-free-2', 'building_plans')));
+
+  // Day 2 (+25 hours): Pilot watchlist must NOT poll daily (weekly cadence enforced); Pro polls both daily
+  fetchCalls = 0;
+  const day2 = new Date('2026-12-21T07:00:00.000Z');
+  await runScheduledSpatialMonitoring({
+    dbAdapter: adapter,
+    fetchImpl,
+    now: () => day2,
+  });
+  assert.equal(fetchCalls, 2, 'Only the 2 Pro daily watchlists should poll on day 2 (Pilot daily polling blocked)');
+
+  // Day 8 (+7 days): Pilot weekly watchlist becomes due again alongside Pro
+  fetchCalls = 0;
+  const day8 = new Date('2026-12-28T08:00:00.000Z');
+  await runScheduledSpatialMonitoring({
+    dbAdapter: adapter,
+    fetchImpl,
+    now: () => day8,
+  });
+  assert.equal(fetchCalls, 3, 'Pilot weekly watchlist should poll again after 7 days alongside Pro');
 });

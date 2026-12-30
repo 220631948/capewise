@@ -139,18 +139,41 @@ describe('PricingSection', () => {
 
         assert.ok(freeCard?.textContent?.includes('Pilot (Free)'), 'Pilot (Free) card must render');
         assert.ok(freeCard?.textContent?.includes('R0'), 'Pilot (Free) must display R0');
+        assert.ok(
+          freeCard?.textContent?.includes('1 active watchlist'),
+          'Pilot (Free) card must display 1 active watchlist preview limit'
+        );
 
         assert.ok(proCard?.textContent?.includes('Pro'), 'Pro card must render');
         assert.ok(proCard?.textContent?.includes('R299'), 'Pro card must display R299');
         assert.ok(proCard?.textContent?.includes('/mo'), 'Pro card must display /mo');
+        assert.ok(
+          proCard?.textContent?.includes('10 watchlists') &&
+            proCard?.textContent?.includes('building-plan') &&
+            proCard?.textContent?.includes('HPOZ') &&
+            proCard?.textContent?.includes('zoning alerts'),
+          'Pro card must merchandise 10 watchlists with automated daily CoCT building-plan, HPOZ, and zoning alerts'
+        );
 
         assert.ok(teamCard?.textContent?.includes('Team'), 'Team card must render');
         assert.ok(teamCard?.textContent?.includes('R660'), 'Team card must display R660');
         assert.ok(teamCard?.textContent?.includes('/mo'), 'Team card must display /mo');
+        assert.ok(
+          teamCard?.textContent?.includes('50 watchlists') &&
+            teamCard?.textContent?.includes('building-plan') &&
+            teamCard?.textContent?.includes('HPOZ'),
+          'Team card must merchandise 50 watchlists with automated daily CoCT alerts'
+        );
 
         assert.ok(enterpriseCard?.textContent?.includes('Enterprise'), 'Enterprise card must render');
         assert.ok(enterpriseCard?.textContent?.includes('R1,990'), 'Enterprise card must display R1,990');
         assert.ok(enterpriseCard?.textContent?.includes('/mo'), 'Enterprise card must display /mo');
+        assert.ok(
+          enterpriseCard?.textContent?.includes('Unlimited watchlists') &&
+            enterpriseCard?.textContent?.includes('building-plan') &&
+            enterpriseCard?.textContent?.includes('HPOZ'),
+          'Enterprise card must merchandise unlimited watchlists with automated daily CoCT alerts'
+        );
 
         // All 4 subscription CTA links route logged-out visitors to /sign-up
         const planLinks = Array.from(

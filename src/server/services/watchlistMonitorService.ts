@@ -44,6 +44,9 @@
  *           `match_logs` documents, and structured WatchlistMonitorRunSummary
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Enforced PLAN_CATALOG maxWatchlists and monitorCadence limits via
+ *     SubscriptionStore, raising WatchlistMonitorPlanUpgradeError (PLAN_UPGRADE_REQUIRED)
+ *     when Free Pilot workspaces exceed tier quotas or request daily monitoring.
  *   - 2026-12-29: Initial implementation for Express bbox watchlist monitoring.
  *
  * AI AGENT NOTES:
@@ -64,6 +67,19 @@ import {
   COCT_FEATURE_ENDPOINTS,
   queryFeatureServer,
 } from '../../agent-core/tools/arcGisQuery.ts';
+import {
+  PLAN_CATALOG,
+  isWatchlistCadenceAllowed,
+  type PlanMonitorCadence,
+  type WatchlistScheduleCadence,
+} from '../../services/billing/planCatalog.ts';
+import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
+import {
+  isPlanTier,
+  isSubscriptionEntitledForPeriod,
+  type PlanTier,
+  type SubscriptionRecord,
+} from '../../services/billing/types.ts';
 
 export type WatchlistRegisterName = 'building_plans' | 'zoning';
 
@@ -95,6 +111,28 @@ export class WatchlistMonitorNotFoundError extends Error {
   }
 }
 
+export class WatchlistMonitorPlanUpgradeError extends Error {
+  public readonly code = 'PLAN_UPGRADE_REQUIRED';
+  public readonly planId: PlanTier;
+  public readonly maxWatchlists: number | null;
+  public readonly monitorCadence: PlanMonitorCadence;
+
+  public constructor(
+    message: string,
+    details: {
+      planId: PlanTier;
+      maxWatchlists: number | null;
+      monitorCadence: PlanMonitorCadence;
+    },
+  ) {
+    super(message);
+    this.name = 'WatchlistMonitorPlanUpgradeError';
+    this.planId = details.planId;
+    this.maxWatchlists = details.maxWatchlists;
+    this.monitorCadence = details.monitorCadence;
+  }
+}
+
 export interface StoredWatchlistFilters {
   bbox?: unknown;
   externalRegisters?: unknown;
@@ -102,6 +140,7 @@ export interface StoredWatchlistFilters {
   allotmentAreas?: string[];
   zoning?: string;
   zonings?: string[];
+  monitoringCadence?: WatchlistScheduleCadence;
   [key: string]: unknown;
 }
 
@@ -111,6 +150,8 @@ export interface StoredWatchlist {
   name: string;
   alertsEnabled: boolean;
   filters: StoredWatchlistFilters;
+  monitoringCadence?: WatchlistScheduleCadence;
+  createdAt?: string;
 }
 
 export interface WatchlistMonitorStateDoc {
@@ -142,6 +183,7 @@ export interface WatchlistMonitorStore {
     cursor?: string,
   ) => Promise<{ watchlists: StoredWatchlist[]; nextCursor: string | null }>;
   getUserTenantId: (ownerUid: string) => Promise<string | null>;
+  getSubscription?: (tenantId: string) => Promise<SubscriptionRecord | null>;
   getMonitorState: (watchlistId: string) => Promise<WatchlistMonitorStateDoc | null>;
   saveMonitorState: (state: WatchlistMonitorStateDoc) => Promise<void>;
   commitMatchLogs: (entries: MonitorMatchLogEntry[]) => Promise<void>;
@@ -149,6 +191,7 @@ export interface WatchlistMonitorStore {
 
 export interface WatchlistMonitorDeps {
   store: WatchlistMonitorStore;
+  subscriptionStore?: Pick<SubscriptionStore, 'getSubscription'>;
   fetchImpl?: typeof fetch;
   now?: () => Date;
   timeoutMs?: number;
@@ -169,6 +212,8 @@ export interface UserMonitorRunRequest {
   watchlistId?: string;
   bbox?: unknown;
   externalRegisters?: unknown;
+  monitoringCadence?: unknown;
+  isSuperAdmin?: boolean;
 }
 
 export interface UserMonitorRunSummary {
@@ -566,6 +611,58 @@ async function evaluateWatchlist(
   };
 }
 
+function parseWatchlistCadence(raw: unknown): WatchlistScheduleCadence | undefined {
+  if (raw === 'daily' || raw === 'weekly' || raw === 'paused') {
+    return raw;
+  }
+  return undefined;
+}
+
+function getWatchlistCadence(wl: StoredWatchlist): WatchlistScheduleCadence | undefined {
+  return parseWatchlistCadence(wl.monitoringCadence ?? wl.filters?.monitoringCadence);
+}
+
+function sortWatchlistsDeterministically(watchlists: StoredWatchlist[]): StoredWatchlist[] {
+  return [...watchlists].sort((a, b) => {
+    const aCreated = a.createdAt ?? '';
+    const bCreated = b.createdAt ?? '';
+    if (aCreated !== bCreated) {
+      return aCreated.localeCompare(bCreated);
+    }
+    return a.id.localeCompare(b.id);
+  });
+}
+
+async function resolveOwnerPlanTier(
+  ownerUid: string,
+  deps: WatchlistMonitorDeps,
+  nowMs: number,
+  isSuperAdmin?: boolean,
+): Promise<{ planId: PlanTier; tenantId: string | null }> {
+  const tenantId = await deps.store.getUserTenantId(ownerUid);
+  if (isSuperAdmin) {
+    return { planId: 'enterprise', tenantId };
+  }
+  if (!tenantId) {
+    return { planId: 'free', tenantId: null };
+  }
+  const getSubscription = deps.subscriptionStore
+    ? (id: string) => deps.subscriptionStore!.getSubscription(id)
+    : deps.store.getSubscription;
+  if (!getSubscription) {
+    return { planId: 'free', tenantId };
+  }
+  const subscription = await getSubscription(tenantId);
+  if (
+    subscription &&
+    isPlanTier(subscription.planId) &&
+    isSubscriptionEntitledForPeriod(subscription, nowMs)
+  ) {
+    return { planId: subscription.planId, tenantId };
+  }
+  return { planId: 'free', tenantId };
+}
+
 export async function runUserWatchlistMonitor(
   request: UserMonitorRunRequest,
   deps: WatchlistMonitorDeps,
@@ -583,6 +680,28 @@ export async function runUserWatchlistMonitor(
     }
   }
 
+  const nowFn = deps.now ?? (() => new Date());
+  const { planId } = await resolveOwnerPlanTier(
+    ownerUid,
+    deps,
+    nowFn().getTime(),
+    request.isSuperAdmin,
+  );
+  const plan = PLAN_CATALOG[planId];
+  const proPlan = PLAN_CATALOG.pro;
+
+  const requestedCadence = parseWatchlistCadence(request.monitoringCadence);
+  if (requestedCadence && !isWatchlistCadenceAllowed(planId, requestedCadence)) {
+    throw new WatchlistMonitorPlanUpgradeError(
+      `Daily automated watchlist alerts require ${proPlan.name} (R${proPlan.monthlyPriceZar}/mo) or higher. Your ${plan.name} plan supports manual checks and weekly previews.`,
+      {
+        planId,
+        maxWatchlists: plan.maxWatchlists,
+        monitorCadence: plan.monitorCadence,
+      },
+    );
+  }
+
   let targetWatchlists: StoredWatchlist[];
   if (request.watchlistId) {
     const wl = await deps.store.getWatchlistById(request.watchlistId);
@@ -592,9 +711,62 @@ export async function runUserWatchlistMonitor(
     if (wl.ownerUid !== ownerUid) {
       throw new WatchlistMonitorForbiddenError('You do not have permission to monitor this watchlist.');
     }
+    const wlCadence = getWatchlistCadence(wl);
+    if (wlCadence && !isWatchlistCadenceAllowed(planId, wlCadence)) {
+      throw new WatchlistMonitorPlanUpgradeError(
+        `Daily automated watchlist alerts require ${proPlan.name} (R${proPlan.monthlyPriceZar}/mo) or higher. Switch this watchlist to weekly or upgrade your plan.`,
+        {
+          planId,
+          maxWatchlists: plan.maxWatchlists,
+          monitorCadence: plan.monitorCadence,
+        },
+      );
+    }
+    if (plan.maxWatchlists !== null) {
+      const ownerWatchlists = sortWatchlistsDeterministically(
+        await deps.store.getWatchlistsByOwner(ownerUid),
+      );
+      const rank = ownerWatchlists.findIndex((item) => item.id === wl.id);
+      if (rank >= plan.maxWatchlists || (rank === -1 && ownerWatchlists.length >= plan.maxWatchlists)) {
+        throw new WatchlistMonitorPlanUpgradeError(
+          `Your ${plan.name} plan allows up to ${plan.maxWatchlists} active ${plan.maxWatchlists === 1 ? 'watchlist' : 'watchlists'}. Upgrade to ${proPlan.name} (R${proPlan.monthlyPriceZar}/mo) for up to ${proPlan.maxWatchlists} watchlists with daily alerts.`,
+          {
+            planId,
+            maxWatchlists: plan.maxWatchlists,
+            monitorCadence: plan.monitorCadence,
+          },
+        );
+      }
+    }
     targetWatchlists = [wl];
   } else {
-    targetWatchlists = await deps.store.getWatchlistsByOwner(ownerUid);
+    const ownerWatchlists = sortWatchlistsDeterministically(
+      await deps.store.getWatchlistsByOwner(ownerUid),
+    );
+    if (plan.maxWatchlists !== null && ownerWatchlists.length > plan.maxWatchlists) {
+      throw new WatchlistMonitorPlanUpgradeError(
+        `Your ${plan.name} plan allows up to ${plan.maxWatchlists} active ${plan.maxWatchlists === 1 ? 'watchlist' : 'watchlists'}. Upgrade to ${proPlan.name} (R${proPlan.monthlyPriceZar}/mo) for up to ${proPlan.maxWatchlists} watchlists with daily alerts.`,
+        {
+          planId,
+          maxWatchlists: plan.maxWatchlists,
+          monitorCadence: plan.monitorCadence,
+        },
+      );
+    }
+    for (const wl of ownerWatchlists) {
+      const wlCadence = getWatchlistCadence(wl);
+      if (wlCadence && !isWatchlistCadenceAllowed(planId, wlCadence)) {
+        throw new WatchlistMonitorPlanUpgradeError(
+          `Daily automated watchlist alerts require ${proPlan.name} (R${proPlan.monthlyPriceZar}/mo) or higher. Switch your watchlist to weekly or upgrade your plan.`,
+          {
+            planId,
+            maxWatchlists: plan.maxWatchlists,
+            monitorCadence: plan.monitorCadence,
+          },
+        );
+      }
+    }
+    targetWatchlists = ownerWatchlists;
   }
 
   const results: WatchlistCheckResult[] = [];
@@ -630,12 +802,54 @@ export async function runBatchWatchlistMonitor(
     request.cursor,
   );
 
+  const nowFn = deps.now ?? (() => new Date());
+  const nowMs = nowFn().getTime();
+  const planCache = new Map<string, { planId: PlanTier; tenantId: string | null }>();
+  const evaluatedByScope = new Map<string, number>();
+
   const results: WatchlistCheckResult[] = [];
   const errors: Array<{ watchlistId: string; error: string }> = [];
   let createdMatchLogs = 0;
 
   for (const wl of watchlists) {
     try {
+      let resolved = planCache.get(wl.ownerUid);
+      if (!resolved) {
+        resolved = await resolveOwnerPlanTier(wl.ownerUid, deps, nowMs);
+        planCache.set(wl.ownerUid, resolved);
+      }
+      const plan = PLAN_CATALOG[resolved.planId];
+      const scopeKey = resolved.tenantId ? `tenant:${resolved.tenantId}` : `owner:${wl.ownerUid}`;
+      const usedCount = evaluatedByScope.get(scopeKey) ?? 0;
+
+      if (plan.maxWatchlists !== null && usedCount >= plan.maxWatchlists) {
+        results.push({
+          watchlistId: wl.id,
+          ownerUid: wl.ownerUid,
+          skipped: true,
+          skipReason: 'plan_quota_exceeded',
+          registersChecked: [],
+          createdMatchLogs: 0,
+          upstreamErrors: [],
+        });
+        continue;
+      }
+
+      const wlCadence = getWatchlistCadence(wl);
+      if (wlCadence && !isWatchlistCadenceAllowed(resolved.planId, wlCadence)) {
+        results.push({
+          watchlistId: wl.id,
+          ownerUid: wl.ownerUid,
+          skipped: true,
+          skipReason: 'plan_cadence_restricted',
+          registersChecked: [],
+          createdMatchLogs: 0,
+          upstreamErrors: [],
+        });
+        continue;
+      }
+
+      evaluatedByScope.set(scopeKey, usedCount + 1);
       const result = await evaluateWatchlist(wl, undefined, undefined, deps);
       results.push(result);
       createdMatchLogs += result.createdMatchLogs;
@@ -658,19 +872,27 @@ export async function runBatchWatchlistMonitor(
 
 function toStoredWatchlist(id: string, data: Record<string, unknown> | undefined): StoredWatchlist {
   const raw = data ?? {};
+  const filters = (raw.filters && typeof raw.filters === 'object'
+    ? raw.filters
+    : {}) as StoredWatchlistFilters;
+  const monitoringCadence = parseWatchlistCadence(
+    raw.monitoringCadence ?? filters.monitoringCadence,
+  );
   return {
     id,
     ownerUid: typeof raw.ownerUid === 'string' ? raw.ownerUid.trim() : '',
     name: typeof raw.name === 'string' ? raw.name : 'Watchlist',
     alertsEnabled: Boolean(raw.alertsEnabled),
-    filters: (raw.filters && typeof raw.filters === 'object'
-      ? raw.filters
-      : {}) as StoredWatchlistFilters,
+    filters,
+    ...(monitoringCadence ? { monitoringCadence } : {}),
+    ...(typeof raw.createdAt === 'string' ? { createdAt: raw.createdAt } : {}),
   };
 }
 
 export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMonitorStore {
   const tenantCache = new Map<string, string | null>();
+  const subscriptionCache = new Map<string, SubscriptionRecord | null>();
+  const subscriptionStore = new SubscriptionStore({ db: db as unknown as { collection: (name: string) => { doc: (id: string) => any }; runTransaction: <T>(fn: (tx: any) => Promise<T>) => Promise<T> } });
 
   return {
     getWatchlistById: async (watchlistId: string) => {
@@ -729,6 +951,15 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
       const tenantId = typeof rawTenant === 'string' && rawTenant.trim() ? rawTenant.trim() : null;
       tenantCache.set(ownerUid, tenantId);
       return tenantId;
+    },
+
+    getSubscription: async (tenantId: string) => {
+      if (subscriptionCache.has(tenantId)) {
+        return subscriptionCache.get(tenantId) ?? null;
+      }
+      const sub = await subscriptionStore.getSubscription(tenantId);
+      subscriptionCache.set(tenantId, sub);
+      return sub;
     },
 
     getMonitorState: async (watchlistId: string) => {

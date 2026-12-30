@@ -38,6 +38,9 @@
  *           nextCursor (for batch pagination)
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Enforced workspace subscription tier watchlist quotas and cadence
+ *     limits via SubscriptionStore, returning HTTP 403 PLAN_UPGRADE_REQUIRED on
+ *     over-quota or disallowed-cadence requests.
  *   - 2026-12-29: Initial release for Express bbox watchlist monitoring.
  *
  * AI AGENT NOTES:
@@ -50,9 +53,11 @@ import { timingSafeEqual } from 'node:crypto';
 import { Router, type Request, type Response, type RequestHandler } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { AuthedRequest } from '../authGuard.ts';
+import type { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
 import {
   WatchlistMonitorForbiddenError,
   WatchlistMonitorNotFoundError,
+  WatchlistMonitorPlanUpgradeError,
   WatchlistMonitorValidationError,
   runBatchWatchlistMonitor,
   runUserWatchlistMonitor,
@@ -61,6 +66,7 @@ import {
 
 export interface WatchlistMonitorRouterDeps {
   getStore: () => WatchlistMonitorStore | null;
+  getSubscriptionStore?: () => Pick<SubscriptionStore, 'getSubscription'> | null;
   requireAuthMiddleware: RequestHandler;
   getSchedulerSecret?: () => string | undefined;
   rateLimiter?: RequestHandler;
@@ -96,7 +102,10 @@ function extractSchedulerSecret(req: Request): string | null {
 export async function handleWatchlistMonitorRun(
   req: Request,
   res: Response,
-  deps: Pick<WatchlistMonitorRouterDeps, 'getStore' | 'fetchImpl' | 'now' | 'timeoutMs'>,
+  deps: Pick<
+    WatchlistMonitorRouterDeps,
+    'getStore' | 'getSubscriptionStore' | 'fetchImpl' | 'now' | 'timeoutMs'
+  >,
 ): Promise<Response> {
   const authedReq = req as AuthedRequest;
   const uid =
@@ -124,6 +133,9 @@ export async function handleWatchlistMonitorRun(
     ? body.watchlistId.trim()
     : undefined;
 
+  const subscriptionStore = deps.getSubscriptionStore?.() ?? undefined;
+  const isSuperAdmin = Boolean(authedReq.auth?.identity?.isSuperAdmin);
+
   try {
     const summary = await runUserWatchlistMonitor(
       {
@@ -131,9 +143,12 @@ export async function handleWatchlistMonitorRun(
         watchlistId,
         bbox: body.bbox,
         externalRegisters: body.externalRegisters,
+        monitoringCadence: body.monitoringCadence ?? body.cadence,
+        isSuperAdmin,
       },
       {
         store,
+        subscriptionStore,
         fetchImpl: deps.fetchImpl,
         now: deps.now,
         timeoutMs: deps.timeoutMs,
@@ -143,6 +158,15 @@ export async function handleWatchlistMonitorRun(
   } catch (error) {
     if (error instanceof WatchlistMonitorValidationError) {
       return res.status(400).json({ code: error.code, error: error.message });
+    }
+    if (error instanceof WatchlistMonitorPlanUpgradeError) {
+      return res.status(403).json({
+        code: error.code,
+        error: error.message,
+        planId: error.planId,
+        maxWatchlists: error.maxWatchlists,
+        monitorCadence: error.monitorCadence,
+      });
     }
     if (error instanceof WatchlistMonitorForbiddenError) {
       return res.status(403).json({ code: error.code, error: error.message });
@@ -162,7 +186,7 @@ export async function handleWatchlistMonitorBatch(
   res: Response,
   deps: Pick<
     WatchlistMonitorRouterDeps,
-    'getStore' | 'getSchedulerSecret' | 'fetchImpl' | 'now' | 'timeoutMs'
+    'getStore' | 'getSubscriptionStore' | 'getSchedulerSecret' | 'fetchImpl' | 'now' | 'timeoutMs'
   >,
 ): Promise<Response> {
   const configuredSecret = (
@@ -196,11 +220,14 @@ export async function handleWatchlistMonitorBatch(
   const limit = typeof body.limit === 'number' ? body.limit : undefined;
   const cursor = typeof body.cursor === 'string' && body.cursor.trim() ? body.cursor.trim() : undefined;
 
+  const subscriptionStore = deps.getSubscriptionStore?.() ?? undefined;
+
   try {
     const summary = await runBatchWatchlistMonitor(
       { limit, cursor },
       {
         store,
+        subscriptionStore,
         fetchImpl: deps.fetchImpl,
         now: deps.now,
         timeoutMs: deps.timeoutMs,
