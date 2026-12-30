@@ -42,7 +42,9 @@
  *   - 2026-12-30: Added explicit connect-src assertions for the five direct-fetch
  *     geospatial hosts (esapqa.capetown.gov.za, overpass-api.de,
  *     overpass.kumi.systems, earthquake.usgs.gov, planetarycomputer.microsoft.com)
- *     and a client src/ fetch host scanner to reject future CSP drift.
+ *     and a client src/ fetch host scanner to reject future CSP drift; excluded
+ *     strictly server-only Cycle 3 services (gridCapacityService.ts,
+ *     developmentPipelineService.ts, sentinelCogSampler.ts) from the client scan.
  * ============================================================
  */
 import { test } from 'node:test';
@@ -208,6 +210,9 @@ const SERVER_ONLY_SRC_DIRS = new Set(['__tests__', 'server', 'mcp', 'agent-core'
 const SERVER_ONLY_SRC_FILES = new Set([
   'src/services/commercial/CommercialRecoveryEmailService.ts',
   'src/services/commercial/PaymentGatewayService.ts',
+  'src/services/earthObservation/sentinelCogSampler.ts',
+  'src/services/infrastructure/gridCapacityService.ts',
+  'src/services/planning/developmentPipelineService.ts',
   'src/services/tenancy/InviteEmailService.ts',
 ]);
 
