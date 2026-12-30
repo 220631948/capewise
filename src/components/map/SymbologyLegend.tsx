@@ -162,7 +162,7 @@ export const SymbologyLegend: React.FC<SymbologyLegendProps> = ({ activeLayers, 
     <div className="space-y-3" data-overlay-id="symbology-legend">
       {groups.map((group) => (
         <div key={group.layerId} className="space-y-1.5">
-          <p className="text-[11px] font-semibold text-surface-700 dark:text-surface-300 truncate">
+          <p className="text-[11px] font-semibold text-surface-700 truncate">
             {group.label}
           </p>
           {group.descriptors.map((descriptor) => (
@@ -174,7 +174,7 @@ export const SymbologyLegend: React.FC<SymbologyLegendProps> = ({ activeLayers, 
                     className="inline-block h-3 w-3 shrink-0 rounded-sm border border-surface-300/60"
                     style={{ backgroundColor: item.colour }}
                   />
-                  <span className="text-[10px] font-mono text-surface-600 dark:text-surface-400 truncate">
+                  <span className="text-[10px] font-mono text-surface-600 truncate">
                     {item.label}
                   </span>
                 </div>

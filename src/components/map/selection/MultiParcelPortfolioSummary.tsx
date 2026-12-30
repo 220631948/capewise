@@ -385,7 +385,7 @@ export const MultiParcelPortfolioSummary: React.FC<MultiParcelPortfolioSummaryPr
           <button
             type="button"
             onClick={onBulkAddDeal}
-            className="flex-1 flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="flex-1 flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <Plus className="w-4 h-4" />
             <span>Create Portfolio Deal</span>

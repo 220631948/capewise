@@ -158,7 +158,7 @@ export const AIStreamingText: React.FC<AIStreamingTextProps> = ({
                   ? 'AI synthesis stream interrupted — partial output shown above.'
                   : 'AI synthesis failed before output could be generated.'}
               </p>
-              <p className="text-[11px] text-surface-700 dark:text-surface-300 break-words">
+              <p className="text-[11px] text-surface-700 break-words">
                 {streamError}
               </p>
             </div>

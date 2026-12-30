@@ -156,7 +156,7 @@ export const ParcelNextActionPanel: React.FC<ParcelNextActionPanelProps> = ({ pa
             type="button"
             size="sm"
             onClick={onCreateDeal}
-            className="h-8 flex-1 bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold min-h-[44px]"
+            className="h-8 flex-1 bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold min-h-[44px]"
           >
             + Deal <ArrowRight className="ml-1 h-3 w-3" aria-hidden />
           </Button>

@@ -237,7 +237,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
           onClick={() => setSelectedCategory(null)}
           className={cn(
             "min-h-6 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border",
-            !selectedCategory ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
+            !selectedCategory ? "bg-primary-500 text-white dark:text-fg-on-primary border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
           )}
         >
           All ({places.length})
@@ -248,10 +248,10 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
             onClick={() => setSelectedCategory(key)}
             className={cn(
                "min-h-6 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-[color,background-color,border-color,opacity,transform] border flex items-center gap-1.5",
-               selectedCategory === key ? "bg-primary-500 text-white border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
+               selectedCategory === key ? "bg-primary-500 text-white dark:text-fg-on-primary border-primary-500 shadow-md scale-105" : "bg-elevated text-surface-500 border-border-default hover:border-surface-300"
             )}
           >
-            <cat.icon className={cn("h-3 w-3", selectedCategory === key ? "text-white" : cat.color)} />
+            <cat.icon className={cn("h-3 w-3", selectedCategory === key ? "text-white dark:text-fg-on-primary" : cat.color)} />
             {cat.label} ({cat.count})
           </button>
         ))}

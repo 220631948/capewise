@@ -496,7 +496,7 @@ export const AppScreensExplorer: React.FC = () => {
                   <div className="mt-6 flex flex-wrap items-center gap-3">
                     <Link
                       to={selectedWorkstation.route}
-                      className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-primary-600 px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-lg shadow-primary-600/30 transition-transform hover:scale-105 hover:bg-primary-500 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-primary-600 px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-lg shadow-primary-600/30 transition-transform hover:scale-105 hover:bg-primary-700 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                     >
                       <span>Open {selectedWorkstation.name}</span>
                       <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />

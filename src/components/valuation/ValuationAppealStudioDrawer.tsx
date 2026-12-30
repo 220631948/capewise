@@ -665,7 +665,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         onClick={() => setFormType('FORM_A_RESIDENTIAL')}
                         className={`py-2 px-3 rounded-md text-xs font-semibold border transition-colors ${
                           formType === 'FORM_A_RESIDENTIAL'
-                            ? 'border-primary-500 bg-primary-500 text-white'
+                            ? 'border-primary-500 bg-primary-500 text-white dark:text-fg-on-primary'
                             : 'border-border-default bg-elevated text-fg-secondary'
                         }`}
                       >
@@ -676,7 +676,7 @@ export const ValuationAppealStudioDrawer: React.FC<ValuationAppealStudioDrawerPr
                         onClick={() => setFormType('FORM_B_COMMERCIAL')}
                         className={`py-2 px-3 rounded-md text-xs font-semibold border transition-colors ${
                           formType === 'FORM_B_COMMERCIAL'
-                            ? 'border-primary-500 bg-primary-500 text-white'
+                            ? 'border-primary-500 bg-primary-500 text-white dark:text-fg-on-primary'
                             : 'border-border-default bg-elevated text-fg-secondary'
                         }`}
                       >

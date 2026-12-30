@@ -702,7 +702,7 @@ export const LiveMvpGisCard: React.FC = () => {
         <div className="flex items-center gap-3 w-full sm:w-auto">
           <Link
             to="/app/map"
-            className="flex-1 sm:flex-none min-h-[44px] px-6 py-3 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs sm:text-sm transition-all inline-flex items-center justify-center gap-2 shadow-lg shadow-primary-600/20 hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="flex-1 sm:flex-none min-h-[44px] px-6 py-3 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold text-xs sm:text-sm transition-all inline-flex items-center justify-center gap-2 shadow-lg shadow-primary-600/20 hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             Launch Interactive Map <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </Link>

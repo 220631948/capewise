@@ -455,7 +455,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
                 size="sm"
                 variant="primary"
                 onClick={() => setIsExportModalOpen(true)}
-                className="text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px] bg-primary-600 hover:bg-primary-500 text-white shadow-sm"
+                className="text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px] bg-primary-600 hover:bg-primary-700 text-white shadow-sm"
               >
                 <FileText className="w-3.5 h-3.5" />
                 <span>Export Dossier</span>
@@ -557,7 +557,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
             <button
               type="button"
               onClick={() => navigate('/app/planning', { state: { focusErf: feature } })}
-              className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs transition-colors shadow-md shadow-primary-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold text-xs transition-colors shadow-md shadow-primary-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" aria-hidden />
               <span>Open Full District Planning Studio</span>

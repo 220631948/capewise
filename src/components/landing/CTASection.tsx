@@ -173,7 +173,7 @@ export const CTASection: React.FC = () => {
           <Button
             asChild
             size="lg"
-            className="w-full min-h-[52px] rounded-xl border-0 bg-primary-600 px-8 py-4 text-base font-bold text-white shadow-xl shadow-primary-600/25 transition-transform hover:scale-105 hover:bg-primary-500 active:scale-95 sm:w-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="w-full min-h-[52px] rounded-xl border-0 bg-primary-600 px-8 py-4 text-base font-bold text-white shadow-xl shadow-primary-600/25 transition-transform hover:scale-105 hover:bg-primary-700 active:scale-95 sm:w-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <Link to="/app/map">
               Launch Interactive Map

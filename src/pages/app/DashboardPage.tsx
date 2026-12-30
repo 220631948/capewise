@@ -218,7 +218,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <button
                   type="submit"
                   disabled={!newTitle.trim() || isCreating}
-                  className="px-4 py-1.5 min-h-[44px] rounded-lg bg-primary-500 hover:bg-primary-600 text-white font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="px-4 py-1.5 min-h-[44px] rounded-lg bg-primary-500 hover:bg-primary-600 dark:hover:bg-primary-400 text-white dark:text-fg-on-primary font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   {isCreating ? 'Creating...' : 'Create & Open'}
                 </button>

@@ -191,7 +191,7 @@ export const ParcelNotesPanel: React.FC<ParcelNotesPanelProps> = ({ parcel, clas
           type="button"
           onClick={handleSave}
           disabled={saving || !draft.trim()}
-          className="min-h-[44px] bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs inline-flex items-center gap-1.5"
+          className="min-h-[44px] bg-primary-600 hover:bg-primary-700 text-white font-bold text-xs inline-flex items-center gap-1.5"
         >
           {saving ? 'Saving…' : saved ? <><Check className="h-3.5 w-3.5" aria-hidden /> Saved</> : <><Save className="h-3.5 w-3.5" aria-hidden /> Save note</>}
         </Button>

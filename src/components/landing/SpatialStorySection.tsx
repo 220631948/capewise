@@ -326,7 +326,7 @@ export const SpatialStorySection: React.FC = () => {
                   <div className="mt-6 flex flex-wrap items-center gap-4">
                     <Link
                       to={`/app/map?dataset=${current.datasetId}`}
-                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary-600 px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-md shadow-primary-600/30 transition-transform hover:scale-105 hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary-600 px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-md shadow-primary-600/30 transition-transform hover:scale-105 hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                     >
                       Open in Live Map
                       <ArrowRight className="h-4 w-4" aria-hidden="true" />

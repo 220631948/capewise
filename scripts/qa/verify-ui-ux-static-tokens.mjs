@@ -497,7 +497,7 @@ const DEPRECATED_TAILWIND_V3_RE =
 const DARK_DOUBLE_INVERTED_BG_RE =
   /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*(?:bg|from|via|to)-surface-(?:700|800|900)(?:\/\d{1,3})?\b/g;
 const DARK_DOUBLE_INVERTED_TEXT_RE =
-  /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*text-surface-(?:50|100|200)(?:\/\d{1,3})?\b/g;
+  /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*text-surface-(?:50|100|200|300|400)(?:\/\d{1,3})?\b/g;
 const LEGACY_SURFACE_REF_RE = /\bsurface-\d{2,3}\b/g;
 const UNBACKED_ANIMATION_RE =
   /(?<![a-zA-Z0-9_-])(?:animate-in|animate-out|animate-fade-in|fade-in(?:-\d+)?|fade-out(?:-\d+)?|zoom-in(?:-\d+)?|zoom-out(?:-\d+)?|slide-in-from-[a-z0-9[\]%/-]+|slide-out-to-[a-z0-9[\]%/-]+|shake-in-\d+)\b/g;
@@ -524,6 +524,7 @@ const findings = {
   samePolaritySurfacePairing: [],
   invertedDarkSurfaceLightText: [],
   textWhiteOnLightSurface: [],
+  primary500WhiteText: [],
   unbackedAnimation: [],
   rawOverlayShadow: [],
   undefinedZToken: [],
@@ -614,6 +615,14 @@ const NON_INVERTING_LIGHT_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])text-(?:white|fg-primary|fg-inverse|primary-(?:50|100|200|300|400))(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const TEXT_WHITE_RE =
   /(?<![a-zA-Z0-9_:-])text-white(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
+const PRIMARY_500_BG_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?!selection:)[a-z-]+:)*bg-primary-500(?![/0-9a-zA-Z_-])/g;
+const STATE_OR_RESTING_TEXT_WHITE_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?!disabled:|selection:)[a-z-]+:)*text-white(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
+const DARK_FG_ON_PRIMARY_RE =
+  /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*text-fg-on-primary\b/;
+const DARK_NON_PRIMARY_500_BG_RE =
+  /(?<![a-zA-Z0-9_:-])dark:(?:[a-z-]+:)*bg-(?!primary-500(?![/0-9a-zA-Z_-]))[a-z0-9[\]/-]+/g;
 const LIGHT_SURFACE_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])text-surface-(?:50|100|200)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const DARK_SURFACE_TEXT_RE =
@@ -941,6 +950,38 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     ts.forEachChild(node, (child) => visit(child, inheritedBg));
   };
   visit(sourceFile, null);
+
+  const visitPrimary500 = (node) => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const classAttr = node.attributes.properties.find(
+        (attr) => ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className'
+      );
+      if (classAttr && ts.isJsxAttribute(classAttr) && classAttr.initializer) {
+        const line = sourceFile.getLineAndCharacterOfPosition(classAttr.getStart(sourceFile)).line + 1;
+        const variants = extractClassVariants(classAttr.initializer, sourceFile);
+        for (const variantText of variants) {
+          const whiteTextMatch = variantText.match(STATE_OR_RESTING_TEXT_WHITE_RE)?.[0];
+          if (!whiteTextMatch) continue;
+          if (DARK_FG_ON_PRIMARY_RE.test(variantText)) continue;
+          const bgMatches = [...variantText.matchAll(PRIMARY_500_BG_RE)].map((m) => m[0]);
+          if (bgMatches.length === 0) continue;
+          const darkBgOverrides = [...variantText.matchAll(DARK_NON_PRIMARY_500_BG_RE)].map((m) => m[0]);
+          const unguardedBg = bgMatches.find((bgToken) => {
+            if (bgToken.startsWith('dark:')) return true;
+            const statePrefix = bgToken.slice(0, bgToken.length - 'bg-primary-500'.length);
+            const expectedDarkPrefix = `dark:${statePrefix}bg-`;
+            return !darkBgOverrides.some((ov) => ov.startsWith(expectedDarkPrefix));
+          });
+          if (unguardedBg) {
+            findings.primary500WhiteText.push(`${rel}:${line} (${unguardedBg} + ${whiteTextMatch})`);
+            break;
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, visitPrimary500);
+  };
+  visitPrimary500(sourceFile);
 }
 
 let legacySurfaceRefCount = 0;
@@ -1063,10 +1104,11 @@ gatesFailed += report('Solid or high-opacity bg-state-* on text-bearing element 
 gatesFailed += report('Raw form control with decorative border or low-contrast placeholder (use border-border-control / placeholder:text-fg-placeholder)', findings.rawControlContrast, { show: 50 });
 gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrink-*, grow*)', findings.deprecatedTailwindV3, { show: 50 });
 gatesFailed += report('Dark-mode double-inverted surface background or gradient stop (use bg-canvas / bg-elevated / bg-muted instead of dark:(bg|from|via|to)-surface-700/800/900)', findings.darkDoubleInvertedBg, { show: 50 });
-gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-primary / text-fg-secondary instead of dark:text-surface-50/100/200)', findings.darkDoubleInvertedText, { show: 50 });
+gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-primary / text-fg-secondary instead of dark:text-surface-50/100/200/300/400)', findings.darkDoubleInvertedText, { show: 50 });
 gatesFailed += report('Same-polarity surface bg/text pairing (pair semantic bg-canvas/elevated/muted with text-fg-primary/secondary)', findings.samePolaritySurfacePairing, { show: 50 });
 gatesFailed += report('Unprefixed dark surface-(800|900) paired with non-inverting light text (authenticated app; use semantic bg-elevated/bg-primary-fill or bg-overlay-scrim + text-overlay-fg)', findings.invertedDarkSurfaceLightText, { show: 50 });
 gatesFailed += report('text-white over light bg-surface-(50|100|200) (authenticated app; use text-fg-primary or bg-primary-fill + text-fg-on-primary)', findings.textWhiteOnLightSurface, { show: 50 });
+gatesFailed += report('bg-primary-500 paired with text-white without dark:text-fg-on-primary or dark bg override (use dark:text-fg-on-primary or hover:bg-primary-700)', findings.primary500WhiteText, { show: 50 });
 gatesFailed += report('Unbacked animation utility class (use internal overlay-*-motion or motion-enter-* utilities from src/index.css)', findings.unbackedAnimation, { show: 50 });
 gatesFailed += report('Raw shadow-* utility on Radix overlay primitive (use shadow-elevation-1, shadow-elevation-2, or shadow-elevation-3)', findings.rawOverlayShadow, { show: 50 });
 gatesFailed += report('Undefined --z-* custom property (declare token in src/index.css @theme)', findings.undefinedZToken, { show: 50 });

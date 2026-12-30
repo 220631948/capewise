@@ -530,7 +530,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                     onClick={() => setParkingZone(zone)}
                     className={`py-1.5 px-2 text-xs font-bold rounded-lg border transition-all cursor-pointer ${
                       parkingZone === zone
-                        ? 'bg-primary-500 text-white border-primary-500'
+                        ? 'bg-primary-500 text-white dark:text-fg-on-primary border-primary-500'
                         : 'bg-muted text-fg-secondary border-border-default'
                     }`}
                   >
@@ -553,7 +553,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                     onClick={() => setInfrastructureTier(tier)}
                     className={`py-1.5 px-2 text-xs font-bold rounded-lg border transition-all cursor-pointer ${
                       infrastructureTier === tier
-                        ? 'bg-primary-500 text-white border-primary-500'
+                        ? 'bg-primary-500 text-white dark:text-fg-on-primary border-primary-500'
                         : 'bg-muted text-fg-secondary border-border-default'
                     }`}
                   >

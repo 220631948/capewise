@@ -93,7 +93,7 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
             <button
               type="button"
               onClick={onResumeFilm}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-primary-600 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-white shadow-lg transition-all hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-primary-600 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-white shadow-lg transition-all hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               Resume Film

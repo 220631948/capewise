@@ -386,7 +386,7 @@ export const SceneOverlays: React.FC<SceneOverlaysProps> = ({
             <div className="mt-5">
               <a
                 href="/app/map?dataset=cct-zoning-dms"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary-600 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-lg transition-all hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary-600 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-lg transition-all hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 Inspect Zoning on Live Map
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

@@ -728,4 +728,57 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.ok(elapsedMs < 5000, `Expected linear-time parsing of adversarial box-shadow, took ${elapsedMs.toFixed(1)}ms`);
     });
   });
+
+  test('fails closed on dark:text-surface-300/400 and unoverridden bg-primary-500 or hover:bg-primary-500 paired with text-white, and passes with dark:text-fg-on-primary or hover:bg-primary-700', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const appDir = path.join(srcDir, 'pages', 'app');
+      const landingDir = path.join(srcDir, 'components', 'landing');
+      fs.mkdirSync(appDir, { recursive: true });
+      fs.mkdirSync(landingDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(appDir, 'DarkContrastRegressions.tsx'),
+        [
+          'export const DarkSurfaceText300 = () => <p className="text-surface-700 dark:text-surface-300">Muted</p>;',
+          'export const DarkSurfaceText400 = () => <p className="text-surface-600 dark:text-surface-400">Helper</p>;',
+          'export const DarkHoverSurface400 = () => <p className="text-surface-600 dark:hover:text-surface-400">Hover</p>;',
+          'export const RestingPrimary500 = () => <button type="button" className="bg-primary-500 text-white">Save</button>;',
+          'export const HoverPrimary500 = () => <button type="button" className="bg-primary-600 hover:bg-primary-500 text-white">New</button>;',
+          'export const HoverBothPrimary500 = () => <button type="button" className="bg-surface-200 hover:bg-primary-500 hover:text-white">Pick</button>;',
+          'export const DarkBgPrimary500 = () => <button type="button" className="bg-primary-600 dark:bg-primary-500 text-white">Apply</button>;',
+        ].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(landingDir, 'HeroCtaRegression.tsx'),
+        'export const HeroCtaRegression = () => <a href="/signup" className="bg-primary-600 hover:bg-primary-500 text-white">Start</a>;\n'
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for dark:text-surface-300/400 and unoverridden bg-primary-500 + text-white');
+      assert.match(failRes.stdout, /Dark-mode double-inverted surface text .*:\s*3/);
+      assert.match(failRes.stdout, /bg-primary-500 paired with text-white .*:\s*5/);
+
+      fs.writeFileSync(
+        path.join(appDir, 'DarkContrastRegressions.tsx'),
+        [
+          'export const SafeSurfaceText = () => <p className="text-surface-600">Helper</p>;',
+          'export const SafeSemanticText = () => <p className="text-fg-secondary">Muted</p>;',
+          'export const SafePrimary500FgOverride = () => <button type="button" className="bg-primary-500 hover:bg-primary-600 dark:hover:bg-primary-400 text-white dark:text-fg-on-primary">Save</button>;',
+          'export const SafePrimary500BgOverride = () => <button type="button" className="bg-primary-500 dark:bg-primary-700 text-white">Alt</button>;',
+          'export const SafePrimaryHover700 = () => <button type="button" className="bg-primary-600 hover:bg-primary-700 text-white">New</button>;',
+          'export const SafePrimaryHoverBgOverride = () => <button type="button" className="bg-primary-600 hover:bg-primary-500 dark:hover:bg-primary-700 text-white">Legacy</button>;',
+        ].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(landingDir, 'HeroCtaRegression.tsx'),
+        'export const HeroCtaRegression = () => <a href="/signup" className="bg-primary-600 hover:bg-primary-700 text-white">Start</a>;\n'
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected dark:text-fg-on-primary, hover:bg-primary-700, and text-surface-600 to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Dark-mode double-inverted surface text .*:\s*0/);
+      assert.match(passRes.stdout, /bg-primary-500 paired with text-white .*:\s*0/);
+    });
+  });
 });

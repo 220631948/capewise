@@ -232,7 +232,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 isCollapsed ? "justify-center px-0 h-10 w-10 mx-auto" : "justify-center",
                 browseMode === 'admin'
                   ? "bg-surface-100 dark:bg-surface-200 hover:bg-surface-200/80 dark:hover:bg-surface-300/80 text-surface-900 border-surface-200/80 dark:border-surface-300/80 hover:text-surface-900"
-                  : "bg-primary-600 hover:bg-primary-500 text-white border-primary-500 shadow-primary-950/20"
+                  : "bg-primary-600 hover:bg-primary-700 text-white border-primary-500 shadow-primary-950/20"
               )}
               title={browseMode === 'admin' ? "Browse as general user" : "Return to Admin suite"}
             >

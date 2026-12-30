@@ -119,7 +119,7 @@ export const ProvenanceBadge: React.FC<ProvenanceBadgeProps> = ({
       title: citation || 'Algorithmic or statistical estimate'
     },
     UNAVAILABLE: {
-      bg: 'bg-surface-500/15 text-surface-600 dark:text-surface-400 border-surface-500/30',
+      bg: 'bg-surface-500/15 text-surface-600 border-surface-500/30',
       icon: AlertCircle,
       label: 'DATA NOT AVAILABLE',
       title: citation || 'Statutory feed currently unavailable'

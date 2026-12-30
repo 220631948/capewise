@@ -386,7 +386,7 @@ export const CustomerSolutionsSection: React.FC = () => {
               <div className="flex flex-wrap items-center gap-3 border-t border-surface-800/60 pt-5">
                 <Link
                   to={current.ctaLink}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary-600 px-6 py-2.5 text-xs font-bold text-white shadow-lg shadow-primary-600/20 transition-all hover:scale-105 hover:bg-primary-500 active:scale-95 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary-600 px-6 py-2.5 text-xs font-bold text-white shadow-lg shadow-primary-600/20 transition-all hover:scale-105 hover:bg-primary-700 active:scale-95 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   {current.ctaText}
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />

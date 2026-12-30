@@ -437,7 +437,7 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
 
                 <Button
                   onClick={() => navigate(item.actionPath)}
-                  className="bg-surface-200 hover:bg-primary-500 hover:text-white text-surface-900 text-xs flex items-center gap-1.5 shrink-0 transition-colors font-semibold"
+                  className="bg-surface-200 hover:bg-primary-700 hover:text-white text-surface-900 text-xs flex items-center gap-1.5 shrink-0 transition-colors font-semibold"
                 >
                   {item.actionLabel} <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </Button>

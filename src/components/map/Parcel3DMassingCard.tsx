@@ -219,7 +219,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
 
       {/* Height Mode Switcher */}
       <div className="flex items-center justify-between p-2 bg-surface-100 rounded-lg text-xs">
-        <span className="text-surface-600 dark:text-surface-400 font-medium">Height Metric:</span>
+        <span className="text-surface-600 font-medium">Height Metric:</span>
         <div className="flex items-center gap-1 bg-surface-200 p-0.5 rounded-md">
           <button
             type="button"
@@ -228,7 +228,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
               'min-h-6 px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',
               heightMode === 'wallPlate'
                 ? 'bg-surface-50 text-primary-600 dark:text-primary-300 shadow-2xs'
-                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900'
+                : 'text-surface-600 hover:text-surface-900'
             )}
           >
             Wall Plate ({baseZoneParams.maxPermissibleHeightMeters}m)
@@ -240,7 +240,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
               'min-h-6 px-2.5 py-1 rounded text-[11px] font-semibold transition-colors',
               heightMode === 'roof'
                 ? 'bg-surface-50 text-primary-600 dark:text-primary-300 shadow-2xs'
-                : 'text-surface-600 dark:text-surface-400 hover:text-surface-900'
+                : 'text-surface-600 hover:text-surface-900'
             )}
           >
             Top of Roof ({baseZoneParams.maxPermissibleHeightRoofMeters}m)
@@ -252,7 +252,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
       <div className="grid grid-cols-2 gap-3">
         {/* Metric 1: Building Height */}
         <div className="p-3 bg-surface-50 border border-surface-200 rounded-xl shadow-2xs">
-          <div className="flex items-center justify-between text-surface-500 dark:text-surface-400 mb-1.5">
+          <div className="flex items-center justify-between text-surface-600 mb-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider">Permissible Height</span>
             <Building2 className="h-4 w-4 text-primary-600 dark:text-primary-400" />
           </div>
@@ -272,7 +272,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
 
         {/* Metric 2: Floor Factor & GFA */}
         <div className="p-3 bg-surface-50 border border-surface-200 rounded-xl shadow-2xs">
-          <div className="flex items-center justify-between text-surface-500 dark:text-surface-400 mb-1.5">
+          <div className="flex items-center justify-between text-surface-600 mb-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider">Floor Factor (FAR)</span>
             <Maximize2 className="h-4 w-4 text-primary-600 dark:text-primary-400" />
           </div>
@@ -288,7 +288,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
 
         {/* Metric 3: Site Coverage */}
         <div className="p-3 bg-surface-50 border border-surface-200 rounded-xl shadow-2xs">
-          <div className="flex items-center justify-between text-surface-500 dark:text-surface-400 mb-1.5">
+          <div className="flex items-center justify-between text-surface-600 mb-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider">Max Site Coverage</span>
             <Ruler className="h-4 w-4 text-primary-600 dark:text-primary-400" />
           </div>
@@ -304,7 +304,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
 
         {/* Metric 4: Parcel Extent */}
         <div className="p-3 bg-surface-50 border border-surface-200 rounded-xl shadow-2xs">
-          <div className="flex items-center justify-between text-surface-500 dark:text-surface-400 mb-1.5">
+          <div className="flex items-center justify-between text-surface-600 mb-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider">Erf Area</span>
             <Layers className="h-4 w-4 text-primary-600 dark:text-primary-400" />
           </div>
@@ -312,7 +312,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             <span className="text-xl font-extrabold text-surface-900 font-mono">
               {bulkEnvelope.parcelAreaM2.toLocaleString()}
             </span>
-            <span className="text-xs text-surface-500 dark:text-surface-400 font-medium">m²</span>
+            <span className="text-xs text-surface-600 font-medium">m²</span>
           </div>
           <p className="text-[11px] font-medium text-surface-600 mt-1">
             Footprint ratio: {(bulkEnvelope.maxCoverageFootprintM2 / Math.max(1, bulkEnvelope.parcelAreaM2) * 100).toFixed(0)}%
@@ -339,7 +339,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
             <Ruler className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" />
             <span>Statutory Building Lines & Setbacks</span>
           </h4>
-          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-surface-100 text-surface-600 dark:text-surface-400">
+          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-surface-100 text-surface-600">
             DMS Section 22
           </span>
         </div>
@@ -389,14 +389,14 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
                   Buildable Footprint Analysis
                 </span>
               </div>
-              <span className="text-[10px] text-surface-500 dark:text-surface-400">
+              <span className="text-[10px] text-surface-600">
                 {effectiveApplySetbacks ? 'Extruding Buildable Footprint' : 'Full Cadastre Extrusion'}
               </span>
             </div>
 
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="p-2 rounded-lg bg-surface-100/80 border border-surface-200/60">
-                <span className="block text-[11px] uppercase tracking-wider text-surface-500 dark:text-surface-400">
+                <span className="block text-[11px] uppercase tracking-wider text-surface-600">
                   Buildable
                 </span>
                 <span className="text-xs font-bold font-mono text-surface-900">
@@ -404,7 +404,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
                 </span>
               </div>
               <div className="p-2 rounded-lg bg-surface-100/80 border border-surface-200/60">
-                <span className="block text-[11px] uppercase tracking-wider text-surface-500 dark:text-surface-400">
+                <span className="block text-[11px] uppercase tracking-wider text-surface-600">
                   Max Coverage
                 </span>
                 <span className="text-xs font-bold font-mono text-surface-900">
@@ -412,7 +412,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
                 </span>
               </div>
               <div className="p-2 rounded-lg bg-surface-100/80 border border-surface-200/60">
-                <span className="block text-[11px] uppercase tracking-wider text-surface-500 dark:text-surface-400">
+                <span className="block text-[11px] uppercase tracking-wider text-surface-600">
                   Sterilized
                 </span>
                 <span className="text-xs font-bold font-mono text-surface-900">
@@ -434,7 +434,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
           </div>
         )}
 
-        <div className="p-2 bg-surface-100/70 rounded-lg text-[11px] text-surface-500 dark:text-surface-400 flex items-start gap-2">
+        <div className="p-2 bg-surface-100/70 rounded-lg text-[11px] text-surface-600 flex items-start gap-2">
           <ShieldAlert className="h-4 w-4 shrink-0 text-primary-600 dark:text-primary-400 mt-0.5" />
           <span>
             Setback clearances define mandatory envelope offsets from cadastral boundaries before vertical massing extrusion.

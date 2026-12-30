@@ -409,7 +409,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
         >
           <div className="flex items-start gap-2 min-w-0">
             <AlertTriangle className="w-3.5 h-3.5 text-state-error shrink-0 mt-0.5" aria-hidden="true" />
-            <p className="text-[11px] leading-snug min-w-0 text-surface-700 dark:text-surface-300">
+            <p className="text-[11px] leading-snug min-w-0 text-surface-700">
               <span className="block font-bold uppercase tracking-wider text-[10px] text-state-error">
                 Workspace switch did not take effect
               </span>

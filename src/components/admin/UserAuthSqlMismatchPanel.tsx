@@ -244,7 +244,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
           <button
             onClick={handleFixMismatches}
             disabled={loading || fixing}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold rounded-lg cursor-pointer transition-all disabled:opacity-50 shadow-xs"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold rounded-lg cursor-pointer transition-all disabled:opacity-50 shadow-xs"
           >
             <Wrench className={`w-3.5 h-3.5 ${fixing ? 'animate-spin' : ''}`} />
             <span>{fixing ? 'Reconciling...' : 'Resolve All Mismatches'}</span>
