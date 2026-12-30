@@ -723,9 +723,12 @@ test('14. Free Pilot entitlement banner shows remaining quota and enables Downlo
     quotaExhausted: false,
   };
 
-  globalThis.fetch = ((input: RequestInfo | URL) => {
+  let compileAuthHeader: string | null = null;
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes('/dossier/compile')) {
+      const headers = new Headers(init?.headers);
+      compileAuthHeader = headers.get('Authorization');
       return Promise.resolve(
         new Response(JSON.stringify(dossierPayload), {
           status: 200,
@@ -770,6 +773,12 @@ test('14. Free Pilot entitlement banner shows remaining quota and enables Downlo
           );
         });
         await flushMicrotasks(4);
+
+        assert.equal(
+          compileAuthHeader,
+          'Bearer pilot-id-token',
+          '/dossier/compile request must include Bearer auth header via fetchWithAuthRetry'
+        );
 
         const freeBanner = document.querySelector('[data-testid="free-pilot-entitlement-banner"]');
         assert.ok(freeBanner, 'Free Pilot entitlement banner must render when entitled on free plan');

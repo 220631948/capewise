@@ -6899,11 +6899,12 @@ async function startServer() {
     await PermitwiseJobService.handleGetJobStatus(req, res);
   });
 
-  // Server-side feasibility dossier compilation (guest-accessible, rate-limited,
+  // Server-side feasibility dossier compilation (authenticated, rate-limited,
   // strictly validated) so ReportSealEngine / node:crypto never enter browser bundles.
   app.post(
     '/api/permitwise/parcels/:sg26/dossier/compile',
     planningLimiter,
+    requireAuth({ structuredErrors: true }),
     createPermitwiseDossierCompileHandler({ planningError })
   );
 
