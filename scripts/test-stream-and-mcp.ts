@@ -48,6 +48,7 @@ import {
   validateDagPlan,
   stacSentinelNdviTool,
   MAX_STEPS,
+  REGISTERED_TOOL_NAMES,
   type AgentStreamEvent,
 } from '../src/agent-core/index.ts';
 import { createCapewiseMcpServer } from '../src/mcp/capewiseMcpServer.ts';
@@ -222,7 +223,7 @@ async function testStacSentinelTool(): Promise<void> {
 }
 
 async function testMcpWorkflowFacade(): Promise<void> {
-  console.log('[TEST 4] Testing Curated MCP 12-Tool & 3-Prompt Facade...');
+  console.log('[TEST 4] Testing MCP Agent-Core Bridge & 3-Prompt Facade...');
 
   const server = createCapewiseMcpServer({
     userId: 'stream-test-user',
@@ -238,7 +239,12 @@ async function testMcpWorkflowFacade(): Promise<void> {
   await client.connect(clientTransport);
 
   const tools = await client.listTools();
-  assert.strictEqual(tools.tools.length, 12, `Expected 12 MCP tools, got ${tools.tools.length}`);
+  const expectedToolCount = 6 + REGISTERED_TOOL_NAMES.size + 1;
+  assert.strictEqual(
+    tools.tools.length,
+    expectedToolCount,
+    `Expected ${expectedToolCount} MCP tools, got ${tools.tools.length}`
+  );
 
   const prompts = await client.listPrompts();
   assert.strictEqual(prompts.prompts.length, 3, `Expected 3 MCP prompts, got ${prompts.prompts.length}`);
@@ -256,7 +262,7 @@ async function testMcpWorkflowFacade(): Promise<void> {
   assert.ok(Array.isArray(parsed.evidence), 'run_spatial_agent must return EvidenceItem[]');
 
   await client.close();
-  console.log('✓ Curated MCP 12-tool and 3-prompt facade verified');
+  console.log(`✓ MCP ${expectedToolCount}-tool bridge and 3-prompt facade verified`);
 }
 
 async function main(): Promise<void> {

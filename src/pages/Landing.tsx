@@ -20,9 +20,11 @@
  *     MapErrorBoundary. Non-WebGL2 environments keep the static SVG instead of
  *     letting `new maplibregl.Map` throw and take down the landing route.
  *   - 2026-12-21: Offset fixed top vignette below mobile header and nav row to preserve nav contrast.
- *   - 2026-12-29: Gate all 10 commercial sections with IntersectionObserver (rootMargin: '400px 0px')
- *     and stable minHeight placeholders; warm the top two commercial sections post-idle (respecting
- *     isCanvasReady and navigator.connection?.saveData) and on A11yManager skip-link focus/click.
+ *   - 2026-12-29: Gate all 10 commercial sections with a one-shot IntersectionObserver
+ *     (rootMargin: '400px 0px') and stable minHeight placeholders (with immediate fallback
+ *     when IntersectionObserver is unavailable); warm the top two commercial sections
+ *     post-idle (respecting isCanvasReady and navigator.connection?.saveData) and on
+ *     A11yManager skip-link focus/click.
  * ============================================================
  */
 
@@ -141,6 +143,8 @@ class SectionErrorBoundary extends React.Component<
   }
 }
 
+const DEFERRED_SECTION_PREFETCH_PX = 400;
+
 const SectionSkeleton = ({ minHeight }: { minHeight?: number }) => (
   <div
     aria-hidden="true"
@@ -155,14 +159,23 @@ const SectionSkeleton = ({ minHeight }: { minHeight?: number }) => (
   </div>
 );
 
-const DeferredSection: React.FC<{
-  label: string;
+export interface DeferredSectionProps {
+  label?: string;
   minHeight: number;
-  allowLookahead: boolean;
+  allowLookahead?: boolean;
   children: React.ReactNode;
-}> = ({ label, minHeight, allowLookahead, children }) => {
+}
+
+export const DeferredSection: React.FC<DeferredSectionProps> = ({
+  label,
+  minHeight,
+  allowLookahead,
+  children,
+}) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [shouldMount, setShouldMount] = useState<boolean>(false);
+  const [shouldMount, setShouldMount] = useState<boolean>(
+    () => typeof IntersectionObserver === 'undefined',
+  );
 
   useEffect(() => {
     if (shouldMount) return;
@@ -174,33 +187,65 @@ const DeferredSection: React.FC<{
     const el = containerRef.current;
     if (!el) return;
 
+    let pendingScrollListener = false;
+    const mountOnce = () => {
+      setShouldMount(true);
+      observer.disconnect();
+      if (pendingScrollListener) {
+        window.removeEventListener('scroll', handleScroll);
+        pendingScrollListener = false;
+      }
+    };
+
+    const handleScroll = () => {
+      if (window.scrollY <= 0) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.top <= window.innerHeight + DEFERRED_SECTION_PREFETCH_PX) {
+        mountOnce();
+      }
+    };
+
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
         // Before the user scrolls away from y=0, only mount sections that are
         // genuinely inside the viewport so the 400px lookahead margin never
         // fetches off-screen chunks on initial hero render.
-        const isInViewport = entry.boundingClientRect.top < window.innerHeight;
-        if (allowLookahead || isInViewport) {
-          setShouldMount(true);
-          observer.disconnect();
-          break;
+        const isInViewport =
+          typeof window === 'undefined' || entry.boundingClientRect.top < window.innerHeight;
+        const canUseLookahead =
+          allowLookahead ?? (typeof window !== 'undefined' && window.scrollY > 0);
+        if (canUseLookahead || isInViewport) {
+          mountOnce();
+          return;
         }
+        if (allowLookahead === undefined && !pendingScrollListener) {
+          pendingScrollListener = true;
+          window.addEventListener('scroll', handleScroll, { passive: true });
+        }
+        return;
       }
     }, COMMERCIAL_SECTION_OBSERVER_OPTIONS);
 
     observer.observe(el);
     return () => {
       observer.disconnect();
+      if (pendingScrollListener) {
+        window.removeEventListener('scroll', handleScroll);
+      }
     };
   }, [allowLookahead, shouldMount]);
 
   return (
     <div ref={containerRef} style={shouldMount ? undefined : { minHeight }}>
       {shouldMount ? (
-        <SectionErrorBoundary label={label}>
-          <Suspense fallback={<SectionSkeleton minHeight={minHeight} />}>{children}</Suspense>
-        </SectionErrorBoundary>
+        label ? (
+          <SectionErrorBoundary label={label}>
+            <Suspense fallback={<SectionSkeleton minHeight={minHeight} />}>{children}</Suspense>
+          </SectionErrorBoundary>
+        ) : (
+          children
+        )
       ) : (
         <div aria-hidden="true" style={{ minHeight }} />
       )}

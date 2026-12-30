@@ -9,13 +9,8 @@
  *
  * RESPONSIBILITIES:
  *   - Configure and instantiate McpServer with standard server metadata
- *   - Register 12 spatial intelligence tools (6 legacy standalone tools, 5 curated agent-core
- *     planning/hazard/financial tools with hand-authored Zod schemas, and run_spatial_agent)
- *   - Register 3 guided statutory MCP Prompt templates (due diligence, rezoning, rates appeal)
+ *   - Register the 6 spatial intelligence tools with Zod input validation schemas
  *   - Strictly enforce EPSG:4326 spatial invariants, Null-Island [0,0] rejection, and finite numbers
- *   - Map McpActorContext to AgentToolContext with per-session traceId, tenantId, and ZAR cent budget
- *   - Reject unauthenticated calls to auth-gated tools with structured McpError responses
- *   - Scrub parcel and comparable payloads through geminiService.scrubParcelData before returning
  *   - Route lookups through cached cadastre stores and DataGovernor for coalesced caching
  *   - Format results as structured JSON-RPC text content blocks
  *   - Provide robust error handling with structured McpError / InvalidParams exceptions
@@ -26,42 +21,37 @@
  *   fulfilling the Dual-Transport architecture (Decision D19).
  *
  * KEY ELEMENTS:
- *   - createCapewiseMcpServer(): Factory returning configured McpServer (12 tools, 3 prompts)
+ *   - createCapewiseMcpServer(): Factory returning configured McpServer
  *   - assertValidCoordinates(lon, lat): EPSG:4326 and Null-Island invariant guard
- *   - Legacy 6 tools: search_parcels, get_property_dossier, compute_zoning_envelope,
- *     calculate_municipal_rates, query_overpass_transit, get_satellite_ndvi
- *   - Curated 5 agent-core tools: development_precedent, heritage_lookup, flood_risk,
- *     cct_comparables, tax_udz_simulator
- *   - Workflow facade tool: run_spatial_agent (AgentEngine.run with BudgetGovernor MAX_STEPS=8)
- *   - Statutory prompts: cape_town_due_diligence, cape_town_rezoning_feasibility, cape_town_rates_appeal
+ *   - search_parcels tool: Sub-5ms cadastre search
+ *   - get_property_dossier tool: Comprehensive multi-provider property intelligence dossier
+ *   - compute_zoning_envelope tool: 3D massing building envelope & DMS 2015 bulk rights
+ *   - calculate_municipal_rates tool: CoCT statutory valuation rolls and utility formulas
+ *   - query_overpass_transit tool: Overpass QL transit stop search with 6000ms abort timeout
+ *   - get_satellite_ndvi tool: Sentinel-2 STAC NDVI with 90-day low-cloud fallback
  *
  * DEPENDENCIES:
  *   - @modelcontextprotocol/sdk/server/mcp.js (McpServer)
  *   - @modelcontextprotocol/sdk/types.js (McpError, ErrorCode)
  *   - zod (z)
- *   - ../agent-core/index.ts (createEngine, MAX_STEPS, curated tool factories, types)
- *   - ../services/geminiService.ts (geminiService.scrubParcelData)
- *   - ../source_connectors/cctOpenDataClient.ts (CADASTRE_PARCELS_STORE, searchCCTParcels)
- *   - ../services/PropertySpatialContextService.ts (PropertySpatialContextService)
- *   - ../services/ZoningEnvelopeMassingService.ts (calculateStatutoryBulk, DMS_STATUTORY_DISCLAIMER)
- *   - ../services/SpatialComputationService.ts (SpatialComputationService)
- *   - ../services/geospatialProviders/OsmTransportProvider.ts (OsmTransportProvider)
- *   - ../services/geospatialProviders/StacSentinelProvider.ts (stacSentinelProvider)
+ *   - @/source_connectors/cctOpenDataClient (CADASTRE_PARCELS_STORE, searchCCTParcels)
+ *   - @/services/PropertySpatialContextService (PropertySpatialContextService)
+ *   - @/services/ZoningEnvelopeMassingService (calculateStatutoryBulk, DMS_STATUTORY_DISCLAIMER)
+ *   - @/services/SpatialComputationService (SpatialComputationService)
+ *   - @/services/geospatialProviders/OsmTransportProvider (OsmTransportProvider)
+ *   - @/services/geospatialProviders/StacSentinelProvider (stacSentinelProvider)
  *
  * DATA FLOW:
  *   Input:
- *     Tool call parameters and prompt arguments via MCP JSON-RPC protocol
+ *     Tool call parameters via MCP JSON-RPC protocol (erf numbers, addresses, coordinates, zoning codes, areas)
  *   Output:
- *     Structured CallToolResult / GetPromptResult containing scrubbed JSON text content or structured McpError
+ *     Structured CallToolResult containing formatted JSON text content or structured McpError
  *
  * CHANGE NOTES:
  *   - 2026-09-10: Initial implementation fulfilling outbound MCP server requirements (Decision D19)
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
  *   - 2026-12-29: Removed hardcoded demo parcel defaults from get_property_dossier and added
  *     coordinate-based live cadastre resolution with nullable unverified fallback.
- *   - 2026-12-29: Added curated MCP workflow facade (run_spatial_agent, 5 curated agent-core tools,
- *     and 3 statutory prompt templates via server.registerPrompt()) with McpActorContext auth gating,
- *     BudgetGovernor MAX_STEPS=8 enforcement, and geminiService.scrubParcelData PII scrubbing.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -72,14 +62,25 @@
  */
 
 import crypto from 'node:crypto';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import {
+  AgentEngine,
+  createDefaultRegistry,
+  MAX_STEPS,
+  sanitizeCent,
+  type AgentEngineDeps,
+  type AgentToolContext,
+  type CapeWiseTool,
+  type Feature,
+} from '../agent-core/index.ts';
 import {
   CADASTRE_PARCELS_STORE,
   queryCCTParcelsByCoords,
   queryCCTZoningByCoords,
   searchCCTParcels,
+  type CadastreParcelRecord,
 } from '../source_connectors/cctOpenDataClient.ts';
 import { PropertySpatialContextService } from '../services/PropertySpatialContextService.ts';
 import {
@@ -89,22 +90,9 @@ import {
 import { SpatialComputationService } from '../services/SpatialComputationService.ts';
 import { OsmTransportProvider } from '../services/geospatialProviders/OsmTransportProvider.ts';
 import { stacSentinelProvider } from '../services/geospatialProviders/StacSentinelProvider.ts';
+import { getSuburbList } from '../services/suburbRegistryService.ts';
 import { geminiService } from '../services/geminiService.ts';
-import {
-  createEngine,
-  createDevelopmentPrecedentTool,
-  createHeritageLookupTool,
-  floodRiskTool,
-  createCctComparablesTool,
-  createTaxUdzSimulatorTool,
-  MAX_STEPS,
-  sanitizeCent,
-  type AgentEngineDeps,
-  type AgentToolContext,
-  type Feature,
-  type FeatureCollection,
-  type ToolResult,
-} from '../agent-core/index.ts';
+import { jsonSchemaToZodShape, assertSpatialInputsValid } from './jsonSchemaToZod.ts';
 
 /**
  * Principal/tenant/session context bound to an MCP transport session.
@@ -147,223 +135,23 @@ export function assertValidCoordinates(lon: unknown, lat: unknown): [number, num
   return [lon, lat];
 }
 
-const DEFAULT_MCP_AGENT_BUDGET_CENTS = 200;
-const MAX_MCP_AGENT_BUDGET_CENTS = 500;
+export const DEFAULT_MCP_BUDGET_CAP_CENT = 200;
 
-const STATUTORY_DISCLAIMERS = {
-  developmentPrecedent:
-    'City of Cape Town Building Plan Approvals advisory notice: Register entries are indicative statutory records (2014–2026). Absence of a record is not a refusal, clearance, or compliance determination; confirm official building plan status directly with the City of Cape Town.',
-  heritage:
-    'City of Cape Town Heritage & NHRA Section 34 advisory notice: HPOZ screening and 60-year structure age checks are indicative only. Never treat a parcel as heritage-clear without formal confirmation from Heritage Western Cape (HWC) and CoCT Environmental & Heritage Management.',
-  flood:
-    'City of Cape Town Flood & Coastal Setback advisory notice: This Tier-0 proximity assessment is an indicative pre-screen only and not an authoritative flood certificate or municipal determination. Verify against official CoCT floodlines and a site-specific survey.',
-  comparables:
-    'City of Cape Town Cadastre advisory notice: Spatial comparables are nearby parcels from the CoCT Property FeatureServer, not verified deeds transfers, sale prices, or official municipal valuations.',
-  taxUdz:
-    'SARS Section 13quad UDZ advisory notice: Tax amortization schedules, NPV estimates, and CoCT UDZ spatial boundaries are indicative and strictly advisory. Confirm eligibility, deemed cost ratios, and municipal UDZ certificates with SARS and a registered tax practitioner.',
-  spatialAgent:
-    'CapeWise GeoAI statutory advisory notice: Multi-step spatial outputs are indicative and advisory only. Always verify zoning, municipal rates, heritage, floodlines, and SARS Section 13quad tax eligibility against official City of Cape Town and statutory certificates.',
-} as const;
+const HERITAGE_STATUTORY_DISCLAIMER =
+  'City of Cape Town / NHRA advisory notice: Heritage screening is indicative only and never confirms that a parcel or structure is heritage-clear. Formal verification with CoCT Environmental & Heritage Management and Heritage Western Cape (NHRA Section 34) is required prior to alterations or demolition.';
 
-function requireAuthenticatedActor(
-  actorContext: McpActorContext | null | undefined,
-  toolName: string
-): McpActorContext {
-  if (!actorContext || !actorContext.userId) {
-    throw new McpError(
-      ErrorCode.InvalidRequest,
-      `Unauthorized: Tool '${toolName}' requires an authenticated MCP session (verified Bearer token with actorContext).`
-    );
-  }
-  return actorContext;
-}
+const FLOOD_STATUTORY_DISCLAIMER =
+  'City of Cape Town statutory flood & coastal advisory notice: Flood and coastal setback screening is indicative only. Official 1:50 and 1:100 year floodlines and coastal management lines must be confirmed with the City of Cape Town Catchment, Stormwater and River Management branch.';
 
-function buildAgentToolContext(
-  actorContext: McpActorContext | null | undefined,
-  sessionTracePrefix: string,
-  requestedBudgetCents?: number
-): AgentToolContext {
-  const budget =
-    typeof requestedBudgetCents === 'number' && Number.isFinite(requestedBudgetCents)
-      ? Math.min(Math.max(sanitizeCent(requestedBudgetCents), 1), MAX_MCP_AGENT_BUDGET_CENTS)
-      : DEFAULT_MCP_AGENT_BUDGET_CENTS;
+const RATES_STATUTORY_DISCLAIMER =
+  'City of Cape Town statutory rates advisory notice: Figures are simulated in accordance with the City of Cape Town Municipal Property Rates Act (MPRA) tariffs for FY2025/2026. Official municipal levies are confirmed on monthly municipal billing statements.';
 
-  return {
-    userId: actorContext?.userId ?? 'mcp-public',
-    tenantId: actorContext?.tenantId ?? actorContext?.userId ?? 'mcp-public',
-    sessionId: actorContext?.sessionId ?? sessionTracePrefix,
-    traceId: `${sessionTracePrefix}:${crypto.randomUUID()}`,
-    budgetRemainingCent: budget,
-  };
-}
-
-function scrubRecordWithGemini<T extends Record<string, unknown>>(record: T): T {
-  return geminiService.scrubParcelData(record as Record<string, unknown>) as T;
-}
-
-function scrubUnknownPayload(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map((item) => scrubUnknownPayload(item));
-  }
-  if (value && typeof value === 'object') {
-    const scrubbed = scrubRecordWithGemini(value as Record<string, unknown>);
-    const next: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(scrubbed)) {
-      next[k] = scrubUnknownPayload(v);
-    }
-    return next;
-  }
-  return value;
-}
-
-function createMcpParcelLookup(): NonNullable<AgentEngineDeps['parcelLookup']> {
-  return async ({ erfNo, lngLat }) => {
-    if (lngLat) {
-      assertValidCoordinates(lngLat[0], lngLat[1]);
-    }
-
-    if (erfNo) {
-      const normalizedErf = erfNo.trim().toLowerCase();
-      const localMatch = CADASTRE_PARCELS_STORE.find(
-        (p) => p.erfNumber.toLowerCase() === normalizedErf
-      );
-      if (localMatch) {
-        const properties = scrubRecordWithGemini({
-          id: localMatch.id,
-          objectId: localMatch.objectId,
-          erfNumber: localMatch.erfNumber,
-          suburb: localMatch.suburb,
-          allotmentArea: localMatch.allotmentArea,
-          municipality: localMatch.municipality,
-          address: localMatch.address,
-          zoningCode: localMatch.zoningCode ?? null,
-          zoningDescription: localMatch.zoningDescription ?? null,
-          valuationZar: typeof localMatch.valuationZar === 'number' ? localMatch.valuationZar : null,
-          extentM2: typeof localMatch.extentM2 === 'number' ? localMatch.extentM2 : null,
-          provenance: 'cct-cadastre-demonstrator',
-        });
-        const feature: Feature = {
-          type: 'Feature',
-          id: localMatch.id,
-          geometry: {
-            type: 'Point',
-            coordinates: [localMatch.center.lng, localMatch.center.lat],
-          },
-          properties,
-        };
-        return feature;
-      }
-
-      try {
-        const remote = await searchCCTParcels(erfNo.trim());
-        if (remote?.features && Array.isArray(remote.features) && remote.features.length > 0) {
-          const features: Feature[] = remote.features.map(
-            (f: { id?: string | number; geometry: Feature['geometry']; properties?: Record<string, unknown> | null }) => ({
-              type: 'Feature',
-              id: f.id,
-              geometry: f.geometry,
-              properties: scrubRecordWithGemini(
-                ((f.properties ?? {}) as Record<string, unknown>)
-              ),
-            })
-          );
-          if (features.length === 1) {
-            return features[0];
-          }
-          const collection: FeatureCollection = {
-            type: 'FeatureCollection',
-            features,
-          };
-          return collection;
-        }
-      } catch {
-        // Fail soft when remote CoCT cadastre search is unreachable
-      }
-      return null;
-    }
-
-    if (lngLat) {
-      const [lng, lat] = lngLat;
-      let closest: (typeof CADASTRE_PARCELS_STORE)[number] | null = null;
-      let minDistSq = 0.002 * 0.002;
-      for (const p of CADASTRE_PARCELS_STORE) {
-        const dLng = p.center.lng - lng;
-        const dLat = p.center.lat - lat;
-        const distSq = dLng * dLng + dLat * dLat;
-        if (distSq <= minDistSq) {
-          minDistSq = distSq;
-          closest = p;
-        }
-      }
-      if (closest) {
-        const properties = scrubRecordWithGemini({
-          id: closest.id,
-          objectId: closest.objectId,
-          erfNumber: closest.erfNumber,
-          suburb: closest.suburb,
-          allotmentArea: closest.allotmentArea,
-          municipality: closest.municipality,
-          address: closest.address,
-          zoningCode: closest.zoningCode ?? null,
-          zoningDescription: closest.zoningDescription ?? null,
-          valuationZar: typeof closest.valuationZar === 'number' ? closest.valuationZar : null,
-          extentM2: typeof closest.extentM2 === 'number' ? closest.extentM2 : null,
-          provenance: 'cct-cadastre-demonstrator',
-        });
-        const feature: Feature = {
-          type: 'Feature',
-          id: closest.id,
-          geometry: {
-            type: 'Point',
-            coordinates: [closest.center.lng, closest.center.lat],
-          },
-          properties,
-        };
-        return feature;
-      }
-    }
-
-    return null;
-  };
-}
-
-function formatAgentToolResult(
-  toolName: string,
-  actorLabel: string,
-  result: ToolResult,
-  statutoryDisclaimer: string,
-  scrubData: boolean = false
-) {
-  const textBlocks = result.content
-    .filter((block): block is { type: 'text'; text: string } => block.type === 'text')
-    .map((block) => block.text);
-  const jsonBlock = result.content.find(
-    (block): block is { type: 'json'; data: unknown } => block.type === 'json'
+function isVerifiedActor(actorContext?: McpActorContext | null): actorContext is McpActorContext {
+  return Boolean(
+    actorContext &&
+      typeof actorContext.userId === 'string' &&
+      actorContext.userId.trim().length > 0
   );
-  const payloadData = scrubData
-    ? scrubUnknownPayload(jsonBlock?.data ?? null)
-    : (jsonBlock?.data ?? null);
-
-  return {
-    content: [
-      {
-        type: 'text' as const,
-        text: JSON.stringify(
-          {
-            success: true,
-            tool: toolName,
-            actor: actorLabel,
-            summary: textBlocks.join('\n') || `${toolName} completed.`,
-            data: payloadData,
-            evidence: result.evidence ?? [],
-            statutoryDisclaimer,
-          },
-          null,
-          2
-        ),
-      },
-    ],
-  };
 }
 
 export interface CapewiseMcpServerDeps {
@@ -446,16 +234,223 @@ function extractLiveCadastreIdentity(
 }
 
 /**
- * Creates and configures the CapeWise MCP Server with 12 spatial intelligence
- * tools (6 legacy standalone tools, 5 curated agent-core tools, and
- * run_spatial_agent) plus 3 guided statutory prompt templates.
+ * Maps an MCP transport actor context into an agent-core AgentToolContext with
+ * per-session traceId, tenantId, and integer ZAR cent budget caps.
+ */
+export function buildAgentToolContext(
+  actorContext: McpActorContext | null | undefined,
+  sessionTraceId: string,
+  budgetRemainingCent: number
+): AgentToolContext {
+  const safeBudget = sanitizeCent(budgetRemainingCent);
+  const callTraceId = `${sessionTraceId}:${crypto.randomUUID().slice(0, 8)}`;
+  if (isVerifiedActor(actorContext)) {
+    return {
+      userId: actorContext.userId,
+      tenantId: actorContext.tenantId || actorContext.userId,
+      sessionId: actorContext.sessionId || sessionTraceId,
+      traceId: callTraceId,
+      budgetRemainingCent: safeBudget,
+    };
+  }
+  return {
+    userId: 'mcp-unbound',
+    tenantId: 'public',
+    sessionId: sessionTraceId,
+    traceId: callTraceId,
+    budgetRemainingCent: safeBudget,
+  };
+}
+
+/**
+ * Recursively scrubs owner and personal identifier fields from outbound MCP
+ * parcel and dossier payloads via geminiService.scrubParcelData.
+ */
+function scrubPayloadDeep<T>(value: T, depth = 0): T {
+  if (depth > 8 || value === null || value === undefined || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => scrubPayloadDeep(item, depth + 1)) as unknown as T;
+  }
+  const scrubbed = geminiService.scrubParcelData(value as Record<string, unknown>) as Record<
+    string,
+    unknown
+  >;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(scrubbed)) {
+    out[k] = scrubPayloadDeep(v, depth + 1);
+  }
+  return out as T;
+}
+
+function parcelRecordToGeoJsonFeature(record: CadastreParcelRecord): Feature {
+  const [lng, lat] = assertValidCoordinates(record.center.lng, record.center.lat);
+  const hasPolygon =
+    Array.isArray(record.coordinates) &&
+    record.coordinates.length > 0 &&
+    Array.isArray(record.coordinates[0]) &&
+    record.coordinates[0].length >= 4;
+
+  const properties = scrubPayloadDeep({
+    id: record.id,
+    objectId: record.objectId,
+    erfNumber: record.erfNumber,
+    suburb: record.suburb,
+    allotmentArea: record.allotmentArea,
+    municipality: record.municipality,
+    address: record.address,
+    zoningCode: record.zoningCode,
+    zoningDescription: record.zoningDescription,
+    zoningScheme: record.zoningScheme,
+    valuationZar: record.valuationZar,
+    extentM2: record.extentM2 ?? null,
+    center: [lng, lat],
+    provenance: 'cct-cadastre-demonstrator',
+  });
+
+  return {
+    type: 'Feature',
+    id: record.id,
+    geometry: hasPolygon
+      ? { type: 'Polygon', coordinates: record.coordinates }
+      : { type: 'Point', coordinates: [lng, lat] },
+    properties,
+  };
+}
+
+function findLocalParcelByErf(erfNumber: string): CadastreParcelRecord | undefined {
+  const norm = erfNumber.trim().toLowerCase();
+  if (!norm) return undefined;
+  return CADASTRE_PARCELS_STORE.find(
+    (p) => p.erfNumber.toLowerCase() === norm || p.id.toLowerCase() === norm
+  );
+}
+
+function findLocalParcelByCoords(lng: number, lat: number): CadastreParcelRecord | undefined {
+  let best: CadastreParcelRecord | undefined;
+  let bestDistSq = 0.01 * 0.01; // ~1km threshold in degrees
+  for (const p of CADASTRE_PARCELS_STORE) {
+    const dx = p.center.lng - lng;
+    const dy = p.center.lat - lat;
+    const distSq = dx * dx + dy * dy;
+    if (distSq <= bestDistSq) {
+      bestDistSq = distSq;
+      best = p;
+    }
+  }
+  return best;
+}
+
+function createMcpParcelLookup(): NonNullable<AgentEngineDeps['parcelLookup']> {
+  return async (input) => {
+    if (input.lngLat) {
+      const [lng, lat] = assertValidCoordinates(input.lngLat[0], input.lngLat[1]);
+      const localByPoint = findLocalParcelByCoords(lng, lat);
+      if (localByPoint) {
+        return parcelRecordToGeoJsonFeature(localByPoint);
+      }
+    }
+
+    if (input.erfNo && input.erfNo.trim().length > 0) {
+      const cleanErf = input.erfNo.trim();
+      const localByErf = findLocalParcelByErf(cleanErf);
+      if (localByErf) {
+        return parcelRecordToGeoJsonFeature(localByErf);
+      }
+
+      try {
+        const remote = await searchCCTParcels(cleanErf);
+        if (remote?.features && remote.features.length > 0) {
+          const first = remote.features[0];
+          const scrubbedProps = scrubPayloadDeep((first.properties ?? {}) as Record<string, unknown>);
+          return {
+            type: 'Feature',
+            id: first.id,
+            geometry: first.geometry,
+            properties: {
+              ...scrubbedProps,
+              provenance: 'cct-remote-unverified',
+            },
+          } as Feature;
+        }
+      } catch {
+        // Fail soft on upstream errors
+      }
+    }
+
+    return null;
+  };
+}
+
+function getStatutoryDisclaimerForTool(toolName: string): string | null {
+  switch (toolName) {
+    case 'heritage_lookup':
+      return HERITAGE_STATUTORY_DISCLAIMER;
+    case 'flood_risk':
+      return FLOOD_STATUTORY_DISCLAIMER;
+    case 'cct_zoning':
+      return DMS_STATUTORY_DISCLAIMER;
+    case 'cct_valuations':
+    case 'tax_udz_simulator':
+      return RATES_STATUTORY_DISCLAIMER;
+    default:
+      return null;
+  }
+}
+
+function buildFallbackSuburbList(): Array<{
+  suburb: string;
+  parcelCount: number;
+  medianValuationZar: number | null;
+  medianExtentM2: number | null;
+  zoningCodes: string[];
+  provenance: string;
+}> {
+  const bySuburb = new Map<string, CadastreParcelRecord[]>();
+  for (const parcel of CADASTRE_PARCELS_STORE) {
+    const key = parcel.suburb.trim();
+    if (!key) continue;
+    const list = bySuburb.get(key) ?? [];
+    list.push(parcel);
+    bySuburb.set(key, list);
+  }
+
+  return Array.from(bySuburb.entries()).map(([suburb, records]) => {
+    const valuations = records
+      .map((r) => r.valuationZar)
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+      .sort((a, b) => a - b);
+    const extents = records
+      .map((r) => r.extentM2)
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+      .sort((a, b) => a - b);
+    const medianValuationZar =
+      valuations.length > 0 ? valuations[Math.floor(valuations.length / 2)] : null;
+    const medianExtentM2 =
+      extents.length > 0 ? extents[Math.floor(extents.length / 2)] : null;
+    const zoningCodes = Array.from(new Set(records.map((r) => r.zoningCode).filter(Boolean)));
+    return {
+      suburb,
+      parcelCount: records.length,
+      medianValuationZar,
+      medianExtentM2,
+      zoningCodes,
+      provenance: 'cct-cadastre-demonstrator-fallback',
+    };
+  });
+}
+
+/**
+ * Creates and configures the CapeWise MCP Server with the 6 legacy spatial tools,
+ * the full bridged agent-core registry, run_spatial_agent DAG runner,
+ * 3 capewise:// resource templates, and 3 Cape Town statutory workflow prompts.
  *
  * @param actorContext Optional principal/tenant/session context. When present
- *   (Streamable HTTP transport with a verified Firebase ID token), tool results
- *   are tagged with the actor, tenant-scoped data is filtered to the actor's
- *   tenantId, and auth-gated agent-core tools are enabled. When absent (stdio
- *   transport or API-key-only auth), public/Tier-0 tools operate on public
- *   reference data only and auth-gated tools return a structured McpError.
+ *   (Streamable HTTP transport with a verified Firebase ID token), tool results are tagged
+ *   with the actor and tenant-scoped data is filtered to the actor's tenantId.
+ *   When absent (stdio transport or API-key-only auth), tools operate on public
+ *   reference data only and auth-gated tools reject with a structured McpError.
  */
 export function createCapewiseMcpServer(actorContext?: McpActorContext | null): McpServer {
   return createCapewiseMcpServerWithDeps(actorContext);
@@ -476,24 +471,21 @@ export function createCapewiseMcpServerWithDeps(
     version: '1.0.0',
   });
 
-  const sessionTracePrefix = actorContext?.sessionId || `mcp-${crypto.randomUUID().slice(0, 8)}`;
-
   const actorLabel = actorContext
     ? `actor=${actorContext.userId}|tenant=${actorContext.tenantId || 'none'}|role=${actorContext.role || 'none'}|session=${actorContext.sessionId || 'none'}`
     : 'actor=unbound';
 
-  const parcelLookup = createMcpParcelLookup();
+  const sessionTraceId = actorContext?.sessionId
+    ? `mcp-${actorContext.sessionId}`
+    : `mcp-${crypto.randomUUID()}`;
+  let sessionBudgetRemainingCent = DEFAULT_MCP_BUDGET_CAP_CENT;
+
   const engineDeps: AgentEngineDeps = {
     fetch: globalThis.fetch.bind(globalThis),
     now: () => new Date(),
     newId: () => crypto.randomUUID(),
-    parcelLookup,
+    parcelLookup: createMcpParcelLookup(),
   };
-
-  const developmentPrecedentTool = createDevelopmentPrecedentTool(engineDeps);
-  const heritageLookupTool = createHeritageLookupTool(engineDeps);
-  const cctComparablesTool = createCctComparablesTool(engineDeps.fetch);
-  const taxUdzSimulatorTool = createTaxUdzSimulatorTool(engineDeps);
 
   // ==========================================================================
   // TOOL 1: search_parcels
@@ -610,7 +602,7 @@ export function createCapewiseMcpServerWithDeps(
       }
 
       const durationMs = Number((performance.now() - startTime).toFixed(2));
-      const scrubbedMatches = matches.map((m) => scrubRecordWithGemini(m));
+      const scrubbedMatches = matches.map((m) => scrubPayloadDeep(m));
 
       return {
         content: [
@@ -722,11 +714,17 @@ export function createCapewiseMcpServerWithDeps(
           marketValuationZar: valuation,
         });
 
+        const scrubbedDossier = scrubPayloadDeep(dossier);
+
         return {
           content: [
             {
               type: 'text',
-              text: JSON.stringify({ success: true, actor: actorLabel, dossier }, null, 2),
+              text: JSON.stringify(
+                { success: true, actor: actorLabel, dossier: scrubbedDossier },
+                null,
+                2
+              ),
             },
           ],
         };
@@ -1020,340 +1018,190 @@ export function createCapewiseMcpServerWithDeps(
   );
 
   // ==========================================================================
-  // TOOL 7: development_precedent (Curated agent-core tool, auth-gated)
+  // AGENT-CORE REGISTRY BRIDGE (createDefaultRegistry -> server.registerTool)
   // ==========================================================================
-  server.registerTool(
-    'development_precedent',
-    {
-      description:
-        'Query the official City of Cape Town Building Plan Approvals (2014–2026) register for an erf number and suburb.',
-      inputSchema: {
-        erfNo: z
-          .string()
-          .min(1)
-          .max(64)
-          .optional()
-          .describe("Parcel erf number (e.g. '20488-RE' or '1737')"),
-        erfNumber: z
-          .string()
-          .min(1)
-          .max(64)
-          .optional()
-          .describe('Alias for erfNo'),
-        suburb: z
-          .string()
-          .min(1)
-          .max(100)
-          .describe("Official suburb name (e.g. 'HUNTERS CREEK', 'WOODSTOCK')"),
-        parcelSg26: z
-          .string()
-          .min(1)
-          .max(32)
-          .optional()
-          .describe('Optional 26-character Surveyor-General parcel code for provenance'),
+  const coreRegistry = createDefaultRegistry(engineDeps);
+
+  for (const tool of coreRegistry) {
+    const zodShape = jsonSchemaToZodShape(tool.inputSchema);
+    const isGeminiAreaSummary = tool.name === 'gemini_area_summary';
+    const description = isGeminiAreaSummary
+      ? 'Synthesise a PII-scrubbed Cape Town parcel area summary server-side from assembled dossier and spatial context (requires verified session; Tier-2 advisory interpretation).'
+      : tool.description;
+
+    server.registerTool(
+      tool.name,
+      {
+        description,
+        inputSchema: zodShape,
+        annotations: {
+          readOnlyHint: true,
+          openWorldHint: tool.egress.length > 0,
+        },
+        _meta: {
+          source: 'agent-core',
+          tier: tool.tier,
+          requiresAuth: tool.requiresAuth,
+          costEstimateCent: tool.costEstimateCent,
+          egress: tool.egress,
+          ...(isGeminiAreaSummary ? { serverSideSynthesis: true, advisoryOnly: true } : {}),
+        },
       },
-    },
-    async ({ erfNo, erfNumber, suburb, parcelSg26 }) => {
-      const authedActor = requireAuthenticatedActor(actorContext, 'development_precedent');
-      const resolvedErf = (erfNumber ?? erfNo ?? '').trim();
-      const resolvedSuburb = suburb.trim();
-      if (!resolvedErf || !resolvedSuburb) {
-        throw new McpError(
-          ErrorCode.InvalidParams,
-          'InvalidParams: Both erfNo (or erfNumber) and suburb are required for development_precedent.'
-        );
-      }
-
-      try {
-        const ctx = buildAgentToolContext(authedActor, sessionTracePrefix);
-        const result = await developmentPrecedentTool.handler(
-          {
-            erfNo: resolvedErf,
-            erfNumber: resolvedErf,
-            suburb: resolvedSuburb,
-            parcelSg26: parcelSg26?.trim() || undefined,
-          },
-          ctx
-        );
-        return formatAgentToolResult(
-          'development_precedent',
-          actorLabel,
-          result,
-          STATUTORY_DISCLAIMERS.developmentPrecedent
-        );
-      } catch (err: unknown) {
-        if (err instanceof McpError) throw err;
-        const msg = err instanceof Error ? err.message : String(err);
-        throw new McpError(ErrorCode.InternalError, `development_precedent failed: ${msg}`);
-      }
-    }
-  );
-
-  // ==========================================================================
-  // TOOL 8: heritage_lookup (Curated agent-core tool, auth-gated)
-  // ==========================================================================
-  server.registerTool(
-    'heritage_lookup',
-    {
-      description:
-        'Evaluate Cape Town Heritage Protection Overlay Zone (HPOZ) status via CoCT ODP_SPLIT_3 (with promulgated static fallback) and NHRA Section 34 60-year structure age review.',
-      inputSchema: {
-        center: z
-          .tuple([z.number(), z.number()])
-          .describe('WGS84 EPSG:4326 coordinates as [longitude, latitude]'),
-        yearBuilt: z
-          .number()
-          .int()
-          .min(1652)
-          .max(2100)
-          .optional()
-          .describe('Optional construction year for NHRA Section 34 60-year review'),
-        structureAgeYears: z
-          .number()
-          .nonnegative()
-          .max(400)
-          .optional()
-          .describe('Optional structure age in years for NHRA Section 34 review'),
-      },
-    },
-    async ({ center, yearBuilt, structureAgeYears }) => {
-      const authedActor = requireAuthenticatedActor(actorContext, 'heritage_lookup');
-      const validCenter = assertValidCoordinates(center[0], center[1]);
-
-      try {
-        const ctx = buildAgentToolContext(authedActor, sessionTracePrefix);
-        const result = await heritageLookupTool.handler(
-          {
-            center: validCenter,
-            yearBuilt,
-            structureAgeYears,
-          },
-          ctx
-        );
-        return formatAgentToolResult(
-          'heritage_lookup',
-          actorLabel,
-          result,
-          STATUTORY_DISCLAIMERS.heritage
-        );
-      } catch (err: unknown) {
-        if (err instanceof McpError) throw err;
-        const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes('Null-Island') || msg.includes('Invalid')) {
-          throw new McpError(ErrorCode.InvalidParams, msg);
+      async (rawArgs) => {
+        if (tool.requiresAuth && !isVerifiedActor(actorContext)) {
+          throw new McpError(
+            ErrorCode.InvalidRequest,
+            `Unauthorized: Tool '${tool.name}' requires a verified authenticated session. Unbound stdio or API-key sessions may only invoke public Tier-0 and Tier-1 tools.`
+          );
         }
-        throw new McpError(ErrorCode.InternalError, `heritage_lookup failed: ${msg}`);
-      }
-    }
-  );
 
-  // ==========================================================================
-  // TOOL 9: flood_risk (Curated agent-core tool, Tier-0 local, no auth required)
-  // ==========================================================================
-  server.registerTool(
-    'flood_risk',
-    {
-      description:
-        'Local Tier-0 coastal setback and Cape Flats flood vulnerability pre-screen at WGS84 [longitude, latitude] with zero external egress.',
-      inputSchema: {
-        center: z
-          .tuple([z.number(), z.number()])
-          .describe('WGS84 EPSG:4326 coordinates as [longitude, latitude]'),
-        includeCoastalSetback: z
-          .boolean()
-          .optional()
-          .default(true)
-          .describe('Include coastal setback (within 2 km of coast) in the assessment (default: true)'),
-      },
-    },
-    async ({ center, includeCoastalSetback = true }) => {
-      const validCenter = assertValidCoordinates(center[0], center[1]);
+        const args = (rawArgs ?? {}) as Record<string, unknown>;
+        assertSpatialInputsValid(args, assertValidCoordinates);
 
-      try {
-        const ctx = buildAgentToolContext(actorContext, sessionTracePrefix);
-        const result = await floodRiskTool.handler(
-          {
-            center: validCenter,
-            includeCoastalSetback,
-          },
-          ctx
-        );
-        return formatAgentToolResult(
-          'flood_risk',
-          actorLabel,
-          result,
-          STATUTORY_DISCLAIMERS.flood
-        );
-      } catch (err: unknown) {
-        if (err instanceof McpError) throw err;
-        const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes('Null-Island') || msg.includes('out of range') || msg.includes('finite')) {
-          throw new McpError(ErrorCode.InvalidParams, msg);
+        const costCent = sanitizeCent(tool.costEstimateCent);
+        if (costCent > sessionBudgetRemainingCent) {
+          throw new McpError(
+            ErrorCode.InvalidRequest,
+            `BudgetExceeded: Tool '${tool.name}' requires ${costCent} cents ZAR, exceeding remaining session budget of ${sessionBudgetRemainingCent} cents ZAR.`
+          );
         }
-        throw new McpError(ErrorCode.InternalError, `flood_risk failed: ${msg}`);
-      }
-    }
-  );
 
-  // ==========================================================================
-  // TOOL 10: cct_comparables (Curated agent-core tool, auth-gated)
-  // ==========================================================================
-  server.registerTool(
-    'cct_comparables',
-    {
-      description:
-        'Find spatial comparable candidate parcels near [longitude, latitude] from the CoCT Property FeatureServer (erf number, zoning, address, suburb, ward; no fabricated sale prices).',
-      inputSchema: {
-        center: z
-          .tuple([z.number(), z.number()])
-          .describe('WGS84 EPSG:4326 coordinates as [longitude, latitude]'),
-        radiusMeters: z
-          .number()
-          .min(100)
-          .max(10_000)
-          .optional()
-          .default(1000)
-          .describe('Search radius in meters around center (100–10000m, default: 1000m)'),
-        maxFeatures: z
-          .number()
-          .int()
-          .min(1)
-          .max(50)
-          .optional()
-          .default(10)
-          .describe('Maximum number of comparable candidates to return (1–50, default: 10)'),
-      },
-    },
-    async ({ center, radiusMeters = 1000, maxFeatures = 10 }) => {
-      const authedActor = requireAuthenticatedActor(actorContext, 'cct_comparables');
-      const validCenter = assertValidCoordinates(center[0], center[1]);
+        const ctx = buildAgentToolContext(
+          actorContext,
+          sessionTraceId,
+          sessionBudgetRemainingCent
+        );
 
-      try {
-        const ctx = buildAgentToolContext(authedActor, sessionTracePrefix);
-        const result = await cctComparablesTool.handler(
-          {
-            center: validCenter,
-            radiusMeters,
-            maxFeatures,
-          },
-          ctx
-        );
-        return formatAgentToolResult(
-          'cct_comparables',
-          actorLabel,
-          result,
-          STATUTORY_DISCLAIMERS.comparables,
-          true
-        );
-      } catch (err: unknown) {
-        if (err instanceof McpError) throw err;
-        const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes('Null-Island') || msg.includes('out of range') || msg.includes('Spatial')) {
-          throw new McpError(ErrorCode.InvalidParams, msg);
+        try {
+          if (isGeminiAreaSummary) {
+            const center = args.center as [number, number];
+            const [lon, lat] = assertValidCoordinates(center[0], center[1]);
+            const erfNumber = typeof args.erfNumber === 'string' ? args.erfNumber.trim() : undefined;
+            const localParcel =
+              (erfNumber ? findLocalParcelByErf(erfNumber) : undefined) ??
+              findLocalParcelByCoords(lon, lat);
+
+            let dossierSummary: unknown = null;
+            try {
+              const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
+                erfNumber: erfNumber || localParcel?.erfNumber || 'unregistered',
+                coordinates: [lon, lat],
+                address: localParcel?.address || `Parcel at [${lon.toFixed(4)}, ${lat.toFixed(4)}]`,
+                suburb: localParcel?.suburb || 'Cape Town',
+                zoningCode: localParcel?.zoningCode || 'SR1',
+                marketValuationZar: localParcel?.valuationZar || 1450000,
+              });
+              dossierSummary = scrubPayloadDeep(dossier);
+            } catch {
+              dossierSummary = null;
+            }
+
+            sessionBudgetRemainingCent = Math.max(0, sessionBudgetRemainingCent - costCent);
+
+            const evidence = [
+              {
+                id: `${ctx.traceId}:gemini-area-summary`,
+                source: 'gemini-area-summary',
+                sourceUrl: '',
+                toolName: 'gemini_area_summary',
+                capturedAt: new Date().toISOString(),
+                geometryType: 'point' as const,
+                confidence: 'low' as const,
+                tier: 2 as const,
+                assertions: [
+                  'Tier-2 server-side MCP area synthesis grounded in assembled parcel dossier; verify facts against Tier-0/Tier-1 evidence ids.',
+                ],
+              },
+            ];
+
+            return {
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify(
+                    {
+                      success: true,
+                      tool: tool.name,
+                      traceId: ctx.traceId,
+                      actor: actorLabel,
+                      tier: tool.tier,
+                      synthesisMode: 'mcp-server-side',
+                      center: [lon, lat],
+                      erfNumber: erfNumber || localParcel?.erfNumber || null,
+                      parcelRef: typeof args.parcelRef === 'string' ? args.parcelRef : null,
+                      include: Array.isArray(args.include) ? args.include : null,
+                      dossier: dossierSummary,
+                      evidence,
+                      statutoryDisclaimer:
+                        'AI-generated area synthesis is indicative and advisory only. Official zoning, municipal rates, heritage, and flood determinations must be verified with the City of Cape Town.',
+                    },
+                    null,
+                    2
+                  ),
+                },
+              ],
+            };
+          }
+
+          const toolResult = await tool.handler(args, ctx);
+          sessionBudgetRemainingCent = Math.max(0, sessionBudgetRemainingCent - costCent);
+
+          const scrubbedContent = scrubPayloadDeep(toolResult.content);
+          const statutoryDisclaimer = getStatutoryDisclaimerForTool(tool.name);
+          const payload: Record<string, unknown> = {
+            success: true,
+            tool: tool.name,
+            traceId: ctx.traceId,
+            actor: actorLabel,
+            tier: tool.tier,
+            costCent,
+            budgetRemainingCent: sessionBudgetRemainingCent,
+            content: scrubbedContent,
+            evidence: toolResult.evidence,
+          };
+          if (toolResult.annotations) {
+            payload.annotations = scrubPayloadDeep(toolResult.annotations);
+          }
+          if (statutoryDisclaimer) {
+            payload.statutoryDisclaimer = statutoryDisclaimer;
+          }
+
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify(payload, null, 2),
+              },
+            ],
+          };
+        } catch (err: unknown) {
+          if (err instanceof McpError) {
+            throw err;
+          }
+          const msg = err instanceof Error ? err.message : String(err);
+          if (msg.includes('SpatialThresholdFailure') || msg.includes('SpatialBoundaryFailure')) {
+            throw new McpError(ErrorCode.InvalidParams, msg);
+          }
+          throw new McpError(ErrorCode.InternalError, `Tool '${tool.name}' failed: ${msg}`);
         }
-        throw new McpError(ErrorCode.InternalError, `cct_comparables failed: ${msg}`);
       }
-    }
-  );
+    );
+  }
 
   // ==========================================================================
-  // TOOL 11: tax_udz_simulator (Curated agent-core tool, Tier-0 local, no auth required)
-  // ==========================================================================
-  server.registerTool(
-    'tax_udz_simulator',
-    {
-      description:
-        'Calculate SARS Section 13quad accelerated tax depreciation schedules, NPV of tax savings, and CoCT Urban Development Zone (UDZ) spatial eligibility.',
-      inputSchema: {
-        capexZar: z
-          .number()
-          .positive()
-          .describe('Qualifying capital expenditure in South African Rand (ZAR)'),
-        projectType: z
-          .enum(['refurbishment', 'new_erection', 'low_cost_residential'])
-          .describe('Development project classification under SARS Section 13quad'),
-        acquisitionMode: z
-          .enum(['direct_cost', 'developer_new', 'developer_refurb'])
-          .optional()
-          .describe('Optional Section 13quad(3) acquisition mode (direct_cost, developer_new, developer_refurb)'),
-        coord: z
-          .tuple([z.number(), z.number()])
-          .optional()
-          .describe('Optional WGS84 EPSG:4326 [longitude, latitude] for CoCT UDZ eligibility check'),
-        marginalTaxRatePercent: z
-          .number()
-          .min(0)
-          .max(100)
-          .optional()
-          .describe('Optional investor marginal tax rate percentage (default: 27% corporate)'),
-        discountRatePercent: z
-          .number()
-          .min(0)
-          .max(100)
-          .optional()
-          .describe('Optional discount rate percentage for NPV calculation (default: 10%)'),
-        parcelId: z.string().max(128).optional().describe('Optional CapeWise parcel identifier'),
-        erfNumber: z.string().max(64).optional().describe('Optional Cape Town erf number'),
-      },
-    },
-    async ({
-      capexZar,
-      projectType,
-      acquisitionMode,
-      coord,
-      marginalTaxRatePercent,
-      discountRatePercent,
-      parcelId,
-      erfNumber,
-    }) => {
-      const validCoord = coord ? assertValidCoordinates(coord[0], coord[1]) : undefined;
-
-      try {
-        const ctx = buildAgentToolContext(actorContext, sessionTracePrefix);
-        const result = await taxUdzSimulatorTool.handler(
-          {
-            capexZar,
-            projectType,
-            acquisitionMode,
-            coord: validCoord,
-            marginalTaxRatePercent,
-            discountRatePercent,
-            parcelId,
-            erfNumber,
-          },
-          ctx
-        );
-        return formatAgentToolResult(
-          'tax_udz_simulator',
-          actorLabel,
-          result,
-          STATUTORY_DISCLAIMERS.taxUdz
-        );
-      } catch (err: unknown) {
-        if (err instanceof McpError) throw err;
-        const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes('Null-Island') || msg.includes('Spatial') || msg.includes('capexZar')) {
-          throw new McpError(ErrorCode.InvalidParams, msg);
-        }
-        throw new McpError(ErrorCode.InternalError, `tax_udz_simulator failed: ${msg}`);
-      }
-    }
-  );
-
-  // ==========================================================================
-  // TOOL 12: run_spatial_agent (Multi-step DAG workflow facade, auth-gated)
+  // AGENT ENGINE DAG RUNNER TOOL: run_spatial_agent
   // ==========================================================================
   server.registerTool(
     'run_spatial_agent',
     {
       description:
-        'Execute a budget-governed multi-step CapeWise GeoAI spatial workflow via AgentEngine (MAX_STEPS = 8) with deduplicated EvidenceItem[] provenance.',
+        'Execute a budget-governed multi-step AgentEngine spatial DAG plan (MAX_STEPS = 8) with hybrid planning, $step resolution, and deduplicated EvidenceItem[] provenance.',
       inputSchema: {
         query: z
           .string()
           .min(1)
           .max(2000)
-          .describe('Natural-language Cape Town spatial, planning, valuation, or hazard question'),
+          .describe('Natural language Cape Town spatial or due diligence query'),
         center: z
           .tuple([z.number(), z.number()])
           .optional()
@@ -1361,50 +1209,83 @@ export function createCapewiseMcpServerWithDeps(
         radiusMeters: z
           .number()
           .positive()
-          .max(10_000)
+          .max(25000)
           .optional()
-          .describe('Optional search radius in meters (max 10000m)'),
-        erfNo: z.string().min(1).max(64).optional().describe('Optional Cape Town erf number'),
-        suburb: z.string().min(1).max(64).optional().describe('Optional Cape Town suburb name'),
-        budgetCents: z
-          .number()
-          .int()
-          .positive()
-          .max(MAX_MCP_AGENT_BUDGET_CENTS)
+          .describe('Optional search radius in meters (max 25000m)'),
+        erfNo: z
+          .string()
+          .max(64)
           .optional()
-          .describe(`Optional integer ZAR cent budget cap (default: ${DEFAULT_MCP_AGENT_BUDGET_CENTS}, max: ${MAX_MCP_AGENT_BUDGET_CENTS})`),
+          .describe("Optional Cape Town erf number (e.g. '1029')"),
+        suburb: z
+          .string()
+          .max(64)
+          .optional()
+          .describe("Optional official Cape Town suburb name (e.g. 'Cafda Village')"),
+      },
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: true,
+      },
+      _meta: {
+        source: 'agent-core',
+        maxSteps: MAX_STEPS,
       },
     },
-    async ({ query, center, radiusMeters, erfNo, suburb, budgetCents }) => {
-      const authedActor = requireAuthenticatedActor(actorContext, 'run_spatial_agent');
-      const cleanQuery = Array.from(query)
-        .filter((ch) => {
-          const code = ch.charCodeAt(0);
-          return code === 9 || code === 10 || code === 13 || code >= 32;
-        })
-        .join('')
-        .trim();
+    async ({ query, center, radiusMeters, erfNo, suburb }) => {
+      const cleanQuery = query.trim();
       if (!cleanQuery) {
-        throw new McpError(ErrorCode.InvalidParams, 'Query parameter cannot be empty.');
+        throw new McpError(ErrorCode.InvalidParams, 'Query must be a non-empty string.');
+      }
+      let validatedCenter: [number, number] | undefined;
+      if (center) {
+        validatedCenter = assertValidCoordinates(center[0], center[1]);
       }
 
-      const validCenter = center ? assertValidCoordinates(center[0], center[1]) : undefined;
+      const ctx = buildAgentToolContext(
+        actorContext,
+        sessionTraceId,
+        sessionBudgetRemainingCent
+      );
+
+      const governedRegistry: CapeWiseTool[] = createDefaultRegistry(engineDeps).map((tool) => ({
+        ...tool,
+        handler: async (stepInput, stepCtx) => {
+          if (tool.requiresAuth && !isVerifiedActor(actorContext)) {
+            throw new Error(
+              `Unauthorized: Step tool '${tool.name}' requires a verified authenticated session.`
+            );
+          }
+          if (stepInput && typeof stepInput === 'object' && !Array.isArray(stepInput)) {
+            assertSpatialInputsValid(stepInput as Record<string, unknown>, assertValidCoordinates);
+          }
+          const result = await tool.handler(stepInput, stepCtx);
+          return {
+            ...result,
+            content: scrubPayloadDeep(result.content),
+          };
+        },
+      }));
 
       try {
-        const engine = createEngine(engineDeps);
-        const ctx = buildAgentToolContext(authedActor, sessionTracePrefix, budgetCents);
-        const runResult = await engine.run(
-          {
-            query: cleanQuery,
-            center: validCenter,
-            radiusMeters,
-            erfNo: erfNo?.trim() || undefined,
-            suburb: suburb?.trim() || undefined,
-          },
-          ctx
-        );
+        const engine = new AgentEngine(governedRegistry, engineDeps);
+        const runRequest: {
+          query: string;
+          center?: [number, number];
+          radiusMeters?: number;
+          erfNo?: string;
+          suburb?: string;
+        } = { query: cleanQuery };
+        if (validatedCenter) runRequest.center = validatedCenter;
+        if (typeof radiusMeters === 'number') runRequest.radiusMeters = radiusMeters;
+        if (erfNo) runRequest.erfNo = erfNo;
+        if (suburb) runRequest.suburb = suburb;
 
-        const scrubbedRun = scrubUnknownPayload(runResult);
+        const runResult = await engine.run(runRequest, ctx);
+        sessionBudgetRemainingCent = Math.max(
+          0,
+          sessionBudgetRemainingCent - sanitizeCent(runResult.totalCostCent)
+        );
 
         return {
           content: [
@@ -1413,13 +1294,16 @@ export function createCapewiseMcpServerWithDeps(
               text: JSON.stringify(
                 {
                   success: true,
-                  tool: 'run_spatial_agent',
                   actor: actorLabel,
-                  maxSteps: MAX_STEPS,
-                  budgetCapCents: ctx.budgetRemainingCent,
-                  run: scrubbedRun,
+                  traceId: runResult.traceId,
+                  plan: runResult.plan,
+                  answer: runResult.answer,
                   evidence: runResult.evidence,
-                  statutoryDisclaimer: STATUTORY_DISCLAIMERS.spatialAgent,
+                  totalCostCent: runResult.totalCostCent,
+                  converged: runResult.converged,
+                  badges: runResult.badges,
+                  maxSteps: MAX_STEPS,
+                  budgetRemainingCent: sessionBudgetRemainingCent,
                 },
                 null,
                 2
@@ -1428,9 +1312,11 @@ export function createCapewiseMcpServerWithDeps(
           ],
         };
       } catch (err: unknown) {
-        if (err instanceof McpError) throw err;
+        if (err instanceof McpError) {
+          throw err;
+        }
         const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes('Null-Island') || msg.includes('SpatialBoundaryFailure') || msg.includes('SpatialThresholdFailure')) {
+        if (msg.includes('SpatialThresholdFailure') || msg.includes('SpatialBoundaryFailure')) {
           throw new McpError(ErrorCode.InvalidParams, msg);
         }
         throw new McpError(ErrorCode.InternalError, `run_spatial_agent failed: ${msg}`);
@@ -1439,51 +1325,336 @@ export function createCapewiseMcpServerWithDeps(
   );
 
   // ==========================================================================
-  // MCP PROMPTS (3 guided statutory workflow templates)
+  // MCP RESOURCES (capewise:// URI Templates)
+  // ==========================================================================
+  server.registerResource(
+    'parcel_record',
+    new ResourceTemplate('capewise://parcels/{erfNumber}', {
+      list: async () => ({
+        resources: CADASTRE_PARCELS_STORE.map((p) => ({
+          uri: `capewise://parcels/${encodeURIComponent(p.erfNumber)}`,
+          name: `Erf ${p.erfNumber} (${p.suburb})`,
+          description: `Cadastral record for Erf ${p.erfNumber} — ${p.address}`,
+          mimeType: 'application/json',
+        })),
+      }),
+    }),
+    {
+      title: 'Cape Town Cadastral Parcel Record',
+      description: 'PII-scrubbed cadastral parcel attributes and WGS84 coordinates for a Cape Town erf.',
+      mimeType: 'application/json',
+    },
+    async (uri, variables) => {
+      const rawErf = Array.isArray(variables.erfNumber)
+        ? variables.erfNumber[0]
+        : variables.erfNumber;
+      const erfNumber = decodeURIComponent(String(rawErf ?? '')).trim();
+      if (!erfNumber) {
+        throw new McpError(ErrorCode.InvalidParams, 'erfNumber resource parameter is required.');
+      }
+
+      const localParcel = findLocalParcelByErf(erfNumber);
+      if (localParcel) {
+        const [lng, lat] = assertValidCoordinates(localParcel.center.lng, localParcel.center.lat);
+        const scrubbed = scrubPayloadDeep({
+          id: localParcel.id,
+          objectId: localParcel.objectId,
+          erfNumber: localParcel.erfNumber,
+          suburb: localParcel.suburb,
+          allotmentArea: localParcel.allotmentArea,
+          municipality: localParcel.municipality,
+          address: localParcel.address,
+          zoningCode: localParcel.zoningCode,
+          zoningDescription: localParcel.zoningDescription,
+          zoningScheme: localParcel.zoningScheme,
+          valuationZar: localParcel.valuationZar,
+          extentM2: localParcel.extentM2 ?? null,
+          coordinates: [lng, lat],
+          provenance: 'cct-cadastre-demonstrator',
+        });
+
+        return {
+          contents: [
+            {
+              uri: uri.href,
+              mimeType: 'application/json',
+              text: JSON.stringify(
+                {
+                  actor: actorLabel,
+                  parcel: scrubbed,
+                  statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
+                },
+                null,
+                2
+              ),
+            },
+          ],
+        };
+      }
+
+      try {
+        const remote = await searchCCTParcels(erfNumber);
+        const first = remote?.features?.[0];
+        if (first) {
+          const props = (first.properties ?? {}) as Record<string, unknown>;
+          const coords =
+            first.geometry?.type === 'Polygon' && first.geometry.coordinates?.[0]?.[0]
+              ? first.geometry.coordinates[0][0]
+              : [18.472, -34.058];
+          const [lng, lat] = assertValidCoordinates(coords[0], coords[1]);
+          const scrubbed = scrubPayloadDeep({
+            ...props,
+            erfNumber: String(props.TAG_VALUE || props.PRTY_NMBR || erfNumber),
+            coordinates: [lng, lat],
+            provenance: 'cct-remote-unverified',
+          });
+          return {
+            contents: [
+              {
+                uri: uri.href,
+                mimeType: 'application/json',
+                text: JSON.stringify(
+                  {
+                    actor: actorLabel,
+                    parcel: scrubbed,
+                    statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
+          };
+        }
+      } catch {
+        // Fall through to structured not-found error
+      }
+
+      throw new McpError(
+        ErrorCode.InvalidParams,
+        `Parcel resource not found for erfNumber '${erfNumber}'.`
+      );
+    }
+  );
+
+  server.registerResource(
+    'property_dossier',
+    new ResourceTemplate('capewise://dossiers/{erfNumber}', {
+      list: async () => ({
+        resources: CADASTRE_PARCELS_STORE.map((p) => ({
+          uri: `capewise://dossiers/${encodeURIComponent(p.erfNumber)}`,
+          name: `Property Dossier — Erf ${p.erfNumber}`,
+          description: `Assembled spatial intelligence dossier for Erf ${p.erfNumber} (${p.suburb})`,
+          mimeType: 'application/json',
+        })),
+      }),
+    }),
+    {
+      title: 'Cape Town Property Spatial Dossier',
+      description:
+        'Assembled PII-scrubbed property intelligence dossier (zoning, municipal rates, environmental context, transit, Earth Observation, provenance).',
+      mimeType: 'application/json',
+    },
+    async (uri, variables) => {
+      const rawErf = Array.isArray(variables.erfNumber)
+        ? variables.erfNumber[0]
+        : variables.erfNumber;
+      const erfNumber = decodeURIComponent(String(rawErf ?? '')).trim();
+      if (!erfNumber) {
+        throw new McpError(ErrorCode.InvalidParams, 'erfNumber resource parameter is required.');
+      }
+
+      const localParcel = findLocalParcelByErf(erfNumber);
+      if (!localParcel) {
+        throw new McpError(
+          ErrorCode.InvalidParams,
+          `Dossier resource not found for erfNumber '${erfNumber}'.`
+        );
+      }
+
+      const coords = assertValidCoordinates(localParcel.center.lng, localParcel.center.lat);
+      try {
+        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
+          erfNumber: localParcel.erfNumber,
+          coordinates: coords,
+          address: localParcel.address,
+          suburb: localParcel.suburb,
+          zoningCode: localParcel.zoningCode,
+          marketValuationZar: localParcel.valuationZar,
+        });
+
+        const scrubbedDossier = scrubPayloadDeep(dossier);
+
+        return {
+          contents: [
+            {
+              uri: uri.href,
+              mimeType: 'application/json',
+              text: JSON.stringify(
+                {
+                  actor: actorLabel,
+                  dossier: scrubbedDossier,
+                  statutoryDisclaimer: RATES_STATUTORY_DISCLAIMER,
+                },
+                null,
+                2
+              ),
+            },
+          ],
+        };
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new McpError(ErrorCode.InternalError, `Failed assembling dossier resource: ${msg}`);
+      }
+    }
+  );
+
+  server.registerResource(
+    'suburb_context',
+    new ResourceTemplate('capewise://suburbs/{suburb}', {
+      list: async () => {
+        try {
+          const suburbs = await getSuburbList();
+          if (suburbs.length > 0) {
+            return {
+              resources: suburbs.slice(0, 100).map((s) => ({
+                uri: `capewise://suburbs/${encodeURIComponent(s.suburb)}`,
+                name: s.suburb,
+                description: `City of Cape Town valuation roll metrics for ${s.suburb}`,
+                mimeType: 'application/json',
+              })),
+            };
+          }
+        } catch {
+          // Fall back to local demonstrator suburb index when upstream is unreachable
+        }
+        return {
+          resources: buildFallbackSuburbList().map((s) => ({
+            uri: `capewise://suburbs/${encodeURIComponent(s.suburb)}`,
+            name: s.suburb,
+            description: `Fallback suburb baseline for ${s.suburb}`,
+            mimeType: 'application/json',
+          })),
+        };
+      },
+    }),
+    {
+      title: 'Cape Town Suburb Baseline Metrics',
+      description: 'Suburb-level General Valuation Roll metrics and baseline context for Cape Town.',
+      mimeType: 'application/json',
+    },
+    async (uri, variables) => {
+      const rawSuburb = Array.isArray(variables.suburb) ? variables.suburb[0] : variables.suburb;
+      const requested = decodeURIComponent(String(rawSuburb ?? '')).trim();
+      if (!requested) {
+        throw new McpError(ErrorCode.InvalidParams, 'suburb resource parameter is required.');
+      }
+
+      const norm = requested.toLowerCase();
+
+      try {
+        const liveSuburbs = await getSuburbList();
+        const match =
+          liveSuburbs.find((s) => s.suburb.toLowerCase() === norm) ??
+          liveSuburbs.find((s) => s.suburb.toLowerCase().includes(norm));
+        if (match) {
+          return {
+            contents: [
+              {
+                uri: uri.href,
+                mimeType: 'application/json',
+                text: JSON.stringify(
+                  {
+                    actor: actorLabel,
+                    suburb: scrubPayloadDeep(match),
+                    provenance: 'coct-valuation-roll',
+                    statutoryDisclaimer: RATES_STATUTORY_DISCLAIMER,
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
+          };
+        }
+      } catch {
+        // Fall through to local fallback index if CoCT upstream is unreachable
+      }
+
+      const fallbackSuburbs = buildFallbackSuburbList();
+      const fallbackMatch =
+        fallbackSuburbs.find((s) => s.suburb.toLowerCase() === norm) ??
+        fallbackSuburbs.find(
+          (s) => s.suburb.toLowerCase().includes(norm) || norm.includes(s.suburb.toLowerCase())
+        );
+
+      if (fallbackMatch) {
+        return {
+          contents: [
+            {
+              uri: uri.href,
+              mimeType: 'application/json',
+              text: JSON.stringify(
+                {
+                  actor: actorLabel,
+                  suburb: scrubPayloadDeep(fallbackMatch),
+                  provenance: fallbackMatch.provenance,
+                  statutoryDisclaimer: RATES_STATUTORY_DISCLAIMER,
+                },
+                null,
+                2
+              ),
+            },
+          ],
+        };
+      }
+
+      throw new McpError(
+        ErrorCode.InvalidParams,
+        `Suburb resource not found for '${requested}'.`
+      );
+    }
+  );
+
+  // ==========================================================================
+  // MCP PROMPTS (Guided Cape Town Statutory Workflows)
   // ==========================================================================
   server.registerPrompt(
     'cape_town_due_diligence',
     {
-      title: 'Cape Town Parcel Due Diligence',
+      title: 'Cape Town Property Due Diligence',
       description:
-        'Guided statutory due diligence workflow checking cadastre identity, heritage (HPOZ / NHRA Section 34), flood/coastal setback risk, building plan precedent, and zoning envelope.',
+        'Guided end-to-end property due diligence workflow covering cadastre, zoning bulk, heritage (NHRA s34), flood/coastal risk, development precedent, transit, and municipal rates.',
       argsSchema: {
-        erfNumber: z.string().optional().describe("Cape Town erf number (e.g. '1029')"),
-        suburb: z.string().optional().describe("Cape Town suburb name (e.g. 'Cafda Village', 'Woodstock')"),
-        coordinates: z
+        erfNumber: z.string().min(1).describe("Cape Town erf number (e.g. '1029')"),
+        suburb: z
           .string()
+          .min(1)
           .optional()
-          .describe("Optional WGS84 [longitude, latitude] string (e.g. '[18.472, -34.058]')"),
+          .describe("Cape Town suburb name (e.g. 'Cafda Village')"),
       },
     },
-    async ({ erfNumber, suburb, coordinates }) => {
-      const targetDesc = [
-        erfNumber ? `Erf ${erfNumber}` : 'the target Cape Town parcel',
-        suburb ? `in ${suburb}` : null,
-        coordinates ? `at coordinates ${coordinates}` : null,
-      ]
-        .filter(Boolean)
-        .join(' ');
-
+    ({ erfNumber, suburb }) => {
+      const suburbLabel = suburb ? ` in ${suburb}` : '';
+      const suburbUri = suburb
+        ? `capewise://suburbs/${encodeURIComponent(suburb)}`
+        : 'capewise://suburbs/{suburb}';
       return {
-        description: `Guided Cape Town statutory due diligence workflow for ${targetDesc}.`,
+        description: `Structured Cape Town property due diligence workflow for Erf ${erfNumber}${suburbLabel}.`,
         messages: [
           {
             role: 'user',
             content: {
               type: 'text',
               text: [
-                `Perform a structured City of Cape Town statutory due diligence review for ${targetDesc}.`,
+                `Perform a comprehensive City of Cape Town property due diligence review for Erf ${erfNumber}${suburbLabel}.`,
                 '',
-                'Follow these steps using only the registered CapeWise MCP tools:',
-                '1. Resolve parcel identity, zoning, and coordinates using `search_parcels` and `get_property_dossier`.',
-                '2. Evaluate Heritage Protection Overlay Zone (HPOZ) status and NHRA Section 34 structure age triggers using `heritage_lookup`. Never describe a parcel as "heritage-clear".',
-                '3. Run a Tier-0 coastal setback and Cape Flats flood vulnerability pre-screen using `flood_risk`.',
-                '4. Query the City of Cape Town Building Plan Approvals (2014–2026) register using `development_precedent` with both `erfNo` and `suburb`.',
-                '5. Calculate statutory DMS 2015 bulk rights (height, floor factor, GFA, coverage, setbacks) using `compute_zoning_envelope`.',
-                '6. If additional multi-step spatial synthesis is needed, invoke `run_spatial_agent` with the parcel anchor and question.',
-                '',
-                'Present findings clearly with provenance/evidence tiers and include City of Cape Town statutory advisory disclaimers on zoning, heritage, flood, and building plan outputs.',
+                'Follow these structured steps and cite Tier-0 and Tier-1 evidence IDs for every numeric claim:',
+                `1. Read resource \`capewise://parcels/${encodeURIComponent(erfNumber)}\` and \`capewise://dossiers/${encodeURIComponent(erfNumber)}\` to establish WGS84 EPSG:4326 coordinates, zoning code, extent, and municipal valuation.`,
+                `2. Read resource \`${suburbUri}\` for suburb-level valuation roll baselines.`,
+                '3. Run `compute_zoning_envelope` for DMS 2015 bulk rights (height, floor factor, GFA cap, coverage, setbacks) and `calculate_municipal_rates` for FY2025/2026 MPRA estimates.',
+                '4. Invoke `flood_risk` (coastal/catchment pre-screen), and when authenticated invoke `heritage_lookup`, `development_precedent`, or `run_spatial_agent` to synthesize multi-step evidence.',
+                '5. Guardrails: Never fabricate valuations, zoning codes, or coordinates; never describe the parcel as heritage-clear (always note NHRA Section 34 / CoCT HPOZ verification requirements); attach City of Cape Town statutory advisory disclaimers on rates, zoning, heritage, and flood findings.',
               ].join('\n'),
             },
           },
@@ -1495,45 +1666,39 @@ export function createCapewiseMcpServerWithDeps(
   server.registerPrompt(
     'cape_town_rezoning_feasibility',
     {
-      title: 'Cape Town Rezoning & UDZ Feasibility',
+      title: 'Cape Town Rezoning & Development Feasibility',
       description:
-        'Guided rezoning and development feasibility workflow combining DMS 2015 bulk envelopes, building plan precedent, heritage constraints, transit access, and SARS Section 13quad UDZ tax amortization.',
+        'Guided statutory rezoning and bulk feasibility workflow combining DMS 2015 envelopes, building plan precedents, comparable sales, heritage constraints, and SARS Section 13quad UDZ tax incentives.',
       argsSchema: {
-        erfNumber: z.string().optional().describe("Cape Town erf number (e.g. '1029')"),
-        currentZoning: z.string().optional().describe("Current CoCT DMS zoning code (e.g. 'SR1')"),
-        proposedZoning: z.string().optional().describe("Proposed CoCT DMS zoning code (e.g. 'GR2', 'MU2')"),
-        capexZar: z.string().optional().describe("Estimated qualifying development capex in ZAR (e.g. '15000000')"),
+        erfNumber: z.string().min(1).describe("Cape Town erf number (e.g. '1029')"),
+        suburb: z
+          .string()
+          .min(1)
+          .optional()
+          .describe("Cape Town suburb name (e.g. 'Woodstock')"),
       },
     },
-    async ({ erfNumber, currentZoning, proposedZoning, capexZar }) => {
-      const targetDesc = [
-        erfNumber ? `Erf ${erfNumber}` : 'the target Cape Town parcel',
-        currentZoning ? `(current zoning: ${currentZoning})` : null,
-        proposedZoning ? `(proposed zoning: ${proposedZoning})` : null,
-        capexZar ? `(estimated capex: R${capexZar})` : null,
-      ]
-        .filter(Boolean)
-        .join(' ');
-
+    ({ erfNumber, suburb }) => {
+      const suburbLabel = suburb ? ` in ${suburb}` : '';
+      const suburbUri = suburb
+        ? `capewise://suburbs/${encodeURIComponent(suburb)}`
+        : 'capewise://suburbs/{suburb}';
       return {
-        description: `Guided Cape Town rezoning and financial feasibility analysis for ${targetDesc}.`,
+        description: `Rezoning and development feasibility workflow for Erf ${erfNumber}${suburbLabel}.`,
         messages: [
           {
             role: 'user',
             content: {
               type: 'text',
               text: [
-                `Evaluate rezoning and development feasibility in the City of Cape Town for ${targetDesc}.`,
+                `Evaluate rezoning and redevelopment feasibility for Erf ${erfNumber}${suburbLabel} under the City of Cape Town Municipal Planning By-law (DMS 2015).`,
                 '',
-                'Follow these steps using only the registered CapeWise MCP tools:',
-                '1. Look up the parcel cadastre record and extent using `search_parcels`.',
-                '2. Compare current vs proposed DMS 2015 bulk rights (height, floor factor, GFA cap, coverage, setbacks) using `compute_zoning_envelope`.',
-                '3. Check statutory planning constraints: `heritage_lookup` (HPOZ / NHRA Section 34), `flood_risk` (coastal/flood screening), and `development_precedent` (CoCT Building Plan Approvals).',
-                '4. Assess public transit proximity using `query_overpass_transit` and canopy/vegetation context using `get_satellite_ndvi`.',
-                '5. Model SARS Section 13quad accelerated depreciation and CoCT UDZ spatial eligibility using `tax_udz_simulator`.',
-                '6. Estimate holding costs using `calculate_municipal_rates`, or orchestrate cross-domain spatial queries with `run_spatial_agent`.',
-                '',
-                'Summarize bulk uplift, statutory constraints, and indicative tax/rates impact with explicit CoCT DMS and SARS Section 13quad advisory disclaimers.',
+                'Follow these structured steps:',
+                `1. Read \`capewise://parcels/${encodeURIComponent(erfNumber)}\` and \`${suburbUri}\` to confirm current zoning, extent, and suburb market context.`,
+                '2. Compare current vs target bulk rights with `compute_zoning_envelope` (floor factor, GFA cap, wall-plate/roof height, coverage, street/common setbacks).',
+                '3. Check `flood_risk` and `tax_udz_simulator` (SARS Section 13quad refurbishment/new erection allowance if within a qualifying UDZ).',
+                '4. When authenticated, invoke `development_precedent`, `heritage_lookup`, and `cct_comparables` (or orchestrate via `run_spatial_agent`) to assess nearby approval precedent and neighbourhood comparables.',
+                '5. Present findings with Tier-0/Tier-1 provenance citations, explicit DMS 2015 and MPRA advisory disclaimers, and an explicit note that heritage screening is indicative only and never confirms a parcel is heritage-clear.',
               ].join('\n'),
             },
           },
@@ -1545,44 +1710,38 @@ export function createCapewiseMcpServerWithDeps(
   server.registerPrompt(
     'cape_town_rates_appeal',
     {
-      title: 'Cape Town Municipal Rates Appeal',
+      title: 'Cape Town Municipal Rates & GV Objection Review',
       description:
-        'Guided municipal valuation and MPRA rates appeal preparation combining spatial parcel comparables, statutory CoCT rates calculation, and property dossier context.',
+        'Guided General Valuation (GV) and municipal property rates objection workflow comparing CoCT valuation roll figures, MPRA tariffs, and comparable neighbour properties.',
       argsSchema: {
-        erfNumber: z.string().optional().describe("Cape Town erf number (e.g. '1029')"),
-        suburb: z.string().optional().describe("Cape Town suburb name (e.g. 'Cafda Village')"),
-        marketValueZar: z
+        erfNumber: z.string().min(1).describe("Cape Town erf number (e.g. '1029')"),
+        suburb: z
           .string()
+          .min(1)
           .optional()
-          .describe("Disputed or estimated municipal valuation in ZAR (e.g. '1450000')"),
+          .describe("Cape Town suburb name (e.g. 'Cafda Village')"),
       },
     },
-    async ({ erfNumber, suburb, marketValueZar }) => {
-      const targetDesc = [
-        erfNumber ? `Erf ${erfNumber}` : 'the target Cape Town parcel',
-        suburb ? `in ${suburb}` : null,
-        marketValueZar ? `(valuation: R${marketValueZar})` : null,
-      ]
-        .filter(Boolean)
-        .join(' ');
-
+    ({ erfNumber, suburb }) => {
+      const suburbLabel = suburb ? ` in ${suburb}` : '';
+      const suburbUri = suburb
+        ? `capewise://suburbs/${encodeURIComponent(suburb)}`
+        : 'capewise://suburbs/{suburb}';
       return {
-        description: `Guided City of Cape Town municipal rates appeal preparation for ${targetDesc}.`,
+        description: `Municipal rates and valuation objection analysis for Erf ${erfNumber}${suburbLabel}.`,
         messages: [
           {
             role: 'user',
             content: {
               type: 'text',
               text: [
-                `Prepare a City of Cape Town Municipal Property Rates Act (MPRA) valuation and rates objection brief for ${targetDesc}.`,
+                `Prepare a City of Cape Town municipal rates and General Valuation (GV) objection review for Erf ${erfNumber}${suburbLabel}.`,
                 '',
-                'Follow these steps using only the registered CapeWise MCP tools:',
-                '1. Resolve parcel identity, zoning, and coordinates using `search_parcels` and `get_property_dossier`.',
-                '2. Identify nearby spatial comparable candidate parcels using `cct_comparables` (note: spatial neighbours only, never fabricate sale prices or deeds transfers).',
-                '3. Compute statutory CoCT monthly property rates, exemptions, rebates, and utility estimates under the current vs proposed valuation using `calculate_municipal_rates`.',
-                '4. Check site constraints that may affect marketability using `flood_risk` and `heritage_lookup`, or run a broader spatial check with `run_spatial_agent`.',
-                '',
-                'Highlight the monthly and annual rates delta, cite all EvidenceItem sources, and include the City of Cape Town statutory MPRA advisory notice.',
+                'Follow these structured steps:',
+                `1. Read \`capewise://parcels/${encodeURIComponent(erfNumber)}\`, \`capewise://dossiers/${encodeURIComponent(erfNumber)}\`, and \`${suburbUri}\` to compare the parcel valuation against suburb GV medians.`,
+                '2. Run `calculate_municipal_rates` for both the recorded municipal valuation and any proposed objection value (testing applicable residential exemption and pensioner rebates).',
+                '3. When authenticated, invoke `cct_valuations` and `cct_comparables` (or `run_spatial_agent`) to gather neighbouring CoCT valuation and comparable property evidence.',
+                '4. Summarize the monthly and annual rates delta, cite Tier-0 and Tier-1 evidence IDs for all figures, scrub any owner PII, and include the City of Cape Town MPRA statutory advisory disclaimer.',
               ].join('\n'),
             },
           },

@@ -25,6 +25,9 @@
  *     OpportunityScoreCard, or Planning3DMassingView
  *   - Verify RatesCalculatorPage does not statically import (directly or
  *     transitively) vendor-turf
+ *   - Verify Landing, CustomerSolutionsSection, and ParcelSchematicPreview do
+ *     not statically import (directly or transitively) vendor-turf or
+ *     SpatialComputationService
  *
  * ARCHITECTURE ROLE:
  *   Build-artifact regression gate. Invoked by CI (`validate` job right
