@@ -261,8 +261,8 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       if (payload.recordCount === 0) {
         toast({
           variant: 'warning',
-          title: 'No Features Available',
-          description: `${dataset.title} returned 0 map features.`
+          title: 'No Map Features Returned',
+          description: `${dataset.title} returned 0 mappable features.`
         });
         return;
       }
@@ -273,13 +273,13 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
 
       toast({
         variant: 'success',
-        title: 'Layer Injected into Map Canvas',
+        title: 'Layer Added to Map',
         description: `Successfully loaded ${payload.recordCount} features from ${dataset.title}.`
       });
     } catch (err) {
       toast({
         variant: 'destructive',
-        title: 'Layer Ingestion Failed',
+        title: 'Layer Load Failed',
         description:
           err instanceof Error ? err.message : `Unable to load features from ${dataset.title}.`
       });
@@ -303,7 +303,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       if (payload.recordCount === 0) {
         toast({
           variant: 'warning',
-          title: 'No Records Available',
+          title: 'No Rows Available',
           description: `${dataset.title} returned 0 attribute rows.`
         });
         return;
@@ -317,7 +317,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
       toast({
         variant: 'info',
         title: 'Opened in Spreadsheet Workbench',
-        description: `Synced ${payload.recordCount} attributes into the data table viewer.`
+        description: `Synced ${payload.recordCount} rows into the data table viewer.`
       });
     } catch (err) {
       toast({
