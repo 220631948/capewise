@@ -109,8 +109,11 @@ describe('MCP Agent-Core Registry Bridge, DAG Runner, Resources & Prompts', () =
     try {
       const { tools } = await client.listTools();
       const names = new Set(tools.map((t) => t.name));
-      const expected = 6 + REGISTERED_TOOL_NAMES.size + 1;
+      const expected = 6 + REGISTERED_TOOL_NAMES.size + 1 + 3;
       assert.equal(tools.length, expected);
+      for (const v2Tool of ['capewise_health', 'c3_service_velocity', 'suburb_stress_profile']) {
+        assert.ok(names.has(v2Tool), `Missing MCP v2 tool ${v2Tool}`);
+      }
 
       for (const legacy of [
         'search_parcels',

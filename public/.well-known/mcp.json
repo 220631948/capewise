@@ -1,0 +1,55 @@
+{
+  "schemaVersion": "1.0",
+  "name": "capewise-geospatial-mcp",
+  "version": "2.0.0",
+  "description": "CapeWise Urban Property Intelligence MCP v2 server — read-only Cape Town cadastre, DMS 2015 zoning envelopes, municipal rates, Sentinel-2 L2A COG spectral metrics, development pipeline, grid capacity, and suburb infrastructure stress.",
+  "transport": {
+    "type": "streamable-http",
+    "endpoint": "https://capewise-fd-dev-api.azurewebsites.net/api/mcp",
+    "stdioCommand": "npx tsx bin/capewise-mcp.ts"
+  },
+  "auth": {
+    "publicMetadata": true,
+    "methods": [
+      "firebase-id-token-bearer",
+      "api-key"
+    ]
+  },
+  "tiers": {
+    "envVar": "CAPEWISE_MCP_TIER",
+    "default": "all",
+    "supported": [
+      "core",
+      "all"
+    ]
+  },
+  "spatialInvariants": {
+    "interchangeCrs": "EPSG:4326",
+    "coordinateOrder": "[longitude, latitude]",
+    "rejectNullIsland": true
+  },
+  "capabilities": {
+    "tools": [
+      "capewise_health",
+      "search_parcels",
+      "get_property_dossier",
+      "compute_zoning_envelope",
+      "calculate_municipal_rates",
+      "query_overpass_transit",
+      "get_satellite_ndvi",
+      "development_pipeline",
+      "grid_capacity",
+      "suburb_stress_profile",
+      "c3_service_velocity"
+    ],
+    "resources": [
+      "capewise://datasets/index",
+      "capewise://reference/dms-2015"
+    ],
+    "prompts": [
+      "compare_parcels"
+    ]
+  },
+  "documentation": "https://capewise-fd-dev.web.app/llms.txt",
+  "apiCatalog": "https://capewise-fd-dev.web.app/.well-known/api-catalog"
+}

@@ -27,6 +27,7 @@ import React, { useMemo } from 'react';
 import { ErfRecord } from '@/types/spatial';
 import { MassingSimulator } from '@/components/3d/MassingSimulator';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
+import { CadDxfExportCard } from '@/components/planning/CadDxfExportCard';
 import { Building2, Box, ShieldAlert, ArrowUpRight, CheckCircle2 } from 'lucide-react';
 
 export interface Planning3DMassingViewProps {
@@ -152,6 +153,9 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
           </span>
         </div>
       </div>
+
+      {/* Architect 4-layer CAD / DXF Export */}
+      <CadDxfExportCard feature={feature} proposedHeightM={proposedHeightM} />
 
       {/* Action Row */}
       <div className="flex items-center gap-2 pt-2">
