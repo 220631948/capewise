@@ -47,14 +47,15 @@
 
 import { ParcelPotentialProfile } from '@/types/planning';
 import { ErfRecord } from '@/types/spatial';
-import type { AccessibilityScorecardService } from '@/services/urban/AccessibilityScorecardService';
-import { FifteenMinuteCityService } from './FifteenMinuteCityService';
+import { AccessibilityScorecardService } from '@/services/urban/AccessibilityScorecardService';
 import { ClimateResilienceService } from './ClimateResilienceService';
 import { createEvidence, EvidenceOrigin, EvidenceResultType } from '@/types/evidence-model';
 
-export interface EvaluateParcelPotentialOptions {
+export interface ParcelPotentialOptions {
   scorecardService?: Pick<AccessibilityScorecardService, 'computeScorecard'>;
 }
+
+export type EvaluateParcelPotentialOptions = ParcelPotentialOptions;
 
 export class ParcelPotentialService {
   /**
@@ -63,7 +64,7 @@ export class ParcelPotentialService {
   public static async evaluateParcelPotential(
     parcel: ErfRecord,
     tenantId = 'capewise-default',
-    options?: EvaluateParcelPotentialOptions
+    options: ParcelPotentialOptions = {}
   ): Promise<ParcelPotentialProfile> {
     const erfNumber = String(parcel.erfNumber || parcel.id || '1029');
     const suburb = parcel.suburb || parcel.allotmentArea || 'Cafda Village, Retreat';
@@ -79,20 +80,24 @@ export class ParcelPotentialService {
 
     const lng = parcel.center?.lng ?? (Array.isArray(parcel.center) ? parcel.center[0] : 18.4720);
     const lat = parcel.center?.lat ?? (Array.isArray(parcel.center) ? parcel.center[1] : -34.0580);
+    const parcelSg26 = String((parcel as any).sg26 || parcel.id || erfNumber);
+    const scorecardService = options.scorecardService ?? new AccessibilityScorecardService();
 
-    // Concurrently fetch accessibility and climate risk
-    const [accessProfile, climateProfile] = await Promise.all([
-      FifteenMinuteCityService.computeAccessibilityProfile(
-        [lng, lat],
-        parcel.id,
-        options?.scorecardService ? { scorecardService: options.scorecardService } : undefined
-      ),
+    // Concurrently fetch network-backed accessibility scorecard and climate risk
+    const [scorecard, climateProfile] = await Promise.all([
+      scorecardService.computeScorecard(parcelSg26, [lng, lat]),
       ClimateResilienceService.assessParcelResilience(parcel)
     ]);
 
+    const walkScore = scorecard.status === 'available' ? (scorecard.walkScore15Min ?? 0) : 0;
+    const transitScore = scorecard.status === 'available' ? (scorecard.transitScore15Min ?? 0) : 0;
+    const accessibilityScore =
+      scorecard.status === 'available'
+        ? Math.round(walkScore * 0.65 + transitScore * 0.35)
+        : 0;
+
     // Sub-scores (0-100)
     const zoningCapacityScore = isCommercialOrMixed ? 85 : 70;
-    const accessibilityScore = accessProfile.overallScore;
     const infrastructureCapacityScore = 75; // Stable suburban grid
     const climateResilienceScore = Math.max(20, 100 - climateProfile.compositeClimateRiskScore);
     const marketDemandScore = 80; // High infill demand in Southern Suburbs
@@ -106,15 +111,14 @@ export class ParcelPotentialService {
       marketDemandScore * 0.15
     );
 
-    const routingUnavailable =
-      accessProfile.routingStatus === 'unavailable' ||
-      accessProfile.routingStatus === 'timeout';
+    const accessibilityOpportunity =
+      scorecard.status === 'available'
+        ? `Network-backed 15-min pedestrian score: ${walkScore}/100 (Transit: ${transitScore}/100, ${scorecard.provenance.networkVersion}).`
+        : `Network pedestrian routing unavailable (${scorecard.provenance.networkVersion}); no synthetic radial fallback applied.`;
 
     const keyOpportunities = [
       `Permissible development envelope allows up to ${maxPermissibleFloorAreaM2}m² gross floor area.`,
-      routingUnavailable
-        ? `Street-network accessibility routing is currently unavailable (${accessProfile.unavailableReason ?? 'provider unavailable'}).`
-        : `15-minute street-network walking score: ${accessProfile.walkingScore}/100 (Transit: ${accessProfile.transitScore}/100).`,
+      accessibilityOpportunity,
       'Eligible for CoCT Second Dwelling / Additional Dwelling Unit as of right.'
     ];
 
@@ -131,6 +135,8 @@ export class ParcelPotentialService {
         erfNumber,
         extentM2,
         zoning: rawZoning,
+        accessibilityStatus: scorecard.status,
+        networkVersion: scorecard.provenance.networkVersion,
       },
       outputs: {
         propertyId: String(parcel.id || erfNumber),
@@ -143,9 +149,13 @@ export class ParcelPotentialService {
       tenantId
     });
 
-    const fifteenMinuteAccessSummary = routingUnavailable
-      ? `15-Min Accessibility unavailable: ${accessProfile.unavailableReason ?? 'Network routing provider unavailable.'}`
-      : `Overall 15-Min Accessibility: ${accessProfile.overallScore}/100 (Walk: ${accessProfile.walkingScore}/100, Transit: ${accessProfile.transitScore}/100).`;
+    const totalTransitStops =
+      scorecard.amenitiesWithin15MinWalk.mycitiBusStops +
+      scorecard.amenitiesWithin15MinWalk.railStations;
+    const fifteenMinuteAccessSummary =
+      scorecard.status === 'available'
+        ? `Overall 15-Min Accessibility: ${accessibilityScore}/100 (Walk ${walkScore}/100, Transit ${transitScore}/100, ${totalTransitStops} transit stops within 15 min; ${scorecard.provenance.networkVersion}).`
+        : `15-Min Network Accessibility unavailable (${scorecard.unavailableReason ?? 'routing container unreachable'}; ${scorecard.provenance.networkVersion}).`;
 
     return {
       parcelId: String(parcel.id || erfNumber),

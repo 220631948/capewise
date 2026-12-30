@@ -32,6 +32,8 @@ import {
   type NormalizedPlanningFeature
 } from '../planning/DatasetAdapterService';
 import { validateAndSanitizeFeature, ValidationError } from '../spatial-validation.service';
+import { LocalAmenityCatalog } from './LocalAmenityCatalog';
+import { DEFAULT_WESTERN_CAPE_NETWORK_VERSION } from './ValhallaNetworkProvider';
 import {
   isValidWgs84Coord,
   nullIslandGuard,
@@ -53,14 +55,15 @@ const MINUTES: readonly AccessibilityMinutes[] = [5, 10, 15];
 const DEFAULT_TIMEOUT_MS = 250;
 const DEFAULT_AMENITY_LOOKUP_TIMEOUT_MS = 5000;
 const DEFAULT_TRANSIT_SEARCH_RADIUS_M = 1500;
-const DEFAULT_NETWORK_VERSION = 'OSM_COCT_2026_Q4';
+const DEFAULT_NETWORK_VERSION = DEFAULT_WESTERN_CAPE_NETWORK_VERSION;
 const OSM_ODBL_ATTRIBUTION = '© OpenStreetMap contributors (ODbL 1.0)';
 const COCT_CIVIC_ATTRIBUTION = 'City of Cape Town Open Data Portal';
 
 export class DeterministicNetworkProviderAdapter implements AccessibilityNetworkProvider {
   public constructor(
     private readonly provider?: AccessibilityNetworkProvider,
-    private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS
+    private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS,
+    private readonly networkVersion: string = DEFAULT_NETWORK_VERSION
   ) {}
 
   public async getContours(request: AccessibilityNetworkRequest): Promise<NetworkContourResult> {
@@ -68,7 +71,7 @@ export class DeterministicNetworkProviderAdapter implements AccessibilityNetwork
       return {
         status: 'unavailable',
         reason: 'Network routing provider is unavailable; no network contour was generated.',
-        networkVersion: DEFAULT_NETWORK_VERSION
+        networkVersion: this.networkVersion
       };
     }
 
@@ -81,7 +84,7 @@ export class DeterministicNetworkProviderAdapter implements AccessibilityNetwork
           timer = setTimeout(() => resolve({
             status: 'timeout',
             reason: `Network routing exceeded the ${boundedRequest.timeoutMs}ms bound.`,
-            networkVersion: DEFAULT_NETWORK_VERSION
+            networkVersion: this.networkVersion
           }), boundedRequest.timeoutMs);
         })
       ]);
@@ -102,24 +105,31 @@ export interface AccessibilityScorecardOptions {
   networkProvider?: AccessibilityNetworkProvider;
   timeoutMs?: number;
   transportProvider?: Pick<OsmTransportProvider, 'getPropertyTransitSummary' | 'defaultAttribution'>;
+  amenityCatalog?: LocalAmenityCatalog;
   civicDatasetQuery?: CivicDatasetQueryFn;
   amenityLookupTimeoutMs?: number;
+  networkVersion?: string;
 }
 
 export class AccessibilityScorecardService {
   private readonly networkProvider: AccessibilityNetworkProvider;
   private readonly timeoutMs: number;
   private readonly transportProvider?: Pick<OsmTransportProvider, 'getPropertyTransitSummary' | 'defaultAttribution'>;
+  private readonly amenityCatalog?: LocalAmenityCatalog;
   private readonly civicDatasetQuery: CivicDatasetQueryFn;
   private readonly amenityLookupTimeoutMs: number;
+  private readonly networkVersion: string;
 
   public constructor(options: AccessibilityScorecardOptions = {}) {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.networkVersion = options.networkVersion?.trim() || DEFAULT_NETWORK_VERSION;
     this.networkProvider = new DeterministicNetworkProviderAdapter(
       options.networkProvider,
-      this.timeoutMs
+      this.timeoutMs,
+      this.networkVersion
     );
     this.transportProvider = options.transportProvider;
+    this.amenityCatalog = options.amenityCatalog;
     this.civicDatasetQuery =
       options.civicDatasetQuery ??
       ((datasetId, queryBbox, limit) =>
@@ -154,7 +164,7 @@ export class AccessibilityScorecardService {
         amenitiesWithin15MinWalk: emptyAmenityCounts(),
         isochroneContours: null,
         provenance: {
-          networkVersion: result.networkVersion ?? DEFAULT_NETWORK_VERSION,
+          networkVersion: result.networkVersion ?? this.networkVersion,
           evidenceTier: 'unavailable'
         },
         unavailableReason: result.reason
@@ -165,7 +175,15 @@ export class AccessibilityScorecardService {
     const resolved =
       amenities !== undefined
         ? { amenities, attributions: extractAttributions(amenities) }
-        : await this.resolveServerSideAmenities(origin, contours.minutes15);
+        : this.amenityCatalog
+          ? await (async () => {
+              const catalogAmenities = await this.amenityCatalog!.queryByContour(contours.minutes15);
+              return {
+                amenities: catalogAmenities,
+                attributions: extractAttributions(catalogAmenities)
+              };
+            })()
+          : await this.resolveServerSideAmenities(origin, contours.minutes15);
 
     const counts = countAmenitiesWithinContour(resolved.amenities, contours.minutes15);
     const total = Object.values(counts).reduce((sum, count) => sum + count, 0);

@@ -53,6 +53,7 @@
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import { point } from '@turf/helpers';
 import { FifteenMinuteCityProfile, DestinationCategory, TravelMode, DestinationPoint, AccessibilityIsochroneBand } from '@/types/planning';
+import type { AccessibilityScorecard } from '@/types/accessibilityScorecard';
 import { Wgs84Coord } from '@/types/spatial';
 import type { AccessibilityScorecardService } from '@/services/urban/AccessibilityScorecardService';
 import { DatasetAdapterService } from './DatasetAdapterService';
@@ -61,7 +62,6 @@ import { haversineMeters } from '@/utils/haversine';
 export interface ComputeAccessibilityProfileOptions {
   scorecardService?: Pick<AccessibilityScorecardService, 'computeScorecard'>;
 }
-
 const ALL_DESTINATION_CATEGORIES: readonly DestinationCategory[] = [
   'school',
   'early_childhood',
@@ -95,6 +95,116 @@ function emptyCategoryCoverage(): Record<DestinationCategory, number> {
 }
 
 export class FifteenMinuteCityService {
+  /**
+   * Projects a network-backed AccessibilityScorecard into a FifteenMinuteCityProfile.
+   * When routing is unavailable or timed out, returns empty isochroneBands and
+   * zeroed scores rather than synthesizing radial geometry.
+   */
+  public static profileFromScorecard(
+    scorecard: AccessibilityScorecard,
+    origin: Wgs84Coord,
+    parcelId?: string
+  ): FifteenMinuteCityProfile {
+    DatasetAdapterService.validateCoordinates(origin);
+    const lng = Array.isArray(origin) ? origin[0] : (origin as any).lng ?? (origin as any).longitude;
+    const lat = Array.isArray(origin) ? origin[1] : (origin as any).lat ?? (origin as any).latitude;
+
+    if (scorecard.status !== 'available' || !scorecard.isochroneContours) {
+      return {
+        id: `acc-${Date.now()}`,
+        parcelId: parcelId ?? scorecard.parcelSg26,
+        originCoordinates: [lng, lat],
+        status: scorecard.status,
+        unavailableReason: scorecard.unavailableReason,
+        overallScore: 0,
+        walkingScore: 0,
+        cyclingScore: 0,
+        transitScore: 0,
+        isochroneBands: [],
+        missingDestinations: [...ALL_DESTINATION_CATEGORIES],
+        keyRecommendations: [],
+        evaluatedAt: new Date().toISOString(),
+        networkDatasetVersion: scorecard.provenance.networkVersion,
+        provenance: scorecard.provenance
+      };
+    }
+
+    const counts = scorecard.amenitiesWithin15MinWalk;
+    const fifteenMinCoverage: Record<DestinationCategory, number> = {
+      ...emptyCategoryCoverage(),
+      school: counts.schools,
+      clinic: counts.healthcare,
+      food_grocery: counts.groceryRetail,
+      park_open_space: counts.publicParks,
+      public_transport_stop: counts.mycitiBusStops + counts.railStations,
+    };
+
+    const { isochroneContours } = scorecard;
+    const isochroneBands: AccessibilityIsochroneBand[] = [
+      {
+        timeMinutes: 5,
+        mode: 'walking',
+        geometryKind: 'routed-network',
+        polygon: isochroneContours.minutes5.geometry.coordinates as [number, number][][],
+        destinationsCovered: [],
+        categoryCoverage: emptyCategoryCoverage(),
+      },
+      {
+        timeMinutes: 10,
+        mode: 'walking',
+        geometryKind: 'routed-network',
+        polygon: isochroneContours.minutes10.geometry.coordinates as [number, number][][],
+        destinationsCovered: [],
+        categoryCoverage: emptyCategoryCoverage(),
+      },
+      {
+        timeMinutes: 15,
+        mode: 'walking',
+        geometryKind: 'routed-network',
+        polygon: isochroneContours.minutes15.geometry.coordinates as [number, number][][],
+        destinationsCovered: [],
+        categoryCoverage: fifteenMinCoverage,
+      },
+    ];
+
+    const walkingScore = scorecard.walkScore15Min ?? 0;
+    const transitScore = scorecard.transitScore15Min ?? 0;
+    const cyclingScore = Math.min(100, Math.round(walkingScore * 1.15));
+    const overallScore = Math.round(walkingScore * 0.5 + cyclingScore * 0.25 + transitScore * 0.25);
+
+    const missingDestinations = ALL_DESTINATION_CATEGORIES.filter(
+      (cat) => fifteenMinCoverage[cat] === 0
+    );
+
+    const keyRecommendations: string[] = [];
+    if (missingDestinations.includes('food_grocery')) {
+      keyRecommendations.push('Encourage ground-floor neighborhood retail or fresh produce nodes.');
+    }
+    if (missingDestinations.includes('digital_access_centre')) {
+      keyRecommendations.push('Prioritize public Wi-Fi or SmartCape library access terminals.');
+    }
+    if (transitScore >= 80) {
+      keyRecommendations.push('Optimal candidate for PT2 reduced parking ratio incentive.');
+    }
+
+    return {
+      id: `acc-${Date.now()}`,
+      parcelId: parcelId ?? scorecard.parcelSg26,
+      originCoordinates: [lng, lat],
+      status: 'available',
+      overallScore,
+      walkingScore,
+      cyclingScore,
+      transitScore,
+      isochroneBands,
+      missingDestinations,
+      keyRecommendations,
+      evaluatedAt: new Date().toISOString(),
+      networkDatasetVersion: scorecard.provenance.networkVersion,
+      provenance: scorecard.provenance
+    };
+  }
+
   /**
    * Evaluates comprehensive 15-minute accessibility from a given origin coordinate.
    * When a network-backed AccessibilityScorecardService is supplied, consumes true
@@ -161,19 +271,18 @@ export class FifteenMinuteCityService {
     const missingDestinations: DestinationCategory[] = (Object.keys(fifteenMinCoverage) as DestinationCategory[])
       .filter(cat => fifteenMinCoverage[cat] === 0);
 
-    // Calculate Scores (0-100) with no hardcoded minimum floors
+    // Calculate Scores (0-100) without hardcoded minimum score floors
     const coveredCategoryCount = Object.values(fifteenMinCoverage).filter(count => count > 0).length;
     const walkingScore = Math.min(100, Math.round((coveredCategoryCount / 12) * 100));
     const cyclingScore = Math.min(100, Math.round(walkingScore * 1.15));
-    const transitStops600m = destinations.filter(
+    const transitStopsWithin600m = destinations.filter(
       d => d.category === 'public_transport_stop' && d.distanceM <= 600
     ).length;
-    const transitStops1125m = destinations.filter(
-      d => d.category === 'public_transport_stop' && d.distanceM <= 1125
-    ).length;
-    const transitScore = transitStops600m > 0
-      ? Math.min(100, 60 + transitStops600m * 15)
-      : Math.min(60, transitStops1125m * 20);
+    const transitStopsWithin15Min = fifteenMinCoverage.public_transport_stop;
+    const transitScore =
+      transitStopsWithin600m > 0
+        ? Math.min(100, transitStopsWithin600m * 30 + (transitStopsWithin15Min - transitStopsWithin600m) * 15)
+        : Math.min(100, transitStopsWithin15Min * 20);
     const overallScore = Math.round((walkingScore * 0.5) + (cyclingScore * 0.25) + (transitScore * 0.25));
 
     const keyRecommendations = this.buildRecommendations(missingDestinations, transitScore);
@@ -190,7 +299,7 @@ export class FifteenMinuteCityService {
       missingDestinations,
       keyRecommendations,
       evaluatedAt: new Date().toISOString(),
-      networkDatasetVersion: 'CoCT-OpenStreetMap-2024.2'
+      networkDatasetVersion: 'OSM_WESTERN_CAPE_2026_Q4'
     };
   }
 
@@ -339,7 +448,7 @@ export class FifteenMinuteCityService {
   }
 
   /**
-   * Generates a circular straight-line radius polygon in EPSG:4326.
+   * Generates an undistorted circular straight-line radius polygon in EPSG:4326.
    */
   private static generateIsochronePolygon(center: [number, number], radiusM: number): [number, number][][] {
     const points: [number, number][] = [];
