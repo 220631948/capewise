@@ -78,16 +78,33 @@ export type CanopyHealthRating = 'EXCELLENT' | 'GOOD' | 'MODERATE' | 'SPARSE' | 
 export type UrbanHeatResilienceTier = 'HIGH' | 'MODERATE' | 'LOW' | 'VULNERABLE';
 export type BurnScarRiskTier = 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH';
 
+export interface StacRasterBandMeta {
+  scale?: number;
+  offset?: number;
+  nodata?: number;
+}
+
 export interface StacSceneSummary {
   id: string;
   datetime: string;
   cloudCoverPercent: number;
   thumbnailUrl?: string;
+  projEpsg?: number | null;
+  processingBaseline?: string | null;
   assets: {
     redUrl?: string;
     nirUrl?: string;
+    greenUrl?: string;
+    swir22Url?: string;
     visualUrl?: string;
     sclUrl?: string;
+  };
+  rasterBands?: {
+    red?: StacRasterBandMeta;
+    nir?: StacRasterBandMeta;
+    green?: StacRasterBandMeta;
+    swir22?: StacRasterBandMeta;
+    scl?: StacRasterBandMeta;
   };
   properties?: Record<string, unknown>;
 }
@@ -135,7 +152,7 @@ export interface StacParcelObservationOptions {
     scene: StacSceneSummary,
     lon: number,
     lat: number
-  ) => Promise<{ nir: number; red: number }>;
+  ) => Promise<{ nir: number; red: number } | null>;
 }
 
 /**
@@ -559,24 +576,26 @@ export class StacSentinelProvider implements GeospatialDataProvider {
 
         if (options?.customReflectanceSampler) {
           const sampled = await options.customReflectanceSampler(chosenScene, lon, lat);
-          redReflectance = sampled.red;
-          nirReflectance = sampled.nir;
-          ndvi = computeNdvi(nirReflectance, redReflectance);
-          indexComputed = true;
+          if (sampled) {
+            redReflectance = sampled.red;
+            nirReflectance = sampled.nir;
+            ndvi = computeNdvi(nirReflectance, redReflectance);
+            indexComputed = true;
 
-          const currentMonth = new Date().getMonth() + 1;
-          const isDrySeason = currentMonth >= 11 || currentMonth <= 4;
+            const currentMonth = new Date().getMonth() + 1;
+            const isDrySeason = currentMonth >= 11 || currentMonth <= 4;
 
-          const canopy = classifyCanopyHealth(ndvi);
-          const heat = classifyUrbanHeatResilience(ndvi);
-          const burn = classifyBurnScarRisk(ndvi, isDrySeason);
+            const canopy = classifyCanopyHealth(ndvi);
+            const heat = classifyUrbanHeatResilience(ndvi);
+            const burn = classifyBurnScarRisk(ndvi, isDrySeason);
 
-          canopyRating = canopy.rating;
-          canopyDescription = canopy.description;
-          heatTier = heat.tier;
-          heatDescription = heat.description;
-          burnTier = burn.tier;
-          burnDescription = burn.description;
+            canopyRating = canopy.rating;
+            canopyDescription = canopy.description;
+            heatTier = heat.tier;
+            heatDescription = heat.description;
+            burnTier = burn.tier;
+            burnDescription = burn.description;
+          }
         }
 
         return {
@@ -653,32 +672,79 @@ export class StacSentinelProvider implements GeospatialDataProvider {
           continue;
         }
 
+        interface RawStacAsset {
+          href?: string;
+          'raster:bands'?: Array<{ scale?: number; offset?: number; nodata?: number }>;
+        }
         interface RawStacScene {
           id: string;
           properties?: Record<string, unknown> & {
             datetime?: string;
             start_datetime?: string;
             'eo:cloud_cover'?: number;
+            'proj:code'?: string;
+            'proj:epsg'?: number;
+            's2:processing_baseline'?: string;
           };
-          assets?: Record<string, { href?: string } | undefined>;
+          assets?: Record<string, RawStacAsset | undefined>;
         }
 
         const json = (await res.json()) as { features?: RawStacScene[] };
         const features = json.features || [];
 
-        return features.map((scene) => ({
-          id: scene.id,
-          datetime: scene.properties?.datetime || scene.properties?.start_datetime || new Date().toISOString(),
-          cloudCoverPercent: scene.properties?.['eo:cloud_cover'] ?? 0,
-          thumbnailUrl: scene.assets?.thumbnail?.href,
-          assets: {
-            redUrl: scene.assets?.red?.href || scene.assets?.B04?.href,
-            nirUrl: scene.assets?.nir?.href || scene.assets?.B08?.href,
-            visualUrl: scene.assets?.visual?.href,
-            sclUrl: scene.assets?.scl?.href
-          },
-          properties: scene.properties
-        }));
+        const readBand = (asset?: RawStacAsset): StacRasterBandMeta | undefined => {
+          const b = Array.isArray(asset?.['raster:bands']) ? asset['raster:bands'][0] : undefined;
+          if (!b || typeof b !== 'object') return undefined;
+          return {
+            scale: typeof b.scale === 'number' ? b.scale : undefined,
+            offset: typeof b.offset === 'number' ? b.offset : undefined,
+            nodata: typeof b.nodata === 'number' ? b.nodata : undefined,
+          };
+        };
+
+        return features.map((scene) => {
+          const redAsset = scene.assets?.red || scene.assets?.B04;
+          const nirAsset = scene.assets?.nir || scene.assets?.B08;
+          const greenAsset = scene.assets?.green || scene.assets?.B03;
+          const swirAsset = scene.assets?.swir22 || scene.assets?.B12;
+          const sclAsset = scene.assets?.scl || scene.assets?.SCL;
+          const rawCode = typeof scene.properties?.['proj:code'] === 'string' ? scene.properties['proj:code'] : '';
+          const codeMatch = rawCode.match(/^EPSG:(\d+)$/i);
+          const projEpsg =
+            typeof scene.properties?.['proj:epsg'] === 'number'
+              ? scene.properties['proj:epsg']
+              : codeMatch
+                ? Number(codeMatch[1])
+                : null;
+
+          return {
+            id: scene.id,
+            datetime: scene.properties?.datetime || scene.properties?.start_datetime || new Date().toISOString(),
+            cloudCoverPercent: scene.properties?.['eo:cloud_cover'] ?? 0,
+            thumbnailUrl: scene.assets?.thumbnail?.href,
+            projEpsg,
+            processingBaseline:
+              typeof scene.properties?.['s2:processing_baseline'] === 'string'
+                ? scene.properties['s2:processing_baseline']
+                : null,
+            assets: {
+              redUrl: redAsset?.href,
+              nirUrl: nirAsset?.href,
+              greenUrl: greenAsset?.href,
+              swir22Url: swirAsset?.href,
+              visualUrl: scene.assets?.visual?.href,
+              sclUrl: sclAsset?.href,
+            },
+            rasterBands: {
+              red: readBand(redAsset),
+              nir: readBand(nirAsset),
+              green: readBand(greenAsset),
+              swir22: readBand(swirAsset),
+              scl: readBand(sclAsset),
+            },
+            properties: scene.properties,
+          };
+        });
       } catch (err) {
         const detail = err instanceof Error ? err.message : String(err);
         errors.push(`${endpoint}: ${detail}`);
