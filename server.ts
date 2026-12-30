@@ -5621,8 +5621,22 @@ async function startServer() {
 
   // Mount QField Offline Survey & Ground-Truthing Routes
   app.use(createSurveyRouter(requireAuth(), adminRequireRole));
+  const environmentalRiskGuestPreviewLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 10, // Strict per-IP budget for unauthenticated NASA FIRMS headline previews
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+      code: 'RATE_LIMITED',
+      message: 'Guest wildfire preview rate limit reached. Please wait a few minutes and try again.',
+    },
+  });
   app.use('/api/environmental/risk', mapsLimiter);
-  app.use(createEnvironmentalRiskRouter(requireAuth()));
+  app.use(
+    createEnvironmentalRiskRouter(requireAuth(), {
+      guestPreviewLimiter: environmentalRiskGuestPreviewLimiter,
+    }),
+  );
   app.use('/api/planning/parcels', mapsLimiter);
   app.use(createDevelopmentPrecedentRouter(requireAuth()));
   app.use(

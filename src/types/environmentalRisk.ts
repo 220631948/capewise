@@ -58,6 +58,14 @@ export interface EnvironmentalRiskProvenance {
   endpoint: string;
 }
 
+export interface EnvironmentalRiskPreviewProvenance {
+  source: 'NASA FIRMS';
+  evidenceTier: 'Tier 1';
+  attribution: string;
+  queriedAt: string;
+  queryWindowHours: number;
+}
+
 export interface EnvironmentalRiskResult {
   parcelSg26: string;
   wildfireRiskScore: number | null;
@@ -72,4 +80,19 @@ export interface EnvironmentalRiskResult {
   dataAvailability: EnvironmentalDataAvailability;
   unavailableReason?: 'timeout' | 'upstream_error' | 'invalid_response';
   provenance: EnvironmentalRiskProvenance;
+}
+
+/**
+ * Bounded headline wildfire payload returned to unauthenticated guest preview
+ * callers. Omits raw hotspot records, exact distances, raw fire counts, numeric
+ * score, and internal upstream endpoint URLs.
+ */
+export interface EnvironmentalRiskPreviewResult {
+  parcelSg26: string;
+  riskTier: EnvironmentalRiskResult['riskTier'];
+  wuiBoundaryStatus: 'unavailable' | 'available';
+  dataAvailability: EnvironmentalDataAvailability;
+  unavailableReason?: EnvironmentalRiskResult['unavailableReason'];
+  provenance: EnvironmentalRiskPreviewProvenance;
+  previewMode: true;
 }
