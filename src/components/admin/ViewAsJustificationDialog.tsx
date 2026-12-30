@@ -27,6 +27,8 @@
  *   Output: Trimmed non-empty justification passed to onConfirm
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Migrated justification field to FormField for required,
+ *     aria-required, aria-invalid, and aria-describedby error linkage.
  *   - 2026-12-28: Created to enforce mandatory justification for read-only
  *     View-As sessions across all admin user directories.
  *
@@ -47,6 +49,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/AlertDialog';
+import { FormField } from '@/components/ui/FormField';
 
 export interface ViewAsJustificationDialogProps {
   open: boolean;
@@ -107,15 +110,15 @@ export const ViewAsJustificationDialog: React.FC<ViewAsJustificationDialogProps>
             <span>Mutating actions are blocked server-side while View-As mode is active.</span>
           </div>
 
-          <div className="space-y-1.5">
-            <label
-              htmlFor={inputId}
-              className="block text-xs font-semibold text-fg-primary"
-            >
-              Ticket ID or Support Justification <span className="text-state-error">*</span>
-            </label>
+          <FormField
+            id={inputId}
+            label="Ticket ID or Support Justification"
+            required
+            error={validationError}
+            labelClassName="block text-xs font-semibold text-fg-primary"
+            errorClassName="text-xs font-medium text-state-error"
+          >
             <textarea
-              id={inputId}
               rows={3}
               maxLength={500}
               value={justification}
@@ -129,12 +132,7 @@ export const ViewAsJustificationDialog: React.FC<ViewAsJustificationDialogProps>
               placeholder="e.g. SUP-4821: Verify tenant workspace dashboard counts"
               className="w-full rounded-lg border border-border-control bg-elevated px-3 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-50"
             />
-            {validationError && (
-              <p role="alert" className="text-xs font-medium text-state-error">
-                {validationError}
-              </p>
-            )}
-          </div>
+          </FormField>
         </div>
 
         <AlertDialogFooter>

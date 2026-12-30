@@ -44,6 +44,8 @@
  *     recordMapActivity('snapshot', ...) feed entry and toast.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Migrated Map Title, Description, and Link to Project to FormField
+ *     for explicit htmlFor/id association, required/aria-required, and aria-hidden asterisk.
  *   - Falls back to Cape Town CBD (-33.9249, 18.4241) / zoom 12 when
  *     viewport fields are missing at snapshot time.
  *   - projectId resets to '' after a successful save.
@@ -60,6 +62,7 @@ import React, { useState, useEffect } from 'react';
 import { X, LayoutDashboard } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
+import { FormField } from '@/components/ui/FormField';
 import { useSavedMaps } from '@/hooks/useSavedMaps';
 import { useProjects } from '@/hooks/useProjects';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
@@ -174,42 +177,52 @@ export const SaveMapDialog: React.FC<SaveMapDialogProps> = ({
         </div>
 
         <div className="p-6 space-y-4">
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium text-surface-700">Map Title <span className="text-state-error">*</span></label>
-            <input 
-               type="text" 
-               className="w-full px-3 py-2 border border-border-control rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm"
-               placeholder="e.g. CBD Focus Area Analysis"
-               value={title}
-               onChange={e => setTitle(e.target.value)}
-               autoFocus
+          <FormField
+            label="Map Title"
+            required
+            labelClassName="text-sm font-medium text-surface-700 block"
+          >
+            <input
+              type="text"
+              className="w-full px-3 py-2 border border-border-control rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm"
+              placeholder="e.g. CBD Focus Area Analysis"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              autoFocus
             />
-          </div>
+          </FormField>
 
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium text-surface-700">Description</label>
-            <textarea 
-               className="w-full px-3 py-2 border border-border-control rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm"
-               rows={3}
-               placeholder="What are you looking at? (Optional)"
-               value={description}
-               onChange={e => setDescription(e.target.value)}
+          <FormField
+            label="Description"
+            labelClassName="text-sm font-medium text-surface-700 block"
+          >
+            <textarea
+              className="w-full px-3 py-2 border border-border-control rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm"
+              rows={3}
+              placeholder="What are you looking at? (Optional)"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
             />
-          </div>
+          </FormField>
 
-          <div className="space-y-1.5 flex flex-col">
-            <label className="text-sm font-medium text-surface-700">Link to Project</label>
+          <FormField
+            label="Link to Project"
+            className="space-y-1.5 flex flex-col"
+            labelClassName="text-sm font-medium text-surface-700"
+          >
             <select
-               className="w-full px-3 py-2 border border-border-control rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm bg-surface-50"
-               value={projectId}
-               onChange={e => setProjectId(e.target.value)}
+              className="w-full px-3 py-2 border border-border-control rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-state-error focus:border-state-error sm:text-sm bg-surface-50"
+              value={projectId}
+              onChange={(e) => setProjectId(e.target.value)}
             >
-               <option value="">-- No Project --</option>
-               {projects.map(p => (
-                  <option key={p.id} value={p.id}>{p.title}</option>
-               ))}
+              <option value="">-- No Project --</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.title}
+                </option>
+              ))}
             </select>
-          </div>
+          </FormField>
           
           <div className="bg-surface-50 border border-surface-200 rounded-md p-3 text-xs text-surface-600 space-y-1">
              <p>This will save:</p>

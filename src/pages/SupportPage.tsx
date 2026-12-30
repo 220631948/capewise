@@ -35,6 +35,8 @@
  *   Output: POST /api/support/tickets -> confirmation card with referenceId.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Migrated Enquiry category to FormField (required + aria-required)
+ *     and moved the required-fields legend above the form inputs.
  *   - 2026-12-29: Reconciled pricing & checkout FAQ copy with PricingSection and /pilot
  *     so guest PayFast dossier checkout, self-serve ZAR plans, and /pilot assisted requests align.
  *   - 2026-12-21: Added interactive support ticket form with URL query prefill,
@@ -55,6 +57,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { auth } from '@/lib/firebase';
+import { FormField } from '@/components/ui/FormField';
 import {
   SUPPORT_CATEGORY_OPTIONS,
   isValidSupportEmail,
@@ -452,6 +455,10 @@ export const SupportPage: React.FC = () => {
               noValidate
               className="space-y-5"
             >
+              <p className="text-xs text-surface-300">
+                Required fields are marked with <span className="text-state-error">*</span>.
+              </p>
+
               <div className="grid gap-5 sm:grid-cols-2">
                 <div className="space-y-2">
                   <label
@@ -490,19 +497,19 @@ export const SupportPage: React.FC = () => {
                   )}
                 </div>
 
-                <div className="space-y-2">
-                  <label
-                    htmlFor="support-category"
-                    className="block text-sm font-semibold text-surface-100"
-                  >
-                    Enquiry category <span className="text-state-error" aria-hidden="true">*</span>
-                  </label>
+                <FormField
+                  id="support-category"
+                  label="Enquiry category"
+                  required
+                  hint={selectedCategoryOption.hint}
+                  className="space-y-2"
+                  labelClassName="block text-sm font-semibold text-surface-100"
+                  hintClassName="text-xs text-surface-300"
+                >
                   <select
-                    id="support-category"
                     name="category"
                     value={category}
                     onChange={(e) => setCategory(e.target.value as SupportTicketCategory)}
-                    aria-describedby="support-category-hint"
                     className="w-full min-h-[44px] rounded-md border border-border-control bg-surface-950/60 px-3 text-sm text-surface-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     {SUPPORT_CATEGORY_OPTIONS.map((option) => (
@@ -515,10 +522,7 @@ export const SupportPage: React.FC = () => {
                       </option>
                     ))}
                   </select>
-                  <p id="support-category-hint" className="text-xs text-surface-300">
-                    {selectedCategoryOption.hint}
-                  </p>
-                </div>
+                </FormField>
               </div>
 
               <div className="grid gap-5 sm:grid-cols-2">
@@ -617,9 +621,6 @@ export const SupportPage: React.FC = () => {
                   <Send className="w-4 h-4" aria-hidden="true" />
                   {status === 'submitting' ? 'Submitting…' : 'Submit support request'}
                 </button>
-                <p className="text-xs text-surface-300">
-                  Required fields are marked with <span className="text-state-error">*</span>.
-                </p>
               </div>
             </form>
           )}

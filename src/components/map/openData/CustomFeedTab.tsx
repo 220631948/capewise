@@ -29,6 +29,8 @@
  *   Output: custom feed ingester markup
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Migrated GeoJSON Endpoint URL to FormField with required,
+ *     aria-required="true", and aria-hidden asterisk.
  *   - 2026-11-17: Extracted verbatim from OpenDataPortalExplorerModal.
  *     Markup and classes unchanged; receives shared state as flat props.
  *
@@ -49,6 +51,7 @@ import {
 } from 'lucide-react';
 import type { DiscoveredGeospatialLayer } from '@/types/geospatialProvider';
 import type { OpenDatasetFeaturePayload } from '@/types/openData';
+import { FormField } from '@/components/ui/FormField';
 
 export interface CustomFeedTabProps {
   customFeedUrl: string;
@@ -92,19 +95,21 @@ export const CustomFeedTab: React.FC<CustomFeedTabProps> = ({
     </div>
 
     <div className="space-y-3">
-      <div>
-        <label htmlFor="custom-feed-url-input" className="text-xs font-medium text-fg-secondary block mb-1">
-          GeoJSON Endpoint URL *
-        </label>
+      <FormField
+        id="custom-feed-url-input"
+        label="GeoJSON Endpoint URL"
+        required
+        className="space-y-1"
+        labelClassName="text-xs font-medium text-fg-secondary block"
+      >
         <input
-          id="custom-feed-url-input"
           type="url"
           value={customFeedUrl}
-          onChange={e => setCustomFeedUrl(e.target.value)}
+          onChange={(e) => setCustomFeedUrl(e.target.value)}
           placeholder="Paste a GeoJSON URL"
           className="w-full px-3.5 py-2 text-xs font-mono bg-canvas border border-border-control rounded-lg text-fg-primary placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-focus-ring min-h-[40px]"
         />
-      </div>
+      </FormField>
 
       <div>
         <label htmlFor="custom-feed-title-input" className="text-xs font-medium text-fg-secondary block mb-1">

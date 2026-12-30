@@ -79,6 +79,14 @@ describe('SupportPage interactive & accessibility suite', () => {
     assert.ok(html.includes('id="support-form"'), 'support form must be rendered');
     assert.ok(html.includes('href="#support-form"'), 'reminders FAQ must link to #support-form');
     assert.ok(!html.includes('href="/support"'), 'must not contain self-referential /support link');
+    assert.match(
+      html,
+      /<select[^>]*id="support-category"[^>]*required=""[^>]*aria-required="true"[^>]*aria-describedby="support-category-hint"/,
+      'Enquiry category select must expose required, aria-required="true", and aria-describedby="support-category-hint"'
+    );
+    const legendIdx = html.indexOf('Required fields are marked with');
+    const emailIdx = html.indexOf('id="support-email"');
+    assert.ok(legendIdx > -1 && emailIdx > -1 && legendIdx < emailIdx, 'Required-fields legend must appear before the first input');
   });
 
   it('prefills category, erf number, and suburb from URL query parameters', async () => {

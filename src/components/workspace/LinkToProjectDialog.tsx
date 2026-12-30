@@ -33,6 +33,8 @@
  *     Writes to Firestore `saved_projects` and `bookmarks` collections, confirmation toast
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Migrated Select Project and New Project Name to FormField
+ *     for required, aria-required="true", and aria-hidden asterisk semantics.
  *   - 2026-12-24: Initial creation to wire "Link to Project" and "Create Project from ERF"
  *     actions across ParcelDetailPage and AreaDetailPage.
  *
@@ -47,6 +49,7 @@ import { useNavigate } from 'react-router';
 import { FolderPlus, FolderKanban, X, Check, Loader2, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent } from '@/components/ui/Dialog';
+import { FormField } from '@/components/ui/FormField';
 import { useToast } from '@/components/ui/useToast';
 import { useProjects } from '@/hooks/useProjects';
 import { useBookmarks } from '@/hooks/useBookmarks';
@@ -282,74 +285,78 @@ export const LinkToProjectDialog: React.FC<LinkToProjectDialogProps> = ({
           </div>
 
           {mode === 'existing' ? (
-            <div className="space-y-2">
-              <label htmlFor={projectSelectId} className="text-sm font-medium text-surface-900 block">
-                Select Project <span className="text-state-error">*</span>
-              </label>
-
-              {isLoadingProjects ? (
-                <div className="flex items-center gap-2 py-3 text-xs text-surface-600">
-                  <Loader2 className="h-4 w-4 animate-spin text-primary-600" aria-hidden="true" />
-                  Loading workspace projects...
-                </div>
-              ) : projectsError ? (
-                <div className="rounded-lg bg-state-error-bg border border-state-error-border text-state-error p-3 text-xs flex items-start gap-2">
-                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-                  <span>{projectsError}</span>
-                </div>
-              ) : projects.length === 0 ? (
-                <div className="rounded-lg bg-surface-100 border border-dashed border-surface-300 p-4 text-center space-y-2">
-                  <p className="text-xs text-surface-600">No projects in your workspace yet.</p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="min-h-[44px]"
-                    onClick={() => setMode('create')}
-                  >
-                    <FolderPlus className="h-4 w-4 mr-1.5" />
-                    Create Your First Project
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <select
-                    id={projectSelectId}
-                    value={selectedProjectId}
-                    onChange={(e) => setSelectedProjectId(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 border border-border-control rounded-md text-sm bg-surface-50 text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
-                  >
-                    {projects.map((project) => (
-                      <option key={project.id} value={project.id}>
-                        {project.title}
-                        {linkedProjectIds.has(project.id) ? ' (Already linked)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                  {selectedProjectId && linkedProjectIds.has(selectedProjectId) && (
-                    <p className="text-xs text-state-success flex items-center gap-1.5">
-                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      This record is already linked to the selected project. Submitting adds an updated entry.
-                    </p>
-                  )}
-                </>
-              )}
-            </div>
+            <FormField
+              id={projectSelectId}
+              label="Select Project"
+              required
+              className="space-y-2"
+              labelClassName="text-sm font-medium text-surface-900 block"
+            >
+              {(controlProps) =>
+                isLoadingProjects ? (
+                  <div className="flex items-center gap-2 py-3 text-xs text-surface-600">
+                    <Loader2 className="h-4 w-4 animate-spin text-primary-600" aria-hidden="true" />
+                    Loading workspace projects...
+                  </div>
+                ) : projectsError ? (
+                  <div className="rounded-lg bg-state-error-bg border border-state-error-border text-state-error p-3 text-xs flex items-start gap-2">
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{projectsError}</span>
+                  </div>
+                ) : projects.length === 0 ? (
+                  <div className="rounded-lg bg-surface-100 border border-dashed border-surface-300 p-4 text-center space-y-2">
+                    <p className="text-xs text-surface-600">No projects in your workspace yet.</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="min-h-[44px]"
+                      onClick={() => setMode('create')}
+                    >
+                      <FolderPlus className="h-4 w-4 mr-1.5" />
+                      Create Your First Project
+                    </Button>
+                  </div>
+                ) : (
+                  <>
+                    <select
+                      {...controlProps}
+                      value={selectedProjectId}
+                      onChange={(e) => setSelectedProjectId(e.target.value)}
+                      className="w-full min-h-[44px] px-3 py-2 border border-border-control rounded-md text-sm bg-surface-50 text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                    >
+                      {projects.map((project) => (
+                        <option key={project.id} value={project.id}>
+                          {project.title}
+                          {linkedProjectIds.has(project.id) ? ' (Already linked)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                    {selectedProjectId && linkedProjectIds.has(selectedProjectId) && (
+                      <p className="text-xs text-state-success flex items-center gap-1.5">
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        This record is already linked to the selected project. Submitting adds an updated entry.
+                      </p>
+                    )}
+                  </>
+                )
+              }
+            </FormField>
           ) : (
-            <div className="space-y-1.5">
-              <label htmlFor={newProjectInputId} className="text-sm font-medium text-surface-900 block">
-                New Project Name <span className="text-state-error">*</span>
-              </label>
+            <FormField
+              id={newProjectInputId}
+              label="New Project Name"
+              required
+              labelClassName="text-sm font-medium text-surface-900 block"
+            >
               <input
-                id={newProjectInputId}
                 type="text"
-                required
                 value={newProjectTitle}
                 onChange={(e) => setNewProjectTitle(e.target.value)}
                 placeholder="e.g. ERF 1029 Feasibility Study"
                 className="w-full min-h-[44px] px-3 py-2 border border-border-control rounded-md text-sm bg-surface-50 text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
               />
-            </div>
+            </FormField>
           )}
 
           <div className="space-y-1.5">
