@@ -36,6 +36,8 @@
  *   Output: Rendered guest checkout card + monthly ZAR subscription cards
  *
  * CHANGE NOTES:
+ *   - 2026-12-29: Added id="pricing" anchor with hash scroll support for /pricing -> /#pricing
+ *     redirects and updated the tariff trust badge to FY2026/27 post-SAPOA uniform rates.
  *   - 2026-12-24: Published canonical ZAR monthly plans (Pilot Free, Pro R299/mo,
  *     Team R660/mo, Enterprise R1,990/mo) from listPublicPlans() with role-aware
  *     routing (/app/settings?tab=billing for billing admins, /sign-up for guests)
@@ -53,8 +55,7 @@
  * ============================================================
  */
 
-import React, { lazy, Suspense, useState } from "react";
-import { createPortal } from "react-dom";
+import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import { motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router";
@@ -67,6 +68,7 @@ import {
 import { useOptionalAuth } from "@/contexts/AuthContext";
 import { canManageBilling } from "@/lib/roles";
 import {
+  isPaidPlanTier,
   listPublicPlans,
   type SubscriptionPlanDefinition,
 } from "@/services/billing/planCatalog";
@@ -99,9 +101,13 @@ export function resolveSubscriptionPlanCta(
   plan: SubscriptionPlanDefinition,
   options: { isAuthenticated: boolean; isBillingAdmin: boolean }
 ): SubscriptionPlanCta {
+  const isPaid = isPaidPlanTier(plan.id);
+
   if (options.isBillingAdmin) {
     return {
-      to: "/app/settings?tab=billing",
+      to: isPaid
+        ? `/app/settings?tab=billing&plan=${encodeURIComponent(plan.id)}`
+        : "/app/settings?tab=billing",
       label: plan.monthlyPriceZar === 0 ? "Manage in Billing" : `Choose ${plan.name}`,
       note: "Self-serve PayFast checkout and VAT receipts in Settings > Billing.",
     };
@@ -116,7 +122,7 @@ export function resolveSubscriptionPlanCta(
   }
 
   return {
-    to: "/sign-up",
+    to: isPaid ? `/sign-up?plan=${encodeURIComponent(plan.id)}` : "/sign-up",
     label: plan.monthlyPriceZar === 0 ? "Start free pilot" : `Start with ${plan.name}`,
     note:
       plan.monthlyPriceZar === 0
@@ -151,11 +157,27 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
     hasPermission("manage_billing");
 
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const sectionRef = useRef<HTMLElement | null>(null);
   const publicPlans = listPublicPlans();
+
+  useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      window.location.hash === "#pricing" &&
+      typeof sectionRef.current?.scrollIntoView === "function"
+    ) {
+      sectionRef.current.scrollIntoView({
+        behavior: reduceMotion ? "auto" : "smooth",
+        block: "start",
+      });
+    }
+  }, [reduceMotion]);
 
   return (
     <section
-      className="relative z-10 border-t border-surface-900 bg-surface-950 py-24 px-4 sm:py-32 sm:px-6"
+      id="pricing"
+      ref={sectionRef}
+      className="relative z-10 scroll-mt-20 border-t border-surface-900 bg-surface-950 py-24 px-4 sm:py-32 sm:px-6"
       aria-labelledby="pricing-heading"
     >
       <div className="max-w-7xl mx-auto">
@@ -337,39 +359,24 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
 
         {/* Trust footer */}
         <div className="mt-12 flex flex-wrap items-center justify-center gap-4">
-          <GeoBadge label="FY2025 bands (this product's own table)" variant="open" />
+          <GeoBadge label="FY2026/27 post-SAPOA uniform rates" variant="open" />
           <GeoBadge label="EPSG:4326 · WGS84" variant="crs" />
           <GeoBadge label="SHA-256 report fingerprint" variant="tier" />
         </div>
       </div>
 
-      {checkoutOpen &&
-        (typeof document !== "undefined"
-          ? createPortal(
-              <Suspense fallback={null}>
-                <CommercialSnapshotCheckoutModal
-                  isOpen={checkoutOpen}
-                  onClose={() => setCheckoutOpen(false)}
-                  user={user}
-                  erfNumber=""
-                  suburb=""
-                  initialProfile="TIER_1_FACTUAL"
-                />
-              </Suspense>,
-              document.body
-            )
-          : (
-              <Suspense fallback={null}>
-                <CommercialSnapshotCheckoutModal
-                  isOpen={checkoutOpen}
-                  onClose={() => setCheckoutOpen(false)}
-                  user={user}
-                  erfNumber=""
-                  suburb=""
-                  initialProfile="TIER_1_FACTUAL"
-                />
-              </Suspense>
-            ))}
+      {checkoutOpen && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={checkoutOpen}
+            onClose={() => setCheckoutOpen(false)}
+            user={user}
+            erfNumber=""
+            suburb=""
+            initialProfile="TIER_1_FACTUAL"
+          />
+        </Suspense>
+      )}
     </section>
   );
 };

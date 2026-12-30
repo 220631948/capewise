@@ -13,7 +13,11 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { auth } from '@/lib/firebase';
-import { BillingPlansTab, type BillingPlansTabProps } from '@/components/settings/BillingPlansTab';
+import {
+  BillingPlansTab,
+  buildCancelConfirmationDescription,
+  type BillingPlansTabProps,
+} from '@/components/settings/BillingPlansTab';
 import { listPublicPlans } from '@/services/billing/planCatalog';
 
 async function withBillingTabDom(
@@ -134,29 +138,24 @@ describe('BillingPlansTab UI states', () => {
     );
   });
 
-  it('renders Resume Auto-Renewal when cancelAtPeriodEnd is true and calls POST /api/billing/subscription/resume', async () => {
+  it('displays remaining access date, canceled banner, and Resubscribe button calling POST /api/billing/create-checkout-session when status is canceled', async () => {
+    let checkoutPayload: Record<string, unknown> | null = null;
     let resumeCalled = false;
+    let redirectedUrl: string | null = null;
+    const futurePeriodEnd = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+
     const mockFetch: typeof fetch = async (input: any, init?: any) => {
       const url = String(input);
-      if (url.includes('/api/billing/subscription/resume') && init?.method === 'POST') {
+      if (url.includes('/api/billing/subscription/resume')) {
         resumeCalled = true;
+        return new Response('{}', { status: 409 });
+      }
+      if (url.includes('/api/billing/create-checkout-session') && init?.method === 'POST') {
+        checkoutPayload = JSON.parse(String(init.body || '{}'));
         return new Response(
           JSON.stringify({
-            success: true,
-            subscription: {
-              tenantId: 'tenant-1',
-              planId: 'pro',
-              status: 'active',
-              currentPeriodStart: '2026-12-01T00:00:00.000Z',
-              currentPeriodEnd: '2027-01-01T00:00:00.000Z',
-              exportQuota: 50,
-              exportsUsed: 10,
-              maxUsers: 5,
-              monthlyPriceZar: 299,
-              cancelAtPeriodEnd: false,
-              canceledAt: null,
-            },
-            message: 'Auto-renewal resumed.',
+            sessionId: 'pf_resub_1',
+            checkoutUrl: 'https://sandbox.payfast.co.za/eng/process?m_payment_id=pf_resub_1',
           }),
           { status: 200 }
         );
@@ -167,9 +166,9 @@ describe('BillingPlansTab UI states', () => {
             subscription: {
               tenantId: 'tenant-1',
               planId: 'pro',
-              status: 'active',
+              status: 'canceled',
               currentPeriodStart: '2026-12-01T00:00:00.000Z',
-              currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+              currentPeriodEnd: futurePeriodEnd,
               exportQuota: 50,
               exportsUsed: 10,
               maxUsers: 5,
@@ -191,29 +190,54 @@ describe('BillingPlansTab UI states', () => {
     };
 
     await withBillingTabDom(
-      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: true },
+      {
+        tenantId: 'tenant-1',
+        tenantName: 'Alpha',
+        canManageBilling: true,
+        onCheckoutRedirect: (url) => {
+          redirectedUrl = url;
+        },
+      },
       mockFetch,
       async ({ container }) => {
         const cancelBtn = container.querySelector('[data-testid="cancel-auto-renewal-btn"]');
-        const resumeBtn = container.querySelector('[data-testid="resume-auto-renewal-btn"]') as HTMLButtonElement | null;
+        const legacyResumeBtn = container.querySelector('[data-testid="resume-auto-renewal-btn"]');
+        const resubscribeBtn = container.querySelector('[data-testid="resubscribe-btn"]') as HTMLButtonElement | null;
+        const periodDate = container.querySelector('[data-testid="billing-period-date"]');
+        const canceledBanner = container.querySelector('[data-testid="billing-canceled-banner"]');
 
-        assert.equal(cancelBtn, null, 'Cancel button must be hidden when cancelAtPeriodEnd is true');
-        assert.ok(resumeBtn, 'Resume Auto-Renewal button must render when cancelAtPeriodEnd is true');
-        assert.match(resumeBtn.textContent || '', /Resume Auto-Renewal/);
+        assert.equal(cancelBtn, null, 'Cancel button must be hidden when subscription is canceled');
+        assert.equal(legacyResumeBtn, null, 'Broken Resume Auto-Renewal button must not render');
+        assert.ok(resubscribeBtn, 'Resubscribe button must render for canceled subscriptions');
+        assert.match(resubscribeBtn.textContent || '', /Resubscribe/);
+        assert.ok(periodDate, 'Remaining access date must render');
+        assert.match(periodDate.textContent || '', /Active until /);
+        assert.ok(canceledBanner, 'Canceled status banner must render');
+        assert.match(canceledBanner.textContent || '', /continue until/i);
+        assert.match(canceledBanner.textContent || '', /new PayFast checkout/i);
 
         await act(async () => {
-          resumeBtn.click();
+          resubscribeBtn.click();
           await Promise.resolve();
           await Promise.resolve();
         });
 
-        assert.equal(resumeCalled, true, 'Clicking Resume Auto-Renewal must invoke POST /api/billing/subscription/resume');
-        assert.ok(
-          container.querySelector('[data-testid="cancel-auto-renewal-btn"]'),
-          'Cancel button should reappear once auto-renewal is resumed'
+        assert.equal(resumeCalled, false, 'Clicking Resubscribe must never call /api/billing/subscription/resume');
+        assert.ok(checkoutPayload, 'Clicking Resubscribe must POST to /api/billing/create-checkout-session');
+        assert.equal(checkoutPayload?.planId, 'pro');
+        assert.equal(
+          redirectedUrl,
+          'https://sandbox.payfast.co.za/eng/process?m_payment_id=pf_resub_1'
         );
       }
     );
+  });
+
+  it('explains continued access until currentPeriodEnd and new checkout reactivation in the cancel confirmation dialog', () => {
+    const description = buildCancelConfirmationDescription('Pro', '2027-01-15T00:00:00.000Z');
+    assert.match(description, /stop immediately/i);
+    assert.match(description, /Pro paid access continues until/i);
+    assert.match(description, /new PayFast checkout/i);
   });
 
   it('renders read-only plan & quota summary for non-admin members without manage_billing jargon or invoices', async () => {
@@ -327,6 +351,76 @@ describe('BillingPlansTab UI states', () => {
         for (const th of headers) {
           assert.equal(th.getAttribute('scope'), 'col', `Header "${th.textContent}" must declare scope="col"`);
         }
+      }
+    );
+  });
+
+  it('renders companion /pilot link when PSP is unconfigured and highlights requested plan card for billing admins only', async () => {
+    const mockFetch: typeof fetch = async (input: any) => {
+      const url = String(input);
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'free',
+              status: 'active',
+              currentPeriodStart: null,
+              currentPeriodEnd: null,
+              exportQuota: 5,
+              exportsUsed: 0,
+              maxUsers: 2,
+              monthlyPriceZar: 0,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 1, maxUsers: 2 },
+            plans: listPublicPlans(),
+            pspConfigured: false,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    await withBillingTabDom(
+      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: true, highlightedPlanId: 'team' },
+      mockFetch,
+      async ({ container }) => {
+        const bannerLink = container.querySelector(
+          '[data-testid="billing-psp-banner-pilot-link"]'
+        ) as HTMLAnchorElement | null;
+        assert.ok(bannerLink, 'PSP unconfigured banner must include a companion /pilot link');
+        assert.equal(
+          bannerLink.getAttribute('href'),
+          '/pilot?intent=team_workspace&source=billing_plans'
+        );
+
+        const teamCard = container.querySelector('[data-testid="plan-card-team"]');
+        const proCard = container.querySelector('[data-testid="plan-card-pro"]');
+        assert.equal(teamCard?.getAttribute('data-highlighted'), 'true');
+        assert.equal(proCard?.getAttribute('data-highlighted'), null);
+        assert.ok(
+          container.querySelector('[data-testid="plan-highlighted-badge-team"]'),
+          'Highlighted paid plan card must render Selected badge for billing admins'
+        );
+      }
+    );
+
+    await withBillingTabDom(
+      { tenantId: 'tenant-1', tenantName: 'Alpha', canManageBilling: false, highlightedPlanId: 'team' },
+      mockFetch,
+      async ({ container }) => {
+        const teamCard = container.querySelector('[data-testid="plan-card-team"]');
+        assert.equal(
+          teamCard?.getAttribute('data-highlighted'),
+          null,
+          'Read-only members must not see highlighted billing upgrade cards'
+        );
+        assert.equal(container.querySelector('[data-testid="plan-highlighted-badge-team"]'), null);
       }
     );
   });

@@ -129,9 +129,9 @@ describe('GuestMapTip', () => {
     useOverlayRegistry.setState({
       isMobileSheetOpen: false,
       activeMajorOverlay: 'none',
+      activeControlFlyout: 'none',
       isModalLocked: false,
       isGuestMapTipVisible: false,
-      isControlFlyoutOpen: false,
     });
   });
 
@@ -269,13 +269,25 @@ describe('GuestMapTip', () => {
     assert.equal(useOverlayRegistry.getState().isGuestMapTipVisible, true);
 
     await act(async () => {
-      useOverlayRegistry.getState().setControlFlyoutOpen(true);
+      useOverlayRegistry.getState().setActiveControlFlyout('basemap-flyout');
     });
     assert.equal(container.querySelector('[data-overlay-id="guest-map-tip"]'), null);
     assert.equal(useOverlayRegistry.getState().isGuestMapTipVisible, false);
 
     await act(async () => {
-      useOverlayRegistry.getState().setControlFlyoutOpen(false);
+      useOverlayRegistry.getState().setActiveControlFlyout('none');
+    });
+    assert.ok(container.querySelector('[data-overlay-id="guest-map-tip"]'));
+    assert.equal(useOverlayRegistry.getState().isGuestMapTipVisible, true);
+
+    await act(async () => {
+      useOverlayRegistry.getState().setActiveControlFlyout('viewpoints-3d-flyout');
+    });
+    assert.equal(container.querySelector('[data-overlay-id="guest-map-tip"]'), null);
+    assert.equal(useOverlayRegistry.getState().isGuestMapTipVisible, false);
+
+    await act(async () => {
+      useOverlayRegistry.getState().setActiveControlFlyout('none');
     });
     assert.ok(container.querySelector('[data-overlay-id="guest-map-tip"]'));
     assert.equal(useOverlayRegistry.getState().isGuestMapTipVisible, true);

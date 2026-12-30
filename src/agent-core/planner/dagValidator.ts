@@ -45,6 +45,9 @@
 
 import type { AgentPlan, AgentPlanStep } from '../types';
 import { REGISTERED_TOOL_NAMES } from '../tools/registry';
+import { validateBbox, validateCoordinates } from './spatialValidation';
+
+export { validateBbox, validateCoordinates };
 
 /**
  * Tools the DAG planner may emit. Derived from the registry's single source of
@@ -64,17 +67,13 @@ export interface DagValidationResult {
   plan?: AgentPlan;
 }
 
-export function validateCoordinates(lng: number, lat: number): string | null {
-  if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
-    return 'Coordinates must be finite numbers';
-  }
-  if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
-    return `Coordinates [${lng}, ${lat}] exceed EPSG:4326 range [-180..180, -90..90]`;
-  }
-  if (Math.abs(lng) < 1e-7 && Math.abs(lat) < 1e-7) {
-    return 'Null-Island coordinates [0,0] are rejected by spatial guardrail';
-  }
-  return null;
+function isStepReference(value: unknown): boolean {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    '$step' in (value as Record<string, unknown>)
+  );
 }
 
 function scanObjectForCoordinates(obj: unknown): string | null {
@@ -91,6 +90,10 @@ function scanObjectForCoordinates(obj: unknown): string | null {
     }
   } else {
     const record = obj as Record<string, unknown>;
+    if ('bbox' in record && record.bbox !== undefined && !isStepReference(record.bbox)) {
+      const err = validateBbox(record.bbox);
+      if (err) return err;
+    }
     if (
       ('lng' in record || 'longitude' in record) &&
       ('lat' in record || 'latitude' in record)
@@ -100,7 +103,8 @@ function scanObjectForCoordinates(obj: unknown): string | null {
       const err = validateCoordinates(lng, lat);
       if (err) return err;
     }
-    for (const val of Object.values(record)) {
+    for (const [key, val] of Object.entries(record)) {
+      if (key === 'bbox') continue;
       const err = scanObjectForCoordinates(val);
       if (err) return err;
     }

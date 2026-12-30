@@ -47,6 +47,9 @@
  *     slide-over sheets on mobile/tablet. Dispatches capewise:map:resize events.
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Refactored closeLeftSheetAndRestoreFocus to delegate to the
+ *     shared useFocusRestoration hook so mobile and desktop drawers share one
+ *     focus-restoration implementation.
  *   - 2026-11-30 (a11y restoration): the <1024px discovery bottom sheet had lost
  *     the keyboard semantics of the portalled dialog it replaced — no
  *     role="dialog", Escape did not close it, Tab focus escaped into the obscured
@@ -119,6 +122,7 @@ import { ChevronRight, Layers, X } from 'lucide-react';
 import { ResizePresetMenu } from '@/components/ui';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
+import { useFocusRestoration } from '@/hooks/useFocusRestoration';
 
 /**
  * Client-safe layout effect that runs synchronously before browser paint on client,
@@ -470,8 +474,8 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   const [isMounted, setIsMounted] = useState(false);
   const { isMapFullscreen } = useTheme();
   const isGuestMapTipVisible = useOverlayRegistry((s) => s.isGuestMapTipVisible);
+  const activeControlFlyout = useOverlayRegistry((s) => s.activeControlFlyout);
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
-  const isControlFlyoutOpen = useOverlayRegistry((s) => s.isControlFlyoutOpen);
 
   // Responsive breakpoint tracking (desktop: >=1024px; mobile/tablet: <1024px)
   const [isDesktop, setIsDesktop] = useState(true);
@@ -513,9 +517,8 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
   // Mobile/tablet (<1024px) sheet keyboard semantics. The bottom-sheet rebuild
   // (RESP-001/002) replaced the portalled Radix dialog and lost its Escape /
-  // focus-containment / focus-return contract; these refs restore it.
+  // focus-containment / focus-return contract; this ref coordinates it with useFocusRestoration.
   const mobileSheetRef = useRef<HTMLDivElement | null>(null);
-  const mobileSheetReturnFocusRef = useRef<HTMLElement | null>(null);
 
   // Local imperative refs if external ones are not supplied
   const internalLeftPanelRef = useRef<PanelImperativeHandle | null>(null);
@@ -653,44 +656,26 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
   const isLeftSheetModal = isLeftSheetOpen && leftSnap !== 'peek';
 
   /**
-   * Closes the mobile/tablet discovery sheet and returns focus to its trigger.
-   * The reopen affordance unmounts with the sheet and remounts as a fresh DOM
-   * node, so the stored node is detached by the time React runs the close
-   * effect — poll for the live trigger across a few frames instead.
+   * Closes the mobile/tablet discovery sheet and returns focus to its trigger
+   * via the shared useFocusRestoration hook. The reopen affordance unmounts
+   * with the sheet and remounts as a fresh DOM node, so preferFallback +
+   * deferToAnimationFrame polls briefly for the live trigger across frames.
    */
+  const { restoreFocus: restoreLeftSheetFocus } = useFocusRestoration({
+    isOpen: isLeftSheetOpen,
+    containerRef: mobileSheetRef,
+    initialFocusSelector:
+      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+    focusOnOpen: 'always',
+    fallbackFocus: 'button[aria-label="Open discovery panel"]',
+    preferFallback: true,
+    maxFallbackFrames: 6,
+  });
+
   const closeLeftSheetAndRestoreFocus = useCallback(() => {
     effectiveToggleLeft?.();
-    const restore = (attempt: number): void => {
-      const live = document.querySelector<HTMLElement>('button[aria-label="Open discovery panel"]');
-      const stored = mobileSheetReturnFocusRef.current;
-      const target =
-        live ?? (stored && document.contains(stored) ? stored : null);
-      if (target) {
-        target.focus();
-        return;
-      }
-      if (attempt < 6) requestAnimationFrame(() => restore(attempt + 1));
-    };
-    requestAnimationFrame(() => restore(0));
-  }, [effectiveToggleLeft]);
-
-  useEffect(() => {
-    if (!isLeftSheetOpen) {
-      mobileSheetReturnFocusRef.current = null;
-      return;
-    }
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-    if (previouslyFocused && !mobileSheetRef.current?.contains(previouslyFocused)) {
-      mobileSheetReturnFocusRef.current = previouslyFocused;
-    }
-    const sheet = mobileSheetRef.current;
-    if (sheet) {
-      const firstFocusable = sheet.querySelector<HTMLElement>(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-      );
-      firstFocusable?.focus();
-    }
-  }, [isLeftSheetOpen]);
+    restoreLeftSheetFocus({ deferToAnimationFrame: true });
+  }, [effectiveToggleLeft, restoreLeftSheetFocus]);
 
   useEffect(() => {
     if (!isLeftSheetOpen) return;
@@ -1074,7 +1059,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
 
         {/* Mobile reopen affordance: both sheets collapsed leaves the map alone with no way back.
             A single docked button per sheet restores the previous breakpoint's arrangement. */}
-        {!isDetailOpen && !isMapFullscreen && !isMobileSheetOpen && !isControlFlyoutOpen && (
+        {!isDetailOpen && !isMapFullscreen && !isMobileSheetOpen && activeControlFlyout === 'none' && (
           <div
             data-overlay-id="mobile-reopen-dock"
             className={cn(
@@ -1538,11 +1523,11 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                     if (!isSidebarOpen) onToggleSidebar?.();
                     triggerMapResize();
                   }}
-                  className="absolute left-2 top-3 z-[var(--z-tool-strip,30)] flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl bg-surface-900/90 text-surface-200 hover:text-white border border-surface-800 shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="absolute left-2 top-3 z-[var(--z-tool-strip,30)] flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl bg-elevated/90 text-fg-secondary hover:text-fg-primary border border-border-default shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   title="Expand Navigation Sidebar"
                   aria-label="Expand Navigation Sidebar"
                 >
-                  <ChevronRight className="w-4 h-4 text-primary-400" />
+                  <ChevronRight className="w-4 h-4 text-primary-600 dark:text-primary-400" />
                 </button>
               )}
 
