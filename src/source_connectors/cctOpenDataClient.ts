@@ -41,6 +41,9 @@
  *     Normalized GeoJSON FeatureCollection or enriched Live ERF Record
  *
  * CHANGE NOTES:
+ *   - 2026-12-28: Threaded optional `{ signal?: AbortSignal }` through
+ *     `searchCCTParcels` to `proxiedFetch`, rethrowing aborts instead of
+ *     masking them as empty FeatureCollections.
  *   - 2026-11-27: (ADM-001) proxiedFetch no longer falls back to
  *     'http://localhost:3000'. Without a configured base it throws a descriptive
  *     error instead of silently proxying municipal lookups to a developer machine;
@@ -497,9 +500,15 @@ async function proxiedFetch(url: string, options: RequestInit = {}): Promise<any
   try {
     return await fetchJson(targetUrl, options);
   } catch (error) {
-    // Propagate aborts so a bounded deadline (AbortSignal.timeout) actually
-    // stops the lookup instead of being masked as an empty result.
-    if (error instanceof Error && error.name === 'AbortError') throw error;
+    // Propagate aborts so a bounded deadline (AbortSignal.timeout) or caller
+    // cancellation actually stops the lookup instead of being masked as an empty result.
+    if (
+      options.signal?.aborted ||
+      (error instanceof Error && error.name === 'AbortError') ||
+      (typeof DOMException !== 'undefined' && error instanceof DOMException && error.name === 'AbortError')
+    ) {
+      throw error;
+    }
     return { type: "FeatureCollection", features: [] };
   }
 }
@@ -1276,7 +1285,7 @@ export async function queryCCTParcelById(objectId: string, options: { signal?: A
   }
 }
 
-export async function searchCCTParcels(searchTerm: string) {
+export async function searchCCTParcels(searchTerm: string, options: { signal?: AbortSignal } = {}) {
   const cleanTerm = searchTerm.trim();
   // VQ-005: escape single quotes so user input cannot break out of the ArcGIS
   // REST WHERE string literal (classic WHERE-clause injection).
@@ -1308,24 +1317,28 @@ export async function searchCCTParcels(searchTerm: string) {
   }
 
   const isNumeric = /^\d+$/.test(cleanTerm);
-  let where = `TAG_VALUE LIKE '${escapedTerm.toUpperCase()}%' OR Town_name LIKE '${escapedTerm.toUpperCase()}%'`;
-  if (isNumeric) {
-    where = `TAG_VALUE = '${escapedTerm}'`;
-  } else {
-    where = `Town_name LIKE '${escapedTerm.toUpperCase()}%' OR MUNICNAME LIKE '${escapedTerm.toUpperCase()}%'`;
-  }
+  const where = isNumeric
+    ? `PRTY_NMBR = '${escapedTerm}'`
+    : `OFC_SBRB_NAME LIKE '${escapedTerm.toUpperCase()}%' OR ALT_NAME LIKE '${escapedTerm.toUpperCase()}%'`;
   
   const url = `${CCT_OPEN_DATA_CONFIG.parcelsEndpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outFields=${PARCEL_OUT_FIELDS}&returnGeometry=true&resultRecordCount=10`;
   
   try {
-    const data = await proxiedFetch(url);
+    const data = await proxiedFetch(url, options);
     const normalized = normalizeGeoJSON(data);
     geoJsonQueryCache.set(cacheKey, normalized);
     if (normalized?.features?.length > 0) {
       writeThroughLiveFeatures(normalized.features, 'cct-search');
     }
     return normalized;
-  } catch {
+  } catch (error) {
+    if (
+      options.signal?.aborted ||
+      (error instanceof Error && error.name === 'AbortError') ||
+      (typeof DOMException !== 'undefined' && error instanceof DOMException && error.name === 'AbortError')
+    ) {
+      throw error;
+    }
     return { type: "FeatureCollection", features: [] };
   }
 }
