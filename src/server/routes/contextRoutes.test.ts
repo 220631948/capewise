@@ -418,11 +418,7 @@ function stubAirQualityUpstream(opts: {
   stationLon: number;
   ageMs: number;
   sensors?: Array<{ id: number | string; parameter: { name: string; units?: string } }>;
-  latestResults?: Array<{
-    sensorsId: number | string;
-    value: number | null;
-    datetime?: { utc: string };
-  }>;
+  latestResults?: unknown[];
 }) {
   const iso = STATION_ISO(opts.ageMs);
   const sensors = opts.sensors ?? [
@@ -445,7 +441,7 @@ function stubAirQualityUpstream(opts: {
     {
       json: {
         results: [{
-          id: 'loc-1',
+          id: 2178,
           name: 'Cape Town Station',
           coordinates: { latitude: opts.stationLat, longitude: opts.stationLon },
           sensors,
@@ -487,7 +483,7 @@ test('air-quality merges a fresh OpenAQ station within 10km and promotes the bad
     };
 
     assert.equal(body.status, 'available');
-    assert.equal(body.measured.stationId, 'loc-1');
+    assert.equal(body.measured.stationId, 2178);
     assert.equal(body.measured.stationName, 'Cape Town Station');
     assert.equal(body.measured.distanceKm, 0);
     assert.deepEqual(
@@ -507,7 +503,56 @@ test('air-quality merges a fresh OpenAQ station within 10km and promotes the bad
 
     assert.equal(calls.length, 3, 'modelled + location + latest = three upstream calls');
     assert.match(calls[1], /^https:\/\/api\.openaq\.org\/v3\/locations\?coordinates=-33\.92,18\.42&radius=10000/);
-    assert.match(calls[2], /^https:\/\/api\.openaq\.org\/v3\/locations\/loc-1\/latest\?parameters=pm25,pm10,no2,o3,so2,co,bc$/);
+    assert.match(calls[2], /^https:\/\/api\.openaq\.org\/v3\/locations\/2178\/latest$/);
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+test('air-quality keeps commercial-modelled badge when OpenAQ v3 returns zero mappable pollutant readings or legacy v2 shape', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  process.env.OPEN_METEO_API_KEY = 'TEST_OM_KEY';
+  try {
+    await start(unusedProvider);
+
+    // 1. Unmapped sensorsId -> zero finite pollutant readings
+    stubAirQualityUpstream({
+      stationLat: -33.92,
+      stationLon: 18.42,
+      ageMs: 60 * 60 * 1000,
+      latestResults: [
+        { datetime: { utc: STATION_ISO(60 * 60 * 1000) }, value: 99, sensorsId: 999999, locationsId: 2178 },
+      ],
+    });
+    const unmappedRes = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(unmappedRes.status, 200);
+    const unmappedBody = (await unmappedRes.json()) as {
+      measured: null;
+      evidenceBadge: { tier: number; label: string; source: string };
+    };
+    assert.equal(unmappedBody.measured, null, 'unmapped sensorsId must not emit measured station');
+    assert.deepEqual(unmappedBody.evidenceBadge, { tier: 1, label: 'commercial-modelled', source: 'open-meteo-air-quality' });
+
+    // 2. Removed OpenAQ v2 nested measurements[] shape -> rejected by Zod schema
+    stubAirQualityUpstream({
+      stationLat: -33.92,
+      stationLon: 18.42,
+      ageMs: 60 * 60 * 1000,
+      latestResults: [
+        {
+          datetime: { utc: STATION_ISO(60 * 60 * 1000) },
+          measurements: [{ parameter: 'pm25', value: 11.3 }],
+        },
+      ],
+    });
+    const legacyRes = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(legacyRes.status, 200);
+    const legacyBody = (await legacyRes.json()) as {
+      measured: null;
+      evidenceBadge: { tier: number; label: string; source: string };
+    };
+    assert.equal(legacyBody.measured, null, 'legacy v2 nested measurements must be rejected');
+    assert.deepEqual(legacyBody.evidenceBadge, { tier: 1, label: 'commercial-modelled', source: 'open-meteo-air-quality' });
   } finally {
     delete process.env.OPENAQ_API_KEY;
   }
