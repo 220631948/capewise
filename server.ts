@@ -2922,7 +2922,7 @@ async function startServer() {
     });
   };
 
-  app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res, next) => {
+  app.post('/api/admin/invite', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), async (req, res, next) => {
     const { identity } = (req as AuthedRequest).auth;
     const isSuper = identity.isSuperAdmin;
     const { email, role } = (req.body ?? {}) as { email?: string; role?: string };
@@ -2991,7 +2991,7 @@ async function startServer() {
     logAuditEvent: writeForcePasswordResetAuditEvent,
   });
 
-  app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);
+  app.post('/api/admin/force-password-reset', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), forcePasswordResetHandler);
 
   const enrichPropertyContextHandler = createEnrichPropertyContextHandler({ getDb });
   app.post('/api/property/context/enrich', requireAuth(), (req, res, next) =>

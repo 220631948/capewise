@@ -701,8 +701,8 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
     );
     app.post(
       '/api/admin/invite',
-      createRequireRole(['tenant_admin', 'owner'], authDeps),
       testInviteLimiter,
+      createRequireRole(['tenant_admin', 'owner'], authDeps),
       adminInviteHandler
     );
 
@@ -993,6 +993,15 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
       });
       assert.equal(rateLimitedInvite.status, 429);
       assert.equal(rateLimitedInvite.body.code, 'RATE_LIMITED');
+
+      // Rate limiter runs before authorization so unauthenticated bursts are throttled too
+      const unauthedRateLimitedInvite = await postJson('/api/admin/invite', 'invalid-token', {
+        email: 'seventh@shared.test',
+        role: 'standard_user',
+        tenantId: 'tenant_shared',
+      });
+      assert.equal(unauthedRateLimitedInvite.status, 429);
+      assert.equal(unauthedRateLimitedInvite.body.code, 'RATE_LIMITED');
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
@@ -1008,13 +1017,13 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
     assert.match(src, /\/api\/view-as\/tenant-dashboard/);
     assert.match(
       src,
-      /app\.post\(\s*'\/api\/admin\/invite'\s*,\s*adminRequireRole\(\['tenant_admin',\s*'owner'\]\)\s*,\s*adminWriteLimiter/,
-      'POST /api/admin/invite must mount adminWriteLimiter'
+      /app\.post\(\s*'\/api\/admin\/invite'\s*,\s*adminWriteLimiter\s*,\s*adminRequireRole\(\['tenant_admin',\s*'owner'\]\)/,
+      'POST /api/admin/invite must mount adminWriteLimiter before adminRequireRole'
     );
     assert.match(
       src,
-      /app\.post\(\s*'\/api\/admin\/force-password-reset'\s*,\s*adminRequireRole\(\['tenant_admin',\s*'owner'\]\)\s*,\s*adminWriteLimiter/,
-      'POST /api/admin/force-password-reset must mount adminWriteLimiter'
+      /app\.post\(\s*'\/api\/admin\/force-password-reset'\s*,\s*adminWriteLimiter\s*,\s*adminRequireRole\(\['tenant_admin',\s*'owner'\]\)/,
+      'POST /api/admin/force-password-reset must mount adminWriteLimiter before adminRequireRole'
     );
     const handlersSrc = readRepoFile('src/server/routes/adminTargetHandlers.ts');
     assert.ok(

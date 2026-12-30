@@ -349,5 +349,29 @@ test('Tenant branding routes must apply rate limiting before authorization middl
   }
 });
 
+test('Admin invite and force-password-reset routes must apply rate limiting before authorization middleware (CodeQL js/missing-rate-limiting)', () => {
+  const adminRoutes = [
+    { method: 'post', path: '/api/admin/invite', authPrefix: 'adminRequireRole(' },
+    { method: 'post', path: '/api/admin/force-password-reset', authPrefix: 'adminRequireRole(' },
+  ];
+
+  for (const route of adminRoutes) {
+    const args = getRouteMiddlewareArgs(serverContent, route.method, route.path);
+    assert.ok(args !== null, `Route ${route.method.toUpperCase()} ${route.path} must exist in server.ts`);
+
+    const authIdx = args.findIndex((arg) => arg.startsWith(route.authPrefix));
+    assert.ok(
+      authIdx >= 0,
+      `${route.method.toUpperCase()} ${route.path} must include ${route.authPrefix} middleware. Got: ${args.join(', ')}`
+    );
+
+    const limiterIdx = args.findIndex((arg) => /Limiter$/.test(arg));
+    assert.ok(
+      limiterIdx >= 0 && limiterIdx < authIdx,
+      `${route.method.toUpperCase()} ${route.path} must apply a rate limiter before ${route.authPrefix} (limiterIdx=${limiterIdx}, authIdx=${authIdx}). Got: ${args.join(', ')}`
+    );
+  }
+});
+
 
 
