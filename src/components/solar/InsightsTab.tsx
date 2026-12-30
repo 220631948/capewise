@@ -23,7 +23,8 @@
  *   Insights tab of /app/solar. Paid, authenticated, entitlement-gated.
  *
  * CHANGE NOTES:
- *   - 2026-12-29: Wired saved tenant sites (/api/solar/sites), CSV meter load import
+ *   - 2026-12-29: Wired saved tenant sites (/api/solar/sites) with coordinates &
+ *     estimatedCapexZar propagation + HTTP 402 checkout handling, CSV meter load import
  *     (/api/solar/load/parse) with derived interval dispatch pass-through, tariff plans
  *     and staleness alerts (/api/solar/tariffs/plans, /api/solar/tariffs/staleness),
  *     selectable tariffClass, and configurable mid-life battery replacement costs.
@@ -69,7 +70,7 @@ import { ProvenanceBadge } from '@/components/ui/SourceBadge';
 import { COMMERCIAL_CHECKOUT_EVENT } from '@/layouts/useCommercialCheckoutRouting';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { auth } from '@/lib/firebase';
-import type { SolarSite } from '@/types/solar';
+import type { Position2D, SolarSite } from '@/types/solar';
 import type {
   CustomerTariffClass,
   IntervalDispatchInput,
@@ -118,6 +119,7 @@ interface ParsedCustomerLoadState {
 interface AssessmentResultState {
   siteId: string;
   siteName: string | null;
+  coordinates: Position2D | null;
   isAdHocSynthetic: boolean;
   usedCustomerLoad: boolean;
   tariffClass: SelectableTariffClass;
@@ -302,7 +304,21 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
         if (sitesRes.status === 'fulfilled' && sitesRes.value.ok) {
           const payload = await sitesRes.value.json().catch(() => ({}));
           if (active && Array.isArray(payload?.sites)) {
-            setSites(payload.sites as SolarSite[]);
+            const list = payload.sites as SolarSite[];
+            setSites(list);
+            setSelectedSiteId((prev) => {
+              if (prev && list.some((s) => s.id === prev)) return prev;
+              const defaultSite = list[0];
+              if (defaultSite?.roofCaptures?.[0]) {
+                const firstRoof = defaultSite.roofCaptures[0];
+                setConfig((cfg) => ({
+                  ...cfg,
+                  azimuth: firstRoof.azimuthDegrees,
+                  tilt: firstRoof.pitchDegrees,
+                }));
+              }
+              return defaultSite?.id ?? '';
+            });
           }
         }
 
@@ -520,6 +536,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
     setAssessmentError(null);
     setDownloadError(null);
     const runSiteId = selectedSiteId || `assessment_${crypto.randomUUID().slice(0, 8)}`;
+    const activeCoordinates = activeSite?.centerCoordinate ?? null;
     const isAdHocSynthetic = !selectedSiteId || !parsedLoad;
     setAssessmentId(runSiteId);
     setStageProgress('Running two-branch CoCT & Eskom dispatch simulation…');
@@ -582,6 +599,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
       setAssessmentResult({
         siteId: runSiteId,
         siteName: activeSite?.name ?? null,
+        coordinates: activeCoordinates,
         isAdHocSynthetic,
         usedCustomerLoad: Boolean(parsedLoad),
         tariffClass: config.tariffClass,
@@ -601,7 +619,7 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
   };
 
   const downloadReport = async (format: 'plain' | 'sealed') => {
-    if (format === 'sealed' && !entitled) {
+    const dispatchCheckoutEvent = () => {
       if (typeof window !== 'undefined') {
         window.dispatchEvent(
           new CustomEvent(COMMERCIAL_CHECKOUT_EVENT, {
@@ -609,6 +627,10 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
           })
         );
       }
+    };
+
+    if (format === 'sealed' && !entitled) {
+      dispatchCheckoutEvent();
       return;
     }
 
@@ -622,7 +644,10 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
         assessmentId ||
         `assessment_${crypto.randomUUID().slice(0, 8)}`;
       const simPayload = buildSimulationPayload(siteId);
-      const estimatedCapexZar = estimateSystemCapexZar(config.systemKwp, config.batteryKwh);
+      const estimatedCapexZar =
+        assessmentResult?.estimatedCapexZar ??
+        estimateSystemCapexZar(config.systemKwp, config.batteryKwh);
+      const coordinates = activeSite?.centerCoordinate ?? assessmentResult?.coordinates ?? null;
       const batteryReplacement = buildBatteryReplacementSpec();
 
       const response = await fetch(resolveApiUrl('/api/solar/reports/dossier'), {
@@ -630,13 +655,23 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
         headers,
         body: JSON.stringify({
           ...simPayload,
-          tier: format === 'sealed' ? 'SEALED' : 'PLAIN',
+          ...(coordinates ? { coordinates } : {}),
           systemCapexZar: estimatedCapexZar,
+          tier: format === 'sealed' ? 'SEALED' : 'PLAIN',
           ...(batteryReplacement ? { batteryReplacement } : {}),
         }),
       });
 
       const payload = await response.json().catch(() => ({}));
+      if (response.status === 402) {
+        setEntitled(false);
+        setDownloadError(
+          payload?.error || 'An active paid plan with remaining export quota is required for sealed reports.'
+        );
+        dispatchCheckoutEvent();
+        return;
+      }
+
       if (!response.ok || typeof payload?.pdfBase64 !== 'string' || payload.pdfBase64.length === 0) {
         throw new Error(payload?.error || `Report generation failed (HTTP ${response.status}).`);
       }
@@ -830,7 +865,6 @@ export const InsightsTab: React.FC<InsightsTabProps> = ({
               )}
             </div>
           </div>
-
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-2">
               <label htmlFor="insights-system-kwp" className="text-xs font-semibold text-surface-600 uppercase tracking-wider">
