@@ -422,7 +422,14 @@ import { mergeParcelGeometries } from "@/services/siteAssemblyService";
 
 import { useOSINTVerification } from "@/hooks/useOSINTVerification";
 import { useImportedGeoJsonLayers } from "@/hooks/useImportedGeoJsonLayers";
-import { sectionalTitleStore } from "@/services/property/SectionalTitleStore";
+import { useOptionalAuth } from "@/contexts/AuthContext";
+import type {
+  SectionalSchemeRecord,
+  SectionalUnitRecord,
+  SectionalSchemeSummaryResponse,
+  SectionalSchemeDetailResponse,
+  PqIntegrityStatus,
+} from "@/types/sectionalTitle";
 import { useEntitlement } from "@/hooks/useEntitlement";
 import { useBookmarks, type Bookmark as BookmarkItem } from "@/hooks/useBookmarks";
 import { useToast } from "@/components/ui/useToast";
@@ -446,7 +453,6 @@ import {
   useOverlayRegistry,
   forwardHudExclusiveExpandWindowEvent,
 } from "@/store/overlayRegistryStore";
-import { GuestMapTip } from "@/components/map/GuestMapTip";
 
 // Performance-optimized GIS modules: deferred / lazy-loaded to protect LCP and eliminate initial main-thread blocking
 const SuburbBoundaryLayer = lazy(() => import("@/components/map/SuburbBoundaryLayer"));
@@ -523,6 +529,17 @@ import { findCapeTownViewpoint, type Viewpoint } from "./map/capeTownViewpoints"
 import { getViewportBBox } from "@/utils/getViewportBBox";
 import { isFeatureInBBox, computeAABB } from "@/utils/spatialFilter";
 import { queryScopedRenderedFeatures } from "@/utils/scopedViewportQuery";
+import {
+  computeViewportAggregates,
+  extractScopedParcelFeatures,
+  isValidWgs84Point,
+  normalizeParcelLookupKey,
+  normalizeSuburbLookupKey,
+  scrubParcelProperties,
+  type CachedParcelFocusTarget,
+  type MarketChatViewportStats,
+} from "@/utils/marketChatViewport";
+import { computeValidatedSuburbBbox, fetchSuburbForAreaId } from "@/utils/suburbLookup";
 import type { ExportMapContext } from "@/components/map/ExportDataModal";
 import { useSpatialSelection, type SelectionMode } from "@/hooks/useSpatialSelection";
 import { useParametricBuffer } from "@/hooks/useParametricBuffer";
@@ -596,6 +613,9 @@ import {
   buildMapShareUrl,
 } from './map/useMapSessionBinding';
 import { useMapViewportState, INITIAL_VIEW_STATE } from './map/useMapViewportState';
+import { resolveMapGlyphsUrl } from '@/utils/mapGlyphsConfig';
+import { reportMapLibreError } from '@/utils/maplibreErrorClassifier';
+import type { MapResilienceSnapshot } from '@/hooks/useMapResilience';
 
 export {
   peekPlanningOverlayServices,
@@ -620,7 +640,7 @@ import { MapWorkspaceProvider } from './map/MapWorkspaceContext';
 import { MapSearchZone } from './map/MapSearchZone';
 import { MapWorkbenchActions } from './map/MapWorkbenchActions';
 import { MapToolsZone } from './map/MapToolsZone';
-import { MapStatusZone } from './map/MapStatusZone';
+import { MapStatusZone, MapTopLeftHud } from './map/MapStatusZone';
 import {
   deriveDefaultBaseMap,
   hasPersistedLocalBaseMap,
@@ -644,7 +664,7 @@ export {
  * requested the mode — so both the click handler and the post-mount flush share this
  * one mapping.
  */
-import { applyDrawModeToControl } from './map/mapDrawModeControl';
+import { applyDrawModeToControl, toMapboxDrawMode } from './map/mapDrawModeControl';
 import {
   parseImportLayerParam,
   mergeImportLayerIntoActiveLayers,
@@ -1542,11 +1562,11 @@ export const MapPage = () => {
     setParcelLookupError(null);
   }, [drawMode, setParcelLookupError]);
 
-  // === PBI-015: Sectional Title Unit Disambiguation ===
-  // The signing-in tenant's demo scheme was seeded on first sign-in
-  // (AuthContext). Enrich the selected parcel with its scheme so the
-  // RightDetailDrawer 'Scheme Units' tab mounts, and expose the unit
-  // roster for SectionalUnitsLayer's clustered markers.
+  // === Sectional Title Unit Disambiguation (Live PostgreSQL API) ===
+  // Resolve the selected parcel's sectional scheme via /api/parcels/:parcelId/sectional-scheme
+  // and fetch the authoritative unit roster + GV2025 roll valuations from
+  // /api/schemes/:schemeId/units for Pro-entitled users.
+  const optionalAuth = useOptionalAuth();
   const {
     isEntitled: sectionalRosterPurchased,
   } = useEntitlement({
@@ -1556,32 +1576,110 @@ export const MapPage = () => {
     featureKey: 'sectional-units',
   });
 
-  const sectionalSchemeRecord = useMemo(() => {
-    if (!selectedErf || !profile?.tenantId) return null;
-    try {
-      const parcelKey = String(
-        (selectedErf as any).sg26Code ?? selectedErf.erfNumber ?? selectedErf.id
-      );
-      const scheme = sectionalTitleStore.getSchemeByParentErf(parcelKey, profile.tenantId);
-      if (!scheme) return null;
-      return { ...scheme, sections: sectionalTitleStore.getSectionsBySchemeId(scheme.id) };
-    } catch (err) {
-      console.warn('[MapPage] Sectional scheme resolution failed:', err);
-      return null;
-    }
-  }, [selectedErf, profile?.tenantId]);
-
-  const sectionalUnits = useMemo(
-    () => sectionalSchemeRecord?.sections ?? [],
-    [sectionalSchemeRecord]
-  );
-
   // Mirror SectionalUnitsTab's tier logic: non-standard roles (tenant_admin,
   // super_admin) count as Pro; otherwise a purchased per-parcel entitlement
   // unlocks the roster. Standard users without entitlement see the drawer
   // teaser and no unit markers.
   const sectionalRosterPro =
     (profile?.role && profile.role !== 'standard_user') || sectionalRosterPurchased;
+
+  const [sectionalSchemeRecord, setSectionalSchemeRecord] = useState<
+    (SectionalSchemeRecord & {
+      sections: SectionalUnitRecord[];
+      pqSum?: number;
+      pqIntegrityStatus?: PqIntegrityStatus;
+      euaDisclaimer?: string;
+    }) | null
+  >(null);
+
+  useEffect(() => {
+    if (!selectedErf || !profile?.tenantId) {
+      setSectionalSchemeRecord(null);
+      return;
+    }
+
+    const parcelKey = String(
+      (selectedErf as any).sg26Code ?? selectedErf.erfNumber ?? selectedErf.id ?? '',
+    ).trim();
+    if (!parcelKey) {
+      setSectionalSchemeRecord(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    let cancelled = false;
+
+    const loadSectionalScheme = async () => {
+      try {
+        const token = optionalAuth?.user ? await optionalAuth.user.getIdToken() : null;
+        const headers: Record<string, string> = token
+          ? { Authorization: `Bearer ${token}` }
+          : {};
+
+        const summaryRes = await fetch(
+          resolveApiUrl(`/api/parcels/${encodeURIComponent(parcelKey)}/sectional-scheme`),
+          { headers, signal: controller.signal },
+        );
+        if (!summaryRes.ok || cancelled) {
+          if (!cancelled) setSectionalSchemeRecord(null);
+          return;
+        }
+
+        const summary = (await summaryRes.json()) as SectionalSchemeSummaryResponse;
+        if (!summary.hasSectionalScheme || !summary.scheme || cancelled) {
+          if (!cancelled) setSectionalSchemeRecord(null);
+          return;
+        }
+
+        const baseScheme = summary.scheme;
+        if (!sectionalRosterPro) {
+          setSectionalSchemeRecord({ ...baseScheme, sections: [] });
+          return;
+        }
+
+        const zoningParam = selectedErf.zoning
+          ? `?zoning=${encodeURIComponent(String(selectedErf.zoning))}`
+          : '';
+        const unitsRes = await fetch(
+          resolveApiUrl(`/api/schemes/${encodeURIComponent(baseScheme.id)}/units${zoningParam}`),
+          { headers, signal: controller.signal },
+        );
+
+        if (cancelled) return;
+
+        if (unitsRes.ok) {
+          const detail = (await unitsRes.json()) as SectionalSchemeDetailResponse;
+          setSectionalSchemeRecord({
+            ...detail.scheme,
+            sections: detail.units ?? [],
+            pqSum: detail.pqSum,
+            pqIntegrityStatus: detail.pqIntegrityStatus,
+            euaDisclaimer: detail.euaDisclaimer,
+          });
+        } else {
+          // 402 ENTITLEMENT_REQUIRED or transient error: keep summary so drawer teaser renders
+          setSectionalSchemeRecord({ ...baseScheme, sections: [] });
+        }
+      } catch (err) {
+        if (!cancelled && !(err instanceof DOMException && err.name === 'AbortError')) {
+          console.warn('[MapPage] Sectional scheme API fetch failed:', err);
+          setSectionalSchemeRecord(null);
+        }
+      }
+    };
+
+    void loadSectionalScheme();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [selectedErf, profile?.tenantId, sectionalRosterPro, optionalAuth?.user]);
+
+  const sectionalUnits = useMemo(
+    () => sectionalSchemeRecord?.sections ?? [],
+    [sectionalSchemeRecord]
+  );
 
   // Feature passed to RightDetailDrawer carries the scheme so the
   // 'Scheme Units' tab mounts for this parcel.
@@ -4233,6 +4331,53 @@ export const MapPage = () => {
     const { lng, lat } = evt.lngLat;
     setContextMenu({ x: evt.point.x, y: evt.point.y, lng, lat });
   }, [setContextMenu]);
+  const [mapResilienceState, setMapResilienceState] = useState<MapResilienceSnapshot>({
+    status: 'healthy',
+    isDegraded: false,
+    isContextLost: false,
+    lastError: null,
+    remountKey: 0,
+  });
+  const [mapCanvasRemountKey, setMapCanvasRemountKey] = useState(0);
+
+  const handleMapResilienceChange = useCallback((snapshot: MapResilienceSnapshot) => {
+    setMapResilienceState((prev) => {
+      if (
+        prev.status === snapshot.status &&
+        prev.isDegraded === snapshot.isDegraded &&
+        prev.isContextLost === snapshot.isContextLost &&
+        prev.remountKey === snapshot.remountKey &&
+        prev.lastError?.message === snapshot.lastError?.message &&
+        prev.lastError?.category === snapshot.lastError?.category
+      ) {
+        return prev;
+      }
+      return snapshot;
+    });
+  }, []);
+
+  const handleRemountMapCanvas = useCallback(() => {
+    setMapResilienceState({
+      status: 'healthy',
+      isDegraded: false,
+      isContextLost: false,
+      lastError: null,
+      remountKey: 0,
+    });
+    setIsMapReady(false);
+    setMapCanvasRemountKey((count) => count + 1);
+  }, [setIsMapReady]);
+
+  const handleDismissMapDegradedBanner = useCallback(() => {
+    setMapResilienceState((prev) => ({
+      ...prev,
+      status: 'healthy',
+      isDegraded: false,
+      isContextLost: false,
+      lastError: null,
+    }));
+  }, []);
+
   const handleViewportError = useCallback((err: any) => {
     const msg = err?.error?.message || String(err?.error || '');
     if (msg.includes('openaerialmap.org')) {
@@ -4240,6 +4385,21 @@ export const MapPage = () => {
         setOamHealth('offline');
         setActiveLayers(prev => prev.filter(Id => Id !== 'openaerialmap'));
       }
+      return;
+    }
+    const { classification } = reportMapLibreError('app-map', err);
+    if (classification.critical) {
+      setMapResilienceState((prev) => ({
+        ...prev,
+        status: prev.status === 'context-lost' ? 'context-lost' : 'degraded',
+        isDegraded: true,
+        lastError: {
+          category: classification.category,
+          message: classification.message,
+          timestamp: Date.now(),
+        },
+      }));
+      console.warn(`[MapLibre] Critical ${classification.category} error:`, classification.message);
       return;
     }
     if (msg.includes('404') || msg.includes('Failed to fetch') || msg.includes('AjaxError')) {
@@ -4326,6 +4486,15 @@ export const MapPage = () => {
 
     applyDrawModeToControl(drawRef.current, mode, () => setIsBufferPanelOpen(true));
   }, [setActiveLayers, setDrawMode, setDrawToolsActivated, setIsBufferPanelOpen]);
+
+  const handleClearMeasurementDrawings = useCallback(() => {
+    try {
+      drawRef.current?.deleteAll();
+    } catch (err) {
+      console.warn('Failed to clear drawn measurement features:', err);
+    }
+    setLiveMeasurement(null);
+  }, [setLiveMeasurement]);
 
   // Sync selection mode -> map draw mode for lasso/box
   const handleSelectionModeChange = useCallback((m: import("@/hooks/useSpatialSelection").SelectionMode) => {
@@ -5090,7 +5259,7 @@ export const MapPage = () => {
   const mapStyle = useMemo(() => ({
     version: 8 as const,
     sources: {},
-    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+    glyphs: resolveMapGlyphsUrl(),
     sprite: typeof window !== 'undefined' ? `${window.location.origin}/assets/sprites/osm-bright/sprite` : "/assets/sprites/osm-bright/sprite",
     layers: [
       {
@@ -5130,7 +5299,7 @@ export const MapPage = () => {
   const getMapStyle = useCallback((theme: string) => ({
     version: 8 as const,
     sources: {},
-    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+    glyphs: resolveMapGlyphsUrl(),
     sprite: typeof window !== 'undefined' ? `${window.location.origin}/assets/sprites/osm-bright/sprite` : "/assets/sprites/osm-bright/sprite",
     layers: [
       {
@@ -5310,25 +5479,136 @@ export const MapPage = () => {
     return center ? [center.lng, center.lat] : undefined;
   }, [isRightRailOpen, rightRailCameraKey]);
 
-  const rightRailViewportStats = useMemo(() => {
+  const marketChatParcelCacheRef = useRef<Map<string, CachedParcelFocusTarget>>(new Map());
+  const marketChatSuburbCacheRef = useRef<Map<string, [number, number]>>(new Map());
+
+  const extractAndCacheMarketChatViewport = useCallback(() => {
+    const map = mapRef.current?.getMap();
+    if (!map) return [] as Record<string, unknown>[];
+    const extracted = extractScopedParcelFeatures(map, scrubParcelProperties);
+    for (const [key, target] of extracted.parcelTargets.entries()) {
+      marketChatParcelCacheRef.current.set(key, target);
+    }
+    for (const [key, centroid] of extracted.suburbCentroids.entries()) {
+      marketChatSuburbCacheRef.current.set(key, centroid);
+    }
+    return extracted.features;
+  }, []);
+
+  const rightRailViewportStats = useMemo<MarketChatViewportStats>(() => {
     const center = rightRailCameraKey ? mapRef.current?.getCenter() : undefined;
-    return {
+    const features = isRightRailOpen ? extractAndCacheMarketChatViewport() : [];
+    return computeViewportAggregates(features, {
       center: [center?.lng, center?.lat] as [number | undefined, number | undefined],
       zoom: mapRef.current?.getZoom(),
       visibleBounds: mapRef.current?.getBounds()?.toArray(),
       activeLayers,
-      message: 'Aggregated stats for current visible bounds based on active map layers.',
-    };
-  }, [rightRailCameraKey, activeLayers]);
+    });
+  }, [rightRailCameraKey, isRightRailOpen, activeLayers, extractAndCacheMarketChatViewport]);
 
   const handleGetVisibleFeatures = useCallback(() => {
-    const map = mapRef.current?.getMap();
-    if (!map) return [];
-    const features = map.queryRenderedFeatures();
-    return features
-      .map((f: any) => f.properties || {})
-      .filter((p: Record<string, unknown>) => Object.keys(p).length > 2);
-  }, []);
+    return extractAndCacheMarketChatViewport();
+  }, [extractAndCacheMarketChatViewport]);
+
+  const handleFocusMarketChatParcel = useCallback(
+    ({ id, label }: { id: string; label?: string }) => {
+      const lookupKey = normalizeParcelLookupKey(id);
+      if (!lookupKey) {
+        return { ok: false, message: 'Parcel reference is empty.' };
+      }
+
+      // Refresh from current rendered features first so active viewport geometry is preferred
+      extractAndCacheMarketChatViewport();
+      const target = marketChatParcelCacheRef.current.get(lookupKey);
+
+      if (!target) {
+        return {
+          ok: false,
+          message: `Parcel ${label || id} is not in the current viewport or recent cache. Pan or zoom closer to locate it.`,
+        };
+      }
+
+      const fallbackCenter: [number, number] =
+        target.center && isValidWgs84Point(target.center[0], target.center[1])
+          ? target.center
+          : [viewStateRef.current.longitude, viewStateRef.current.latitude];
+
+      const record: ParcelRecord = {
+        id: target.id as ParcelRecord['id'],
+        erfNumber: target.erfNumber,
+        allotmentArea: target.suburb || 'Cape Town',
+        suburb: target.suburb || undefined,
+        zoning: target.zoning || undefined,
+        address: target.address || null,
+        valuationZar: target.valuationZar,
+        areaSqm: target.areaSqm,
+        center: { lng: fallbackCenter[0], lat: fallbackCenter[1] },
+        geometry: target.geometry,
+        parcelFeature: target.geometry
+          ? {
+              type: 'Feature',
+              id: target.id,
+              geometry: target.geometry,
+              properties: target.properties,
+            }
+          : undefined,
+        properties: target.properties as ParcelRecord['properties'],
+      };
+
+      setSelectedErf(record);
+      zoomToParcelRecordPolygon(record);
+      return { ok: true };
+    },
+    [extractAndCacheMarketChatViewport, setSelectedErf, zoomToParcelRecordPolygon]
+  );
+
+  const handleFocusMarketChatSuburb = useCallback(
+    async ({ name, label }: { name: string; label?: string }) => {
+      const lookupKey = normalizeSuburbLookupKey(name);
+      if (!lookupKey) {
+        return { ok: false, message: 'Suburb reference is empty.' };
+      }
+
+      extractAndCacheMarketChatViewport();
+      const cachedCentroid = marketChatSuburbCacheRef.current.get(lookupKey);
+      if (cachedCentroid && isValidWgs84Point(cachedCentroid[0], cachedCentroid[1])) {
+        mapRef.current?.flyTo({
+          center: cachedCentroid,
+          zoom: 14.5,
+          duration: 1200,
+          padding: dynamicCameraPadding,
+        });
+        return { ok: true };
+      }
+
+      try {
+        const lookup = await fetchSuburbForAreaId(name);
+        const geom = lookup.suburb?.geometry;
+        if (geom && (geom.type === 'Polygon' || geom.type === 'MultiPolygon')) {
+          const bboxResult = computeValidatedSuburbBbox(geom);
+          if (bboxResult.ok && mapRef.current) {
+            const [minLng, minLat, maxLng, maxLat] = bboxResult.bbox;
+            mapRef.current.fitBounds(
+              [
+                [minLng, minLat],
+                [maxLng, maxLat],
+              ],
+              { padding: dynamicCameraPadding, maxZoom: 15, duration: 1200 }
+            );
+            return { ok: true };
+          }
+        }
+      } catch {
+        // Fall through to safe non-blocking notice
+      }
+
+      return {
+        ok: false,
+        message: `Suburb ${label || name} is not cached in the current extent.`,
+      };
+    },
+    [dynamicCameraPadding, extractAndCacheMarketChatViewport]
+  );
 
   const handleGetExportMapContext = useCallback((): ExportMapContext => {
     const map = mapRef.current?.getMap() as unknown as ExportMapContext['map'];
@@ -5759,7 +6039,7 @@ export const MapPage = () => {
                 spatialSelection={spatialSelection}
                 handleSelectionModeChange={handleSelectionModeChange}
                 drawMode={drawMode}
-                setDrawMode={setDrawMode}
+                setDrawMode={handleModeChange}
                 showBuffer={showBuffer}
                 setShowBuffer={setShowBuffer}
                 isMeasuringMode={isMeasuringMode}
@@ -5780,6 +6060,7 @@ export const MapPage = () => {
                 setSimilarParcelsState={setSimilarParcelsState}
                 liveMeasurement={liveMeasurement}
                 setLiveMeasurement={setLiveMeasurement}
+                onClearMeasurement={handleClearMeasurementDrawings}
                 selectedErf={selectedErf}
                 showGeoprocessing={showGeoprocessing}
                 setShowGeoprocessing={setShowGeoprocessing}
@@ -5795,6 +6076,22 @@ export const MapPage = () => {
                 }}
                 getSelectionFeatures={() => collectAllVectorFeatures({ importedLayers, drawings })}
                 onShareLinkClick={handleShareMapLink}
+                topLeftHudSlot={
+                  <MapTopLeftHud
+                    viewState={viewState}
+                    activeLayers={activeLayers}
+                    setActiveLayers={setActiveLayers}
+                  />
+                }
+                statusOverlaySlot={
+                  <Suspense fallback={null}>
+                    <MapCanvasStatusOverlay
+                      layout="flow"
+                      activeLayers={sourceManagerActiveLayers}
+                      hasSelection={Boolean(selectedErf) || showSpatialBuilder}
+                    />
+                  </Suspense>
+                }
               />
             
             {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
@@ -5871,6 +6168,42 @@ export const MapPage = () => {
                       mapRef.current?.resize();
                     }}
                   >
+                  {mapResilienceState.isDegraded && (
+                    <div
+                      role="alert"
+                      data-testid="map-degraded-banner"
+                      className="absolute top-3 left-1/2 z-[var(--z-status,20)] flex w-[min(92%,34rem)] -translate-x-1/2 items-center justify-between gap-3 rounded-xl border border-state-warning-border bg-state-warning-bg px-4 py-3 text-xs text-state-warning shadow-md"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold">
+                          {mapResilienceState.isContextLost
+                            ? 'Map graphics context interrupted'
+                            : 'Map rendering issue detected'}
+                        </p>
+                        <p className="mt-0.5 text-surface-700 dark:text-surface-800">
+                          {mapResilienceState.isContextLost
+                            ? 'Your device paused map rendering. Reload the map to restore interactive layers.'
+                            : 'Some map layers could not be rendered cleanly. Reload the map to recover.'}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleRemountMapCanvas}
+                          className="min-h-[44px] rounded-lg border border-primary-500 bg-primary-500 px-3.5 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        >
+                          Reload map
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDismissMapDegradedBanner}
+                          className="min-h-[44px] rounded-lg border border-surface-300 bg-surface-50 px-3 py-2 text-xs font-medium text-surface-700 hover:bg-surface-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {!canMountMap ? (
                     <div role="status" aria-live="polite" className="flex h-full w-full items-center justify-center bg-surface-100 dark:bg-surface-200">
                       <span className="sr-only">Loading interactive map</span>
@@ -5906,6 +6239,8 @@ export const MapPage = () => {
                         padding={dynamicCameraPadding}
                         preserveDrawingBuffer={true}
                         initialViewState={initialViewStateRef.current}
+                        onResilienceChange={handleMapResilienceChange}
+                        remountKey={mapCanvasRemountKey}
                       onMove={onMove}
                       onMoveEnd={onMoveEnd}
                       onMouseMove={handleMapMouseMove}
@@ -6955,6 +7290,7 @@ export const MapPage = () => {
                 <Suspense fallback={null}>
                   <DrawControl
                     ref={drawRef}
+                    mode={toMapboxDrawMode(drawMode)}
                     onReady={handleDrawReady}
                     onCreate={onDrawCreate}
                     onUpdate={onDrawUpdate}
@@ -7312,9 +7648,6 @@ export const MapPage = () => {
             </Viewport>
                     </Suspense>
           )}
-          <Suspense fallback={null}>
-            <MapCanvasStatusOverlay activeLayers={sourceManagerActiveLayers} hasSelection={Boolean(selectedErf) || showSpatialBuilder} />
-          </Suspense>
 
             {/* Crosshair Overlay */}
             {showCrosshair && (
@@ -7389,8 +7722,6 @@ export const MapPage = () => {
               onSelectViewpoint={handleSelectViewpoint}
               activeViewpoint={activeViewpoint}
             />
-
-            <GuestMapTip />
 
             {/* MapController + FloatingMapFAB consolidated into UnifiedMapControlStack (below) */}
 
@@ -7734,6 +8065,8 @@ export const MapPage = () => {
                 activeLayers={activeLayers}
                 viewportStats={rightRailViewportStats}
                 getVisibleFeatures={handleGetVisibleFeatures}
+                onFocusParcel={handleFocusMarketChatParcel}
+                onFocusSuburb={handleFocusMarketChatSuburb}
               />
               </Suspense>
               )}
