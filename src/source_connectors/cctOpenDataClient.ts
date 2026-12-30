@@ -817,6 +817,447 @@ export async function queryAllCctSuburbWardsGeoJson(): Promise<{ type: 'FeatureC
   }
 }
 
+// ============================================================
+// TIER 3 EXTENSION: CCT SUBURB-LEVEL MUNICIPAL BILLING (ODP)
+// ============================================================
+
+// Suburb-level billing time series sourced from the CoCT Open Data Portal
+// billing datasets ("Suburb Level Electricity Billing 2021 to September 2026",
+// "Suburb Level Water Billing 2021 to September 2026"), aggregated by suburb.
+// Unknown upstream schemas are absorbed via alias coalescing; every field that
+// is absent upstream is rendered as null — no billing values are fabricated.
+export const SUBURB_ELECTRICITY_BILLING_ENDPOINT =
+  CCT_OPEN_DATA_CONFIG.suburbElectricityBillingEndpoint;
+export const SUBURB_WATER_BILLING_ENDPOINT =
+  CCT_OPEN_DATA_CONFIG.suburbWaterBillingEndpoint;
+
+export type CctBillingService = 'electricity' | 'water';
+
+export interface CctSuburbBillingPoint {
+  /** Billing period, 'YYYY-MM' (monthly, 2021-01 through 2026-09). */
+  period: string | null;
+  consumptionKwh: number | null;
+  billedAmountZar: number | null;
+}
+
+export interface CctSuburbBillingSeries {
+  suburb: string;
+  service: CctBillingService;
+  unit: 'kWh' | 'ZAR';
+  points: readonly CctSuburbBillingPoint[];
+  /** True only when the upstream returned at least one record for this suburb. */
+  available: boolean;
+  source: string;
+  retrievedAt: string;
+  provenance: string;
+  /** Human-readable explanation when the series is unavailable (null values). */
+  note: string | null;
+}
+
+function billingUnavailable(
+  suburb: string,
+  service: CctBillingService,
+  note: string,
+): CctSuburbBillingSeries {
+  return {
+    suburb,
+    service,
+    unit: service === 'electricity' ? 'kWh' : 'ZAR',
+    points: [],
+    available: false,
+    source: `cct-odp-suburb-billing-${service}`,
+    retrievedAt: new Date().toISOString(),
+    provenance: `cct-odp-suburb-billing-${service}`,
+    note,
+  };
+}
+
+async function queryCctSuburbBillingSeries(
+  suburb: string,
+  endpoint: string,
+  service: CctBillingService,
+): Promise<CctSuburbBillingSeries> {
+  const trimmed = suburb.trim();
+  if (!trimmed) {
+    return billingUnavailable(suburb, service, 'Suburb name is required.');
+  }
+  // Single quotes doubled to keep the ArcGIS where-clause safe (VQ-005).
+  const where = `UPPER(SUBURB) = UPPER('${trimmed.replace(/'/g, "''")}')`;
+  const url =
+    `${endpoint}/query?f=geojson&where=${encodeURIComponent(where)}&outSR=4326&outFields=*&returnGeometry=false&resultRecordCount=120`;
+
+  try {
+    const data = await proxiedFetch(url);
+    const features = data?.features ?? [];
+    const points: CctSuburbBillingPoint[] = features
+      .map((f: any) => {
+        const p = f?.properties ?? f?.attributes ?? {};
+        const period =
+          p.PERIOD ?? p.BILLING_PERIOD ?? p.MONTH ?? p.YEAR_MONTH ?? null;
+        return {
+          period,
+          consumptionKwh:
+            p.CONSUMPTION_KWH ??
+            p.CONSUMPTION ??
+            p.KWH ??
+            p.TOTAL_KWH ??
+            null,
+          billedAmountZar:
+            p.BILLED_AMOUNT_ZAR ??
+            p.BILLED_AMOUNT ??
+            p.AMOUNT_ZAR ??
+            p.TOTAL_TARIFF ??
+            null,
+        };
+      })
+      .filter((p: CctSuburbBillingPoint) => p.period != null)
+      .sort((a: CctSuburbBillingPoint, b: CctSuburbBillingPoint) =>
+        String(a.period).localeCompare(String(b.period)),
+      );
+
+    return {
+      suburb: trimmed,
+      service,
+      unit: service === 'electricity' ? 'kWh' : 'ZAR',
+      points,
+      available: points.length > 0,
+      source: `cct-odp-suburb-billing-${service}`,
+      retrievedAt: new Date().toISOString(),
+      provenance: `cct-odp-suburb-billing-${service}`,
+      note:
+        points.length === 0
+          ? `No ${service} billing records returned for ${trimmed}.`
+          : null,
+    };
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw error;
+    return billingUnavailable(
+      suburb,
+      service,
+      `Unable to load ${service} billing series for ${trimmed}.`,
+    );
+  }
+}
+
+/**
+ * Monthly electricity billing series for a suburb (consumption kWh +
+ * billed amount ZAR, 2021-01 through 2026-09). Fails closed to unavailable
+ * (points: [], available: false) when the upstream billing layer is not
+ * reachable or returns no records.
+ */
+export async function queryCctSuburbElectricityBilling(
+  suburb: string,
+): Promise<CctSuburbBillingSeries> {
+  return queryCctSuburbBillingSeries(
+    suburb,
+    SUBURB_ELECTRICITY_BILLING_ENDPOINT,
+    'electricity',
+  );
+}
+
+/**
+ * Monthly water billing series for a suburb (consumption kWh +
+ * billed amount ZAR, 2021-01 through 2026-09). Fails closed to unavailable
+ * (points: [], available: false) when the upstream billing layer is not
+ * reachable or returns no records.
+ */
+export async function queryCctSuburbWaterBilling(
+  suburb: string,
+): Promise<CctSuburbBillingSeries> {
+  return queryCctSuburbBillingSeries(
+    suburb,
+    SUBURB_WATER_BILLING_ENDPOINT,
+    'water',
+  );
+}
+
+// ============================================================
+// TIER 3 EXTENSION: CCT VALUATION SUBURBS (GV2022 + GV2025 roll, suburb level)
+// ============================================================
+
+// CoCT Open Data Portal — Valuations_Suburbs_for_2022_and_2025 / FeatureServer / 0.
+// One attribute record per suburb: GV2025 / GV2022 median valuation, median land
+// extent (m²) and residential property count. Attributes only — no geometry — so
+// this layer pairs with suburb_boundaries for any map view; this page consumes
+// the attribute register for valuation-band statistics.
+export const VALUATION_SUBURBS_ENDPOINT = CCT_OPEN_DATA_CONFIG.valuationSuburbsEndpoint;
+
+export const VALUATION_SUBURBS_OUT_FIELDS =
+  'OFFICIAL_SUBURB,GV2025_VAL,GV2022_VAL,MED_LAND_EXTENT_m2,NUM_RES_PROP';
+
+export interface CctValuationSuburbRecord {
+  objectId: number | null;
+  suburb: string | null;
+  /** GV2025 median valuation for the suburb (ZAR), straight from the roll. */
+  gv2025Val: number | null;
+  /** GV2022 median valuation for the suburb (ZAR), straight from the roll. */
+  gv2022Val: number | null;
+  medianLandExtentM2: number | null;
+  numResidentialProperties: number | null;
+  source: 'cct-odp-valuation-suburbs';
+  retrievedAt: string;
+  provenance: 'cct-odp-valuation-suburbs';
+}
+
+/**
+ * Fetch every suburb's GV2025 / GV2022 valuation-roll attributes from the CoCT
+ * Open Data Portal. Fails closed on upstream failure: empty array, never a
+ * synthetic suburb or an invented valuation.
+ */
+export async function queryCctValuationSuburbs(): Promise<CctValuationSuburbRecord[]> {
+  const retrievedAt = new Date().toISOString();
+  const url = `${VALUATION_SUBURBS_ENDPOINT}/query?f=json&where=1%3D1&outFields=${VALUATION_SUBURBS_OUT_FIELDS}&returnGeometry=false`;
+  try {
+    const data = await proxiedFetch(url);
+    const features = data?.features ?? [];
+    return features.map((f: any) => {
+      const a = f?.attributes ?? {};
+      return {
+        objectId: a.OBJECTID != null ? Number(a.OBJECTID) : null,
+        suburb: a.OFFICIAL_SUBURB ?? null,
+        gv2025Val: a.GV2025_VAL != null ? Number(a.GV2025_VAL) : null,
+        gv2022Val: a.GV2022_VAL != null ? Number(a.GV2022_VAL) : null,
+        medianLandExtentM2: a.MED_LAND_EXTENT_m2 != null ? Number(a.MED_LAND_EXTENT_m2) : null,
+        numResidentialProperties: a.NUM_RES_PROP != null ? Number(a.NUM_RES_PROP) : null,
+        source: 'cct-odp-valuation-suburbs',
+        retrievedAt,
+        provenance: 'cct-odp-valuation-suburbs',
+      };
+    });
+  } catch {
+    // Upstream unreachable → no records, never fabricated ones.
+    return [];
+  }
+}
+
+// ============================================================
+// TIER 3 EXTENSION: CCT BUILDING PLAN APPROVALS (2014 to 2026)
+// ============================================================
+
+// CoCT Open Data Portal — Building_Plan_Approvals_2014_to_2025 / FeatureServer / 0.
+// Non-spatial approval register: one record per building-plan case with case,
+// suburb, dates, area, units and recorded building-work value.
+export const BUILDING_PLAN_APPROVALS_ENDPOINT = CCT_OPEN_DATA_CONFIG.buildingPlanApprovalsEndpoint;
+
+export interface CctBuildingPlanYearCount {
+  year: number;
+  /** Approval records whose APPROVAL_DATE falls within the calendar year. */
+  approvalCount: number | null;
+  /** false when the register could not be queried for this year. */
+  available: boolean;
+}
+
+/**
+ * Resolution of the building-plan approvals trend since 2014, one count-only
+ * query per calendar year (ArcGIS returnCountOnly). Every figure comes straight
+ * from the register — no extrapolation between years, no invented values. Years
+ * the register cannot be queried for are marked unavailable rather than padded.
+ */
+export async function queryCctBuildingPlanApprovalTrend(
+  fromYear: number = 2014,
+): Promise<CctBuildingPlanYearCount[]> {
+  const toYear = new Date().getFullYear();
+  const yearSpans = Math.max(1, toYear - fromYear + 1);
+  return Promise.all(
+    Array.from({ length: yearSpans }, (_, i) => fromYear + i).map(async (year) => {
+      const where = encodeURIComponent(
+        `APPROVAL_DATE >= timestamp '${year}-01-01 00:00:00' AND APPROVAL_DATE < timestamp '${year + 1}-01-01 00:00:00'`,
+      );
+      const url = `${BUILDING_PLAN_APPROVALS_ENDPOINT}/query?f=json&where=${where}&returnCountOnly=true`;
+      try {
+        const data = await proxiedFetch(url);
+        const count = typeof data?.count === 'number' ? data.count : null;
+        return { year, approvalCount: count, available: count !== null };
+      } catch {
+        return { year, approvalCount: null, available: false };
+      }
+    }),
+  );
+}
+
+// ============================================================
+// TIER 3 EXTENSION: CCT MUNICIPAL ARREARS & PREPAID TABLES (ODP)
+// ============================================================
+
+// Non-spatial municipal tables from the City of Cape Town Open Data Portal
+// (ArcGIS Hub, org nyYfO9SxHU2ChQd9): "Municipal Arrears Suburbs and Service
+// Type 2025 to September 2026" and "Prepaid Electricity by Suburbs and Tariffs
+// January 2024 to November 2026". Rights class: unverified (fail-closed) — no
+// query endpoint is configured in CCT_OPEN_DATA_CONFIG until the per-layer
+// rights audit approves the dataset, so query functions return "unavailable"
+// and never synthesize rows. Exact ODP table/layer IDs are confirmed against
+// the live ODP catalog before go-live.
+export type CctMunicipalTable = 'municipal_arrears' | 'prepaid_electricity';
+
+export interface CctMunicipalArrearsRecord {
+  /** Suburb name (e.g. 'Claremont'). */
+  suburb: string | null;
+  /** Municipal service type (e.g. 'Electricity', 'Water', 'Rates', 'Refuse', 'Sewerage'). */
+  serviceType: string | null;
+  /** Arrears ageing bucket (e.g. 'Current', '31-60 days', '61-90 days', '90+ days'). */
+  ageingBucket: string | null;
+  /** Outstanding amount in ZAR for this suburb × service × bucket. */
+  amountZar: number | null;
+  /** Number of accounts contributing to this bucket, when published. */
+  accountCount: number | null;
+  /** Billing period, 'YYYY-MM'. */
+  period: string | null;
+}
+
+export interface CctPrepaidElectricityRecord {
+  /** Suburb name (e.g. 'Claremont'). */
+  suburb: string | null;
+  /** Electricity tariff (e.g. 'Domestic Lifeline', 'Homepower'). */
+  tariff: string | null;
+  /** Sales month, 'YYYY-MM'. */
+  month: string | null;
+  /** Prepaid sales value in ZAR. */
+  salesZar: number | null;
+  /** Prepaid energy sold in kWh, when published. */
+  unitsKwh: number | null;
+  /** Number of prepaid vending transactions, when published. */
+  transactionCount: number | null;
+}
+
+export type CctDatasetState = 'LIVE' | 'UNAVAILABLE';
+
+export interface CctDatasetResult<T> {
+  data: T | null;
+  state: CctDatasetState;
+  retrievedAt: string;
+  sourceAttribution: string;
+  /** Human-readable explanation when the dataset is unavailable or empty. */
+  note: string | null;
+  error: string | null;
+}
+
+function coalesce<T>(record: Record<string, unknown>, ...keys: string[]): T | null {
+  for (const key of keys) {
+    const value = record[key] ?? record[key.toLowerCase()] ?? record[key.toUpperCase()];
+    if (value !== null && value !== undefined) return value as T;
+  }
+  return null;
+}
+
+function coerceNumber(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function coerceString(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const s = String(value).trim();
+  return s.length > 0 ? s : null;
+}
+
+async function queryCctMunicipalTable<R>(
+  dataset: { readonly title: string; readonly rightsLayerId: string; readonly queryUrl?: string },
+  mapRecord: (record: Record<string, unknown>) => R,
+  opts?: { signal?: AbortSignal },
+): Promise<CctDatasetResult<R[]>> {
+  const retrievedAt = new Date().toISOString();
+  const sourceAttribution = `City of Cape Town Open Data Portal — ${dataset.title}`;
+  if (!dataset.queryUrl) {
+    return {
+      data: null,
+      state: 'UNAVAILABLE',
+      retrievedAt,
+      sourceAttribution,
+      note: `${dataset.title}: query endpoint not configured. Dataset rights are unreleased (layerDataRights('${dataset.rightsLayerId}') !== 'approved'), so no rows are fetched or rendered.`,
+      error: null,
+    };
+  }
+  const url = `${dataset.queryUrl}/query?f=json&where=1%3D1&outFields=*&returnGeometry=false&resultRecordCount=2000`;
+  try {
+    const data = await proxiedFetch(url, opts);
+    const features = data?.features ?? [];
+    const records: R[] = [];
+    for (const f of features) {
+      const p = f?.properties ?? f?.attributes ?? {};
+      if (typeof p !== 'object' || p === null) continue;
+      try {
+        records.push(mapRecord(p as Record<string, unknown>));
+      } catch {
+        // Skip malformed rows; never invent field values.
+        continue;
+      }
+    }
+    return {
+      data: records.length > 0 ? records : [],
+      state: 'LIVE',
+      retrievedAt,
+      sourceAttribution,
+      note: records.length === 0 ? 'The source returned no records for this dataset.' : null,
+      error: null,
+    };
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw error;
+    return {
+      data: null,
+      state: 'UNAVAILABLE',
+      retrievedAt,
+      sourceAttribution,
+      note: `Unable to load ${dataset.title}.`,
+      error: error instanceof Error ? error.message : 'Upstream request failed',
+    };
+  }
+}
+
+/**
+ * Municipal arrears by suburb and service type with ageing buckets
+ * (2025 to September 2026). Fails closed to unavailable when the dataset's
+ * query endpoint is not configured or the upstream is unreachable.
+ */
+export async function queryCctMunicipalArrears(
+  opts?: { signal?: AbortSignal },
+): Promise<CctDatasetResult<CctMunicipalArrearsRecord[]>> {
+  const dataset = CCT_OPEN_DATA_CONFIG.municipalArrearsDataset;
+  return queryCctMunicipalTable<CctMunicipalArrearsRecord>(
+    dataset,
+    (p) => ({
+      suburb: coerceString(p.SUBURB ?? p.TOWN_NAME ?? p.SUBURB_NAME ?? p.OFC_SBRB_NAME),
+      serviceType: coerceString(
+        p.SERVICE_TYPE ?? p.SERVICE ?? p.SERVICEDESC ?? p.SERVICE_NAME,
+      ),
+      ageingBucket: coerceString(
+        p.AGEING_BUCKET ?? p.AGEING ?? p.BUCKET ?? p.ARREARS_AGEING ?? p.AGEING_CATEGORY,
+      ),
+      amountZar: coerceNumber(
+        p.ARREARS_AMOUNT_ZAR ?? p.AMOUNT_ZAR ?? p.OUTSTANDING_ZAR ?? p.ARREARS_ZAR ?? p.TOTAL_ARREARS,
+      ),
+      accountCount: coerceNumber(p.ACCOUNT_COUNT ?? p.ACCOUNTS ?? p.NUM_ACCOUNTS),
+      period: coerceString(p.PERIOD ?? p.BILLING_PERIOD ?? p.MONTH ?? p.YEAR_MONTH),
+    }),
+    opts,
+  );
+}
+
+/**
+ * Prepaid electricity sales by suburb and tariff (January 2024 to November 2026).
+ * Fails closed to unavailable when the dataset's query endpoint is not
+ * configured or the upstream is unreachable.
+ */
+export async function queryCctPrepaidElectricitySales(
+  opts?: { signal?: AbortSignal },
+): Promise<CctDatasetResult<CctPrepaidElectricityRecord[]>> {
+  const dataset = CCT_OPEN_DATA_CONFIG.prepaidElectricityDataset;
+  return queryCctMunicipalTable<CctPrepaidElectricityRecord>(
+    dataset,
+    (p) => ({
+      suburb: coerceString(p.SUBURB ?? p.TOWN_NAME ?? p.SUBURB_NAME ?? p.OFC_SBRB_NAME),
+      tariff: coerceString(p.TARIFF ?? p.TARIFF_NAME ?? p.TARIFF_TYPE ?? p.SERVICE_TYPE),
+      month: coerceString(p.MONTH ?? p.BILLING_MONTH ?? p.PERIOD ?? p.YEAR_MONTH),
+      salesZar: coerceNumber(
+        p.SALES_ZAR ?? p.AMOUNT_ZAR ?? p.REVENUE_ZAR ?? p.TOTAL_SALES_ZAR ?? p.SALES_AMOUNT,
+      ),
+      unitsKwh: coerceNumber(p.UNITS_KWH ?? p.KWH ?? p.SALES_KWH ?? p.ENERGY_KWH),
+      transactionCount: coerceNumber(p.TRANSACTION_COUNT ?? p.TRANSACTIONS ?? p.NUM_TRANSACTIONS),
+    }),
+    opts,
+  );
+}
+
 export async function queryCCTParcelById(objectId: string, options: { signal?: AbortSignal } = {}) {
   // CCT-OBJECTID-001: OBJECTID must be a bounded positive integer. The value is
   // interpolated into an ArcGIS REST where-clause (OBJECTID=${objectId}), so a

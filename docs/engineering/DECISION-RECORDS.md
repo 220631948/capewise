@@ -1297,5 +1297,53 @@ So the domain is **not** "returning no response" — it resolves, answers, and s
 **Residual uncertainty:** retention period, legal-hold trigger, and deletion authority are all open; no deletion may be automated until they are recorded.
 **Date:** 2026-11-05
 
+## QDR-138 — Beyond Limits Cycle 3 Mission Thrust (2026-12-25)
+
+**Question:** What scope should Beyond Limits Cycle 3 execute?
+**Selected by user:** Full Cycle 3: targeted research + updated evolution blueprint + 2 end-to-end verticals on an isolated feature branch. **State: APPROVED & IMPLEMENTED.**
+**Rationale:** Delivers verifiable capability expansion without disturbing the concurrent dirty root checkout or stalling in planning-only documentation.
+
+## QDR-139 — Cycle 3 Flagship Verticals (2026-12-25)
+
+**Question:** Which two capability verticals should anchor Cycle 3?
+**Selected by user:** Vertical 1 (Live CoCT BDM/LUM Development Pipeline + Electrical Grid Capacity, `DATA-031`/`DATA-032`) + Vertical 2 (Real Zero-Cost Sentinel-2 COG Spectral Engine — NDVI/NDWI/NBR + SCL cloud masking). **State: APPROVED & IMPLEMENTED.**
+**Rationale:** Directly resolves the largest verified product differentiation gaps (unifying pending municipal pipeline, substation MVA capacity, and real satellite pixels on one parcel) with zero paid infrastructure.
+
+## QDR-140 — Zero-Cost Sentinel-2 COG Backend (2026-12-25)
+
+**Question:** How should CapeWise sample real Sentinel-2 pixels without paid TiTiler/container hosting?
+**Selected by user:** Pure-Node HTTP Range COG sampler via `geotiff` (MIT) + pure-TS WGS84 → UTM 34S math (`utmProjection.ts`), strictly server-only (zero client-bundle leakage, no `geotiff Pool` workers), keeping the optional `TITILER_URL` proxy route intact. **State: APPROVED & IMPLEMENTED.**
+**Rationale:** Verified live against Element84 Earth Search STAC COGs (`S2B_34HBH_20261225_0_L2A`, `S2C_34HBH_20261210_0_L2A`) and compiled cleanly into monolithic CJS `dist/server.cjs`.
+
+## QDR-141 — Full-Stack Integration & Data-Rights Scope (2026-12-25)
+
+**Question:** How deep should each Cycle 3 vertical integrate across layers?
+**Selected by user:** Full vertical stack: pure-TS domain services, Express routes, `agent-core` tools (19 → 21, `parcel_due_diligence` ≤ 8 steps within `MAX_STEPS = 8`, `LLM_PLANNER_SYSTEM_PROMPT` 1:1 sync), Drawer cards, `08-licence-registry.json` (`DATA-031`/`DATA-032`, `DATA-030` kept `REVIEW`), and `mapLayerRegistry.ts` (`rights: 'approved'`, default-off). **State: APPROVED & IMPLEMENTED.**
+
+## QDR-142 — Research & Release-Exposure Audit Scope (2026-12-25)
+
+**Question:** What research and binary/bundle auditing tools should Cycle 3 run?
+**Selected by user:** Targeted clean-room research + live CoCT/Element84 probes + `rea audit-release-exposure` and `craft-anything-cli` checks on `dist/index.html` and `dist/server.cjs`. **State: APPROVED & IMPLEMENTED.**
+
+## QDR-143 — Isolated Worktree & Tracking Boundary (2026-12-25)
+
+**Question:** Where should Cycle 3 edits live and should external trackers be mutated?
+**Selected by user:** Isolated git worktree `.worktrees/beyond-limits-v3` on `feat/beyond-limits-v3-grid-pipeline-cog` off `origin/master` (`c5777571`); root `main` untouched; in-repo tracking only (no push, merge, deploy, or external GitHub/Notion issue creation). **State: APPROVED & IMPLEMENTED.**
+
+## QDR-144 — Plan-First Execution Gate (2026-12-25)
+
+**Question:** How should Cycle 3 transition from planning to code?
+**Selected by user:** Write the Implementation Plan artifact + repo TDD plan (`docs/plans/2026-12-25-beyond-limits-v3-tdd-plan.md`), audit with EGM Goldfish reviewers, and pause for approval before editing app code. **State: APPROVED & IMPLEMENTED.**
+
+## QDR-145 — Spectral Sample Auth & Legacy Heuristic Replacement (2026-12-25)
+
+**Question:** Should `GET /api/raster/stac/sample` be authenticated or public, and should `/api/context/earth-observation` adopt the COG sampler?
+**Selected by user:** Public rate-limited `GET /api/raster/stac/sample` under `mapsLimiter`, and inject server-only `createCogReflectanceSampler()` with `failClosedOnUnavailable: true` into `contextRouteDeps.stacProvider` in `server.ts` so `/api/context/earth-observation` never uses the legacy `s2:vegetation_percentage` heuristic. **State: APPROVED & IMPLEMENTED.**
+
+## QDR-146 — Parcel Drawer Placement & Pipeline Radius Control (2026-12-25)
+
+**Question:** Where should the Cycle 3 planning/infrastructure cards mount and what radius options should be exposed?
+**Selected by user:** Mount both `DevelopmentPipelineSection` (interactive `100m` / `250m` default / `500m` radius selector) and `GridCapacitySection` inside `ParcelPlanningTab.tsx` beneath `DevelopmentPrecedentSection`. **State: APPROVED & IMPLEMENTED.**
+
 
 
