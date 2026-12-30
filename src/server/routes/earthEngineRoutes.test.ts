@@ -21,6 +21,10 @@
  *     0 outbound fetches
  *   - Assert EarthEngineProvider.discoverLayers() and getTileUrlTemplate() return
  *     matching paths for every supported layer ID
+ *   - Assert byte-bounded ProxyLruCache warm hits, SingleFlightProxyCoordinator
+ *     concurrent miss coalescing, partial waiter abort survival, non-caching of
+ *     upstream errors/timeouts, LRU byte eviction, oversized tile passthrough,
+ *     immediate 503 enforcement when disabled, and 24-request burst speedup
  *
  * ARCHITECTURE ROLE:
  *   Offline node:test suite for the open STAC raster tile proxy contract.
@@ -29,6 +33,7 @@
  *   - node:test, node:assert/strict
  *   - express + node:http (real test server on an ephemeral port)
  *   - ./earthEngineRoutes.ts
+ *   - ../http/proxyCoordinator.ts (ProxyLruCache, SingleFlightProxyCoordinator)
  *   - ../../services/geospatialProviders/EarthEngineProvider.ts
  *
  * DATA FLOW:
@@ -40,6 +45,10 @@
  *   - 2026-12-29: Updated from static GEE URL characterization tests to validate
  *     open STAC/COG URL generation, unified readiness, SSRF allowlisting,
  *     upstream timeouts/errors, and EarthEngineProvider path alignment.
+ *   - 2026-12-30: Added offline unit and regression tests for LRU cache hits,
+ *     single-flight coalescing, partial waiter abort survival, non-caching of
+ *     errors/timeouts, LRU byte eviction, disabled toggle enforcement, and a
+ *     24-request burst benchmark.
  *
  * AI AGENT NOTES:
  *   - These routes are public by contract: never add an auth guard.
@@ -53,11 +62,20 @@ import express from 'express';
 import http from 'node:http';
 import {
   OPEN_STAC_TILE_CACHE_CONTROL,
+  OPEN_STAC_TILE_CACHE_MAX_ENTRIES,
+  OPEN_STAC_TILE_CACHE_MAX_ENTRY_BYTES,
+  OPEN_STAC_TILE_CACHE_MAX_TOTAL_BYTES,
+  OPEN_STAC_TILE_CACHE_TTL_MS,
   createEarthEngineStatusHandler,
   createEarthEngineCatalogHandler,
   createEarthEngineTileHandler,
   type EarthEngineTileHandlerOptions,
+  type OpenStacTileFetchOutcome,
 } from './earthEngineRoutes.ts';
+import {
+  ProxyLruCache,
+  SingleFlightProxyCoordinator,
+} from '../http/proxyCoordinator.ts';
 import { EarthEngineProvider } from '../../services/geospatialProviders/EarthEngineProvider.ts';
 
 // Captured BEFORE any test replaces globalThis.fetch.
@@ -444,4 +462,354 @@ test('EarthEngineProvider.discoverLayers and getTileUrlTemplate return matching 
     '/api/earth-engine/tiles/dynamic-world-landcover/{z}/{x}/{y}',
   );
   assert.match(landcover.title, /ESA WorldCover/);
+});
+
+// ---------------------------------------------------------------------------
+// Server-Side Byte-Bounded LRU Cache & Single-Flight Coalescing
+// ---------------------------------------------------------------------------
+
+test('exports expected tile cache defaults', () => {
+  assert.equal(OPEN_STAC_TILE_CACHE_MAX_TOTAL_BYTES, 64 * 1024 * 1024);
+  assert.equal(OPEN_STAC_TILE_CACHE_MAX_ENTRIES, 1000);
+  assert.equal(OPEN_STAC_TILE_CACHE_MAX_ENTRY_BYTES, 2 * 1024 * 1024);
+  assert.equal(OPEN_STAC_TILE_CACHE_TTL_MS, 60 * 60 * 1000);
+});
+
+test('warm cache hit serves repeated tile requests from memory with 1 upstream fetch', async () => {
+  clearEnv();
+  const png = [137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4];
+  let fetchCount = 0;
+  const fetchImpl = (async () => {
+    fetchCount += 1;
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new Uint8Array(png).buffer,
+    };
+  }) as unknown as typeof fetch;
+
+  await start({ fetchImpl });
+
+  const first = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/2000/1300');
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('content-type'), 'image/png');
+  assert.equal(first.headers.get('cache-control'), OPEN_STAC_TILE_CACHE_CONTROL);
+  assert.equal(first.headers.get('x-capewise-cache'), 'MISS');
+  assert.deepEqual([...new Uint8Array(await first.arrayBuffer())], png);
+
+  const second = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/2000/1300');
+  assert.equal(second.status, 200);
+  assert.equal(second.headers.get('content-type'), 'image/png');
+  assert.equal(second.headers.get('cache-control'), OPEN_STAC_TILE_CACHE_CONTROL);
+  assert.equal(second.headers.get('x-capewise-cache'), 'HIT');
+  assert.deepEqual([...new Uint8Array(await second.arrayBuffer())], png);
+
+  assert.equal(fetchCount, 1, 'repeated requests for the same tile must hit upstream once');
+});
+
+test('concurrent misses for the same tile coalesce into 1 upstream fetch', async () => {
+  clearEnv();
+  const png = [137, 80, 78, 71, 9, 8, 7, 6];
+  let fetchCount = 0;
+  let releaseUpstream!: () => void;
+  const upstreamGate = new Promise<void>((resolve) => {
+    releaseUpstream = resolve;
+  });
+
+  const fetchImpl = (async () => {
+    fetchCount += 1;
+    await upstreamGate;
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new Uint8Array(png).buffer,
+    };
+  }) as unknown as typeof fetch;
+
+  const coordinator = new SingleFlightProxyCoordinator<OpenStacTileFetchOutcome>(
+    { kind: 'aborted' },
+    { kind: 'retry' },
+  );
+  await start({ fetchImpl, coordinator });
+
+  const requests = Array.from({ length: 6 }, () =>
+    client('/api/earth-engine/tiles/2021/12/2001/1301'),
+  );
+
+  // Give all parallel callers a brief window to join the single-flight leader.
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(fetchCount, 1, 'all parallel misses must share one upstream fetch');
+  assert.equal(coordinator.inFlightCount, 1);
+
+  releaseUpstream();
+  const responses = await Promise.all(requests);
+  for (const res of responses) {
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'image/png');
+    assert.equal(res.headers.get('cache-control'), OPEN_STAC_TILE_CACHE_CONTROL);
+    assert.equal(res.headers.get('x-capewise-cache'), 'MISS');
+    assert.deepEqual([...new Uint8Array(await res.arrayBuffer())], png);
+  }
+  assert.equal(fetchCount, 1);
+  assert.equal(coordinator.inFlightCount, 0);
+});
+
+test('partial waiter abort survival keeps shared upstream fetch alive for remaining waiter', async () => {
+  clearEnv();
+  const png = [137, 80, 78, 71, 42, 43, 44];
+  let fetchCount = 0;
+  let upstreamAborted = false;
+  let releaseUpstream!: () => void;
+  const upstreamGate = new Promise<void>((resolve) => {
+    releaseUpstream = resolve;
+  });
+
+  const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+    fetchCount += 1;
+    init?.signal?.addEventListener('abort', () => {
+      upstreamAborted = true;
+    });
+    await upstreamGate;
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new Uint8Array(png).buffer,
+    };
+  }) as unknown as typeof fetch;
+
+  const cache = new ProxyLruCache();
+  await start({ fetchImpl, cache });
+
+  const abortController = new AbortController();
+  const abortedCaller = client('/api/earth-engine/tiles/sentinel2-ndvi/12/2002/1302', {
+    signal: abortController.signal,
+  }).catch((err: unknown) => err);
+  const survivingCaller = client('/api/earth-engine/tiles/sentinel2-ndvi/12/2002/1302');
+
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(fetchCount, 1);
+
+  abortController.abort();
+  await abortedCaller;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(upstreamAborted, false, 'aborting one waiter must not cancel upstream while another waiter remains');
+
+  releaseUpstream();
+  const survivingRes = await survivingCaller;
+  assert.equal(survivingRes.status, 200);
+  assert.deepEqual([...new Uint8Array(await survivingRes.arrayBuffer())], png);
+  assert.equal(cache.size, 1, 'completed tile must still be cached for subsequent requests');
+
+  const warmRes = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/2002/1302');
+  assert.equal(warmRes.status, 200);
+  assert.equal(warmRes.headers.get('x-capewise-cache'), 'HIT');
+  assert.equal(fetchCount, 1);
+});
+
+test('does not negative-cache upstream 404, 503, or timeout errors', async () => {
+  clearEnv();
+  const png = [137, 80, 78, 71, 99, 100];
+  let attempt = 0;
+  const fetchImpl = (async () => {
+    attempt += 1;
+    if (attempt === 1) {
+      return { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) };
+    }
+    if (attempt === 2) {
+      return { ok: false, status: 503, arrayBuffer: async () => new ArrayBuffer(0) };
+    }
+    if (attempt === 3) {
+      const timeoutErr = new Error('The operation timed out');
+      timeoutErr.name = 'TimeoutError';
+      throw timeoutErr;
+    }
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new Uint8Array(png).buffer,
+    };
+  }) as unknown as typeof fetch;
+
+  const cache = new ProxyLruCache();
+  await start({ fetchImpl, cache });
+
+  const path = '/api/earth-engine/tiles/sentinel2-ndvi/12/2003/1303';
+
+  const r1 = await client(path);
+  assert.equal(r1.status, 502);
+  assert.equal(r1.headers.get('cache-control'), 'no-store');
+  assert.equal(cache.size, 0);
+
+  const r2 = await client(path);
+  assert.equal(r2.status, 503);
+  assert.equal(r2.headers.get('cache-control'), 'no-store');
+  assert.equal(cache.size, 0);
+
+  const r3 = await client(path);
+  assert.equal(r3.status, 503);
+  assert.equal(r3.headers.get('cache-control'), 'no-store');
+  assert.equal(cache.size, 0);
+
+  const r4 = await client(path);
+  assert.equal(r4.status, 200);
+  assert.equal(r4.headers.get('x-capewise-cache'), 'MISS');
+  assert.deepEqual([...new Uint8Array(await r4.arrayBuffer())], png);
+  assert.equal(cache.size, 1);
+  assert.equal(attempt, 4);
+});
+
+test('enforces LRU byte eviction and still serves oversized tiles without throwing', async () => {
+  clearEnv();
+  const payloadA = new Uint8Array(10).fill(1);
+  const payloadB = new Uint8Array(10).fill(2);
+  const payloadC = new Uint8Array(10).fill(3);
+  const payloadOversized = new Uint8Array(25).fill(9);
+
+  let fetchCount = 0;
+  const fetchImpl = (async (url: string | URL | Request) => {
+    fetchCount += 1;
+    const u = String(url);
+    let bytes = payloadA;
+    if (u.includes('/12/1/2@1x.png')) bytes = payloadB;
+    else if (u.includes('/12/1/3@1x.png')) bytes = payloadC;
+    else if (u.includes('/12/1/4@1x.png')) bytes = payloadOversized;
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => bytes.slice().buffer,
+    };
+  }) as unknown as typeof fetch;
+
+  const cache = new ProxyLruCache({
+    maxTotalBytes: 20,
+    maxEntryBytes: 15,
+    maxEntries: 10,
+  });
+  await start({ fetchImpl, cache });
+
+  // Fill cache with A (10B) and B (10B) -> total 20B
+  const resA1 = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/1');
+  assert.equal(resA1.headers.get('x-capewise-cache'), 'MISS');
+  const resB1 = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/2');
+  assert.equal(resB1.headers.get('x-capewise-cache'), 'MISS');
+  assert.equal(cache.bytes, 20);
+
+  // Touch A so B becomes least-recently-used
+  const resA2 = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/1');
+  assert.equal(resA2.headers.get('x-capewise-cache'), 'HIT');
+
+  // Insert C (10B) -> must evict B, keeping A and C (total 20B)
+  const resC1 = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/3');
+  assert.equal(resC1.headers.get('x-capewise-cache'), 'MISS');
+  assert.equal(cache.bytes, 20);
+  assert.equal(cache.size, 2);
+
+  // A is still cached (HIT), B was evicted (MISS)
+  const resA3 = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/1');
+  assert.equal(resA3.headers.get('x-capewise-cache'), 'HIT');
+  const resB2 = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/2');
+  assert.equal(resB2.headers.get('x-capewise-cache'), 'MISS');
+  assert.equal(fetchCount, 4);
+
+  // Oversized tile (> maxEntryBytes=15) is served 200 without throwing and is not cached
+  const resBig1 = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/4');
+  assert.equal(resBig1.status, 200);
+  assert.equal(resBig1.headers.get('x-capewise-cache'), 'MISS');
+  assert.deepEqual([...new Uint8Array(await resBig1.arrayBuffer())], [...payloadOversized]);
+
+  const resBig2 = await client('/api/earth-engine/tiles/sentinel2-ndvi/12/1/4');
+  assert.equal(resBig2.status, 200);
+  assert.equal(resBig2.headers.get('x-capewise-cache'), 'MISS');
+  assert.equal(fetchCount, 6);
+});
+
+test('enforces immediate 503 when OPEN_STAC_TILES_DISABLED=true even for warm cached tiles', async () => {
+  clearEnv();
+  const png = [137, 80, 78, 71, 7, 7];
+  let fetchCount = 0;
+  const fetchImpl = (async () => {
+    fetchCount += 1;
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new Uint8Array(png).buffer,
+    };
+  }) as unknown as typeof fetch;
+
+  await start({ fetchImpl });
+
+  const path = '/api/earth-engine/tiles/sentinel2-ndvi/12/2004/1304';
+  const warmUp = await client(path);
+  assert.equal(warmUp.status, 200);
+  assert.equal(warmUp.headers.get('x-capewise-cache'), 'MISS');
+
+  const hit = await client(path);
+  assert.equal(hit.status, 200);
+  assert.equal(hit.headers.get('x-capewise-cache'), 'HIT');
+  assert.equal(fetchCount, 1);
+
+  process.env.OPEN_STAC_TILES_DISABLED = 'true';
+  const disabledRes = await client(path);
+  assert.equal(disabledRes.status, 503);
+  assert.equal(disabledRes.headers.get('cache-control'), 'no-store');
+  const body = (await disabledRes.json()) as { configured: boolean; status: string };
+  assert.equal(body.configured, false);
+  assert.equal(body.status, 'disabled');
+  assert.equal(fetchCount, 1);
+});
+
+test('24-request burst of repeated and concurrent tiles drastically reduces upstream fetches and latency', async () => {
+  clearEnv();
+  const png = [137, 80, 78, 71, 5, 6, 7, 8];
+  const simulatedUpstreamDelayMs = 40;
+  let fetchCount = 0;
+
+  const fetchImpl = (async () => {
+    fetchCount += 1;
+    await new Promise((resolve) => setTimeout(resolve, simulatedUpstreamDelayMs));
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new Uint8Array(png).buffer,
+    };
+  }) as unknown as typeof fetch;
+
+  await start({ fetchImpl });
+
+  const uniqueTiles = [
+    '/api/earth-engine/tiles/sentinel2-ndvi/12/2010/1310',
+    '/api/earth-engine/tiles/sentinel2-ndvi/12/2010/1311',
+    '/api/earth-engine/tiles/sentinel2-ndvi/12/2011/1310',
+    '/api/earth-engine/tiles/sentinel2-ndvi/12/2011/1311',
+  ];
+
+  // Wave 1: 12 concurrent requests (3x each of 4 unique tiles) -> 4 coalesced upstream fetches
+  const startWave1 = performance.now();
+  const wave1Paths = [...uniqueTiles, ...uniqueTiles, ...uniqueTiles];
+  const wave1Responses = await Promise.all(wave1Paths.map((p) => client(p)));
+  const wave1Ms = performance.now() - startWave1;
+
+  for (const res of wave1Responses) {
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('x-capewise-cache'), 'MISS');
+  }
+  assert.equal(fetchCount, uniqueTiles.length);
+
+  // Wave 2: 12 repeated requests across the same 4 tiles -> 0 upstream fetches (all HIT)
+  const startWave2 = performance.now();
+  const wave2Paths = [...uniqueTiles, ...uniqueTiles, ...uniqueTiles];
+  const wave2Responses = await Promise.all(wave2Paths.map((p) => client(p)));
+  const wave2Ms = performance.now() - startWave2;
+
+  for (const res of wave2Responses) {
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('x-capewise-cache'), 'HIT');
+  }
+
+  assert.equal(wave1Responses.length + wave2Responses.length, 24);
+  assert.equal(fetchCount, 4, '24 repeated and concurrent tile requests across 4 tiles must issue only 4 upstream fetches');
+  assert.ok(
+    wave2Ms < wave1Ms,
+    `expected warm cache wave (${wave2Ms.toFixed(1)}ms) to be faster than cold coalesced wave (${wave1Ms.toFixed(1)}ms)`,
+  );
 });
