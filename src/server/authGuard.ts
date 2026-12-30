@@ -71,29 +71,81 @@ import type { DecodedIdToken } from 'firebase-admin/auth';
 
 export interface RequesterIdentity {
   role: string | null;
-  uid: string | null;
-  email: string | null;
+  uid?: string | null;
+  email?: string | null;
   isSuperAdmin: boolean;
   tenantId?: string | null;
 }
+
+export interface EffectiveTarget {
+  uid: string;
+  email: string | null;
+  role: string | null;
+  tenantId: string | null;
+  sessionId: string;
+  mode: 'read-only';
+  expiresAt: string;
+  justification: string;
+}
+
+export type ViewAsSessionValidationResult =
+  | { valid: true; effectiveTarget: EffectiveTarget }
+  | { valid: false; status: 401 | 403 | 500; code: string; error: string };
 
 export interface AuthedRequest extends Request {
   auth: {
     decodedToken: DecodedIdToken;
     identity: RequesterIdentity;
+    effectiveTarget?: EffectiveTarget;
+    viewAsToken?: string;
   };
 }
 
 export interface AuthGuardDeps {
   verifyToken: (idToken: string) => Promise<DecodedIdToken>;
   resolveIdentity: (decoded: DecodedIdToken) => Promise<RequesterIdentity>;
+  resolveViewAsSession?: (
+    token: string,
+    adminIdentity: RequesterIdentity
+  ) => Promise<ViewAsSessionValidationResult>;
 }
+
+const VIEW_AS_STOP_PATHS = new Set<string>([
+  '/api/auth/stop-impersonation',
+  '/api/stop-impersonation',
+]);
 
 export function extractBearerToken(req: Request): string | null {
   const header = req.headers.authorization;
   if (typeof header !== 'string') return null;
   const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
   return match ? match[1] : null;
+}
+
+export function extractViewAsToken(req: Request): string | null {
+  const raw = req.headers['x-view-as-token'];
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    return trimmed ? trimmed : null;
+  }
+  if (Array.isArray(raw) && typeof raw[0] === 'string') {
+    const trimmed = raw[0].trim();
+    return trimmed ? trimmed : null;
+  }
+  return null;
+}
+
+function isViewAsMethodAllowed(req: Request): boolean {
+  const method = (req.method || 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD') return true;
+  if (method === 'POST') {
+    const rawUrl =
+      (typeof req.originalUrl === 'string' && req.originalUrl) ||
+      `${req.baseUrl || ''}${req.path || ''}`;
+    const cleanPath = (rawUrl.split('?')[0] || '').replace(/\/+$/, '') || '/';
+    return VIEW_AS_STOP_PATHS.has(cleanPath);
+  }
+  return false;
 }
 
 export function createRequireAuth(
@@ -124,6 +176,55 @@ export function createRequireAuth(
         return;
       }
       const identity = await deps.resolveIdentity(decoded);
+
+      const viewAsToken = extractViewAsToken(req);
+      if (viewAsToken) {
+        const isAdminRole =
+          identity.isSuperAdmin ||
+          identity.role === 'tenant_admin' ||
+          identity.role === 'owner';
+        if (!isAdminRole) {
+          res.status(403).json({
+            error: 'View-As session requires an active administrator role',
+            code: 'VIEW_AS_UNAUTHORIZED',
+          });
+          return;
+        }
+        if (!deps.resolveViewAsSession) {
+          res.status(403).json({
+            error: 'View-As session validation is not enabled on this endpoint',
+            code: 'VIEW_AS_UNAVAILABLE',
+          });
+          return;
+        }
+
+        const validation = await deps.resolveViewAsSession(viewAsToken, identity);
+        if (validation.valid === false) {
+          res.status(validation.status).json({
+            error: validation.error,
+            code: validation.code,
+          });
+          return;
+        }
+
+        if (!isViewAsMethodAllowed(req)) {
+          res.status(403).json({
+            error: 'View-As mode is read-only; mutating HTTP methods are forbidden',
+            code: 'VIEW_AS_READ_ONLY',
+          });
+          return;
+        }
+
+        (req as AuthedRequest).auth = {
+          decodedToken: decoded,
+          identity,
+          effectiveTarget: validation.effectiveTarget,
+          viewAsToken,
+        };
+        next();
+        return;
+      }
+
       (req as AuthedRequest).auth = { decodedToken: decoded, identity };
       next();
     } catch (err) {
