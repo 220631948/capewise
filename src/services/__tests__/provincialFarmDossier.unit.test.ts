@@ -356,10 +356,26 @@ describe('Provincial Farm Dossier Model & Cryptographically Sealed Rural PDF', (
       },
     });
     assert.equal(Buffer.from(directBytes.slice(0, 5)).toString('ascii'), '%PDF-');
+    const extractParsedUrls = (text: string): URL[] => {
+      const urls: URL[] = [];
+      for (const token of text.split(/\s+/)) {
+        if (!token.startsWith('https://') && !token.startsWith('http://')) continue;
+        try {
+          urls.push(new URL(token));
+        } catch {
+          // Ignore non-URL tokens
+        }
+      }
+      return urls;
+    };
+
     const allUnsealedText = unsealedRecords.map((r) => r.text).join('\n');
     assert.match(allUnsealedText, /UNSEALED DRAFT/i, 'Unsealed PDF must print explicit unsealed draft marker');
     assert.ok(!allUnsealedText.includes('SEAL CODE:'), 'Unsealed PDF must omit SEAL CODE');
-    assert.ok(!allUnsealedText.includes('https://capewise.io/verify/'), 'Unsealed PDF must omit verify URL');
+    const unsealedVerifyUrls = extractParsedUrls(allUnsealedText).filter(
+      (u) => u.hostname === 'capewise.io' && u.pathname.startsWith('/verify/'),
+    );
+    assert.equal(unsealedVerifyUrls.length, 0, 'Unsealed PDF must omit verify URL');
 
     // Direct PDF builder with server seal inputs includes SEAL CODE and verify link
     const sealedRecords: Array<{ text: string }> = [];
@@ -375,7 +391,13 @@ describe('Provincial Farm Dossier Model & Cryptographically Sealed Rural PDF', (
     });
     const allSealedText = sealedRecords.map((r) => r.text).join('\n');
     assert.ok(allSealedText.includes('SEAL CODE:'));
-    assert.ok(allSealedText.includes(`https://capewise.io/verify/${sealed.sealRecord.shortCode}`));
+    const sealedVerifyUrls = extractParsedUrls(allSealedText).filter(
+      (u) =>
+        u.protocol === 'https:' &&
+        u.hostname === 'capewise.io' &&
+        u.pathname === `/verify/${sealed.sealRecord.shortCode}`,
+    );
+    assert.ok(sealedVerifyUrls.length >= 1, 'Sealed PDF must include exact verify URL');
   });
 
   it('includes client-submitted EO summaries and SALA/WARMS status in canonical digest so changes alter digest and shortCode', async () => {
