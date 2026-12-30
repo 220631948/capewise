@@ -97,9 +97,15 @@ function runGeminiAuthTests(): void {
   );
 
   // ---- 2. Gate order: AFTER input validation, BEFORE any model call ----
-  const validationIdx = geminiRoutes.indexOf("Message required as string <= 4000 chars.");
-  const gateIdx = geminiRoutes.indexOf("ID-gate expensive chat/insights actions");
-  const modelCallIdx = geminiRoutes.indexOf('ai.models.generateContent');
+  const handlerStartIdx = geminiRoutes.indexOf('export function createGeminiHandler');
+  const handlerBody = handlerStartIdx !== -1 ? geminiRoutes.slice(handlerStartIdx) : geminiRoutes;
+  const validationIdx = handlerBody.indexOf("Message required as string <= 4000 chars.");
+  const gateIdx = handlerBody.indexOf("ID-gate expensive chat/insights actions");
+  const candidateModelIdxs = [
+    handlerBody.indexOf('generateContentWithTimeout('),
+    handlerBody.indexOf('ai.models.generateContent'),
+  ].filter((idx) => idx !== -1);
+  const modelCallIdx = candidateModelIdxs.length > 0 ? Math.min(...candidateModelIdxs) : -1;
   assert(
     validationIdx !== -1 && gateIdx !== -1 && modelCallIdx !== -1 &&
       validationIdx < gateIdx && gateIdx < modelCallIdx,
